@@ -219,6 +219,28 @@ Design and behavior: `docs/weapon-labels-filters.md`. Fixture tests only; no liv
 - The parity test's fixture weapon has no slot bucket, so the Characters tile check reads the page's labeler directly
 - Fixture data only; no live authenticated session was run
 
+## Task 02D: authorized data, sync, benchmarking and final integration (same branch, PR #54) — milestone complete (fixtures and public data)
+Full report: `docs/release-pr2.md` (summary, root causes, architecture, rules, sources and licensing, Clarity status, sync, benchmark, tests, performance, security, cost, limitations, files, deployment and rollback, acceptance matrix, live validation checklist).
+
+### Audit
+- Sync pipeline already had: 6 h schedule, manual run, concurrency, ETag / If-Modified-Since, checksums, versioned snapshots, history, fingerprint reuse, last good copy per source, rejection of HTML / undersized / shrunken (>40%) / jumped lists, refusal to publish when weapons or picks halve, read-back before the pointer moves, rollback and pin, stale after 72 h, Clarity off by licence (37 tests)
+- Gaps found: no per source error history, no explicit authorization status or category, and the browser replaced its cached wishlists and published data with whatever it downloaded
+
+### Done
+- [x] Registry: `category`, `authorization` (authorized / permission-required), `modes` per source; godroll.tv and light.gg listed as permission required and off; a permission-required source is never downloaded even if enabled; per source error history (last 10)
+- [x] Browser last-known-good: wishlist downloads that are empty, a web page or >40% shorter keep the cached copy; a published snapshot whose weapons or picks halved is not used; the dashboard says so
+- [x] Settings → Roll Intelligence: status word per source (Healthy, Updating, Stale, Failed, Permission required, Disabled) and an overall status
+- [x] Stale verdicts: a perk or mod change in the app marks that copy's saved verdict out of date ("Rescan to update", never a cleanup candidate) until My Weapons rates it again; also when rated by an older evaluator or more than 7 days ago
+- [x] Unknown protection blocks bulk unlocking (loadout use unknown or not rated); Armor Triage reads saved loadouts (component 206) and refuses bulk unlock without them; only your own favorite tag counts (a bug: the suggested tag kept god rolls locked)
+- [x] Legacy settings: a saved `tagLockSync` alone never enables locking on tag Apply (needs the new confirmation, `tagLockSyncOk`)
+- [x] DIM Export read only (tested), CSV cells that look like formulas neutralised
+- [x] Cross-tab tests on a real http origin (`tests/localserver.py`): e2e_account and e2e_stream_privacy use the browser's own storage events; the manual dispatch fallback is gone
+- [x] Benchmark: 73 weapons, 18 types, 292 copies, legacy vs unified (`tests/bench/benchmark.md`); speed for 1500 copies
+- [x] Full diff review: no new action endpoints, no new hosts, escaped external text, obsolete DIM drawer code removed from shell.js
+- Results (local, Windows): 58 page tests pass, node suites tower 86, engine 42, intel 41, eval 102, view 44, worker 12. CI result in the PR
+- Found while testing: an optional list that downloads empty with no earlier copy must count as 0 rolls with a warning, not stop the scan (the fixtures serve empty Aegis / Monument lists)
+- Tests: intel_tests 41 (+4), view_tests 44 (+3), e2e_intel (status words, shrunken snapshot), e2e_parity (unknown loadout unlock, legacy setting, shrunken wishlist, stale verdict)
+
 ## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
 Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.
 

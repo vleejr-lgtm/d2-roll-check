@@ -126,6 +126,18 @@ const J = f => JSON.parse(fs.readFileSync(path.join(DATA, 'intel', f), 'utf8'));
   r = await go();
   ok(r.ok && J('state.json').sources.voltron.status === 'failed' && /last good/.test(J('state.json').sources.voltron.note), 'always 500: failed, last good copy used', J('state.json').sources.voltron);
   delete net.fail[U.com];
+  const eh = J('state.json').sources.voltron.errors || [];
+  ok(eh.length >= 3 && eh.every(e => e.at && e.status && e.note) && eh.length <= 10, 'error history kept per source (last 10 failed or rejected tries)', eh.map(e => e.status));
+
+  console.log('5b. permission required never syncs, even when enabled');
+  REG.sources.push({ id: 'paid', name: 'Some site', url: 'https://raw.example/paid.txt', type: 'dim-wishlist', enabled: true, authorization: 'permission-required', category: 'community-ratings', license: { ok: true, requires: 'Written permission' }, expect: { minLines: 1 } });
+  net.lists['https://raw.example/paid.txt'] = 'dimwishlist:item=1001&perks=10,20\n';
+  net.calls.length = 0; r = await go();
+  ok(!net.calls.includes('https://raw.example/paid.txt') && J('state.json').sources.paid.status === 'skipped' && /Permission required/.test(J('state.json').sources.paid.note) && J('state.json').sources.paid.enabled === false, 'permission-required source skipped, not downloaded, shown as not enabled', J('state.json').sources.paid);
+  REG.sources.pop();
+  const real = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'intel', 'sources.json'), 'utf8')).sources;
+  ok(real.every(s => s.category && s.authorization && Array.isArray(s.modes) && s.license), 'every registry source has category, authorization, modes and licence');
+  ok(real.filter(s => s.authorization === 'permission-required').every(s => !s.enabled) && real.find(s => s.id === 'clarity').authorization === 'permission-required', 'Clarity, godroll.tv and light.gg: permission required and disabled');
 
   console.log('6. manifest problems');
   net.mver = 'm3'; const keep = net.man; net.man = { items: {}, sets: {} };

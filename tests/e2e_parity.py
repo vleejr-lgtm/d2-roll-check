@@ -56,7 +56,7 @@ async def main():
       elif '/Manifest/' in u and 'Definition/' in u: body=ok({"itemCount":10,"category":3})
       elif '/Profile/' in u: body=ok(state['prof'])
       elif '/Actions/' in u: calls.append((u.split('/Actions/')[1], json.loads(rt.request.post_data))); body=ok(0)
-      elif 'voltron' in u: return await rt.fulfill(body=wl, headers={"access-control-allow-origin":"*"})
+      elif 'voltron' in u: return await rt.fulfill(body=state.get('wl', wl), headers={"access-control-allow-origin":"*"})
       elif 'raw.githubusercontent' in u: return await rt.fulfill(body="", headers={"access-control-allow-origin":"*"})
       elif u.endswith(('.png','.jpg')): return await rt.fulfill(body=b'')
       else: return await rt.continue_()
@@ -108,6 +108,36 @@ async def main():
     check(len(mut()) == m0, 'CSV export, DIM searches, recommended tags and the DIM Export view call no Bungie inventory endpoint')
     check(await pg.locator('#view-dim #tagLockSync').count() == 0 and await pg.locator('#wBulk #tagLockSync').count() == 1, 'the tag lock option is in Bulk actions, not on the read only DIM Export view')
     check(await pg.evaluate("!document.getElementById('tagLockSync').checked"), 'tag lock option is off unless turned on')
+    # ---- unknown protection blocks bulk unlocking (Task 02D) ----
+    accept = lambda d: asyncio.ensure_future(d.accept())
+    pg.on('dialog', accept)
+    await pg.evaluate("state.items.forEach(i => { i.locked = true; }); state.picked = new Set(['a']); state.items.find(i => i.id === 'a').ev.protection.loadout = 'unknown'")
+    u0 = len([c for c in calls if 'SetLockState' in str(c[0])])
+    await pg.evaluate("document.getElementById('bulkUnlock').click()"); await pg.wait_for_timeout(800)
+    check(len([c for c in calls if 'SetLockState' in str(c[0])]) == u0, 'bulk unlock skips a copy whose saved loadout use is unknown')
+    await pg.evaluate("state.items.find(i => i.id === 'a').ev.protection.loadout = 'no'")
+    await pg.evaluate("document.getElementById('bulkUnlock').click()"); await pg.wait_for_timeout(800)
+    check(len([c for c in calls if 'SetLockState' in str(c[0])]) == u0 + 1, 'explicit bulk unlock still works for a copy known not to be in a loadout (asked first)')
+    pg.remove_listener('dialog', accept)
+    await pg.evaluate("state.picked = new Set(); state.items.forEach(i => { i.locked = i.id === 'b'; })")
+    # ---- an old saved setting never turns tag locking on by itself ----
+    await pg.evaluate("localStorage.setItem('tagLockSync', '1'); localStorage.removeItem('tagLockSyncOk')"); await pg.reload(); await pg.wait_for_selector('.card', timeout=60000); await pg.wait_for_timeout(300)
+    check(await pg.evaluate("!document.getElementById('tagLockSync').checked"), 'legacy tagLockSync=1 without the new confirmation stays off')
+    # ---- a shrunken wishlist download keeps the last good copy ----
+    state['wl'] = 'dimwishlist:item=1&perks=1\n'
+    await pg.evaluate("(async () => { for (const L of activeLists()){ const k = 'wl:' + L.url, c = await cacheGet(k); if (c) await cacheSet(k, { at: 0, text: c.text }); } await cacheSet('wlSlim', null); })()")
+    await pg.reload(); await pg.wait_for_selector('.card', timeout=60000); await pg.wait_for_timeout(500)
+    lg = await pg.evaluate("(state.wlInfo || []).map(l => l.lastGood || '').join('|')")
+    check('shrank' in lg, 'a wishlist that shrank is not used; the last good copy stays (%s)' % lg)
+    check(await pg.evaluate("JSON.parse(localStorage.getItem('verdicts:weapons')).m.a[5].v") == saved['a']['v'], 'verdicts unchanged after the rejected download')
+    del state['wl']
+    # ---- a perk change makes the saved verdict out of date on other pages ----
+    await pg.evaluate("WeaponEval.markStale('a', 'perks')")
+    st = await pg.evaluate("WeaponView.fromSaved('a', { locked: false })")
+    bdg = await pg.evaluate("WeaponView.badges(WeaponView.fromSaved('a', { locked: false }))")
+    check(bool(st['stale']) and st['cl'] != 'candidate' and 'Rescan to update' in bdg, 'perk change: saved verdict marked out of date, never a cleanup candidate')
+    await pg.reload(); await pg.wait_for_selector('.card', timeout=60000); await pg.wait_for_timeout(300)
+    check(not await pg.evaluate("WeaponView.fromSaved('a').stale"), 'rating it again on My Weapons clears it')
     # ---- compact Export / Bulk controls; the big panel lives on the DIM Export view ----
     check(await pg.locator('#view-scan #dimbar').count() == 0 and await pg.locator('#view-dim #dimbar').count() == 1, 'DIM panel moved off My Weapons to the DIM Export view')
     check(await pg.locator('#wExport').count() == 1 and await pg.locator('#wBulk #btnLockGod').count() == 1 and await pg.locator('#wBulk #btnSearchShown').count() == 1, 'compact Export to DIM link and Bulk actions menu beside the filters')
@@ -117,10 +147,11 @@ async def main():
     check(len([c for c in calls if 'Items/' in str(c[0])]) == acts0, 'bulk lock asks first; cancelling sends nothing')
     # a junk tag never unlocks (copy b is locked, Apply also locks is on)
     await pg.evaluate("localStorage.setItem('tagLockSync','1'); document.getElementById('tagLockSync').checked = true")
+    unl0 = len([c for c in calls if 'SetLockState' in str(c[0]) and isinstance(c[1], dict) and c[1].get('state') is False])
     await pg.evaluate("document.querySelectorAll('.card[data-open=\"b\"] details.tagpop').forEach(d => d.open = true)")
     await pg.evaluate("(() => { const box = document.querySelector('.card[data-open=\"b\"] [data-tagset]'); const cb = box.querySelector('input[value=\"junk\"]'); cb.checked = true; cb.dispatchEvent(new Event('change')); box.querySelector('.tagapply').click(); })()")
     await pg.wait_for_timeout(800)
-    unlocks = [c for c in calls if 'SetLockState' in str(c[0]) and isinstance(c[1], dict) and c[1].get('state') is False]
+    unlocks = [c for c in calls if 'SetLockState' in str(c[0]) and isinstance(c[1], dict) and c[1].get('state') is False][unl0:]
     check(not unlocks, 'applying a junk tag never unlocks a weapon (no SetLockState false)')
     await pg.evaluate("(() => { const s = JSON.parse(localStorage.getItem('tags') || '{}'); delete s.b; localStorage.setItem('tags', JSON.stringify(s)); })()")
     # images: the fixture icons fail to load, the shared fallback replaces them

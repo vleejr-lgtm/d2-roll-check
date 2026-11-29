@@ -624,7 +624,7 @@
     try {
       const x = await readRoll(id, +hash);
       const cid = x.charId || (typeof selChar === 'function' && selChar()) || ((state.chars || [])[0] || {}).id;
-      await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: state.acct.membershipType });
+      await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: state.acct.membershipType }); if (window.WeaponEval) WeaponEval.markStale(id, 'perks');
       rollCache.delete(id); if (profIC) delete profIC.sockets[id];
       const nx = await readRoll(id, +hash);
       if (box && box.isConnected) box.outerHTML = rollHtml(nx);
@@ -680,7 +680,7 @@
     try {
       const x = await readRoll(id, +hash);
       const cid = x.charId || (typeof selChar === 'function' && selChar()) || ((state.chars || [])[0] || {}).id;
-      await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: state.acct.membershipType });
+      await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: state.acct.membershipType }); if (window.WeaponEval) WeaponEval.markStale(id, 'perks');
       rollCache.delete(id); if (profIC) delete profIC.sockets[id];
       const nx = await readRoll(id, +hash);
       if (box && box.isConnected) box.outerHTML = rollHtml(nx);

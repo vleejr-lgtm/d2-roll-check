@@ -2,7 +2,9 @@
 put away per account (IndexedDB acctStash:<owner>) and comes back only when that same account signs in. Covers two
 fixture accounts, sign out and sign back in, another account signing in, sign out in another tab, a token whose
 Bungie id doesn't match the saved owner, late answers after a sign out, and signed-out reads never recording drops."""
-import json, asyncio
+import json, asyncio, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import localserver   # a real http origin: tabs share storage events like the hosted site
 from playwright.async_api import async_playwright
 W, G, S = 101, 104, 105
 HELM = 3448274439
@@ -26,6 +28,7 @@ ME = {'TA': {'bungieNetUser': {'membershipId': '9001', 'cachedBungieGlobalDispla
 ok = lambda r: {"ErrorCode": 1, "Response": r}
 AUTH = lambda tok, bnet: "localStorage.setItem('auth', JSON.stringify({token:'%s', exp:Date.now()+3600e3, bnetId:'%s'}))" % (tok, bnet)
 async def main():
+    srv, BASE = localserver.start()
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
         errs = []; ctl = {'a_items': [1], 'hold': None, 'evs': []}
@@ -55,7 +58,7 @@ async def main():
         def release(): ctl['hold'] = None; [e.set() for e in ctl['evs']]; ctl['evs'] = []
         ctx = await b.new_context(viewport={'width': 1400, 'height': 1000}); await ctx.route('**/*', route)
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errs.append('pageerror ' + str(e)))
-        A = 'file:///home/claude/godroll-checker/armor.html'
+        A = BASE + 'armor.html'
         stream_txt = lambda q: q.evaluate("document.getElementById('streamList').textContent")
         async def open_stream(q):
             if await q.evaluate("document.getElementById('stream').classList.contains('hidden')"): await q.click('#btnStream')
@@ -111,5 +114,5 @@ async def main():
         check('Bravo Helm' not in stash and 'Alpha Fresh Drop' in stash, 'late answer after sign out: not recorded in A\'s history')
         check(await pg.evaluate("localStorage.getItem('stream') == null"), 'late answer after sign out: nothing written to localStorage')
         print('errors', errs)
-        await b.close()
+        await b.close(); srv.shutdown()
 asyncio.run(main())

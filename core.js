@@ -471,6 +471,9 @@ async function loadIntel(force){
   if (!good){ if (c) applyIntel(c.doc); return c; }
   const doc = c && c.doc && c.doc.version === latest.version ? c.doc : await intelGet(latest.file, true);
   if (!doc || doc.schema !== 1 || !doc.w || doc.version !== latest.version){ if (c) applyIntel(c.doc); return c; }
+  // a published snapshot whose weapon or pick counts fell by half or more is not used: the last good one stays
+  const pc = c && c.doc && c.doc.counts, nc = doc.counts || {};
+  if (pc && ((pc.weapons > 50 && (nc.weapons || 0) < pc.weapons * 0.5) || (pc.recs > 100 && (nc.recs || 0) < pc.recs * 0.5))){ c.suspicious = 'counts fell from ' + pc.weapons + ' weapons / ' + pc.recs + ' picks to ' + (nc.weapons || 0) + ' / ' + (nc.recs || 0); applyIntel(c.doc); return c; }
   c = { at: Date.now(), latest, doc };
   try { await cacheSet('intel', c); } catch {}
   applyIntel(doc);

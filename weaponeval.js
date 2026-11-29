@@ -513,6 +513,14 @@
     const x = scache.m && scache.m[id]; return x && x[5] ? x[5] : null;
   }
   window.addEventListener('storage', e => { if (e.key === 'verdicts:weapons') scache = null; if (e.key === 'rollPrefs') cache.clear(); });
+  const savedAt = () => { saved(''); return (scache && scache.at) || 0; };
+  const forgetSaved = () => { scache = null; };   // after writing verdicts:weapons in this page
+  // a change made in the app (perks or mods switched) makes the saved verdict for that copy out of date until the
+  // Weapons page rates it again: other pages say so and never offer it as a cleanup candidate
+  function markStale(id, why){
+    try { const v = JSON.parse(localStorage.getItem('verdicts:weapons') || 'null'); if (!v || !v.m || !v.m[id] || !v.m[id][5]) return false;
+      v.m[id][5].st = why || 'changed'; localStorage.setItem('verdicts:weapons', JSON.stringify(v)); scache = null; return true; } catch { return false; }
+  }
 
   /* ===================== badge (reusable, never color only) ===================== */
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -561,6 +569,6 @@
     return h;
   }
 
-  window.WeaponEval = { VERSION, whyHtml, REC, loadoutIds, WEIGHTS_VERSION, STATS_VERSION, VERDICTS, WEIGHTS, T, STAT, STAT_NAME, STAT_PRIORITY, DIM_LABEL, grade, statScore, evaluate, compareCopies, compact, saved, badge, protectBadge,
+  window.WeaponEval = { VERSION, whyHtml, REC, loadoutIds, savedAt, markStale, forgetSaved, WEIGHTS_VERSION, STATS_VERSION, VERDICTS, WEIGHTS, T, STAT, STAT_NAME, STAT_PRIORITY, DIM_LABEL, grade, statScore, evaluate, compareCopies, compact, saved, badge, protectBadge,
     prefs, setPref, cacheSize: () => cache.size, clearCache: () => cache.clear(), _cacheKey: cacheKey };
 })();

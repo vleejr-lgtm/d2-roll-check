@@ -22,6 +22,8 @@ const SCHEDULE = '17 */6 * * *', EVERY_H = 6;
 
 /* ---------- small helpers ---------- */
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+// a source is used only when it is enabled, its licence is confirmed and it doesn't wait for a permission
+const isUsable = src => !!(src && src.enabled && src.license && src.license.ok === true && src.authorization !== 'permission-required');
 const short = s => sha(typeof s === 'string' ? s : JSON.stringify(s)).slice(0, 12);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
@@ -170,7 +172,7 @@ async function syncNews(src, o){
 
 /* ---------- Clarity (only with permission) ---------- */
 async function syncClarity(src, st, o){
-  if (!src.license || src.license.ok !== true) return { ok: true, status: 'skipped', note: 'Not synced: ' + ((src.license || {}).requires || 'no permission recorded') };
+  if (!src.license || src.license.ok !== true || src.authorization === 'permission-required') return { ok: true, status: 'skipped', note: 'Not synced: ' + ((src.license || {}).requires || 'no permission recorded') };
   const r = await fetchRetry(src.url, { headers: st.etag ? { 'If-None-Match': st.etag } : {} }, o.http);
   if (r.status === 304) return { ok: true, status: 'unchanged' };
   if (r.status !== 200) return { ok: false, status: 'failed', note: 'HTTP ' + r.status };
@@ -328,7 +330,9 @@ async function run(opts){
 
   const S = (id, r, src) => {
     const st = state.sources[id] = Object.assign(state.sources[id] || {}, { lastAttempt: at, status: r.status, note: r.note || '' });
-    if (src){ st.name = src.name; st.type = src.type; st.url = src.url; st.enabled = !!src.enabled; st.trust = src.trust; st.activities = src.activities || []; st.curator = src.curator || ''; st.license = src.license || {}; }
+    // error history: the last 10 failed or rejected tries per source (kept across runs in state.json)
+    if (r.status === 'failed' || r.status === 'rejected') st.errors = [{ at, status: r.status, note: (r.note || '').slice(0, 200) }, ...(st.errors || [])].slice(0, 10);
+    if (src){ st.name = src.name; st.type = src.type; st.url = src.url; st.enabled = isUsable(src); st.trust = src.trust; st.activities = src.activities || []; st.curator = src.curator || ''; st.category = src.category || ''; st.authorization = src.authorization || ''; st.modes = src.modes || (src.mode ? [src.mode] : []); st.license = src.license || {}; }
     if (r.status === 'updated' || r.status === 'unchanged') st.lastSuccess = at;   // a fallback to the last good copy is not a successful sync
     if (r.meta) Object.assign(st, Object.fromEntries(Object.entries(r.meta).filter(([, v]) => v !== '' && v != null)));
     if (r.version) st.version = r.version;
@@ -354,7 +358,7 @@ async function run(opts){
   const lists = [];
   for (const src of reg.sources.filter(s => s.type === 'dim-wishlist')){
     if (!src.enabled){ S(src.id, { ok: true, status: 'skipped', note: 'Disabled in the registry' }, src); continue; }
-    if (!src.license || src.license.ok !== true){ S(src.id, { ok: true, status: 'skipped', note: 'Licence not confirmed' }, src); continue; }
+    if (!src.license || src.license.ok !== true || src.authorization === 'permission-required'){ S(src.id, { ok: true, status: 'skipped', note: src.authorization === 'permission-required' ? 'Permission required: ' + ((src.license || {}).requires || '') : 'Licence not confirmed' }, src); continue; }
     const r = await syncList(src, state.sources[src.id] || {}, o);
     S(src.id, r, src);
     o.log('list ' + src.id + ': ' + r.status + (r.note ? ' (' + r.note + ')' : ''));

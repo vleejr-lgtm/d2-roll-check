@@ -45,6 +45,8 @@
       // live lock / equip state wins over the state at the last Weapons page scan
       prot: c.p, pw: live ? (c.pw || []).filter(w => w !== 'Locked' && w !== 'Equipped').concat(r.locked ? ['Locked'] : [], r.equipped ? ['Equipped'] : []) : (c.pw || []).slice(), lo: c.lo || 'unknown', cl: c.cl || 'no',
       ch: c.ch || [], adv: c.adv !== 0, rn: c.rn || '', ms: c.ms || [], aegis: (c.mt || [])[0] || '', tier: r.tier || (c.mt || [])[1] || 0, why: c.why || '', reasons: c.why ? [c.why] : [], godBasis: c.gb || '',
+      // out of date: perks changed in the app since, another evaluator version, or rated more than 7 days ago
+      stale: c.st ? 'Perks changed since it was rated' : c.ev && c.ev !== EV().VERSION ? 'Rated by an older evaluator' : EV().savedAt && Date.now() - EV().savedAt() > 7 * 864e5 ? 'Rated more than 7 days ago' : '',
       el: r.el || c.el || '', enh: r.enh || !!c.en, crafted: r.crafted || !!c.cr, adept: r.adept || !!c.ad, dup: c.dc || r.dup, dupBest: c.d || [], redundant: !!c.dr, perks: r.perks.length ? r.perks : (c.pk || []), rated: true }), fixProt(r);
   }
   // protection from the reasons, with the live lock / equip state: flagged reasons only flag, every other reason protects.
@@ -54,6 +56,7 @@
     r.prot = r.pw.some(w => !FLAG_ONLY.test(w)) ? 'protected' : r.pw.length ? 'flagged' : 'none';
     if (r.ov === 'god' || r.ov === 'keep'){ if (!r.pw.includes('Your call')) r.pw.push('Your call'); r.prot = 'protected'; }
     if (r.prot === 'protected' && r.cl === 'candidate') r.cl = 'review';
+    if (r.stale && r.cl === 'candidate') r.cl = 'review';   // an out of date verdict is never a cleanup candidate
     return r;
   }
 
@@ -197,6 +200,7 @@
     else if (r.lo === 'unknown' && r.rated && r.v === 'trash') parts.push('<span class="wv-chip warn" title="Bungie did not share saved loadouts for this read, so loadout use is unknown">Loadout use unknown</span>');
     if (r.cl === 'candidate') parts.push('<span class="wv-chip cl" title="Weak with high confidence and nothing protects it. Manual review required; nothing is dismantled by the app.">Cleanup candidate</span>');
     else if (r.v === 'trash') parts.push('<span class="wv-chip" title="Trash rates the roll only. Protection, confidence or loadout data keep it out of cleanup.">Manual review</span>');
+    if (r.stale) parts.push('<span class="wv-chip warn" title="' + esc(r.stale) + '. Open My Weapons to rate it again.">Rescan to update</span>');
     if (r.ov) parts.push('<span class="wv-chip you" title="Your own call for this copy. The computed verdict is unchanged.">Your call: ' + esc((V()[r.ov] || {}).text || r.ov) + '</span>');
     return '<div class="wv-badges">' + parts.join('') + '</div>';
   }

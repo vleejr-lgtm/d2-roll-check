@@ -86,6 +86,15 @@ ok(s2.prot === 'protected' && !s2.pw.includes('Locked') && s2.pw.includes('Only 
 ok(V.tag(V.fromSaved('NONE', { locked: false })) === null, 'not rated yet on this page: no label instead of a guess');
 ok(ctx.savedLabel('Z1').tag === 'TRASH' && ctx.savedLabel('Z1').prot, 'savedLabel (every page) reads the same result');
 
+console.log('6b. out of date saved verdicts (Task 02D)');
+const vw = JSON.parse(store['verdicts:weapons']); vw.m.Z2 = JSON.parse(JSON.stringify(vw.m.Z1)); vw.m.Z2[5].p = 'none'; vw.m.Z2[5].pw = []; vw.m.Z2[5].cl = 'candidate';
+vw.m.Z3 = JSON.parse(JSON.stringify(vw.m.Z2)); vw.m.Z3[5].ev = 'eval-0.9.0'; store['verdicts:weapons'] = JSON.stringify(vw); W.forgetSaved();
+ok(V.fromSaved('Z2', { locked: false }).cl === 'candidate' && !V.fromSaved('Z2', { locked: false }).stale, 'a fresh saved candidate stays a candidate', V.fromSaved('Z2', { locked: false }));
+W.markStale('Z2', 'perks');
+const z2 = V.fromSaved('Z2', { locked: false });
+ok(z2.stale === 'Perks changed since it was rated' && z2.cl === 'review' && /Rescan to update/.test(V.badges(z2)), 'perks changed: out of date, never a cleanup candidate, says so');
+ok(/older evaluator/.test(V.fromSaved('Z3', { locked: false }).stale) && V.fromSaved('Z3', { locked: false }).cl === 'review', 'rated by an older evaluator version: out of date');
+
 console.log('7. one score in the PvE / PvP bars, no conflicting words');
 const sp = V.alignSplit({ pve: [80, 50, 60, 1, 0], pvp: [40, 10, 20, 0, 0] }, { pve: { score: 66 }, pvp: null });
 ok(sp.pve[0] === 66 && sp.pve[1] === 50 && sp.pvp === null, 'bars use the unified score per mode');

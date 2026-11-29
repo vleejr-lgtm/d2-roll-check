@@ -1023,3 +1023,4 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .wbulk-opt{display:flex; align-items:center; gap:6px; padding-top:6px; border-top:1px solid var(--line); white-space:normal}
 .wbulk:not([open]) > .wbulk-menu{display:none}
 .wbulk-menu{max-width:calc(100vw - 32px); box-sizing:border-box}
+.ist.perm{color:var(--v-review); border-color:rgba(224,162,58,.5)}

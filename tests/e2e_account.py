@@ -2,7 +2,9 @@
 loading the signed-in account on its own, every personal route without a name field, account isolation between two
 fixture accounts (armor results, tags, notes, favorites), sign out during a read, late answers from a previous
 account, expired sign-in, API errors, and the public Weapon Lookup without sign-in. Fixtures only."""
-import json, asyncio
+import json, asyncio, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import localserver   # a real http origin: tabs share storage events like the hosted site
 from playwright.async_api import async_playwright
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 W, Hs, C, G, S, M = 101, 102, 103, 104, 105, 106
@@ -32,6 +34,7 @@ ME = {'TA': {'bungieNetUser': {'membershipId': '9001', 'cachedBungieGlobalDispla
 PROF = {'42': prof('A', [1, 2, 3]), '77': prof('B', [2, 3]), '51': prof('X', [1]), '52': prof('Y', [3]), 'E': prof('E', [])}
 ok = lambda r: {"ErrorCode": 1, "Response": r}
 async def main():
+    srv, BASE = localserver.start()
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
         errs = []; log = []; ctl = {'me': 'ok', 'prof': 'ok', 'hold': None, 'empty': False}
@@ -73,21 +76,14 @@ async def main():
                                       ("localStorage.setItem('auth', JSON.stringify({token:'%s', exp:%s}));" % (token, exp) if token else '') + extra + "}")
             pg = await ctx.new_page(); pg.on('pageerror', lambda e: errs.append('pageerror ' + str(e)))
             return ctx, pg
-        A = 'file:///home/claude/godroll-checker/armor.html'
+        A = BASE + 'armor.html'
         view = lambda pg: pg.evaluate("document.documentElement.dataset.armorView")
         ids = lambda pg: pg.eval_on_selector_all('.card[data-open]', 'e=>e.map(x=>x.dataset.open)')
 
-        # Another tab changes the sign-in. Browsers deliver that as a storage event; headless Chromium on CI sometimes
-        # doesn't between file:// pages. Wait for it, and if it never comes deliver the same event here (it still runs
-        # the app's own handler in core.js) and say so.
+        # Another tab changes the sign-in: the browser's own storage event (same http origin) must switch this page.
         async def cross_tab(tab, page, newauth, want):
-            old = await page.evaluate("localStorage.getItem('auth')")
             await tab.evaluate("v => localStorage.setItem('auth', v)", newauth)
             js = "(() => { const ids = [...document.querySelectorAll('.card[data-open]')].map(x => x.dataset.open); return ids.length && ids.every(x => x[0] === '%s') && !document.documentElement.classList.contains('is-loading'); })()" % want
-            try: await page.wait_for_function(js, timeout=5000); return
-            except Exception: pass
-            print('note: storage event not delivered by the browser; dispatched by the test')
-            await page.evaluate("([o, n]) => window.dispatchEvent(new StorageEvent('storage', { key: 'auth', oldValue: o, newValue: n }))", [old, newauth])
             try: await page.wait_for_function(js, timeout=15000)
             except Exception: pass
         # ---- 1. shared resolver ----
@@ -160,10 +156,8 @@ async def main():
         o2 = await ctx.new_page(); await o2.goto(A); await o2.wait_for_timeout(200)
         g0 = await pg.evaluate("acctGen")
         await o2.evaluate("v => localStorage.setItem('auth', v)", '{"token":"TA","exp":' + str(10**13) + ',"bnetId":"9001"}')
-        try: await pg.wait_for_function("acctGen > %d" % g0, timeout=5000)
-        except Exception:
-            print('note: storage event not delivered by the browser; dispatched by the test')
-            await pg.evaluate("([o, n]) => window.dispatchEvent(new StorageEvent('storage', { key: 'auth', oldValue: o, newValue: n }))", ['{"token":"TB","exp":' + str(10**13) + ',"bnetId":"9002"}', '{"token":"TA","exp":' + str(10**13) + ',"bnetId":"9001"}'])
+        try: await pg.wait_for_function("acctGen > %d" % g0, timeout=10000)   # the browser delivers the storage event
+        except Exception: pass
         await o2.close()
         await pg.wait_for_timeout(1500)
         ctl['hold'] = None; [e.set() for e in ctl.pop('evs', [])]
@@ -224,12 +218,12 @@ async def main():
         for path, sel in (('index.html#weapons', '#acctChip'), ('armor.html', '#acctChip'), ('vault.html', None), ('character.html', None),
                           ('vendors.html', None), ('today.html', None), ('tower.html', None), ('shaders.html', None)):
             n = cnt('profile')
-            await pg.goto('file:///home/claude/godroll-checker/' + path); await pg.wait_for_timeout(2500)
+            await pg.goto(BASE + path); await pg.wait_for_timeout(2500)
             name_inputs = await pg.evaluate("[...document.querySelectorAll('input')].filter(i => i.offsetParent && /bungie ?name|#1234/i.test((i.placeholder||'') + i.id)).length")
             check(name_inputs == 0, path + ': no visible Bungie name field when signed in')
             check(cnt('profile') > n, path + ': loads the signed-in account on its own')
             if sel: check(await pg.is_visible(sel), path + ': account chip visible')
-        await pg.goto('file:///home/claude/godroll-checker/index.html#weapons'); await pg.wait_for_timeout(2500)
+        await pg.goto(BASE + 'index.html#weapons'); await pg.wait_for_timeout(2500)
         await pg.screenshot(path='/home/claude/tests/acct_weapons_desktop.png')
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(500)
         await pg.screenshot(path='/home/claude/tests/acct_weapons_mobile.png')
@@ -240,9 +234,9 @@ async def main():
 
         # ---- 9. public Weapon Lookup without sign-in ----
         ctx, pg = await ctx_page(token=None)
-        await pg.goto('file:///home/claude/godroll-checker/index.html#lookup'); await pg.wait_for_timeout(1500)
+        await pg.goto(BASE + 'index.html#lookup'); await pg.wait_for_timeout(1500)
         check(await pg.is_visible('#lookupHome') and cnt('me') == 0 and cnt('profile') == 0, 'Weapon Lookup works signed out, no account request')
         await ctx.close()
         print('errors', errs)
-        await b.close()
+        await b.close(); srv.shutdown()
 asyncio.run(main())

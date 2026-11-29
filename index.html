@@ -669,12 +669,24 @@ async function renderIntelDash(force){
   else if (lateH > 18) warn.push('The last good sync was ' + iAgo(S.lastSuccess) + '. GitHub sometimes starts scheduled runs late; the data stays usable meanwhile.');
   if (S.pin) warn.push('Pinned to snapshot ' + esc(S.pin) + ' after a rollback. Run the workflow with unpin to publish new data again.');
   if ((S.stale || []).length) warn.push('Stale sources (no good sync for 3 days): ' + S.stale.map(esc).join(', ') + '.');
+  if (c && c.suspicious) warn.push('The newest published data looked wrong (' + esc(c.suspicious) + '), so this browser keeps the last good data.');
+  (state.wlInfo || []).filter(l => l.lastGood).forEach(l => warn.push('Wishlist ' + esc(l.name) + ': ' + esc(l.lastGood) + '.'));
   const srcs = Object.entries(S.sources || {});
   const usable = srcs.filter(([, x]) => x.enabled && (x.license || {}).ok && x.status !== 'skipped').length;
   const cnt = (doc && doc.counts) || {};
+  // one word per source: Healthy, Updating, Stale, Failed, Permission required, Disabled
+  const health = (id, x) => { const L = x.license || {};
+    if (x.authorization === 'permission-required' || L.ok === false) return ['perm', 'Permission required'];
+    if (!x.enabled || x.status === 'skipped') return ['off', 'Disabled'];
+    if ((S.stale || []).includes(id) || x.usingLastGood) return ['warn', 'Stale'];
+    if (x.status === 'failed' || x.status === 'rejected') return ['bad', 'Failed'];
+    if (x.lastAttempt && x.lastSuccess && Date.parse(x.lastAttempt) > Date.parse(x.lastSuccess) && Date.now() - Date.parse(x.lastAttempt) < 15 * 60e3) return ['warn', 'Updating'];
+    return ['good', 'Healthy']; };
+  const overall = lateH > 72 ? ['bad', 'Stale'] : srcs.some(([id, x]) => health(id, x)[1] === 'Failed') ? ['bad', 'Failed'] : srcs.some(([id, x]) => health(id, x)[1] === 'Stale') || lateH > 18 ? ['warn', 'Stale'] : ['good', 'Healthy'];
   const tile = (k, v, t) => '<div class="it"' + (t ? ' title="' + esc(t) + '"' : '') + '><span>' + k + '</span><b>' + v + '</b></div>';
   let html = (warn.length ? '<div class="iwarn">' + warn.map(w => '<p>' + w + '</p>').join('') + '</div>' : '') +
     '<div class="itiles">' +
+      tile('Status', '<span class="ist ' + overall[0] + '">' + overall[1] + '</span>', 'Healthy: every enabled source synced. Stale: no good sync for a while, the last good data is in use. Failed: a source failed its last try.') +
       tile('Engine', esc(RollEngine.VERSION), 'Mechanics ' + RollEngine.MECH_VERSION + ', rules ' + RollEngine.RULES_VERSION + (doc ? '. Data built with engine ' + doc.engine.v : '')) +
       tile('Last good sync', iWhen(S.lastSuccess)) +
       tile('Next expected', n ? '<span title="' + esc(n.toLocaleString()) + '">' + n.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : 'unknown', 'Every ' + (S.everyHours || 6) + ' hours at minute 17 UTC. GitHub can start scheduled runs late.') +
@@ -688,7 +700,7 @@ async function renderIntelDash(force){
   html += '<h4>Sources</h4><div class="iscroll"><table class="itab"><tr><th>Source</th><th>Status</th><th>Last good sync</th><th>Last try</th><th>Version</th><th>Lines</th><th>Trust</th><th>Activities</th><th>Licence</th></tr>' +
     srcs.map(([id, x]) => { const stale = (S.stale || []).includes(id), cls = x.status === 'skipped' ? 'off' : x.validation === 'passed' && !x.usingLastGood ? 'good' : x.usingLastGood ? 'warn' : 'bad';
       return '<tr' + (stale ? ' class="stale"' : '') + '><td><b>' + esc(x.name || id) + '</b><div class="dim-lbl">' + esc(x.type || '') + (x.curator ? ' · ' + esc(x.curator) : '') + '</div></td>' +
-        '<td><span class="ist ' + cls + '" title="' + esc(x.note || x.validation || '') + '">' + esc(x.status || '') + (x.usingLastGood ? ' (last good copy)' : '') + '</span>' + (x.note ? '<div class="dim-lbl">' + esc(x.note) + '</div>' : '') + '</td>' +
+        '<td><span class="ist ' + health(id, x)[0] + '">' + health(id, x)[1] + '</span> <span class="ist ' + cls + '" title="' + esc(x.note || x.validation || '') + '">' + esc(x.status || '') + (x.usingLastGood ? ' (last good copy)' : '') + '</span>' + (x.note ? '<div class="dim-lbl">' + esc(x.note) + '</div>' : '') + '</td>' +
         '<td>' + iWhen(x.lastSuccess) + (stale ? ' <b class="ist bad">stale</b>' : '') + '</td><td>' + iWhen(x.lastAttempt) + '</td><td><code>' + esc((x.version || '').slice(0, 12)) + '</code></td><td>' + (x.lines ? x.lines.toLocaleString() : '') + '</td>' +
         '<td>' + (x.trust ?? '') + '</td><td>' + esc((x.activities || []).join(', ')) + '</td><td title="' + esc((x.license || {}).requires || '') + '">' + ((x.license || {}).ok ? 'ok' : '<b>needs permission</b>') + '<div class="dim-lbl">' + esc((x.license || {}).name || '') + '</div></td></tr>'; }).join('') + '</table></div>';
   // new weapons, changed picks, estimates
@@ -855,6 +867,15 @@ function activeLists(){
 // IndexedDB (wlSlim) with only the rolls for weapons you own. The next load uses it straight away; the full lists
 // are parsed only when something needs them (Look up, a weapon the slim copy doesn't cover, changed lists).
 const wlSig = lists => 'p2|' + lists.map(l => l.url + '@' + (l.mode || '')).join('|');   // p2: entries carry block and curator (roll engine v2)
+// why a downloaded wishlist should not replace the cached copy ('' = fine)
+function wlSuspicious(text, prev){
+  if (!text || !text.trim()) return 'the download was empty';
+  if (/^\s*<(!doctype|html)/i.test(text)) return 'the download is a web page, not a wishlist';
+  const n = (text.match(/^dimwishlist:/gm) || []).length, p = prev ? (prev.match(/^dimwishlist:/gm) || []).length : 0;
+  if (!n) return 'the download has no wishlist lines';
+  if (p >= 20 && n < p * 0.6) return 'it shrank from ' + p + ' to ' + n + ' lines';
+  return '';
+}
 async function loadWishlist(opts = {}){
   if (state.wl && (!state.wlSlim || !opts.full)) return state.wl;
   const lists = activeLists();
@@ -875,10 +896,17 @@ async function loadWishlist(opts = {}){
     if (cached && Date.now() - cached.at < 24 * 3600e3) text = cached.text;
     else {
       setStatus('Downloading wishlist ' + (i + 1) + ' of ' + lists.length + ': ' + L.name + '...');
-      const r = await net(L.url, 'the wishlist "' + L.name + '"');
-      if (!r.ok) throw new Error('Could not download wishlist "' + L.name + '": HTTP ' + r.status);
-      text = await r.text();
-      await cacheSet(key, { at: Date.now(), text });
+      // a new download that is empty, an error page or far shorter than the copy already here never replaces it
+      // (last known good); the list is marked and the status says so
+      let r = null, fresh = '', bad = '';
+      try { r = await net(L.url, 'the wishlist "' + L.name + '"'); } catch (e){ bad = e.message; }
+      if (r && !r.ok) bad = 'HTTP ' + r.status;
+      if (r && r.ok) fresh = await r.text();
+      if (!bad) bad = wlSuspicious(fresh, cached && cached.text);
+      if (bad && cached && cached.text){ text = cached.text; L.lastGood = bad + '; the last good copy is in use'; setStatus('Wishlist "' + L.name + '": ' + bad + '. Using the copy from ' + new Date(cached.at).toLocaleDateString() + '.', true); }
+      else if (bad && (!r || !r.ok)) throw new Error('Could not download wishlist "' + L.name + '": ' + bad);   // as before: no list, no copy
+      else if (bad){ text = /^\s*</.test(fresh) ? '' : fresh; L.lastGood = bad + ', no earlier copy: counted as 0 rolls'; }   // nothing to fall back on: use it, don't keep it
+      else { text = fresh; await cacheSet(key, { at: Date.now(), text }); }
     }
     setStatus('Parsing wishlist ' + (i + 1) + ' of ' + lists.length + ': ' + L.name + '...');
     await new Promise(r => setTimeout(r, 0));
@@ -1212,7 +1240,7 @@ function rerate(){
     const vm = {};
     for (const it of state.items) if (it.id) vm[it.id] = [it.r.verdict, (it.r.reason || '').slice(0, 110), it.dupCount > 1 ? it.dupRank + '/' + it.dupCount : '', it.tier !== 6 && !it.gearTier ? 1 : 0, it.split || null,
       it.ev && window.WeaponEval ? Object.assign(WeaponEval.compact(it.ev), it.dupRole ? { d: it.dupRole.best.slice(0, 3), dr: it.dupRole.redundant ? 1 : 0 } : {}) : null];
-    ls.set('verdicts:weapons', JSON.stringify({ at: Date.now(), m: vm }));
+    ls.set('verdicts:weapons', JSON.stringify({ at: Date.now(), m: vm })); if (window.WeaponEval) WeaponEval.forgetSaved();
   } catch {}
   const c = {}; state.items.forEach(i => c[i.r.verdict] = (c[i.r.verdict] || 0) + 1);
   try { ls.set('weaponSummary', JSON.stringify({ at: Date.now(), total: state.items.length, c })); } catch {}   // for the Home view
@@ -1771,6 +1799,7 @@ function renderDetail(){
         const h = (item.owned[k] || []).find(x => normName(plugName(x)) === want);
         await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +k, socketArrayType: 0, plugItemHash: h }, itemId: item.id, characterId: item.charId, membershipType: state.acct.membershipType });
         item.cur[k] = h; item.sel = new Set(Object.values(item.cur).map(x => normName(nameOf(x))));
+        if (window.WeaponEval) WeaponEval.markStale(item.id, 'perks');
         await sleep(600);
       }
       D.base = Object.assign({}, item.cur); D.preview = {}; D.roll = null;
@@ -1849,11 +1878,12 @@ function wireBulkBar(){
   $('bulkLock').onclick = needAuth(() => bulkRun('Locking', async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
   // unlocking is only ever this explicit click, confirmed, and never touches favorites, equipped copies, copies in a saved
   // loadout or copies you protected (they are skipped and counted)
-  const keepLocked = i => i.equipped || (i.ev && (i.ev.personal.fav || i.ev.personal.protect || i.ev.protection.loadout === 'yes')) || tagFor(i).includes('favorite');
+  // unknown protection blocks it too: a copy not rated yet, or whose saved loadout use is not known, stays locked
+  const keepLocked = i => i.equipped || !i.ev || i.ev.personal.fav || i.ev.personal.protect || i.ev.protection.loadout !== 'no' || [].concat(tagStore()[i.id] || []).includes('favorite');   // your own tags, not the suggestion
   $('bulkUnlock').onclick = needAuth(async () => {
     const sel = state.items.filter(i => state.picked.has(i.id) && i.locked), held = sel.filter(keepLocked).length;
     if (!sel.length){ toast('None of the selected weapons are locked'); return; }
-    if (!confirm('Unlock ' + (sel.length - held) + ' selected weapon' + (sel.length - held === 1 ? '' : 's') + ' in game?' + (held ? ' ' + held + ' favorite, equipped, loadout or protected copies stay locked.' : ''))) return;
+    if (!confirm('Unlock ' + (sel.length - held) + ' selected weapon' + (sel.length - held === 1 ? '' : 's') + ' in game?' + (held ? ' ' + held + ' favorite, equipped, saved loadout (or loadout unknown) or protected copies stay locked.' : ''))) return;
     await bulkRun('Unlocking', async i => { if (!i.locked || keepLocked(i)) return 'skip'; await setLock(i, false); await sleep(250); });
   });
   $('bulkPull').onclick = needAuth(() => bulkRun('Pulling', async i => { const t = selChar(); if (i.charId === t) return 'skip'; await pullTo(i, t); await sleep(300); }));
@@ -1935,6 +1965,7 @@ async function applyPerks(i){
       plug: { socketIndex: at.socketIndex, socketArrayType: 0, plugItemHash: at.plugItemHash },
       itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType });
     i.sel.add(normName(name));
+    if (window.WeaponEval) WeaponEval.markStale(i.id, 'perks');   // other pages: out of date until rated again
     await sleep(600);   // Bungie allows about 2 perk changes per second
   }
   i.swap = [];
@@ -2025,7 +2056,8 @@ $('btnSearchDupes').onclick = () => {
   copyText(dimSearch(list), 'Copied ' + list.length + ' weaker duplicates. Your best copy of each weapon is left out.');
 };
 
-const csvCell = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
+// quoted, and a cell that starts like a formula (= + - @) gets a leading ' so a spreadsheet never runs it
+const csvCell = s => { let v = String(s ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
 $('btnCsv').onclick = () => {
   const map = { god: $('tagGod').value, close: $('tagClose').value, trash: $('tagTrash').value };
   const withNotes = $('tagNotes').checked;
@@ -2441,11 +2473,11 @@ setInterval(() => document.querySelectorAll('[data-hcd]').forEach(e => e.textCon
 window.addEventListener('storage', renderHome);
 window.viewsReady = true;
 route();
-$('tagLockSync').checked = ls.get('tagLockSync') === '1';   // off unless you turned it on: it changes lock state in game
+$('tagLockSync').checked = ls.get('tagLockSync') === '1' && ls.get('tagLockSyncOk') === '1';   // an old saved setting alone never turns it on   // off unless you turned it on: it changes lock state in game
 // locking from a tag Apply is an in-game change: turning it on asks first (it never unlocks)
 $('tagLockSync').onchange = () => {
   if ($('tagLockSync').checked && !confirm('From now on, applying a favorite or keep tag on a card also locks that weapon in game. Nothing is ever unlocked. Turn this on?')) $('tagLockSync').checked = false;
-  ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0');
+  ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0'); ls.set('tagLockSyncOk', $('tagLockSync').checked ? '1' : '');
 };
 wireBulkBar();
 updateAuthUi();

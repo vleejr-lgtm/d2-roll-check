@@ -691,7 +691,7 @@ async function scan(opts = {}){
     state.acct = { membershipType: acct.membershipType, membershipId: acct.membershipId };
     renderGate();
     if (!silent) setStatus('Loading inventory...');
-    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,300,304,305,310,1200');
+    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,206,300,304,305,310,1200');
     await defsP;
     if (!ticketLive(t)) throw staleAccount();
     state.bungieTime = p.responseMintedTimestamp ? new Date(p.responseMintedTimestamp).getTime() : 0;
@@ -741,6 +741,7 @@ async function lookupScan(name, opts){
 }
 
 async function buildArmor(p){
+  state.loadouts = window.WeaponEval ? WeaponEval.loadoutIds(p) : { known: false, ids: new Set() };   // component 206: pieces in saved loadouts
   const chars = (p.characters && p.characters.data) || {};
   state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed)).map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light }));
   fillCharSel(p);
@@ -1134,11 +1135,14 @@ $('bulkTags').querySelectorAll('input').forEach(cb => cb.onchange = () => cb.clo
 $('bulkTagApply').onclick = () => { const arr = [...$('bulkTags').querySelectorAll('input:checked')].map(c => c.value); bulkRun(arr.length ? 'Tagging ' + arr.join(' + ') : 'Clearing tags', picked(), async i => { await applyTags(i, arr); }); };
 $('bulkLock').onclick = needAuth(() => bulkRun('Locking', picked(), async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
 // unlocking only from this explicit, confirmed click; favorites and equipped pieces stay locked
+const keepLockedA = i => i.equipped || [].concat(tagStore()[i.id] || []).includes('favorite') || (state.loadouts && state.loadouts.ids.has(String(i.id)));
 $('bulkUnlock').onclick = needAuth(async () => {
-  const sel = picked().filter(i => i.locked), held = sel.filter(i => i.equipped || tagFor(i).includes('favorite')).length;
+  const sel = picked().filter(i => i.locked), held = sel.filter(keepLockedA).length;
   if (!sel.length){ toast('None of the selected pieces are locked'); return; }
-  if (!confirm('Unlock ' + (sel.length - held) + ' selected piece' + (sel.length - held === 1 ? '' : 's') + ' in game?' + (held ? ' ' + held + ' favorite or equipped pieces stay locked.' : ''))) return;
-  await bulkRun('Unlocking', sel, async i => { if (!i.locked || i.equipped || tagFor(i).includes('favorite')) return 'skip'; await setLock(i, false); await sleep(250); });
+  // unknown protection blocks unlocking: without saved loadout data a piece could be in a loadout
+  if (!state.loadouts || !state.loadouts.known){ setStatus('Not unlocking: Bungie did not share your saved loadouts on this read, so a piece could be in one. Refresh and try again.', true); return; }
+  if (!confirm('Unlock ' + (sel.length - held) + ' selected piece' + (sel.length - held === 1 ? '' : 's') + ' in game?' + (held ? ' ' + held + ' favorite, equipped or saved loadout pieces stay locked.' : ''))) return;
+  await bulkRun('Unlocking', sel, async i => { if (!i.locked || keepLockedA(i)) return 'skip'; await setLock(i, false); await sleep(250); });
 });
 $('bulkPull').onclick = needAuth(() => bulkRun('Pulling', picked(), async i => { const t = selChar(); if (i.charId === t) return 'skip'; await pullTo(i, t); await sleep(300); }));
 $('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', picked(), async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; }));
@@ -1164,17 +1168,18 @@ $('btnPullTrash').onclick = needAuth(async () => {
   Object.values(F).forEach(x => x.clear()); F.cls.add(String(cls)); state.vFilter = new Set(['trash']);
   renderChips(); render();
 });
-$('tagLockSync').checked = ls.get('tagLockSync') === '1';   // off unless you turned it on: it changes lock state in game
+$('tagLockSync').checked = ls.get('tagLockSync') === '1' && ls.get('tagLockSyncOk') === '1';   // an old saved setting alone never turns it on   // off unless you turned it on: it changes lock state in game
 $('tagLockSync').onchange = () => {
   if ($('tagLockSync').checked && !confirm('From now on, applying a favorite or keep tag also locks that armor piece in game. Nothing is ever unlocked. Turn this on?')) $('tagLockSync').checked = false;
-  ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0');
+  ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0'); ls.set('tagLockSyncOk', $('tagLockSync').checked ? '1' : '');
 };
 
 /* ===================== DIM export ===================== */
 const dimSearch = list => list.map(i => 'id:' + i.id).join(' or ');
 $('btnSearchTrash').onclick = () => { const l = state.items.filter(i => i.v === 'trash'); l.length ? copyText(dimSearch(l), 'Copied a DIM search for ' + l.length + ' trash pieces') : toast('No trash armor'); };
 $('btnSearchKeep').onclick = () => { const l = state.items.filter(i => i.v === 'keep'); l.length ? copyText(dimSearch(l), 'Copied a DIM search for ' + l.length + ' keepers') : toast('Nothing to copy'); };
-const csvCell = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
+// quoted, and a cell that starts like a formula (= + - @) gets a leading ' so a spreadsheet never runs it
+const csvCell = s => { let v = String(s ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
 $('btnCsv').onclick = () => {
   const rows = [['Id', 'Hash', 'Name', 'Tag', 'Notes']];
   for (const i of state.items){
