@@ -33,14 +33,17 @@ async def main():
     b = await p.chromium.launch(args=['--disable-web-security'])
     ctx = await b.new_context(viewport={'width': 1400, 'height': 1000})
     pg = await ctx.new_page()
-    mode = {'throttle': False}
+    mode = {'throttle': False, 'wait': 2, 'retryAfter': '', 'calls': 0}
     async def route(rt):
       u = rt.request.url
       if 'raw.githubusercontent.com/vleejr-lgtm/d2-roll-check/ops-data/ops/status.json' in u:
         return await rt.fulfill(body=json.dumps(STATUS), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
       if 'bungie.net/Platform' in u:
+        mode['calls'] += 1
         if mode['throttle']:
-          return await rt.fulfill(body=json.dumps({"ErrorCode": 36, "ErrorStatus": "ThrottleLimitExceededMomentarily", "Message": "Too many requests", "ThrottleSeconds": 2}), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+          h = {"access-control-allow-origin": "*", "access-control-expose-headers": "Retry-After", "content-type": "application/json"}
+          if mode['retryAfter']: h['retry-after'] = mode['retryAfter']
+          return await rt.fulfill(body=json.dumps({"ErrorCode": 36, "ErrorStatus": "ThrottleLimitExceededMomentarily", "Message": "Too many requests", "ThrottleSeconds": mode['wait']}), headers=h)
         return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {"version": "m-1"}}), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
       if u.startswith('http'): return await rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"})
       return await rt.continue_()
@@ -89,12 +92,25 @@ async def main():
     rep = await pg.evaluate("JSON.stringify(opsReport())")
     if SECRET_ID in rep or '"p95"' not in rep: errs.append('report not sanitized or missing percentiles: ' + rep[:200])
 
+    # throttling is respected: a throttled refusal waits at least what Bungie asked for; a long wait is not retried
+    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({ token: 'tok', exp: Date.now() + 3600e3 }))")
+    mode.update(throttle=True, wait=30, retryAfter='', calls=0)
+    msg = await pg.evaluate("bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: true }).then(() => 'ok', e => e.message)")
+    if mode['calls'] != 1 or 'Too many' not in msg: errs.append('a 30 s throttle was retried or swallowed: %d calls, %s' % (mode['calls'], msg))
+    mode.update(wait=0, retryAfter='2', calls=0)
+    t = await pg.evaluate("(async () => { const t0 = Date.now(); await bungieAction('/Destiny2/Actions/Items/SetLockState/', {}).catch(() => {}); return Date.now() - t0; })()")
+    print('throttled action with Retry-After 2: %d calls in %d ms' % (mode['calls'], t))
+    if mode['calls'] != 4 or t < 6000: errs.append('Retry-After not respected: %d calls in %d ms' % (mode['calls'], t))
+    w = await pg.evaluate("opsThrottleWait()")
+    if w != 2: errs.append('last requested wait not recorded: %s' % w)
+    mode.update(throttle=False, wait=2, retryAfter='')
+
     # perk change monitoring and the recheck after a throttled change (known issue KI-03A-1)
     res = await pg.evaluate("""(async () => {
       const mk = (h) => ({ sockets: [{}, {}, {}, { h }] });
       const run = async (readH, name, throttled) => {
         const host = { item: { id: 'c' + readH + name.length, hash: 3333, name, cur: {}, rp: {} }, defs: {}, columns: [] };
-        const rep = { code: 'done', applied: [{ socketIndex: 3, to: { h: 20 }, verified: 'answer' }], failed: [], unverified: [], notTried: [], manual: [], unchanged: [], live: mk(20) };
+        const rep = { code: 'done', applied: [{ socketIndex: 3, to: { h: 20 }, verified: 'answer' }], failed: [], unverified: [], notTried: [], manual: [], unchanged: [], live: mk(20), t: { bungie: 700, app: 40, total: 740 } };
         const thr0 = opsThrottles(); if (throttled) opsNote('action:InsertSocketPlugFree', 900, 'throttled', 1);
         const c = await PerkPanel.track(host, rep, { thr0, via: 'single', wait: 10, read: async () => mk(readH) });
         return { c, cur: host.item.cur };
@@ -102,6 +118,12 @@ async def main():
       const a = await run(21, 'Yeartide Apex', true);
       const b2 = await run(20, 'Yeartide Apex', true);
       const c = await run(21, 'Other Gun', false);
+      // the recheck is one read: count reads
+      let reads = 0; const host = { item: { id: 'cnt', hash: 1, name: 'Yeartide Apex', cur: {}, rp: {} }, defs: {}, columns: [] };
+      const rp = { code: 'done', applied: [{ socketIndex: 3, to: { h: 20 } }], failed: [], unverified: [], notTried: [], manual: [], unchanged: [], live: mk(20) };
+      const t0 = opsThrottles(); opsNote('action:InsertSocketPlugFree', 900, 'throttled', 1);
+      await PerkPanel.track(host, rp, { thr0: t0, via: 'single', wait: 10, read: async () => { reads++; throw new Error('Too many requests'); } });
+      window.__reads = reads;
       opsFlush();
       const P = JSON.parse(localStorage.getItem('opsTelemetry')).perks;
       return { a, b: b2, c, P, consistent: PerkPanel.consistent({ live: mk(20), applied: [{ socketIndex: 3, to: { h: 21 } }] }) };
@@ -111,15 +133,23 @@ async def main():
     if res['b']['c'] != 'same': errs.append('recheck that agrees not recorded as same')
     if res['c']['c'] != '': errs.append('no throttle: there must be no extra read')
     P = res['P']
-    if P.get('runs') != 3 or P.get('differs') != 1 or P.get('confirmed') != 1 or P.get('throttled') != 2: errs.append('perk counts wrong: %s' % {k: P.get(k) for k in ['runs', 'differs', 'confirmed', 'throttled']})
-    if not P['recent'] or P['recent'][-1].get('watch') != 'KI-03A-1' or P['recent'][0].get('watch') != '': errs.append('Yeartide Apex watch not tagged')
+    if P.get('runs') != 4 or P.get('differs') != 1 or P.get('confirmed') != 1 or P.get('throttled') != 3: errs.append('perk counts wrong: %s' % {k: P.get(k) for k in ['runs', 'differs', 'confirmed', 'throttled']})
+    other = [r for r in P['recent'] if r.get('n') == 'Other Gun']
+    if not P['recent'] or P['recent'][-1].get('watch') != 'KI-03A-1' or not other or other[0].get('watch') != '': errs.append('Yeartide Apex watch not tagged')
+    if P['recent'][0].get('confirm') != 'failed': errs.append('a recheck that Bungie refused must be recorded as failed, not retried')
     if res['consistent']: errs.append('inconsistent report not detected')
+    if await pg.evaluate("window.__reads") != 1: errs.append('the recheck read more than once')
+    rec = res['P']['recent'][-1]
+    if rec.get('bms') != 700 or rec.get('ams') != 40: errs.append('Bungie vs app time not recorded: %s' % rec)
     # the dashboard shows this browser's numbers
     await pg.evaluate("renderOpsDash()")
     await pg.wait_for_selector('#opsDash .itab', timeout=10000)
     t2 = await pg.inner_text('#opsDash')
     for want in ['read:profile', 'Rechecked, differs', 'rate limited', 'Yeartide Apex']:
       if want not in t2: errs.append('browser section missing: ' + want)
+    # account isolation: the perk history is put away with the account on sign out
+    iso = await pg.evaluate("ACCOUNT_KEYS.includes('opsTelemetry') && (clearAccountData(), localStorage.getItem('opsTelemetry') === null)")
+    if not iso: errs.append('opsTelemetry not cleared with the account data')
     # mobile: no sideways scroll
     await pg.set_viewport_size({'width': 390, 'height': 844})
     await pg.wait_for_timeout(300)

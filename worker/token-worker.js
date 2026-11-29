@@ -42,12 +42,16 @@ function cleanReport(j){
   return out.length <= 6000 ? out : null;
 }
 async function adminOf(req, env){
+  // server side: Bungie itself says who the token belongs to. Missing, malformed, expired or revoked tokens are 401
+  // (Bungie answers 401, or 200 with an ErrorCode such as 99 WebAuthRequired); a valid token not on the list is 403.
   const tok = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-  if (!tok || tok.length > 4096) return { error: 'sign_in_required', status: 401 };
-  const me = await fetch('https://www.bungie.net/Platform/User/GetMembershipsForCurrentUser/', { headers: { 'X-API-Key': env.BUNGIE_API_KEY, 'Authorization': 'Bearer ' + tok } });
-  const id = me.ok ? String((((await me.json()).Response || {}).bungieNetUser || {}).membershipId || '') : '';
+  if (!tok || tok.length > 4096 || !/^[A-Za-z0-9._~+/=-]+$/.test(tok)) return { error: 'sign_in_required', status: 401 };
+  let j = null;
+  try { const me = await fetch('https://www.bungie.net/Platform/User/GetMembershipsForCurrentUser/', { headers: { 'X-API-Key': env.BUNGIE_API_KEY, 'Authorization': 'Bearer ' + tok } }); j = me.ok ? await me.json() : null; } catch { j = null; }
+  const id = j && j.ErrorCode === 1 ? String(((j.Response || {}).bungieNetUser || {}).membershipId || '') : '';
+  if (!/^\d+$/.test(id)) return { error: 'sign_in_invalid_or_expired', status: 401 };
   const admins = (env.ADMIN_BUNGIE_IDS || '').split(',').map(x => x.trim()).filter(Boolean);
-  return id && admins.includes(id) ? { ok: true } : { error: 'not_admin', status: 403 };
+  return admins.includes(id) ? { ok: true } : { error: 'not_admin', status: 403 };
 }
 export default {
   async scheduled(event, env, ctx){
@@ -72,6 +76,7 @@ export default {
     const path = new URL(req.url).pathname;
     if (path === '/ops/report'){
       if (!env.GITHUB_TOKEN || !env.GITHUB_REPO || !env.ADMIN_BUNGIE_IDS) return json({ error: 'ops_not_set_up' }, 501, cors);
+      if (+(req.headers.get('Content-Length') || 0) > 8000) return json({ error: 'too_large' }, 413, cors);
       const raw = await req.text();
       if (raw.length > 8000) return json({ error: 'too_large' }, 413, cors);
       const ad = await adminOf(req, env); if (!ad.ok) return json({ error: ad.error }, ad.status, cors);
@@ -79,6 +84,10 @@ export default {
       const rep = cleanReport(body && body.report);
       if (!rep) return json({ error: 'bad_report' }, 400, cors);
       if (await busy(env, OPS_WF)) return json({ error: 'already_running' }, 409, cors);
+      // at most one report every 10 minutes (each run can post to Discord; the monitor dedupes alerts as well)
+      const lr = await gh(env, '/actions/workflows/' + OPS_WF + '/runs?per_page=1&event=workflow_dispatch');
+      const lastAt = lr.ok ? (((await lr.json()).workflow_runs || [])[0] || {}).created_at : '';
+      if (lastAt && Date.now() - Date.parse(lastAt) < 10 * 60e3) return json({ error: 'too_soon' }, 429, cors);
       const d = await dispatch(env, OPS_WF, { mode: 'report', notify: 'true', client_report: rep });
       return d.status === 204 ? json({ ok: true }, 202, cors) : json({ error: 'github_refused', status: d.status }, 502, cors);
     }

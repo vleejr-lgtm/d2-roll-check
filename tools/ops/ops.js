@@ -37,7 +37,8 @@ const T = {
   renotifyH: 24,                 // the same open incident is repeated at most once a day (unless it gets worse)
   issueAfterH: 12,               // an incident that needs a code change gets an issue after 12 h (or 3 runs)
   issueRuns: 3,
-  recoverCooldownH: 6            // one automatic recovery action per kind every 6 h
+  recoverCooldownH: 6,           // one automatic recovery action per kind every 6 h
+  recoverMax: 2                  // and at most 2 per kind in 24 h, then a person is asked (no loops)
 };
 const KEEP = { resolved: 50, recovery: 50, history: 120, notified: 200 };
 
@@ -158,12 +159,13 @@ function evaluate(p, prev, now){
   const m = C('manifest', 'Bungie manifest', 'data-source');
   const mv = st && st.manifest && st.manifest.version;
   if (!st) m.summary = 'No sync state yet';
-  else if (p.bungie && p.bungie.version && mv && p.bungie.version !== mv){
+  else if (!p.bungie || !p.bungie.version) Object.assign(m, { summary: 'Not checked this run (no answer from Bungie)', skipped: true });
+  else if (mv && p.bungie.version !== mv){
     const lag = hours(st.manifest.checked || st.lastAttempt || now, now);
     if (lag >= T.manifestLagH) set(m, 'stale', { summary: 'Bungie published manifest ' + sanitize(p.bungie.version, 60) + ', the data is still built from ' + sanitize(mv, 60), cause: 'The sync has not run since Bungie updated (missed schedule) or failed on the new manifest', certain: false,
       action: 'Run Roll intelligence sync from the Actions tab; check its log if it fails.', needsIssue: true, labels: ['upstream-change'] });
     else m.summary = 'New manifest ' + sanitize(p.bungie.version, 60) + ' detected; the next sync picks it up (automatically supported)';
-  } else m.summary = 'Data built from manifest ' + sanitize(mv || 'unknown', 60);
+  } else if (!m.skipped) m.summary = 'Data built from manifest ' + sanitize(mv || 'unknown', 60);
   m.data = { version: mv || '', bungie: (p.bungie && p.bungie.version) || '' };
   out.push(m);
 
@@ -196,7 +198,8 @@ function evaluate(p, prev, now){
   const pg = C('actions-pages', 'Site deploy (GitHub Actions)', 'automation');
   if (!g.pages) Object.assign(pg, { summary: 'Not checked this run', skipped: true });
   else {
-    const r = (g.pages.runs || [])[0];
+    const r = (g.pages.runs || [])[0], ok = (g.pages.runs || []).find(x => x.conclusion === 'success');
+    pg.data = { lastOkSha: (ok && ok.sha) || '', running: (g.pages.runs || []).some(x => x.status === 'queued' || x.status === 'in_progress'), head: p.headFull || '' };
     if (r && r.conclusion === 'failure') set(pg, 'degraded', { summary: 'The last site deploy failed (' + ago(r.created, now) + ')', cause: 'Missing or malformed secret, or a GitHub Pages hiccup', certain: false, action: 'Open the Deploy site run. A data deploy is retried by the next sync; a code deploy needs a rerun.', needsIssue: true, labels: ['automation'] });
     else pg.summary = r ? 'Last deploy ' + (r.conclusion || r.status) + ' ' + ago(r.created, now) : 'No deploy runs found';
   }
@@ -266,17 +269,19 @@ function evaluate(p, prev, now){
 
   // Roll Intelligence engine and sandbox changes waiting for a person
   const rv = C('sandbox', 'Sandbox changes', 'scoring-engine');
+  if (!p.intel || !p.intel.review) Object.assign(rv, { skipped: true });
   const open = (p.intel && p.intel.review && p.intel.review.open) || [];
   const tagged = open.filter(r => r.tagged);
   if (tagged.length) set(rv, 'maintenance', { origin: 'upstream', summary: tagged.length + ' mechanic' + (tagged.length === 1 ? '' : 's') + ' changed by Bungie need a person: ' + tagged.slice(0, 4).map(r => sanitize(r.n, 40)).join(', '), cause: 'Bungie changed perk or frame text that the engine has a mechanics tag for', certain: true,
     action: 'Check the new text, update the tag in rollengine.js and bump MECH_VERSION. Affected weapons are kept out of cleanup suggestions until then.', needsIssue: true, labels: ['upstream-change', 'scoring-engine', 'needs-review'], data: { open: open.length, tagged: tagged.length } });
+  else if (rv.skipped) rv.summary = 'Not checked this run (no review file)';
   else rv.summary = open.length ? open.length + ' untagged perk text change' + (open.length === 1 ? '' : 's') + ' noted (scores not affected)' : 'Nothing waiting';
   out.push(rv);
 
   // what the players' browsers saw (an admin's report: Bungie throttling, latency, perk changes, the Yeartide watch)
   const cl = C('client', 'Bungie answers in browsers', 'data-source');
   const r = p.client;
-  if (!r || !r.at || hours(r.at, now) > T.clientDays * 24) cl.summary = 'No recent report from a browser (Settings, Operations, Send to system health)';
+  if (!r || !r.at || hours(r.at, now) > T.clientDays * 24) Object.assign(cl, { summary: 'No recent report from a browser (Settings, Operations, Send to system health)', skipped: true });
   else {
     let calls = 0, thr = 0, err = 0; for (const x of Object.values(r.api)){ calls += x.n; thr += x.thr; err += x.err; }
     const sock = r.api['action:InsertSocketPlugFree'];
@@ -350,8 +355,10 @@ function lifecycle(result, ops, now){
     if (c.needsIssue && (x.count >= T.issueRuns || hours(x.firstSeen, now) >= T.issueAfterH))
       issues.push({ op: x.issue ? 'update' : 'open', incident: x, check: c });
   }
+  const healthy = new Set(result.checks.filter(c => !c.skipped && c.status === 'operational').map(c => fpOf(c)));
   for (const [id, x] of Object.entries(inc)){
-    if (bad.has(id)) continue;
+    // resolved only when this run performed the check and it passed: a missing or skipped check keeps the incident open
+    if (bad.has(id) || !healthy.has(id)) continue;
     // resolved: a recovery notice only when an alert went out, and the issue closes
     const done = Object.assign({}, x, { resolvedAt: now, status: 'operational', label: LABEL.operational });
     resolved.unshift(done); delete inc[id];
@@ -365,15 +372,32 @@ function lifecycle(result, ops, now){
 // Only safe actions: start a workflow that already exists (same code), or re-enable a paused schedule. Never code,
 // secrets, scoring rules or inventory. Each kind at most once per recoverCooldownH.
 function recoveryPlan(result, ops, now){
-  const last = (ops && ops.recoveryAt) || {}, plan = [];
-  const can = k => !last[k] || hours(last[k], now) >= T.recoverCooldownH;
+  // Safeguards: each kind at most once per recoverCooldownH and at most RECOVER_MAX times in 24 h (then it stops and
+  // the incident asks for a person), never while a run of that workflow is queued or running, and a deploy only of the
+  // commit already live in production (main's HEAD == the last successful Deploy site run), pinned by expected_sha so
+  // pages.yml refuses if main moved. A new, not yet deployed revision is never deployed by the monitor.
+  const last = (ops && ops.recoveryAt) || {}, hist = (ops && ops.recovery) || [], plan = [], held = [];
+  const tries = k => hist.filter(r => r.kind === k && hours(r.at, now) < 24).length;
+  const can = k => { if (tries(k) >= T.recoverMax){ held.push({ kind: k, why: 'automatic recovery tried ' + tries(k) + ' times in 24 h without success; stopped' }); return false; } return !last[k] || hours(last[k], now) >= T.recoverCooldownH; };
   const by = Object.fromEntries(result.checks.map(c => [c.id, c]));
-  const sy = by['actions-sync'];
-  if (sy && sy.status !== 'operational'){
+  const sy = by['actions-sync'], running = !!(sy && sy.data && sy.data.running);
+  if (sy && !sy.skipped && sy.status !== 'operational'){
     if (/^disabled/.test(sy.data.state || '') && can('enable-sync')) plan.push({ kind: 'enable-sync', what: 'Re-enabled the paused Roll intelligence sync schedule' });
-    if (!sy.data.running && can('dispatch-sync')) plan.push({ kind: 'dispatch-sync', what: 'Started a catch-up Roll intelligence sync run' });
-  } else if (by.manifest && by.manifest.status === 'stale' && !(sy && sy.data.running) && can('dispatch-sync')) plan.push({ kind: 'dispatch-sync', what: 'Started a sync for the new Bungie manifest' });
-  if (by.published && by.published.status === 'stale' && can('dispatch-pages')) plan.push({ kind: 'dispatch-pages', what: 'Started Deploy site so the site serves the latest snapshot (same code)' });
+    if (!running && can('dispatch-sync')) plan.push({ kind: 'dispatch-sync', what: 'Started a catch-up Roll intelligence sync run on main' });
+  } else if (by.manifest && by.manifest.status === 'stale' && !by.manifest.skipped && !running && can('dispatch-sync')) plan.push({ kind: 'dispatch-sync', what: 'Started a sync on main for the new Bungie manifest' });
+  const pub = by.published, pg = by['actions-pages'];
+  if (pub && pub.status === 'stale' && !pub.skipped){
+    const d = (pg && pg.data) || {};
+    if (!d.head || !d.lastOkSha) held.push({ kind: 'dispatch-pages', why: 'deploy history or main revision unknown: not redeployed automatically' });
+    else if (d.head !== d.lastOkSha) held.push({ kind: 'dispatch-pages', why: 'main (' + d.head.slice(0, 8) + ') is not the revision last deployed (' + d.lastOkSha.slice(0, 8) + '): only an approved, already deployed revision is redeployed automatically' });
+    else if (d.running) held.push({ kind: 'dispatch-pages', why: 'a deploy is already queued or running' });
+    else if (can('dispatch-pages')) plan.push({ kind: 'dispatch-pages', sha: d.head, what: 'Redeployed the live revision ' + d.head.slice(0, 8) + ' so the site serves the latest snapshot (same code)' });
+  }
+  for (const h of held){
+    const c = by[{ 'dispatch-pages': 'published', 'enable-sync': 'actions-sync', 'dispatch-sync': sy && sy.status !== 'operational' ? 'actions-sync' : 'manifest' }[h.kind]];
+    if (c && c.status !== 'operational'){ c.recovery.push('Not automatic: ' + h.why); if (/stopped|not the revision/.test(h.why)) c.needsIssue = true; }
+  }
+  plan.held = held;
   return plan;
 }
 

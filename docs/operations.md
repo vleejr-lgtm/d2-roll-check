@@ -92,14 +92,24 @@ or resolves an incident.
 | Engine suites fail before a sync | new data held (not published), alert | roll-intelligence-sync.yml "Engine checks" |
 | Weapon or pick counts halve | not published (server) and not used (browser) | sync.js, core.js `loadIntel` |
 | Overlapping syncs or monitor runs | queued by `concurrency` groups | both workflows |
-| Missed scheduled sync (9 h) or new manifest not picked up (12 h) | starts a catch-up sync (once per 6 h, never while one runs) | ops.js `recoveryPlan` |
+| Missed scheduled sync (9 h) or new manifest not picked up (12 h) | starts a catch-up sync on main (once per 6 h, never while one is queued or running, checked again right before) | ops.js `recoveryPlan`, run.js `wfBusy` |
 | GitHub paused a schedule | re-enables it (monitor for the sync, worker cron for both) | ops.js, worker |
-| Site serves an older snapshot than published | starts Deploy site (same code on main, new data) | ops.js `recoveryPlan` |
+| Site serves an older snapshot than published | redeploys **the revision already live** (main HEAD must equal the last successful Deploy site commit), pinned with `expected_sha` so pages.yml refuses if main moved; never while a deploy runs | ops.js `recoveryPlan`, run.js, pages.yml "Check the revision to deploy" |
 | Perk change answered after a rate limit, then contradicted by Bungie | the card is redrawn from the confirming read, verdict marked out of date | perkpanel.js `confirmAfterThrottle` |
 | Resolved problems | incident closed, issue closed, one recovery notice | ops.js `lifecycle` |
 
 Never automated: code changes, merges, deploys of new code, secret changes, scoring rule changes, authentication
 changes, inventory writes. When recovery fails, the last good data stays live and the alert says what was tried.
+
+**Deployment and loop safeguards** (final review, Nov 29):
+- Only `main` is ever deployed (pages.yml refuses any other ref). The monitor and the sync's post-publish step redeploy
+  only when main's HEAD is the commit of the last successful Deploy site run, and pass it as `expected_sha`; the commit
+  is read again just before the dispatch. A newer, not yet deployed revision of main is left to its own push deploy and
+  the incident says "Not automatic". A feature branch, a pull request or corrective code is never deployed.
+- Each recovery kind: once per 6 h and at most 2 times in 24 h; after that it stops ("automatic recovery ... stopped")
+  and the incident gets an issue. Failed attempts count too.
+- Writes to the GitHub API (dispatch, enable, issues) are sent once, never retried (a retried dispatch could start two
+  runs); reads retry at most 3 times with backoff. Both workflows have `concurrency` groups.
 
 ## 5. Alerting configuration
 
@@ -110,7 +120,10 @@ changes, inventory writes. When recovery fails, the last good data stays live an
   after 1.
 - **Dedupe and cooldown**: one incident per component; the same open incident is repeated at most once a day, at once
   if its severity rises. Alerts that fail to send are retried next run (never marked sent).
-- **Recovery notices**: one "Recovered" message per incident that had alerted. Blips that never alerted resolve quietly.
+- **Recovery notices**: one "Recovered" message per incident that had alerted, sent only when this run performed the
+  check and it passed. A check that was skipped, could not run, or is missing from a run never resolves an incident
+  (an aged out browser report, Bungie not answering, no review file, a daily check on a 6 hourly run).
+  Blips that never alerted resolve quietly.
 - **Batching**: one Discord message per run (up to 10 embeds, under Discord's 6000 character limit).
 - **Every alert has**: severity, component, timestamp, error summary, cause or "Probable cause (uncertain)", automated
   recovery attempts, current status, recommended action, links to the run, the runbook and the issue.
@@ -138,9 +151,9 @@ check then reports it as Degraded, nothing else changes.
 
 | Workflow | Triggers | Permissions | Notes |
 |---|---|---|---|
-| `roll-intelligence-sync.yml` | `17 */6 * * *`, Run workflow (force, rollback, unpin), PR dry run | contents, issues, actions: write | engine checks before publish (new) |
-| `ops-monitor.yml` (new) | `41 */6 * * *` health, `53 3 * * *` integrity, `30 17 * * 2` weekly, Run workflow (mode, notify, client_report), PR dry run | contents (ops-data), issues, actions: write | notify off for manual runs unless ticked |
-| `pages.yml` | push to main, Run workflow | pages, id-token | started by the sync after a publish and by the monitor when the site is behind |
+| `roll-intelligence-sync.yml` | `17 */6 * * *`, Run workflow (force, rollback, unpin), PR dry run | top level none; job `sync` contents, issues, actions: write (never on PRs); job `sync (dry run)` contents: read (PRs only) | engine checks before publish (new); redeploy only the live revision |
+| `ops-monitor.yml` (new) | `41 */6 * * *` health, `53 3 * * *` integrity, `30 17 * * 2` weekly, Run workflow (mode, notify, client_report), PR dry run | top level none; job `monitor` contents, issues, actions: write (never on PRs); job `monitor (dry run)` contents, actions, issues: read (PRs only) | notify off for manual runs unless ticked |
+| `pages.yml` | push to main, Run workflow (`expected_sha` optional) | contents read, pages, id-token | refuses any ref but main, and a commit other than `expected_sha` when given |
 | `tests.yml` | pull requests, Run workflow, `23 6 * * 1` (new) | contents: read | secret scan step (new) |
 | `discord-webhook-test.yml` | Run workflow | none | unchanged |
 | Dependabot (`.github/dependabot.yml`, new) | weekly | | GitHub Actions SHA updates as reviewable PRs, never merged automatically |
@@ -179,8 +192,20 @@ be reset by deleting the `ops-data` branch (the next run recreates it; open issu
 - `ops-data` and `intel-data` are public branches of a public repository: they hold component health, versions and
   counts, never secrets or player data. The dashboard is shown only with developer tools on; that is a display choice,
   the one privileged action is checked server side by the worker.
-- Workflow inputs reach scripts through environment variables, never interpolated into shell. Webhook URLs are
-  format-checked before use.
+- Workflow inputs and external data reach scripts through environment variables, never interpolated into shell;
+  `mode`, `rollback` and `expected_sha` are checked against strict patterns; the browser report is parsed as JSON and
+  rebuilt from a whitelist. Webhook URLs are format-checked before use and only ever sent to Discord.
+- Pull requests: separate jobs with read only tokens; the monitor's dry run gets no Discord secrets (only "is it set"
+  flags) and runs with `--dry-run --no-notify` (no Discord, no issues, no dispatch, no workflow settings, no ops-data
+  push); the sync's dry run pushes nothing. Fork PRs get no secrets at all (GitHub default; no `pull_request_target`).
+- Worker `/ops/report` and `/sync`: origin check, then a token shape check, then Bungie is asked who the token belongs
+  to. Missing, malformed, expired or revoked tokens (Bungie 401, or 200 with ErrorCode 99) answer 401; a valid account
+  not in `ADMIN_BUNGIE_IDS` answers 403; bodies over 8 kB 413 (checked from Content-Length before reading); a report
+  less than 10 minutes after the last one 429; a run already queued 409. The dashboard being visible is never the
+  authorization: it only reads public files and this browser's own numbers.
+- Bungie throttling: a throttled refusal is retried at most 3 times waiting at least `ThrottleSeconds` / `Retry-After`;
+  when Bungie asks for more than 10 s the error goes back to the player. A timed out write is never retried (unchanged).
+  The KI-03A-1 recheck is one read, after at least 2.5 s and what Bungie asked for (at most 10 s), never a write.
 - Untrusted data: wishlist text is reduced to plain text before publishing (`cleanText`) and the snapshot is refused if
   markup remains; the browser escapes everything it shows as well.
 - Secret scan on every PR and daily. GitHub's own secret scanning, push protection and Dependabot alerts are free for
@@ -194,9 +219,9 @@ be reset by deleting the `ops-data` branch (the next run recreates it; open issu
 
 ## 12. Automated testing
 
-`tests/ops_tests.js` (node, 82 checks: classification, sanitizing, lifecycle, dedupe, cooldown, recovery notices,
+`tests/ops_tests.js` (node, 95 checks: classification, sanitizing, lifecycle, dedupe, cooldown, recovery notices,
 recovery plan, Discord limits, clan noise rules, weekly summary, reports, prompt, issues, change classes, sync
-self-healing, the runner end to end with every service faked, secret scan), `tests/worker_tests.mjs` (+9 for
+self-healing, the runner end to end with every service faked, secret scan), `tests/worker_tests.mjs` (+16 for
 `/ops/report`), `tests/e2e_ops.py` (dashboard for admins only, telemetry without ids, perk monitoring and the KI-03A-1
 recheck, mobile). Results: docs/progress.md.
 
@@ -218,13 +243,39 @@ plan are unchanged. No paid AI: the Claude Code prompt is text for the admin to 
 
 ## 15. Deployment
 
-1. Merge the PR (approval needed). `ops-monitor.yml` starts on its schedule; or Actions, Operations monitor, Run
-   workflow, mode diagnostics, notify off, to see the first status.
-2. Optional: redeploy the worker (`wrangler deploy` in `worker/`) for `/ops/report` and the second keepalive.
-3. Optional: turn on secret scanning and Dependabot alerts (Settings, Code security).
+Nothing here is deployed until the owner merges. Sequence:
+
+1. **Merge PR #58** (squash, approval required). The push to main runs *Deploy site* (pages.yml): the site gets the
+   new core.js telemetry, perk monitoring and the Operations dashboard. No secret changes are needed.
+2. **Check the deploy**: the *Deploy site* run is green; open the site, Settings, turn on developer tools,
+   Administration, Operations: it says "No operations data yet" until step 3.
+3. **First diagnostics run**: Actions, Operations monitor, Run workflow, mode `diagnostics`, notify **off**. Expect
+   Operational everywhere (Bungie, sign-in page, sources, manifest, schedule, deploy, site, published data, dataset,
+   scripts, configuration). The run creates the `ops-data` branch; reload the dashboard.
+4. **Discord validation**: run *Discord webhook test* (both) to confirm the two webhooks; then Operations monitor,
+   mode `weekly`, notify **on**, once: `#d2-system-health` gets the weekly summary and `#d2-roll-check` gets
+   "This week in god rolls" only if there was news. Alerts themselves only appear when something is wrong.
+5. **Scheduled workflow verification** (next day): Actions shows Operations monitor runs at xx:41 every 6 h and one at
+   03:53; Roll intelligence sync runs (scheduled or catch-up) with success at least every 9 h; the dashboard's
+   "Checked" is under 6 h old.
+6. **Worker (optional, Cloudflare)**: only if the sign-in worker is in use. From `worker/`: `wrangler deploy`. No new
+   secret: it reuses `GITHUB_TOKEN` (fine-grained, this repo, Actions read and write) and `ADMIN_BUNGIE_IDS`. Gives
+   `/ops/report` (dashboard "Send to #d2-system-health"), the 401 / 413 / 429 checks and the keepalive for
+   ops-monitor.yml. Check: the dashboard button answers "Sent" for the admin, and a non admin account gets 403.
+7. **Optional repository settings** (owner): Settings, Code security: secret scanning, push protection, Dependabot
+   alerts (free for public repositories, currently off).
+
+Required existing secrets: `BUNGIE_API_KEY`, `BUNGIE_CLIENT_ID`, `DISCORD_HEALTH_WEBHOOK_URL`,
+`DISCORD_UPDATES_WEBHOOK_URL` (optional `BUNGIE_TOKEN_PROXY`). Required permissions: Actions enabled with
+"Read and write" allowed per workflow (each job declares its own); Pages source = GitHub Actions; issues enabled.
+
+Costs: GitHub Actions on a public repository are free (about 2 hours a month for the monitor, Playwright included);
+Cloudflare Workers free plan (two cron triggers a day, a handful of requests); Discord webhooks free. $0 a month.
 
 ## 16. Rollback
 
-- Monitor: disable *Operations monitor* in the Actions tab (nothing else depends on it), or revert the PR.
+- Monitor: disable *Operations monitor* in the Actions tab (nothing else depends on it), or revert the PR. Open
+  `automation` issues can be closed by hand; deleting the `ops-data` branch resets the monitor's memory.
+- Worker: `wrangler rollback` in `worker/` (or redeploy the previous `token-worker.js`).
 - Data: Roll intelligence sync, Run workflow, rollback `<version>` (see the runbook).
 - Code: revert PR on main; Pages redeploys.

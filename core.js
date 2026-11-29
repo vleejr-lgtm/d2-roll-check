@@ -35,8 +35,10 @@ async function bungie(path, body, plainBody, opts){
   catch (e){ const to = !!(ctl && ctl.signal.aborted); opsNote(cls, Date.now() - t0, to ? 'timeout' : 'network'); if (to) throw new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s'); throw e; }
   finally { clearTimeout(tm); }
   let j; try { j = await r.json(); } catch { opsNote(cls, Date.now() - t0, 'http'); throw new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); }
-  opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '') ? 'throttled' : 'error', j.ThrottleSeconds || 0);
-  if (j.ErrorCode !== 1) throw new Error(j.Message || j.ErrorStatus || 'Bungie API error');
+  // how long Bungie asked us to wait: ThrottleSeconds in the answer, or a Retry-After header (seconds) when sent
+  const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
+  opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '') ? 'throttled' : 'error', wait);
+  if (j.ErrorCode !== 1){ const e = new Error(j.Message || j.ErrorStatus || 'Bungie API error'); e.code = j.ErrorCode; e.wait = wait; throw e; }
   return j.Response;
 }
 /* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----
@@ -60,7 +62,7 @@ function opsClass(path){
   if (/Milestones/.test(p)) return 'read:milestones';
   return 'read:other';
 }
-let opsPend = null, opsTm = 0, opsThr = 0;
+let opsPend = null, opsTm = 0, opsThr = 0, opsWait = { at: 0, s: 0 };
 const opsBucket = () => ({ n: 0, err: 0, thr: 0, to: 0, rt: 0, ts: 0, ms: [] });
 function opsRead(){ try { const v = JSON.parse(localStorage.getItem(OPS_KEY) || 'null'); if (v && v.v === 1) return v; } catch {} return { v: 1, days: {}, perks: {} }; }
 function opsFlush(){
@@ -89,6 +91,7 @@ function opsNote(cls, ms, outcome, throttleSec){
   try {
     const d = opsPending(), x = d.api[cls] = d.api[cls] || opsBucket();
     x.n++; x.ms.push(Math.max(0, Math.round(ms)));
+    if (throttleSec > 0 || outcome === 'throttled') opsWait = { at: Date.now(), s: +throttleSec || 0 };
     if (outcome === 'throttled'){ x.thr++; opsThr++; }
     else if (outcome === 'timeout'){ x.to++; x.err++; }
     else if (outcome) x.err++;
@@ -98,6 +101,8 @@ function opsNote(cls, ms, outcome, throttleSec){
 function opsRetry(cls){ try { const d = opsPending(); (d.api[cls] = d.api[cls] || opsBucket()).rt++; } catch {} }
 // throttled answers this page has seen so far (perkpanel.js compares the count before and after a perk change)
 function opsThrottles(){ return opsThr; }
+// seconds Bungie last asked this page to wait, if that was within the last minute (perkpanel.js waits at least that long)
+function opsThrottleWait(){ return Date.now() - opsWait.at < 60e3 ? opsWait.s : 0; }
 // one perk change run (perkpanel.js): outcome counts and a short history (weapon hash and name are game data, no ids)
 function opsPerk(rep, o){
   try {
@@ -111,7 +116,9 @@ function opsPerk(rep, o){
     if (o.confirm === 'same') add('confirmed'); else if (o.confirm === 'differs') add('differs');
     const r = { at: new Date().toISOString(), h: +o.hash || 0, n: String(o.name || '').slice(0, 60), via: String(o.via || '').slice(0, 12), code: String(rep.code || '').slice(0, 20),
       ok: (rep.applied || []).length, bad: (rep.failed || []).length + (rep.unverified || []).length, thr: o.throttled || 0,
-      ver: (rep.applied || []).map(s => s.verified || '').join(',').slice(0, 40), confirm: o.confirm || '', watch: o.watch || '' };
+      ver: (rep.applied || []).map(s => s.verified || '').join(',').slice(0, 40), confirm: o.confirm || '', watch: o.watch || '',
+      // Bungie time vs the app's own processing (applyplan.js rep.t), so slow Bungie and slow app are told apart
+      bms: Math.round(((rep.t || {}).bungie) || 0), ams: Math.round(((rep.t || {}).app) || 0) };
     P.recent = [r, ...(P.recent || [])].slice(0, 20);
     opsFlush();
   } catch { /* telemetry only */ }
@@ -145,7 +152,9 @@ async function bungieAction(path, body, opts){
     catch (e){
       if (/timed out/.test(e.message)) throw e;
       if (/Could not download/.test(e.message)){ try { return await bungie(path, body, true, opts); } catch (e2){ e = e2; } }
-      if (n < 3 && /thrott|too many|too quickly|try again/i.test(e.message || '')){ opsRetry(opsClass(path)); await sleep(350 * (n + 1)); continue; }
+      // a throttled refusal (Bungie did not apply it) is retried at most 3 times, waiting at least what Bungie asked for;
+      // when Bungie asks for more than 10 s the error goes back to the player instead of a long silent wait
+      if (n < 3 && /thrott|too many|too quickly|try again/i.test(e.message || '') && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
       throw e;
     }
   }

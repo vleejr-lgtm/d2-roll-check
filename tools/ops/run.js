@@ -87,11 +87,12 @@ async function probeSite(F){
 }
 async function gh(F, env, p, init){
   if (!env.GITHUB_TOKEN) throw new Error('no GITHUB_TOKEN');
-  const { r } = await req(F, 'https://api.github.com/repos/' + env.GITHUB_REPOSITORY + p, Object.assign({}, init, { headers: Object.assign({ Authorization: 'Bearer ' + env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'd2rc-ops', 'X-GitHub-Api-Version': '2022-11-28' }, (init || {}).headers || {}) }), { tries: 3, timeout: 20000 });
+  const write = !!(init && init.method && init.method !== 'GET');
+  const { r } = await req(F, 'https://api.github.com/repos/' + env.GITHUB_REPOSITORY + p, Object.assign({}, init, { headers: Object.assign({ Authorization: 'Bearer ' + env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'd2rc-ops', 'X-GitHub-Api-Version': '2022-11-28' }, (init || {}).headers || {}) }), { tries: write ? 1 : 3, timeout: 20000 });
   return r;
 }
 const ghJson = async (F, env, p) => { const r = await gh(F, env, p); if (!r.ok) throw new Error('GitHub ' + p.split('?')[0] + ' answered ' + r.status); return r.json(); };
-const runsOf = j => (j.workflow_runs || []).map(r => ({ event: r.event, status: r.status, conclusion: r.conclusion, created: r.created_at, updated: r.updated_at, branch: r.head_branch }));
+const runsOf = j => (j.workflow_runs || []).map(r => ({ event: r.event, status: r.status, conclusion: r.conclusion, created: r.created_at, updated: r.updated_at, branch: r.head_branch, sha: /^[0-9a-f]{40}$/.test(r.head_sha || '') ? r.head_sha : '' }));
 async function probeGitHub(F, env){
   const out = {};
   try {
@@ -101,7 +102,7 @@ async function probeGitHub(F, env){
   } catch (e){ out.syncError = e.message; }
   try { out.pages = { runs: runsOf(await ghJson(F, env, '/actions/workflows/pages.yml/runs?per_page=3&branch=main')) }; } catch (e){ out.pagesError = e.message; }
   try { out.tests = { runs: runsOf(await ghJson(F, env, '/actions/workflows/tests.yml/runs?per_page=5&branch=main')).filter(r => r.event === 'schedule' || r.event === 'workflow_dispatch') }; } catch (e){ out.testsError = e.message; }
-  try { out.head = String(((await ghJson(F, env, '/commits/main')) || {}).sha || '').slice(0, 8); } catch { out.head = ''; }
+  try { const sha = String(((await ghJson(F, env, '/commits/main')) || {}).sha || ''); out.headFull = /^[0-9a-f]{40}$/.test(sha) ? sha : ''; out.head = out.headFull.slice(0, 8); } catch { out.head = ''; out.headFull = ''; }
   return out;
 }
 function readIntel(dir){
@@ -148,13 +149,27 @@ async function doRecovery(F, env, plan, dry, log){
     if (dry){ done.push(Object.assign({}, a, { ok: true, dry: true })); continue; }
     try {
       if (a.kind === 'enable-sync'){ const r = await gh(F, env, '/actions/workflows/roll-intelligence-sync.yml/enable', { method: 'PUT' }); ok = r.status === 204; note = 'HTTP ' + r.status; }
-      else if (a.kind === 'dispatch-sync'){ const r = await gh(F, env, '/actions/workflows/roll-intelligence-sync.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) }); ok = r.status === 204; note = 'HTTP ' + r.status; }
-      else if (a.kind === 'dispatch-pages'){ const r = await gh(F, env, '/actions/workflows/pages.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) }); ok = r.status === 204; note = 'HTTP ' + r.status; }
+      else if (a.kind === 'dispatch-sync'){
+        // checked again right before: never a second run while one is queued or running
+        if (await wfBusy(F, env, 'roll-intelligence-sync.yml')) note = 'a sync is already queued or running';
+        else { const r = await gh(F, env, '/actions/workflows/roll-intelligence-sync.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) }); ok = r.status === 204; note = 'HTTP ' + r.status; }
+      }
+      else if (a.kind === 'dispatch-pages'){
+        // the exact commit is verified again right before, and pinned: pages.yml refuses to build if main moved meanwhile
+        const now = String(((await ghJson(F, env, '/commits/main')) || {}).sha || '');
+        if (!/^[0-9a-f]{40}$/.test(a.sha || '') || now !== a.sha) note = 'main moved since the check (' + now.slice(0, 8) + '): not deployed';
+        else if (await wfBusy(F, env, 'pages.yml')) note = 'a deploy is already queued or running';
+        else { const r = await gh(F, env, '/actions/workflows/pages.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { expected_sha: a.sha } }) }); ok = r.status === 204; note = 'HTTP ' + r.status; }
+      }
     } catch (e){ note = e.message; }
     log('recovery ' + a.kind + ': ' + (ok ? 'done' : 'failed (' + note + ')'));
     done.push(Object.assign({}, a, { ok, note: O.sanitize(note, 80) }));
   }
   return done;
+}
+async function wfBusy(F, env, wf){
+  for (const st of ['queued', 'in_progress']){ const j = await ghJson(F, env, '/actions/workflows/' + wf + '/runs?per_page=1&status=' + st); if ((j.total_count || 0) > 0) return true; }
+  return false;
 }
 async function ensureLabels(F, env, labels){
   for (const l of labels){ try { await gh(F, env, '/labels', { method: 'POST', body: JSON.stringify({ name: l, color: O.ISSUE_LABELS[l] || 'BFD4F2', description: 'Operations monitor' }) }); } catch { /* exists or not allowed */ } }
@@ -218,9 +233,11 @@ async function run(opts){
   const all = true;   // every mode runs the cheap probes, so a report run never resolves an incident it did not check
   if (all){
     [p.bungie, p.auth, p.worker, p.site] = await Promise.all([probeBungie(F, env.BUNGIE_API_KEY), probeAuth(F), probeWorker(F, env.BUNGIE_TOKEN_PROXY), probeSite(F)]);
-    if (env.GITHUB_TOKEN){ const g = await probeGitHub(F, env); p.gh = g; p.head = g.head; }
+    if (env.GITHUB_TOKEN){ const g = await probeGitHub(F, env); p.gh = g; p.head = g.head; p.headFull = g.headFull; }
   }
-  p.config = { BUNGIE_API_KEY: !!env.BUNGIE_API_KEY, BUNGIE_CLIENT_ID: !!env.BUNGIE_CLIENT_ID, DISCORD_HEALTH: !!env.DISCORD_HEALTH_WEBHOOK_URL, DISCORD_UPDATES: !!env.DISCORD_UPDATES_WEBHOOK_URL, TOKEN_PROXY: !!env.BUNGIE_TOKEN_PROXY };
+  // presence only; the pull request dry run gets "is it set" flags instead of the secrets themselves
+  const set = k => !!env[k] || env[k.replace(/_WEBHOOK_URL$|$/, '_SET')] === 'true';
+  p.config = { BUNGIE_API_KEY: !!env.BUNGIE_API_KEY, BUNGIE_CLIENT_ID: set('BUNGIE_CLIENT_ID'), DISCORD_HEALTH: set('DISCORD_HEALTH_WEBHOOK_URL'), DISCORD_UPDATES: set('DISCORD_UPDATES_WEBHOOK_URL'), TOKEN_PROXY: !!env.BUNGIE_TOKEN_PROXY };
   if (mode === 'integrity' || mode === 'weekly' || mode === 'diagnostics'){
     if (intel) p.dataset = checkDataset(o.intel, intel);
     p.tests = o.suites ? o.suites() : runSuites();
@@ -304,4 +321,4 @@ if (require.main === module){
     })
     .catch(e => { console.error('ops run failed: ' + O.sanitize(e && e.stack || e, 2000)); process.exit(1); });
 }
-module.exports = { run, probeBungie, probeSite, probeWorker, checkDataset, nextSlot, discord, HOOK_RE };
+module.exports = { run, probeBungie, probeSite, probeWorker, checkDataset, nextSlot, discord, gh, HOOK_RE };

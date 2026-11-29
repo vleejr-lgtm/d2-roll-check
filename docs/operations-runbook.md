@@ -98,5 +98,14 @@ rollengine.js `MECH` if needed and bump `MECH_VERSION` in a PR; the next sync cl
 ## Weekly summary
 Tuesday after reset. Read "Needs you"; if it says Nothing, you're done.
 
+## "Not automatic" in an alert
+The monitor refused a recovery on purpose:
+- *main is not the revision last deployed*: main has a newer commit that has not been deployed (its push deploy failed
+  or is pending). Open *Deploy site*; rerun the failed run for main, or push a fix through a PR. The monitor never
+  deploys an undeployed revision.
+- *automatic recovery tried 2 times in 24 h without success; stopped*: the catch-up sync or redeploy keeps failing.
+  Open the latest run of that workflow and fix the cause; the monitor tries again after 24 h.
+- *a deploy / sync is already queued or running*: nothing to do; the next check looks again.
+
 ## Resetting the monitor
 Delete the `ops-data` branch. The next run starts fresh; open issues are matched again by their marker.

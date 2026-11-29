@@ -836,7 +836,7 @@ async function renderOpsDash(){
     sd.disabled = true; sd.textContent = 'Sending…';
     try {
       const r = await fetch(tokenProxy() + '/ops/report', { method: 'POST', headers: { 'Authorization': 'Bearer ' + auth.get().token, 'Content-Type': 'application/json' }, body: JSON.stringify({ report: opsReport() }) });
-      const msg = { 202: 'Sent. The operations monitor checks it in a minute and alerts #d2-system-health only if something needs attention.', 403: 'Your Bungie account is not on the admin list (ADMIN_BUNGIE_IDS).', 409: 'A monitor run is already in progress. Try again in a few minutes.', 501: 'The worker has no GitHub token set up (worker/README.md).', 401: 'Sign in first.', 400: 'The report was not in the expected format.' }[r.status];
+      const msg = { 202: 'Sent. The operations monitor checks it in a minute and alerts #d2-system-health only if something needs attention.', 403: 'Your Bungie account is not on the admin list (ADMIN_BUNGIE_IDS).', 409: 'A monitor run is already in progress. Try again in a few minutes.', 501: 'The worker has no GitHub token set up (worker/README.md).', 401: 'Your Bungie sign-in is missing or expired. Sign in again.', 400: 'The report was not in the expected format.', 413: 'The report is too large.', 429: 'A report was sent less than 10 minutes ago. Try again later.' }[r.status];
       setStatus(msg || ('Sending failed: HTTP ' + r.status), r.status !== 202);
     } catch (e){ setStatus('Could not reach the sign-in worker: ' + e.message, true); }
     sd.disabled = false; sd.textContent = 'Send to #d2-system-health';

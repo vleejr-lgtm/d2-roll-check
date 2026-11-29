@@ -240,7 +240,10 @@
   }
   async function confirmAfterThrottle(host, rep, m){
     const it = host.item, s = st(it.id);
-    await new Promise(r => setTimeout(r, m.wait != null ? m.wait : CONFIRM_MS));
+    // one read only, after at least 2.5 s and at least what Bungie asked for (ThrottleSeconds / Retry-After), at most 10 s;
+    // never a write: a change that did not show up is reported, never sent again
+    const asked = (typeof opsThrottleWait === 'function' ? opsThrottleWait() : 0) * 1000;
+    await new Promise(r => setTimeout(r, m.wait != null ? m.wait : Math.min(10000, Math.max(CONFIRM_MS, asked))));
     // another change on this copy started meanwhile: its own read back is the truth, nothing to compare
     if (seqs.get(String(it.id)) !== m.seq || A().busy(it.id)) return 'skipped';
     let fresh;

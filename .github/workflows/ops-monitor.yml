@@ -39,22 +39,69 @@ on:
       - 'tools/ops/**'
       - '.github/workflows/ops-monitor.yml'
 
-permissions:
-  contents: write   # push the ops-data branch
-  issues: write     # machine generated maintenance issues
-  actions: write    # start a catch-up sync or deploy, re-enable a paused schedule
+# nothing by default: the production job asks for what it writes, the pull request dry run only reads
+permissions: {}
 
 concurrency:
   group: ops-monitor
   cancel-in-progress: false
 
 jobs:
-  monitor:
+  # pull requests: a strictly read only dry run. Read only token, no Discord webhook secrets (only whether they are
+  # set), --dry-run --no-notify: no Discord, no issues, no dispatch, no workflow settings, no ops-data push.
+  dry-run:
+    name: monitor (dry run)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+      - name: Read the published data and the last operations state
+        run: |
+          set -euo pipefail
+          mkdir -p intel-data ops-data
+          if git ls-remote --exit-code --heads origin intel-data >/dev/null 2>&1; then git fetch -q --depth 1 origin intel-data && git archive FETCH_HEAD intel | tar -x -C intel-data; fi
+          if git ls-remote --exit-code --heads origin ops-data >/dev/null 2>&1; then git fetch -q --depth 1 origin ops-data && git archive FETCH_HEAD ops | tar -x -C ops-data; fi
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Live site script smoke check (read only, Bungie mocked)
+        continue-on-error: true
+        run: |
+          pip install -q playwright==1.63.0
+          python -m playwright install --with-deps chromium >/dev/null
+          python tools/ops/smoke.py smoke.json
+      - name: Monitor (dry run)
+        env:
+          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+          BUNGIE_CLIENT_ID_SET: ${{ secrets.BUNGIE_CLIENT_ID != '' }}
+          DISCORD_HEALTH_SET: ${{ secrets.DISCORD_HEALTH_WEBHOOK_URL != '' }}
+          DISCORD_UPDATES_SET: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL != '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          args=(--data ops-data --intel intel-data --mode integrity --dry-run --no-notify)
+          [[ -f smoke.json ]] && args+=(--smoke smoke.json)
+          node tools/ops/run.js "${args[@]}"
+
+  monitor:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # push the ops-data branch
+      issues: write     # machine generated maintenance issues
+      actions: write    # start a catch-up sync or redeploy the live revision, re-enable a paused schedule
     env:
       GH_TOKEN: ${{ github.token }}
-      DRY: ${{ github.event_name == 'pull_request' }}
+      DRY: 'false'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -77,11 +124,9 @@ jobs:
             '') mode="${INPUT:-diagnostics}" ;;
             *) mode=health ;;
           esac
-          [[ "$EVENT" == "pull_request" ]] && mode=integrity
           [[ "$mode" =~ ^(health|integrity|weekly|diagnostics|report)$ ]] || { echo "unknown mode"; exit 1; }
           notify=true
           [[ "$EVENT" == "workflow_dispatch" && "$NOTIFY_IN" != "true" ]] && notify=false
-          [[ "$EVENT" == "pull_request" ]] && notify=false
           echo "mode=$mode" >> "$GITHUB_OUTPUT"; echo "notify=$notify" >> "$GITHUB_OUTPUT"
           echo "Mode: $mode, notify: $notify"
 

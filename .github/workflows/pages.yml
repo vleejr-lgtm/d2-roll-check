@@ -9,6 +9,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Deploy only if main is exactly this commit (the operations monitor sets it; leave empty by hand)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -26,6 +31,19 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url }}
     steps:
+      # main only, and when a revision is named (automatic recovery), exactly that revision: never a branch or newer code
+      - name: Check the revision to deploy
+        env:
+          EXPECTED: ${{ inputs.expected_sha }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" == "refs/heads/main" ]] || { echo "::error::Deploy site only deploys main (got $REF)"; exit 1; }
+          if [[ -n "${EXPECTED:-}" ]]; then
+            [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::expected_sha must be a full commit hash"; exit 1; }
+            [[ "$GITHUB_SHA" == "$EXPECTED" ]] || { echo "::error::main is at $GITHUB_SHA, not the expected $EXPECTED: nothing deployed"; exit 1; }
+          fi
+
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Build site folder with config.js

@@ -5,15 +5,17 @@ const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fai
 const env = { ALLOWED_ORIGIN: 'https://site.example', BUNGIE_API_KEY: 'k', GITHUB_TOKEN: 'ghp_x', GITHUB_REPO: 'me/repo', ADMIN_BUNGIE_IDS: '111, 222' };
 let calls = [], running = 0, wfState = 'active', lastOk = new Date(Date.now() - 2 * 3600e3).toISOString();
 const J = (o, s) => new Response(JSON.stringify(o), { status: s || 200, headers: { 'Content-Type': 'application/json' } });
-let lastBody = '';
+let lastBody = '', lastDispatch = '';
 globalThis.fetch = async (url, init) => {
   calls.push([url, (init && init.method) || 'GET', init && init.headers]);
   if (init && init.body) lastBody = init.body;
   if (url.includes('GetMembershipsForCurrentUser')){
     const a = (init.headers || {}).Authorization || ''; const id = { 'Bearer ADMIN': '222', 'Bearer USER': '999' }[a];
-    return id ? J({ Response: { bungieNetUser: { membershipId: id } } }) : J({ ErrorCode: 99 }, 401);
+    if (a === 'Bearer EXPIRED') return J({ ErrorCode: 99, ErrorStatus: 'WebAuthRequired', Response: {} });   // Bungie: 200 with an error code
+    return id ? J({ ErrorCode: 1, Response: { bungieNetUser: { membershipId: id } } }) : J({ ErrorCode: 99 }, 401);
   }
   if (url.includes('/runs?') && url.includes('status=success')) return J({ workflow_runs: [{ updated_at: lastOk }] });
+  if (url.includes('/runs?') && url.includes('event=workflow_dispatch')) return J({ workflow_runs: lastDispatch ? [{ created_at: lastDispatch }] : [] });
   if (url.includes('/runs?')) return J({ total_count: running });
   if (url.endsWith('/dispatches')) return new Response(null, { status: 204 });
   if (url.endsWith('/enable')) { wfState = 'active'; return new Response(null, { status: 204 }); }
@@ -63,6 +65,22 @@ const sent = d ? JSON.parse(lastBody) : {};
 const inner = sent.inputs ? JSON.parse(sent.inputs.client_report) : {};
 ok(sent.inputs && sent.inputs.mode === 'report' && inner.api['action:InsertSocketPlugFree'].n === 4 && !JSON.stringify(inner).includes('4611686018467000000') && !('token' in inner.perks) && inner.watch.length === 1, 'only whitelisted numbers are forwarded (no ids, unknown fields dropped)', inner);
 ok(calls.filter(c => c[0].includes('api.github.com')).every(c => (c[2] || {}).Authorization === 'Bearer ghp_x'), 'GitHub token only sent to GitHub');
+
+console.log('worker sign-in checks and limits');
+calls = [];
+ok((await rep('Bearer EXPIRED', good)).status === 401 && dispatched() === 0, 'expired or revoked sign-in (Bungie ErrorCode 99): 401, nothing started');
+calls = [];
+ok((await rep('Bearer bad token<script>', good)).status === 401 && !calls.some(c => c[0].includes('bungie.net')), 'malformed token: 401 before any Bungie call');
+const big = await worker.fetch(new Request('https://w.example/ops/report', { method: 'POST', headers: { Origin: env.ALLOWED_ORIGIN, Authorization: 'Bearer ADMIN', 'Content-Length': '90000' }, body: '{}' }), env);
+ok(big.status === 413 && dispatched() === 0, 'announced oversized body: 413 before reading it');
+lastDispatch = new Date(Date.now() - 3 * 60e3).toISOString();
+ok((await rep('Bearer ADMIN', good)).status === 429 && dispatched() === 0, 'a second report within 10 minutes: 429, nothing started');
+lastDispatch = new Date(Date.now() - 11 * 60e3).toISOString(); calls = [];
+ok((await rep('Bearer ADMIN', good)).status === 202 && dispatched() === 1, 'after 10 minutes: accepted');
+calls = [];
+ok((await post('Bearer EXPIRED')).status === 401 && dispatched() === 0, '/sync: expired sign-in refused too');
+const src = (await import('fs')).readFileSync(new URL('../worker/token-worker.js', import.meta.url), 'utf8');
+ok(!/discord(app)?\.com/i.test(src) && !/DISCORD/.test(src), 'the worker never holds or calls a Discord webhook');
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
