@@ -1,0 +1,58 @@
+# Sends one test message to each Discord webhook so you can check both channels.
+# Run it from Actions → Discord webhook test → Run workflow. Manual only.
+# The webhook URLs come from repo secrets and are never printed: GitHub masks secrets in logs, and this job never echoes
+# them, writes them to a file or passes them on the command line (curl reads the URL from stdin config).
+# Messages leave out "username" and "avatar_url", so Discord uses the name and avatar set on each webhook.
+name: Discord webhook test
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which webhook to test
+        type: choice
+        options: [both, health, updates]
+        default: both
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send test messages
+        env:
+          HEALTH_URL: ${{ secrets.DISCORD_HEALTH_WEBHOOK_URL }}
+          UPDATES_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
+          TARGET: ${{ inputs.target }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          fail=0
+          send() {   # $1 = label, $2 = env var name holding the URL, $3 = JSON body
+            local label="$1" url="${!2:-}" body="$3"
+            if [[ -z "$url" ]]; then echo "::error::$label: secret $2 is not set"; fail=1; return; fi
+            if [[ ! "$url" =~ ^https://(discord\.com|discordapp\.com|canary\.discord\.com)/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$ ]]; then
+              echo "::error::$label: secret $2 doesn't look like a Discord webhook URL (value not shown)"; fail=1; return; fi
+            local code
+            code=$(printf 'url = "%s?wait=true"\n' "$url" | curl -sS -o /tmp/resp.json -w '%{http_code}' -K - -H 'Content-Type: application/json' -d "$body" 2>/tmp/err)
+            sed -E 's#https://[^ ]+#[url hidden]#g' /tmp/err; rm -f /tmp/err
+            if [[ "$code" == "200" || "$code" == "204" ]]; then echo "$label: delivered (HTTP $code)"
+            else echo "::error::$label: Discord answered HTTP $code"; head -c 300 /tmp/resp.json 2>/dev/null | sed -E 's#https://[^" ]+#[url hidden]#g'; echo; fail=1; fi
+            rm -f /tmp/resp.json
+          }
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          health=$(jq -n --arg run "$RUN_URL" --arg now "$now" '{content: null, allowed_mentions: {parse: []}, embeds: [{
+            title: "Test alert: webhook check", color: 5793266,
+            description: "This is a test from D2 Roll Check. No action needed.",
+            fields: [{name: "Severity", value: "Info", inline: true}, {name: "Component", value: "Discord webhook test", inline: true},
+                     {name: "Status", value: "Operational", inline: true}, {name: "Run", value: $run}],
+            timestamp: $now, footer: {text: "D2 Roll Check · #d2-system-health"}}]}')
+          updates=$(jq -n --arg now "$now" '{content: null, allowed_mentions: {parse: []}, embeds: [{
+            title: "Test post: Roll Intelligence updates", color: 14858059,
+            description: "This channel will get new weapons, god roll changes and the weekly summary. This message is only a test.",
+            timestamp: $now, footer: {text: "D2 Roll Check · #d2-roll-check"}}]}')
+          [[ "$TARGET" == "both" || "$TARGET" == "health" ]] && send "Health (#d2-system-health)" HEALTH_URL "$health"
+          [[ "$TARGET" == "both" || "$TARGET" == "updates" ]] && send "Updates (#d2-roll-check)" UPDATES_URL "$updates"
+          exit $fail
