@@ -163,6 +163,12 @@ const q = (s, st) => A.apply(arecs, st || {}, s).map(r => r.id).sort().join(',')
 ok(q('trash hunter') === q('', { verdict: new Set(['trash']), cls: new Set(['1']) }) && q('trash hunter') === 'T1,T2,T3,T4', 'search "trash hunter" = Trash + Hunter chips', q('trash hunter'));
 ok(q('cleanup') === 'T1' && q('out of date') === 'K1,T3' && q('loadout') === 'T2' && q('powerhouse t5') === 'K1,T1,T2,T4', 'keywords: cleanup, out of date, loadout, archetype + tier', [q('cleanup'), q('out of date'), q('loadout'), q('powerhouse t5')]);
 ok(ctx.savedLabel('T1').label === 'Trash' && ctx.savedLabel('T2').label === 'Trash · protected', 'savedLabel (Activity, Postmaster) uses the same armor words');
+// a switch in the same tab, inside the 3 s cache window and with no cache reset: the next read checks the owner again
+ok(live('T1').rated && V.fromSaved('R5', { hash: 100, tier: 5 }).rated && ctx.savedLabel('T1'), 'before the switch: both maps read (caches warm)');
+store.acctOwner = 'B9:77';
+ok(!live('T1').rated && !V.fromSaved('R5', { hash: 100, tier: 5 }).rated && ctx.savedLabel('T1') === null && ctx.savedSplit('R5') === null, 'right after a same tab switch: no cached result of the previous account is served');
+store.acctOwner = 'B1:42';
+ok(live('T1').rated, 'switching back reads the own map again');
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -546,10 +546,12 @@
   }
   let scache = null, scacheAt = 0;
   function saved(id){
-    if (!scache || Date.now() - scacheAt > 3000){ try { scache = window.verdictMap ? window.verdictMap(localStorage.getItem('verdicts:weapons')) : (JSON.parse(localStorage.getItem('verdicts:weapons') || 'null') || { m: {} }); } catch { scache = { m: {} }; } scacheAt = Date.now(); }
+    const own = window.verdictOwner ? window.verdictOwner() : '';
+    if (!scache || Date.now() - scacheAt > 3000 || scache._own !== own){ try { scache = window.verdictMap ? window.verdictMap(localStorage.getItem('verdicts:weapons')) : (JSON.parse(localStorage.getItem('verdicts:weapons') || 'null') || { m: {} }); } catch { scache = { m: {} }; } scache._own = own; scacheAt = Date.now(); }
     const x = scache.m && scache.m[id]; return x && x[5] ? x[5] : null;
   }
   window.addEventListener('storage', e => { if (e.key === 'verdicts:weapons' || e.key === 'acctOwner') scache = null; if (e.key === 'rollPrefs') cache.clear(); });
+  window.addEventListener('d2rc:account', () => { scache = null; });   // another account in this tab
   const savedAt = () => { saved(''); return (scache && scache.at) || 0; };
   const forgetSaved = () => { scache = null; };   // after writing verdicts:weapons in this page
   // a change made in the app (perks or mods switched) makes the saved verdict for that copy out of date until the

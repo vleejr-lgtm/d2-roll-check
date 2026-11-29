@@ -22,14 +22,16 @@
   /* ---------- the saved Armor Triage map ---------- */
   let cache = null, cacheAt = 0;
   function map(){
-    if (!cache || Date.now() - cacheAt > 3000){
+    const own = window.verdictOwner ? window.verdictOwner() : '';
+    if (!cache || Date.now() - cacheAt > 3000 || cache._own !== own){
       let raw = null; try { raw = localStorage.getItem('verdicts:armor'); } catch {}
       cache = window.verdictMap ? window.verdictMap(raw) : (() => { try { return JSON.parse(raw || 'null') || { m: {} }; } catch { return { m: {} }; } })();
-      cacheAt = Date.now();
+      cache._own = own; cacheAt = Date.now();
     }
     return cache;
   }
   if (typeof window.addEventListener === 'function') window.addEventListener('storage', e => { if (e.key === 'verdicts:armor' || e.key === 'acctOwner') cache = null; });
+  if (typeof window.addEventListener === 'function') window.addEventListener('d2rc:account', () => { cache = null; });
   const forget = () => { cache = null; };
   const saved = id => { const x = map().m[id]; return x || null; };
   const savedAt = () => map().at || 0;
