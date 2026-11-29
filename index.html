@@ -269,6 +269,8 @@
     <div id="presetList" class="presets"></div>
     <label for="rollEngine">Roll scoring engine</label>
     <select id="rollEngine"><option value="v2">v2: curator consensus, activities, mechanics, confidence (default)</option><option value="legacy">Legacy: wishlist match only</option></select>
+    <label for="evActivity">Activity to show first</label>
+    <select id="evActivity" title="Which activity's roll each weapon shows first. Saved for this Destiny account. It never changes a score or verdict."><option value="">Each weapon's best activity (default)</option></select>
     <details class="drawer v2src"><summary>Data sources <span class="dim-lbl">what the v2 engine uses, and what it doesn't</span></summary><div class="drawer-body" id="v2Sources"></div></details>
     <details class="drawer intelbox" id="intelBox"><summary>Sync status <span class="dim-lbl">automatic god roll data: sync health, sources, what changed</span></summary><div class="drawer-body" id="intelDash"><p class="dim-lbl">Open to load.</p></div></details>
     <label for="wlCustom">Extra wishlist URLs, one per line (DIM format, optional)</label>
@@ -619,6 +621,12 @@ $('apiKey').value = ls.get('apiKey') || '';
 $('bungieName').value = ls.get('bungieName') || '';
 // roll engine switch (localStorage rollEngine: 'v2' default, 'legacy' = the old wishlist matcher on every page)
 $('rollEngine').value = ls.get('rollEngine') === 'legacy' ? 'legacy' : 'v2';
+// preferred activity (rollPrefs.activities, per account): only what is shown first
+if (window.WeaponEval && window.RollEngine){
+  $('evActivity').insertAdjacentHTML('beforeend', Object.entries(RollEngine.PROFILES).map(([id, p]) => '<option value="' + id + '">' + esc(p.label) + '</option>').join(''));
+  $('evActivity').value = (WeaponEval.prefs().activities || [])[0] || '';
+  $('evActivity').onchange = () => { WeaponEval.setPref('activities', null, $('evActivity').value ? [$('evActivity').value] : []); if (state.items.length) rerate(); };
+}
 $('rollEngine').onchange = () => { ls.set('rollEngine', $('rollEngine').value); if (state.items.length) rerate(); if (D.data && !$('detail').classList.contains('hidden')) renderDetail(); toast('Roll engine: ' + ($('rollEngine').value === 'v2' ? 'v2' : 'legacy')); };
 /* ---- roll intelligence: data published by .github/workflows/roll-intelligence-sync.yml (tools/intel/sync.js) ----
    Status files come from the intel-data branch on GitHub first (fresh every six hours), then this site's own copy.
@@ -952,7 +960,8 @@ async function scan(opts = {}){
     }
     setStatus('Loading inventory...');
     state.acct = { membershipType: acct.membershipType, membershipId: acct.membershipId };
-    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,300,304,305,310');
+    // 206 = saved loadouts, so a weapon used in one is protected (unknown when Bungie doesn't send it)
+    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,206,300,304,305,310');
     state.bungieTime = p.responseMintedTimestamp ? new Date(p.responseMintedTimestamp).getTime() : 0;
     await defsP; await wlP;
     if (t && !ticketLive(t)) throw staleAccount();   // signed out or another account while this was loading: drop it
@@ -1000,6 +1009,7 @@ function buildItems(p){
   const chars = (p.characters && p.characters.data) || {};
   const instances = (p.itemComponents.instances && p.itemComponents.instances.data) || {};
   const statsC = (p.itemComponents.stats && p.itemComponents.stats.data) || {};   // component 304: this copy's stats as configured
+  const lo = window.WeaponEval ? WeaponEval.loadoutIds(p) : { known: false, ids: new Set() };   // component 206
   const where = cid => cid ? CLASS[(chars[cid] || {}).classType] || 'Character' : 'Vault';
   // characters for the "pull to" picker, most recently played first
   state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
@@ -1038,7 +1048,7 @@ function buildItems(p){
       const pm = it.bucketHash === PM_BUCKET;
       const st0 = ((statsC[it.itemInstanceId] || {}).stats) || {}, stats = {};
       for (const k in st0) stats[k] = st0[k].value;
-      out.push({ stats: Object.keys(stats).length ? stats : null, hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
+      out.push({ loadout: lo.known ? lo.ids.has(String(it.itemInstanceId)) : null, stats: Object.keys(stats).length ? stats : null, hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
         charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), crafted: !!(it.state & 8), plugAt, cur, owned });
     }
   };
@@ -1074,7 +1084,7 @@ function v2ctx(){
 function v2item(it, extra){
   const tags = (tagStore()[it.id] || []); const t = Array.isArray(tags) ? tags.join(' ') : tags;
   return Object.assign({ id: it.id, hash: it.hash, name: it.name, have: it.have, sel: it.sel, type: it.type, tier: it.tier, gearTier: it.gearTier, locked: it.locked, crafted: it.crafted,
-    equipped: it.equipped, stats: it.stats || null, plugAt: it.plugAt || null,
+    equipped: it.equipped, stats: it.stats || null, plugAt: it.plugAt || null, loadout: it.loadout,
     adept: /\((adept|timelost|harrowed)\)/i.test(it.name || ''), mine: !!(it.r && it.r.isMine), tags: t, copies: it.copies }, extra || {});
 }
 const isProtected = i => !!(i.locked || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
@@ -1630,11 +1640,20 @@ function renderDetail(){
           '<button class="ghost needauth" id="dLock">' + (item.locked ? '🔒 Unlock' : '🔓 Lock') + '</button>' +
           (item.equipped ? '<button class="ghost needauth" id="dUneq">Unequip (swap in another weapon)</button>' : (item.charId !== selChar() ? '<button class="ghost needauth" id="dPull">Pull to character</button>' : '')) : '') +
         (item ? '<div class="dim-lbl">DIM tag</div>' + tagBoxes(item.id, tagFor(item)) : '') +
+        // your own protection for this copy (rollPrefs, kept per Destiny account). Never changes the roll's score.
+        (item && window.WeaponEval ? (pf => '<div class="dim-lbl">Your protection</div><div class="evprefs">' +
+          '<label title="Protected copies are never cleanup candidates. The verdict stays the same."><input type="checkbox" data-evpref="protect"' + (pf.protect[item.id] ? ' checked' : '') + '> Protect this copy</label>' +
+          '<label title="Favorites are protected. The verdict stays the same."><input type="checkbox" data-evpref="fav"' + (pf.fav[item.id] ? ' checked' : '') + '> Favorite</label></div>')(WeaponEval.prefs()) : '') +
         (item ? '<div class="dim-lbl">My notes</div><textarea id="dNote" rows="4" maxlength="1000" placeholder="Anything about this copy, e.g. keep for raid DPS, swap to Rolling Storm">' + esc(noteFor(item.id)) + '</textarea>' +
           '<button class="tagapply" id="dNoteSave" disabled>Save note</button>' : '') +
         '<div class="dimhelp">Applying perks only works while your character is in orbit, a social space, or offline. Mod and masterwork picks preview stats only. Lock, Pull and Apply need Sign in with Bungie.</div>' +
       '</div></div>' +
     '<div id="dtip" class="dtip hidden"></div>';
+  $('dbody').querySelectorAll('[data-evpref]').forEach(cb => cb.onchange = () => {
+    WeaponEval.setPref(cb.dataset.evpref, item.id, cb.checked ? 1 : null);
+    rerate(); renderDetail();
+    toast(cb.checked ? (cb.dataset.evpref === 'fav' ? 'Marked as a favorite: protected' : 'Protected: never a cleanup candidate') : 'Protection removed');
+  });
   const tip = $('dtip');
   const showTip = (b, h) => {
     const p = plugs[h]; if (!p) return;

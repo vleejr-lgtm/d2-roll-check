@@ -959,3 +959,4 @@ button.ghost,a.ghost,a.navbtn{height:32px; padding:0 12px; font-size:13px; borde
 .ev-roll .pk{padding:2px 8px; border-radius:999px; border:1px solid var(--line2); background:var(--panel3); font-size:var(--fs-xs)}
 .ev-roll .pk.own{border-color:rgba(63,179,127,.6)} .ev-roll .pk.miss{border-style:dashed; color:var(--dim)}
 .ev-f{display:flex; flex-direction:column; gap:3px; font-size:var(--fs-xs); color:var(--dim); border-top:1px solid var(--line); padding-top:8px}
+.evprefs{display:flex; flex-wrap:wrap; gap:6px 14px; margin-bottom:6px} .evprefs label{display:inline-flex; align-items:center; gap:6px; white-space:nowrap}

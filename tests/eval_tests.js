@@ -73,14 +73,38 @@ ok(none.verdict === 'notrated' && none.recType === 'insufficient', 'no curator d
 const thin = W.evaluate(it({ hash: 904, name: 'Thin Scout', type: 'Scout Rifle', ...roll('Corkscrew Rifling', 'Tactical Mag', 'Frenzy', 'Bait and Switch') }), C());
 ok(thin.verdict !== 'trash', 'weak roll but one curator: not trash (missing evidence is not trash)', thin.verdict);
 
-console.log('4. trash needs evidence in every mode; protection and cleanup stay separate');
+console.log('3b. calibrated rules (tests/bench/calibration.md)');
+const sole = W.evaluate(it({ hash: 904, name: 'Thin Scout', type: 'Scout Rifle', ...roll('Arrowhead Brake', 'Accurized Rounds', 'Outlaw', 'Kill Clip') }), C());
+ok(sole.verdict === 'god' && sole.godBasis === 'sole' && sole.confidence === 'low', 'the only curator who rated a weapon picks this complete roll: GOD ROLL, low confidence', [sole.verdict, sole.godBasis, sole.confidence]);
+ok(sole.reasons.some(r => /only curator who rated this weapon/.test(r)), 'explains it rests on the only curator');
+const contested = W.evaluate(it(roll('Corkscrew Rifling', 'Tactical Mag', 'Rapid Hit', 'Rampage')), C({ profiles: ['pve'] }));
+ok(contested.verdict === 'keep' && contested.reasons.some(r => /3 curators rated this weapon/.test(r)), 'one of three curators picks it: KEEP with the reason', contested.reasons);
+const otherBarrel = W.evaluate(it({ hash: 902, name: 'Test Pulse', type: 'Pulse Rifle', copies: 3, ...roll('Corkscrew Rifling', 'Tactical Mag', 'Rapid Hit', 'Eye of the Storm') }), C());
+ok(otherBarrel.verdict === 'close', 'one trait of a curated pair with another barrel and magazine: CLOSE, never TRASH', [otherBarrel.verdict, otherBarrel.reasons]);
+const WLb = parse(cart(906, [1], [3], 10, 20, 'pandapaxxy (PvE): Outlaw + Kill Clip |tags:pve') + cart(906, [1], [3], 11, 21, 'YeezyGT: other |tags:pve') + '//notes:Inspired by @PodvsEnemies (PvE): barrel and magazine only |tags:pve\ndimwishlist:item=906&perks=2,4\n\n');
+const tl = W.evaluate(it({ hash: 906, name: 'Barrel Gun', ...roll('Corkscrew Rifling', 'Tactical Mag', 'Frenzy', 'Eye of the Storm') }), C({ wl: WLb }));
+ok(tl.verdict !== 'close' && tl.verdict !== 'keep' && tl.verdict !== 'god', 'a barrel and magazine only pick says the weapon is good, not this roll: no better than Review', [tl.verdict, tl.reasons]);
+ok(W.T.traitless === 0.3 && W.T.keepCons === 0.6, 'calibrated constants recorded');
+
+
 const weak = { hash: 902, name: 'Test Pulse', type: 'Pulse Rifle', ...roll('Corkscrew Rifling', 'Tactical Mag', 'Feeding Frenzy', 'Eye of the Storm') };
-const tr = W.evaluate(it(Object.assign({ copies: 3 }, weak)), C());
+const tr = W.evaluate(it(Object.assign({ copies: 3, loadout: false }, weak)), C());
 ok(tr.verdict === 'trash', 'weak in PvE and PvP with 3 curators each: TRASH', [tr.verdict, tr.pve, tr.pvp, tr.reasons]);
 ok(tr.cleanup === 'candidate' && /Manual review required/.test(tr.cleanupWhy), 'unprotected, high confidence: cleanup candidate, still manual', [tr.cleanup, tr.confidence]);
 const trp = W.evaluate(it(Object.assign({ copies: 1, locked: true }, weak)), C());
 ok(trp.verdict === 'trash' && trp.protection.status === 'protected', 'only copy and locked: roll stays TRASH, protection says PROTECTED', [trp.verdict, trp.protection]);
 ok(trp.cleanup === 'review' && trp.protection.why.includes('Only owned copy'), 'protected trash: manual review, not a candidate', trp.cleanup);
+console.log('4b. saved loadouts (component 206)');
+const lUnknown = W.evaluate(it(Object.assign({ copies: 3 }, weak)), C());
+ok(lUnknown.verdict === 'trash' && lUnknown.protection.loadout === 'unknown' && lUnknown.protection.why.includes('Saved loadout use unknown'), 'loadout data missing: status unknown, flagged', lUnknown.protection);
+ok(lUnknown.cleanup === 'review', 'unknown loadout use is never treated as safe: no cleanup candidate', lUnknown.cleanup);
+const lYes = W.evaluate(it(Object.assign({ copies: 3, loadout: true }, weak)), C());
+ok(lYes.verdict === 'trash' && lYes.protection.status === 'protected' && lYes.protection.why.includes('Used in a saved loadout') && lYes.protection.loadout === 'yes', 'in a saved loadout: protected, verdict unchanged', lYes.protection);
+const LP = { characterLoadouts: { data: { c1: { loadouts: [{ items: [{ itemInstanceId: '111' }, { itemInstanceId: '0' }] }, { items: [] }] }, c2: { loadouts: [{ items: [{ itemInstanceId: '222' }] }] } } } };
+const li = W.loadoutIds(LP);
+ok(li.known && li.ids.has('111') && li.ids.has('222') && !li.ids.has('0') && li.ids.size === 2, 'loadout reader: exact instance ids from every character, empty slots skipped', [...li.ids]);
+ok(W.loadoutIds({}).known === false && W.loadoutIds({ characterLoadouts: {} }).known === false, 'component missing or private: not known');
+ok(W.compact(lYes).lo === 'yes' && W.compact(lUnknown).lo === 'unknown', 'loadout status saved for other pages');
 const pvpGood = W.evaluate(it({ hash: 902, name: 'Test Pulse', type: 'Pulse Rifle', copies: 3, ...roll('Arrowhead Brake', 'Accurized Rounds', 'Moving Target', 'Headstone') }), C());
 ok(pvpGood.verdict === 'god' && pvpGood.bestFor && /PvP|Trials|Control|Compet|Duel/.test(pvpGood.bestFor), 'great PvP roll that is weak in PvE: never trash, rated for PvP', [pvpGood.verdict, pvpGood.bestFor]);
 ok(pvpGood.pve && pvpGood.pvp && pvpGood.pve.grade !== pvpGood.pvp.grade, 'separate PvE and PvP grades', [pvpGood.pve && pvpGood.pve.grade, pvpGood.pvp && pvpGood.pvp.grade]);
@@ -164,6 +188,16 @@ const cp = W.compact(ach);
 ok(cp.v === 'god' && cp.g === 'achievable' && cp.ch.length === 2 && cp.ev === W.VERSION, 'compact copy keeps verdict, kind, changes and version', cp);
 for (const v of Object.keys(W.VERDICTS)) ok(new RegExp('>' + W.VERDICTS[v].label.replace(' ', ' ') + '<').test(W.badge(v)), 'badge for ' + v + ' has its text label');
 ok(Object.keys(W.VERDICTS).join() === 'god,keep,close,review,trash,notrated', 'six verdicts');
+
+console.log('12. the evaluator never changes the inventory');
+const src = fs.readFileSync(path.join(root, 'weaponeval.js'), 'utf8');
+ok(!/bungieAction|\/Actions\/|fetch\(|XMLHttpRequest|SetLockState|TransferItem|InsertSocketPlug/.test(src), 'weaponeval.js sends no request and calls no item action');
+const t3 = W.evaluate(it(Object.assign({ copies: 3, loadout: false }, weak)), C());
+ok(t3.verdict === 'trash' && t3.protection.status === 'none' && t3.cleanup === 'candidate' && /nothing is dismantled by the app/.test(t3.cleanupWhy), 'Trash, protection and cleanup are three fields; even a candidate says nothing is dismantled');
+W.setPref('protect', t3.id, 1);
+const t4 = W.evaluate(it(Object.assign({ copies: 3, loadout: false, id: t3.id }, weak)), C());
+ok(t4.verdict === 'trash' && t4.pve.score === t3.pve.score && t4.protection.status === 'protected' && t4.cleanup === 'review', 'your protection changes protection and cleanup only, never the verdict or score', [t4.verdict, t4.cleanup]);
+W.setPref('protect', t3.id, null);
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

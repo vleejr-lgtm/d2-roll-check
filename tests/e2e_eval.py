@@ -33,6 +33,7 @@ prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{"c1":{"c
  "itemComponents":{"instances":{"data":{"a":{"primaryStat":{"value":550}},"b":{"primaryStat":{"value":550}}}},
   "sockets":{"data":{"a":S([900,BAR,MAG,FT,RS,13]),"b":S([900,BAR,MAG,REC,OFA,14])}},
   "reusablePlugs":{"data":{"b":{"plugs":{"3":[{"plugItemHash":REC},{"plugItemHash":FT}],"4":[{"plugItemHash":OFA},{"plugItemHash":RS}]}}}}}}
+prof["characterLoadouts"]={"data":{"c1":{"loadouts":[{"items":[{"itemInstanceId":"b"},{"itemInstanceId":"0"}]}]}}}   # copy b is in a saved loadout
 ok=lambda r:{"ErrorCode":1,"Response":r}
 calls=[]
 async def main():
@@ -79,6 +80,8 @@ async def main():
       label = {'god':'God roll','keep':'Keep','close':'Close roll','review':'Review','trash':'Trash','unrated':'Not rated'}[page_v]
       check(badge.lower().startswith(label.lower()), 'copy %s: card badge says %s (%s)' % (k, label, badge))
     check(saved['b'][5]['p'] == 'protected' and 'Locked' in saved['b'][5]['pw'], 'locked copy: protection saved apart from its verdict')
+    check(saved['b'][5]['lo'] == 'yes' and 'Used in a saved loadout' in saved['b'][5]['pw'], 'copy in a saved loadout (component 206): protected, exact instance')
+    check(saved['a'][5]['lo'] == 'no', 'copy not in any loadout: loadout status no (read, not assumed)')
     txt = await pg.inner_text('body')
     check('Dismantle?' not in txt, 'the word Dismantle? is gone from the Weapons page')
     chips = await pg.eval_on_selector_all('#chips .chip, .chip[data-v]', 'e=>e.map(x=>x.dataset.v).filter(Boolean)')
@@ -93,5 +96,18 @@ async def main():
     check('Protection' in why and 'Locked' in why, 'detail: protection reasons')
     check('Evaluation eval-1.0.0' in why, 'detail: versions shown')
     await pg.screenshot(path='/home/claude/tests/eval_detail.png')
+    # your own protection: per account, never changes the verdict, never calls a Bungie item action
+    await pg.click('#dClose') if await pg.locator('#dClose').count() else None
+    v_before = saved['a'][0]; n_actions = len([c for c in calls if isinstance(c, tuple) and 'Items' in str(c[0])])
+    await pg.click('.card[data-open="a"] .name'); await pg.wait_for_selector('[data-evpref="protect"]', timeout=20000)
+    await pg.check('[data-evpref="protect"]'); await pg.wait_for_timeout(600)
+    after = await pg.evaluate("(()=>{const v=JSON.parse(localStorage.getItem('verdicts:weapons')); return v.m.a})()")
+    check(after[0] == v_before and after[5]['p'] == 'protected' and 'You protected it' in after[5]['pw'], 'Protect this copy: protected, verdict unchanged (%s)' % after[0])
+    check(await pg.evaluate("JSON.parse(localStorage.getItem('rollPrefs')).protect.a === 1"), 'stored in rollPrefs (an account key)')
+    check(len([c for c in calls if isinstance(c, tuple) and 'Items' in str(c[0])]) == n_actions, 'no Bungie item action was sent (no lock, unlock or dismantle)')
+    await pg.uncheck('[data-evpref="protect"]'); await pg.wait_for_timeout(600)
+    check(await pg.evaluate("!JSON.parse(localStorage.getItem('rollPrefs')).protect.a"), 'protection can be removed')
+    opts = await pg.eval_on_selector_all('#evActivity option', 'e=>e.map(x=>x.value)')
+    check('' in opts and 'pvp.3v3' in opts and 'pve.boss' in opts, 'Settings: activity to show first lists every profile')
     print('errors', errs); await b.close()
 asyncio.run(main())

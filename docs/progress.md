@@ -136,7 +136,7 @@ PR #51, #52, #53 verified in origin/main. Baseline before changes: 52/52 page te
 - [x] `character.html`, `shaders.html`, `vault.html`: the `:root{` variables rule is closed and every page rule carries an explicit `:root ` prefix (same specificity against theme.css as the old nesting gave). Same script as tower.html in #53
 - [x] Computed style diff: during the real page tests, at each screenshot the page's stylesheet was swapped back to the old one in the same DOM and every element's full computed style (plus ::before / ::after and the box) compared, at the test's width, 1920, 1200 and 390 px, with the Activity and Postmaster panels and every drawer open. 66 states, 35,515 element snapshots: **0 differences**. Sensitivity check: the same comparison against "closed without the prefix" finds 3,254 differences on one Characters state
 
-## Task 02B: scoring, mechanics, roll quality and inventory protection (same branch, PR #54) — checkpoint 1
+## Task 02B: scoring, mechanics, roll quality and inventory protection (same branch, PR #54) — milestone complete (fixtures and public lists)
 Design and rules: `docs/weapon-evaluation.md`. Fixture tests only; no live session.
 
 ### Audit (before changes)
@@ -160,10 +160,21 @@ Design and rules: `docs/weapon-evaluation.md`. Fixture tests only; no live sessi
 
 - Results (local, Windows): 56 page tests pass, node suites tower 86, engine 42, intel 37, eval 85, worker 12. CI runs on push
 
-### Not done in this checkpoint (next)
-- [ ] Calibrate thresholds and weights against real lists (benchmark in 02D); fixture numbers only so far
-- [ ] Saved loadout detection (field supported, nothing reads loadouts yet); personal override editing (UI, 02C)
-- [ ] Every other surface (Vault, Characters, Postmaster, popovers, Lookup, DIM) showing the unified badge and filters: 02C
+### Completed after checkpoint 1
+- [x] Calibrated on the real public lists (`tests/bench/calibrate.js`, `tests/bench/calibration.md`): 828 weapons, 17 types, 3312 synthetic copies. Curated top rolls 98% GOD, one-trait swaps 77% CLOSE / 23% KEEP, owned-not-selected 98% GOD achievable, off-list 64% REVIEW / 36% TRASH, 0% off-list GOD, 0% curated TRASH. Changes: trait-less recommendations count 30%, KEEP needs consensus 0.6, trait based CLOSE against every recommendation, Trash evidence (one strong mode, every rated mode weak, single-curator mode lowers confidence)
+- [x] Two-curator GOD rule checked: 25% of curated rolls rest on one curator, 23% of weapons have one curator in their main mode. The only curator who rated a weapon is now enough for GOD (low confidence, explained); when several rated it and one picks the roll, KEEP
+- [x] Saved loadouts: Weapons page requests component 206, exact instance ids protected; unknown (component missing / private) is flagged and blocks cleanup candidacy
+- [x] Preferences: Protect this copy and Favorite on an owned copy's detail view, Activity to show first in Settings, all per account (`rollPrefs`); verdict and score unchanged; override presentation requirements documented for 02C
+- [x] Trash, protection and cleanup stay three fields (tested); the evaluator sends no request and no item action (static check); the toggles send no Bungie action (page test)
+- [x] CI: `tests.yml` runs `run_all.py`, which runs `e2e_eval.py`, which runs `node tests/eval_tests.js` (same path as the engine suite)
+- Tests: `tests/eval_tests.js` 100 checks, `tests/e2e_eval.py` 22 checks
+- Results (local, Windows): 56 page tests pass, node suites tower 86, engine 42, intel 37, eval 100, worker 12. CI runs on push
+
+### Limitations
+- Bench perk names come from the lists' comments (278 of 565 named, no API key used), so mechanics and stats dimensions are partly unavailable in the calibration; the app names every perk from the manifest
+- No weapon in the current lists has PvP-only coverage: that path is covered by fixtures only
+- Synthetic copies (no real inventory); no live authenticated session was run, so loadout reading is tested on fixture profiles only
+- Every other surface (Vault, Characters, Postmaster, popovers, Lookup, DIM) showing the unified badge and filters: 02C
 
 ## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
 Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.

@@ -40,7 +40,8 @@
     notrated: { label: 'NOT RATED',  short: 'N/R',    cls: 'v-none',   rank: 5, text: 'Not rated' }
   };
   // thresholds (WEIGHTS_VERSION): scores are 0..100
-  const T = { keep: 70, close: 55, trash: 45, trashCurators: 2, cleanupCurators: 3, altViable: 55, niche: 70 };
+  // calibrated on the real lists (tests/bench/calibrate.js, tests/bench/calibration.md)
+  const T = { keep: 70, keepCons: 0.6, close: 55, closeCons: 0.3, trash: 45, trashCurators: 2, cleanupCurators: 3, altViable: 55, niche: 70, traitless: 0.3, oneTrait: 0.5 };
   const grade = s => s == null ? '' : s >= 88 ? 'S' : s >= 75 ? 'A' : s >= 60 ? 'B' : s >= 45 ? 'C' : s >= 30 ? 'D' : 'F';
 
   /* ===================== weights (versioned) =====================
@@ -199,7 +200,10 @@
       const score = run => {
         if (!run) return null;
         const d = {};
-        if (p.curators) d.consensus = { s: 0.6 * run.colFrac + 0.4 * Math.min(1, run.support / Math.min(3, p.curators)) };
+        // a recommendation with no traits (barrel / magazine only, or the whole weapon) says the weapon is good, not this
+        // roll: it counts at 30% (calibration on the real lists, see tests/bench/calibration.md)
+        const traitRec = !!(run.rec && (run.rec.cols.t1 || run.rec.cols.t2 || run.rec.cols.tx));
+        if (p.curators) d.consensus = { s: 0.6 * run.colFrac * (traitRec ? 1 : T.traitless) + 0.4 * Math.min(1, run.support / Math.min(3, p.curators)), traitRec };
         // the pair to judge mechanically: the curated pair this roll makes, else the roll's own traits (mechanically
         // evaluated: not a curator pick)
         const pr = run.pair ? [run.pair.a, run.pair.b] : ownPair(run === p.sel ? item.sel : item.have, prof, wtype);
@@ -218,7 +222,7 @@
       if (ach) ach.miss.forEach(k => { if (k !== 'prefs') missingDims.add(k); });
       out.activities[pid] = { label: p.label, mode: p.mode, score: ach && ach.score, selected: sel ? sel.score : null, conf: p.conf, curators: p.curators, support: p.best.support,
         fallback: p.fallback, v2: p.score, dims: ach ? ach.dims : {}, miss: ach ? ach.miss : [], full: fullMatch(p.best), fullSel: fullMatch(p.sel),
-        colFrac: p.best.colFrac, colMiss: p.best.miss || [],
+        colFrac: p.best.colFrac, colMiss: p.best.miss || [], recCols: p.best.rec ? Object.keys(p.best.rec.cols) : [],
         pair: p.best.pair ? [p.best.pair.a, p.best.pair.b].filter(Boolean) : [], selPair: p.sel && p.sel.pair ? [p.sel.pair.a, p.sel.pair.b].filter(Boolean) : [] };
     }
     out.unavailable = [...missingDims].map(k => DIM_LABEL[k]);
@@ -284,38 +288,57 @@
     }
     const confRank = c => ({ none: 0, low: 1, medium: 2, high: 3 }[c] || 0);
     // god: a complete roll with enough independent support for at least one activity
-    const godAct = acts.filter(([, a]) => (a.full || a.fullSel) && a.support >= 2 && confRank(a.conf) >= 2).sort((x, y) => (y[1].fullSel - x[1].fullSel) || y[1].score - x[1].score)[0];
+    // limited coverage is not penalized: when the only curator who rated this weapon for an activity picks this complete
+    // roll, it is a god roll with low confidence. When others rated the weapon and only one picks it, it is Keep.
+    const sole = a => (a.full || a.fullSel) && a.support === 1 && a.curators === 1 && !a.fallback;
+    const godAct = acts.filter(([, a]) => ((a.full || a.fullSel) && a.support >= 2 && confRank(a.conf) >= 2) || sole(a)).sort((x, y) => (y[1].support >= 2) - (x[1].support >= 2) || (y[1].fullSel - x[1].fullSel) || y[1].score - x[1].score)[0];
     const best = acts.slice().sort((x, y) => y[1].score - x[1].score)[0];
     out.bestFor = best[1].label;
     const trashHit = prep && prep.trash.find(t => !t.names.length || t.names.every(n => item.have.has(n)));
     if (godAct){
       out.verdict = 'god'; out.bestFor = godAct[1].label; out.bestId = godAct[0];
       out.god = godAct[1].fullSel ? 'selected' : 'achievable';
-      out.reasons.push(out.god === 'selected' ? 'The selected perks are a complete ' + godAct[1].label + ' roll backed by ' + godAct[1].support + ' curators.'
-        : 'This copy can select a complete ' + godAct[1].label + ' roll backed by ' + godAct[1].support + ' curators: select the perks shown instead of farming another copy.');
+      const by = godAct[1].support >= 2 ? 'backed by ' + godAct[1].support + ' curators' : 'picked by the only curator who rated this weapon for it (low confidence until another curator rates it)';
+      out.godBasis = godAct[1].support >= 2 ? 'agreement' : 'sole';
+      out.reasons.push(out.god === 'selected' ? 'The selected perks are a complete ' + godAct[1].label + ' roll ' + by + '.'
+        : 'This copy can select a complete ' + godAct[1].label + ' roll ' + by + ': select the perks shown instead of farming another copy.');
       return;
     }
     // keep and close by score need some curated support (consensus); mechanics alone never make a verdict better than Review
     const cons = a => (a.dims.consensus || {}).s || 0;
-    const keepAct = acts.filter(([, a]) => a.score >= T.keep && confRank(a.conf) >= 1 && cons(a) >= 0.5).sort((x, y) => y[1].score - x[1].score)[0];
+    const keepAct = acts.filter(([, a]) => a.score >= T.keep && confRank(a.conf) >= 1 && cons(a) >= T.keepCons).sort((x, y) => y[1].score - x[1].score)[0];
     const singleFull = acts.find(([, a]) => (a.full || a.fullSel) && a.support === 1);
     if (keepAct || singleFull || item.mine){
       out.verdict = 'keep';
       if (keepAct){ out.bestFor = keepAct[1].label; out.bestId = keepAct[0]; out.reasons.push('Useful for ' + keepAct[1].label + ' (' + keepAct[1].score + '/100).'); }
-      if (singleFull) out.reasons.push('Complete roll from one curator (' + singleFull[1].label + '): one curator is not enough evidence to call it a god roll.');
+      if (singleFull) out.reasons.push('Complete roll from one curator (' + singleFull[1].label + ') while ' + singleFull[1].curators + ' curators rated this weapon: one of them is not enough evidence to call it a god roll.');
       if (item.mine) out.reasons.push('Matches your own saved god roll.');
       return;
     }
     // close: near a qualifying roll. Either the score is close, or every column of a curated roll matches except one trait
-    const oneTrait = a => a.colFrac >= 0.6 && a.colMiss.filter(c => c[0] === 't').length === 1;
-    const closeAct = acts.filter(([, a]) => (a.score >= T.close && cons(a) >= 0.3) || oneTrait(a)).sort((x, y) => oneTrait(y[1]) - oneTrait(x[1]) || y[1].score - x[1].score)[0];
+    // trait based, so a different barrel or magazine doesn't hide it (calibration: origin and barrel columns pushed real
+    // one-trait matches under a column-share cutoff): every trait the closest recommendation names is on the roll, or
+    // one of its two traits is
+    const recT = a => a.recCols.filter(c => c[0] === 't'), missT = a => a.colMiss.filter(c => c[0] === 't');
+    const oneTrait = a => (recT(a).length >= 1 && missT(a).length === 0) || (recT(a).length === 2 && missT(a).length === 1);
+    let closeAct = acts.filter(([, a]) => (a.score >= T.close && cons(a) >= T.closeCons) || oneTrait(a)).sort((x, y) => oneTrait(y[1]) - oneTrait(x[1]) || y[1].score - x[1].score)[0];
+    // the closest recommendation by columns can be a barrel / magazine only pick; any recommendation that names traits
+    // and has one (or all) of them on this copy still makes it close
+    if (!closeAct && prep){
+      const have = item.have || new Set();
+      const hit = prep.recs.find(rc => { const ts = ['t1', 't2', 'tx'].filter(c => rc.cols[c]); if (!ts.length) return false; const n = ts.filter(c => [...rc.cols[c]].some(x => have.has(x))).length; return n >= 1 && (n === ts.length || ts.length === 2); });
+      if (hit){ const m = hit.mode === 'pvp' ? 'pvp' : 'pve'; const e = acts.find(([id, a]) => id === m) || acts.find(([, a]) => a.mode === m) || acts[0]; closeAct = e; out.closeVia = hit.cur; }
+    }
     if (closeAct){ out.verdict = 'close'; out.bestFor = closeAct[1].label; out.bestId = closeAct[0];
-      out.reasons.push(oneTrait(closeAct[1]) ? 'Close roll: one trait of a recommended ' + closeAct[1].label + ' roll matches, the other is missing.' : 'Near a recommended ' + closeAct[1].label + ' roll (' + closeAct[1].score + '/100) but not a complete match.'); return; }
+      out.reasons.push(out.closeVia ? 'Close roll: has a trait ' + out.closeVia + ' recommends for this weapon, but not the rest of that roll.' : oneTrait(closeAct[1]) ? (missT(closeAct[1]).length ? 'Close roll: one trait of a recommended ' + closeAct[1].label + ' roll matches, the other is missing.' : 'Close roll: has the trait' + (recT(closeAct[1]).length > 1 ? 's' : '') + ' a curator recommends for ' + closeAct[1].label + ', but not the rest of that roll.') : 'Near a recommended ' + closeAct[1].label + ' roll (' + closeAct[1].score + '/100) but not a complete match.'); return; }
     // trash needs evidence in every mode it could be useful in; missing data never makes trash
     const weakAll = acts.every(([, a]) => a.score < T.trash);
     const rated = modes.filter(m => out[m].curators >= T.trashCurators && confRank(out[m].conf) >= 2);
     const otherOk = m => out[m] || (m === 'pvp' && wlHasPvp && (out.meta.pvpCurators === 0)) || (m === 'pve' && out.meta.pveCurators === 0 && wlHasPvp);
-    const evidence = rated.length && ['pve', 'pvp'].every(otherOk) && rated.length === modes.length;
+    // strong evidence in at least one mode, every rated mode weak, and a mode nobody rated only when the lists cover that
+    // mode and no curator recommends this weapon in it (calibrated on the real lists: a mode rated by a single curator
+    // is thin evidence, not missing data; it lowers confidence, which keeps the cleanup candidate out of reach)
+    const evidence = rated.length >= 1 && ['pve', 'pvp'].every(otherOk);
     const niche = acts.find(([, a]) => a.score >= T.niche);
     if ((weakAll && evidence && !niche) || (trashHit && rated.length)){
       out.verdict = 'trash';
@@ -350,6 +373,8 @@
     if (age > 14 * 864e5){ c = Math.max(0, c - 1); why.push('God roll lists are more than 14 days old'); }
     if (out.changed && out.changed.some(x => /perk text|sandbox|patch/i.test(x.why || ''))){ c = Math.max(0, c - 1); why.push('Perk text changed since these picks were made'); }
     if (out.verdict === 'trash' && acts.some(a => a.score >= T.close)){ c = Math.max(0, c - 1); why.push('Activities disagree'); }
+    const thin = ['pve', 'pvp'].filter(m => out[m] && out[m].curators < T.trashCurators);
+    if (out.verdict === 'trash' && thin.length){ c = Math.max(0, c - 1); why.push((thin.map(m => m.toUpperCase()).join(' and ')) + ' rated by a single curator'); }
     out.confidence = lv[c]; out.confWhy = why;
   }
 
@@ -366,7 +391,11 @@
     if (item.mine) add('protected', 'Matches your own god roll');
     if (item.copies === 1) add('protected', 'Only owned copy');
     if (item.adept) add('protected', 'Adept or timelost (hard to get again)');
-    if (item.loadout) add('protected', 'Used in a saved loadout');
+    // saved loadouts (profile component 206): true = this exact instance is in one, false = read and not in any,
+    // null / undefined = not known (component missing or private). Unknown is never treated as safe.
+    p.loadout = item.loadout === true ? 'yes' : item.loadout === false ? 'no' : 'unknown';
+    if (item.loadout === true) add('protected', 'Used in a saved loadout');
+    else if (p.loadout === 'unknown' && item.id && !out.exotic) add('flagged', 'Saved loadout use unknown');
     if ((item.gearTier || 0) >= 4) add('flagged', 'Tier ' + item.gearTier + ' (harder to get again)');
     const acts = Object.values(out.activities);
     const niche = acts.filter(a => a.score >= T.niche && !['PvE', 'PvP'].includes(a.label));
@@ -444,13 +473,23 @@
     return out;
   }
 
+  /* Saved loadouts from a profile read with component 206 (characterLoadouts). Returns { known, ids }: known is false
+     when Bungie did not send the component (privacy, or a request without 206), so callers report "unknown". */
+  function loadoutIds(p){
+    const d = p && p.characterLoadouts && p.characterLoadouts.data;
+    if (!d || typeof d !== 'object') return { known: false, ids: new Set() };
+    const ids = new Set();
+    for (const cid in d) for (const lo of (d[cid] || {}).loadouts || []) for (const x of lo.items || []) if (x && x.itemInstanceId && x.itemInstanceId !== '0') ids.add(String(x.itemInstanceId));
+    return { known: true, ids };
+  }
+
   /* ===================== compact copy for other pages =====================
      Saved by the Weapons page as the 6th element of each verdicts:weapons entry (older readers ignore it). */
   function compact(r){
     if (!r) return null;
     const m = x => x ? [x.score, x.selected, x.conf[0], x.label] : null;
     return { v: r.verdict, g: r.god || '', pe: m(r.pve), pp: m(r.pvp), bf: r.bestFor, c: r.confidence[0], t: r.recType, p: r.protection.status, pw: r.protection.why.slice(0, 4),
-      cl: r.cleanup, ch: r.changes.map(c => c.perk), ms: r.missing.slice(0, 3), mt: [r.meta.aegis, r.meta.itemTier], why: (r.reasons[0] || '').slice(0, 140), ev: VERSION, ex: r.exotic ? 1 : 0 };
+      cl: r.cleanup, lo: r.protection.loadout || '', ch: r.changes.map(c => c.perk), ms: r.missing.slice(0, 3), mt: [r.meta.aegis, r.meta.itemTier], why: (r.reasons[0] || '').slice(0, 140), ev: VERSION, ex: r.exotic ? 1 : 0 };
   }
   let scache = null, scacheAt = 0;
   function saved(id){
@@ -496,6 +535,6 @@
     return h;
   }
 
-  window.WeaponEval = { VERSION, whyHtml, REC, WEIGHTS_VERSION, STATS_VERSION, VERDICTS, WEIGHTS, T, STAT, STAT_NAME, STAT_PRIORITY, DIM_LABEL, grade, statScore, evaluate, compareCopies, compact, saved, badge, protectBadge,
+  window.WeaponEval = { VERSION, whyHtml, REC, loadoutIds, WEIGHTS_VERSION, STATS_VERSION, VERDICTS, WEIGHTS, T, STAT, STAT_NAME, STAT_PRIORITY, DIM_LABEL, grade, statScore, evaluate, compareCopies, compact, saved, badge, protectBadge,
     prefs, setPref, cacheSize: () => cache.size, clearCache: () => cache.clear(), _cacheKey: cacheKey };
 })();
