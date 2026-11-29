@@ -184,10 +184,11 @@
     const it = host.item, s = st(it.id); if (s.busy || !s.confirmed || s.phase !== 'review' || A().busy(it.id) || !on()) return;
     const conf = s.confirmed;
     Object.assign(s, { busy: true, phase: 'running', note: 'Keep the game in orbit, a social space, or offline.', noteErr: false, stage: { name: 'validating' } }); redraw(it.id);
-    let rep;
-    try { rep = await A().execute(conf, io(host, conf.conf)); }
+    let rep; const thr0 = thrNow(), seq = bump(it.id), x = io(host, conf.conf);
+    try { rep = await A().execute(conf, x); }
     catch (e){ rep = { code: 'error', why: A().classify(e).why, applied: [], unchanged: [], failed: [], unverified: [], notTried: [], manual: [] }; }
     s.busy = false; s.stage = null;
+    if (rep.code !== 'busy' && rep.code !== 'stale') Promise.resolve().then(() => track(host, rep, { thr0, seq, via: 'panel', read: x.read })).catch(() => {});
     if (rep.code === 'busy'){ s.phase = 'review'; redraw(it.id); return; }
     if (rep.code === 'stale'){
       Object.assign(s, { plan: rep.plan, confirmed: rep.plan.apply ? Object.assign({}, conf, { plan: rep.plan }) : null, phase: rep.plan.apply ? 'review' : 'checked', note: rep.why, noteErr: true });
@@ -217,6 +218,45 @@
     if (!ok && window.WeaponEval) WeaponEval.markStale(it.id, 'perks');
     try { window.dispatchEvent(new CustomEvent('d2rc:verdicts', { detail: { id: it.id } })); } catch (e){ /* old browsers */ }
   }
+  /* ===================== operations monitoring (PR 4) ===================== */
+  // Known issue KI-03A-1 (docs/apply-god-perks.md): on Yeartide Apex a change that ran into Bungie's rate limit was read
+  // back as applied while the perk icons shown looked different. Every perk run is counted (core.js opsPerk, no ids), and
+  // after a run that saw a throttled answer the copy is read once more, 2.5 s later (read only, bounded): when Bungie then
+  // shows something else, the card is redrawn from that read and the run is recorded as "differs".
+  const WATCH = [{ id: 'KI-03A-1', re: /^Yeartide Apex\b/i }];
+  const CONFIRM_MS = 2500;
+  const seqs = new Map();
+  const bump = id => { const n = (seqs.get(String(id)) || 0) + 1; seqs.set(String(id), n); return n; };
+  const thrNow = () => (typeof opsThrottles === 'function' ? opsThrottles() : 0);
+  // the report agrees with the state it was drawn from: every applied perk is on the copy Bungie returned
+  const consistent = rep => !rep.live || (rep.applied || []).every(s => ((rep.live.sockets[s.socketIndex] || {}).h) === s.to.h);
+  function track(host, rep, m){
+    const it = host.item, thr = Math.max(0, thrNow() - (m.thr0 || 0));
+    const watch = (WATCH.find(w => w.re.test(it.name || '')) || {}).id || '';
+    const meta = { hash: it.hash, name: it.name, via: m.via, throttled: thr, watch, mismatch: !consistent(rep) };
+    const note = c => { if (typeof opsPerk === 'function') opsPerk(rep, Object.assign(meta, { confirm: c })); };
+    if (!thr || !rep.applied.length || !rep.live || !m.read){ note(''); return Promise.resolve(''); }
+    return confirmAfterThrottle(host, rep, m).then(c => { note(c); return c; });
+  }
+  async function confirmAfterThrottle(host, rep, m){
+    const it = host.item, s = st(it.id);
+    await new Promise(r => setTimeout(r, m.wait != null ? m.wait : CONFIRM_MS));
+    // another change on this copy started meanwhile: its own read back is the truth, nothing to compare
+    if (seqs.get(String(it.id)) !== m.seq || A().busy(it.id)) return 'skipped';
+    let fresh;
+    try { fresh = await m.read(); } catch (e){ return 'failed'; }
+    const diff = rep.applied.filter(x => ((fresh.sockets[x.socketIndex] || {}).h) !== ((rep.live.sockets[x.socketIndex] || {}).h));
+    if (!diff.length) return 'same';
+    // Bungie now shows something else: draw what it shows, mark the verdict out of date, say so in the panel
+    if (seqs.get(String(it.id)) !== m.seq) return 'skipped';
+    const r2 = Object.assign({}, rep, { live: fresh, applied: [], unverified: diff });
+    try { await settle(host, r2); } catch (e){ /* display only */ }
+    if (window.WeaponEval) WeaponEval.markStale(it.id, 'perks');
+    if (s.rep === rep){ s.note = 'Checked again after a Bungie rate limit: the copy now shows different perks than first reported. The view shows what Bungie shows now; check in game.'; s.noteErr = true; }
+    redraw(it.id);
+    return 'differs';
+  }
+
   // have / sel from the plugs (full definitions first, then the lite manifest)
   function names(host){
     const it = host.item, L = (typeof state === 'object' && state && state.defs) || {};
@@ -340,12 +380,14 @@
     const want = [{ socketIndex: +o.socketIndex, plugHash: +o.plugHash, key: nrm((((host.defs[o.plugHash] || {}).displayProperties) || {}).name || (state.defs[o.plugHash] || {}).n || ''), role: 'pick',
       name: ((((host.defs[o.plugHash] || {}).displayProperties) || {}).name || '').replace(/^Enhanced\s+/i, '') }];
     const x = io(host, conf); x.stage = (name, i) => { if (o.onStage && name !== 'done') o.onStage(name, i); };
-    let rep;
+    let rep; const thr0 = thrNow(), seq = bump(o.id);
     try { rep = await A().execute({ single: true, pre, want, opts: optsOf(host) }, x); }
     catch (e){ rep = Object.assign(fail(A().classify(e).why), { code: 'error' }); }
     await settle(host, rep);
+    // monitoring and the confirming read after a throttled change run after the card has its answer (not awaited)
+    Object.defineProperty(rep, 'confirmed', { value: track(host, rep, { thr0, seq, via: 'single', read: x.read, wait: o.confirmWait }), enumerable: false });
     return rep;
   }
 
-  window.PerkPanel = { on, mount, redraw, reset, ctxFor, forgetLists, hostFor, cardLine, single, reEvaluate, explain, state: st, TIMEOUT };
+  window.PerkPanel = { on, mount, redraw, reset, ctxFor, forgetLists, hostFor, cardLine, single, reEvaluate, explain, state: st, TIMEOUT, WATCH, track, consistent };
 })();

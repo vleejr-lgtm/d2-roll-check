@@ -30,14 +30,112 @@ async function bungie(path, body, plainBody, opts){
   if (auth.valid()) headers.Authorization = 'Bearer ' + auth.get().token;
   const ms = opts && opts.timeout, ctl = ms && typeof AbortController === 'function' ? new AbortController() : null;
   const tm = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
-  let r;
+  let r; const t0 = Date.now(), cls = opsClass(path);
   try { r = await net('https://www.bungie.net/Platform' + path, 'Bungie API (' + path.split('/').slice(0, 3).join('/') + ')', { method: body ? 'POST' : 'GET', headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined }); }
-  catch (e){ if (ctl && ctl.signal.aborted) throw new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s'); throw e; }
+  catch (e){ const to = !!(ctl && ctl.signal.aborted); opsNote(cls, Date.now() - t0, to ? 'timeout' : 'network'); if (to) throw new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s'); throw e; }
   finally { clearTimeout(tm); }
-  let j; try { j = await r.json(); } catch { throw new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); }
+  let j; try { j = await r.json(); } catch { opsNote(cls, Date.now() - t0, 'http'); throw new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); }
+  opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '') ? 'throttled' : 'error', j.ThrottleSeconds || 0);
   if (j.ErrorCode !== 1) throw new Error(j.Message || j.ErrorStatus || 'Bungie API error');
   return j.Response;
 }
+/* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----
+   localStorage opsTelemetry = { v: 1, days: { 'YYYY-MM-DD': { <class>: { n, err, thr, to, rt, ts, ms: [last 40] } } },
+   perks: { runs, applied, failed, partial, unverified, mismatch, throttled, confirmed, differs, recent: [...] } }.
+   Endpoint classes only (read:profile, action:InsertSocketPlugFree...): never a path, an id, a token or a payload.
+   Kept 7 days, written at most every 2 s, merged across tabs. Shown in Settings, Administration, Operations. */
+const OPS_KEY = 'opsTelemetry', OPS_DAYS = 7;
+// Bungie throttle error codes: ThrottleLimitExceeded*, PerEndpointRequestThrottleExceeded, DestinyThrottledByGameServer
+const OPS_THROTTLE = new Set([36, 37, 38, 51, 1672]);
+function opsClass(path){
+  const p = String(path || '');
+  let m = p.match(/\/Actions\/Items\/([A-Za-z]+)\//); if (m) return 'action:' + m[1];
+  if ((m = p.match(/\/Actions\/([A-Za-z]+)\//))) return 'action:' + m[1];
+  if (/\/Item\/\d+/.test(p)) return 'read:item';
+  if (/\/Vendors\/\d+/.test(p)) return 'read:vendor';
+  if (/\/Vendors\//.test(p)) return 'read:vendors';
+  if (/\/Profile\/\d+/.test(p)) return 'read:profile';
+  if (/\/Manifest\//.test(p)) return 'read:manifest';
+  if (/^\/User\//.test(p)) return 'read:user';
+  if (/Milestones/.test(p)) return 'read:milestones';
+  return 'read:other';
+}
+let opsPend = null, opsTm = 0, opsThr = 0;
+const opsBucket = () => ({ n: 0, err: 0, thr: 0, to: 0, rt: 0, ts: 0, ms: [] });
+function opsRead(){ try { const v = JSON.parse(localStorage.getItem(OPS_KEY) || 'null'); if (v && v.v === 1) return v; } catch {} return { v: 1, days: {}, perks: {} }; }
+function opsFlush(){
+  if (opsTm){ clearTimeout(opsTm); opsTm = 0; }
+  const d = opsPend; opsPend = null; if (!d) return;
+  try {
+    const t = opsRead(), day = new Date().toISOString().slice(0, 10);
+    t.days = t.days || {};
+    const b = t.days[day] = t.days[day] || {};
+    for (const [k, x] of Object.entries(d.api)){
+      const y = b[k] = b[k] || opsBucket();
+      for (const f of ['n', 'err', 'thr', 'to', 'rt', 'ts']) y[f] += x[f] || 0;
+      y.ms = [...(y.ms || []), ...x.ms].slice(-40);
+    }
+    const P = t.perks = t.perks || {};
+    for (const [k, v] of Object.entries(d.perks)) if (k !== 'recent') P[k] = (P[k] || 0) + v;
+    if (d.perks.recent) P.recent = [...d.perks.recent, ...(P.recent || [])].slice(0, 20);
+    const keep = new Set([...Array(OPS_DAYS)].map((_, i) => new Date(Date.now() - i * 864e5).toISOString().slice(0, 10)));
+    for (const k of Object.keys(t.days)) if (!keep.has(k)) delete t.days[k];
+    t.at = new Date().toISOString();
+    localStorage.setItem(OPS_KEY, JSON.stringify(t));
+  } catch { /* telemetry never breaks a page */ }
+}
+function opsPending(){ if (!opsPend) opsPend = { api: {}, perks: {} }; if (!opsTm) opsTm = setTimeout(opsFlush, 2000); return opsPend; }
+function opsNote(cls, ms, outcome, throttleSec){
+  try {
+    const d = opsPending(), x = d.api[cls] = d.api[cls] || opsBucket();
+    x.n++; x.ms.push(Math.max(0, Math.round(ms)));
+    if (outcome === 'throttled'){ x.thr++; opsThr++; }
+    else if (outcome === 'timeout'){ x.to++; x.err++; }
+    else if (outcome) x.err++;
+    if (throttleSec > 0){ x.ts += throttleSec; if (outcome !== 'throttled'){ x.thr++; opsThr++; } }
+  } catch { /* never breaks a request */ }
+}
+function opsRetry(cls){ try { const d = opsPending(); (d.api[cls] = d.api[cls] || opsBucket()).rt++; } catch {} }
+// throttled answers this page has seen so far (perkpanel.js compares the count before and after a perk change)
+function opsThrottles(){ return opsThr; }
+// one perk change run (perkpanel.js): outcome counts and a short history (weapon hash and name are game data, no ids)
+function opsPerk(rep, o){
+  try {
+    o = o || {};
+    if (!rep || rep.code === 'busy' || rep.code === 'refused' || rep.code === 'stale') return;
+    const P = opsPending().perks, add = (k, n) => { P[k] = (P[k] || 0) + (n == null ? 1 : n); };
+    add('runs'); add('applied', (rep.applied || []).length); add('failed', (rep.failed || []).length); add('unverified', (rep.unverified || []).length);
+    if (rep.code === 'partial') add('partial');
+    if (rep.code === 'mismatch' || o.mismatch) add('mismatch');
+    if (o.throttled) add('throttled');
+    if (o.confirm === 'same') add('confirmed'); else if (o.confirm === 'differs') add('differs');
+    const r = { at: new Date().toISOString(), h: +o.hash || 0, n: String(o.name || '').slice(0, 60), via: String(o.via || '').slice(0, 12), code: String(rep.code || '').slice(0, 20),
+      ok: (rep.applied || []).length, bad: (rep.failed || []).length + (rep.unverified || []).length, thr: o.throttled || 0,
+      ver: (rep.applied || []).map(s => s.verified || '').join(',').slice(0, 40), confirm: o.confirm || '', watch: o.watch || '' };
+    P.recent = [r, ...(P.recent || [])].slice(0, 20);
+    opsFlush();
+  } catch { /* telemetry only */ }
+}
+// the browser report an admin sends to #d2-system-health (Settings, Operations): numbers per endpoint class only
+function opsReport(){
+  opsFlush();
+  const t = opsRead(), api = {};
+  for (const b of Object.values(t.days || {})) for (const [k, x] of Object.entries(b)){
+    const y = api[k] = api[k] || opsBucket();
+    for (const f of ['n', 'err', 'thr', 'to', 'rt', 'ts']) y[f] += x[f] || 0;
+    y.ms.push(...(x.ms || []));
+  }
+  const q = (a, p) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+  for (const y of Object.values(api)){ y.p50 = q(y.ms, 0.5); y.p95 = q(y.ms, 0.95); delete y.ms; }
+  const P = t.perks || {}, watch = {};
+  for (const r of P.recent || []) if (r.watch){
+    const w = watch[r.watch] = watch[r.watch] || { id: r.watch, runs: 0, throttled: 0, differs: 0, failed: 0, last: '' };
+    w.runs++; if (r.thr) w.throttled++; if (r.confirm === 'differs') w.differs++; if (r.bad) w.failed++; if (r.at > w.last) w.last = r.at;
+  }
+  const perks = {}; for (const k of ['runs', 'applied', 'failed', 'partial', 'unverified', 'mismatch', 'throttled', 'confirmed', 'differs']) perks[k] = P[k] || 0;
+  return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, watch: Object.values(watch) };
+}
+function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0; } try { localStorage.removeItem(OPS_KEY); } catch {} }
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
   // Bungie throttles item moves when they come too fast: wait a moment and try again instead of failing
@@ -47,7 +145,7 @@ async function bungieAction(path, body, opts){
     catch (e){
       if (/timed out/.test(e.message)) throw e;
       if (/Could not download/.test(e.message)){ try { return await bungie(path, body, true, opts); } catch (e2){ e = e2; } }
-      if (n < 3 && /thrott|too many|too quickly|try again/i.test(e.message || '')){ await sleep(350 * (n + 1)); continue; }
+      if (n < 3 && /thrott|too many|too quickly|try again/i.test(e.message || '')){ opsRetry(opsClass(path)); await sleep(350 * (n + 1)); continue; }
       throw e;
     }
   }
@@ -170,7 +268,8 @@ function chooseAccount(ms){
    drops, summaries or character picks, and nothing is thrown away. Tags and notes are keyed by item instance id, so
    another account never owns those items and never sees them; they stay where they are. */
 const ACCOUNT_KEYS = ['verdicts:weapons', 'verdicts:armor', 'rollPrefs', 'weaponSummary', 'armorSummary', 'weaponIndex', 'armorIndex', 'known:all', 'known:miss', 'stream', 'streamSeen',
-  'towerSummary', 'homeChars', 'pullChar2', 'vendChar', 'todayChar', 'towerChar', 'charView', 'charAllShow'];
+  'towerSummary', 'homeChars', 'pullChar2', 'vendChar', 'todayChar', 'towerChar', 'charView', 'charAllShow',
+  'opsTelemetry'];   // perk run history names weapons: kept per account, put away on sign out (PR 4)
 function clearAccountData(all){
   for (const k of ACCOUNT_KEYS){ try { localStorage.removeItem(k); } catch {} }
   try { for (const k of Object.keys(sessionStorage)) if ((all && k === 'acctMe') || /^(pmWarn_|relabelAt:)/.test(k)) sessionStorage.removeItem(k); } catch {}
