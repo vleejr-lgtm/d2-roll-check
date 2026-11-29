@@ -20,7 +20,7 @@ SETUP = r"""
   const sale = (h, costs, x) => Object.assign({ itemHash: h, costs: costs.map(([c, q]) => ({ itemHash: c, quantity: q })), saleStatus: 0, augments: 0 }, x || {});
   const V = (vh, name, sales, o) => Object.assign({ vh, name, def: { failureStrings: [] }, vc: { enabled: true }, sales: Object.fromEntries(sales.map((s, i) => [i, s])), catOf: {}, salesKnown: true, mapIcon: '', visible: true }, o || {});
   const raw = [V(RAH, 'Master Rahool', [sale(901, [[XC, 1], [GLIM, 100000]])]),
-    V(ZAV, 'Commander Zavala', [sale(900, [[VENG, 1]])]),
+    V(ZAV, 'Commander Zavala', [sale(900, [[VENG, 1]])], { vc: { enabled: true, progression: { level: 9, progressionHash: 11, rewardItemStates: [10] } } }),   // a rank reward to claim: confirmed
     V(SHX, 'Lord Shaxx', [sale(900, [], { augments: 8 })]),
     V(BAN, 'Banshee-44', [sale(900, [[GLIM, 10]])]),
     V(ADA, 'Ada-1', [], { noSales: true }),
@@ -87,13 +87,15 @@ async def main():
                     check(s['pinRects'] == 1 and s['iconRects'] == 1 and s['page'] == 1, '%s: icon and pin box never move while pulsing, page size steady (no layout shift)' % label)
         dur = await pg.eval_on_selector('.twpin[data-vh="%d"] .halo' % ZAV, 'e => parseFloat(getComputedStyle(e).animationDuration)')
         check(1.8 <= dur <= 2.5, 'Director cycle between 1.8 and 2.5 s (%ss)' % dur)
-        # amber: the app's own note, softer pulse, no rays
+        # app advisory (Rahool: cipher held, decoding blocked): the page's own note, never a pulse or a glow (Task 03B)
         s = await pg.evaluate(SAMPLE, [RAH, 'halo']); ops = [f[0] for f in s['frames']]
-        check(s['name'] == 'twbreathe-soft' and max(ops) - min(ops) > .15, 'amber (Rahool): gentle pulse running (%s, %.2f..%.2f)' % (s['name'], min(ops), max(ops)))
-        ray = await pg.eval_on_selector('.twpin[data-vh="%d"] .ray' % RAH, 'e => [getComputedStyle(e).animationName, +getComputedStyle(e).opacity]')
-        check(ray == ['none', 0], 'amber has no rays, so it never looks like a game reward glow %s' % ray)
+        check(s['name'] == 'none' and max(ops) == 0, 'advisory (Rahool): no halo and no animation (%s, max opacity %.2f)' % (s['name'], max(ops)))
+        lay = await pg.eval_on_selector_all('.twpin[data-vh="%d"] .ray, .twpin[data-vh="%d"] .ring' % (RAH, RAH), 'e => e.map(x => [getComputedStyle(x).animationName, +getComputedStyle(x).opacity])')
+        check(lay == [['none', 0], ['none', 0]], 'advisory has no rays and no ring, so it never looks like a game notification %s' % lay)
+        gly = await pg.evaluate("getComputedStyle(document.querySelector('.twpin[data-vh=\"%d\"] .gly')).display" % RAH)
+        check(gly != 'none', 'advisory shows only the small static badge (%s)' % gly)
         leg = await pg.inner_text('.twlegend')
-        check('not a game glow' in leg and 'Landing zone' in leg, 'legend: amber labelled as an app note, landing zone listed')
+        check('not a game glow' in leg and 'App advisory' in leg and 'Notification (inferred)' in leg and 'Landing zone' in leg, 'legend: confirmed, inferred, app advisory (not a game glow), landing zone')
         # 2. no pulse on neutral, unknown, away
         for vh, label in ((BAN, 'neutral'), (ADA, 'unknown'), (XUR, 'away')):
             names = await pg.eval_on_selector_all('.twpin[data-vh="%d"] .halo, .twpin[data-vh="%d"] .ray, .twpin[data-vh="%d"] .ring' % (vh, vh, vh), 'e => e.map(x => getComputedStyle(x).animationName)')

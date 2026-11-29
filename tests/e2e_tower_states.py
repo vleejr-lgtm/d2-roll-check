@@ -49,7 +49,7 @@ async def main():
         pg, errs = await page(1600, 1000)
         ind = lambda vh: pg.evaluate('vh => drawnIndicator(vh)', vh)
         check(await ind(69482069) == 'green', 'Zavala (claimable rank reward): green glow drawn')
-        check(await ind(2255782930) == 'amber', 'Rahool (cipher held, decoding blocked, exchange open): amber glow drawn')
+        check(await ind(2255782930) == 'advisory' and await pg.evaluate("getComputedStyle(document.querySelector('.twpin[data-vh=\"2255782930\"] .halo')).opacity") == '0', 'Rahool (cipher held, decoding blocked, exchange open): app advisory badge only, no halo, no pulse (Task 03B)')
         check(await ind(3603221665) == 'cyan', 'Shaxx (new stock): cyan glow drawn')
         check(await ind(672118013) == 'none', 'Banshee (Glimmer only): neutral, no glow')
         check(await ind(350061650) == 'unknown', 'Ada-1 (no stock list from Bungie): gray dashed unknown, not "nothing to do"')
@@ -75,7 +75,9 @@ async def main():
         check(await pg.evaluate("!document.querySelector('.twpin[data-vh=\"2255782930\"]').hasAttribute('title')"), 'no browser tooltip on the pin, so nothing covers the open panel')
         panel = await pg.inner_text('#twPanel')
         top = panel.split('Details from Bungie')[0]
-        check('Materials Exchange' in top and 'Focused Decoding' in top and top.index('Blocked') < top.index('Ornaments'), 'services listed first: Focused Decoding blocked, Materials Exchange open')
+        check('Materials Exchange' in top and 'Focused Decoding' in top and top.lower().index('blocked') < top.lower().index('ornaments'), 'services listed first: Focused Decoding blocked, Materials Exchange open')
+        # Task 03B: Rahool's blocked purchases are the page's own advisories, listed apart from any game notification
+        check('No game notification signal' in top and 'App advisories' in top and 'not a game notification' in top, 'Rahool: no game notification; the blocked purchases are listed as app advisories')
         check('Cosmetic Token' not in top.split('ORNAMENTS')[0] and 'not for you yet' in top.lower() and '30 currencies you hold none of' in top, 'zero-balance tokens: no per-token lines, the Ornaments service is one quiet "Not for you yet" line')
         check('You hold' in top and '1 Exotic Cipher' in top, 'currencies you actually hold are shown')
         lines = [l for l in top.split('\n') if l.startswith('⚠')]

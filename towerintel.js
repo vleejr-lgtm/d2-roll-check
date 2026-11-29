@@ -4,6 +4,15 @@
    Bungie has no "this pin glows" field. The state below is rebuilt from documented signals only, and every reason says
    which signal it came from, so the page can explain itself and the calibration report can compare it with the game.
 
+   Task 03B (Nov 29): the in-game Director pulse and the app's own purchasing notes are separate. Every vendor gets
+   independent classifications (availability, claimable rewards, engrams, reputation, exchanges, purchases, blocked
+   purchases, new stock, quests, data completeness) and, from them, one Director tier:
+     confirmed (green, pulses)  a signal Bungie exposes directly: claimable rank reward, free item, reward waiting
+     inferred  (cyan, pulses)   likely in game but not exposed as such: new stock, NexusAttention, engrams for Rahool,
+                                a rank at its cap (reset), Xûr here this weekend. Labelled inferred, with a confidence
+     advisory  (no pulse)       the app's own note: a blocked purchase, or an exchange you can afford. Never a glow:
+                                owning a currency or affording something does not make the game pulse
+     none / unknown / away      no signal / Bungie didn't send enough / not at the Tower
    Signals used (Bungie.net API docs: DestinyVendorItemState, VendorItemStatus, DestinyProgressionRewardItemState):
    - action:  rank reward Earned, not Claimed, ClaimAllowed            → "Rank reward ready"
               sale item Free (131072), not Owned, purchasable           → "Free item"
@@ -60,12 +69,18 @@
     { key: 'xur', name: 'Xûr', hashes: [2190858386], re: /^x[uû]r$|agent of the nine/i, role: 'Agent of the Nine', pos: [25.94, 34.02], at: 'icon', zone: 'bazaar', weekend: true },
     { key: 'saint14', name: 'Saint-14', hashes: [765357505], re: /saint-?14/i, role: 'Trials of Osiris', pos: [91.76, 45.33], at: 'icon' },
     { key: 'saladin', name: 'Lord Saladin', hashes: [895295461], re: /saladin/i, role: 'Iron Banner', pos: [2.6, 46, 1], at: 'edge' },
-    { key: 'drifter', name: 'The Drifter', hashes: [248695599], re: /drifter/i, role: 'Gambit', pos: [2.6, 56, 1], at: 'edge' },
+    // Nov 29: the owner's second in-game screenshot (1405 x 1008) shows the Annex. Fitted on Xûr, Rahool, Banshee, Shaxx,
+    // Zavala and Ikora (site % = 0.06107 x - 14.109, 0.08200 y + 6.865; residual under 0.2 %), checked on the Courtyard
+    // landing zone (52.34, 48.85 vs 52.36, 48.77). The Drifter's own map glyph (drawn by the site) sits there at (11.36, 59.18).
+    { key: 'drifter', name: 'The Drifter', hashes: [248695599], re: /drifter/i, role: 'Gambit', pos: [11.36, 59.18], at: 'icon', zone: 'annex' },
     { key: 'banshee', name: 'Banshee-44', hashes: [672118013], re: /banshee/i, role: 'Gunsmith', pos: [44.25, 69.48], at: 'icon' },
     { key: 'rahool', name: 'Master Rahool', hashes: [2255782930], re: /rahool|cryptarch/i, role: 'Cryptarch', pos: [47.08, 58.81], at: 'icon' },
-    { key: 'ada', name: 'Ada-1', hashes: [350061650], re: /ada-?1/i, role: 'Armor and shaders', pos: [57.42, 60.3], at: 'guess' },
+    // Ada-1: her arch glyph is in the Annex at game px 239, 378 = (0.49, 37.86), at the map's left edge (drawn just inside).
+    // The old guessed spot (57.42, 60.3) shows a different, unidentified glyph in game.
+    { key: 'ada', name: 'Ada-1', hashes: [350061650], re: /ada-?1/i, role: 'Armor and shaders', pos: [1.2, 37.86], at: 'icon', zone: 'annex' },
     { key: 'ikora', name: 'Ikora Rey', hashes: [1976548992], re: /ikora/i, role: 'Vanguard', pos: [19.41, 54.89], at: 'icon' },
-    { key: 'hawthorne', name: 'Suraya Hawthorne', hashes: [3347378076], re: /hawthorne/i, role: 'Clan', pos: [15.33, 54.52], at: 'guess' },
+    // confirmed Nov 29: the same glyph in game at (15.27, 54.84), where the guess already was
+    { key: 'hawthorne', name: 'Suraya Hawthorne', hashes: [3347378076], re: /hawthorne/i, role: 'Clan', pos: [15.27, 54.84], at: 'icon' },
     { key: 'tess', name: 'Tess Everis', hashes: [3361454721], re: /tess|eververse/i, role: 'Eververse', pos: [56.67, 65.63], at: 'icon' },
     { key: 'eva', name: 'Eva Levante', hashes: [919809084], re: /\beva\b/i, role: 'Event vendor', pos: [2.6, 66, 1], at: 'edge' },
     { key: 'lostlights', name: 'Monument to Lost Lights', hashes: [], re: /monument to lost lights/i, role: 'Exotic archive', pos: [48.12, 69.41], at: 'icon' },
@@ -79,7 +94,9 @@
   const inZone = (pos, z) => { const b = (ZONES[z] || {}).box; return !!b && pos[0] >= b[0] && pos[0] <= b[2] && pos[1] >= b[1] && pos[1] <= b[3]; };
   // Non vendor markers. Only spots seen on the owner's in-game map: the Courtyard fast travel icon (circle with the down
   // arrow) at game px 889, 313 of In-Game-Tower.png. Others are left out until a reference shows them.
-  const LANDMARKS = [{ key: 'courtyard-lz', kind: 'landing', name: 'Courtyard landing zone (fast travel)', pos: [52.36, 48.77], at: 'icon', zone: 'courtyard' }];
+  const LANDMARKS = [{ key: 'courtyard-lz', kind: 'landing', name: 'Courtyard landing zone (fast travel)', pos: [52.36, 48.77], at: 'icon', zone: 'courtyard' },
+    // Nov 29 screenshot: the Annex fast travel icon at game px 383, 760
+    { key: 'annex-lz', kind: 'landing', name: 'Annex landing zone (fast travel)', pos: [9.28, 69.19], at: 'icon', zone: 'annex' }];
   const identify = (vh, name) => {
     const byHash = VENDORS.find(v => v.hashes.includes(+vh)); if (byHash) return { id: byHash, by: 'hash' };
     const byName = VENDORS.find(v => v.re.test(name || '')); return byName ? { id: byName, by: 'name' } : { id: null, by: '' };
@@ -133,18 +150,26 @@
     else if (v.noSales) missing.push('this vendor\'s stock list (402)');
     // rank rewards
     const pr = v.vc && v.vc.progression;
+    // the character's own progression (profile component 202) is the authoritative copy of the rank reward states; the
+    // vendor answer carries the same track, used when 202 is missing
+    const cprog = pr && pr.progressionHash && ctx.progressions ? ctx.progressions[pr.progressionHash] : null;
+    const rStates = cprog && Array.isArray(cprog.rewardItemStates) ? cprog.rewardItemStates : pr && pr.rewardItemStates;
+    const rSrc = cprog ? 'character progressions (202) rewardItemStates' : 'vendor progression rewardItemStates';
+    const level = (cprog && cprog.level) || (pr && pr.level) || 0, levelCap = (cprog && cprog.levelCap) || (pr && pr.levelCap) || 0;
     let rewards = 0, claimable = 0, blockedR = 0;
-    if (pr && Array.isArray(pr.rewardItemStates)){
-      pr.rewardItemStates.forEach((s, i) => {
+    if (pr && Array.isArray(rStates)){
+      rStates.forEach((s, i) => {
         const inv = s & 1, earned = s & 2, claimed = s & 4, allowed = s & 8;
         if (!earned || claimed){ return; }
         if (inv){ ignored.push('Rank reward ' + (i + 1) + ' is earned but invisible'); return; }
         rewards++;
-        if (allowed){ claimable++; add('action', 'Rank reward ready to claim' + (pr.level ? ' (rank ' + pr.level + ')' : ''), 'progression rewardItemStates: Earned + ClaimAllowed', { key: 'rank' }); }
-        else { blockedR++; add('block', 'Rank reward earned but Bungie says it can\'t be claimed yet', 'progression rewardItemStates: Earned without ClaimAllowed', { key: 'rankblock' }); }
+        if (allowed){ claimable++; add('action', 'Rank reward ready to claim' + (level ? ' (rank ' + level + ')' : ''), rSrc + ': Earned + ClaimAllowed', { key: 'rank' }); }
+        else { blockedR++; add('block', 'Rank reward earned but Bungie says it can\'t be claimed yet', rSrc + ': Earned without ClaimAllowed', { key: 'rankblock' }); }
       });
     } else if (v.vc && !pr) ignored.push('No reputation track on this vendor');
-    if (pr && pr.levelCap > 0 && pr.level >= pr.levelCap) ignored.push('Rank ' + pr.level + ' is at the cap (' + pr.levelCap + '): the game may offer a rank reset here; Bungie has no field for that (not used for the glow)');
+    // at the cap the game offers a rank reset at the vendor; Bungie has no field for it, so it is an inferred notification
+    const atCap = !!(pr && levelCap > 0 && level >= levelCap);
+    if (atCap && !claimable) add('new', 'Rank ' + level + ' is at the cap (' + levelCap + '): the game likely offers a rank reset here (inferred: Bungie has no field for it)', rSrc + ': level >= levelCap', { key: 'cap', conf: 'inferred (medium)' });
     // sale items
     let newCount = 0;
     const spend = new Map(), services = new Map();
@@ -169,7 +194,7 @@
       const label = it.n;
       if (it.reward) add(ss ? 'block' : 'action', (ss ? 'Reward waiting but blocked: ' : 'Reward waiting: ') + label + (ss ? ' (' + why.join('; ') + ')' : ''), 'sale augments: RewardAvailable', { key: 'rw' + ix });
       if (it.free) add(blocked ? 'block' : 'action', (blocked ? 'Free item blocked: ' : 'Free item to collect: ') + label + (blocked ? ' (' + why.join('; ') + ')' : ''), 'sale augments: Free, not Owned', { key: 'fr' + ix });
-      if (it.attention) add(blocked ? 'block' : 'action', 'Bungie flags ' + label + ' for attention' + (blocked ? ' but it\'s blocked (' + why.join('; ') + ')' : ''), 'sale augments: NexusAttention', { key: 'na' + ix, conf: 'api (meaning inferred)' });
+      if (it.attention) add(blocked ? 'block' : 'new', 'Bungie flags ' + label + ' for attention' + (blocked ? ' but it\'s blocked (' + why.join('; ') + ')' : ' (inferred: the flag\'s meaning is not documented)'), 'sale augments: NexusAttention', { key: 'na' + ix, conf: 'inferred (meaning of the flag)' });
       if (it.isNew) newCount++;
       for (const n of names) if (!['RewardAvailable', 'Free', 'NexusAttention', 'New'].includes(n)) ignored.push(label + ': ' + n + ' (presentation only)');
       // services = the vendor's display categories (Materials Exchange, Focused Decoding...): tracked separately
@@ -194,8 +219,9 @@
     const multiSvc = services.size > 1;
     for (const e of spend.values()){
       const n = nameOf(e.h), cnt = e.have.toLocaleString() + ' ' + plural(e.have, n), pre = multiSvc ? e.svc + ': ' : '';
-      if (e.ok) add('action', pre + 'you can spend ' + cnt + ' here (' + e.ok + ' exchange' + (e.ok > 1 ? 's' : '') + ' you can afford)', 'sale costs + your balance', { key: 'sp' + e.svc + '|' + e.h, scope: 'account', cur: e.h, svc: e.svc });
-      else add('block', pre + 'you hold ' + cnt + ' but can\'t use it: ' + [...e.why].slice(0, 3).join('; '), 'sale costs + sale status', { key: 'sp' + e.svc + '|' + e.h, scope: 'account', cur: e.h, svc: e.svc });
+      // app advisories (not a game glow): owning a currency or affording an exchange does not make the game pulse
+      if (e.ok) add('advice', pre + 'you can spend ' + cnt + ' here (' + e.ok + ' exchange' + (e.ok > 1 ? 's' : '') + ' you can afford)', 'sale costs + your balance (app advisory)', { key: 'sp' + e.svc + '|' + e.h, scope: 'account', cur: e.h, svc: e.svc, conf: 'advisory' });
+      else add('block', pre + 'you hold ' + cnt + ' but can\'t use it: ' + [...e.why].slice(0, 3).join('; '), 'sale costs + sale status (app advisory)', { key: 'sp' + e.svc + '|' + e.h, scope: 'account', cur: e.h, svc: e.svc, conf: 'advisory' });
     }
     for (const r of reasons) if (/^you /.test(r.t)) r.t = r.t[0].toUpperCase() + r.t.slice(1);
     if (newCount) add('new', newCount + ' new item' + (newCount > 1 ? 's' : '') + ' in stock: ' + items.filter(i => i.isNew).slice(0, 4).map(i => i.n).join(', ') + (newCount > 4 ? '…' : ''), 'sale augments: New', { key: 'new' });
@@ -206,8 +232,11 @@
       needs: [...x.needs].slice(0, 4).concat(x.noneOf.size && x.needs.size < 4 ? ['uses ' + x.noneOf.size + ' currenc' + (x.noneOf.size > 1 ? 'ies' : 'y') + ' you hold none of'] : []), uses: [...x.uses],
       // closed = nothing open and every block is a currency you hold none of; shown last and quietly, never amber
       status: x.ready ? 'ready' : x.canGet ? 'open' : x.cold === x.blocked ? 'closed' : 'blocked' }));
-    return { reasons, ignored, items, missing, services: svcList, counts: { rewards: rewards + items.filter(i => i.reward || i.free).length, claimable: claimable + items.filter(i => (i.reward || i.free) && !i.blocked).length,
-      blocked: blockedR + items.filter(i => (i.reward || i.free || i.attention) && i.blocked).length, newStock: newCount, exchanges: [...spend.values()].reduce((a, e) => a + e.ok, 0) } };
+    const quests = items.filter(i => /quest|bount/i.test(i.cat || '') && !(i.aug & 128) && !i.blocked).length;
+    return { reasons, ignored, items, missing, services: svcList, rank: pr ? { level, levelCap, atCap, src: rSrc, resets: (cprog && cprog.currentResetCount != null ? cprog.currentResetCount : pr.currentResetCount) } : null,
+      counts: { rewards: rewards + items.filter(i => i.reward || i.free).length, claimable: claimable + items.filter(i => (i.reward || i.free) && !i.blocked).length,
+      blocked: blockedR + items.filter(i => (i.reward || i.free || i.attention) && i.blocked).length, newStock: newCount, exchanges: [...spend.values()].reduce((a, e) => a + e.ok, 0),
+      blockedBuys: items.filter(i => i.blocked).length, purchasable: items.filter(i => !i.blocked && !(i.aug & 128)).length, quests } };
   }
 
   /* ---------- Xûr ---------- */
@@ -281,7 +310,7 @@
         continue;
       }
       grouping.push({ child: c.vh, childName: c.name, parent: parent.vh, parentName: parent.name, why, conf });
-      (parent.subs = parent.subs || []).push({ vh: c.vh, name: c.name, a, why, conf });
+      (parent.subs = parent.subs || []).push({ vh: c.vh, name: c.name, a, why, conf, vcEnabled: c.vc ? c.vc.enabled : undefined });
     }
     const out = pins.map(p => {
       const a = analyzeVendor(p, Object.assign({}, ctx, { common }));
@@ -303,27 +332,80 @@
       }
       const idn = p.idn.id;
       // inferred: engrams waiting in this character's Engrams bucket are Master Rahool's job in game
-      if (idn && idn.key === 'rahool' && ctx.engrams > 0) reasons.push({ k: 'action', t: 'You hold ' + ctx.engrams + ' engram' + (ctx.engrams > 1 ? 's' : '') + ' Master Rahool can decrypt', src: 'your Engrams bucket (character inventory)', key: 'engrams', scope: 'character', conf: 'inferred: not a vendor field' });
-      const xur = idn && idn.key === 'xur' ? xurStatus(p.vc, ctx.now) : null;
+      if (idn && idn.key === 'rahool' && ctx.engrams > 0) reasons.push({ k: 'new', t: 'You hold ' + ctx.engrams + ' engram' + (ctx.engrams > 1 ? 's' : '') + ' Master Rahool can decrypt', src: 'your Engrams bucket (character inventory)', key: 'engrams', scope: 'character', conf: 'inferred (medium)' });
+      // Xûr: the schedule, and the live answer. A disabled registry screen does not make him away when a live screen of
+      // his (folded in by name, e.g. "Xûr's Strange Gear Offers") is enabled: that is the one the game uses now.
+      let xur = idn && idn.key === 'xur' ? xurStatus(p.vc, ctx.now) : null;
+      if (xur && !xur.here && xur.inWindow && /live/.test(xur.src)){
+        const liveSub = (p.subs || []).find(s => /x[uû]r/i.test(s.name) && s.vcEnabled !== false && s.a.items.length);
+        if (liveSub) xur = Object.assign({}, xur, { here: true, src: 'schedule; live: ' + liveSub.name + ' is enabled (the registry screen is not)' });
+      }
+      // Being here, selling items or taking currencies is never a notification. When the game pulses Xûr and Bungie's
+      // answer has no reward, free item, New flag or claimable rank for him, that pulse comes from state the API does not
+      // expose (the game's seen state for his weekly stock): insufficient evidence, shown neutral, never animated.
+      const insufficient = !!(xur && xur.here && items.length && !reasons.some(r => r.k === 'action' || r.k === 'new'));
+      if (insufficient) ignored.push('Xûr is here with ' + items.length + ' item' + (items.length > 1 ? 's' : '') + ': no reward, free item, New flag or rank reward in Bungie\'s answer. If the game pulses him, it uses a seen state the API does not expose (insufficient evidence, no pulse).');
       let state;
       const complete = !missing.length;
+      // Director first (confirmed, then inferred); the app's advisories never outrank or imitate a game notification
       if (xur && !xur.here) state = 'away';
       else if (reasons.some(r => r.k === 'action')) state = 'action';
-      else if (reasons.some(r => r.k === 'block')) state = 'block';
       else if (reasons.some(r => r.k === 'new')) state = 'new';
+      else if (reasons.some(r => r.k === 'block' || r.k === 'advice')) state = 'block';
       else if (!complete) state = 'unknown';
       else state = 'idle';
-      const order = { action: 0, block: 1, new: 2 };
+      const order = { action: 0, new: 1, block: 2, advice: 3 };
       reasons.sort((x, y) => order[x.k] - order[y.k]);
       const status = state === 'away' ? 'Not at the Tower now' : state === 'unknown' ? 'Vendor status unavailable: Bungie didn\'t send ' + missing.join(', ')
-        : state === 'idle' ? 'No actionable rewards detected' : '';
+        : state === 'idle' ? (insufficient ? 'Here this weekend. No notification signal from Bungie (insufficient evidence for his in-game pulse)' : 'No notification signal from Bungie')
+        : state === 'block' && insufficient ? 'Here this weekend; only the page\'s own advisories (insufficient evidence for his in-game pulse)' : '';
       // confidence: high when every reason comes straight from an API field and grouping was by hash, name or rep track
-      const conf = state === 'unknown' ? 'low' : (state === 'idle' && ignored.length && !items.length) ? 'medium' : reasons.some(r => /inferred|medium/.test(r.conf)) || (p.idn.by === 'name') ? 'medium' : 'high';
+      const conf = state === 'unknown' ? 'low' : state === 'new' && reasons.filter(r => r.k === 'new').every(r => /low/.test(r.conf)) ? 'low'
+        : (state === 'idle' && ignored.length && !items.length) ? 'medium' : state === 'new' || reasons.some(r => /inferred|medium/.test(r.conf)) || (p.idn.by === 'name') ? 'medium' : 'high';
+      // independent classifications (vendor intelligence), apart from the Director tier
+      const has = k => reasons.filter(r => r.k === k).map(r => r.t);
+      const classes = {
+        availability: xur ? (xur.here ? 'here' : 'away') + ' (' + xur.src + ')' : p.vc ? (p.vc.enabled === false ? 'disabled in the vendor answer' : 'available') : 'unknown (no vendor component)',
+        claimableRewards: counts.claimable, engrams: idn && idn.key === 'rahool' ? (ctx.engrams || 0) : null,
+        reputation: a.rank ? { level: a.rank.level, cap: a.rank.levelCap, atCap: a.rank.atCap, resets: a.rank.resets, source: a.rank.src } : null,
+        exchanges: counts.exchanges, purchasable: counts.purchasable || 0, blockedPurchases: counts.blockedBuys || 0, newStock: counts.newStock, quests: counts.quests || 0,
+        director: { tier: insufficient && (state === 'idle' || state === 'block') ? 'insufficient evidence' : { action: 'confirmed', new: 'inferred', block: 'none', idle: 'none', away: 'unavailable', unknown: 'unknown' }[state], why: has('action').concat(has('new')) },
+        advisory: has('block').concat(has('advice')), data: missing.length ? 'incomplete: ' + missing.join(', ') : 'complete'
+      };
       return { vh: p.vh, key: idn ? idn.key : '', name: p.name, role: idn ? idn.role : '', idBy: p.idn.by || 'map icon', def: p.def, vc: p.vc, mapIcon: p.mapIcon, icon: p.icon, where: p.where,
         defaultPos: idn ? idn.pos : null, posAt: idn ? idn.at : '', state, status, reasons, ignored, items, missing, services, counts, xur, conf, subs: (p.subs || []).map(s => ({ vh: s.vh, name: s.name, why: s.why, conf: s.conf })),
-        glow: state === 'action' || state === 'block' || state === 'new', at: ctx.now };
+        classes, advisory: reasons.some(r => r.k === 'block' || r.k === 'advice'), glow: state === 'action' || state === 'new', at: ctx.now };
     });
     return { vendors: out, grouping, unmapped, folded, common: [...common] };
+  }
+
+  /* ---------- notification lifecycle ---------- */
+  // Every read is classified from scratch, so a notification stops as soon as Bungie's data no longer supports it and
+  // starts when it does. transitions() says what changed between two reads of the same character, per vendor, in words.
+  const CLEARED = { rank: 'rank reward claimed', cap: 'rank reset (below the cap now)', engrams: 'engrams decrypted or moved', fr: 'free item collected', rw: 'reward claimed',
+    new: 'new items seen or gone from stock', na: 'Bungie\'s attention flag cleared' };
+  const kindOf = key => (/^(rank|cap|engrams|fr|rw|new|na)/.exec(key || '') || [''])[0];
+  function transitions(prev, next){
+    const out = [], before = new Map(((prev && prev.vendors) || []).map(v => [String(v.vh), v]));
+    for (const v of (next && next.vendors) || []){
+      const o = before.get(String(v.vh)); if (!o) continue;
+      const dir = x => x.reasons.filter(r => r.k === 'action' || r.k === 'new');
+      const ok = new Set(dir(o).map(r => r.key)), nk = new Set(dir(v).map(r => r.key));
+      const cleared = dir(o).filter(r => !nk.has(r.key)), added = dir(v).filter(r => !ok.has(r.key));
+      const resetSeen = o.classes && v.classes && o.classes.reputation && v.classes.reputation &&
+        ((v.classes.reputation.resets != null && o.classes.reputation.resets != null && v.classes.reputation.resets > o.classes.reputation.resets) || (o.classes.reputation.atCap && !v.classes.reputation.atCap));
+      if (!cleared.length && !added.length && o.glow === v.glow && !resetSeen) continue;
+      out.push({ vh: v.vh, name: v.name, change: o.glow && !v.glow ? 'stopped' : !o.glow && v.glow ? 'started' : 'changed', from: o.state, to: v.state,
+        cleared: cleared.map(r => ({ key: r.key, text: r.t, why: CLEARED[kindOf(r.key)] || 'no longer in Bungie\'s data' })), added: added.map(r => ({ key: r.key, text: r.t })),
+        resetConfirmed: !!resetSeen });
+    }
+    return out;
+  }
+  // Answers can arrive out of order (a slow read, a retry): never draw one that Bungie minted before the one shown, so an
+  // older answer cannot bring back a notification a newer one cleared. Missing timestamps: accepted (nothing to compare).
+  function newerRead(shownMinted, nextMinted){
+    const a = Date.parse(shownMinted || '') || 0, b = Date.parse(nextMinted || '') || 0;
+    return !a || !b || b >= a;
   }
 
   /* ---------- sanitized diagnostics ---------- */
@@ -331,7 +413,8 @@
   function diagnostics(tower, meta){
     return { kind: 'd2rc-tower-diagnostics', v: 1, at: new Date(meta && meta.at || Date.now()).toISOString(), manifest: (meta && meta.manifest) || '', character: (meta && meta.characterClass) || '',
       currencySource: (meta && meta.currencySource) || '',
-      vendors: tower.vendors.map(v => ({ vendor: v.name, hash: v.vh, identifiedBy: v.idBy, mapSpot: v.posAt || 'none', state: v.state, glow: v.glow, confidence: v.conf,
+      refreshedAt: (meta && meta.at) ? new Date(meta.at).toISOString() : '', resetPassed: !!(meta && meta.resetPassed), components: (meta && meta.components) || '',
+      vendors: tower.vendors.map(v => ({ vendor: v.name, hash: v.vh, identifiedBy: v.idBy, mapSpot: v.posAt || 'none', state: v.state, glow: v.glow, director: v.classes ? v.classes.director : null, advisory: v.classes ? v.classes.advisory : [], classes: v.classes || null, confidence: v.conf,
         enabled: v.vc ? v.vc.enabled : null, canPurchase: v.vc ? v.vc.canPurchase : null, locationIndex: v.vc ? v.vc.vendorLocationIndex : null,
         rank: v.vc && v.vc.progression ? { level: v.vc.progression.level, rewardItemStates: (v.vc.progression.rewardItemStates || []).map(s => ({ raw: s, decoded: decodeReward(s) })) } : null,
         subVendors: v.subs, services: v.services, reasons: v.reasons.map(r => ({ kind: r.k, text: r.t, signal: r.src, scope: r.scope, confidence: r.conf })), ignored: v.ignored.slice(0, 40), missing: v.missing,
@@ -344,44 +427,53 @@
   // observed[vh] = 'green' | 'amber' | 'cyan' | 'none' | 'unsure' (older 'glow' / 'noglow' still accepted).
   // rendered[vh] (optional) = the indicator the page actually drew, read from the DOM: a classification defect is the
   // engine choosing the wrong state; a rendering defect is the right state drawn as the wrong indicator.
-  const INDICATOR = { action: 'green', block: 'amber', new: 'cyan', idle: 'none', away: 'none', unknown: 'unknown' };
+  // block = the app's advisory: drawn as a small static badge, never a halo, ring or pulse
+  const INDICATOR = { action: 'green', block: 'advisory', new: 'cyan', idle: 'none', away: 'none', unknown: 'unknown' };
+  // what pulses on the map, and what the game's Director can show: a pulse or nothing
+  const PULSES = { green: true, cyan: true };
   // Which indicators pulse on the map. Green and cyan stand for game style signals; amber is the app's own "blocked"
   // note (never claimed to be a game glow): it pulses gently, without the rays, so it reads differently. Neutral, away,
   // unknown and stale never move.
-  const MOTION = { green: 'director', cyan: 'director', amber: 'app', none: 'static', unknown: 'static' };
-  const IND_TXT = { green: 'green glow', amber: 'amber glow', cyan: 'cyan glow', none: 'no glow', unknown: 'unknown (dashed)', glow: 'glowing (any color)' };
-  function calibrate(tower, observed, rendered, have){
+  const MOTION = { green: 'director', cyan: 'director', advisory: 'static', none: 'static', unknown: 'static' };
+  const IND_TXT = { green: 'pulse (confirmed)', cyan: 'pulse (inferred)', advisory: 'app advisory, no pulse', none: 'no pulse', unknown: 'unknown (dashed)', pulse: 'pulsing', amber: 'amber (old report)' };
+  // observed[vh]: 'pulse' | 'none' | 'unsure' (older reports: 'green' / 'amber' / 'cyan' / 'glow' = pulse, 'noglow' = none).
+  // The game shows a pulse or nothing; the page's advisory badge is not a game signal, so it counts as no pulse.
+  function calibrate(tower, observed, rendered, have, meta){
     const rows = [];
+    const pulseOf = x => x === 'pulse' || x === 'glow' || !!PULSES[x] || x === 'amber';
     for (const [vh, raw] of Object.entries(observed || {})){
       const v = tower.vendors.find(x => String(x.vh) === String(vh)); if (!v || !raw || raw === 'unsure') continue;
-      const inGame = raw === 'noglow' ? 'none' : raw;
+      const inGame = raw === 'noglow' || raw === 'none' ? 'none' : 'pulse';
       const site = INDICATOR[v.state] || 'unknown', drawn = rendered && rendered[vh] ? rendered[vh] : site;
-      const same = (a, b) => a === b || (a === 'glow' && ['green', 'amber', 'cyan'].includes(b));
+      const sitePulse = pulseOf(site), drawnPulse = pulseOf(drawn), gamePulse = inGame === 'pulse';
       const curs = [...new Set(v.items.flatMap(i => i.costs.filter(c => !c.common).map(c => c.h)))];
-      const row = { vendor: v.name, hash: v.vh, mapSpot: v.posAt || 'none', expected: IND_TXT[inGame] || inGame, app: IND_TXT[site], drawn: IND_TXT[drawn] || drawn, state: v.state, confidence: v.conf,
+      const row = { vendor: v.name, hash: v.vh, mapSpot: v.posAt || 'none', observed: inGame === 'pulse' ? 'pulsing' : 'not pulsing', classification: (v.classes && v.classes.director.tier) || v.state,
+        app: IND_TXT[site], drawn: IND_TXT[drawn] || drawn, state: v.state, confidence: v.conf,
+        inference: v.reasons.filter(r => /inferred/.test(r.conf || '')).map(r => r.t + ' [' + r.conf + ']'),
         reason: v.reasons.length ? v.reasons.map(r => r.t).join('; ') : v.status,
-        evidence: v.reasons.map(r => r.src + (r.conf && r.conf !== 'api' ? ' (' + r.conf + ')' : '')),
+        fields: v.reasons.map(r => r.src), evidence: v.reasons.map(r => r.src + (r.conf && r.conf !== 'api' ? ' (' + r.conf + ')' : '')),
+        advisory: v.classes ? v.classes.advisory : [], classes: v.classes || null,
         currencies: curs.filter(h => (have || {})[h] > 0).map(h => ({ hash: h, have: have[h] })),
         rewards: v.counts ? { rankOrFree: v.counts.rewards, claimable: v.counts.claimable, blocked: v.counts.blocked } : null,
         missingRequirements: [...new Set((v.services || []).filter(x => x.status === 'blocked').flatMap(x => x.needs))].slice(0, 6),
-        missingData: v.missing, match: same(inGame, site) && same(inGame, drawn), defect: '' };
-      if (!same(drawn, site)) row.defect = 'rendering: the engine decided ' + IND_TXT[site] + ' but the pin is drawn as ' + (IND_TXT[drawn] || drawn);
-      else if (!same(inGame, site)){
+        missingData: v.missing, character: (meta && meta.characterClass) || '', refreshedAt: meta && meta.at ? new Date(meta.at).toISOString() : '',
+        match: gamePulse === sitePulse && sitePulse === drawnPulse && site !== 'unknown', defect: '' };
+      if (site === 'unknown') row.defect = 'unknown: Bungie did not send enough to classify this vendor (' + (v.missing.join(', ') || v.status) + ')';
+      else if (sitePulse !== drawnPulse) row.defect = 'rendering: the engine decided ' + IND_TXT[site] + ' but the pin is drawn as ' + (IND_TXT[drawn] || drawn);
+      else if (gamePulse !== sitePulse){
         row.defect = 'classification';
         const guess = [];
-        if (inGame !== 'none' && site === 'none'){
+        if (gamePulse){
           if (v.state === 'away') guess.push('The page thinks this vendor is away (' + (v.xur ? v.xur.src : 'unavailable') + ')');
           if (v.missing.length) guess.push('Bungie didn\'t send: ' + v.missing.join(', '));
+          if (v.state === 'block') guess.push('The page only has its own advisory here (' + v.reasons.map(r => r.t).join('; ') + '), which is never shown as a pulse');
           const flagged = v.items.filter(i => i.augNames.some(n => !['Owned', 'OnSale'].includes(n)));
-          if (flagged.length) guess.push('Item flags present but not treated as a glow: ' + [...new Set(flagged.flatMap(i => i.augNames))].join(', '));
-          const heldCur = v.items.flatMap(i => i.costs).filter(c => c.common && c.have >= c.q);
-          if (heldCur.length) guess.push('Affordable items cost only common currencies, which never light a pin on the page');
+          if (flagged.length) guess.push('Item flags present but not treated as a pulse: ' + [...new Set(flagged.flatMap(i => i.augNames))].join(', '));
+          if (v.classes && v.classes.quests) guess.push(v.classes.quests + ' quest or bounty item(s) on offer: Bungie exposes no "seen" state for them');
           if (!guess.length) guess.push('No signal in the vendor data explains it: the game may use something the API doesn\'t expose (quest steps, bounties, seen state, a sub screen with no verified link). Check the unmapped sub screens.');
-        } else if (inGame === 'none'){
-          guess.push('The page lights it because: ' + v.reasons.map(r => r.t + ' [' + r.src + ']').join('; '));
-          guess.push('If the game shows nothing, one of these signals doesn\'t light the map in game. Note which one.');
         } else {
-          guess.push('Both show something, but a different color. The page chose ' + IND_TXT[site] + ' from: ' + (v.reasons.map(r => r.k + ' [' + r.src + ']').join('; ') || v.status));
+          guess.push('The page pulses it because: ' + v.reasons.filter(r => r.k === 'action' || r.k === 'new').map(r => r.t + ' [' + r.src + (r.conf ? ', ' + r.conf : '') + ']').join('; '));
+          guess.push('If the game shows nothing, this signal does not light the map in game. Note which one; an inferred rule can then be dropped.');
         }
         row.possibleReasons = guess;
       }
@@ -393,6 +485,6 @@
   // engrams waiting to be decrypted: items in the character's Engrams bucket
   const ENGRAM_BUCKET = 375726501;
   function engramCount(profile, cid){ return (((((profile || {}).characterInventories || {}).data || {})[cid] || {}).items || []).filter(it => it.bucketHash === ENGRAM_BUCKET).reduce((a, it) => a + (it.quantity || 1), 0); }
-  const api = { ZONES, inZone, LANDMARKS, MOTION, ENGRAM_BUCKET, engramCount, INDICATOR, AUG, SALE, REWARD, VENDORS, KEYWORDS, COMMON, decodeAugments, decodeSale, saleText, decodeReward, identify, balances, commonSet, analyzeVendor, xurStatus, buildTower, diagnostics, calibrate };
+  const api = { ZONES, inZone, LANDMARKS, MOTION, PULSES, transitions, newerRead, CLEARED, ENGRAM_BUCKET, engramCount, INDICATOR, AUG, SALE, REWARD, VENDORS, KEYWORDS, COMMON, decodeAugments, decodeSale, saleText, decodeReward, identify, balances, commonSet, analyzeVendor, xurStatus, buildTower, diagnostics, calibrate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TowerIntel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

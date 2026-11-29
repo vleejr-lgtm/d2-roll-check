@@ -269,10 +269,25 @@ Design, root causes, measurements, route matrix and limitations: `docs/apply-god
 - [x] Targeted re-evaluation after a verified change on every page (`rerateOne`, `PerkPanel.reEvaluate`, shared `WeaponEval.entry`), duplicate ranks re-ordered, other pages redraw (`d2rc:verdicts`)
 - [x] Characters item card: one evaluation section for weapons (it was shown twice)
 - [x] Found while testing: scrolling inside the roll card closed it; a card redraw dropped an open panel and the perk result
-- [ ] Owner: live test (opt in on one browser, one weapon in orbit)
-- Task 03B (Tower Director parity) is queued as its own PR after 03A is merged (owner's order); screenshots received Nov 29
+- [x] Merged (PR #56, be7151f) and deployed; production deployment approved by the owner (Nov 29)
+- [x] Owner live tested in production (Nov 29): one intermittent issue reported, below
+- [ ] **Open, deferred (investigate only if it recurs)**: intermittent issue on Yeartide Apex. Switching Feeding Frenzy to Heal Clip hit Bungie's rate limit; the read back afterwards reported Heal Clip selected, but the perk icons shown looked inconsistent with it. Picking another recommended roll from the dropdown then worked. Not reproduced with fixtures. Likely places to look if it comes back: the card redraw after a throttled change (the answer vs the read back that follows), and whether the perk icons are drawn from the same read as the status line. Details: docs/apply-god-perks.md (Known issues)
+- Task 03B (Tower Director parity): its own PR from main be7151f (`fix/tower-notification-accuracy`)
+
+## Task 03B: Tower notification accuracy and Director parity (`fix/tower-notification-accuracy`, from main be7151f) — milestone complete (fixtures)
+Root causes, tiers, API evidence, calibration and map: `docs/tower-intelligence.md` (Task 03B section). Draft PR only; no merge, no deploy.
+- [x] Root causes: Rahool amber came from the app's own "currency held but blocked" rule drawn as a pulsing glow; affordable exchanges counted as game notifications; rank rewards never read from character progressions (202); rank at cap only a diagnostics note; idle said "nothing to do"; a disabled registry Xûr screen made him away even with his live screen enabled; a read stayed fresh across a daily reset
+- [x] Independent classifications per vendor (availability, claimable rewards, engrams, reputation, exchanges, purchasable, blocked, new stock, quests, Director tier, advisories, data) in the engine and the diagnostics
+- [x] Director tiers: confirmed (green pulse), inferred (cyan pulse, labelled, with confidence: new stock, NexusAttention, engrams, rank at cap), app advisory (static badge, never a glow), none ("No notification signal from Bungie"), insufficient evidence (Xûr present without a signal: neutral, never animated), unknown, away; stale after a daily reset
+- [x] Lifecycle (owner follow-up): every read recalculated; reward claimed, rank reset, engrams decrypted, free item claimed clear the pulse; multiple reasons keep it until the last clears; transitions shown in the activity panel; answers minted before the one shown are dropped (no stale restore)
+- [x] Profile component 202 read on the Tower page (rank rewards per character)
+- [x] Calibration: Pulsing / Not pulsing, classification vs rendering vs unknown, Bungie fields, missing components, confidence and inference, character and read time; sanitized export
+- [x] Map: Annex landing zone and label added; Drifter and Ada-1 moved to the Annex and Hawthorne confirmed by glyph (fit on six vendors, residual under 0.2 %); unidentified glyphs not placed
+- [x] Tests: tower_tests 115 (15 new 03B fixtures + 14 lifecycle transitions), e2e_tower (claim → cleared together on pins, list, filters and count; older answer dropped; new reward starts), e2e_tower_states, e2e_tower_motion updated to the new rules (advisory never pulses)
+- [ ] Owner: same character, same moment calibration report to confirm or drop the inferred rules (rank at cap, engrams) and to see what explains Xûr's pulse
 
 ## PR 4: Autonomous Operations (after PR 3)
+Requirement added by the owner (Nov 29, after the Yeartide Apex report): **Bungie API rate-limit and latency monitoring**. Record throttled answers (ErrorCode / ThrottleSeconds), retries and per endpoint latency (reads vs item actions), without tokens, ids or inventory payloads; surface them in the Operations Dashboard and the `#d2-system-health` channel, with thresholds that flag sustained throttling or slow socket actions.
 Discord channels: `#d2-roll-check` (public, webhook "D2 Roll Intelligence", secret `DISCORD_UPDATES_WEBHOOK_URL`) and `#d2-system-health` (private, "D2 Operations", `DISCORD_HEALTH_WEBHOOK_URL`). The test workflow footer already says `#d2-roll-check`.
 
 ## Known test flakes
