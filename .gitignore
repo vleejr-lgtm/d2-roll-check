@@ -8,3 +8,5 @@ tests/out/
 __pycache__/
 tests/*.png
 tests/bench/data/
+.intel-cache/
+intel-data/

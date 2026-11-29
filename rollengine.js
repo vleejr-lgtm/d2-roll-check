@@ -24,6 +24,14 @@
   const norm = s => (s || '').toLowerCase().replace(/\benhanced\b/g, '').replace(/[^a-z0-9]/g, '');
   const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const enabled = () => lsGet('rollEngine') !== 'legacy';
+  // trust weight per list name (from the published source registry); every list counts 1 unless the registry says otherwise
+  let TRUST = {};
+  const setTrust = m => { TRUST = m || {}; };
+  const trustOf = list => { const t = TRUST[list]; return typeof t === 'number' && t >= 0 && t <= 3 ? t : 1; };
+  // published roll intelligence (tools/intel/sync.js): provisional estimates and change notes per weapon hash
+  let INTEL = null;
+  const setIntel = d => { INTEL = d && d.w ? d : null; };
+  const intelFor = h => (INTEL && INTEL.w[String(h)]) || null;
 
   /* ===================== data sources (adapters) =====================
      Each source says what it is, its license or terms, and whether it's on. Wishlists keep their own provenance
@@ -308,7 +316,10 @@
         for (const p of pairs.filter(p => p.cur.size === n).slice(0, 12)){ const ms = mechScore(p.a, p.b || p.a, prof, wtype); if (ms.s > bestS){ bestS = ms.s; top = p; mech = ms; } }
       }
       const support = top ? top.cur.size : 0;
-      const supN = Math.min(1, support / Math.min(3, curators.size));
+      // weighted by source trust: each curator counts once, at the highest trust of the lists they appear in
+      let supW = 0;
+      if (top) for (const c of top.cur) supW += Math.max(...top.recs.filter(r => r.cur === c).map(r => trustOf(r.list)));
+      const supN = Math.min(1, supW / Math.min(3, curators.size));
       const mechS = mech ? mech.s : 0.45;
       const score = Math.round(100 * (0.45 * best.f + 0.30 * supN + 0.25 * mechS));
       return { score, colFrac: best.f, miss: best.miss, rec: best.r, pair: top, support, mech };
@@ -340,6 +351,30 @@
     }) };
   }
 
+  /* ===================== provisional estimates =====================
+     For weapons no curator has rated yet: every trait pair the perk pool allows, ranked by the mechanics model only.
+     Always labelled as an engine estimate, never as a community pick, and never turns a verdict into Keep or Dismantle. */
+  const EST_PROFILES = ['pve', 'pve.boss', 'pve.adds', 'pvp', 'pvp.3v3'];
+  function provisional(pool, wtype, ids, max, label){
+    if (!pool) return null;
+    const t1 = [...(pool.t1 || [])], t2 = [...(pool.t2 || pool.t1 || [])];
+    if (!t1.length || !t2.length) return null;
+    const out = {};
+    for (const id of ids || EST_PROFILES){
+      const prof = Object.assign({ id }, PROFILES[id]); if (!prof.mode) continue;
+      const seen = new Set(), list = [];
+      for (const a of t1) for (const b of t2){
+        if (a === b) continue; const k = [a, b].sort().join('+'); if (seen.has(k)) continue; seen.add(k);
+        const m = mechScore(a, b, prof, wtype || '');
+        if (m.unknown.length >= 2) continue;          // nothing known about either perk: no estimate
+        list.push({ a, b, an: label ? label(a) : a, bn: label ? label(b) : b, s: Math.round(100 * m.s), why: m.why.map(w => w.id), unknown: m.unknown });
+      }
+      list.sort((x, y) => y.s - x.s || x.unknown.length - y.unknown.length);
+      if (list.length) out[id] = list.slice(0, max || 3);
+    }
+    return Object.keys(out).length ? { engine: VERSION, mech: MECH_VERSION, rules: RULES_VERSION, p: out } : null;
+  }
+
   /* ===================== the public entry =====================
      item: { hash, have: Set<normName>, sel: Set<normName>|null, name, type, tier, locked, crafted, adept, mine, tags, copies }
      ctx:  { wl, nameOf, typeOf, pool?: {col: Set<normName>}, profiles?: [ids] } */
@@ -359,6 +394,12 @@
     const cov = m => prep ? new Set(prep.recs.filter(r => r.mode === m || r.mode === 'both' || (!r.mode && !prep.tagged)).map(r => r.cur)).size : 0;
     res.standing = { aegis: prep ? prep.aegis : '', pveCurators: cov('pve'), pvpCurators: cov('pvp') };
     // trash lists: a curator said this exact roll (or the whole weapon) is junk
+    // no curator picks for any activity: say so, and offer the engine's estimate (never a verdict)
+    if (!Object.keys(res.profiles).length){
+      const iw = intelFor(item.hash);
+      res.provisional = (ctx.pool && provisional(ctx.pool, item.type, null, 3, ctx.label)) || (iw && iw.prov) || null;
+    }
+    const iw2 = intelFor(item.hash); if (iw2 && iw2.ch) res.changed = iw2.ch;
     const trashHit = prep && prep.trash.find(t => !t.names.length || t.names.every(n => item.have.has(n)));
     // protections: never suggest dismantling these
     if (item.locked) res.protect.push('locked');
@@ -372,7 +413,9 @@
     const bestMain = main.sort((a, b) => b.score - a.score)[0];
     const top = bestP;
     if (item.mine){ res.verdict = 'keep'; res.reasons.push('Matches your own saved god roll.'); }
-    else if (!top){ res.verdict = 'review'; res.reasons.push(prep && prep.lines ? 'Recommendations exist but none fit this weapon\'s perks.' : 'No curator has rated this weapon yet.'); }
+    else if (!top){ res.verdict = 'review'; res.reasons.push(prep && prep.lines ? 'Recommendations exist but none fit this weapon\'s perks.' : 'No curator has rated this weapon yet.');
+      const pv = res.provisional && (res.provisional.p.pve || res.provisional.p.pvp);
+      if (pv) res.reasons.push('Engine estimate (perk mechanics only, not a community pick): ' + pv[0].an + ' + ' + pv[0].bn + '. It changes to curator picks as soon as a trusted list rates this weapon.'); }
     else {
       const sel = top.selected ?? top.score;
       // a full match has to pin both traits; a pick that names one trait ("X with anything") needs two curators,
@@ -444,6 +487,14 @@
         }).join('') + '</div>';
       }
     }
+    if (r.provisional){
+      html += '<div class="why-est"><div class="why-rh">Engine estimate <span class="estb" title="Ranked by the mechanics model ' + h(r.provisional.mech) + ' only. No curator has rated this weapon yet.">not a community pick</span></div>' +
+        Object.entries(r.provisional.p).map(([id, list]) => '<div class="why-c"><span class="rk">' + h((PROFILES[id] || {}).label || id) + '</span>' +
+          list.map((x, i) => '<span class="pk ' + (i ? 'alt' : 'best') + ' estp" title="Estimate ' + x.s + '/100' + (x.unknown.length ? ', some perks not tagged yet' : '') + '">' + h(x.an) + ' + ' + h(x.bn) + '</span>').join('') + '</div>').join('') + '</div>';
+    }
+    if (r.changed && r.changed.length){
+      html += '<div class="why-chg"><div class="why-rh">What changed</div><ul class="why-r">' + r.changed.slice(0, 4).map(c => '<li><span class="dim-lbl">' + h((c.at || '').slice(0, 10)) + '</span> ' + h(c.why) + (c.before ? ' <span class="dim-lbl">Before: ' + h(c.before) + '</span>' : '') + '</li>').join('') + '</ul></div>';
+    }
     const st = r.standing || {};
     html += '<div class="why-f"><span><b>Weapon standing</b> (not this roll): ' + (st.aegis ? 'Aegis ' + h(st.aegis) + ' tier · ' : '') + st.pveCurators + ' PvE and ' + st.pvpCurators + ' PvP curators recommend it</span>' +
       '<span><b>Data</b>: ' + r.recCount + ' distinct recommendations from ' + r.lines + ' list lines' + (r.dupes ? ' (' + r.dupes + ' duplicates merged)' : '') + (r.checked ? ', checked against the perk pool' + (r.invalid ? ' (' + r.invalid + ' impossible dropped)' : '') : '') + (r.borrowed ? ', borrowed from another version of this weapon' : '') + '</span>' +
@@ -452,5 +503,6 @@
     return html;
   }
 
-  window.RollEngine = { VERSION, MECH_VERSION, RULES_VERSION, SOURCES, PROFILES, MECH, RULES, enabled, norm, curatorOf, roleText, colOf, prepare, validate, rate, split, bestRolls, mechScore, whyHtml };
+  window.RollEngine = { VERSION, MECH_VERSION, RULES_VERSION, SOURCES, PROFILES, MECH, RULES, enabled, norm, curatorOf, roleText, colOf, prepare, validate, rate, split, bestRolls, mechScore, whyHtml,
+    setTrust, setIntel, intelFor, provisional, EST_PROFILES, intel: () => INTEL };
 })();

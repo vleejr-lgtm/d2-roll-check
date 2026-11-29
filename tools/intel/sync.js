@@ -1,0 +1,449 @@
+#!/usr/bin/env node
+/* Roll intelligence sync. Runs in GitHub Actions every six hours (.github/workflows/roll-intelligence-sync.yml).
+   No dependencies: Node 20+ (global fetch). It reuses the app's own code, so the published data and the browser agree:
+     - the wishlist parser from index.html (same slice the engine tests use)
+     - rollengine.js (dedupe by curator, perk pool validation, best rolls per activity, mechanics estimates)
+
+   Steps: read the source registry (intel/sources.json) and the last state (intel-data branch) → Bungie manifest
+   (only when its version changed) → each wishlist with ETag / If-Modified-Since, retries with backoff, schema and
+   size checks, last good copy kept on any failure → rebuild picks per weapon, validated against the manifest perk
+   pools, only for weapons whose inputs changed → engine estimates for weapons no curator rated → diff against the
+   last published data (new weapons, changed picks, why) → sandbox watch (perk text changes, patch note links, all
+   flagged for a human) → publish a versioned snapshot only when the validated data changed.
+
+   CLI: node tools/intel/sync.js --data <intel-data checkout> --cache <dir> [--force] [--dry-run]
+                                 [--rollback <version>] [--unpin]
+   Env: BUNGIE_API_KEY (manifest and news), GITHUB_OUTPUT (optional, for the workflow). */
+'use strict';
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), vm = require('vm');
+const ROOT = path.join(__dirname, '..', '..');
+const SCHEMA = 1, KEEP_SNAPSHOTS = 20, KEEP_HISTORY = 60, KEEP_CHANGES = 300;
+const SCHEDULE = '17 */6 * * *', EVERY_H = 6;
+
+/* ---------- small helpers ---------- */
+const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+const short = s => sha(typeof s === 'string' ? s : JSON.stringify(s)).slice(0, 12);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const writeJson = (f, o, pretty) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const t = JSON.stringify(o, null, pretty ? 1 : 0); fs.writeFileSync(f + '.tmp', t); fs.renameSync(f + '.tmp', f); return t; };
+const nowIso = () => new Date().toISOString();
+
+/* ---------- the app's parser and engine, loaded the same way the tests do ---------- */
+function loadEngine(){
+  const ctx = { console, addEventListener: () => {}, localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null, setItem: () => {} } };
+  ctx.window = ctx; vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'rating.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'rollengine.js'), 'utf8'), ctx);
+  const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const a = idx.indexOf('const WILDCARD'), b = idx.indexOf('/* ===================== APP');
+  if (a < 0 || b < a) throw new Error('could not find the wishlist parser in index.html');
+  vm.runInContext(idx.slice(a, b) + '\nthis.parseWishlist = parseWishlist;', ctx);
+  return { E: ctx.RollEngine, parseWishlist: ctx.parseWishlist };
+}
+
+/* ---------- HTTP with retries and exponential backoff ---------- */
+// Retries network errors, 429 and 5xx (1 s, 2 s, 4 s, plus jitter). 304 and other 4xx answers come straight back.
+async function fetchRetry(url, init, opt){
+  opt = Object.assign({ tries: 4, base: 1000, fetch: globalThis.fetch, log: () => {} }, opt || {});
+  let last;
+  for (let i = 0; i < opt.tries; i++){
+    try {
+      const r = await opt.fetch(url, init);
+      if (r.status === 429 || r.status >= 500){ last = new Error('HTTP ' + r.status); }
+      else return { status: r.status, ok: r.ok, headers: r.headers, text: r.status === 304 ? '' : await r.text(), tries: i + 1 };
+    } catch (e){ last = e; }
+    if (i < opt.tries - 1){ const wait = opt.base * 2 ** i + Math.floor(Math.random() * opt.base / 4); opt.log('  retry ' + (i + 1) + ' in ' + wait + ' ms: ' + last.message); await sleep(wait); }
+  }
+  throw new Error((last && last.message || 'request failed') + ' after ' + opt.tries + ' tries');
+}
+const hdr = (r, k) => (r.headers && (typeof r.headers.get === 'function' ? r.headers.get(k) : r.headers[k])) || '';
+
+/* ---------- Bungie manifest → compact index ---------- */
+const CAT_PERKS = 4241085061, CAT_INTRINSIC = 3956125808;
+function buildIndex(items, plugSets, E){
+  const weapons = {}, plugs = {};
+  const plugInfo = h => { const d = items[h]; return d ? { n: (d.displayProperties || {}).name || '', t: d.itemTypeDisplayName || '' } : null; };
+  for (const [hs, d] of Object.entries(items)){
+    if (d.plug && d.displayProperties && d.displayProperties.name){
+      const p = { n: d.displayProperties.name, t: d.itemTypeDisplayName || '' };
+      if (/trait|intrinsic|origin/i.test(p.t)) p.d = short(d.displayProperties.description || '');
+      plugs[hs] = p;
+    }
+  }
+  for (const [hs, d] of Object.entries(items)){
+    if (d.itemType !== 3 || d.redacted || !d.sockets || !d.inventory) continue;
+    const tier = d.inventory.tierType; if (tier !== 5 && tier !== 6) continue;
+    const name = (d.displayProperties || {}).name; if (!name) continue;
+    const entries = d.sockets.socketEntries || [], cats = d.sockets.socketCategories || [];
+    const idxOf = c => ((cats.find(x => x.socketCategoryHash === c) || {}).socketIndexes) || [];
+    const intr = entries[idxOf(CAT_INTRINSIC)[0]];
+    const frameHash = intr && intr.singleInitialItemHash;
+    const cols = {}; let traits = 0;
+    for (const i of idxOf(CAT_PERKS)){
+      const e = entries[i]; if (!e) continue;
+      const ps = e.randomizedPlugSetHash || e.reusablePlugSetHash;
+      let hashes = ps && plugSets[ps] ? (plugSets[ps].reusablePlugItems || []).filter(p => p.currentlyCanRoll !== false).map(p => p.plugItemHash) : [];
+      if (!hashes.length && e.reusablePlugItems) hashes = e.reusablePlugItems.map(p => p.plugItemHash);
+      if (!hashes.length && e.singleInitialItemHash) hashes = [e.singleInitialItemHash];
+      hashes = [...new Set(hashes)].filter(h => plugInfo(h));
+      const count = {}; for (const h of hashes){ const c = E.colOf(plugInfo(h).t); if (c && 'bmto'.includes(c)) count[c] = (count[c] || 0) + 1; }
+      const col = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+      if (!col) continue;
+      const key = col === 't' ? (traits < 2 ? 't' + (++traits) : '') : col;
+      if (!key || cols[key]) continue;
+      cols[key] = hashes.filter(h => E.colOf(plugInfo(h).t) === col);
+    }
+    weapons[hs] = { n: name, t: d.itemTypeDisplayName || '', tier, f: frameHash ? (plugInfo(frameHash) || {}).n || '' : '', fh: frameHash || 0, cols };
+  }
+  return { weapons, plugs };
+}
+
+async function syncManifest(src, st, o){
+  const key = o.env.BUNGIE_API_KEY;
+  const cacheFile = path.join(o.cache, 'manifest-index.json');
+  const cached = readJson(cacheFile, null);
+  if (!key){
+    if (cached) return { ok: true, status: 'unchanged', note: 'No BUNGIE_API_KEY; using the cached manifest ' + cached.version, index: cached.index, version: cached.version };
+    return { ok: false, status: 'failed', note: 'No BUNGIE_API_KEY and no cached manifest' };
+  }
+  const H = { headers: { 'X-API-Key': key } };
+  const m = await fetchRetry(src.url, H, o.http);
+  if (m.status !== 200) throw new Error('manifest answered HTTP ' + m.status);
+  const R = (JSON.parse(m.text) || {}).Response;
+  if (!R || !R.version || !R.jsonWorldComponentContentPaths || !R.jsonWorldComponentContentPaths.en) throw new Error('manifest response has no version or content paths');
+  if (cached && cached.version === R.version && !o.force) return { ok: true, status: 'unchanged', index: cached.index, version: R.version };
+  const P = R.jsonWorldComponentContentPaths.en;
+  const get = async t => { if (!P[t]) throw new Error('manifest has no ' + t); const r = await fetchRetry('https://www.bungie.net' + P[t], H, o.http); if (r.status !== 200) throw new Error(t + ' answered HTTP ' + r.status); return JSON.parse(r.text); };
+  const items = await get('DestinyInventoryItemDefinition'), sets = await get('DestinyPlugSetDefinition');
+  const index = buildIndex(items, sets, o.E);
+  const n = Object.keys(index.weapons).length;
+  const min = (src.expect || {}).minWeapons || 300;
+  if (n < min) throw new Error('manifest has only ' + n + ' weapons (expected at least ' + min + ')');
+  if (cached && n < Object.keys(cached.index.weapons).length * 0.8) throw new Error('weapon count fell from ' + Object.keys(cached.index.weapons).length + ' to ' + n);
+  writeJson(cacheFile, { version: R.version, at: nowIso(), index });
+  return { ok: true, status: 'updated', index, version: R.version };
+}
+
+/* ---------- wishlists ---------- */
+function checkList(text, src, prev){
+  const ex = src.expect || {};
+  if (/^\s*<(!doctype|html)/i.test(text)) return 'the download is an HTML page, not a wishlist';
+  const lines = (text.match(/^dimwishlist:/gm) || []).length;
+  if (lines < (ex.minLines || 1)) return 'only ' + lines + ' wishlist lines (expected at least ' + (ex.minLines || 1) + ')';
+  if (text.length < (ex.minBytes || 0)) return 'only ' + text.length + ' bytes (expected at least ' + ex.minBytes + ')';
+  if (prev && prev.lines >= 20 && lines < prev.lines * 0.6) return 'lines fell from ' + prev.lines + ' to ' + lines + ' (over 40%), kept the last good copy';
+  if (prev && prev.lines >= 1000 && lines > prev.lines * 3) return 'lines jumped from ' + prev.lines + ' to ' + lines + ', kept the last good copy';
+  return '';
+}
+async function syncList(src, st, o){
+  const file = path.join(o.cache, 'src', src.id + '.txt');
+  const have = fs.existsSync(file);
+  const init = { headers: {} };
+  if (have && st.etag && !o.force) init.headers['If-None-Match'] = st.etag;
+  if (have && st.lastModified && !o.force) init.headers['If-Modified-Since'] = st.lastModified;
+  let r;
+  try { r = await fetchRetry(src.url, init, o.http); }
+  catch (e){ return { ok: have, status: 'failed', note: e.message + (have ? '; using the last good copy' : ''), text: have ? fs.readFileSync(file, 'utf8') : '' }; }
+  if (r.status === 304 && have) return { ok: true, status: 'unchanged', text: fs.readFileSync(file, 'utf8'), meta: {} };
+  if (r.status !== 200) return { ok: have, status: 'failed', note: 'HTTP ' + r.status + (have ? '; using the last good copy' : ''), text: have ? fs.readFileSync(file, 'utf8') : '' };
+  const bad = checkList(r.text, src, st.lines ? st : null);
+  if (bad) return { ok: have, status: 'rejected', note: bad, text: have ? fs.readFileSync(file, 'utf8') : '' };
+  const ver = short(r.text);
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, r.text);
+  return { ok: true, status: ver === st.version ? 'unchanged' : 'updated', text: r.text,
+    meta: { etag: hdr(r, 'etag'), lastModified: hdr(r, 'last-modified'), version: ver, lines: (r.text.match(/^dimwishlist:/gm) || []).length, bytes: r.text.length } };
+}
+
+/* ---------- Bungie news: patch notes to review (never turned into rules) ---------- */
+async function syncNews(src, o){
+  const key = o.env.BUNGIE_API_KEY;
+  if (!key) return { ok: false, status: 'failed', note: 'No BUNGIE_API_KEY', items: [] };
+  const r = await fetchRetry(src.url, { headers: { 'X-API-Key': key } }, o.http);
+  if (r.status !== 200) return { ok: false, status: 'failed', note: 'HTTP ' + r.status, items: [] };
+  const R = (JSON.parse(r.text) || {}).Response || {};
+  const list = R.NewsArticles || R.newsArticles;
+  if (!Array.isArray(list)) return { ok: false, status: 'rejected', note: 'unexpected news format', items: [] };
+  const items = list.filter(a => /update|patch|hotfix|sandbox|balanc|weapon|tuning/i.test((a.Title || '') + ' ' + (a.Description || '')))
+    .map(a => ({ id: String(a.UniqueIdentifier || a.Link || a.Title), title: a.Title || '', link: a.Link ? (/^https?:/.test(a.Link) ? a.Link : 'https://www.bungie.net' + a.Link) : '', at: a.PubDate || '' }));
+  return { ok: true, status: 'updated', items, version: short(items.map(i => i.id)) };
+}
+
+/* ---------- Clarity (only with permission) ---------- */
+async function syncClarity(src, st, o){
+  if (!src.license || src.license.ok !== true) return { ok: true, status: 'skipped', note: 'Not synced: ' + ((src.license || {}).requires || 'no permission recorded') };
+  const r = await fetchRetry(src.url, { headers: st.etag ? { 'If-None-Match': st.etag } : {} }, o.http);
+  if (r.status === 304) return { ok: true, status: 'unchanged' };
+  if (r.status !== 200) return { ok: false, status: 'failed', note: 'HTTP ' + r.status };
+  let j; try { j = JSON.parse(r.text); } catch { return { ok: false, status: 'rejected', note: 'not JSON' }; }
+  // Clarity text is stored as a fingerprint per perk hash so changes are flagged for review; it never changes scores by itself.
+  const text = {}; for (const [h, v] of Object.entries(j || {})) text[h] = short(v);
+  return { ok: true, status: 'updated', text, meta: { etag: hdr(r, 'etag'), version: short(r.text) } };
+}
+
+/* ---------- per weapon intelligence ---------- */
+function buildIntel(o, index, lists, prev){
+  const { E, parseWishlist } = o;
+  const P = index.plugs, Wn = index.weapons;
+  const nameOf = h => (P[h] || Wn[h] || {}).n || '', typeOf = h => (P[h] || Wn[h] || {}).t || '';
+  // display names for normalized perk keys (the base name, not "Enhanced X")
+  const label = new Map();
+  for (const p of Object.values(P)){ const k = E.norm(p.n); if (!label.has(k) || !/enhanced/i.test(p.n)) label.set(k, p.n); }
+  const lab = k => label.get(k) || k;
+  let acc = null;
+  lists.forEach((l, i) => { acc = parseWishlist(l.text, acc, i, l.mode, l.listName); });
+  if (!acc) acc = parseWishlist('', null, 0, '', '');
+  acc.sources = lists.map(l => l.listName);
+  const trust = {}; for (const l of lists) trust[l.listName] = l.trust;
+  E.setTrust(trust);
+  const fpSources = h => {
+    const out = {};
+    for (const [map, tag] of [[acc.good, ''], [acc.trash, 't']]){
+      for (const e of map.get(h) || []){ const id = lists[e.s].id + tag; (out[id] = out[id] || []).push([e.p.join(','), acc.notes[e.n], e.m, acc.notes[e.ti], e.g ? 1 : 0, acc.notes[e.c]]); }
+    }
+    for (const k in out) out[k] = short(out[k]);
+    return out;
+  };
+  const w = {}; let reused = 0, recalculated = 0, unknown = 0;
+  const counts = { weapons: 0, curated: 0, provisional: 0, none: 0, recs: 0, invalid: 0, dupes: 0, exotic: 0 };
+  for (const h of acc.good.keys()) if (!Wn[h]) unknown++;
+  const ver = E.VERSION + '|' + E.MECH_VERSION + '|' + E.RULES_VERSION;
+  for (const [h, W] of Object.entries(Wn)){
+    if (W.tier === 6){ counts.exotic++; continue; }
+    counts.weapons++;
+    const textFp = short([W.fh && P[W.fh] ? P[W.fh].d : '', ...['t1', 't2'].flatMap(c => (W.cols[c] || []).map(x => (P[x] || {}).d || ''))]);
+    const fp = { s: fpSources(+h), p: short(W.cols), x: textFp, v: short(ver) };
+    const old = prev && prev.w && prev.w[h];
+    if (old && JSON.stringify(old.fp) === JSON.stringify(fp)){
+      w[h] = Object.assign({}, old); delete w[h].ch; reused++;
+    } else {
+      recalculated++;
+      const pool = {}; for (const c in W.cols) pool[c] = new Set(W.cols[c].map(x => E.norm(nameOf(x))));
+      const prep = E.prepare(+h, acc, nameOf, typeOf);
+      const v = E.validate(prep, pool);
+      const e = { n: W.n, t: W.t, f: W.f, fp };
+      if (prep){ e.lines = prep.lines; e.dupes = prep.dupes; }
+      if (v.invalid) e.inv = v.invalid;
+      if (v.recs.length){
+        e.st = 'curated'; e.nrec = v.recs.length; e.cur = {};
+        for (const id of E.EST_PROFILES){
+          const prof = Object.assign({ id }, E.PROFILES[id]);
+          const br = E.bestRolls(prep, v.recs, prof, null, 3);
+          if (!br.rolls.length) continue;
+          e.cur[id] = br.rolls.map(x => ({ a: lab(x.a), b: x.b ? lab(x.b) : '', n: x.n, by: x.curators.slice(0, 6), fb: br.fallback ? 1 : 0 }));
+        }
+        if (prep.aegis) e.aegis = prep.aegis;
+      } else {
+        const pr = E.provisional(pool, W.t, null, 3, lab);
+        if (pr){ e.st = 'provisional'; e.prov = pr; } else e.st = 'none';
+      }
+      w[h] = e;
+    }
+    const e = w[h];
+    counts[e.st] = (counts[e.st] || 0) + 1;
+    counts.recs += e.nrec || 0; counts.invalid += e.inv || 0; counts.dupes += e.dupes || 0;
+  }
+  return { w, counts, reused, recalculated, unknown, trust };
+}
+
+/* ---------- what changed and why ---------- */
+const topOf = e => { const c = e && e.cur && (e.cur.pve || e.cur.pvp); if (c && c[0]) return c[0].a + ' + ' + c[0].b + ' (' + c[0].n + ' curator' + (c[0].n === 1 ? '' : 's') + ')';
+  const p = e && e.prov && (e.prov.p.pve || e.prov.p.pvp); return p && p[0] ? p[0].an + ' + ' + p[0].bn + ' (engine estimate)' : ''; };
+function diff(prev, cur, known, lists, at){
+  const changes = [], fresh = [];
+  const names = {}; for (const l of lists) { names[l.id] = l.listName; names[l.id + 't'] = l.listName + ' trash list'; }
+  if (known && known.weapons){
+    const k = new Set(known.weapons.map(String));
+    for (const [h, e] of Object.entries(cur.w)) if (!k.has(h)) fresh.push({ h, n: e.n, t: e.t, at, st: e.st, top: topOf(e) });
+  }
+  if (!prev || !prev.w) return { changes, fresh };
+  for (const [h, e] of Object.entries(cur.w)){
+    const o = prev.w[h]; if (!o) continue;
+    const before = topOf(o), after = topOf(e);
+    if (before === after && o.st === e.st) continue;
+    const why = [];
+    if (o.st !== 'curated' && e.st === 'curated') why.push('Curator picks are now available (was an engine estimate)');
+    if (o.st === 'curated' && e.st !== 'curated') why.push('No curator picks left for this weapon');
+    const srcs = new Set([...Object.keys(o.fp.s || {}), ...Object.keys(e.fp.s || {})].filter(k => (o.fp.s || {})[k] !== (e.fp.s || {})[k]).map(k => names[k] || k));
+    if (srcs.size) why.push('Picks changed in ' + [...srcs].join(', '));
+    if (o.fp.p !== e.fp.p) why.push('Perk pool changed in the Bungie manifest');
+    if (o.fp.x !== e.fp.x) why.push('Perk or frame description changed in the Bungie manifest (needs review)');
+    if (o.fp.v !== e.fp.v) why.push('Engine or mechanics version changed');
+    changes.push({ h, n: e.n, at, why: why.join('. ') || 'Top pick changed', before, after, kind: e.st });
+  }
+  return { changes, fresh };
+}
+
+/* ---------- sandbox watch: perk text changes and patch notes, for a human ---------- */
+function sandbox(review, index, known, news, E, at){
+  review = review || { open: [], done: [], notes: [] };
+  // anything recorded against an older mechanics version was handled by whoever bumped MECH_VERSION
+  for (const r of review.open.filter(r => r.mech !== E.MECH_VERSION)){ r.resolved = at; r.how = 'mechanics tags updated to ' + E.MECH_VERSION; review.done.unshift(r); }
+  review.open = review.open.filter(r => r.mech === E.MECH_VERSION);
+  if (known && known.text){
+    const uses = {};
+    for (const [h, W] of Object.entries(index.weapons)) for (const c of ['t1', 't2']) for (const x of W.cols[c] || []) (uses[x] = uses[x] || []).push(W.n);
+    for (const W of Object.values(index.weapons)) if (W.fh) (uses[W.fh] = uses[W.fh] || []).push(W.n);
+    for (const [h, p] of Object.entries(index.plugs)){
+      if (!p.d || !known.text[h] || known.text[h] === p.d || !uses[h]) continue;
+      if (review.open.some(r => r.h === h)) continue;
+      const tagged = !!E.MECH[E.norm(p.n)];
+      review.open.push({ h, n: p.n, kind: /intrinsic/i.test(p.t) ? 'frame' : 'perk', at, mech: E.MECH_VERSION, tagged,
+        weapons: [...new Set(uses[h])].length, sample: [...new Set(uses[h])].slice(0, 5),
+        why: 'Bungie changed this ' + (/intrinsic/i.test(p.t) ? 'frame' : 'perk') + "'s description." + (tagged ? ' Its mechanics tag may be out of date: scores keep the current tag until a person checks it.' : ' It has no mechanics tag, so scores are not affected.') });
+    }
+  }
+  for (const n of news || []) if (!review.notes.some(x => x.id === n.id)) review.notes.unshift(Object.assign({ status: 'to review', seen: at }, n));
+  review.notes = review.notes.slice(0, 40); review.done = review.done.slice(0, 50);
+  return review;
+}
+
+/* ---------- the run ---------- */
+async function run(opts){
+  const o = Object.assign({ env: process.env, force: false, dryRun: false, log: console.log, http: {} }, opts);
+  o.http = Object.assign({ log: o.log }, o.http);
+  const eng = o.engine || loadEngine(); o.E = eng.E; o.parseWishlist = eng.parseWishlist;
+  const reg = o.registry || readJson(path.join(ROOT, 'intel', 'sources.json'), null);
+  if (!reg || !Array.isArray(reg.sources)) throw new Error('intel/sources.json is missing or has no sources');
+  const D = path.join(o.data, 'intel');
+  const state = readJson(path.join(D, 'state.json'), { schema: SCHEMA, sources: {} });
+  const history = readJson(path.join(D, 'history.json'), []);
+  const latest = readJson(path.join(D, 'latest.json'), null);
+  const prev = latest ? readJson(path.join(D, latest.file), null) : null;
+  const known = readJson(path.join(D, 'known.json'), null);
+  const at = nowIso(), t0 = Date.now();
+  const runRec = { at, ok: false, published: false, sources: {} };
+  const save = () => { if (o.dryRun) return; writeJson(path.join(D, 'state.json'), state, true); writeJson(path.join(D, 'history.json'), [runRec, ...history].slice(0, KEEP_HISTORY), true); };
+  state.schema = SCHEMA; state.lastAttempt = at; state.schedule = SCHEDULE; state.everyHours = EVERY_H; state.sources = state.sources || {};
+
+  // rollback / unpin only move the latest pointer
+  if (o.rollback){
+    const f = 'v/' + o.rollback + '/intel.json', snap = readJson(path.join(D, f), null);
+    const meta = (state.snapshots || []).find(s => s.version === o.rollback);
+    if (!snap || !meta || short(fs.readFileSync(path.join(D, f), 'utf8')) !== meta.sha) throw new Error('snapshot ' + o.rollback + ' is missing or does not match its checksum');
+    if (!o.dryRun) writeJson(path.join(D, 'latest.json'), Object.assign({}, meta, { schema: SCHEMA, file: f, at, rolledBack: true }), true);
+    state.pin = o.rollback; runRec.ok = true; runRec.published = true; runRec.note = 'Rolled back to ' + o.rollback + ' and pinned (run with unpin to resume publishing)';
+    save(); o.log(runRec.note); return { ok: true, published: true, rollback: o.rollback };
+  }
+  if (o.unpin){ delete state.pin; runRec.note = 'Unpinned'; }
+
+  const S = (id, r, src) => {
+    const st = state.sources[id] = Object.assign(state.sources[id] || {}, { lastAttempt: at, status: r.status, note: r.note || '' });
+    if (src){ st.name = src.name; st.type = src.type; st.url = src.url; st.enabled = !!src.enabled; st.trust = src.trust; st.activities = src.activities || []; st.curator = src.curator || ''; st.license = src.license || {}; }
+    if (r.status === 'updated' || r.status === 'unchanged') st.lastSuccess = at;   // a fallback to the last good copy is not a successful sync
+    if (r.meta) Object.assign(st, Object.fromEntries(Object.entries(r.meta).filter(([, v]) => v !== '' && v != null)));
+    if (r.version) st.version = r.version;
+    st.validation = r.status === 'rejected' ? 'rejected: ' + r.note : r.status === 'skipped' ? 'not checked' : r.status === 'failed' ? 'failed' : 'passed';
+    st.usingLastGood = !!(r.ok && (r.status === 'failed' || r.status === 'rejected'));
+    runRec.sources[id] = r.status;
+  };
+
+  // 1. manifest
+  const msrc = reg.sources.find(s => s.type === 'bungie-manifest');
+  let man;
+  try { man = await syncManifest(msrc, state.sources[msrc.id] || {}, o); } catch (e){ man = { ok: false, status: 'failed', note: e.message }; }
+  if (!man.ok){
+    const c = readJson(path.join(o.cache, 'manifest-index.json'), null);
+    if (c){ man = Object.assign({}, man, { ok: true, index: c.index, version: c.version, note: man.note + '; using cached manifest ' + c.version }); }
+  }
+  S(msrc.id, man, msrc);
+  if (man.version) { state.manifest = { version: man.version, checked: at, changed: man.status === 'updated' ? at : (state.manifest || {}).changed }; state.sources[msrc.id].version = man.version; }
+  if (!man.ok){ runRec.note = 'No usable manifest: ' + man.note; save(); o.log(runRec.note); return { ok: false, published: false, note: runRec.note }; }
+  o.log('manifest ' + man.version + ' (' + man.status + '), ' + Object.keys(man.index.weapons).length + ' weapons');
+
+  // 2. wishlists
+  const lists = [];
+  for (const src of reg.sources.filter(s => s.type === 'dim-wishlist')){
+    if (!src.enabled){ S(src.id, { ok: true, status: 'skipped', note: 'Disabled in the registry' }, src); continue; }
+    if (!src.license || src.license.ok !== true){ S(src.id, { ok: true, status: 'skipped', note: 'Licence not confirmed' }, src); continue; }
+    const r = await syncList(src, state.sources[src.id] || {}, o);
+    S(src.id, r, src);
+    o.log('list ' + src.id + ': ' + r.status + (r.note ? ' (' + r.note + ')' : ''));
+    if (r.text) lists.push({ id: src.id, listName: src.appList || src.name, mode: src.mode || '', trust: src.trust ?? 1, text: r.text });
+  }
+  // 3. news and clarity (never block a run)
+  let news = [];
+  for (const src of reg.sources.filter(s => s.type === 'bungie-news' || s.type === 'clarity')){
+    if (!src.enabled){ S(src.id, { ok: true, status: 'skipped', note: src.type === 'clarity' ? 'Disabled: ' + ((src.license || {}).requires || '') : 'Disabled in the registry' }, src); continue; }
+    let r; try { r = src.type === 'clarity' ? await syncClarity(src, state.sources[src.id] || {}, o) : await syncNews(src, o); } catch (e){ r = { ok: false, status: 'failed', note: e.message }; }
+    S(src.id, r, src); if (r.items) news = r.items;
+  }
+  // stale sources: enabled and licensed, but no successful sync for 3 days
+  state.stale = reg.sources.filter(s => s.enabled && (s.license || {}).ok === true && s.type !== 'clarity')
+    .filter(s => { const t = (state.sources[s.id] || {}).lastSuccess; return !t || Date.parse(at) - Date.parse(t) > 72 * 3600e3; }).map(s => s.id);
+  runRec.stale = state.stale;
+  const usable = lists.length;
+  if (!usable){ runRec.note = 'No wishlist could be read and no last good copy exists'; save(); o.log(runRec.note); return { ok: false, published: false, note: runRec.note }; }
+
+  // 4. rebuild, validated against the manifest
+  const built = buildIntel(o, man.index, lists, prev);
+  o.log('weapons ' + built.counts.weapons + ': ' + built.counts.curated + ' curated, ' + built.counts.provisional + ' engine estimates, ' + built.counts.none + ' none; recalculated ' + built.recalculated + ', reused ' + built.reused);
+  const content = { schema: SCHEMA, engine: { v: o.E.VERSION, mech: o.E.MECH_VERSION, rules: o.E.RULES_VERSION }, manifest: man.version,
+    sources: lists.map(l => ({ id: l.id, list: l.listName, trust: l.trust, version: (state.sources[l.id] || {}).version || '' })), trust: built.trust, counts: built.counts, w: built.w };
+  const dataHash = short(content);
+
+  // 5. changes and sandbox watch
+  const { changes, fresh } = diff(prev, built, known, lists, at);
+  const chgFile = readJson(path.join(D, 'changes.json'), { changes: [], fresh: [] });
+  chgFile.changes = [...changes, ...chgFile.changes].slice(0, KEEP_CHANGES);
+  chgFile.fresh = [...fresh, ...chgFile.fresh].slice(0, 100);
+  // the last few change notes ride along with each weapon so the Why panel can say what changed
+  const byH = {}; for (const c of chgFile.changes) (byH[c.h] = byH[c.h] || []).length < 3 && byH[c.h].push({ at: c.at, why: c.why, before: c.before });
+  for (const [h, e] of Object.entries(built.w)) if (byH[h]) e.ch = byH[h];
+  const review = sandbox(readJson(path.join(D, 'review.json'), null), man.index, known, news, o.E, at);
+  const knownNext = { weapons: Object.keys(man.index.weapons).filter(h => man.index.weapons[h].tier === 5).map(Number), text: Object.fromEntries(Object.entries(man.index.plugs).filter(([, p]) => p.d).map(([h, p]) => [h, p.d])) };
+
+  // 6. publish only validated, changed data
+  let refuse = '';
+  if (prev && prev.counts){
+    if (built.counts.weapons < prev.counts.weapons * 0.5) refuse = 'weapon count fell from ' + prev.counts.weapons + ' to ' + built.counts.weapons;
+    else if (prev.counts.recs > 100 && built.counts.recs < prev.counts.recs * 0.5) refuse = 'validated picks fell from ' + prev.counts.recs + ' to ' + built.counts.recs;
+  }
+  if (!built.counts.weapons) refuse = 'no weapons indexed';
+  const changed = dataHash !== state.lastDataHash || o.force;
+  Object.assign(runRec, { ms: Date.now() - t0, weapons: built.counts.weapons, recs: built.counts.recs, provisional: built.counts.provisional,
+    newWeapons: fresh.length, changed: changes.length, recalculated: built.recalculated, review: review.open.length });
+  if (refuse){ runRec.note = 'Not published: ' + refuse + '. The last good data stays live.'; save(); o.log(runRec.note); return { ok: false, published: false, note: runRec.note }; }
+  runRec.ok = true; state.lastSuccess = at;
+  if (!o.dryRun){
+    writeJson(path.join(D, 'changes.json'), chgFile); writeJson(path.join(D, 'review.json'), review, true);
+    writeJson(path.join(D, 'known.json'), knownNext);
+  }
+  if (!changed){ runRec.note = 'No change in validated data, nothing published'; save(); o.log(runRec.note); return { ok: true, published: false, dataHash }; }
+  if (state.pin){ runRec.note = 'New data built but not published: pinned to ' + state.pin; save(); o.log(runRec.note); return { ok: true, published: false, pinned: state.pin }; }
+  const version = at.slice(0, 16).replace(/[-:]/g, '').replace('T', '-') + '-' + dataHash.slice(0, 6);
+  const file = 'v/' + version + '/intel.json';
+  const doc = Object.assign({ version, at }, content);
+  let bytes = 0, shaDoc = '';
+  if (!o.dryRun){
+    const t = writeJson(path.join(D, file), doc); bytes = t.length; shaDoc = short(t);
+    // checked read back before the pointer moves: a broken write never becomes "latest"
+    const back = readJson(path.join(D, file), null);
+    if (!back || back.version !== version || Object.keys(back.w).length !== Object.keys(doc.w).length) throw new Error('snapshot did not read back cleanly');
+    const meta = { version, at, file, sha: shaDoc, bytes, counts: built.counts, engine: content.engine, manifest: man.version };
+    writeJson(path.join(D, 'latest.json'), Object.assign({ schema: SCHEMA }, meta), true);
+    state.snapshots = [meta, ...(state.snapshots || []).filter(s => s.version !== version)].slice(0, KEEP_SNAPSHOTS);
+    const keep = new Set(state.snapshots.map(s => s.version));
+    const vdir = path.join(D, 'v'); for (const d of fs.readdirSync(vdir)) if (!keep.has(d)) fs.rmSync(path.join(vdir, d), { recursive: true, force: true });
+  }
+  state.lastDataHash = dataHash; state.lastPublished = at; state.version = version;
+  Object.assign(runRec, { published: !o.dryRun, version, bytes, note: (o.dryRun ? 'Dry run: would publish ' : 'Published ') + version });
+  save(); o.log(runRec.note);
+  return { ok: true, published: !o.dryRun, version, dataHash, changes, fresh, review, counts: built.counts };
+}
+
+/* ---------- CLI ---------- */
+if (require.main === module){
+  const a = process.argv.slice(2), arg = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : ''; };
+  const data = arg('--data') || path.join(ROOT, 'intel-data'), cache = arg('--cache') || path.join(ROOT, '.intel-cache');
+  run({ data, cache, force: a.includes('--force'), dryRun: a.includes('--dry-run'), rollback: arg('--rollback'), unpin: a.includes('--unpin') })
+    .then(r => {
+      const st = readJson(path.join(data, 'intel', 'state.json'), {}), h = (readJson(path.join(data, 'intel', 'history.json'), [])[0]) || {};
+      if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'published=' + (r.published ? 'true' : 'false') + '\nok=' + (r.ok ? 'true' : 'false') + '\nstale=' + (st.stale || []).join(',') + '\nnote=' + (h.note || '').replace(/\n/g, ' ') + '\n');
+      if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Roll intelligence sync\n\n' + (h.note || '') + '\n\n| Source | Status | Last success | Note |\n|---|---|---|---|\n' +
+        Object.entries(st.sources || {}).map(([id, x]) => '| ' + id + ' | ' + (x.status || '') + ' | ' + (x.lastSuccess || 'never') + ' | ' + (x.note || '').replace(/\|/g, '/') + ' |').join('\n') +
+        '\n\nWeapons ' + (h.weapons || 0) + ', validated picks ' + (h.recs || 0) + ', engine estimates ' + (h.provisional || 0) + ', new weapons ' + (h.newWeapons || 0) + ', changed ' + (h.changed || 0) + ', for review ' + (h.review || 0) + (st.stale && st.stale.length ? '\n\n**Stale sources:** ' + st.stale.join(', ') : '') + '\n');
+      process.exit(r.ok ? 0 : 1);
+    })
+    .catch(e => { console.error('sync failed: ' + (e && e.stack || e)); if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'published=false\nok=false\n'); process.exit(1); });
+}
+module.exports = { run, buildIndex, checkList, fetchRetry, loadEngine, diff, sandbox, SCHEDULE };

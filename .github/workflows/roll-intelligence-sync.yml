@@ -1,0 +1,144 @@
+# Roll intelligence sync: keeps the god roll data current with no manual upkeep.
+# Every six hours (and on demand) tools/intel/sync.js checks the Bungie manifest and the approved wishlists in
+# intel/sources.json, rebuilds the per weapon picks with the app's own parser and roll engine, and publishes a new
+# versioned snapshot to the intel-data branch only when the validated data changed. A publish triggers the Pages deploy,
+# which copies the latest snapshot into the site.
+#
+# Safety: the last good data stays live on any failure; downloads are checked (schema, size, sudden drops) before use;
+# snapshots are checksummed and kept for rollback (run this workflow with "rollback" set). A failing run or a stale
+# source opens a GitHub issue labelled intel-sync, closed again on the next healthy run.
+# Pull requests run a dry run (real downloads, nothing pushed) when the sync code changes.
+name: Roll intelligence sync
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild and publish even if nothing changed
+        type: boolean
+        default: false
+      rollback:
+        description: Snapshot version to roll back to (pins it until unpinned)
+        type: string
+        default: ''
+      unpin:
+        description: Resume publishing after a rollback
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - 'tools/intel/**'
+      - 'intel/**'
+      - 'rollengine.js'
+      - '.github/workflows/roll-intelligence-sync.yml'
+
+permissions:
+  contents: write   # push the intel-data branch
+  issues: write     # failure / stale source alerts
+  actions: write    # start the Pages deploy after a publish
+
+# never two syncs at once; a scheduled run waits for a manual one instead of cancelling it
+concurrency:
+  group: roll-intelligence-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Check out the last published data
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin intel-data >/dev/null 2>&1; then
+            git fetch --depth 1 origin intel-data
+            git worktree add --detach intel-data FETCH_HEAD
+          else
+            echo "No intel-data branch yet: this run creates it."
+            mkdir -p intel-data
+          fi
+
+      - name: Restore download cache (wishlists, manifest index)
+        uses: actions/cache@v4
+        with:
+          path: .intel-cache
+          key: intel-cache-${{ github.run_id }}
+          restore-keys: intel-cache-
+
+      - name: Sync
+        id: sync
+        continue-on-error: true
+        env:
+          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+          FORCE: ${{ inputs.force }}
+          ROLLBACK: ${{ inputs.rollback }}
+          UNPIN: ${{ inputs.unpin }}
+        run: |
+          set -euo pipefail
+          args=(--data intel-data --cache .intel-cache)
+          [[ "$DRY" == "true" ]] && args+=(--dry-run)
+          [[ "${FORCE:-}" == "true" ]] && args+=(--force)
+          [[ "${UNPIN:-}" == "true" ]] && args+=(--unpin)
+          if [[ -n "${ROLLBACK:-}" ]]; then
+            [[ "$ROLLBACK" =~ ^[0-9]{8}-[0-9]{4}-[0-9a-f]{6}$ ]] || { echo "rollback must look like 20261128-1717-abc123"; exit 1; }
+            args+=(--rollback "$ROLLBACK")
+          fi
+          node --max-old-space-size=6144 tools/intel/sync.js "${args[@]}"
+
+      - name: Save the data branch (state always, snapshots when published)
+        if: always() && env.DRY != 'true'
+        run: |
+          set -euo pipefail
+          [[ -d intel-data/intel ]] || { echo "nothing to save"; exit 0; }
+          # one commit, force pushed: the branch keeps the last 20 snapshots as files, not a growing git history
+          rm -rf /tmp/pub && mkdir -p /tmp/pub && cp -r intel-data/intel /tmp/pub/
+          cd /tmp/pub
+          printf '# intel-data\n\nWritten by .github/workflows/roll-intelligence-sync.yml. Do not edit by hand.\n' > README.md
+          git init -q -b intel-data
+          git -c user.name="roll-intelligence-bot" -c user.email="actions@users.noreply.github.com" add -A
+          git -c user.name="roll-intelligence-bot" -c user.email="actions@users.noreply.github.com" commit -q -m "Roll intelligence $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:intel-data
+
+      - name: Deploy the site with the new data
+        if: steps.sync.outputs.published == 'true' && env.DRY != 'true'
+        run: gh workflow run pages.yml --ref main
+
+      - name: Raise an alert (failed run or stale source)
+        if: env.DRY != 'true' && (steps.sync.outcome == 'failure' || steps.sync.outputs.stale != '')
+        env:
+          NOTE: ${{ steps.sync.outputs.note }}
+          STALE: ${{ steps.sync.outputs.stale }}
+          OUTCOME: ${{ steps.sync.outcome }}
+        run: |
+          set -euo pipefail
+          gh label create intel-sync --color D93F0B --description "Roll intelligence sync alerts" >/dev/null 2>&1 || true
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          body="Run: ${run_url}
+          Result: ${OUTCOME}
+          ${NOTE:-No note}
+          Stale sources (no good sync for 3 days): ${STALE:-none}
+
+          The last good data stays live. Open Settings, Roll Intelligence on the site for source health."
+          n=$(gh issue list --label intel-sync --state open --json number -q '.[0].number' || true)
+          if [[ -n "$n" ]]; then gh issue comment "$n" --body "$body"; else gh issue create --title "Roll intelligence sync needs attention" --label intel-sync --body "$body"; fi
+
+      - name: Close the alert when healthy again
+        if: env.DRY != 'true' && steps.sync.outcome == 'success' && steps.sync.outputs.stale == ''
+        run: |
+          n=$(gh issue list --label intel-sync --state open --json number -q '.[0].number' || true)
+          if [[ -n "$n" ]]; then gh issue close "$n" --comment "Healthy again: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"; fi
+
+      - name: Fail the job when the sync failed
+        if: steps.sync.outcome == 'failure'
+        run: exit 1

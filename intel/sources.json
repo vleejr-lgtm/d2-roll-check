@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "about": "Source registry for the roll intelligence sync (tools/intel/sync.js). Add a source here: no engine change needed. Runtime state (last sync, versions, health) is kept in the intel-data branch, not here.",
+  "sources": [
+    {
+      "id": "voltron",
+      "name": "DIM Community (voltron)",
+      "url": "https://raw.githubusercontent.com/48klocs/dim-wish-list-sources/master/voltron.txt",
+      "type": "dim-wishlist",
+      "curator": "Many named curators (read from each pick's notes and section titles)",
+      "appList": "Community",
+      "mode": "",
+      "enabled": true,
+      "trust": 1,
+      "activities": ["pve", "pvp"],
+      "license": { "ok": true, "name": "MIT (48klocs/dim-wish-list-sources)", "requires": "Keep curator names with their picks. Only derived picks are published, not the list." },
+      "expect": { "minLines": 100000, "minBytes": 5000000 }
+    },
+    {
+      "id": "aegis",
+      "name": "Aegis Endgame PvE",
+      "url": "https://raw.githubusercontent.com/flossyboy/aegis-dim-wishlist/main/aegis_endgame_pve_dim_wishlist.txt",
+      "type": "dim-wishlist",
+      "curator": "Aegis (Endgame Analysis)",
+      "appList": "Aegis",
+      "mode": "pve",
+      "enabled": true,
+      "trust": 1,
+      "activities": ["pve", "pve.gm", "pve.raid", "pve.boss", "pve.adds", "pve.champ"],
+      "license": { "ok": true, "name": "No license file. Published for DIM import", "requires": "Credit Aegis. Only derived picks are published, not the list." },
+      "expect": { "minLines": 50000, "minBytes": 2000000 }
+    },
+    {
+      "id": "gigpve",
+      "name": "Giggletwig Monument PvE",
+      "url": "https://raw.githubusercontent.com/NewbieTeebee/DIM-Wishlists/main/monument-of-triumph/monument-pve.txt",
+      "type": "dim-wishlist",
+      "curator": "Giggletwig",
+      "appList": "Monument PvE",
+      "mode": "pve",
+      "enabled": true,
+      "trust": 1,
+      "activities": ["pve"],
+      "license": { "ok": true, "name": "No license file. Published for DIM import", "requires": "Credit Giggletwig. Only derived picks are published, not the list." },
+      "expect": { "minLines": 5, "minBytes": 300 }
+    },
+    {
+      "id": "gigpvp",
+      "name": "Giggletwig Monument PvP",
+      "url": "https://raw.githubusercontent.com/NewbieTeebee/DIM-Wishlists/main/monument-of-triumph/monument-pvp.txt",
+      "type": "dim-wishlist",
+      "curator": "Giggletwig",
+      "appList": "Monument PvP",
+      "mode": "pvp",
+      "enabled": true,
+      "trust": 1,
+      "activities": ["pvp"],
+      "license": { "ok": true, "name": "No license file. Published for DIM import", "requires": "Credit Giggletwig. Only derived picks are published, not the list." },
+      "expect": { "minLines": 2, "minBytes": 100 }
+    },
+    {
+      "id": "manifest",
+      "name": "Bungie Destiny 2 manifest",
+      "url": "https://www.bungie.net/Platform/Destiny2/Manifest/",
+      "type": "bungie-manifest",
+      "curator": "Bungie",
+      "enabled": true,
+      "trust": 1,
+      "activities": [],
+      "license": { "ok": true, "name": "Bungie API terms of use", "requires": "API key from the BUNGIE_API_KEY repo secret. Names and pools only." },
+      "expect": { "minWeapons": 300 }
+    },
+    {
+      "id": "bungie-news",
+      "name": "Bungie news (patch notes watch)",
+      "url": "https://www.bungie.net/Platform/Content/Rss/NewsArticles/0/",
+      "type": "bungie-news",
+      "curator": "Bungie",
+      "enabled": true,
+      "trust": 0,
+      "activities": [],
+      "license": { "ok": true, "name": "Bungie API terms of use", "requires": "Links only. Patch notes are flagged for a human, never turned into scoring rules." },
+      "expect": {}
+    },
+    {
+      "id": "clarity",
+      "name": "Clarity perk research",
+      "url": "https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/live/descriptions/crayon.json",
+      "type": "clarity",
+      "curator": "Clarity team",
+      "enabled": false,
+      "trust": 0,
+      "activities": [],
+      "license": { "ok": false, "name": "No license file. Use governed by d2clarity.com/partnerships", "requires": "Written permission from the Clarity team. Set license.ok to true only after you have it." },
+      "expect": {}
+    }
+  ]
+}

@@ -49,3 +49,25 @@ Edit `ALLOWED_ORIGIN` in `wrangler.toml` and run `wrangler deploy` again.
 ## To turn it off
 
 Run `gh secret delete BUNGIE_TOKEN_PROXY`, then `gh workflow run "Deploy site"`, and set the Bungie app back to Public. The site goes back to the hourly renewal.
+
+## Roll intelligence admin and keepalive (optional)
+
+The same worker can start the roll intelligence sync from the site (Settings, Roll Intelligence, Run sync now) and keep its six hour schedule alive. GitHub pauses scheduled workflows in a public repo after 60 days with no activity; twice a day the worker turns the workflow back on if it was paused and starts a run when the last good one is over 12 hours old.
+
+Only Bungie accounts you list can start a run. The worker checks the Bungie sign-in with Bungie itself, and the GitHub token stays in Cloudflare.
+
+1. Create a fine-grained GitHub token: github.com, Settings, Developer settings, Fine-grained tokens. Repository access: only `d2-roll-check`. Permissions: Actions read and write. Nothing else. Pick an expiry and put a reminder in your calendar.
+2. Find your Bungie.net id: on the site, sign in, open Settings, Roll Intelligence. The Admin line shows "Your Bungie.net id".
+3. Add the secrets and deploy:
+
+   ```powershell
+   cd worker
+   wrangler secret put GITHUB_TOKEN
+   wrangler secret put ADMIN_BUNGIE_IDS
+   wrangler deploy
+   cd ..
+   ```
+
+   `ADMIN_BUNGIE_IDS` takes one id or several separated by commas. `GITHUB_REPO` is already set in `wrangler.toml`.
+
+Without these secrets the `/sync` route answers "not set up" and the cron does nothing. Without the worker at all, run the sync from GitHub: Actions, Roll intelligence sync, Run workflow (only people with write access to the repo can).
