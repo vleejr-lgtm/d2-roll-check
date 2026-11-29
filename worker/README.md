@@ -70,4 +70,6 @@ Only Bungie accounts you list can start a run. The worker checks the Bungie sign
 
    `ADMIN_BUNGIE_IDS` takes one id or several separated by commas. `GITHUB_REPO` is already set in `wrangler.toml`.
 
+With the same secrets, the Operations dashboard (Settings, Administration) can send this browser's Bungie numbers to `#d2-system-health`: `POST /ops/report` checks the admin the same way, keeps only whitelisted counts and timings (no ids, tokens or inventory) and starts `ops-monitor.yml` in report mode. The Discord webhooks stay in GitHub secrets. The cron also re-enables `ops-monitor.yml` if GitHub paused it. Redeploy (`wrangler deploy`) after updating to get these. See docs/operations.md.
+
 Without these secrets the `/sync` route answers "not set up" and the cron does nothing. Without the worker at all, run the sync from GitHub: Actions, Roll intelligence sync, Run workflow (only people with write access to the repo can).

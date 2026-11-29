@@ -5,8 +5,10 @@ const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fai
 const env = { ALLOWED_ORIGIN: 'https://site.example', BUNGIE_API_KEY: 'k', GITHUB_TOKEN: 'ghp_x', GITHUB_REPO: 'me/repo', ADMIN_BUNGIE_IDS: '111, 222' };
 let calls = [], running = 0, wfState = 'active', lastOk = new Date(Date.now() - 2 * 3600e3).toISOString();
 const J = (o, s) => new Response(JSON.stringify(o), { status: s || 200, headers: { 'Content-Type': 'application/json' } });
+let lastBody = '';
 globalThis.fetch = async (url, init) => {
   calls.push([url, (init && init.method) || 'GET', init && init.headers]);
+  if (init && init.body) lastBody = init.body;
   if (url.includes('GetMembershipsForCurrentUser')){
     const a = (init.headers || {}).Authorization || ''; const id = { 'Bearer ADMIN': '222', 'Bearer USER': '999' }[a];
     return id ? J({ Response: { bungieNetUser: { membershipId: id } } }) : J({ ErrorCode: 99 }, 401);
@@ -42,6 +44,25 @@ await worker.scheduled({}, env, {});
 ok(calls.some(c => c[0].endsWith('/enable') && c[1] === 'PUT') && dispatched() === 1, 'paused workflow re-enabled and a run started');
 calls = []; await worker.scheduled({}, Object.assign({}, env, { GITHUB_TOKEN: '' }), {});
 ok(calls.length === 0, 'cron does nothing without the secret');
+
+console.log('worker /ops/report (PR 4)');
+const rep = (auth, body, origin) => worker.fetch(new Request('https://w.example/ops/report', { method: 'POST', headers: Object.assign({ Origin: origin || env.ALLOWED_ORIGIN, 'Content-Type': 'application/json' }, auth ? { Authorization: auth } : {}), body: typeof body === 'string' ? body : JSON.stringify(body) }), env);
+const good = { report: { v: 1, at: '2026-11-29T12:00:00.000Z', days: 2, api: { 'action:InsertSocketPlugFree': { n: 4, thr: 1, p95: 1200 }, '/Destiny2/3/Profile/4611686018467000000/': { n: 1 } }, perks: { runs: 4, applied: 3, token: 'x' }, watch: [{ id: 'KI-03A-1', runs: 1 }, { id: '<b>', runs: 1 }], membershipId: '4611686018467000000' } };
+calls = []; running = 0;
+ok((await rep('Bearer ADMIN', good, 'https://evil.example')).status === 403, 'other origins refused');
+ok((await rep('', good)).status === 401 && dispatched() === 0, 'no sign-in refused');
+ok((await rep('Bearer USER', good)).status === 403 && dispatched() === 0, 'not an admin: refused');
+ok((await rep('Bearer ADMIN', { report: { v: 9 } })).status === 400 && dispatched() === 0, 'unexpected report: refused');
+ok((await rep('Bearer ADMIN', 'x'.repeat(9000))).status === 413, 'oversized body refused before any Bungie call');
+running = 1; ok((await rep('Bearer ADMIN', good)).status === 409 && dispatched() === 0, 'monitor already running: refused'); running = 0;
+calls = [];
+const rr = await rep('Bearer ADMIN', good);
+const d = calls.find(c => c[0].endsWith('/dispatches'));
+ok(rr.status === 202 && d && d[0].includes('ops-monitor.yml'), 'admin: ops monitor started in report mode');
+const sent = d ? JSON.parse(lastBody) : {};
+const inner = sent.inputs ? JSON.parse(sent.inputs.client_report) : {};
+ok(sent.inputs && sent.inputs.mode === 'report' && inner.api['action:InsertSocketPlugFree'].n === 4 && !JSON.stringify(inner).includes('4611686018467000000') && !('token' in inner.perks) && inner.watch.length === 1, 'only whitelisted numbers are forwarded (no ids, unknown fields dropped)', inner);
+ok(calls.filter(c => c[0].includes('api.github.com')).every(c => (c[2] || {}).Authorization === 'Bearer ghp_x'), 'GitHub token only sent to GitHub');
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
