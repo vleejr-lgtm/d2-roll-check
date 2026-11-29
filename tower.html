@@ -46,79 +46,145 @@
   .sb-new{background:#2fd3c8;color:#04201e}
   .sb-new{background:#2fd3c8;color:#04201e}
   .sb-new{background:#2fd3c8;color:#04201e}
-  /* ---- tower page ---- */
-  .twtools{display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; padding:12px 16px; margin-bottom:14px}
+  /* ---- tower page (Tower 2.0: Director style map, live vendor states) ---- */
+  .btnlike{display:inline-flex; align-items:center; cursor:pointer}
+  .twtools{display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; padding:10px 14px; margin-bottom:14px}
   .twtools .spacer{flex:1}
-  .twlegend{display:flex; gap:16px; flex-wrap:wrap; font-size:12.5px; color:var(--dim)}
-  .twlegend span{display:inline-flex; align-items:center; gap:6px}
-  .lg{width:12px; height:12px; border-radius:50%; display:inline-block; border:2px solid #5d7f6c}
-  .lg.glow{border-color:#9dffb8; box-shadow:0 0 8px 2px #5dff8f99} .lg.new{background:#2fd3c8; border-color:#2fd3c8; width:8px; height:8px} .lg.block{border-color:#E5534B}
-  .twmap{position:relative; width:100%; aspect-ratio:2576/1406; border:1px solid #2c4a3e; border-radius:var(--radius); overflow:hidden;
-    background:#0b1513 center/100% 100% no-repeat; box-shadow:inset 0 0 120px #000a}
-  .twmap svg{position:absolute; inset:0; width:100%; height:100%}
-  .twmap.shot svg{display:none}
-  .twmap .g{stroke:#16302a; stroke-width:1}
-  .twmap .z{fill:#0f1f1b; stroke:#5f8f80; stroke-width:3; stroke-opacity:.75} .twmap .z.in{fill:none; stroke-width:1.5; stroke-opacity:.35; transform:translate(10px,10px)}
-  .twmap .z.court{fill:#0a1714} .twmap .z.deck{fill:#0d1b18}
-  .twmap .pl{fill:#13241f; stroke:#7fae9d; stroke-width:2; stroke-opacity:.6} .twmap .hx{fill:none; stroke:#b9d6cc; stroke-width:3; stroke-opacity:.45}
-  .twmap .st{fill:none; stroke:#5f8f80; stroke-width:2; stroke-opacity:.45}
-  .twmap .zl{fill:#c9ddd5; font:400 30px Georgia, "Times New Roman", serif; letter-spacing:6px}
-  .twpin{position:absolute; transform:translate(-50%,-50%); width:clamp(26px,2.3%,52px); aspect-ratio:46/58; display:block; cursor:pointer; border:0; padding:0; background:none; z-index:2}
-  .twpin img{position:relative; width:100%; height:100%; object-fit:contain; display:block; filter:drop-shadow(0 2px 3px #000c); transition:transform .12s; z-index:1}
-  .twpin .ini{position:relative; z-index:1; display:grid; place-items:center; width:100%; height:100%; background:#2f5240; border:2px solid #cfe5d8; color:#fff; font:700 12px Georgia, serif;
-    clip-path:polygon(0 0,100% 0,100% 74%,50% 100%,0 74%)}
+  .twadmin{margin-top:20px; border:1px dashed var(--line2); border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:12px}
+  .twadmin-h{display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center}
+  .twadmin-h .spacer{flex:1}
+  .twadminlink{margin-left:auto}
+  .twchar{display:inline-flex; align-items:center; gap:8px; font-size:12.5px; color:var(--dim)}
+  .twctx{font-size:12.5px; color:var(--dim)} .twctx b{color:var(--text)}
+  .twzoom{display:inline-flex; gap:4px} .twzoom button{min-width:32px; padding:0 8px}
+  .twlegend{display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--dim)}
+  .twlegend span{display:inline-flex; align-items:center; gap:5px}
+  .lg{width:11px; height:11px; border-radius:50%; display:inline-block; border:2px solid #4b6a5e}
+  .lg.action{border-color:#c9ffd9; box-shadow:0 0 8px 2px #57f59a99} .lg.block{border-color:#f2b14a; box-shadow:0 0 6px 1px #f2b14a88}
+  .lg.new{border-color:#4fd8ff; box-shadow:0 0 6px 1px #4fd8ff88} .lg.idle{border-color:#5e786d} .lg.away{border-color:#3a4446; opacity:.6} .lg.unknown{border:2px dashed #9aa4b2}
+  /* layout: map + activity panel */
+  .twlayout{display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:16px; align-items:start}
+  .twlayout > *{min-width:0}   /* a zoomed map scrolls inside its view; it must never widen the column */
+  .twview{max-width:100%}
+  @media (max-width:1180px){ .twlayout{grid-template-columns:minmax(0,1fr)} }
+  .twview{position:relative; overflow:auto; padding:28px; border:1px solid #1d3a33; border-radius:var(--radius);
+    background:radial-gradient(120% 90% at 45% 60%, #0f2420 0, #070d0c 70%); box-shadow:inset 0 0 90px #000c}
+  .twmap{position:relative; width:100%; aspect-ratio:16/9; overflow:visible; background:transparent center/100% 100% no-repeat; flex:none}
+  /* layers: cleaned in-game map (raster), traced line work (vector, stays sharp when zoomed), labels, pins */
+  .twmap .twbg, .twmap .twlines{position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; user-select:none; border-radius:4px}
+  .twmap .twbg{object-fit:fill; background:#0b1413}
+  .twmap .twlines{mix-blend-mode:screen; opacity:.9}
+  .twmap.shot .twbg, .twmap.shot .twlines{display:none}
+  .twview.grab{cursor:grab} .twview.panning{cursor:grabbing; user-select:none}
+  .twlayout.twfull{position:fixed; inset:0; z-index:60; background:#050a09; padding:12px; grid-template-columns:minmax(0,1fr) 340px; gap:12px; margin:0}
+  .twlayout.twfull .twview{height:calc(100vh - 70px); display:flex; align-items:flex-start}
+  .twlayout.twfull .twside{max-height:calc(100vh - 24px); top:0}
+  @media (max-width:900px){ .twlayout.twfull{grid-template-columns:1fr; overflow:auto} .twlayout.twfull .twview{height:70vh} }
+  .twmap svg.twlabels{position:absolute; inset:0; width:100%; height:100%; overflow:hidden; pointer-events:none}
+  .twmap.shot svg.twlabels{display:none}
+  /* Director drawing */
+  .twmap .g{stroke:#12302a; stroke-width:1} .twmap .G{stroke:#1a443b; stroke-width:1.5}
+  .twmap .sh{fill:#020605; opacity:.8}
+  .twmap .z{fill:url(#twzone); stroke:#7fc9b2; stroke-width:3; stroke-opacity:.8; stroke-linejoin:round}
+  .twmap .z.court{fill:url(#twcourt)} .twmap .z.deck{fill:url(#twdeck)}
+  .twmap .ze{fill:none; stroke:#b9f0dd; stroke-width:1.2; stroke-opacity:.28; stroke-dasharray:2 10}
+  .twmap .pl{fill:#13302a; stroke:#9fe0c9; stroke-width:2; stroke-opacity:.7} .twmap .hx{fill:none; stroke:#cfeee3; stroke-width:3; stroke-opacity:.5}
+  .twmap .st{fill:#0b1c18; stroke:#6fb39f; stroke-width:2; stroke-opacity:.55}
+  .twmap .wk{fill:none; stroke:#6ff0c2; stroke-width:4; stroke-opacity:.22; stroke-dasharray:14 12; stroke-linecap:round}
+  .twmap .zl{fill:#e6f2ec; font:400 25px Georgia, 'Times New Roman', serif; letter-spacing:5px; opacity:.88; paint-order:stroke; stroke:#0a1210; stroke-width:4px}
+  .twmap .zt{fill:#cfe0d8; font:400 26px Inter, system-ui, sans-serif; letter-spacing:12px; opacity:.6}
+  .twmap .zs{fill:#86b5a6; font:500 20px Inter, system-ui, sans-serif; letter-spacing:5px; opacity:.75}
+  .twmap .cmp{fill:none; stroke:#7fc9b2; stroke-opacity:.5; stroke-width:2} .twmap .cmpt{fill:#9fd8c6; font:600 22px Inter, system-ui, sans-serif}
+  /* pins */
+  .twpin{position:absolute; transform:translate(-50%,-50%); width:clamp(18px,2.6%,56px); aspect-ratio:46/58; display:block; cursor:pointer; border:0; padding:0; background:none; z-index:2; outline-offset:6px}
+  .twpin img{position:relative; width:100%; height:100%; object-fit:contain; display:block; filter:drop-shadow(0 2px 3px #000c); transition:transform .12s, filter .3s; z-index:1}
+  .twpin .ini{position:relative; z-index:1; display:grid; place-items:center; width:100%; height:100%; background:#1f3d33; border:2px solid #cfe5d8; color:#fff; font:700 12px Inter, system-ui, sans-serif;
+    clip-path:polygon(50% 0, 100% 20%, 100% 80%, 50% 100%, 0 80%, 0 20%)}
   .twpin:hover img, .twpin.on img{transform:scale(1.15)}
-  .twpin .ray{position:absolute; left:50%; top:46%; width:260%; aspect-ratio:1; transform:translate(-50%,-50%); border-radius:50%; pointer-events:none; opacity:0}
-  .twpin.glow .ray{opacity:1; background:radial-gradient(circle, #7dff9e55 0 28%, transparent 29%), repeating-conic-gradient(#8dffaacc 0 3deg, transparent 3deg 15deg);
-    -webkit-mask:radial-gradient(circle, transparent 30%, #000 31%, #000 46%, transparent 50%); mask:radial-gradient(circle, transparent 30%, #000 31%, #000 46%, transparent 50%);
-    animation:twspin 14s linear infinite, twpulse 2.4s ease-in-out infinite; filter:drop-shadow(0 0 6px #5dff8f)}
-  .twpin.glow::after{content:""; position:absolute; left:50%; top:46%; width:150%; aspect-ratio:1; transform:translate(-50%,-50%); border-radius:50%; box-shadow:0 0 22px 8px #4dff8a55; pointer-events:none}
-  .twpin.glow.block .ray{background:radial-gradient(circle, #ff8a8055 0 28%, transparent 29%), repeating-conic-gradient(#ff9d94cc 0 3deg, transparent 3deg 15deg); filter:drop-shadow(0 0 6px #ff5a4a)}
-  .twpin.glow.block::after{box-shadow:0 0 22px 8px #ff5a4a55}
-  .twpin.edge::before{content:"‹"; position:absolute; right:112%; top:30%; color:#cfe5d8; font:300 26px/1 Georgia, serif; text-shadow:0 0 4px #000}
-  .twpin.away{opacity:.45}
-  .twpin .tlbl{position:absolute; top:104%; left:50%; transform:translateX(-50%); white-space:nowrap; font-size:11px; color:#e6f5ea; background:#000b; padding:1px 6px; border-radius:4px;
-    pointer-events:none; opacity:0; transition:opacity .12s; z-index:3}
-  .twpin:hover .tlbl, .twpin:focus-visible .tlbl, .twpin.on .tlbl, .twmap.arranging .tlbl{opacity:1}
+  .twpin.on::before{content:""; position:absolute; left:50%; top:46%; width:190%; aspect-ratio:1; transform:translate(-50%,-50%); border-radius:50%; border:2px solid #E2B74B; box-shadow:0 0 12px #E2B74B88; pointer-events:none}
+  .twpin .ray, .twpin .ring{position:absolute; left:50%; top:46%; aspect-ratio:1; transform:translate(-50%,-50%); border-radius:50%; pointer-events:none; opacity:0; transition:opacity .45s}
+  .twpin .ray{width:270%; --c:#c6ffd8; --h:#57f59a;
+    background:radial-gradient(circle, color-mix(in srgb, var(--h) 40%, transparent) 0 26%, transparent 27%), repeating-conic-gradient(var(--c) 0 3deg, transparent 3deg 15deg);
+    -webkit-mask:radial-gradient(circle, transparent 29%, #000 30%, #000 46%, transparent 50%); mask:radial-gradient(circle, transparent 29%, #000 30%, #000 46%, transparent 50%);
+    filter:drop-shadow(0 0 6px var(--h))}
+  .twpin .ring{width:160%; border:2px solid var(--h, #57f59a); box-shadow:0 0 18px 4px color-mix(in srgb, var(--h, #57f59a) 45%, transparent)}
+  .twpin.st-action .ray, .twpin.st-block .ray, .twpin.st-new .ray, .twpin.glow .ray{opacity:1; animation:twspin 16s linear infinite, twpulse 2.6s ease-in-out infinite}
+  .twpin.st-action .ring, .twpin.st-block .ring, .twpin.st-new .ring{opacity:.9; animation:twring 2.6s ease-out infinite}
+  .twpin.st-block .ray{--c:#ffd79a; --h:#f2a93b; animation-duration:26s, 3.4s} .twpin.st-block .ring{--h:#f2a93b; border-color:#f2a93b}
+  .twpin.st-new .ray{--c:#b9f1ff; --h:#3fcfff; animation-duration:22s, 3s} .twpin.st-new .ring{--h:#3fcfff; border-color:#3fcfff}
+  .twpin.st-idle img{filter:drop-shadow(0 2px 3px #000c) saturate(.75)}
+  .twpin.st-away{opacity:.38} .twpin.st-away img{filter:grayscale(1)} .twpin.unlisted{opacity:.28}
+  .twpin.st-unknown .ring{opacity:.8; border:2px dashed #9aa4b2; box-shadow:none; animation:none}
+  .twpin .gly{position:absolute; right:-30%; top:-18%; z-index:3; min-width:16px; height:16px; padding:0 3px; border-radius:8px; font:700 10px/16px Inter, system-ui, sans-serif; text-align:center;
+    background:#0b1110; border:1px solid #fff4; color:#fff; display:none}
+  .twpin.st-action .gly, .twpin.st-block .gly, .twpin.st-new .gly, .twpin.st-unknown .gly{display:block}
+  .twpin.st-action .gly{color:#c9ffd9; border-color:#57f59a} .twpin.st-block .gly{color:#ffd79a; border-color:#f2a93b} .twpin.st-new .gly{color:#b9f1ff; border-color:#3fcfff}
+  .twpin.edge::after{content:"‹"; position:absolute; right:112%; top:30%; color:#cfe5d8; font:300 26px/1 Inter, system-ui, sans-serif; text-shadow:0 0 4px #000}
+  .twpin .tlbl{position:absolute; top:106%; left:50%; transform:translateX(-50%); white-space:nowrap; font:600 11px Inter, system-ui, sans-serif; letter-spacing:.04em; color:#e6f5ea; background:#000c; padding:1px 7px; border-radius:4px;
+    opacity:0; pointer-events:none; transition:opacity .12s; z-index:3}
+  .twpin:hover .tlbl, .twpin:focus-visible .tlbl, .twpin.on .tlbl, .twmap.arranging .tlbl, .twmap.labels .tlbl{opacity:1}
   .twmap.shot .twpin img, .twmap.shot .twpin .ini{opacity:0}
   .twmap.arranging .twpin{cursor:grab} .twmap.arranging .twpin.drag{cursor:grabbing; z-index:5}
-  .twmap.arranging{outline:2px dashed var(--accent); outline-offset:-2px} .twmap.arranging.shot .twpin img{opacity:.55}
+  .twmap.arranging{outline:2px dashed var(--accent); outline-offset:6px} .twmap.arranging.shot .twpin img{opacity:.55}
   @keyframes twspin{to{transform:translate(-50%,-50%) rotate(360deg)}}
-  @keyframes twpulse{50%{opacity:.6}}
-  @media (prefers-reduced-motion:reduce){ .twpin.glow .ray{animation:none} }
-  .btnlike{display:inline-flex; align-items:center; cursor:pointer}
+  @keyframes twpulse{50%{opacity:.55}}
+  @keyframes twring{0%{transform:translate(-50%,-50%) scale(.75); opacity:.9} 100%{transform:translate(-50%,-50%) scale(1.35); opacity:0}}
+  @media (prefers-reduced-motion:reduce){ .twpin .ray, .twpin .ring{animation:none!important} .twmap{transition:none} }
+  /* activity panel */
+  .twside{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:12px; display:flex; flex-direction:column; gap:10px; max-height:calc(100vh - var(--hdr) - 40px); position:sticky; top:calc(var(--hdr) + 12px); min-width:0}
+  @media (max-width:1180px){ .twside{position:static; max-height:none} }
+  .twside-h{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap} .twside-h b{font-size:14px}
+  .twchips{display:flex; flex-wrap:wrap; gap:6px} .twchips button{height:26px; padding:0 10px; font-size:12px; border-radius:999px}
+  .twchips button.on{border-color:var(--accent); color:var(--accent)} .twchips button i{font-style:normal; color:var(--faint); margin-left:4px}
+  .twlist{display:flex; flex-direction:column; gap:8px; overflow:auto; min-height:0}
+  .twrowv{white-space:normal; display:grid; grid-template-columns:32px 1fr; gap:10px; align-items:start; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); cursor:pointer; text-align:left; font:inherit; color:inherit; width:100%}
+  .twrowv:hover, .twrowv.on{border-color:var(--accent)}
+  .twrowv img{width:32px; height:40px; object-fit:contain} .twrowv > .ini, .twhead > .ini{display:grid; place-items:center; width:32px; height:40px; background:#1f3d33; border-radius:4px; color:#e6f5ea; font:700 12px Inter, system-ui, sans-serif} .twrowv > div{min-width:0}
+  .twrowv .nm{display:flex; gap:6px; align-items:baseline; flex-wrap:wrap} .twrowv .nm b{font-size:13.5px} .twrowv .role{font-size:11.5px; color:var(--faint)}
+  .twrowv .rs{display:block; font-size:12px; color:var(--dim); margin-top:2px; overflow-wrap:anywhere}
+  .twrowv .rs.g{color:#a8f5c4} .twrowv .rs.w{color:#ffcf8a} .twrowv .rs.n{color:#a5e8ff}
+  .twrowv.st-action{border-color:#2f6b4a; background:#10241a} .twrowv.st-block{border-color:#6b4f22; background:#221a0e} .twrowv.st-new{border-color:#1f5466; background:#0e1d24}
+  .twrowv.st-away{opacity:.6}
+  .twrowv .cb{display:flex; gap:4px; flex-wrap:wrap; margin-top:4px} .twrowv .cb span{font-size:10.5px; padding:0 6px; border-radius:999px; border:1px solid var(--line2); color:var(--dim)} .twrowv .cb span.g{border-color:#2f6b4a; color:#a8f5c4}
+  .twbadge{font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:1px 7px; border-radius:999px; border:1px solid var(--line2); color:var(--dim); white-space:nowrap}
+  .twbadge.action{color:#c9ffd9; border-color:#2f6b4a} .twbadge.block{color:#ffd79a; border-color:#6b4f22} .twbadge.new{color:#b9f1ff; border-color:#1f5466} .twbadge.unknown{border-style:dashed}
   .twnone{color:var(--dim); font-size:13px; padding:6px 2px}
+  /* diagnostics */
   .twdiag{border-collapse:collapse; font-size:12px; width:100%} .twdiag th,.twdiag td{border-bottom:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top} .twdiag th{color:var(--faint); font-weight:600}
-  .twpanel{position:fixed; z-index:45; width:min(560px, calc(100vw - 24px)); max-height:min(78vh, 760px); overflow:auto; background:#12161c; border:1px solid var(--line2); border-radius:var(--radius);
-    box-shadow:0 18px 50px #000c; padding:16px 18px}
+  .twdv{border:1px solid var(--line); border-radius:6px; margin:6px 0; background:var(--panel2)} .twdv > summary{padding:6px 10px; cursor:pointer; font-size:12.5px}
+  .twdv .in{padding:4px 10px 10px; font-size:12px} .twdv code{font-size:11.5px} .twdv ul{margin:4px 0; padding-left:18px}
+  .twcal{display:grid; grid-template-columns:minmax(160px,1fr) auto auto; gap:6px 12px; align-items:center; font-size:12.5px; margin:8px 0}
+  .twmis{border:1px solid #6b4f22; background:#1c160b; border-radius:6px; padding:8px 10px; margin:6px 0; font-size:12.5px} .twmis.ok{border-color:#2f6b4a; background:#0f1f16}
+  /* vendor detail */
+  .twpanel{position:fixed; z-index:45; width:min(560px, calc(100vw - 24px)); max-height:min(80vh, 780px); overflow:auto; background:#11161b; border:1px solid var(--line2); border-radius:var(--radius);
+    box-shadow:0 18px 50px #000c; padding:14px 16px}
   .twpanel h3{margin:0; font-size:17px} .twpanel .twsub{font-size:12.5px; color:var(--dim); margin-top:2px}
-  .twhead{display:flex; gap:12px; align-items:center; margin-bottom:10px} .twhead img{width:44px; height:44px; border-radius:6px; background:#0A0C0F}
+  .twhead{display:flex; gap:12px; align-items:center; margin-bottom:10px} .twhead img{width:48px; height:48px; border-radius:6px; background:#0A0C0F; object-fit:contain}
   .twhead .x{margin-left:auto}
-  .twwhy{border:1px solid #3f7a55; background:#12301f; border-radius:8px; padding:9px 12px; margin:0 0 12px; font-size:13px; color:#c9f5d6}
+  .twrep{display:grid; grid-template-columns:auto 1fr auto; gap:8px; align-items:center; font-size:12.5px; color:var(--dim); margin:0 0 10px}
+  .twbar{height:6px; border-radius:3px; background:#1f2730; overflow:hidden} .twbar i{display:block; height:100%; background:linear-gradient(90deg,#57f59a,#c6ffd8)}
+  .twcur{display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px} .twcur span{display:inline-flex; gap:5px; align-items:center; font-size:12px; padding:2px 8px; border:1px solid var(--line); border-radius:999px} .twcur img{width:16px; height:16px}
+  .twwhy{border:1px solid #2f6b4a; background:#10241a; border-radius:8px; padding:9px 12px; margin:0 0 12px; font-size:13px; color:#c9f5d6}
+  .twwhy.block{border-color:#6b4f22; background:#221a0e; color:#ffe1ad} .twwhy.new{border-color:#1f5466; background:#0e1d24; color:#cdefff}
   .twwhy.none{border-color:var(--line); background:var(--panel); color:var(--dim)}
-  .twwhy b{color:#9dffb8} .twwhy ul{margin:4px 0 0; padding-left:18px} .twwhy li{margin:2px 0}
+  .twwhy b{color:inherit} .twwhy ul{margin:4px 0 0; padding-left:18px} .twwhy li{margin:2px 0} .twwhy .src{color:var(--faint); font-size:11px}
   .twcat{font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin:12px 0 6px; border-bottom:1px solid var(--line); padding-bottom:4px}
   .twitems{display:flex; flex-direction:column; gap:6px}
   .twit{display:grid; grid-template-columns:44px 1fr auto; gap:10px; align-items:center; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel)}
   .twit.cant{border-color:#5a2a28; background:#1a1213}
-  .twit.ready{border-color:#3f7a55; background:#12261b}
+  .twit.ready{border-color:#2f6b4a; background:#10241a}
   .twit .ic{width:44px; height:44px; border-radius:4px; background:#0A0C0F; display:block}
   .twit .nm{font-weight:650; font-size:13.5px} .twit .nm.rl{cursor:help; text-decoration:underline dotted #ffffff55}
   .twit .ty{font-size:11.5px; color:var(--dim)}
   .twit .why{font-size:12px; margin-top:3px; color:#f0a09b} .twit .why.ok{color:#8fe3ac}
+  .twit .pick{font-size:11.5px; margin-top:3px; color:#c7d3e0} .twit .pick b{color:#E2B74B} .twit .pick .est{color:var(--dim)}
   .twcost{display:flex; flex-direction:column; align-items:flex-end; gap:3px; font-size:12px; white-space:nowrap}
   .twcost span{display:inline-flex; align-items:center; gap:4px} .twcost img{width:16px; height:16px}
   .twcost .short{color:#f0a09b}
   .twst{font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:1px 7px; border-radius:999px; border:1px solid}
-  .twst.ok{color:#8fe3ac; border-color:#3f7a55} .twst.no{color:#f0a09b; border-color:#7a3a36} .twst.rw{color:#1a1300; background:var(--accent); border-color:var(--accent)}
-  .twlist{display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px; margin-top:16px}
-  .twrowv{display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); cursor:pointer; text-align:left; font:inherit; color:inherit}
-  .twrowv:hover{border-color:var(--accent)} .twrowv.glow{border-color:#3f7a55; background:#12261b}
-  .twrowv img{width:30px; height:38px; object-fit:contain; flex:none}
-  .twrowv b{display:block; font-size:13.5px} .twrowv span{display:block; font-size:12px; color:var(--dim)}
-  .twrowv .g{color:#9dffb8} .twrowv .w{color:#ff9d94} .twrowv.block{border-color:#7a3a36; background:#2a1414} .twrowv > div{min-width:0} .twrowv span{white-space:normal; overflow-wrap:anywhere}
-  @media (max-width:700px){ .twmap{min-height:300px} .twpin{transform:translate(-50%,-50%) scale(.78)} .twpin .tlbl{display:none}
-    .twpanel{left:8px!important; right:8px; top:auto!important; bottom:8px; width:auto; max-height:70vh} }
+  .twst.ok{color:#8fe3ac; border-color:#2f6b4a} .twst.no{color:#f0a09b; border-color:#7a3a36} .twst.rw{color:#1a1300; background:var(--accent); border-color:var(--accent)}
+  @media (max-width:700px){ .twview{padding:16px} .twpin .tlbl{display:none}
+    .twpanel{left:8px!important; right:8px; top:auto!important; bottom:8px; width:auto; max-height:72vh; border-radius:12px 12px 8px 8px} }
 </style>
 <link rel="stylesheet" href="theme.css?v=__BUILD__">
 <link rel="manifest" href="manifest.webmanifest">
@@ -132,6 +198,7 @@
 <script src="rollengine.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
+<script src="towerintel.js?v=__BUILD__"></script>
 </head>
 <body>
 <header>
@@ -164,17 +231,37 @@
 <div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
 <main>
   <div id="status"></div>
-  <div class="sectionhead"><h2>Tower</h2><span class="dim-lbl" id="lastScan"></span></div>
+  <div class="sectionhead"><h2>Tower</h2><span class="dim-lbl" id="lastScan"></span><a class="dim-lbl twadminlink hidden" id="twAdminLink" href="#admin">Admin view</a></div>
   <div class="shsignin hidden" id="twSignin"><span><b>Signed out.</b> Sign in with Bungie to see the Tower vendors, what they sell and why their pins glow.</span><button class="primary" id="twSigninBtn">Sign in with Bungie</button></div>
   <div class="panel twtools">
-    <div class="twlegend"><span><i class="lg glow"></i>Glowing: something to collect, turn in, or new stock</span><span><i class="lg block"></i>Glowing, but you can't collect it</span></div>
+    <label class="twchar" title="Vendor rewards and rank are per character. Bungie doesn't say which character you're playing right now, so Auto uses the one played most recently.">Character
+      <select id="twChar"><option value="auto">Auto (last played)</option></select></label>
+    <span class="twctx" id="twCtx"></span>
     <span class="spacer"></span>
     <span class="dim-lbl" id="twCount"></span>
+    <span class="twzoom"><button class="ghost" id="twZoomOut" title="Zoom out" aria-label="Zoom out">−</button><button class="ghost" id="twZoomIn" title="Zoom in" aria-label="Zoom in">+</button><button class="ghost" id="twZoomReset" title="Reset the map view" aria-label="Reset map view">⟲</button><button class="ghost" id="twFull" title="Full screen map" aria-label="Full screen map" aria-pressed="false">⛶</button></span>
     <button class="ghost" id="btnScan" title="Re-read the vendors from Bungie">↻ Refresh</button>
   </div>
-  <div class="twmap" id="twMap"><div id="twPins"></div></div>
-  <div class="twlist" id="twList"></div>
-  <details class="panel drawer" id="twOpts"><summary>Map options <span class="dim-lbl">move pins, or use your own map screenshot as the background</span></summary>
+  <div class="twlayout" id="twLayout">
+    <div>
+      <div class="twview" id="twView"><div class="twmap" id="twMap">
+        <img class="twbg" src="assets/tower-map.webp?v=__BUILD__" alt="" decoding="async" draggable="false">
+        <img class="twlines" src="assets/tower-lines.svg?v=__BUILD__" alt="" decoding="async" draggable="false">
+        <div id="twPins"></div></div></div>
+      <div class="twlegend" style="margin-top:8px">
+        <span><i class="lg action"></i>✦ Something to collect or spend</span><span><i class="lg block"></i>⚠ There, but blocked</span><span><i class="lg new"></i>★ New stock</span>
+        <span><i class="lg idle"></i>Nothing actionable</span><span><i class="lg away"></i>Not here</span><span><i class="lg unknown"></i>? Bungie didn't send enough</span></div>
+    </div>
+    <aside class="twside" id="twSide" aria-label="Vendor activity">
+      <div class="twside-h"><b>Vendor activity</b><span class="dim-lbl" id="twFresh"></span></div>
+      <div class="twchips" id="twFilter" role="group" aria-label="Filter vendors"></div>
+      <div class="twlist" id="twList"></div>
+    </aside>
+  </div>
+  <section class="twadmin hidden" id="twAdmin" aria-labelledby="twAdminT">
+  <div class="twadmin-h"><b id="twAdminT">Administration</b><span class="dim-lbl">Tower Configuration and Vendor Diagnostics. Players never see this part. It is a view, not a lock: it only shows your own data.</span>
+    <span class="spacer"></span><a class="ghost btnlike" href="index.html?v=__BUILD__#settings-admin">Settings</a><a class="ghost btnlike" id="twAdminExit" href="#">Back to player view</a></div>
+  <details class="panel drawer" id="twOpts" open><summary>Tower Configuration <span class="dim-lbl">move pins, reset positions, use a map screenshot, coordinates in the diagnostics below</span></summary>
     <div class="drawer-body">
       <button class="ghost" id="twArrange" title="Drag pins to match the in-game map">Move pins</button>
       <button class="ghost" id="twResetPos" title="Put every pin back in its default spot">Reset pins</button>
@@ -182,7 +269,17 @@
       <button class="ghost hidden" id="twShotClear">Remove screenshot</button>
       <span class="dim-lbl">With your screenshot behind the map, the glow rings sit on the game's own icons. Take it from the map screen at full size so the pins line up.</span>
     </div></details>
-  <details class="panel drawer" id="twDiag"><summary>What Bungie sent <span class="dim-lbl">per vendor, to compare with the game when a glow looks wrong</span></summary><div class="drawer-body" id="twDiagBody"></div></details>
+  <details class="panel drawer" id="twDiag"><summary>Vendor Diagnostics <span class="dim-lbl">what Bungie sent per vendor, how the page decided, and a calibration check against the game</span></summary>
+    <div class="drawer-body" style="display:block">
+      <div class="bar" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px">
+        <button class="ghost" id="twDiagCopy" title="Copies a sanitized report: no tokens, keys, account or character ids">Copy diagnostics</button>
+        <button class="ghost" id="twCalib">Calibration mode</button>
+        <button class="ghost hidden" id="twCalibCopy">Copy mismatch report</button>
+      </div>
+      <div id="twCalibBody" class="hidden"></div>
+      <div id="twDiagBody"></div>
+    </div></details>
+  </section>
 </main>
 <div class="twpanel hidden" id="twPanel" role="dialog" aria-label="Vendor loot pool"></div>
 <footer class="sitefoot" id="sitefoot">Data: Bungie.net API</footer>
@@ -233,7 +330,7 @@ function updateAuthUi(){
 $('authBannerBtn').onclick = () => { if (auth.valid()) auth.set(Object.assign(auth.get(), { exp: 0 })); $('btnAuth').click(); };
 setInterval(() => { const was = document.body.classList.contains('authed'); updateAuthUi(); if (was !== auth.valid()) scan(); }, 20e3);
 $('btnAuth').onclick = () => {
-  if (auth.valid()){ auth.set(null); ls.set('authAuto', ''); updateAuthUi(); setStatus('Signed out.'); return; }
+  if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
   if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings on the Weapons page first.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
@@ -294,161 +391,248 @@ async function loadDefs(){
   state.defs = data; state.sets = sets;
 }
 
-/* ===================== why a vendor glows ===================== */
-/* The game lights up a vendor's map pin when there is something to collect there. Bungie's vendor data shows the
-   same things, so each reason below is read from it, never guessed:
-   - a rank-up reward that is earned and not claimed yet (vendor progression, reward item state Earned and not Claimed)
-   - engrams, tokens or ciphers you hold that this vendor turns into gear (a sale paid only with them that you can afford)
-   - an item Bungie flags as a reward waiting for you (sale item augment RewardAvailable)
-   When one of those is blocked (inventory full, rank too low, locked), the pin still glows in game but you can't
-   collect: the reason comes from the sale status and the vendor's own failure text. */
+/* ===================== vendor states (towerintel.js) =====================
+   Bungie has no "this pin glows" flag. towerintel.js rebuilds each vendor's state from documented signals (rank rewards
+   with ClaimAllowed, Free / NexusAttention / RewardAvailable / New item flags, exchanges you can afford with a vendor
+   currency) and says which signal each reason came from. See docs/tower-intelligence.md. */
+const TI = window.TowerIntel;
 const RESET_H = 17;
-const ST = [[1, 'Your inventory is full for this item'], [2, 'Not enough currency'], [4, 'Vendor rank too low'], [8, 'Locked: needs an unlock first'],
-  [16, 'Sold out'], [32, 'Not on sale right now'], [64, 'Not available to you'], [128, 'You can only hold one'], [256, 'Bungie reported an unknown error'],
-  [4096, 'You already own it'], [8192, 'Shown for reference, earned elsewhere']];
-const statusText = s => ST.filter(([b]) => s & b).map(x => x[1]);
-const TURNIN = h => { const d = (state.defs || {})[h] || {}; return /engram|token|cipher|key|rank[- ]?up|package|redemption|voucher/i.test((d.t || '') + ' ' + (d.n || '')); };
 const nameOf = h => ((state.defs || {})[h] || {}).n || 'Item';
 const iconOf = h => ((state.defs || {})[h] || {}).i || '';
-const haveOf = h => state.have[h] || 0;
 const cleanCat = n => (n || '').replace(/\s*\([^)]*\{var:[^)]*\)/g, '').replace(/\{var:\d+\}/g, '').replace(/\s{2,}/g, ' ').trim();
 const isGearDef = d => d && (d.it === 3 || d.it === 2);
-
-function analyze(v){
-  const def = v.def, reasons = [], items = [];
-  const pr = v.vc.progression;
-  if (pr && (pr.rewardItemStates || []).some(s => (s & 2) && !(s & 4))) reasons.push({ k: 'rank', t: 'Rank-up reward ready to claim' + (pr.level ? ' (rank ' + pr.level + ')' : '') });
-  const spend = new Map();
-  for (const [ix, s] of Object.entries(v.sales)){
-    const d = (state.defs || {})[s.itemHash]; if (!d || !d.n) continue;
-    const costs = (s.costs || []).filter(c => c.quantity > 0).map(c => ({ h: c.itemHash, q: c.quantity, have: haveOf(c.itemHash) }));
-    const short = costs.filter(c => c.have < c.q);
-    const fails = (s.failureIndexes || []).map(i => (def.failureStrings || [])[i]).filter(Boolean);
-    const flags = statusText(s.saleStatus || 0);
-    const blocked = !!(s.saleStatus) || short.length > 0;
-    const reward = !!((s.augments || 0) & 2), isNew = !!((s.augments || 0) & 8);
-    const turnIn = costs.length > 0 && costs.every(c => TURNIN(c.h)) && !short.length;
-    const it = { vh: v.vh, ix: +ix, h: s.itemHash, d, q: s.quantity || 1, costs, short, fails, flags, blocked, reward, isNew, turnIn, cat: v.catOf[ix] || '', aug: s.augments || 0, ss: s.saleStatus || 0 };
-    items.push(it);
-    if (turnIn) for (const c of costs){ const e = spend.get(c.h) || { h: c.h, have: c.have, ok: 0, blocked: 0, why: new Set() }; if (s.saleStatus) { e.blocked++; (fails.length ? fails : flags).forEach(w => e.why.add(w)); } else e.ok++; spend.set(c.h, e); }
-    if (reward) reasons.push({ k: s.saleStatus ? 'block' : 'reward', t: 'Reward ready: ' + d.n + (s.saleStatus ? '. Can\'t claim it: ' + (fails.length ? fails : flags).join('; ') : '') });
-  }
-  for (const e of spend.values()){
-    const n = nameOf(e.h), cnt = e.have.toLocaleString() + ' ' + n + (e.have > 1 && !/s$/.test(n) ? 's' : '');
-    if (e.ok) reasons.push({ k: 'spend', t: 'You have ' + cnt + ' to spend here (' + e.ok + ' item' + (e.ok > 1 ? 's' : '') + ' you can get with ' + (e.have > 1 ? 'them' : 'it') + ')' });
-    if (e.blocked && !e.ok) reasons.push({ k: 'block', t: 'You have ' + cnt + ' for this vendor but can\'t use ' + (e.have > 1 ? 'them' : 'it') + ': ' + [...e.why].join('; ') });
-  }
-  // the game also lights a pin when the vendor has stock it marks as new (the NEW tag on the vendor screen)
-  const fresh = items.filter(i => i.isNew);
-  if (fresh.length) reasons.push({ k: 'new', t: fresh.length + ' new item' + (fresh.length > 1 ? 's' : '') + ' in stock: ' + fresh.slice(0, 4).map(i => i.d.n).join(', ') + (fresh.length > 4 ? '…' : '') });
-  return { reasons, items, glow: reasons.length > 0, blocked: reasons.some(r => r.k === 'block') && !reasons.some(r => r.k !== 'block'), fresh: fresh.length > 0 };
-}
-function sortItems(items){
-  const order = it => it.reward ? 0 : it.turnIn && !it.blocked ? 1 : it.isNew ? 2 : !it.blocked ? 3 : 4;
-  return items.sort((a, b) => order(a) - order(b) || a.cat.localeCompare(b.cat) || b.d.tier - a.d.tier);
-}
-// Vendors without a map pin (sub screens like "Weekly: Vanguard Arms Rewards", "Strange Gear Offers", engram and
-// focusing screens) belong to a pin vendor. Their items and glow reasons go to that vendor, like the game shows them.
-const PARENT = [[/x[uû]r|strange (gear|coin)|exotic cipher/i, /x[uû]r/i], [/vanguard|nightfall|strike|zavala|portal|\bops\b/i, /zavala/i],
-  [/iron (banner|cipher)|saladin/i, /saladin/i], [/crucible|trials|osiris|competitive|shaxx|glory|valor/i, /shaxx/i], [/gambit|drifter/i, /drifter/i],
-  [/gunsmith|banshee/i, /banshee/i], [/eververse|bright dust|tess/i, /tess|eververse/i], [/ada-?1|armory/i, /ada-?1/i], [/clan|hawthorne/i, /hawthorne/i],
-  [/cryptarch|rahool|exotic engram|umbral/i, /rahool/i], [/ikora|warlock/i, /ikora/i], [/saint|trials/i, /saint/i]];
-function parentOf(child, pins){
-  const own = pins.find(p => p.name.length > 3 && new RegExp(p.short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(child.name)); if (own) return own;
-  const costNames = Object.values(child.sales).flatMap(s => (s.costs || []).map(c => nameOf(c.itemHash))).join(' ');
-  const text = child.name + ' ' + Object.values(child.catOf).join(' ') + ' ' + costNames;
-  for (const [re, pre] of PARENT) if (re.test(text)){ const p = pins.find(x => pre.test(x.name)); if (p) return p; }
-  if (/iron/i.test(text)) return pins.find(x => /shaxx/i.test(x.name)) || null;
-  return null;
+const STATE_TXT = { action: 'Action available', block: 'Blocked', new: 'New stock', idle: 'Available, nothing to do', away: 'Not here', unknown: 'Status unavailable', stale: 'Data is stale' };
+const GLYPH = { action: '✦', block: '⚠', new: '★', unknown: '?' };
+// turn an engine vendor into what the loot pool panel draws
+function adapt(tv, cid){
+  const items = tv.items.map(i => ({ vh: i.vh, ix: i.ix, h: i.h, d: (state.defs || {})[i.h] || { n: i.n, t: '', i: '' }, q: i.q, costs: i.costs, short: i.short, fails: i.fails,
+    flags: TI.saleText(i.ss), blocked: i.blocked, reward: i.reward || i.free, attention: i.attention, isNew: i.isNew, turnIn: i.exchange && !i.blocked, cat: i.cat, aug: i.aug, ss: i.ss }));
+  const order = it => it.reward && !it.blocked ? 0 : it.turnIn ? 1 : it.isNew ? 2 : !it.blocked ? 3 : 4;
+  items.sort((a, b) => order(a) - order(b) || a.cat.localeCompare(b.cat) || (b.d.tier || 0) - (a.d.tier || 0));
+  const dp = tv.def ? tv.def.displayProperties || {} : {};
+  return Object.assign({}, tv, { cid, short: tv.name.replace(/^(commander|lord|master)\s+/i, ''), icon: dp.smallTransparentIcon || dp.icon || tv.icon || '', vc: tv.vc || {},
+    a: { items, reasons: tv.reasons, glow: tv.glow, blocked: tv.state === 'block', fresh: tv.counts.newStock > 0 } });
 }
 
 /* ===================== map ===================== */
-// Pin spots measured on the in-game Tower map (Monument of Triumph, map screen at 2576 x 1406), in percent. Matched by
-// each vendor's own map icon from Bungie. Pins Bungie places off the visible map (left of the Bazaar) sit on the edge
-// with an arrow, like in game. "Move pins" (Map options) drags any pin; saved in localStorage towerPos {v: 2, pos}.
-const TOWER_POS = [
-  [/x[uû]r/i, 16.7, 28.8], [/ada-?1/i, 6.9, 33.1, 1], [/hawthorne/i, 6.9, 53.3, 1], [/ikora/i, 9.3, 53.5], [/drifter/i, 6.9, 58.7, 1],
-  [/rahool|cryptarch/i, 41, 58], [/banshee/i, 37.7, 70.8], [/shaxx/i, 38.2, 81.4], [/tess|eververse/i, 51.9, 66.1],
-  [/saladin/i, 52.2, 54.4], [/zavala/i, 49.7, 87.5], [/saint-?14/i, 92.2, 42], [/amanda|holliday/i, 80, 38], [/\beva\b/i, 32.1, 60.8]];
-const MAP_W = 2576, MAP_H = 1406;
-let towerPos = {}; try { const t = JSON.parse(ls.get('towerPos') || '{}') || {}; towerPos = t.v === 2 ? t.pos || {} : {}; } catch {}
-const savePos = () => ls.set('towerPos', JSON.stringify({ v: 2, pos: towerPos }));
+// Default spots come from the vendor registry in towerintel.js, measured on the in-game Tower map screen (16:9, in
+// percent; 'at' says how each was found). "Move pins" saves your own spots in localStorage towerPos {v: 3, pos}; older
+// shapes were measured on a different map frame and are ignored.
+const MAP_W = 2400, MAP_H = 1350;
+let towerPos = {}; try { const t = JSON.parse(ls.get('towerPos') || '{}') || {}; towerPos = t.v === 3 ? t.pos || {} : {}; } catch {}
+const savePos = () => ls.set('towerPos', JSON.stringify({ v: 3, pos: towerPos }));
 function posOf(v, i){
   if (towerPos[v.name]) return towerPos[v.name];
-  const hit = TOWER_POS.find(([re]) => re.test(v.name));
-  return hit ? [hit[1], hit[2], hit[3]] : [62 + (i % 5) * 4.5, 80 + Math.floor(i / 5) * 7];
+  if (v.defaultPos) return v.defaultPos;
+  return [2.6, 30 + (i % 8) * 6, 1];   // unknown vendor: on the left edge, like the game's off-map markers
 }
-// A blueprint style drawing of the Tower traced from the map screen: Bazaar, Courtyard, Hangar and the lower deck.
-const MAP_SVG = (() => {
-  const P = pts => pts.map(p => p.join(',')).join(' ');
-  const zone = (cls, pts) => '<polygon class="' + cls + '" points="' + P(pts) + '"/>';
-  let grid = ''; for (let x = 0; x <= MAP_W; x += 64) grid += '<line class="g" x1="' + x + '" y1="0" x2="' + x + '" y2="' + MAP_H + '"/>';
-  for (let y = 0; y <= MAP_H; y += 64) grid += '<line class="g" x1="0" y1="' + y + '" x2="' + MAP_W + '" y2="' + y + '"/>';
-  const courtyard = [[960, 470], [1330, 470], [1330, 420], [1480, 420], [1480, 720], [1460, 740], [1460, 1150], [1250, 1150], [1250, 1115], [1110, 1115], [1110, 1165], [935, 1165], [935, 1180], [885, 1180], [885, 965], [705, 965], [705, 590], [810, 590], [810, 545], [910, 545], [910, 470]];
-  const bazaar = [[0, 240], [400, 240], [400, 330], [610, 330], [610, 575], [520, 575], [520, 610], [440, 610], [440, 1000], [170, 1000], [170, 1110], [0, 1110]];
-  const hangar = [[1480, 390], [1600, 390], [1600, 150], [2000, 150], [2000, 250], [2576, 250], [2576, 975], [1990, 975], [1990, 715], [1480, 715]];
-  const deck = [[1480, 740], [1935, 740], [1935, 985], [2576, 985], [2576, 1406], [1480, 1406], [1480, 1250], [1460, 1250], [1460, 1150]];
-  const plaza = [[1140, 875], [1215, 875], [1255, 1090], [1105, 1090]];
-  const arc = 'M1255 905 q20 -110 120 -120 v35 q-75 10 -90 90 z';
-  const hex = (cx, cy, r) => '<polygon class="hx" points="' + [0, 1, 2, 3, 4, 5].map(k => [cx + r * Math.cos(Math.PI / 3 * k + Math.PI / 6), cy + r * Math.sin(Math.PI / 3 * k + Math.PI / 6)].map(n => n.toFixed(1)).join(',')).join(' ') + '"/>';
-  return '<svg viewBox="0 0 ' + MAP_W + ' ' + MAP_H + '" preserveAspectRatio="none" aria-hidden="true"><defs>' +
-    '<radialGradient id="twfog" cx="45%" cy="62%" r="60%"><stop offset="0" stop-color="#1c3a2c" stop-opacity=".55"/><stop offset="1" stop-color="#0a1311" stop-opacity="0"/></radialGradient></defs>' +
-    '<rect width="' + MAP_W + '" height="' + MAP_H + '" fill="url(#twfog)"/>' + grid +
-    zone('z', bazaar) + zone('z in', bazaar.map(([x, y]) => [x, y])) + zone('z', hangar) + zone('z deck', deck) + zone('z court', courtyard) + zone('pl', plaza) +
-    '<path class="pl" d="' + arc + '"/>' + hex(1700, 915, 105) + hex(1700, 915, 70) + hex(1700, 915, 36) +
-    '<rect class="st" x="1440" y="150" width="560" height="230"/><rect class="st" x="1470" y="175" width="500" height="180"/>' +
-    '<rect class="st" x="1590" y="450" width="80" height="260"/><rect class="st" x="1780" y="585" width="140" height="85"/>' +
-    '<rect class="st" x="420" y="600" width="150" height="300"/><rect class="st" x="300" y="1000" width="140" height="300"/>' +
-    '<text class="zl" x="122" y="428">BAZAAR</text><text class="zl" x="810" y="570">COURTYARD</text><text class="zl" x="1806" y="472">HANGAR</text></svg>';
-})();
-function xurWindow(){
-  const n = new Date(), d = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(), RESET_H));
-  let add = (5 - d.getUTCDay() + 7) % 7; if (add === 0 && d <= n) add = 7; d.setUTCDate(d.getUTCDate() + add);
-  const fri = d.getTime(), lastFri = fri - 7 * 864e5, now = Date.now(), here = now >= lastFri && now < lastFri + 4 * 864e5;
-  return { here, arrives: here ? lastFri : fri, leaves: (here ? lastFri : fri) + 4 * 864e5 };
-}
-const XUR_HASH = new Set([2190858386]);
-const isXur = v => /x[uû]r/i.test(v.name);
+// The map itself is two image layers made from your in-game screenshot (assets/tower-map.webp: menu, markers and
+// vendor icons removed; assets/tower-lines.svg: the line work traced as vectors so it stays sharp when zoomed).
+// This SVG only adds the area names on top, in the same 2400 x 1350 space as the pins.
+const MAP_SVG = '<svg class="twlabels" viewBox="0 0 ' + MAP_W + ' ' + MAP_H + '" preserveAspectRatio="none" aria-hidden="true">' +
+  '<text class="zl" x="426" y="606" text-anchor="middle">BAZAAR</text><text class="zl" x="1224" y="740" text-anchor="middle">COURTYARD</text>' +
+  '<text class="zl" x="2122" y="650" text-anchor="middle">HANGAR</text><text class="zt" x="1226" y="1258" text-anchor="middle">TOWER</text></svg>';
 const fmtWhen = t => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
+const isXur = v => v.key === 'xur';
 function pinTip(v){
-  const a = v.a, xw = isXur(v) ? xurWindow() : null;
-  if (xw && !xw.here) return v.name + ': not at the Tower now. Back ' + fmtWhen(xw.arrives) + '.';
-  if (!a.glow) return v.name + ': not glowing. Nothing to collect' + '. Hover for the loot pool.';
-  return v.name + ' is glowing because:\n' + a.reasons.map(r => '• ' + r.t).join('\n');
+  if (v.state === 'away') return v.name + ': not at the Tower now' + (v.xur ? '. Back ' + fmtWhen(v.xur.arrives) + '.' : '.');
+  if (v.state === 'unknown') return v.name + ': ' + v.status + '.';
+  if (!v.reasons.length) return v.name + ': ' + (v.status || 'No actionable rewards detected') + '. Click for the loot pool.';
+  return v.name + ' · ' + STATE_TXT[v.state] + ':\n' + v.reasons.map(r => (r.k === 'block' ? '⚠ ' : r.k === 'new' ? '★ ' : '✦ ') + r.t).join('\n');
 }
 let mapImg = null;
+/* ---- view: zoom (buttons, ctrl + wheel, pinch on touch via the browser), pan (drag the map), reset, full screen ----
+   The map is one box; the background, line work, labels, pins and glows all sit inside it in percent, so they stay
+   aligned at every zoom level and window size. */
+const ZMAX = 4, defZoom = () => innerWidth <= 700 ? 2.2 : 1;
+let zoom = defZoom();
+const pad = el => { const c = getComputedStyle(el); return [parseFloat(c.paddingLeft) || 0, parseFloat(c.paddingTop) || 0, parseFloat(c.paddingRight) || 0, parseFloat(c.paddingBottom) || 0]; };
+function baseW(){
+  const v = $('twView'), [l, t, r, b] = pad(v), w = v.clientWidth - l - r;
+  return $('twLayout').classList.contains('twfull') ? Math.max(200, Math.min(w, (v.clientHeight - t - b) * 16 / 9)) : w;
+}
+function applyZoom(at){
+  const v = $('twView'), m = $('twMap'), [l, t] = pad(v);
+  const ax = at ? at[0] : v.clientWidth / 2, ay = at ? at[1] : v.clientHeight / 2;
+  const fx = m.offsetWidth ? (v.scrollLeft + ax - l) / m.offsetWidth : .5, fy = m.offsetHeight ? (v.scrollTop + ay - t) / m.offsetHeight : .5;
+  const w = Math.round(baseW() * zoom);
+  if (m.style.width !== w + 'px'){ m.style.width = w + 'px'; v.scrollLeft = fx * m.offsetWidth - ax + l; v.scrollTop = fy * m.offsetHeight - ay + t; }
+  $('twZoomOut').disabled = zoom <= 1; $('twZoomIn').disabled = zoom >= ZMAX;
+  v.classList.toggle('grab', zoom > 1 && !arranging);
+}
+function centerOn(px, py){ const v = $('twView'), m = $('twMap'), [l, t] = pad(v); v.scrollLeft = px / 100 * m.offsetWidth + l - v.clientWidth / 2; v.scrollTop = py / 100 * m.offsetHeight + t - v.clientHeight / 2; }
+function resetView(){ zoom = defZoom(); applyZoom(); centerOn(50, 66); }
+$('twZoomIn').onclick = () => { zoom = Math.min(ZMAX, +(zoom * 1.4).toFixed(2)); applyZoom(); };
+$('twZoomOut').onclick = () => { zoom = Math.max(1, +(zoom / 1.4).toFixed(2)); applyZoom(); };
+$('twZoomReset').onclick = resetView;
+$('twView').addEventListener('wheel', e => {
+  if (!e.ctrlKey && !$('twLayout').classList.contains('twfull')) return;   // plain wheel scrolls the page, except in full screen
+  e.preventDefault();
+  const r = $('twView').getBoundingClientRect();
+  zoom = Math.min(ZMAX, Math.max(1, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  applyZoom([e.clientX - r.left, e.clientY - r.top]);
+}, { passive: false });
+let pan = null;
+$('twView').addEventListener('pointerdown', e => {
+  if (arranging || e.button !== 0 || e.target.closest('.twpin, button, a, input')) return;
+  const v = $('twView'); if (v.scrollWidth <= v.clientWidth && v.scrollHeight <= v.clientHeight) return;
+  pan = { x: e.clientX, y: e.clientY, sl: v.scrollLeft, st: v.scrollTop, id: e.pointerId, moved: false };
+});
+addEventListener('pointermove', e => {
+  if (!pan || e.pointerId !== pan.id) return;
+  const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+  if (!pan.moved && Math.hypot(dx, dy) < 4) return;
+  pan.moved = true; $('twView').classList.add('panning');
+  $('twView').scrollLeft = pan.sl - dx; $('twView').scrollTop = pan.st - dy;
+});
+addEventListener('pointerup', () => { if (pan){ $('twView').classList.remove('panning'); pan = null; } });
+function setFull(on){
+  const L = $('twLayout'); L.classList.toggle('twfull', on); $('twFull').setAttribute('aria-pressed', on); $('twFull').title = on ? 'Leave full screen' : 'Full screen map';
+  if (on && L.requestFullscreen && !document.fullscreenElement) L.requestFullscreen().catch(() => {});
+  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  requestAnimationFrame(() => { applyZoom(); placePanel(); });
+}
+$('twFull').onclick = () => setFull(!$('twLayout').classList.contains('twfull'));
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('twLayout').classList.contains('twfull')) setFull(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !openVh && $('twLayout').classList.contains('twfull')) setFull(false); });
+// any change to the view's size (window, full screen, sidebar, pinned Activity panel) refits the map
+let lastViewW = 0;
+if (window.ResizeObserver) new ResizeObserver(() => { const w = $('twView').clientWidth; if (Math.abs(w - lastViewW) > 1){ lastViewW = w; applyZoom(); } }).observe($('twView'));
+else addEventListener('resize', () => applyZoom());
+// a vendor icon that doesn't load (Bungie CDN hiccup, blocked image) becomes its initials instead of a broken image
+document.addEventListener('error', e => {
+  const im = e.target; if (!(im instanceof HTMLImageElement) || im.dataset.fb) return;
+  const host = im.closest('.twpin, .twrowv, .twhead'); if (!host) return;
+  im.dataset.fb = '1';
+  const v = state.vend.find(x => x.vh === +(host.dataset.vh || openVh)), ini = document.createElement('span');
+  ini.className = 'ini'; ini.textContent = ((v && v.short) || '?').slice(0, 2); im.replaceWith(ini);
+}, true);
+// pins are updated in place (keyed by vendor hash) so running glow animations don't restart on every refresh
+function drawPins(){
+  const host = $('twPins'), seen = new Set();
+  state.vend.forEach((v, i) => {
+    seen.add(String(v.vh));
+    let p = host.querySelector('.twpin[data-vh="' + v.vh + '"]');
+    if (!p){
+      p = document.createElement('button'); p.dataset.vh = v.vh;
+      p.innerHTML = '<span class="ray" aria-hidden="true"></span><span class="ring" aria-hidden="true"></span>' +
+        (v.mapIcon ? '<img decoding="async" src="' + img(v.mapIcon) + '" alt="">' : '<span class="ini">' + esc(v.short.slice(0, 2)) + '</span>') +
+        '<span class="gly" aria-hidden="true"></span><span class="tlbl">' + esc(v.short) + '</span>';
+      host.appendChild(p);
+    }
+    const [x, y, edge] = posOf(v, i), st = state.stale && v.state !== 'away' ? v.state : v.state;
+    const cls = 'twpin st-' + st + (v.glow ? ' glow' : '') + (v.state === 'block' ? ' block' : '') + (edge && !towerPos[v.name] ? ' edge' : '') + (v.state === 'away' ? ' away' : '') + (v.unlisted ? ' unlisted' : '') + (openVh === v.vh ? ' on' : '');
+    if (p.className !== cls) p.className = cls;
+    const left = x + '%', top = y + '%'; if (p.style.left !== left) p.style.left = left; if (p.style.top !== top) p.style.top = top;
+    const tip = pinTip(v); if (p.title !== tip){ p.title = tip; p.setAttribute('aria-label', v.name + ', ' + STATE_TXT[v.state] + (v.reasons[0] ? ': ' + v.reasons[0].t : '')); }
+    const g = GLYPH[v.state] || ''; const gl = p.querySelector('.gly'); if (gl.textContent !== g) gl.textContent = g;
+  });
+  host.querySelectorAll('.twpin').forEach(p => { if (!seen.has(p.dataset.vh)) p.remove(); });
+}
+/* ---- activity panel ---- */
+const FILTERS = [['all', 'All vendors', () => true], ['attn', 'Requires attention', v => v.state === 'action' || v.state === 'block'],
+  ['reward', 'Rewards ready', v => v.reasons.some(r => r.k === 'action' && /^(rank|rw|fr|na)/.test(r.key))], ['spend', 'Currency exchanges', v => v.reasons.some(r => r.cur)],
+  ['new', 'New stock', v => v.counts.newStock > 0], ['block', 'Blocked', v => v.state === 'block' || v.reasons.some(r => r.k === 'block')],
+  ['avail', 'Available', v => v.state !== 'away' && v.state !== 'unknown'], ['unknown', 'Unknown or stale', v => v.state === 'unknown' || state.stale]];
+let twFilter = ls.get('towerFilter') || 'all'; if (!FILTERS.some(f => f[0] === twFilter)) twFilter = 'all';
+function drawSide(){
+  const f = FILTERS.find(x => x[0] === twFilter) || FILTERS[0];
+  $('twFilter').innerHTML = FILTERS.map(([k, label, fn]) => '<button class="ghost' + (k === twFilter ? ' on' : '') + '" data-twf="' + k + '" aria-pressed="' + (k === twFilter) + '">' + label + '<i>' + state.vend.filter(fn).length + '</i></button>').join('');
+  const rank = { action: 0, block: 1, new: 2, unknown: 3, idle: 4, away: 5 };
+  const list = state.vend.filter(f[2]).sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
+  const cur = v => { const hs = [...new Set(v.reasons.filter(r => r.cur).map(r => r.cur))]; return hs.map(h => (state.bal.have[h] || 0).toLocaleString() + ' ' + nameOf(h)).join(', '); };
+  $('twList').innerHTML = list.length ? list.map(v => {
+    const rs = v.reasons.slice(0, 3).map(r => '<span class="rs ' + (r.k === 'block' ? 'w' : r.k === 'new' ? 'n' : 'g') + '">' + (r.k === 'block' ? '⚠ ' : r.k === 'new' ? '★ ' : '✦ ') + esc(r.t) + '</span>').join('') +
+      (v.reasons.length > 3 ? '<span class="rs">+' + (v.reasons.length - 3) + ' more</span>' : '') + (v.reasons.length ? '' : '<span class="rs">' + esc(v.state === 'away' && v.xur ? 'Back ' + fmtWhen(v.xur.arrives) : v.status) + '</span>');
+    const cmp = state.compare && state.compare[v.vh] ? '<div class="cb">' + state.compare[v.vh].map(c => '<span class="' + (c.glow ? 'g' : '') + '" title="' + esc(c.cls + ': ' + STATE_TXT[c.state]) + '">' + esc(c.cls) + (c.glow ? ' ✦' : '') + '</span>').join('') + '</div>' : '';
+    const money = cur(v);
+    return '<button class="twrowv st-' + v.state + (v.glow ? ' glow' : '') + (v.state === 'block' ? ' block' : '') + (openVh === v.vh ? ' on' : '') + '" data-vh="' + v.vh + '">' + (v.mapIcon || v.icon ? '<img decoding="async" src="' + img(v.mapIcon || v.icon) + '" alt="">' : '<span></span>') +
+      '<div><div class="nm"><b>' + esc(v.name) + '</b><span class="role">' + esc(v.role || '') + '</span><span class="twbadge ' + v.state + '">' + esc(STATE_TXT[v.state]) + '</span></div>' + rs +
+      (money ? '<span class="rs">You hold ' + esc(money) + '</span>' : '') + cmp + '</div></button>';
+  }).join('') : '<div class="twnone">' + (state.vend.length ? 'No vendor matches this filter.' : '') + '</div>';
+}
+$('twFilter').addEventListener('click', e => { const b = e.target.closest('[data-twf]'); if (!b) return; twFilter = b.dataset.twf; ls.set('towerFilter', twFilter); drawSide(); });
 function render(){
   const authed = auth.valid();
   $('twSignin').classList.toggle('hidden', authed);
   const map = $('twMap'); map.classList.toggle('arranging', arranging); map.classList.toggle('shot', !!mapImg);
   map.style.backgroundImage = mapImg ? 'url("' + mapImg + '")' : '';
-  const svg = map.querySelector('svg'); if (!svg) map.insertAdjacentHTML('afterbegin', MAP_SVG);
-  $('twPins').innerHTML = state.vend.map((v, i) => {
-    const [x, y, edge] = posOf(v, i), a = v.a, xw = isXur(v) ? xurWindow() : null;
-    const icon = v.mapIcon ? '<img decoding="async" src="' + img(v.mapIcon) + '" alt="">' : '<span class="ini">' + esc(v.short.slice(0, 2)) + '</span>';
-    return '<button class="twpin' + (a.glow ? ' glow' : '') + (a.blocked ? ' block' : '') + (edge && !towerPos[v.name] ? ' edge' : '') + (xw && !xw.here ? ' away' : '') + (openVh === v.vh ? ' on' : '') +
-      '" data-vh="' + v.vh + '" style="left:' + x + '%;top:' + y + '%" title="' + esc(pinTip(v)) + '" aria-label="' + esc(pinTip(v)) + '">' +
-      '<span class="ray" aria-hidden="true"></span>' + icon + '<span class="tlbl">' + esc(v.short) + '</span></button>';
-  }).join('');
-  const glowing = state.vend.filter(v => v.a.glow);
-  $('twList').innerHTML = glowing.length ? glowing.map(v => '<button class="twrowv glow' + (v.a.blocked ? ' block' : '') + '" data-vh="' + v.vh + '">' + (v.mapIcon || v.icon ? '<img decoding="async" src="' + img(v.mapIcon || v.icon) + '" alt="">' : '') +
-    '<div><b>' + esc(v.name) + '</b>' + v.a.reasons.map(r => '<span class="' + (r.k === 'block' ? 'w' : 'g') + '">' + (r.k === 'block' ? '⚠ ' : '✦ ') + esc(r.t) + '</span>').join('') + '</div></button>').join('')
-    : state.vend.length ? '<div class="twnone">No vendor is glowing right now.</div>' : '';
-  $('twCount').textContent = state.vend.length ? glowing.length + ' of ' + state.vend.length + ' vendors glowing' : '';
-  diag();
+  if (!map.querySelector('svg.twlabels')) $('twPins').insertAdjacentHTML('beforebegin', MAP_SVG);
+  applyZoom(); drawPins(); drawSide();
+  const glowing = state.vend.filter(v => v.glow);
+  $('twCount').textContent = state.vend.length ? glowing.length + ' of ' + state.vend.length + ' vendors need attention' : '';
+  const c = (state.chars || []).find(x => x.id === state.cid);
+  $('twCtx').innerHTML = c ? 'Showing <b>' + esc(c.name) + '</b>' + (state.twMode === 'auto' ? ' (last played)' : '') + (state.twMode === 'all' ? ', compared with your other characters' : '') : '';
+  freshLine(); diag();
   if (openVh && !arranging) drawPanel();
 }
-// What Bungie sent, per pin vendor: helps match the page with the game when a glow is missing
+function freshLine(){
+  const el = $('twFresh'); if (!el) return;
+  if (!state.lastScan){ el.textContent = ''; return; }
+  const age = Math.round((Date.now() - state.lastScan) / 60e3);
+  el.textContent = (state.stale ? 'Stale: last good read ' : 'Read ') + (age < 1 ? 'just now' : age + ' min ago') + (state.failCount ? ' · refresh failing, retrying' : '');
+  el.style.color = state.stale ? '#ffcf8a' : '';
+}
+/* ---- Vendor Intelligence Diagnostics + calibration ---- */
+function diagExport(){
+  const c = (state.chars || []).find(x => x.id === state.cid);
+  return TI.diagnostics(state.tower || { vendors: [], unmapped: [], grouping: [], common: [] }, { manifest: state.manVer, characterClass: c ? c.name : '', at: state.lastScan, currencySource: state.bal && state.bal.lookup ? 'vendor currency lookup (600)' : 'profile currencies and inventories' });
+}
 function diag(){
   const el = $('twDiagBody'); if (!el) return;
-  const bits = [[2, 'reward'], [8, 'new'], [16, 'featured'], [64, 'on sale'], [4096, 'daily']];
-  el.innerHTML = '<table class="twdiag"><tr><th>Vendor</th><th>Items</th><th>Sub screens folded in</th><th>Bungie flags on items</th><th>Rank reward states</th><th>Glow</th></tr>' + state.vend.map(v => {
-    const f = bits.map(([b, n]) => [n, v.a.items.filter(i => i.aug & b).length]).filter(x => x[1]).map(x => x[1] + ' ' + x[0]).join(', ');
-    const pr = (v.vc.progression || {}).rewardItemStates;
-    return '<tr><td>' + esc(v.name) + '</td><td>' + v.a.items.length + '</td><td>' + esc((v.subs || []).map(s => s.name).join(', ') || '–') + '</td><td>' + esc(f || 'none') + '</td><td>' + esc(pr && pr.length ? pr.join(' ') : '–') + '</td><td>' + (v.a.glow ? 'yes' : 'no') + '</td></tr>';
-  }).join('') + '</table>' + (state.loose && state.loose.length ? '<div class="dim-lbl" style="margin-top:8px">Sub screens with no matching pin: ' + esc(state.loose.map(x => x.name + ' (' + x.n + ')').join(', ')) + '</div>' : '');
+  if (!state.tower){ el.innerHTML = '<p class="dim-lbl">Sign in and refresh to see what Bungie sent.</p>'; return; }
+  const D = diagExport();
+  el.innerHTML = '<p class="dim-lbl">Manifest <code>' + esc(D.manifest) + '</code> · character ' + esc(D.character) + ' · currencies from ' + esc(D.currencySource) + ' · read ' + esc(new Date(D.at).toLocaleTimeString()) + '</p>' +
+    '<table class="twdiag"><tr><th>Vendor</th><th>Hash</th><th>Identified by</th><th>Enabled / can buy</th><th>Items</th><th>Sub screens</th><th>State</th><th>Confidence</th></tr>' +
+    D.vendors.map(v => '<tr><td>' + esc(v.vendor) + '</td><td><code>' + v.hash + '</code></td><td>' + esc(v.identifiedBy) + '</td><td>' + esc(String(v.enabled)) + ' / ' + esc(String(v.canPurchase)) + '</td><td>' + v.items.length + '</td><td>' +
+      esc(v.subVendors.map(s => s.name + ' (' + s.conf + ')').join(', ') || 'none') + '</td><td>' + esc(v.state) + '</td><td>' + esc(v.confidence) + '</td></tr>').join('') + '</table>' +
+    D.vendors.map(v => '<details class="twdv"><summary><b>' + esc(v.vendor) + '</b> · ' + esc(v.state) + (v.glow ? ' (glows)' : '') + '</summary><div class="in">' +
+      '<div><b>Detected</b><ul>' + (v.reasons.map(r => '<li>' + esc(r.text) + ' <span class="dim-lbl">[' + esc(r.signal) + '; ' + esc(r.scope) + '; ' + esc(r.confidence) + ']</span></li>').join('') || '<li>nothing</li>') + '</ul></div>' +
+      '<div><b>Ignored signals</b><ul>' + (v.ignored.map(x => '<li>' + esc(x) + '</li>').join('') || '<li>none</li>') + '</ul></div>' +
+      (v.missing.length ? '<div><b>Missing from Bungie\'s answer</b>: ' + esc(v.missing.join(', ')) + '</div>' : '') +
+      (v.rank ? '<div><b>Rank</b> ' + esc(String(v.rank.level ?? '')) + ', reward states: ' + esc(v.rank.rewardItemStates.map(s => s.raw + ' = ' + (s.decoded.join('+') || 'none')).join(', ') || 'none') + '</div>' : '') +
+      (v.xur ? '<div><b>Xûr</b>: ' + (v.xur.here ? 'here' : 'away') + ' (' + esc(v.xur.source) + ')</div>' : '') +
+      '<table class="twdiag" style="margin-top:6px"><tr><th>Item</th><th>Augments</th><th>Sale status</th><th>Costs (have)</th><th>Screen</th></tr>' + v.items.map(i => '<tr><td>' + esc(i.item) + ' <code>' + i.hash + '</code></td><td>' + i.augments + ' = ' + esc(i.augmentsDecoded.join('+') || 'none') + '</td><td>' +
+        i.saleStatus + ' = ' + esc(i.saleStatusDecoded.join('+') || 'ok') + '</td><td>' + esc(i.costs.map(c => c.qty + ' × ' + nameOf(c.hash) + ' (' + c.have + (c.common ? ', common' : '') + ')').join(', ') || 'free') + '</td><td>' + esc(i.category) + '</td></tr>').join('') + '</table>' +
+      '</div></details>').join('') +
+    (D.unmapped.length ? '<h4 style="margin:12px 0 4px">Sub screens not attached to any vendor</h4><ul>' + D.unmapped.map(u => '<li>' + esc(u.name) + ' <code>' + u.vh + '</code>: ' + u.items + ' items, ' + esc(u.why) + (u.reasons.length ? '. Would have said: ' + esc(u.reasons.join('; ')) : '') + '</li>').join('') + '</ul>' : '') +
+    '<p class="dim-lbl">Grouping: ' + esc(D.grouping.map(g => g.childName + ' → ' + g.parentName + ' (' + g.why + ', ' + g.conf + ')').join('; ') || 'none') + '</p>';
 }
+$('twDiagCopy').onclick = () => { copyText(JSON.stringify(diagExport(), null, 1)); setStatus('Diagnostics copied. They contain game hashes and counts only: no tokens, keys, account or character ids.'); };
+let calib = null;
+// Admin view (#admin): Tower Configuration and Vendor Diagnostics. Hidden from players; leaving it stops pin moving and calibration.
+function adminView(){
+  const on = location.hash === '#admin';
+  $('twAdmin').classList.toggle('hidden', !on);
+  document.body.classList.toggle('twadminon', on);
+  let dev = false; try { dev = localStorage.getItem('adminMode') === '1'; } catch {}
+  $('twAdminLink').classList.toggle('hidden', on || !dev);
+  if (!on){
+    if (arranging){ arranging = false; $('twArrange').textContent = 'Move pins'; $('twArrange').classList.remove('primary'); if (typeof render === 'function') try { render(); } catch {} }
+    if (calib){ calib = null; $('twCalib').textContent = 'Calibration mode'; drawCalib(); }
+  }
+}
+$('twAdminExit').onclick = e => { e.preventDefault(); history.pushState(null, '', location.pathname + location.search); adminView(); };
+addEventListener('hashchange', adminView);
+$('twCalib').onclick = () => { calib = calib ? null : {}; $('twCalib').textContent = calib ? 'Close calibration' : 'Calibration mode'; drawCalib(); };
+function drawCalib(){
+  const box = $('twCalibBody'); box.classList.toggle('hidden', !calib); $('twCalibCopy').classList.toggle('hidden', !calib);
+  if (!calib || !state.tower) { if (calib) box.innerHTML = '<p class="dim-lbl">Refresh first.</p>'; return; }
+  const opt = (vh, val, label) => '<label><input type="radio" name="cal' + vh + '" data-calv="' + vh + '" value="' + val + '"' + (calib[vh] === val ? ' checked' : '') + '> ' + label + '</label>';
+  const rows = TI.calibrate(state.tower, calib);
+  box.innerHTML = '<p>Open the Tower map in game, then mark what each pin does there. Nothing here changes how the page decides: it only builds a report.</p>' +
+    '<div class="twcal">' + state.vend.map(v => '<b>' + esc(v.name) + '</b><span class="dim-lbl">page: ' + (v.glow ? 'glowing' : 'not glowing') + '</span><span>' + opt(v.vh, 'glow', 'Glowing in game') + ' ' + opt(v.vh, 'none', 'Not glowing') + ' ' + opt(v.vh, 'unsure', 'Not sure') + '</span>').join('') + '</div>' +
+    rows.map(r => '<div class="twmis' + (r.match ? ' ok' : '') + '"><b>' + esc(r.vendor) + '</b>: in game ' + esc(r.inGame) + ', page ' + esc(r.site) + (r.match ? ' ✓' : '<ul>' + r.possibleReasons.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>') + '</div>').join('');
+}
+$('twCalibBody').addEventListener('change', e => { const r = e.target.closest('[data-calv]'); if (!r) return; calib[r.dataset.calv] = r.value; drawCalib(); });
+$('twCalibCopy').onclick = () => {
+  const rows = TI.calibrate(state.tower, calib || {}), D = diagExport();
+  const bad = new Set(rows.filter(r => !r.match).map(r => r.vendor));
+  copyText(JSON.stringify({ kind: 'd2rc-tower-calibration', v: 1, at: new Date().toISOString(), manifest: D.manifest, character: D.character, results: rows,
+    fixtures: D.vendors.filter(v => bad.has(v.vendor)), unmapped: D.unmapped }, null, 1));
+  setStatus('Mismatch report copied (sanitized). Paste it into Claude Code to turn it into a test case.');
+};
 
 /* ===================== loot pool panel ===================== */
 let openVh = 0, openAnchor = null, hoverT = 0;
@@ -477,29 +661,52 @@ function rollIdOf(v, it){
     ins: ((ic.instances || {}).data || {})[it.ix] || {}, charId: null, vendor: true, split: null };
   return id;
 }
+// Community picks for a vendor weapon, from the published roll intelligence (same data as the Weapons page Why panel).
+// Not a second scoring engine: it only says what curators pick and whether this roll has it. Full grades: Vendors page.
+function pickHtml(it, rid){
+  if (!window.RollEngine || !RollEngine.intelFor || !it.d || it.d.it !== 3) return '';
+  const e = RollEngine.intelFor(it.h); if (!e) return '';
+  const r = VROLL[rid], have = new Set();
+  if (r){ for (const s of r.sockets || []) if (s.plugHash) have.add(RollEngine.norm(nameOf(s.plugHash))); for (const l of Object.values(r.reuse || {})) for (const p of l) have.add(RollEngine.norm(nameOf(p.plugItemHash))); }
+  const line = (lab, x, est) => { const a = est ? x.an : x.a, b = est ? x.bn : x.b; const ok = r ? [a, b].filter(Boolean).map(n => have.has(RollEngine.norm(n))) : null;
+    return '<div class="pick">' + lab + ': <b>' + esc(a) + (b ? ' + ' + esc(b) : '') + '</b>' + (est ? ' <span class="est">engine estimate, not a community pick</span>' : ' <span class="est">' + x.n + ' curator' + (x.n === 1 ? '' : 's') + '</span>') +
+      (ok ? (ok.every(Boolean) ? ' · <span style="color:#8fe3ac">this roll has it</span>' : ' · <span class="est">missing ' + esc([a, b].filter((n, i) => n && !ok[i]).join(', ')) + '</span>') : '') + '</div>'; };
+  if (e.cur){ const pve = (e.cur.pve || [])[0], pvp = (e.cur.pvp || [])[0]; return (pve ? line('PvE pick', pve) : '') + (pvp ? line('PvP pick', pvp) : ''); }
+  if (e.prov){ const p = (e.prov.p.pve || e.prov.p.pvp || [])[0]; return p ? line('No curator picks yet', p, true) : ''; }
+  return '<div class="pick"><span class="est">Awaiting research: no curator has rated this weapon yet.</span></div>';
+}
 function itemHtml(v, it){
   const rid = rollIdOf(v, it), ra = rid ? ' data-roll="' + esc(rid) + '" data-rh="' + it.h + '"' : '';
   const ic = '<img decoding="async" class="ic" src="' + img(it.d.i) + '" alt="">';
-  const st = it.reward ? '<span class="twst rw">Reward</span>' : it.blocked ? '<span class="twst no">Can\'t get</span>' : '<span class="twst ok">Can get</span>';
+  const st = it.reward && !it.blocked ? '<span class="twst rw">Reward</span>' : it.blocked ? '<span class="twst no">Can\'t get</span>' : '<span class="twst ok">Can get</span>';
   const why = it.blocked ? [...it.fails, ...it.flags.filter(f => !(it.fails.length && /currency|rank|locked/i.test(f))), ...it.short.map(c => 'Need ' + c.q.toLocaleString() + ' ' + nameOf(c.h) + ', you have ' + c.have.toLocaleString())]
-    : it.turnIn ? ['Uses your ' + it.costs.map(c => nameOf(c.h)).join(' + ')] : [];
+    : it.turnIn ? ['Uses your ' + it.costs.filter(c => !c.common).map(c => nameOf(c.h)).join(' + ')] : [];
   const uniq = [...new Set(why)];
+  const tags = (it.isNew ? ' <span class="twst ok" style="border-color:#3fcfff;color:#b9f1ff">New</span>' : '') + (it.attention ? ' <span class="twst ok" title="Bungie flags this item for attention (NexusAttention)">Attention</span>' : '');
   return '<div class="twit' + (it.blocked ? ' cant' : it.reward || it.turnIn ? ' ready' : '') + '">' +
     '<span' + ra + '>' + ic + '</span>' +
-    '<div style="min-width:0"><div class="nm' + (rid ? ' rl' : '') + '"' + ra + (rid ? ' title="Hover or tap for perks and stats"' : '') + '>' + esc(it.d.n) + (it.q > 1 ? ' ×' + it.q : '') + (it.isNew ? ' <span class="twst ok" style="border-color:#2fd3c8;color:#2fd3c8">New</span>' : '') + '</div>' +
-      '<div class="ty">' + esc(it.d.t || '') + '</div>' + (uniq.length ? '<div class="why' + (it.blocked ? '' : ' ok') + '">' + uniq.map(esc).join(' · ') + '</div>' : '') + '</div>' +
+    '<div style="min-width:0"><div class="nm' + (rid ? ' rl' : '') + '"' + ra + (rid ? ' title="Hover or tap for perks and stats"' : '') + '>' + esc(it.d.n) + (it.q > 1 ? ' ×' + it.q : '') + tags + '</div>' +
+      '<div class="ty">' + esc(it.d.t || '') + '</div>' + (uniq.length ? '<div class="why' + (it.blocked ? '' : ' ok') + '">' + uniq.map(esc).join(' · ') + '</div>' : '') + pickHtml(it, rid) + '</div>' +
     '<div class="twcost">' + st + it.costs.map(c => '<span class="' + (c.have < c.q ? 'short' : '') + '" title="You have ' + c.have.toLocaleString() + '">' + (iconOf(c.h) ? '<img decoding="async" src="' + img(iconOf(c.h)) + '" alt="">' : '') + c.q.toLocaleString() + ' ' + esc(nameOf(c.h)) + '</span>').join('') + '</div></div>';
 }
 function drawPanel(){
   const v = state.vend.find(x => x.vh === openVh), pn = $('twPanel'); if (!v){ closePanel(); return; }
-  const a = v.a, xw = isXur(v) ? xurWindow() : null;
-  const why = a.glow ? '<div class="twwhy' + (a.blocked ? ' block' : '') + '"><b>Why it\'s glowing</b><ul>' + a.reasons.map(r => '<li>' + (r.k === 'block' ? '⚠ ' : '') + esc(r.t) + '</li>').join('') + '</ul></div>'
-    : '<div class="twwhy none">Not glowing: no rank reward, nothing new, nothing waiting for you, and none of your engrams or tokens are spent here.' + (xw && !xw.here ? ' Xûr isn\'t at the Tower now; back ' + esc(fmtWhen(xw.arrives)) + '. This is the stock Bungie lists for him.' : '') + '</div>';
+  const a = v.a, pr = v.vc && v.vc.progression;
+  const cls = v.state === 'block' ? ' block' : v.state === 'new' ? ' new' : v.glow ? '' : ' none';
+  const why = v.reasons.length ? '<div class="twwhy' + cls + '"><b>' + esc(STATE_TXT[v.state]) + '</b><ul>' + v.reasons.map(r => '<li>' + (r.k === 'block' ? '⚠ ' : r.k === 'new' ? '★ ' : '✦ ') + esc(r.t) +
+      ' <span class="src">' + esc(r.src) + (r.scope === 'account' ? ', account wide' : '') + '</span></li>').join('') + '</ul></div>'
+    : '<div class="twwhy none">' + esc(v.state === 'away' && v.xur ? 'Xûr isn\'t at the Tower now; back ' + fmtWhen(v.xur.arrives) + '. This is the stock Bungie lists for him.' : v.status) + '</div>';
+  const rep = pr && pr.level != null ? '<div class="twrep"><span>Rank ' + esc(String(pr.level)) + '</span><span class="twbar"><i style="width:' + Math.min(100, pr.nextLevelAt ? Math.round((pr.progressToNextLevel || 0) / pr.nextLevelAt * 100) : 0) + '%"></i></span><span>' +
+    (pr.nextLevelAt ? (pr.progressToNextLevel || 0).toLocaleString() + ' / ' + pr.nextLevelAt.toLocaleString() : '') + '</span></div>' : '';
+  const curH = [...new Set(a.items.flatMap(i => i.costs.filter(c => !c.common).map(c => c.h)))];
+  const cur = curH.length ? '<div class="twcur">' + curH.map(h => '<span title="' + esc((state.bal.src || {})[h] || '') + '">' + (iconOf(h) ? '<img decoding="async" src="' + img(iconOf(h)) + '" alt="">' : '') + (state.bal.have[h] || 0).toLocaleString() + ' ' + esc(nameOf(h)) + '</span>').join('') + '</div>' : '';
   const groups = new Map(); for (const it of a.items){ const k = it.cat || 'For sale'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
-  const loading = v.a.items.some(i => single[i.vh] === 'loading');
-  pn.innerHTML = '<div class="twhead">' + (v.icon ? '<img decoding="async" src="' + img(v.icon) + '" alt="">' : '') + '<div><h3>' + esc(v.name) + '</h3><div class="twsub">' + esc(v.where || 'The Tower') +
-    (v.vc.nextRefreshDate ? ' · stock changes ' + esc(fmtWhen(Date.parse(v.vc.nextRefreshDate))) : '') + '</div></div><button class="ghost x" id="twClose" aria-label="Close">✕</button></div>' + why +
-    (loading ? '<div class="dim-lbl" style="margin-bottom:6px">Reading perks and stats...</div>' : a.items.some(i => isGearDef(i.d)) ? '<div class="dim-lbl" style="margin-bottom:6px">Hover or tap a weapon or armor name for its perks and stats.</div>' : '') +
+  const loading = a.items.some(i => single[i.vh] === 'loading');
+  const avail = v.state === 'away' ? 'Not at the Tower now' : v.xur ? 'Here until ' + fmtWhen(v.xur.leaves) : (v.vc && v.vc.enabled === false ? 'Disabled' : 'Available');
+  pn.innerHTML = '<div class="twhead">' + (v.icon ? '<img decoding="async" src="' + img(v.icon) + '" alt="">' : '') + '<div><h3>' + esc(v.name) + '</h3><div class="twsub">' + esc([v.role, v.where || 'The Tower', avail].filter(Boolean).join(' · ')) +
+    (v.vc && v.vc.nextRefreshDate ? ' · stock changes ' + esc(fmtWhen(Date.parse(v.vc.nextRefreshDate))) : '') + '</div></div><button class="ghost x" id="twClose" aria-label="Close">✕</button></div>' + rep + cur + why +
+    (v.subs && v.subs.length ? '<div class="dim-lbl" style="margin-bottom:6px">Includes: ' + esc(v.subs.map(s => s.name).join(', ')) + '</div>' : '') +
+    (loading ? '<div class="dim-lbl" style="margin-bottom:6px">Reading perks and stats...</div>' : a.items.some(i => isGearDef(i.d)) ? '<div class="dim-lbl" style="margin-bottom:6px">Hover or tap a weapon or armor name for its perks and stats. Full PvE and PvP grades are on the <a href="vendors.html?v=__BUILD__">Vendors page</a>.</div>' : '') +
     (a.items.length ? [...groups].map(([k, l]) => '<div class="twcat">' + esc(k) + '</div><div class="twitems">' + l.map(it => itemHtml(v, it)).join('') + '</div>').join('') : '<div class="dim-lbl">Bungie lists nothing for sale here right now.</div>');
   pn.classList.remove('hidden');
   $('twClose').onclick = closePanel;
@@ -516,11 +723,11 @@ function placePanel(){
 }
 function openPanel(vh, anchor){
   openVh = +vh; openAnchor = anchor;
-  document.querySelectorAll('.twpin').forEach(p => p.classList.toggle('on', +p.dataset.vh === openVh));
+  document.querySelectorAll('.twpin, .twrowv').forEach(p => p.classList.toggle('on', +p.dataset.vh === openVh));
   const v = state.vend.find(x => x.vh === openVh); if (!v) return;
   drawPanel(); loadRolls(v);
 }
-function closePanel(){ openVh = 0; openAnchor = null; $('twPanel').classList.add('hidden'); document.querySelectorAll('.twpin.on').forEach(p => p.classList.remove('on')); }
+function closePanel(){ openVh = 0; openAnchor = null; $('twPanel').classList.add('hidden'); document.querySelectorAll('.twpin.on, .twrowv.on').forEach(p => p.classList.remove('on')); }
 addEventListener('resize', placePanel); addEventListener('scroll', placePanel, { passive: true });
 $('twPins').addEventListener('mouseover', e => {
   const p = e.target.closest('.twpin'); if (!p || arranging || matchMedia('(hover: none)').matches) return;
@@ -566,12 +773,67 @@ cacheGet('towerMap').then(u => { if (u){ mapImg = u; $('twShotClear').classList.
 
 /* ===================== load ===================== */
 $('btnScan').onclick = () => scan({ force: true });
+/* Character context for vendors, separate from the header Pull-to character. Bungie doesn't say which character is
+   being played right now, so Auto uses the most recently played one (dateLastPlayed) and says so. localStorage towerChar. */
+state.twMode = ls.get('towerChar') || 'auto'; state.seq = 0; state.failCount = 0; state.nextTry = 0; state.bal = { have: {}, src: {} }; state.byChar = {};
+function fillTwChar(){
+  const sel = $('twChar'), cur = state.twMode;
+  sel.innerHTML = '<option value="auto">Auto (last played)</option>' + state.chars.map(c => '<option value="' + c.id + '">' + esc(c.name) + ' ' + c.light + '</option>').join('') + (state.chars.length > 1 ? '<option value="all">Compare all characters</option>' : '');
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : 'auto';
+}
+$('twChar').onchange = () => {
+  state.twMode = $('twChar').value; ls.set('towerChar', state.twMode); closePanel();
+  state.scanning = false;   // start a new read now; the one in flight is dropped when it returns (sequence check in scan)
+  scan({ force: true });
+};
+const twCid = () => {
+  if (!state.chars.length) return null;
+  const m = state.twMode;
+  return m !== 'auto' && m !== 'all' && state.chars.some(c => c.id === m) ? m : state.chars[0].id;   // chars are sorted by dateLastPlayed
+};
+$('charSel').onchange = () => ls.set('pullChar2', $('charSel').value);   // header Pull-to only; the Tower keeps its own character
+async function readVendors(acct, cid){
+  // 600 = vendor currency lookups: how much of each currency this character can spend at vendors (preferred balance source)
+  const r = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/Character/' + cid + '/Vendors/?components=400,401,402,600');
+  const vData = (r.vendors && r.vendors.data) || {}, hashes = Object.keys(vData).map(Number);
+  const vDefs = await entMany('DestinyVendorDefinition', hashes);
+  const destH = hashes.map(h => { const d = vDefs[h], v = vData[h]; return d && d.locations && d.locations[v.vendorLocationIndex] ? d.locations[v.vendorLocationIndex].destinationHash : 0; }).filter(Boolean);
+  const dests = await entMany('DestinyDestinationDefinition', destH);
+  const places = await entMany('DestinyPlaceDefinition', Object.values(dests).map(d => d.placeHash).filter(Boolean));
+  const salesKnown = !!(r.sales && r.sales.data);
+  const raw = [];
+  for (const vh of hashes){
+    const def = vDefs[vh], vc = vData[vh]; if (!def) continue;
+    const loc = def.locations && def.locations[vc.vendorLocationIndex], dest = loc ? dests[loc.destinationHash] : null, place = dest ? places[dest.placeHash] : null;
+    const where = [dest && dest.displayProperties.name, place && place.displayProperties.name].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ');
+    if (!/tower|last city/i.test(where)) continue;
+    const catOf = {};
+    for (const c of ((((r.categories || {}).data || {})[vh] || {}).categories || [])){
+      const dc = (def.displayCategories || [])[c.displayCategoryIndex], n = cleanCat(dc && dc.displayProperties && dc.displayProperties.name);
+      for (const ix of c.itemIndexes || []) catOf[ix] = n;
+    }
+    const dp = def.displayProperties || {};
+    raw.push({ vh, name: dp.name || 'Vendor', def, vc, where, catOf, salesKnown, visible: def.visible !== false, mapIcon: dp.mapIcon || '', icon: dp.smallTransparentIcon || dp.icon || '',
+      sales: ((((r.sales || {}).data || {})[vh]) || {}).saleItems || {} });
+  }
+  return { r, raw };
+}
+// Tower vendors in the registry that Bungie's answer doesn't include right now (event vendors, Iron Banner outside its
+// week, rotating vendors). Shown dimmed so the map is complete; they're page only and never part of the engine's state.
+function unlisted(have, cid){
+  const keys = new Set(have.map(v => v.key).filter(Boolean));
+  return TI.VENDORS.filter(r => !keys.has(r.key)).map(r => adapt({ vh: r.hashes[0], key: r.key, name: r.name, role: r.role, idBy: 'registry', def: null, vc: null, mapIcon: '', icon: '', where: 'The Tower',
+    defaultPos: r.pos, posAt: r.at, state: 'away', status: 'Bungie isn\'t listing this vendor right now (event, rotating or seasonal vendor)', reasons: [], ignored: [], items: [], missing: [],
+    counts: { rewards: 0, claimable: 0, blocked: 0, newStock: 0, exchanges: 0 }, xur: null, conf: 'high', subs: [], glow: false, unlisted: true }, cid));
+}
 async function scan(opts = {}){
   if (state.scanning) return;
+  if (opts.silent && state.failCount && Date.now() < state.nextTry) return;   // back off after failures
   state.scanning = true; $('btnScan').disabled = true;
+  const seq = ++state.seq;
   try {
     const defsP = loadDefs(); defsP.catch(() => {});
-    if (!auth.valid()){ await defsP; state.vend = []; render(); setStatus('Sign in with Bungie to see the Tower vendors and why they glow.'); return; }
+    if (!auth.valid()){ await defsP; state.vend = []; state.tower = null; render(); setStatus('Sign in with Bungie to see the Tower vendors and why they glow.'); return; }
     const acct = await getAccount();
     if (!opts.silent) setStatus('Reading your characters and what you hold...');
     const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,103,200,201,205,300');
@@ -579,76 +841,67 @@ async function scan(opts = {}){
     const chars = (p.characters && p.characters.data) || {};
     state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
       .map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light, cls: c.classType }));
-    fillCharSel(p); updateAuthUi(); trackDrops(p);
-    const cid = selChar(); if (!cid) throw new Error('No characters found on this account.');
-    // what you hold: profile inventory, this character's inventory and currencies (engrams and tokens live in all three)
-    const have = {}, add = (h, q) => { have[h] = (have[h] || 0) + (q || 1); };
-    for (const it of ((p.profileInventory || {}).data || {}).items || []) add(it.itemHash, it.quantity);
-    for (const it of ((((p.characterInventories || {}).data || {})[cid]) || {}).items || []) add(it.itemHash, it.quantity);
-    for (const it of ((p.profileCurrencies || {}).data || {}).items || []) add(it.itemHash, it.quantity);
-    state.have = have;
-    if (!opts.silent) setStatus('Reading the Tower vendors for your ' + ((state.chars.find(c => c.id === cid) || {}).name || 'character') + '...');
-    const r = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/Character/' + cid + '/Vendors/?components=400,401,402');
-    const vData = (r.vendors && r.vendors.data) || {}, hashes = Object.keys(vData).map(Number);
-    const vDefs = await entMany('DestinyVendorDefinition', hashes);
-    const destH = hashes.map(h => { const d = vDefs[h], v = vData[h]; return d && d.locations && d.locations[v.vendorLocationIndex] ? d.locations[v.vendorLocationIndex].destinationHash : 0; }).filter(Boolean);
-    const dests = await entMany('DestinyDestinationDefinition', destH);
-    const places = await entMany('DestinyPlaceDefinition', Object.values(dests).map(d => d.placeHash).filter(Boolean));
-    const all = [];
-    for (const vh of hashes){
-      const def = vDefs[vh], vc = vData[vh]; if (!def) continue;
-      const loc = def.locations && def.locations[vc.vendorLocationIndex], dest = loc ? dests[loc.destinationHash] : null, place = dest ? places[dest.placeHash] : null;
-      const where = [dest && dest.displayProperties.name, place && place.displayProperties.name].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ');
-      if (!/tower|last city/i.test(where)) continue;
-      const catOf = {};
-      for (const c of ((((r.categories || {}).data || {})[vh] || {}).categories || [])){
-        const dc = (def.displayCategories || [])[c.displayCategoryIndex], n = cleanCat(dc && dc.displayProperties && dc.displayProperties.name);
-        for (const ix of c.itemIndexes || []) catOf[ix] = n;
-      }
-      const dp = def.displayProperties || {};
-      const v = { vh, cid, def, vc, name: dp.name || 'Vendor', short: (dp.name || '').replace(/^(commander|lord|master)\s+/i, ''), icon: dp.smallTransparentIcon || dp.icon || '', mapIcon: dp.mapIcon || '',
-        where, catOf, sales: ((((r.sales || {}).data || {})[vh]) || {}).saleItems || {} };
-      v.a = analyze(v);
-      all.push(v);
+    fillCharSel(p); fillTwChar(); updateAuthUi(); trackDrops(p);
+    const cid = twCid(); if (!cid) throw new Error('No characters found on this account.');
+    const cname = (state.chars.find(c => c.id === cid) || {}).name || 'character';
+    if (!opts.silent) setStatus('Reading the Tower vendors for your ' + cname + '...');
+    const ids = state.twMode === 'all' ? state.chars.map(c => c.id) : [cid];
+    const reads = await Promise.all(ids.map(id => readVendors(acct, id).then(x => [id, x])));
+    if (seq !== state.seq) return;   // a newer read (character switch) started meanwhile: drop this one
+    const now = Date.now(), towers = {};
+    for (const [id, x] of reads){
+      const bal = TI.balances(p, x.r, id);
+      towers[id] = { tower: TI.buildTower(x.raw, { nameOf, have: bal.have, now }), bal };
     }
-    // a pin = a vendor with its own map icon (what the game draws on the map); everything else is a sub screen
-    const vend = all.filter(v => v.def.visible !== false && (v.mapIcon || XUR_HASH.has(v.vh)));
-    const loose = [];
-    for (const c of all){
-      if (vend.includes(c) || (!c.a.items.length && !c.a.glow)) continue;
-      const p = parentOf(c, vend);
-      if (!p){ loose.push({ name: c.name, n: c.a.items.length }); continue; }
-      (p.subs = p.subs || []).push(c);
-      p.a.items.push(...c.a.items.map(i => Object.assign(i, { cat: c.name + (i.cat && i.cat !== c.name ? ' · ' + i.cat : '') })));
-      p.a.reasons.push(...c.a.reasons.map(r => Object.assign({}, r, { t: r.t + ' (' + c.name + ')' })));
+    const main = towers[cid];
+    state.cid = cid; state.tower = main.tower; state.bal = main.bal; state.byChar = towers;
+    state.vend = main.tower.vendors.map(v => adapt(v, cid)).concat(unlisted(main.tower.vendors, cid));
+    state.compare = null;
+    if (ids.length > 1){
+      state.compare = {};
+      for (const v of state.vend) state.compare[v.vh] = state.chars.map(c => { const t = towers[c.id] && towers[c.id].tower.vendors.find(x => x.vh === v.vh); return { cls: c.name, glow: !!(t && t.glow), state: t ? t.state : 'unknown' }; });
     }
-    for (const v of vend){ const r = v.a.reasons; v.a.glow = r.length > 0; v.a.blocked = r.some(x => x.k === 'block') && !r.some(x => x.k !== 'block'); v.a.fresh = v.a.items.some(i => i.isNew); sortItems(v.a.items); }
-    state.vend = vend; state.loose = loose; state.lastScan = Date.now();
+    state.lastScan = now; state.stale = false; state.failCount = 0;
     for (const k in single) delete single[k];
-    render();
-    const g = vend.filter(v => v.a.glow);
-    if (!opts.silent) setStatus(vend.length + ' Tower vendors. ' + (g.length ? g.length + ' glowing: ' + g.map(v => v.short).join(', ') + '.' : 'None glowing right now.'));
-  } catch (e){ setStatus(e.message, true); }
-  finally { state.scanning = false; $('btnScan').disabled = false; tickRefresh(); }
+    render(); if (calib) drawCalib();
+    const g = state.vend.filter(v => v.glow);
+    // compact summary for Home (vendor names and reason lines only, no ids or balances)
+    try { ls.set('towerSummary', JSON.stringify({ at: now, cls: cname, glow: g.map(v => ({ n: v.short || v.name, st: v.state, why: ((v.reasons || [])[0] || {}).t || '' })).slice(0, 8), total: state.vend.length })); } catch {}
+    if (!opts.silent) setStatus(state.vend.length + ' Tower vendors for your ' + cname + '. ' + (g.length ? g.length + ' need attention: ' + g.map(v => v.short).join(', ') + '.' : 'None need attention right now.'));
+  } catch (e){
+    if (seq !== state.seq) return;
+    // keep the last good state on screen; mark it stale and back off (1, 2, 4... up to 15 minutes)
+    state.failCount++; state.nextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.failCount - 1));
+    if (state.tower){ state.stale = true; render(); setStatus('Couldn\'t refresh the vendors (' + e.message + '). Showing the last good read from ' + new Date(state.lastScan).toLocaleTimeString() + '.', true); }
+    else setStatus(e.message, true);
+  }
+  finally { if (seq === state.seq){ state.scanning = false; $('btnScan').disabled = false; } tickRefresh(); }
 }
 $('twSigninBtn').onclick = () => $('btnAuth').click();
 
 /* ===================== footer, refresh ===================== */
 function updateFooter(){
-  $('sitefoot').innerHTML = ['<b>Vendors, stock and why they glow:</b> Bungie.net API (GetVendors components 400, 401, 402; your inventory and currencies) ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : ''),
-    '<b>Map:</b> a simple drawing of the Tower with approximate pin spots. Use Move pins to put them where you like.',
+  $('sitefoot').innerHTML = ['<b>Vendors, stock and why they need attention:</b> Bungie.net API (GetVendors components 400, 401, 402, 600; your profile currencies and inventories) ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : ''),
+    '<b>Glow:</b> rebuilt from Bungie\'s vendor data, not read from the game. Use Vendor Intelligence Diagnostics to compare with the in-game map.',
+    '<b>Map:</b> a drawing of the Tower traced from the in-game map. Use Move pins or your own screenshot to match your screen.',
     'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 60;
 function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !openVh && !arranging && Date.now() - (state.lastScan || 0) > minAge; }
 window.addEventListener('focus', () => { if (autoRefreshOk(15e3)) scan({ silent: true }); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && autoRefreshOk(REFRESH_SECS * 1000)) scan({ silent: true }); });
 function tickRefresh(){
   const el = $('lastScan'); if (!el) return;
   if (!state.lastScan){ el.textContent = ''; return; }
-  el.textContent = 'Vendors read ' + new Date(state.lastScan).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (ls.get('autoRefresh') !== '0' ? ' · auto-refresh on' : '');
+  // more than 10 minutes without a good read: say so on the page
+  if (Date.now() - state.lastScan > 10 * 60e3 && !state.stale){ state.stale = true; render(); }
+  el.textContent = 'Vendors read ' + new Date(state.lastScan).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (ls.get('autoRefresh') !== '0' ? ' · auto-refresh on' : '') + (state.stale ? ' · stale' : '');
+  freshLine();
   if (Date.now() - state.lastScan > REFRESH_SECS * 1000 && autoRefreshOk(REFRESH_SECS * 1000)) scan({ silent: true });
 }
 setInterval(tickRefresh, 5000);
+// community picks on vendor weapons (published roll intelligence, cached 30 min); redraw an open panel when it arrives
+if (typeof loadIntel === 'function') loadIntel(false).then(() => { if (openVh) drawPanel(); }).catch(() => {});
 
 /* ===================== activity stream hooks (stream.js) ===================== */
 /* ---- keep the Bungie sign-in going ----
@@ -670,7 +923,7 @@ const runAction = () => {};
 
 updateFooter();
 updateAuthUi();
-render();
+adminView(); render(); requestAnimationFrame(resetView);
 if (ls.get('apiKey')) scan(); else setStatus('Add your Bungie API key in Settings (on the Weapons page) first.', true);
 </script>
 <script src="stream.js?v=__BUILD__"></script>

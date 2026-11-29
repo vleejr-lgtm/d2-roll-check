@@ -45,8 +45,8 @@
       { k: 'today', t: 'Today', href: 'today.html' + q, page: 'today.html' },
       { k: 'activity', t: 'Activity stream', act: 'btnStream' } ] },
     { g: 'Gear & Inventory', items: [
-      { k: 'weapons', t: 'Weapons', href: 'index.html' + q + '#weapons', page: 'index.html', hash: '#weapons' },
-      { k: 'lookup', t: 'Look up a weapon', href: 'index.html' + q + '#lookup', page: 'index.html', hash: '#lookup' },
+      { k: 'weapons', t: 'My Weapons', href: 'index.html' + q + '#weapons', page: 'index.html', hash: '#weapons' },
+      { k: 'lookup', t: 'Weapon Lookup', href: 'index.html' + q + '#lookup', page: 'index.html', hash: '#lookup' },
       { k: 'armor', t: 'Armor triage', href: 'armor.html' + q, page: 'armor.html' },
       { k: 'vault', t: 'Vault', href: 'vault.html' + q, page: 'vault.html' },
       { k: 'character', t: 'Characters', href: 'character.html' + q, page: 'character.html' },
@@ -66,8 +66,10 @@
     if (!it.page || it.dim || it.ext) return false;
     if (it.page !== file()) return false;
     if (it.page !== 'index.html') return true;
-    const h = location.hash || '#weapons';
-    return it.hash === h || (it.k === 'weapons' && !['#home', '#lookup', '#settings'].includes(h));
+    // same rules as index.html route(): no hash = Home, #lookup=<hash> = Weapon Lookup, #open=<id> = My Weapons
+    const h = location.hash || '#home';
+    const v = /^#lookup/.test(h) ? '#lookup' : /^#settings/.test(h) ? '#settings' : (h === '#weapons' || h === '#scan' || /^#open=/.test(h)) ? '#weapons' : '#home';
+    return it.hash === v;
   };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -173,7 +175,6 @@
       if (el.dataset.snact){ const b = document.getElementById(el.dataset.snact); if (b) b.click(); if (mobile()) openDrawer(false); return; }
       if (el.dataset.sndim && file() === 'index.html'){ e.preventDefault(); location.hash = '#weapons'; openDim(true); }
       else if (el.dataset.sndim){ try { sessionStorage.setItem('snOpen', 'dim'); } catch {} }
-      if (el.dataset.snset && file() === 'index.html'){ e.preventDefault(); const s = document.getElementById('settings'); if (s && !s.classList.contains('open')) document.getElementById('btnSettings').click(); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
       if (mobile()) openDrawer(false);
     });
     // keyboard: Esc closes drawer and menu; arrow keys move through the sidebar

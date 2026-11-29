@@ -1,0 +1,296 @@
+/* Tower vendor notification engine (Tower 2.0). Pure functions, no DOM, no network: tower.html feeds it Bungie's
+   GetVendors answer and this returns a structured state per map pin. Also loaded by tests/tower_tests.js in node.
+
+   Bungie has no "this pin glows" field. The state below is rebuilt from documented signals only, and every reason says
+   which signal it came from, so the page can explain itself and the calibration report can compare it with the game.
+
+   Signals used (Bungie.net API docs: DestinyVendorItemState, VendorItemStatus, DestinyProgressionRewardItemState):
+   - action:  rank reward Earned, not Claimed, ClaimAllowed            → "Rank reward ready"
+              sale item Free (131072), not Owned, purchasable           → "Free item"
+              sale item RewardAvailable (2, deprecated but still read)  → "Reward waiting"
+              sale item NexusAttention (512)                            → "Bungie flags this item for attention"
+              an exchange you can afford that uses a vendor currency    → "You can spend 3 Strange Coins here"
+   - block:   any of the above with a non zero sale status, or a rank reward earned but not ClaimAllowed
+   - new:     sale item New (8)
+   - shown, never a reason by itself: Featured, Ending, OnSale, Owned, DailyOffer, Locked and unknown bits
+   Common currencies (Glimmer, Bright Dust, Silver, Legendary Shards, and anything at least 3 Tower vendors charge)
+   never cause a glow. */
+(function(root){
+  'use strict';
+  /* ---------- enums ---------- */
+  const AUG = [[1, 'Incomplete'], [2, 'RewardAvailable'], [4, 'Complete'], [8, 'New'], [16, 'Featured'], [32, 'Ending'], [64, 'OnSale'],
+    [128, 'Owned'], [256, 'WideView'], [512, 'NexusAttention'], [4096, 'DailyOffer'], [131072, 'Free'], [262144, 'Locked']];
+  const SALE = [[1, 'NoInventorySpace', 'Your inventory is full for this item'], [2, 'NoFunds', 'Not enough currency'], [4, 'NoProgression', 'Vendor rank too low'],
+    [8, 'NoUnlock', 'Locked: needs an unlock first'], [16, 'NoQuantity', 'Sold out'], [32, 'OutsidePurchaseWindow', 'Not on sale right now'],
+    [64, 'NotAvailable', 'Not available to you'], [128, 'UniquenessViolation', 'You can only hold one'], [256, 'UnknownError', 'Bungie reported an unknown error'],
+    [512, 'AlreadySelling', 'Already selling'], [1024, 'Unsellable', 'Can\'t be sold'], [2048, 'SellingInhibited', 'Selling is blocked'],
+    [4096, 'AlreadyOwned', 'You already own it'], [8192, 'DisplayOnly', 'Shown for reference, earned elsewhere']];
+  const REWARD = [[1, 'Invisible'], [2, 'Earned'], [4, 'Claimed'], [8, 'ClaimAllowed']];
+  const bitsOf = (n, table) => {
+    n = n >>> 0; const out = []; let rest = n;
+    for (const [b, name] of table) if (n & b){ out.push(name); rest &= ~b; }
+    for (let b = 1; rest && b <= 0x80000000 && b > 0; b <<= 1) if (rest & b){ out.push('bit ' + b); rest &= ~b; }   // unknown values stay visible
+    return out;
+  };
+  const decodeAugments = n => bitsOf(n || 0, AUG);
+  const decodeSale = n => bitsOf(n || 0, SALE.map(([b, k]) => [b, k]));
+  const saleText = n => SALE.filter(([b]) => (n || 0) & b).map(x => x[2]);
+  const decodeReward = n => bitsOf(n || 0, REWARD);
+
+  /* ---------- vendor identity registry ----------
+     Hashes are Bungie's stable DestinyVendorDefinition hashes (the same ones DIM uses). Names are a fallback for when
+     Bungie issues a new hash for the same vendor; a match by name only is reported as such in the diagnostics.
+     role: shown in the activity panel. pos: default map spot in percent of the 2576 x 1406 map (edge 1 = off map left). */
+  // pos: percent of the in-game Tower map screen (16:9). at: how the spot was found: 'icon' = the vendor's own icon sits
+  // there on the in-game map screenshot; 'glow' = matched by which pin glowed in game; 'guess' = an unlabelled icon spot,
+  // not confirmed; 'edge' = off the visible map (drawn on the left edge with ‹, like the game). Move pins overrides all.
+  const VENDORS = [
+    { key: 'zavala', name: 'Commander Zavala', hashes: [69482069], re: /zavala/i, role: 'Vanguard', pos: [54.67, 84.15], at: 'icon' },
+    { key: 'shaxx', name: 'Lord Shaxx', hashes: [3603221665], re: /shaxx/i, role: 'Crucible', pos: [44.75, 78.67], at: 'icon' },
+    { key: 'xur', name: 'Xûr', hashes: [2190858386], re: /^x[uû]r$|agent of the nine/i, role: 'Agent of the Nine', pos: [48.08, 70.96], at: 'glow', weekend: true },
+    { key: 'saint14', name: 'Saint-14', hashes: [765357505], re: /saint-?14/i, role: 'Trials of Osiris', pos: [84.25, 54.22], at: 'icon' },
+    { key: 'saladin', name: 'Lord Saladin', hashes: [895295461], re: /saladin/i, role: 'Iron Banner', pos: [2.6, 46, 1], at: 'edge' },
+    { key: 'drifter', name: 'The Drifter', hashes: [248695599], re: /drifter/i, role: 'Gambit', pos: [2.6, 56, 1], at: 'edge' },
+    { key: 'banshee', name: 'Banshee-44', hashes: [672118013], re: /banshee/i, role: 'Gunsmith', pos: [44.25, 69.48], at: 'icon' },
+    { key: 'rahool', name: 'Master Rahool', hashes: [2255782930], re: /rahool|cryptarch/i, role: 'Cryptarch', pos: [47.08, 58.81], at: 'icon' },
+    { key: 'ada', name: 'Ada-1', hashes: [350061650], re: /ada-?1/i, role: 'Armor and shaders', pos: [57.42, 60.3], at: 'guess' },
+    { key: 'ikora', name: 'Ikora Rey', hashes: [1976548992], re: /ikora/i, role: 'Vanguard', pos: [19.42, 54.96], at: 'guess' },
+    { key: 'hawthorne', name: 'Suraya Hawthorne', hashes: [3347378076], re: /hawthorne/i, role: 'Clan', pos: [15.33, 54.52], at: 'guess' },
+    { key: 'tess', name: 'Tess Everis', hashes: [3361454721], re: /tess|eververse/i, role: 'Eververse', pos: [56.67, 65.63], at: 'icon' },
+    { key: 'eva', name: 'Eva Levante', hashes: [919809084], re: /\beva\b/i, role: 'Event vendor', pos: [2.6, 66, 1], at: 'edge' },
+    { key: 'amanda', name: 'Amanda Holliday', hashes: [460529231], re: /amanda|holliday/i, role: 'Shipwright', pos: [80.17, 58.52], at: 'guess' }
+  ];
+  const identify = (vh, name) => {
+    const byHash = VENDORS.find(v => v.hashes.includes(+vh)); if (byHash) return { id: byHash, by: 'hash' };
+    const byName = VENDORS.find(v => v.re.test(name || '')); return byName ? { id: byName, by: 'name' } : { id: null, by: '' };
+  };
+  // Keyword rules for sub screens, only where a word points at exactly one vendor. Deliberately missing: iron, trials,
+  // osiris, cipher, exotic, engram, armor, weapons. Those exist at several vendors, so a sub screen that only matches
+  // them stays unmapped and is listed in the diagnostics rather than being attached to the wrong pin.
+  const KEYWORDS = [[/vanguard|nightfall|\bstrikes?\b/i, 'zavala'], [/\bcrucible\b|competitive|glory|valor/i, 'shaxx'], [/gambit|infamy/i, 'drifter'],
+    [/gunsmith/i, 'banshee'], [/eververse|bright dust/i, 'tess'], [/strange (coin|gear|favor|offers?)/i, 'xur'], [/cryptarch|decrypt/i, 'rahool'], [/\bclan\b/i, 'hawthorne']];
+  const AMBIGUOUS = /iron|trials|osiris|cipher|exotic|engram|armou?r|weapons?/i;
+
+  const plural = (n, name) => n === 1 || /s$/i.test(name) ? name : name + 's';
+  /* ---------- currencies ---------- */
+  const COMMON = new Set([3159615086 /* Glimmer */, 1022552290 /* Legendary Shards */, 2817410917 /* Bright Dust */, 3147280338 /* Silver */]);
+  const VAULT_BUCKET = 138197802;
+  // What you hold, one source per item so nothing is counted twice:
+  // 1. the vendor currency lookup (GetVendors component 600): what Bungie says this character can spend at vendors
+  // 2. otherwise profile currencies, then profile and character inventories (vault excluded: vaulted items can't be spent)
+  function balances(profile, vendorsResp, cid){
+    const out = {}, src = {};
+    const look = (((vendorsResp || {}).currencyLookups || {}).data || {}).itemQuantities;
+    if (look && Object.keys(look).length){ for (const [h, q] of Object.entries(look)){ out[h] = q; src[h] = 'vendor currency lookup'; } }
+    const sum = (items, label, skip) => { const t = {}; for (const it of items || []){ if (skip && skip(it)) continue; t[it.itemHash] = (t[it.itemHash] || 0) + (it.quantity || 1); }
+      for (const [h, q] of Object.entries(t)) if (!(h in out)){ out[h] = q; src[h] = label; } };
+    sum((((profile || {}).profileCurrencies || {}).data || {}).items, 'profile currencies');
+    // profile inventory and this character's inventory are separate places: add them together for items not yet known
+    const pi = {}, ci = {};
+    for (const it of (((profile || {}).profileInventory || {}).data || {}).items || []) if (it.bucketHash !== VAULT_BUCKET) pi[it.itemHash] = (pi[it.itemHash] || 0) + (it.quantity || 1);
+    for (const it of ((((profile || {}).characterInventories || {}).data || {})[cid] || {}).items || []) ci[it.itemHash] = (ci[it.itemHash] || 0) + (it.quantity || 1);
+    for (const h of new Set([...Object.keys(pi), ...Object.keys(ci)])) if (!(h in out)){ out[h] = (pi[h] || 0) + (ci[h] || 0); src[h] = pi[h] && ci[h] ? 'profile + character inventory' : pi[h] ? 'profile inventory' : 'character inventory'; }
+    return { have: out, src, lookup: !!(look && Object.keys(look).length) };
+  }
+  // A currency is common when Bungie's list says so, or when at least 3 different Tower vendors charge it
+  function commonSet(vendors){
+    const users = new Map();
+    for (const v of vendors) for (const s of Object.values(v.sales || {})) for (const c of s.costs || []) if (c.quantity > 0){ const u = users.get(c.itemHash) || new Set(); u.add(v.group || v.vh); users.set(c.itemHash, u); }
+    const out = new Set(COMMON); for (const [h, u] of users) if (u.size >= 3) out.add(h);
+    return out;
+  }
+
+  /* ---------- one vendor ---------- */
+  // v: { vh, name, def, vc, sales, catOf }   ctx: { nameOf, isGear, have, common, now }
+  function analyzeVendor(v, ctx){
+    const nameOf = ctx.nameOf || (h => 'Item ' + h), have = ctx.have || {}, common = ctx.common || COMMON;
+    const reasons = [], ignored = [], items = [], missing = [];
+    const add = (k, t, src, extra) => { const key = k + '|' + (extra && extra.key || t); if (!reasons.some(r => r.key === key)) reasons.push(Object.assign({ k, t, src, key, scope: 'character', conf: 'api' }, extra || {})); };
+    if (!v.vc) missing.push('vendor component (400)');
+    if (!v.salesKnown) missing.push('sales (402)');
+    // rank rewards
+    const pr = v.vc && v.vc.progression;
+    let rewards = 0, claimable = 0, blockedR = 0;
+    if (pr && Array.isArray(pr.rewardItemStates)){
+      pr.rewardItemStates.forEach((s, i) => {
+        const inv = s & 1, earned = s & 2, claimed = s & 4, allowed = s & 8;
+        if (!earned || claimed){ return; }
+        if (inv){ ignored.push('Rank reward ' + (i + 1) + ' is earned but invisible'); return; }
+        rewards++;
+        if (allowed){ claimable++; add('action', 'Rank reward ready to claim' + (pr.level ? ' (rank ' + pr.level + ')' : ''), 'progression rewardItemStates: Earned + ClaimAllowed', { key: 'rank' }); }
+        else { blockedR++; add('block', 'Rank reward earned but Bungie says it can\'t be claimed yet', 'progression rewardItemStates: Earned without ClaimAllowed', { key: 'rankblock' }); }
+      });
+    } else if (v.vc && !pr) ignored.push('No reputation track on this vendor');
+    // sale items
+    let newCount = 0;
+    const spend = new Map();
+    for (const [ix, s] of Object.entries(v.sales || {})){
+      const aug = s.augments || 0, ss = s.saleStatus || 0, names = decodeAugments(aug);
+      const costs = (s.costs || []).filter(c => c.quantity > 0).map(c => ({ h: c.itemHash, q: c.quantity, have: have[c.itemHash] || 0, common: common.has(c.itemHash) }));
+      const short = costs.filter(c => c.have < c.q);
+      const fails = (s.failureIndexes || []).map(i => ((v.def && v.def.failureStrings) || [])[i]).filter(Boolean);
+      const why = fails.length ? fails : saleText(ss);
+      const blocked = !!ss || short.length > 0;
+      const owned = !!(aug & 128);
+      const it = { vh: v.vh, ix: +ix, h: s.itemHash, n: nameOf(s.itemHash), costs, short, fails, why, aug, augNames: names, ss, saleNames: decodeSale(ss), blocked, isNew: !!(aug & 8),
+        reward: !!(aug & 2), free: !!(aug & 131072) && !owned, attention: !!(aug & 512), exchange: false, cat: (v.catOf || {})[ix] || '', q: s.quantity || 1 };
+      const vendorCur = costs.filter(c => !c.common);
+      it.exchange = vendorCur.length > 0;
+      items.push(it);
+      const label = it.n;
+      if (it.reward) add(ss ? 'block' : 'action', (ss ? 'Reward waiting but blocked: ' : 'Reward waiting: ') + label + (ss ? ' (' + why.join('; ') + ')' : ''), 'sale augments: RewardAvailable', { key: 'rw' + ix });
+      if (it.free) add(blocked ? 'block' : 'action', (blocked ? 'Free item blocked: ' : 'Free item to collect: ') + label + (blocked ? ' (' + why.join('; ') + ')' : ''), 'sale augments: Free, not Owned', { key: 'fr' + ix });
+      if (it.attention) add(blocked ? 'block' : 'action', 'Bungie flags ' + label + ' for attention' + (blocked ? ' but it\'s blocked (' + why.join('; ') + ')' : ''), 'sale augments: NexusAttention', { key: 'na' + ix, conf: 'api (meaning inferred)' });
+      if (it.isNew) newCount++;
+      for (const n of names) if (!['RewardAvailable', 'Free', 'NexusAttention', 'New'].includes(n)) ignored.push(label + ': ' + n + ' (presentation only)');
+      if (it.exchange) for (const c of vendorCur){
+        if (!c.have) continue;
+        const e = spend.get(c.h) || { h: c.h, have: c.have, ok: 0, blocked: 0, why: new Set(), multi: 0 };
+        if (!blocked){ e.ok++; if (costs.length > 1) e.multi++; } else { e.blocked++; (short.length ? short.map(x => 'need ' + x.q + ' ' + nameOf(x.h) + ', you have ' + x.have) : why).forEach(w => e.why.add(w)); }
+        spend.set(c.h, e);
+      }
+    }
+    for (const e of spend.values()){
+      const n = nameOf(e.h), cnt = e.have.toLocaleString() + ' ' + plural(e.have, n);
+      if (e.ok) add('action', 'You can spend ' + cnt + ' here (' + e.ok + ' exchange' + (e.ok > 1 ? 's' : '') + ' you can afford)', 'sale costs + your balance', { key: 'sp' + e.h, scope: 'account', cur: e.h });
+      else add('block', 'You hold ' + cnt + ' for this vendor but can\'t use it: ' + [...e.why].slice(0, 3).join('; '), 'sale costs + sale status', { key: 'sp' + e.h, scope: 'account', cur: e.h });
+    }
+    if (newCount) add('new', newCount + ' new item' + (newCount > 1 ? 's' : '') + ' in stock: ' + items.filter(i => i.isNew).slice(0, 4).map(i => i.n).join(', ') + (newCount > 4 ? '…' : ''), 'sale augments: New', { key: 'new' });
+    return { reasons, ignored, items, missing, counts: { rewards: rewards + items.filter(i => i.reward || i.free).length, claimable: claimable + items.filter(i => (i.reward || i.free) && !i.blocked).length,
+      blocked: blockedR + items.filter(i => (i.reward || i.free || i.attention) && i.blocked).length, newStock: newCount, exchanges: [...spend.values()].reduce((a, e) => a + e.ok, 0) } };
+  }
+
+  /* ---------- Xûr ---------- */
+  const RESET_H = 17;
+  // Fri 17:00 UTC to Tue 17:00 UTC (published weekly schedule). Bungie lists his shop all week, so being in the data
+  // doesn't mean he's there. Live data can still say no: enabled === false. nextRefreshDate is his stock refresh, not his departure.
+  function xurStatus(vc, now){
+    now = now || Date.now();
+    const n = new Date(now), d = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(), RESET_H));
+    let add = (5 - d.getUTCDay() + 7) % 7; if (add === 0 && d.getTime() <= now) add = 7; d.setUTCDate(d.getUTCDate() + add);
+    const nextFri = d.getTime(), lastFri = nextFri - 7 * 864e5;
+    const inWindow = now >= lastFri && now < lastFri + 4 * 864e5;
+    const arrives = inWindow ? lastFri : nextFri, leaves = arrives + 4 * 864e5;
+    if (vc && vc.enabled === false) return { here: false, src: 'live: vendor disabled', arrives, leaves, inWindow };
+    return { here: inWindow, src: inWindow ? 'schedule (Fri 17:00 to Tue 17:00 UTC)' + (vc && vc.canPurchase === false ? '; Bungie says purchases are off' : '') : 'schedule', arrives, leaves, inWindow, canPurchase: vc ? vc.canPurchase !== false : null };
+  }
+
+  /* ---------- the whole Tower ---------- */
+  // raw: [{ vh, name, def, vc, sales, catOf, salesKnown, mapIcon, visible }]   ctx: { nameOf, have, now }
+  function buildTower(raw, ctx){
+    ctx = Object.assign({ now: Date.now() }, ctx);
+    for (const v of raw){ const idn = identify(v.vh, v.name); v.idn = idn; v.group = idn.id ? idn.id.key : 'v' + v.vh; }
+    const common = commonSet(raw);
+    // pins: a vendor with its own map icon, or one the registry knows by hash
+    const pins = raw.filter(v => v.visible !== false && (v.mapIcon || (v.idn.id && v.idn.by === 'hash')));
+    const pinByKey = new Map(pins.filter(p => p.idn.id).map(p => [p.idn.id.key, p]));
+    // a currency that only one pin charges belongs to that pin (verified from live sale data, not names)
+    const curOwner = new Map();
+    for (const p of pins) for (const s of Object.values(p.sales || {})) for (const c of s.costs || []) if (c.quantity > 0 && !common.has(c.itemHash)){ const o = curOwner.get(c.itemHash) || new Set(); o.add(p); curOwner.set(c.itemHash, o); }
+    const grouping = [], unmapped = [];
+    for (const c of raw){
+      if (pins.includes(c)) continue;
+      const text = c.name + ' ' + Object.values(c.catOf || {}).join(' ');
+      let parent = null, why = '', conf = '';
+      const named = pins.find(p => p.idn.id && (p.idn.id.re.test(c.name) || new RegExp('\\b' + p.name.split(/\s+/).pop().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(c.name)));
+      if (named){ parent = named; why = 'its name mentions ' + named.name; conf = 'high'; }
+      if (!parent && c.vc && c.vc.progression && c.vc.progression.progressionHash){
+        const p = pins.find(p => p.vc && p.vc.progression && p.vc.progression.progressionHash === c.vc.progression.progressionHash);
+        if (p){ parent = p; why = 'same reputation track as ' + p.name; conf = 'high'; }
+      }
+      if (!parent){
+        const curs = new Set(Object.values(c.sales || {}).flatMap(s => (s.costs || []).filter(x => x.quantity > 0 && !common.has(x.itemHash)).map(x => x.itemHash)));
+        const owners = new Set([...curs].flatMap(h => [...(curOwner.get(h) || [])]));
+        if (curs.size && owners.size === 1 && [...curs].every(h => curOwner.has(h))){ parent = [...owners][0]; why = 'it charges a currency only ' + parent.name + ' uses'; conf = 'medium'; }
+      }
+      if (!parent){
+        const hit = KEYWORDS.find(([re]) => re.test(text));
+        if (hit && !(AMBIGUOUS.test(text) && !hit[0].test(c.name)) && pinByKey.get(hit[1])){ parent = pinByKey.get(hit[1]); why = 'keyword "' + (text.match(hit[0]) || [''])[0] + '"'; conf = 'medium'; }
+      }
+      const a = analyzeVendor(c, Object.assign({}, ctx, { common }));
+      if (!parent){
+        if (a.items.length || a.reasons.length) unmapped.push({ vh: c.vh, name: c.name, items: a.items.length, reasons: a.reasons.map(r => r.t), why: AMBIGUOUS.test(text) ? 'only ambiguous words (' + (text.match(AMBIGUOUS) || [''])[0] + '), not attached to any vendor' : 'no verified link to a map vendor' });
+        continue;
+      }
+      grouping.push({ child: c.vh, childName: c.name, parent: parent.vh, parentName: parent.name, why, conf });
+      (parent.subs = parent.subs || []).push({ vh: c.vh, name: c.name, a, why, conf });
+    }
+    const out = pins.map(p => {
+      const a = analyzeVendor(p, Object.assign({}, ctx, { common }));
+      const items = a.items.slice(), reasons = a.reasons.slice(), ignored = a.ignored.slice(), missing = a.missing.slice();
+      const counts = Object.assign({}, a.counts);
+      for (const s of p.subs || []){
+        for (const it of s.a.items){ it.cat = s.name + (it.cat && it.cat !== s.name ? ' · ' + it.cat : ''); items.push(it); }
+        for (const r of s.a.reasons){
+          // the same exchange can show on the pin and on its sub screen: one reason per currency or reward key
+          if (reasons.some(x => x.key === r.key && /^sp|^rank/.test(r.key))) continue;
+          reasons.push(Object.assign({}, r, { t: r.t + ' (' + s.name + ')', sub: s.name, conf: r.conf + ', grouped: ' + s.conf }));
+        }
+        ignored.push(...s.a.ignored.map(x => s.name + ': ' + x));
+        for (const k in counts) counts[k] += s.a.counts[k] || 0;
+      }
+      const idn = p.idn.id;
+      const xur = idn && idn.key === 'xur' ? xurStatus(p.vc, ctx.now) : null;
+      let state;
+      const complete = !missing.length;
+      if (xur && !xur.here) state = 'away';
+      else if (reasons.some(r => r.k === 'action')) state = 'action';
+      else if (reasons.some(r => r.k === 'block')) state = 'block';
+      else if (reasons.some(r => r.k === 'new')) state = 'new';
+      else if (!complete) state = 'unknown';
+      else state = 'idle';
+      const order = { action: 0, block: 1, new: 2 };
+      reasons.sort((x, y) => order[x.k] - order[y.k]);
+      const status = state === 'away' ? 'Not at the Tower now' : state === 'unknown' ? 'Vendor status unavailable: Bungie didn\'t send ' + missing.join(', ')
+        : state === 'idle' ? 'No actionable rewards detected' : '';
+      // confidence: high when every reason comes straight from an API field and grouping was by hash, name or rep track
+      const conf = state === 'unknown' ? 'low' : reasons.some(r => /inferred|medium/.test(r.conf)) || (p.idn.by === 'name') ? 'medium' : 'high';
+      return { vh: p.vh, key: idn ? idn.key : '', name: p.name, role: idn ? idn.role : '', idBy: p.idn.by || 'map icon', def: p.def, vc: p.vc, mapIcon: p.mapIcon, icon: p.icon, where: p.where,
+        defaultPos: idn ? idn.pos : null, posAt: idn ? idn.at : '', state, status, reasons, ignored, items, missing, counts, xur, conf, subs: (p.subs || []).map(s => ({ vh: s.vh, name: s.name, why: s.why, conf: s.conf })),
+        glow: state === 'action' || state === 'block' || state === 'new', at: ctx.now };
+    });
+    return { vendors: out, grouping, unmapped, common: [...common] };
+  }
+
+  /* ---------- sanitized diagnostics ---------- */
+  // No tokens, keys, membership or character ids, Bungie names: only public game hashes, counts and decoded flags.
+  function diagnostics(tower, meta){
+    return { kind: 'd2rc-tower-diagnostics', v: 1, at: new Date(meta && meta.at || Date.now()).toISOString(), manifest: (meta && meta.manifest) || '', character: (meta && meta.characterClass) || '',
+      currencySource: (meta && meta.currencySource) || '',
+      vendors: tower.vendors.map(v => ({ vendor: v.name, hash: v.vh, identifiedBy: v.idBy, mapSpot: v.posAt || 'none', state: v.state, glow: v.glow, confidence: v.conf,
+        enabled: v.vc ? v.vc.enabled : null, canPurchase: v.vc ? v.vc.canPurchase : null, locationIndex: v.vc ? v.vc.vendorLocationIndex : null,
+        rank: v.vc && v.vc.progression ? { level: v.vc.progression.level, rewardItemStates: (v.vc.progression.rewardItemStates || []).map(s => ({ raw: s, decoded: decodeReward(s) })) } : null,
+        subVendors: v.subs, reasons: v.reasons.map(r => ({ kind: r.k, text: r.t, signal: r.src, scope: r.scope, confidence: r.conf })), ignored: v.ignored.slice(0, 40), missing: v.missing,
+        xur: v.xur ? { here: v.xur.here, source: v.xur.src } : undefined,
+        items: v.items.map(i => ({ item: i.n, hash: i.h, augments: i.aug, augmentsDecoded: i.augNames, saleStatus: i.ss, saleStatusDecoded: i.saleNames,
+          costs: i.costs.map(c => ({ hash: c.h, qty: c.q, have: c.have, common: c.common })), category: i.cat })) })),
+      unmapped: tower.unmapped, grouping: tower.grouping, commonCurrencies: tower.common };
+  }
+  // Calibration: what you saw in game vs what the page decided, with a best guess at why they differ
+  function calibrate(tower, observed){
+    const rows = [];
+    for (const [vh, inGame] of Object.entries(observed || {})){
+      const v = tower.vendors.find(x => String(x.vh) === String(vh)); if (!v || inGame === 'unsure') continue;
+      const site = v.glow, game = inGame === 'glow';
+      if (site === game){ rows.push({ vendor: v.name, inGame: game ? 'glowing' : 'not glowing', site: site ? 'glowing' : 'not glowing', match: true }); continue; }
+      const guess = [];
+      if (game && !site){
+        if (v.state === 'away') guess.push('The page thinks this vendor is away (' + (v.xur ? v.xur.src : 'unavailable') + ')');
+        if (v.missing.length) guess.push('Bungie didn\'t send: ' + v.missing.join(', '));
+        const flagged = v.items.filter(i => i.augNames.some(n => !['Owned', 'OnSale'].includes(n)));
+        if (flagged.length) guess.push('Item flags present but not treated as a glow: ' + [...new Set(flagged.flatMap(i => i.augNames))].join(', '));
+        const heldCur = v.items.flatMap(i => i.costs).filter(c => c.common && c.have >= c.q);
+        if (heldCur.length) guess.push('Affordable items cost only common currencies (' + [...new Set(heldCur.map(c => c.h))].join(', ') + '), which never glow on the page');
+        if (!guess.length) guess.push('No signal in the vendor data explains it: the game may use something the API doesn\'t expose (quest steps, bounties, a sub screen with no verified link). Check the unmapped sub screens.');
+      } else {
+        guess.push('The page glows because: ' + v.reasons.map(r => r.t + ' [' + r.src + ']').join('; '));
+        guess.push('If the game shows nothing, one of these signals doesn\'t light the map in game. Note which one.');
+      }
+      rows.push({ vendor: v.name, hash: v.vh, inGame: game ? 'glowing' : 'not glowing', site: site ? 'glowing' : 'not glowing', match: false, confidence: v.conf, possibleReasons: guess });
+    }
+    return rows;
+  }
+
+  const api = { AUG, SALE, REWARD, VENDORS, KEYWORDS, COMMON, decodeAugments, decodeSale, saleText, decodeReward, identify, balances, commonSet, analyzeVendor, xurStatus, buildTower, diagnostics, calibrate };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TowerIntel = api;
+})(typeof window !== 'undefined' ? window : globalThis);

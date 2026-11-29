@@ -29,7 +29,7 @@ async def main():
     await pg.route('**/*', route)
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
     await pg.goto('file:///home/claude/godroll-checker/index.html')
-    await pg.fill('#apiKey','k'); await pg.click('#btnSave')
+    await pg.evaluate("localStorage.setItem('apiKey','k'); location.hash='#weapons'")
     await pg.fill('#bungieName','Dup#1234'); await pg.click('#btnScan')
     await pg.wait_for_selector('.card', timeout=60000)
     await pg.select_option('#sort','dupes')

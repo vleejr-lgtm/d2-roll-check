@@ -58,11 +58,11 @@ async def main():
     url='file:///home/claude/godroll-checker/index.html'
     await pg.goto(url)
     await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false}))")
-    await pg.fill('#apiKey','k'); await pg.fill('#clientId','12345'); await pg.click('#btnSave')
+    await pg.evaluate("localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','12345'); location.hash='#weapons'")
     await pg.fill('#bungieName','Dup#1234'); await pg.click('#btnScan')
     await pg.wait_for_selector('.card', timeout=60000)
     print('needauth hidden before sign-in:', await pg.locator('.card [data-act=lock]').first.is_visible())
-    await pg.evaluate("sessionStorage.setItem('oauthState','xyz')")
+    await pg.evaluate("sessionStorage.setItem('oauthState','xyz'); sessionStorage.setItem('returnTo','index.html#weapons')")
     await pg.goto(url+'?code=CODE1&state=xyz')
     await pg.wait_for_selector('.card', timeout=60000); await pg.wait_for_timeout(500)
     calls.clear()
