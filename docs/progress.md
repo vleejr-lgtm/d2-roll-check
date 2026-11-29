@@ -1,0 +1,51 @@
+# Development progress (resume point)
+
+Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
+Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
+
+## Done and merged
+- Roll engine v2 (PR #47), roll intelligence pipeline (PR #48), actions/cache v5 (PR #49)
+- Discord webhook test workflow (`.github/workflows/discord-webhook-test.yml`): both webhooks verified by the user
+
+## PR 1: `feature/tower-intelligence-v2` (in progress, existing PR, do not merge before live calibration)
+
+### Tower 2.0
+- [x] Notification engine `towerintel.js` + `tests/tower_tests.js` (40 checks)
+- [x] Character context, compare all, stale guard, backoff, activity panel, detail panel
+- [x] Map rebuilt from the user's in-game screenshot (`/mnt/user-data/uploads/4d1f8d63-image.png`, 1200 x 675):
+      `assets/tower-map.webp` (cleaned: UI and baked icons removed by exemplar fill / floor fill + line bridging),
+      `assets/tower-lines.svg` (traced line layer). Scripts: `tools/towermap/clean.py`, `tools/towermap/lines.py`.
+      Do not redo the image processing unless the reference changes.
+- [x] Vendor positions measured from that screenshot (`VENDORS[].pos`, `at` = icon / glow / guess / edge). towerPos v3.
+- [x] Pan, zoom (buttons, ctrl + wheel), reset, full screen, icon fallback (initials), unlisted vendors dimmed
+- [x] The 5 regression failures fixed: icon fallback route order, stale only after the simulated outage, pan check,
+      full screen fit, card overflow (theme.css buttons are nowrap: `.twrowv{white-space:normal}`)
+- [x] Mobile feedback loop (grid column grew with the zoomed map + ResizeObserver) fixed: `.twlayout > *{min-width:0}`
+- [x] Visual baselines `tests/fixtures/visual/tower_desktop.png`, `tower_mobile.png`
+- [x] Tower dev tools moved to the admin view `tower.html#admin` (Tower Configuration, Vendor Diagnostics), reached from Settings → Administration
+
+### Navigation and pages (resume brief sections 4 to 12)
+- [x] Settings separate from Home; Settings groups: General, Roll Intelligence, Administration
+- [x] Home = Guardian Command Center (signed in) / landing page (signed out)
+- [x] My Weapons and Weapon Lookup as separate views, no top tabs, sidebar entries, old links still work
+- [x] My Weapons loads from the signed-in account (cross save, primary, saved pick, account picker), no handle field, account isolation
+- [x] Weapon Lookup public (no sign-in), landing page (recent, new, updated, browse by type / frame / activity), `#lookup=<hash>`, theoretical builder
+- [x] tests/e2e_nav.py, docs, CLAUDE.md
+- [ ] Package `tower-intelligence-v2-final.zip` + PowerShell commands; stop for live calibration and approval
+
+### Deferred from PR 1 (documented, not built)
+- Lookup filters for rarity, element, slot, ammo, source, craftable, adept, Trials / Comp / Control / GM / Raid DPS: the lite manifest and the snapshot don't carry them yet. PR 2 (activity scoring) is the natural place.
+- Home: featured activities and vendor rewards beyond the Tower summary need Today / Vendors data saved the same way (`towerSummary` pattern).
+- Operations Dashboard in Settings → Administration: PR 4.
+
+## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
+Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.
+
+## PR 3: Apply God Perks for This Weapon (after PR 2)
+
+## PR 4: Autonomous Operations (after PR 3)
+Discord channels: `#d2-roll-check` (public, webhook "D2 Roll Intelligence", secret `DISCORD_UPDATES_WEBHOOK_URL`) and `#d2-system-health` (private, "D2 Operations", `DISCORD_HEALTH_WEBHOOK_URL`). The test workflow footer already says `#d2-roll-check`.
+
+## Known test flakes
+- `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.
+- Headless Chromium can refuse one element screenshot; `visual()` in e2e_tower.py retries once.

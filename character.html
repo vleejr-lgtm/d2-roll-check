@@ -244,7 +244,7 @@ function updateAuthUi(){
 $('authBannerBtn').onclick = () => { if (auth.valid()) auth.set(Object.assign(auth.get(), { exp: 0 })); $('btnAuth').click(); };
 setInterval(() => { const was = document.body.classList.contains('authed'); updateAuthUi(); if (was !== auth.valid() && state.shaders.length){ if (!auth.valid()) state.owned = null; render(); } }, 20e3);
 $('btnAuth').onclick = () => {
-  if (auth.valid()){ auth.set(null); ls.set('authAuto', ''); updateAuthUi(); setStatus('Signed out.'); return; }
+  if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
   if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings on the Weapons page first.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }

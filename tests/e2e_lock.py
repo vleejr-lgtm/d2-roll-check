@@ -32,7 +32,7 @@ async def main():
     await pg.route('**/*', route)
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
     await pg.goto('file:///home/claude/godroll-checker/index.html')
-    await pg.fill('#apiKey','k'); await pg.click('#btnSave')
+    await pg.evaluate("localStorage.setItem('apiKey','k'); location.hash='#weapons'")
     await pg.fill('#bungieName','Test#1234'); await pg.click('#btnScan')
     try:
       await pg.wait_for_selector('.card', timeout=20000)
@@ -47,7 +47,7 @@ async def main():
     await pg.click('#btnSearch'); print('CLIP', await pg.evaluate('navigator.clipboard.readText()'))
     await pg.click('.card [data-copy]'); print('CLIP1', await pg.evaluate('navigator.clipboard.readText()'))
     await pg.screenshot(path='scan.png', full_page=True)
-    await pg.click('.tab[data-view=lookup]'); await pg.fill('#lookupText','action'); await pg.wait_for_selector('.lookup-item'); await pg.click('.lookup-item')
+    await pg.evaluate("location.hash='#lookup'"); await pg.fill('#lookupText','action'); await pg.wait_for_selector('.lookup-item'); await pg.click('.lookup-item')
     print('lookup rolls:', len(await pg.query_selector_all('.roll')))
     print('errors', errs); await b.close()
 asyncio.run(main())

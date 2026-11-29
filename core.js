@@ -114,13 +114,87 @@ async function pullTo(i, target){
   }
   await transfer(i, false, target); i.charId = target; i.loc = (state.chars.find(c => c.id === target) || {}).name || 'Character';
 }
+/* ===== Signed-in account resolution (shared by every page) =====
+   GetMembershipsForCurrentUser returns the Bungie.net account (bungieNetUser) and its Destiny memberships.
+   Pick order: the cross-save account (membershipType === crossSaveOverride), the primary membership, the only one,
+   the one the user chose before (localStorage acctPick), otherwise ask with a picker. Ids stay strings. */
+const PLATFORM = { 1: 'Xbox', 2: 'PlayStation', 3: 'Steam', 4: 'Blizzard', 5: 'Stadia', 6: 'Epic Games', 10: 'Demon', 254: 'Bungie.net' };
+function pickDestinyAccount(me){
+  const ms = (me && me.destinyMemberships) || [];
+  if (!ms.length) return { none: true };
+  const cs = ms.find(x => x.crossSaveOverride && x.membershipType === x.crossSaveOverride);
+  if (cs) return { acct: cs, why: 'cross-save' };
+  const pid = me.primaryMembershipId != null ? String(me.primaryMembershipId) : '';
+  const pr = pid && ms.find(x => String(x.membershipId) === pid);
+  if (pr) return { acct: pr, why: 'primary' };
+  if (ms.length === 1) return { acct: ms[0], why: 'only' };
+  const saved = ls.get('acctPick') || '';
+  const sv = saved && ms.find(x => String(x.membershipId) === saved);
+  if (sv) return { acct: sv, why: 'chosen' };
+  return { ask: ms };
+}
+function accountLabel(m){
+  const n = m.bungieGlobalDisplayName ? m.bungieGlobalDisplayName + (m.bungieGlobalDisplayNameCode != null ? '#' + String(m.bungieGlobalDisplayNameCode).padStart(4, '0') : '') : (m.displayName || 'Destiny account');
+  return n + ' · ' + (PLATFORM[m.membershipType] || ('Platform ' + m.membershipType));
+}
+// a small modal list; resolves with the chosen membership, or rejects when closed
+function chooseAccount(ms){
+  return new Promise((res, rej) => {
+    const old = document.getElementById('acctPicker'); if (old) old.remove();
+    const d = document.createElement('div'); d.id = 'acctPicker'; d.className = 'acctpick';
+    d.innerHTML = '<div class="acctpick-box" role="dialog" aria-modal="true" aria-labelledby="acctPickT"><h3 id="acctPickT">Which Destiny account?</h3>' +
+      '<p class="dim-lbl">Your Bungie account has more than one Destiny account and none is set for cross save. Pick the one to load. You can change it later in Settings.</p>' +
+      ms.map((m, i) => '<button type="button" class="ghost acctpick-opt" data-acct="' + i + '">' + accountLabel(m).replace(/[&<>"]/g, c => "&#" + c.charCodeAt(0) + ";") + '</button>').join('') +
+      '<button type="button" class="ghost acctpick-x" data-acct="x">Cancel</button></div>';
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-acct]'); if (!b && e.target !== d) return;
+      d.remove();
+      if (!b || b.dataset.acct === 'x') return rej(new Error('Pick a Destiny account to continue.'));
+      const m = ms[+b.dataset.acct]; ls.set('acctPick', String(m.membershipId)); res(m);
+    });
+    document.body.appendChild(d);
+    const f = d.querySelector('.acctpick-opt'); if (f) f.focus();
+  });
+}
+/* Data that belongs to one Bungie account. When a different account signs in, these are cleared so nobody sees
+   the last person's verdicts, drops or characters. Tags, notes and wishlist settings stay: they are keyed by item
+   instance id or are plain preferences. */
+const ACCOUNT_KEYS = ['verdicts:weapons', 'verdicts:armor', 'weaponSummary', 'armorSummary', 'known:all', 'known:miss', 'stream', 'streamSeen',
+  'towerSummary', 'homeChars', 'acctPick', 'pullChar2', 'vendChar', 'todayChar', 'towerChar', 'charView', 'charAllShow'];
+function clearAccountData(all){
+  for (const k of ACCOUNT_KEYS){ if (!all && k === 'acctPick') continue; try { localStorage.removeItem(k); } catch {} }
+  try { for (const k of Object.keys(sessionStorage)) if ((all && k === 'acctMe') || /^(pmWarn_|relabelAt:)/.test(k)) sessionStorage.removeItem(k); } catch {}
+}
+function claimAccount(owner){
+  if (!owner) return false;
+  owner = String(owner);
+  const was = ls.get('acctOwner') || '';
+  if (was === owner) return false;
+  if (was) clearAccountData(true);
+  ls.set('acctOwner', owner);
+  return !!was;
+}
+// sign out: forget the token and everything tied to this sign-in session (cached memberships, the picked account in memory)
+function signOut(){
+  auth.set(null); ls.set('authAuto', '');
+  try { sessionStorage.removeItem('acctMe'); } catch {}
+  if (typeof state === 'object' && state){ state.acct = null; state.me = null; }
+}
+async function myAccount(){
+  const me = await (window.myMemberships ? myMemberships(bungie) : bungie('/User/GetMembershipsForCurrentUser/'));
+  const u = me.bungieNetUser || {};
+  const a0 = auth.get() || {};
+  if (claimAccount(u.membershipId || a0.bnetId) && typeof toast === 'function') toast('Signed in as a different Bungie account. Cleared the last account\'s cached results.');
+  const p = pickDestinyAccount(me);
+  if (p.none) throw new Error('No Destiny account found on your signed-in Bungie account.');
+  const m = p.acct || await chooseAccount(p.ask);
+  const name = u.cachedBungieGlobalDisplayName ? u.cachedBungieGlobalDisplayName + (u.cachedBungieGlobalDisplayNameCode != null ? '#' + String(u.cachedBungieGlobalDisplayNameCode).padStart(4, '0') : '') : (u.uniqueName || m.bungieGlobalDisplayName || m.displayName || '');
+  if (typeof state === 'object' && state) state.me = { name, bnetId: u.membershipId ? String(u.membershipId) : '', platform: PLATFORM[m.membershipType] || '', why: p.why || 'chosen', count: (me.destinyMemberships || []).length };
+  return { membershipType: m.membershipType, membershipId: String(m.membershipId) };
+}
 async function getAccount(){
   if (state.acct) return state.acct;
-  const me = await (window.myMemberships ? myMemberships(bungie) : bungie('/User/GetMembershipsForCurrentUser/'));
-  const ms = me.destinyMemberships || [];
-  const a = ms.find(x => x.membershipId === me.primaryMembershipId) || ms.find(x => x.crossSaveOverride && x.membershipType === x.crossSaveOverride) || ms[0];
-  if (!a) throw new Error('No Destiny account found on your signed-in Bungie account.');
-  state.acct = { membershipType: a.membershipType, membershipId: a.membershipId };
+  state.acct = await myAccount();
   return state.acct;
 }
 /* Optional sign-in worker (worker/token-worker.js). When config.js has tokenProxy, sign-in codes are exchanged
@@ -230,4 +304,31 @@ function inventoryHtml(sections, charName, extra){
 /* Installable app: register the service worker (https only, never inside the hidden labeler frames). */
 if ('serviceWorker' in navigator && location.protocol === 'https:' && window === window.top){
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js?v=__BUILD__').catch(e => console.warn('service worker', e)); });
+}
+
+/* ---- roll intelligence (published by .github/workflows/roll-intelligence-sync.yml, see docs/roll-intelligence-pipeline.md) ----
+   Shared by the Weapons page (Settings dashboard, Why panel) and the Tower (community picks on vendor weapons). */
+const INTEL_REPO = 'vleejr-lgtm/d2-roll-check';
+async function intelGet(name, ownFirst){
+  const raw = 'https://raw.githubusercontent.com/' + INTEL_REPO + '/intel-data/intel/';
+  const own = /^https?:$/.test(location.protocol) ? new URL('intel/', location.href).href : '';
+  const cfg = (window.D2RC_CONFIG || {}).intelBase || '';
+  for (const b of [cfg, ...(ownFirst ? [own, raw] : [raw, own])].filter(Boolean)){
+    try { const r = await fetch(b + name, { cache: 'no-cache' }); if (r.ok) return await r.json(); } catch {}
+  }
+  return null;
+}
+function applyIntel(doc){ if (!doc || !window.RollEngine || !RollEngine.setIntel) return; RollEngine.setIntel(doc); if (doc.trust) RollEngine.setTrust(doc.trust); }
+async function loadIntel(force){
+  let c = null; try { c = await cacheGet('intel'); } catch {}
+  if (!force && c && Date.now() - c.at < 30 * 60e3){ applyIntel(c.doc); return c; }
+  const latest = await intelGet('latest.json');
+  const good = latest && /^v\/\d{8}-\d{4}-[0-9a-f]{6}\/intel\.json$/.test(latest.file || '');
+  if (!good){ if (c) applyIntel(c.doc); return c; }
+  const doc = c && c.doc && c.doc.version === latest.version ? c.doc : await intelGet(latest.file, true);
+  if (!doc || doc.schema !== 1 || !doc.w || doc.version !== latest.version){ if (c) applyIntel(c.doc); return c; }
+  c = { at: Date.now(), latest, doc };
+  try { await cacheSet('intel', c); } catch {}
+  applyIntel(doc);
+  return c;
 }

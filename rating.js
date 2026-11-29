@@ -171,7 +171,7 @@
     try { tok = ((JSON.parse(localStorage.getItem('auth') || 'null') || {}).token || '').slice(-16); } catch {}
     try { const c = JSON.parse(sessionStorage.getItem('acctMe') || 'null'); if (c && tok && c.tok === tok && c.me) return c.me; } catch {}
     const me = await bungieFn('/User/GetMembershipsForCurrentUser/');
-    try { if (tok) sessionStorage.setItem('acctMe', JSON.stringify({ tok, me: { destinyMemberships: me.destinyMemberships || [], primaryMembershipId: me.primaryMembershipId } })); } catch {}
+    try { if (tok) sessionStorage.setItem('acctMe', JSON.stringify({ tok, me: { destinyMemberships: me.destinyMemberships || [], primaryMembershipId: me.primaryMembershipId, bungieNetUser: me.bungieNetUser ? { membershipId: me.bungieNetUser.membershipId, uniqueName: me.bungieNetUser.uniqueName, cachedBungieGlobalDisplayName: me.bungieNetUser.cachedBungieGlobalDisplayName, cachedBungieGlobalDisplayNameCode: me.bungieNetUser.cachedBungieGlobalDisplayNameCode } : null } })); } catch {}
     return me;
   };
 })();
