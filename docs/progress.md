@@ -53,6 +53,30 @@ PR #51 and #52 merged; #52 deployed. Deployed assets verified equal to the repo,
 - [ ] Outstanding live calibration issue: the owner's in-game Director shows Zavala green and Rahool neutral, the site showed the opposite. No API evidence explains it yet (no documented field says a pin glows; Rahool amber comes from the app's own blocked note). Keep open until a same character, same moment calibration report settles it
 - Not fixed here (scope): character.html, shaders.html and vault.html also open `:root{` without closing it (no keyframes there today). Moved to Task 02A as required cleanup
 
+## Task 02A: account resolution (PR 2, branch `feature/roll-intelligence-v2`, from main 94294df) — checkpoint 1, in progress
+PR #51, #52, #53 verified in origin/main. Baseline before changes: 52/52 page tests pass (Windows run through a local URL shim).
+
+### Root causes (reproduced with fixtures, not live)
+- Armor Triage editable name field: armor.html was never part of the PR #51 account work. Its `#bungieName` input (prefilled from localStorage `bungieName`) and "Scan my armor" were always shown, signed in or not; only index.html got `renderWeaponsGate` and the chip. Not a stale asset: every page loads `core.js?v=__BUILD__` etc., stamped by pages.yml, and the manifest cache shape is the same on every page.
+- Empty view: armor.html only auto-loads when `auth.valid()` (token valid for 60 s more). With an expired or nearly expired token (renewal skipped by the 3 minute guard, a hidden tab or http) the page drew nothing and said nothing. Scan errors and the ambiguous account picker only showed in the notice stack; info notices fade after 6 s, so a slow first manifest download looked empty too.
+- Silent fallback: with an expired token, Refresh and the 60 s auto-refresh ran the old name lookup with the saved `bungieName`, which could be another player's name.
+- Signed out / switched: no page except My Weapons cleared drawn personal data on sign out; stream.js kept the previous account's rolls and postmaster; no page dropped a profile answer that arrived after a sign out.
+- Which of these caused the owner's live screenshot is not proven: no live session was run.
+
+### Done in checkpoint 1
+- [x] core.js: `myAccount()` shares one lookup while it runs; account tickets (`acctTicket` / `ticketLive` / `staleAccount`) drop late answers; `accountReset()` on sign out, account switch (switchOwner) and sign out or switch in another tab (`storage` on `auth`); pages may provide `clearPersonal(why)`, else items and characters are emptied and `render()` runs; shared `accountChipHtml()`
+- [x] stream.js: drops cached rolls, item characters and postmaster data on `d2rc:account`
+- [x] armor.html: signed in = read only account chip, `#bungieName` hidden, "Rescan armor", loads on entry, refresh, return from the browser cache (`pageshow`); states in `#aGate`: sign in, expired, loading, account selection, sign in rejected, privacy, error with Retry, stale (old results kept, Retry), empty only after a full answer. Signed out = sign in prompt plus a separate read only lookup that runs only from a typed name and a click. Late answers dropped
+- [x] index.html My Weapons: chip from `accountChipHtml`, late answers dropped
+- [x] Tests: 16 affected page tests pass (armor, armor2, armor_sets, auto, banner, character, nav, notes, pm_stream, pm_warn, refresh, stream, tags, tower_states, vault, vault_modes). Fixture probe: cross save, expired, ambiguous (picker), membership error (auth state), saved name ignored when signed in
+
+### Still to do in 02A
+- [ ] Ticket checks after the profile read in vault, character, vendors, today, shaders, tower scans (they already get the shared reset and the one-at-a-time lookup)
+- [ ] `tests/e2e_account.py`: resolver unit checks, per route direct navigation, cold cache, refresh, cross save, ambiguous, saved pick, expired, API errors, switching, sign out mid request, late answers, two fixture accounts (armor results, tags, notes, favorites), Rescan, signed out Weapon Lookup; desktop and mobile screenshots of My Weapons and Armor Triage
+- [ ] Route by route audit matrix (Home, Today, Activity, My Weapons, Lookup, Armor, Vault, Characters, Postmaster, Vendors, Tower, Shaders, DIM export, Settings). Audit so far: only armor.html and index.html have a name field; the others load from the signed-in account and have their own sign-in gate
+- [ ] Activity stream history stays visible after sign out (kept per owner in `stream`); decide whether to hide it while signed out
+- [ ] CSS cleanup below, full regression run, CLAUDE.md update
+
 ## Task 02A: required application-wide CSS cleanup (do first in 02A, not started)
 - [ ] Close the malformed `:root{` blocks in `character.html`, `shaders.html` and `vault.html` the way tower.html was fixed in #53: close the variables rule, prefix each page rule with `:root ` so it keeps outranking theme.css, then run a computed style diff per page (every element, desktop / mobile / open panels) and expect 0 changes. Today those pages have no `@keyframes`, so nothing is visibly broken, but any animation added there would be silently dropped
 

@@ -510,6 +510,12 @@
     const go = () => ensureStatNames([...keys]);
     (window.requestIdleCallback || setTimeout)(go, 300);
   };
+  // sign out or another account: nothing read for the previous account may show in a popup or the postmaster panel
+  window.addEventListener('d2rc:account', () => {
+    profIC = null; rollCache.clear(); for (const k in profChar) delete profChar[k];
+    pm = null; try { pmButton(); if (!$('pmPanel').classList.contains('hidden')) pmRender(); } catch {}
+    rpop.classList.add('hidden');
+  });
   const LITE_CAT = t => /shader/i.test(t) ? 'shader' : /ornament/i.test(t) ? 'ornament' : /tracker/i.test(t) ? 'tracker' : /memento/i.test(t) ? 'memento' : /transmat/i.test(t) ? 'transmat'
     : /intrinsic/i.test(t) ? 'intrinsics' : /masterwork/i.test(t) ? 'masterwork' : /origin/i.test(t) ? 'origin' : /catalyst/i.test(t) ? 'catalyst' : '';
   const RAR_NAME = { 6: 'Exotic', 5: 'Legendary', 4: 'Rare', 3: 'Uncommon', 2: 'Common' };

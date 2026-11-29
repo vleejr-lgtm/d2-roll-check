@@ -930,10 +930,10 @@ async function scan(opts = {}){
     // manifest, wishlists and the Bungie account lookups run side by side; items wait for all of them
     const defsP = loadDefs(), wlP = loadWishlist();
     defsP.catch(() => {}); wlP.catch(() => {});
-    let acct = null;
+    let acct = null, t = null;
     if (auth.valid()){
       setStatus('Loading your signed-in account...');
-      acct = await myAccount();
+      acct = await myAccount(); t = acctTicket();
       if (!acct) throw new Error('No Destiny account found on your signed-in Bungie account.');
     } else {
     setStatus('Finding ' + full + '...');
@@ -952,6 +952,7 @@ async function scan(opts = {}){
     const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,300,304,305,310');
     state.bungieTime = p.responseMintedTimestamp ? new Date(p.responseMintedTimestamp).getTime() : 0;
     await defsP; await wlP;
+    if (t && !ticketLive(t)) throw staleAccount();   // signed out or another account while this was loading: drop it
     buildItems(p);
     if (state.wlSlim && state.items.some(i => !state.wlCovered.has(i.hash))){ setStatus('New weapon found, reading the full god roll lists...'); await loadWishlist({ full: true }); }
     rerate();
@@ -966,6 +967,7 @@ async function scan(opts = {}){
     if (gone.length){ const m = gone.length + (gone.length === 1 ? ' weapon' : ' weapons') + ' gone since last check (dismantled or deleted).'; toast(m); setStatus(m); }
     else if (silent) setStatus(prevStatus);
   } catch (e){
+    if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
     state.scanErr = e.message;
     setStatus(e.message, true);
   } finally {
@@ -2171,7 +2173,7 @@ function renderWeaponsGate(){
   $('bungieName').placeholder = 'Someone\'s Bungie name, e.g. Guardian#1234 (read only)';
   if (signed){
     const m = state.me, hc = homeRead('homeChars');
-    $('acctChip').innerHTML = '<span class="dot ok"></span>' + (m && m.name ? esc(m.name) + (m.platform ? ' <span class="dim-lbl">' + esc(m.platform) + '</span>' : '') : hc && hc.name ? esc(hc.name) : 'Your signed-in account');
+    $('acctChip').innerHTML = accountChipHtml(!(m && m.name) && hc && hc.name ? hc.name : '');
   }
 }
 $('wGateSignin').onclick = () => $('btnAuth').click();

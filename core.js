@@ -181,27 +181,91 @@ async function switchOwner(owner){
   ls.set('acctOwner', owner);
   return !!was;
 }
+/* Account generation: goes up on sign out and whenever the signed-in account (or Destiny membership) changes.
+   A page takes a ticket when it starts reading (acctTicket) and checks it before it renders (ticketLive), so an
+   answer that arrives after a sign out or a switch is dropped instead of drawn on the new account's screen. */
+let acctGen = 0;
+const STALE_ACCOUNT = 'The signed-in account changed while loading. Loading the current account...';
+function acctTicket(){ const a = auth.get() || {}; return { gen: acctGen, bnet: a.bnetId || '' }; }
+function ticketLive(t){
+  if (!t || t.gen !== acctGen || !auth.valid()) return false;
+  const b = (auth.get() || {}).bnetId || '';
+  return !(t.bnet && b && t.bnet !== b);
+}
+function staleAccount(){ const e = new Error(STALE_ACCOUNT); e.stale = true; return e; }
+/* Remove everything personal the page has drawn (sign out, or another account signed in). A page can provide
+   clearPersonal(why) for its own data; otherwise its items and characters are emptied and render() runs again.
+   stream.js drops its cached item rolls and postmaster contents on the 'd2rc:account' event. Nothing is deleted
+   from storage here: switchOwner() puts the previous account's saved results away. */
+function accountReset(why){
+  acctGen++; acctFlight = null;
+  if (typeof state === 'object' && state){
+    state.acct = null; state.me = null;
+    if (typeof clearPersonal === 'function'){ try { clearPersonal(why); } catch (e){ console.warn('clearPersonal', e); } }
+    else {
+      if (Array.isArray(state.items)) state.items = [];
+      if (Array.isArray(state.chars)) state.chars = [];
+      state.lastScan = 0;
+      if (typeof render === 'function'){ try { render(); } catch (e){ console.warn('render after account reset', e); } }
+    }
+  }
+  try { window.dispatchEvent(new CustomEvent('d2rc:account', { detail: { why } })); } catch {}
+}
 // sign out: forget the token and everything tied to this sign-in session (cached memberships, the picked account in memory)
 function signOut(){
   auth.set(null); ls.set('authAuto', '');
   try { sessionStorage.removeItem('acctMe'); } catch {}
-  if (typeof state === 'object' && state){ state.acct = null; state.me = null; }
+  accountReset('signout');
 }
-async function myAccount(){
+// another tab signed out or signed in as someone else: do the same here (a renewal of the same account changes nothing)
+window.addEventListener('storage', e => {
+  if (e.key !== 'auth' || typeof auth !== 'object') return;
+  let was = null, now = null; try { was = JSON.parse(e.oldValue || 'null'); } catch {} try { now = JSON.parse(e.newValue || 'null'); } catch {}
+  const wasTok = was && was.token, nowTok = now && now.token;
+  if (wasTok && !nowTok){ accountReset('signout'); if (typeof updateAuthUi === 'function') updateAuthUi(); return; }
+  if (nowTok && (!wasTok || (was.bnetId && now.bnetId && was.bnetId !== now.bnetId))){
+    accountReset('switch'); if (typeof updateAuthUi === 'function') updateAuthUi();
+    if (typeof scan === 'function' && auth.valid()) setTimeout(() => scan(), 0);
+  }
+});
+/* Read only identity chip (Bungie name and platform of the signed-in account), the same on every page that shows it. */
+function accountChipHtml(fallbackName){
+  const m = (typeof state === 'object' && state && state.me) || null;
+  const esc2 = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+  return '<span class="dot ok"></span>' + (m && m.name ? esc2(m.name) + (m.platform ? ' <span class="dim-lbl">' + esc2(m.platform) + '</span>' : '') : fallbackName ? esc2(fallbackName) : 'Your signed-in account');
+}
+// one account lookup at a time: pages that ask while one is running share its answer
+let acctFlight = null;
+function myAccount(){
+  if (acctFlight) return acctFlight;
+  const t = acctTicket();
+  const p = acctFlight = resolveAccount(t).finally(() => { if (acctFlight === p) acctFlight = null; });
+  return p;
+}
+async function resolveAccount(t){
   const me = await (window.myMemberships ? myMemberships(bungie) : bungie('/User/GetMembershipsForCurrentUser/'));
+  if (!ticketLive(t)) throw staleAccount();
   const u = me.bungieNetUser || {};
   const a0 = auth.get() || {};
   const p = pickDestinyAccount(me);
   if (p.none) throw new Error('No Destiny account found on your signed-in Bungie account.');
   const m = p.acct || await chooseAccount(p.ask);
+  if (!ticketLive(t)) throw staleAccount();
   const bnet = String(u.membershipId || a0.bnetId || '');
-  if (await switchOwner(bnet + ':' + m.membershipId) && typeof toast === 'function') toast('Different account than last time: its own saved results are loaded, the previous account\'s are put away.');
+  if (await switchOwner(bnet + ':' + m.membershipId)){
+    // a different account than the one this page last showed: nothing drawn for the previous one may stay
+    acctGen++; t.gen = acctGen;
+    if (typeof toast === 'function') toast('Different account than last time: its own saved results are loaded, the previous account\'s are put away.');
+  }
   const name = u.cachedBungieGlobalDisplayName ? u.cachedBungieGlobalDisplayName + (u.cachedBungieGlobalDisplayNameCode != null ? '#' + String(u.cachedBungieGlobalDisplayNameCode).padStart(4, '0') : '') : (u.uniqueName || m.bungieGlobalDisplayName || m.displayName || '');
+  if (!ticketLive(t)) throw staleAccount();
   if (typeof state === 'object' && state) state.me = { name, bnetId: bnet, platform: PLATFORM[m.membershipType] || '', why: p.why || 'chosen', count: (me.destinyMemberships || []).length };
   return { membershipType: m.membershipType, membershipId: String(m.membershipId) };
 }
 async function getAccount(){
   if (state.acct) return state.acct;
+  // myAccount() drops an answer for an account that signed out or changed while it was being looked up;
+  // pages take their own ticket after this returns and check it once the profile arrives
   state.acct = await myAccount();
   return state.acct;
 }
