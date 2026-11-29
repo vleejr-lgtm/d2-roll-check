@@ -1021,3 +1021,5 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .wbulk > summary{display:inline-flex; align-items:center; height:32px; padding:0 12px; border:1px solid var(--line2); border-radius:var(--radius-sm); background:transparent; color:var(--text); font-weight:600; white-space:nowrap}
 .wbulk[open] > summary{border-color:var(--line3); background:var(--panel2)}
 .wbulk-opt{display:flex; align-items:center; gap:6px; padding-top:6px; border-top:1px solid var(--line); white-space:normal}
+.wbulk:not([open]) > .wbulk-menu{display:none}
+.wbulk-menu{max-width:calc(100vw - 32px); box-sizing:border-box}

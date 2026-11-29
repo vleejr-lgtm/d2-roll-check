@@ -127,7 +127,10 @@ async def main():
         # ---- 3. switching account in another tab: A disappears, B appears, A's data is put away ----
         other = await ctx.new_page(); await other.goto(A); await other.wait_for_timeout(300)
         await other.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TB', exp:Date.now()+3600e3, bnetId:'9002'}))")
-        await pg.wait_for_timeout(2000)
+        # wait for the switch itself, not a fixed time (CI machines are slower)
+        try: await pg.wait_for_function("(() => { const ids = [...document.querySelectorAll('.card[data-open]')].map(x => x.dataset.open); return ids.length && ids.every(x => x[0] === 'B') && !document.documentElement.classList.contains('is-loading'); })()", timeout=15000)
+        except Exception: pass
+        await pg.wait_for_timeout(500)
         got = sorted(await ids(pg)); txt = await pg.text_content('#grid')
         check(got == ['B1', 'B2'], 'other tab signs in as B: this page shows only B %s' % got)
         check('alpha note' not in txt and 'Alpha' not in await pg.inner_text('#acctChip'), 'no account A note or name on B\'s screen')
