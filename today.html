@@ -493,6 +493,8 @@ $('charSel').onchange = () => ls.set('pullChar2', $('charSel').value);
 
 /* ===================== load ===================== */
 $('btnScan').onclick = () => scan({ force: true });
+// sign out or another account: nothing of the previous account stays on screen (core.js accountReset)
+function clearPersonal(){ state.char = {}; state.items = []; state.chars = []; state.tchar = null; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
   state.scanning = true; $('btnScan').disabled = true;
@@ -503,14 +505,19 @@ async function scan(opts = {}){
     // weekly rotations are public: no sign-in needed
     if (opts.force || !state.pub || Date.now() >= state.pubDue){
       if (!opts.silent) setStatus('Reading this week\'s rotations...');
-      state.pub = await bungie('/Destiny2/Milestones/');
-      state.pubAt = Date.now(); state.pubDue = nextReset();
-      await loadObjectives(Object.values(state.pub).flatMap(m => (m.activities || []).flatMap(a => a.challengeObjectiveHashes || [])));
+      // public rotations failing must not stop your own characters from loading: keep the last ones and say so
+      try {
+        state.pub = await bungie('/Destiny2/Milestones/');
+        state.pubAt = Date.now(); state.pubDue = nextReset(); state.pubErr = '';
+        await loadObjectives(Object.values(state.pub).flatMap(m => (m.activities || []).flatMap(a => a.challengeObjectiveHashes || [])));
+      } catch (e){ state.pubErr = e.message || 'unavailable'; }
     }
     if (auth.valid()){
       const acct = await getAccount();
+      const t = acctTicket();
       if (!opts.silent) setStatus('Reading what your characters can play...');
       const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,300');
+      if (!ticketLive(t)) throw staleAccount();
       const chars = (p.characters && p.characters.data) || {};
       state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
         .map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light, cls: c.classType }));
@@ -525,8 +532,9 @@ async function scan(opts = {}){
     render();
     const nAct = state.nActs || 0;
     setStatus(opts.silent ? prevStatus : (Object.keys(state.pub || {}).length + ' weekly rotations' + (auth.valid() ? ', ' + nAct + ' activities your ' + ((state.chars.find(c => c.id === state.tchar) || {}).name || 'character') + ' can play.' : '. Sign in with Bungie to see what your characters can play, your challenge progress and rewards.')));
+    if (state.pubErr) setStatus('This week\'s rotations could not be read (' + state.pubErr + '). Your characters loaded; try ↻ again later.', true);
     tickRefresh();
-  } catch (e){ setStatus(e.message, true); }
+  } catch (e){ if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; } setStatus(e.message, true); }
   finally { state.scanning = false; $('btnScan').disabled = false; }
 }
 async function loadObjectives(hashes){
@@ -936,7 +944,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (ls.get('apiKey')) scan(); else setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
+if (ls.get('apiKey')) afterLoad(() => scan()); else setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

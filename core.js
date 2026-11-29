@@ -223,7 +223,8 @@ window.addEventListener('storage', e => {
   let was = null, now = null; try { was = JSON.parse(e.oldValue || 'null'); } catch {} try { now = JSON.parse(e.newValue || 'null'); } catch {}
   const wasTok = was && was.token, nowTok = now && now.token;
   if (wasTok && !nowTok){ accountReset('signout'); if (typeof updateAuthUi === 'function') updateAuthUi(); return; }
-  if (nowTok && (!wasTok || (was.bnetId && now.bnetId && was.bnetId !== now.bnetId))){
+  // a new token is the same account only when both carry the same Bungie id (a renewal); anything else may be someone else
+  if (nowTok && nowTok !== wasTok && !(was && now && was.bnetId && now.bnetId && String(was.bnetId) === String(now.bnetId))){
     accountReset('switch'); if (typeof updateAuthUi === 'function') updateAuthUi();
     if (typeof scan === 'function' && auth.valid()) setTimeout(() => scan(), 0);
   }
@@ -269,6 +270,9 @@ async function getAccount(){
   state.acct = await myAccount();
   return state.acct;
 }
+/* Start a page's first read once the page has finished parsing: stream.js (trackDrops, the Activity stream) loads
+   after each page's own script, and a read answered from warm caches could otherwise finish before it exists. */
+function afterLoad(fn){ if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => fn(), { once: true }); else fn(); }
 /* Optional sign-in worker (worker/token-worker.js). When config.js has tokenProxy, sign-in codes are exchanged
    through it and the page keeps Bungie's refresh token (90 days), so renewal is a quiet background call instead of a
    trip through bungie.net every hour. Without tokenProxy everything works as before. */
@@ -372,6 +376,43 @@ function inventoryHtml(sections, charName, extra){
       '<div class="invrow">' + s.items.slice().sort((a, b) => b.rar - a.rar || b.q - a.q).map(box).join('') + '<span class="inv-it empty"></span>'.repeat(empties) + '</div></div>';
   }).join('') + '</div></div>';
 }
+
+/* ---- Vault space, currencies and slot counts (Vault and Characters pages) ----
+   One counting rule everywhere: a slot is one stack in a bucket (what Bungie's capacity counts), so the Vault holds
+   "used/cap slots"; items shown in a grid are instanced items, and a stack's quantity is never a slot count.
+   state.space = [{h, name, used, cap, holds}], state.vmoney = currencies above 0, state.vslots = the vault bucket. */
+const VAULT_LABEL = { 138197802: 'Vault', 1469714392: 'Consumables', 3313201758: 'Modifications' };
+async function readSpace(p){
+  const used = {}, held = {};
+  for (const it of ((p.profileInventory || {}).data || {}).items || []){ used[it.bucketHash] = (used[it.bucketHash] || 0) + 1; (held[it.bucketHash] = held[it.bucketHash] || []).push(it.itemHash); }
+  // Bungie leaves some profile buckets unnamed: name them after what they hold (most common item type) and list the items on hover
+  const nameFromItems = h => { const types = {}; for (const ih of held[h] || []){ const t = ((state.defs || {})[ih] || {}).t; if (t) types[t] = (types[t] || 0) + 1; }
+    const top = Object.entries(types).sort((a, b) => b[1] - a[1])[0]; return top ? top[0] + (Object.keys(types).length > 1 ? ' and more' : '') : ''; };
+  const itemsIn = h => [...new Set((held[h] || []).map(ih => ((state.defs || {})[ih] || {}).n).filter(Boolean))].slice(0, 12).join(', ');
+  const hashes = Object.keys(used).map(Number);
+  let defs = {};
+  try { defs = await entMany('DestinyInventoryBucketDefinition', hashes); } catch {}
+  state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h) }; })
+    .filter(b => b.cap > 1 || VAULT_LABEL[b.h])
+    .sort((a, b) => (a.h === 138197802 ? -1 : b.h === 138197802 ? 1 : b.used - a.used));
+  const vb = state.space.find(b => b.h === 138197802);
+  state.vslots = { used: used[138197802] || 0, cap: vb ? vb.cap : 0 };
+  state.vmoney = (((p.profileCurrencies || {}).data || {}).items || []).map(c => { const d = state.defs[c.itemHash] || {}; return { h: c.itemHash, n: d.n || 'Currency', i: d.i || '', q: c.quantity || 0 }; })
+    .filter(c => c.q > 0);
+}
+function spaceHtml(){
+  const sp = state.space || [], money = state.vmoney || [];
+  if (!sp.length && !money.length) return '';
+  const meter = b => { const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0, free = b.cap ? b.cap - b.used : null;
+    const lvl = pct >= 95 ? 'full' : pct >= 85 ? 'warn' : '';
+    return '<div class="vcap ' + lvl + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots used, ' + free + ' free' : ' slots used') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && free <= 0 ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
+      (b.cap ? '<div class="vbar"><i style="width:' + pct + '%"></i></div><div class="vfree">' + (free > 0 ? free.toLocaleString() + ' free' : 'Full') + '</div>' : '') + '</div>'; };
+  return '<div class="panel vspace">' + (money.length ? '<div class="vmoney">' + money.map(c => '<span class="vcur" title="' + esc(c.n) + '">' + (c.i ? '<img decoding="async" src="' + img(c.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + c.q.toLocaleString() + '</b><span class="dim-lbl">' + esc(c.n) + '</span></span>').join('') + '</div>' : '') +
+    (sp.length ? '<div class="vcaps">' + sp.map(meter).join('') + '</div>' : '') + '</div>';
+}
+
+// "1,049/1,300 slots" (or "1,049 slots" before the bucket size is known): the same number as the Vault capacity bar
+function vaultSlots(){ const v = state.vslots; return v ? v.used.toLocaleString() + (v.cap ? '/' + v.cap.toLocaleString() : '') + ' slots' : ''; }
 
 /* Installable app: register the service worker (https only, never inside the hidden labeler frames). */
 if ('serviceWorker' in navigator && location.protocol === 'https:' && window === window.top){

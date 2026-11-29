@@ -53,7 +53,7 @@ PR #51 and #52 merged; #52 deployed. Deployed assets verified equal to the repo,
 - [ ] Outstanding live calibration issue: the owner's in-game Director shows Zavala green and Rahool neutral, the site showed the opposite. No API evidence explains it yet (no documented field says a pin glows; Rahool amber comes from the app's own blocked note). Keep open until a same character, same moment calibration report settles it
 - Not fixed here (scope): character.html, shaders.html and vault.html also open `:root{` without closing it (no keyframes there today). Moved to Task 02A as required cleanup
 
-## Task 02A: account resolution (PR 2, branch `feature/roll-intelligence-v2`, from main 94294df) — checkpoint 1, in progress
+## Task 02A: account resolution (PR 2, branch `feature/roll-intelligence-v2`, from main 94294df)
 PR #51, #52, #53 verified in origin/main. Baseline before changes: 52/52 page tests pass (Windows run through a local URL shim).
 
 ### Root causes (reproduced with fixtures, not live)
@@ -70,15 +70,59 @@ PR #51, #52, #53 verified in origin/main. Baseline before changes: 52/52 page te
 - [x] index.html My Weapons: chip from `accountChipHtml`, late answers dropped
 - [x] Tests: 16 affected page tests pass (armor, armor2, armor_sets, auto, banner, character, nav, notes, pm_stream, pm_warn, refresh, stream, tags, tower_states, vault, vault_modes). Fixture probe: cross save, expired, ambiguous (picker), membership error (auth state), saved name ignored when signed in
 
-### Still to do in 02A
-- [ ] Ticket checks after the profile read in vault, character, vendors, today, shaders, tower scans (they already get the shared reset and the one-at-a-time lookup)
-- [ ] `tests/e2e_account.py`: resolver unit checks, per route direct navigation, cold cache, refresh, cross save, ambiguous, saved pick, expired, API errors, switching, sign out mid request, late answers, two fixture accounts (armor results, tags, notes, favorites), Rescan, signed out Weapon Lookup; desktop and mobile screenshots of My Weapons and Armor Triage
-- [ ] Route by route audit matrix (Home, Today, Activity, My Weapons, Lookup, Armor, Vault, Characters, Postmaster, Vendors, Tower, Shaders, DIM export, Settings). Audit so far: only armor.html and index.html have a name field; the others load from the signed-in account and have their own sign-in gate
-- [ ] Activity stream history stays visible after sign out (kept per owner in `stream`); decide whether to hide it while signed out
-- [ ] CSS cleanup below, full regression run, CLAUDE.md update
+### Done in checkpoint 2
+- [x] Every personal page drops a profile answer that arrives after a sign out or account switch (ticket checked after the profile read): vault, character, vendors, today, shaders, tower (tower also keeps its own `seq`). Each page clears what it drew on sign out (`clearPersonal`)
+- [x] A token change in another tab counts as an account switch unless both tokens carry the same Bungie id (a renewal)
+- [x] First read starts after the page finished parsing (`afterLoad`, core.js). Found while testing: with warm caches a page's first read could finish before stream.js existed and fail with "trackDrops is not defined" (Vault page, reproduced in e2e_vault_modes)
+- [x] Today: a failed public Milestones read no longer stops your own characters from loading; the last rotations stay and the error is shown
+- [x] CSS cleanup (below)
+- [x] Characters page inventory (below)
 
-## Task 02A: required application-wide CSS cleanup (do first in 02A, not started)
-- [ ] Close the malformed `:root{` blocks in `character.html`, `shaders.html` and `vault.html` the way tower.html was fixed in #53: close the variables rule, prefix each page rule with `:root ` so it keeps outranking theme.css, then run a computed style diff per page (every element, desktop / mobile / open panels) and expect 0 changes. Today those pages have no `@keyframes`, so nothing is visibly broken, but any animation added there would be silently dropped
+### Route audit matrix (fixture tests, not live)
+| Route | Personal data | Name field signed in | Loads on its own | Late answer / sign out | Validation |
+|---|---|---|---|---|---|
+| Home (`index.html`) | cached summaries only, no API calls | none | cache first (PR 1) | sign out clears via `accountReset` | e2e_nav |
+| Today | character activities | none | yes | ticket + `clearPersonal` | e2e_account sweep, e2e_today, e2e_today2 |
+| Activity stream (stream.js) | drops history per owner | none | with each page | rolls and postmaster dropped on reset; history kept per owner (see open items) | e2e_stream, e2e_pm_stream |
+| My Weapons (`#weapons`) | weapons | hidden, chip shown | yes | ticket, page clears on sign out | e2e_account sweep, e2e_nav |
+| Weapon Lookup (`#lookup`) | none (public) | n/a | public, no sign-in | n/a | e2e_account (signed out), e2e_nav |
+| Armor Triage | armor | **removed from view signed in** (kept in DOM for the separate signed-out lookup), chip shown | **yes (was only with a valid token, silent otherwise)** | ticket + `clearPersonal` | e2e_account |
+| Vault | everything | none | yes | ticket + `clearPersonal` | e2e_account sweep, e2e_vault, e2e_vault_modes |
+| Characters | everything | none | yes | ticket + `clearPersonal` | e2e_account sweep, e2e_char_inv |
+| Postmaster (stream.js panel) | lost items | none | with each page | dropped on reset | e2e_char_inv, e2e_postmaster, e2e_pm_warn |
+| Vendors & Xûr | vendor stock per character | none | yes when signed in | ticket + `clearPersonal` | e2e_account sweep, e2e_vendors |
+| Tower | vendor states | none | yes | ticket + seq + `clearPersonal` | e2e_account sweep, e2e_tower* |
+| Shaders | collection | none | yes | ticket + `clearPersonal` | e2e_account sweep, e2e_shaders |
+| DIM export | weapons page drawer | none | with My Weapons | as My Weapons | e2e_dim |
+| Settings | account row | none | reads `state.me` | Switch account uses `switchOwner` | e2e_nav |
+
+### Tests added
+- `tests/e2e_account.py` (fixtures, 2 Bungie accounts): resolver rules (cross save, primary, only, saved, foreign saved pick, ambiguous, none); Armor signed out (prompt, no requests, lookup only from a typed name); direct navigation with a cold cache, chip with name and platform, no name field, saved name never searched; one account lookup for two callers; reload; Rescan; notes; stale refresh and Retry; another tab signs in as B (A's cards, note and name gone, verdicts B only, A's put away in `acctStash`); B's late answer dropped after switching back to A, A's notes back; sign out during a read; expired sign-in (no read, no name fallback); account lookup error and Retry; rejected sign-in; empty answer; ambiguous memberships picker, remembered pick, cancelled picker; every personal route has no visible name field and reads on its own; Weapon Lookup signed out. Screenshots `acct_armor_desktop/mobile.png`, `acct_weapons_desktop/mobile.png`
+- `tests/e2e_char_inv.py` (below)
+
+### Open items (not done)
+- [ ] Live validation: no authorized live session was run. Fixture results only; the production regression is not confirmed fixed until the deployed site is checked
+- [ ] Activity stream history stays visible after sign out (kept per owner in `stream`, put away on a switch); decide whether to hide it while signed out
+- [ ] The weapons page labeler iframe and Home have no `clearPersonal` of their own (Home reads only caches that `switchOwner` swaps)
+
+## Characters page inventory (Task 02A addition, owner request Nov 28)
+### Root causes (from the code, matched against the owner's production screenshots)
+- All + vault had no Consumables / Modifications: two separate render paths. One character called `inventoryHtml()`; `renderAll()` only drew the currency and capacity strip and never the inventory grids
+- Vault "1048 items" vs capacity "1,049/1,300": different counting rules. The capacity bar counts slots (every stack in the vault bucket, what Bungie's capacity counts); the tab and column header counted `state.vault`, which is instanced items only, from every profile bucket. One non-instanced stack in the vault (a shader or material stack) explains the off by one
+- The two views could also mix reads: characters were swapped in before the capacity and inventory reads finished, so a mode switch in that window drew new characters with the old capacity
+### Done
+- [x] One shared account inventory block (`acctInvHtml`) in both modes: currencies and capacity once, account wide buckets (consumables, materials, mods) once, character buckets (engrams) only for the characters in view; collapsible (localStorage `charInvOpen`) with an inventory filter. All characters / Warlock + vault / Hunter + vault / Titan + vault keep the account wide part and filter the character part
+- [x] One counting rule (core.js `readSpace` / `spaceHtml` / `vaultSlots`, now shared by Vault and Characters instead of two copies): slots = stacks in a bucket. Vault tab and column say "1,049/1,300 slots"; character columns say "N gear items"; the vault column also says how many gear items it shows
+- [x] One snapshot per read: space, inventory and stat names are read first, then characters, vault, inventory and counts are swapped in together
+- [x] After a move, equip or pull that worked: one silent re-read 2.5 s later (`refreshSoon`), so vault counts, capacity and the other characters match Bungie. Lock does not re-read
+- [x] States: failed refresh keeps the last read with a note and Retry (`.cstale`); a profile without vault or character inventories is labelled partial; sign out clears the page
+- [x] Labels (GOD, TRASH, KEEP...) stay on the same item instance across modes
+- Tests: `tests/e2e_char_inv.py`: each character in One character (class, account inventory once, own engrams, own postmaster count), no request when switching characters, modes or scopes, vault slots equal the capacity bar, currency, inventory filter, labels across modes, All / each character + vault (one block, consumables and mods once, engrams in view only, columns, slots), collapse saved, one re-read after a move, stale and Retry, partial answer, mobile without page side scroll, sign out clears. Screenshots `char_inv_one/all_desktop/mobile.png`, before: `char_inv_before_*.png`
+- Not changed: drag and drop, equip, lock, confirmations, the labels themselves, weapon scoring (02B / 02C)
+
+## Task 02A: required application-wide CSS cleanup (done)
+- [x] `character.html`, `shaders.html`, `vault.html`: the `:root{` variables rule is closed and every page rule carries an explicit `:root ` prefix (same specificity against theme.css as the old nesting gave). Same script as tower.html in #53
+- [x] Computed style diff: during the real page tests, at each screenshot the page's stylesheet was swapped back to the old one in the same DOM and every element's full computed style (plus ::before / ::after and the box) compared, at the test's width, 1920, 1200 and 390 px, with the Activity and Postmaster panels and every drawer open. 66 states, 35,515 element snapshots: **0 differences**. Sensitivity check: the same comparison against "closed without the prefix" finds 3,254 differences on one Characters state
 
 ## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
 Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.

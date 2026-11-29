@@ -5,147 +5,150 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>D2 Roll Check · Character</title>
 <style>
-  :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5;
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  body:not(.authed) .needauth{display:none!important}
-  .hidden{display:none!important}
-  .modal{position:fixed;inset:0;background:rgba(5,7,10,.78);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
-  .authbanner{display:flex;gap:14px;align-items:center;justify-content:center;background:#3a2a10;border-bottom:1px solid #6b4d16;color:#f0d08a;padding:9px 16px;font-size:13.5px}
-  .authbanner.soon{background:#1f2a36;border-color:#2b4f6b;color:#9fc6ef}
-  .stream{position:fixed;top:0;right:0;bottom:0;width:390px;max-width:100%;background:#12161c;border-left:1px solid var(--line);z-index:48;display:flex;flex-direction:column;box-shadow:-10px 0 30px #0009}
-  .stream-head{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
-  #streamList{overflow:auto;flex:1;padding:8px 10px 20px}
-  .sev{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px;background:var(--panel)}
-  .sev.info{color:var(--dim)} .sev.gone{color:#c9d1db}
-  .sev.drop{display:flex;gap:10px} .sev.drop img{width:44px;height:44px;border-radius:4px;flex:none;background:#000}
-  .sev.unseen{border-color:#2fd3c8}
-  .sb-body{flex:1;min-width:0} .sb-top{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
-  .sw{float:right;color:var(--dim);font-size:11px;margin-left:8px}
-  .sloc{margin-top:3px;color:#c9d1db} .sloc.pm{color:#ffd27a;font-weight:600}
-  .sbtn{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
-  .sbtn button,.sbtn a{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;text-decoration:none}
-  .sbtn button:hover,.sbtn a:hover{color:var(--text)}
-  .sb{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 6px;border-radius:3px;white-space:nowrap;background:#3a4656;color:#fff}
-  .sb-god{background:#e8b84a;color:#1a1300} .sb-close{background:#4aa3e8;color:#041320} .sb-trash{background:#d9534f}
-  .sb-exotic{background:#ceae33;color:#1a1300} .sb-keep{background:#3fb37f;color:#04140b} .sb-legacy{background:#c98a2e;color:#1a1000} .sb-review{background:#4aa3e8;color:#041320}
-  .scount{background:#2fd3c8;color:#04201e;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
-  .eqbadge.pm{color:#9fe7ff;background:#10303a;border-color:#2b5f6b}
-  body.streampinned{padding-right:390px}
-  body.streampinned .stream{box-shadow:none}
-  body.streampinned .bulkbar{left:calc((100% - 390px) / 2)}
-  body.streampinned .toast{left:calc((100% - 390px) / 2)}
-  body.streampinned .modal{right:390px}
-  #streamPin.on{color:#2fd3c8;border-color:#2fd3c8}
-  header{flex-wrap:wrap;row-gap:8px} header h1,header .tab,header button,header select,header #authStatus{white-space:nowrap}
-  .toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);background:var(--keep);color:#03140c;padding:8px 16px;border-radius:6px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:70}
-  .toast.show{opacity:1}
-  .sitefoot{max-width:1500px;margin:30px auto 0;padding:16px 22px 160px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px;line-height:1.7}
-  .sitefoot a{color:#9fc6ef} .sitefoot code{color:var(--text)}
-  #charSel{padding:6px 8px;font-size:13px}
-  .sb-new{background:#2fd3c8;color:#04201e}
-  .sb-new{background:#2fd3c8;color:#04201e}
-  .sb-new{background:#2fd3c8;color:#04201e}
+  :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5; }
+  /* Every page rule below is prefixed with :root on purpose: theme.css loads after this style and uses the same
+     class names, so these rules need one extra pseudo class of specificity to keep winning (they always had it:
+     the :root rule here used to be left open, which nested everything in it). Keep the prefix on new rules. */
+  :root *{box-sizing:border-box}
+  :root body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  :root body:not(.authed) .needauth{display:none!important}
+  :root .hidden{display:none!important}
+  :root .modal{position:fixed;inset:0;background:rgba(5,7,10,.78);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
+  :root .authbanner{display:flex;gap:14px;align-items:center;justify-content:center;background:#3a2a10;border-bottom:1px solid #6b4d16;color:#f0d08a;padding:9px 16px;font-size:13.5px}
+  :root .authbanner.soon{background:#1f2a36;border-color:#2b4f6b;color:#9fc6ef}
+  :root .stream{position:fixed;top:0;right:0;bottom:0;width:390px;max-width:100%;background:#12161c;border-left:1px solid var(--line);z-index:48;display:flex;flex-direction:column;box-shadow:-10px 0 30px #0009}
+  :root .stream-head{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+  :root #streamList{overflow:auto;flex:1;padding:8px 10px 20px}
+  :root .sev{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px;background:var(--panel)}
+  :root .sev.info{color:var(--dim)} :root .sev.gone{color:#c9d1db}
+  :root .sev.drop{display:flex;gap:10px} :root .sev.drop img{width:44px;height:44px;border-radius:4px;flex:none;background:#000}
+  :root .sev.unseen{border-color:#2fd3c8}
+  :root .sb-body{flex:1;min-width:0} :root .sb-top{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+  :root .sw{float:right;color:var(--dim);font-size:11px;margin-left:8px}
+  :root .sloc{margin-top:3px;color:#c9d1db} :root .sloc.pm{color:#ffd27a;font-weight:600}
+  :root .sbtn{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+  :root .sbtn button, :root .sbtn a{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;text-decoration:none}
+  :root .sbtn button:hover, :root .sbtn a:hover{color:var(--text)}
+  :root .sb{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 6px;border-radius:3px;white-space:nowrap;background:#3a4656;color:#fff}
+  :root .sb-god{background:#e8b84a;color:#1a1300} :root .sb-close{background:#4aa3e8;color:#041320} :root .sb-trash{background:#d9534f}
+  :root .sb-exotic{background:#ceae33;color:#1a1300} :root .sb-keep{background:#3fb37f;color:#04140b} :root .sb-legacy{background:#c98a2e;color:#1a1000} :root .sb-review{background:#4aa3e8;color:#041320}
+  :root .scount{background:#2fd3c8;color:#04201e;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
+  :root .eqbadge.pm{color:#9fe7ff;background:#10303a;border-color:#2b5f6b}
+  :root body.streampinned{padding-right:390px}
+  :root body.streampinned .stream{box-shadow:none}
+  :root body.streampinned .bulkbar{left:calc((100% - 390px) / 2)}
+  :root body.streampinned .toast{left:calc((100% - 390px) / 2)}
+  :root body.streampinned .modal{right:390px}
+  :root #streamPin.on{color:#2fd3c8;border-color:#2fd3c8}
+  :root header{flex-wrap:wrap;row-gap:8px} :root header h1, :root header .tab, :root header button, :root header select, :root header #authStatus{white-space:nowrap}
+  :root .toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);background:var(--keep);color:#03140c;padding:8px 16px;border-radius:6px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:70}
+  :root .toast.show{opacity:1}
+  :root .sitefoot{max-width:1500px;margin:30px auto 0;padding:16px 22px 160px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px;line-height:1.7}
+  :root .sitefoot a{color:#9fc6ef} :root .sitefoot code{color:var(--text)}
+  :root #charSel{padding:6px 8px;font-size:13px}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
 
   /* ---- character page ---- */
-  .ctabs{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px}
-  .ctab{display:flex; align-items:center; gap:10px; padding:6px 14px 6px 6px; border-radius:var(--radius-sm); border:1px solid var(--line); background:var(--panel); color:var(--text); cursor:pointer; font:inherit}
-  .ctab img{width:36px; height:36px; border-radius:4px} .ctab b{display:block; font-size:14px} .ctab span{font-size:12px; color:var(--dim)}
-  .ctab.on{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset}
-  .chero{position:relative; border-radius:var(--radius); overflow:hidden; border:1px solid var(--line); background:#1b1430 center/cover no-repeat; min-height:96px; display:flex; align-items:center; gap:18px; padding:16px 20px; margin-bottom:14px}
-  .chero::before{content:""; position:absolute; inset:0; background:linear-gradient(90deg, rgba(15,10,30,.25), rgba(15,10,30,.75) 60%, rgba(15,10,30,.9))}
-  .chero > *{position:relative}
-  .chero .cname{font-size:24px; font-weight:800; letter-spacing:.02em}
-  .chero .csub{font-size:13px; color:#d9cdf5; letter-spacing:.12em; text-transform:uppercase}
-  .chero .cpow{margin-left:auto; text-align:right} .chero .cpow b{font-size:40px; color:#7af0ff; line-height:1} .chero .cpow span{display:block; font-size:12px; letter-spacing:.14em; color:#d9cdf5}
-  .cstats{display:flex; flex-wrap:wrap; gap:8px 18px; margin:0 0 6px} .cstat{display:flex; align-items:center; gap:6px; font-size:13px} .cstat img{width:20px; height:20px; opacity:.85} .cstat b{font-variant-numeric:tabular-nums}
-  .cmoney{display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13px} .cmoney span{display:inline-flex; align-items:center; gap:6px} .cmoney img{width:20px; height:20px}
-  .cinfo{display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px 24px; padding:12px 16px; margin-bottom:16px}
-  .cgrid{display:grid; grid-template-columns:1fr 1fr; gap:14px 28px}
-  @media (max-width:1100px){ .cgrid{grid-template-columns:1fr} }
-  .cslot{display:flex; gap:12px; align-items:flex-start; padding:10px 0; border-top:1px solid var(--line)}
-  .ccol > .cslot:first-child{border-top:0}
-  .cslot-lbl{font-size:10.5px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); margin-bottom:4px}
-  .ceq{flex:none; width:76px}
-  .cinv{display:grid; grid-template-columns:repeat(auto-fill, 54px); gap:6px; flex:1; padding-top:17px}
-  .ctile{position:relative; width:54px; height:54px; border-radius:4px; border:2px solid #3a4150; background:#0A0C0F; cursor:pointer; padding:0; overflow:hidden}
-  .ctile.big{width:76px; height:76px}
-  .ctile img{width:100%; height:100%; display:block}
-  .ctile.r6{border-color:#c9a227} .ctile.r5{border-color:#7b4fd4} .ctile.r4{border-color:#4a7fc8} .ctile.r3{border-color:#3e8a50}
-  .ctile .pw{position:absolute; right:0; bottom:0; font-size:10px; font-weight:700; background:rgba(0,0,0,.72); color:#fff; padding:0 3px; border-top-left-radius:3px; font-variant-numeric:tabular-nums}
-  .ctile .tr{position:absolute; left:0; top:0; font-size:9px; font-weight:800; background:rgba(0,0,0,.72); color:#E2B74B; padding:0 3px; border-bottom-right-radius:3px}
-  .ctile .lk{position:absolute; right:1px; top:0; font-size:9px}
-  .ctile:hover,.ctile:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
-  .ctile .vt{position:absolute; left:0; bottom:0; font-size:7.5px; font-weight:800; letter-spacing:0; padding:0 2px; border-top-right-radius:3px; line-height:13px; color:#0b0d10}
-  .ctile.big .vt{font-size:9px; line-height:14px; padding:0 3px}
-  .ctile:has(.vt) .pw{padding:0 2px; font-size:9.5px}
-  .vt.god,.vb.god{background:#E2B74B} .vt.close,.vb.close{background:#d08a3a} .vt.trash,.vb.trash{background:#e05252; color:#fff} .vt.keep,.vb.keep{background:#3fb36b}
-  .vt.exo,.vb.exo{background:#c9a227} .vt.old,.vb.old{background:#8b95a5} .vt.oldx,.vb.oldx{background:#b07ad9; color:#fff} .vt.review,.vb.review{background:#4a90d9; color:#fff} .vt.unr,.vb.unr{background:#3a4150; color:#cfd5df}
-  .ctile.vtrash{box-shadow:inset 0 0 0 1px rgba(224,82,82,.9)}
-  .cverd{margin:8px 0 2px; font-size:12.5px; line-height:1.4; color:var(--dim)}
-  .vb{display:inline-block; font-size:10px; font-weight:800; padding:1px 6px; border-radius:3px; margin-right:6px; color:#0b0d10; vertical-align:1px}
-  .clabels{display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; font-size:12px; color:var(--dim); margin:4px 0 10px}
-  .clabels a{color:var(--accent)} .clabels label{display:inline-flex; gap:5px; align-items:center; cursor:pointer}
-  .ccount b{color:var(--text)}
-  body.nolabels .ctile .vt{display:none} body.nolabels .ctile.vtrash{box-shadow:none}
-  .ctile.empty{border:1px dashed rgba(255,255,255,.12); background:rgba(255,255,255,.02); cursor:pointer}
-  .ctile.empty:hover::after{content:"+"; position:absolute; inset:0; display:grid; place-items:center; color:var(--dim); font-size:20px}
-  span.ctile{display:block}
-  .ctile.none{cursor:default} .ctile.none:hover{outline:none} .ctile.none:hover::after{content:none}
-  .cextra{margin-top:18px}
-  .cpm{margin:0 0 14px; padding:10px 12px; border:1px solid var(--line); border-radius:var(--radius-sm)}
-  .cpm.almost{border-color:rgba(226,183,75,.55)} .cpm.almost .pmlvl{color:#E2B74B}
-  .cpm.full{border-color:#E5534B; background:linear-gradient(180deg, rgba(229,83,75,.28), rgba(229,83,75,.08))} .cpm.full .pmlvl{color:#FFB4B0}
-  .cpm-row{display:grid; grid-template-columns:repeat(auto-fill, 44px); gap:5px; margin-top:4px}
-  .cpm-row .ctile{width:44px; height:44px}
-  .cpm-all{font-size:11px; padding:2px 8px; margin-left:8px; letter-spacing:0; text-transform:none}
+  :root .ctabs{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px}
+  :root .ctab{display:flex; align-items:center; gap:10px; padding:6px 14px 6px 6px; border-radius:var(--radius-sm); border:1px solid var(--line); background:var(--panel); color:var(--text); cursor:pointer; font:inherit}
+  :root .ctab img{width:36px; height:36px; border-radius:4px} :root .ctab b{display:block; font-size:14px} :root .ctab span{font-size:12px; color:var(--dim)}
+  :root .ctab.on{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset}
+  :root .chero{position:relative; border-radius:var(--radius); overflow:hidden; border:1px solid var(--line); background:#1b1430 center/cover no-repeat; min-height:96px; display:flex; align-items:center; gap:18px; padding:16px 20px; margin-bottom:14px}
+  :root .chero::before{content:""; position:absolute; inset:0; background:linear-gradient(90deg, rgba(15,10,30,.25), rgba(15,10,30,.75) 60%, rgba(15,10,30,.9))}
+  :root .chero > *{position:relative}
+  :root .chero .cname{font-size:24px; font-weight:800; letter-spacing:.02em}
+  :root .chero .csub{font-size:13px; color:#d9cdf5; letter-spacing:.12em; text-transform:uppercase}
+  :root .chero .cpow{margin-left:auto; text-align:right} :root .chero .cpow b{font-size:40px; color:#7af0ff; line-height:1} :root .chero .cpow span{display:block; font-size:12px; letter-spacing:.14em; color:#d9cdf5}
+  :root .cstats{display:flex; flex-wrap:wrap; gap:8px 18px; margin:0 0 6px} :root .cstat{display:flex; align-items:center; gap:6px; font-size:13px} :root .cstat img{width:20px; height:20px; opacity:.85} :root .cstat b{font-variant-numeric:tabular-nums}
+  :root .cmoney{display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13px} :root .cmoney span{display:inline-flex; align-items:center; gap:6px} :root .cmoney img{width:20px; height:20px}
+  :root .cinfo{display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px 24px; padding:12px 16px; margin-bottom:16px}
+  :root .cgrid{display:grid; grid-template-columns:1fr 1fr; gap:14px 28px}
+  @media (max-width:1100px){ :root .cgrid{grid-template-columns:1fr} }
+  :root .cslot{display:flex; gap:12px; align-items:flex-start; padding:10px 0; border-top:1px solid var(--line)}
+  :root .ccol > .cslot:first-child{border-top:0}
+  :root .cslot-lbl{font-size:10.5px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); margin-bottom:4px}
+  :root .ceq{flex:none; width:76px}
+  :root .cinv{display:grid; grid-template-columns:repeat(auto-fill, 54px); gap:6px; flex:1; padding-top:17px}
+  :root .ctile{position:relative; width:54px; height:54px; border-radius:4px; border:2px solid #3a4150; background:#0A0C0F; cursor:pointer; padding:0; overflow:hidden}
+  :root .ctile.big{width:76px; height:76px}
+  :root .ctile img{width:100%; height:100%; display:block}
+  :root .ctile.r6{border-color:#c9a227} :root .ctile.r5{border-color:#7b4fd4} :root .ctile.r4{border-color:#4a7fc8} :root .ctile.r3{border-color:#3e8a50}
+  :root .ctile .pw{position:absolute; right:0; bottom:0; font-size:10px; font-weight:700; background:rgba(0,0,0,.72); color:#fff; padding:0 3px; border-top-left-radius:3px; font-variant-numeric:tabular-nums}
+  :root .ctile .tr{position:absolute; left:0; top:0; font-size:9px; font-weight:800; background:rgba(0,0,0,.72); color:#E2B74B; padding:0 3px; border-bottom-right-radius:3px}
+  :root .ctile .lk{position:absolute; right:1px; top:0; font-size:9px}
+  :root .ctile:hover, :root .ctile:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+  :root .ctile .vt{position:absolute; left:0; bottom:0; font-size:7.5px; font-weight:800; letter-spacing:0; padding:0 2px; border-top-right-radius:3px; line-height:13px; color:#0b0d10}
+  :root .ctile.big .vt{font-size:9px; line-height:14px; padding:0 3px}
+  :root .ctile:has(.vt) .pw{padding:0 2px; font-size:9.5px}
+  :root .vt.god, :root .vb.god{background:#E2B74B} :root .vt.close, :root .vb.close{background:#d08a3a} :root .vt.trash, :root .vb.trash{background:#e05252; color:#fff} :root .vt.keep, :root .vb.keep{background:#3fb36b}
+  :root .vt.exo, :root .vb.exo{background:#c9a227} :root .vt.old, :root .vb.old{background:#8b95a5} :root .vt.oldx, :root .vb.oldx{background:#b07ad9; color:#fff} :root .vt.review, :root .vb.review{background:#4a90d9; color:#fff} :root .vt.unr, :root .vb.unr{background:#3a4150; color:#cfd5df}
+  :root .ctile.vtrash{box-shadow:inset 0 0 0 1px rgba(224,82,82,.9)}
+  :root .cverd{margin:8px 0 2px; font-size:12.5px; line-height:1.4; color:var(--dim)}
+  :root .vb{display:inline-block; font-size:10px; font-weight:800; padding:1px 6px; border-radius:3px; margin-right:6px; color:#0b0d10; vertical-align:1px}
+  :root .clabels{display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; font-size:12px; color:var(--dim); margin:4px 0 10px}
+  :root .clabels a{color:var(--accent)} :root .clabels label{display:inline-flex; gap:5px; align-items:center; cursor:pointer}
+  :root .ccount b{color:var(--text)}
+  :root body.nolabels .ctile .vt{display:none} :root body.nolabels .ctile.vtrash{box-shadow:none}
+  :root .ctile.empty{border:1px dashed rgba(255,255,255,.12); background:rgba(255,255,255,.02); cursor:pointer}
+  :root .ctile.empty:hover::after{content:"+"; position:absolute; inset:0; display:grid; place-items:center; color:var(--dim); font-size:20px}
+  :root span.ctile{display:block}
+  :root .ctile.none{cursor:default} :root .ctile.none:hover{outline:none} :root .ctile.none:hover::after{content:none}
+  :root .cextra{margin-top:18px}
+  :root .cpm{margin:0 0 14px; padding:10px 12px; border:1px solid var(--line); border-radius:var(--radius-sm)}
+  :root .cpm.almost{border-color:rgba(226,183,75,.55)} :root .cpm.almost .pmlvl{color:#E2B74B}
+  :root .cpm.full{border-color:#E5534B; background:linear-gradient(180deg, rgba(229,83,75,.28), rgba(229,83,75,.08))} :root .cpm.full .pmlvl{color:#FFB4B0}
+  :root .cpm-row{display:grid; grid-template-columns:repeat(auto-fill, 44px); gap:5px; margin-top:4px}
+  :root .cpm-row .ctile{width:44px; height:44px}
+  :root .cpm-all{font-size:11px; padding:2px 8px; margin-left:8px; letter-spacing:0; text-transform:none}
   /* item card */
-  .croll{border-top:1px solid var(--line); margin-top:10px; padding-top:10px; font-size:12.5px} .croll .rp-head{display:none}
-  .cmode{display:inline-flex; border:1px solid var(--line2); border-radius:6px; overflow:hidden; margin-left:14px; vertical-align:middle}
-  .cmode button{background:transparent; border:0; border-radius:0; color:var(--dim); font-size:12.5px; padding:5px 12px; cursor:pointer}
-  .cmode button.on{background:var(--accent); color:#0b0d10; font-weight:700}
+  :root .croll{border-top:1px solid var(--line); margin-top:10px; padding-top:10px; font-size:12.5px} :root .croll .rp-head{display:none}
+  :root .cmode{display:inline-flex; border:1px solid var(--line2); border-radius:6px; overflow:hidden; margin-left:14px; vertical-align:middle}
+  :root .cmode button{background:transparent; border:0; border-radius:0; color:var(--dim); font-size:12.5px; padding:5px 12px; cursor:pointer}
+  :root .cmode button.on{background:var(--accent); color:#0b0d10; font-weight:700}
   /* All + vault view (DIM style): one column per character, the vault on the right, drag items between them */
-  .dwrap{overflow-x:auto; padding-bottom:10px}
-  .dgrid{display:grid; gap:0 16px}
-  .dgrid > *{min-width:0}
-  .dhead{display:flex; gap:10px; align-items:center; padding:8px 10px; border-radius:6px; background:linear-gradient(90deg,#1d2430,#151a22); border:1px solid var(--line); background-size:cover; background-position:center; min-height:52px}
-  .dhead img{width:36px; height:36px; border-radius:4px} .dhead b{display:block; font-size:15px} .dhead span{font-size:12px; color:var(--dim)}
-  .dhead .dpow{margin-left:auto; color:#E2B74B; font-weight:800; font-size:17px}
-  .dsec{grid-column:1/-1; font-size:12px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); padding:16px 0 4px; border-bottom:1px solid var(--line)}
-  .dcell,.dvault{padding:8px 4px; border-bottom:1px solid rgba(255,255,255,.05); border-radius:6px; transition:background .12s}
-  .dcell{display:flex; gap:8px; align-items:flex-start}
-  .dcell .dinv{display:grid; grid-template-columns:repeat(3,54px); gap:4px}
-  .dvault{display:flex; flex-wrap:wrap; gap:4px; align-content:flex-start}
-  .dcell.dover,.dvault.dover{background:rgba(226,183,75,.12); outline:1px dashed #E2B74B}
-  .ctile.deq.dover{outline:2px solid #E2B74B}
-  .dblbl{grid-column:1/-1; font-size:10.5px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); padding-top:8px}
-  .dpm{display:flex; flex-wrap:wrap; gap:3px} .dpm .ctile{width:40px; height:40px}
-  .ctile[draggable=true]{cursor:grab} .ctile.dragging{opacity:.35} .ctile.busy{opacity:.4; pointer-events:none}
-  .vspace{display:flex; flex-wrap:wrap; gap:14px 28px; align-items:center; padding:14px 16px; margin-bottom:14px}
-  .vmoney{display:flex; flex-wrap:wrap; gap:8px 20px}
-  .vcur{display:inline-flex; align-items:center; gap:6px; font-size:13px} .vcur img{width:20px; height:20px} .vcur b{font-variant-numeric:tabular-nums}
-  .vcaps{display:flex; flex-wrap:wrap; gap:14px; margin-left:auto}
-  .vcap{min-width:150px} .vcap-top{display:flex; justify-content:space-between; gap:10px; font-size:12px; color:var(--dim)} .vcap-top b{color:var(--text); font-variant-numeric:tabular-nums}
-  .vbar{height:6px; border-radius:3px; background:rgba(255,255,255,.07); overflow:hidden; margin:5px 0 3px} .vbar i{display:block; height:100%; background:#3FB37F}
-  .vcap.warn .vbar i{background:#E2B74B} .vcap.full .vbar i{background:#E5534B} .vcap.full .vfree{color:#FFB4B0; font-weight:700} .vcap.warn .vfree{color:#E2B74B}
-  .vfree{font-size:11.5px; color:var(--dim)}
-  .ctile.dimmed{opacity:.18}
-  .cvtab .cvicon{font-size:24px; width:36px; text-align:center}
-  .ctabs.dropping .ctab:not(.on){outline:1px dashed #E2B74B; outline-offset:2px}
-  .ctab.dover{background:rgba(226,183,75,.18)!important; outline:2px solid #E2B74B!important}
-  .dtools{display:flex; gap:12px; align-items:center; margin:4px 0 10px; flex-wrap:wrap}
-  .dtools input{width:280px; max-width:100%}
-  .dshow{margin-left:0}
-  .cpop{position:fixed; z-index:60; width:330px; max-height:85vh; overflow:auto; background:#12161c; border:1px solid var(--line2); border-radius:var(--radius-sm); box-shadow:0 14px 40px rgba(0,0,0,.55); padding:14px}
-  .cpop h4{margin:0 0 2px; font-size:15px} .cpop .cmeta{font-size:12px; color:var(--dim); margin-bottom:10px}
-  .cpop .cacts{display:flex; flex-wrap:wrap; gap:6px} .cpop .cacts button{font-size:12px; padding:4px 10px}
-  .cpick{max-height:min(60vh,520px); overflow:auto; display:grid; gap:6px; margin-top:8px}
-  .cpick button{display:flex; align-items:center; gap:10px; text-align:left; font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--line); border-radius:6px; padding:5px 8px; cursor:pointer}
-  .cpick button:hover{border-color:var(--accent)} .cpick img{width:36px; height:36px; border-radius:3px} .cpick small{display:block; color:var(--dim)}
-  .cpick-q{width:100%; margin-top:4px}
-  @media (max-width:640px){ .cpop{left:8px !important; right:8px; bottom:8px; top:auto !important; width:auto} }
-  .shsignin{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:12px 16px; border:1px solid rgba(226,183,75,.3); background:var(--accent-soft); border-radius:var(--radius-sm); margin-bottom:14px; font-size:13px}
-  .shsignin b{color:var(--accent)}
+  :root .dwrap{overflow-x:auto; padding-bottom:10px}
+  :root .dgrid{display:grid; gap:0 16px}
+  :root .dgrid > *{min-width:0}
+  :root .dhead{display:flex; gap:10px; align-items:center; padding:8px 10px; border-radius:6px; background:linear-gradient(90deg,#1d2430,#151a22); border:1px solid var(--line); background-size:cover; background-position:center; min-height:52px}
+  :root .dhead img{width:36px; height:36px; border-radius:4px} :root .dhead b{display:block; font-size:15px} :root .dhead span{font-size:12px; color:var(--dim)}
+  :root .dhead .dpow{margin-left:auto; color:#E2B74B; font-weight:800; font-size:17px}
+  :root .dsec{grid-column:1/-1; font-size:12px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); padding:16px 0 4px; border-bottom:1px solid var(--line)}
+  :root .dcell, :root .dvault{padding:8px 4px; border-bottom:1px solid rgba(255,255,255,.05); border-radius:6px; transition:background .12s}
+  :root .dcell{display:flex; gap:8px; align-items:flex-start}
+  :root .dcell .dinv{display:grid; grid-template-columns:repeat(3,54px); gap:4px}
+  :root .dvault{display:flex; flex-wrap:wrap; gap:4px; align-content:flex-start}
+  :root .dcell.dover, :root .dvault.dover{background:rgba(226,183,75,.12); outline:1px dashed #E2B74B}
+  :root .ctile.deq.dover{outline:2px solid #E2B74B}
+  :root .dblbl{grid-column:1/-1; font-size:10.5px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); padding-top:8px}
+  :root .dpm{display:flex; flex-wrap:wrap; gap:3px} :root .dpm .ctile{width:40px; height:40px}
+  :root .ctile[draggable=true]{cursor:grab} :root .ctile.dragging{opacity:.35} :root .ctile.busy{opacity:.4; pointer-events:none}
+  :root .vspace{display:flex; flex-wrap:wrap; gap:14px 28px; align-items:center; padding:14px 16px; margin-bottom:14px}
+  :root .vmoney{display:flex; flex-wrap:wrap; gap:8px 20px}
+  :root .vcur{display:inline-flex; align-items:center; gap:6px; font-size:13px} :root .vcur img{width:20px; height:20px} :root .vcur b{font-variant-numeric:tabular-nums}
+  :root .vcaps{display:flex; flex-wrap:wrap; gap:14px; margin-left:auto}
+  :root .vcap{min-width:150px} :root .vcap-top{display:flex; justify-content:space-between; gap:10px; font-size:12px; color:var(--dim)} :root .vcap-top b{color:var(--text); font-variant-numeric:tabular-nums}
+  :root .vbar{height:6px; border-radius:3px; background:rgba(255,255,255,.07); overflow:hidden; margin:5px 0 3px} :root .vbar i{display:block; height:100%; background:#3FB37F}
+  :root .vcap.warn .vbar i{background:#E2B74B} :root .vcap.full .vbar i{background:#E5534B} :root .vcap.full .vfree{color:#FFB4B0; font-weight:700} :root .vcap.warn .vfree{color:#E2B74B}
+  :root .vfree{font-size:11.5px; color:var(--dim)}
+  :root .ctile.dimmed{opacity:.18}
+  :root .cvtab .cvicon{font-size:24px; width:36px; text-align:center}
+  :root .ctabs.dropping .ctab:not(.on){outline:1px dashed #E2B74B; outline-offset:2px}
+  :root .ctab.dover{background:rgba(226,183,75,.18)!important; outline:2px solid #E2B74B!important}
+  :root .dtools{display:flex; gap:12px; align-items:center; margin:4px 0 10px; flex-wrap:wrap}
+  :root .dtools input{width:280px; max-width:100%}
+  :root .dshow{margin-left:0}
+  :root .cpop{position:fixed; z-index:60; width:330px; max-height:85vh; overflow:auto; background:#12161c; border:1px solid var(--line2); border-radius:var(--radius-sm); box-shadow:0 14px 40px rgba(0,0,0,.55); padding:14px}
+  :root .cpop h4{margin:0 0 2px; font-size:15px} :root .cpop .cmeta{font-size:12px; color:var(--dim); margin-bottom:10px}
+  :root .cpop .cacts{display:flex; flex-wrap:wrap; gap:6px} :root .cpop .cacts button{font-size:12px; padding:4px 10px}
+  :root .cpick{max-height:min(60vh,520px); overflow:auto; display:grid; gap:6px; margin-top:8px}
+  :root .cpick button{display:flex; align-items:center; gap:10px; text-align:left; font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--line); border-radius:6px; padding:5px 8px; cursor:pointer}
+  :root .cpick button:hover{border-color:var(--accent)} :root .cpick img{width:36px; height:36px; border-radius:3px} :root .cpick small{display:block; color:var(--dim)}
+  :root .cpick-q{width:100%; margin-top:4px}
+  @media (max-width:640px){ :root .cpop{left:8px !important; right:8px; bottom:8px; top:auto !important; width:auto} }
+  :root .shsignin{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:12px 16px; border:1px solid rgba(226,183,75,.3); background:var(--accent-soft); border-radius:var(--radius-sm); margin-bottom:14px; font-size:13px}
+  :root .shsignin b{color:var(--accent)}
 </style>
 <link rel="stylesheet" href="theme.css?v=__BUILD__">
 <link rel="manifest" href="manifest.webmanifest">
@@ -360,25 +363,44 @@ async function scan(opts = {}){
   try {
     const defsP = loadDefs(); defsP.catch(() => {});   // manifest check runs alongside the account and profile requests
     const acct = await getAccount();
+    const t = acctTicket();
     if (!opts.silent) setStatus('Reading your characters...');
     const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=100,102,103,200,201,205,300,304,305,310');
     await defsP;
+    if (!ticketLive(t)) throw staleAccount();
+    // one snapshot for both views: space, inventory and stat names are read first, then characters, vault,
+    // inventory and counts are swapped in together and drawn, so a mode or character switch never mixes two reads
+    const keep = { space: state.space, vmoney: state.vmoney, vslots: state.vslots };
+    try { await readSpace(p); } catch { Object.assign(state, keep); }
+    let inv = null; try { inv = await readInventory(p); } catch (e){ console.warn('inventory', e); }
+    if (!ticketLive(t)){ Object.assign(state, keep); throw staleAccount(); }
     const chars = (p.characters && p.characters.data) || {};
     state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
       .map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light, cls: c.classType }));
+    readChars(p); state.inv = inv;
+    state.incomplete = !p.profileInventory || !p.profileInventory.data || !p.characterInventories || !p.characterInventories.data;
+    state.lastScan = Date.now(); state.scanErr = '';
+    try { await loadStatDefs(); } catch {}
+    if (!ticketLive(t)){ clearPersonal(); throw staleAccount(); }
     fillCharSel(p); updateAuthUi();
     trackDrops(p);
-    readChars(p);
-    try { await readSpace(p); } catch {}
-    try { state.inv = await readInventory(p); } catch (e){ console.warn('inventory', e); state.inv = null; }
-    await loadStatDefs();
-    state.lastScan = Date.now();
     render();
     if (!state.labelTried){ state.labelTried = true; setTimeout(() => autoLabel(), 1500); }
     else setTimeout(() => labelNew(), 1500);
     if (!opts.silent) setStatus(''); else setStatus(prev);
-  } catch (e){ setStatus(e.message, true); }
+  } catch (e){
+    if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
+    state.scanErr = e.message; setStatus(e.message, true); render();
+  }
   finally { state.scanning = false; tickRefresh(); }
+}
+// after a move, equip or pull that worked: read again shortly so vault counts, capacity and the other characters
+// match Bungie (one read even when several moves happen close together)
+function refreshSoon(){ clearTimeout(state.reT); state.reT = setTimeout(() => { if (auth.valid()) scan({ silent: true }); }, 2500); }
+// sign out or another account: nothing of the previous account stays on screen
+function clearPersonal(){
+  state.full = []; state.items = []; state.chars = []; state.vault = []; state.inv = null; state.space = []; state.vmoney = []; state.vslots = null;
+  state.money = []; state.lastScan = 0; state.scanErr = ''; state.bnetName = ''; closePop(); render();
 }
 
 const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
@@ -498,6 +520,33 @@ function pmHtml(c){
     Array.from({ length: Math.max(0, 21 - n) }, () => '<span class="ctile empty none"></span>').join('') + '</div></div>';
 }
 function barChar(){ const fs = state.full || []; return fs.find(x => x.id === view) || fs[0]; }
+/* Account inventory, the same block in One character and All + vault: currencies and capacity (account wide, shown
+   once), then the Inventory grids: account wide buckets (consumables, materials, mods) once, character buckets
+   (engrams) only for the characters in view. Collapsible (localStorage charInvOpen) with a name filter. */
+function acctInvHtml(chars){
+  const ids = new Set(chars.map(c => c.id)), multi = chars.length > 1;
+  const secs = (state.inv || []).filter(s => !s.owner || ids.has(s.owner));
+  const filt = secs.length ? ' <input type="search" id="cInvQ" class="invq" placeholder="Filter inventory" autocomplete="off" value="' + esc(state.iq || '') + '">' : '';
+  const nm = id => { const c = (state.full || []).find(x => x.id === id); return c ? c.name : ''; };
+  return '<details class="acctinv" id="cAcctInv"' + (ls.get('charInvOpen') === '0' ? '' : ' open') + '><summary class="acctinv-h"><b>Account inventory</b><span class="dim-lbl">currencies, capacity, consumables, materials and mods' +
+    (multi ? ', engrams per character' : '') + '</span></summary>' + spaceHtml() + inventoryHtml(secs, multi ? nm : null, filt) + '</details>';
+}
+function wireAcctInv(){
+  const d = $('cAcctInv'); if (d) d.ontoggle = () => ls.set('charInvOpen', d.open ? '1' : '0');
+  const q = $('cInvQ'); if (q) q.oninput = () => { state.iq = q.value; applyInvSearch(); };
+  applyInvSearch();
+}
+function applyInvSearch(){
+  const w = (state.iq || '').trim().toLowerCase();
+  document.querySelectorAll('#cAcctInv .inv-it:not(.empty)').forEach(e => e.classList.toggle('dimmed', !!w && !(e.title || '').toLowerCase().includes(w)));
+}
+// gear buckets drawn in the grids; character headers count these, the vault shows its real slot use
+const GEAR_B = () => new Set(ALL_SECS.flatMap(s => s[1].map(x => x[1])));
+function staleLine(){
+  if (!state.scanErr && !state.incomplete) return '';
+  return '<div class="panel cstale" role="status">' + (state.scanErr ? 'Showing the read from ' + (state.lastScan ? new Date(state.lastScan).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'earlier') + '. The last refresh failed: ' + esc(state.scanErr) + ' <button class="ghost" type="button" id="cRetry">Retry</button>'
+    : 'Bungie sent part of your inventory only (vault or character inventories missing), so counts may be low.') + '</div>';
+}
 let mode = ls.get('charMode') === 'all' ? 'all' : 'one', dragging = null, renderLater = false;
 document.querySelectorAll('#cMode [data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; ls.set('charMode', mode); closePop(); render(); });
 function render(){
@@ -508,7 +557,7 @@ function render(){
   $('cSignin').classList.toggle('hidden', auth.valid());
   if (!state.full || !state.full.length){ $('cTabs').innerHTML = ''; $('cView').innerHTML = ''; return; }
   $('cTabs').innerHTML = state.full.map(c => '<button class="ctab' + (c.id === view ? ' on' : '') + '" data-c="' + esc(c.id) + '">' + (c.emblem ? '<img decoding="async" src="' + img(c.emblem) + '" alt="">' : '') + '<div><b>' + esc(c.name) + '</b><span>Power ' + (c.light || '—') + '</span></div></button>').join('');
-  $('cTabs').insertAdjacentHTML('beforeend', '<button class="ctab cvtab" data-vtab="1" title="Drop an item here to send it to the vault. Click to see the vault next to your characters."><span class="cvicon">🏦</span><div><b>Vault</b><span>' + state.vault.length + ' items · drop here</span></div></button>');
+  $('cTabs').insertAdjacentHTML('beforeend', '<button class="ctab cvtab" data-vtab="1" title="Drop an item here to send it to the vault. Click to see the vault next to your characters. Slots = stacks in the vault, the number Bungie\'s capacity counts."><span class="cvicon">🏦</span><div><b>Vault</b><span>' + (vaultSlots() || state.vault.length + ' items') + ' · drop here</span></div></button>');
   $('cTabs').querySelectorAll('[data-c]').forEach(b => b.onclick = () => { view = b.dataset.c; ls.set('charView', view); closePop(); render(); });
   $('cTabs').querySelector('[data-vtab]').onclick = () => { mode = 'all'; ls.set('charMode', mode); closePop(); render(); };
   $('cTabs').classList.toggle('hidden', mode === 'all');
@@ -519,47 +568,20 @@ function render(){
     '<div class="chero" style="' + (c.banner ? 'background-image:url(\'' + img(c.banner) + '\')' : '') + '"><div><div class="cname">' + esc(state.bnetName || c.name) + '</div><div class="csub">' + esc([c.race, c.name].filter(Boolean).join(' ')) + '</div></div>' +
       '<div class="cpow"><span>POWER</span><b>' + (c.light || '—') + '</b></div></div>' +
     '<div class="panel cinfo">' + (stats.length ? '<div class="cstats">' + stats.map(s => '<span class="cstat" title="' + esc(s.n) + '">' + (s.i ? '<img decoding="async" src="' + img(s.i) + '" alt="">' : '') + esc(s.n) + ' <b>' + s.v + '</b></span>').join('') + '</div>' : '') +
-      '</div>' + spaceHtml() + inventoryHtml((state.inv || []).filter(s => !s.owner || s.owner === c.id)) +
+      '</div>' + staleLine() + acctInvHtml([c]) +
     pmHtml(c) + labelsBar(c) +
     '<div class="cgrid"><div class="ccol">' + LEFT.map(s => slotHtml(s, c)).join('') + '</div><div class="ccol">' + RIGHT.map(s => slotHtml(s, c)).join('') + '</div></div>' +
     '<div class="cgrid cextra"><div class="ccol">' + EXTRA.map(s => slotHtml(s, c)).join('') + '</div></div>';
   $('cView').querySelectorAll('[data-item]').forEach(t => t.onclick = e => openItem(t.dataset.item, t, c));
   $('cView').querySelectorAll('[data-fill]').forEach(t => t.onclick = () => openPicker(+t.dataset.fill, t, c));
   $('cView').querySelectorAll('[data-pm]').forEach(t => t.onclick = () => openPm(t.dataset.pm, t, c));
-  redrawBar();
+  redrawBar(); wireAcctInv(); if ($('cRetry')) $('cRetry').onclick = () => scan({ force: true });
   wireDragOne(c);
   if ($('cPmAll')) $('cPmAll').onclick = () => { const b = document.getElementById('btnPM'); if (b) b.click(); };
 }
 
 
-/* ===================== vault space and currencies (same as the Vault page) ===================== */
-const VAULT_LABEL = { 138197802: 'Vault', 1469714392: 'Consumables', 3313201758: 'Modifications' };
-async function readSpace(p){
-  const used = {}, held = {};
-  for (const it of ((p.profileInventory || {}).data || {}).items || []){ used[it.bucketHash] = (used[it.bucketHash] || 0) + 1; (held[it.bucketHash] = held[it.bucketHash] || []).push(it.itemHash); }
-  // Bungie leaves some profile buckets unnamed: name them after what they hold (most common item type) and list the items on hover
-  const nameFromItems = h => { const types = {}; for (const ih of held[h] || []){ const t = ((state.defs || {})[ih] || {}).t; if (t) types[t] = (types[t] || 0) + 1; }
-    const top = Object.entries(types).sort((a, b) => b[1] - a[1])[0]; return top ? top[0] + (Object.keys(types).length > 1 ? ' and more' : '') : ''; };
-  const itemsIn = h => [...new Set((held[h] || []).map(ih => ((state.defs || {})[ih] || {}).n).filter(Boolean))].slice(0, 12).join(', ');
-  const hashes = Object.keys(used).map(Number);
-  let defs = {};
-  try { defs = await entMany('DestinyInventoryBucketDefinition', hashes); } catch {}
-  state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h) }; })
-    .filter(b => b.cap > 1 || VAULT_LABEL[b.h])
-    .sort((a, b) => (a.h === 138197802 ? -1 : b.h === 138197802 ? 1 : b.used - a.used));
-  state.vmoney = (((p.profileCurrencies || {}).data || {}).items || []).map(c => { const d = state.defs[c.itemHash] || {}; return { h: c.itemHash, n: d.n || 'Currency', i: d.i || '', q: c.quantity || 0 }; })
-    .filter(c => c.q > 0);
-}
-function spaceHtml(){
-  const sp = state.space || [], money = state.vmoney || [];
-  if (!sp.length && !money.length) return '';
-  const meter = b => { const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0, free = b.cap ? b.cap - b.used : null;
-    const lvl = pct >= 95 ? 'full' : pct >= 85 ? 'warn' : '';
-    return '<div class="vcap ' + lvl + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots used, ' + free + ' free' : ' slots used') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && free <= 0 ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
-      (b.cap ? '<div class="vbar"><i style="width:' + pct + '%"></i></div><div class="vfree">' + (free > 0 ? free.toLocaleString() + ' free' : 'Full') + '</div>' : '') + '</div>'; };
-  return '<div class="panel vspace">' + (money.length ? '<div class="vmoney">' + money.map(c => '<span class="vcur" title="' + esc(c.n) + '">' + (c.i ? '<img decoding="async" src="' + img(c.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + c.q.toLocaleString() + '</b><span class="dim-lbl">' + esc(c.n) + '</span></span>').join('') + '</div>' : '') +
-    (sp.length ? '<div class="vcaps">' + sp.map(meter).join('') + '</div>' : '') + '</div>';
-}
+/* vault space, currencies and slot counts: readSpace / spaceHtml / vaultSlots in core.js (shared with the Vault page) */
 
 /* ===================== All + vault view (DIM style) ===================== */
 const ALL_SECS = [['Weapons', [['Kinetic', B.kin], ['Energy', B.ene], ['Power', B.pow]]],
@@ -578,14 +600,14 @@ let allShow = ls.get('charAllShow') || 'all';
 function renderAll(){
   if (allShow !== 'all' && !state.full.some(c => c.id === allShow)) allShow = 'all';
   const chars = allShow === 'all' ? state.full : state.full.filter(c => c.id === allShow), cols = 'repeat(' + chars.length + ', 232px) minmax(300px, 1fr)', minW = chars.length * 248 + 300;
-  const vCount = state.vault.length;
+  const gb = GEAR_B(), vShown = state.vault.filter(i => gb.has(i.defB)).length;
   let h = '<div class="dtools"><input type="search" id="dSearch" placeholder="Search: trash, god, old, t5, keep for pvp, pve a…" autocomplete="off" value="' + esc(state.dq || '') + '">' +
     '<div class="cmode dshow"><button data-show="all"' + (allShow === 'all' ? ' class="on"' : '') + '>All characters</button>' +
       state.full.map((c, n) => '<button data-show="' + esc(c.id) + '"' + (allShow === c.id ? ' class="on"' : '') + ' title="' + (n === 0 ? 'Last played' : '') + '">' + esc(c.name) + (n === 0 ? ' (active)' : '') + ' + vault</button>').join('') + '</div>' +
-    '<span class="dim-lbl">Drag an item onto a character, the vault, or an equipped slot. Click for rolls and actions.</span></div>' + spaceHtml() + labelsBar(allShow === 'all' ? barChar() : chars[0]) +
+    '<span class="dim-lbl">Drag an item onto a character, the vault, or an equipped slot. Click for rolls and actions.</span></div>' + staleLine() + acctInvHtml(chars) + labelsBar(allShow === 'all' ? barChar() : chars[0]) +
     '<div class="dwrap"><div class="dgrid" style="grid-template-columns:' + cols + '; min-width:' + minW + 'px">';
-  h += chars.map(c => '<div class="dhead"' + (c.banner ? ' style="background-image:linear-gradient(90deg,rgba(14,17,22,.55),rgba(14,17,22,.2)),url(\'' + img(c.banner) + '\')"' : '') + '>' + (c.emblem ? '<img decoding="async" src="' + img(c.emblem) + '" alt="">' : '') + '<div><b>' + esc(c.name) + '</b><span>' + c.items.length + ' items</span></div><div class="dpow">' + (c.light || '') + '</div></div>').join('') +
-    '<div class="dhead"><div><b>Vault</b><span>' + vCount + ' items</span></div></div>';
+  h += chars.map(c => '<div class="dhead"' + (c.banner ? ' style="background-image:linear-gradient(90deg,rgba(14,17,22,.55),rgba(14,17,22,.2)),url(\'' + img(c.banner) + '\')"' : '') + '>' + (c.emblem ? '<img decoding="async" src="' + img(c.emblem) + '" alt="">' : '') + '<div><b>' + esc(c.name) + '</b><span title="Weapons, armor, ghost, sparrow and ship on this character, equipped included">' + c.items.filter(i => gb.has(i.b)).length + ' gear items</span></div><div class="dpow">' + (c.light || '') + '</div></div>').join('') +
+    '<div class="dhead"><div><b>Vault</b><span title="Slots used = stacks in the vault, the number Bungie\'s capacity counts. Shown = weapons, armor and general gear drawn below.">' + (vaultSlots() ? vaultSlots() + ' · ' : '') + vShown + ' gear shown</span></div></div>';
   // postmaster row
   h += '<div class="dsec">Postmaster</div>' + chars.map(c => '<div class="dcell"><div class="dpm">' + (c.pm.length ? c.pm.map(i => '<button class="ctile r' + i.rar + '" data-pm="' + esc(keyOf(i)) + '" data-pc="' + esc(c.id) + '" title="' + esc(i.name) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(i.icon) + '" alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : '') + tierPips(i.gearTier) + vtag(i) + '</button>').join('') : '<span class="dim-lbl">Empty (0/21)</span>') + '</div></div>').join('') + '<div></div>';
   for (const [sec, buckets] of ALL_SECS){
@@ -605,7 +627,7 @@ function renderAll(){
   const root = $('cView');
   root.querySelectorAll('[data-item]').forEach(t => t.onclick = () => { const f = findAny(t.dataset.item); if (!f) return; f.c ? openItem(t.dataset.item, t, f.c) : openVaultItem(f.i, t); });
   root.querySelectorAll('[data-pm]').forEach(t => t.onclick = () => openPm(t.dataset.pm, t, state.full.find(c => c.id === t.dataset.pc)));
-  redrawBar();
+  redrawBar(); wireAcctInv(); if ($('cRetry')) $('cRetry').onclick = () => scan({ force: true });
   root.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { allShow = b.dataset.show; ls.set('charAllShow', allShow); if (allShow !== 'all'){ view = allShow; ls.set('charView', view); } closePop(); render(); });
   $('dSearch').oninput = () => { state.dq = $('dSearch').value; applySearch(); };
   applySearch(); wireDrag(root);
@@ -657,7 +679,7 @@ async function moveItem(i, target, equip){
         i.equipped = true; toast('Equipped ' + i.name + ' on your ' + to.name);
       } else if (from !== to) toast('Moved ' + i.name + ' to your ' + to.name);
     }
-    render();
+    render(); refreshSoon();
   } catch (e){
     setStatus(isGoneError(e) ? i.name + ' moved in game. Refreshing.' : e.message, true);
     render(); if (isGoneError(e)) scan({ silent: true });
@@ -749,7 +771,7 @@ async function doAct(a, i, c, to, btn){
     } else if (a === 'lock'){
       await setLock(i, !i.locked); i.locked = !i.locked; toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name);
     }
-    closePop(); render();
+    closePop(); render(); if (a !== 'lock') refreshSoon();
   } catch (e){ btn.disabled = false; setStatus(isGoneError(e) ? i.name + ' moved in game. Refreshing.' : e.message, true); if (isGoneError(e)) scan({ silent: true }); }
 }
 function openPm(key, anchor, c){
@@ -783,7 +805,7 @@ function openPicker(b, anchor, c){
   place(pop, anchor); draw(''); $('cPickQ').oninput = () => draw($('cPickQ').value); $('cPickQ').focus();
   async function pick(id, btn){
     const i = state.vault.find(x => x.id === id); if (!i) return; btn.disabled = true;
-    try { await transfer(i, false, c.id); state.vault = state.vault.filter(x => x !== i); i.charId = c.id; i.b = i.defB; i.loc = c.name; c.items.push(i); toast('Moved ' + i.name + ' to your ' + c.name); closePop(); render(); }
+    try { await transfer(i, false, c.id); state.vault = state.vault.filter(x => x !== i); i.charId = c.id; i.b = i.defB; i.loc = c.name; c.items.push(i); toast('Moved ' + i.name + ' to your ' + c.name); closePop(); render(); refreshSoon(); }
     catch (e){ btn.disabled = false; setStatus(e.message, true); }
   }
 }
@@ -825,7 +847,7 @@ updateFooter();
 updateAuthUi();
 render();
 if (!ls.get('apiKey')) setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
-else scan();
+else afterLoad(() => scan());
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

@@ -1528,7 +1528,7 @@ const PM_BUCKET = 215593132;   // Lost Items (postmaster)
 /* ===================== startup ===================== */
 updateFooter();
 updateAuthUi();
-if (auth.valid()) scan();
+if (auth.valid()) afterLoad(() => scan());
 // back or forward to this page from the browser cache: show the current sign-in, never a previous account's armor
 window.addEventListener('pageshow', e => {
   if (!e.persisted) return;

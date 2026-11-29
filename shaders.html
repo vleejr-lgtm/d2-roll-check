@@ -5,89 +5,92 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>D2 Roll Check · Shaders</title>
 <style>
-  :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5;
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  body:not(.authed) .needauth{display:none!important}
-  .hidden{display:none!important}
-  .modal{position:fixed;inset:0;background:rgba(5,7,10,.78);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
-  .authbanner{display:flex;gap:14px;align-items:center;justify-content:center;background:#3a2a10;border-bottom:1px solid #6b4d16;color:#f0d08a;padding:9px 16px;font-size:13.5px}
-  .authbanner.soon{background:#1f2a36;border-color:#2b4f6b;color:#9fc6ef}
-  .stream{position:fixed;top:0;right:0;bottom:0;width:390px;max-width:100%;background:#12161c;border-left:1px solid var(--line);z-index:48;display:flex;flex-direction:column;box-shadow:-10px 0 30px #0009}
-  .stream-head{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
-  #streamList{overflow:auto;flex:1;padding:8px 10px 20px}
-  .sev{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px;background:var(--panel)}
-  .sev.info{color:var(--dim)} .sev.gone{color:#c9d1db}
-  .sev.drop{display:flex;gap:10px} .sev.drop img{width:44px;height:44px;border-radius:4px;flex:none;background:#000}
-  .sev.unseen{border-color:#2fd3c8}
-  .sb-body{flex:1;min-width:0} .sb-top{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
-  .sw{float:right;color:var(--dim);font-size:11px;margin-left:8px}
-  .sloc{margin-top:3px;color:#c9d1db} .sloc.pm{color:#ffd27a;font-weight:600}
-  .sbtn{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
-  .sbtn button,.sbtn a{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;text-decoration:none}
-  .sbtn button:hover,.sbtn a:hover{color:var(--text)}
-  .sb{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 6px;border-radius:3px;white-space:nowrap;background:#3a4656;color:#fff}
-  .sb-god{background:#e8b84a;color:#1a1300} .sb-close{background:#4aa3e8;color:#041320} .sb-trash{background:#d9534f}
-  .sb-exotic{background:#ceae33;color:#1a1300} .sb-keep{background:#3fb37f;color:#04140b} .sb-legacy{background:#c98a2e;color:#1a1000} .sb-review{background:#4aa3e8;color:#041320}
-  .scount{background:#2fd3c8;color:#04201e;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
-  .eqbadge.pm{color:#9fe7ff;background:#10303a;border-color:#2b5f6b}
-  body.streampinned{padding-right:390px}
-  body.streampinned .stream{box-shadow:none}
-  body.streampinned .bulkbar{left:calc((100% - 390px) / 2)}
-  body.streampinned .toast{left:calc((100% - 390px) / 2)}
-  body.streampinned .modal{right:390px}
-  #streamPin.on{color:#2fd3c8;border-color:#2fd3c8}
-  header{flex-wrap:wrap;row-gap:8px} header h1,header .tab,header button,header select,header #authStatus{white-space:nowrap}
-  .toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);background:var(--keep);color:#03140c;padding:8px 16px;border-radius:6px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:70}
-  .toast.show{opacity:1}
-  .sitefoot{max-width:1500px;margin:30px auto 0;padding:16px 22px 160px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px;line-height:1.7}
-  .sitefoot a{color:#9fc6ef} .sitefoot code{color:var(--text)}
-  #charSel{padding:6px 8px;font-size:13px}
-  .sb-new{background:#2fd3c8;color:#04201e}
-  .sb-new{background:#2fd3c8;color:#04201e}
-  .sb-new{background:#2fd3c8;color:#04201e}
+  :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5; }
+  /* Every page rule below is prefixed with :root on purpose: theme.css loads after this style and uses the same
+     class names, so these rules need one extra pseudo class of specificity to keep winning (they always had it:
+     the :root rule here used to be left open, which nested everything in it). Keep the prefix on new rules. */
+  :root *{box-sizing:border-box}
+  :root body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  :root body:not(.authed) .needauth{display:none!important}
+  :root .hidden{display:none!important}
+  :root .modal{position:fixed;inset:0;background:rgba(5,7,10,.78);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
+  :root .authbanner{display:flex;gap:14px;align-items:center;justify-content:center;background:#3a2a10;border-bottom:1px solid #6b4d16;color:#f0d08a;padding:9px 16px;font-size:13.5px}
+  :root .authbanner.soon{background:#1f2a36;border-color:#2b4f6b;color:#9fc6ef}
+  :root .stream{position:fixed;top:0;right:0;bottom:0;width:390px;max-width:100%;background:#12161c;border-left:1px solid var(--line);z-index:48;display:flex;flex-direction:column;box-shadow:-10px 0 30px #0009}
+  :root .stream-head{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+  :root #streamList{overflow:auto;flex:1;padding:8px 10px 20px}
+  :root .sev{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px;background:var(--panel)}
+  :root .sev.info{color:var(--dim)} :root .sev.gone{color:#c9d1db}
+  :root .sev.drop{display:flex;gap:10px} :root .sev.drop img{width:44px;height:44px;border-radius:4px;flex:none;background:#000}
+  :root .sev.unseen{border-color:#2fd3c8}
+  :root .sb-body{flex:1;min-width:0} :root .sb-top{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+  :root .sw{float:right;color:var(--dim);font-size:11px;margin-left:8px}
+  :root .sloc{margin-top:3px;color:#c9d1db} :root .sloc.pm{color:#ffd27a;font-weight:600}
+  :root .sbtn{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+  :root .sbtn button, :root .sbtn a{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;text-decoration:none}
+  :root .sbtn button:hover, :root .sbtn a:hover{color:var(--text)}
+  :root .sb{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 6px;border-radius:3px;white-space:nowrap;background:#3a4656;color:#fff}
+  :root .sb-god{background:#e8b84a;color:#1a1300} :root .sb-close{background:#4aa3e8;color:#041320} :root .sb-trash{background:#d9534f}
+  :root .sb-exotic{background:#ceae33;color:#1a1300} :root .sb-keep{background:#3fb37f;color:#04140b} :root .sb-legacy{background:#c98a2e;color:#1a1000} :root .sb-review{background:#4aa3e8;color:#041320}
+  :root .scount{background:#2fd3c8;color:#04201e;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
+  :root .eqbadge.pm{color:#9fe7ff;background:#10303a;border-color:#2b5f6b}
+  :root body.streampinned{padding-right:390px}
+  :root body.streampinned .stream{box-shadow:none}
+  :root body.streampinned .bulkbar{left:calc((100% - 390px) / 2)}
+  :root body.streampinned .toast{left:calc((100% - 390px) / 2)}
+  :root body.streampinned .modal{right:390px}
+  :root #streamPin.on{color:#2fd3c8;border-color:#2fd3c8}
+  :root header{flex-wrap:wrap;row-gap:8px} :root header h1, :root header .tab, :root header button, :root header select, :root header #authStatus{white-space:nowrap}
+  :root .toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);background:var(--keep);color:#03140c;padding:8px 16px;border-radius:6px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:70}
+  :root .toast.show{opacity:1}
+  :root .sitefoot{max-width:1500px;margin:30px auto 0;padding:16px 22px 160px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px;line-height:1.7}
+  :root .sitefoot a{color:#9fc6ef} :root .sitefoot code{color:var(--text)}
+  :root #charSel{padding:6px 8px;font-size:13px}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
   /* ---- shaders page ---- */
-  .shsum{display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px}
-  .shsum .hstat{flex:1; min-width:180px}
-  .shtools{display:flex; flex-direction:column; gap:10px; padding:14px 16px}
-  .shrow{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
-  .shrow #shSearch{flex:1; min-width:220px}
-  .shrow .chip b{opacity:.75}
-  .shrow select{min-width:190px}
-  .shcount{margin-left:auto}
-  .shgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:14px; margin-top:16px}
-  .shcard{position:relative; display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm); overflow:hidden; cursor:pointer;
+  :root .shsum{display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px}
+  :root .shsum .hstat{flex:1; min-width:180px}
+  :root .shtools{display:flex; flex-direction:column; gap:10px; padding:14px 16px}
+  :root .shrow{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+  :root .shrow #shSearch{flex:1; min-width:220px}
+  :root .shrow .chip b{opacity:.75}
+  :root .shrow select{min-width:190px}
+  :root .shcount{margin-left:auto}
+  :root .shgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:14px; margin-top:16px}
+  :root .shcard{position:relative; display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm); overflow:hidden; cursor:pointer;
     transition:border-color .15s, transform .15s; content-visibility:auto; contain-intrinsic-size:260px; text-align:left; padding:0; font:inherit; color:inherit}
-  .shcard:hover,.shcard:focus-visible{border-color:var(--accent); transform:translateY(-1px); outline:none}
-  .shsw{position:relative; aspect-ratio:1/1; background:#0A0C0F; display:grid; place-items:center; border-bottom:1px solid var(--line)}
-  .shsw img.ic{width:100%; height:100%; object-fit:cover; image-rendering:auto}
-  .shsw img.wm{position:absolute; left:0; top:0; width:34%; height:auto; pointer-events:none}
-  .shsw .noimg{color:var(--faint); font-size:12px}
-  .shbody{padding:10px 11px 11px; display:flex; flex-direction:column; gap:4px; min-width:0}
-  .shname{font-weight:650; font-size:13.5px; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-  .shsrc{font-size:11.5px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-  .shst{align-self:flex-start; font-size:10.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:2px 8px; border-radius:999px; margin-top:2px}
-  .shst.own{background:rgba(63,179,127,.14); color:#5FD39B; border:1px solid rgba(63,179,127,.4)}
-  .shst.need{background:var(--accent-soft); color:var(--accent); border:1px solid rgba(226,183,75,.4)}
-  .shst.unk{background:transparent; color:var(--faint); border:1px dashed rgba(255,255,255,.14)}
-  .shcard.owned .shsw{opacity:.92}
-  .chip.off{opacity:.5}
-  .shmore{display:flex; justify-content:center; margin:18px 0}
-  .shempty{padding:40px 20px; text-align:center; color:var(--dim)}
-  .shsignin{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:12px 16px; border:1px solid rgba(226,183,75,.3); background:var(--accent-soft); border-radius:var(--radius-sm); margin-bottom:14px; font-size:13px}
-  .shsignin b{color:var(--accent)}
+  :root .shcard:hover, :root .shcard:focus-visible{border-color:var(--accent); transform:translateY(-1px); outline:none}
+  :root .shsw{position:relative; aspect-ratio:1/1; background:#0A0C0F; display:grid; place-items:center; border-bottom:1px solid var(--line)}
+  :root .shsw img.ic{width:100%; height:100%; object-fit:cover; image-rendering:auto}
+  :root .shsw img.wm{position:absolute; left:0; top:0; width:34%; height:auto; pointer-events:none}
+  :root .shsw .noimg{color:var(--faint); font-size:12px}
+  :root .shbody{padding:10px 11px 11px; display:flex; flex-direction:column; gap:4px; min-width:0}
+  :root .shname{font-weight:650; font-size:13.5px; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  :root .shsrc{font-size:11.5px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  :root .shst{align-self:flex-start; font-size:10.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:2px 8px; border-radius:999px; margin-top:2px}
+  :root .shst.own{background:rgba(63,179,127,.14); color:#5FD39B; border:1px solid rgba(63,179,127,.4)}
+  :root .shst.need{background:var(--accent-soft); color:var(--accent); border:1px solid rgba(226,183,75,.4)}
+  :root .shst.unk{background:transparent; color:var(--faint); border:1px dashed rgba(255,255,255,.14)}
+  :root .shcard.owned .shsw{opacity:.92}
+  :root .chip.off{opacity:.5}
+  :root .shmore{display:flex; justify-content:center; margin:18px 0}
+  :root .shempty{padding:40px 20px; text-align:center; color:var(--dim)}
+  :root .shsignin{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:12px 16px; border:1px solid rgba(226,183,75,.3); background:var(--accent-soft); border-radius:var(--radius-sm); margin-bottom:14px; font-size:13px}
+  :root .shsignin b{color:var(--accent)}
   /* detail */
-  .modal{align-items:center}
-  .shpanel{position:relative; width:min(720px,100%); background:#12161c; border:1px solid var(--line); border-radius:var(--radius); padding:24px; display:grid; grid-template-columns:220px 1fr; gap:24px}
-  .shbig{position:relative; width:220px; height:220px; border-radius:10px; overflow:hidden; background:#0A0C0F; border:1px solid var(--line2)}
-  .shbig img.ic{width:100%; height:100%; object-fit:cover} .shbig img.wm{position:absolute; left:0; top:0; width:30%}
-  .shinfo h2{margin:0 0 6px; font-size:22px} .shinfo .shst{font-size:11px}
-  .shk{font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin:14px 0 4px}
-  .shv{font-size:13.5px; line-height:1.5; color:#CBD5E1}
-  .shvend{margin-top:4px; font-size:13px} .shvend.yes{color:#5FD39B} .shvend.no{color:var(--dim)}
-  .shacts{display:flex; gap:8px; flex-wrap:wrap; margin-top:18px}
-  .shclose{position:absolute; right:14px; top:12px}
-  @media (max-width:640px){ .shpanel{grid-template-columns:1fr} .shbig{width:100%; height:auto; aspect-ratio:1/1} }
+  :root .modal{align-items:center}
+  :root .shpanel{position:relative; width:min(720px,100%); background:#12161c; border:1px solid var(--line); border-radius:var(--radius); padding:24px; display:grid; grid-template-columns:220px 1fr; gap:24px}
+  :root .shbig{position:relative; width:220px; height:220px; border-radius:10px; overflow:hidden; background:#0A0C0F; border:1px solid var(--line2)}
+  :root .shbig img.ic{width:100%; height:100%; object-fit:cover} :root .shbig img.wm{position:absolute; left:0; top:0; width:30%}
+  :root .shinfo h2{margin:0 0 6px; font-size:22px} :root .shinfo .shst{font-size:11px}
+  :root .shk{font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin:14px 0 4px}
+  :root .shv{font-size:13.5px; line-height:1.5; color:#CBD5E1}
+  :root .shvend{margin-top:4px; font-size:13px} :root .shvend.yes{color:#5FD39B} :root .shvend.no{color:var(--dim)}
+  :root .shacts{display:flex; gap:8px; flex-wrap:wrap; margin-top:18px}
+  :root .shclose{position:absolute; right:14px; top:12px}
+  @media (max-width:640px){ :root .shpanel{grid-template-columns:1fr} :root .shbig{width:100%; height:auto; aspect-ratio:1/1} }
 </style>
 <link rel="stylesheet" href="theme.css?v=__BUILD__">
 <link rel="manifest" href="manifest.webmanifest">
@@ -326,6 +329,8 @@ const statusOf = s => !state.owned ? 'unk' : state.owned.own.has(s.ch) ? 'own' :
 
 /* ===================== load ===================== */
 $('btnScan').onclick = () => scan({ force: true });
+// sign out or another account: nothing of the previous account stays on screen (core.js accountReset)
+function clearPersonal(){ state.owned = null; state.items = []; state.chars = []; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
   state.scanning = true; $('btnScan').disabled = true;
@@ -334,9 +339,11 @@ async function scan(opts = {}){
     const defsP = loadManifest(); defsP.catch(() => {});   // manifest check runs alongside the account and profile requests
     if (auth.valid()){
       const acct = await getAccount();
+      const t = acctTicket();
       if (!opts.silent) setStatus('Reading your collection...');
       const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,300,800');
       await defsP;
+      if (!ticketLive(t)) throw staleAccount();
       const chars = (p.characters && p.characters.data) || {};
       state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
         .map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light, cls: c.classType }));
@@ -352,7 +359,7 @@ async function scan(opts = {}){
     if (state.owned && !opts.silent){ const own = state.shaders.filter(s => statusOf(s) === 'own').length; setStatus(own + ' of ' + state.shaders.length + ' shaders collected.'); }
     else if (!auth.valid()) setStatus(state.shaders.length + ' shaders. Sign in with Bungie to see which ones you own.');
     else if (opts.silent) setStatus(prev);
-  } catch (e){ setStatus(e.message, true); }
+  } catch (e){ if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; } setStatus(e.message, true); }
   finally { state.scanning = false; $('btnScan').disabled = false; tickRefresh(); }
 }
 
@@ -489,7 +496,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (ls.get('apiKey')) scan(); else setStatus('Add your Bungie API key in Settings first (Settings, General). The shader list comes from Bungie\'s game data, which needs the key.', true);
+if (ls.get('apiKey')) afterLoad(() => scan()); else setStatus('Add your Bungie API key in Settings first (Settings, General). The shader list comes from Bungie\'s game data, which needs the key.', true);
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

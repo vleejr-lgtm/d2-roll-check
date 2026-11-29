@@ -1,0 +1,146 @@
+"""Characters page inventory (Task 02A): One character and All + vault read the same snapshot and draw the same
+account inventory block (currencies, capacity, consumables, materials, mods once; engrams per character in view),
+the vault count is the vault slot count everywhere, switching modes or characters makes no new request, a move
+refreshes once, sign out clears the page, failed and partial reads are labelled, labels stay on their item."""
+import json, asyncio
+from playwright.async_api import async_playwright
+lite = {}
+def d(h, n, t, it, tier, b, c=3): lite[str(h)] = {"displayProperties": {"name": n, "icon": "/i%d.png" % h}, "itemTypeDisplayName": t, "itemType": it, "inventory": {"tierType": tier, "bucketTypeHash": b}, "classType": c}
+K, E, P, G, H, SUB = 1498876634, 2465295065, 953998645, 4023194814, 3448274439, 3284755031
+VAULT, CONS, MODS, ENG, PM, MAT = 138197802, 1469714392, 3313201758, 375726501, 215593132, 444348033
+d(101, "Kin Gun", "Hand Cannon", 3, 5, K); d(102, "Spare Gun", "Hand Cannon", 3, 5, K); d(201, "Energy Eq", "Pulse Rifle", 3, 5, E)
+d(301, "Rocket", "Rocket Launcher", 3, 6, P); d(501, "Warlock Helm", "Helmet", 2, 5, H, 2); d(502, "Hunter Helm", "Helmet", 2, 5, H, 1)
+d(503, "Titan Helm", "Helmet", 2, 5, H, 0); d(701, "Vault Gun", "Scout Rifle", 3, 5, K); d(702, "Vault Shader Stack", "Shader", 19, 3, VAULT)
+d(801, "Upgrade Module", "Material", 0, 3, CONS); d(802, "Enhancement Core", "Material", 0, 3, CONS); d(803, "Ascendant Alloy", "Material", 0, 5, MAT)
+d(901, "Weapons Mod", "Weapon Mod", 19, 3, MODS); d(950, "Exotic Engram", "Engram", 8, 6, ENG); d(951, "Prime Engram", "Engram", 8, 5, ENG)
+d(990, "Glimmer", "Currency", 0, 1, 0)
+inst = {}
+def it(h, iid, b, st=0, pw=400): inst[iid] = {"primaryStat": {"value": pw}}; return {"itemHash": h, "itemInstanceId": iid, "bucketHash": b, "state": st}
+def stack(h, b, q): return {"itemHash": h, "bucketHash": b, "quantity": q}
+CH = {"w1": (2, "2026-11-27T00:00:00Z", 550), "h1": (1, "2026-11-20T00:00:00Z", 531), "t1": (0, "2026-11-01T00:00:00Z", 127)}
+def profile(incomplete=False):
+    p = {"profile": {"data": {"userInfo": {"bungieGlobalDisplayName": "Fixture", "bungieGlobalDisplayNameCode": 7}}},
+     "profileCurrencies": {"data": {"items": [{"itemHash": 990, "quantity": 125987}]}},
+     # vault bucket: 3 instanced items + 1 stack = 4 slots. Consumables, materials and mods are account wide.
+     "profileInventory": {"data": {"items": [it(701, "V1", VAULT), it(701, "V2", VAULT), it(502, "V3", VAULT), stack(702, VAULT, 4),
+        stack(801, CONS, 49), stack(802, CONS, 29), stack(803, MAT, 8), stack(901, MODS, 28)]}},
+     "characters": {"data": {cid: {"characterId": cid, "classType": c, "raceType": 0, "light": l, "dateLastPlayed": t, "stats": {}} for cid, (c, t, l) in CH.items()}},
+     "characterEquipment": {"data": {cid: {"items": [it(101, "K" + cid, K, pw=CH[cid][2]), it(201, "E" + cid, E), it(501 + i, "H" + cid, H)]} for i, cid in enumerate(CH)}},
+     "characterInventories": {"data": {
+        "w1": {"items": [it(102, "S1", K), stack(950, ENG, 1), stack(951, ENG, 2), it(502, "PMW", PM)]},
+        "h1": {"items": [stack(951, ENG, 1)]},
+        "t1": {"items": [it(102, "PMT1", PM), it(102, "PMT2", PM)]}}},
+     "itemComponents": {"instances": {"data": inst}}}
+    if incomplete: del p["profileInventory"]
+    return p
+BUCKETS = {VAULT: (1300, 2, "Vault"), CONS: (50, 1, "Consumables"), MAT: (15, 1, ""), MODS: (50, 1, "Modifications"), ENG: (10, 1, "Engrams"), PM: (21, 1, "Lost Items")}
+ok = lambda r: {"ErrorCode": 1, "Response": r}
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(args=['--disable-web-security'])
+        pg = await b.new_page(viewport={'width': 1440, 'height': 1100})
+        errs = []; reqs = []; mode = {'prof': 'ok'}
+        pg.on('pageerror', lambda e: errs.append('pageerror ' + str(e)))
+        def check(cond, what):
+            print(('ok   ' if cond else 'FAIL ') + what)
+            if not cond: errs.append(what)
+        async def route(rt):
+            u = rt.request.url
+            if '/Manifest/DestinyInventoryBucketDefinition/' in u:
+                h = int(u.rstrip('/').split('/')[-1]); cap, cat, n = BUCKETS.get(h, (10, 3, ''))
+                body = ok({"itemCount": cap, "category": cat, "displayProperties": {"name": n}})
+            elif '/Manifest/DestinyStatDefinition/' in u: body = ok({})
+            elif 'Destiny2/Manifest' in u: body = ok({"version": "v1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json"}}})
+            elif '/c/lite.json' in u: body = lite
+            elif 'GetMembershipsForCurrentUser' in u: reqs.append('me'); body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "42"}], "primaryMembershipId": "42"})
+            elif '/Profile/' in u and '/Item/' not in u:
+                reqs.append('profile')
+                if mode['prof'] == 'err': body = {"ErrorCode": 5, "Message": "Bungie is down for maintenance"}
+                else: body = ok(profile(mode['prof'] == 'partial'))
+            elif '/Actions/' in u: reqs.append('action:' + u.split('/Actions/Items/')[1].strip('/')); body = ok(0)
+            elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=b'')
+            elif 'bungie.net' in u or 'githubusercontent' in u: return await rt.abort()
+            else: return await rt.continue_()
+            await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+        await pg.route('**/*', route)
+        url = 'file:///home/claude/godroll-checker/character.html'
+        await pg.goto(url)
+        await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3})); localStorage.setItem('charLabels','1');"
+                          "localStorage.setItem('verdicts:weapons', JSON.stringify({at:Date.now(), m:{Kw1:['god','Matches a recommended roll','1/1',0], S1:['trash','No recommended perks','1/1',0]}})); localStorage.setItem('verdicts:armor', JSON.stringify({at:Date.now(), m:{V3:['keep','',0,0]}}))")
+        await pg.goto(url); await pg.wait_for_selector('.ctile', timeout=15000); await pg.wait_for_timeout(500)
+        n_prof = reqs.count('profile')
+        await pg.screenshot(path='/home/claude/tests/char_inv_one_desktop.png', full_page=False)
+        # ---- one character, each character ----
+        for cid, cls in (('w1', 'Warlock'), ('h1', 'Hunter'), ('t1', 'Titan')):
+            await pg.click('#cTabs [data-c="%s"]' % cid); await pg.wait_for_timeout(150)
+            sub = await pg.text_content('.csub')
+            secs = await pg.eval_on_selector_all('#cAcctInv .invsec .invhead span', 'e=>e.map(x=>x.textContent)')
+            check(cls in sub, '%s: one character shows the %s' % (cls, cls))
+            check(sum('Consumables' in s for s in secs) == 1 and sum('Modifications' in s for s in secs) == 1, '%s: account consumables and mods shown once %s' % (cls, secs))
+            eng = [s for s in secs if 'Engrams' in s]
+            check(len(eng) == (0 if cid == 't1' else 1), '%s: only this character\'s engrams %s' % (cls, eng))
+            exp = {'w1': '(1/21)', 'h1': '(0/21)', 't1': '(2/21)'}[cid]
+            check(exp in (await pg.inner_text('#cView')), '%s: postmaster %s' % (cls, exp))
+        check(reqs.count('profile') == n_prof, 'switching characters made no new profile request')
+        # ---- vault counts: one rule everywhere ----
+        tab = await pg.inner_text('#cTabs [data-vtab]')
+        cap = await pg.inner_text('.vcaps .vcap:first-child')
+        check('4/1,300 slots' in tab, 'vault tab shows slots used: ' + tab.replace('\n', ' '))
+        check('4' in cap and '1,300' in cap, 'capacity bar agrees: ' + cap.replace('\n', ' '))
+        # ---- currencies and inventory filter ----
+        check('125,987' in await pg.inner_text('#cAcctInv'), 'currency shown in the account inventory')
+        await pg.fill('#cInvQ', 'upgrade'); await pg.wait_for_timeout(100)
+        dim = await pg.eval_on_selector_all('#cAcctInv .inv-it:not(.empty)', 'e=>e.map(x=>[x.title, x.classList.contains("dimmed")])')
+        check(any(t.startswith('Upgrade') and not dm for t, dm in dim) and any(t.startswith('Enhancement') and dm for t, dm in dim), 'inventory filter dims non matching items')
+        await pg.fill('#cInvQ', ''); await pg.wait_for_timeout(100)
+        # ---- labels in one character ----
+        await pg.click('#cTabs [data-c="w1"]'); await pg.wait_for_timeout(150)
+        tags_one = await pg.eval_on_selector_all('[data-item="Kw1"] .vt, [data-item="S1"] .vt', 'e=>e.map(x=>x.innerText)')
+        # ---- all + vault, each scope ----
+        await pg.click('#cMode [data-m="all"]'); await pg.wait_for_timeout(300)
+        await pg.screenshot(path='/home/claude/tests/char_inv_all_desktop.png', full_page=False)
+        tags_all = await pg.eval_on_selector_all('[data-item="Kw1"] .vt, [data-item="S1"] .vt', 'e=>e.map(x=>x.innerText)')
+        check(tags_one == tags_all and len(tags_all) == 2, 'labels stay on the same items across modes %s %s' % (tags_one, tags_all))
+        for show, n_eng, heads in (('all', 2, 4), ('w1', 1, 2), ('h1', 1, 2), ('t1', 0, 2)):
+            await pg.click('[data-show="%s"]' % show); await pg.wait_for_timeout(200)
+            secs = await pg.eval_on_selector_all('#cAcctInv .invsec .invhead span', 'e=>e.map(x=>x.textContent)')
+            check(await pg.locator('#cAcctInv').count() == 1, '%s + vault: one account inventory block' % show)
+            check(sum('Consumables' in s for s in secs) == 1 and sum('Modifications' in s for s in secs) == 1, '%s + vault: consumables and mods once %s' % (show, secs))
+            check(sum('Engrams' in s for s in secs) == n_eng, '%s + vault: engrams for the characters in view only %s' % (show, secs))
+            hd = await pg.eval_on_selector_all('.dhead', 'e=>e.map(x=>x.innerText.replace(/\\n/g," "))')
+            check(len(hd) == heads and '4/1,300 slots' in hd[-1], '%s + vault: columns and vault slots %s' % (show, hd))
+        check(reqs.count('profile') == n_prof, 'switching modes and scopes made no new profile request')
+        await pg.click('[data-show="all"]'); await pg.wait_for_timeout(200)
+        # collapse is remembered
+        await pg.click('#cAcctInv > summary'); await pg.wait_for_timeout(100)
+        check(await pg.evaluate("localStorage.getItem('charInvOpen')") == '0', 'account inventory collapse is saved')
+        await pg.click('#cAcctInv > summary'); await pg.wait_for_timeout(100)
+        # ---- refresh after a move: one profile read shortly after ----
+        n0 = reqs.count('profile')
+        await pg.evaluate("moveItem(findAny('S1').i, null)"); await pg.wait_for_timeout(3300)
+        check('action:TransferItem' in reqs, 'move to vault sent TransferItem')
+        check(reqs.count('profile') == n0 + 1, 'a move refreshes once (%d reads)' % (reqs.count('profile') - n0))
+        # ---- failed refresh keeps the last read and says so; partial read is labelled ----
+        mode['prof'] = 'err'; await pg.evaluate("scan({silent:true})"); await pg.wait_for_timeout(600)
+        check(await pg.locator('.cstale').count() == 1 and await pg.locator('.ctile').count() > 5, 'failed refresh: stale note, tiles kept')
+        mode['prof'] = 'ok'; await pg.click('#cRetry'); await pg.wait_for_timeout(800)
+        check(await pg.locator('.cstale').count() == 0, 'Retry clears the stale note')
+        mode['prof'] = 'partial'; await pg.evaluate("scan({silent:true})"); await pg.wait_for_timeout(800)
+        check('part of your inventory' in (await pg.inner_text('#cView')), 'partial answer is labelled')
+        mode['prof'] = 'ok'; await pg.evaluate("scan({silent:true})"); await pg.wait_for_timeout(800)
+        # ---- mobile ----
+        await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
+        check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'mobile all + vault: no page level side scroll')
+        await pg.screenshot(path='/home/claude/tests/char_inv_all_mobile.png', full_page=False)
+        await pg.click('#cMode [data-m="one"]'); await pg.wait_for_timeout(300)
+        check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'mobile one character: no page level side scroll')
+        await pg.screenshot(path='/home/claude/tests/char_inv_one_mobile.png', full_page=False)
+        await pg.set_viewport_size({'width': 1440, 'height': 1100}); await pg.wait_for_timeout(200)
+        # ---- sign out clears everything ----
+        await pg.evaluate("document.getElementById('btnAuth').click()"); await pg.wait_for_timeout(300)
+        check(await pg.locator('.ctile').count() == 0 and await pg.locator('#cAcctInv').count() == 0, 'sign out removes characters, vault and inventory')
+        check(await pg.evaluate("!state.full.length && !state.vault.length && !state.inv"), 'sign out empties the page state')
+        # ---- empty answer: no characters ----
+        print('errors', errs)
+        await b.close()
+asyncio.run(main())

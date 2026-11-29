@@ -611,6 +611,17 @@ button,.chip,a.navbtn,.badge,select{white-space:nowrap}
 .inv-it.r6{border-color:#c9a227} .inv-it.r5{border-color:#7b4fd4} .inv-it.r4{border-color:#4a7fc8} .inv-it.r3{border-color:#3e8a50}
 .inv-it.empty{border:1px dashed rgba(255,255,255,.12); background:transparent}
 .inv-it[data-roll]{cursor:pointer}
+.inv-it.dimmed{opacity:.18}
+/* Characters: account inventory block, the same in One character and All + vault */
+.acctinv{margin:0 0 14px}
+.acctinv > summary.acctinv-h{display:flex; align-items:center; gap:10px; flex-wrap:wrap; cursor:pointer; list-style:none; padding:6px 2px 10px; font-size:var(--fs-sm, 13px)}
+.acctinv > summary.acctinv-h::-webkit-details-marker{display:none}
+.acctinv > summary.acctinv-h::before{content:'›'; color:var(--faint); transition:transform var(--t); display:inline-block}
+.acctinv[open] > summary.acctinv-h::before{transform:rotate(90deg)}
+.inv-title .invq{margin-left:auto; height:28px; min-width:0; width:200px; max-width:50%; font-size:12px; text-transform:none; letter-spacing:0}
+.inv-title:has(.invq){display:flex; align-items:center; gap:10px}
+.cstale{padding:10px 14px; margin:0 0 14px; border-color:rgba(91,168,230,.45); color:var(--dim)}
+.cstale button{margin-left:8px}
 /* tap to move row in the roll popup */
 .rp-move{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 10px}
 .rp-move span{font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin-right:2px}
