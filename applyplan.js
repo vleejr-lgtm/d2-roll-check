@@ -64,6 +64,26 @@
     return { ok: true };
   }
 
+  /* ===================== perk columns from the manifest ===================== */
+  // The weapon's "weapon perks" socket category (4241085061), keeping only sockets whose selected plug is a weapon perk
+  // (never a mod, masterwork, tracker or empty socket). Labels like the detail view: Barrel / Magazine (or the weapon's
+  // own word), Perk 1, Perk 2, Origin. Same classification on every page.
+  const CAT_PERKS = 4241085061;
+  function columns(def, defs, live){
+    const cats = ((def && def.sockets) || {}).socketCategories || [];
+    const idx = (cats.find(c => c.socketCategoryHash === CAT_PERKS) || {}).socketIndexes || [];
+    const out = []; let traitN = 0;
+    for (const i of idx){
+      const h = ((live.sockets || [])[i] || {}).h, d = defs[h];
+      const n = (d && d.displayProperties && d.displayProperties.name) || '';
+      if (!d || !n || /^(empty|default|no )/i.test(n)) continue;
+      const pc = plugCheck(d); if (!pc.ok && pc.code !== 'paid') continue;
+      const t = (d.itemTypeDisplayName || '').replace(/^enhanced\s+/i, '');
+      out.push({ socketIndex: i, label: /origin/i.test(t) ? 'Origin' : /trait/i.test(t) ? 'Perk ' + (++traitN) : (t || 'Perk') });
+    }
+    return out;
+  }
+
   /* ===================== targets per activity ===================== */
   // item: the evaluation item (have, sel, hash, type...); ctx: the roll engine context; E: window.RollEngine
   function targets(item, ctx, E){
@@ -167,6 +187,7 @@
   function classify(e){
     const m = String((e && e.message) || e || '');
     if (/thrott|too many|too quickly|try again/i.test(m)) return { code: 'rate', why: 'Bungie is limiting requests right now. Wait a minute, then retry.' };
+    if (/timed out|timeout|aborted/i.test(m)) return { code: 'timeout', why: 'Bungie did not answer in time. The app reads the weapon again before anything else is sent.' };
     if (/Could not download|network|failed to fetch/i.test(m)) return { code: 'network', why: 'Could not reach Bungie (network). Check the connection, then retry.' };
     if (/sign in|unauthori[sz]ed|token|webauth/i.test(m)) return { code: 'auth', why: 'Bungie refused the sign-in. Sign in again, then retry.' };
     if (/orbit|social|activity|not allowed|notintower|location/i.test(m)) return { code: 'context', why: 'Bungie refused: perk changes only work while the character is in orbit, a social space, or offline.' };
@@ -174,68 +195,109 @@
   }
 
   /* ===================== execute ===================== */
-  let running = false;
-  /* confirmed: { plan (as shown when the player confirmed), want, opts }
-     io: { read(): Promise<live>, insert(step, plan): Promise, context(live): {ok, code, why}, sleep(ms): Promise, gap?, waits? } */
+  // one run per weapon copy at a time (other copies and other controls stay usable)
+  const running = new Set();
+  const MIN_SPACING = 500;   // Bungie allows about 2 socket changes a second: space the starts, never a fixed sleep
+  /* confirmed: { plan (as shown when the player confirmed), want, opts, pre? (the state the player saw, used instead of a
+     fresh read for a single explicit perk click), single? (one socket the player clicked: rebuilt from that state and sent
+     only if it is still that exact, eligible change) }
+     io: { read(): Promise<live>, insert(step, plan): Promise<Bungie answer>, context(live): {ok, code, why}, sleep(ms),
+           stage?(name, info): progress for the page (validating, applying, verifying, done), waits?, spacing? } */
   async function execute(confirmed, io){
-    const rep = { v: VERSION, code: '', why: '', applied: [], unchanged: [], failed: [], unverified: [], notTried: [], manual: [], before: null, after: null, plan: null, calls: 0 };
-    if (running){ rep.code = 'busy'; rep.why = 'A perk change is already running.'; return rep; }
-    running = true;
+    const rep = { v: VERSION, code: '', why: '', applied: [], unchanged: [], failed: [], unverified: [], notTried: [], manual: [], before: null, after: null, plan: null, calls: 0, reads: 0, t: { bungie: 0, total: 0, app: 0 } };
+    const key = String((confirmed.plan && confirmed.plan.id) || (confirmed.pre && confirmed.pre.id) || '');
+    if (running.has(key)){ rep.code = 'busy'; rep.why = 'A perk change for this weapon is already running.'; return rep; }
+    running.add(key);
+    const t0 = Date.now();
     const sleep = io.sleep || (ms => new Promise(r => setTimeout(r, ms)));
-    const gap = io.gap != null ? io.gap : GAP, waits = io.waits || READBACK_WAITS;
+    const spacing = io.spacing != null ? io.spacing : MIN_SPACING, waits = io.waits || READBACK_WAITS;
+    const stage = (s, x) => { try { if (io.stage) io.stage(s, x || {}); } catch (e){ /* progress display only */ } };
+    const timed = async fn => { const a = Date.now(); try { return await fn(); } finally { rep.t.bungie += Date.now() - a; } };
+    const read = async () => { rep.reads++; return timed(() => io.read()); };
     try {
-      // 1. authoritative state immediately before the first write
+      // 1. authoritative state before the first write (or, for one explicit click, the state the player just saw)
+      stage('validating');
       let live;
-      try { live = await io.read(); } catch (e){ const c = classify(e); rep.code = c.code; rep.why = c.why + ' Nothing was changed.'; return rep; }
+      if (confirmed.pre) live = confirmed.pre;
+      else { try { live = await read(); } catch (e){ const c = classify(e); rep.code = c.code; rep.why = c.why + ' Nothing was changed.'; return rep; } }
       const c0 = io.context(live); if (!c0.ok){ rep.code = c0.code; rep.why = c0.why; return rep; }
       const plan = build(live, confirmed.want, confirmed.opts);
       rep.plan = plan; rep.before = live.sockets.map(s => s.h);
-      if (!confirmed.plan || plan.sig !== confirmed.plan.sig){ rep.code = 'stale'; rep.why = 'This copy changed since you confirmed (Bungie shows different perks or options now). Nothing was changed. Check the updated plan and confirm again.'; return rep; }
+      if (confirmed.single){
+        // a single click: only that socket, only that plug, only if it is still a free, eligible change
+        const s = plan.steps[0];
+        if (!s || s.status !== 'apply'){
+          rep.unchanged = plan.steps.filter(x => x.status === 'unchanged'); rep.manual = plan.steps.filter(x => x.status === 'blocked' || x.status === 'missing');
+          rep.code = s && s.status === 'unchanged' ? 'optimal' : 'manual';
+          rep.why = s && s.status === 'unchanged' ? 'Already selected. Nothing was sent.' : ((s && s.why) || 'Not a change the app can make') + '. Nothing was sent.';
+          return rep;
+        }
+      } else if (!confirmed.plan || plan.sig !== confirmed.plan.sig){ rep.code = 'stale'; rep.why = 'This copy changed since you confirmed (Bungie shows different perks or options now). Nothing was changed. Check the updated plan and confirm again.'; return rep; }
       rep.unchanged = plan.steps.filter(s => s.status === 'unchanged');
       rep.manual = plan.steps.filter(s => s.status === 'blocked' || s.status === 'missing');
       const todo = plan.steps.filter(s => s.status === 'apply');
       if (!todo.length){ rep.code = plan.manual ? 'manual' : 'optimal'; rep.why = plan.manual ? 'Nothing the app can change: see the manual steps.' : 'Already selected. Nothing to apply.'; return rep; }
+      // Bungie's own answer to a change carries the item: when it is this copy and shows the perk, that is the read back.
+      // Otherwise (or when it shows the old perk, which can be a cache) the copy is read again, up to 3 times.
+      const fromAnswer = ans => {
+        const it = ans && (ans.item || ans);
+        const lv = it && it.sockets && it.sockets.data ? liveFrom(it, live.id) : null;
+        return lv && String(lv.id) === String(live.id) && (!lv.hash || lv.hash === live.hash) && lv.sockets.length ? lv : null;
+      };
       const readBack = async (want, prev) => {
         let last = null;
         for (const w of waits){
           if (w) await sleep(w);
-          last = await io.read();
-          if (((last.sockets[want.socketIndex] || {}).h) === want.to.h || ((last.sockets[want.socketIndex] || {}).h) !== prev) return last;
+          last = await read();
+          const h = (last.sockets[want.socketIndex] || {}).h;
+          if (h === want.to.h || h !== prev) return last;
         }
         return last;
       };
+      let lastStart = 0;
       for (let n = 0; n < todo.length; n++){
         const s = Object.assign({}, todo[n]);
         const rest = () => todo.slice(n + 1).map(x => Object.assign({}, x, { status: 'nottried' }));
-        if (n) await sleep(gap);
+        const wait = lastStart ? spacing - (Date.now() - lastStart) : 0;
+        if (wait > 0) await sleep(wait);
         const cx = io.context(live);
-        if (!cx.ok){ rep.code = cx.code; rep.why = cx.why.replace('Nothing was changed.', 'Stopped before the remaining changes.'); rep.notTried = todo.slice(n).map(x => Object.assign({}, x, { status: 'nottried' })); break; }
+        if (!cx.ok){ rep.code = cx.code; rep.why = cx.why.replace('Nothing was changed.', 'Stopped before the remaining changes.').replace('Nothing was sent.', 'Stopped before the remaining changes.'); rep.notTried = todo.slice(n).map(x => Object.assign({}, x, { status: 'nottried' })); break; }
         const prev = (live.sockets[s.socketIndex] || {}).h;
-        let err = null;
-        try { rep.calls++; await io.insert(s, plan); } catch (e){ err = e; }
-        // 2. read the exact copy back: only that decides what happened
-        let after;
-        try { after = await readBack(s, prev); }
-        catch (e){ s.status = 'unverified'; s.why = (err ? classify(err).why + ' ' : '') + 'Could not read the copy back to check it.'; rep.unverified.push(s); rep.notTried = rest(); rep.code = 'unverified'; rep.why = 'Stopped: the last change could not be checked. Refresh before trying again.'; break; }
+        let err = null, ans = null;
+        stage('applying', { step: s, n: n + 1, of: todo.length });
+        lastStart = Date.now();
+        try { rep.calls++; ans = await timed(() => io.insert(s, plan)); } catch (e){ err = e; }
+        // 2. verify: Bungie's answer for this copy, else read the exact copy back
+        stage('verifying', { step: s, n: n + 1, of: todo.length });
+        let after = !err ? fromAnswer(ans) : null;
+        if (after && (after.sockets[s.socketIndex] || {}).h !== s.to.h) after = null;   // the answer shows something else: read
+        s.verified = after ? 'answer' : 'read';
+        if (!after){
+          try { after = await readBack(s, prev); }
+          catch (e){ s.status = 'unverified'; s.why = (err ? classify(err).why + ' ' : '') + 'Could not read the copy back to check it. Refresh before trying again.'; rep.unverified.push(s); rep.notTried = rest(); rep.code = 'unverified'; rep.why = 'Stopped: the last change could not be confirmed.'; break; }
+        }
         const now = (after.sockets[s.socketIndex] || {}).h;
         const others = after.sockets.findIndex((x, i) => i !== s.socketIndex && live.sockets[i] && x.h !== live.sockets[i].h);
         if (now === s.to.h){
-          s.status = 'applied'; s.why = err ? 'Bungie reported an error, but the copy now shows this perk' : 'Read back from Bungie';
+          s.status = 'applied'; s.why = err ? 'Bungie reported an error, but the copy now shows this perk' : s.verified === 'answer' ? 'Confirmed by Bungie for this copy' : 'Read back from Bungie';
           rep.applied.push(s); live = after;
           if (others >= 0){ rep.code = 'unexpected'; rep.why = 'Stopped: another socket on this copy changed while applying (socket ' + others + '). Check the weapon in game.'; rep.notTried = rest(); break; }
           continue;
         }
-        if (err){ const c = classify(err); s.status = 'failed'; s.code = c.code; s.why = c.why; rep.failed.push(s); rep.code = n ? 'partial' : c.code; rep.why = c.why; rep.notTried = rest(); live = after; break; }
+        const ce = err ? classify(err) : null;
+        // no answer in time: the outcome is unknown until Bungie shows it, so nothing more is sent
+        if (ce && (ce.code === 'timeout' || ce.code === 'network') && now === prev){ s.status = 'unverified'; s.code = ce.code; s.why = ce.why; rep.unverified.push(s); rep.code = 'unverified'; rep.why = 'Stopped: Bungie did not confirm the change and the copy still reads ' + (s.from.name || 'the old perk') + '. Refresh before trying again.'; rep.notTried = rest(); live = after; break; }
+        if (ce){ s.status = 'failed'; s.code = ce.code; s.why = ce.why; rep.failed.push(s); rep.code = n ? 'partial' : ce.code; rep.why = ce.why; rep.notTried = rest(); live = after; break; }
         if (now === prev){ s.status = 'unverified'; s.why = 'Bungie accepted the change, but the copy still reads ' + (s.from.name || 'the old perk') + '. It can take a minute to show: refresh before trying again.'; rep.unverified.push(s); rep.code = 'unverified'; rep.why = 'Stopped: a change could not be confirmed.'; rep.notTried = rest(); live = after; break; }
         s.status = 'failed'; s.code = 'mismatch'; s.why = 'The copy now shows an unexpected perk (' + now + ')'; rep.failed.push(s); rep.code = 'mismatch'; rep.why = 'Stopped: the copy shows something other than what was sent. Check the weapon in game.'; rep.notTried = rest(); live = after; break;
       }
-      rep.after = live.sockets.map(x => x.h);
+      rep.after = live.sockets.map(x => x.h); rep.live = live;
       if (!rep.code) rep.code = 'done';
-      if (rep.code === 'done') rep.why = 'Applied and read back from Bungie: ' + rep.applied.length + ' change' + (rep.applied.length === 1 ? '' : 's') + '.';
+      if (rep.code === 'done') rep.why = 'Applied and confirmed by Bungie: ' + rep.applied.length + ' change' + (rep.applied.length === 1 ? '' : 's') + '.';
       return rep;
-    } finally { running = false; }
+    } finally { running.delete(key); rep.t.total = Date.now() - t0; rep.t.app = rep.t.total - rep.t.bungie; stage('done', { rep }); }
   }
-  const busy = () => running;
+  const busy = id => id == null ? running.size > 0 : running.has(String(id));
 
   // the perks this copy had before, for the sockets the app changed (offered only when they are still free to select)
   function restoreWant(rep){ return (rep.applied || []).map(s => ({ key: norm(s.from.name), socketIndex: s.socketIndex, plugHash: s.from.h, role: 'restore', name: s.from.name })); }
@@ -248,7 +310,7 @@
   /* ===================== presentation (strings only) ===================== */
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const STATUS = { apply: ['Will change', 'go'], unchanged: ['Already selected', 'same'], blocked: ['Manual', 'man'], missing: ['Not on this copy', 'miss'],
-    applied: ['Applied', 'ok'], failed: ['Failed', 'bad'], unverified: ['Not verified', 'warn'], nottried: ['Not tried', 'skip'] };
+    applied: ['Applied', 'ok'], failed: ['Failed', 'bad'], unverified: ['Unconfirmed', 'warn'], nottried: ['Not tried', 'skip'] };
   const CONF = { high: 'High', medium: 'Medium', low: 'Low', none: 'None' };
   // one row per socket, stacked (the side column is narrow): column and status, then before -> after, then why
   function rowsHtml(steps){
@@ -260,53 +322,70 @@
         '<span class="apst">' + st[0] + '</span></div><div class="apchg">' + chg + '</div>' + (s.why && s.status !== 'unchanged' ? '<div class="apwhy">' + esc(s.why) + '</div>' : '') + '</li>';
     }).join('') + '</ul>';
   }
-  /* view: { targets, act, roll, phase: pick | review | running | report, plan, rep, weapon, where, signedIn, custom, note, restore } */
+  const STAGE = { validating: 'Validating with Bungie…', applying: 'Applying', verifying: 'Verifying with Bungie…' };
+  const secs = ms => (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + ' s';
+  /* view: { targets, act, roll, phase: pick | review | running | report | checked, plan, rep, weapon, where, signedIn, custom,
+     note, restore, stage: {name, n, of, step}, explain: [why the full roll can't be applied], possible: best possible roll
+     text, ids (false in popups: controls are found by data-ap, so two panels never clash) } */
   function panelHtml(view){
     const t = (view.targets || []).find(x => x.id === view.act) || (view.targets || [])[0];
-    let h = '<div class="apbox" id="apBox"><div class="dim-lbl">Apply god perks</div>';
-    if (!view.custom && !(view.targets || []).length) return h + '<div class="apnote">No recommended roll this copy can select. Nothing to apply.</div></div>';
+    const id = k => view.ids === false ? '' : ' id="' + k + '"';
+    const btn = (k, cls, label, extra) => '<button class="ghost' + (cls ? ' ' + cls : '') + '"' + id('ap' + k[0].toUpperCase() + k.slice(1)) + ' data-ap="' + k + '"' + (extra || '') + '>' + label + '</button>';
+    const running = view.phase === 'running';
+    let h = '<div class="apbox"' + id('apBox') + ' data-apbox="' + esc(view.itemId || '') + '"><div class="dim-lbl">Apply god perks</div>';
+    const explain = (view.explain || []).length ? '<ul class="apwhyno">' + view.explain.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '';
+    if (!view.custom && !(view.targets || []).length) return h + '<div class="apnote">No recommended roll this copy can select. Nothing to apply.</div>' + explain + '</div>';
     if (!view.custom){
-      h += '<label class="aprow">Activity <select id="apAct"' + (view.phase === 'running' ? ' disabled' : '') + '>' + view.targets.map(x => '<option value="' + esc(x.id) + '"' + (t && x.id === t.id ? ' selected' : '') + '>' + esc(x.label) + ' · ' + (CONF[x.conf] || x.conf) + ' confidence</option>').join('') + '</select></label>';
-      if (t && t.rolls.length > 1) h += '<label class="aprow">Roll <select id="apRoll"' + (view.phase === 'running' ? ' disabled' : '') + '>' + t.rolls.map((r, i) => '<option value="' + i + '"' + (i === (view.roll || 0) ? ' selected' : '') + '>' + (i ? 'Alternative ' + i : 'Best') + ': ' + esc(r.traits.join(' + ')) + ' (' + r.curators + ' curator' + (r.curators === 1 ? '' : 's') + ')</option>').join('') + '</select></label>';
-      if (t) h += '<div class="apconf">Confidence: <b>' + (CONF[t.conf] || t.conf) + '</b> · ' + t.curators + ' curator' + (t.curators === 1 ? '' : 's') + ' rated this weapon for ' + esc(t.label) + (t.fallback ? ' · general picks used for this activity' : '') + (t.borrowed ? ' · picks from another version of this weapon' : '') + '</div>';
+      h += '<label class="aprow">Activity <select' + id('apAct') + ' data-ap="act"' + (running ? ' disabled' : '') + '>' + view.targets.map(x => '<option value="' + esc(x.id) + '"' + (t && x.id === t.id ? ' selected' : '') + '>' + esc(x.label) + ' · ' + (CONF[x.conf] || x.conf) + ' confidence</option>').join('') + '</select></label>';
+      if (t && t.rolls.length > 1) h += '<label class="aprow">Roll <select' + id('apRoll') + ' data-ap="roll"' + (running ? ' disabled' : '') + '>' + t.rolls.map((r, i) => '<option value="' + i + '"' + (i === (view.roll || 0) ? ' selected' : '') + '>' + (i ? 'Alternative ' + i : 'Best') + ': ' + esc(r.traits.join(' + ')) + ' (' + r.curators + ' curator' + (r.curators === 1 ? '' : 's') + ')</option>').join('') + '</select></label>';
+      if (t) h += '<div class="apconf">Confidence: <b>' + (CONF[t.conf] || t.conf) + '</b> · ' + t.curators + ' curator' + (t.curators === 1 ? '' : 's') + ' rated this weapon for ' + esc(t.label) + (t.fallback ? ' · general picks used for this activity' : '') + (t.borrowed ? ' · picks from another version of this weapon' : '') + (t.rolls.length > 1 ? ' · ' + (t.rolls.length - 1) + ' alternative roll' + (t.rolls.length > 2 ? 's' : '') + ' available' : '') + '</div>';
+      if (t && t.conf === 'low') h += '<div class="apnote">Low confidence: few curators rated this weapon for this activity. Review the change before applying it.</div>';
     } else h += '<div class="apconf">Your own picks from the perk grid</div>';
+    if (view.possible) h += '<div class="apconf">' + esc(view.possible) + '</div>';
+    h += explain;
     const plan = view.phase === 'report' && view.rep ? null : view.plan;
     if (view.restore) h += '<div class="apnote">Restore the perks this copy had before the last change.</div>';
     if (plan){
-      h += (view.phase === 'review' || view.phase === 'running' || view.phase === 'checked' ? '<div class="apfresh">Checked with Bungie just now for this exact copy</div>' : '<div class="apfresh dim-lbl">From your last scan. The app checks Bungie again before any change.</div>') + rowsHtml(plan.steps);
+      h += (view.phase === 'review' || running || view.phase === 'checked' ? '<div class="apfresh">Checked with Bungie just now for this exact copy</div>' : '<div class="apfresh dim-lbl">Now = selected on this copy. After = the recommended roll. From your last read: Bungie is checked again before any change.</div>') + rowsHtml(plan.steps);
       if (plan.optimal) h += '<div class="apnote ok">Already selected on this copy. Nothing to apply.</div>';
       else if (!plan.apply) h += '<div class="apnote">Nothing here can be changed by the app. Do it in game:</div>';
       const man = plan.steps.filter(s => s.status === 'blocked' || (s.status === 'missing' && !s.optional));
       if (man.length) h += '<ul class="apman">' + man.map(s => '<li>' + esc(manualText(s, view.weapon)) + '</li>').join('') + '</ul>';
     }
+    if (view.move) h += view.move;
     h += '<ul class="apreq"><li>Copy on a character (not in the vault or Postmaster)</li><li>Character in orbit, a social space, or offline</li><li>Free perk switches only: nothing crafted, enhanced, bought, unlocked, moved or equipped</li></ul>';
+    if (view.stage && (running || view.busy)){
+      const st = view.stage, s = st.step;
+      h += '<div class="apstage" role="status" aria-live="polite"><span class="apspin" aria-hidden="true"></span>' + esc(st.name === 'applying' && s ? 'Applying ' + st.n + ' of ' + st.of + ': ' + (s.to.name || s.want) + '…' : st.name === 'verifying' && s ? 'Verifying with Bungie: ' + (s.to.name || s.want) + '…' : STAGE[st.name] || 'Working…') + '</div>';
+    }
     if (view.note) h += '<div class="apnote ' + (view.noteErr ? 'err' : '') + '" role="status">' + esc(view.note) + '</div>';
-    if (view.phase === 'pick' && plan && plan.apply) h += '<button class="ghost apply" id="apReview"' + (view.signedIn ? '' : ' disabled title="Sign in with Bungie first"') + '>Review ' + plan.apply + ' change' + (plan.apply === 1 ? '' : 's') + '…</button>';
+    if (view.phase === 'pick' && plan && plan.apply) h += btn('review', 'apply', 'Review ' + plan.apply + ' recommended change' + (plan.apply === 1 ? '' : 's') + '…', view.signedIn && !view.busy ? '' : ' disabled title="' + (view.signedIn ? 'Checking…' : 'Sign in with Bungie first') + '"');
     if (view.phase === 'review' && plan){
       h += '<div class="apconfirm"><b>Confirm</b>: change ' + plan.apply + ' perk' + (plan.apply === 1 ? '' : 's') + ' on <b>' + esc(view.weapon) + '</b> <span class="dim-lbl">(copy …' + esc(String(plan.id).slice(-6)) + (view.where ? ', ' + esc(view.where) : '') + ')</span>. Only the rows marked Will change are sent.</div>';
-      h += plan.apply ? '<button class="ghost apply apgo" id="apGo">Apply ' + plan.apply + ' perk change' + (plan.apply === 1 ? '' : 's') + '</button>' : '';
-      h += '<button class="ghost" id="apCancel">Cancel</button>';
+      h += plan.apply ? btn('go', 'apply apgo', 'Apply ' + plan.apply + ' perk change' + (plan.apply === 1 ? '' : 's')) : '';
+      h += btn('cancel', '', 'Cancel');
     }
-    if (view.phase === 'checked') h += '<button class="ghost" id="apCancel">Back</button>';
-    if (view.phase === 'running') h += '<button class="ghost apply" id="apGo" disabled aria-busy="true">Applying…</button>';
-    if (view.phase === 'report' && view.rep) h += reportHtml(view);
+    if (view.phase === 'checked') h += btn('cancel', '', 'Back');
+    if (running) h += btn('go', 'apply', 'Applying…', ' disabled aria-busy="true"');
+    if (view.phase === 'report' && view.rep) h += reportHtml(view, btn);
     return h + '</div>';
   }
-  function reportHtml(view){
+  function reportHtml(view, btn){
     const r = view.rep;
     const all = [].concat(r.applied, r.unchanged, r.failed, r.unverified, r.notTried, r.manual).sort((a, b) => (a.socketIndex == null ? 99 : a.socketIndex) - (b.socketIndex == null ? 99 : b.socketIndex));
     const cnt = (n, w) => n ? '<span>' + n + ' ' + w + '</span>' : '';
     let h = '<div class="aprep ap-' + (r.code === 'done' ? 'ok' : r.applied.length ? 'warn' : 'bad') + '" role="status"><b>' + esc(r.why || r.code) + '</b><div class="apcounts">' +
-      cnt(r.applied.length, 'applied') + cnt(r.unchanged.length, 'unchanged') + cnt(r.failed.length, 'failed') + cnt(r.unverified.length, 'not verified') + cnt(r.notTried.length, 'not tried') + cnt(r.manual.length, 'manual') + '</div></div>';
+      cnt(r.applied.length, 'applied') + cnt(r.unchanged.length, 'unchanged') + cnt(r.failed.length, 'failed') + cnt(r.unverified.length, 'unconfirmed') + cnt(r.notTried.length, 'not tried') + cnt(r.manual.length, 'manual') +
+      (r.t && r.t.total ? '<span class="aptime" title="Time waiting for Bungie, and time the app spent">Bungie ' + secs(r.t.bungie) + ' · app ' + secs(Math.max(0, r.t.app)) + '</span>' : '') + '</div></div>';
     if (all.length) h += rowsHtml(all);
     const left = [].concat(r.failed, r.unverified, r.notTried, r.manual.filter(s => s.status === 'blocked'));
     if (left.length) h += '<div class="dim-lbl">Safe manual fallback</div><ul class="apman">' + left.map(s => '<li>' + esc(manualText(s, view.weapon)) + '</li>').join('') + '</ul>';
-    if (view.canRetry) h += '<button class="ghost apply" id="apRetry">Check again and retry the rest…</button>';
-    if (view.canRestore) h += '<button class="ghost" id="apRestore">Restore previous perks…</button>';
-    h += '<button class="ghost" id="apDone">Done</button>';
+    if (view.canRetry) h += btn('retry', 'apply', 'Check again and retry the rest…');
+    if (view.canRestore) h += btn('restore', '', 'Restore previous perks…');
+    h += btn('done', '', 'Done');
     return h;
   }
 
-  const api = { VERSION, GAP, TOKEN_MIN, PM_BUCKET, norm, liveFrom, fromScan, plugCheck, targets, build, sig, checkContext, classify, execute, busy, restoreWant, manualText, panelHtml, rowsHtml, STATUS };
+  const api = { VERSION, GAP, MIN_SPACING, TOKEN_MIN, PM_BUCKET, CAT_PERKS, norm, liveFrom, fromScan, plugCheck, columns, targets, build, sig, checkContext, classify, execute, busy, restoreWant, manualText, panelHtml, rowsHtml, STATUS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ApplyPlan = api;
 })(typeof window !== 'undefined' ? window : this);

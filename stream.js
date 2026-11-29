@@ -522,7 +522,31 @@
     (window.requestIdleCallback || setTimeout)(go, 300);
   };
   // a perk change made elsewhere on the page (Apply god perks): the next popup reads this item fresh
-  window.rollForget = id => { rollCache.delete(id); if (profIC) delete profIC.sockets[id]; };
+  /* After a perk or mod change: the card is redrawn from what Bungie just showed for the copy (no extra request), then its
+     stats are read once in the background (perks change stats). An open Apply god perks panel stays open. */
+  window.rollForget = async (id, live) => {
+    rollCache.delete(id);
+    const prev = srcs.get(id) || (profIC && profIC.sockets[id] ? { sockets: profIC.sockets[id].sockets || [] } : null);
+    if (live && prev){
+      const sockets = (prev.sockets || []).map((x, k) => Object.assign({}, x, { plugHash: live.sockets[k] ? live.sockets[k].h : x.plugHash, isEnabled: live.sockets[k] ? live.sockets[k].enabled : x.isEnabled }));
+      const reuse = {}; for (const k in live.reusable) reuse[k] = live.reusable[k].map(p => ({ plugItemHash: p.h, canInsert: p.canInsert, enabled: p.enabled }));
+      if (profIC){ profIC.sockets[id] = { sockets }; profIC.reuse[id] = { plugs: reuse }; }
+      const s0 = srcs.get(id); if (s0){ s0.sockets = sockets; s0.reuse = reuse; if (live.charId) s0.charId = live.charId; }
+    } else if (profIC) delete profIC.sockets[id];
+    const boxes = [...document.querySelectorAll('[data-rollbox="' + CSS.escape(id) + '"]')];
+    const hash = (state.gear && state.gear.get(id) || {}).hash || (boxes[0] && boxes[0].dataset.rh);
+    if (boxes.length && hash){ try { const nx = await readRoll(id, +hash); boxes.forEach(b => { if (b.isConnected) replaceBox(b, rollHtml(nx)); }); if (rollFor && !rpop.classList.contains('hidden')) placeRoll(rollFor); } catch (e){ /* next open reads it */ } }
+    // stats after the change, in the background
+    if (live && state.acct && boxes.length) bungie('/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId + '/Item/' + id + '/?components=304', null, false, { timeout: 15000 }).then(r => {
+      const stats = ((r.stats || {}).data || {}).stats; if (!stats) return;
+      if (profIC && profIC.stats) profIC.stats[id] = { stats }; const s1 = srcs.get(id); if (s1) s1.stats = stats;
+      rollCache.delete(id);
+      const bx = [...document.querySelectorAll('[data-rollbox="' + CSS.escape(id) + '"]')];
+      if (bx.length && hash) readRoll(id, +hash).then(nx => bx.forEach(b => { if (b.isConnected && !b.querySelector('.rp-modlist:not(.hidden)')) replaceBox(b, rollHtml(nx)); })).catch(() => {});
+    }).catch(() => {});
+  };
+  // the roll data of one copy (read once, then kept): for the shared panel and perk clicks
+  window.rollSrc = async (id, hash) => { if (!srcs.has(id)) await readRoll(id, hash); return srcs.get(id) || null; };
   // sign out or another account: nothing read for the previous account may show in a popup or the postmaster panel
   window.addEventListener('d2rc:account', () => {
     profIC = null; rollCache.clear(); for (const k in profChar) delete profChar[k];
@@ -562,6 +586,7 @@
     const dp = (item && item.displayProperties) || {};
     return buildRoll(id, hash, src, P, ((item && item.sockets) || {}).socketEntries || [], { name: dp.name || pmDef(hash).n, icon: dp.icon || '', type: (item && item.itemTypeAndTierDisplayName) || '' });
   }
+  const srcs = new Map();   // id -> the roll data last read (for the shared Apply god perks panel and perk clicks)
   async function readRoll(id, hash){
     if (rollCache.has(id)) return rollCache.get(id);
     const job = (async () => {
@@ -577,6 +602,7 @@
         const r = await bungie('/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId + '/Item/' + id + '/?components=300,304,305,310');
         src = { sockets: ((r.sockets || {}).data || {}).sockets || [], reuse: ((r.reusablePlugs || {}).data || {}).plugs || {}, stats: ((r.stats || {}).data || {}).stats || {}, ins: (r.instance || {}).data || {}, charId: r.characterId || null };
       }
+      if (!/^v:/.test(id)) srcs.set(id, src);
       const hashes = new Set();
       src.sockets.forEach((x, ix) => { if (x.plugHash) hashes.add(x.plugHash); (src.reuse[ix] || []).forEach(o => hashes.add(o.plugItemHash)); });
       await ensureStatNames(Object.keys(src.stats).map(Number));
@@ -589,7 +615,7 @@
         fullRoll(id, hash, src, hashes).then(full => {
           if (rollCache.get(id) !== job) return;
           rollCache.set(id, Promise.resolve(full));
-          document.querySelectorAll('[data-rollbox="' + CSS.escape(id) + '"]').forEach(box => { if (!box.querySelector('.rp-modlist:not(.hidden)')) box.outerHTML = rollHtml(full); });
+          document.querySelectorAll('[data-rollbox="' + CSS.escape(id) + '"]').forEach(box => { if (!box.querySelector('.rp-modlist:not(.hidden)')) replaceBox(box, rollHtml(full)); });
         }).catch(() => {});
         return fast;
       }
@@ -599,42 +625,75 @@
     job.catch(() => rollCache.delete(id));
     return job;
   }
+  // swap a roll card for a new one; an Apply god perks panel open in it moves to the new card with its state
+  function replaceBox(box, html){
+    const m = box.querySelector('.rp-apmount'), host = m && m.__host;
+    const sts = [...box.querySelectorAll('.rp-cols .rp-col')].map(c => { const st = c.querySelector('.rp-st'); return st ? st.cloneNode(true) : null; });   // perk click results stay visible
+    const tmp = document.createElement('div'); tmp.innerHTML = html; const nb = tmp.firstElementChild; if (!nb) return box;
+    box.replaceWith(nb);
+    nb.querySelectorAll('.rp-cols .rp-col').forEach((c, k) => { if (sts[k]) c.appendChild(sts[k]); });
+    if (host && window.PerkPanel){ const b = nb.querySelector('[data-apopen]'); if (b) b.remove(); const nm = nb.querySelector('.rp-apmount'); if (nm) PerkPanel.mount(nm, host); }
+    return nb;
+  }
   const pic = (o, cls) => o.i ? '<img decoding="async" class="' + (cls || '') + '" src="' + img(o.i) + '" alt="">' : '<span class="rp-noimg ' + (cls || '') + '"></span>';
   function rollHtml(x){
     const frame = x.rows.filter(r => r.kind === 'frame'), perks = x.rows.filter(r => r.kind === 'perk'), mods = x.rows.filter(r => r.kind === 'mod');
     const swap = (r, o) => esc(x.id + '|' + r.ix + '|' + o.h + '|' + x.hash);
-    return '<div class="rp" data-rollbox="' + esc(x.id) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
+    return '<div class="rp" data-rollbox="' + esc(x.id) + '" data-rh="' + esc(x.hash) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
       moveBar(x.id) +
       (window.WeaponView && window.WeaponEval && WeaponEval.saved(x.id) ? WeaponView.summaryHtml(WeaponView.fromSaved(x.id)) : '') +
+      (!x.vendor && window.PerkPanel ? PerkPanel.cardLine(x.id, x.hash) : '') +
       (x.split && (x.split.pve || x.split.pvp) && typeof modeGraph === 'function' ? modeGraph(x.split) : typeof savedSplit === 'function' && savedSplit(x.id) ? modeGraph(savedSplit(x.id)) : '') +
       (x.stats.length ? '<div class="rp-stats">' + x.stats.map(s => '<div class="rp-stat"><span>' + esc(s.n) + '</span>' + (NOBAR.has(s.h) || s.v > 100 ? '<i class="nobar"></i>' : '<i><em style="width:' + Math.max(0, Math.min(100, s.v)) + '%"></em></i>') + '<b>' + s.v + '</b></div>').join('') + '</div>' : '') +
       frame.map(r => '<div class="rp-frame" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>').join('') +
       (perks.length ? '<div class="rp-cols">' + perks.map(r => '<div class="rp-col"><div class="rp-cur' + (r.act.enh ? ' enh' : '') + '" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>' +
-          '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => '<button class="rp-alt' + (o.enh ? ' enh' : '') + '"' + (o.can ? ' data-swap="' + swap(r, o) + '"' : ' disabled') + ' title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? '\nClick to switch to this perk' : '')) + '">' + pic(o) + '</button>').join('') + '</div></div>').join('') + '</div>' : '') +
+          '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => '<button class="rp-alt' + (o.enh ? ' enh' : '') + '"' + (o.can && perksOn() ? ' data-swap="' + swap(r, o) + '"' : ' disabled') + ' title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? (perksOn() ? '\nClick to switch to this perk' : '\nPerk changes are off: Settings, General') : '')) + '">' + pic(o) + '</button>').join('') + '</div></div>').join('') + '</div>' : '') +
       (mods.length ? '<div class="rp-mods">' + mods.map(r => r.set
           ? '<button class="rp-mod edit' + (r.empty ? ' empty' : '') + '" data-modpick="' + esc(x.id + '|' + r.ix + '|' + r.set + '|' + x.hash) + '" title="' + esc((r.empty ? 'Empty mod slot' : r.act.n + (r.act.desc ? ': ' + r.act.desc : '')) + '\nClick to change') + '">' + (r.empty ? '<span class="rp-plus">+</span>' : pic(r.act)) + '</button>'
           : '<span class="rp-mod" title="' + esc(r.act.n + (r.act.t ? ' (' + r.act.t + ')' : '') + (r.act.desc ? ': ' + r.act.desc : '')) + '">' + pic(r.act) + '</span>').join('') + '</div><div class="rp-modlist hidden"></div>' : '') +
-      (!x.vendor && (perks.some(r => r.opts.length > 1) || mods.some(r => r.set)) ? '<div class="rp-hint">' + (perks.length ? 'Click a perk on the right to switch to it. ' : '') + (mods.some(r => r.set) ? 'Click a mod to change it. ' : '') + 'Works in orbit, a social space, or offline.</div>' : x.vendor && perks.some(r => r.opts.length > 1) ? '<div class="rp-hint">Vendor roll: the other perks in each column are what this copy can switch to after you get it.</div>' : '') + '</div>';
+      (!x.vendor && (perks.some(r => r.opts.length > 1) || mods.some(r => r.set)) ? '<div class="rp-hint">' + (perks.length ? (perksOn() ? 'Click a perk on the right to switch to it. ' : 'Perk changes are off (Settings, General). ') : '') + (mods.some(r => r.set) ? 'Click a mod to change it. ' : '') + 'Works in orbit, a social space, or offline.</div>' : x.vendor && perks.some(r => r.opts.length > 1) ? '<div class="rp-hint">Vendor roll: the other perks in each column are what this copy can switch to after you get it.</div>' : '') + '</div>';
   }
-  // switch a perk: InsertSocketPlugFree on the item's character (or the Pull-to one for vault items), then re-read the roll
-  let swapping = false;
+  /* One perk click: the shared checked path (perkpanel.js PerkPanel.single, applyplan.js): only with perk changes turned on,
+     only your own copy on a character, only a free, selectable, reversible weapon perk, confirmed by Bungie. The click is
+     acknowledged at once; the column shows Validating, Applying, Verifying with Bungie, then Applied, Failed or
+     Unconfirmed. One change at a time per copy; other copies and other controls stay usable. */
+  const perksOn = () => !!(window.PerkPanel && PerkPanel.on());
+  const STAGE_TXT = { validating: 'Validating…', applying: 'Applying…', verifying: 'Verifying with Bungie…' };
+  function colStatus(b, cls, text){
+    const col = b && b.closest('.rp-col'); if (!col) return;
+    let el = col.querySelector('.rp-st'); if (!el){ el = document.createElement('div'); el.className = 'rp-st'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); col.appendChild(el); }
+    el.className = 'rp-st ' + (cls || ''); el.textContent = text;
+  }
   document.addEventListener('click', async e => {
-    const b = e.target.closest('[data-swap]'); if (!b || swapping) return;
+    const b = e.target.closest('[data-swap]'); if (!b) return;
     e.stopPropagation();
     const [id, ix, plug, hash] = b.dataset.swap.split('|'), box = b.closest('[data-rollbox]');
-    swapping = true; b.classList.add('busy');
+    if (box && box.classList.contains('rp-busy')) return;   // a change for this copy is already running
+    if (!window.PerkPanel){ setStatus('Perk changes are not available on this page.', true); return; }
+    const colIx = box ? [...box.querySelectorAll('.rp-cols .rp-col')].indexOf(b.closest('.rp-col')) : -1;
+    if (box) box.classList.add('rp-busy'); b.classList.add('busy'); b.setAttribute('aria-busy', 'true');
+    colStatus(b, 'go', 'Validating…');
+    let rep;
     try {
-      const x = await readRoll(id, +hash);
-      const cid = x.charId || (typeof selChar === 'function' && selChar()) || ((state.chars || [])[0] || {}).id;
-      await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: state.acct.membershipType }); if (window.WeaponEval) WeaponEval.markStale(id, 'perks');
-      rollCache.delete(id); if (profIC) delete profIC.sockets[id];
-      const nx = await readRoll(id, +hash);
-      if (box && box.isConnected) box.outerHTML = rollHtml(nx);
-      if (rollFor && !rpop.classList.contains('hidden')) placeRoll(rollFor);
-      toast('Switched to ' + ((nx.rows.find(r => r.ix === +ix) || {}).act || {}).n);
-    } catch (err){ setStatus('Perk change failed: ' + err.message + '\nPerk changes only work in orbit, a social space, or offline.', true); b.classList.remove('busy'); }
-    finally { swapping = false; }
+      const src = await rollSrc(id, +hash);
+      rep = await PerkPanel.single({ id, hash: +hash, socketIndex: +ix, plugHash: +plug, src, onStage: n => colStatus(b, 'go', STAGE_TXT[n] || 'Working…') });
+    } catch (err){ rep = { code: 'error', why: err.message, applied: [], unverified: [], failed: [] }; }
+    const name = (rep.applied[0] && rep.applied[0].to.name) || '';
+    const ok = rep.code === 'done', unsure = !!(rep.unverified && rep.unverified.length);
+    // refused by the checks before anything was sent (setting, account, vault, eligibility...): not a failure
+    const notSent = !ok && !unsure && !(rep.failed && rep.failed.length) && rep.calls !== undefined ? !rep.calls : ['refused', 'manual', 'optimal', 'busy', 'off', 'signin', 'account', 'token', 'vault', 'postmaster', 'nodata', 'mismatch'].includes(rep.code);
+    // the card may have been redrawn from Bungie's answer meanwhile (rollForget): show the result on the current one
+    const nb = document.querySelector('[data-rollbox="' + CSS.escape(id) + '"]') || box;
+    if (nb){
+      nb.classList.remove('rp-busy'); nb.querySelectorAll('.rp-alt.busy').forEach(x => { x.classList.remove('busy'); x.removeAttribute('aria-busy'); });
+      const col = colIx >= 0 ? nb.querySelectorAll('.rp-cols .rp-col')[colIx] : null, anchor = col && col.querySelector('.rp-alts');
+      if (anchor) colStatus(anchor, ok ? 'ok' : unsure ? 'warn' : notSent ? '' : 'bad',
+        ok ? 'Applied: ' + name : unsure ? 'Unconfirmed: ' + (rep.why || 'Bungie did not confirm it') : rep.code === 'optimal' ? rep.why : (notSent ? 'Not sent: ' : 'Failed: ') + (rep.why || 'not changed'));
+    }
+    if (ok) toast('Switched to ' + name + ' (confirmed by Bungie)');
+    else if (!unsure && !notSent) setStatus('Perk change failed: ' + rep.why, true);
   }, true);
+
 
   // ---- mods: options are the account's unlocked plugs for that socket's plug set (profilePlugSets / characterPlugSets,
   // returned with component 305 on the profile). Read once per page, refreshed after 10 minutes.
@@ -674,23 +733,47 @@
       if (rollFor && !rpop.classList.contains('hidden')) placeRoll(rollFor);
     } catch (err){ list.innerHTML = '<div class="dim-lbl">' + esc(err.message) + '</div>'; }
   }, true);
+  /* Mod changes (weapon and armor mods): separate from recommended perk application and from the Apply god perks setting.
+     Own safeguards: your own copy, the same account as when the list opened, a confirmation when the mod's definition says
+     it costs materials, a bounded wait, and success only when Bungie shows the mod on the copy. One change per copy. */
+  const modBusy = new Set();
   document.addEventListener('click', async e => {
-    const b = e.target.closest('[data-modset]'); if (!b || swapping) return;
+    const b = e.target.closest('[data-modset]'); if (!b) return;
     e.stopPropagation();
     const [id, ix, plug, hash] = b.dataset.modset.split('|'), box = b.closest('[data-rollbox]');
-    swapping = true; b.classList.add('busy');
+    if (modBusy.has(id)) return;
+    const say = (cls, t) => { const l = box && box.querySelector('.rp-modlist'); if (!l) return; let el = l.querySelector('.rp-st'); if (!el){ el = document.createElement('div'); el.className = 'rp-st'; el.setAttribute('role', 'status'); l.prepend(el); } el.className = 'rp-st ' + cls; el.textContent = t; };
+    if (!(auth.valid() && state.acct && state.gear && state.gear.get(id) && (typeof historyVisible !== 'function' || historyVisible()))){ say('bad', 'Sign in and read your own inventory first. Nothing was sent.'); return; }
+    const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId);
+    modBusy.add(id); b.classList.add('busy'); say('go', 'Validating…');
     try {
+      const d = await ent('DestinyInventoryItemDefinition', +plug).catch(() => null), pl = (d && d.plug) || {};
+      if ((pl.insertionMaterialRequirementHash || pl.enabledMaterialRequirementHash) && !confirm('Inserting ' + ((d.displayProperties || {}).name || 'this mod') + ' may cost materials in game. Insert it?')){ say('', 'Cancelled. Nothing was sent.'); return; }
       const x = await readRoll(id, +hash);
       const cid = x.charId || (typeof selChar === 'function' && selChar()) || ((state.chars || [])[0] || {}).id;
-      await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: state.acct.membershipType }); if (window.WeaponEval) WeaponEval.markStale(id, 'perks');
-      rollCache.delete(id); if (profIC) delete profIC.sockets[id];
-      const nx = await readRoll(id, +hash);
-      if (box && box.isConnected) box.outerHTML = rollHtml(nx);
-      if (rollFor && !rpop.classList.contains('hidden')) placeRoll(rollFor);
-      toast('Mod changed: ' + (((nx.rows.find(r => r.ix === +ix) || {}).act || {}).n || 'done'));
-    } catch (err){ b.classList.remove('busy'); setStatus('Mod change failed: ' + err.message + (/energy/i.test(err.message) ? '' : '\nMods change only in orbit, a social space, or offline, and the armor needs enough energy.'), true); }
-    finally { swapping = false; }
+      if ((ticket && !ticketLive(ticket)) || !state.acct || String(state.acct.membershipId) !== mid) throw new Error('The signed-in account changed. Nothing was sent.');
+      say('go', 'Applying…');
+      let ans = null, err = null;
+      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000 }); } catch (e2){ err = e2; }
+      say('go', 'Verifying with Bungie…');
+      const A = window.ApplyPlan;
+      let live = !err && A && ans && ans.item && ans.item.sockets && ans.item.sockets.data ? A.liveFrom(ans.item, id) : null;
+      if (!live || ((live.sockets[+ix] || {}).h !== +plug)){
+        const r = await bungie('/Destiny2/' + mt + '/Profile/' + mid + '/Item/' + id + '/?components=300,304,305,307,310', null, false, { timeout: 15000 });
+        live = A ? A.liveFrom(r, id) : null;
+      }
+      const now = live && (live.sockets[+ix] || {}).h;
+      if (now !== +plug){
+        if (err && !/timed out|Could not download/i.test(err.message)) throw err;
+        say('warn', 'Unconfirmed: Bungie does not show the new mod on this copy yet. Refresh before trying again.'); return;
+      }
+      if (window.WeaponEval) WeaponEval.markStale(id, 'perks');
+      await rollForget(id, live);
+      toast('Mod changed: ' + (((d && d.displayProperties) || {}).name || 'done') + ' (confirmed by Bungie)');
+    } catch (err){ b.classList.remove('busy'); say('bad', 'Failed: ' + err.message); setStatus('Mod change failed: ' + err.message + (/energy/i.test(err.message) ? '' : '\nMods change only in orbit, a social space, or offline, and the armor needs enough energy.'), true); }
+    finally { modBusy.delete(id); }
   }, true);
+
 
   let rollFor = null, hoverT = null;
   function placeRoll(anchor){
@@ -743,6 +826,8 @@
     }
   }, true);
   window.rollHtmlFor = async (id, hash) => rollHtml(await readRoll(id, hash));
+  window.rollMoveBar = id => moveBar(id);
+  window.rollPlace = () => { if (rollFor && !rpop.classList.contains('hidden')) placeRoll(rollFor); };
   const fineHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   if (fineHover){
     document.addEventListener('mouseover', e => { const el = e.target.closest('[data-roll]'); if (!el || el === rollFor || e.target.closest('button, a')) return; clearTimeout(hoverT); if (el.dataset.roll) readRoll(el.dataset.roll, +el.dataset.rh).catch(() => {}); hoverT = setTimeout(() => showRoll(el), 140); });
@@ -761,7 +846,9 @@
     if (rollFor) hideRoll();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && rollFor) hideRoll(); });
-  window.addEventListener('scroll', () => { if (rollFor) hideRoll(); }, { passive: true, capture: true });
+  // the page scrolled: the card would float away from its item, so it closes. Scrolling inside the card (a long card with
+  // the Apply god perks panel) keeps it open.
+  window.addEventListener('scroll', e => { if (rollFor && !(e.target && e.target.nodeType === 1 && rpop.contains(e.target))) hideRoll(); }, { passive: true, capture: true });
 
   pmButton();
   // the "Signed in until" text is hidden to save header room: show it on the Sign out button instead

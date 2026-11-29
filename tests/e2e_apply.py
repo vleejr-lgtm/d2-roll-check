@@ -120,7 +120,12 @@ async def main():
     check('Off in this browser' in await pg.inner_text('#apBox') and await pg.locator('#apReview').count() == 0, 'off: the panel only says how to turn it on')
     await pg.click('.perk-o[data-plug="%d"]' % FT); await pg.wait_for_timeout(200)
     check(await pg.is_disabled('#dApply'), 'off: Apply selected perks is disabled')
-    await pg.evaluate("(async()=>{ document.getElementById('dApply').disabled = false; document.getElementById('dApply').click(); AP.phase='review'; AP.confirmed={plan:{sig:'x'},want:[],opts:{},conf:{mt:3,mid:'42',owner:'',ticket:{}}}; await apReview(); await apGo(); await applyPerks(state.items.find(i=>i.id==='b')); })()"); await pg.wait_for_timeout(800)
+    off_single = await pg.evaluate("""(async()=>{ document.getElementById('dApply').disabled = false; document.getElementById('dApply').click();
+      const s = PerkPanel.state('b'); s.phase='review'; s.confirmed={plan:{sig:'x', id:'b'},want:[],opts:{},conf:{mt:3,mid:'42',owner:'',ticket:{}}};
+      await applyPerks(state.items.find(i=>i.id==='b'));
+      const r = await PerkPanel.single({ id:'b', hash:%d, socketIndex:3, plugHash:%d, src:{ sockets:[], reuse:{}, charId:'c1' } });
+      return r.code + ':' + r.why; })()""" % (H, FT)); await pg.wait_for_timeout(800)
+    check(off_single.startswith('refused:') and 'off' in off_single, 'off: a direct single perk change is refused by the shared path (%s)' % off_single)
     check(len(reads) == n_off and not calls, 'off: forced clicks and direct calls send no read and no perk change request')
     # the explanation from the screenshot: "optional" only when the selected perks really score at least as well
     why = await pg.inner_text('.ev-why')
@@ -172,7 +177,7 @@ async def main():
     rd = [t for i, t in reads if i == 'b']
     check(len(rd) >= 4 and all(any(t > c[2] for t in rd) for c in ins), 'fresh read before applying and a read back after each change')
     rep = await pg.inner_text('.aprep'); print('report:', rep.replace('\n', ' | '))
-    check('Applied and read back from Bungie' in rep and '2 applied' in rep, 'report: applied from the read back')
+    check('Applied and confirmed by Bungie' in rep and '2 applied' in rep, 'report: applied, confirmed by Bungie for this copy')
     check(SRV['b']['cur'][3] == FT and SRV['b']['cur'][4] == RS, 'the mock copy has the new perks')
     check(await pg.locator('#apRestore').count() == 1, 'restore offered (needs its own confirmation)')
     check(await pg.locator('.perk-o.sel[data-plug="%d"]' % FT).count() == 1, 'perk grid shows the new selection')
@@ -239,7 +244,7 @@ async def main():
     MODE['insert'] = 'ignore'; c6 = len(calls)
     await pg.click('#apReview'); await pg.wait_for_selector('#apGo'); await pg.click('#apGo'); await pg.wait_for_selector('.aprep', timeout=30000)
     rep = await pg.inner_text('#apBox')
-    check('not verified' in rep and 'could not be confirmed' in rep and len(calls) == c6 + 1, 'HTTP success without the perk in the read back: not verified, stop')
+    check('unconfirmed' in rep and 'could not be confirmed' in rep and len(calls) == c6 + 1, 'HTTP success without the perk in the read back: Unconfirmed, stop')
     MODE['insert'] = 'ok'; await pg.click('#apDone')
 
     # ---- unavailable plug (canInsert false) is a manual step, never sent ----
@@ -261,7 +266,7 @@ async def main():
     await pg.click('#apDone'); MODE['insert'] = 'network'
     await pg.click('#apReview'); await pg.wait_for_selector('#apGo'); await pg.click('#apGo'); await pg.wait_for_selector('.aprep', timeout=30000)
     rep = await pg.inner_text('#apBox')
-    check('network' in rep and '0 applied' not in rep and 'failed' in rep, 'network error: failed, stopped')
+    check('network' in rep.lower() and 'unconfirmed' in rep and 'Refresh before trying again' in rep, 'network error: re-read, Unconfirmed, stopped before anything else')
     MODE['insert'] = 'ok'; await pg.click('#apDone'); await pg.click('#dClose')
 
     # ---- vault copy: never pulled automatically ----

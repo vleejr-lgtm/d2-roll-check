@@ -58,7 +58,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     url='file:///home/claude/godroll-checker/vault.html'
-    await pg.goto(url); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k')")
+    await pg.goto(url); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','1')")
     await pg.goto(url); await pg.wait_for_timeout(800)
     print('OUT:', await pg.is_visible('#vSignin'), await pg.inner_text('#status'))
     await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3}))")

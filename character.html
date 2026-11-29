@@ -162,6 +162,8 @@
 <script src="rollengine.js?v=__BUILD__"></script>
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
+<script src="applyplan.js?v=__BUILD__"></script>
+<script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -493,6 +495,8 @@ function redrawBar(){ VMAP = null; const c = barChar(); const el = document.quer
 window.addEventListener('storage', e => {
   for (const k of ['w', 'a']) if (e.key === LABEL_SRC[k][0]){ VMAP = null; endLabel(k); if (!dragging) render(); }
 });
+// a verified perk change on this page re-rated that copy (perkpanel.js): redraw the tiles with its new label
+window.addEventListener('d2rc:verdicts', () => { VMAP = null; if (window.WeaponEval) WeaponEval.forgetSaved(); if (!dragging) render(); });
 function vtag(i){ const v = verdictOf(i); return v ? '<span class="vt ' + v.cls + '">' + v.tag + '</span>' : ''; }
 function ago(t){ const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; }
 function labelsBar(c){
@@ -659,10 +663,10 @@ function applySearch(){
 function openVaultItem(i, anchor){
   const can = auth.valid() && state.acct && i.id;
   const acts = can ? state.full.map(o => '<button class="ghost" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') + '<button class="ghost" data-lock="1">' + (i.locked ? '🔓 Unlock' : '🔒 Lock') + '</button>' : '';
-  $('cPop').innerHTML = '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the vault'].filter(Boolean).join(' · ')) + '</div>' + verdLine(i) +
+  $('cPop').innerHTML = '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the vault'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">Sign in to move it.</div>') + '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>';
   place($('cPop'), anchor);
-  if (typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
+  if (typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
   else $('cRoll').remove();
   $('cPop').querySelectorAll('[data-to]').forEach(b => b.onclick = async () => { b.disabled = true; try { await moveItem(i, b.dataset.to, false); closePop(); } catch (e){ b.disabled = false; } });
   const lb = $('cPop').querySelector('[data-lock]'); if (lb) lb.onclick = async () => { lb.disabled = true; try { await setLock(i, !i.locked); toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name); closePop(); render(); } catch (e){ lb.disabled = false; setStatus(e.message, true); } };
@@ -750,6 +754,10 @@ function closePop(){ $('cPop').classList.add('hidden'); $('cPop').innerHTML = ''
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
 document.addEventListener('click', e => { if (!$('cPop').classList.contains('hidden') && !$('cPop').contains(e.target) && !e.target.closest('[data-item],[data-fill],[data-pm]')) closePop(); });
 const RAR = { 6: 'Exotic', 5: 'Legendary', 4: 'Rare', 3: 'Uncommon', 2: 'Common' };
+// weapons with a roll card: the card carries the one evaluation section (verdict, grades, confidence, protection, recommended
+// perks and the Apply action), so the popover does not repeat it; armor and a card that fails to load keep this line
+const rollShown = i => !!(i.id && typeof rollHtmlFor === 'function' && WEAP_B.has(i.defB || i.b));
+function verdOnce(i){ return rollShown(i) ? '' : verdLine(i); }
 function verdLine(i){ const v = ls.get('charLabels') === '0' ? null : verdictOf(i); if (v && v.rec && window.WeaponView) return '<div class="cverd">' + WeaponView.summaryHtml(v.rec) + '</div>'; return v ? '<div class="cverd"><span class="vb ' + v.cls + '">' + esc(v.label) + '</span>' + esc(v.why || '') + '</div>' : ''; }
 function openItem(key, anchor, c){
   const i = c.items.find(x => (x.id || ('h' + x.hash)) === key); if (!i) return;
@@ -760,11 +768,11 @@ function openItem(key, anchor, c){
     !i.equipped ? '<button class="ghost" data-a="vault">Vault</button>' : '',
     !i.equipped ? others.map(o => '<button class="ghost" data-a="move" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') : '',
     (i.b !== B.sub && i.b !== B.emblem) ? '<button class="ghost" data-a="lock">' + (i.locked ? '🔓 Unlock' : '🔒 Lock') + '</button>' : ''].join('');
-  $('cPop').innerHTML = '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', i.equipped ? 'Equipped' : 'In inventory'].filter(Boolean).join(' · ')) + '</div>' + verdLine(i) +
+  $('cPop').innerHTML = '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', i.equipped ? 'Equipped' : 'In inventory'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">' + (i.equipped ? 'Equipped. Equip something else to swap it out.' : 'Sign in to move or equip.') + '</div>');
   if (i.id && typeof rollHtmlFor === 'function' && i.b !== B.sub){
     $('cPop').insertAdjacentHTML('beforeend', '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>');
-    rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
+    rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
   }
   place($('cPop'), anchor);
   $('cPop').querySelectorAll('[data-a]').forEach(b => b.onclick = () => doAct(b.dataset.a, i, c, b.dataset.to, b));
@@ -789,11 +797,11 @@ async function doAct(a, i, c, to, btn){
 function openPm(key, anchor, c){
   const i = c.pm.find(x => (x.id || ('h' + x.hash)) === key); if (!i) return;
   const can = auth.valid() && state.acct;
-  $('cPop').innerHTML = '<h4>' + esc(i.name) + (i.qty > 1 ? ' ×' + i.qty : '') + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the postmaster'].filter(Boolean).join(' · ')) + '</div>' + verdLine(i) +
+  $('cPop').innerHTML = '<h4>' + esc(i.name) + (i.qty > 1 ? ' ×' + i.qty : '') + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the postmaster'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (can ? '<div class="cacts"><button class="primary" id="cPmPull">📬 Pull to ' + esc(c.name) + '</button><button class="ghost" id="cPmVault">Send to vault</button></div>' : '<div class="dim-lbl">Sign in to pull it.</div>') +
     (i.id && typeof rollHtmlFor === 'function' ? '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>' : '');
   place($('cPop'), anchor);
-  if (i.id && typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
+  if (i.id && typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
   if ($('cPmPull')) $('cPmPull').onclick = async () => {
     const b = $('cPmPull'); b.disabled = true;
     try { await pullFromPostmaster(i); c.pm = c.pm.filter(x => x !== i); i.postmaster = false; i.loc = c.name; i.b = i.defB; c.items.push(i); toast('Pulled ' + i.name + ' to your ' + c.name); closePop(); render(); }

@@ -96,6 +96,8 @@
 <script src="rollengine.js?v=__BUILD__"></script>
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
+<script src="applyplan.js?v=__BUILD__"></script>
+<script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -413,6 +415,8 @@ function itemHtml(i){
     '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(i.loc) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · 🔒' : '') + '</div></div>' +
     (acts ? '<div class="vacts">' + acts + '</div>' : '') + '</div>';
 }
+// a verified perk change re-rated that copy (perkpanel.js): redraw with its new label
+window.addEventListener('d2rc:verdicts', () => { if (window.WeaponEval) WeaponEval.forgetSaved(); if (typeof render === 'function') render(); });
 function render(){
   const authed = auth.valid();
   $('vSignin').classList.toggle('hidden', authed);

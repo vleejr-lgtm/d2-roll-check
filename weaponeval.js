@@ -518,6 +518,15 @@
       ac: Object.entries(r.activities).filter(([, a]) => a.score != null && a.score >= T.keep).map(([k]) => k).concat(r.bestId && r.verdict !== 'notrated' && r.verdict !== 'trash' ? [r.bestId] : []).filter((x, i, a) => a.indexOf(x) === i),
       gb: r.godBasis || '', adv: r.changesAdvised === false ? 0 : 1, el: r.element || '', en: r.enhanced ? 1 : 0, cr: r.crafted ? 1 : 0, ad: r.adept ? 1 : 0, dc: r.copies || 1, pk: (r.selected && r.selected.traits) || [] };
   }
+  /* One saved entry per copy in localStorage verdicts:weapons (read by every page): [verdict, reason, 'rank/count', old,
+     PvE / PvP split, compact result + duplicate role]. The only place that builds it: the My Weapons scan and a perk
+     change on any page (perkpanel.js) write the same shape. o: { verdict?, reason?, rank?, old?, split?, role? } */
+  function entry(ev, o){
+    o = o || {};
+    const verdict = o.verdict || (ev ? (ev.verdict === 'notrated' ? 'unrated' : ev.verdict) : 'unrated');
+    const c = ev ? Object.assign(compact(ev), o.role ? { d: (o.role.best || []).slice(0, 3), dr: o.role.redundant ? 1 : 0 } : {}) : null;
+    return [verdict, String(o.reason || (ev && ev.reasons[0]) || '').slice(0, 110), o.rank || '', o.old ? 1 : 0, o.split || null, c];
+  }
   let scache = null, scacheAt = 0;
   function saved(id){
     if (!scache || Date.now() - scacheAt > 3000){ try { scache = JSON.parse(localStorage.getItem('verdicts:weapons') || 'null') || { m: {} }; } catch { scache = { m: {} }; } scacheAt = Date.now(); }
@@ -580,6 +589,6 @@
     return h;
   }
 
-  window.WeaponEval = { VERSION, whyHtml, REC, loadoutIds, savedAt, markStale, forgetSaved, WEIGHTS_VERSION, STATS_VERSION, VERDICTS, WEIGHTS, T, STAT, STAT_NAME, STAT_PRIORITY, DIM_LABEL, grade, statScore, evaluate, compareCopies, compact, saved, badge, protectBadge,
+  window.WeaponEval = { VERSION, whyHtml, REC, loadoutIds, savedAt, markStale, forgetSaved, WEIGHTS_VERSION, STATS_VERSION, VERDICTS, WEIGHTS, T, STAT, STAT_NAME, STAT_PRIORITY, DIM_LABEL, grade, statScore, evaluate, compareCopies, compact, entry, saved, badge, protectBadge,
     prefs, setPref, cacheSize: () => cache.size, clearCache: () => cache.clear(), _cacheKey: cacheKey };
 })();
