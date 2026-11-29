@@ -23,7 +23,7 @@ jobs:
           python-version: '3.12'
       - name: Install Playwright and Chromium
         run: |
-          pip install playwright==1.63.0
+          pip install playwright==1.63.0 pillow
           python -m playwright install --with-deps chromium
       - name: Run page tests
         run: python tests/run_all.py -j 4
