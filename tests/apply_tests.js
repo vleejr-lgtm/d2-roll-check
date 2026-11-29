@@ -106,6 +106,8 @@ ok(A.checkContext(live({ hash: 4001 }), exp).code === 'mismatch', 'different wea
 ok(A.checkContext(Lv, exp).code === 'vault', 'vault copy: refused with Pull first');
 ok(A.checkContext(live({ bucket: A.PM_BUCKET }), exp).code === 'postmaster', 'postmaster copy: refused');
 ok(A.checkContext(live({ noSockets: true }), exp).code === 'nodata', 'no socket data: refused');
+ok(A.checkContext(L, Object.assign({}, exp, { enabled: false })).code === 'off', 'opt-in setting off: refused before anything else');
+ok(A.checkContext(L, Object.assign({}, exp, { enabled: true })).ok, 'opt-in setting on: allowed');
 
 console.log('6. execute (mocked Bungie)');
 // a fake Bungie: holds the copy's plugs, records every call
@@ -157,6 +159,14 @@ const confirm = (want, cur, reusable) => { const lv = live({ cur, reusable }); r
   f = fake(); f.st.id = 'i2'; r = await A.execute(confirm(W('Outlaw')), f.io);
   ok(r.code === 'mismatch' && f.st.n === 0, 'Bungie answers for another instance: refused');
 
+  // setting turned off: refused before any write, and turned off mid sequence: the rest is not sent
+  f = fake(); f.io.context = lv => A.checkContext(lv, Object.assign({}, exp, { enabled: false }));
+  r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
+  ok(r.code === 'off' && f.st.n === 0, 'Apply god perks off: no perk change request', r.code);
+  f = fake(); let on = true; const ins0 = f.io.insert; f.io.insert = async (s, p) => { const x = await ins0(s, p); on = false; return x; };
+  f.io.context = lv => A.checkContext(lv, Object.assign({}, exp, { enabled: on }));
+  r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
+  ok(r.code === 'off' && f.st.n === 1 && r.applied.length === 1 && r.notTried.length === 1, 'turned off mid sequence: the rest is not sent', r.code);
   // duplicate clicks: the second run is refused while the first is going
   f = fake(); c = confirm(W('Outlaw', 'Kill Clip'));
   const [x1, x2] = await Promise.all([A.execute(c, f.io), A.execute(c, f.io)]);

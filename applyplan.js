@@ -148,9 +148,10 @@
   function sig(live, steps){ return [live.id, live.hash, live.charId].concat(steps.map(s => s.socketIndex + ':' + s.from.h + '>' + s.to.h + ':' + s.status)).join('|'); }
 
   /* ===================== account and copy checks ===================== */
-  /* exp: { id, hash, signedIn, accountOk (ticket live and same owner as when confirmed), tokenLeft (ms) } */
+  /* exp: { enabled (the opt-in setting), id, hash, signedIn, accountOk (ticket live and same owner as when confirmed), tokenLeft (ms) } */
   function checkContext(live, exp){
     const no = (code, why) => ({ ok: false, code, why });
+    if (exp.enabled === false) return no('off', 'Apply god perks is off in this browser. Nothing was sent.');
     if (!exp.signedIn) return no('signin', 'Sign in with Bungie first. Nothing was changed.');
     if (!exp.accountOk) return no('account', 'The signed-in account changed. Nothing was changed. Open the weapon again from My Weapons.');
     if (exp.tokenLeft != null && exp.tokenLeft < TOKEN_MIN) return no('token', 'Your sign-in ends in under 2 minutes. Sign in again, then retry. Nothing was changed.');

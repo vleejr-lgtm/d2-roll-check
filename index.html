@@ -278,6 +278,9 @@
     <small id="keyHelp">The key, client_id and sign-in token are stored only in this browser. Your Bungie app's Origin Header must be <code id="setOrigin">this site's origin</code> and its Redirect URL must be <code id="setRedirect">this site's address</code>. Use a separate Bungie app for each address you run from (for example localhost and the hosted site).</small>
       <label>This browser</label>
       <div class="bar"><button class="ghost" id="setClearAcct" title="Removes saved verdicts, drops and character picks for the signed-in account. Tags and notes stay.">Clear my cached account data</button></div>
+      <label>Apply god perks (preview)</label>
+      <label class="setcheck"><input type="checkbox" id="applyPerksOn"> Let this browser change perks on my weapons</label>
+      <p class="dim-lbl" id="applyPerksHelp">Off by default. While off, My Weapons offers no Apply perks button, review or perk change, and sends none. While on, each change is for one weapon, shown first, confirmed by you, limited to free and reversible perks, and checked against Bungie after it is made. Saved in this browser only. The roll popup's single perk buttons are a separate, older feature and are not affected.</p>
     </div>
     <div class="setgroup" id="setIntel" data-setgroup="intel">
       <h3>Roll Intelligence</h3>
@@ -1364,7 +1367,7 @@ function render(){
         '<span class="cacts">' +
           '<button class="needauth" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + ' in game">' + (i.locked ? '🔒' : '🔓') + '</button>' +
           pullBtn +
-          (i.swap && i.swap.length ? '<button class="needauth apply" data-act="apply" data-id="' + esc(i.id) + '" title="Review the god roll perk changes for this copy, then confirm. Must be in orbit, a social space, or offline.">Apply perks</button>' : '') +
+          (apOn() && i.swap && i.swap.length ? '<button class="needauth apply" data-act="apply" data-id="' + esc(i.id) + '" title="Review the god roll perk changes for this copy, then confirm. Must be in orbit, a social space, or offline.">Apply perks</button>' : '') +
           '<button data-copy="id:' + esc(i.id) + '" title="Copy a DIM search for this exact weapon">Copy DIM</button>' +
         '</span>' +
       '</div>' +
@@ -1721,7 +1724,7 @@ function renderDetail(){
         (mine ? '<button class="ghost" id="dClear">Clear my god roll</button>' : '') +
         (changed.length || extraChanged ? '<button class="ghost" id="dReset">Reset to ' + (item ? 'current perks' : 'default') + '</button>' : '') +
         (item ? '' : '<div class="dim-lbl theory">Picking perks here only previews stats. It never changes a weapon in game.</div>') +
-        (item ? '<button class="ghost needauth apply" id="dApply"' + (!changed.length || notOwned.length ? ' disabled title="Pick perks this copy has, different from the current ones"' : '') + '>Apply selected perks in game</button>' +
+        (item ? '<button class="ghost needauth apply" id="dApply"' + (!apOn() ? ' disabled title="Apply god perks is off. Turn it on in Settings, General."' : !changed.length || notOwned.length ? ' disabled title="Pick perks this copy has, different from the current ones"' : '') + '>Apply selected perks in game</button>' +
           '<button class="ghost needauth" id="dLock">' + (item.locked ? '🔒 Unlock' : '🔓 Lock') + '</button>' +
           (item.equipped ? '<button class="ghost needauth" id="dUneq">Unequip (swap in another weapon)</button>' : (item.charId !== selChar() ? '<button class="ghost needauth" id="dPull">Pull to character</button>' : '')) : '') +
         (item ? '<div class="dim-lbl">DIM tag</div>' + tagBoxes(item.id, tagFor(item)) : '') +
@@ -1810,6 +1813,7 @@ function renderDetail(){
   if ($('dUneq')) $('dUneq').onclick = async () => { try { const sub = await unequip(item); toast('Equipped ' + sub.name + ' instead'); } catch (e){ setStatus(e.message, true); } render(); renderDetail(); };
   // your own picks from the perk grid: the same checked flow as the recommended rolls (fresh read, confirm, read back)
   if ($('dApply')) $('dApply').onclick = () => {
+    if (!apOn()) return;
     const want = changed.map(k => { const w = normName(plugName(D.preview[k]));
       return { socketIndex: +k, key: w, plugHash: (item.owned[k] || []).find(x => normName(plugName(x)) === w) || D.preview[k], role: 'pick', name: plugName(D.preview[k]).replace(/^Enhanced\s+/i, '') }; });
     Object.assign(AP, { custom: true, restore: false, want, rep: null, phase: 'pick', note: '' });
@@ -1822,6 +1826,9 @@ function renderDetail(){
    Owned copies of the signed-in account only. Preview from the last scan (no calls), then Review reads this exact copy
    from Bungie and shows what would change, Apply reads it again, refuses if anything changed since the review, and
    sends one free socket change at a time, each read back before the next. Never moves, equips, locks or buys. */
+// opt in per browser (localStorage applyPerks = '1'): off unless turned on in Settings, General. Every path checks it,
+// including the last step before each write
+function apOn(){ return ls.get('applyPerks') === '1'; }
 const AP = { id: null };
 function apReset(item){ Object.assign(AP, { id: item ? item.id : null, act: null, roll: 0, phase: 'pick', plan: null, want: null, rep: null, note: '', noteErr: false,
   custom: false, restore: false, confirmed: null, targets: null, tkey: '', busy: false, canRetry: false, canRestore: false, lastWant: null }); }
@@ -1852,6 +1859,7 @@ function apWantNow(){
 }
 function apHtml(columns){
   const item = D.item; if (!item || !window.ApplyPlan || item.tier === 6) return '';
+  if (!apOn()) return '<div class="apbox" id="apBox"><div class="dim-lbl">Apply god perks</div><div class="apnote">Off in this browser. Turn it on in Settings, General, to review and apply perk changes on your own copies.</div></div>';
   if (!apOwn(item)) return '<div class="apbox" id="apBox"><div class="dim-lbl">Apply god perks</div>' + (AP.rep && AP.rep.why ? '<div class="apnote err" role="status">' + esc(AP.rep.why) + '</div>' : '') + '<div class="apnote">' +
     (auth.valid() ? 'Rescan My Weapons with your signed-in account to apply perks to this copy.' : 'Sign in with Bungie to apply perks to your own copies.') + '</div></div>';
   let targets = [];
@@ -1879,8 +1887,8 @@ function apWire(){
 function apIo(item, conf){
   return {
     read: async () => ApplyPlan.liveFrom(await bungie('/Destiny2/' + conf.mt + '/Profile/' + conf.mid + '/Item/' + item.id + '/?components=300,305,307,310'), item.id),
-    insert: (s, plan) => bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: s.socketIndex, socketArrayType: 0, plugItemHash: s.to.h }, itemId: item.id, characterId: plan.charId, membershipType: conf.mt }),
-    context: live => ApplyPlan.checkContext(live, { id: item.id, hash: item.hash, signedIn: auth.valid(),
+    insert: (s, plan) => !apOn() ? Promise.reject(new Error('Apply god perks was turned off. Nothing more was sent.')) : bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: s.socketIndex, socketArrayType: 0, plugItemHash: s.to.h }, itemId: item.id, characterId: plan.charId, membershipType: conf.mt }),
+    context: live => ApplyPlan.checkContext(live, { id: item.id, hash: item.hash, signedIn: auth.valid(), enabled: apOn(),
       accountOk: ticketLive(conf.ticket) && !!state.acct && String(state.acct.membershipId) === conf.mid && (ls.get('acctOwner') || '') === conf.owner && state.itemsOwner === conf.owner,
       tokenLeft: ((auth.get() || {}).exp || 0) - Date.now() }),
     sleep
@@ -1894,7 +1902,7 @@ async function apDefs(live){
 }
 // Review: read this copy now and show exactly what would change. Reads only.
 async function apReview(){
-  const item = D.item; if (!item || AP.busy || !D.data) return;
+  const item = D.item; if (!item || AP.busy || !D.data || !apOn()) return;
   const want = apWantNow(); if (!want || !want.length) return;
   if (!apOwn(item)){ Object.assign(AP, { note: 'Sign in and scan your own account first.', noteErr: true }); renderDetail(); return; }
   const conf = { mt: state.acct.membershipType, mid: String(state.acct.membershipId), owner: ls.get('acctOwner') || '', ticket: acctTicket() };
@@ -1913,7 +1921,7 @@ async function apReview(){
 }
 // Apply: the confirmed plan, re-checked against a fresh read, one change at a time with a read back after each
 async function apGo(){
-  const item = D.item; if (!item || AP.busy || !AP.confirmed || AP.phase !== 'review' || ApplyPlan.busy()) return;
+  const item = D.item; if (!item || AP.busy || !AP.confirmed || AP.phase !== 'review' || ApplyPlan.busy() || !apOn()) return;
   const conf = AP.confirmed;
   Object.assign(AP, { busy: true, phase: 'running', note: 'Applying one change at a time. Keep the game in orbit, a social space, or offline.', noteErr: false }); renderDetail();
   let rep;
@@ -2024,6 +2032,7 @@ function wireBulkBar(){
   $('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; }));
   // no bulk perk changes: one weapon at a time, each reviewed and confirmed in its own Apply god perks panel
   $('bulkApply').onclick = needAuth(() => {
+    if (!apOn()){ toast('Apply god perks is off. Turn it on in Settings, General.'); return; }
     const sel = state.items.filter(i => state.picked.has(i.id));
     if (sel.length !== 1){ toast('Apply god perks works on one weapon at a time. Select one weapon, then review its changes.'); return; }
     applyPerks(sel[0]);
@@ -2097,6 +2106,7 @@ const byId = id => state.items.find(i => i.id === id);
 // Apply perks (card button, Bulk actions): opens this copy's Apply god perks panel. Nothing is sent from here: the panel
 // reads the copy from Bungie, shows the exact changes and waits for a confirmation (one weapon at a time, never a pull).
 async function applyPerks(i){
+  if (!apOn()){ toast('Apply god perks is off. Turn it on in Settings, General.'); return; }
   await openDetail(i, i.hash);
   const b = $('apBox'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' });
 }
@@ -2516,6 +2526,16 @@ function renderSettings(){
   $('adminMode').checked = dev;
   $('adminCards').classList.toggle('hidden', !dev);
 }
+// Apply god perks opt in (apOn, with the panel code)
+$('applyPerksOn').checked = apOn();
+$('applyPerksOn').onchange = () => {
+  const on = $('applyPerksOn').checked;
+  if (on && !confirm('Turn on Apply god perks in this browser? Perk changes happen in game on your own weapons. Each one is shown and confirmed first.')){ $('applyPerksOn').checked = false; return; }
+  ls.set('applyPerks', on ? '1' : '0');
+  if (!on && typeof AP === 'object') Object.assign(AP, { phase: 'pick', confirmed: null, plan: null });
+  toast(on ? 'Apply god perks is on in this browser' : 'Apply god perks is off: no perk changes are offered or sent');
+  render(); if (D.item && D.data) renderDetail();
+};
 $('adminMode').onchange = () => { ls.set('adminMode', $('adminMode').checked ? '1' : '0'); renderSettings(); };
 $('setClearAcct').onclick = () => { clearAccountData(); state.items = []; render(); setStatus('Cleared the cached results for this account on this browser. Tags and notes stay.'); };
 

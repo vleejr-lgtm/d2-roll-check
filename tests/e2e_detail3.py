@@ -85,7 +85,7 @@ async def main():
     await pg.route('**/*', route)
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     url = 'file:///home/claude/godroll-checker/index.html'
-    await pg.goto(url); await pg.evaluate("() => { localStorage.clear(); localStorage.setItem('apiKey','k'); }"); await pg.goto(url)
+    await pg.goto(url); await pg.evaluate("() => { localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','1'); }"); await pg.goto(url)
     await pg.evaluate("async () => { await loadDefs(); }")
     stats = lambda: pg.eval_on_selector_all('#dbody .srow', "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
     sel = lambda: pg.eval_on_selector_all('.pcol', "els => els.map(c => c.querySelector('.phead').textContent + ':' + ([...c.querySelectorAll('.perk-o.sel')].map(b => b.dataset.plug).join(',')))")

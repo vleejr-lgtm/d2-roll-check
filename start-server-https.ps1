@@ -72,24 +72,31 @@ $listener.Start()
 Write-Host "Serving $root at https://localhost:$Port/  (Ctrl+C to stop)"
 Start-Process "https://localhost:$Port/index.html#home"
 
-$types = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'application/javascript'; '.css' = 'text/css'; '.png' = 'image/png'; '.ico' = 'image/x-icon' }
+$types = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'application/javascript'; '.css' = 'text/css'; '.png' = 'image/png'; '.ico' = 'image/x-icon'; '.json' = 'application/json'; '.webmanifest' = 'application/manifest+json'; '.svg' = 'image/svg+xml'; '.webp' = 'image/webp' }
 try {
     while ($listener.IsListening) {
         $task = $listener.GetContextAsync()
         while (-not $task.AsyncWaitHandle.WaitOne(500)) { }
         $ctx = $task.Result
-        $rel = [Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath.TrimStart('/'))
-        if (-not $rel) { $rel = 'index.html' }
-        $full = [IO.Path]::GetFullPath((Join-Path $root $rel))
-        if ($full.StartsWith($root) -and (Test-Path $full -PathType Leaf)) {
-            $bytes = [IO.File]::ReadAllBytes($full)
-            $ext = [IO.Path]::GetExtension($full).ToLower()
-            $ctx.Response.ContentType = if ($types.ContainsKey($ext)) { $types[$ext] } else { 'application/octet-stream' }
-            $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
-        } else {
-            $ctx.Response.StatusCode = 404
+        # one bad request (a HEAD probe, a closed tab) must not stop the server
+        try {
+            $rel = [Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath.TrimStart('/'))
+            if (-not $rel) { $rel = 'index.html' }
+            $full = [IO.Path]::GetFullPath((Join-Path $root $rel))
+            if ($full.StartsWith($root) -and (Test-Path $full -PathType Leaf)) {
+                $bytes = [IO.File]::ReadAllBytes($full)
+                $ext = [IO.Path]::GetExtension($full).ToLower()
+                $ctx.Response.ContentType = if ($types.ContainsKey($ext)) { $types[$ext] } else { 'application/octet-stream' }
+                $ctx.Response.ContentLength64 = $bytes.Length
+                if ($ctx.Request.HttpMethod -ne 'HEAD') { $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length) }
+            } else {
+                $ctx.Response.StatusCode = 404
+            }
+        } catch {
+            Write-Host ('Request failed: ' + $_.Exception.Message)
+        } finally {
+            try { $ctx.Response.Close() } catch { }
         }
-        $ctx.Response.Close()
     }
 } finally {
     $listener.Stop()

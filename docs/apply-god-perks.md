@@ -1,6 +1,9 @@
 # Apply god perks for this weapon (PR 3)
 
-One owned weapon copy, one activity roll, one confirmed run. Engine: `applyplan.js` (`window.ApplyPlan`, `apply-1.0.0`, no DOM, no requests of its own). Page: index.html detail view (`apHtml`, `apReview`, `apGo`). Tests: `tests/apply_tests.js` (76 checks, via `tests/e2e_apply.py`) and `tests/e2e_apply.py` (page, mocked stateful Bungie).
+One owned weapon copy, one activity roll, one confirmed run. Engine: `applyplan.js` (`window.ApplyPlan`, `apply-1.0.0`, no DOM, no requests of its own). Page: index.html detail view (`apHtml`, `apReview`, `apGo`). Tests: `tests/apply_tests.js` (80 checks, via `tests/e2e_apply.py`) and `tests/e2e_apply.py` (page, mocked stateful Bungie).
+
+## Opt in (off by default)
+Settings, General: **Let this browser change perks on my weapons** (`#applyPerksOn`, localStorage `applyPerks = '1'`, asks before turning on). Per browser, so turning it on for a test changes nothing for anyone else. While off: no card `Apply perks` button, `#bulkApply` and `#dApply` refuse, the panel only says how to turn it on, `apReview` / `apGo` / `applyPerks` return at once, and the write call itself refuses (`apIo.insert`, plus `checkContext` code `off`), so turning it off mid run stops the rest. The roll popup's single perk buttons (stream.js, older feature) are not part of this and are not affected.
 
 ## Audit of what existed before
 | Control | Before | Now |
@@ -39,3 +42,20 @@ IDs and `data-*` hooks are unchanged. `applyPerks(i)` keeps its name and now onl
 - Bungie gives no "in orbit" flag before a write; a refusal is reported with the orbit note and nothing more is sent.
 - Vault copies are not changed (pull first). Bungie's docs don't say socket changes work on vault items; the app doesn't guess.
 - Bulk perk changes were removed on purpose (brief: no bulk or background application).
+
+## Scoring explanation fix (found in the PR 3 screenshots)
+The detail view said "Your selected perks score as well as the curated Boss DPS pick, so switching is optional" while the activity table showed 75 against 21, and the line above said to select the perks. Cause (weaponeval.js): the best selectable roll is never scored below the selected one, so when the selected perks (Reconstruction + One for All, rated on mechanics: 69) beat the curated pick (53), the curated score was replaced by the selected one and the sentence compared 69 with 69. The table is roll engine v2's curator match, a different measure. Now: each activity keeps the curated pick's own score (`pick`) apart; "optional" only when the selected roll scores at least that, with both numbers and the curator match named; otherwise "Select X and Y (roll score A against B now)"; the god roll line no longer says "select the perks instead of farming"; the curator table says what it measures. Verdicts and scores are unchanged.
+
+## Production validation (after the owner approves merge and deploy)
+1. Wait for the Pages deploy (up to 10 minutes of CDN cache), open https://vleejr-lgtm.github.io/d2-roll-check/index.html#weapons and sign in. Rescan inventory.
+2. Check it is off: no `Apply perks` on cards; a weapon's detail says "Off in this browser".
+3. Settings, General: tick **Let this browser change perks on my weapons** and confirm.
+4. In game: go to orbit or a social space. Pick one test weapon that is on your current character (not the vault or Postmaster) and has a perk column with more than one choice.
+5. Open it. In **Apply god perks**: pick the activity and roll, check the preview, click **Review**, check every row (Will change, Already selected, Manual), then **Apply**. The report must say "Applied and read back from Bungie". Check the perks in game.
+6. Click **Restore previous perks**, Review, Apply. Check in game that the old perks are back.
+7. Untick the setting afterwards if you want it off. If anything looks wrong, copy the report text (it holds no token or id beyond the last 6 digits of the copy).
+
+## Rollback
+- Instant, per browser: untick the setting (or run `localStorage.removeItem('applyPerks')`). Off is the default for every other browser.
+- Perks on a weapon: **Restore previous perks** after a run, or switch them back in game (only free, reversible perk switches are ever made).
+- Code: open a PR that reverts the squash merge commit (`git revert <sha>` on a new branch; main is protected), merge it; Pages redeploys from main. No storage key or saved data changes shape in this PR (one new key, `applyPerks`), so a revert needs no data cleanup.

@@ -109,6 +109,33 @@ async def main():
     # ---- signed in ----
     await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'99'}))")
     await pg.goto(url + '#weapons'); await pg.reload(); await pg.wait_for_selector('.card[data-open="b"]', timeout=60000); await pg.wait_for_timeout(300)
+    # ---- the opt-in setting is off by default: nothing offered, nothing sent ----
+    check(await pg.evaluate("localStorage.getItem('applyPerks')") is None and not await pg.evaluate("apOn()"), 'Apply god perks is off by default')
+    check(await pg.locator('[data-act="apply"]').count() == 0, 'off: no Apply perks button on any card')
+    n_off = len(reads)
+    await pg.evaluate("state.picked = new Set(['b']); document.getElementById('bulkApply').click()"); await pg.wait_for_timeout(300)
+    check(await pg.evaluate("document.getElementById('detail').classList.contains('hidden')"), 'off: Bulk apply opens nothing')
+    await pg.evaluate("state.picked = new Set()")
+    await pg.click('.card[data-open="b"] .name'); await pg.wait_for_selector('#apBox', timeout=20000)
+    check('Off in this browser' in await pg.inner_text('#apBox') and await pg.locator('#apReview').count() == 0, 'off: the panel only says how to turn it on')
+    await pg.click('.perk-o[data-plug="%d"]' % FT); await pg.wait_for_timeout(200)
+    check(await pg.is_disabled('#dApply'), 'off: Apply selected perks is disabled')
+    await pg.evaluate("(async()=>{ document.getElementById('dApply').disabled = false; document.getElementById('dApply').click(); AP.phase='review'; AP.confirmed={plan:{sig:'x'},want:[],opts:{},conf:{mt:3,mid:'42',owner:'',ticket:{}}}; await apReview(); await apGo(); await applyPerks(state.items.find(i=>i.id==='b')); })()"); await pg.wait_for_timeout(800)
+    check(len(reads) == n_off and not calls, 'off: forced clicks and direct calls send no read and no perk change request')
+    # the explanation from the screenshot: "optional" only when the selected perks really score at least as well
+    why = await pg.inner_text('.ev-why')
+    ev = await pg.evaluate("(()=>{const ev=state.items.find(i=>i.id==='b').ev; const a=Object.values(ev.activities).find(x=>x.label===ev.achievable.activity); return {r: ev.reasons, sel: a.selected, pick: a.pick, v2: a.v2, v2sel: a.v2sel}})()")
+    opt = [r for r in ev['r'] if 'Switching is optional' in r]
+    print('explanation:', opt, ev['sel'], ev['pick'])
+    check(len(opt) == 1 and ev['sel'] >= ev['pick'] and ('roll score %d against %d' % (ev['sel'], ev['pick'])) in opt[0], 'optional only with the selected roll score at least the curated pick (%s vs %s), both numbers named' % (ev['sel'], ev['pick']))
+    check('Reconstruction + One for All' in opt[0] and ('%d with the curated perks, %d with yours' % (ev['v2'], ev['v2sel'])) in opt[0], 'names the selected perks and the curator match measure from the table')
+    check('instead of farming' not in why and 'Curator match: how closely' in await pg.inner_text('#dbody'), 'no contradicting advice; the table says which measure it shows')
+    await pg.click('#dClose')
+    # turn it on in Settings, General (asks first)
+    await pg.goto(url + '#settings-general'); await pg.wait_for_selector('#applyPerksOn', state='attached')
+    await pg.evaluate("(()=>{const c=document.getElementById('applyPerksOn'); c.checked=true; c.dispatchEvent(new Event('change'));})()"); await pg.wait_for_timeout(200)
+    check(await pg.evaluate("localStorage.getItem('applyPerks')") == '1', 'Settings: turned on after the confirmation')
+    await pg.goto(url + '#weapons'); await pg.wait_for_selector('.card[data-open="b"]', timeout=60000); await pg.wait_for_timeout(300)
     act = pg.locator('.card[data-open="b"] [data-act="apply"]')
     check(await act.count() == 1, 'card shows Apply perks for the copy with changes to make')
     n0 = len(reads)
@@ -178,6 +205,12 @@ async def main():
     rs = await rows(); check(len([x for x in rs if x[1] == 'Will change']) == 1, 'updated plan shown for a new confirmation')
     await pg.click('#apCancel'); SRV['b']['cur'][3] = REC
 
+    # ---- turned off between Review and Apply: nothing sent ----
+    await rescan_open('b'); await pg.click('#apReview'); await pg.wait_for_selector('#apGo')
+    c_off = len(calls); await pg.evaluate("localStorage.setItem('applyPerks','0')")
+    await pg.evaluate("document.getElementById('apGo').click()"); await pg.wait_for_timeout(800)
+    check(len(calls) == c_off, 'turned off after Review: Apply sends nothing')
+    await pg.evaluate("localStorage.setItem('applyPerks','1')")
     # ---- another account signed in between Review and Apply ----
     await rescan_open('b')
     await pg.click('#apReview'); await pg.wait_for_selector('#apGo')

@@ -176,6 +176,8 @@
     const prep = E.prepare(r.borrowed || item.hash, ctx.wl, ctx.nameOf, typeOf);
     const lab = k => (prep && prep.label[k]) || (ctx.label ? ctx.label(k) : k);
     const P = prefs(), id = item.id || '';
+    // perks no curator listed have no label: name them from this copy's own plugs
+    const labOwn = k => { const l = lab(k); if (l !== k) return l; const at = (item.plugAt || {})[k]; const n = at && ctx.nameOf ? ctx.nameOf(at.plugItemHash) : ''; return n ? n.replace(/^Enhanced\s+/i, '') : k; };
     const out = {
       v: VERSION, engine: r.engine, mech: r.mech, rules: r.rules, weights: WEIGHTS_VERSION, stats: STATS_VERSION,
       sandbox: (E.intel() || {}).version || '', data: { lists: (ctx.wl && ctx.wl.sources) || [], fresh: ctx.fresh || '', at: ctx.freshAt || 0 },
@@ -219,9 +221,11 @@
       };
       const sel = p.sel ? score(p.sel) : null;
       // the best this copy can select is never below what it has selected now
-      let ach = score(p.best); if (sel && sel.score != null && (!ach || ach.score == null || sel.score > ach.score)) ach = sel;
+      // pick = the curated best roll's own score, kept apart so explanations never compare the selected roll with itself
+      const pick = score(p.best);
+      let ach = pick; if (sel && sel.score != null && (!ach || ach.score == null || sel.score > ach.score)) ach = sel;
       if (ach) ach.miss.forEach(k => { if (k !== 'prefs') missingDims.add(k); });
-      out.activities[pid] = { label: p.label, mode: p.mode, score: ach && ach.score, selected: sel ? sel.score : null, conf: p.conf, curators: p.curators, support: p.best.support,
+      out.activities[pid] = { label: p.label, mode: p.mode, score: ach && ach.score, selected: sel ? sel.score : null, pick: pick ? pick.score : null, selOwn: sel && sel.dims.own ? sel.dims.own.map(labOwn) : null, v2sel: p.selected, conf: p.conf, curators: p.curators, support: p.best.support,
         fallback: p.fallback, v2: p.score, dims: ach ? ach.dims : {}, miss: ach ? ach.miss : [], full: fullMatch(p.best), fullSel: fullMatch(p.sel),
         colFrac: p.best.colFrac, colMiss: p.best.miss || [], recCols: p.best.rec ? Object.keys(p.best.rec.cols) : [],
         pair: p.best.pair ? [p.best.pair.a, p.best.pair.b].filter(Boolean) : [], selPair: p.sel && p.sel.pair ? [p.sel.pair.a, p.sel.pair.b].filter(Boolean) : [] };
@@ -302,7 +306,7 @@
       const by = godAct[1].support >= 2 ? 'backed by ' + godAct[1].support + ' curators' : 'picked by the only curator who rated this weapon for it (low confidence until another curator rates it)';
       out.godBasis = godAct[1].support >= 2 ? 'agreement' : 'sole';
       out.reasons.push(out.god === 'selected' ? 'The selected perks are a complete ' + godAct[1].label + ' roll ' + by + '.'
-        : 'This copy can select a complete ' + godAct[1].label + ' roll ' + by + ': select the perks shown instead of farming another copy.');
+        : 'This copy can select a complete ' + godAct[1].label + ' roll ' + by + ': the perks are on this copy, shown below.');
       return;
     }
     // keep and close by score need some curated support (consensus); mechanics alone never make a verdict better than Review
@@ -437,8 +441,15 @@
     }
     if (out.achievable && out.changes.length){
       const a = Object.values(out.activities).find(x => x.label === out.achievable.activity);
-      if (a && a.selected != null && a.selected >= a.score){ out.changesAdvised = false; out.reasons.push('Your selected perks score as well as the curated ' + out.achievable.activity + ' pick (' + out.achievable.traits.join(' + ') + '), so switching is optional.'); }
-      else { out.changesAdvised = true; out.reasons.push('Select ' + out.changes.map(c => c.perk).join(' and ') + ' on this copy for the ' + out.achievable.activity + ' roll.'); }
+      // optional only when the selected perks really score at least as well as the curated pick (its own score, not the
+      // best-of-both). Two measures are named, since the curator table beside it scores how closely perks follow curators.
+      if (a && a.selected != null && a.pick != null && a.selected >= a.pick){
+        out.changesAdvised = false;
+        const mine = (out.selected && out.selected.traits && out.selected.traits.length ? out.selected.traits : (a.selOwn || []).map(lab)).join(' + ');
+        out.reasons.push('Your selected perks' + (mine ? ' (' + mine + ')' : '') + ' are not the curated pick, but on perk mechanics and stats they score as well: roll score ' + a.selected +
+          ' against ' + a.pick + ' for the curated ' + out.achievable.activity + ' pick (' + out.achievable.traits.join(' + ') + '). Switching is optional.' +
+          (a.v2 != null && a.v2sel != null && a.v2sel < a.v2 ? ' The curator match in the activity table is a different measure: ' + a.v2 + ' with the curated perks, ' + a.v2sel + ' with yours.' : ''));
+      } else { out.changesAdvised = true; out.reasons.push('Select ' + out.changes.map(c => c.perk).join(' and ') + ' on this copy for the ' + out.achievable.activity + ' roll' + (a && a.selected != null && a.pick != null ? ' (roll score ' + a.pick + ' against ' + a.selected + ' now)' : '') + '.'); }
     }
     if (out.meta.aegis && (out.pve || out.pvp)){
       const strongMeta = /^[SA]$/.test(out.meta.aegis), s = Math.max(out.pve ? out.pve.score : 0, out.pvp ? out.pvp.score : 0);
