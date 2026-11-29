@@ -156,21 +156,28 @@ function chooseAccount(ms){
     const f = d.querySelector('.acctpick-opt'); if (f) f.focus();
   });
 }
-/* Data that belongs to one Bungie account. When a different account signs in, these are cleared so nobody sees
-   the last person's verdicts, drops or characters. Tags, notes and wishlist settings stay: they are keyed by item
-   instance id or are plain preferences. */
-const ACCOUNT_KEYS = ['verdicts:weapons', 'verdicts:armor', 'weaponSummary', 'armorSummary', 'known:all', 'known:miss', 'stream', 'streamSeen',
-  'towerSummary', 'homeChars', 'acctPick', 'pullChar2', 'vendChar', 'todayChar', 'towerChar', 'charView', 'charAllShow'];
+/* Data that belongs to one account: the Bungie account plus the Destiny membership in use (owner = "<bnetId>:<membershipId>").
+   When a different owner signs in, the current owner's copies are saved to IndexedDB (acctStash:<owner>) and removed
+   from localStorage, then the new owner's saved copies (if any) come back. Nobody sees the previous account's verdicts,
+   drops, summaries or character picks, and nothing is thrown away. Tags and notes are keyed by item instance id, so
+   another account never owns those items and never sees them; they stay where they are. */
+const ACCOUNT_KEYS = ['verdicts:weapons', 'verdicts:armor', 'weaponSummary', 'armorSummary', 'weaponIndex', 'armorIndex', 'known:all', 'known:miss', 'stream', 'streamSeen',
+  'towerSummary', 'homeChars', 'pullChar2', 'vendChar', 'todayChar', 'towerChar', 'charView', 'charAllShow'];
 function clearAccountData(all){
-  for (const k of ACCOUNT_KEYS){ if (!all && k === 'acctPick') continue; try { localStorage.removeItem(k); } catch {} }
+  for (const k of ACCOUNT_KEYS){ try { localStorage.removeItem(k); } catch {} }
   try { for (const k of Object.keys(sessionStorage)) if ((all && k === 'acctMe') || /^(pmWarn_|relabelAt:)/.test(k)) sessionStorage.removeItem(k); } catch {}
 }
-function claimAccount(owner){
-  if (!owner) return false;
-  owner = String(owner);
+async function switchOwner(owner){
+  owner = String(owner || ''); if (!owner) return false;
   const was = ls.get('acctOwner') || '';
   if (was === owner) return false;
-  if (was) clearAccountData(true);
+  if (was){
+    const keep = {}; for (const k of ACCOUNT_KEYS){ const v = ls.get(k); if (v != null) keep[k] = v; }
+    try { await cacheSet('acctStash:' + was, { at: Date.now(), keep }); } catch {}
+    clearAccountData(false);
+  }
+  let back = null; try { back = await cacheGet('acctStash:' + owner); } catch {}
+  if (back && back.keep) for (const [k, v] of Object.entries(back.keep)) if (ACCOUNT_KEYS.includes(k)) ls.set(k, v);
   ls.set('acctOwner', owner);
   return !!was;
 }
@@ -184,12 +191,13 @@ async function myAccount(){
   const me = await (window.myMemberships ? myMemberships(bungie) : bungie('/User/GetMembershipsForCurrentUser/'));
   const u = me.bungieNetUser || {};
   const a0 = auth.get() || {};
-  if (claimAccount(u.membershipId || a0.bnetId) && typeof toast === 'function') toast('Signed in as a different Bungie account. Cleared the last account\'s cached results.');
   const p = pickDestinyAccount(me);
   if (p.none) throw new Error('No Destiny account found on your signed-in Bungie account.');
   const m = p.acct || await chooseAccount(p.ask);
+  const bnet = String(u.membershipId || a0.bnetId || '');
+  if (await switchOwner(bnet + ':' + m.membershipId) && typeof toast === 'function') toast('Different account than last time: its own saved results are loaded, the previous account\'s are put away.');
   const name = u.cachedBungieGlobalDisplayName ? u.cachedBungieGlobalDisplayName + (u.cachedBungieGlobalDisplayNameCode != null ? '#' + String(u.cachedBungieGlobalDisplayNameCode).padStart(4, '0') : '') : (u.uniqueName || m.bungieGlobalDisplayName || m.displayName || '');
-  if (typeof state === 'object' && state) state.me = { name, bnetId: u.membershipId ? String(u.membershipId) : '', platform: PLATFORM[m.membershipType] || '', why: p.why || 'chosen', count: (me.destinyMemberships || []).length };
+  if (typeof state === 'object' && state) state.me = { name, bnetId: bnet, platform: PLATFORM[m.membershipType] || '', why: p.why || 'chosen', count: (me.destinyMemberships || []).length };
   return { membershipType: m.membershipType, membershipId: String(m.membershipId) };
 }
 async function getAccount(){

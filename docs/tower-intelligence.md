@@ -13,6 +13,27 @@ Found by reading the old `tower.html` code. Each cause shows up in tests with sy
 | Zavala not glowing | Same `costs.every` problem for engram exchanges priced in engrams plus Glimmer. Free items on his weekly track (the `Free` flag) and `NexusAttention` weren't read. Balances only came from inventories | `Free`, `NexusAttention` and `RewardAvailable` are read, the weekly track folds in by keyword, and balances come from Bungie's vendor currency lookup (component 600) when present |
 | Rank reward shown as "ready" when it couldn't be claimed | Earned and not Claimed was treated as ready | Ready needs `ClaimAllowed`. Earned without it shows as blocked |
 
+## Live check, Nov 28: only Master Rahool amber, nothing green
+
+Your live page showed 21 vendors, 1 needing attention (Rahool, amber), 0 rewards ready, 1 exchange, 18 "available". I can't read your account from here, so this is code review against Bungie's documented response shapes, not a replay of your data. These are the defects found, each with a fixture test:
+
+| Defect | Effect on your page | Fix |
+|---|---|---|
+| Vendors with no location were dropped before grouping (`readVendors` kept only Tower destinations). Hidden reward tracks and sub screens, like "Weekly: Vanguard Arms Rewards", usually have no destination | Rewards waiting on those tracks could never light Zavala, Shaxx or anyone else: a likely cause of "nothing green" | Location-less vendors are kept as sub screen candidates (`subOnly`). They join a pin only by a verified link (name, reputation track, unique currency, single-vendor keyword) and never become pins themselves |
+| "Bungie sent sales" was checked once for the whole answer | A vendor with no stock list of its own counted as "Available, nothing to do" | Checked per vendor (`noSales`): that vendor is Unknown (gray dashed), the others are unaffected |
+| `failureIndexes` and `unlockStatuses` ignored when `saleStatus` was 0 | An item Bungie says can't be bought could count as an affordable exchange | Either one blocks the item, with the vendor's own failure text |
+| Exchanges grouped by currency only | Rahool's services blurred into one line; the same "blocked" message could repeat | Each display category is a service (Materials Exchange, Focused Decoding...) with its own Ready / Open / Blocked status and missing requirements. One message per service and currency, duplicates removed, "Not enough currency" dropped when the exact shortfall is shown |
+| Engrams waiting in your inventory not looked at | Rahool never lit for engrams | Engrams in the character's Engrams bucket light Rahool, labelled **inferred** (it's your inventory, not a vendor field) |
+| Filters overlapped silently ("Available" counted vendors that were also blocked) | 18 available + 1 blocked + 1 attention didn't add up | State filters are now one per vendor and add up to All. "By reason" filters (Rewards ready, Currency exchanges) overlap on purpose and are labelled that way |
+| Rahool's detail listed every currency his stock uses, held or not | Dozens of zero balance cosmetic tokens | The strip only shows currencies you hold. A zero shows only inside the line that explains a shortfall. Everything else moved to "Details from Bungie". A service blocked only by three or more different currencies you hold none of (a token per ornament) is one quiet "Not for you yet" line and its stock is folded; one or two missing currencies (an Exotic Cipher) are named as the requirement |
+| Pin `title` tooltip | The browser tooltip covered the open detail panel | Removed; hover opens the panel itself, screen readers get the same text from `aria-label` |
+
+What this doesn't prove: whether the game lights a pin for each of these signals. Rahool amber may be right (you hold a currency for a blocked service) or wrong. That's what calibration settles.
+
+### State priority (documented and tested)
+
+`away` > `action` > `block` > `new` > `unknown` > `idle`. A vendor with one ready service and one blocked service is `action`, and the blocked service is still listed. Indicators: action = green, block = amber, new = cyan, idle = no glow, unknown = gray dashed ring, stale (last good read, refresh failing or over 10 minutes old) = every lit pin turns gray dashed with the glow muted.
+
 ## What Bungie's API exposes
 
 There is **no field that says a map pin is glowing**. The page rebuilds it from these signals. "Verified" means the field is in Bungie's published API docs; how the game turns it into a glow is not documented.
@@ -25,7 +46,9 @@ There is **no field that says a map pin is glowing**. The page rebuilds it from 
 | Sale `augments` RewardAvailable (2) | Action (Bungie marks it deprecated, still read) | Documented flags |
 | Sale `augments` NexusAttention (512) | Action, labelled "meaning inferred" | Flag documented, effect on the map is a guess |
 | Exchange you can afford that costs a non common currency | Action | From sale costs and balances |
-| Any of the above with a non zero `saleStatus` | Blocked, with the vendor's own failure text | Documented flags |
+| Any of the above with a non zero `saleStatus`, a `failureIndexes` entry, an unset `unlockStatuses` entry, or a cost you're short on | Blocked, with the vendor's own failure text | Documented fields |
+| Items in the character's Engrams bucket (375726501) | Action on Master Rahool | **Inferred**: inventory, not a vendor field |
+| No stock list for this vendor in the answer | Unknown, never "nothing to do" | Absence of data |
 | Sale `augments` New (8) | New stock | Documented flag |
 | Featured, Ending, OnSale, Owned, DailyOffer, Locked, unknown bits | Shown in diagnostics only | |
 | `enabled === false` | Vendor away | Documented field |
@@ -56,10 +79,14 @@ Xûr: Bungie lists his shop all week, so the page uses the published Fri 17:00 t
 
 New localStorage keys: `towerChar`, `towerFilter`, `towerSummary` (vendor names and first reason only, for Home).
 
+## Calibration (Settings → Administration → Show developer tools, then Tower → Admin view)
+
+Vendor Diagnostics → **Calibration mode** shows one row per vendor Bungie sent: the in game indicator you pick (Green, Amber, Cyan, No glow, Not sure), what the page decided, what the page actually drew (read back from the pin's computed style), why it decided that with each Bungie signal, missing requirements, and confidence. A row is a **classification** mismatch when the page chose the wrong state and a **rendering** mismatch when the state is right but the pin is drawn wrong. **Copy mismatch report** gives sanitized JSON (`d2rc-tower-calibration` v2): per vendor rows, held vendor currencies as game hash and count, the raw and decoded flags for mismatched vendors, unmapped sub screens. No tokens, keys, account or character ids, or names.
+
 ## How to check it in game
 
-1. Open the Tower page signed in, with the in-game Director open on the Tower map.
-2. Open `tower.html#admin`, then Vendor Diagnostics → Calibration mode → mark Zavala, Xûr, Shaxx and the others.
+1. Open the Tower page signed in, with the in-game Director open on the Tower map, on the same character (Auto = last played).
+2. Open `tower.html#admin`, then Vendor Diagnostics → Calibration mode → pick the indicator for every vendor, including the ones with no glow.
 3. Copy the mismatch report and paste it to Claude Code. It holds game hashes and flags only.
 
 Xûr is only there until Tuesday 17:00 UTC (9 AM Pacific).
@@ -74,5 +101,7 @@ Xûr is only there until Tuesday 17:00 UTC (9 AM Pacific).
 - The glow is rebuilt from documented fields; the game may also use things the API doesn't expose (quest steps, bounties, some event screens). Calibration reports are how to find those.
 - Vendor hashes in the registry are Bungie's long standing ones; a vendor with a new hash is still found by name, and the diagnostics say "name".
 - The fixtures are hand built in Bungie's response shape, not recorded live data.
+- Bungie API limits that stay: there is no "pin glows" field; the game's "seen" state for new items is per player and only partly reflected in the New flag; bounties, quest steps and seasonal screens may light a pin without any vendor field saying so; whether Bungie omits a vendor's stock list because it's empty or because it wasn't sent can't be told apart, so the page says Unknown; an exchange glow and the engram glow are inferences until calibration confirms them.
+- Validation so far is fixture only (tests/tower_tests.js 65 checks, tests/e2e_tower.py, tests/e2e_tower_states.py). Nothing has been checked against a live authenticated account by me.
 - Map art permission: the map layers are derived from the owner's own in-game screenshot of Destiny 2. Bungie's Intellectual Property and Trademarks guidelines (help.bungie.net article 360049201911) tolerate non-commercial fan content, count asking for donations as commercial, and say the guidelines are not a grant of permission. D2 Roll Check is free, takes no donations and says it is not affiliated with Bungie, so it sits inside that policy, but it is tolerance, not a license. Recheck before adding donations, paid features or a commercial host. If Bungie objects, swap `assets/tower-map.webp` for a hand drawn recreation; pins and glows don't depend on it.
 - Positions marked `guess` or `edge` have not been checked against the game. Use Calibration and Move pins, then copy the coordinates into `VENDORS`.

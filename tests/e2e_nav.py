@@ -20,6 +20,7 @@ def ok(r): return {"ErrorCode": 1, "Response": r}
 BNET = {"membershipId": "4611", "uniqueName": "Vee#0042", "cachedBungieGlobalDisplayName": "Vee", "cachedBungieGlobalDisplayNameCode": 42}
 MEMBERS = {
     'two': {"destinyMemberships": [{"membershipType": 2, "membershipId": "1001", "crossSaveOverride": 0, "displayName": "Vee"}, {"membershipType": 3, "membershipId": "2002", "crossSaveOverride": 0, "displayName": "Vee"}], "bungieNetUser": BNET},
+    'other': {"destinyMemberships": [{"membershipType": 3, "membershipId": "3003", "crossSaveOverride": 0}], "bungieNetUser": {"membershipId": "7777", "uniqueName": "Pal#0001"}},
     'cross': {"destinyMemberships": [{"membershipType": 2, "membershipId": "1001", "crossSaveOverride": 3}, {"membershipType": 3, "membershipId": "2002", "crossSaveOverride": 3}], "primaryMembershipId": "1001", "bungieNetUser": BNET},
 }
 errors = []
@@ -39,6 +40,7 @@ async def main():
             elif '/Manifest/Destiny' in u and 'Definition/' in u: body = ok({"displayProperties": {"name": ""}})
             elif 'Destiny2/Manifest' in u: body = ok({"version": "v1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}})
             elif 'lite.json' in u: body = defs
+            elif '/Profile/' in u and ctl.get('fail_profile'): return await rt.fulfill(status=503, body=json.dumps({"ErrorCode": 5, "Message": "System disabled"}), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
             elif '/Profile/' in u: calls.append(('profile', u.split('/Destiny2/')[1].split('/?')[0])); body = ok(prof)
             elif '/Actions/' in u: calls.append(('action', u)); body = ok(0)
             elif 'voltron' in u: return await rt.fulfill(body=wl, headers={"access-control-allow-origin": "*"})
@@ -106,7 +108,9 @@ async def main():
         check(not await vis('#bungieName') and await vis('#acctChip') and 'Vee' in await pg.inner_text('#acctChip'), 'no handle field when signed in, account chip shows the Bungie name')
         check(await pg.inner_text('#btnScan') == 'Rescan inventory', 'Scan button is a rescan')
         await pg.screenshot(path='/home/claude/tests/nav_weapons.png', full_page=True)
-        check(await pg.evaluate("localStorage.getItem('acctOwner')") == '4611', 'owner is the signed-in Bungie account')
+        check(await pg.evaluate("localStorage.getItem('acctOwner')") == '4611:2002', 'owner is the Bungie account plus the Destiny membership in use')
+        stash = await pg.evaluate("cacheGet('acctStash:9999').then(x => x && x.keep && x.keep['verdicts:weapons'])")
+        check(stash and '"x"' in stash, 'the previous account\'s verdicts were put away in IndexedDB, not deleted')
         vw = json.loads(await pg.evaluate("localStorage.getItem('verdicts:weapons') || 'null'") or 'null')
         check(not vw or 'x' not in vw.get('m', {}), 'a different Bungie account cleared the last account\'s verdicts')
 
@@ -131,6 +135,23 @@ async def main():
         await pg.goto(URL + '#weapons'); await pg.reload(); await pg.wait_for_selector('.card', timeout=30000)
         check(await pg.query_selector('#acctPicker') is None and ('profile', '3/Profile/2002') in calls, 'cross save override wins, no picker')
 
+        # a friend signs in on the same browser: they see none of Vee's results; when Vee comes back his are restored
+        before = await pg.evaluate("localStorage.getItem('verdicts:weapons')")
+        ctl['members'] = 'other'; await pg.evaluate("sessionStorage.removeItem('acctMe')")
+        ctl['fail_profile'] = True
+        await pg.goto(URL + '#home'); await pg.reload(); await pg.wait_for_timeout(2500)
+        check(await pg.evaluate("localStorage.getItem('acctOwner')") == '7777:3003' and not await pg.evaluate("localStorage.getItem('verdicts:weapons')") and not await pg.evaluate("localStorage.getItem('homeChars')"),
+              'another account: the previous account\'s verdicts and characters are not in this session')
+        hs = await pg.inner_text('#homeStats'); ha = await pg.inner_text('#homeAttn'); hc = await pg.inner_text('#homeChars')
+        await pg.screenshot(path='/home/claude/tests/nav_home_first.png', full_page=True)
+        check('Unavailable' in hs and 'Hunter' not in hc and '\n0\n' not in '\n' + hs + '\n' and 'Not read yet' not in hs, 'first sign-in with Bungie failing: Weapons says Unavailable, no zeros, no old characters')
+        check('not read yet' in ha and 'no drop history' in ha, 'Needs attention says "not read yet", never zero, for data this account never had')
+        ctl['fail_profile'] = False
+        ctl['members'] = 'cross'; await pg.evaluate("sessionStorage.removeItem('acctMe')")
+        await pg.goto(URL + '#weapons'); await pg.reload(); await pg.wait_for_selector('.card', timeout=30000)
+        check(await pg.evaluate("localStorage.getItem('acctOwner')") == '4611:2002' and bool(await pg.evaluate("localStorage.getItem('homeChars')")), 'Vee signs back in: owner restored, his data back')
+        st7 = await pg.evaluate("cacheGet('acctStash:7777:3003').then(x => !!x)")
+        check(st7, 'the friend\'s session was put away too')
         # sign out resets the page
         await pg.evaluate("document.getElementById('btnAuth').click()"); await pg.wait_for_timeout(200)
         check(await pg.evaluate("!sessionStorage.getItem('acctMe') && !document.querySelector('#grid .card')"), 'sign out clears the cached memberships and the weapons on screen')

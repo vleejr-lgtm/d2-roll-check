@@ -31,7 +31,9 @@ Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Opera
 - [x] My Weapons loads from the signed-in account (cross save, primary, saved pick, account picker), no handle field, account isolation
 - [x] Weapon Lookup public (no sign-in), landing page (recent, new, updated, browse by type / frame / activity), `#lookup=<hash>`, theoretical builder
 - [x] tests/e2e_nav.py, docs, CLAUDE.md
-- [ ] Package `tower-intelligence-v2-final.zip` + PowerShell commands; stop for live calibration and approval
+- [x] Package `tower-intelligence-v2-final.zip`; PR #51 opened, CI green (Pillow added to tests.yml)
+- [x] Live validation round 1 (Nov 28): owner saw only Rahool amber. Fixed from code review: location-less sub screens dropped, per-vendor missing stock, failureIndexes / unlocks, services per display category, engram signal (inferred), exclusive state filters, detail panel clutter and duplicates, tooltip over panel, stale rendering, desktop map fit, calibration table with classification vs rendering, account stash per owner, Home freshness states. New tests: tower_tests.js 12th section (65 checks), e2e_tower_states.py, e2e_nav.py account and first sign-in checks.
+- [ ] Owner runs calibration against the game and sends the mismatch report; fix what it shows; owner approves; merge #51. PR 2 only after that.
 
 ### Deferred from PR 1 (documented, not built)
 - Lookup filters for rarity, element, slot, ammo, source, craftable, adept, Trials / Comp / Control / GM / Raid DPS: the lite manifest and the snapshot don't carry them yet. PR 2 (activity scoring) is the natural place.
