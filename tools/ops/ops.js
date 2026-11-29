@@ -1,0 +1,565 @@
+/* Operations engine (PR 4: Autonomous Operations). Pure functions, no network, no file system: tools/ops/run.js collects
+   the probes and does the I/O, tests/ops_tests.js feeds it fixtures.
+
+   evaluate(probes, prev, now)  → health per component (Operational / Degraded / Stale / Unavailable / Maintenance
+                                  required), external vs internal origin, probable cause (labelled when uncertain)
+   lifecycle(checks, ops, now)  → incidents opened, updated, resolved; what to notify (dedupe, confirmations, cooldown,
+                                  severity filter, recovery notices) and which GitHub issues to open, update or close
+   discordHealth / discordClan  → Discord webhook bodies (embeds, no mentions, Discord's size limits)
+   report / claudePrompt        → the maintenance report and a sanitized Claude Code troubleshooting prompt
+   classifyChanges              → Destiny 2 changes: automatically supported / requires validation / requires admin review
+   sanitize / sanitizeClient    → nothing secret, personal or account specific leaves the runner
+
+   Docs: docs/operations.md (architecture, checks, alerting), docs/operations-runbook.md (what to do per alert). */
+'use strict';
+
+const VERSION = '1.0.0';
+const STATUS = { operational: 0, degraded: 1, stale: 2, unavailable: 3, maintenance: 4 };
+const LABEL = { operational: 'Operational', degraded: 'Degraded', stale: 'Stale', unavailable: 'Unavailable', maintenance: 'Maintenance required' };
+const SEV = { info: 0, warning: 1, error: 2, critical: 3 };
+const REPO = 'vleejr-lgtm/d2-roll-check';
+const SITE = 'https://vleejr-lgtm.github.io/d2-roll-check/';
+const DOC = 'https://github.com/' + REPO + '/blob/main/docs/operations-runbook.md';
+const SYNC_EVERY_H = 6;
+// thresholds (documented in docs/operations.md, Health check definitions)
+const T = {
+  bungieSlowMs: 4000,            // one manifest answer slower than this: degraded
+  syncLateH: 9,                  // a 6 hourly sync with no success for 9 h: missed a run (degraded, recovery: start it)
+  syncStaleH: 24,                // no success for a day: stale
+  dataStaleH: 72,                // published data older than 3 days: maintenance required
+  manifestLagH: 12,              // Bungie has a newer manifest than the published data for 12 h: stale
+  deployLagH: 2,                 // the site serves an older intel snapshot than the branch for 2 h: stale
+  clientDays: 7,                 // browser reports older than this are ignored
+  clientThrottlePct: 10,         // over 10% throttled answers (with at least 20 calls): degraded
+  clientMinCalls: 20,
+  socketSlowMs: 8000,            // socket changes with a p95 over 8 s: degraded
+  confirm: { external: 2, internal: 2, config: 1, upstream: 1 },   // bad observations in a row before a notification
+  renotifyH: 24,                 // the same open incident is repeated at most once a day (unless it gets worse)
+  issueAfterH: 12,               // an incident that needs a code change gets an issue after 12 h (or 3 runs)
+  issueRuns: 3,
+  recoverCooldownH: 6            // one automatic recovery action per kind every 6 h
+};
+const KEEP = { resolved: 50, recovery: 50, history: 120, notified: 200 };
+
+/* ===================== sanitizing ===================== */
+// Removes anything that could be a secret, a token, an account id or a webhook from text that leaves the runner.
+function sanitize(s, max){
+  let t = String(s == null ? '' : s);
+  t = t.replace(/https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/[^\s"')]+/gi, '[webhook hidden]')
+    .replace(/x-access-token:[^@\s]+@/gi, 'x-access-token:[hidden]@')
+    .replace(/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, '[token hidden]')
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [hidden]')
+    .replace(/([?&](?:access_token|code|refresh_token|token|key|api_key|client_secret)=)[^&\s"]+/gi, '$1[hidden]')
+    .replace(/\b[0-9a-f]{32}\b/gi, '[key hidden]')                              // Bungie API keys are 32 hex characters
+    .replace(/\b\d{16,20}\b/g, '[id hidden]')                                   // membership and item instance ids
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email hidden]')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+  if (max && t.length > max) t = t.slice(0, max - 1) + '…';
+  return t;
+}
+// A browser report (Settings, Operations, "Send to system health"): only whitelisted counters and short enums survive.
+const CLASS_RE = /^(read|action):[A-Za-z]{2,40}$/;
+function sanitizeClient(raw){
+  let j = raw;
+  if (typeof raw === 'string'){ if (raw.length > 6000) return null; try { j = JSON.parse(raw); } catch { return null; } }
+  if (!j || typeof j !== 'object' || j.v !== 1) return null;
+  const num = (x, max) => { const n = Number(x); return Number.isFinite(n) && n >= 0 ? Math.min(Math.round(n), max || 1e9) : 0; };
+  const out = { v: 1, at: typeof j.at === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(j.at) ? j.at : '', days: num(j.days, 30), api: {}, perks: {}, watch: [] };
+  for (const [k, b] of Object.entries(j.api || {}).slice(0, 30)){
+    if (!CLASS_RE.test(k) || !b || typeof b !== 'object') continue;
+    out.api[k] = { n: num(b.n), err: num(b.err), thr: num(b.thr), to: num(b.to), rt: num(b.rt), p50: num(b.p50, 600000), p95: num(b.p95, 600000), ts: num(b.ts, 86400) };
+  }
+  const p = j.perks || {};
+  for (const k of ['runs', 'applied', 'failed', 'partial', 'unverified', 'mismatch', 'throttled', 'confirmed', 'differs']) out.perks[k] = num(p[k]);
+  for (const w of (Array.isArray(j.watch) ? j.watch : []).slice(0, 10)){
+    if (!w || !/^KI-[0-9A-Z-]{1,12}$/.test(w.id || '')) continue;
+    out.watch.push({ id: w.id, runs: num(w.runs), throttled: num(w.throttled), differs: num(w.differs), failed: num(w.failed), last: typeof w.last === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(w.last) ? w.last : '' });
+  }
+  return out;
+}
+
+/* ===================== health checks ===================== */
+const hours = (a, b) => (Date.parse(b) - Date.parse(a)) / 3600e3;
+const ago = (t, now) => !t ? 'never' : (h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min ago' : h < 48 ? Math.round(h) + ' h ago' : Math.round(h / 24) + ' days ago')(hours(t, now));
+function C(id, name, category){ return { id, name, category, status: 'operational', origin: 'internal', summary: '', cause: '', certain: false, action: '', link: DOC, recovery: [], needsIssue: false, labels: [], data: {} }; }
+const set = (c, status, o) => Object.assign(c, { status }, o || {});
+
+/* probes (all optional; a missing probe is "not checked", never a failure):
+   bungie   { ok, http, ms, errorCode, errorStatus, throttle, version, alerts: [{key, html?}] , error }
+   auth     { http, ms, error }                    (bungie.net OAuth page reachable)
+   worker   { configured, http, ms, error }        (CORS preflight to the optional sign-in worker)
+   site     { http, ms, build, configOk, intelVersion, error }
+   intel    { state, latest, history, review, changes }   (intel-data branch files)
+   dataset  { checked, shaOk, schemaOk, weapons, recs, bad: [...], bytes }
+   gh       { sync: { state, runs: [{event, status, conclusion, created, updated}] }, pages: {...}, tests: {...}, ops: {...} }
+   head     main HEAD sha (8)
+   tests    { engine: bool, intel: bool, ops: bool, details }
+   smoke    { pages: { 'index.html': ['error text'] }, ran: bool }
+   config   { BUNGIE_API_KEY: bool, BUNGIE_CLIENT_ID: bool, DISCORD_HEALTH: bool, DISCORD_UPDATES: bool, TOKEN_PROXY: bool }
+   secrets  { findings: [{file, kind}] }
+   client   sanitized browser report (sanitizeClient)  */
+function evaluate(p, prev, now){
+  p = p || {}; now = now || new Date().toISOString();
+  const out = [];
+  const st = (p.intel && p.intel.state) || null;
+
+  // Bungie API availability, latency and rate limiting (from the runner: one manifest call)
+  const b = C('bungie-api', 'Bungie API', 'data-source');
+  if (!p.bungie) set(b, 'operational', { summary: 'Not checked this run', skipped: true });
+  else {
+    const x = p.bungie; b.origin = 'external'; b.data = { ms: x.ms || 0, http: x.http || 0, errorCode: x.errorCode || 0, throttle: x.throttle || 0 };
+    const maint = x.errorCode === 5 || /SystemDisabled|maintenance/i.test(x.errorStatus || '') || (x.alerts || []).some(a => /maint|offline|disabled/i.test(a.key || ''));
+    if (maint) set(b, 'unavailable', { summary: 'Bungie reports maintenance or the API is disabled', cause: 'Bungie maintenance (from the API answer or Bungie global alerts)', certain: true, action: 'None. The app keeps the last good data; checks resume on their own.' });
+    else if (!x.ok) set(b, 'unavailable', { summary: 'Bungie API did not answer correctly: ' + sanitize(x.error || ('HTTP ' + x.http + (x.errorStatus ? ' ' + x.errorStatus : '')), 160), cause: x.http >= 500 || !x.http ? 'Bungie outage or network trouble between GitHub and Bungie' : 'API key refused or Bungie changed the API', certain: false,
+      action: x.http === 401 || x.http === 403 || /ApiKey|Origin/i.test(x.errorStatus || '') ? 'Check the BUNGIE_API_KEY repository secret and the Bungie app settings.' : 'Usually none: wait for Bungie. If it lasts more than a day, check help.bungie.net and the API status.' });
+    else if (x.throttle > 0) set(b, 'degraded', { summary: 'Bungie asked to slow down (ThrottleSeconds ' + x.throttle + ')', cause: 'Bungie rate limiting', certain: true, action: 'None unless it repeats. Requests already back off.' });
+    else if (x.ms > T.bungieSlowMs) set(b, 'degraded', { summary: 'Bungie answered slowly (' + x.ms + ' ms)', cause: 'Bungie load or network latency', certain: false, action: 'None unless it repeats.' });
+    else b.summary = 'Answered in ' + x.ms + ' ms';
+    if (b.origin === 'external' && x.http && x.http < 500 && !x.ok && !maint && /ApiKey|Origin|401|403/.test(String(x.errorStatus || x.http))){ b.origin = 'config'; b.labels = ['security']; }
+  }
+  out.push(b);
+
+  // Bungie authentication: the OAuth page is reachable (a real sign-in needs a person: not tested here)
+  const a = C('bungie-auth', 'Bungie sign-in', 'data-source');
+  if (!p.auth) Object.assign(a, { summary: 'Not checked this run', skipped: true });
+  else if (!p.auth.http || p.auth.http >= 500) set(a, 'unavailable', { origin: 'external', summary: 'Bungie sign-in page did not answer (' + (p.auth.http || sanitize(p.auth.error || 'no answer', 80)) + ')', cause: 'Bungie outage', certain: false, action: 'None. Players stay signed in until their token ends; sign-in works again once Bungie is back.' });
+  else a.summary = 'Sign-in page reachable (HTTP ' + p.auth.http + '). Token exchange itself is only tested by a real sign-in.';
+  out.push(a);
+
+  // optional sign-in worker
+  const w = C('worker', 'Sign-in worker (optional)', 'infrastructure');
+  if (!p.worker || !p.worker.configured) w.summary = 'Not configured (optional): players renew sign-in through Bungie instead';
+  else if (p.worker.http === 204) w.summary = 'Answering (' + p.worker.ms + ' ms)';
+  else set(w, 'degraded', { summary: 'Sign-in worker did not answer the site (' + (p.worker.http || sanitize(p.worker.error || 'no answer', 80)) + ')', cause: 'Cloudflare worker down, renamed, or ALLOWED_ORIGIN changed', certain: false,
+    action: 'Check the worker in the Cloudflare dashboard (worker/README.md). Sign-in still works through the redirect renewal.', origin: 'internal', needsIssue: false });
+  out.push(w);
+
+  // community wishlists and optional sources, from the sync's own state (no second download)
+  if (st && st.sources){
+    for (const [id, s] of Object.entries(st.sources)){
+      if (s.type === 'bungie-manifest') continue;
+      const c = C('source:' + id, s.name || id, 'data-source'); c.origin = 'external'; c.data = { status: s.status, lastSuccess: s.lastSuccess || '', paused: s.pausedUntil || '' };
+      if (s.type === 'clarity' && (!s.enabled || s.status === 'skipped')){ c.summary = 'Not synced: waiting for permission (by design)'; out.push(c); continue; }
+      if (s.status === 'skipped'){ c.summary = s.note ? sanitize(s.note, 120) : 'Disabled in the registry'; out.push(c); continue; }
+      const stale = (st.stale || []).includes(id);
+      if (s.status === 'paused') set(c, 'degraded', { summary: 'Paused after repeated failures until ' + s.pausedUntil + '; the last good copy is used', cause: sanitize((s.errors && s.errors[0] && s.errors[0].note) || 'repeated download failures', 160), certain: false,
+        action: 'None: the sync tries again when the pause ends. If it keeps failing, check the source URL in intel/sources.json.', recovery: ['Paused the source and kept its last good copy'] });
+      else if (stale) set(c, 'stale', { summary: 'No good download for 3 days (last ' + ago(s.lastSuccess, now) + ')', cause: sanitize(s.note || 'source unavailable or rejected', 160), certain: false,
+        action: s.status === 'rejected' ? 'Open the source and check its format (validation: ' + sanitize(s.validation || '', 80) + '). Update intel/sources.json if it moved.' : 'Check that the source URL still works; update intel/sources.json if it moved.', labels: ['data-source'] });   // the sync opens its own intel-sync issue for stale sources
+      else if (s.status === 'rejected') set(c, s.usingLastGood ? 'degraded' : 'maintenance', { summary: 'Download rejected: ' + sanitize(s.note || '', 140), cause: 'Format or size change at the source (uncertain)', certain: false,
+        action: 'Usually none: the last good copy stays live and the next sync retries. If it repeats, check the source for a format change.', recovery: s.usingLastGood ? ['Kept the last good copy'] : [], labels: ['data-source', 'upstream-change'] });
+      else if (s.status === 'failed') set(c, s.usingLastGood ? 'degraded' : 'unavailable', { summary: 'Download failed: ' + sanitize(s.note || '', 140), cause: 'Source temporarily unavailable', certain: false, action: 'None unless it lasts: the next sync retries with backoff.', recovery: ['Retried with backoff', ...(s.usingLastGood ? ['Kept the last good copy'] : [])] });
+      else c.summary = (s.lines ? s.lines.toLocaleString('en-US') + ' rolls, ' : '') + 'last good ' + ago(s.lastSuccess, now);
+      out.push(c);
+    }
+  }
+
+  // Bungie manifest freshness: Bungie's current version vs what the published data was built from
+  const m = C('manifest', 'Bungie manifest', 'data-source');
+  const mv = st && st.manifest && st.manifest.version;
+  if (!st) m.summary = 'No sync state yet';
+  else if (p.bungie && p.bungie.version && mv && p.bungie.version !== mv){
+    const lag = hours(st.manifest.checked || st.lastAttempt || now, now);
+    if (lag >= T.manifestLagH) set(m, 'stale', { summary: 'Bungie published manifest ' + sanitize(p.bungie.version, 60) + ', the data is still built from ' + sanitize(mv, 60), cause: 'The sync has not run since Bungie updated (missed schedule) or failed on the new manifest', certain: false,
+      action: 'Run Roll intelligence sync from the Actions tab; check its log if it fails.', needsIssue: true, labels: ['upstream-change'] });
+    else m.summary = 'New manifest ' + sanitize(p.bungie.version, 60) + ' detected; the next sync picks it up (automatically supported)';
+  } else m.summary = 'Data built from manifest ' + sanitize(mv || 'unknown', 60);
+  m.data = { version: mv || '', bungie: (p.bungie && p.bungie.version) || '' };
+  out.push(m);
+
+  // recommendation freshness (published data age) and the six hourly schedule
+  const f = C('freshness', 'Community recommendations', 'data-source');
+  const last = st && st.lastSuccess;
+  if (!st) set(f, 'maintenance', { summary: 'No roll intelligence state found', cause: 'The intel-data branch is missing or unreadable', certain: false, action: 'Run Roll intelligence sync once from the Actions tab.', needsIssue: true, labels: ['data-source'] });
+  else if (!last || hours(last, now) > T.dataStaleH) set(f, 'maintenance', { summary: 'No successful sync for ' + ago(last, now).replace(' ago', ''), cause: 'The sync keeps failing or is not running', certain: false, action: 'Open the latest Roll intelligence sync run and read its summary. The site keeps the last good data meanwhile.', labels: ['data-source'] });   // the sync opens its own intel-sync issue
+  else if (hours(last, now) > T.syncStaleH) set(f, 'stale', { summary: 'Last successful sync ' + ago(last, now), cause: 'Missed or failed scheduled runs', certain: false, action: 'None if the next run succeeds; the monitor starts one automatically.' });
+  else f.summary = 'Last successful sync ' + ago(last, now) + (st.lastPublished ? ', last published ' + ago(st.lastPublished, now) : '');
+  f.data = { lastSuccess: last || '', lastPublished: (st && st.lastPublished) || '', version: (st && st.version) || '' };
+  out.push(f);
+
+  // GitHub Actions: scheduled sync execution (missed runs), Pages deploy, tests on main
+  const g = (p.gh || {});
+  const sy = C('actions-sync', 'Sync schedule (GitHub Actions)', 'automation');
+  if (!g.sync) Object.assign(sy, { summary: 'Not checked this run', skipped: true });
+  else {
+    const runs = g.sync.runs || [], ok = runs.find(r => r.conclusion === 'success'), running = runs.some(r => r.status === 'queued' || r.status === 'in_progress');
+    const sched = runs.filter(r => r.event === 'schedule');
+    sy.data = { lastSuccess: ok ? ok.updated : '', lastScheduled: sched[0] ? sched[0].created : '', running, state: g.sync.state || '' };
+    const okAge = ok ? hours(ok.updated, now) : 1e9;
+    if (/^disabled/.test(g.sync.state || '')) set(sy, 'maintenance', { summary: 'The scheduled sync workflow is turned off (' + g.sync.state + ')', cause: g.sync.state === 'disabled_inactivity' ? 'GitHub pauses schedules after 60 days without repository activity' : 'Turned off by hand', certain: true,
+      action: 'Actions tab, Roll intelligence sync, Enable workflow (the monitor tries this itself first).', needsIssue: true, labels: ['automation'] });
+    else if (okAge > T.syncStaleH) set(sy, 'stale', { summary: 'No successful sync run for ' + (ok ? ago(ok.updated, now).replace(' ago', '') : 'ever'), cause: 'Scheduled runs are being skipped or failing', certain: false, action: 'Open the latest run; if none ran, start one by hand. The monitor already tried.', needsIssue: true, labels: ['automation'] });
+    else if (okAge > T.syncLateH && !running) set(sy, 'degraded', { summary: 'Sync missed its schedule: last success ' + ago(ok.updated, now) + ' (runs every ' + SYNC_EVERY_H + ' h)', cause: 'GitHub delays or drops scheduled runs under load (known GitHub behaviour)', certain: false, action: 'None: the monitor starts a catch-up run.' });
+    else sy.summary = 'Last success ' + (ok ? ago(ok.updated, now) : 'never') + (running ? ', a run is in progress' : '') + (sched[0] ? '; last scheduled start ' + ago(sched[0].created, now) : '');
+  }
+  out.push(sy);
+  const pg = C('actions-pages', 'Site deploy (GitHub Actions)', 'automation');
+  if (!g.pages) Object.assign(pg, { summary: 'Not checked this run', skipped: true });
+  else {
+    const r = (g.pages.runs || [])[0];
+    if (r && r.conclusion === 'failure') set(pg, 'degraded', { summary: 'The last site deploy failed (' + ago(r.created, now) + ')', cause: 'Missing or malformed secret, or a GitHub Pages hiccup', certain: false, action: 'Open the Deploy site run. A data deploy is retried by the next sync; a code deploy needs a rerun.', needsIssue: true, labels: ['automation'] });
+    else pg.summary = r ? 'Last deploy ' + (r.conclusion || r.status) + ' ' + ago(r.created, now) : 'No deploy runs found';
+  }
+  out.push(pg);
+  const te = C('regression', 'Regression tests', 'regression');
+  const tr = g.tests && (g.tests.runs || [])[0];
+  if (p.tests){
+    const bad = ['engine', 'intel', 'ops', 'apply', 'eval', 'view', 'tower'].filter(k => p.tests[k] === false);
+    if (bad.length) set(te, 'maintenance', { summary: 'Unit suites failing on main: ' + bad.join(', '), cause: 'A change on main or new data broke an engine rule', certain: false, action: 'Run node tests/' + bad[0] + '_tests.js locally and fix it. Publishing is held while engine checks fail.', needsIssue: true, labels: ['regression', 'scoring-engine'] });
+    else te.summary = 'Unit suites pass on main' + (tr ? '; page tests ' + (tr.conclusion || tr.status) + ' ' + ago(tr.created, now) : '');
+  } else if (tr && tr.conclusion === 'failure') set(te, 'maintenance', { summary: 'The last scheduled page test run on main failed (' + ago(tr.created, now) + ')', cause: 'A regression on main, or a flaky test (CI retries each failure once)', certain: false, action: 'Open the Page tests run, download test-screenshots, run python tests/run_all.py <name> locally.', needsIssue: true, labels: ['regression'] });
+  else if (tr) te.summary = 'Page tests ' + (tr.conclusion || tr.status) + ' ' + ago(tr.created, now);
+  else Object.assign(te, { summary: 'Not checked this run', skipped: true });
+  out.push(te);
+
+  // GitHub Pages availability, deployed build and data
+  const s = C('site', 'Website (GitHub Pages)', 'infrastructure');
+  if (!p.site) Object.assign(s, { summary: 'Not checked this run', skipped: true });
+  else if (p.site.http !== 200) set(s, 'unavailable', { summary: 'The site did not load (' + (p.site.http || sanitize(p.site.error || 'no answer', 80)) + ')', origin: p.site.http === 404 ? 'internal' : 'external', cause: p.site.http === 404 ? 'Pages deploy missing or Pages turned off' : 'GitHub Pages outage (githubstatus.com)', certain: false,
+    action: p.site.http === 404 ? 'Settings, Pages: source must be GitHub Actions; rerun Deploy site.' : 'Check githubstatus.com. Nothing to fix in the app.', needsIssue: p.site.http === 404, labels: ['automation'] });
+  else if (p.site.configOk === false) set(s, 'maintenance', { origin: 'config', summary: 'The site has no Bungie configuration (config.js missing or empty)', cause: 'Deploy ran without the BUNGIE_API_KEY / BUNGIE_CLIENT_ID secrets', certain: false, action: 'Check both repository secrets, then rerun Deploy site.', needsIssue: true, labels: ['security'] });
+  else s.summary = 'Loaded in ' + p.site.ms + ' ms, build ' + sanitize(p.site.build || 'unknown', 12) + (p.head && p.site.build && p.site.build !== p.head ? ' (main is at ' + p.head + ': a deploy is pending or failed)' : '');
+  s.data = { build: (p.site && p.site.build) || '', head: p.head || '' };
+  out.push(s);
+  const pub = C('published', 'Published data on the site', 'data-source');
+  const lv = p.intel && p.intel.latest && p.intel.latest.version;
+  if (!p.site || !lv) Object.assign(pub, { summary: 'Not checked this run', skipped: true });
+  else if (p.site.intelVersion !== lv){
+    const since = p.intel.latest.at || now;
+    if (hours(since, now) >= T.deployLagH) set(pub, 'stale', { summary: 'The site serves ' + sanitize(p.site.intelVersion || 'no snapshot', 40) + ', the latest snapshot is ' + sanitize(lv, 40), cause: 'The deploy after the last publish did not run or failed', certain: false, action: 'None: the monitor starts the Deploy site workflow (same code, new data). If that fails, open its log.' });
+    else pub.summary = 'Snapshot ' + sanitize(lv, 40) + ' is being deployed';
+  } else pub.summary = 'Site serves the latest snapshot ' + sanitize(lv, 40);
+  out.push(pub);
+
+  // dataset and cache integrity (daily): checksum, schema, per weapon shape, malicious content
+  const d = C('dataset', 'Weapon and perk dataset', 'data-source');
+  if (!p.dataset || !p.dataset.checked) Object.assign(d, { summary: 'Checked daily (integrity run)', skipped: true });
+  else if (!p.dataset.shaOk || !p.dataset.schemaOk) set(d, 'maintenance', { summary: !p.dataset.shaOk ? 'The latest snapshot does not match its checksum' : 'The latest snapshot does not have the expected shape', cause: 'Interrupted write or a manual edit of the intel-data branch', certain: false,
+    action: 'Roll back: run Roll intelligence sync with rollback set to the previous version (docs/operations-runbook.md, Rollback). Browsers keep their last good copy.', needsIssue: true, labels: ['data-source'] });
+  else if ((p.dataset.bad || []).length) set(d, 'degraded', { summary: (p.dataset.bad.length) + ' weapon entries failed validation', cause: sanitize(p.dataset.bad.slice(0, 3).join('; '), 200), certain: true, action: 'Check tools/intel/sync.js validateSnapshot output in the sync log.', labels: ['data-source'] });
+  else d.summary = (p.dataset.weapons || 0).toLocaleString('en-US') + ' weapons, ' + (p.dataset.recs || 0).toLocaleString('en-US') + ' validated picks, checksum and shape OK';
+  out.push(d);
+
+  // frontend JavaScript errors (daily smoke against the live site, Bungie answered with a maintenance message)
+  const fe = C('frontend', 'Website scripts', 'regression');
+  if (!p.smoke || !p.smoke.ran) Object.assign(fe, { summary: 'Checked daily (integrity run)', skipped: true });
+  else {
+    const bad = Object.entries(p.smoke.pages || {}).filter(([, e]) => e && e.length);
+    if (bad.length) set(fe, 'degraded', { summary: 'Script errors on ' + bad.map(([k]) => k).join(', '), cause: sanitize(bad[0][1][0], 200), certain: true, action: 'Open that page with the console (F12) and Bungie offline; fix the uncaught error. Run python tests/run_all.py for that page.', needsIssue: true, labels: ['regression'] });
+    else fe.summary = Object.keys(p.smoke.pages || {}).length + ' pages loaded with no script errors';
+  }
+  out.push(fe);
+
+  // required configuration (secrets are only checked for presence; values are never read into output)
+  const cf = C('config', 'Required configuration', 'security');
+  if (!p.config) Object.assign(cf, { summary: 'Not checked this run', skipped: true });
+  else {
+    const req = ['BUNGIE_API_KEY', 'BUNGIE_CLIENT_ID'].filter(k => !p.config[k]);
+    const opt = [['DISCORD_HEALTH', '#d2-system-health alerts'], ['DISCORD_UPDATES', '#d2-roll-check posts']].filter(([k]) => !p.config[k]).map(([, v]) => v);
+    if (req.length) set(cf, 'maintenance', { origin: 'config', summary: 'Missing repository secrets: ' + req.join(', '), cause: 'Secret removed or renamed', certain: true, action: 'Settings, Secrets and variables, Actions: add ' + req.join(' and ') + '.', needsIssue: true, labels: ['security'] });
+    else if (opt.length) set(cf, 'degraded', { origin: 'config', summary: 'Notifications off for ' + opt.join(' and ') + ' (webhook secret not set)', cause: 'Optional Discord webhook secret missing', certain: true, action: 'Add DISCORD_HEALTH_WEBHOOK_URL / DISCORD_UPDATES_WEBHOOK_URL, then run Discord webhook test.' });
+    else cf.summary = 'Required secrets present' + (p.config.TOKEN_PROXY ? ', sign-in worker configured' : '');
+  }
+  if (p.secrets && (p.secrets.findings || []).length) set(cf, 'maintenance', { origin: 'config', summary: 'Possible secret committed: ' + p.secrets.findings.slice(0, 3).map(x => sanitize(x.kind + ' in ' + x.file, 80)).join(', '), cause: 'A key, token or webhook URL in a tracked file', certain: false,
+    action: 'Rotate that secret at its provider first, then remove it from the file (history stays public).', needsIssue: true, labels: ['security'] });
+  out.push(cf);
+
+  // Roll Intelligence engine and sandbox changes waiting for a person
+  const rv = C('sandbox', 'Sandbox changes', 'scoring-engine');
+  const open = (p.intel && p.intel.review && p.intel.review.open) || [];
+  const tagged = open.filter(r => r.tagged);
+  if (tagged.length) set(rv, 'maintenance', { origin: 'upstream', summary: tagged.length + ' mechanic' + (tagged.length === 1 ? '' : 's') + ' changed by Bungie need a person: ' + tagged.slice(0, 4).map(r => sanitize(r.n, 40)).join(', '), cause: 'Bungie changed perk or frame text that the engine has a mechanics tag for', certain: true,
+    action: 'Check the new text, update the tag in rollengine.js and bump MECH_VERSION. Affected weapons are kept out of cleanup suggestions until then.', needsIssue: true, labels: ['upstream-change', 'scoring-engine', 'needs-review'], data: { open: open.length, tagged: tagged.length } });
+  else rv.summary = open.length ? open.length + ' untagged perk text change' + (open.length === 1 ? '' : 's') + ' noted (scores not affected)' : 'Nothing waiting';
+  out.push(rv);
+
+  // what the players' browsers saw (an admin's report: Bungie throttling, latency, perk changes, the Yeartide watch)
+  const cl = C('client', 'Bungie answers in browsers', 'data-source');
+  const r = p.client;
+  if (!r || !r.at || hours(r.at, now) > T.clientDays * 24) cl.summary = 'No recent report from a browser (Settings, Operations, Send to system health)';
+  else {
+    let calls = 0, thr = 0, err = 0; for (const x of Object.values(r.api)){ calls += x.n; thr += x.thr; err += x.err; }
+    const sock = r.api['action:InsertSocketPlugFree'];
+    const pk = r.perks || {}, watch = (r.watch || []).filter(x => x.differs || x.failed);
+    cl.data = { calls, thr, err, socketP95: sock ? sock.p95 : 0, perks: pk, reportAt: r.at };
+    if (pk.mismatch || pk.differs || watch.length) set(cl, 'maintenance', { origin: 'internal', summary: 'Perk change shown differently from what Bungie reads back (' + ((pk.mismatch || 0) + (pk.differs || 0)) + ' time' + ((pk.mismatch || 0) + (pk.differs || 0) === 1 ? '' : 's') + ')' + (watch.length ? '; known issue ' + watch.map(x => x.id).join(', ') + ' recurred' : ''),
+      cause: 'Card drawn from an answer that a later read contradicted, usually right after a throttled change (known issue KI-03A-1, uncertain)', certain: false,
+      action: 'Follow docs/apply-god-perks.md Known issues; the app now redraws from the confirming read. Use the Claude Code prompt in the report.', needsIssue: true, labels: ['regression', 'needs-review'] });
+    else if (calls >= T.clientMinCalls && thr * 100 / calls > T.clientThrottlePct) set(cl, 'degraded', { origin: 'external', summary: Math.round(thr * 100 / calls) + '% of ' + calls + ' Bungie answers were throttled', cause: 'Bungie rate limits (sustained)', certain: true, action: 'None unless it lasts: item actions retry with backoff. Avoid bulk actions while it lasts.' });
+    else if (sock && sock.n >= 3 && sock.p95 > T.socketSlowMs) set(cl, 'degraded', { origin: 'external', summary: 'Socket changes are slow (p95 ' + sock.p95 + ' ms over ' + sock.n + ')', cause: 'Bungie item action latency', certain: false, action: 'None unless it lasts.' });
+    else cl.summary = calls + ' Bungie answers, ' + thr + ' throttled, ' + err + ' errors; ' + (pk.runs || 0) + ' perk changes (' + (pk.applied || 0) + ' applied, ' + (pk.failed || 0) + ' failed, ' + (pk.unverified || 0) + ' unconfirmed), reported ' + ago(r.at, now);
+  }
+  out.push(cl);
+
+  for (const c of out){ c.label = LABEL[c.status]; if (c.status !== 'operational' && !c.cause) c.cause = 'Unknown'; }
+  const worst = out.reduce((m, c) => Math.max(m, STATUS[c.status]), 0);
+  const overall = Object.keys(STATUS).find(k => STATUS[k] === worst);
+  return { at: now, overall, label: LABEL[overall], checks: out };
+}
+
+// checks this run did not perform (a daily check on a 6 hourly run, a probe that could not run) show the last known
+// result from the previous status file with its time, and never open or resolve an incident (lifecycle skips them)
+const UNCHECKED = /^(Not checked|Checked daily)/;
+function carry(result, prevDoc){
+  const prev = Object.fromEntries(((prevDoc && prevDoc.components) || []).map(c => [c.id, c]));
+  for (const c of result.checks){
+    const p = prev[c.id];
+    if (!c.skipped || !p || UNCHECKED.test(p.summary || '') || !STATUS.hasOwnProperty(p.status)) continue;
+    c.status = p.status; c.label = LABEL[p.status]; c.origin = p.origin || c.origin;
+    c.checkedAt = p.checkedAt || prevDoc.at; c.summary = p.summary;
+  }
+  const worst = result.checks.reduce((m, c) => Math.max(m, STATUS[c.status] || 0), 0);
+  result.overall = Object.keys(STATUS).find(k => STATUS[k] === worst); result.label = LABEL[result.overall];
+  return result;
+}
+
+/* ===================== severity, incidents, notifications, issues ===================== */
+function severityOf(c){
+  if (c.status === 'operational') return 'info';
+  if (c.origin === 'external') return c.status === 'unavailable' ? 'warning' : 'info';     // nothing for the admin to fix
+  if (c.status === 'maintenance') return c.labels.includes('security') ? 'critical' : 'error';
+  if (c.status === 'unavailable') return 'critical';
+  return 'warning';
+}
+const fpOf = c => c.id;   // one incident per component; status and severity change in place
+const MIN_NOTIFY = 'warning';
+/* ops: the persistent operations state from the ops-data branch:
+   { incidents: {id: incident}, resolved: [...], recovery: [...], notified: [{fp, at, sev, kind}], clan: {...}, client } */
+function lifecycle(result, ops, now){
+  ops = ops || {}; now = now || result.at;
+  const inc = Object.assign({}, ops.incidents || {}), resolved = [...(ops.resolved || [])];
+  const notify = [], recover = [], issues = [];
+  const bad = new Set();
+  for (const c of result.checks){
+    if (c.skipped){ if (inc[fpOf(c)]) bad.add(fpOf(c)); continue; }   // not checked this run: an open incident stays as it is
+    if (c.status === 'operational') continue;
+    const id = fpOf(c); bad.add(id);
+    const sev = severityOf(c);
+    const x = inc[id] = Object.assign({ id, component: c.name, category: c.category, firstSeen: now, count: 0, recovery: [], notifiedAt: '', notifiedSev: '', issue: 0 }, inc[id] || {});
+    x.count++; x.lastSeen = now; x.status = c.status; x.label = LABEL[c.status]; x.severity = sev; x.origin = c.origin;
+    x.summary = sanitize(c.summary, 300); x.cause = sanitize(c.cause, 300); x.certain = !!c.certain; x.action = sanitize(c.action, 400); x.labels = c.labels || [];
+    for (const r of c.recovery || []) if (!x.recovery.some(y => y.what === r)) x.recovery.push({ at: now, what: sanitize(r, 160) });
+    x.recovery = x.recovery.slice(-10);
+    const need = T.confirm[c.origin] || 2;
+    const worse = x.notifiedSev && SEV[sev] > SEV[x.notifiedSev];
+    const due = !x.notifiedAt || worse || hours(x.notifiedAt, now) >= T.renotifyH;
+    if (SEV[sev] >= SEV[MIN_NOTIFY] && x.count >= need && due){
+      notify.push({ kind: x.notifiedAt ? (worse ? 'worse' : 'reminder') : 'new', incident: x, check: c, prevAt: x.notifiedAt, prevSev: x.notifiedSev });
+      x.notifiedAt = now; x.notifiedSev = sev;
+    }
+    if (c.needsIssue && (x.count >= T.issueRuns || hours(x.firstSeen, now) >= T.issueAfterH))
+      issues.push({ op: x.issue ? 'update' : 'open', incident: x, check: c });
+  }
+  for (const [id, x] of Object.entries(inc)){
+    if (bad.has(id)) continue;
+    // resolved: a recovery notice only when an alert went out, and the issue closes
+    const done = Object.assign({}, x, { resolvedAt: now, status: 'operational', label: LABEL.operational });
+    resolved.unshift(done); delete inc[id];
+    if (x.notifiedAt) recover.push({ kind: 'resolved', incident: done });
+    if (x.issue) issues.push({ op: 'close', incident: done });
+  }
+  return { incidents: inc, resolved: resolved.slice(0, KEEP.resolved), notify, recover, issues };
+}
+
+/* ===================== automatic recovery (decided here, done by run.js) ===================== */
+// Only safe actions: start a workflow that already exists (same code), or re-enable a paused schedule. Never code,
+// secrets, scoring rules or inventory. Each kind at most once per recoverCooldownH.
+function recoveryPlan(result, ops, now){
+  const last = (ops && ops.recoveryAt) || {}, plan = [];
+  const can = k => !last[k] || hours(last[k], now) >= T.recoverCooldownH;
+  const by = Object.fromEntries(result.checks.map(c => [c.id, c]));
+  const sy = by['actions-sync'];
+  if (sy && sy.status !== 'operational'){
+    if (/^disabled/.test(sy.data.state || '') && can('enable-sync')) plan.push({ kind: 'enable-sync', what: 'Re-enabled the paused Roll intelligence sync schedule' });
+    if (!sy.data.running && can('dispatch-sync')) plan.push({ kind: 'dispatch-sync', what: 'Started a catch-up Roll intelligence sync run' });
+  } else if (by.manifest && by.manifest.status === 'stale' && !(sy && sy.data.running) && can('dispatch-sync')) plan.push({ kind: 'dispatch-sync', what: 'Started a sync for the new Bungie manifest' });
+  if (by.published && by.published.status === 'stale' && can('dispatch-pages')) plan.push({ kind: 'dispatch-pages', what: 'Started Deploy site so the site serves the latest snapshot (same code)' });
+  return plan;
+}
+
+/* ===================== Discord ===================== */
+const COLOR = { critical: 0xE5534B, error: 0xD98A3A, warning: 0xE0A23A, info: 0x5BA8E6, ok: 0x3FB37F };
+const clip = (s, n) => { s = sanitize(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+function embedFor(n, runUrl){
+  const x = n.incident, resolved = n.kind === 'resolved';
+  const fields = [
+    { name: 'Severity', value: resolved ? 'Resolved' : x.severity[0].toUpperCase() + x.severity.slice(1), inline: true },
+    { name: 'Component', value: clip(x.component, 100), inline: true },
+    { name: 'Status', value: resolved ? 'Operational' : clip(x.label + (x.origin === 'external' ? ' (outside service)' : x.origin === 'config' ? ' (configuration)' : ''), 100), inline: true },
+    { name: 'Error summary', value: clip(x.summary || 'None', 1000) },
+    { name: x.certain ? 'Cause' : 'Probable cause (uncertain)', value: clip(x.cause || 'Unknown', 1000) },
+    { name: 'Automated recovery', value: clip((x.recovery || []).map(r => '• ' + r.what).join('\n') || 'None attempted', 1000) },
+    { name: 'Recommended action', value: clip(resolved ? 'None. Recovered on its own.' : x.action || 'None', 1000) },
+    { name: 'Links', value: clip('[Run](' + runUrl + ') · [Runbook](' + DOC + ')' + (x.issue ? ' · [Issue #' + x.issue + '](https://github.com/' + REPO + '/issues/' + x.issue + ')' : ''), 1000) }
+  ];
+  const title = (resolved ? 'Recovered: ' : n.kind === 'worse' ? 'Worse: ' : n.kind === 'reminder' ? 'Still open: ' : '') + x.component;
+  return { title: clip(title, 250), color: resolved ? COLOR.ok : COLOR[x.severity] || COLOR.warning, fields,
+    timestamp: resolved ? x.resolvedAt : x.lastSeen, footer: { text: 'D2 Roll Check · #d2-system-health · first seen ' + (x.firstSeen || '').slice(0, 16).replace('T', ' ') + ' UTC' } };
+}
+// at most 10 embeds per message (Discord's limit) and 6000 characters in all
+function discordHealth(items, runUrl){
+  const msgs = []; let cur = [], size = 0;
+  for (const n of items){
+    const e = embedFor(n, runUrl), len = JSON.stringify(e).length;
+    if (cur.length === 10 || size + len > 5500){ msgs.push(cur); cur = []; size = 0; }
+    cur.push(e); size += len;
+  }
+  if (cur.length) msgs.push(cur);
+  return msgs.map(embeds => ({ content: null, allowed_mentions: { parse: [] }, embeds }));
+}
+// #d2-roll-check: newly discovered weapons and pick changes from the sync's changes.json, batched, once a day at most
+function clanUpdate(changes, clan, now){
+  clan = Object.assign({ lastAt: '', lastFresh: '', lastChange: '' }, clan || {});
+  if (clan.lastAt && hours(clan.lastAt, now) < 20) return { post: null, clan };
+  const fresh = ((changes && changes.fresh) || []).filter(f => !clan.lastFresh || f.at > clan.lastFresh);
+  const chg = ((changes && changes.changes) || []).filter(c => !clan.lastChange || c.at > clan.lastChange);
+  if (!fresh.length && chg.length < 5){ return { post: null, clan }; }
+  const lines = fresh.slice(0, 12).map(f => '• **' + clip(f.n, 60) + '** (' + clip(f.t, 30) + ')' + (f.top ? ': ' + clip(f.top, 90) : ''));
+  const embed = { title: fresh.length ? fresh.length + ' new weapon' + (fresh.length === 1 ? '' : 's') + ' in the god roll data' : 'God roll picks updated', color: 0xE2B74B,
+    description: clip((lines.join('\n') || '') + (fresh.length > 12 ? '\n…and ' + (fresh.length - 12) + ' more' : '') + (chg.length ? '\n\n' + chg.length + ' weapon' + (chg.length === 1 ? '' : 's') + ' got new recommended rolls.' : '') + '\nEngine estimates are labelled and never a community pick.', 3900),
+    url: SITE + 'index.html#lookup', timestamp: now, footer: { text: 'D2 Roll Check · #d2-roll-check' } };
+  const next = Object.assign({}, clan, { lastAt: now, lastFresh: fresh.length ? fresh.map(f => f.at).sort().pop() : clan.lastFresh, lastChange: chg.length ? chg.map(c => c.at).sort().pop() : clan.lastChange });
+  return { post: { content: null, allowed_mentions: { parse: [] }, embeds: [embed] }, clan: next };
+}
+
+/* ===================== weekly summary (after the Tuesday 17:00 UTC reset) ===================== */
+function weekly(history, intel, ops, now){
+  const since = new Date(Date.parse(now) - 7 * 864e5).toISOString();
+  const runs = (history || []).filter(h => h.at >= since);
+  const comp = {};
+  for (const h of runs) for (const [id, s] of Object.entries(h.s || {})){ const x = comp[id] = comp[id] || { ok: 0, n: 0 }; x.n++; if (s === 'operational') x.ok++; }
+  const worst = Object.entries(comp).map(([id, x]) => [id, Math.round(x.ok * 100 / x.n)]).filter(([, p]) => p < 100).sort((a, b) => a[1] - b[1]).slice(0, 6);
+  const ih = ((intel && intel.history) || []).filter(h => h.at >= since);
+  const fresh = ((intel && intel.changes && intel.changes.fresh) || []).filter(f => f.at >= since);
+  const chg = ((intel && intel.changes && intel.changes.changes) || []).filter(c => c.at >= since);
+  const resolved = ((ops && ops.resolved) || []).filter(r => r.resolvedAt >= since);
+  const open = Object.values((ops && ops.incidents) || {});
+  const health = { title: 'Weekly operations summary', color: open.some(x => SEV[x.severity] >= SEV.error) ? COLOR.error : COLOR.ok, timestamp: now,
+    fields: [
+      { name: 'Checks run', value: String(runs.length), inline: true },
+      { name: 'Syncs', value: ih.length + ' (' + ih.filter(h => h.ok).length + ' ok, ' + ih.filter(h => h.published).length + ' published)', inline: true },
+      { name: 'Open incidents', value: String(open.length), inline: true },
+      { name: 'Availability below 100%', value: clip(worst.map(([id, p]) => id + ' ' + p + '%').join('\n') || 'None', 1000) },
+      { name: 'Resolved this week', value: clip(resolved.slice(0, 8).map(r => '• ' + r.component + ': ' + r.summary).join('\n') || 'None', 1000) },
+      { name: 'Needs you', value: clip(open.filter(x => SEV[x.severity] >= SEV.warning).map(x => '• ' + x.component + ': ' + x.action).join('\n') || 'Nothing', 1000) }
+    ], footer: { text: 'D2 Roll Check · #d2-system-health' } };
+  const clan = (fresh.length || chg.length) ? { title: 'This week in god rolls', color: 0xE2B74B, timestamp: now, url: SITE + 'index.html#lookup',
+    description: clip((fresh.length ? fresh.length + ' new weapon' + (fresh.length === 1 ? '' : 's') + ': ' + fresh.slice(0, 15).map(f => f.n).join(', ') + (fresh.length > 15 ? '…' : '') + '\n' : '') +
+      (chg.length ? chg.length + ' weapon' + (chg.length === 1 ? '' : 's') + ' with new recommended rolls.' : 'No pick changes.'), 3900), footer: { text: 'D2 Roll Check · #d2-roll-check' } } : null;
+  return { health: { content: null, allowed_mentions: { parse: [] }, embeds: [health] }, clan: clan ? { content: null, allowed_mentions: { parse: [] }, embeds: [clan] } : null };
+}
+
+/* ===================== Destiny 2 change classification (Phase 4) ===================== */
+function classifyChanges(intel){
+  const out = { supported: [], validation: [], review: [] };
+  if (!intel) return out;
+  const st = intel.state || {}, ch = intel.changes || {}, rv = intel.review || {};
+  for (const f of (ch.fresh || []).slice(0, 50)){
+    const item = { what: 'New weapon: ' + f.n, at: f.at };
+    if (f.st === 'curated') out.supported.push(Object.assign(item, { why: 'Curator picks validated against its perk pool' }));
+    else out.validation.push(Object.assign(item, { why: 'No curator picks yet: engine estimate only, labelled, never a verdict' }));
+  }
+  for (const c of (ch.changes || []).slice(0, 50)){
+    if (/needs review|description changed/i.test(c.why || '')) out.review.push({ what: 'Changed: ' + c.n, at: c.at, why: c.why });
+    else if (/Engine or mechanics version/i.test(c.why || '')) out.validation.push({ what: 'Re-scored: ' + c.n, at: c.at, why: c.why });
+    else out.supported.push({ what: 'Picks updated: ' + c.n, at: c.at, why: c.why });
+  }
+  for (const r of rv.open || []) out[r.tagged ? 'review' : 'validation'].push({ what: (r.kind === 'frame' ? 'Frame' : 'Perk') + ' text changed: ' + r.n, at: r.at, why: r.why, weapons: r.weapons });
+  for (const n of (rv.notes || []).filter(n => n.status === 'to review').slice(0, 5)) out.review.push({ what: 'Bungie article: ' + n.title, at: n.seen, why: 'Patch notes are read by a person; nothing changes scores on its own', link: n.link });
+  for (const [id, s] of Object.entries(st.sources || {})) if (s.status === 'rejected') out.review.push({ what: 'Source format: ' + (s.name || id), at: s.lastAttempt, why: sanitize(s.note || '', 160) });
+  for (const k of Object.keys(out)) out[k] = out[k].map(x => Object.assign({}, x, { what: sanitize(x.what, 120), why: sanitize(x.why || '', 240) }));
+  return out;
+}
+
+/* ===================== maintenance report and Claude Code prompt (Phase 8) ===================== */
+const FILES = {
+  'bungie-api': ['core.js (bungie, bungieAction)', 'tools/intel/sync.js (fetchRetry, syncManifest)'],
+  'bungie-auth': ['core.js (autoRenew, exchangeCode)', 'index.html (handleOAuthRedirect)'],
+  worker: ['worker/token-worker.js', 'worker/README.md'],
+  manifest: ['tools/intel/sync.js (syncManifest, buildIndex)', '.github/workflows/roll-intelligence-sync.yml'],
+  freshness: ['tools/intel/sync.js', '.github/workflows/roll-intelligence-sync.yml'],
+  'actions-sync': ['.github/workflows/roll-intelligence-sync.yml', 'worker/token-worker.js (scheduled keepalive)', '.github/workflows/ops-monitor.yml'],
+  'actions-pages': ['.github/workflows/pages.yml'],
+  regression: ['tests/', '.github/workflows/tests.yml'],
+  site: ['.github/workflows/pages.yml'],
+  published: ['.github/workflows/pages.yml', 'core.js (loadIntel)'],
+  dataset: ['tools/intel/sync.js (validateSnapshot)', 'core.js (loadIntel)'],
+  frontend: ['tools/ops/smoke.py', 'the page named in the summary'],
+  config: ['.github/workflows/pages.yml', 'tools/ops/secretscan.js'],
+  sandbox: ['rollengine.js (MECH, MECH_VERSION)', 'tools/intel/sync.js (sandbox)'],
+  client: ['perkpanel.js (settle, confirmAfterThrottle)', 'applyplan.js (execute)', 'stream.js (rollForget)', 'core.js (opsNote)', 'docs/apply-god-perks.md (Known issues)']
+};
+const TESTS = { client: 'tests/apply_tests.js, tests/e2e_apply.py, tests/e2e_ops.py', sandbox: 'tests/engine_tests.js, tests/intel_tests.js', dataset: 'tests/intel_tests.js', frontend: 'python tests/run_all.py', regression: 'python tests/run_all.py -j 4' };
+function report(x, ctx){
+  ctx = ctx || {};
+  const id = (x.id || '').split(':')[0];
+  const files = FILES[id] || FILES[x.id] || ['docs/operations.md'];
+  const lines = [
+    '## ' + x.component + ': ' + x.label,
+    '',
+    '- **What failed:** ' + sanitize(x.summary, 400),
+    '- **What changed:** ' + sanitize(ctx.changed || (x.category === 'data-source' ? 'Upstream data or availability (see the summary)' : 'Unknown: compare with the last healthy run'), 300),
+    '- **Started:** ' + (x.firstSeen || '') + ' (seen ' + (x.count || 1) + ' time' + (x.count === 1 ? '' : 's') + ', last ' + (x.lastSeen || '') + ')',
+    '- **Severity:** ' + x.severity + ', origin ' + x.origin + (x.origin === 'external' ? ' (outside service, not an app bug)' : ''),
+    '- **Affected files or components:** ' + files.join(', '),
+    '- **' + (x.certain ? 'Cause' : 'Probable cause (uncertain)') + ':** ' + sanitize(x.cause, 400),
+    '- **Expected vs actual:** expected Operational, actual ' + x.label,
+    '- **Recovery attempts:** ' + ((x.recovery || []).map(r => r.what + ' (' + r.at + ')').join('; ') || 'none'),
+    '- **Potential impact:** ' + sanitize(ctx.impact || impactOf(x), 300),
+    '- **Recommended remediation:** ' + sanitize(x.action, 400),
+    '- **Relevant tests:** ' + (TESTS[id] || 'python tests/run_all.py -j 4'),
+    '- **Upstream:** ' + sanitize(ctx.upstream || (x.origin === 'external' ? 'Bungie / GitHub / source host status pages' : 'n/a'), 200)
+  ];
+  return lines.join('\n');
+}
+function impactOf(x){
+  if (x.category === 'data-source') return 'Recommendations may be older than usual; the last good data stays live and cleanup suggestions stay conservative.';
+  if (x.category === 'automation') return 'Data updates and alerts may be late; the site keeps working.';
+  if (x.category === 'security') return 'Possible exposure or broken configuration; fix before the next deploy.';
+  if (x.category === 'scoring-engine') return 'Affected weapons are kept out of cleanup suggestions until a person checks the change.';
+  if (x.id === 'client') return 'A perk change may look applied while the game shows something else; players should check in game.';
+  return 'See the summary.';
+}
+function claudePrompt(x, ctx){
+  return sanitize([
+    'Investigate and fix a D2 Roll Check operations incident. Repository: https://github.com/' + REPO + ' (local checkout: godroll-checker).',
+    'Read CLAUDE.md, docs/progress.md, docs/operations.md and docs/operations-runbook.md first. Work on a new branch from the latest origin/main in an isolated worktree; do not push to main, merge, deploy, change secrets or perform live inventory writes.',
+    '',
+    report(x, ctx),
+    '',
+    'Steps: reproduce with fixtures (tests/), find the root cause in the files above, make the smallest safe fix, add or extend a test, run the relevant tests and python tests/run_all.py -j 4, then update docs/progress.md with the result.',
+    'Keep every existing safeguard: account isolation, Apply god perks opt in and review, bounded waits, last good data on failure, no automatic code merges.',
+    'No secrets, tokens, membership ids or inventory payloads are included here; do not add any to commits, issues or logs.'
+  ].join('\n'), 8000);
+}
+
+/* ===================== GitHub issue bodies (Phase 9) ===================== */
+const ISSUE_LABELS = { automation: '0E8A16', maintenance: 'FBCA04', 'upstream-change': '5319E7', 'data-source': '1D76DB', 'scoring-engine': 'B60205', regression: 'D93F0B', security: 'B60205', 'needs-review': 'C2E0C6' };
+const marker = id => '<!-- ops:fp=' + String(id).replace(/[^A-Za-z0-9:_-]/g, '') + ' -->';
+function issueFor(x, runUrl){
+  const labels = [...new Set(['automation', 'maintenance', ...(x.labels || [])])].filter(l => ISSUE_LABELS[l]);
+  return { title: sanitize('Ops: ' + x.component + ' ' + x.label.toLowerCase(), 120), labels,
+    body: sanitize(marker(x.id) + '\nOpened by the operations monitor because this has lasted ' + (x.count || 1) + ' checks. It is closed automatically once the check is healthy again.\n\n' + report(x) +
+      '\n\nRun: ' + runUrl + '\n\n<details><summary>Claude Code troubleshooting prompt</summary>\n\n```\n' + claudePrompt(x) + '\n```\n</details>\n\nNothing here is merged or deployed automatically.', 60000) };
+}
+
+/* ===================== the public status file the dashboard reads ===================== */
+function statusDoc(result, life, ops, extra){
+  extra = extra || {};
+  const maint = Object.values(life.incidents).filter(x => x.status === 'maintenance' || SEV[x.severity] >= SEV.error)
+    .map(x => ({ id: x.id, problem: x.summary, affected: x.component, severity: x.severity, detected: x.firstSeen, recovery: x.recovery.length, action: x.action, issue: x.issue || 0, report: report(x), prompt: claudePrompt(x) }));
+  return {
+    schema: 1, ops: VERSION, at: result.at, mode: extra.mode || 'health', overall: result.overall, label: result.label,
+    versions: extra.versions || {}, sync: extra.sync || {}, next: extra.next || {},
+    components: result.checks.map(c => ({ id: c.id, name: c.name, status: c.status, label: c.label, origin: c.origin, summary: sanitize(c.summary, 300), category: c.category, checkedAt: c.skipped ? (c.checkedAt || '') : result.at })),
+    incidents: Object.values(life.incidents).map(x => ({ id: x.id, component: x.component, status: x.status, label: x.label, severity: x.severity, origin: x.origin, summary: x.summary, cause: x.cause, certain: x.certain, action: x.action, firstSeen: x.firstSeen, lastSeen: x.lastSeen, count: x.count, issue: x.issue || 0 })),
+    resolved: life.resolved.slice(0, 20).map(x => ({ id: x.id, component: x.component, summary: x.summary, firstSeen: x.firstSeen, resolvedAt: x.resolvedAt })),
+    maintenance: maint,
+    recovery: ((ops && ops.recovery) || []).slice(0, 20),
+    changes: extra.changes || { supported: [], validation: [], review: [] },
+    client: extra.client || null
+  };
+}
+
+const api = { VERSION, STATUS, LABEL, SEV, T, KEEP, sanitize, sanitizeClient, evaluate, carry, severityOf, lifecycle, recoveryPlan, discordHealth, embedFor, clanUpdate, weekly, classifyChanges, report, claudePrompt, issueFor, marker, ISSUE_LABELS, statusDoc, hours };
+if (typeof module === 'object' && module.exports) module.exports = api;
