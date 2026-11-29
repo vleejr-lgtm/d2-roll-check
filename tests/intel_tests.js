@@ -1,0 +1,163 @@
+// Roll intelligence sync tests. Run: node tests/intel_tests.js  (tests/e2e_intel.py runs it in CI)
+// Real parser, real rollengine.js, real tools/intel/sync.js; the network and the Bungie manifest are fakes.
+const fs = require('fs'), path = require('path'), os = require('os');
+const S = require('../tools/intel/sync.js');
+let pass = 0, fail = 0;
+const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x) : ''); } };
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'intel-'));
+const DATA = path.join(tmp, 'data'), CACHE = path.join(tmp, 'cache');
+const engine = S.loadEngine();
+
+/* ---- fake manifest ---- */
+const PL = { 1: ['Arrowhead Brake', 'Barrel'], 2: ['Corkscrew Rifling', 'Barrel'], 3: ['Accurized Rounds', 'Magazine'], 4: ['Tactical Mag', 'Magazine'],
+  10: ['Outlaw', 'Trait'], 11: ['Rapid Hit', 'Trait'], 12: ['Feeding Frenzy', 'Trait'], 20: ['Kill Clip', 'Trait'], 21: ['Rampage', 'Trait'], 22: ['Explosive Payload', 'Trait'],
+  23: ['Opening Shot', 'Trait'], 30: ['Enhanced Outlaw', 'Enhanced Trait'], 50: ['Veist Stinger', 'Origin Trait'], 60: ['Aggressive Frame', 'Intrinsic'] };
+function manifest(extraWeapon, payloadText){
+  const items = {};
+  for (const [h, [n, t]] of Object.entries(PL)) items[h] = { displayProperties: { name: n, description: n === 'Explosive Payload' ? (payloadText || 'Rounds explode.') : n + ' text' }, itemTypeDisplayName: t, plug: { plugCategoryIdentifier: 'x' } };
+  const weapon = (n, t, tier, sets) => ({ displayProperties: { name: n }, itemType: 3, itemTypeDisplayName: t, inventory: { tierType: tier },
+    sockets: { socketCategories: [{ socketCategoryHash: 3956125808, socketIndexes: [0] }, { socketCategoryHash: 4241085061, socketIndexes: [1, 2, 3, 4, 5, 6] }],
+      socketEntries: [{ singleInitialItemHash: 60 }, ...sets.map(s => ({ randomizedPlugSetHash: s })), { singleInitialItemHash: 0 }] } });
+  items[1001] = weapon('Test Hand Cannon', 'Hand Cannon', 5, [501, 502, 503, 504, 505]);
+  items[1002] = weapon('New Pulse', 'Pulse Rifle', 5, [501, 502, 506, 507]);
+  items[1003] = weapon('Some Exotic', 'Hand Cannon', 6, [501]);
+  for (let i = 0; i < 4; i++) items[1100 + i] = weapon('Filler ' + i, 'Auto Rifle', 5, [501, 502, 503, 504]);
+  if (extraWeapon) items[1004] = weapon('Brand New Gun', 'Scout Rifle', 5, [501, 502, 506, 507]);
+  const ps = l => ({ reusablePlugItems: l.map(h => ({ plugItemHash: h, currentlyCanRoll: true })) });
+  const sets = { 501: ps([1, 2]), 502: ps([3, 4]), 503: ps([10, 30, 11, 12]), 504: ps([20, 21, 22]), 505: ps([50]), 506: ps([11, 22]), 507: ps([20, 21]) };
+  return { items, sets };
+}
+/* ---- fake network ---- */
+const net = { mver: 'm1', man: manifest(), lists: {}, etag: {}, fail: {}, calls: [], news: [{ Title: 'Destiny 2 Update 9.7.1', Link: '/7_9.7.1', PubDate: '2026-11-25', UniqueIdentifier: 'n1' }, { Title: 'This Week in Destiny', Link: '/twid', UniqueIdentifier: 'n2' }] };
+const res = (status, text, headers) => ({ status, ok: status >= 200 && status < 300, headers: { get: k => (headers || {})[k.toLowerCase()] || null }, text: async () => text });
+async function fakeFetch(url, init){
+  net.calls.push(url);
+  const H = (init && init.headers) || {};
+  if (net.fail[url] && net.fail[url].n-- > 0) return res(net.fail[url].code || 500, 'boom');
+  if (url.includes('/Platform/Destiny2/Manifest/')){
+    if (!H['X-API-Key']) return res(401, '{}');
+    return res(200, JSON.stringify({ Response: { version: net.mver, jsonWorldComponentContentPaths: { en: { DestinyInventoryItemDefinition: '/c/items-' + net.mver + '.json', DestinyPlugSetDefinition: '/c/sets-' + net.mver + '.json' } } } }));
+  }
+  if (url.includes('/c/items-')) return res(200, JSON.stringify(net.man.items));
+  if (url.includes('/c/sets-')) return res(200, JSON.stringify(net.man.sets));
+  if (url.includes('NewsArticles')) return res(200, JSON.stringify({ Response: { NewsArticles: net.news } }));
+  if (url in net.lists){
+    const body = net.lists[url], tag = '"' + require('crypto').createHash('md5').update(body).digest('hex') + '"';
+    if (H['If-None-Match'] === tag) return res(304, '');
+    return res(200, body, { etag: tag });
+  }
+  return res(404, 'not found');
+}
+const U = { com: 'https://raw.example/voltron.txt', aeg: 'https://raw.example/aegis.txt', cla: 'https://raw.example/clarity.json' };
+const cart = (item, t1, t2, who) => '//notes:' + who + ' (PvE): pick |tags:pve\n' + [1, 2].flatMap(b => [3, 4].map(m => 'dimwishlist:item=' + item + '&perks=' + [b, m, t1, t2].join(','))).join('\n') + '\n\n';
+const BASE = 'title:Test\n' + cart(1001, 10, 20, 'pandapaxxy') + cart(1001, 10, 20, 'YeezyGT') + cart(1001, 23, 20, 'someone') + cart(1100, 11, 21, 'pandapaxxy') + cart(1101, 12, 22, 'pandapaxxy') + cart(1102, 10, 21, 'pandapaxxy') + cart(1103, 11, 22, 'pandapaxxy');
+net.lists[U.com] = BASE;
+net.lists[U.aeg] = '//notes:Aegis S 4/4 MW: Range\ndimwishlist:item=1001&perks=10,20\n\n';
+const REG = { schema: 1, sources: [
+  { id: 'manifest', name: 'Bungie manifest', url: 'https://www.bungie.net/Platform/Destiny2/Manifest/', type: 'bungie-manifest', enabled: true, license: { ok: true }, expect: { minWeapons: 3 } },
+  { id: 'voltron', name: 'Community', appList: 'Community', url: U.com, type: 'dim-wishlist', enabled: true, trust: 1, license: { ok: true }, expect: { minLines: 10 } },
+  { id: 'aegis', name: 'Aegis', appList: 'Aegis', mode: 'pve', url: U.aeg, type: 'dim-wishlist', enabled: true, trust: 1.5, license: { ok: true }, expect: { minLines: 1 } },
+  { id: 'news', name: 'Bungie news', url: 'https://www.bungie.net/Platform/Content/Rss/NewsArticles/0/', type: 'bungie-news', enabled: true, license: { ok: true } },
+  { id: 'clarity', name: 'Clarity', url: U.cla, type: 'clarity', enabled: true, license: { ok: false, requires: 'Written permission' } } ] };
+const quiet = () => {};
+const go = (extra) => S.run(Object.assign({ data: DATA, cache: CACHE, registry: REG, engine, env: { BUNGIE_API_KEY: 'k' }, log: quiet, http: { fetch: fakeFetch, base: 1 } }, extra || {}));
+const J = f => JSON.parse(fs.readFileSync(path.join(DATA, 'intel', f), 'utf8'));
+
+(async () => {
+  console.log('1. first run publishes validated, versioned data');
+  let r = await go();
+  ok(r.ok && r.published, 'published', r);
+  let latest = J('latest.json'), doc = J(latest.file), state = J('state.json');
+  ok(doc.w[1001].st === 'curated' && doc.w[1001].cur.pve[0].a === 'Outlaw' && doc.w[1001].cur.pve[0].b === 'Kill Clip', 'Test Hand Cannon: Outlaw + Kill Clip', doc.w[1001].cur && doc.w[1001].cur.pve);
+  ok(doc.w[1001].cur.pve[0].n === 3, 'backed by 3 distinct curators (pandapaxxy, YeezyGT, Aegis), not 9 lines', doc.w[1001].cur.pve[0]);
+  ok(doc.w[1001].inv >= 1, 'Opening Shot pick dropped: not in the perk pool', doc.w[1001].inv);
+  ok(doc.w[1002].st === 'provisional' && doc.w[1002].prov.p.pve.length, 'New Pulse has no curator picks: engine estimate', doc.w[1002].st);
+  ok(doc.w[1002].prov.engine && doc.w[1002].prov.mech, 'estimates carry the engine and mechanics version');
+  ok(!doc.w[1003], 'exotics are not indexed for rolls');
+  ok(doc.trust.Aegis === 1.5 && doc.trust.Community === 1, 'registry trust weights published per list', doc.trust);
+  ok(state.sources.clarity.status === 'skipped' && /permission/i.test(state.sources.clarity.note), 'Clarity skipped: licence not confirmed', state.sources.clarity);
+  ok(!net.calls.includes(U.cla), 'Clarity never downloaded');
+  ok(state.sources.voltron.lastSuccess && state.sources.voltron.version && state.sources.voltron.lines === 28, 'source health recorded (success, version, lines)', state.sources.voltron);
+  ok(J('review.json').notes.length === 1 && /9\.7\.1/.test(J('review.json').notes[0].title), 'patch notes listed for review, not turned into rules', J('review.json').notes);
+  const v1 = latest.version;
+
+  console.log('2. nothing changed: no downloads beyond checks, nothing published');
+  net.calls = [];
+  r = await go();
+  ok(r.ok && !r.published, 'not published', r);
+  ok(!net.calls.some(u => u.includes('/c/items-')), 'manifest tables not downloaded again (same version)');
+  ok(J('state.json').sources.voltron.status === 'unchanged', 'wishlist answered 304 (ETag)', J('state.json').sources.voltron.status);
+  ok(J('history.json').length === 2 && J('history.json')[0].published === false, 'run logged in history');
+
+  console.log('3. new manifest: new weapon, changed perk text');
+  net.mver = 'm2'; net.man = manifest(true, 'Rounds explode for 20% more damage.');
+  r = await go();
+  ok(r.published, 'published');
+  const ch = J('changes.json');
+  ok(ch.fresh.some(f => f.h === '1004' && f.st === 'provisional'), 'Brand New Gun found as new, with an engine estimate', ch.fresh);
+  const rv = J('review.json');
+  ok(rv.open.some(x => x.n === 'Explosive Payload' && x.tagged !== undefined && x.weapons >= 2), 'Explosive Payload text change flagged for a human with affected weapons', rv.open);
+  const h3 = J('history.json')[0];
+  ok(h3.recalculated > 0 && h3.recalculated < h3.weapons + 1, 'only weapons whose inputs changed are recalculated', h3);
+
+  console.log('4. curator picks appear for a provisional weapon');
+  net.lists[U.com] = BASE + cart(1002, 11, 20, 'pandapaxxy');
+  r = await go();
+  const c4 = J('changes.json').changes.find(c => c.h === '1002');
+  ok(r.published && c4 && /now available/.test(c4.why) && /engine estimate/.test(c4.before), 'New Pulse: curator picks replace the estimate, with the reason and the old pick', c4);
+  doc = J(J('latest.json').file);
+  ok(doc.w[1002].ch && doc.w[1002].ch[0].why, 'change note rides with the weapon for the Why panel');
+
+  console.log('5. bad downloads never replace good data');
+  const before = J('latest.json').version;
+  net.lists[U.com] = BASE.split('\n').filter(l => l.startsWith('dimwishlist:')).slice(0, 12).join('\n');
+  r = await go();
+  ok(J('state.json').sources.voltron.status === 'rejected' && /fell/.test(J('state.json').sources.voltron.note), 'list that shrank by over 40% rejected', J('state.json').sources.voltron);
+  ok(J('state.json').sources.voltron.usingLastGood && J('state.json').sources.voltron.lastSuccess < J('state.json').sources.voltron.lastAttempt, 'rejected download is not a successful sync; last good copy in use');
+  ok(J('latest.json').version === before, 'last good data still live');
+  net.lists[U.com] = '<!DOCTYPE html><html>rate limited</html>';
+  r = await go();
+  ok(/HTML/.test(J('state.json').sources.voltron.note), 'HTML error page rejected');
+  net.lists[U.com] = BASE + cart(1002, 11, 20, 'pandapaxxy');
+  net.fail[U.com] = { n: 2, code: 503 };
+  r = await go();
+  ok(J('state.json').sources.voltron.validation === 'passed', 'two 503s then success: retried with backoff', J('state.json').sources.voltron);
+  net.fail[U.com] = { n: 9, code: 500 };
+  r = await go();
+  ok(r.ok && J('state.json').sources.voltron.status === 'failed' && /last good/.test(J('state.json').sources.voltron.note), 'always 500: failed, last good copy used', J('state.json').sources.voltron);
+  delete net.fail[U.com];
+
+  console.log('6. manifest problems');
+  net.mver = 'm3'; const keep = net.man; net.man = { items: {}, sets: {} };
+  r = await go();
+  ok(r.ok && /cached manifest/.test(J('state.json').sources.manifest.note), 'empty manifest rejected, cached manifest used', J('state.json').sources.manifest);
+  net.man = keep; net.mver = 'm2';
+  r = await go({ env: {} });
+  ok(r.ok && /No BUNGIE_API_KEY/.test(J('state.json').sources.manifest.note), 'no API key: cached manifest used');
+
+  console.log('7. rollback and pin');
+  r = await go({ rollback: v1 });
+  ok(r.ok && J('latest.json').version === v1 && J('latest.json').rolledBack, 'latest points back at the first snapshot');
+  net.lists[U.aeg] += '//notes:Aegis A\ndimwishlist:item=1100&perks=11,21\n\n';
+  r = await go();
+  ok(!r.published && J('latest.json').version === v1 && /pinned/.test(J('history.json')[0].note), 'pinned: new data is built but not published', J('history.json')[0]);
+  r = await go({ unpin: true });
+  ok(r.published && J('latest.json').version !== v1, 'unpin resumes publishing');
+  let threw = false; try { await go({ rollback: '20990101-0000-ffffff' }); } catch { threw = true; }
+  ok(threw, 'rollback to a missing snapshot refused');
+
+  console.log('8. suspicious output is not published');
+  const keep2 = net.man; net.mver = 'm4'; net.man = manifest(); for (const h of [1100, 1101, 1102, 1103]) delete net.man.items[h];
+  r = await go();
+  ok(J('state.json').sources.manifest.status === 'failed' && /fell/.test(J('state.json').sources.manifest.note) && J('latest.json').counts.weapons >= 6, 'manifest that lost most weapons rejected, last good kept', J('state.json').sources.manifest);
+  net.man = keep2;
+
+  console.log('9. snapshots are pruned and checksummed');
+  const st = J('state.json');
+  ok(st.snapshots.length >= 3 && st.snapshots.every(s => fs.existsSync(path.join(DATA, 'intel', s.file))), 'every listed snapshot exists', st.snapshots.length);
+  ok(S.checkList('dimwishlist:item=1', { expect: { minLines: 1 } }, null) === '', 'checkList accepts a tiny valid list');
+
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.log('  FAIL crashed', e.stack); process.exit(1); });

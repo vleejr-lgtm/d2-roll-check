@@ -4,3 +4,8 @@ compatibility_date = "2026-11-01"
 
 [vars]
 ALLOWED_ORIGIN = "https://vleejr-lgtm.github.io"
+GITHUB_REPO = "vleejr-lgtm/d2-roll-check"
+
+# roll intelligence keepalive (does nothing unless the GITHUB_TOKEN secret is set)
+[triggers]
+crons = ["43 5,17 * * *"]

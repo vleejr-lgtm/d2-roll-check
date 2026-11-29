@@ -256,6 +256,7 @@
     <label for="rollEngine">Roll scoring engine</label>
     <select id="rollEngine"><option value="v2">v2: curator consensus, activities, mechanics, confidence (default)</option><option value="legacy">Legacy: wishlist match only</option></select>
     <details class="drawer v2src"><summary>Data sources <span class="dim-lbl">what the v2 engine uses, and what it doesn't</span></summary><div class="drawer-body" id="v2Sources"></div></details>
+    <details class="drawer intelbox" id="intelBox"><summary>Roll Intelligence <span class="dim-lbl">automatic god roll data: sync health, sources, what changed</span></summary><div class="drawer-body" id="intelDash"><p class="dim-lbl">Open to load.</p></div></details>
     <label for="wlCustom">Extra wishlist URLs, one per line (DIM format, optional)</label>
     <textarea id="wlCustom" rows="2" placeholder="https://raw.githubusercontent.com/..."></textarea>
     <small id="keyHelp">The key, client_id and sign-in token are stored only in this browser. Your Bungie app's Origin Header must be <code id="setOrigin">this site's origin</code> and its Redirect URL must be <code id="setRedirect">this site's address</code>. Use a separate Bungie app for each address you run from (for example localhost and the hosted site).</small>
@@ -563,6 +564,124 @@ $('bungieName').value = ls.get('bungieName') || '';
 // roll engine switch (localStorage rollEngine: 'v2' default, 'legacy' = the old wishlist matcher on every page)
 $('rollEngine').value = ls.get('rollEngine') === 'legacy' ? 'legacy' : 'v2';
 $('rollEngine').onchange = () => { ls.set('rollEngine', $('rollEngine').value); if (state.items.length) rerate(); if (D.data && !$('detail').classList.contains('hidden')) renderDetail(); toast('Roll engine: ' + ($('rollEngine').value === 'v2' ? 'v2' : 'legacy')); };
+/* ---- roll intelligence: data published by .github/workflows/roll-intelligence-sync.yml (tools/intel/sync.js) ----
+   Status files come from the intel-data branch on GitHub first (fresh every six hours), then this site's own copy.
+   Snapshots are immutable, so this site's copy is tried first for those. Nothing about the user is sent anywhere. */
+const INTEL_REPO = 'vleejr-lgtm/d2-roll-check';
+const INTEL_WF = 'https://github.com/' + INTEL_REPO + '/actions/workflows/roll-intelligence-sync.yml';
+async function intelGet(name, ownFirst){
+  const raw = 'https://raw.githubusercontent.com/' + INTEL_REPO + '/intel-data/intel/';
+  const own = /^https?:$/.test(location.protocol) ? new URL('intel/', location.href).href : '';
+  const cfg = (window.D2RC_CONFIG || {}).intelBase || '';
+  for (const b of [cfg, ...(ownFirst ? [own, raw] : [raw, own])].filter(Boolean)){
+    try { const r = await fetch(b + name, { cache: 'no-cache' }); if (r.ok) return await r.json(); } catch {}
+  }
+  return null;
+}
+function applyIntel(doc){ if (!doc || !window.RollEngine || !RollEngine.setIntel) return; RollEngine.setIntel(doc); if (doc.trust) RollEngine.setTrust(doc.trust); }
+async function loadIntel(force){
+  let c = null; try { c = await cacheGet('intel'); } catch {}
+  if (!force && c && Date.now() - c.at < 30 * 60e3){ applyIntel(c.doc); return c; }
+  const latest = await intelGet('latest.json');
+  const good = latest && /^v\/\d{8}-\d{4}-[0-9a-f]{6}\/intel\.json$/.test(latest.file || '');
+  if (!good){ if (c) applyIntel(c.doc); return c; }
+  const doc = c && c.doc && c.doc.version === latest.version ? c.doc : await intelGet(latest.file, true);
+  if (!doc || doc.schema !== 1 || !doc.w || doc.version !== latest.version){ if (c) applyIntel(c.doc); return c; }
+  c = { at: Date.now(), latest, doc };
+  try { await cacheSet('intel', c); } catch {}
+  applyIntel(doc);
+  return c;
+}
+const iAgo = t => { if (!t) return 'never'; const s = (Date.now() - Date.parse(t)) / 1000; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
+const iWhen = t => t ? '<span title="' + esc(new Date(t).toLocaleString()) + '">' + iAgo(t) + '</span>' : 'never';
+// next run of the workflow cron (minute 17 of every sixth hour, UTC)
+function nextSync(st){
+  const every = (st && st.everyHours) || 6, d = new Date(); d.setUTCSeconds(0, 0);
+  for (let i = 0; i < 24 * 60; i++){ d.setUTCMinutes(d.getUTCMinutes() + 1); if (d.getUTCMinutes() === 17 && d.getUTCHours() % every === 0) return d; }
+  return null;
+}
+async function renderIntelDash(force){
+  const box = $('intelDash'); box.innerHTML = '<p class="dim-lbl">Loading roll intelligence…</p>';
+  const [c, st, hist, chg, rev] = await Promise.all([loadIntel(force), intelGet('state.json'), intelGet('history.json'), intelGet('changes.json'), intelGet('review.json')]);
+  const doc = c && c.doc, S = st || {}, H = Array.isArray(hist) ? hist : [], C = chg || { changes: [], fresh: [] }, R = rev || { open: [], notes: [] };
+  if (!doc && !st){
+    box.innerHTML = '<p>No roll intelligence published yet. The sync runs on GitHub every six hours once <code>roll-intelligence-sync.yml</code> is on the main branch.</p>' +
+      '<p><a href="' + INTEL_WF + '" target="_blank" rel="noopener">Open the workflow on GitHub</a></p>' + intelAdminHtml();
+    wireIntelAdmin(); return;
+  }
+  const n = nextSync(S), lateH = S.lastSuccess ? (Date.now() - Date.parse(S.lastSuccess)) / 3600e3 : 999;
+  const warn = [];
+  if (lateH > 72) warn.push('No good sync for ' + Math.round(lateH / 24) + ' days. GitHub pauses scheduled workflows after 60 days without repo activity: open the workflow on GitHub and click Enable workflow, or set up the worker keepalive (worker/README.md).');
+  else if (lateH > 18) warn.push('The last good sync was ' + iAgo(S.lastSuccess) + '. GitHub sometimes starts scheduled runs late; the data stays usable meanwhile.');
+  if (S.pin) warn.push('Pinned to snapshot ' + esc(S.pin) + ' after a rollback. Run the workflow with unpin to publish new data again.');
+  if ((S.stale || []).length) warn.push('Stale sources (no good sync for 3 days): ' + S.stale.map(esc).join(', ') + '.');
+  const srcs = Object.entries(S.sources || {});
+  const usable = srcs.filter(([, x]) => x.enabled && (x.license || {}).ok && x.status !== 'skipped').length;
+  const cnt = (doc && doc.counts) || {};
+  const tile = (k, v, t) => '<div class="it"' + (t ? ' title="' + esc(t) + '"' : '') + '><span>' + k + '</span><b>' + v + '</b></div>';
+  let html = (warn.length ? '<div class="iwarn">' + warn.map(w => '<p>' + w + '</p>').join('') + '</div>' : '') +
+    '<div class="itiles">' +
+      tile('Engine', esc(RollEngine.VERSION), 'Mechanics ' + RollEngine.MECH_VERSION + ', rules ' + RollEngine.RULES_VERSION + (doc ? '. Data built with engine ' + doc.engine.v : '')) +
+      tile('Last good sync', iWhen(S.lastSuccess)) +
+      tile('Next expected', n ? '<span title="' + esc(n.toLocaleString()) + '">' + n.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : 'unknown', 'Every ' + (S.everyHours || 6) + ' hours at minute 17 UTC. GitHub can start scheduled runs late.') +
+      tile('Weapons indexed', (cnt.weapons || 0).toLocaleString(), 'Legendary weapons in the Bungie manifest (exotics have fixed perks)') +
+      tile('Validated picks', (cnt.recs || 0).toLocaleString(), (cnt.invalid || 0).toLocaleString() + ' picks dropped because the perks cannot roll on that weapon; ' + (cnt.dupes || 0).toLocaleString() + ' duplicate lines merged') +
+      tile('Sources', usable + ' of ' + srcs.length, 'Enabled, licensed and readable, out of every source in the registry') +
+      tile('Engine estimates', (cnt.provisional || 0).toLocaleString(), 'Weapons no curator has rated yet. Ranked by perk mechanics only, never shown as community picks') +
+      tile('Data version', doc ? '<code>' + esc(doc.version) + '</code>' : 'none', doc ? 'Manifest ' + doc.manifest + ', published ' + new Date(doc.at).toLocaleString() : '') +
+    '</div>';
+  // sources
+  html += '<h4>Sources</h4><div class="iscroll"><table class="itab"><tr><th>Source</th><th>Status</th><th>Last good sync</th><th>Last try</th><th>Version</th><th>Lines</th><th>Trust</th><th>Activities</th><th>Licence</th></tr>' +
+    srcs.map(([id, x]) => { const stale = (S.stale || []).includes(id), cls = x.status === 'skipped' ? 'off' : x.validation === 'passed' && !x.usingLastGood ? 'good' : x.usingLastGood ? 'warn' : 'bad';
+      return '<tr' + (stale ? ' class="stale"' : '') + '><td><b>' + esc(x.name || id) + '</b><div class="dim-lbl">' + esc(x.type || '') + (x.curator ? ' · ' + esc(x.curator) : '') + '</div></td>' +
+        '<td><span class="ist ' + cls + '" title="' + esc(x.note || x.validation || '') + '">' + esc(x.status || '') + (x.usingLastGood ? ' (last good copy)' : '') + '</span>' + (x.note ? '<div class="dim-lbl">' + esc(x.note) + '</div>' : '') + '</td>' +
+        '<td>' + iWhen(x.lastSuccess) + (stale ? ' <b class="ist bad">stale</b>' : '') + '</td><td>' + iWhen(x.lastAttempt) + '</td><td><code>' + esc((x.version || '').slice(0, 12)) + '</code></td><td>' + (x.lines ? x.lines.toLocaleString() : '') + '</td>' +
+        '<td>' + (x.trust ?? '') + '</td><td>' + esc((x.activities || []).join(', ')) + '</td><td title="' + esc((x.license || {}).requires || '') + '">' + ((x.license || {}).ok ? 'ok' : '<b>needs permission</b>') + '<div class="dim-lbl">' + esc((x.license || {}).name || '') + '</div></td></tr>'; }).join('') + '</table></div>';
+  // new weapons, changed picks, estimates
+  const fresh = (C.fresh || []).slice(0, 12);
+  html += '<div class="icols"><div><h4>New weapons</h4>' + (fresh.length ? '<ul class="ilist">' + fresh.map(f => '<li><b>' + esc(f.n) + '</b> <span class="dim-lbl">' + esc(f.t || '') + ' · ' + iAgo(f.at) + '</span><div>' + (f.st === 'curated' ? 'Curator pick: ' : f.st === 'provisional' ? '<span class="estb">engine estimate</span> ' : 'No picks yet') + esc((f.top || '').replace(/ \(engine estimate\)$/, '')) + '</div></li>').join('') + '</ul>' : '<p class="dim-lbl">None since tracking started.</p>') + '</div>';
+  const ch = (C.changes || []).slice(0, 12);
+  html += '<div><h4>Updated god roll picks</h4>' + (ch.length ? '<ul class="ilist">' + ch.map(x => '<li><b>' + esc(x.n) + '</b> <span class="dim-lbl">' + iAgo(x.at) + '</span><div>' + esc(x.after || 'no pick') + '</div><div class="dim-lbl">' + esc(x.why) + (x.before ? '. Before: ' + esc(x.before) : '') + '</div></li>').join('') + '</ul>' : '<p class="dim-lbl">No changes yet.</p>') + '</div>';
+  const prov = doc ? Object.entries(doc.w).filter(([, e]) => e.st === 'provisional').slice(0, 12) : [];
+  html += '<div><h4>Engine estimates <span class="estb">not community picks</span></h4>' + (prov.length ? '<ul class="ilist">' + prov.map(([h, e]) => { const p = e.prov.p.pve || e.prov.p.pvp || []; return '<li><b>' + esc(e.n) + '</b> <span class="dim-lbl">' + esc(e.t) + '</span><div>' + (p[0] ? esc(p[0].an) + ' + ' + esc(p[0].bn) : '') + '</div></li>'; }).join('') + '</ul>' + (cnt.provisional > prov.length ? '<p class="dim-lbl">' + (cnt.provisional - prov.length) + ' more.</p>' : '') : '<p class="dim-lbl">Every indexed weapon has curator picks.</p>') + '</div></div>';
+  // sandbox review
+  const open = R.open || [], notes = (R.notes || []).slice(0, 6);
+  html += '<h4>Needs a human</h4>' + (open.length || notes.length ? '<ul class="ilist">' +
+    open.map(x => '<li><b>' + esc(x.n) + '</b> <span class="dim-lbl">' + esc(x.kind) + ' · ' + x.weapons + ' weapons · ' + iAgo(x.at) + '</span><div class="dim-lbl">' + esc(x.why) + '</div></li>').join('') +
+    notes.map(x => '<li>Patch notes: ' + (x.link ? '<a href="' + esc(x.link) + '" target="_blank" rel="noopener">' + esc(x.title) + '</a>' : esc(x.title)) + ' <span class="dim-lbl">' + esc(x.status) + '</span></li>').join('') + '</ul>' +
+    '<p class="dim-lbl">Perk text changes never change scores by themselves. Update the mechanics tags in rollengine.js and bump MECH_VERSION once checked.</p>' : '<p class="dim-lbl">Nothing waiting.</p>');
+  // history
+  html += '<h4>Recent syncs</h4><div class="iscroll"><table class="itab"><tr><th>When</th><th>Result</th><th>Published</th><th>Picks</th><th>New</th><th>Changed</th><th>Note</th></tr>' +
+    H.slice(0, 10).map(x => '<tr><td>' + iWhen(x.at) + '</td><td><span class="ist ' + (x.ok ? 'good' : 'bad') + '">' + (x.ok ? 'ok' : 'failed') + '</span></td><td>' + (x.published ? 'yes' : 'no') + '</td><td>' + (x.recs ?? '') + '</td><td>' + (x.newWeapons ?? '') + '</td><td>' + (x.changed ?? '') + '</td><td>' + esc(x.note || '') + '</td></tr>').join('') + '</table></div>';
+  box.innerHTML = html + intelAdminHtml();
+  wireIntelAdmin();
+}
+function intelAdminHtml(){
+  const px = typeof tokenProxy === 'function' ? tokenProxy() : '';
+  return '<div class="iadmin"><b>Admin</b> <button class="ghost" id="intelReload">Reload data</button> ' +
+    (px && auth.valid() ? '<button class="ghost" id="intelSync">Run sync now</button> ' : '') +
+    '<a href="' + INTEL_WF + '" target="_blank" rel="noopener">Run it on GitHub</a> <span class="dim-lbl">(needs write access to the repo' + (px ? '' : '; the button here needs the optional worker, see worker/README.md') + ')</span>' +
+    (auth.valid() ? ' <span class="dim-lbl" id="intelMe"></span>' : '') + '</div>';
+}
+function wireIntelAdmin(){
+  const rl = $('intelReload'); if (rl) rl.onclick = () => renderIntelDash(true);
+  const me = $('intelMe');
+  if (me) bungie('/User/GetMembershipsForCurrentUser/').then(r => { const id = ((r || {}).bungieNetUser || {}).membershipId; if (id) me.textContent = 'Your Bungie.net id: ' + id; }).catch(() => {});
+  const b = $('intelSync'); if (!b) return;
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Starting…';
+    try {
+      const r = await fetch(tokenProxy() + '/sync', { method: 'POST', headers: { 'Authorization': 'Bearer ' + auth.get().token, 'Content-Type': 'application/json' }, body: '{}' });
+      const j = await r.json().catch(() => ({}));
+      const msg = { 202: 'Sync started. It takes a few minutes; reload this panel after.', 403: 'Your Bungie account is not on the admin list (ADMIN_BUNGIE_IDS).', 409: 'A sync is already running.', 501: 'The worker has no GitHub token set up (worker/README.md).', 401: 'Sign in first.' }[r.status];
+      setStatus(msg || ('Sync request failed: ' + (j.error || r.status)), r.status !== 202);
+    } catch (e){ setStatus('Could not reach the sign-in worker: ' + e.message, true); }
+    b.disabled = false; b.textContent = 'Run sync now';
+  };
+}
+$('intelBox').addEventListener('toggle', () => { if ($('intelBox').open) renderIntelDash(false); });
+loadIntel(false).then(() => { if (typeof D !== 'undefined' && D && $('detail') && !$('detail').classList.contains('hidden') && typeof renderDetail === 'function') try { renderDetail(); } catch {} }).catch(() => {});
+
 if (window.RollEngine) $('v2Sources').innerHTML = '<ul class="v2s">' + RollEngine.SOURCES.map(x => '<li><b>' + esc(x.name) + '</b> <span class="pill ' + (x.on ? 'on' : 'off') + '">' + (x.on ? 'used' : 'not used') + '</span> <span class="dim-lbl">' + esc(x.kind) + '. ' + esc(x.note) + '</span></li>').join('') + '</ul><div class="dim-lbl">Engine ' + RollEngine.VERSION + ', mechanics ' + RollEngine.MECH_VERSION + ', rules ' + RollEngine.RULES_VERSION + '.</div>';
 $('btnSettings').onclick = () => $('settings').classList.toggle('open');
 $('clientId').value = ls.get('clientId') || '';
@@ -1342,10 +1461,13 @@ function renderDetail(){
   let v2best = new Set(), v2alt = new Set(), whyHtml = '';
   if (v2on() && state.wl && !(def.inventory && def.inventory.tierType === 6)){
     const pool = { all: new Set(columns.flatMap(c => c.opts.map(h => normName(plugName(h))))) };
+    // trait columns too, so a weapon nobody has rated gets an engine estimate from its real perk pool
+    columns.forEach(c => { const m = /^Perk ([12])$/.exec(c.label || ''); if (m) pool['t' + m[1]] = new Set(c.opts.map(h => normName(plugName(h)))); });
     const selNames = new Set(Object.values(sel).map(h => normName(plugName(h))).filter(Boolean));
     const ownHave = item ? item.have : pool.all;
     const it2 = item ? v2item(item, { sel: selNames }) : { hash: def.hash, name: def.displayProperties.name, have: ownHave, sel: selNames, type: def.itemTypeDisplayName, tier: 5 };
-    const ctx = Object.assign(v2ctx(), { pool });
+    const lbl = new Map(columns.flatMap(c => c.opts.map(h => [normName(plugName(h)), plugName(h).replace(/^Enhanced\s+/i, '')])));
+    const ctx = Object.assign(v2ctx(), { pool, label: k => lbl.get(k) || k });
     const prof = $('mode').value === 'pvp' ? 'pvp' : 'pve';
     try {
       const prep = RollEngine.prepare(def.hash, state.wl, nameOf, h => (state.defs[h] || {}).t);
