@@ -147,7 +147,10 @@ async def main():
         o2 = await ctx.new_page(); await o2.goto(A); await o2.wait_for_timeout(200)
         await o2.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TA', exp:Date.now()+3600e3, bnetId:'9001'}))"); await o2.close()
         await pg.wait_for_timeout(1500)
-        ctl['hold'] = None; [e.set() for e in ctl.pop('evs', [])]; await pg.wait_for_timeout(1500)
+        ctl['hold'] = None; [e.set() for e in ctl.pop('evs', [])]
+        try: await pg.wait_for_function("(() => { const ids = [...document.querySelectorAll('.card[data-open]')].map(x => x.dataset.open); return ids.length && ids.every(x => x[0] === 'A') && !document.documentElement.classList.contains('is-loading'); })()", timeout=15000)
+        except Exception: pass
+        await pg.wait_for_timeout(500)
         got = sorted(await ids(pg))
         check(got == ['A1', 'A2', 'A3'], 'B\'s late answer is dropped, A is shown %s' % got)
         check('alpha note' in await pg.text_content('#grid'), 'switching back to A restores A\'s notes')
