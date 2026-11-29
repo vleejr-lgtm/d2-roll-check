@@ -80,7 +80,18 @@ stored in `rollPrefs.override` per Destiny account. It is shown next to the comp
 instead of it; filters and counts use the computed verdict, with a separate "Your call" inventory filter. Keep or God
 roll as your call protects the copy (never a cleanup candidate). Nothing leaves the browser.
 
-## DIM export
+## DIM export (its own view, `index.html#dim`)
+
+The DIM Export view (sidebar Account & Tools → DIM export) holds the tag settings, CSV export and DIM searches; it is
+read only and says so. Its summary reads the same evaluation as every page: how many weapons per verdict, which tag
+each verdict gets, how many Trash weapons are cleanup candidates and why the others get no tag (protected, low
+confidence, saved loadout use unknown). My Weapons keeps only compact controls beside the filters: **Export to DIM**
+(opens the view) and **Bulk actions** (Lock all god rolls, Lock everything tagged favorite, Copy DIM search for shown
+weapons, and the "Tag Apply also locks favorite and keep" option). Every bulk lock asks first. The tag lock option is
+off unless you turn it on, asks before turning on, and never unlocks: no tag (junk included) changes a lock. Bulk
+unlock (selected cards only) asks first and skips favorites, equipped copies, copies in a saved loadout and copies you
+protected. CSV export, every DIM search, the recommended tags and the DIM Export view call no Bungie inventory endpoint
+(tested). Individual Copy DIM buttons on cards are unchanged.
 
 Tags agree with the screen: God roll → the god roll tag, Keep → `keep` (new `#tagKeep`), Close → the close tag, Trash →
 `junk` **only for cleanup candidates** (protected, low confidence or loadout-unknown Trash gets no tag). "Copy DIM
@@ -95,6 +106,26 @@ standing) and no verdict, protection, cleanup, your call, Apply, Lock or Pull. F
 (Exotic / Legendary), Slot (Kinetic / Energy / Power), Adept, Activity (from the curated lists' mode and role tags).
 Element, Ammo, Source and Craftable are shown disabled and labelled "not available": the lite manifest the page keeps
 does not carry them, so they are not guessed. Filters work without typing (up to 60 results).
+
+## Verdict, roll score and grades
+
+They answer different questions. The verdict says what curators recommend and how strong the evidence is; the roll
+score (0..100) weighs curator agreement, perk synergy, stats and how reliably the perks activate; the PvE / PvP grades
+are that score per mode. When they point different ways (a God roll or Keep under 70, or Review / Trash / Close at 70+)
+the result carries a `ratingNote` that says why, shown on My Weapons cards, in the roll popup and in the detail view,
+and in the grade tooltip.
+
+## Images
+
+Weapon and perk icons come from `https://www.bungie.net` + the manifest icon path. Checked against the live public
+Lookup (24 of 24 manifest icons loaded). Any Bungie image that fails to load gets one neutral placeholder on every page
+(core.js, class `imgfail`, original path kept in `data-failed`); images a page hides on purpose (own `onerror`) are left
+alone.
+
+## Notices on small screens
+
+Under 700 px the notice stack is a slim full width bar at the bottom; an info notice or toast hides on the next tap
+anywhere else (errors stay until dismissed), so it never covers the control you reach for.
 
 ## Surfaces
 

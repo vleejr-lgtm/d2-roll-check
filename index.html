@@ -402,15 +402,25 @@
         <option value="pvp">Sort: best for PvP</option>
       </select>
       <label class="dim-lbl"><input type="checkbox" id="onlyDupes"> only duplicates</label>
+      <a class="ghost btnlike" href="#dim" id="wExport" title="DIM export: tags CSV and DIM searches (separate page, read only)">Export to DIM</a>
+      <details class="wbulk" id="wBulk"><summary class="ghost btnlike" title="Bulk actions on your weapons. Each one asks first.">Bulk actions</summary>
+        <div class="wbulk-menu"><button class="ghost needauth" id="btnLockGod">🔒 Lock all god rolls</button><button class="ghost needauth" id="btnLockFav">🔒 Lock everything tagged favorite</button><button class="ghost" id="btnSearchShown" type="button" title="DIM search for the weapons the filters show">Copy DIM search for shown weapons</button>
+          <label class="dim-lbl wbulk-opt" title="When you click Apply on a card's tags: favorite or keep also locks that weapon in game. Turning this on asks first. Nothing is ever unlocked by a tag. Needs Sign in with Bungie."><input type="checkbox" id="tagLockSync"> Tag Apply also locks favorite and keep</label></div></details>
     </div>
     </div>
     <div id="wfBar" class="wfbar"></div>
     <div id="privacyWarn" class="warn hidden">Your vault and character inventories are private, so only equipped weapons are shown. On Bungie.net go to Settings, Privacy, and turn on "Show my non-equipped Inventory", then scan again.</div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section id="view-dim" class="hidden">
+    <div class="sectionhead"><h2>DIM export</h2><span class="dim-lbl">Your weapons as DIM tags, notes and searches. Read only: nothing here locks, unlocks or moves an item.</span></div>
+    <div id="dimGate" class="wgate hidden"></div>
+    <div id="dimSummary" class="dimsum"></div>
     <div class="dimbar hidden" id="dimbar">
-      <details class="drawer">
-        <summary>DIM Export &amp; Bulk Actions <span class="dim-lbl" title="DIM doesn't let other apps write tags, so tags go to DIM through a CSV you import.">tags, CSV for DIM, DIM searches, bulk lock</span></summary>
+      <details class="drawer" open>
+        <summary>Tags, CSV and DIM searches <span class="dim-lbl" title="DIM doesn't let other apps write tags, so tags go to DIM through a CSV you import.">nothing here changes a lock or moves an item</span></summary>
         <div class="drawer-body">
-          <div class="drawer-row"><span class="dim-lbl">Bulk</span> <button class="ghost needauth" id="btnLockGod">🔒 Lock all god rolls</button> <button class="ghost needauth" id="btnLockFav">🔒 Lock everything tagged favorite</button></div>
       <span class="dim-lbl">Tag god rolls as</span>
       <select id="tagGod"><option>favorite</option><option>keep</option><option value="">(skip)</option></select>
       <span class="dim-lbl">Keep as</span>
@@ -420,7 +430,6 @@
       <span class="dim-lbl">trash as</span>
       <select id="tagTrash"><option>junk</option><option value="">(skip)</option></select>
       <label class="dim-lbl"><input type="checkbox" id="tagNotes" checked> add notes</label>
-      <label class="dim-lbl" title="When you click Apply on tags: favorite or keep locks the weapon in game, junk unlocks it. Needs Sign in with Bungie."><input type="checkbox" id="tagLockSync"> Apply also locks favorite/keep, unlocks junk</label>
       <button class="ghost" id="btnCsv">Export DIM tags (CSV)</button>
       <button class="ghost" id="btnSearchGod">Copy DIM search: god rolls (to lock)</button>
       <button class="ghost" id="btnSearchTrash">Copy DIM search: trash (to pull)</button>
@@ -434,7 +443,6 @@
         </div>
       </details>
     </div>
-    <div class="grid" id="grid"></div>
   </section>
 
   <section id="view-lookup" class="hidden">
@@ -1213,6 +1221,7 @@ function rerate(){
   renderChips(c);
   $('dimbar').classList.remove('hidden');
   render();
+  if (curView === 'dim') renderDim();
 }
 
 // shared record per copy (weaponview.js): what filters, search, counts and badges read
@@ -1222,7 +1231,7 @@ function renderChips(c){
   if (window.WeaponView){
     // unified filter bar: counts over every scanned weapon in scope (not the rendered page)
     const recs = state.items.map(i => i.rec).filter(Boolean), q = $('filterText').value.trim();
-    $('wfBar').innerHTML = WeaponView.barHtml(state.wf, WeaponView.counts(recs, state.wf, q), { total: WeaponView.apply(recs, Object.assign({}, state.wf, { verdict: undefined }), q).length, q });
+    $('wfBar').innerHTML = WeaponView.barHtml(state.wf, WeaponView.counts(recs, state.wf, q), { total: WeaponView.apply(recs, Object.assign({}, state.wf, { verdict: undefined }), q).length, q, open: $('wfBar')._wfOpen });
     WeaponView.wire($('wfBar'), state.wf, () => { renderChips(); render(); }, () => { $('filterText').value = ''; });
     $('chips').classList.add('hidden');
     return;
@@ -1290,6 +1299,7 @@ function render(){
         (i.postmaster ? '<div class="eqbadge pm" title="In the postmaster. Pull takes it out first.">📬 In the postmaster (' + esc(i.loc.replace('Postmaster (', '').replace(')', '')) + ')</div>' : '') +
         (i.equipped ? '<div class="eqbadge" title="Bungie can\'t move an equipped item. Use Unequip, or swap it in game.">⚔ Equipped on ' + esc(i.loc.replace(' (equipped)', '')) + '</div>' : '') +
         (noteFor(i.id) ? '<div class="mynote" title="Your note. Click the card to edit.">📝 ' + esc(noteFor(i.id)) + '</div>' : '') +
+        (i.rec && i.rec.rn ? '<div class="wv-rn" title="Verdict, roll score and PvE / PvP grades answer different questions">' + esc(i.rec.rn) + '</div>' : '') +
         '<div class="reason">' + esc(r.reason) + (r.matches > 1 ? ' · ' + r.matches + ' rolls' : '') +
           (i.roles && i.roles.length ? '<span class="roles"> · ' + i.roles.map(esc).join(', ') + '</span>' : '') + '</div>' +
         (i.split && typeof modeGraph === 'function' ? modeGraph(i.split, { compact: true }) : '') +
@@ -1785,7 +1795,8 @@ async function applyTags(i, arr){
   setTags(i.id, arr);
   let extra = '';
   if ($('tagLockSync').checked && auth.valid() && state.acct){
-    const want = (arr.includes('favorite') || arr.includes('keep')) ? true : arr.includes('junk') ? false : null;
+    // locking only: a tag never unlocks anything (junk, trash or a cleanup suggestion must not change the lock state)
+    const want = (arr.includes('favorite') || arr.includes('keep')) ? true : null;
     if (want !== null && i.locked !== want){ await setLock(i, want); extra = want ? ' and locked' : ' and unlocked'; }
   }
   return extra;
@@ -1836,7 +1847,15 @@ function wireBulkBar(){
   };
   const needAuth = fn => async () => { if (!auth.valid()){ setStatus('Sign in with Bungie first (top right). Sign-in lasts about an hour.', true); return; } await fn(); };
   $('bulkLock').onclick = needAuth(() => bulkRun('Locking', async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
-  $('bulkUnlock').onclick = needAuth(() => bulkRun('Unlocking', async i => { if (!i.locked) return 'skip'; await setLock(i, false); await sleep(250); }));
+  // unlocking is only ever this explicit click, confirmed, and never touches favorites, equipped copies, copies in a saved
+  // loadout or copies you protected (they are skipped and counted)
+  const keepLocked = i => i.equipped || (i.ev && (i.ev.personal.fav || i.ev.personal.protect || i.ev.protection.loadout === 'yes')) || tagFor(i).includes('favorite');
+  $('bulkUnlock').onclick = needAuth(async () => {
+    const sel = state.items.filter(i => state.picked.has(i.id) && i.locked), held = sel.filter(keepLocked).length;
+    if (!sel.length){ toast('None of the selected weapons are locked'); return; }
+    if (!confirm('Unlock ' + (sel.length - held) + ' selected weapon' + (sel.length - held === 1 ? '' : 's') + ' in game?' + (held ? ' ' + held + ' favorite, equipped, loadout or protected copies stay locked.' : ''))) return;
+    await bulkRun('Unlocking', async i => { if (!i.locked || keepLocked(i)) return 'skip'; await setLock(i, false); await sleep(250); });
+  });
   $('bulkPull').onclick = needAuth(() => bulkRun('Pulling', async i => { const t = selChar(); if (i.charId === t) return 'skip'; await pullTo(i, t); await sleep(300); }));
   $('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; }));
   $('bulkApply').onclick = needAuth(() => bulkRun('Applying god roll perks', async i => { if (!i.swap || !i.swap.length) return 'skip'; await applyPerks(i); }));
@@ -1944,6 +1963,7 @@ async function bulkLock(filterFn, label){
   if (!auth.valid()){ setStatus('Sign in with Bungie first (top right).', true); return; }
   const list = state.items.filter(i => filterFn(i) && !i.locked);
   if (!list.length){ toast('Nothing to lock'); return; }
+  if (!confirm('Lock ' + list.length + ' ' + label + ' in game? Nothing is unlocked.')) return;
   let done = 0, failed = 0;
   for (const i of list){
     setStatus('Locking ' + label + ': ' + (done + failed + 1) + ' of ' + list.length + ' (' + i.name + ')...');
@@ -1959,11 +1979,37 @@ async function bulkLock(filterFn, label){
 /* copyText: core.js */
 function dimSearch(items){ return items.map(i => 'id:' + i.id).join(' or '); }
 
-$('btnSearch').onclick = () => {
+function copyShownSearch(){
   const list = state.shown || [];
   if (!list.length){ toast('No weapons shown'); return; }
   copyText(dimSearch(list), 'Copied a DIM search for ' + list.length + ' weapons');
-};
+}
+$('btnSearch').onclick = copyShownSearch;
+$('btnSearchShown').onclick = () => { copyShownSearch(); $('wBulk').open = false; };
+
+/* DIM Export view (#dim): reads the same evaluation as every page (weaponeval.js through weaponview.js records) and
+   says, before you export, which tag each verdict gets and why most Trash gets none. Nothing here writes to Bungie. */
+function renderDim(){
+  const signed = auth.valid(), items = state.items || [];
+  const gate = $('dimGate');
+  gate.classList.toggle('hidden', signed && items.length > 0);
+  if (!signed) gate.innerHTML = '<div><b>Sign in to export your weapons.</b> <span class="dim-lbl">Tags and notes come from your own inventory and verdicts. Weapon Lookup works without signing in.</span></div><div class="bar"><button class="primary" type="button" id="dimSignin">Sign in with Bungie</button></div>';
+  else if (!items.length) gate.innerHTML = '<div><b>' + (state.scanning ? 'Reading your weapons...' : 'Your weapons are not loaded yet.') + '</b> <span class="dim-lbl">They load on their own once you are signed in.</span></div>';
+  if ($('dimSignin')) $('dimSignin').onclick = () => $('btnAuth').click();
+  if (!signed || !items.length || !window.WeaponView){ $('dimSummary').innerHTML = ''; return; }
+  const recs = items.map(i => i.rec).filter(Boolean), c = WeaponView.counts(recs, {}, '').verdict;
+  const trash = items.filter(i => i.ev && i.ev.verdict === 'trash'), cand = trash.filter(i => i.ev.cleanup === 'candidate');
+  const why = { prot: trash.filter(i => i.ev.protection.status === 'protected').length, low: trash.filter(i => i.ev.confidence === 'low' || i.ev.confidence === 'none').length, lo: trash.filter(i => i.ev.protection.loadout === 'unknown').length };
+  const tag = id => { const el = $(id); return el && el.value ? el.value : '(skip)'; };
+  const shown = (state.shown || []).length, filt = state.wf && Object.keys(state.wf).length || $('filterText').value.trim();
+  $('dimSummary').innerHTML = '<div class="panel dimsum-p"><div class="dimsum-g">' +
+    [['god', 'God roll', tag('tagGod')], ['keep', 'Keep', tag('tagKeep')], ['close', 'Close roll', tag('tagClose')], ['review', 'Review', 'no tag'], ['notrated', 'Not rated', 'no tag']].map(([k, l, t]) =>
+      '<div><span class="vbadge sm ' + WeaponEval.VERDICTS[k].cls + '">' + esc(WeaponEval.VERDICTS[k].label) + '</span><b>' + (c[k] || 0) + '</b><small>tag: ' + esc(t) + '</small></div>').join('') +
+    '<div><span class="vbadge sm v-trash">TRASH</span><b>' + trash.length + '</b><small>' + cand.length + ' cleanup candidate' + (cand.length === 1 ? '' : 's') + ' tagged ' + esc(tag('tagTrash')) + '</small></div></div>' +
+    '<p class="dim-lbl">Trash rates the roll only. Only cleanup candidates (unprotected, high confidence, saved loadout use known) get the ' + esc(tag('tagTrash')) + ' tag and the trash search. ' +
+      (trash.length - cand.length) + ' Trash weapon' + (trash.length - cand.length === 1 ? '' : 's') + ' get no tag: ' + why.prot + ' protected, ' + why.low + ' low confidence, ' + why.lo + ' with saved loadout use unknown (one weapon can be in more than one group). Your own tags always win; notes you wrote are kept and sent with the CSV.</p>' +
+    '<p class="dim-lbl">' + (filt ? 'My Weapons filters show ' + shown + ' weapon' + (shown === 1 ? '' : 's') + '.' : 'No filters on My Weapons: "shown weapons" means all ' + items.length + '.') + ' <a href="#weapons">Change filters</a></p></div>';
+}
 
 function copyVerdict(v, what){
   // trash: only cleanup candidates (unprotected, high confidence, loadout use known); protected Trash stays out
@@ -2227,6 +2273,7 @@ function viewOf(h){
   h = (h || '').replace(/^#/, '');
   if (/^lookup(=|$)/.test(h)) return 'lookup';
   if (/^settings(-|$)/.test(h)) return 'settings';
+  if (h === 'dim') return 'dim';
   if (h === 'weapons' || h === 'scan' || /^open=/.test(h)) return 'weapons';
   return 'home';
 }
@@ -2236,6 +2283,8 @@ function route(){
   $('view-home').classList.toggle('hidden', v !== 'home');
   $('view-scan').classList.toggle('hidden', v !== 'weapons');
   $('view-lookup').classList.toggle('hidden', v !== 'lookup');
+  $('view-dim').classList.toggle('hidden', v !== 'dim');
+  if (v === 'dim') renderDim();
   $('settings').classList.toggle('open', v === 'settings');
   document.querySelector('.subtabs').classList.add('hidden');
   document.querySelectorAll('.subtabs .tab').forEach(x => x.classList.toggle('active', x.dataset.view === (v === 'lookup' ? 'lookup' : 'scan')));
@@ -2392,8 +2441,12 @@ setInterval(() => document.querySelectorAll('[data-hcd]').forEach(e => e.textCon
 window.addEventListener('storage', renderHome);
 window.viewsReady = true;
 route();
-$('tagLockSync').checked = ls.get('tagLockSync') !== '0';
-$('tagLockSync').onchange = () => ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0');
+$('tagLockSync').checked = ls.get('tagLockSync') === '1';   // off unless you turned it on: it changes lock state in game
+// locking from a tag Apply is an in-game change: turning it on asks first (it never unlocks)
+$('tagLockSync').onchange = () => {
+  if ($('tagLockSync').checked && !confirm('From now on, applying a favorite or keep tag on a card also locks that weapon in game. Nothing is ever unlocked. Turn this on?')) $('tagLockSync').checked = false;
+  ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0');
+};
 wireBulkBar();
 updateAuthUi();
 (async () => {

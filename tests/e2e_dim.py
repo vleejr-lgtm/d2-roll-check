@@ -41,10 +41,10 @@ async def main():
       print('STATUS:', await pg.inner_text('#status'), errs); raise
     print(await pg.inner_text('#status'))
     for c in await pg.query_selector_all('.card'): print('---', (await c.inner_text()).replace('\n',' | ')[:220])
-    await pg.select_option('#tagClose','keep')
-    async with pg.expect_download() as dl: await pg.click('#btnCsv')
+    await pg.evaluate("(()=>{const s=document.getElementById('tagClose'); s.value='keep'; s.dispatchEvent(new Event('change'))})()")
+    async with pg.expect_download() as dl: await pg.evaluate("document.getElementById('btnCsv').click()")
     d=await dl.value; print('CSV', d.suggested_filename); print(open(await d.path()).read())
-    await pg.click('#btnSearch'); print('CLIP', await pg.evaluate('navigator.clipboard.readText()'))
+    await pg.evaluate("document.getElementById('btnSearch').click()"); print('CLIP', await pg.evaluate('navigator.clipboard.readText()'))
     await pg.click('.card [data-copy]'); print('CLIP1', await pg.evaluate('navigator.clipboard.readText()'))
     await pg.screenshot(path='scan.png', full_page=True)
     await pg.evaluate("location.hash='#lookup'"); await pg.fill('#lookupText','action'); await pg.wait_for_selector('.lookup-item'); await pg.click('.lookup-item')

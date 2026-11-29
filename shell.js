@@ -57,7 +57,7 @@
       { k: 'shaders', t: 'Shaders', href: 'shaders.html' + q, page: 'shaders.html' },
       { k: 'ext', t: 'D2ArmorPicker', href: 'https://d2armorpicker.com/', ext: true } ] },
     { g: 'Account & Tools', items: [
-      { k: 'dim', t: 'DIM export', href: 'index.html' + q + '#weapons', page: 'index.html', dim: true },
+      { k: 'dim', t: 'DIM export', href: 'index.html' + q + '#dim', page: 'index.html', hash: '#dim' },
       { k: 'settings', t: 'Settings', href: 'index.html' + q + '#settings', page: 'index.html', hash: '#settings', settings: true },
       { k: 'signin', t: 'Sign in with Bungie', act: 'btnAuth', id: 'snAuth' } ] }
   ];
@@ -68,7 +68,7 @@
     if (it.page !== 'index.html') return true;
     // same rules as index.html route(): no hash = Home, #lookup=<hash> = Weapon Lookup, #open=<id> = My Weapons
     const h = location.hash || '#home';
-    const v = /^#lookup/.test(h) ? '#lookup' : /^#settings/.test(h) ? '#settings' : (h === '#weapons' || h === '#scan' || /^#open=/.test(h)) ? '#weapons' : '#home';
+    const v = /^#lookup/.test(h) ? '#lookup' : /^#settings/.test(h) ? '#settings' : h === '#dim' ? '#dim' : (h === '#weapons' || h === '#scan' || /^#open=/.test(h)) ? '#weapons' : '#home';
     return it.hash === v;
   };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

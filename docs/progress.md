@@ -200,6 +200,17 @@ Design and behavior: `docs/weapon-labels-filters.md`. Fixture tests only; no liv
 
 - Results (local, Windows): 58 page tests pass, node suites tower 86, engine 42, intel 37, eval 100, view 41, worker 12. Screenshots (fixtures): `docs/screenshots/02c/` (My Weapons, Vault desktop and mobile, Lookup, detail)
 
+### 02C acceptance additions (owner, Nov 29)
+- [x] DIM Export is its own read only view (`#dim`, sidebar entry) using the shared evaluation; the big panel left My Weapons (IDs kept); compact Export to DIM and Bulk actions beside the filters; every bulk lock asks first
+- [x] No automatic unlocking: a tag (junk included) never unlocks; the tag lock option moved from DIM Export to Bulk actions, is off unless turned on and asks first; bulk unlock asks and skips favorites, equipped, saved loadout and protected copies
+- [x] Tested: CSV export, DIM searches, recommended tags and the DIM Export view call no Bungie inventory endpoint
+- [x] Verdict vs roll score vs grades explained when they differ (`ratingNote`, cards, popup, detail, tooltip; invariant tested)
+- [x] Filter counts follow the scope and combined filters (Vault: Locked + Tier 5 + Trash count = rows shown); More filters stays open while used
+- [x] Mobile: filter rows wrap, notices are a slim bottom bar that hides on the next tap
+- [x] Images: real manifest icons verified on the live public Lookup (24 of 24 loaded); shared placeholder for any failed Bungie image (tested)
+- Results after the additions (local, Windows): 58 page tests pass, node suites tower 86, engine 42, intel 37, eval 102, view 41, worker 12. Screenshots refreshed in `docs/screenshots/02c/` (incl. DIM Export desktop and mobile)
+- Tests updated for the moved DIM controls: e2e_dim, e2e_lock, e2e_tags, e2e_detail, e2e_notes, e2e_retry (controls driven directly, bulk lock confirmation accepted)
+
 ### Limitations
 - Element comes from the instance (component 300) on My Weapons and is saved for other pages; Lookup can't filter by element, ammo, source or craftable (not in the lite manifest the page keeps)
 - No dungeon profile exists in the curated data: the Dungeons chip is disabled and labelled

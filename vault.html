@@ -382,7 +382,7 @@ function renderWf(){
   if (!window.WeaponView || !$('vWf')) return;
   const recs = scoped().map(recOf).filter(Boolean);
   if (!recs.length){ $('vWf').innerHTML = ''; return; }
-  $('vWf').innerHTML = WeaponView.barHtml(vwf, WeaponView.counts(recs, vwf, fText.trim()), { total: WeaponView.apply(recs, Object.assign({}, vwf, { verdict: undefined }), fText.trim()).length, q: fText.trim(), hide: ['where'] });
+  $('vWf').innerHTML = WeaponView.barHtml(vwf, WeaponView.counts(recs, vwf, fText.trim()), { total: WeaponView.apply(recs, Object.assign({}, vwf, { verdict: undefined }), fText.trim()).length, q: fText.trim(), hide: ['where'], open: $('vWf')._wfOpen });
   WeaponView.wire($('vWf'), vwf, () => { shown = PAGE_SIZE; render(); }, () => { $('vSearch').value = ''; fText = ''; });
 }
 function sorted(list){

@@ -445,6 +445,16 @@
       if (strongMeta && s < T.close) out.reasons.push('Strong weapon (Aegis ' + out.meta.aegis + '), weak roll: the tier is about the weapon, not this copy.');
       if (!strongMeta && s >= T.keep) out.reasons.push('Good roll on a weapon Aegis rates ' + out.meta.aegis + ': the roll is judged on its own.');
     }
+    // the three ratings answer different questions; say so when they point different ways
+    const bestS = Math.max(out.pve ? out.pve.score : -1, out.pvp ? out.pvp.score : -1);
+    const gr = (out.pve ? 'PvE ' + out.pve.grade : 'PvE not rated') + ', ' + (out.pvp ? 'PvP ' + out.pvp.grade : 'PvP not rated');
+    if ((out.verdict === 'god' || out.verdict === 'keep') && bestS >= 0 && bestS < T.keep){
+      out.ratingNote = 'The verdict is about curator recommendations: ' + (out.verdict === 'god' ? 'curators recommend this exact perk combination' : 'it has value curators recognise') + '. The roll score (' + bestS + '/100) also weighs perk synergy, stats and how reliably the perks activate, so it can be lower; ' + gr + ' show that score per mode.';
+      out.reasons.push(out.ratingNote);
+    } else if ((out.verdict === 'review' || out.verdict === 'trash' || out.verdict === 'close') && bestS >= T.keep){
+      out.ratingNote = 'The roll score (' + bestS + '/100) is high mostly on perk mechanics, but curators do not recommend this combination, so the verdict stays ' + VERDICTS[out.verdict].text + '. ' + gr + ' show the score per mode.';
+      out.reasons.push(out.ratingNote);
+    }
     if (out.unavailable.length) out.reasons.push('Not evaluated (no data, not counted against it): ' + out.unavailable.join(', ') + '.');
     if (out.protection.status === 'protected' && (out.verdict === 'trash' || out.verdict === 'review')) out.reasons.push('Protected: ' + out.protection.why.join(', ') + '.');
     if (out.verdict === 'review' && out.recType === 'insufficient') out.reasons.push('Awaiting research: curator and mechanics data are not enough yet.');
@@ -492,7 +502,7 @@
     if (!r) return null;
     const m = x => x ? [x.score, x.selected, x.conf[0], x.label] : null;
     return { v: r.verdict, g: r.god || '', pe: m(r.pve), pp: m(r.pvp), bf: r.bestFor, c: r.confidence[0], t: r.recType, p: r.protection.status, pw: r.protection.why.slice(0, 4),
-      cl: r.cleanup, lo: r.protection.loadout || '', ch: r.changes.map(c => c.perk), ms: r.missing.slice(0, 3), mt: [r.meta.aegis, r.meta.itemTier], why: (r.reasons[0] || '').slice(0, 140), ev: VERSION, ex: r.exotic ? 1 : 0,
+      cl: r.cleanup, lo: r.protection.loadout || '', rn: (r.ratingNote || '').slice(0, 240), ch: r.changes.map(c => c.perk), ms: r.missing.slice(0, 3), mt: [r.meta.aegis, r.meta.itemTier], why: (r.reasons[0] || '').slice(0, 140), ev: VERSION, ex: r.exotic ? 1 : 0,
       // for filters and search on other pages
       ac: Object.entries(r.activities).filter(([, a]) => a.score != null && a.score >= T.keep).map(([k]) => k).concat(r.bestId && r.verdict !== 'notrated' && r.verdict !== 'trash' ? [r.bestId] : []).filter((x, i, a) => a.indexOf(x) === i),
       gb: r.godBasis || '', adv: r.changesAdvised === false ? 0 : 1, el: r.element || '', en: r.enhanced ? 1 : 0, cr: r.crafted ? 1 : 0, ad: r.adept ? 1 : 0, dc: r.copies || 1, pk: (r.selected && r.selected.traits) || [] };

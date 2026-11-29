@@ -435,6 +435,16 @@ function spaceHtml(){
 // "1,049/1,300 slots" (or "1,049 slots" before the bucket size is known): the same number as the Vault capacity bar
 function vaultSlots(){ const v = state.vslots; return v ? v.used.toLocaleString() + (v.cap ? '/' + v.cap.toLocaleString() : '') + ' slots' : ''; }
 
+/* Images that fail to load (an icon Bungie moved, offline, a blocked request): one neutral placeholder on every page
+   instead of a broken image icon. Images with their own onerror (pages that hide them on purpose) are left alone. */
+const IMG_FALLBACK = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="6" fill="#1E2228"/><circle cx="24" cy="24" r="11" fill="none" stroke="#687384" stroke-width="2"/><path d="M24 9v8M24 31v8M9 24h8M31 24h8" stroke="#687384" stroke-width="2"/></svg>');
+document.addEventListener('error', e => {
+  const im = e.target;
+  if (!im || im.tagName !== 'IMG' || im.hasAttribute('onerror') || im.classList.contains('imgfail')) return;
+  im.classList.add('imgfail'); im.dataset.failed = im.getAttribute('src') || ''; im.src = IMG_FALLBACK;
+  if (!im.alt) im.alt = 'Image unavailable';
+}, true);
+
 /* Installable app: register the service worker (https only, never inside the hidden labeler frames). */
 if ('serviceWorker' in navigator && location.protocol === 'https:' && window === window.top){
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js?v=__BUILD__').catch(e => console.warn('service worker', e)); });

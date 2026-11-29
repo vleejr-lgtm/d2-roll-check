@@ -788,6 +788,12 @@
       if (has && !st.classList.contains('err')) timer = setTimeout(() => box.classList.remove('live'), 6000);   // errors stay until dismissed
     };
     x.onclick = () => { clearTimeout(timer); box.classList.remove('live'); };
+    // an info notice never stays on top of what you reach for: it hides on the next tap or click elsewhere (errors stay)
+    document.addEventListener('pointerdown', e => {
+      if (stack.contains(e.target)) return;
+      if (box.classList.contains('live') && !box.classList.contains('err')){ clearTimeout(timer); box.classList.remove('live'); }
+      const t = stack.querySelector('.toast.show'); if (t) t.classList.remove('show');
+    }, true);
     new MutationObserver(show).observe(st, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     show();
   })();

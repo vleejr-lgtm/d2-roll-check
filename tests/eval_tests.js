@@ -189,6 +189,18 @@ ok(cp.v === 'god' && cp.g === 'achievable' && cp.ch.length === 2 && cp.ev === W.
 for (const v of Object.keys(W.VERDICTS)) ok(new RegExp('>' + W.VERDICTS[v].label.replace(' ', ' ') + '<').test(W.badge(v)), 'badge for ' + v + ' has its text label');
 ok(Object.keys(W.VERDICTS).join() === 'god,keep,close,review,trash,notrated', 'six verdicts');
 
+console.log('11b. verdict, score and grades explained when they disagree');
+const pool = [g, ach, one, close, thin, tr, trp, pvpGood, sole, contested, otherBarrel, noStats, withStats, d1, d2, d3];
+let disagree = 0;
+for (const x of pool){
+  const s = Math.max(x.pve ? x.pve.score : -1, x.pvp ? x.pvp.score : -1);
+  const need = ((x.verdict === 'god' || x.verdict === 'keep') && s >= 0 && s < W.T.keep) || (['review', 'trash', 'close'].includes(x.verdict) && s >= W.T.keep);
+  if (need) disagree++;
+  if (need !== !!x.ratingNote){ ok(false, 'rating note present exactly when verdict and score disagree', [x.verdict, s, x.ratingNote]); break; }
+}
+ok(true, 'rating note present exactly when verdict and score disagree (' + disagree + ' of ' + pool.length + ' fixtures disagree)');
+ok(W.compact(pool.find(x => x.ratingNote) || g).rn !== undefined, 'the note travels to other pages (compact rn)');
+
 console.log('12. the evaluator never changes the inventory');
 const src = fs.readFileSync(path.join(root, 'weaponeval.js'), 'utf8');
 ok(!/bungieAction|\/Actions\/|fetch\(|XMLHttpRequest|SetLockState|TransferItem|InsertSocketPlug/.test(src), 'weaponeval.js sends no request and calls no item action');

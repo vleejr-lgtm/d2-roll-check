@@ -340,7 +340,7 @@
         <button class="ghost" id="btnCsv">Export DIM tags (CSV)</button>
         <button class="ghost" id="btnSearchTrash">Copy DIM search: trash armor</button>
         <button class="ghost" id="btnSearchKeep">Copy DIM search: keepers</button>
-        <label class="dim-lbl"><input type="checkbox" id="tagLockSync"> Apply also locks favorite/keep, unlocks junk</label>
+        <label class="dim-lbl"><input type="checkbox" id="tagLockSync"> Tag Apply also locks favorite and keep (asks first, never unlocks)</label>
         <div class="help">Suggested tags: keepers get no tag (or what you set), trash gets <b>junk</b>. Tick tags on a card and click Apply to change them. To send tags to DIM: Export, then in DIM Settings → Spreadsheets → Import tags/notes from CSV. After clearing trash, open <a href="https://d2armorpicker.com/" target="_blank" rel="noopener" style="color:#9fc6ef">D2ArmorPicker</a> to build loadouts from what's left.</div>
       </div>
     </details>
@@ -1042,7 +1042,8 @@ function tagBoxes(id, cur){
 async function applyTags(i, arr){
   setTags(i.id, arr);
   if ($('tagLockSync').checked && auth.valid() && state.acct){
-    const want = (arr.includes('favorite') || arr.includes('keep')) ? true : arr.includes('junk') ? false : null;
+    // locking only: a tag never unlocks anything (junk, trash or a cleanup suggestion must not change the lock state)
+    const want = (arr.includes('favorite') || arr.includes('keep')) ? true : null;
     if (want !== null && i.locked !== want){ await setLock(i, want); return want ? ' and locked' : ' and unlocked'; }
   }
   return '';
@@ -1132,7 +1133,13 @@ $('bulkTags').innerHTML = TAG_PRIORITY.map(t => '<label class="tagbox t-' + t + 
 $('bulkTags').querySelectorAll('input').forEach(cb => cb.onchange = () => cb.closest('label').classList.toggle('on', cb.checked));
 $('bulkTagApply').onclick = () => { const arr = [...$('bulkTags').querySelectorAll('input:checked')].map(c => c.value); bulkRun(arr.length ? 'Tagging ' + arr.join(' + ') : 'Clearing tags', picked(), async i => { await applyTags(i, arr); }); };
 $('bulkLock').onclick = needAuth(() => bulkRun('Locking', picked(), async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
-$('bulkUnlock').onclick = needAuth(() => bulkRun('Unlocking', picked(), async i => { if (!i.locked) return 'skip'; await setLock(i, false); await sleep(250); }));
+// unlocking only from this explicit, confirmed click; favorites and equipped pieces stay locked
+$('bulkUnlock').onclick = needAuth(async () => {
+  const sel = picked().filter(i => i.locked), held = sel.filter(i => i.equipped || tagFor(i).includes('favorite')).length;
+  if (!sel.length){ toast('None of the selected pieces are locked'); return; }
+  if (!confirm('Unlock ' + (sel.length - held) + ' selected piece' + (sel.length - held === 1 ? '' : 's') + ' in game?' + (held ? ' ' + held + ' favorite or equipped pieces stay locked.' : ''))) return;
+  await bulkRun('Unlocking', sel, async i => { if (!i.locked || i.equipped || tagFor(i).includes('favorite')) return 'skip'; await setLock(i, false); await sleep(250); });
+});
 $('bulkPull').onclick = needAuth(() => bulkRun('Pulling', picked(), async i => { const t = selChar(); if (i.charId === t) return 'skip'; await pullTo(i, t); await sleep(300); }));
 $('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', picked(), async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; }));
 $('bulkAll').onclick = () => { (state.shown || []).forEach(i => state.picked.add(i.id)); render(); };
@@ -1157,8 +1164,11 @@ $('btnPullTrash').onclick = needAuth(async () => {
   Object.values(F).forEach(x => x.clear()); F.cls.add(String(cls)); state.vFilter = new Set(['trash']);
   renderChips(); render();
 });
-$('tagLockSync').checked = ls.get('tagLockSync') !== '0';
-$('tagLockSync').onchange = () => ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0');
+$('tagLockSync').checked = ls.get('tagLockSync') === '1';   // off unless you turned it on: it changes lock state in game
+$('tagLockSync').onchange = () => {
+  if ($('tagLockSync').checked && !confirm('From now on, applying a favorite or keep tag also locks that armor piece in game. Nothing is ever unlocked. Turn this on?')) $('tagLockSync').checked = false;
+  ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0');
+};
 
 /* ===================== DIM export ===================== */
 const dimSearch = list => list.map(i => 'id:' + i.id).join(' or ');

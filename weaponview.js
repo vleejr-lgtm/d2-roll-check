@@ -29,7 +29,7 @@
       exotic: it.tier === 6, perks: it.active || [], ov: (P.override || {})[it.id] || '' },
       ev ? { v: ev.verdict, god: ev.god || '', pe: m(ev.pve), pp: m(ev.pvp), bf: ev.bestFor || '', ac: actsOf(ev), conf: ev.confidence, rt: ev.recType,
         prot: ev.protection.status, pw: ev.protection.why, lo: ev.protection.loadout || 'unknown', cl: ev.cleanup, ch: ev.changes.map(c => c.perk), adv: ev.changesAdvised !== false,
-        ms: ev.missing, aegis: ev.meta.aegis, why: ev.reasons[0] || '', reasons: ev.reasons, godBasis: ev.godBasis || '', rated: true }
+        ms: ev.missing, aegis: ev.meta.aegis, why: ev.reasons[0] || '', reasons: ev.reasons, rn: ev.ratingNote || '', godBasis: ev.godBasis || '', rated: true }
         : { v: mapV(it.r ? it.r.verdict : 'unrated'), god: '', pe: null, pp: null, bf: '', ac: [], conf: '', rt: '', prot: it.locked ? 'protected' : 'none', pw: it.locked ? ['Locked'] : [], lo: 'unknown', cl: 'no', ch: [], ms: [], why: it.r ? it.r.reason : '', reasons: [], rated: !!it.r });
   }
   function actsOf(ev){ const T = EV().T; return Object.entries(ev.activities).filter(([, a]) => a.score != null && a.score >= T.keep).map(([k]) => k).concat(ev.bestId && !ev.activities[ev.bestId] ? [] : ev.bestId ? [ev.bestId] : []).filter((x, i, a) => a.indexOf(x) === i); }
@@ -44,7 +44,7 @@
     return Object.assign(r, { v: c.v, god: c.g || '', pe: c.pe, pp: c.pp, bf: c.bf || '', ac: c.ac || [], conf: ({ h: 'high', m: 'medium', l: 'low', n: 'none' })[c.c] || c.c || '', rt: c.t || '',
       // live lock / equip state wins over the state at the last Weapons page scan
       prot: c.p, pw: live ? (c.pw || []).filter(w => w !== 'Locked' && w !== 'Equipped').concat(r.locked ? ['Locked'] : [], r.equipped ? ['Equipped'] : []) : (c.pw || []).slice(), lo: c.lo || 'unknown', cl: c.cl || 'no',
-      ch: c.ch || [], adv: c.adv !== 0, ms: c.ms || [], aegis: (c.mt || [])[0] || '', tier: r.tier || (c.mt || [])[1] || 0, why: c.why || '', reasons: c.why ? [c.why] : [], godBasis: c.gb || '',
+      ch: c.ch || [], adv: c.adv !== 0, rn: c.rn || '', ms: c.ms || [], aegis: (c.mt || [])[0] || '', tier: r.tier || (c.mt || [])[1] || 0, why: c.why || '', reasons: c.why ? [c.why] : [], godBasis: c.gb || '',
       el: r.el || c.el || '', enh: r.enh || !!c.en, crafted: r.crafted || !!c.cr, adept: r.adept || !!c.ad, dup: c.dc || r.dup, dupBest: c.d || [], redundant: !!c.dr, perks: r.perks.length ? r.perks : (c.pk || []), rated: true }), fixProt(r);
   }
   // protection from the reasons, with the live lock / equip state: flagged reasons only flag, every other reason protects.
@@ -155,7 +155,8 @@
       '<div class="wf-row wf-sel">' + SELECTS.filter(([id]) => !(opts.hide || []).includes(id)).map(([id, l]) => { const vals = Object.keys(cnt[id] || {}).sort(); const cur = st[id] && st[id].size ? [...st[id]][0] : '';
         return '<select data-wfs="' + id + '" title="' + esc(l) + '"><option value="">' + esc(l) + ': all</option>' + vals.map(v => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + ' (' + cnt[id][v] + ')</option>').join('') + '</select>'; }).join('') + '</div>';
     const n = activeCount(st) - (st.verdict ? st.verdict.size : 0);
-    h += '<details class="wf-more"' + (opts.open ? ' open' : '') + '><summary>More filters' + (n ? ' <b class="wf-n">' + n + ' on</b>' : '') + ' <span class="dim-lbl">inventory, activity, recommendation, type, element, tier, location</span></summary>' + more + '</details>';
+    // stays open while you use it, and opens by itself when a filter inside it is on
+    h += '<details class="wf-more"' + (opts.open || n ? ' open' : '') + '><summary>More filters' + (n ? ' <b class="wf-n">' + n + ' on</b>' : '') + ' <span class="dim-lbl">inventory, activity, recommendation, type, element, tier, location</span></summary>' + more + '</details>';
     const act = []; for (const cat in st) for (const k of st[cat] || []) act.push([cat, k]);
     if (act.length || opts.q) h += '<div class="wf-row wf-active"><span class="wf-lbl">Showing</span>' + act.map(([c, k]) => '<button type="button" class="chip wf-pill" data-wfx="' + esc(c + ':' + k) + '" title="Remove this filter">' + esc(labelOf(c, k)) + ' ✕</button>').join('') +
       (opts.q ? '<span class="chip wf-pill wf-q" title="Search box">“' + esc(opts.q) + '”</span>' : '') + '<button type="button" class="ghost wf-clear" data-wfclear="1">Clear filters</button></div>';
@@ -166,6 +167,7 @@
   function wire(root, st, onChange, onClearSearch){
     if (!root || root._wf) { if (root) root._wfst = st; return; }
     root._wf = true; root._wfst = st;
+    root.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('wf-more')) root._wfOpen = e.target.open; }, true);
     root.addEventListener('click', e => {
       const s = root._wfst, b = e.target.closest('[data-wf],[data-wfx],[data-wfclear]'); if (!b || b.disabled) return;
       if (b.dataset.wfclear){ for (const k in s) delete s[k]; if (onClearSearch) onClearSearch(); }
@@ -188,7 +190,7 @@
     const ev = EV(); if (!ev) return '';
     const parts = opts.noVerdictBadge ? [] : [ev.badge(r.v, { mode: r.bf && r.v !== 'notrated' && !opts.noMode ? r.bf : '', small: opts.small, title: (V()[r.v] || {}).text + (r.why ? ': ' + r.why : '') })];
     if (r.v === 'god' && r.god) parts.push('<span class="wv-chip ' + (r.god === 'selected' ? 'ok' : 'act') + '" title="' + (r.god === 'selected' ? 'The god roll perks are selected now' : 'This copy has the god roll perks: select them, no need to farm another copy') + '">' + (r.god === 'selected' ? 'Selected' : 'Select perks') + '</span>');
-    if (!opts.noGrades && (r.pe || r.pp)) parts.push('<span class="wv-chip gr" title="PvE ' + (r.pe ? r.pe[0] + '/100' : 'not rated') + ' · PvP ' + (r.pp ? r.pp[0] + '/100' : 'not rated') + '">PvE ' + (gradeOf(r.pe) || '–') + ' · PvP ' + (gradeOf(r.pp) || '–') + '</span>');
+    if (!opts.noGrades && (r.pe || r.pp)) parts.push('<span class="wv-chip gr" title="Roll score per mode: PvE ' + (r.pe ? r.pe[0] + '/100' : 'not rated') + ' · PvP ' + (r.pp ? r.pp[0] + '/100' : 'not rated') + '. The score weighs curator agreement, perk synergy, stats and activation; the verdict is about what curators recommend and how strong the evidence is.' + (r.rn ? ' ' + esc(r.rn) : '') + '">PvE ' + (gradeOf(r.pe) || '–') + ' · PvP ' + (gradeOf(r.pp) || '–') + '</span>');
     if (r.rated && (r.conf === 'low' || r.conf === 'none') && r.v !== 'notrated') parts.push('<span class="wv-chip warn" title="Few curators or missing data. ' + (r.v === 'trash' ? 'Not safe to dismantle on this alone.' : 'Check the reasons.') + '">Low confidence' + (r.v === 'trash' ? ' · not safe to dismantle' : '') + '</span>');
     if (r.prot === 'protected') parts.push('<span class="vbadge v-prot sm" title="' + esc(r.pw.join(', ')) + '">PROTECTED</span>');
     if (r.lo === 'yes') parts.push('<span class="wv-chip" title="Used in a saved loadout">Loadout</span>');
@@ -210,6 +212,7 @@
     const line = (k, v) => v ? '<div class="wv-l"><span>' + k + '</span>' + v + '</div>' : '';
     return '<div class="wv-sum">' + badges(r, { small: true }) +
       (r.reasons && r.reasons[0] ? '<div class="wv-why">' + esc(r.reasons[0]) + '</div>' : '') +
+      (r.rn ? '<div class="wv-why wv-rn">' + esc(r.rn) + '</div>' : '') +
       line('Select', r.ch && r.ch.length && r.adv !== false ? r.ch.map(esc).join(' + ') + ' <small>already on this copy</small>' : '') +
       line('Needs another copy', r.ms && r.ms.length ? r.ms.map(esc).join(', ') : '') +
       line('Weapon standing', (r.aegis ? 'Aegis ' + esc(r.aegis) + ' (the weapon, not this roll)' : '') + (r.tier ? (r.aegis ? ' · ' : '') + 'item Tier ' + r.tier : '')) +
