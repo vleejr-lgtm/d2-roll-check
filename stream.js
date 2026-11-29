@@ -521,6 +521,8 @@
     const go = () => ensureStatNames([...keys]);
     (window.requestIdleCallback || setTimeout)(go, 300);
   };
+  // a perk change made elsewhere on the page (Apply god perks): the next popup reads this item fresh
+  window.rollForget = id => { rollCache.delete(id); if (profIC) delete profIC.sockets[id]; };
   // sign out or another account: nothing read for the previous account may show in a popup or the postmaster panel
   window.addEventListener('d2rc:account', () => {
     profIC = null; rollCache.clear(); for (const k in profChar) delete profChar[k];
