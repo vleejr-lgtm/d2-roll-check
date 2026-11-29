@@ -209,7 +209,7 @@ Design and behavior: `docs/weapon-labels-filters.md`. Fixture tests only; no liv
 - [x] Mobile: filter rows wrap, notices are a slim bottom bar that hides on the next tap
 - [x] Images: real manifest icons verified on the live public Lookup (24 of 24 loaded); shared placeholder for any failed Bungie image (tested)
 - Results after the additions (local, Windows): 58 page tests pass, node suites tower 86, engine 42, intel 37, eval 102, view 41, worker 12. Screenshots refreshed in `docs/screenshots/02c/` (incl. DIM Export desktop and mobile)
-- CI fixes: the closed Bulk actions menu was still laid out (Chromium keeps closed details content in layout), so its buttons counted as controls near the screen edge in e2e_pin_layout on Linux; a closed menu is now not displayed. e2e_account waited a fixed 2 s for a cross-tab switch; it now waits for the switch itself
+- CI fixes: the closed Bulk actions menu was still laid out (Chromium keeps closed details content in layout), so its buttons counted as controls near the screen edge in e2e_pin_layout on Linux; a closed menu is now not displayed. e2e_account waited fixed times for cross-tab switches; it now waits for the result, and when headless Chromium on CI does not deliver the storage event between file:// pages it dispatches the same event itself (prints a note; the app's own handler still runs)
 - Tests updated for the moved DIM controls: e2e_dim, e2e_lock, e2e_tags, e2e_detail, e2e_notes, e2e_retry (controls driven directly, bulk lock confirmation accepted)
 
 ### Limitations

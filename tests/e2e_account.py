@@ -77,6 +77,19 @@ async def main():
         view = lambda pg: pg.evaluate("document.documentElement.dataset.armorView")
         ids = lambda pg: pg.eval_on_selector_all('.card[data-open]', 'e=>e.map(x=>x.dataset.open)')
 
+        # Another tab changes the sign-in. Browsers deliver that as a storage event; headless Chromium on CI sometimes
+        # doesn't between file:// pages. Wait for it, and if it never comes deliver the same event here (it still runs
+        # the app's own handler in core.js) and say so.
+        async def cross_tab(tab, page, newauth, want):
+            old = await page.evaluate("localStorage.getItem('auth')")
+            await tab.evaluate("v => localStorage.setItem('auth', v)", newauth)
+            js = "(() => { const ids = [...document.querySelectorAll('.card[data-open]')].map(x => x.dataset.open); return ids.length && ids.every(x => x[0] === '%s') && !document.documentElement.classList.contains('is-loading'); })()" % want
+            try: await page.wait_for_function(js, timeout=5000); return
+            except Exception: pass
+            print('note: storage event not delivered by the browser; dispatched by the test')
+            await page.evaluate("([o, n]) => window.dispatchEvent(new StorageEvent('storage', { key: 'auth', oldValue: o, newValue: n }))", [old, newauth])
+            try: await page.wait_for_function(js, timeout=15000)
+            except Exception: pass
         # ---- 1. shared resolver ----
         ctx, pg = await ctx_page(token=None)
         await pg.goto(A); await pg.wait_for_timeout(300)
@@ -126,7 +139,7 @@ async def main():
 
         # ---- 3. switching account in another tab: A disappears, B appears, A's data is put away ----
         other = await ctx.new_page(); await other.goto(A); await other.wait_for_timeout(300)
-        await other.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TB', exp:Date.now()+3600e3, bnetId:'9002'}))")
+        await cross_tab(other, pg, '{"token":"TB","exp":' + str(10**13) + ',"bnetId":"9002"}', 'B')
         # wait for the switch itself, not a fixed time (CI machines are slower)
         try: await pg.wait_for_function("(() => { const ids = [...document.querySelectorAll('.card[data-open]')].map(x => x.dataset.open); return ids.length && ids.every(x => x[0] === 'B') && !document.documentElement.classList.contains('is-loading'); })()", timeout=15000)
         except Exception: pass
@@ -145,7 +158,13 @@ async def main():
         await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TB', exp:Date.now()+3600e3, bnetId:'9002'})); state.items.length || 0")
         await pg.evaluate("clearPersonal(); scan(); 1"); await pg.wait_for_timeout(500)          # B's read is held
         o2 = await ctx.new_page(); await o2.goto(A); await o2.wait_for_timeout(200)
-        await o2.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TA', exp:Date.now()+3600e3, bnetId:'9001'}))"); await o2.close()
+        g0 = await pg.evaluate("acctGen")
+        await o2.evaluate("v => localStorage.setItem('auth', v)", '{"token":"TA","exp":' + str(10**13) + ',"bnetId":"9001"}')
+        try: await pg.wait_for_function("acctGen > %d" % g0, timeout=5000)
+        except Exception:
+            print('note: storage event not delivered by the browser; dispatched by the test')
+            await pg.evaluate("([o, n]) => window.dispatchEvent(new StorageEvent('storage', { key: 'auth', oldValue: o, newValue: n }))", ['{"token":"TB","exp":' + str(10**13) + ',"bnetId":"9002"}', '{"token":"TA","exp":' + str(10**13) + ',"bnetId":"9001"}'])
+        await o2.close()
         await pg.wait_for_timeout(1500)
         ctl['hold'] = None; [e.set() for e in ctl.pop('evs', [])]
         try: await pg.wait_for_function("(() => { const ids = [...document.querySelectorAll('.card[data-open]')].map(x => x.dataset.open); return ids.length && ids.every(x => x[0] === 'A') && !document.documentElement.classList.contains('is-loading'); })()", timeout=15000)
