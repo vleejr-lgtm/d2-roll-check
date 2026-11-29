@@ -127,7 +127,13 @@ function fake(o){
       st.cur[s.socketIndex] = s.to.h;
       if (o.sideEffect === st.n) st.cur[1] = 2;                   // something else changed too
       if (o.switchAccount === st.n) st.ok = false;               // signed in as someone else meanwhile
-      if (o.answer) return { item: resp({ cur: st.cur.slice(), id: o.answerId || st.id }) };   // Bungie's answer carries the item
+      if (o.answer){   // Bungie's answer carries the item
+        const a = resp({ cur: st.cur.slice(), id: o.answerId || st.id, hash: o.answerHash });
+        if (o.answerShape === 'noitem') delete a.item;                                  // sockets but no item identity
+        if (o.answerShape === 'short') a.sockets.data.sockets = a.sockets.data.sockets.slice(0, 5);   // part of the socket list
+        if (o.answerShape === 'nosockets') delete a.sockets;
+        return { item: a };
+      }
       return 0;
     },
     context: lv => A.checkContext(lv, Object.assign({}, exp, { accountOk: st.ok })),
@@ -190,6 +196,11 @@ const confirm = (want, cur, reusable) => { const lv = live({ cur, reusable }); r
   ok(r.code === 'done' && f.st.reads === 1 && r.applied.every(s => s.verified === 'answer'), 'answer shows the perks: verified from Bungie\'s answer, one read in total', [r.code, f.st.reads]);
   f = fake({ answer: true, answerId: 'other' }); r = await A.execute(confirm(W('Outlaw')), f.io);
   ok(r.code === 'done' && f.st.reads === 2 && r.applied[0].verified === 'read', 'answer for another instance is ignored: the copy is read back');
+  for (const [shape, extra, what] of [['noitem', {}, 'sockets without the item\'s own instance id and hash'], ['', { answerHash: 4001 }, 'another weapon hash'],
+    ['short', {}, 'only part of the socket list'], ['nosockets', {}, 'no socket data']]){
+    f = fake(Object.assign({ answer: true, answerShape: shape }, extra)); r = await A.execute(confirm(W('Outlaw')), f.io);
+    ok(r.code === 'done' && f.st.reads === 2 && r.applied[0].verified === 'read', 'answer with ' + what + ': not accepted, a separate read back confirms it', [r.code, f.st.reads, r.applied[0] && r.applied[0].verified]);
+  }
   f = fake({ answer: true, ignore: true }); r = await A.execute(confirm(W('Outlaw')), f.io);
   ok(r.code === 'unverified', 'answer without the change (HTTP success alone): read back, Unconfirmed');
   // stages for the page: validating, applying, verifying, done (in that order)
@@ -296,6 +307,8 @@ const confirm = (want, cur, reusable) => { const lv = live({ cur, reusable }); r
   const swapH = sj.slice(sj.indexOf("const b = e.target.closest('[data-swap]')"), sj.indexOf('/* Mod changes'));
   ok(swapH.length > 200 && swapH.includes('PerkPanel.single') && !/bungieAction|InsertSocketPlug/.test(swapH), 'roll card perk clicks: the shared checked path, no direct write');
   ok((sj.match(/InsertSocketPlugFree/g) || []).length === 1 && sj.indexOf('InsertSocketPlugFree') > sj.indexOf('/* Mod changes'), 'stream.js writes a socket only in the mod list (its own safeguards)');
+  ok(/String\(ad\.itemInstanceId \|\| ''\) === String\(id\) && \+ad\.itemHash === \+hash/.test(sj), 'mod list: Bungie\'s answer counts only when it names this exact copy (instance id and hash), else the copy is read');
+  ok(/role: null/.test(pp) && !/prev\.dr/.test(pp), 'a change off My Weapons never carries the last scan\'s duplicate role over');
   ok(/perksOn\(\) \? ' data-swap=/.test(sj), 'perk buttons are only clickable while perk changes are turned on');
   const ap = idx.slice(idx.indexOf('async function applyPerks(i){'), idx.indexOf('async function runAction'));
   ok(!/pullTo|bungieAction|transfer\(/.test(ap), 'card and bulk Apply perks only open the review (no pull, no write)');

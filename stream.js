@@ -757,7 +757,9 @@
       try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000 }); } catch (e2){ err = e2; }
       say('go', 'Verifying with Bungie…');
       const A = window.ApplyPlan;
-      let live = !err && A && ans && ans.item && ans.item.sockets && ans.item.sockets.data ? A.liveFrom(ans.item, id) : null;
+      // Bungie's answer counts only when it names this exact copy itself (instance id and hash) with its sockets; else read it
+      const ad = ans && ans.item && ans.item.item && ans.item.item.data;
+      let live = !err && A && ad && String(ad.itemInstanceId || '') === String(id) && +ad.itemHash === +hash && ans.item.sockets && ans.item.sockets.data ? A.liveFrom(ans.item, '') : null;
       if (!live || ((live.sockets[+ix] || {}).h !== +plug)){
         const r = await bungie('/Destiny2/' + mt + '/Profile/' + mid + '/Item/' + id + '/?components=300,304,305,307,310', null, false, { timeout: 15000 });
         live = A ? A.liveFrom(r, id) : null;

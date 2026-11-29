@@ -179,6 +179,12 @@ async def main():
     rep = await pg.inner_text('.aprep'); print('report:', rep.replace('\n', ' | '))
     check('Applied and confirmed by Bungie' in rep and '2 applied' in rep, 'report: applied, confirmed by Bungie for this copy')
     check(SRV['b']['cur'][3] == FT and SRV['b']['cur'][4] == RS, 'the mock copy has the new perks')
+    # the targeted refresh compares every copy again: the duplicate role and the suggested tags come from fresh data
+    fr = await pg.evaluate("""(()=>{ const i = state.items.find(x=>x.id==='b'); const cmp = WeaponEval.compareCopies(state.items.map(x=>x.ev).filter(Boolean));
+      const fresh = (cmp[i.hash] || { roles: {} }).roles[i.id] || null;
+      return { same: JSON.stringify(fresh) === JSON.stringify(i.dupRole || null), tags: tagFor(i), cl: i.ev.cleanup, saved: WeaponEval.saved('b').cl }; })()""")
+    print('after apply, duplicate role / tags:', fr)
+    check(fr['same'] and 'junk' not in fr['tags'] and fr['cl'] != 'candidate' and fr['saved'] != 'candidate', 'after a change on My Weapons: duplicate role recomputed from every copy, no junk tag, no cleanup candidate')
     check(await pg.locator('#apRestore').count() == 1, 'restore offered (needs its own confirmation)')
     check(await pg.locator('.perk-o.sel[data-plug="%d"]' % FT).count() == 1, 'perk grid shows the new selection')
     await pg.locator('#apBox').screenshot(path='/home/claude/tests/apply_panel_done.png')

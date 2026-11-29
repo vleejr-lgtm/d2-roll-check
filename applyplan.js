@@ -239,10 +239,14 @@
       if (!todo.length){ rep.code = plan.manual ? 'manual' : 'optimal'; rep.why = plan.manual ? 'Nothing the app can change: see the manual steps.' : 'Already selected. Nothing to apply.'; return rep; }
       // Bungie's own answer to a change carries the item: when it is this copy and shows the perk, that is the read back.
       // Otherwise (or when it shows the old perk, which can be a cache) the copy is read again, up to 3 times.
+      // Accepted only when the answer itself names this exact copy (instance id and weapon hash in its own item data,
+      // never filled in from what we expected) and carries its socket list. Anything less: a separate read back.
       const fromAnswer = ans => {
-        const it = ans && (ans.item || ans);
-        const lv = it && it.sockets && it.sockets.data ? liveFrom(it, live.id) : null;
-        return lv && String(lv.id) === String(live.id) && (!lv.hash || lv.hash === live.hash) && lv.sockets.length ? lv : null;
+        const it = ans && ans.item, d = it && it.item && it.item.data, sk = it && it.sockets && it.sockets.data;
+        if (!d || !sk || !Array.isArray(sk.sockets) || !sk.sockets.length) return null;
+        if (String(d.itemInstanceId || '') !== String(live.id) || +d.itemHash !== +live.hash) return null;
+        const lv = liveFrom(it, '');
+        return lv.sockets.length === live.sockets.length ? lv : null;
       };
       const readBack = async (want, prev) => {
         let last = null;

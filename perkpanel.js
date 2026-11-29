@@ -264,8 +264,10 @@
     const raw = savedRaw(it.id) || [];
     const ev = WeaponEval.evaluate(evalItem(host), c);
     let split = null; try { split = RollEngine.split(it.hash, it.have, c.nameOf, c.typeOf, c.wl, { type: it.type, sel: it.sel }); if (window.WeaponView) split = WeaponView.alignSplit(split, ev); } catch (e){ /* graph only */ }
-    const prev = raw[5] || {};
-    const entry = WeaponEval.entry(ev, { split, old: raw[3], rank: raw[2], role: prev.d ? { best: prev.d, redundant: !!prev.dr } : null });
+    // the duplicate role (best for an activity / potentially redundant) from the last scan no longer applies once the
+    // perks changed: it is dropped, never carried over, until My Weapons compares every copy again. Cleanup candidacy
+    // comes from this copy's own fresh evaluation (weaponeval.js), never from a duplicate role.
+    const entry = WeaponEval.entry(ev, { split, old: raw[3], rank: raw[2], role: null });
     const v = JSON.parse(localStorage.getItem('verdicts:weapons') || '{"m":{}}'); v.m = v.m || {}; v.m[it.id] = entry;
     // duplicate order among the copies of this weapon this page knows (by best score)
     const same = state.gear ? [...state.gear.values()].filter(g => g.hash === it.hash && v.m[g.id]) : [];
