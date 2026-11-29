@@ -8,6 +8,8 @@
 # snapshots are checksummed and kept for rollback (run this workflow with "rollback" set). A failing run or a stale
 # source opens a GitHub issue labelled intel-sync, closed again on the next healthy run.
 # Pull requests run a dry run (real downloads, nothing pushed) when the sync code changes.
+# Before a sync the engine, pipeline and evaluation suites run; if one fails new data is held (not published).
+# The operations monitor (ops-monitor.yml) watches this schedule and starts a catch-up run when one is missed.
 name: Roll intelligence sync
 
 on:
@@ -34,10 +36,8 @@ on:
       - 'rollengine.js'
       - '.github/workflows/roll-intelligence-sync.yml'
 
-permissions:
-  contents: write   # push the intel-data branch
-  issues: write     # failure / stale source alerts
-  actions: write    # start the Pages deploy after a publish
+# nothing by default; the scheduled / manual job asks for what it writes, the pull request dry run only reads
+permissions: {}
 
 # never two syncs at once; a scheduled run waits for a manual one instead of cancelling it
 concurrency:
@@ -45,18 +45,68 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sync:
+  # pull requests: a read only dry run (real downloads, nothing pushed, no issue, no deploy, read only token)
+  dry-run:
+    name: sync (dry run)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      GH_TOKEN: ${{ github.token }}
-      DRY: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
+      - name: Engine checks
+        run: for t in engine intel eval; do node "tests/${t}_tests.js" | tail -1; done
+      - name: Read the last published data
+        run: |
+          set -euo pipefail
+          mkdir -p intel-data
+          if git ls-remote --exit-code --heads origin intel-data >/dev/null 2>&1; then
+            git fetch -q --depth 1 origin intel-data && git archive FETCH_HEAD intel | tar -x -C intel-data
+          fi
+      - name: Restore download cache (read only)
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .intel-cache
+          key: intel-cache-${{ github.run_id }}
+          restore-keys: intel-cache-
+      - name: Sync (dry run)
+        env:
+          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+        run: node --max-old-space-size=6144 tools/intel/sync.js --data intel-data --cache .intel-cache --dry-run
+
+  sync:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # push the intel-data branch
+      issues: write     # failure / stale source alerts
+      actions: write    # start the Pages deploy after a publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY: 'false'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+
+      # regression gate: the engine and pipeline suites must pass before new data is published (held otherwise;
+      # the last good data stays live and the alert below opens)
+      - name: Engine checks before publishing
+        id: checks
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          for t in engine intel eval; do
+            node "tests/${t}_tests.js" > "/tmp/${t}.log" 2>&1 || { echo "::error::tests/${t}_tests.js failed"; tail -25 "/tmp/${t}.log"; exit 1; }
+            tail -1 "/tmp/${t}.log"
+          done
 
       - name: Check out the last published data
         run: |
@@ -70,7 +120,7 @@ jobs:
           fi
 
       - name: Restore download cache (wishlists, manifest index)
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: .intel-cache
           key: intel-cache-${{ github.run_id }}
@@ -84,12 +134,14 @@ jobs:
           FORCE: ${{ inputs.force }}
           ROLLBACK: ${{ inputs.rollback }}
           UNPIN: ${{ inputs.unpin }}
+          HOLD: ${{ steps.checks.outcome == 'failure' && 'engine checks failed before publishing' || '' }}
         run: |
           set -euo pipefail
           args=(--data intel-data --cache .intel-cache)
           [[ "$DRY" == "true" ]] && args+=(--dry-run)
           [[ "${FORCE:-}" == "true" ]] && args+=(--force)
           [[ "${UNPIN:-}" == "true" ]] && args+=(--unpin)
+          [[ -n "${HOLD:-}" ]] && args+=(--hold "$HOLD")
           if [[ -n "${ROLLBACK:-}" ]]; then
             [[ "$ROLLBACK" =~ ^[0-9]{8}-[0-9]{4}-[0-9a-f]{6}$ ]] || { echo "rollback must look like 20261128-1717-abc123"; exit 1; }
             args+=(--rollback "$ROLLBACK")
@@ -110,9 +162,19 @@ jobs:
           git -c user.name="roll-intelligence-bot" -c user.email="actions@users.noreply.github.com" commit -q -m "Roll intelligence $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:intel-data
 
+      # only the revision already live in production is redeployed (pinned by expected_sha); when main has a newer,
+      # not yet deployed commit its own push deploy picks up the new data, so nothing is started here
       - name: Deploy the site with the new data
         if: steps.sync.outputs.published == 'true' && env.DRY != 'true'
-        run: gh workflow run pages.yml --ref main
+        run: |
+          set -euo pipefail
+          api="repos/${GITHUB_REPOSITORY}/actions/workflows/pages.yml/runs"
+          head=$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" -q .sha)
+          live=$(gh api "${api}?branch=main&status=success&per_page=1" -q '.workflow_runs[0].head_sha // ""')
+          busy=$(( $(gh api "${api}?status=queued&per_page=1" -q .total_count) + $(gh api "${api}?status=in_progress&per_page=1" -q .total_count) ))
+          if [[ ! "$head" =~ ^[0-9a-f]{40}$ || "$head" != "$live" ]]; then echo "main ($head) is not the deployed revision ($live): its own deploy publishes the data"; exit 0; fi
+          if (( busy > 0 )); then echo "a deploy is already queued or running"; exit 0; fi
+          gh workflow run pages.yml --ref main -f expected_sha="$head"
 
       - name: Raise an alert (failed run or stale source)
         if: env.DRY != 'true' && (steps.sync.outcome == 'failure' || steps.sync.outputs.stale != '')

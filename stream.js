@@ -692,6 +692,15 @@
     }
     if (ok) toast('Switched to ' + name + ' (confirmed by Bungie)');
     else if (!unsure && !notSent) setStatus('Perk change failed: ' + rep.why, true);
+    // after a throttled change the copy is read once more (perkpanel.js, known issue KI-03A-1): when Bungie then shows
+    // something else, the card was already redrawn from that read; the column says so instead of "Applied"
+    if (ok && rep.confirmed && rep.confirmed.then) rep.confirmed.then(c => {
+      if (c !== 'differs') return;
+      const cb = document.querySelector('[data-rollbox="' + CSS.escape(id) + '"]');
+      const col = cb && colIx >= 0 ? cb.querySelectorAll('.rp-cols .rp-col')[colIx] : null, anchor = col && col.querySelector('.rp-alts');
+      if (anchor) colStatus(anchor, 'warn', 'Rechecked after a Bungie rate limit: the copy shows a different perk now. Check in game.');
+      setStatus('Rechecked ' + (name || 'the perk') + ' after a Bungie rate limit: the weapon now shows different perks than first reported. The card shows what Bungie shows now.', true);
+    }).catch(() => {});
   }, true);
 
 

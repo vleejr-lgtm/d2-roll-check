@@ -292,8 +292,9 @@
       <div class="admincards" id="adminCards">
         <a class="navcard" href="tower.html?v=__BUILD__#admin"><b>Tower Configuration</b><span>Map screenshot, default map, move pins, reset positions, coordinates, preview.</span></a>
         <a class="navcard" href="tower.html?v=__BUILD__#admin"><b>Vendor Diagnostics</b><span>What Bungie sent, decoded flags, reasoning, hashes, sub-vendor mapping, currencies, calibration, copy reports.</span></a>
-        <div class="navcard off"><b>Operations Dashboard</b><span>Sync health and Discord alerts. Comes with the Autonomous Operations update. Sync status is under Roll Intelligence for now.</span></div>
+        <a class="navcard" href="#settings-admin" id="opsOpen"><b>Operations Dashboard</b><span>System health, incidents, maintenance queue, recovery history, Bungie rate limits and perk change results in this browser.</span></a>
       </div>
+      <details class="drawer intelbox opsbox hidden" id="opsBox"><summary>Operations <span class="dim-lbl">health checks every 6 hours, alerts to #d2-system-health, what needs you</span></summary><div class="drawer-body" id="opsDash"><p class="dim-lbl">Open to load.</p></div></details>
     </div>
     <div class="bar setsave"><button class="primary" id="btnSave">Save</button></div>
   </section>
@@ -752,6 +753,97 @@ function wireIntelAdmin(){
   };
 }
 $('intelBox').addEventListener('toggle', () => { if ($('intelBox').open) renderIntelDash(false); });
+
+/* ---- Operations dashboard (Settings, Administration; PR 4, docs/operations.md) ----
+   The monitor's public status file from the ops-data branch (written by .github/workflows/ops-monitor.yml), plus what
+   Bungie answered in this browser (core.js opsTelemetry: counts and latencies per endpoint class, perk change results).
+   Shown only with developer tools on; the one privileged action (send this browser's numbers to #d2-system-health)
+   goes through the sign-in worker, which checks the admin list. Webhook URLs never reach the browser. */
+const OPS_RAW = 'https://raw.githubusercontent.com/' + INTEL_REPO + '/ops-data/ops/';
+const OPS_WF = 'https://github.com/' + INTEL_REPO + '/actions/workflows/ops-monitor.yml';
+const OPS_CLS = { operational: 'good', degraded: 'warn', stale: 'warn', unavailable: 'bad', maintenance: 'bad' };
+async function opsGet(name){ try { const r = await fetch(OPS_RAW + name, { cache: 'no-cache' }); if (r.ok) return await r.json(); } catch {} return null; }
+function opsLocalHtml(){
+  const t = typeof opsReport === 'function' ? opsReport() : null;
+  if (!t) return '';
+  const rows = Object.entries(t.api).sort((a, b) => b[1].n - a[1].n);
+  const P = t.perks, recent = ((opsRead().perks || {}).recent || []).slice(0, 8);
+  const nd = Math.max(1, t.days);
+  let h = '<h4>This browser: Bungie answers (last ' + nd + ' day' + (nd === 1 ? '' : 's') + ')</h4>';
+  h += rows.length ? '<div class="iscroll"><table class="itab"><tr><th>Endpoint</th><th>Calls</th><th>p50</th><th>p95</th><th>Throttled</th><th>Retries</th><th>Errors</th><th>Timeouts</th></tr>' +
+    rows.map(([k, x]) => '<tr><td><code>' + esc(k) + '</code></td><td>' + x.n + '</td><td>' + x.p50 + ' ms</td><td>' + x.p95 + ' ms</td><td>' + (x.thr ? '<span class="ist warn">' + x.thr + '</span>' + (x.ts ? ' <span class="dim-lbl">' + x.ts + ' s asked</span>' : '') : '0') + '</td><td>' + x.rt + '</td><td>' + (x.err ? '<span class="ist bad">' + x.err + '</span>' : '0') + '</td><td>' + x.to + '</td></tr>').join('') + '</table></div>'
+    : '<p class="dim-lbl">No Bungie requests recorded in this browser yet.</p>';
+  h += '<h4>This browser: perk changes</h4><div class="itiles">' + [['Runs', P.runs], ['Applied', P.applied], ['Failed', P.failed], ['Partial', P.partial], ['Unconfirmed', P.unverified], ['Read back mismatch', P.mismatch], ['Hit a rate limit', P.throttled], ['Rechecked, same', P.confirmed], ['Rechecked, differs', P.differs]]
+    .map(([k, v]) => '<div class="it"><span>' + k + '</span><b>' + (v || 0) + '</b></div>').join('') + '</div>';
+  const ki = (t.watch || []).find(w => w.id === 'KI-03A-1');
+  h += '<p class="dim-lbl">Known issue watch KI-03A-1 (Yeartide Apex, perk icons after a throttled change): ' + (ki ? ki.runs + ' run' + (ki.runs === 1 ? '' : 's') + ', ' + ki.throttled + ' throttled, ' + ki.differs + ' differed on recheck, last ' + iAgo(ki.last) : 'no Yeartide Apex perk changes recorded') + '.</p>';
+  if (recent.length) h += '<ul class="ilist">' + recent.map(r => '<li><b>' + esc(r.n || ('#' + r.h)) + '</b> <span class="dim-lbl">' + iAgo(r.at) + ' · ' + esc(r.via) + '</span> <span class="ist ' + (r.bad ? 'bad' : r.confirm === 'differs' ? 'warn' : 'good') + '">' + esc(r.code) + '</span>' +
+    (r.thr ? ' <span class="ist warn">rate limited ×' + r.thr + '</span>' : '') + (r.confirm ? ' <span class="dim-lbl">recheck: ' + esc(r.confirm) + '</span>' : '') + (r.ver ? ' <span class="dim-lbl">confirmed by ' + esc(r.ver) + '</span>' : '') + (r.watch ? ' <span class="estb">' + esc(r.watch) + '</span>' : '') + '</li>').join('') + '</ul>';
+  const px = typeof tokenProxy === 'function' ? tokenProxy() : '';
+  h += '<div class="iadmin"><b>This browser</b> ' + (px && auth.valid() ? '<button class="ghost" id="opsSend">Send to #d2-system-health</button> ' : '') + '<button class="ghost" id="opsCopy">Copy report</button> <button class="ghost" id="opsClear">Clear</button>' +
+    ' <span class="dim-lbl">Counts and timings only: no account ids, tokens or inventory.' + (px ? '' : ' Sending needs the optional sign-in worker (worker/README.md).') + '</span></div>';
+  return h;
+}
+async function renderOpsDash(){
+  const box = $('opsDash'); box.innerHTML = '<p class="dim-lbl">Loading operations status…</p>';
+  const S = await opsGet('status.json');
+  let h = '';
+  if (!S) h += '<div class="iwarn"><p>No operations data yet: the monitor has not run, or GitHub could not be reached. It runs every 6 hours once <code>ops-monitor.yml</code> is on main. <a href="' + OPS_WF + '" target="_blank" rel="noopener">Open the workflow</a>.</p></div>';
+  else {
+    const V = S.versions || {}, Y = S.sync || {}, N = S.next || {};
+    const tile = (k, v, t) => '<div class="it"' + (t ? ' title="' + esc(t) + '"' : '') + '><span>' + k + '</span><b>' + v + '</b></div>';
+    const late = S.at && Date.now() - Date.parse(S.at) > 9 * 3600e3;
+    if (late) h += '<div class="iwarn"><p>The last health check was ' + iAgo(S.at) + '. GitHub may have skipped scheduled runs; the next one or the worker keepalive restarts them.</p></div>';
+    h += '<div class="itiles">' +
+      tile('Overall', '<span class="ist ' + (OPS_CLS[S.overall] || 'off') + '">' + esc(S.label || S.overall) + '</span>', 'Worst component status. Operational, Degraded, Stale, Unavailable, Maintenance required.') +
+      tile('Checked', iWhen(S.at), 'Mode: ' + (S.mode || '')) +
+      tile('Application', '<code>' + esc(V.app || '?') + '</code>', 'Build on the site' + (V.main && V.main !== V.app ? '; main is at ' + V.main : '')) +
+      tile('Roll engine', esc(V.engine || (window.RollEngine && RollEngine.VERSION) || '?'), 'Rules ' + (V.rules || '')) +
+      tile('Sandbox (mechanics)', '<code>' + esc(V.mechanics || '') + '</code>') +
+      tile('Bungie manifest', '<code>' + esc((V.manifest || '').split('-')[0] || '?') + '</code>', 'Data built from ' + (V.manifest || '') + (V.bungieManifest && V.bungieManifest !== V.manifest ? '; Bungie now has ' + V.bungieManifest : '')) +
+      tile('Last good sync', iWhen(Y.lastSuccess)) +
+      tile('Next sync', N.sync ? '<span title="' + esc(new Date(N.sync).toLocaleString()) + '">' + new Date(N.sync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : '?', 'Scheduled ' + (Y.schedule || '') + ' UTC; GitHub can start scheduled runs late or skip them, the monitor starts a catch-up run') +
+      tile('Regression', S.regression && S.regression.suites ? (Object.values(S.regression.suites).every(Boolean) ? '<span class="ist good">Passing</span>' : '<span class="ist bad">Failing</span>') : S.regression && S.regression.pageTests ? esc(S.regression.pageTests.conclusion || '?') : 'Daily', 'Unit suites in the daily integrity run; page tests weekly on main and on every pull request') +
+      tile('Active incidents', String((S.incidents || []).length)) +
+    '</div>';
+    h += '<h4>Components</h4><div class="iscroll"><table class="itab"><tr><th>Component</th><th>Status</th><th>Origin</th><th>Details</th></tr>' + (S.components || []).map(c =>
+      '<tr><td><b>' + esc(c.name) + '</b></td><td><span class="ist ' + (OPS_CLS[c.status] || 'off') + '">' + esc(c.label) + '</span></td><td>' + (c.status === 'operational' ? '' : c.origin === 'external' ? 'Outside service' : c.origin === 'config' ? 'Configuration' : c.origin === 'upstream' ? 'Bungie change' : 'This app') + '</td><td>' + esc(c.summary) + (c.checkedAt && c.checkedAt !== S.at ? ' <span class="dim-lbl">(checked ' + iAgo(c.checkedAt) + ')</span>' : '') + '</td></tr>').join('') + '</table></div>';
+    const M = S.maintenance || [];
+    h += '<h4>Maintenance queue</h4>' + (M.length ? '<ul class="ilist">' + M.map((m, i) => '<li><b>' + esc(m.affected) + '</b> <span class="ist ' + (m.severity === 'critical' || m.severity === 'error' ? 'bad' : 'warn') + '">' + esc(m.severity) + '</span> <span class="dim-lbl">detected ' + iAgo(m.detected) + ' · ' + m.recovery + ' recovery attempt' + (m.recovery === 1 ? '' : 's') + (m.issue ? ' · <a href="https://github.com/' + INTEL_REPO + '/issues/' + (+m.issue) + '" target="_blank" rel="noopener">issue #' + (+m.issue) + '</a>' : '') + '</span>' +
+      '<div>' + esc(m.problem) + '</div><div class="dim-lbl">Recommended: ' + esc(m.action) + '</div><div class="bar"><button class="ghost" data-opsprompt="' + i + '">Copy Claude Code prompt</button> <button class="ghost" data-opsreport="' + i + '">Copy report</button></div></li>').join('') + '</ul>' : '<p class="dim-lbl">Nothing needs you.</p>');
+    const I = (S.incidents || []).filter(x => !M.some(m => m.id === x.id));
+    if (I.length) h += '<h4>Active incidents</h4><ul class="ilist">' + I.map(x => '<li><b>' + esc(x.component) + '</b> <span class="ist ' + (OPS_CLS[x.status] || 'warn') + '">' + esc(x.label) + '</span> <span class="dim-lbl">' + esc(x.severity) + ' · since ' + iAgo(x.firstSeen) + ' · ' + x.count + ' check' + (x.count === 1 ? '' : 's') + (x.issue ? ' · <a href="https://github.com/' + INTEL_REPO + '/issues/' + x.issue + '" target="_blank" rel="noopener">issue #' + x.issue + '</a>' : '') + '</span><div>' + esc(x.summary) + '</div><div class="dim-lbl">' + (x.certain ? 'Cause: ' : 'Probable cause (uncertain): ') + esc(x.cause) + '</div></li>').join('') + '</ul>';
+    const R = S.resolved || [];
+    h += '<div class="icols"><div><h4>Resolved incidents</h4>' + (R.length ? '<ul class="ilist">' + R.slice(0, 8).map(x => '<li><b>' + esc(x.component) + '</b> <span class="dim-lbl">resolved ' + iAgo(x.resolvedAt) + '</span><div class="dim-lbl">' + esc(x.summary) + '</div></li>').join('') + '</ul>' : '<p class="dim-lbl">None yet.</p>') + '</div>';
+    const RH = S.recovery || [];
+    h += '<div><h4>Automated recovery</h4>' + (RH.length ? '<ul class="ilist">' + RH.slice(0, 8).map(x => '<li>' + esc(x.what) + ' <span class="ist ' + (x.ok ? 'good' : 'bad') + '">' + (x.ok ? 'done' : 'failed') + '</span> <span class="dim-lbl">' + iAgo(x.at) + '</span></li>').join('') + '</ul>' : '<p class="dim-lbl">Nothing needed.</p>') + '</div>';
+    const C = S.changes || {};
+    h += '<div><h4>Destiny 2 changes</h4><ul class="ilist">' + [['review', 'Needs your review', 'bad'], ['validation', 'Needs validation', 'warn'], ['supported', 'Handled automatically', 'good']].map(([k, l, c]) => '<li><span class="ist ' + c + '">' + l + '</span> ' + ((C[k] || []).length) + (C[k] && C[k].length ? '<div class="dim-lbl">' + C[k].slice(0, 4).map(x => esc(x.what)).join(' · ') + '</div>' : '') + '</li>').join('') + '</ul></div></div>';
+    const A = S.actions || {};
+    if (A.sync && A.sync.last) h += '<h4>GitHub Actions</h4><div class="iscroll"><table class="itab"><tr><th>Workflow</th><th>Started</th><th>Trigger</th><th>Result</th></tr>' +
+      [...A.sync.last.map(r => ['Roll intelligence sync', r]), ...(A.pages || []).map(r => ['Deploy site', r])].map(([w, r]) => '<tr><td>' + w + '</td><td>' + iWhen(r.created) + '</td><td>' + esc(r.event) + '</td><td><span class="ist ' + (r.conclusion === 'success' ? 'good' : r.conclusion ? 'bad' : 'warn') + '">' + esc(r.conclusion || r.status) + '</span></td></tr>').join('') + '</table></div>';
+    const NT = (S.notifications || {});
+    h += '<p class="dim-lbl">Alerts go to #d2-system-health only when something needs attention (after 2 checks in a row for most problems, repeated at most once a day, with a recovery notice). New weapons and the weekly summary go to #d2-roll-check. ' + ((NT.recent || []).length ? 'Last alert ' + iAgo(NT.recent[0].at) + '.' : 'No alerts sent yet.') + ' <a href="' + OPS_WF + '" target="_blank" rel="noopener">Run diagnostics on GitHub</a></p>';
+  }
+  h += opsLocalHtml();
+  box.innerHTML = h + '<div class="iadmin"><button class="ghost" id="opsReload">Reload</button></div>';
+  $('opsReload').onclick = () => renderOpsDash();
+  box.querySelectorAll('[data-opsprompt]').forEach(b => b.onclick = () => copyText(((S.maintenance || [])[+b.dataset.opsprompt] || {}).prompt || '', 'Claude Code prompt copied'));
+  box.querySelectorAll('[data-opsreport]').forEach(b => b.onclick = () => copyText(((S.maintenance || [])[+b.dataset.opsreport] || {}).report || '', 'Report copied'));
+  const cp = $('opsCopy'); if (cp) cp.onclick = () => copyText(JSON.stringify(opsReport(), null, 1), 'Browser report copied (numbers only)');
+  const cl = $('opsClear'); if (cl) cl.onclick = () => { opsClear(); renderOpsDash(); };
+  const sd = $('opsSend'); if (sd) sd.onclick = async () => {
+    sd.disabled = true; sd.textContent = 'Sending…';
+    try {
+      const r = await fetch(tokenProxy() + '/ops/report', { method: 'POST', headers: { 'Authorization': 'Bearer ' + auth.get().token, 'Content-Type': 'application/json' }, body: JSON.stringify({ report: opsReport() }) });
+      const msg = { 202: 'Sent. The operations monitor checks it in a minute and alerts #d2-system-health only if something needs attention.', 403: 'Your Bungie account is not on the admin list (ADMIN_BUNGIE_IDS).', 409: 'A monitor run is already in progress. Try again in a few minutes.', 501: 'The worker has no GitHub token set up (worker/README.md).', 401: 'Your Bungie sign-in is missing or expired. Sign in again.', 400: 'The report was not in the expected format.', 413: 'The report is too large.', 429: 'A report was sent less than 10 minutes ago. Try again later.' }[r.status];
+      setStatus(msg || ('Sending failed: HTTP ' + r.status), r.status !== 202);
+    } catch (e){ setStatus('Could not reach the sign-in worker: ' + e.message, true); }
+    sd.disabled = false; sd.textContent = 'Send to #d2-system-health';
+  };
+}
+$('opsBox').addEventListener('toggle', () => { if ($('opsBox').open) renderOpsDash(); });
+$('opsOpen').onclick = e => { e.preventDefault(); const b = $('opsBox'); b.open = true; b.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
 loadIntel(false).then(() => { if (typeof D !== 'undefined' && D && $('detail') && !$('detail').classList.contains('hidden') && typeof renderDetail === 'function') try { renderDetail(); } catch {} }).catch(() => {});
 
 if (window.RollEngine) $('v2Sources').innerHTML = '<ul class="v2s">' + RollEngine.SOURCES.map(x => '<li><b>' + esc(x.name) + '</b> <span class="pill ' + (x.on ? 'on' : 'off') + '">' + (x.on ? 'used' : 'not used') + '</span> <span class="dim-lbl">' + esc(x.kind) + '. ' + esc(x.note) + '</span></li>').join('') + '</ul><div class="dim-lbl">Engine ' + RollEngine.VERSION + ', mechanics ' + RollEngine.MECH_VERSION + ', rules ' + RollEngine.RULES_VERSION + '.</div>';
@@ -2433,6 +2525,8 @@ function renderSettings(){
   let dev = false; try { dev = localStorage.getItem('adminMode') === '1'; } catch {}
   $('adminMode').checked = dev;
   $('adminCards').classList.toggle('hidden', !dev);
+  $('opsBox').classList.toggle('hidden', !dev);
+  if (!dev) $('opsBox').open = false;
 }
 // Apply god perks opt in (apOn, with the panel code)
 window.addEventListener('d2rc:verdicts', () => { if (window.WeaponEval) WeaponEval.forgetSaved(); });

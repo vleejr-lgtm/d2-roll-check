@@ -137,6 +137,13 @@ function checkList(text, src, prev){
   if (prev && prev.lines >= 1000 && lines > prev.lines * 3) return 'lines jumped from ' + prev.lines + ' to ' + lines + ', kept the last good copy';
   return '';
 }
+// a download shorter than the size the server announced (only checkable when it was not compressed in transit)
+function incomplete(r){
+  const len = +hdr(r, 'content-length'), enc = hdr(r, 'content-encoding');
+  if (!len || enc || typeof r.text !== 'string') return '';
+  const got = Buffer.byteLength(r.text, 'utf8');
+  return got < len ? 'incomplete download (' + got + ' of ' + len + ' bytes), kept the last good copy' : '';
+}
 async function syncList(src, st, o){
   const file = path.join(o.cache, 'src', src.id + '.txt');
   const have = fs.existsSync(file);
@@ -146,9 +153,17 @@ async function syncList(src, st, o){
   let r;
   try { r = await fetchRetry(src.url, init, o.http); }
   catch (e){ return { ok: have, status: 'failed', note: e.message + (have ? '; using the last good copy' : ''), text: have ? fs.readFileSync(file, 'utf8') : '' }; }
-  if (r.status === 304 && have) return { ok: true, status: 'unchanged', text: fs.readFileSync(file, 'utf8'), meta: {} };
+  if (r.status === 304 && have){
+    // self-healing: a cached copy that no longer passes the checks (truncated or corrupted on disk) is dropped and the
+    // list is downloaded again without the conditional headers
+    const cached = fs.readFileSync(file, 'utf8');
+    if (!checkList(cached, src, null)) return { ok: true, status: 'unchanged', text: cached, meta: {} };
+    (o.log || (() => {}))('  cached copy of ' + src.id + ' failed validation: downloading it again');
+    fs.rmSync(file, { force: true });
+    return syncList(src, Object.assign({}, st, { etag: '', lastModified: '' }), o);
+  }
   if (r.status !== 200) return { ok: have, status: 'failed', note: 'HTTP ' + r.status + (have ? '; using the last good copy' : ''), text: have ? fs.readFileSync(file, 'utf8') : '' };
-  const bad = checkList(r.text, src, st.lines ? st : null);
+  const bad = incomplete(r) || checkList(r.text, src, st.lines ? st : null);
   if (bad) return { ok: have, status: 'rejected', note: bad, text: have ? fs.readFileSync(file, 'utf8') : '' };
   const ver = short(r.text);
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, r.text);
@@ -231,7 +246,7 @@ function buildIntel(o, index, lists, prev){
           const prof = Object.assign({ id }, E.PROFILES[id]);
           const br = E.bestRolls(prep, v.recs, prof, null, 3);
           if (!br.rolls.length) continue;
-          e.cur[id] = br.rolls.map(x => ({ a: lab(x.a), b: x.b ? lab(x.b) : '', n: x.n, by: x.curators.slice(0, 6), fb: br.fallback ? 1 : 0 }));
+          e.cur[id] = br.rolls.map(x => ({ a: cleanText(lab(x.a)), b: x.b ? cleanText(lab(x.b)) : '', n: x.n, by: x.curators.slice(0, 6).map(c => cleanText(c, 60)).filter(Boolean), fb: br.fallback ? 1 : 0 }));
         }
         if (prep.aegis) e.aegis = prep.aegis;
       } else {
@@ -296,7 +311,48 @@ function sandbox(review, index, known, news, E, at){
   }
   for (const n of news || []) if (!review.notes.some(x => x.id === n.id)) review.notes.unshift(Object.assign({ status: 'to review', seen: at }, n));
   review.notes = review.notes.slice(0, 40); review.done = review.done.slice(0, 50);
+  // the weapons each open item touches: the snapshot marks them with mr = 1 so they stay out of cleanup suggestions
+  const hashes = new Set();
+  for (const r of review.open) for (const [wh, W] of Object.entries(index.weapons)) if (W.fh === +r.h || ['t1', 't2'].some(c => (W.cols[c] || []).includes(+r.h))) hashes.add(wh);
+  Object.defineProperty(review, 'weapons', { value: hashes, enumerable: false });
   return review;
+}
+
+/* ---------- self-healing for optional sources ---------- */
+// 3 failed or rejected syncs in a row pause an optional source for 24 h (its last good copy stays in use); the first
+// good sync after that clears the pause. Sources marked required in the registry are never paused.
+const PAUSE_AFTER = 3, PAUSE_H = 24;
+function pauseOrRestore(st, r, src, at){
+  if (!st) return;
+  if (r.status === 'updated' || r.status === 'unchanged'){ if (st.pausedUntil) st.restored = at; delete st.pausedUntil; st.failStreak = 0; return; }
+  if (r.status === 'paused' || r.status === 'skipped') return;
+  st.failStreak = (st.failStreak || 0) + 1;
+  if (!src.required && st.failStreak >= PAUSE_AFTER) st.pausedUntil = new Date(Date.parse(at) + PAUSE_H * 3600e3).toISOString();
+}
+
+/* ---------- validation before publishing (malicious or malformed content never reaches the site) ---------- */
+// Text that came from a wishlist (curator names, perk labels) is plain text only: no markup, no control characters,
+// bounded length. The browser escapes it too; this keeps the published file itself clean.
+const cleanText = (s, n) => String(s == null ? '' : s).replace(/[<>`]/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/javascript:/gi, '').trim().slice(0, n || 80);
+const ST_OK = new Set(['curated', 'provisional', 'none']);
+function validateSnapshot(doc){
+  const bad = [];
+  if (!doc || doc.schema !== SCHEMA || !doc.w || typeof doc.w !== 'object') return { ok: false, bad: ['snapshot has no schema ' + SCHEMA + ' weapon map'] };
+  const n = Object.keys(doc.w).length;
+  if (!n) return { ok: false, bad: ['no weapons'] };
+  const counts = { curated: 0, provisional: 0, none: 0 };
+  for (const [h, e] of Object.entries(doc.w)){
+    if (!/^\d{1,10}$/.test(h)) { bad.push('bad weapon hash ' + String(h).slice(0, 20)); continue; }
+    if (!e || typeof e.n !== 'string' || !e.n || !ST_OK.has(e.st)) { bad.push(h + ': missing name or status'); continue; }
+    counts[e.st]++;
+    for (const [p, rolls] of Object.entries(e.cur || {})){
+      if (!Array.isArray(rolls)) { bad.push(h + ': picks for ' + p + ' are not a list'); continue; }
+      for (const x of rolls) if (!x || typeof x.a !== 'string' || /[<>]/.test(x.a + (x.b || '') + (x.by || []).join('')) || !(x.n >= 0)) bad.push(h + ': malformed pick');
+    }
+  }
+  const c = doc.counts || {};
+  if (c.curated !== counts.curated || c.provisional !== counts.provisional) bad.push('counts do not match the weapon map');
+  return { ok: !bad.length, bad: bad.slice(0, 20), weapons: n };
 }
 
 /* ---------- the run ---------- */
@@ -336,8 +392,8 @@ async function run(opts){
     if (r.status === 'updated' || r.status === 'unchanged') st.lastSuccess = at;   // a fallback to the last good copy is not a successful sync
     if (r.meta) Object.assign(st, Object.fromEntries(Object.entries(r.meta).filter(([, v]) => v !== '' && v != null)));
     if (r.version) st.version = r.version;
-    st.validation = r.status === 'rejected' ? 'rejected: ' + r.note : r.status === 'skipped' ? 'not checked' : r.status === 'failed' ? 'failed' : 'passed';
-    st.usingLastGood = !!(r.ok && (r.status === 'failed' || r.status === 'rejected'));
+    st.validation = r.status === 'rejected' ? 'rejected: ' + r.note : r.status === 'skipped' ? 'not checked' : r.status === 'failed' ? 'failed' : r.status === 'paused' ? 'paused: last good copy' : 'passed';
+    st.usingLastGood = !!(r.ok && (r.status === 'failed' || r.status === 'rejected' || r.status === 'paused'));
     runRec.sources[id] = r.status;
   };
 
@@ -359,8 +415,15 @@ async function run(opts){
   for (const src of reg.sources.filter(s => s.type === 'dim-wishlist')){
     if (!src.enabled){ S(src.id, { ok: true, status: 'skipped', note: 'Disabled in the registry' }, src); continue; }
     if (!src.license || src.license.ok !== true || src.authorization === 'permission-required'){ S(src.id, { ok: true, status: 'skipped', note: src.authorization === 'permission-required' ? 'Permission required: ' + ((src.license || {}).requires || '') : 'Licence not confirmed' }, src); continue; }
-    const r = await syncList(src, state.sources[src.id] || {}, o);
+    const prevSt = state.sources[src.id] || {};
+    let r;
+    if (prevSt.pausedUntil && Date.parse(prevSt.pausedUntil) > Date.parse(at) && !src.required && !o.force){
+      // paused after repeated failures: the last good copy is used and the source is tried again when the pause ends
+      const file = path.join(o.cache, 'src', src.id + '.txt'), has = fs.existsSync(file);
+      r = { ok: has, status: 'paused', note: 'Paused after ' + (prevSt.failStreak || 0) + ' failed syncs until ' + prevSt.pausedUntil + '; using the last good copy', text: has ? fs.readFileSync(file, 'utf8') : '' };
+    } else r = await syncList(src, prevSt, o);
     S(src.id, r, src);
+    pauseOrRestore(state.sources[src.id], r, src, at);
     o.log('list ' + src.id + ': ' + r.status + (r.note ? ' (' + r.note + ')' : ''));
     if (r.text) lists.push({ id: src.id, listName: src.appList || src.name, mode: src.mode || '', trust: src.trust ?? 1, text: r.text });
   }
@@ -380,6 +443,9 @@ async function run(opts){
 
   // 4. rebuild, validated against the manifest
   const built = buildIntel(o, man.index, lists, prev);
+  // sandbox watch first, so weapons touched by a change waiting for a person carry mr = 1 (kept out of cleanup)
+  const review = sandbox(readJson(path.join(D, 'review.json'), null), man.index, known, news, o.E, at);
+  for (const [h, e] of Object.entries(built.w)){ if (review.weapons.has(h)) e.mr = 1; else delete e.mr; }
   o.log('weapons ' + built.counts.weapons + ': ' + built.counts.curated + ' curated, ' + built.counts.provisional + ' engine estimates, ' + built.counts.none + ' none; recalculated ' + built.recalculated + ', reused ' + built.reused);
   const content = { schema: SCHEMA, engine: { v: o.E.VERSION, mech: o.E.MECH_VERSION, rules: o.E.RULES_VERSION }, manifest: man.version,
     sources: lists.map(l => ({ id: l.id, list: l.listName, trust: l.trust, version: (state.sources[l.id] || {}).version || '' })), trust: built.trust, counts: built.counts, w: built.w };
@@ -393,7 +459,6 @@ async function run(opts){
   // the last few change notes ride along with each weapon so the Why panel can say what changed
   const byH = {}; for (const c of chgFile.changes) (byH[c.h] = byH[c.h] || []).length < 3 && byH[c.h].push({ at: c.at, why: c.why, before: c.before });
   for (const [h, e] of Object.entries(built.w)) if (byH[h]) e.ch = byH[h];
-  const review = sandbox(readJson(path.join(D, 'review.json'), null), man.index, known, news, o.E, at);
   const knownNext = { weapons: Object.keys(man.index.weapons).filter(h => man.index.weapons[h].tier === 5).map(Number), text: Object.fromEntries(Object.entries(man.index.plugs).filter(([, p]) => p.d).map(([h, p]) => [h, p.d])) };
 
   // 6. publish only validated, changed data
@@ -403,6 +468,9 @@ async function run(opts){
     else if (prev.counts.recs > 100 && built.counts.recs < prev.counts.recs * 0.5) refuse = 'validated picks fell from ' + prev.counts.recs + ' to ' + built.counts.recs;
   }
   if (!built.counts.weapons) refuse = 'no weapons indexed';
+  const vs = validateSnapshot(Object.assign({ schema: SCHEMA }, content));
+  if (!refuse && !vs.ok) refuse = 'validation failed (' + vs.bad.slice(0, 3).join('; ') + ')';
+  runRec.validation = vs.ok ? 'passed' : vs.bad.slice(0, 5);
   const changed = dataHash !== state.lastDataHash || o.force;
   Object.assign(runRec, { ms: Date.now() - t0, weapons: built.counts.weapons, recs: built.counts.recs, provisional: built.counts.provisional,
     newWeapons: fresh.length, changed: changes.length, recalculated: built.recalculated, review: review.open.length });
@@ -414,6 +482,8 @@ async function run(opts){
   }
   if (!changed){ runRec.note = 'No change in validated data, nothing published'; save(); o.log(runRec.note); return { ok: true, published: false, dataHash }; }
   if (state.pin){ runRec.note = 'New data built but not published: pinned to ' + state.pin; save(); o.log(runRec.note); return { ok: true, published: false, pinned: state.pin }; }
+  // held: the engine checks that run before the sync failed (workflow step), so new data is not published
+  if (o.hold){ runRec.ok = false; runRec.held = true; runRec.note = 'Not published: ' + o.hold + '. The last good data stays live.'; save(); o.log(runRec.note); return { ok: false, published: false, held: true, note: runRec.note }; }
   const version = at.slice(0, 16).replace(/[-:]/g, '').replace('T', '-') + '-' + dataHash.slice(0, 6);
   const file = 'v/' + version + '/intel.json';
   const doc = Object.assign({ version, at }, content);
@@ -439,7 +509,7 @@ async function run(opts){
 if (require.main === module){
   const a = process.argv.slice(2), arg = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : ''; };
   const data = arg('--data') || path.join(ROOT, 'intel-data'), cache = arg('--cache') || path.join(ROOT, '.intel-cache');
-  run({ data, cache, force: a.includes('--force'), dryRun: a.includes('--dry-run'), rollback: arg('--rollback'), unpin: a.includes('--unpin') })
+  run({ data, cache, force: a.includes('--force'), dryRun: a.includes('--dry-run'), rollback: arg('--rollback'), unpin: a.includes('--unpin'), hold: arg('--hold') })
     .then(r => {
       const st = readJson(path.join(data, 'intel', 'state.json'), {}), h = (readJson(path.join(data, 'intel', 'history.json'), [])[0]) || {};
       if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'published=' + (r.published ? 'true' : 'false') + '\nok=' + (r.ok ? 'true' : 'false') + '\nstale=' + (st.stale || []).join(',') + '\nnote=' + (h.note || '').replace(/\n/g, ' ') + '\n');
@@ -450,4 +520,4 @@ if (require.main === module){
     })
     .catch(e => { console.error('sync failed: ' + (e && e.stack || e)); if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'published=false\nok=false\n'); process.exit(1); });
 }
-module.exports = { run, buildIndex, checkList, fetchRetry, loadEngine, diff, sandbox, SCHEDULE };
+module.exports = { run, buildIndex, checkList, fetchRetry, loadEngine, diff, sandbox, validateSnapshot, cleanText, pauseOrRestore, incomplete, SCHEDULE, SCHEMA };

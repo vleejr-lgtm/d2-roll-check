@@ -286,9 +286,54 @@ Root causes, tiers, API evidence, calibration and map: `docs/tower-intelligence.
 - [x] Tests: tower_tests 115 (15 new 03B fixtures + 14 lifecycle transitions), e2e_tower (claim → cleared together on pins, list, filters and count; older answer dropped; new reward starts), e2e_tower_states, e2e_tower_motion updated to the new rules (advisory never pulses)
 - [ ] Owner: same character, same moment calibration report to confirm or drop the inferred rules (rank at cap, engrams) and to see what explains Xûr's pulse
 
-## PR 4: Autonomous Operations (after PR 3)
-Requirement added by the owner (Nov 29, after the Yeartide Apex report): **Bungie API rate-limit and latency monitoring**. Record throttled answers (ErrorCode / ThrottleSeconds), retries and per endpoint latency (reads vs item actions), without tokens, ids or inventory payloads; surface them in the Operations Dashboard and the `#d2-system-health` channel, with thresholds that flag sustained throttling or slow socket actions.
-Discord channels: `#d2-roll-check` (public, webhook "D2 Roll Intelligence", secret `DISCORD_UPDATES_WEBHOOK_URL`) and `#d2-system-health` (private, "D2 Operations", `DISCORD_HEALTH_WEBHOOK_URL`). The test workflow footer already says `#d2-roll-check`.
+## PR 4: Autonomous Operations (`feature/autonomous-operations`, from main 7647b71) — milestone complete (fixtures, mocks and read only live probes)
+Design, checks, alerting, secrets, costs, deployment and rollback: `docs/operations.md`; what to do per alert: `docs/operations-runbook.md`. Draft PR only; no merge, no deploy, no secret change, no live inventory write.
+Requirement added by the owner (Nov 29, after the Yeartide Apex report): **Bungie API rate-limit and latency monitoring** (done, below).
+Discord channels: `#d2-roll-check` (public, webhook "D2 Roll Intelligence", secret `DISCORD_UPDATES_WEBHOOK_URL`) and `#d2-system-health` (private, "D2 Operations", `DISCORD_HEALTH_WEBHOOK_URL`). Secret names verified from the workflows, values never read.
+
+### Audit (before changes)
+- Existing: sync every 6 h with retries, last good copies, publish gates, rollback, `intel-sync` issue; worker keepalive cron for the sync (optional, deployment unknown); Discord webhook test only (no alerts sent anywhere); no health checks for Bungie, Pages, deploys, config or the browser; Settings had an Operations placeholder.
+- **Six hourly sync investigation (Nov 29, GitHub run history):** the workflow landed at 01:47 UTC. Of the slots since (06:17, 12:17, 18:17 UTC) only one scheduled run happened, at 15:39 (3 h 22 min late); 06:17 and 18:17 never started (checked 20:45 UTC). All manual and PR runs succeeded. Cause: GitHub's best effort scheduler (late and dropped runs), not the sync code. Fix: the monitor detects no success for 9 h and starts a catch-up run (once per 6 h, not while one runs); the worker cron also re-enables both workflows; the dashboard flags an old health check.
+
+### Done
+- [x] `tools/ops/ops.js` engine: 16 component checks, five statuses, origin (outside service / this app / configuration / Bungie change), probable cause labelled when uncertain, checks not performed carry their last result
+- [x] Incident lifecycle: confirmation (2 checks), dedupe per component, 24 h cooldown, immediate re-alert when worse, recovery notices only for alerted incidents, unsent alerts retried
+- [x] Safe recovery: catch-up sync, re-enable a paused schedule, redeploy main when the site serves older data; cooldowns; history kept
+- [x] Discord: `#d2-system-health` alerts with every required field (batched, size limits, no mentions); `#d2-roll-check` new weapons (once a day at most, only with news) and weekly summaries after the Tuesday reset
+- [x] Maintenance reports and sanitized Claude Code prompts (dashboard buttons, issue bodies)
+- [x] GitHub issues: fingerprint dedupe, labels, one comment a day, closed on recovery, no duplicate of `intel-sync`
+- [x] Change classification (automatically supported / requires validation / requires admin review); weapons touched by an open sandbox review get `mr: 1` and are never cleanup candidates (`Sandbox change waiting for review`)
+- [x] Sync self-healing: corrupted cache re-download, incomplete download detection, optional source pause 24 h and restore, snapshot validation and plain text gate, engine suites gate publishing (`--hold`), `voltron` marked required
+- [x] `ops-monitor.yml`: health 6 h, integrity daily (checksum, unit suites, live smoke, secret scan), weekly; diagnostics and report modes; `ops-data` branch (bounded)
+- [x] Browser telemetry (core.js `opsTelemetry`): per endpoint class latency, throttles (ErrorCode / ThrottleSeconds), retries, errors, timeouts; perk runs by outcome (applied, failed, partial, unconfirmed, mismatch, throttled); no ids, tokens or payloads; per account (ACCOUNT_KEYS)
+- [x] Yeartide Apex KI-03A-1 monitoring: runs tagged; after a throttled change one confirming read 2.5 s later; on disagreement the card is redrawn from Bungie's read, the verdict marked out of date, the column and a notice say so; counted as "differs"
+- [x] Worker `/ops/report` (admin checked, whitelisted numbers) and keepalive for both workflows
+- [x] Operations dashboard (Settings, Administration, admin only): overall, versions, last / next sync, components, maintenance queue with prompts, incidents, resolved, recovery history, Destiny 2 changes, Actions runs, this browser's Bungie answers and perk results, KI-03A-1 watch
+- [x] Security maintenance: Dependabot (Actions), every action pinned to a commit SHA, secret scan on PRs and daily, weekly scheduled page tests on main
+- [x] Docs: operations.md (16 sections), operations-runbook.md, CLAUDE.md, worker README, apply-god-perks Known issues
+
+### Tests and results
+- Node (first PR 4 commit): ops 82, worker 21 (+9), intel 41, engine 42, eval 102, apply 103, view 44, tower 115 (the first report said apply 76: that was a stale PR 3 figure copied by mistake; the suite ran 103 on main and on this branch)
+- Page: `e2e_ops.py` (new) plus the full suite: see the PR for the final run
+- Live, read only: production smoke (10 pages, Bungie mocked to maintenance, 0 script errors); `run.js` dry run against the real GitHub API, site and intel-data (integrity mode, notify off, no writes): all components Operational except Bungie checks (no API key locally) and configuration (secrets not available locally)
+- Not live verified: Discord posts, issue creation, recovery dispatch, worker `/ops/report` (all faked in tests; first real run after merge)
+
+### Final security, safety and release review (Nov 29, same branch, PR #58)
+- CI on the first push: Operations monitor, Page tests, Roll intelligence sync all passed (sync dry run: real manifest and lists, "No change in validated data, nothing published"; monitor dry run: Operational, notify off)
+- Apply count discrepancy: not a regression. `tests/apply_tests.js` is unchanged from origin/main (103 checks both). The diff against main adds test lines only (e2e_ops.py, ops_tests.js, worker_tests.mjs); no test or safeguard removed. Every suite on main has the same count or more here
+- Fixed: deploy recovery now redeploys only the revision already live (main HEAD == last successful Deploy site commit), pinned with a new optional pages.yml input `expected_sha` (refuses any ref but main and any other commit), re-read just before dispatch, never while a deploy runs; the sync's post-publish deploy follows the same rule
+- Fixed: recovery loops capped (at most 2 per kind in 24 h, then it stops and opens an issue); GitHub writes (dispatch, enable, issues) never retried
+- Fixed: incidents resolve only on a performed, healthy check (aged out browser report, Bungie not answering, no review file or a missing check no longer resolve anything)
+- Fixed: PR runs are separate read only jobs (`monitor (dry run)`, `sync (dry run)`), production jobs never run on PRs, the monitor dry run gets no Discord secrets (only "is it set" flags), top level `permissions: {}`
+- Fixed: worker auth answers 401 for missing, malformed, expired or revoked tokens (Bungie 200 + ErrorCode 99 included), 403 for non admins, 413 before reading oversized bodies, 429 within 10 minutes of the last report
+- Fixed: `bungieAction` waits at least Bungie's `ThrottleSeconds` / `Retry-After` and does not retry when asked for more than 10 s; the KI-03A-1 recheck waits for it too (2.5 to 10 s), stays one read and never writes; perk runs record Bungie time vs app time
+- Verified (no change needed): telemetry and reports hold no tokens, ids, keys, webhooks or payloads; `opsTelemetry` is per account; webhooks only in GitHub secrets; actions pinned to the commits behind their tags (read from the GitHub API); inputs via env with strict patterns; exact instance checks of PR #56 unchanged (applyplan.js not modified)
+- Tests after the review: ops 95 (+13), worker 28 (+7), e2e_ops (+throttle, single recheck read, timing, account isolation); page suite 61 of 61, no retries; node engine 42, intel 41, eval 102, apply 103, view 44, tower 115; secret scan 0 findings
+
+### Owner actions (not done here)
+- [ ] Approve and merge; then Actions, Operations monitor, Run workflow (diagnostics) once
+- [ ] Optional: redeploy the worker for `/ops/report` and the second keepalive
+- [ ] Optional: turn on GitHub secret scanning, push protection and Dependabot alerts (currently off; free for public repos)
 
 ## Known test flakes
 - `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.

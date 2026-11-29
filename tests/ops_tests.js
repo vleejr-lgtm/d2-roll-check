@@ -1,0 +1,384 @@
+// Operations tests (PR 4). Run: node tests/ops_tests.js  (tests/e2e_ops.py runs it in CI)
+// tools/ops/ops.js (health, lifecycle, dedupe, Discord, reports), tools/ops/run.js with GitHub, Bungie, the site and
+// Discord faked, tools/intel/sync.js self-healing (pause, cache repair, incomplete downloads, validation gate, hold, mr),
+// tools/ops/secretscan.js. Nothing here touches the network.
+const fs = require('fs'), path = require('path'), os = require('os');
+const O = require('../tools/ops/ops.js');
+const R = require('../tools/ops/run.js');
+const S = require('../tools/intel/sync.js');
+let pass = 0, fail = 0;
+const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x).slice(0, 400) : ''); } };
+const T0 = '2026-11-29T12:00:00.000Z', H = h => new Date(Date.parse(T0) + h * 3600e3).toISOString();
+const by = (res, id) => res.checks.find(c => c.id === id);
+const LIVE = 'a' + 'b'.repeat(39), NEWER = 'c'.repeat(40);
+
+/* ---------- fixtures ---------- */
+const intel = (o, off) => { const H2 = h => H(h + (off || 0)); return Object.assign({
+  state: { lastSuccess: H2(-2), lastPublished: H2(-2), lastAttempt: H2(-2), version: '20261129-1000-abc123', schedule: '17 */6 * * *', stale: [],
+    manifest: { version: 'm-1', checked: H2(-2) },
+    sources: { manifest: { type: 'bungie-manifest', status: 'unchanged', lastSuccess: H2(-2) },
+      voltron: { name: 'DIM Community', type: 'dim-wishlist', status: 'unchanged', lastSuccess: H2(-2), lines: 290000, enabled: true },
+      clarity: { name: 'Clarity', type: 'clarity', status: 'skipped', enabled: false } } },
+  latest: { version: '20261129-1000-abc123', at: H2(-2), file: 'v/20261129-1000-abc123/intel.json', sha: '' },
+  history: [], review: { open: [], notes: [] }, changes: { changes: [], fresh: [] } }, o || {}); };
+const healthy = (off) => { const H2 = h => H(h + (off || 0)); return {
+  bungie: { ok: true, http: 200, ms: 300, errorCode: 1, throttle: 0, version: 'm-1', alerts: [] },
+  auth: { http: 302, ms: 200 }, worker: { configured: false },
+  site: { http: 200, ms: 120, build: 'abcd1234', configOk: true, intelVersion: '20261129-1000-abc123' }, head: 'abbbbbbb', headFull: LIVE,
+  intel: intel(null, off),
+  gh: { sync: { state: 'active', runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H2(-2.1), updated: H2(-2) }] }, pages: { runs: [{ conclusion: 'success', status: 'completed', created: H2(-1.9), sha: LIVE }] }, tests: { runs: [] } },
+  config: { BUNGIE_API_KEY: true, BUNGIE_CLIENT_ID: true, DISCORD_HEALTH: true, DISCORD_UPDATES: true, TOKEN_PROXY: false }
+}; };
+
+console.log('health classification');
+{
+  const r = O.evaluate(healthy(), null, T0);
+  ok(r.overall === 'operational', 'healthy probes: Operational', r.checks.filter(c => c.status !== 'operational').map(c => [c.id, c.status, c.summary]));
+  ok(by(r, 'source:clarity').status === 'operational' && /permission/.test(by(r, 'source:clarity').summary), 'Clarity disabled by design is not a problem');
+  ok(by(r, 'worker').status === 'operational' && /optional/i.test(by(r, 'worker').summary), 'worker not configured: optional, operational');
+  const p = healthy(); p.bungie = { ok: false, http: 503, ms: 0, errorCode: 0 };
+  const b = by(O.evaluate(p, null, T0), 'bungie-api');
+  ok(b.status === 'unavailable' && b.origin === 'external' && !b.certain, 'Bungie 503: Unavailable, external, cause uncertain');
+  p.bungie = { ok: false, http: 200, errorCode: 5, errorStatus: 'SystemDisabled' };
+  ok(/maintenance/i.test(by(O.evaluate(p, null, T0), 'bungie-api').summary), 'Bungie SystemDisabled: maintenance named');
+  p.bungie = { ok: true, http: 200, ms: 200, errorCode: 1, throttle: 3, version: 'm-1' };
+  ok(by(O.evaluate(p, null, T0), 'bungie-api').status === 'degraded', 'ThrottleSeconds > 0: Degraded');
+  p.bungie = { ok: false, http: 401, errorCode: 2101, errorStatus: 'ApiKeyMissingFromRequest' };
+  const k = by(O.evaluate(p, null, T0), 'bungie-api');
+  ok(k.origin === 'config' && /BUNGIE_API_KEY/.test(k.action), 'API key refused: configuration, points at the secret');
+  // manifest freshness
+  const q = healthy(); q.bungie.version = 'm-2'; q.intel.state.manifest.checked = H(-13);
+  ok(by(O.evaluate(q, null, T0), 'manifest').status === 'stale', 'newer Bungie manifest for 13 h: Stale');
+  q.intel.state.manifest.checked = H(-1);
+  ok(by(O.evaluate(q, null, T0), 'manifest').status === 'operational' && /automatically supported/.test(by(O.evaluate(q, null, T0), 'manifest').summary), 'new manifest just seen: picked up by the next sync');
+  // missed schedule
+  const g = healthy(); g.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-10.1), updated: H(-10) }];
+  const sy = by(O.evaluate(g, null, T0), 'actions-sync');
+  ok(sy.status === 'degraded' && /missed/.test(sy.summary) && /GitHub delays/.test(sy.cause), 'no sync success for 10 h: missed run, GitHub delay named as probable cause');
+  g.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-30.1), updated: H(-30) }];
+  ok(by(O.evaluate(g, null, T0), 'actions-sync').status === 'stale', 'no sync success for 30 h: Stale');
+  g.gh.sync.state = 'disabled_inactivity';
+  ok(by(O.evaluate(g, null, T0), 'actions-sync').status === 'maintenance', 'schedule paused by GitHub: Maintenance required');
+  // published data behind the branch
+  const d = healthy(); d.site.intelVersion = 'old'; d.intel.latest.at = H(-3);
+  ok(by(O.evaluate(d, null, T0), 'published').status === 'stale', 'site serves an older snapshot for 3 h: Stale');
+  // config and secrets
+  const c = healthy(); c.config.BUNGIE_CLIENT_ID = false;
+  ok(by(O.evaluate(c, null, T0), 'config').status === 'maintenance', 'missing required secret: Maintenance required');
+  c.config.BUNGIE_CLIENT_ID = true; c.config.DISCORD_HEALTH = false;
+  ok(by(O.evaluate(c, null, T0), 'config').status === 'degraded', 'missing webhook secret: Degraded only');
+  c.config.DISCORD_HEALTH = true; c.secrets = { findings: [{ file: 'x.js', kind: 'GitHub token' }] };
+  const cs = by(O.evaluate(c, null, T0), 'config');
+  ok(cs.status === 'maintenance' && cs.labels.includes('security') && O.severityOf(cs) === 'critical', 'committed secret: critical security incident');
+  // sources from the sync state
+  const s = healthy(); Object.assign(s.intel.state.sources.voltron, { status: 'rejected', note: 'lines fell from 290000 to 10', usingLastGood: true });
+  ok(by(O.evaluate(s, null, T0), 'source:voltron').status === 'degraded', 'rejected download with last good copy: Degraded');
+  s.intel.state.sources.voltron.status = 'paused'; s.intel.state.sources.voltron.pausedUntil = H(20);
+  ok(/Paused/.test(by(O.evaluate(s, null, T0), 'source:voltron').summary), 'paused source shown as paused');
+  // sandbox and the client report
+  const sb = healthy(); sb.intel.review.open = [{ h: '1', n: 'Explosive Payload', tagged: true, weapons: 40 }];
+  const sc = by(O.evaluate(sb, null, T0), 'sandbox');
+  ok(sc.status === 'maintenance' && sc.labels.includes('upstream-change') && sc.origin === 'upstream', 'tagged perk text change: requires admin review');
+  const cl = healthy(); cl.client = O.sanitizeClient({ v: 1, at: H(-1), api: { 'read:profile': { n: 40, thr: 8 } }, perks: {} });
+  ok(by(O.evaluate(cl, null, T0), 'client').status === 'degraded', 'browser report with 20% throttled: Degraded');
+  cl.client = O.sanitizeClient({ v: 1, at: H(-1), api: { 'action:InsertSocketPlugFree': { n: 3, p95: 900 } }, perks: { runs: 3, differs: 1 }, watch: [{ id: 'KI-03A-1', runs: 2, throttled: 1, differs: 1 }] });
+  const ci = by(O.evaluate(cl, null, T0), 'client');
+  ok(ci.status === 'maintenance' && /KI-03A-1/.test(ci.summary), 'perk recheck differs after a throttle: known issue named, Maintenance required');
+  cl.client.at = H(-24 * 8);
+  ok(by(O.evaluate(cl, null, T0), 'client').status === 'operational', 'browser reports older than 7 days ignored');
+}
+
+console.log('sanitizing');
+{
+  const dirty = 'see https://discord.com/api/' + 'webhooks/123456789012345678/' + 'abcdefghijklmnopqrstuvwxyzABCDEF and https://x-access-token:ghs_abc123@github.com and ghp_' + 'a'.repeat(36) +
+    ' Bearer CiAbcdefghijklmnop key 0123456789abcdef0123456789abcdef member 4611686018467000000 me@example.com ?access_token=zzz';
+  const c = O.sanitize(dirty);
+  ok(!/api\/webhooks\/\d/.test(c) && !/ghs_abc/.test(c) && !/ghp_a/.test(c) && !/CiAbcdef/.test(c) && !/0123456789abcdef0123/.test(c) && !/4611686018467000000/.test(c) && !/me@example/.test(c) && !/zzz/.test(c), 'webhook, tokens, keys, ids, emails removed', c);
+  ok(O.sanitizeClient('{"v":1,"api":{"/Destiny2/3/Profile/4611686018467000000/":{"n":5}}}').api['/Destiny2/3/Profile/4611686018467000000/'] === undefined, 'browser report: anything but an endpoint class is dropped');
+  const sc = O.sanitizeClient({ v: 1, api: { 'read:item': { n: '7', p95: 1e12, evil: '<script>' } }, perks: { applied: 2, token: 'x' }, watch: [{ id: 'bad id', runs: 1 }, { id: 'KI-03A-1', runs: 1, last: 'nope' }], extra: 'x' });
+  ok(sc.api['read:item'].n === 7 && sc.api['read:item'].p95 === 600000 && !('evil' in sc.api['read:item']) && !('token' in sc.perks) && sc.watch.length === 1 && sc.watch[0].last === '' && !('extra' in sc), 'browser report: numbers clamped, unknown fields and ids dropped');
+  ok(O.sanitizeClient('x'.repeat(7000)) === null && O.sanitizeClient('{not json') === null && O.sanitizeClient({ v: 2 }) === null, 'oversized, broken or other versions refused');
+}
+
+console.log('incident lifecycle, dedupe, cooldown, recovery notices');
+{
+  const bad = healthy(); bad.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-10.1), updated: H(-10) }];
+  let ops = {};
+  let L = O.lifecycle(O.evaluate(bad, null, T0), ops, T0);
+  ok(L.incidents['actions-sync'] && L.notify.length === 0, 'first bad observation: incident opened, no alert yet (confirmation)');
+  ops = { incidents: L.incidents, resolved: L.resolved };
+  L = O.lifecycle(O.evaluate(bad, null, H(6)), ops, H(6));
+  ok(L.notify.length === 1 && L.notify[0].kind === 'new', 'second bad observation in a row: one alert');
+  ops = { incidents: L.incidents, resolved: L.resolved };
+  L = O.lifecycle(O.evaluate(bad, null, H(12)), ops, H(12));
+  ok(L.notify.length === 0, 'still bad 6 h later: no repeat (cooldown 24 h)');
+  ops = { incidents: L.incidents, resolved: L.resolved };
+  const worse = healthy(); worse.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-40), updated: H(-40) }]; worse.gh.sync.state = 'disabled_inactivity';
+  L = O.lifecycle(O.evaluate(worse, null, H(14)), ops, H(14));
+  ok(L.notify.length === 1 && L.notify[0].kind === 'worse', 'severity went up: alert again at once');
+  ops = { incidents: L.incidents, resolved: L.resolved };
+  L = O.lifecycle(O.evaluate(worse, null, H(40)), ops, H(40));
+  ok(L.notify.length === 1 && L.notify[0].kind === 'reminder', 'still open a day later: one reminder');
+  ok(L.issues.some(i => i.op === 'open' && i.incident.id === 'actions-sync'), 'persistent and needs a person: an issue is planned');
+  L.incidents['actions-sync'].issue = 42;
+  ops = { incidents: L.incidents, resolved: L.resolved };
+  L = O.lifecycle(O.evaluate(healthy(41), null, H(41)), ops, H(41));
+  ok(!L.incidents['actions-sync'] && L.resolved.some(x => x.id === 'actions-sync') && L.recover.filter(n => n.incident.id === 'actions-sync').length === 1 && L.issues.some(i => i.op === 'close' && i.incident.issue === 42), 'healthy again: resolved, one recovery notice, issue closed', { rec: L.recover.map(n => n.incident.id), iss: L.issues.map(i => i.op + i.incident.id) });
+  // never notified: no recovery notice
+  const once = O.lifecycle(O.evaluate(bad, null, T0), {}, T0);
+  const back = O.lifecycle(O.evaluate(healthy(), null, H(1)), { incidents: once.incidents }, H(1));
+  ok(back.recover.length === 0, 'a blip that never alerted resolves quietly');
+  // external outage never alerts before it is confirmed, and external degraded never alerts
+  const ext = healthy(); ext.bungie = { ok: true, http: 200, ms: 9000, errorCode: 1, version: 'm-1' };
+  let E = O.lifecycle(O.evaluate(ext, null, T0), {}, T0); E = O.lifecycle(O.evaluate(ext, null, H(6)), { incidents: E.incidents }, H(6));
+  ok(E.notify.length === 0, 'slow Bungie (external, degraded): tracked, never an alert');
+  // skipped checks keep an open incident (a daily check on a 6 hourly run)
+  const ds = healthy(); ds.dataset = { checked: true, shaOk: false, schemaOk: true, bad: [] };
+  const D1 = O.lifecycle(O.evaluate(ds, null, T0), {}, T0);
+  const prevDoc = O.statusDoc(O.evaluate(ds, null, T0), D1, {});
+  const r2 = O.carry(O.evaluate(healthy(), null, H(6)), prevDoc);
+  const D2 = O.lifecycle(r2, { incidents: D1.incidents }, H(6));
+  ok(D2.incidents.dataset && by(r2, 'dataset').status === 'maintenance' && by(r2, 'dataset').checkedAt === T0 && r2.overall === 'maintenance', 'dataset problem carried to the next 6 hourly run (not resolved by a run that did not check it)');
+}
+
+{
+  // an incident is resolved only by a performed, healthy check of that component
+  const cl = healthy(); cl.client = O.sanitizeClient({ v: 1, at: H(-1), api: {}, perks: { runs: 1, differs: 1 } });
+  const L1 = O.lifecycle(O.evaluate(cl, null, T0), {}, T0);
+  const aged = healthy(30 * 24); aged.client = cl.client;                         // the same report, 30 days later
+  const L2 = O.lifecycle(O.evaluate(aged, null, H(30 * 24)), { incidents: L1.incidents }, H(30 * 24));
+  ok(L1.incidents.client && L2.incidents.client && !L2.recover.length, 'a browser report that aged out does not resolve its incident');
+  const fresh = healthy(30 * 24); fresh.client = O.sanitizeClient({ v: 1, at: H(30 * 24 - 1), api: {}, perks: { runs: 2, applied: 2 } });
+  ok(!O.lifecycle(O.evaluate(fresh, null, H(30 * 24)), { incidents: L1.incidents }, H(30 * 24)).incidents.client, 'a new healthy report resolves it');
+  const m = healthy(); m.bungie.version = 'm-2'; m.intel.state.manifest.checked = H(-13);
+  const M1 = O.lifecycle(O.evaluate(m, null, T0), {}, T0);
+  const nb = healthy(1); delete nb.bungie;
+  ok(O.lifecycle(O.evaluate(nb, null, H(1)), { incidents: M1.incidents }, H(1)).incidents.manifest, 'stale manifest stays open while Bungie did not answer');
+  const gone = O.lifecycle({ at: H(1), checks: [] }, { incidents: M1.incidents }, H(1));
+  ok(gone.incidents.manifest && !gone.recover.length, 'a check missing from a run never resolves an incident');
+  const ni = healthy(); delete ni.intel.review;
+  ok(by(O.evaluate(ni, null, T0), 'sandbox').skipped, 'no review file: sandbox not judged');
+}
+
+console.log('recovery plan (safe actions only)');
+{
+  const g = healthy(); g.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-10.1), updated: H(-10) }];
+  const plan = O.recoveryPlan(O.evaluate(g, null, T0), {}, T0);
+  ok(plan.length === 1 && plan[0].kind === 'dispatch-sync', 'missed sync: start a catch-up run');
+  ok(O.recoveryPlan(O.evaluate(g, null, T0), { recoveryAt: { 'dispatch-sync': H(-2) } }, T0).length === 0, 'cooldown: not again within 6 h');
+  g.gh.sync.runs[0].status = 'in_progress'; g.gh.sync.runs.unshift({ event: 'workflow_dispatch', status: 'in_progress', created: H(-0.1) });
+  ok(!O.recoveryPlan(O.evaluate(g, null, T0), {}, T0).some(a => a.kind === 'dispatch-sync'), 'a run already in progress: nothing started');
+  g.gh.sync.state = 'disabled_inactivity'; g.gh.sync.runs = [{ event: 'schedule', conclusion: 'success', status: 'completed', created: H(-50), updated: H(-50) }];
+  const p2 = O.recoveryPlan(O.evaluate(g, null, T0), {}, T0).map(a => a.kind);
+  ok(p2[0] === 'enable-sync' && p2.includes('dispatch-sync'), 'paused schedule: re-enable, then run');
+  const d = healthy(); d.site.intelVersion = 'old'; d.intel.latest.at = H(-3);
+  const dp = O.recoveryPlan(O.evaluate(d, null, T0), {}, T0).find(a => a.kind === 'dispatch-pages');
+  ok(dp && dp.sha === LIVE, 'site behind the data: redeploy the live revision, pinned to its exact commit');
+  const d2 = healthy(); d2.site.intelVersion = 'old'; d2.intel.latest.at = H(-3); d2.headFull = NEWER;
+  const r2 = O.evaluate(d2, null, T0), pp2 = O.recoveryPlan(r2, {}, T0);
+  ok(!pp2.some(a => a.kind === 'dispatch-pages') && by(r2, 'published').recovery.some(x => /not the revision last deployed/.test(x)) && by(r2, 'published').needsIssue, 'main has an undeployed revision: never deployed by the monitor, a person is asked');
+  const d3 = healthy(); d3.site.intelVersion = 'old'; d3.intel.latest.at = H(-3); d3.gh.pages.runs.unshift({ status: 'in_progress', created: H(-0.1) });
+  ok(!O.recoveryPlan(O.evaluate(d3, null, T0), {}, T0).some(a => a.kind === 'dispatch-pages'), 'a deploy already running: nothing started');
+  const d4 = healthy(); d4.site.intelVersion = 'old'; d4.intel.latest.at = H(-3); delete d4.headFull;
+  ok(!O.recoveryPlan(O.evaluate(d4, null, T0), {}, T0).some(a => a.kind === 'dispatch-pages'), 'main revision unknown: nothing deployed');
+  // loop protection: at most 2 attempts per kind in 24 h, then a person is asked
+  const lp = healthy(); lp.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-20), updated: H(-20) }];
+  const hist = { recoveryAt: { 'dispatch-sync': H(-7) }, recovery: [{ at: H(-7), kind: 'dispatch-sync', ok: true }, { at: H(-14), kind: 'dispatch-sync', ok: true }] };
+  const rl = O.evaluate(lp, null, T0), pl = O.recoveryPlan(rl, hist, T0);
+  ok(!pl.some(a => a.kind === 'dispatch-sync') && by(rl, 'actions-sync').recovery.some(x => /stopped/.test(x)) && by(rl, 'actions-sync').needsIssue, 'two catch-up runs in 24 h did not help: stopped, a person is asked');
+  ok(O.recoveryPlan(O.evaluate(lp, null, T0), { recovery: [{ at: H(-30), kind: 'dispatch-sync' }, { at: H(-40), kind: 'dispatch-sync' }] }, T0).some(a => a.kind === 'dispatch-sync'), 'older attempts do not count against the cap');
+  ok(O.recoveryPlan(O.evaluate(healthy(), null, T0), {}, T0).length === 0, 'healthy: no action');
+}
+
+console.log('Discord bodies');
+{
+  const g = healthy(); g.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-10.1), updated: H(-10) }];
+  let L = O.lifecycle(O.evaluate(g, null, T0), {}, T0); L = O.lifecycle(O.evaluate(g, null, H(6)), { incidents: L.incidents }, H(6));
+  const [msg] = O.discordHealth(L.notify, 'https://github.com/x/y/actions/runs/1');
+  const e = msg.embeds[0], names = e.fields.map(f => f.name);
+  ok(['Severity', 'Component', 'Status', 'Error summary', 'Automated recovery', 'Recommended action', 'Links'].every(n => names.includes(n)) && names.some(n => /Probable cause \(uncertain\)/.test(n)) && e.timestamp, 'alert has every required field; uncertain cause labelled', names);
+  ok(msg.allowed_mentions && msg.allowed_mentions.parse.length === 0, 'no mentions');
+  const many = Array.from({ length: 23 }, (_, i) => ({ kind: 'new', incident: Object.assign({}, L.notify[0].incident, { id: 'x' + i, summary: 'y'.repeat(900) }) }));
+  const msgs = O.discordHealth(many, 'u');
+  ok(msgs.every(m => m.embeds.length <= 10 && JSON.stringify(m).length < 6000 + 2000) && msgs.reduce((n, m) => n + m.embeds.length, 0) === 23, 'batched within Discord limits (10 embeds a message)');
+  ok(msgs[0].embeds[0].fields.every(f => f.value.length <= 1024), 'field values within 1024 characters');
+  const rec = O.discordHealth([{ kind: 'resolved', incident: Object.assign({}, L.notify[0].incident, { resolvedAt: H(7) }) }], 'u')[0].embeds[0];
+  ok(/^Recovered/.test(rec.title) && rec.fields.find(f => f.name === 'Severity').value === 'Resolved', 'recovery notice');
+  // clan channel: batched, once a day, only with news
+  const ch = { fresh: [{ h: '1', n: 'Brand New Gun', t: 'Scout Rifle', at: H(-1), st: 'curated', top: 'Rapid Hit + Kill Clip' }], changes: [] };
+  const c1 = O.clanUpdate(ch, {}, T0);
+  ok(c1.post && /1 new weapon/.test(c1.post.embeds[0].title) && /Brand New Gun/.test(c1.post.embeds[0].description), 'new weapon posted to #d2-roll-check');
+  ok(!O.clanUpdate(ch, c1.clan, H(2)).post, 'not again within 20 h');
+  ok(!O.clanUpdate(ch, c1.clan, H(30)).post, 'nothing new after that: no post');
+  ok(!O.clanUpdate({ fresh: [], changes: [{ at: H(-1) }, { at: H(-1) }] }, {}, T0).post, 'a couple of pick changes alone: no post (noise)');
+  const wk = O.weekly([{ at: H(-5), s: { 'bungie-api': 'operational' } }, { at: H(-11), s: { 'bungie-api': 'unavailable' } }], intel({ changes: ch, history: [{ at: H(-3), ok: true, published: true }] }), { incidents: {}, resolved: [] }, T0);
+  ok(/Weekly/.test(wk.health.embeds[0].title) && /bungie-api 50%/.test(JSON.stringify(wk.health)) && wk.clan && /Brand New Gun/.test(wk.clan.embeds[0].description), 'weekly summary: availability and new weapons');
+}
+
+console.log('reports, Claude prompt, issues, change classes');
+{
+  const x = { id: 'client', component: 'Bungie answers in browsers', label: 'Maintenance required', severity: 'error', origin: 'internal', category: 'data-source', summary: 'Perk change shown differently, member 4611686018467000000',
+    cause: 'Card drawn from an answer', certain: false, action: 'Follow docs', firstSeen: T0, lastSeen: H(6), count: 2, recovery: [{ at: T0, what: 'Redrawn from the confirming read' }], labels: ['regression'] };
+  const rp = O.report(x);
+  for (const w of ['What failed', 'What changed', 'Started', 'Affected files', 'Probable cause (uncertain)', 'Expected vs actual', 'Recovery attempts', 'Potential impact', 'Recommended remediation', 'Relevant tests', 'Upstream']) if (!rp.includes(w)) ok(false, 'report has ' + w);
+  ok(rp.includes('perkpanel.js') && !rp.includes('4611686018467000000'), 'report: affected files, ids removed');
+  const pr = O.claudePrompt(x);
+  ok(/CLAUDE\.md/.test(pr) && /do not push to main/.test(pr) && /live inventory writes/.test(pr) && !/4611686018467000000/.test(pr), 'Claude Code prompt: context, guardrails, sanitized');
+  const is = O.issueFor(x, 'https://github.com/x/y/actions/runs/1');
+  ok(is.body.includes(O.marker('client')) && is.labels.includes('automation') && is.labels.includes('regression') && is.body.includes('Claude Code troubleshooting prompt'), 'issue: fingerprint marker, labels, prompt');
+  const cc = O.classifyChanges(intel({ changes: { fresh: [{ n: 'A', st: 'curated', at: T0 }, { n: 'B', st: 'provisional', at: T0 }], changes: [{ n: 'C', why: 'Perk or frame description changed in the Bungie manifest (needs review)', at: T0 }, { n: 'D', why: 'Picks changed in Aegis', at: T0 }] },
+    review: { open: [{ n: 'Explosive Payload', tagged: true }], notes: [{ title: 'Update 9.7.1', status: 'to review' }] } }));
+  ok(cc.supported.length === 2 && cc.validation.length === 1 && cc.review.length === 3, 'changes split into supported / validation / review', cc);
+}
+
+console.log('sync self-healing');
+(async () => {
+  {
+    const st = {}; const src = { id: 'gig', required: false };
+    for (let i = 0; i < 3; i++) S.pauseOrRestore(st, { status: 'failed' }, src, T0);
+    ok(st.failStreak === 3 && st.pausedUntil === H(24), 'three failed syncs in a row: optional source paused for 24 h');
+    S.pauseOrRestore(st, { status: 'unchanged' }, src, H(25));
+    ok(!st.pausedUntil && st.failStreak === 0 && st.restored === H(25), 'first good sync after the pause: restored');
+    const rq = {}; for (let i = 0; i < 5; i++) S.pauseOrRestore(rq, { status: 'failed' }, { required: true }, T0);
+    ok(!rq.pausedUntil, 'required sources are never paused');
+    const hd = (o) => ({ get: k => o[k] || null });
+    ok(/incomplete/.test(S.incomplete({ text: 'abc', headers: hd({ 'content-length': '10' }) })), 'shorter than Content-Length: incomplete');
+    ok(S.incomplete({ text: 'abc', headers: hd({ 'content-length': '10', 'content-encoding': 'gzip' }) }) === '', 'compressed in transit: not checked');
+    ok(S.cleanText('<img src=x onerror=alert(1)>Name`\u0007') === 'img src=x onerror=alert(1)Name', 'curator text stripped of markup and control characters');
+    const doc = { schema: S.SCHEMA, counts: { curated: 1, provisional: 0 }, w: { 1: { n: 'Gun', st: 'curated', cur: { pve: [{ a: 'Outlaw', b: 'Rampage', n: 2, by: ['x'] }] } } } };
+    ok(S.validateSnapshot(doc).ok, 'valid snapshot passes');
+    doc.w[1].cur.pve[0].by = ['<script>']; ok(!S.validateSnapshot(doc).ok, 'markup in a pick: refused');
+    doc.w[1].cur.pve[0].by = ['x']; doc.counts.curated = 5; ok(!S.validateSnapshot(doc).ok, 'counts that do not match: refused');
+  }
+  // the 304 path validates the cached copy and downloads again when it is corrupted
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ops-')), cache = path.join(tmp, 'cache');
+    fs.mkdirSync(path.join(cache, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(cache, 'src', 'l.txt'), '<html>broken</html>');
+    const good = 'title:x\n' + Array.from({ length: 30 }, (_, i) => 'dimwishlist:item=1&perks=' + i).join('\n');
+    const calls = [];
+    const fake = async (url, init) => { calls.push(init.headers || {}); const conditional = !!(init.headers || {})['If-None-Match'];
+      return conditional ? { status: 304, ok: false, headers: { get: () => null }, text: async () => '' } : { status: 200, ok: true, headers: { get: () => null }, text: async () => good }; };
+    const { syncListForTest } = { syncListForTest: null };
+    // run one real sync of a single list through run() is heavy; call the exported fetch path through a minimal run
+    const regSrc = { id: 'l', name: 'L', url: 'https://example.invalid/l.txt', type: 'dim-wishlist', enabled: true, license: { ok: true }, expect: { minLines: 10 } };
+    const data = path.join(tmp, 'data'); fs.mkdirSync(path.join(data, 'intel'), { recursive: true });
+    fs.writeFileSync(path.join(cache, 'manifest-index.json'), JSON.stringify({ version: 'm', index: { weapons: {}, plugs: {} } }));
+    fs.writeFileSync(path.join(data, 'intel', 'state.json'), JSON.stringify({ schema: 1, sources: { l: { etag: 'E1', lines: 30, version: 'v' } } }));
+    const r = await S.run({ data, cache, dryRun: true, log: () => {}, env: {}, http: { fetch: fake, base: 1 }, registry: { sources: [{ id: 'm', type: 'bungie-manifest', url: 'x' }, regSrc] } }).catch(e => ({ err: e.message }));
+    ok(calls.length >= 2 && calls[0]['If-None-Match'] === 'E1' && !calls[1]['If-None-Match'] && fs.readFileSync(path.join(cache, 'src', 'l.txt'), 'utf8') === good, 'corrupted cached copy after a 304: downloaded again and replaced', { calls, r });
+  }
+
+  console.log('runner with everything faked');
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsrun-')), data = path.join(tmp, 'ops-data'), idir = path.join(tmp, 'intel-data');
+    fs.mkdirSync(path.join(idir, 'intel'), { recursive: true });
+    const I = intel(); for (const [k, v] of Object.entries({ 'state.json': I.state, 'latest.json': I.latest, 'history.json': [], 'review.json': I.review, 'changes.json': { fresh: [{ h: '9', n: 'Brand New Gun', t: 'Scout Rifle', at: H(-1), st: 'curated' }], changes: [] } })) fs.writeFileSync(path.join(idir, 'intel', k), JSON.stringify(v));
+    let syncOk = H(-10); const hits = [], posts = [];
+    const J = (o, s) => ({ status: s || 200, ok: (s || 200) < 300, json: async () => o, text: async () => JSON.stringify(o) });
+    const fake = async (url, init) => {
+      init = init || {}; hits.push([init.method || 'GET', url]);
+      if (url.includes('discord.com/api/webhooks')){ posts.push([url.includes('/111/') ? 'health' : 'updates', JSON.parse(init.body)]); return { status: 200, ok: true, json: async () => ({}) }; }
+      if (url.includes('/Destiny2/Manifest/')) return J({ ErrorCode: 1, ThrottleSeconds: 0, Response: { version: 'm-1' } });
+      if (url.includes('GlobalAlerts')) return J({ ErrorCode: 1, Response: [] });
+      if (url.includes('OAuth/Authorize')) return { status: 302, ok: false };
+      if (url.endsWith('index.html')) return { status: 200, ok: true, text: async () => '<script src="core.js?v=abcd1234"></script>' };
+      if (url.endsWith('config.js')) return { status: 200, ok: true, text: async () => 'window.D2RC_CONFIG = { apiKey: "abcdefABCDEF123456", clientId: "12345", tokenProxy: "" };' };
+      if (url.endsWith('intel/latest.json')) return J({ version: '20261129-1000-abc123' });
+      if (url.endsWith('/actions/workflows/roll-intelligence-sync.yml')) return J({ state: 'active' });
+      if (url.includes('roll-intelligence-sync.yml/runs')) return J({ workflow_runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created_at: syncOk, updated_at: syncOk }] });
+      if (url.includes('/dispatches')) return { status: 204, ok: true };
+      if (url.includes('pages.yml/runs') || url.includes('tests.yml/runs')) return J({ workflow_runs: [] });
+      if (url.endsWith('/commits/main')) return J({ sha: 'abcd1234ffff' });
+      if (url.includes('/issues?labels=automation')) return J([]);
+      if (/\/issues$/.test(url) && init.method === 'POST') return J({ number: 7 }, 201);
+      if (/\/labels$/.test(url)) return J({}, 201);
+      return J({}, 404);
+    };
+    const env = { GITHUB_TOKEN: 'ghs_faketoken0000', GITHUB_REPOSITORY: 'me/repo', BUNGIE_API_KEY: 'k'.repeat(32), BUNGIE_CLIENT_ID: '1',
+      DISCORD_HEALTH_WEBHOOK_URL: 'https://discord.com/api/webhooks/111/healthTOKEN', DISCORD_UPDATES_WEBHOOK_URL: 'https://discord.com/api/webhooks/222/updatesTOKEN' };
+    const logs = []; const log = m => logs.push(m);
+    const go = (now, extra) => R.run(Object.assign({ data, intel: idir, env, fetch: fake, log, now, mode: 'health' }, extra));
+    let r = await go(T0);
+    ok(r.done.some(a => a.kind === 'dispatch-sync' && a.ok) && hits.some(([m, u]) => m === 'POST' && u.includes('roll-intelligence-sync.yml/dispatches')), 'missed sync: catch-up run started');
+    ok(posts.filter(p => p[0] === 'health').length === 0, 'first observation: no alert');
+    ok(posts.some(p => p[0] === 'updates' && /Brand New Gun/.test(JSON.stringify(p[1]))), 'new weapon posted to the updates webhook');
+    const st1 = JSON.parse(fs.readFileSync(path.join(data, 'ops', 'status.json'), 'utf8'));
+    ok(st1.components.length > 10 && st1.versions.app === 'abcd1234' && st1.next.sync && st1.recovery[0].kind === 'dispatch-sync', 'status file: components, versions, next sync, recovery history');
+    r = await go(H(5));
+    ok(posts.filter(p => p[0] === 'health').length === 1, 'second observation: one alert to #d2-system-health');
+    ok(!r.done.some(a => a.kind === 'dispatch-sync'), 'catch-up not started twice within the cooldown');
+    r = await go(H(7));
+    ok(posts.filter(p => p[0] === 'health').length === 1, 'no repeat an hour later');
+    syncOk = H(7.5);
+    r = await go(H(8));
+    const last = posts[posts.length - 1];
+    ok(last[0] === 'health' && /Recovered/.test(JSON.stringify(last[1])), 'recovered: one recovery notice');
+    const all = JSON.stringify(posts) + fs.readFileSync(path.join(data, 'ops', 'status.json'), 'utf8') + fs.readFileSync(path.join(data, 'ops', 'state.json'), 'utf8') + logs.join('\n');
+    ok(!all.includes('healthTOKEN') && !all.includes('updatesTOKEN') && !all.includes('ghs_faketoken') && !all.includes('abcdefABCDEF123456') && !all.includes('k'.repeat(32)), 'no webhook, token, key or config value in posts, files or logs');
+    // notify off (diagnostics): an incident is not marked as alerted, so a later run still alerts
+    const d2 = path.join(tmp, 'ops2'); syncOk = H(-10);
+    await R.run({ data: d2, intel: idir, env, fetch: fake, log, now: T0, mode: 'health', notify: false });
+    await R.run({ data: d2, intel: idir, env, fetch: fake, log, now: H(6), mode: 'health', notify: false });
+    const s2 = JSON.parse(fs.readFileSync(path.join(d2, 'ops', 'state.json'), 'utf8'));
+    ok(s2.incidents['actions-sync'] && !s2.incidents['actions-sync'].notifiedAt, 'notifications off: nothing recorded as sent');
+    // a bad webhook secret is refused without a request
+    ok(!(await R.discord(fake, 'https://evil.example/hook', {})).ok, 'webhook URL must be a Discord webhook');
+    ok(R.nextSlot('17 */6 * * *', '2026-11-29T20:45:00Z') === '2026-11-30T00:17:00.000Z', 'next sync slot');
+    // a browser report through the runner
+    const d3 = path.join(tmp, 'ops3'); syncOk = H(-1);
+    await R.run({ data: d3, intel: idir, env: Object.assign({}, env, { CLIENT_REPORT: JSON.stringify({ v: 1, at: H(-0.5), api: { 'action:InsertSocketPlugFree': { n: 4, thr: 1, p95: 1200 } }, perks: { runs: 4, applied: 3, failed: 1 } }) }), fetch: fake, log, now: T0, mode: 'report' });
+    const s3 = JSON.parse(fs.readFileSync(path.join(d3, 'ops', 'status.json'), 'utf8'));
+    ok(s3.client && s3.client.api['action:InsertSocketPlugFree'].n === 4 && s3.components.find(c => c.id === 'client').summary.includes('4 perk changes'), 'browser report stored and summarized');
+  }
+
+  console.log('deploy recovery through the runner (exact revision, no retries of writes)');
+  for (const moved of [false, true]){
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsdep-')), idir = path.join(tmp, 'intel-data');
+    fs.mkdirSync(path.join(idir, 'intel'), { recursive: true });
+    const I = intel(); I.latest.at = H(-3);
+    for (const [k, v] of Object.entries({ 'state.json': I.state, 'latest.json': I.latest, 'review.json': I.review, 'changes.json': I.changes })) fs.writeFileSync(path.join(idir, 'intel', k), JSON.stringify(v));
+    let heads = 0; const sent = [];
+    const J = (o, st) => ({ status: st || 200, ok: (st || 200) < 300, json: async () => o, text: async () => JSON.stringify(o) });
+    const fake = async (url, init) => {
+      init = init || {};
+      if (init.method === 'POST' && url.includes('/dispatches')){ sent.push([url, JSON.parse(init.body)]); return { status: 204, ok: true }; }
+      if (url.includes('/Destiny2/Manifest/')) return J({ ErrorCode: 1, Response: { version: 'm-1' } });
+      if (url.includes('GlobalAlerts')) return J({ ErrorCode: 1, Response: [] });
+      if (url.includes('OAuth')) return { status: 302 };
+      if (url.endsWith('index.html')) return { status: 200, ok: true, text: async () => 'x?v=abbbbbbb' };
+      if (url.endsWith('config.js')) return { status: 200, ok: true, text: async () => 'D2RC_CONFIG apiKey: "abcdefABCDEF123456", clientId: "12345"' };
+      if (url.endsWith('intel/latest.json')) return J({ version: 'older' });
+      if (url.endsWith('/commits/main')) return J({ sha: moved && heads++ > 0 ? NEWER : LIVE });
+      if (url.includes('pages.yml/runs?per_page=1')) return J({ total_count: 0 });
+      if (url.includes('pages.yml/runs')) return J({ workflow_runs: [{ status: 'completed', conclusion: 'success', created_at: H(-5), head_sha: LIVE }] });
+      if (url.endsWith('roll-intelligence-sync.yml')) return J({ state: 'active' });
+      if (url.includes('roll-intelligence-sync.yml/runs')) return J({ workflow_runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created_at: H(-1), updated_at: H(-1) }] });
+      return J({ workflow_runs: [] });
+    };
+    const r = await R.run({ data: path.join(tmp, 'ops'), intel: idir, env: { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo', BUNGIE_API_KEY: 'k' }, fetch: fake, log: () => {}, now: T0, notify: false });
+    const pg = sent.find(x => x[0].includes('pages.yml'));
+    if (!moved) ok(pg && pg[1].ref === 'main' && pg[1].inputs.expected_sha === LIVE && r.done.find(a => a.kind === 'dispatch-pages').ok, 'redeploy pinned to the live commit (expected_sha)', sent);
+    else ok(!pg && /main moved/.test(r.done.find(a => a.kind === 'dispatch-pages').note), 'main moved between the check and the dispatch: nothing deployed', r.done);
+  }
+  {
+    // a 5xx answer to a dispatch is never retried (a retry could start two runs)
+    let posts = 0;
+    const fake = async (url, init) => { posts++; return { status: 502, ok: false }; };
+    const r = await R.gh(fake, { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo' }, '/actions/workflows/pages.yml/dispatches', { method: 'POST', body: '{}' });
+    ok(r.status === 502 && posts === 1, 'a GitHub write answered 502 is sent once, never retried', posts);
+  }
+
+  console.log('secret scan');
+  {
+    const sc = require('../tools/ops/secretscan.js');
+    const hook = 'https://discord.com/api/webhooks/' + '123456789012' + '/' + 'abcdefghijklmnopqrstuvwxyz0123';
+    ok(sc.RULES.find(r => r[0] === 'Discord webhook URL')[1].test(hook) && sc.RULES.find(r => r[0] === 'GitHub token')[1].test('ghp_' + 'A'.repeat(36)), 'patterns match the secret shapes');
+    ok(!sc.RULES.some(([, re]) => re.test('const ghp = "ghp_x"; webhook: secrets.DISCORD_HEALTH_WEBHOOK_URL')), 'no false positive on names and fakes');
+    const r = sc.scan(path.join(__dirname, '..'));
+    ok(r.findings.length === 0, 'repository: no committed secrets', r.findings);
+  }
+
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  process.exit(fail ? 1 : 0);
+})();
