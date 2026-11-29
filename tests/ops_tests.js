@@ -89,7 +89,7 @@ console.log('health classification');
 
 console.log('sanitizing');
 {
-  const dirty = 'see https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyzABCDEF and https://x-access-token:ghs_abc123@github.com and ghp_' + 'a'.repeat(36) +
+  const dirty = 'see https://discord.com/api/' + 'webhooks/123456789012345678/' + 'abcdefghijklmnopqrstuvwxyzABCDEF and https://x-access-token:ghs_abc123@github.com and ghp_' + 'a'.repeat(36) +
     ' Bearer CiAbcdefghijklmnop key 0123456789abcdef0123456789abcdef member 4611686018467000000 me@example.com ?access_token=zzz';
   const c = O.sanitize(dirty);
   ok(!/api\/webhooks\/\d/.test(c) && !/ghs_abc/.test(c) && !/ghp_a/.test(c) && !/CiAbcdef/.test(c) && !/0123456789abcdef0123/.test(c) && !/4611686018467000000/.test(c) && !/me@example/.test(c) && !/zzz/.test(c), 'webhook, tokens, keys, ids, emails removed', c);
