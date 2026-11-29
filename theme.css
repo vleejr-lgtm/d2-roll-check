@@ -960,3 +960,37 @@ button.ghost,a.ghost,a.navbtn{height:32px; padding:0 12px; font-size:13px; borde
 .ev-roll .pk.own{border-color:rgba(63,179,127,.6)} .ev-roll .pk.miss{border-style:dashed; color:var(--dim)}
 .ev-f{display:flex; flex-direction:column; gap:3px; font-size:var(--fs-xs); color:var(--dim); border-top:1px solid var(--line); padding-top:8px}
 .evprefs{display:flex; flex-wrap:wrap; gap:6px 14px; margin-bottom:6px} .evprefs label{display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
+/* ---------- shared weapon filters, badge row and summary (weaponview.js), the same on every page ---------- */
+.wfbar{margin:8px 0 12px}
+.wf{display:flex; flex-direction:column; gap:6px}
+.wf-row{display:flex; flex-wrap:wrap; align-items:center; gap:6px}
+.wf-lbl{min-width:110px; color:var(--faint); font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.05em}
+.wf-chip{cursor:pointer} .wf-chip.off{opacity:.45; cursor:not-allowed}
+.wf-chip.wv-god.on{border-color:var(--v-god)} .wf-chip.wv-keep.on{border-color:var(--v-keep)} .wf-chip.wv-close.on{border-color:var(--v-close)}
+.wf-chip.wv-review.on{border-color:var(--v-review)} .wf-chip.wv-trash.on{border-color:var(--v-trash)} .wf-chip.wv-notrated.on{border-color:var(--v-none)}
+.wf-more > summary{cursor:pointer; color:var(--dim); font-size:var(--fs-sm, 13px); padding:2px 0} .wf-more[open] > summary{margin-bottom:6px}
+.wf-more .wf-row{margin-bottom:4px} .wf-sel select{height:28px}
+.wf-n{color:var(--accent); font-weight:700}
+.wf-active .wf-pill{border-style:dashed} .wf-clear{height:26px}
+.wv-badges{display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin:4px 0}
+.wv-chip{display:inline-flex; align-items:center; height:18px; padding:0 6px; border-radius:var(--radius-xs); border:1px solid var(--line3); font-size:10px; font-weight:700; color:var(--dim); white-space:nowrap}
+.wv-chip.ok{color:var(--v-keep); border-color:rgba(63,179,127,.55)} .wv-chip.act{color:var(--v-god); border-color:rgba(226,183,75,.6)}
+.wv-chip.gr{color:var(--text)} .wv-chip.warn{color:var(--v-review); border-color:rgba(224,162,58,.6)} .wv-chip.cl{color:var(--v-trash); border-color:rgba(229,83,75,.6)}
+.wv-chip.you{color:var(--text); border-style:dashed}
+.wv-sum{display:flex; flex-direction:column; gap:4px; padding:8px 0; border-bottom:1px solid var(--line); margin-bottom:6px; font-size:var(--fs-xs)}
+.wv-why{color:var(--dim)} .wv-l{display:flex; gap:8px} .wv-l > span{min-width:118px; color:var(--faint)} .wv-l small{color:var(--faint)}
+.vlabel.low{background:transparent; color:var(--v-review); border:1px solid rgba(224,162,58,.6)}
+.vit .vname{white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.25}
+.vit .mgshort .wv-badges{margin:2px 0}
+.evprefs select{height:26px}
+@media (max-width:640px){ .wf-lbl{min-width:0; width:100%} .wv-l{flex-direction:column; gap:0} }
+.ev-low{border:1px solid rgba(224,162,58,.6); background:rgba(224,162,58,.08); color:var(--v-review); border-radius:var(--radius-sm); padding:6px 10px; font-weight:600}
+.ev-you{color:var(--text)} .ev-you small{color:var(--faint)}
+/* readable weapon names (02C): the title keeps at least half the header; score, tier and the verdict badge move to
+   their own line when there is no room, instead of squeezing the name and type */
+.wcard .chead{flex-wrap:wrap}
+.wcard .ctitle{min-width:min(55%, 200px)}
+.wcard .ctitle .meta{white-space:normal}
+.wcard .cstats{flex-wrap:wrap; justify-content:flex-end; margin-left:auto; max-width:100%}
+.wcard .cstats .badge{white-space:nowrap}
+.vtools .chips{flex-wrap:wrap; min-width:0}

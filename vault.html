@@ -95,6 +95,7 @@
 <script src="rating.js?v=__BUILD__"></script>
 <script src="rollengine.js?v=__BUILD__"></script>
 <script src="weaponeval.js?v=__BUILD__"></script>
+<script src="weaponview.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -135,7 +136,7 @@
   <div id="vSpace"></div>
   <div class="panel vtools" id="vTools">
     <div class="vrow">
-      <input id="vSearch" type="search" placeholder="Search name, type, rarity, tier, class or place: hand cannon, exotic, t5, titan, vault, locked" autocomplete="off">
+      <input id="vSearch" type="search" placeholder="Search: trash t5, god roll pvp, keep hand cannon, exotic, titan, locked" autocomplete="off">
       <select id="vSort" title="Sort">
         <option value="type">Sort: type</option>
         <option value="name">Name A–Z</option>
@@ -147,6 +148,7 @@
     </div>
     <div class="vrow"><span class="flbl">Where</span><div class="chips" id="vWhere"></div></div>
     <div class="vrow"><span class="flbl">What</span><div class="chips" id="vKind"></div><span class="dim-lbl vcount" id="vCount"></span></div>
+    <div id="vWf" class="wfbar" title="Weapon verdict and inventory filters. They show weapons only."></div>
   </div>
   <div id="vList"></div>
   <div class="vmore hidden" id="vMoreWrap"><button class="ghost" id="vMore">Show more</button></div>
@@ -361,10 +363,27 @@ const PAGE_SIZE = 200;
 $('vSort').value = ['type', 'name', 'power', 'rarity', 'loc'].includes(fSort) ? fSort : 'type';
 // search words all have to match: name, type, location, rarity, class, tier ("t5"), set, "locked", "equipped"
 const hay = i => [(i.kind === 'weapons' && i.id && typeof savedSplit === 'function' && savedSplit(i.id) ? modeShort(savedSplit(i.id)) + ' ' + modeDecide(savedSplit(i.id)).text : ''), i.name, i.type, i.loc, RARITY[i.rar] || '', CLASS[i.cls] || '', i.gearTier ? 't' + i.gearTier + ' tier ' + i.gearTier : '', i.set, i.locked ? 'locked' : '', i.equipped ? 'equipped' : '', i.postmaster ? 'postmaster' : '', (KINDS.find(k => k[0] === i.kind) || [])[1]].join(' ').toLowerCase();
+/* Weapons use the shared record and search (weaponview.js): the same verdict words, filters and results as My Weapons.
+   While a weapon filter or a weapon keyword (trash, god roll, pvp...) is active, only weapons are listed. */
+const vwf = window.WeaponView ? WeaponView.loadState() : {};
+const recOf = i => i.kind === 'weapons' && i.id && window.WeaponView ? (WeaponView.fromSaved(i.id, { hash: i.hash, name: i.name, type: i.type, rar: i.rar, tier: i.gearTier || 0, loc: i.loc,
+  where: i.where === 'pm' || i.postmaster ? 'pm' : i.charId ? 'char' : 'vault', charName: i.charId ? (state.chars.find(c => c.id === i.charId) || {}).name || '' : '', locked: !!i.locked, equipped: !!i.equipped, exotic: i.rar === 6 })) : null;   // built fresh: lock and equip state change with every action
+function scoped(){ return state.items.filter(i => (fWhere === 'all' || i.where === fWhere) && (fKind === 'all' || i.kind === fKind)); }
 function filtered(){
-  const words = fText.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const q = words.join(' '), phrase = /^(keep for|maybe|trash in|pv[ep] [sabcdf]$)/.test(q);
-  return state.items.filter(i => (fWhere === 'all' || i.where === fWhere) && (fKind === 'all' || i.kind === fKind) && (!words.length || (h => phrase ? h.includes(q) : words.every(w => h.includes(w)))(hay(i))));
+  const words = fText.trim().toLowerCase().split(/\s+/).filter(Boolean), q = words.join(' ');
+  const ss = window.WeaponView ? WeaponView.searchState(q) : { st: {}, words };
+  const weaponOnly = Object.keys(ss.st).length > 0 || Object.keys(vwf).length > 0;
+  return scoped().filter(i => { const r = recOf(i);
+    if (r) return WeaponView.passes(r, vwf, q, null, { extraHay: hay(i) });
+    if (weaponOnly) return false;
+    return !words.length || words.every(w => hay(i).includes(w)); });
+}
+function renderWf(){
+  if (!window.WeaponView || !$('vWf')) return;
+  const recs = scoped().map(recOf).filter(Boolean);
+  if (!recs.length){ $('vWf').innerHTML = ''; return; }
+  $('vWf').innerHTML = WeaponView.barHtml(vwf, WeaponView.counts(recs, vwf, fText.trim()), { total: WeaponView.apply(recs, Object.assign({}, vwf, { verdict: undefined }), fText.trim()).length, q: fText.trim(), hide: ['where'] });
+  WeaponView.wire($('vWf'), vwf, () => { shown = PAGE_SIZE; render(); }, () => { $('vSearch').value = ''; fText = ''; });
 }
 function sorted(list){
   const name = (a, b) => a.name.localeCompare(b.name);
@@ -388,7 +407,9 @@ function itemHtml(i){
   return '<div class="vit r' + i.rar + '"' + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(i.icon) + '" alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
     '<div class="vbody"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + '</div>' +
     '<div class="vmeta">' + esc([i.type, RARITY[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ')) + '</div>' +
-    (i.kind === 'weapons' && i.id && typeof savedSplit === 'function' && savedSplit(i.id) ? '<div class="mgshort">' + esc(modeShort(savedSplit(i.id)) + ' · ' + modeDecide(savedSplit(i.id)).text) + '</div>' : '') +
+    // the weapon's verdict, grades, protection and cleanup state: visible on the row, not only in the popup
+    (recOf(i) && recOf(i).v ? '<div class="mgshort">' + WeaponView.badges(recOf(i), { small: true }) + '</div>'
+      : i.kind === 'weapons' && i.id && typeof savedSplit === 'function' && savedSplit(i.id) ? '<div class="mgshort">' + esc(modeShort(savedSplit(i.id)) + ' · ' + modeDecide(savedSplit(i.id)).text) + '</div>' : '') +
     '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(i.loc) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · 🔒' : '') + '</div></div>' +
     (acts ? '<div class="vacts">' + acts + '</div>' : '') + '</div>';
 }
@@ -407,6 +428,7 @@ function render(){
   chips($('vWhere'), [['all', 'Everywhere', state.items.length], ['vault', 'Vault', n('vault')]].concat(state.chars.map(c => [c.id, c.name, n(c.id)])).concat([['pm', 'Postmaster', n('pm')]]), fWhere, 'data-w', 'vaultWhere', v => { fWhere = v; invPick = ''; });
   const inWhere = state.items.filter(i => fWhere === 'all' || i.where === fWhere);
   chips($('vKind'), [['all', 'All', inWhere.length]].concat(KINDS.map(([k, l]) => [k, l, inWhere.filter(i => i.kind === k).length]).filter(x => x[2] || x[0] === fKind)), fKind, 'data-k', 'vaultKind', v => fKind = v);
+  renderWf();
   const list = sorted(filtered()), page = list.slice(0, shown);
   $('vCount').textContent = 'Showing ' + page.length + ' of ' + list.length;
   if (!list.length){ $('vList').innerHTML = '<div class="vempty">Nothing matches. Try fewer words, or set Where and What back to All.</div>'; $('vMoreWrap').classList.add('hidden'); return; }

@@ -364,7 +364,7 @@
   const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
   function pmRender(){
     const pmLbl = it => { const L = it.id !== '0' && typeof savedLabel === 'function' ? savedLabel(it.id) : null;
-      return L ? '<span class="vlabel ' + L.cls + '" title="' + esc(L.label) + '">' + esc(L.tag) + '</span>' + (L.short ? '<span class="mgshort">' + esc(L.short + ' · ' + modeDecide(L.split).text) + '</span>' : '') : ''; };
+      return L ? '<span class="vlabel ' + L.cls + '" title="' + esc(L.label + (L.low ? ' (low confidence)' : '') + (L.prot ? ', protected' : '')) + '">' + esc(L.tag) + '</span>' + (L.low ? '<span class="vlabel low" title="Low confidence: not safe to act on alone">?</span>' : '') + (L.short ? '<span class="mgshort">' + esc(L.short + ' · ' + modeDecide(L.split).text) + '</span>' : '') : ''; };
     const list = $('pmList');
     if (!pm){ list.innerHTML = '<div class="sev info">Sign in and load the page to read your postmaster.</div>'; return; }
     list.innerHTML = pm.chars.map(c => {
@@ -603,6 +603,7 @@
     const swap = (r, o) => esc(x.id + '|' + r.ix + '|' + o.h + '|' + x.hash);
     return '<div class="rp" data-rollbox="' + esc(x.id) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
       moveBar(x.id) +
+      (window.WeaponView && window.WeaponEval && WeaponEval.saved(x.id) ? WeaponView.summaryHtml(WeaponView.fromSaved(x.id)) : '') +
       (x.split && (x.split.pve || x.split.pvp) && typeof modeGraph === 'function' ? modeGraph(x.split) : typeof savedSplit === 'function' && savedSplit(x.id) ? modeGraph(savedSplit(x.id)) : '') +
       (x.stats.length ? '<div class="rp-stats">' + x.stats.map(s => '<div class="rp-stat"><span>' + esc(s.n) + '</span>' + (NOBAR.has(s.h) || s.v > 100 ? '<i class="nobar"></i>' : '<i><em style="width:' + Math.max(0, Math.min(100, s.v)) + '%"></em></i>') + '<b>' + s.v + '</b></div>').join('') + '</div>' : '') +
       frame.map(r => '<div class="rp-frame" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>').join('') +

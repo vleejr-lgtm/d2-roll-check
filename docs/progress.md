@@ -176,6 +176,37 @@ Design and rules: `docs/weapon-evaluation.md`. Fixture tests only; no live sessi
 - Synthetic copies (no real inventory); no live authenticated session was run, so loadout reading is tested on fixture profiles only
 - Every other surface (Vault, Characters, Postmaster, popovers, Lookup, DIM) showing the unified badge and filters: 02C
 
+## Task 02C: unified badges, search, filters and public lookup (same branch, PR #54) — checkpoint
+Design and behavior: `docs/weapon-labels-filters.md`. Fixture tests only; no live session.
+
+### Root causes (from the code, matching the owner's reports)
+- Vault "trash" found about 105 weapons without Trash badges: the Vault search matched the PvE / PvP split text (rating.js per mode calls "Trash in both", "Keep for PvE"), not the verdict, and Vault rows showed no verdict badge at all
+- Two meanings of Trash and Keep: per mode calls Keep / Maybe / Trash next to the weapon verdict, plus "Weak in both modes. Safe to dismantle."
+- Grades from another scorer: PvE / PvP bars used the v2 split score, the verdict the unified evaluation
+- Verdict chips hard coded on My Weapons only; every page had its own search words; DIM suggested junk for any unprotected Trash (low confidence included); the duplicate chip used one overall rank
+- Truncated names: the card header gave the long verdict badge priority over the name and type
+
+### Done
+- [x] `weaponview.js` (`view-1.0.0`): one record, one search (aliases, compound terms, Trash = Dismantle, cleanup separate), one filter set (verdict, rarity, lock, inventory flags, activity, recommendation, type, element, tier, location, character; OR inside, AND across), facet counts over the whole scope, active filter pills and Clear filters, filters kept for the session
+- [x] My Weapons: shared filter bar and search, badge row on every card (grades, Selected / Select perks, low confidence, protected, loadout, cleanup or manual review, your call), readable names, duplicate chip by role, PvE / PvP bars on the unified score (cards and live detail), Your call control
+- [x] Vault: verdict badge row on every weapon row, the shared filter bar and search (Trash count over all weapons, not the first 200), names wrap instead of being cut
+- [x] Characters: tiles, item card and search from the same record; Postmaster panel and Activity stream through `savedLabel`; roll popup starts with the shared summary
+- [x] Detail view (`whyHtml`): your call, low confidence warning (Trash: not enough to dismantle on), saved loadout status line; public preview shows Theoretical rolls only
+- [x] rating.js per mode words Strong / Fair / Weak; "safe to dismantle" removed
+- [x] DIM: Keep tag, junk only for cleanup candidates, trash search = cleanup candidates, weaker duplicates by role, notes with the same words
+- [x] Public Lookup filters: rarity, slot, adept, activity (data the page has); element, ammo, source, craftable shown disabled and labelled not available; filters work without typing
+- [x] Home counts include Keep and Review
+- [x] Tests: `tests/view_tests.js` (41) via `tests/e2e_view.py`, `tests/e2e_parity.py` (cross-page parity, 450 weapon Vault, Lookup boundaries, screenshots); `tests/e2e_eval.py` updated for the new bar
+
+- Results (local, Windows): 58 page tests pass, node suites tower 86, engine 42, intel 37, eval 100, view 41, worker 12. Screenshots (fixtures): `docs/screenshots/02c/` (My Weapons, Vault desktop and mobile, Lookup, detail)
+
+### Limitations
+- Element comes from the instance (component 300) on My Weapons and is saved for other pages; Lookup can't filter by element, ammo, source or craftable (not in the lite manifest the page keeps)
+- No dungeon profile exists in the curated data: the Dungeons chip is disabled and labelled
+- Vendors, Xûr and Tower keep their own purchase / pick words: their stock is not an owned copy
+- The parity test's fixture weapon has no slot bucket, so the Characters tile check reads the page's labeler directly
+- Fixture data only; no live authenticated session was run
+
 ## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
 Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.
 

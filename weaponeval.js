@@ -153,7 +153,7 @@
     const p = prefs(), id = item.id || '';
     return [VERSION, WEIGHTS_VERSION, STATS_VERSION, RE().VERSION, RE().MECH_VERSION, RE().RULES_VERSION, dataSig(ctx.wl), (ctx.profiles || []).join('+'),
       id || 'h' + item.hash, item.hash, setSig(item.have), setSig(item.sel), item.stats ? JSON.stringify(item.stats) : '-',
-      [item.locked, item.equipped, item.crafted, item.adept, item.mine, item.copies, item.tags, item.tier, item.gearTier, item.loadout].join('|'),
+      [item.locked, item.equipped, item.crafted, item.adept, item.mine, item.copies, item.tags, item.tier, item.gearTier, item.loadout, item.element, item.enh].join('|'),
       id ? [p.fav[id] ? 1 : 0, p.protect[id] ? 1 : 0, p.override[id] || ''].join('') : '', (p.activities || []).join('+'), ctx.fresh || '',
       ctx.pool ? Object.keys(ctx.pool).sort().map(k => k + ':' + setSig(ctx.pool[k])).join(';') : 'nopool'].join('~');
   }
@@ -180,6 +180,7 @@
       v: VERSION, engine: r.engine, mech: r.mech, rules: r.rules, weights: WEIGHTS_VERSION, stats: STATS_VERSION,
       sandbox: (E.intel() || {}).version || '', data: { lists: (ctx.wl && ctx.wl.sources) || [], fresh: ctx.fresh || '', at: ctx.freshAt || 0 },
       id, hash: item.hash, name: item.name || '', type: wtype, borrowed: r.borrowed || '',
+      element: item.element || '', enhanced: !!item.enh, crafted: !!item.crafted, adept: !!item.adept, copies: item.copies || 1,
       exotic: item.tier === 6, verdict: 'notrated', god: null, pve: null, pvp: null, activities: {}, bestFor: '',
       selected: null, achievable: null, theoretical: null, alternatives: [], missing: [], changes: [],
       meta: { aegis: (r.standing || {}).aegis || '', pveCurators: (r.standing || {}).pveCurators || 0, pvpCurators: (r.standing || {}).pvpCurators || 0, itemTier: item.gearTier || 0 },
@@ -385,6 +386,8 @@
     if (item.equipped) add('protected', 'Equipped');
     if (out.personal.fav || (item.tags && /favorite/i.test(item.tags))) add('protected', 'Favorite');
     if (out.personal.protect) add('protected', 'You protected it');
+    // your call (override) of Keep or God protects; the computed verdict stays as it is
+    if (out.personal.override === 'god' || out.personal.override === 'keep') add('protected', 'Your call: ' + VERDICTS[out.personal.override].text);
     if (item.tags && /\bkeep\b/i.test(item.tags)) add('protected', 'Tagged keep');
     if (out.exotic) add('protected', 'Exotic');
     if (item.crafted) add('protected', 'Crafted');
@@ -489,7 +492,10 @@
     if (!r) return null;
     const m = x => x ? [x.score, x.selected, x.conf[0], x.label] : null;
     return { v: r.verdict, g: r.god || '', pe: m(r.pve), pp: m(r.pvp), bf: r.bestFor, c: r.confidence[0], t: r.recType, p: r.protection.status, pw: r.protection.why.slice(0, 4),
-      cl: r.cleanup, lo: r.protection.loadout || '', ch: r.changes.map(c => c.perk), ms: r.missing.slice(0, 3), mt: [r.meta.aegis, r.meta.itemTier], why: (r.reasons[0] || '').slice(0, 140), ev: VERSION, ex: r.exotic ? 1 : 0 };
+      cl: r.cleanup, lo: r.protection.loadout || '', ch: r.changes.map(c => c.perk), ms: r.missing.slice(0, 3), mt: [r.meta.aegis, r.meta.itemTier], why: (r.reasons[0] || '').slice(0, 140), ev: VERSION, ex: r.exotic ? 1 : 0,
+      // for filters and search on other pages
+      ac: Object.entries(r.activities).filter(([, a]) => a.score != null && a.score >= T.keep).map(([k]) => k).concat(r.bestId && r.verdict !== 'notrated' && r.verdict !== 'trash' ? [r.bestId] : []).filter((x, i, a) => a.indexOf(x) === i),
+      gb: r.godBasis || '', adv: r.changesAdvised === false ? 0 : 1, el: r.element || '', en: r.enhanced ? 1 : 0, cr: r.crafted ? 1 : 0, ad: r.adept ? 1 : 0, dc: r.copies || 1, pk: (r.selected && r.selected.traits) || [] };
   }
   let scache = null, scacheAt = 0;
   function saved(id){
@@ -516,7 +522,16 @@
     opts = opts || {}; lab = lab || (k => k);
     const g = m => r[m] ? '<span class="ev-g"><b>' + m.toUpperCase() + '</b> ' + r[m].grade + ' <small>' + r[m].score + (r[m].selected != null && r[m].selected !== r[m].score ? ' (selected ' + r[m].selected + ')' : '') + ' · ' + esc(r[m].label) + '</small></span>' : '<span class="ev-g"><b>' + m.toUpperCase() + '</b> <small>not rated</small></span>';
     const rollLine = (t, x, cls) => x ? '<div class="ev-roll ' + cls + '"><span class="ev-k">' + t + '</span>' + (x.traits || []).map(n => '<span class="pk">' + esc(n) + '</span>').join('') + (x.activity ? ' <small>' + esc(x.activity) + (x.curators ? ' · ' + x.curators + ' curator' + (x.curators === 1 ? '' : 's') : '') + '</small>' : '') + '</div>' : '';
+    // public lookup preview: no owned copy, so no verdict, protection or cleanup; only what the weapon can roll
+    if (opts.owned === false){
+      let t = '<div class="ev-why ev-theory"><div class="ev-h"><b>Theoretical rolls</b><span class="ev-sub">not your copy: no verdict, protection or cleanup</span></div>';
+      if (!r.exotic) t += '<div class="ev-grades">' + g('pve') + g('pvp') + '<span class="ev-g"><b>Confidence</b> ' + esc(r.confidence) + '</span><span class="ev-g"><b>Type</b> ' + esc(REC[r.recType] || r.recType) + '</span></div>';
+      t += '<ul class="ev-r">' + (r.why || []).slice(0, 4).map(x => '<li>' + esc(x.t) + '</li>').join('') + '</ul>' + '<div class="ev-rolls">' + rollLine('Best possible', r.theoretical, 'th') + '</div>';
+      return t + '<div class="ev-f"><span><b>Weapon standing</b>: ' + (r.meta.aegis ? 'Aegis ' + esc(r.meta.aegis) + ' · ' : '') + r.meta.pveCurators + ' PvE and ' + r.meta.pvpCurators + ' PvP curators cover it</span><span class="dim-lbl">Evaluation ' + esc(r.v) + ' · ' + esc(r.weights) + ' · engine ' + esc(r.engine) + '</span></div></div>';
+    }
     let h = '<div class="ev-why"><div class="ev-h"><b>Why this roll?</b>' + badge(r.verdict, { mode: r.bestFor && r.verdict !== 'notrated' ? r.bestFor : '' }) + (r.god ? '<span class="ev-sub">' + (r.god === 'selected' ? 'selected now' : 'select the perks below') + '</span>' : '') + protectBadge(r) + '</div>';
+    if (r.personal && r.personal.override) h += '<div class="ev-you">Your call: <b>' + esc((VERDICTS[r.personal.override] || {}).text || r.personal.override) + '</b> <small>shown next to the computed verdict, which is unchanged</small></div>';
+    if (!r.exotic && r.verdict !== 'notrated' && (r.confidence === 'low' || r.confidence === 'none')) h += '<div class="ev-low">Low confidence' + (r.verdict === 'trash' ? ': this Trash verdict is not enough to dismantle on. Check the reasons and protection first.' : ': few curators or missing data behind this verdict.') + '</div>';
     if (!r.exotic) h += '<div class="ev-grades">' + g('pve') + g('pvp') + '<span class="ev-g"><b>Confidence</b> ' + esc(r.confidence) + '</span><span class="ev-g"><b>Type</b> ' + esc(REC[r.recType] || r.recType) + '</span></div>';
     h += '<ul class="ev-r">' + r.reasons.map(x => '<li>' + esc(x) + '</li>').join('') + (r.why || []).slice(0, 3).map(x => '<li>' + esc(x.t) + '</li>').join('') + '</ul>';
     if (r.selected || r.achievable || r.theoretical){
@@ -528,6 +543,7 @@
     }
     const m = r.meta;
     h += '<div class="ev-f"><span><b>Weapon standing</b> (not this roll): ' + (m.aegis ? 'Aegis ' + esc(m.aegis) + ' · ' : '') + m.pveCurators + ' PvE and ' + m.pvpCurators + ' PvP curators cover it' + (m.itemTier ? ' · item Tier ' + m.itemTier : '') + '</span>' +
+      (r.id ? '<span><b>Saved loadouts</b>: ' + ({ yes: 'used in a saved loadout (protected)', no: 'not in any saved loadout', unknown: 'unknown (Bungie did not share loadouts for this read), never treated as safe' })[r.protection.loadout || 'unknown'] + '</span>' : '') +
       (r.protection.why.length ? '<span><b>Protection</b>: ' + esc(r.protection.status === 'protected' ? 'Protected' : 'Flagged') + ' (' + esc(r.protection.why.join(', ')) + ')</span>' : '') +
       (r.cleanupWhy ? '<span><b>Cleanup</b>: ' + esc(r.cleanupWhy) + '</span>' : '') +
       (r.confWhy.length ? '<span><b>Confidence</b>: ' + esc(r.confWhy.join('; ')) + '</span>' : '') +

@@ -1,0 +1,178 @@
+"""Cross-page parity (Task 02C): one copy shows the same verdict, grades, protection and cleanup state on My Weapons,
+the Vault, the Characters page, the roll popup and in the DIM export; the shared filters and search agree; counts cover the
+whole inventory (450 rated weapons); public Weapon Lookup shows no owned verdict and labels filters it cannot offer.
+Fixtures only. Screenshots: parity_*_desktop.png / parity_*_mobile.png."""
+import json, asyncio, subprocess, os
+from playwright.async_api import async_playwright
+OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
+
+H=3001598094
+BAR,MAG,FT,RS,REC,OFA,ARROW2,ALLOY=839105230,2420895100,1354429876,3966416502,11,12,555001,1561002382
+names={BAR:"Arrowhead Brake",MAG:"Appended Mag",FT:"Fourth Time's the Charm",RS:"Rolling Storm",REC:"Reconstruction",OFA:"One for All",ARROW2:"Fluted Barrel",ALLOY:"Alloy Magazine",13:"Tier 5: Handling",14:"Tier 1: Stability",900:"Rapid-Fire Frame",15:"Outlaw",16:"Rampage"}
+types={BAR:"Barrel",ARROW2:"Barrel",MAG:"Magazine",ALLOY:"Magazine",13:"Masterwork",14:"Masterwork",900:"Intrinsic"}
+STAB,HAND,RPM=155624089,943549884,4284893193
+inv={BAR:[(STAB,6)],ARROW2:[(STAB,6),(HAND,16)],MAG:[],ALLOY:[],13:[(HAND,10)],14:[(STAB,2)]}
+lite={str(H):{"displayProperties":{"name":"21% Delirium","icon":"/x.png"},"itemTypeDisplayName":"Machine Gun","itemType":3,"inventory":{"tierType":5}}}
+full={}
+for h,n in names.items():
+  lite[str(h)]={"displayProperties":{"name":n,"icon":"/p.png"},"itemTypeDisplayName":types.get(h,"Trait"),"itemType":19}
+  full[h]={"hash":h,"displayProperties":{"name":n,"icon":"/p.png","description":n+" description."},"itemTypeDisplayName":types.get(h,"Trait"),"investmentStats":[{"statTypeHash":a,"value":b,"isConditionallyActive":False} for a,b in inv.get(h,[])]}
+full[H]={"hash":H,"displayProperties":{"name":"21% Delirium","icon":"/x.png"},"itemTypeDisplayName":"Machine Gun","screenshot":"/shot.jpg",
+ "investmentStats":[{"statTypeHash":STAB,"value":40,"isConditionallyActive":False},{"statTypeHash":HAND,"value":50,"isConditionallyActive":False}],
+ "stats":{"statGroupHash":77,"stats":{str(RPM):{"value":900}}},
+ "sockets":{"socketEntries":[{"singleInitialItemHash":900},{"randomizedPlugSetHash":501},{"randomizedPlugSetHash":502},{"randomizedPlugSetHash":503},{"randomizedPlugSetHash":504},{"singleInitialItemHash":13}],
+  "socketCategories":[{"socketCategoryHash":3956125808,"socketIndexes":[0]},{"socketCategoryHash":4241085061,"socketIndexes":[1,2,3,4]}]}}
+plugsets={501:[BAR,ARROW2],502:[MAG,ALLOY],503:[FT,REC,15],504:[RS,OFA,16]}
+statgroup={"scaledStats":[{"statHash":STAB,"maximumValue":100,"displayInterpolation":[{"value":0,"weight":0},{"value":100,"weight":100}]},
+ {"statHash":HAND,"maximumValue":100,"displayInterpolation":[{"value":0,"weight":0},{"value":100,"weight":100}]},{"statHash":RPM,"maximumValue":1000,"displayAsNumeric":True,"displayInterpolation":[]}]}
+statdefs={STAB:"Stability",HAND:"Handling",RPM:"Rounds Per Minute"}
+wl=open('/home/claude/probe/voltron.txt').read()
+S=lambda hs:{"sockets":[{"plugHash":h,"isVisible":True} for h in hs]}
+items=[{"itemHash":H,"itemInstanceId":"a","state":0},{"itemHash":H,"itemInstanceId":"b","state":1}]
+prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{"c1":{"characterId":"c1","classType":1,"light":550,"dateLastPlayed":"2026-11-25T00:00:00Z"}}},
+ "characterInventories":{"data":{"c1":{"items":[]}}},"characterEquipment":{"data":{"c1":{"items":[]}}},
+ "itemComponents":{"instances":{"data":{"a":{"primaryStat":{"value":550}},"b":{"primaryStat":{"value":550}}}},
+  "sockets":{"data":{"a":S([900,BAR,MAG,FT,RS,13]),"b":S([900,BAR,MAG,REC,OFA,14])}},
+  "reusablePlugs":{"data":{"b":{"plugs":{"3":[{"plugItemHash":REC},{"plugItemHash":FT}],"4":[{"plugItemHash":OFA},{"plugItemHash":RS}]}}}}}}
+prof["characterLoadouts"]={"data":{"c1":{"loadouts":[{"items":[{"itemInstanceId":"b"},{"itemInstanceId":"0"}]}]}}}   # copy b is in a saved loadout
+ok=lambda r:{"ErrorCode":1,"Response":r}
+state={'prof':prof}
+calls=[]
+async def main():
+  async with async_playwright() as p:
+    b=await p.chromium.launch(args=['--disable-web-security']); pg=await b.new_page(viewport={'width':1400,'height':1000}); await pg.add_init_script(OPEN_DRAWERS)
+    async def route(rt):
+      u=rt.request.url; m=rt.request.method
+      if '/Manifest/DestinyInventoryItemDefinition/' in u: body=ok(full[int(u.rstrip('/').split('/')[-1])])
+      elif '/Manifest/DestinyPlugSetDefinition/' in u: body=ok({"reusablePlugItems":[{"plugItemHash":h,"currentlyCanRoll":True} for h in plugsets[int(u.rstrip('/').split('/')[-1])]]})
+      elif '/Manifest/DestinyStatGroupDefinition/' in u: body=ok(statgroup)
+      elif '/Manifest/DestinyStatDefinition/' in u:
+        h=int(u.rstrip('/').split('/')[-1]); body=ok({"displayProperties":{"name":statdefs.get(h,"")}})
+      elif 'Destiny2/Manifest' in u: body=ok({"version":"v3","jsonWorldComponentContentPaths":{"en":{"DestinyInventoryItemLiteDefinition":"/common/lite.json"}}})
+      elif 'lite.json' in u: body=lite
+      elif 'OAuth/Token' in u: calls.append(('token',rt.request.post_data)); body={"access_token":"TOK","expires_in":3600,"membership_id":"99"}
+      elif 'GetMembershipsForCurrentUser' in u: calls.append(('me',rt.request.headers.get('authorization'))); body=ok({"destinyMemberships":[{"membershipType":3,"membershipId":"42"}],"primaryMembershipId":"42"})
+      elif 'SearchDestinyPlayerByBungieName' in u: body=ok([{"membershipType":3,"membershipId":"42","crossSaveOverride":0}])
+      elif '/Manifest/' in u and 'Definition/' in u: body=ok({"itemCount":10,"category":3})
+      elif '/Profile/' in u: body=ok(state['prof'])
+      elif '/Actions/' in u: calls.append((u.split('/Actions/')[1], json.loads(rt.request.post_data))); body=ok(0)
+      elif 'voltron' in u: return await rt.fulfill(body=wl, headers={"access-control-allow-origin":"*"})
+      elif 'raw.githubusercontent' in u: return await rt.fulfill(body="", headers={"access-control-allow-origin":"*"})
+      elif u.endswith(('.png','.jpg')): return await rt.fulfill(body=b'')
+      else: return await rt.continue_()
+      await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
+    await pg.route('**/*', route)
+    errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
+    url='file:///home/claude/godroll-checker/index.html'
+    def check(c, what):
+      print(('ok   ' if c else 'FAIL ') + what)
+      if not c: errs.append(what)
+    LBL = {'god':'God roll','keep':'Keep','close':'Close roll','review':'Review','trash':'Trash','notrated':'Not rated'}
+    TAG = {'god':'GOD','keep':'KEEP','close':'CLOSE','review':'REVIEW','trash':'TRASH','notrated':'N/R'}
+    # ---- My Weapons: the authoritative result ----
+    await pg.goto(url)
+    await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3}))")
+    await pg.goto(url + '#weapons'); await pg.reload(); await pg.wait_for_selector('.card', timeout=60000); await pg.wait_for_timeout(400)
+    saved = await pg.evaluate("(()=>{const v=JSON.parse(localStorage.getItem('verdicts:weapons')).m; return {a: v.a[5], b: v.b[5]}})()")
+    for k in ('a', 'b'):
+      card = (await pg.inner_text('.card[data-open="%s"]' % k)).lower()
+      check(LBL[saved[k]['v']].lower() in card, 'My Weapons card %s shows %s' % (k, LBL[saved[k]['v']]))
+      check('pve ' in card and 'pvp ' in card, 'My Weapons card %s shows PvE and PvP grades' % k)
+    check('protected' in (await pg.inner_text('.card[data-open="b"]')).lower(), 'locked copy b shows PROTECTED on its card')
+    va = saved['a']['v']
+    n_chip = await pg.evaluate("v => +(document.querySelector('#wfBar [data-wf=\"verdict:' + v + '\"] b') || {}).textContent", va)
+    await pg.fill('#filterText', LBL[va].lower()); await pg.wait_for_timeout(250)
+    n_search = await pg.locator('.card').count()
+    expect = sum(1 for k in ('a', 'b') if saved[k]['v'] == va)
+    check(n_chip == n_search == expect, 'verdict chip count = search result = saved verdicts (%s, %s, %s)' % (n_chip, n_search, expect))
+    await pg.fill('#filterText', ''); await pg.wait_for_timeout(250)
+    await pg.evaluate("document.querySelector('#wfBar details').open = true"); await pg.wait_for_timeout(100)
+    await pg.click('#wfBar [data-wf="lock:locked"]'); await pg.wait_for_timeout(250)
+    check([await c.get_attribute('data-open') for c in await pg.query_selector_all('.card')] == ['b'], 'Locked filter shows only the locked copy')
+    check(await pg.locator('#wfBar .wf-active').count() == 1, 'active filters are listed with a Clear filters button')
+    await pg.click('#wfBar [data-wfclear]'); await pg.wait_for_timeout(250)
+    check(await pg.locator('.card').count() == 2, 'Clear filters shows every copy again')
+    await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200); await pg.screenshot(path='/home/claude/tests/parity_weapons_desktop.png')
+    await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
+    check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'My Weapons on mobile: no page side scroll')
+    await pg.screenshot(path='/home/claude/tests/parity_weapons_mobile.png'); await pg.set_viewport_size({'width': 1400, 'height': 1000})
+    # DIM export agrees with the screen; a protected copy is never suggested as junk
+    await pg.evaluate("document.querySelectorAll('details.drawer').forEach(d => d.open = true); document.getElementById('dimbar').classList.remove('hidden')")
+    async with pg.expect_download() as dl: await pg.evaluate("document.getElementById('btnCsv').click()")
+    csv = open(await (await dl.value).path(), encoding='utf-8').read()
+    print('CSV', csv[:500].replace('\r\n', ' || '))
+    rows = {l.split(',')[0].strip('"'): l for l in csv.splitlines()[1:]}
+    for k in ('a', 'b'):
+      if k in rows: check(LBL[saved[k]['v']] in rows[k], 'DIM CSV note for %s carries the same verdict (%s)' % (k, LBL[saved[k]['v']]))
+    check(not ('b' in rows and '"junk"' in rows['b']), 'the protected copy is never tagged junk')
+    # ---- Vault: same copies, same words ----
+    await pg.goto('file:///home/claude/godroll-checker/vault.html'); await pg.wait_for_selector('.vit[data-roll="a"]', timeout=30000); await pg.wait_for_timeout(300)
+    for k in ('a', 'b'):
+      row = (await pg.inner_text('.vit[data-roll="%s"]' % k)).lower()
+      check(LBL[saved[k]['v']].lower() in row, 'Vault row %s shows the verdict badge (%s)' % (k, LBL[saved[k]['v']]))
+    await pg.hover('.vit[data-roll="a"] .vname'); await pg.wait_for_timeout(1000)
+    pop = (await pg.inner_text('#rollPop')).lower() if await pg.is_visible('#rollPop') else ''
+    check(LBL[va].lower() in pop, 'roll popup shows the same verdict')
+    await pg.mouse.move(5, 5)
+    # ---- Characters: the same tag on tiles ----
+    await pg.goto('file:///home/claude/godroll-checker/character.html'); await pg.wait_for_timeout(2500)
+    # (the fixture weapon has no slot bucket, so it is not drawn in a weapon row: ask the page's own labeler)
+    tags = await pg.evaluate("['a','b'].map(id => { const f = findAny(id); const i = f ? Object.assign({}, f.i, { defB: 1498876634 }) : { id, b: 1498876634 }; const v = verdictOf(i); return v ? v.tag : ''; })")
+    exp = [TAG[saved[k]['v']] for k in ('a', 'b')]
+    check(sorted(tags) == sorted(exp), 'Characters tiles carry the same verdict tags %s %s' % (tags, exp))
+    # ---- large inventory: 450 rated weapons on the Vault, counts over everything ----
+    items = []; m = {}; inst = {}
+    V6 = ['god', 'keep', 'close', 'review', 'trash', 'notrated']
+    for n in range(450):
+      iid = 'Z%d' % n; v = V6[n % 6]
+      items.append({"itemHash": H, "itemInstanceId": iid, "state": 1 if n % 4 == 0 else 0, "bucketHash": 138197802}); inst[iid] = {"primaryStat": {"value": 550}, "gearTier": 1 + n % 5}
+      m[iid] = [('unrated' if v == 'notrated' else v), '', '', 0, None, {"v": v, "g": "", "pe": [30 if v == 'trash' else 80, 30, 'h', 'PvE'], "pp": None, "bf": "PvE", "c": "h" if n % 2 else "l", "t": "community",
+        "p": "none", "pw": [], "cl": ("candidate" if (n // 6) % 2 else "review") if v == 'trash' else "no", "lo": "no", "ch": [], "ms": [], "mt": ["", 1 + n % 5], "why": "", "ev": "eval-1.0.0", "ac": [], "el": "solar", "dc": 1}]
+    state['prof'] = {"profileInventory": {"data": {"items": items}}, "characters": prof["characters"], "characterInventories": {"data": {"c1": {"items": []}}}, "characterEquipment": {"data": {"c1": {"items": []}}}, "itemComponents": {"instances": {"data": inst}}}
+    await pg.evaluate("v => localStorage.setItem('verdicts:weapons', JSON.stringify({at: Date.now(), m: v}))", m)
+    await pg.goto('file:///home/claude/godroll-checker/vault.html'); await pg.wait_for_selector('.vit', timeout=30000); await pg.wait_for_timeout(400)
+    exp_trash = sum(1 for n in range(450) if V6[n % 6] == 'trash')
+    n_trash = await pg.evaluate("+document.querySelector('#vWf [data-wf=\"verdict:trash\"] b').textContent")
+    check(n_trash == exp_trash, 'Vault Trash chip counts all %d Trash weapons of 450 (not the first 200 shown): %s' % (exp_trash, n_trash))
+    await pg.fill('#vSearch', 'trash'); await pg.wait_for_timeout(500)
+    cnt = await pg.inner_text('#vCount')
+    check(('of %d' % exp_trash) in cnt and await pg.locator('.vit').count() == exp_trash, 'search "trash" lists the same %d (%s)' % (exp_trash, cnt))
+    missing = await pg.eval_on_selector_all('.vit', "e => e.filter(x => !/trash/i.test(x.textContent)).map(x => x.textContent.slice(0, 120))")
+    print('MISSING', missing[:3]); missing = len(missing)
+    check(missing == 0, 'every Trash result shows its Trash badge on the row')
+    exp_clean = sum(1 for n in range(450) if V6[n % 6] == 'trash' and (n // 6) % 2)
+    await pg.fill('#vSearch', 'cleanup'); await pg.wait_for_timeout(500)
+    check(exp_clean > 0 and await pg.locator('.vit').count() == exp_clean, 'cleanup candidates are their own subset of Trash (%d of %d)' % (exp_clean, exp_trash))
+    await pg.fill('#vSearch', 'trash t5'); await pg.wait_for_timeout(500); n1 = await pg.locator('.vit').count()
+    await pg.fill('#vSearch', ''); await pg.wait_for_timeout(300)
+    await pg.click('#vWf [data-wf="verdict:trash"]'); await pg.wait_for_timeout(200)
+    await pg.evaluate("document.querySelector('#vWf details').open = true"); await pg.wait_for_timeout(100)
+    await pg.select_option('#vWf [data-wfs="tier"]', 'Tier 5'); await pg.wait_for_timeout(500); n2 = await pg.locator('.vit').count()
+    check(n1 == n2 and n1 > 0, '"trash t5" equals Trash + Tier 5 filters (%d, %d)' % (n1, n2))
+    await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200); await pg.screenshot(path='/home/claude/tests/parity_vault_desktop.png')
+    await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
+    check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'Vault on mobile: no page side scroll')
+    await pg.screenshot(path='/home/claude/tests/parity_vault_mobile.png'); await pg.set_viewport_size({'width': 1400, 'height': 1000})
+    await pg.click('#vWf [data-wfclear]')
+    # ---- public Weapon Lookup: no owned verdict, filters it cannot offer are labelled ----
+    ctx2 = await b.new_context(); p2 = await ctx2.new_page(); await p2.route('**/*', route)
+    await p2.goto(url); await p2.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k')")
+    await p2.goto(url + '#lookup'); await p2.reload(); await p2.wait_for_timeout(3000)
+    off = await p2.eval_on_selector_all('#lkFilters .chip.off', 'e => e.map(x => x.innerText)')
+    check(all(any(w in o for o in off) for w in ['Element', 'Ammo', 'Source', 'Craftable']), 'Lookup: element, ammo, source and craftable labelled not available %s' % off)
+    await p2.click('#lkFilters [data-lkf="rar:5"]'); await p2.wait_for_timeout(800)
+    res = await p2.eval_on_selector_all('#lookupResults .lookup-item', 'e => e.length')
+    check(res >= 1, 'Lookup: Legendary filter lists weapons without typing (%d)' % res)
+    await p2.click('#lkFilters [data-lkf="rar:6"]'); await p2.click('#lkFilters [data-lkf="rar:5"]'); await p2.wait_for_timeout(600)
+    check(await p2.eval_on_selector_all('#lookupResults .lookup-item', 'e => e.length') == 0, 'Lookup: Exotic only hides the legendary fixture weapon')
+    await p2.click('#lkFilters [data-lkf="rar:6"]'); await p2.click('#lkFilters [data-lkf="rar:5"]'); await p2.wait_for_timeout(600)
+    res = await p2.eval_on_selector_all('#lookupResults .lookup-item', 'e => e.length')
+    if res:
+      await p2.click('#lookupResults .lookup-item'); await p2.wait_for_selector('.ev-why', timeout=20000)
+      th = await p2.inner_text('.ev-why')
+      check('Theoretical rolls' in th and 'PROTECTED' not in th and 'Cleanup' not in th, 'Lookup preview: theoretical rolls, no owned verdict, protection or cleanup')
+      check(await p2.locator('#dApply, #dLock, #dPull, [data-evpref]').count() == 0, 'Lookup preview: no inventory actions and no personal controls')
+      await p2.screenshot(path='/home/claude/tests/parity_lookup_desktop.png')
+    await ctx2.close()
+    print('errors', errs); await b.close()
+asyncio.run(main())

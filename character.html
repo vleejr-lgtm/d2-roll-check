@@ -161,6 +161,7 @@
 <script src="rating.js?v=__BUILD__"></script>
 <script src="rollengine.js?v=__BUILD__"></script>
 <script src="weaponeval.js?v=__BUILD__"></script>
+<script src="weaponview.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -417,6 +418,11 @@ function verdictMaps(){
 function verdictOf(i){
   if (!i || !i.id) return null;
   const b = i.defB || i.b, M = verdictMaps();
+  if (WEAP_B.has(b) && M.w && M.w.m[i.id] && M.w.m[i.id][5] && window.WeaponView){
+    const rec = WeaponView.fromSaved(i.id, { locked: !!i.locked, equipped: !!i.equipped, name: i.name, type: i.type, rar: i.rar, tier: i.gearTier || 0 }), t = WeaponView.tag(rec);
+    if (t) return { tag: t.tag, cls: t.cls, label: t.label, rec, low: t.low,
+      why: (rec.why || '') + (rec.prot === 'protected' ? ' Protected: ' + rec.pw.join(', ') + '.' : '') + (t.low ? ' Low confidence: check before acting.' : '') + (rec.cl === 'candidate' ? ' Cleanup candidate (manual review).' : '') };
+  }
   if (WEAP_B.has(b) && M.w && M.w.m[i.id]){
     const [v, why, dup, old] = M.w.m[i.id];
     const oldNote = old ? ' Old weapon (no tier): a new Tier 5 copy rolls better.' : '';
@@ -604,7 +610,7 @@ function renderAll(){
   if (allShow !== 'all' && !state.full.some(c => c.id === allShow)) allShow = 'all';
   const chars = allShow === 'all' ? state.full : state.full.filter(c => c.id === allShow), cols = 'repeat(' + chars.length + ', 232px) minmax(300px, 1fr)', minW = chars.length * 248 + 300;
   const gb = GEAR_B(), vShown = state.vault.filter(i => gb.has(i.defB)).length;
-  let h = '<div class="dtools"><input type="search" id="dSearch" placeholder="Search: trash, god, old, t5, keep for pvp, pve a…" autocomplete="off" value="' + esc(state.dq || '') + '">' +
+  let h = '<div class="dtools"><input type="search" id="dSearch" placeholder="Search: trash t5, god roll pvp, keep, review, locked, solar…" autocomplete="off" value="' + esc(state.dq || '') + '">' +
     '<div class="cmode dshow"><button data-show="all"' + (allShow === 'all' ? ' class="on"' : '') + '>All characters</button>' +
       state.full.map((c, n) => '<button data-show="' + esc(c.id) + '"' + (allShow === c.id ? ' class="on"' : '') + ' title="' + (n === 0 ? 'Last played' : '') + '">' + esc(c.name) + (n === 0 ? ' (active)' : '') + ' + vault</button>').join('') + '</div>' +
     '<span class="dim-lbl">Drag an item onto a character, the vault, or an equipped slot. Click for rolls and actions.</span></div>' + staleLine() + acctInvHtml(chars) + labelsBar(allShow === 'all' ? barChar() : chars[0]) +
@@ -640,6 +646,9 @@ function applySearch(){
   $('cView').querySelectorAll('[data-item]').forEach(t => {
     if (!w.length){ t.classList.remove('dimmed'); return; }
     const f = findAny(t.dataset.item); if (!f) return;
+    // weapons with a unified result: the shared search (same words and results as My Weapons and the Vault)
+    const vv = window.WeaponView && WEAP_B.has(f.i.defB || f.i.b) ? verdictOf(f.i) : null;
+    if (vv && vv.rec){ t.classList.toggle('dimmed', !WeaponView.passes(Object.assign({}, vv.rec, { kw: (f.i.locked ? 'locked' : '') }), {}, w.join(' '))); return; }
     const sp = typeof savedSplit === 'function' && f.i.id ? savedSplit(f.i.id) : null;
     const v = verdictOf(f.i), hay = (f.i.name + ' ' + f.i.type + ' ' + (RAR[f.i.rar] || '') + (f.i.gearTier ? ' t' + f.i.gearTier : '') + (v ? ' ' + v.tag + ' ' + v.label : '') + (f.i.locked ? ' locked' : '') +
       (sp ? ' ' + modeShort(sp) + ' ' + modeDecide(sp).text : '')).toLowerCase();
@@ -741,7 +750,7 @@ function closePop(){ $('cPop').classList.add('hidden'); $('cPop').innerHTML = ''
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
 document.addEventListener('click', e => { if (!$('cPop').classList.contains('hidden') && !$('cPop').contains(e.target) && !e.target.closest('[data-item],[data-fill],[data-pm]')) closePop(); });
 const RAR = { 6: 'Exotic', 5: 'Legendary', 4: 'Rare', 3: 'Uncommon', 2: 'Common' };
-function verdLine(i){ const v = ls.get('charLabels') === '0' ? null : verdictOf(i); return v ? '<div class="cverd"><span class="vb ' + v.cls + '">' + esc(v.label) + '</span>' + esc(v.why || '') + '</div>' : ''; }
+function verdLine(i){ const v = ls.get('charLabels') === '0' ? null : verdictOf(i); if (v && v.rec && window.WeaponView) return '<div class="cverd">' + WeaponView.summaryHtml(v.rec) + '</div>'; return v ? '<div class="cverd"><span class="vb ' + v.cls + '">' + esc(v.label) + '</span>' + esc(v.why || '') + '</div>' : ''; }
 function openItem(key, anchor, c){
   const i = c.items.find(x => (x.id || ('h' + x.hash)) === key); if (!i) return;
   const others = state.full.filter(x => x.id !== c.id);
