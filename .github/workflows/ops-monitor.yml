@@ -59,8 +59,8 @@ jobs:
       actions: read
       issues: read
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
       - name: Read the published data and the last operations state
@@ -69,7 +69,7 @@ jobs:
           mkdir -p intel-data ops-data
           if git ls-remote --exit-code --heads origin intel-data >/dev/null 2>&1; then git fetch -q --depth 1 origin intel-data && git archive FETCH_HEAD intel | tar -x -C intel-data; fi
           if git ls-remote --exit-code --heads origin ops-data >/dev/null 2>&1; then git fetch -q --depth 1 origin ops-data && git archive FETCH_HEAD ops | tar -x -C ops-data; fi
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Live site script smoke check (read only, Bungie mocked)
@@ -103,9 +103,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       DRY: 'false'
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
 
@@ -141,7 +141,7 @@ jobs:
             git fetch -q --depth 1 origin ops-data && git archive FETCH_HEAD ops | tar -x -C ops-data
           else echo "No ops-data branch yet: this run creates it."; fi
 
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: steps.mode.outputs.mode != 'health' && steps.mode.outputs.mode != 'report'
         with:
           python-version: '3.12'
