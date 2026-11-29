@@ -40,6 +40,18 @@ Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Opera
 - Home: featured activities and vendor rewards beyond the Tower summary need Today / Vendors data saved the same way (`towerSummary` pattern).
 - Operations Dashboard in Settings → Administration: PR 4.
 
+## Task 01: Tower map accuracy and animated glows (`fix/tower-map-accuracy`, from main e0f00cf)
+PR #51 and #52 merged; #52 deployed. Deployed assets verified equal to the repo, so caching was not the cause.
+- [x] Root cause of the static ring: unclosed `:root{` in tower.html's style nested every rule, so `@keyframes` were dropped. Block closed; every page rule has an explicit `:root ` prefix (same specificity against theme.css). Computed style diff, 9 states, every element and property: 0 changes
+- [x] Director style glow: halo breathe + short rays + ripple, 2.2 s, opacity/transform only, steady icon; amber = softer app note, no rays; neutral, away, unknown, stale static
+- [x] Glow animation setting (Auto / On / Off, `towerMotion`), reduced motion note; refresh no longer paused by an open panel
+- [x] Xûr moved to the Bazaar (`zone`, exact spot pending calibration); map zones and the Courtyard landing zone marker; residual half ring removed from the map image; duplicate pins folded
+- [x] Rank at cap noted in diagnostics; calibration rows carry the map spot provenance
+- [x] Tests: tower_tests.js 82 checks (new section 13), new e2e_tower_motion.py, e2e_tower.py and e2e_tower_states.py still pass. Fixture data only
+- [ ] Owner: same character, same moment, calibrate in game; Move pins for Xûr, Ada-1, Ikora, Hawthorne, Amanda; send the mismatch report
+- [ ] Not verified live: no authorized test session was run by Claude
+- Latent, not fixed here: character.html, shaders.html and vault.html also open `:root{` without closing it (no keyframes there today)
+
 ## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
 Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.
 
