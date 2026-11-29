@@ -409,6 +409,8 @@
     if (niche.length && out.verdict !== 'god' && out.verdict !== 'keep') add('flagged', 'Strong for ' + niche.map(a => a.label).join(', '));
     if (out.alternatives.length >= 1) add('flagged', 'Has ' + (out.alternatives.length + 1) + ' viable selectable rolls');
     if (!out.exotic && (out.confidence === 'none' || out.confidence === 'low')) add('flagged', 'Not enough research');
+    // a perk or frame on this weapon changed in game and waits for a person: never a cleanup candidate until then
+    if (r && r.maintReview && !out.exotic) add('flagged', 'Sandbox change waiting for review');
     // cleanup candidate: stronger than Trash, and never automatic
     if (out.verdict === 'trash'){
       const strong = out.confidence === 'high' && ['pve', 'pvp'].filter(m => out[m]).every(m => out[m].curators >= T.cleanupCurators) && !acts.some(a => a.score >= T.altViable);

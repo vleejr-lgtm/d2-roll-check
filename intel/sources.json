@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "Source registry for the roll intelligence sync (tools/intel/sync.js). Add a source here: no engine change needed. Runtime state (last sync, versions, health) is kept in the intel-data branch, not here. Fields: category, authorization (authorized | permission-required | not-required), modes and activities per source; a permission-required source is never synced even if enabled.",
+  "about": "Source registry for the roll intelligence sync (tools/intel/sync.js). Add a source here: no engine change needed. Runtime state (last sync, versions, health) is kept in the intel-data branch, not here. Fields: category, authorization (authorized | permission-required | not-required), modes and activities per source; a permission-required source is never synced even if enabled. required: true = never paused by the self-healing (sync.js pauseOrRestore).",
   "sources": [
     {
       "id": "voltron",
@@ -9,6 +9,7 @@
       "type": "dim-wishlist",
       "curator": "Many named curators (read from each pick's notes and section titles)",
       "appList": "Community",
+      "required": true,
       "mode": "",
       "enabled": true,
       "trust": 1,

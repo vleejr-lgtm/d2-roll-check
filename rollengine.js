@@ -400,6 +400,8 @@
       res.provisional = (ctx.pool && provisional(ctx.pool, item.type, null, 3, ctx.label)) || (iw && iw.prov) || null;
     }
     const iw2 = intelFor(item.hash); if (iw2 && iw2.ch) res.changed = iw2.ch;
+    // a Bungie sandbox change that touches this weapon waits for a person (ops: requires administrator review)
+    if (iw2 && iw2.mr) res.maintReview = true;
     const trashHit = prep && prep.trash.find(t => !t.names.length || t.names.every(n => item.have.has(n)));
     // protections: never suggest dismantling these
     if (item.locked) res.protect.push('locked');
