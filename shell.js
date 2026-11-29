@@ -57,7 +57,7 @@
       { k: 'shaders', t: 'Shaders', href: 'shaders.html' + q, page: 'shaders.html' },
       { k: 'ext', t: 'D2ArmorPicker', href: 'https://d2armorpicker.com/', ext: true } ] },
     { g: 'Account & Tools', items: [
-      { k: 'dim', t: 'DIM export', href: 'index.html' + q + '#weapons', page: 'index.html', dim: true },
+      { k: 'dim', t: 'DIM export', href: 'index.html' + q + '#dim', page: 'index.html', hash: '#dim' },
       { k: 'settings', t: 'Settings', href: 'index.html' + q + '#settings', page: 'index.html', hash: '#settings', settings: true },
       { k: 'signin', t: 'Sign in with Bungie', act: 'btnAuth', id: 'snAuth' } ] }
   ];
@@ -68,7 +68,7 @@
     if (it.page !== 'index.html') return true;
     // same rules as index.html route(): no hash = Home, #lookup=<hash> = Weapon Lookup, #open=<id> = My Weapons
     const h = location.hash || '#home';
-    const v = /^#lookup/.test(h) ? '#lookup' : /^#settings/.test(h) ? '#settings' : (h === '#weapons' || h === '#scan' || /^#open=/.test(h)) ? '#weapons' : '#home';
+    const v = /^#lookup/.test(h) ? '#lookup' : /^#settings/.test(h) ? '#settings' : h === '#dim' ? '#dim' : (h === '#weapons' || h === '#scan' || /^#open=/.test(h)) ? '#weapons' : '#home';
     return it.hash === v;
   };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -85,7 +85,7 @@
         const inner = icon(it.k) + '<span class="sn-t">' + esc(it.t) + '</span>' + (it.ext ? icon('ext', 'sn-ext') : '') + (it.k === 'activity' || it.k === 'postmaster' ? '<b class="sn-badge hidden" data-snbadge="' + it.k + '"></b>' : '');
         const attrs = ' class="sn-a" data-snk="' + it.k + '" data-sntip="' + esc(it.t) + '"' + (it.id ? ' id="' + it.id + '"' : '') + (it.auth ? ' data-snauth="1"' : '');
         return it.act ? '<button type="button"' + attrs + ' data-snact="' + it.act + '">' + inner + '</button>'
-          : '<a' + attrs + ' href="' + it.href + '"' + (it.ext ? ' target="_blank" rel="noopener"' : '') + (it.dim ? ' data-sndim="1"' : '') + (it.settings ? ' data-snset="1"' : '') + '>' + inner + '</a>';
+          : '<a' + attrs + ' href="' + it.href + '"' + (it.ext ? ' target="_blank" rel="noopener"' : '') + (it.settings ? ' data-snset="1"' : '') + '>' + inner + '</a>';
       }).join('') + '</div>').join('') + '</nav>' +
       '<div class="sn-foot"><button type="button" class="sn-a sn-toggle" id="snToggle" data-sntip="Expand sidebar" aria-label="Collapse sidebar" aria-controls="sidenav">' + icon('collapse') + '<span class="sn-t">Collapse</span></button></div>';
     document.body.insertBefore(aside, document.body.firstChild);
@@ -173,8 +173,6 @@
     aside.addEventListener('click', e => {
       const el = e.target.closest('.sn-a'); if (!el || el.id === 'snToggle') return;
       if (el.dataset.snact){ const b = document.getElementById(el.dataset.snact); if (b) b.click(); if (mobile()) openDrawer(false); return; }
-      if (el.dataset.sndim && file() === 'index.html'){ e.preventDefault(); location.hash = '#weapons'; openDim(true); }
-      else if (el.dataset.sndim){ try { sessionStorage.setItem('snOpen', 'dim'); } catch {} }
       if (mobile()) openDrawer(false);
     });
     // keyboard: Esc closes drawer and menu; arrow keys move through the sidebar
@@ -197,18 +195,8 @@
     ['btnAuth', 'authStatus', 'btnPM', 'streamCount'].forEach(id => { const el = document.getElementById(id); if (el) mo.observe(el, { attributes: true, childList: true, characterData: true, subtree: true }); });
     mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     const hdr = document.querySelector('body > header'); if (hdr) mo.observe(hdr, { childList: true });
-    if (file() === 'index.html'){ let f = null; try { f = sessionStorage.getItem('snOpen'); sessionStorage.removeItem('snOpen'); } catch {} if (f === 'dim') openDim(false); }
   }
-  // DIM export lives in a drawer on the Weapons page that shows after a scan: open it once it's there
-  function openDim(now){
-    let n = 0;
-    const tryOpen = () => {
-      const bar = document.getElementById('dimbar'), d = bar && bar.querySelector('details.drawer');
-      if (d && !bar.classList.contains('hidden')){ d.open = true; bar.scrollIntoView({ behavior: now ? 'smooth' : 'auto', block: 'start' }); return; }
-      if (++n < 240) setTimeout(tryOpen, 500);
-    };
-    tryOpen();
-  }
+
 
   // loading flag for skeletons: pages set state.scanning while they read from Bungie
   setInterval(() => { const s = window.state; root.classList.toggle('is-loading', !!(s && s.scanning)); }, 300);

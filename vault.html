@@ -5,81 +5,84 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>D2 Roll Check · Vault</title>
 <style>
-  :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5;
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  body:not(.authed) .needauth{display:none!important}
-  .hidden{display:none!important}
-  .modal{position:fixed;inset:0;background:rgba(5,7,10,.78);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
-  .authbanner{display:flex;gap:14px;align-items:center;justify-content:center;background:#3a2a10;border-bottom:1px solid #6b4d16;color:#f0d08a;padding:9px 16px;font-size:13.5px}
-  .authbanner.soon{background:#1f2a36;border-color:#2b4f6b;color:#9fc6ef}
-  .stream{position:fixed;top:0;right:0;bottom:0;width:390px;max-width:100%;background:#12161c;border-left:1px solid var(--line);z-index:48;display:flex;flex-direction:column;box-shadow:-10px 0 30px #0009}
-  .stream-head{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
-  #streamList{overflow:auto;flex:1;padding:8px 10px 20px}
-  .sev{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px;background:var(--panel)}
-  .sev.info{color:var(--dim)} .sev.gone{color:#c9d1db}
-  .sev.drop{display:flex;gap:10px} .sev.drop img{width:44px;height:44px;border-radius:4px;flex:none;background:#000}
-  .sev.unseen{border-color:#2fd3c8}
-  .sb-body{flex:1;min-width:0} .sb-top{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
-  .sw{float:right;color:var(--dim);font-size:11px;margin-left:8px}
-  .sloc{margin-top:3px;color:#c9d1db} .sloc.pm{color:#ffd27a;font-weight:600}
-  .sbtn{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
-  .sbtn button,.sbtn a{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;text-decoration:none}
-  .sbtn button:hover,.sbtn a:hover{color:var(--text)}
-  .sb{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 6px;border-radius:3px;white-space:nowrap;background:#3a4656;color:#fff}
-  .sb-god{background:#e8b84a;color:#1a1300} .sb-close{background:#4aa3e8;color:#041320} .sb-trash{background:#d9534f}
-  .sb-exotic{background:#ceae33;color:#1a1300} .sb-keep{background:#3fb37f;color:#04140b} .sb-legacy{background:#c98a2e;color:#1a1000} .sb-review{background:#4aa3e8;color:#041320}
-  .scount{background:#2fd3c8;color:#04201e;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
-  .eqbadge.pm{color:#9fe7ff;background:#10303a;border-color:#2b5f6b}
-  body.streampinned{padding-right:390px}
-  body.streampinned .stream{box-shadow:none}
-  body.streampinned .bulkbar{left:calc((100% - 390px) / 2)}
-  body.streampinned .toast{left:calc((100% - 390px) / 2)}
-  body.streampinned .modal{right:390px}
-  #streamPin.on{color:#2fd3c8;border-color:#2fd3c8}
-  header{flex-wrap:wrap;row-gap:8px} header h1,header .tab,header button,header select,header #authStatus{white-space:nowrap}
-  .toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);background:var(--keep);color:#03140c;padding:8px 16px;border-radius:6px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:70}
-  .toast.show{opacity:1}
-  .sitefoot{max-width:1500px;margin:30px auto 0;padding:16px 22px 160px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px;line-height:1.7}
-  .sitefoot a{color:#9fc6ef} .sitefoot code{color:var(--text)}
-  #charSel{padding:6px 8px;font-size:13px}
-  .sb-new{background:#2fd3c8;color:#04201e}
-  .sb-new{background:#2fd3c8;color:#04201e}
-  .sb-new{background:#2fd3c8;color:#04201e}
+  :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5; }
+  /* Every page rule below is prefixed with :root on purpose: theme.css loads after this style and uses the same
+     class names, so these rules need one extra pseudo class of specificity to keep winning (they always had it:
+     the :root rule here used to be left open, which nested everything in it). Keep the prefix on new rules. */
+  :root *{box-sizing:border-box}
+  :root body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  :root body:not(.authed) .needauth{display:none!important}
+  :root .hidden{display:none!important}
+  :root .modal{position:fixed;inset:0;background:rgba(5,7,10,.78);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
+  :root .authbanner{display:flex;gap:14px;align-items:center;justify-content:center;background:#3a2a10;border-bottom:1px solid #6b4d16;color:#f0d08a;padding:9px 16px;font-size:13.5px}
+  :root .authbanner.soon{background:#1f2a36;border-color:#2b4f6b;color:#9fc6ef}
+  :root .stream{position:fixed;top:0;right:0;bottom:0;width:390px;max-width:100%;background:#12161c;border-left:1px solid var(--line);z-index:48;display:flex;flex-direction:column;box-shadow:-10px 0 30px #0009}
+  :root .stream-head{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+  :root #streamList{overflow:auto;flex:1;padding:8px 10px 20px}
+  :root .sev{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px;background:var(--panel)}
+  :root .sev.info{color:var(--dim)} :root .sev.gone{color:#c9d1db}
+  :root .sev.drop{display:flex;gap:10px} :root .sev.drop img{width:44px;height:44px;border-radius:4px;flex:none;background:#000}
+  :root .sev.unseen{border-color:#2fd3c8}
+  :root .sb-body{flex:1;min-width:0} :root .sb-top{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+  :root .sw{float:right;color:var(--dim);font-size:11px;margin-left:8px}
+  :root .sloc{margin-top:3px;color:#c9d1db} :root .sloc.pm{color:#ffd27a;font-weight:600}
+  :root .sbtn{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+  :root .sbtn button, :root .sbtn a{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;text-decoration:none}
+  :root .sbtn button:hover, :root .sbtn a:hover{color:var(--text)}
+  :root .sb{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 6px;border-radius:3px;white-space:nowrap;background:#3a4656;color:#fff}
+  :root .sb-god{background:#e8b84a;color:#1a1300} :root .sb-close{background:#4aa3e8;color:#041320} :root .sb-trash{background:#d9534f}
+  :root .sb-exotic{background:#ceae33;color:#1a1300} :root .sb-keep{background:#3fb37f;color:#04140b} :root .sb-legacy{background:#c98a2e;color:#1a1000} :root .sb-review{background:#4aa3e8;color:#041320}
+  :root .scount{background:#2fd3c8;color:#04201e;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
+  :root .eqbadge.pm{color:#9fe7ff;background:#10303a;border-color:#2b5f6b}
+  :root body.streampinned{padding-right:390px}
+  :root body.streampinned .stream{box-shadow:none}
+  :root body.streampinned .bulkbar{left:calc((100% - 390px) / 2)}
+  :root body.streampinned .toast{left:calc((100% - 390px) / 2)}
+  :root body.streampinned .modal{right:390px}
+  :root #streamPin.on{color:#2fd3c8;border-color:#2fd3c8}
+  :root header{flex-wrap:wrap;row-gap:8px} :root header h1, :root header .tab, :root header button, :root header select, :root header #authStatus{white-space:nowrap}
+  :root .toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);background:var(--keep);color:#03140c;padding:8px 16px;border-radius:6px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:70}
+  :root .toast.show{opacity:1}
+  :root .sitefoot{max-width:1500px;margin:30px auto 0;padding:16px 22px 160px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px;line-height:1.7}
+  :root .sitefoot a{color:#9fc6ef} :root .sitefoot code{color:var(--text)}
+  :root #charSel{padding:6px 8px;font-size:13px}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
 
   /* ---- vault page ---- */
-  .vspace{display:flex; flex-wrap:wrap; gap:14px 28px; align-items:center; padding:14px 16px; margin-bottom:14px}
-  .vmoney{display:flex; flex-wrap:wrap; gap:8px 20px}
-  .vcur{display:inline-flex; align-items:center; gap:6px; font-size:13px} .vcur img{width:20px; height:20px} .vcur b{font-variant-numeric:tabular-nums}
-  .vcaps{display:flex; flex-wrap:wrap; gap:14px; margin-left:auto}
-  .vcap{min-width:150px} .vcap-top{display:flex; justify-content:space-between; gap:10px; font-size:12px; color:var(--dim)} .vcap-top b{color:var(--text); font-variant-numeric:tabular-nums}
-  .vbar{height:6px; border-radius:3px; background:rgba(255,255,255,.07); overflow:hidden; margin:5px 0 3px} .vbar i{display:block; height:100%; background:#3FB37F}
-  .vcap.warn .vbar i{background:#E2B74B} .vcap.full .vbar i{background:#E5534B} .vcap.full .vfree{color:#FFB4B0; font-weight:700} .vcap.warn .vfree{color:#E2B74B}
-  .vfree{font-size:11.5px; color:var(--dim)}
-  .vsum{display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px} .vsum .hstat{flex:1; min-width:150px}
-  .vtools{display:flex; flex-direction:column; gap:10px; padding:14px 16px}
-  .vrow{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
-  .vrow #vSearch{flex:1; min-width:240px}
-  .vrow .flbl{width:auto; min-width:64px}
-  .vcount{margin-left:auto}
-  .vgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px; margin-top:14px}
-  .vit{display:flex; gap:10px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm); padding:8px 10px; content-visibility:auto; contain-intrinsic-size:66px; min-width:0}
-  .vit:hover{border-color:var(--line2)} .vit[data-roll]{cursor:pointer}
-  .vit.r6{border-left:3px solid var(--exotic)} .vit.r5{border-left:3px solid #8a5cf6} .vit.r4{border-left:3px solid #4aa3e8}
-  .vit img{width:46px; height:46px; border-radius:4px; flex:none; background:#0A0C0F}
-  .vbody{flex:1; min-width:0}
-  .vname{font-weight:650; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-  .vmeta{font-size:11.5px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-  .vloc{font-size:11.5px; color:#9fe7ff} .vloc.pm{color:#ffd27a}
-  .vqty{font-weight:700; font-size:12px; color:var(--text)}
-  .vacts{display:flex; gap:4px; flex:none}
-  .vacts button{font-size:11.5px; padding:3px 8px}
-  .vacts button.on{color:var(--accent); border-color:rgba(226,183,75,.5)}
-  .vmore{display:flex; justify-content:center; margin:18px 0}
-  .vempty{padding:40px 20px; text-align:center; color:var(--dim)}
-  .vgroup{margin:18px 0 0} .vgroup h3{font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:0 0 8px}
-  .shsignin{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:12px 16px; border:1px solid rgba(226,183,75,.3); background:var(--accent-soft); border-radius:var(--radius-sm); margin-bottom:14px; font-size:13px}
-  .shsignin b{color:var(--accent)}
+  :root .vspace{display:flex; flex-wrap:wrap; gap:14px 28px; align-items:center; padding:14px 16px; margin-bottom:14px}
+  :root .vmoney{display:flex; flex-wrap:wrap; gap:8px 20px}
+  :root .vcur{display:inline-flex; align-items:center; gap:6px; font-size:13px} :root .vcur img{width:20px; height:20px} :root .vcur b{font-variant-numeric:tabular-nums}
+  :root .vcaps{display:flex; flex-wrap:wrap; gap:14px; margin-left:auto}
+  :root .vcap{min-width:150px} :root .vcap-top{display:flex; justify-content:space-between; gap:10px; font-size:12px; color:var(--dim)} :root .vcap-top b{color:var(--text); font-variant-numeric:tabular-nums}
+  :root .vbar{height:6px; border-radius:3px; background:rgba(255,255,255,.07); overflow:hidden; margin:5px 0 3px} :root .vbar i{display:block; height:100%; background:#3FB37F}
+  :root .vcap.warn .vbar i{background:#E2B74B} :root .vcap.full .vbar i{background:#E5534B} :root .vcap.full .vfree{color:#FFB4B0; font-weight:700} :root .vcap.warn .vfree{color:#E2B74B}
+  :root .vfree{font-size:11.5px; color:var(--dim)}
+  :root .vsum{display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px} :root .vsum .hstat{flex:1; min-width:150px}
+  :root .vtools{display:flex; flex-direction:column; gap:10px; padding:14px 16px}
+  :root .vrow{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+  :root .vrow #vSearch{flex:1; min-width:240px}
+  :root .vrow .flbl{width:auto; min-width:64px}
+  :root .vcount{margin-left:auto}
+  :root .vgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px; margin-top:14px}
+  :root .vit{display:flex; gap:10px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm); padding:8px 10px; content-visibility:auto; contain-intrinsic-size:66px; min-width:0}
+  :root .vit:hover{border-color:var(--line2)} :root .vit[data-roll]{cursor:pointer}
+  :root .vit.r6{border-left:3px solid var(--exotic)} :root .vit.r5{border-left:3px solid #8a5cf6} :root .vit.r4{border-left:3px solid #4aa3e8}
+  :root .vit img{width:46px; height:46px; border-radius:4px; flex:none; background:#0A0C0F}
+  :root .vbody{flex:1; min-width:0}
+  :root .vname{font-weight:650; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  :root .vmeta{font-size:11.5px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  :root .vloc{font-size:11.5px; color:#9fe7ff} :root .vloc.pm{color:#ffd27a}
+  :root .vqty{font-weight:700; font-size:12px; color:var(--text)}
+  :root .vacts{display:flex; gap:4px; flex:none}
+  :root .vacts button{font-size:11.5px; padding:3px 8px}
+  :root .vacts button.on{color:var(--accent); border-color:rgba(226,183,75,.5)}
+  :root .vmore{display:flex; justify-content:center; margin:18px 0}
+  :root .vempty{padding:40px 20px; text-align:center; color:var(--dim)}
+  :root .vgroup{margin:18px 0 0} :root .vgroup h3{font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:0 0 8px}
+  :root .shsignin{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:12px 16px; border:1px solid rgba(226,183,75,.3); background:var(--accent-soft); border-radius:var(--radius-sm); margin-bottom:14px; font-size:13px}
+  :root .shsignin b{color:var(--accent)}
 </style>
 <link rel="stylesheet" href="theme.css?v=__BUILD__">
 <link rel="manifest" href="manifest.webmanifest">
@@ -91,6 +94,8 @@
 <script src="config.js" onerror="this.remove()"></script>
 <script src="rating.js?v=__BUILD__"></script>
 <script src="rollengine.js?v=__BUILD__"></script>
+<script src="weaponeval.js?v=__BUILD__"></script>
+<script src="weaponview.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -131,7 +136,7 @@
   <div id="vSpace"></div>
   <div class="panel vtools" id="vTools">
     <div class="vrow">
-      <input id="vSearch" type="search" placeholder="Search name, type, rarity, tier, class or place: hand cannon, exotic, t5, titan, vault, locked" autocomplete="off">
+      <input id="vSearch" type="search" placeholder="Search: trash t5, god roll pvp, keep hand cannon, exotic, titan, locked" autocomplete="off">
       <select id="vSort" title="Sort">
         <option value="type">Sort: type</option>
         <option value="name">Name A–Z</option>
@@ -143,6 +148,7 @@
     </div>
     <div class="vrow"><span class="flbl">Where</span><div class="chips" id="vWhere"></div></div>
     <div class="vrow"><span class="flbl">What</span><div class="chips" id="vKind"></div><span class="dim-lbl vcount" id="vCount"></span></div>
+    <div id="vWf" class="wfbar" title="Weapon verdict and inventory filters. They show weapons only."></div>
   </div>
   <div id="vList"></div>
   <div class="vmore hidden" id="vMoreWrap"><button class="ghost" id="vMore">Show more</button></div>
@@ -292,6 +298,8 @@ function readItems(p){
 
 $('btnScan').onclick = () => scan({ force: true });
 $('vSigninBtn').onclick = () => $('btnAuth').click();
+// sign out or another account: nothing of the previous account stays on screen (core.js accountReset)
+function clearPersonal(){ state.items = []; state.chars = []; state.space = []; state.vmoney = []; state.vslots = null; state.inv = null; state.lastScan = 0; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
   if (!auth.valid()){ render(); setStatus('Sign in with Bungie (top right) to see your vault and inventory.'); return; }
@@ -300,9 +308,11 @@ async function scan(opts = {}){
   try {
     const defsP = loadDefs(); defsP.catch(() => {});   // manifest check runs alongside the account and profile requests
     const acct = await getAccount();
+    const t = acctTicket();
     if (!opts.silent) setStatus('Reading your vault and characters...');
     const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,103,200,201,204,205,300,304,305,310');
     await defsP;
+    if (!ticketLive(t)) throw staleAccount();   // signed out or another account meanwhile: drop this answer
     const chars = (p.characters && p.characters.data) || {};
     state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
       .map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light, cls: c.classType }));
@@ -316,40 +326,14 @@ async function scan(opts = {}){
     render();
     if (!opts.silent) setStatus(state.items.length + ' items across your vault and ' + state.chars.length + ' characters.');
     else setStatus(prev);
-  } catch (e){ setStatus(e.message, true); }
+  } catch (e){ if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; } setStatus(e.message, true); }
   finally { state.scanning = false; $('btnScan').disabled = false; tickRefresh(); }
 }
 
 /* ===================== vault space and currencies ===================== */
 // Slots used per vault bucket (every stack takes one slot) against the bucket's itemCount from the manifest,
 // plus account currencies (component 103). Bucket sizes come from Bungie, so a capacity change needs no code change.
-const VAULT_LABEL = { 138197802: 'Vault', 1469714392: 'Consumables', 3313201758: 'Modifications' };
-async function readSpace(p){
-  const used = {}, held = {};
-  for (const it of ((p.profileInventory || {}).data || {}).items || []){ used[it.bucketHash] = (used[it.bucketHash] || 0) + 1; (held[it.bucketHash] = held[it.bucketHash] || []).push(it.itemHash); }
-  // Bungie leaves some profile buckets unnamed: name them after what they hold (most common item type) and list the items on hover
-  const nameFromItems = h => { const types = {}; for (const ih of held[h] || []){ const t = ((state.defs || {})[ih] || {}).t; if (t) types[t] = (types[t] || 0) + 1; }
-    const top = Object.entries(types).sort((a, b) => b[1] - a[1])[0]; return top ? top[0] + (Object.keys(types).length > 1 ? ' and more' : '') : ''; };
-  const itemsIn = h => [...new Set((held[h] || []).map(ih => ((state.defs || {})[ih] || {}).n).filter(Boolean))].slice(0, 12).join(', ');
-  const hashes = Object.keys(used).map(Number);
-  let defs = {};
-  try { defs = await entMany('DestinyInventoryBucketDefinition', hashes); } catch {}
-  state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h) }; })
-    .filter(b => b.cap > 1 || VAULT_LABEL[b.h])
-    .sort((a, b) => (a.h === 138197802 ? -1 : b.h === 138197802 ? 1 : b.used - a.used));
-  state.money = (((p.profileCurrencies || {}).data || {}).items || []).map(c => { const d = state.defs[c.itemHash] || {}; return { h: c.itemHash, n: d.n || 'Currency', i: d.i || '', q: c.quantity || 0 }; })
-    .filter(c => c.q > 0);
-}
-function spaceHtml(){
-  const sp = state.space || [], money = state.money || [];
-  if (!sp.length && !money.length) return '';
-  const meter = b => { const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0, free = b.cap ? b.cap - b.used : null;
-    const lvl = pct >= 95 ? 'full' : pct >= 85 ? 'warn' : '';
-    return '<div class="vcap ' + lvl + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots used, ' + free + ' free' : ' slots used') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && free <= 0 ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
-      (b.cap ? '<div class="vbar"><i style="width:' + pct + '%"></i></div><div class="vfree">' + (free > 0 ? free.toLocaleString() + ' free' : 'Full') + '</div>' : '') + '</div>'; };
-  return '<div class="panel vspace">' + (money.length ? '<div class="vmoney">' + money.map(c => '<span class="vcur" title="' + esc(c.n) + '">' + (c.i ? '<img decoding="async" src="' + img(c.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + c.q.toLocaleString() + '</b><span class="dim-lbl">' + esc(c.n) + '</span></span>').join('') + '</div>' : '') +
-    (sp.length ? '<div class="vcaps">' + sp.map(meter).join('') + '</div>' : '') + '</div>';
-}
+/* readSpace / spaceHtml: core.js (shared with the Characters page) */
 
 /* ===================== render ===================== */
 const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
@@ -379,10 +363,27 @@ const PAGE_SIZE = 200;
 $('vSort').value = ['type', 'name', 'power', 'rarity', 'loc'].includes(fSort) ? fSort : 'type';
 // search words all have to match: name, type, location, rarity, class, tier ("t5"), set, "locked", "equipped"
 const hay = i => [(i.kind === 'weapons' && i.id && typeof savedSplit === 'function' && savedSplit(i.id) ? modeShort(savedSplit(i.id)) + ' ' + modeDecide(savedSplit(i.id)).text : ''), i.name, i.type, i.loc, RARITY[i.rar] || '', CLASS[i.cls] || '', i.gearTier ? 't' + i.gearTier + ' tier ' + i.gearTier : '', i.set, i.locked ? 'locked' : '', i.equipped ? 'equipped' : '', i.postmaster ? 'postmaster' : '', (KINDS.find(k => k[0] === i.kind) || [])[1]].join(' ').toLowerCase();
+/* Weapons use the shared record and search (weaponview.js): the same verdict words, filters and results as My Weapons.
+   While a weapon filter or a weapon keyword (trash, god roll, pvp...) is active, only weapons are listed. */
+const vwf = window.WeaponView ? WeaponView.loadState() : {};
+const recOf = i => i.kind === 'weapons' && i.id && window.WeaponView ? (WeaponView.fromSaved(i.id, { hash: i.hash, name: i.name, type: i.type, rar: i.rar, tier: i.gearTier || 0, loc: i.loc,
+  where: i.where === 'pm' || i.postmaster ? 'pm' : i.charId ? 'char' : 'vault', charName: i.charId ? (state.chars.find(c => c.id === i.charId) || {}).name || '' : '', locked: !!i.locked, equipped: !!i.equipped, exotic: i.rar === 6 })) : null;   // built fresh: lock and equip state change with every action
+function scoped(){ return state.items.filter(i => (fWhere === 'all' || i.where === fWhere) && (fKind === 'all' || i.kind === fKind)); }
 function filtered(){
-  const words = fText.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const q = words.join(' '), phrase = /^(keep for|maybe|trash in|pv[ep] [sabcdf]$)/.test(q);
-  return state.items.filter(i => (fWhere === 'all' || i.where === fWhere) && (fKind === 'all' || i.kind === fKind) && (!words.length || (h => phrase ? h.includes(q) : words.every(w => h.includes(w)))(hay(i))));
+  const words = fText.trim().toLowerCase().split(/\s+/).filter(Boolean), q = words.join(' ');
+  const ss = window.WeaponView ? WeaponView.searchState(q) : { st: {}, words };
+  const weaponOnly = Object.keys(ss.st).length > 0 || Object.keys(vwf).length > 0;
+  return scoped().filter(i => { const r = recOf(i);
+    if (r) return WeaponView.passes(r, vwf, q, null, { extraHay: hay(i) });
+    if (weaponOnly) return false;
+    return !words.length || words.every(w => hay(i).includes(w)); });
+}
+function renderWf(){
+  if (!window.WeaponView || !$('vWf')) return;
+  const recs = scoped().map(recOf).filter(Boolean);
+  if (!recs.length){ $('vWf').innerHTML = ''; return; }
+  $('vWf').innerHTML = WeaponView.barHtml(vwf, WeaponView.counts(recs, vwf, fText.trim()), { total: WeaponView.apply(recs, Object.assign({}, vwf, { verdict: undefined }), fText.trim()).length, q: fText.trim(), hide: ['where'], open: $('vWf')._wfOpen });
+  WeaponView.wire($('vWf'), vwf, () => { shown = PAGE_SIZE; render(); }, () => { $('vSearch').value = ''; fText = ''; });
 }
 function sorted(list){
   const name = (a, b) => a.name.localeCompare(b.name);
@@ -406,7 +407,9 @@ function itemHtml(i){
   return '<div class="vit r' + i.rar + '"' + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(i.icon) + '" alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
     '<div class="vbody"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + '</div>' +
     '<div class="vmeta">' + esc([i.type, RARITY[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ')) + '</div>' +
-    (i.kind === 'weapons' && i.id && typeof savedSplit === 'function' && savedSplit(i.id) ? '<div class="mgshort">' + esc(modeShort(savedSplit(i.id)) + ' · ' + modeDecide(savedSplit(i.id)).text) + '</div>' : '') +
+    // the weapon's verdict, grades, protection and cleanup state: visible on the row, not only in the popup
+    (recOf(i) && recOf(i).v ? '<div class="mgshort">' + WeaponView.badges(recOf(i), { small: true }) + '</div>'
+      : i.kind === 'weapons' && i.id && typeof savedSplit === 'function' && savedSplit(i.id) ? '<div class="mgshort">' + esc(modeShort(savedSplit(i.id)) + ' · ' + modeDecide(savedSplit(i.id)).text) + '</div>' : '') +
     '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(i.loc) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · 🔒' : '') + '</div></div>' +
     (acts ? '<div class="vacts">' + acts + '</div>' : '') + '</div>';
 }
@@ -425,6 +428,7 @@ function render(){
   chips($('vWhere'), [['all', 'Everywhere', state.items.length], ['vault', 'Vault', n('vault')]].concat(state.chars.map(c => [c.id, c.name, n(c.id)])).concat([['pm', 'Postmaster', n('pm')]]), fWhere, 'data-w', 'vaultWhere', v => { fWhere = v; invPick = ''; });
   const inWhere = state.items.filter(i => fWhere === 'all' || i.where === fWhere);
   chips($('vKind'), [['all', 'All', inWhere.length]].concat(KINDS.map(([k, l]) => [k, l, inWhere.filter(i => i.kind === k).length]).filter(x => x[2] || x[0] === fKind)), fKind, 'data-k', 'vaultKind', v => fKind = v);
+  renderWf();
   const list = sorted(filtered()), page = list.slice(0, shown);
   $('vCount').textContent = 'Showing ' + page.length + ' of ' + list.length;
   if (!list.length){ $('vList').innerHTML = '<div class="vempty">Nothing matches. Try fewer words, or set Where and What back to All.</div>'; $('vMoreWrap').classList.add('hidden'); return; }
@@ -492,7 +496,7 @@ updateFooter();
 updateAuthUi();
 render();
 if (!ls.get('apiKey')) setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
-else scan();
+else afterLoad(() => scan());
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

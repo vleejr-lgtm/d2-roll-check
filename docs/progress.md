@@ -53,8 +53,193 @@ PR #51 and #52 merged; #52 deployed. Deployed assets verified equal to the repo,
 - [ ] Outstanding live calibration issue: the owner's in-game Director shows Zavala green and Rahool neutral, the site showed the opposite. No API evidence explains it yet (no documented field says a pin glows; Rahool amber comes from the app's own blocked note). Keep open until a same character, same moment calibration report settles it
 - Not fixed here (scope): character.html, shaders.html and vault.html also open `:root{` without closing it (no keyframes there today). Moved to Task 02A as required cleanup
 
-## Task 02A: required application-wide CSS cleanup (do first in 02A, not started)
-- [ ] Close the malformed `:root{` blocks in `character.html`, `shaders.html` and `vault.html` the way tower.html was fixed in #53: close the variables rule, prefix each page rule with `:root ` so it keeps outranking theme.css, then run a computed style diff per page (every element, desktop / mobile / open panels) and expect 0 changes. Today those pages have no `@keyframes`, so nothing is visibly broken, but any animation added there would be silently dropped
+## Task 02A: account resolution (PR 2, branch `feature/roll-intelligence-v2`, from main 94294df) — milestone complete (fixture tested)
+Single PR for Tasks 02A to 02D: draft PR #54 (https://github.com/vleejr-lgtm/d2-roll-check/pull/54), stays draft, no merge or deploy. Task 02B starts only on the owner's next prompt.
+CI (GitHub Actions, Linux): run 46243224385 on 4d31385: page tests 54 passed, 0 failed, no retries. The run for the privacy commit is listed under "Activity stream privacy".
+PR #51, #52, #53 verified in origin/main. Baseline before changes: 52/52 page tests pass (Windows run through a local URL shim).
+
+### Root causes (reproduced with fixtures, not live)
+- Armor Triage editable name field: armor.html was never part of the PR #51 account work. Its `#bungieName` input (prefilled from localStorage `bungieName`) and "Scan my armor" were always shown, signed in or not; only index.html got `renderWeaponsGate` and the chip. Not a stale asset: every page loads `core.js?v=__BUILD__` etc., stamped by pages.yml, and the manifest cache shape is the same on every page.
+- Empty view: armor.html only auto-loads when `auth.valid()` (token valid for 60 s more). With an expired or nearly expired token (renewal skipped by the 3 minute guard, a hidden tab or http) the page drew nothing and said nothing. Scan errors and the ambiguous account picker only showed in the notice stack; info notices fade after 6 s, so a slow first manifest download looked empty too.
+- Silent fallback: with an expired token, Refresh and the 60 s auto-refresh ran the old name lookup with the saved `bungieName`, which could be another player's name.
+- Signed out / switched: no page except My Weapons cleared drawn personal data on sign out; stream.js kept the previous account's rolls and postmaster; no page dropped a profile answer that arrived after a sign out.
+- Which of these caused the owner's live screenshot is not proven: no live session was run.
+
+### Done in checkpoint 1
+- [x] core.js: `myAccount()` shares one lookup while it runs; account tickets (`acctTicket` / `ticketLive` / `staleAccount`) drop late answers; `accountReset()` on sign out, account switch (switchOwner) and sign out or switch in another tab (`storage` on `auth`); pages may provide `clearPersonal(why)`, else items and characters are emptied and `render()` runs; shared `accountChipHtml()`
+- [x] stream.js: drops cached rolls, item characters and postmaster data on `d2rc:account`
+- [x] armor.html: signed in = read only account chip, `#bungieName` hidden, "Rescan armor", loads on entry, refresh, return from the browser cache (`pageshow`); states in `#aGate`: sign in, expired, loading, account selection, sign in rejected, privacy, error with Retry, stale (old results kept, Retry), empty only after a full answer. Signed out = sign in prompt plus a separate read only lookup that runs only from a typed name and a click. Late answers dropped
+- [x] index.html My Weapons: chip from `accountChipHtml`, late answers dropped
+- [x] Tests: 16 affected page tests pass (armor, armor2, armor_sets, auto, banner, character, nav, notes, pm_stream, pm_warn, refresh, stream, tags, tower_states, vault, vault_modes). Fixture probe: cross save, expired, ambiguous (picker), membership error (auth state), saved name ignored when signed in
+
+### Done in checkpoint 2
+- [x] Every personal page drops a profile answer that arrives after a sign out or account switch (ticket checked after the profile read): vault, character, vendors, today, shaders, tower (tower also keeps its own `seq`). Each page clears what it drew on sign out (`clearPersonal`)
+- [x] A token change in another tab counts as an account switch unless both tokens carry the same Bungie id (a renewal)
+- [x] First read starts after the page finished parsing (`afterLoad`, core.js). Found while testing: with warm caches a page's first read could finish before stream.js existed and fail with "trackDrops is not defined" (Vault page, reproduced in e2e_vault_modes)
+- [x] Today: a failed public Milestones read no longer stops your own characters from loading; the last rotations stay and the error is shown
+- [x] CSS cleanup (below)
+- [x] Characters page inventory (below)
+
+### Route audit matrix (fixture tests, not live)
+| Route | Personal data | Name field signed in | Loads on its own | Late answer / sign out | Validation |
+|---|---|---|---|---|---|
+| Home (`index.html`) | cached summaries only, no API calls | none | cache first (PR 1) | sign out clears via `accountReset` | e2e_nav |
+| Today | character activities | none | yes | ticket + `clearPersonal` | e2e_account sweep, e2e_today, e2e_today2 |
+| Activity stream (stream.js) | drops history per owner | none | with each page | hidden signed out and until the owner is confirmed; put away per owner on sign out and switch; nothing recorded from signed-out or stale reads | e2e_stream_privacy, e2e_stream, e2e_pm_stream |
+| My Weapons (`#weapons`) | weapons | hidden, chip shown | yes | ticket, page clears on sign out | e2e_account sweep, e2e_nav |
+| Weapon Lookup (`#lookup`) | none (public) | n/a | public, no sign-in | n/a | e2e_account (signed out), e2e_nav |
+| Armor Triage | armor | **removed from view signed in** (kept in DOM for the separate signed-out lookup), chip shown | **yes (was only with a valid token, silent otherwise)** | ticket + `clearPersonal` | e2e_account |
+| Vault | everything | none | yes | ticket + `clearPersonal` | e2e_account sweep, e2e_vault, e2e_vault_modes |
+| Characters | everything | none | yes | ticket + `clearPersonal` | e2e_account sweep, e2e_char_inv |
+| Postmaster (stream.js panel) | lost items | none | with each page | dropped on reset | e2e_char_inv, e2e_postmaster, e2e_pm_warn |
+| Vendors & Xûr | vendor stock per character | none | yes when signed in | ticket + `clearPersonal` | e2e_account sweep, e2e_vendors |
+| Tower | vendor states | none | yes | ticket + seq + `clearPersonal` | e2e_account sweep, e2e_tower* |
+| Shaders | collection | none | yes | ticket + `clearPersonal` | e2e_account sweep, e2e_shaders |
+| DIM export | weapons page drawer | none | with My Weapons | as My Weapons | e2e_dim |
+| Settings | account row | none | reads `state.me` | Switch account uses `switchOwner` | e2e_nav |
+
+### Tests added
+- `tests/e2e_account.py` (fixtures, 2 Bungie accounts): resolver rules (cross save, primary, only, saved, foreign saved pick, ambiguous, none); Armor signed out (prompt, no requests, lookup only from a typed name); direct navigation with a cold cache, chip with name and platform, no name field, saved name never searched; one account lookup for two callers; reload; Rescan; notes; stale refresh and Retry; another tab signs in as B (A's cards, note and name gone, verdicts B only, A's put away in `acctStash`); B's late answer dropped after switching back to A, A's notes back; sign out during a read; expired sign-in (no read, no name fallback); account lookup error and Retry; rejected sign-in; empty answer; ambiguous memberships picker, remembered pick, cancelled picker; every personal route has no visible name field and reads on its own; Weapon Lookup signed out. Screenshots `acct_armor_desktop/mobile.png`, `acct_weapons_desktop/mobile.png`
+- `tests/e2e_char_inv.py` (below)
+
+### Open items (not done)
+- [ ] Live validation: no authorized live session was run. Fixture results only; the production regression is not confirmed fixed until the deployed site is checked
+- [x] Activity stream privacy (owner decision Nov 29: hide while signed out), see below
+- [ ] The weapons page labeler iframe and Home have no `clearPersonal` of their own (Home reads only caches that `switchOwner` swaps)
+
+### Activity stream privacy (done)
+- Before: signed out, the Activity stream still showed the last account's drops and the unseen count, and `stream`, `known:all`, verdicts and summaries stayed readable in localStorage. A signed-out name lookup (My Weapons) also recorded the looked-up player's items as your drops and postmaster
+- Now (core.js `signOut` / `putAwayAccount` / `historyVisible`, stream.js `mine()`):
+  - Sign out puts the account's saved results (`ACCOUNT_KEYS`: stream history, known items, verdicts, summaries, character picks) into IndexedDB `acctStash:<owner>` and only then removes them and `acctOwner` from localStorage (a failed save removes nothing)
+  - The panel and the unseen count show nothing personal while signed out ("Sign in to see your activity...") and while the token's Bungie id doesn't match the saved owner ("Loading your account..."), at once in this tab and through the `storage` event in other tabs
+  - The history comes back only when `myAccount()` resolves that same owner (`switchOwner` restores its stash); another account gets its own history
+  - `trackDrops` records nothing (drops, dismantles, postmaster) unless the history belongs to the signed-in account, so signed-out lookups and answers that arrive after a sign out are never written
+- Results (local, Windows): 55 page tests pass (54 on the full run, then `e2e_pin.py` updated the same way as `e2e_stream.py` and passing), node suites tower 86, engine 42, intel 37, worker 12. CI for this commit: see PR #54
+- Tests: new `tests/e2e_stream_privacy.py` (18 checks: A's drop shown, owner set, second tab, sign out hides at once with no badge, cross-tab sign out hides history and cards, nothing personal left in localStorage, A's stash holds it, signed-out read records nothing, B never sees A's history, token and owner mismatch hidden until confirmed, A gets its own history back, B's put away, late answer after sign out not drawn, not stashed, not written). `tests/e2e_stream.py` updated: a signed-out name lookup now records nothing and shows the sign-in note; the postmaster drop is found by a second signed-in read
+
+## Characters page inventory (Task 02A addition, owner request Nov 28)
+### Root causes (from the code, matched against the owner's production screenshots)
+- All + vault had no Consumables / Modifications: two separate render paths. One character called `inventoryHtml()`; `renderAll()` only drew the currency and capacity strip and never the inventory grids
+- Vault "1048 items" vs capacity "1,049/1,300": different counting rules. The capacity bar counts slots (every stack in the vault bucket, what Bungie's capacity counts); the tab and column header counted `state.vault`, which is instanced items only, from every profile bucket. One non-instanced stack in the vault (a shader or material stack) explains the off by one
+- The two views could also mix reads: characters were swapped in before the capacity and inventory reads finished, so a mode switch in that window drew new characters with the old capacity
+### Done
+- [x] One shared account inventory block (`acctInvHtml`) in both modes: currencies and capacity once, account wide buckets (consumables, materials, mods) once, character buckets (engrams) only for the characters in view; collapsible (localStorage `charInvOpen`) with an inventory filter. All characters / Warlock + vault / Hunter + vault / Titan + vault keep the account wide part and filter the character part
+- [x] One counting rule (core.js `readSpace` / `spaceHtml` / `vaultSlots`, now shared by Vault and Characters instead of two copies): slots = stacks in a bucket. Vault tab and column say "1,049/1,300 slots"; character columns say "N gear items"; the vault column also says how many gear items it shows
+- [x] One snapshot per read: space, inventory and stat names are read first, then characters, vault, inventory and counts are swapped in together
+- [x] After a move, equip or pull that worked: one silent re-read 2.5 s later (`refreshSoon`), so vault counts, capacity and the other characters match Bungie. Lock does not re-read
+- [x] States: failed refresh keeps the last read with a note and Retry (`.cstale`); a profile without vault or character inventories is labelled partial; sign out clears the page
+- [x] Labels (GOD, TRASH, KEEP...) stay on the same item instance across modes
+- Tests: `tests/e2e_char_inv.py`: each character in One character (class, account inventory once, own engrams, own postmaster count), no request when switching characters, modes or scopes, vault slots equal the capacity bar, currency, inventory filter, labels across modes, All / each character + vault (one block, consumables and mods once, engrams in view only, columns, slots), collapse saved, one re-read after a move, stale and Retry, partial answer, mobile without page side scroll, sign out clears. Screenshots `char_inv_one/all_desktop/mobile.png`, before: `char_inv_before_*.png`
+- Not changed: drag and drop, equip, lock, confirmations, the labels themselves, weapon scoring (02B / 02C)
+
+## Task 02A: required application-wide CSS cleanup (done)
+- [x] `character.html`, `shaders.html`, `vault.html`: the `:root{` variables rule is closed and every page rule carries an explicit `:root ` prefix (same specificity against theme.css as the old nesting gave). Same script as tower.html in #53
+- [x] Computed style diff: during the real page tests, at each screenshot the page's stylesheet was swapped back to the old one in the same DOM and every element's full computed style (plus ::before / ::after and the box) compared, at the test's width, 1920, 1200 and 390 px, with the Activity and Postmaster panels and every drawer open. 66 states, 35,515 element snapshots: **0 differences**. Sensitivity check: the same comparison against "closed without the prefix" finds 3,254 differences on one Characters state
+
+## Task 02B: scoring, mechanics, roll quality and inventory protection (same branch, PR #54) — milestone complete (fixtures and public lists)
+Design and rules: `docs/weapon-evaluation.md`. Fixture tests only; no live session.
+
+### Audit (before changes)
+- Roll engine v2 already had: curator consensus per recommendation, 11 activity profiles, mechanics tags (`mech-2026.11.1`), 5 versioned synergy rules, perk pool validation (detail view), confidence from curators, Review instead of Dismantle on thin data, basic protections. Kept as is; the legacy engine stays the fallback
+- Root causes of inconsistent verdicts on the Weapons page: v2 results were squeezed into the old four keys (v2 "keep" without a god flag became CLOSE, "review" became Unrated, "dismantle" became Trash), and the labels flipped to "Dismantle?" in v2 mode; the legacy score added the Aegis tier (weapon meta) into the roll score; duplicates were grouped by weapon name (reissues mixed) and ranked by one number; weapon stats were never used; protection and verdict were one field
+- Other pages (Vault, Characters, Activity, roll popup) only read `verdicts:weapons`, so they inherit whatever the Weapons page decides: one evaluation saved by instance id is the right place to unify (02C does the page UI)
+
+### Done
+- [x] `weaponeval.js` (`eval-1.0.0`): result schema per instance (definition, instance, selected roll, best selectable roll, best possible roll, alternatives, missing perks, perks to select with socket index and plug hash for PR 3, meta standing, roll quality, PvE and PvP grades, every activity, confidence with reasons, protection, recommendation type, sources, freshness, engine / mechanics / rules / weights / stats / data versions)
+- [x] Six verdicts with written evidence rules (GOD ROLL selected vs achievable, KEEP, CLOSE ROLL, REVIEW, TRASH, NOT RATED); missing data never Trash; PvP value blocks Trash from weak PvE; low confidence goes to Review; one curator is not enough for GOD ROLL
+- [x] Weighted dimensions (`weights-2026.11.1`, the brief's starting targets), documented fallback (left out and reweighted, never invented or penalized, listed, confidence lowered); mechanics alone never better than Review
+- [x] Stat intelligence (`stats-2026.11.1`): priorities per weapon type and mode on the copy's configured stats; no TTK / DPS numbers (no verified formulas)
+- [x] Meta strength apart from roll quality (Aegis never in the score, explained when they differ)
+- [x] Protection apart from the verdict, Cleanup candidate stricter than Trash and always manual
+- [x] Duplicates by exact hash: best copy per activity, valuable alternatives, identical redundant copies, protected copies
+- [x] Personal preferences `rollPrefs` (account key, put away per Destiny account): preferred activities, favorites, protect, overrides stored
+- [x] Cache keyed by instance, perks, selection, stats, protection facts, preferences, pool, versions, data set; bounded
+- [x] Weapons page: verdict from the unified result (keys god, keep, close, review, trash, unrated = Not rated, exotic), chips for all, "Dismantle?" gone, copies counted per hash, duplicate roles on cards, DIM export tags only potentially redundant copies as weaker duplicates, compact result saved for every page, detail view "Why this roll?" summary (grades, rolls, standing, protection, cleanup, confidence, versions) above the curator detail
+- [x] Shared verdict tokens and badge (`--v-*`, `.vbadge`); `savedLabel` and the Characters page map keep / review / Not rated
+- [x] Tests: new `tests/eval_tests.js` (85 checks: schema, god selected / achievable with sockets, keep / close / review / not rated, trash evidence, cleanup and protection, PvP keeps a weak PvE weapon, meta never in the score, stats per type and unavailable, weights, cache invalidation, preferences, duplicates, exotic, compact copy, badge text), new `tests/e2e_eval.py` (node suite plus the Weapons page: saved unified result per copy, page verdict = unified verdict, card badge words, protection saved apart, no "Dismantle?", six chips, other pages read the same label, Why this roll? summary)
+
+- Results (local, Windows): 56 page tests pass, node suites tower 86, engine 42, intel 37, eval 85, worker 12. CI runs on push
+
+### Completed after checkpoint 1
+- [x] Calibrated on the real public lists (`tests/bench/calibrate.js`, `tests/bench/calibration.md`): 828 weapons, 17 types, 3312 synthetic copies. Curated top rolls 98% GOD, one-trait swaps 77% CLOSE / 23% KEEP, owned-not-selected 98% GOD achievable, off-list 64% REVIEW / 36% TRASH, 0% off-list GOD, 0% curated TRASH. Changes: trait-less recommendations count 30%, KEEP needs consensus 0.6, trait based CLOSE against every recommendation, Trash evidence (one strong mode, every rated mode weak, single-curator mode lowers confidence)
+- [x] Two-curator GOD rule checked: 25% of curated rolls rest on one curator, 23% of weapons have one curator in their main mode. The only curator who rated a weapon is now enough for GOD (low confidence, explained); when several rated it and one picks the roll, KEEP
+- [x] Saved loadouts: Weapons page requests component 206, exact instance ids protected; unknown (component missing / private) is flagged and blocks cleanup candidacy
+- [x] Preferences: Protect this copy and Favorite on an owned copy's detail view, Activity to show first in Settings, all per account (`rollPrefs`); verdict and score unchanged; override presentation requirements documented for 02C
+- [x] Trash, protection and cleanup stay three fields (tested); the evaluator sends no request and no item action (static check); the toggles send no Bungie action (page test)
+- [x] CI: `tests.yml` runs `run_all.py`, which runs `e2e_eval.py`, which runs `node tests/eval_tests.js` (same path as the engine suite)
+- Tests: `tests/eval_tests.js` 100 checks, `tests/e2e_eval.py` 22 checks
+- Results (local, Windows): 56 page tests pass, node suites tower 86, engine 42, intel 37, eval 100, worker 12. CI runs on push
+
+### Limitations
+- Bench perk names come from the lists' comments (278 of 565 named, no API key used), so mechanics and stats dimensions are partly unavailable in the calibration; the app names every perk from the manifest
+- No weapon in the current lists has PvP-only coverage: that path is covered by fixtures only
+- Synthetic copies (no real inventory); no live authenticated session was run, so loadout reading is tested on fixture profiles only
+- Every other surface (Vault, Characters, Postmaster, popovers, Lookup, DIM) showing the unified badge and filters: 02C
+
+## Task 02C: unified badges, search, filters and public lookup (same branch, PR #54) — checkpoint
+Design and behavior: `docs/weapon-labels-filters.md`. Fixture tests only; no live session.
+
+### Root causes (from the code, matching the owner's reports)
+- Vault "trash" found about 105 weapons without Trash badges: the Vault search matched the PvE / PvP split text (rating.js per mode calls "Trash in both", "Keep for PvE"), not the verdict, and Vault rows showed no verdict badge at all
+- Two meanings of Trash and Keep: per mode calls Keep / Maybe / Trash next to the weapon verdict, plus "Weak in both modes. Safe to dismantle."
+- Grades from another scorer: PvE / PvP bars used the v2 split score, the verdict the unified evaluation
+- Verdict chips hard coded on My Weapons only; every page had its own search words; DIM suggested junk for any unprotected Trash (low confidence included); the duplicate chip used one overall rank
+- Truncated names: the card header gave the long verdict badge priority over the name and type
+
+### Done
+- [x] `weaponview.js` (`view-1.0.0`): one record, one search (aliases, compound terms, Trash = Dismantle, cleanup separate), one filter set (verdict, rarity, lock, inventory flags, activity, recommendation, type, element, tier, location, character; OR inside, AND across), facet counts over the whole scope, active filter pills and Clear filters, filters kept for the session
+- [x] My Weapons: shared filter bar and search, badge row on every card (grades, Selected / Select perks, low confidence, protected, loadout, cleanup or manual review, your call), readable names, duplicate chip by role, PvE / PvP bars on the unified score (cards and live detail), Your call control
+- [x] Vault: verdict badge row on every weapon row, the shared filter bar and search (Trash count over all weapons, not the first 200), names wrap instead of being cut
+- [x] Characters: tiles, item card and search from the same record; Postmaster panel and Activity stream through `savedLabel`; roll popup starts with the shared summary
+- [x] Detail view (`whyHtml`): your call, low confidence warning (Trash: not enough to dismantle on), saved loadout status line; public preview shows Theoretical rolls only
+- [x] rating.js per mode words Strong / Fair / Weak; "safe to dismantle" removed
+- [x] DIM: Keep tag, junk only for cleanup candidates, trash search = cleanup candidates, weaker duplicates by role, notes with the same words
+- [x] Public Lookup filters: rarity, slot, adept, activity (data the page has); element, ammo, source, craftable shown disabled and labelled not available; filters work without typing
+- [x] Home counts include Keep and Review
+- [x] Tests: `tests/view_tests.js` (41) via `tests/e2e_view.py`, `tests/e2e_parity.py` (cross-page parity, 450 weapon Vault, Lookup boundaries, screenshots); `tests/e2e_eval.py` updated for the new bar
+
+- Results (local, Windows): 58 page tests pass, node suites tower 86, engine 42, intel 37, eval 100, view 41, worker 12. Screenshots (fixtures): `docs/screenshots/02c/` (My Weapons, Vault desktop and mobile, Lookup, detail)
+
+### 02C acceptance additions (owner, Nov 29)
+- [x] DIM Export is its own read only view (`#dim`, sidebar entry) using the shared evaluation; the big panel left My Weapons (IDs kept); compact Export to DIM and Bulk actions beside the filters; every bulk lock asks first
+- [x] No automatic unlocking: a tag (junk included) never unlocks; the tag lock option moved from DIM Export to Bulk actions, is off unless turned on and asks first; bulk unlock asks and skips favorites, equipped, saved loadout and protected copies
+- [x] Tested: CSV export, DIM searches, recommended tags and the DIM Export view call no Bungie inventory endpoint
+- [x] Verdict vs roll score vs grades explained when they differ (`ratingNote`, cards, popup, detail, tooltip; invariant tested)
+- [x] Filter counts follow the scope and combined filters (Vault: Locked + Tier 5 + Trash count = rows shown); More filters stays open while used
+- [x] Mobile: filter rows wrap, notices are a slim bottom bar that hides on the next tap
+- [x] Images: real manifest icons verified on the live public Lookup (24 of 24 loaded); shared placeholder for any failed Bungie image (tested)
+- Results after the additions (local, Windows): 58 page tests pass, node suites tower 86, engine 42, intel 37, eval 102, view 41, worker 12. Screenshots refreshed in `docs/screenshots/02c/` (incl. DIM Export desktop and mobile)
+- CI fixes: the closed Bulk actions menu was still laid out (Chromium keeps closed details content in layout), so its buttons counted as controls near the screen edge in e2e_pin_layout on Linux; a closed menu is now not displayed. e2e_account waited fixed times for cross-tab switches; it now waits for the result, and when headless Chromium on CI does not deliver the storage event between file:// pages it dispatches the same event itself (prints a note; the app's own handler still runs)
+- Tests updated for the moved DIM controls: e2e_dim, e2e_lock, e2e_tags, e2e_detail, e2e_notes, e2e_retry (controls driven directly, bulk lock confirmation accepted)
+
+### Limitations
+- Element comes from the instance (component 300) on My Weapons and is saved for other pages; Lookup can't filter by element, ammo, source or craftable (not in the lite manifest the page keeps)
+- No dungeon profile exists in the curated data: the Dungeons chip is disabled and labelled
+- Vendors, Xûr and Tower keep their own purchase / pick words: their stock is not an owned copy
+- The parity test's fixture weapon has no slot bucket, so the Characters tile check reads the page's labeler directly
+- Fixture data only; no live authenticated session was run
+
+## Task 02D: authorized data, sync, benchmarking and final integration (same branch, PR #54) — milestone complete (fixtures and public data)
+Full report: `docs/release-pr2.md` (summary, root causes, architecture, rules, sources and licensing, Clarity status, sync, benchmark, tests, performance, security, cost, limitations, files, deployment and rollback, acceptance matrix, live validation checklist).
+
+### Audit
+- Sync pipeline already had: 6 h schedule, manual run, concurrency, ETag / If-Modified-Since, checksums, versioned snapshots, history, fingerprint reuse, last good copy per source, rejection of HTML / undersized / shrunken (>40%) / jumped lists, refusal to publish when weapons or picks halve, read-back before the pointer moves, rollback and pin, stale after 72 h, Clarity off by licence (37 tests)
+- Gaps found: no per source error history, no explicit authorization status or category, and the browser replaced its cached wishlists and published data with whatever it downloaded
+
+### Done
+- [x] Registry: `category`, `authorization` (authorized / permission-required), `modes` per source; godroll.tv and light.gg listed as permission required and off; a permission-required source is never downloaded even if enabled; per source error history (last 10)
+- [x] Browser last-known-good: wishlist downloads that are empty, a web page or >40% shorter keep the cached copy; a published snapshot whose weapons or picks halved is not used; the dashboard says so
+- [x] Settings → Roll Intelligence: status word per source (Healthy, Updating, Stale, Failed, Permission required, Disabled) and an overall status
+- [x] Stale verdicts: a perk or mod change in the app marks that copy's saved verdict out of date ("Rescan to update", never a cleanup candidate) until My Weapons rates it again; also when rated by an older evaluator or more than 7 days ago
+- [x] Unknown protection blocks bulk unlocking (loadout use unknown or not rated); Armor Triage reads saved loadouts (component 206) and refuses bulk unlock without them; only your own favorite tag counts (a bug: the suggested tag kept god rolls locked)
+- [x] Legacy settings: a saved `tagLockSync` alone never enables locking on tag Apply (needs the new confirmation, `tagLockSyncOk`)
+- [x] DIM Export read only (tested), CSV cells that look like formulas neutralised
+- [x] Cross-tab tests on a real http origin (`tests/localserver.py`): e2e_account and e2e_stream_privacy use the browser's own storage events; the manual dispatch fallback is gone
+- [x] Benchmark: 73 weapons, 18 types, 292 copies, legacy vs unified (`tests/bench/benchmark.md`); speed for 1500 copies
+- [x] Full diff review: no new action endpoints, no new hosts, escaped external text, obsolete DIM drawer code removed from shell.js
+- Results (local, Windows): 58 page tests pass, node suites tower 86, engine 42, intel 41, eval 102, view 44, worker 12. CI result in the PR
+- Found while testing: an optional list that downloads empty with no earlier copy must count as 0 rolls with a warning, not stop the scan (the fixtures serve empty Aegis / Monument lists)
+- Tests: intel_tests 41 (+4), view_tests 44 (+3), e2e_intel (status words, shrunken snapshot), e2e_parity (unknown loadout unlock, legacy setting, shrunken wishlist, stale verdict)
 
 ## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
 Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.

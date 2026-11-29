@@ -464,7 +464,9 @@
     const ids = Object.keys(PROFILES).filter(id => r.profiles[id]);
     if (r.verdict === 'exotic') return '<div class="why2"><p class="dim-lbl">Exotic: fixed perks, not scored against rolls.</p></div>';
     const vtxt = { keep: 'Keep', review: 'Review', dismantle: 'Dismantle candidate' }[r.verdict] || 'Review';
-    let html = '<div class="why2"><div class="why-h"><b>Why this roll?</b><span class="wv ' + r.verdict + '">' + vtxt + (r.god ? ' · god roll' : '') + '</span></div>' +
+    // opts.detail: shown under the unified summary (weaponeval.js), which owns the verdict; this part is the curator detail
+    let html = opts.detail ? '<div class="why2"><div class="why-h"><b>Curator detail by activity</b></div>'
+      : '<div class="why2"><div class="why-h"><b>Why this roll?</b><span class="wv ' + r.verdict + '">' + vtxt + (r.god ? ' · god roll' : '') + '</span></div>' +
       '<ul class="why-r">' + r.reasons.map(x => '<li>' + h(x) + '</li>').join('') + '</ul>';
     if (ids.length){
       html += '<table class="why-t"><tr><th>Activity</th><th title="Score with the perks this copy can select">Best here</th><th title="Score with the perks selected right now">Selected</th><th>Confidence</th><th>Backed by</th></tr>' +
@@ -504,5 +506,5 @@
   }
 
   window.RollEngine = { VERSION, MECH_VERSION, RULES_VERSION, SOURCES, PROFILES, MECH, RULES, enabled, norm, curatorOf, roleText, colOf, prepare, validate, rate, split, bestRolls, mechScore, whyHtml,
-    setTrust, setIntel, intelFor, provisional, EST_PROFILES, intel: () => INTEL };
+    setTrust, setIntel, intelFor, provisional, EST_PROFILES, intel: () => INTEL, reliability, perkValue };
 })();

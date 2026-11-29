@@ -13,6 +13,8 @@
   /* verdicts and rarity */
   --god:#E2B74B; --exotic:#E2B74B; --keep:#3FB37F; --ok:#3FB37F;
   --close:#5BA8E6; --review:#5BA8E6; --trash:#E5534B; --legacy:#D98A3A; --unrated:#64748B;
+  /* unified weapon verdicts (weaponeval.js VERDICTS): one color per verdict, always with a text label */
+  --v-god:#E2B74B; --v-keep:#3FB37F; --v-close:#5BA8E6; --v-review:#E0A23A; --v-trash:#E5534B; --v-none:#64748B;
   --r-exotic:#CEAE33; --r-legendary:#7A4FD0; --r-rare:#5076A3; --r-common:#366F42;
   /* shape */
   --radius:8px; --radius-sm:6px; --radius-xs:4px;
@@ -611,6 +613,17 @@ button,.chip,a.navbtn,.badge,select{white-space:nowrap}
 .inv-it.r6{border-color:#c9a227} .inv-it.r5{border-color:#7b4fd4} .inv-it.r4{border-color:#4a7fc8} .inv-it.r3{border-color:#3e8a50}
 .inv-it.empty{border:1px dashed rgba(255,255,255,.12); background:transparent}
 .inv-it[data-roll]{cursor:pointer}
+.inv-it.dimmed{opacity:.18}
+/* Characters: account inventory block, the same in One character and All + vault */
+.acctinv{margin:0 0 14px}
+.acctinv > summary.acctinv-h{display:flex; align-items:center; gap:10px; flex-wrap:wrap; cursor:pointer; list-style:none; padding:6px 2px 10px; font-size:var(--fs-sm, 13px)}
+.acctinv > summary.acctinv-h::-webkit-details-marker{display:none}
+.acctinv > summary.acctinv-h::before{content:'›'; color:var(--faint); transition:transform var(--t); display:inline-block}
+.acctinv[open] > summary.acctinv-h::before{transform:rotate(90deg)}
+.inv-title .invq{margin-left:auto; height:28px; min-width:0; width:200px; max-width:50%; font-size:12px; text-transform:none; letter-spacing:0}
+.inv-title:has(.invq){display:flex; align-items:center; gap:10px}
+.cstale{padding:10px 14px; margin:0 0 14px; border-color:rgba(91,168,230,.45); color:var(--dim)}
+.cstale button{margin-left:8px}
 /* tap to move row in the roll popup */
 .rp-move{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 10px}
 .rp-move span{font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin-right:2px}
@@ -928,3 +941,86 @@ button.ghost,a.ghost,a.navbtn{height:32px; padding:0 12px; font-size:13px; borde
 /* Home tiles without data, or with old data: never shown as a plain zero */
 .hstat.pending .v{color:var(--faint); font-size:20px}
 .hstat.stale{border-style:dashed} .hstat.stale .s{color:#ffcf8a}
+
+/* ---------- unified weapon verdict badge (WeaponEval.badge) and Why this roll? summary ---------- */
+.vbadge{display:inline-flex; align-items:center; gap:4px; height:22px; padding:0 8px; border-radius:var(--radius-xs); font-size:var(--fs-xs); font-weight:800; letter-spacing:.04em; white-space:nowrap; border:1px solid transparent}
+.vbadge i{font-style:normal; font-weight:600; opacity:.85; letter-spacing:0}
+.vbadge.sm{height:18px; padding:0 6px; font-size:10px}
+.vbadge.v-god{background:var(--v-god); color:#1a1300} .vbadge.v-keep{background:var(--v-keep); color:#04140b} .vbadge.v-close{background:var(--v-close); color:#041320}
+.vbadge.v-review{background:var(--v-review); color:#1d1200} .vbadge.v-trash{background:var(--v-trash); color:#fff} .vbadge.v-none{background:transparent; color:var(--dim); border-color:var(--line3)}
+.vbadge.v-prot{background:transparent; color:var(--text); border-color:var(--line3)}
+.ev-why{border:1px solid var(--line2); border-radius:var(--radius); background:var(--panel2); padding:12px 14px; display:flex; flex-direction:column; gap:8px; margin-bottom:10px}
+.ev-h{display:flex; align-items:center; gap:8px; flex-wrap:wrap} .ev-h > b{font-size:var(--fs-lg)} .ev-sub{color:var(--dim); font-size:var(--fs-xs)}
+.ev-grades{display:flex; flex-wrap:wrap; gap:6px 14px} .ev-g small{color:var(--dim)}
+.ev-r{margin:0; padding-left:18px; color:var(--dim)} .ev-r li{margin:2px 0}
+.ev-rolls{display:flex; flex-direction:column; gap:4px}
+.ev-roll{display:flex; flex-wrap:wrap; align-items:center; gap:6px} .ev-roll small{color:var(--dim)}
+.ev-k{min-width:130px; color:var(--faint); font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.05em}
+.ev-roll .pk{padding:2px 8px; border-radius:999px; border:1px solid var(--line2); background:var(--panel3); font-size:var(--fs-xs)}
+.ev-roll .pk.own{border-color:rgba(63,179,127,.6)} .ev-roll .pk.miss{border-style:dashed; color:var(--dim)}
+.ev-f{display:flex; flex-direction:column; gap:3px; font-size:var(--fs-xs); color:var(--dim); border-top:1px solid var(--line); padding-top:8px}
+.evprefs{display:flex; flex-wrap:wrap; gap:6px 14px; margin-bottom:6px} .evprefs label{display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
+/* ---------- shared weapon filters, badge row and summary (weaponview.js), the same on every page ---------- */
+.wfbar{margin:8px 0 12px}
+.wf{display:flex; flex-direction:column; gap:6px}
+.wf-row{display:flex; flex-wrap:wrap; align-items:center; gap:6px}
+.wf-lbl{min-width:110px; color:var(--faint); font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.05em}
+.wf-chip{cursor:pointer} .wf-chip.off{opacity:.45; cursor:not-allowed}
+.wf-chip.wv-god.on{border-color:var(--v-god)} .wf-chip.wv-keep.on{border-color:var(--v-keep)} .wf-chip.wv-close.on{border-color:var(--v-close)}
+.wf-chip.wv-review.on{border-color:var(--v-review)} .wf-chip.wv-trash.on{border-color:var(--v-trash)} .wf-chip.wv-notrated.on{border-color:var(--v-none)}
+.wf-more > summary{cursor:pointer; color:var(--dim); font-size:var(--fs-sm, 13px); padding:2px 0} .wf-more[open] > summary{margin-bottom:6px}
+.wf-more .wf-row{margin-bottom:4px} .wf-sel select{height:28px}
+.wf-n{color:var(--accent); font-weight:700}
+.wf-active .wf-pill{border-style:dashed} .wf-clear{height:26px}
+.wv-badges{display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin:4px 0}
+.wv-chip{display:inline-flex; align-items:center; height:18px; padding:0 6px; border-radius:var(--radius-xs); border:1px solid var(--line3); font-size:10px; font-weight:700; color:var(--dim); white-space:nowrap}
+.wv-chip.ok{color:var(--v-keep); border-color:rgba(63,179,127,.55)} .wv-chip.act{color:var(--v-god); border-color:rgba(226,183,75,.6)}
+.wv-chip.gr{color:var(--text)} .wv-chip.warn{color:var(--v-review); border-color:rgba(224,162,58,.6)} .wv-chip.cl{color:var(--v-trash); border-color:rgba(229,83,75,.6)}
+.wv-chip.you{color:var(--text); border-style:dashed}
+.wv-sum{display:flex; flex-direction:column; gap:4px; padding:8px 0; border-bottom:1px solid var(--line); margin-bottom:6px; font-size:var(--fs-xs)}
+.wv-why{color:var(--dim)} .wv-l{display:flex; gap:8px} .wv-l > span{min-width:118px; color:var(--faint)} .wv-l small{color:var(--faint)}
+.vlabel.low{background:transparent; color:var(--v-review); border:1px solid rgba(224,162,58,.6)}
+.vit .vname{white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.25}
+.vit .mgshort .wv-badges{margin:2px 0}
+.evprefs select{height:26px}
+@media (max-width:640px){ .wf-lbl{min-width:0; width:100%} .wv-l{flex-direction:column; gap:0} }
+.ev-low{border:1px solid rgba(224,162,58,.6); background:rgba(224,162,58,.08); color:var(--v-review); border-radius:var(--radius-sm); padding:6px 10px; font-weight:600}
+.ev-you{color:var(--text)} .ev-you small{color:var(--faint)}
+/* readable weapon names (02C): the title keeps at least half the header; score, tier and the verdict badge move to
+   their own line when there is no room, instead of squeezing the name and type */
+.wcard .chead{flex-wrap:wrap}
+.wcard .ctitle{min-width:min(55%, 200px)}
+.wcard .ctitle .meta{white-space:normal}
+.wcard .cstats{flex-wrap:wrap; justify-content:flex-end; margin-left:auto; max-width:100%}
+.wcard .cstats .badge{white-space:nowrap}
+.vtools .chips{flex-wrap:wrap; min-width:0}
+/* My Weapons: compact Export and Bulk actions beside the filters (02C) */
+.wbulk{position:relative; display:inline-block}
+.wbulk > summary{list-style:none; cursor:pointer} .wbulk > summary::-webkit-details-marker{display:none}
+.wbulk > summary::after{content:' ▾'; color:var(--faint)}
+.wbulk-menu{position:absolute; right:0; top:calc(100% + 6px); z-index:30; display:flex; flex-direction:column; gap:6px; padding:10px; min-width:250px;
+  background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.wbulk-menu button{justify-content:flex-start; width:100%}
+/* DIM Export view */
+.dimsum-p{padding:14px 16px; margin-bottom:12px}
+.dimsum-g{display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; margin-bottom:8px}
+.dimsum-g > div{display:flex; flex-direction:column; gap:3px; padding:8px 10px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--panel2)}
+.dimsum-g b{font-size:var(--fs-lg)} .dimsum-g small{color:var(--dim)}
+/* image that failed to load: neutral placeholder (core.js), never a broken image icon */
+img.imgfail{background:var(--panel3); object-fit:contain}
+/* notices never sit on top of inventory controls on small screens: slim, full width, info hides on the next tap */
+@media (max-width:700px){
+  #noticeStack{left:8px; right:8px; bottom:8px; max-width:none; align-items:stretch}
+  #noticeStack #status{padding:8px 30px 8px 12px; font-size:12.5px; max-height:30vh; overflow:auto}
+  #noticeStack .toast{padding:8px 12px; font-size:12.5px}
+  .wf-more > summary .dim-lbl{display:none}
+  .wf-row .chip{font-size:12px}
+  .tb-filter .wbulk-menu{right:auto; left:0}
+}
+.wv-rn{font-size:var(--fs-xs); color:var(--dim); border-left:2px solid var(--line3); padding-left:8px; margin:4px 0}
+.wbulk > summary{display:inline-flex; align-items:center; height:32px; padding:0 12px; border:1px solid var(--line2); border-radius:var(--radius-sm); background:transparent; color:var(--text); font-weight:600; white-space:nowrap}
+.wbulk[open] > summary{border-color:var(--line3); background:var(--panel2)}
+.wbulk-opt{display:flex; align-items:center; gap:6px; padding-top:6px; border-top:1px solid var(--line); white-space:normal}
+.wbulk:not([open]) > .wbulk-menu{display:none}
+.wbulk-menu{max-width:calc(100vw - 32px); box-sizing:border-box}
+.ist.perm{color:var(--v-review); border-color:rgba(224,162,58,.5)}

@@ -72,17 +72,20 @@
   }
 
   const grade = o => o >= 88 ? 'S' : o >= 75 ? 'A' : o >= 60 ? 'B' : o >= 45 ? 'C' : o >= 30 ? 'D' : 'F';
-  const call = s => !s ? ['none', 'No data'] : s[4] ? ['trash', 'Trash list'] : s[0] >= 70 ? ['keep', 'Keep'] : s[0] >= 45 ? ['maybe', 'Maybe'] : ['trash', 'Trash'];
+  // per mode strength words; never the verdict words (God roll, Keep, Close roll, Review, Trash, Not rated), which
+  // belong to the weapon's one verdict (weaponeval.js)
+  const call = s => !s ? ['none', 'No data'] : s[4] ? ['trash', 'Curator trash list'] : s[0] >= 70 ? ['keep', 'Strong'] : s[0] >= 45 ? ['maybe', 'Fair'] : ['trash', 'Weak'];
   function lean(sp){
     const e = sp && sp.pve, v = sp && sp.pvp;
     if (!e && !v) return 'No community rolls for this weapon in either mode.';
-    if (!v) return e[0] >= 70 ? 'Rated for PvE only. Keep it for PvE.' : e[0] >= 45 ? 'Rated for PvE only. Middle of the pack.' : 'Rated for PvE only, and this roll is weak there.';
-    if (!e) return v[0] >= 70 ? 'Rated for PvP only. Keep it for PvP.' : v[0] >= 45 ? 'Rated for PvP only. Middle of the pack.' : 'Rated for PvP only, and this roll is weak there.';
+    if (!v) return e[0] >= 70 ? 'Rated for PvE only. Strong there.' : e[0] >= 45 ? 'Rated for PvE only. Middle of the pack.' : 'Rated for PvE only, and this roll is weak there.';
+    if (!e) return v[0] >= 70 ? 'Rated for PvP only. Strong there.' : v[0] >= 45 ? 'Rated for PvP only. Middle of the pack.' : 'Rated for PvP only, and this roll is weak there.';
     const d = e[0] - v[0];
-    if (e[0] >= 70 && v[0] >= 70) return 'Strong in both. Keep it.';
-    if (e[0] < 45 && v[0] < 45) return 'Weak in both modes. Safe to dismantle.';
-    if (d >= 15) return 'Better for PvE' + (e[0] >= 70 ? '. Keep it for PvE.' : '.');
-    if (d <= -15) return 'Better for PvP' + (v[0] >= 70 ? '. Keep it for PvP.' : '.');
+    if (e[0] >= 70 && v[0] >= 70) return 'Strong in both modes.';
+    // never "safe to dismantle": the verdict, protection and cleanup state decide that, and only you act on it
+    if (e[0] < 45 && v[0] < 45) return 'Weak in both modes. See the verdict and protection before deciding anything.';
+    if (d >= 15) return 'Better for PvE' + (e[0] >= 70 ? '. Strong there.' : '.');
+    if (d <= -15) return 'Better for PvP' + (v[0] >= 70 ? '. Strong there.' : '.');
     return 'About the same in both modes.';
   }
   // overall keep / trash from the better of the two modes
@@ -91,8 +94,8 @@
     const se = e && !e[4] ? e[0] : e ? 0 : -1, sv = v && !v[4] ? v[0] : v ? 0 : -1;
     if (se < 0 && sv < 0) return { cls: 'none', text: 'Not rated', mode: '' };
     const m = se >= sv ? 'PvE' : 'PvP', s = Math.max(se, sv);
-    if (se >= 70 && sv >= 70) return { cls: 'keep', text: 'Keep for both', mode: 'both' };
-    return s >= 70 ? { cls: 'keep', text: 'Keep for ' + m, mode: m } : s >= 45 ? { cls: 'maybe', text: 'Maybe, best in ' + m, mode: m } : { cls: 'trash', text: 'Trash in both', mode: '' };
+    if (se >= 70 && sv >= 70) return { cls: 'keep', text: 'Strong in both', mode: 'both' };
+    return s >= 70 ? { cls: 'keep', text: 'Strong for ' + m, mode: m } : s >= 45 ? { cls: 'maybe', text: 'Fair, best in ' + m, mode: m } : { cls: 'trash', text: 'Weak in both', mode: '' };
   }
 
   const h = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -140,7 +143,9 @@
     const w = cache.m[id];
     if (w){
       const [v, , , old] = w, sp = w[4] || null;
-      const L = { god: ['GOD', 'god', 'God roll'], close: ['CLOSE', 'close', 'Close'], trash: ['TRASH', 'trash', 'Trash'], exotic: ['EXO', 'exo', 'Exotic'] }[v] || (old ? ['OLD', 'old', 'Old gear'] : ['?', 'unr', 'Unrated']);
+      // the unified evaluation (weaponeval.js) when the Weapons page saved one: the same words as the card
+      if (w[5] && window.WeaponView){ const t = WeaponView.tag(WeaponView.fromSaved(id)); if (t) return { tag: t.tag, cls: t.cls, label: t.label, short: modeShort(sp), split: sp, low: t.low, prot: t.prot }; }
+      const L = { god: ['GOD', 'god', 'God roll'], keep: ['KEEP', 'keep', 'Keep'], close: ['CLOSE', 'close', 'Close roll'], review: ['REVIEW', 'review', 'Review'], trash: ['TRASH', 'trash', 'Trash'], exotic: ['EXO', 'exo', 'Exotic'] }[v] || (old ? ['OLD', 'old', 'Old gear'] : ['N/R', 'unr', 'Not rated']);
       return { tag: L[0], cls: L[1], label: L[2], short: modeShort(sp), split: sp };
     }
     if (!acache || Date.now() - acacheAt > 3000){ try { acache = JSON.parse(localStorage.getItem('verdicts:armor') || 'null') || { m: {} }; } catch { acache = { m: {} }; } acacheAt = Date.now(); }

@@ -228,6 +228,8 @@
 <script src="config.js" onerror="this.remove()"></script>
 <script src="rating.js?v=__BUILD__"></script>
 <script src="rollengine.js?v=__BUILD__"></script>
+<script src="weaponeval.js?v=__BUILD__"></script>
+<script src="weaponview.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -582,6 +584,8 @@ $('charSel').onchange = () => ls.set('pullChar2', $('charSel').value);
 
 $('btnScan').onclick = () => scan({ vendors: true });
 $('btnRefresh2').onclick = () => scan({ vendors: true, silent: !!state.acct });
+// sign out or another account: nothing of the previous account stays on screen (core.js accountReset)
+function clearPersonal(){ state.vend = {}; state.items = []; state.chars = []; state.lastScan = 0; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
   if (!auth.valid()){ setStatus('Vendors need you signed in. Click Sign in with Bungie (top right).', true); return; }
@@ -590,9 +594,11 @@ async function scan(opts = {}){
   try {
     const defsP = loadDefs(); defsP.catch(() => {});   // manifest check runs alongside the account and profile requests
     const acct = await getAccount();
+    const t = acctTicket();
     if (!opts.silent) setStatus('Loading characters and inventory...');
     const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,300');
     await defsP;
+    if (!ticketLive(t)) throw staleAccount();
     state.bungieTime = p.responseMintedTimestamp ? new Date(p.responseMintedTimestamp).getTime() : 0;
     const chars = (p.characters && p.characters.data) || {};
     state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
@@ -1090,7 +1096,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (auth.valid()) scan(); else setStatus('Sign in with Bungie (top right) to load vendors. Vendor stock is per character, so Bungie only shares it with you signed in.');
+if (auth.valid()) afterLoad(() => scan()); else setStatus('Sign in with Bungie (top right) to load vendors. Vendor stock is per character, so Bungie only shares it with you signed in.');
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

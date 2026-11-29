@@ -85,7 +85,7 @@ async def main():
     await pg.check('[data-pick="a"]'); await pg.check('[data-pick="b"]')
     await pg.check('#bulkTags .t-keep input'); await pg.click('#bulkTagApply'); await pg.wait_for_timeout(1500)
     print('status:', await pg.inner_text('#status'))
-    async with pg.expect_download() as dl: await pg.click('#btnCsv')
+    async with pg.expect_download() as dl: await pg.evaluate("document.getElementById('btnCsv').click()")
     d=await dl.value; print(open(await d.path()).read())
     await pg.screenshot(path='tags.png')
     for c in calls: print('CALL', c)

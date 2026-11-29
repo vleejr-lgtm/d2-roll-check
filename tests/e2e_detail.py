@@ -55,7 +55,7 @@ async def main():
       else: return await rt.continue_()
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
-    errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.on('dialog', lambda d: asyncio.ensure_future(d.accept())); errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
     url='file:///home/claude/godroll-checker/index.html'
     await pg.goto(url)
     await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false}))")
@@ -86,7 +86,7 @@ async def main():
     await pg.click(f'.perk-o[data-plug="{FT}"]'); await pg.click(f'.perk-o[data-plug="{RS}"]')
     await pg.click('#dApply'); await pg.wait_for_timeout(3000)
     await pg.click('#dLock'); await pg.wait_for_timeout(300); await pg.click('#dClose')
-    await pg.click('#btnLockGod'); await pg.wait_for_timeout(1500)
+    await pg.evaluate("document.getElementById('btnLockGod').click()"); await pg.wait_for_timeout(1500)
     for c in calls: print('CALL', c)
     print('status:', await pg.inner_text('#status'))
     await pg.screenshot(path='cards_auth.png', full_page=True)

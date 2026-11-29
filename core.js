@@ -161,7 +161,7 @@ function chooseAccount(ms){
    from localStorage, then the new owner's saved copies (if any) come back. Nobody sees the previous account's verdicts,
    drops, summaries or character picks, and nothing is thrown away. Tags and notes are keyed by item instance id, so
    another account never owns those items and never sees them; they stay where they are. */
-const ACCOUNT_KEYS = ['verdicts:weapons', 'verdicts:armor', 'weaponSummary', 'armorSummary', 'weaponIndex', 'armorIndex', 'known:all', 'known:miss', 'stream', 'streamSeen',
+const ACCOUNT_KEYS = ['verdicts:weapons', 'verdicts:armor', 'rollPrefs', 'weaponSummary', 'armorSummary', 'weaponIndex', 'armorIndex', 'known:all', 'known:miss', 'stream', 'streamSeen',
   'towerSummary', 'homeChars', 'pullChar2', 'vendChar', 'todayChar', 'towerChar', 'charView', 'charAllShow'];
 function clearAccountData(all){
   for (const k of ACCOUNT_KEYS){ try { localStorage.removeItem(k); } catch {} }
@@ -181,30 +181,119 @@ async function switchOwner(owner){
   ls.set('acctOwner', owner);
   return !!was;
 }
+/* Account generation: goes up on sign out and whenever the signed-in account (or Destiny membership) changes.
+   A page takes a ticket when it starts reading (acctTicket) and checks it before it renders (ticketLive), so an
+   answer that arrives after a sign out or a switch is dropped instead of drawn on the new account's screen. */
+let acctGen = 0;
+const STALE_ACCOUNT = 'The signed-in account changed while loading. Loading the current account...';
+function acctTicket(){ const a = auth.get() || {}; return { gen: acctGen, bnet: a.bnetId || '' }; }
+function ticketLive(t){
+  if (!t || t.gen !== acctGen || !auth.valid()) return false;
+  const b = (auth.get() || {}).bnetId || '';
+  return !(t.bnet && b && t.bnet !== b);
+}
+function staleAccount(){ const e = new Error(STALE_ACCOUNT); e.stale = true; return e; }
+/* Remove everything personal the page has drawn (sign out, or another account signed in). A page can provide
+   clearPersonal(why) for its own data; otherwise its items and characters are emptied and render() runs again.
+   stream.js drops its cached item rolls and postmaster contents on the 'd2rc:account' event. Nothing is deleted
+   from storage here: switchOwner() puts the previous account's saved results away. */
+function accountReset(why){
+  acctGen++; acctFlight = null;
+  if (typeof state === 'object' && state){
+    state.acct = null; state.me = null;
+    if (typeof clearPersonal === 'function'){ try { clearPersonal(why); } catch (e){ console.warn('clearPersonal', e); } }
+    else {
+      if (Array.isArray(state.items)) state.items = [];
+      if (Array.isArray(state.chars)) state.chars = [];
+      state.lastScan = 0;
+      if (typeof render === 'function'){ try { render(); } catch (e){ console.warn('render after account reset', e); } }
+    }
+  }
+  try { window.dispatchEvent(new CustomEvent('d2rc:account', { detail: { why } })); } catch {}
+}
 // sign out: forget the token and everything tied to this sign-in session (cached memberships, the picked account in memory)
 function signOut(){
+  const owner = ls.get('acctOwner') || '';
   auth.set(null); ls.set('authAuto', '');
   try { sessionStorage.removeItem('acctMe'); } catch {}
-  if (typeof state === 'object' && state){ state.acct = null; state.me = null; }
+  accountReset('signout');
+  if (owner) putAwayAccount(owner);
 }
-async function myAccount(){
+/* Signed out, nothing personal stays readable in this browser's localStorage: the account's saved results (Activity
+   stream history, verdicts, summaries, character picks) go to IndexedDB acctStash:<owner>, the same store a switch
+   uses, and come back only when myAccount() resolves that same owner again (switchOwner). The keys are removed only
+   after the copy is saved, so a failed save loses nothing (pages hide the history while signed out either way). */
+async function putAwayAccount(owner){
+  const keep = {}; for (const k of ACCOUNT_KEYS){ const v = ls.get(k); if (v != null) keep[k] = v; }
+  try { await cacheSet('acctStash:' + owner, { at: Date.now(), keep }); if (!(await cacheGet('acctStash:' + owner))) return false; } catch { return false; }
+  if ((auth.get() || {}).token) return false;   // signed in again meanwhile: switchOwner takes it from here
+  clearAccountData(false);
+  try { localStorage.removeItem('acctOwner'); } catch {}
+  return true;
+}
+// Is the saved personal history in localStorage the signed-in account's own? Needs a token, a known owner, and the
+// token's Bungie id (when Bungie sent one) to be that owner's. Until myAccount() has run, the answer is no.
+function historyVisible(){
+  const a = auth.get() || {}, owner = ls.get('acctOwner') || '';
+  if (!a.token || !owner) return false;
+  return !(a.bnetId && owner.split(':')[0] !== String(a.bnetId));
+}
+// another tab signed out or signed in as someone else: do the same here (a renewal of the same account changes nothing)
+window.addEventListener('storage', e => {
+  if (e.key !== 'auth' || typeof auth !== 'object') return;
+  let was = null, now = null; try { was = JSON.parse(e.oldValue || 'null'); } catch {} try { now = JSON.parse(e.newValue || 'null'); } catch {}
+  const wasTok = was && was.token, nowTok = now && now.token;
+  if (wasTok && !nowTok){ accountReset('signout'); if (typeof updateAuthUi === 'function') updateAuthUi(); return; }
+  // a new token is the same account only when both carry the same Bungie id (a renewal); anything else may be someone else
+  if (nowTok && nowTok !== wasTok && !(was && now && was.bnetId && now.bnetId && String(was.bnetId) === String(now.bnetId))){
+    accountReset('switch'); if (typeof updateAuthUi === 'function') updateAuthUi();
+    if (typeof scan === 'function' && auth.valid()) setTimeout(() => scan(), 0);
+  }
+});
+/* Read only identity chip (Bungie name and platform of the signed-in account), the same on every page that shows it. */
+function accountChipHtml(fallbackName){
+  const m = (typeof state === 'object' && state && state.me) || null;
+  const esc2 = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+  return '<span class="dot ok"></span>' + (m && m.name ? esc2(m.name) + (m.platform ? ' <span class="dim-lbl">' + esc2(m.platform) + '</span>' : '') : fallbackName ? esc2(fallbackName) : 'Your signed-in account');
+}
+// one account lookup at a time: pages that ask while one is running share its answer
+let acctFlight = null;
+function myAccount(){
+  if (acctFlight) return acctFlight;
+  const t = acctTicket();
+  const p = acctFlight = resolveAccount(t).finally(() => { if (acctFlight === p) acctFlight = null; });
+  return p;
+}
+async function resolveAccount(t){
   const me = await (window.myMemberships ? myMemberships(bungie) : bungie('/User/GetMembershipsForCurrentUser/'));
+  if (!ticketLive(t)) throw staleAccount();
   const u = me.bungieNetUser || {};
   const a0 = auth.get() || {};
   const p = pickDestinyAccount(me);
   if (p.none) throw new Error('No Destiny account found on your signed-in Bungie account.');
   const m = p.acct || await chooseAccount(p.ask);
+  if (!ticketLive(t)) throw staleAccount();
   const bnet = String(u.membershipId || a0.bnetId || '');
-  if (await switchOwner(bnet + ':' + m.membershipId) && typeof toast === 'function') toast('Different account than last time: its own saved results are loaded, the previous account\'s are put away.');
+  if (await switchOwner(bnet + ':' + m.membershipId)){
+    // a different account than the one this page last showed: nothing drawn for the previous one may stay
+    acctGen++; t.gen = acctGen;
+    if (typeof toast === 'function') toast('Different account than last time: its own saved results are loaded, the previous account\'s are put away.');
+  }
   const name = u.cachedBungieGlobalDisplayName ? u.cachedBungieGlobalDisplayName + (u.cachedBungieGlobalDisplayNameCode != null ? '#' + String(u.cachedBungieGlobalDisplayNameCode).padStart(4, '0') : '') : (u.uniqueName || m.bungieGlobalDisplayName || m.displayName || '');
+  if (!ticketLive(t)) throw staleAccount();
   if (typeof state === 'object' && state) state.me = { name, bnetId: bnet, platform: PLATFORM[m.membershipType] || '', why: p.why || 'chosen', count: (me.destinyMemberships || []).length };
   return { membershipType: m.membershipType, membershipId: String(m.membershipId) };
 }
 async function getAccount(){
   if (state.acct) return state.acct;
+  // myAccount() drops an answer for an account that signed out or changed while it was being looked up;
+  // pages take their own ticket after this returns and check it once the profile arrives
   state.acct = await myAccount();
   return state.acct;
 }
+/* Start a page's first read once the page has finished parsing: stream.js (trackDrops, the Activity stream) loads
+   after each page's own script, and a read answered from warm caches could otherwise finish before it exists. */
+function afterLoad(fn){ if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => fn(), { once: true }); else fn(); }
 /* Optional sign-in worker (worker/token-worker.js). When config.js has tokenProxy, sign-in codes are exchanged
    through it and the page keeps Bungie's refresh token (90 days), so renewal is a quiet background call instead of a
    trip through bungie.net every hour. Without tokenProxy everything works as before. */
@@ -309,6 +398,53 @@ function inventoryHtml(sections, charName, extra){
   }).join('') + '</div></div>';
 }
 
+/* ---- Vault space, currencies and slot counts (Vault and Characters pages) ----
+   One counting rule everywhere: a slot is one stack in a bucket (what Bungie's capacity counts), so the Vault holds
+   "used/cap slots"; items shown in a grid are instanced items, and a stack's quantity is never a slot count.
+   state.space = [{h, name, used, cap, holds}], state.vmoney = currencies above 0, state.vslots = the vault bucket. */
+const VAULT_LABEL = { 138197802: 'Vault', 1469714392: 'Consumables', 3313201758: 'Modifications' };
+async function readSpace(p){
+  const used = {}, held = {};
+  for (const it of ((p.profileInventory || {}).data || {}).items || []){ used[it.bucketHash] = (used[it.bucketHash] || 0) + 1; (held[it.bucketHash] = held[it.bucketHash] || []).push(it.itemHash); }
+  // Bungie leaves some profile buckets unnamed: name them after what they hold (most common item type) and list the items on hover
+  const nameFromItems = h => { const types = {}; for (const ih of held[h] || []){ const t = ((state.defs || {})[ih] || {}).t; if (t) types[t] = (types[t] || 0) + 1; }
+    const top = Object.entries(types).sort((a, b) => b[1] - a[1])[0]; return top ? top[0] + (Object.keys(types).length > 1 ? ' and more' : '') : ''; };
+  const itemsIn = h => [...new Set((held[h] || []).map(ih => ((state.defs || {})[ih] || {}).n).filter(Boolean))].slice(0, 12).join(', ');
+  const hashes = Object.keys(used).map(Number);
+  let defs = {};
+  try { defs = await entMany('DestinyInventoryBucketDefinition', hashes); } catch {}
+  state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h) }; })
+    .filter(b => b.cap > 1 || VAULT_LABEL[b.h])
+    .sort((a, b) => (a.h === 138197802 ? -1 : b.h === 138197802 ? 1 : b.used - a.used));
+  const vb = state.space.find(b => b.h === 138197802);
+  state.vslots = { used: used[138197802] || 0, cap: vb ? vb.cap : 0 };
+  state.vmoney = (((p.profileCurrencies || {}).data || {}).items || []).map(c => { const d = state.defs[c.itemHash] || {}; return { h: c.itemHash, n: d.n || 'Currency', i: d.i || '', q: c.quantity || 0 }; })
+    .filter(c => c.q > 0);
+}
+function spaceHtml(){
+  const sp = state.space || [], money = state.vmoney || [];
+  if (!sp.length && !money.length) return '';
+  const meter = b => { const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0, free = b.cap ? b.cap - b.used : null;
+    const lvl = pct >= 95 ? 'full' : pct >= 85 ? 'warn' : '';
+    return '<div class="vcap ' + lvl + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots used, ' + free + ' free' : ' slots used') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && free <= 0 ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
+      (b.cap ? '<div class="vbar"><i style="width:' + pct + '%"></i></div><div class="vfree">' + (free > 0 ? free.toLocaleString() + ' free' : 'Full') + '</div>' : '') + '</div>'; };
+  return '<div class="panel vspace">' + (money.length ? '<div class="vmoney">' + money.map(c => '<span class="vcur" title="' + esc(c.n) + '">' + (c.i ? '<img decoding="async" src="' + img(c.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + c.q.toLocaleString() + '</b><span class="dim-lbl">' + esc(c.n) + '</span></span>').join('') + '</div>' : '') +
+    (sp.length ? '<div class="vcaps">' + sp.map(meter).join('') + '</div>' : '') + '</div>';
+}
+
+// "1,049/1,300 slots" (or "1,049 slots" before the bucket size is known): the same number as the Vault capacity bar
+function vaultSlots(){ const v = state.vslots; return v ? v.used.toLocaleString() + (v.cap ? '/' + v.cap.toLocaleString() : '') + ' slots' : ''; }
+
+/* Images that fail to load (an icon Bungie moved, offline, a blocked request): one neutral placeholder on every page
+   instead of a broken image icon. Images with their own onerror (pages that hide them on purpose) are left alone. */
+const IMG_FALLBACK = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="6" fill="#1E2228"/><circle cx="24" cy="24" r="11" fill="none" stroke="#687384" stroke-width="2"/><path d="M24 9v8M24 31v8M9 24h8M31 24h8" stroke="#687384" stroke-width="2"/></svg>');
+document.addEventListener('error', e => {
+  const im = e.target;
+  if (!im || im.tagName !== 'IMG' || im.hasAttribute('onerror') || im.classList.contains('imgfail')) return;
+  im.classList.add('imgfail'); im.dataset.failed = im.getAttribute('src') || ''; im.src = IMG_FALLBACK;
+  if (!im.alt) im.alt = 'Image unavailable';
+}, true);
+
 /* Installable app: register the service worker (https only, never inside the hidden labeler frames). */
 if ('serviceWorker' in navigator && location.protocol === 'https:' && window === window.top){
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js?v=__BUILD__').catch(e => console.warn('service worker', e)); });
@@ -335,6 +471,9 @@ async function loadIntel(force){
   if (!good){ if (c) applyIntel(c.doc); return c; }
   const doc = c && c.doc && c.doc.version === latest.version ? c.doc : await intelGet(latest.file, true);
   if (!doc || doc.schema !== 1 || !doc.w || doc.version !== latest.version){ if (c) applyIntel(c.doc); return c; }
+  // a published snapshot whose weapon or pick counts fell by half or more is not used: the last good one stays
+  const pc = c && c.doc && c.doc.counts, nc = doc.counts || {};
+  if (pc && ((pc.weapons > 50 && (nc.weapons || 0) < pc.weapons * 0.5) || (pc.recs > 100 && (nc.recs || 0) < pc.recs * 0.5))){ c.suspicious = 'counts fell from ' + pc.weapons + ' weapons / ' + pc.recs + ' picks to ' + (nc.weapons || 0) + ' / ' + (nc.recs || 0); applyIntel(c.doc); return c; }
   c = { at: Date.now(), latest, doc };
   try { await cacheSet('intel', c); } catch {}
   applyIntel(doc);

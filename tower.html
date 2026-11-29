@@ -240,6 +240,8 @@
 <script src="config.js" onerror="this.remove()"></script>
 <script src="rating.js?v=__BUILD__"></script>
 <script src="rollengine.js?v=__BUILD__"></script>
+<script src="weaponeval.js?v=__BUILD__"></script>
+<script src="weaponview.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 <script src="towerintel.js?v=__BUILD__"></script>
@@ -959,6 +961,8 @@ function unlisted(have, cid){
     defaultPos: r.pos, posAt: r.at, state: 'away', status: 'Bungie isn\'t listing this vendor right now (event, rotating or seasonal vendor)', reasons: [], ignored: [], items: [], missing: [],
     counts: { rewards: 0, claimable: 0, blocked: 0, newStock: 0, exchanges: 0 }, xur: null, conf: 'high', subs: [], glow: false, unlisted: true }, cid));
 }
+// sign out or another account: nothing of the previous account stays on screen (core.js accountReset)
+function clearPersonal(){ state.seq = (state.seq || 0) + 1; state.vend = []; state.tower = null; state.have = {}; state.compare = {}; state.chars = []; state.acct = null; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
   if (opts.silent && state.failCount && Date.now() < state.nextTry) return;   // back off after failures
@@ -968,9 +972,11 @@ async function scan(opts = {}){
     const defsP = loadDefs(); defsP.catch(() => {});
     if (!auth.valid()){ await defsP; state.vend = []; state.tower = null; render(); setStatus('Sign in with Bungie to see the Tower vendors and why they glow.'); return; }
     const acct = await getAccount();
+    const t = acctTicket();
     if (!opts.silent) setStatus('Reading your characters and what you hold...');
     const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,103,200,201,205,300');
     await defsP;
+    if (!ticketLive(t)) return;   // signed out or another account meanwhile: drop this answer
     const chars = (p.characters && p.characters.data) || {};
     state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
       .map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light, cls: c.classType }));
@@ -980,7 +986,7 @@ async function scan(opts = {}){
     if (!opts.silent) setStatus('Reading the Tower vendors for your ' + cname + '...');
     const ids = state.twMode === 'all' ? state.chars.map(c => c.id) : [cid];
     const reads = await Promise.all(ids.map(id => readVendors(acct, id).then(x => [id, x])));
-    if (seq !== state.seq) return;   // a newer read (character switch) started meanwhile: drop this one
+    if (seq !== state.seq || !ticketLive(t)) return;   // a newer read (character switch) or another account meanwhile: drop this one
     const now = Date.now(), towers = {};
     for (const [id, x] of reads){
       const bal = TI.balances(p, x.r, id);
@@ -1057,7 +1063,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 adminView(); render(); requestAnimationFrame(resetView);
-if (ls.get('apiKey')) scan(); else setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
+if (ls.get('apiKey')) afterLoad(() => scan()); else setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

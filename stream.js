@@ -14,7 +14,9 @@
 
   function load(){ try { return JSON.parse(ls.get('stream') || '[]'); } catch { return []; } }
   function save(a){ ls.set('stream', JSON.stringify(a.slice(0, 200))); }
-  function push(evs){ if (!evs.length) return; save(evs.concat(load())); renderStream(); }
+  function push(evs){ if (!evs.length || !mine()) return; save(evs.concat(load())); renderStream(); }
+  // the history in localStorage is personal: shown and added to only for the signed-in account it belongs to (core.js)
+  const mine = () => typeof historyVisible !== 'function' || historyVisible();
   function timeAgo(t){ const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t).toLocaleDateString(); }
 
   // every weapon and armor piece on the account, from the profile any page already loaded
@@ -79,8 +81,11 @@
   }
 
   window.trackDrops = function(p){
-    try { pmCapture(p); } catch (e){ console.warn('postmaster', e); }
+    if (mine()) try { pmCapture(p); } catch (e){ console.warn('postmaster', e); }
     try { if (window.rollCapture) window.rollCapture(p); } catch {}
+    // a signed-out lookup of someone else's name, or an answer for an account that is no longer signed in, is never
+    // recorded as your drops, dismantles or postmaster
+    if (!mine()){ pm = null; try { pmButton(); } catch {} return; }
     if (!p || !p.profileInventory || !p.profileInventory.data) return;   // vault hidden: everything there would look dismantled
     const gear = gearFromProfile(p);
     state.gear = new Map(gear.map(g => [g.id, g]));
@@ -162,6 +167,12 @@
   }
 
   function renderStream(){
+    if (!mine()){
+      $('streamCount').textContent = ''; $('streamCount').classList.add('hidden');
+      if (!$('stream').classList.contains('hidden')) $('streamList').innerHTML = '<div class="dim-lbl" id="streamPrivate" style="padding:14px">' +
+        ((auth.get() || {}).token ? 'Loading your account...' : 'Sign in to see your activity. Your history is kept for your account and comes back when you sign in with it.') + '</div>';
+      return;
+    }
     const ev = load(), seen = +(ls.get('streamSeen') || 0);
     const unseen = ev.filter(e => e.t > seen && e.kind !== 'info').length;
     $('streamCount').textContent = unseen; $('streamCount').classList.toggle('hidden', !unseen);
@@ -218,7 +229,7 @@
   $('streamMute').checked = ls.get('streamMute') === '1';
   $('streamMute').onchange = () => ls.set('streamMute', $('streamMute').checked ? '1' : '0');
   setInterval(renderStream, 30e3);
-  window.addEventListener('storage', e => { if (e.key === 'stream' || e.key === 'verdicts:weapons' || e.key === 'verdicts:armor') renderStream(); });
+  window.addEventListener('storage', e => { if (e.key === 'stream' || e.key === 'verdicts:weapons' || e.key === 'verdicts:armor' || e.key === 'acctOwner' || e.key === 'auth') renderStream(); });
   renderStream();
 
 
@@ -353,7 +364,7 @@
   const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
   function pmRender(){
     const pmLbl = it => { const L = it.id !== '0' && typeof savedLabel === 'function' ? savedLabel(it.id) : null;
-      return L ? '<span class="vlabel ' + L.cls + '" title="' + esc(L.label) + '">' + esc(L.tag) + '</span>' + (L.short ? '<span class="mgshort">' + esc(L.short + ' · ' + modeDecide(L.split).text) + '</span>' : '') : ''; };
+      return L ? '<span class="vlabel ' + L.cls + '" title="' + esc(L.label + (L.low ? ' (low confidence)' : '') + (L.prot ? ', protected' : '')) + '">' + esc(L.tag) + '</span>' + (L.low ? '<span class="vlabel low" title="Low confidence: not safe to act on alone">?</span>' : '') + (L.short ? '<span class="mgshort">' + esc(L.short + ' · ' + modeDecide(L.split).text) + '</span>' : '') : ''; };
     const list = $('pmList');
     if (!pm){ list.innerHTML = '<div class="sev info">Sign in and load the page to read your postmaster.</div>'; return; }
     list.innerHTML = pm.chars.map(c => {
@@ -510,6 +521,13 @@
     const go = () => ensureStatNames([...keys]);
     (window.requestIdleCallback || setTimeout)(go, 300);
   };
+  // sign out or another account: nothing read for the previous account may show in a popup or the postmaster panel
+  window.addEventListener('d2rc:account', () => {
+    profIC = null; rollCache.clear(); for (const k in profChar) delete profChar[k];
+    pm = null; try { pmButton(); if (!$('pmPanel').classList.contains('hidden')) pmRender(); } catch {}
+    rpop.classList.add('hidden');
+    try { renderStream(); } catch {}
+  });
   const LITE_CAT = t => /shader/i.test(t) ? 'shader' : /ornament/i.test(t) ? 'ornament' : /tracker/i.test(t) ? 'tracker' : /memento/i.test(t) ? 'memento' : /transmat/i.test(t) ? 'transmat'
     : /intrinsic/i.test(t) ? 'intrinsics' : /masterwork/i.test(t) ? 'masterwork' : /origin/i.test(t) ? 'origin' : /catalyst/i.test(t) ? 'catalyst' : '';
   const RAR_NAME = { 6: 'Exotic', 5: 'Legendary', 4: 'Rare', 3: 'Uncommon', 2: 'Common' };
@@ -585,6 +603,7 @@
     const swap = (r, o) => esc(x.id + '|' + r.ix + '|' + o.h + '|' + x.hash);
     return '<div class="rp" data-rollbox="' + esc(x.id) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
       moveBar(x.id) +
+      (window.WeaponView && window.WeaponEval && WeaponEval.saved(x.id) ? WeaponView.summaryHtml(WeaponView.fromSaved(x.id)) : '') +
       (x.split && (x.split.pve || x.split.pvp) && typeof modeGraph === 'function' ? modeGraph(x.split) : typeof savedSplit === 'function' && savedSplit(x.id) ? modeGraph(savedSplit(x.id)) : '') +
       (x.stats.length ? '<div class="rp-stats">' + x.stats.map(s => '<div class="rp-stat"><span>' + esc(s.n) + '</span>' + (NOBAR.has(s.h) || s.v > 100 ? '<i class="nobar"></i>' : '<i><em style="width:' + Math.max(0, Math.min(100, s.v)) + '%"></em></i>') + '<b>' + s.v + '</b></div>').join('') + '</div>' : '') +
       frame.map(r => '<div class="rp-frame" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>').join('') +
@@ -605,7 +624,7 @@
     try {
       const x = await readRoll(id, +hash);
       const cid = x.charId || (typeof selChar === 'function' && selChar()) || ((state.chars || [])[0] || {}).id;
-      await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: state.acct.membershipType });
+      await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: state.acct.membershipType }); if (window.WeaponEval) WeaponEval.markStale(id, 'perks');
       rollCache.delete(id); if (profIC) delete profIC.sockets[id];
       const nx = await readRoll(id, +hash);
       if (box && box.isConnected) box.outerHTML = rollHtml(nx);
@@ -661,7 +680,7 @@
     try {
       const x = await readRoll(id, +hash);
       const cid = x.charId || (typeof selChar === 'function' && selChar()) || ((state.chars || [])[0] || {}).id;
-      await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: state.acct.membershipType });
+      await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: state.acct.membershipType }); if (window.WeaponEval) WeaponEval.markStale(id, 'perks');
       rollCache.delete(id); if (profIC) delete profIC.sockets[id];
       const nx = await readRoll(id, +hash);
       if (box && box.isConnected) box.outerHTML = rollHtml(nx);
@@ -769,6 +788,12 @@
       if (has && !st.classList.contains('err')) timer = setTimeout(() => box.classList.remove('live'), 6000);   // errors stay until dismissed
     };
     x.onclick = () => { clearTimeout(timer); box.classList.remove('live'); };
+    // an info notice never stays on top of what you reach for: it hides on the next tap or click elsewhere (errors stay)
+    document.addEventListener('pointerdown', e => {
+      if (stack.contains(e.target)) return;
+      if (box.classList.contains('live') && !box.classList.contains('err')){ clearTimeout(timer); box.classList.remove('live'); }
+      const t = stack.querySelector('.toast.show'); if (t) t.classList.remove('show');
+    }, true);
     new MutationObserver(show).observe(st, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     show();
   })();

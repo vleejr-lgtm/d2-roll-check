@@ -241,6 +241,8 @@
 <script src="config.js" onerror="this.remove()"></script>
 <script src="rating.js?v=__BUILD__"></script>
 <script src="rollengine.js?v=__BUILD__"></script>
+<script src="weaponeval.js?v=__BUILD__"></script>
+<script src="weaponview.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -276,8 +278,14 @@
 <div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
 <main>
   <div id="status"></div>
+  <div class="wgate hidden" id="aGate" role="status" aria-live="polite">
+    <div><b id="aGateT"></b> <span class="dim-lbl" id="aGateP"></span></div>
+    <div class="bar" id="aGateBar"><button class="primary" id="aGateBtn" type="button"></button></div>
+    <div class="dim-lbl hidden" id="aGateOr">Or look at someone else's armor by Bungie name below. That view is read only.</div>
+  </div>
   <div class="bar">
-    <input id="bungieName" placeholder="BungieName#1234 (or Sign in)" style="min-width:260px">
+    <span class="acctchip hidden" id="acctChip"></span>
+    <input id="bungieName" placeholder="Someone's Bungie name, e.g. Guardian#1234 (read only)" style="min-width:260px">
     <button class="primary" id="btnScan">Scan my armor</button>
       <button class="ghost" id="btnRefresh2" title="Re-read your inventory from Bungie (keeps your filters)">↻ Refresh</button>
       <label class="dim-lbl" title="Re-reads your inventory when you switch back to this tab, and every 60 seconds while it's open"><input type="checkbox" id="autoRefresh"> Auto-refresh</label>
@@ -332,7 +340,7 @@
         <button class="ghost" id="btnCsv">Export DIM tags (CSV)</button>
         <button class="ghost" id="btnSearchTrash">Copy DIM search: trash armor</button>
         <button class="ghost" id="btnSearchKeep">Copy DIM search: keepers</button>
-        <label class="dim-lbl"><input type="checkbox" id="tagLockSync"> Apply also locks favorite/keep, unlocks junk</label>
+        <label class="dim-lbl"><input type="checkbox" id="tagLockSync"> Tag Apply also locks favorite and keep (asks first, never unlocks)</label>
         <div class="help">Suggested tags: keepers get no tag (or what you set), trash gets <b>junk</b>. Tick tags on a card and click Apply to change them. To send tags to DIM: Export, then in DIM Settings → Spreadsheets → Import tags/notes from CSV. After clearing trash, open <a href="https://d2armorpicker.com/" target="_blank" rel="noopener" style="color:#9fc6ef">D2ArmorPicker</a> to build loadouts from what's left.</div>
       </div>
     </details>
@@ -386,6 +394,7 @@ function updateAuthUi(){
   $('authStatus').textContent = ok ? 'Signed in until ' + new Date(a.exp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   $('charSel').classList.toggle('hidden', !ok || !state.chars.length);
   document.body.classList.toggle('authed', ok);
+  if (typeof renderGate === 'function') renderGate();
   // sign-in lasts about an hour: warn 5 minutes before, and say clearly when it has run out
   const b = $('authBanner');
   if (b){
@@ -400,7 +409,7 @@ function updateAuthUi(){
   }
 }
 $('authBannerBtn').onclick = () => { if (auth.valid()) auth.set(Object.assign(auth.get(), { exp: 0 })); $('btnAuth').click(); };
-setInterval(() => { const was = document.body.classList.contains('authed'); updateAuthUi(); if (was !== auth.valid() && state.items.length) render(); }, 20e3);
+setInterval(() => { const was = document.body.classList.contains('authed'); updateAuthUi(); if (was !== auth.valid() && state.items.length) render(); if (!was && auth.valid() && !state.items.length) scan(); }, 20e3);
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
@@ -598,32 +607,96 @@ async function findAccount(input){
   throw new Error('Could not find ' + input + '. Try Sign in with Bungie instead.');
 }
 
-$('bungieName').value = ls.get('bungieName') || '';
-$('btnScan').onclick = scan;
+/* ---- which account this page shows ----
+   Signed in: the signed-in account loads on its own (read only), shown in the account chip; no name to type.
+   Signed out: a sign-in prompt, plus a separate read only lookup of someone else's Bungie name (only when typed and
+   clicked; a saved or cached name is never used for it, and never as a fallback for a sign-in problem).
+   state.view says what the page is showing: loading, empty, stale, select, auth, privacy, error (null = cards). */
+const GATE = {
+  signin: ['Sign in to load your armor.', 'Your armor loads on its own once you\'re signed in, read only. Lock, pull and tags change only when you click them.', 'Sign in with Bungie', 1],
+  expired: ['Your Bungie sign-in expired.', 'Sign in again and your armor loads on its own. Pull, Lock and Apply are hidden until then.', 'Sign in again', 1],
+  loading: ['Loading your armor...', 'Reading your vault, characters and postmaster from Bungie. Nothing is changed.', ''],
+  select: ['Pick a Destiny account to load.', 'Your Bungie account has more than one Destiny account and none is set for cross save.', 'Choose account'],
+  auth: ['Bungie did not accept your sign-in.', '', 'Sign in again', 1],
+  privacy: ['Bungie did not share this inventory.', '', 'Retry'],
+  error: ['Your armor could not be loaded.', '', 'Retry'],
+  stale: ['Showing your armor from an earlier read.', '', 'Retry'],
+  empty: ['No armor found on this account.', 'Bungie answered in full: there is no armor in the vault, on your characters or in the postmaster.', 'Rescan armor'],
+};
+function errorView(e){
+  const m = (e && e.message) || '';
+  if (/Pick a Destiny account/.test(m)) return 'select';
+  if (/WebAuthRequired|AccessToken|Unauthori[sz]ed|not authori[sz]ed|authenticat|sign in/i.test(m)) return 'auth';
+  if (/privacy|private/i.test(m)) return 'privacy';
+  return state.items.length && !state.lookup ? 'stale' : 'error';
+}
+function renderGate(){
+  const signed = auth.valid(), a = auth.get();
+  let v = state.view;
+  if (!signed && !state.lookup) v = a && a.token ? 'expired' : 'signin';
+  else if (!signed) v = null;
+  else if (!v && !state.items.length && !state.lastScan) v = 'loading';
+  const g = GATE[v];
+  $('aGate').classList.toggle('hidden', !g);
+  $('bungieName').classList.toggle('hidden', signed);
+  $('acctChip').classList.toggle('hidden', !signed);
+  $('aGateOr').classList.toggle('hidden', signed);
+  $('btnScan').textContent = signed ? 'Rescan armor' : 'Look up (read only)';
+  $('btnScan').title = signed ? 'Re-read your armor from Bungie. Reading never changes anything.' : 'Shows the armor of the Bungie name you typed. Nothing can be changed from this view.';
+  if (signed) $('acctChip').innerHTML = accountChipHtml();
+  document.documentElement.dataset.armorView = g ? v : (state.lookup ? 'lookup' : 'ready');
+  if (!g) return;
+  const when = state.lastScan ? new Date(state.lastScan).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  $('aGateT').textContent = v === 'stale' && when ? 'Showing your armor as read at ' + when + '.' : g[0];
+  $('aGateP').textContent = g[1] || (state.viewMsg ? (v === 'stale' ? 'The last refresh failed: ' : '') + state.viewMsg : '');
+  $('aGateBtn').textContent = g[2];
+  $('aGateBtn').className = (g[3] ? 'primary' : 'ghost') + (g[2] ? '' : ' hidden');
+  $('aGateBtn').dataset.gate = v;
+}
+$('aGateBtn').onclick = () => {
+  const v = $('aGateBtn').dataset.gate;
+  if (v === 'signin' || v === 'expired' || v === 'auth'){ if (auth.valid()) auth.set(Object.assign(auth.get(), { exp: 0 })); $('btnAuth').click(); return; }
+  scan({ force: true });
+};
+// sign out or another account: drop everything drawn for the previous one (core.js accountReset calls this)
+function clearPersonal(why){
+  state.items = []; state.chars = []; state.picked.clear(); state.lastScan = 0; state.bungieTime = 0; state.shown = [];
+  state.view = null; state.viewMsg = ''; state.lookup = '';
+  $('grid').innerHTML = ''; $('summary').classList.add('hidden'); $('summary').innerHTML = '';
+  $('getPanel').classList.add('hidden'); $('getBody').innerHTML = ''; $('toolbar').classList.add('hidden');
+  $('detail').classList.add('hidden'); $('lastScan').textContent = '';
+  updateAuthUi();
+}
+$('btnScan').onclick = () => scan({ force: true, lookup: !auth.valid() });
 async function scan(opts = {}){
   if (state.scanning) return;
   const silent = !!opts.silent, prevStatus = $('status').textContent;
+  if (!auth.valid()){
+    // read only lookup of a typed name: only from an explicit click (or a refresh of that same lookup)
+    const name = opts.lookup ? $('bungieName').value.trim() : state.lookup;
+    if (!name){ renderGate(); if (opts.lookup) setStatus('Type a Bungie name to look up, or Sign in with Bungie.', true); return; }
+    return lookupScan(name, opts);
+  }
+  if (state.lookup) clearPersonal('lookup');
   const prevIds = new Set(state.items.map(i => i.id));
-  const full = $('bungieName').value.trim();
-  if (!full && !auth.valid()){ setStatus('Enter your Bungie name or Sign in with Bungie.', true); return; }
   $('btnScan').disabled = true; state.scanning = true;
+  if (!state.items.length){ state.view = 'loading'; state.viewMsg = ''; }
+  renderGate();
+  let defsP = null;
   try {
-    await loadDefs();
-    let acct;
-    if (auth.valid()){
-      setStatus('Loading your signed-in account...');
-      acct = await myAccount();
-    } else {
-      ls.set('bungieName', full);
-      acct = ls.get('acct:' + full) ? JSON.parse(ls.get('acct:' + full)) : null;
-      if (!acct){ const found = await findAccount(full); acct = found.find(a => a.crossSaveOverride && a.membershipType === a.crossSaveOverride) || found[0]; ls.set('acct:' + full, JSON.stringify({ membershipType: acct.membershipType, membershipId: acct.membershipId })); }
-    }
-    if (!acct) throw new Error('No Destiny account found.');
+    defsP = loadDefs(); defsP.catch(() => {});   // manifest check runs alongside the account lookup and the profile request
+    if (!silent) setStatus('Loading your signed-in account...');
+    const acct = await myAccount();
+    const t = acctTicket();
     state.acct = { membershipType: acct.membershipType, membershipId: acct.membershipId };
-    setStatus('Loading inventory...');
-    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,300,304,305,310,1200');
+    renderGate();
+    if (!silent) setStatus('Loading inventory...');
+    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,206,300,304,305,310,1200');
+    await defsP;
+    if (!ticketLive(t)) throw staleAccount();
     state.bungieTime = p.responseMintedTimestamp ? new Date(p.responseMintedTimestamp).getTime() : 0;
     await buildArmor(p);
+    if (!ticketLive(t)){ clearPersonal('stale'); throw staleAccount(); }
     triage();
     trackDrops(p);
     // what disappeared since the last scan (dismantled, or moved off this account view)
@@ -631,14 +704,44 @@ async function scan(opts = {}){
     const gone = prevIds.size ? [...prevIds].filter(id => !nowIds.has(id)) : [];
     gone.forEach(id => state.picked.delete(id));
     state.lastScan = Date.now();
+    state.view = state.items.length ? null : 'empty'; state.viewMsg = '';
     tickRefresh();
     if (gone.length){ const m = gone.length + (gone.length === 1 ? ' piece' : ' pieces') + ' gone since last check (dismantled or deleted).'; toast(m); setStatus(m); }
     else if (silent) setStatus(prevStatus);
+  } catch (e){
+    if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
+    const v = state.view = errorView(e); state.viewMsg = e.message || '';
+    setStatus(e.message, true);
+    // the manifest download running alongside writes its own progress lines: put the error back once it is done
+    if (defsP) defsP.then(() => {}, () => {}).then(() => { if (state.view === v && !state.scanning) setStatus(e.message, true); });
+  }
+  finally { $('btnScan').disabled = false; state.scanning = false; renderGate(); }
+}
+// signed out, someone else's armor by Bungie name: read only, never mixed with a signed-in account
+async function lookupScan(name, opts){
+  $('btnScan').disabled = true; state.scanning = true;
+  try {
+    await loadDefs();
+    ls.set('bungieName', name);
+    let acct = ls.get('acct:' + name) ? JSON.parse(ls.get('acct:' + name)) : null;
+    if (!acct){ const found = await findAccount(name); acct = found.find(a => a.crossSaveOverride && a.membershipType === a.crossSaveOverride) || found[0]; ls.set('acct:' + name, JSON.stringify({ membershipType: acct.membershipType, membershipId: acct.membershipId })); }
+    if (state.lookup !== name){ state.items = []; state.picked.clear(); }
+    setStatus('Loading inventory...');
+    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,300,304,305,310,1200');
+    if (auth.valid()) return;   // signed in meanwhile: the signed-in account takes over
+    state.acct = { membershipType: acct.membershipType, membershipId: acct.membershipId };
+    state.lookup = name; state.view = null;
+    await buildArmor(p);
+    triage();
+    state.lastScan = Date.now();
+    tickRefresh();
+    if (!opts.silent) setStatus('Read only view of ' + name + '. ' + $('status').textContent);
   } catch (e){ setStatus(e.message, true); }
-  finally { $('btnScan').disabled = false; state.scanning = false; }
+  finally { $('btnScan').disabled = false; state.scanning = false; renderGate(); }
 }
 
 async function buildArmor(p){
+  state.loadouts = window.WeaponEval ? WeaponEval.loadoutIds(p) : { known: false, ids: new Set() };   // component 206: pieces in saved loadouts
   const chars = (p.characters && p.characters.data) || {};
   state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed)).map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light }));
   fillCharSel(p);
@@ -940,7 +1043,8 @@ function tagBoxes(id, cur){
 async function applyTags(i, arr){
   setTags(i.id, arr);
   if ($('tagLockSync').checked && auth.valid() && state.acct){
-    const want = (arr.includes('favorite') || arr.includes('keep')) ? true : arr.includes('junk') ? false : null;
+    // locking only: a tag never unlocks anything (junk, trash or a cleanup suggestion must not change the lock state)
+    const want = (arr.includes('favorite') || arr.includes('keep')) ? true : null;
     if (want !== null && i.locked !== want){ await setLock(i, want); return want ? ' and locked' : ' and unlocked'; }
   }
   return '';
@@ -1030,7 +1134,16 @@ $('bulkTags').innerHTML = TAG_PRIORITY.map(t => '<label class="tagbox t-' + t + 
 $('bulkTags').querySelectorAll('input').forEach(cb => cb.onchange = () => cb.closest('label').classList.toggle('on', cb.checked));
 $('bulkTagApply').onclick = () => { const arr = [...$('bulkTags').querySelectorAll('input:checked')].map(c => c.value); bulkRun(arr.length ? 'Tagging ' + arr.join(' + ') : 'Clearing tags', picked(), async i => { await applyTags(i, arr); }); };
 $('bulkLock').onclick = needAuth(() => bulkRun('Locking', picked(), async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
-$('bulkUnlock').onclick = needAuth(() => bulkRun('Unlocking', picked(), async i => { if (!i.locked) return 'skip'; await setLock(i, false); await sleep(250); }));
+// unlocking only from this explicit, confirmed click; favorites and equipped pieces stay locked
+const keepLockedA = i => i.equipped || [].concat(tagStore()[i.id] || []).includes('favorite') || (state.loadouts && state.loadouts.ids.has(String(i.id)));
+$('bulkUnlock').onclick = needAuth(async () => {
+  const sel = picked().filter(i => i.locked), held = sel.filter(keepLockedA).length;
+  if (!sel.length){ toast('None of the selected pieces are locked'); return; }
+  // unknown protection blocks unlocking: without saved loadout data a piece could be in a loadout
+  if (!state.loadouts || !state.loadouts.known){ setStatus('Not unlocking: Bungie did not share your saved loadouts on this read, so a piece could be in one. Refresh and try again.', true); return; }
+  if (!confirm('Unlock ' + (sel.length - held) + ' selected piece' + (sel.length - held === 1 ? '' : 's') + ' in game?' + (held ? ' ' + held + ' favorite, equipped or saved loadout pieces stay locked.' : ''))) return;
+  await bulkRun('Unlocking', sel, async i => { if (!i.locked || keepLockedA(i)) return 'skip'; await setLock(i, false); await sleep(250); });
+});
 $('bulkPull').onclick = needAuth(() => bulkRun('Pulling', picked(), async i => { const t = selChar(); if (i.charId === t) return 'skip'; await pullTo(i, t); await sleep(300); }));
 $('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', picked(), async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; }));
 $('bulkAll').onclick = () => { (state.shown || []).forEach(i => state.picked.add(i.id)); render(); };
@@ -1055,14 +1168,18 @@ $('btnPullTrash').onclick = needAuth(async () => {
   Object.values(F).forEach(x => x.clear()); F.cls.add(String(cls)); state.vFilter = new Set(['trash']);
   renderChips(); render();
 });
-$('tagLockSync').checked = ls.get('tagLockSync') !== '0';
-$('tagLockSync').onchange = () => ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0');
+$('tagLockSync').checked = ls.get('tagLockSync') === '1' && ls.get('tagLockSyncOk') === '1';   // an old saved setting alone never turns it on   // off unless you turned it on: it changes lock state in game
+$('tagLockSync').onchange = () => {
+  if ($('tagLockSync').checked && !confirm('From now on, applying a favorite or keep tag also locks that armor piece in game. Nothing is ever unlocked. Turn this on?')) $('tagLockSync').checked = false;
+  ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0'); ls.set('tagLockSyncOk', $('tagLockSync').checked ? '1' : '');
+};
 
 /* ===================== DIM export ===================== */
 const dimSearch = list => list.map(i => 'id:' + i.id).join(' or ');
 $('btnSearchTrash').onclick = () => { const l = state.items.filter(i => i.v === 'trash'); l.length ? copyText(dimSearch(l), 'Copied a DIM search for ' + l.length + ' trash pieces') : toast('No trash armor'); };
 $('btnSearchKeep').onclick = () => { const l = state.items.filter(i => i.v === 'keep'); l.length ? copyText(dimSearch(l), 'Copied a DIM search for ' + l.length + ' keepers') : toast('Nothing to copy'); };
-const csvCell = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
+// quoted, and a cell that starts like a formula (= + - @) gets a leading ' so a spreadsheet never runs it
+const csvCell = s => { let v = String(s ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
 $('btnCsv').onclick = () => {
   const rows = [['Id', 'Hash', 'Name', 'Tag', 'Notes']];
   for (const i of state.items){
@@ -1378,7 +1495,7 @@ function updateFooter(){
 }
 
 // ---- refresh: button, on returning to the tab, and every 60s while visible ----
-$('btnRefresh2').onclick = () => { if (!state.items.length && !state.acct) { scan(); return; } scan({ silent: true }); };
+$('btnRefresh2').onclick = () => { if (!state.items.length) { scan({ force: true }); return; } scan({ silent: true }); };
 $('autoRefresh').checked = ls.get('autoRefresh') !== '0';
 $('autoRefresh').onchange = () => { ls.set('autoRefresh', $('autoRefresh').checked ? '1' : '0'); tickRefresh(); };
 function autoRefreshOk(minAge){
@@ -1428,7 +1545,15 @@ const PM_BUCKET = 215593132;   // Lost Items (postmaster)
 /* ===================== startup ===================== */
 updateFooter();
 updateAuthUi();
-if (auth.valid()) scan();
+if (auth.valid()) afterLoad(() => scan());
+// back or forward to this page from the browser cache: show the current sign-in, never a previous account's armor
+window.addEventListener('pageshow', e => {
+  if (!e.persisted) return;
+  const a = auth.get() || {};
+  if (state.items.length && !state.lookup && (!a.token || (state.me && state.me.bnetId && a.bnetId && state.me.bnetId !== String(a.bnetId)))) accountReset(a.token ? 'switch' : 'signout');
+  updateAuthUi();
+  if (auth.valid() && !state.scanning && (!state.items.length || autoRefreshOk(15e3))) scan({ silent: !!state.items.length });
+});
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

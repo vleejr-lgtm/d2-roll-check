@@ -44,6 +44,8 @@
   .badge.god{background:var(--god);color:#1a1300} .badge.close{background:var(--close);color:#041320}
   .badge.trash{background:var(--trash);color:#fff} .badge.unrated{background:var(--unrated);color:#fff}
   .badge.exotic{background:var(--exotic);color:#1a1300}
+  .badge.keep{background:var(--v-keep);color:#04140b} .badge.review{background:var(--v-review);color:#1d1200}
+  .card.keep{border-left-color:var(--v-keep)} .card.review{border-left-color:var(--v-review)}
   .perks{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
   .perk{font-size:12px;padding:2px 7px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);color:var(--dim)}
   .perk.hit{color:var(--ok);border-color:#2b6b50}
@@ -192,6 +194,8 @@
 <script src="config.js" onerror="this.remove()"></script>
 <script src="rating.js?v=__BUILD__"></script>
 <script src="rollengine.js?v=__BUILD__"></script>
+<script src="weaponeval.js?v=__BUILD__"></script>
+<script src="weaponview.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -266,6 +270,8 @@
     <div id="presetList" class="presets"></div>
     <label for="rollEngine">Roll scoring engine</label>
     <select id="rollEngine"><option value="v2">v2: curator consensus, activities, mechanics, confidence (default)</option><option value="legacy">Legacy: wishlist match only</option></select>
+    <label for="evActivity">Activity to show first</label>
+    <select id="evActivity" title="Which activity's roll each weapon shows first. Saved for this Destiny account. It never changes a score or verdict."><option value="">Each weapon's best activity (default)</option></select>
     <details class="drawer v2src"><summary>Data sources <span class="dim-lbl">what the v2 engine uses, and what it doesn't</span></summary><div class="drawer-body" id="v2Sources"></div></details>
     <details class="drawer intelbox" id="intelBox"><summary>Sync status <span class="dim-lbl">automatic god roll data: sync health, sources, what changed</span></summary><div class="drawer-body" id="intelDash"><p class="dim-lbl">Open to load.</p></div></details>
     <label for="wlCustom">Extra wishlist URLs, one per line (DIM format, optional)</label>
@@ -385,7 +391,7 @@
     </div>
     <div class="bar tb-filter">
       <div class="chips" id="chips"></div>
-      <input id="filterText" placeholder="Filter by name or type">
+      <input id="filterText" placeholder="Search: trash t5, god roll pvp, keep hand cannon, solar, locked">
       <select id="sort">
         <option value="verdict">Sort: verdict</option>
         <option value="name">Sort: name</option>
@@ -396,22 +402,34 @@
         <option value="pvp">Sort: best for PvP</option>
       </select>
       <label class="dim-lbl"><input type="checkbox" id="onlyDupes"> only duplicates</label>
+      <a class="ghost btnlike" href="#dim" id="wExport" title="DIM export: tags CSV and DIM searches (separate page, read only)">Export to DIM</a>
+      <details class="wbulk" id="wBulk"><summary class="ghost btnlike" title="Bulk actions on your weapons. Each one asks first.">Bulk actions</summary>
+        <div class="wbulk-menu"><button class="ghost needauth" id="btnLockGod">🔒 Lock all god rolls</button><button class="ghost needauth" id="btnLockFav">🔒 Lock everything tagged favorite</button><button class="ghost" id="btnSearchShown" type="button" title="DIM search for the weapons the filters show">Copy DIM search for shown weapons</button>
+          <label class="dim-lbl wbulk-opt" title="When you click Apply on a card's tags: favorite or keep also locks that weapon in game. Turning this on asks first. Nothing is ever unlocked by a tag. Needs Sign in with Bungie."><input type="checkbox" id="tagLockSync"> Tag Apply also locks favorite and keep</label></div></details>
     </div>
     </div>
+    <div id="wfBar" class="wfbar"></div>
     <div id="privacyWarn" class="warn hidden">Your vault and character inventories are private, so only equipped weapons are shown. On Bungie.net go to Settings, Privacy, and turn on "Show my non-equipped Inventory", then scan again.</div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section id="view-dim" class="hidden">
+    <div class="sectionhead"><h2>DIM export</h2><span class="dim-lbl">Your weapons as DIM tags, notes and searches. Read only: nothing here locks, unlocks or moves an item.</span></div>
+    <div id="dimGate" class="wgate hidden"></div>
+    <div id="dimSummary" class="dimsum"></div>
     <div class="dimbar hidden" id="dimbar">
-      <details class="drawer">
-        <summary>DIM Export &amp; Bulk Actions <span class="dim-lbl" title="DIM doesn't let other apps write tags, so tags go to DIM through a CSV you import.">tags, CSV for DIM, DIM searches, bulk lock</span></summary>
+      <details class="drawer" open>
+        <summary>Tags, CSV and DIM searches <span class="dim-lbl" title="DIM doesn't let other apps write tags, so tags go to DIM through a CSV you import.">nothing here changes a lock or moves an item</span></summary>
         <div class="drawer-body">
-          <div class="drawer-row"><span class="dim-lbl">Bulk</span> <button class="ghost needauth" id="btnLockGod">🔒 Lock all god rolls</button> <button class="ghost needauth" id="btnLockFav">🔒 Lock everything tagged favorite</button></div>
       <span class="dim-lbl">Tag god rolls as</span>
       <select id="tagGod"><option>favorite</option><option>keep</option><option value="">(skip)</option></select>
+      <span class="dim-lbl">Keep as</span>
+      <select id="tagKeep"><option>keep</option><option value="">(skip)</option></select>
       <span class="dim-lbl">close as</span>
       <select id="tagClose"><option value="">(skip)</option><option>keep</option><option>infuse</option><option>archive</option></select>
       <span class="dim-lbl">trash as</span>
       <select id="tagTrash"><option>junk</option><option value="">(skip)</option></select>
       <label class="dim-lbl"><input type="checkbox" id="tagNotes" checked> add notes</label>
-      <label class="dim-lbl" title="When you click Apply on tags: favorite or keep locks the weapon in game, junk unlocks it. Needs Sign in with Bungie."><input type="checkbox" id="tagLockSync"> Apply also locks favorite/keep, unlocks junk</label>
       <button class="ghost" id="btnCsv">Export DIM tags (CSV)</button>
       <button class="ghost" id="btnSearchGod">Copy DIM search: god rolls (to lock)</button>
       <button class="ghost" id="btnSearchTrash">Copy DIM search: trash (to pull)</button>
@@ -425,12 +443,12 @@
         </div>
       </details>
     </div>
-    <div class="grid" id="grid"></div>
   </section>
 
   <section id="view-lookup" class="hidden">
     <div class="bar">
       <input id="lookupText" placeholder="Weapon name, e.g. Fatebringer" style="min-width:320px">
+      <div class="chips lkfilters" id="lkFilters" title="Filters for weapon definitions (public data, no inventory)"></div>
       <select id="lookupMode">
         <option value="all">PvE + PvP</option>
         <option value="pve">PvE only</option>
@@ -586,9 +604,9 @@ function getPresetState(){
   return out;
 }
 const $ = id => document.getElementById(id);
-const state = { defs: null, wl: null, items: [], picked: new Set(), filter: new Set(['god','close','trash','unrated','exotic']) };
-const VERDICT_ORDER = { god: 0, close: 1, exotic: 2, unrated: 3, trash: 4 };
-const LABEL = { god: 'God roll', close: 'Close', trash: 'Trash', unrated: 'Unrated', exotic: 'Exotic' };
+const state = { defs: null, wl: null, items: [], picked: new Set(), filter: new Set(['god','keep','close','review','trash','unrated','exotic']) };
+const VERDICT_ORDER = { god: 0, keep: 1, close: 2, exotic: 3, review: 4, unrated: 5, trash: 6 };
+const LABEL = { god: 'God roll', keep: 'Keep', close: 'Close roll', review: 'Review', trash: 'Trash', unrated: 'Not rated', exotic: 'Exotic' };
 const CLASS = ['Titan', 'Hunter', 'Warlock'];
 
 /* setStatus: core.js */
@@ -616,6 +634,12 @@ $('apiKey').value = ls.get('apiKey') || '';
 $('bungieName').value = ls.get('bungieName') || '';
 // roll engine switch (localStorage rollEngine: 'v2' default, 'legacy' = the old wishlist matcher on every page)
 $('rollEngine').value = ls.get('rollEngine') === 'legacy' ? 'legacy' : 'v2';
+// preferred activity (rollPrefs.activities, per account): only what is shown first
+if (window.WeaponEval && window.RollEngine){
+  $('evActivity').insertAdjacentHTML('beforeend', Object.entries(RollEngine.PROFILES).map(([id, p]) => '<option value="' + id + '">' + esc(p.label) + '</option>').join(''));
+  $('evActivity').value = (WeaponEval.prefs().activities || [])[0] || '';
+  $('evActivity').onchange = () => { WeaponEval.setPref('activities', null, $('evActivity').value ? [$('evActivity').value] : []); if (state.items.length) rerate(); };
+}
 $('rollEngine').onchange = () => { ls.set('rollEngine', $('rollEngine').value); if (state.items.length) rerate(); if (D.data && !$('detail').classList.contains('hidden')) renderDetail(); toast('Roll engine: ' + ($('rollEngine').value === 'v2' ? 'v2' : 'legacy')); };
 /* ---- roll intelligence: data published by .github/workflows/roll-intelligence-sync.yml (tools/intel/sync.js) ----
    Status files come from the intel-data branch on GitHub first (fresh every six hours), then this site's own copy.
@@ -645,12 +669,24 @@ async function renderIntelDash(force){
   else if (lateH > 18) warn.push('The last good sync was ' + iAgo(S.lastSuccess) + '. GitHub sometimes starts scheduled runs late; the data stays usable meanwhile.');
   if (S.pin) warn.push('Pinned to snapshot ' + esc(S.pin) + ' after a rollback. Run the workflow with unpin to publish new data again.');
   if ((S.stale || []).length) warn.push('Stale sources (no good sync for 3 days): ' + S.stale.map(esc).join(', ') + '.');
+  if (c && c.suspicious) warn.push('The newest published data looked wrong (' + esc(c.suspicious) + '), so this browser keeps the last good data.');
+  (state.wlInfo || []).filter(l => l.lastGood).forEach(l => warn.push('Wishlist ' + esc(l.name) + ': ' + esc(l.lastGood) + '.'));
   const srcs = Object.entries(S.sources || {});
   const usable = srcs.filter(([, x]) => x.enabled && (x.license || {}).ok && x.status !== 'skipped').length;
   const cnt = (doc && doc.counts) || {};
+  // one word per source: Healthy, Updating, Stale, Failed, Permission required, Disabled
+  const health = (id, x) => { const L = x.license || {};
+    if (x.authorization === 'permission-required' || L.ok === false) return ['perm', 'Permission required'];
+    if (!x.enabled || x.status === 'skipped') return ['off', 'Disabled'];
+    if ((S.stale || []).includes(id) || x.usingLastGood) return ['warn', 'Stale'];
+    if (x.status === 'failed' || x.status === 'rejected') return ['bad', 'Failed'];
+    if (x.lastAttempt && x.lastSuccess && Date.parse(x.lastAttempt) > Date.parse(x.lastSuccess) && Date.now() - Date.parse(x.lastAttempt) < 15 * 60e3) return ['warn', 'Updating'];
+    return ['good', 'Healthy']; };
+  const overall = lateH > 72 ? ['bad', 'Stale'] : srcs.some(([id, x]) => health(id, x)[1] === 'Failed') ? ['bad', 'Failed'] : srcs.some(([id, x]) => health(id, x)[1] === 'Stale') || lateH > 18 ? ['warn', 'Stale'] : ['good', 'Healthy'];
   const tile = (k, v, t) => '<div class="it"' + (t ? ' title="' + esc(t) + '"' : '') + '><span>' + k + '</span><b>' + v + '</b></div>';
   let html = (warn.length ? '<div class="iwarn">' + warn.map(w => '<p>' + w + '</p>').join('') + '</div>' : '') +
     '<div class="itiles">' +
+      tile('Status', '<span class="ist ' + overall[0] + '">' + overall[1] + '</span>', 'Healthy: every enabled source synced. Stale: no good sync for a while, the last good data is in use. Failed: a source failed its last try.') +
       tile('Engine', esc(RollEngine.VERSION), 'Mechanics ' + RollEngine.MECH_VERSION + ', rules ' + RollEngine.RULES_VERSION + (doc ? '. Data built with engine ' + doc.engine.v : '')) +
       tile('Last good sync', iWhen(S.lastSuccess)) +
       tile('Next expected', n ? '<span title="' + esc(n.toLocaleString()) + '">' + n.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : 'unknown', 'Every ' + (S.everyHours || 6) + ' hours at minute 17 UTC. GitHub can start scheduled runs late.') +
@@ -664,7 +700,7 @@ async function renderIntelDash(force){
   html += '<h4>Sources</h4><div class="iscroll"><table class="itab"><tr><th>Source</th><th>Status</th><th>Last good sync</th><th>Last try</th><th>Version</th><th>Lines</th><th>Trust</th><th>Activities</th><th>Licence</th></tr>' +
     srcs.map(([id, x]) => { const stale = (S.stale || []).includes(id), cls = x.status === 'skipped' ? 'off' : x.validation === 'passed' && !x.usingLastGood ? 'good' : x.usingLastGood ? 'warn' : 'bad';
       return '<tr' + (stale ? ' class="stale"' : '') + '><td><b>' + esc(x.name || id) + '</b><div class="dim-lbl">' + esc(x.type || '') + (x.curator ? ' · ' + esc(x.curator) : '') + '</div></td>' +
-        '<td><span class="ist ' + cls + '" title="' + esc(x.note || x.validation || '') + '">' + esc(x.status || '') + (x.usingLastGood ? ' (last good copy)' : '') + '</span>' + (x.note ? '<div class="dim-lbl">' + esc(x.note) + '</div>' : '') + '</td>' +
+        '<td><span class="ist ' + health(id, x)[0] + '">' + health(id, x)[1] + '</span> <span class="ist ' + cls + '" title="' + esc(x.note || x.validation || '') + '">' + esc(x.status || '') + (x.usingLastGood ? ' (last good copy)' : '') + '</span>' + (x.note ? '<div class="dim-lbl">' + esc(x.note) + '</div>' : '') + '</td>' +
         '<td>' + iWhen(x.lastSuccess) + (stale ? ' <b class="ist bad">stale</b>' : '') + '</td><td>' + iWhen(x.lastAttempt) + '</td><td><code>' + esc((x.version || '').slice(0, 12)) + '</code></td><td>' + (x.lines ? x.lines.toLocaleString() : '') + '</td>' +
         '<td>' + (x.trust ?? '') + '</td><td>' + esc((x.activities || []).join(', ')) + '</td><td title="' + esc((x.license || {}).requires || '') + '">' + ((x.license || {}).ok ? 'ok' : '<b>needs permission</b>') + '<div class="dim-lbl">' + esc((x.license || {}).name || '') + '</div></td></tr>'; }).join('') + '</table></div>';
   // new weapons, changed picks, estimates
@@ -831,6 +867,15 @@ function activeLists(){
 // IndexedDB (wlSlim) with only the rolls for weapons you own. The next load uses it straight away; the full lists
 // are parsed only when something needs them (Look up, a weapon the slim copy doesn't cover, changed lists).
 const wlSig = lists => 'p2|' + lists.map(l => l.url + '@' + (l.mode || '')).join('|');   // p2: entries carry block and curator (roll engine v2)
+// why a downloaded wishlist should not replace the cached copy ('' = fine)
+function wlSuspicious(text, prev){
+  if (!text || !text.trim()) return 'the download was empty';
+  if (/^\s*<(!doctype|html)/i.test(text)) return 'the download is a web page, not a wishlist';
+  const n = (text.match(/^dimwishlist:/gm) || []).length, p = prev ? (prev.match(/^dimwishlist:/gm) || []).length : 0;
+  if (!n) return 'the download has no wishlist lines';
+  if (p >= 20 && n < p * 0.6) return 'it shrank from ' + p + ' to ' + n + ' lines';
+  return '';
+}
 async function loadWishlist(opts = {}){
   if (state.wl && (!state.wlSlim || !opts.full)) return state.wl;
   const lists = activeLists();
@@ -851,10 +896,17 @@ async function loadWishlist(opts = {}){
     if (cached && Date.now() - cached.at < 24 * 3600e3) text = cached.text;
     else {
       setStatus('Downloading wishlist ' + (i + 1) + ' of ' + lists.length + ': ' + L.name + '...');
-      const r = await net(L.url, 'the wishlist "' + L.name + '"');
-      if (!r.ok) throw new Error('Could not download wishlist "' + L.name + '": HTTP ' + r.status);
-      text = await r.text();
-      await cacheSet(key, { at: Date.now(), text });
+      // a new download that is empty, an error page or far shorter than the copy already here never replaces it
+      // (last known good); the list is marked and the status says so
+      let r = null, fresh = '', bad = '';
+      try { r = await net(L.url, 'the wishlist "' + L.name + '"'); } catch (e){ bad = e.message; }
+      if (r && !r.ok) bad = 'HTTP ' + r.status;
+      if (r && r.ok) fresh = await r.text();
+      if (!bad) bad = wlSuspicious(fresh, cached && cached.text);
+      if (bad && cached && cached.text){ text = cached.text; L.lastGood = bad + '; the last good copy is in use'; setStatus('Wishlist "' + L.name + '": ' + bad + '. Using the copy from ' + new Date(cached.at).toLocaleDateString() + '.', true); }
+      else if (bad && (!r || !r.ok)) throw new Error('Could not download wishlist "' + L.name + '": ' + bad);   // as before: no list, no copy
+      else if (bad){ text = /^\s*</.test(fresh) ? '' : fresh; L.lastGood = bad + ', no earlier copy: counted as 0 rolls'; }   // nothing to fall back on: use it, don't keep it
+      else { text = fresh; await cacheSet(key, { at: Date.now(), text }); }
     }
     setStatus('Parsing wishlist ' + (i + 1) + ' of ' + lists.length + ': ' + L.name + '...');
     await new Promise(r => setTimeout(r, 0));
@@ -930,10 +982,10 @@ async function scan(opts = {}){
     // manifest, wishlists and the Bungie account lookups run side by side; items wait for all of them
     const defsP = loadDefs(), wlP = loadWishlist();
     defsP.catch(() => {}); wlP.catch(() => {});
-    let acct = null;
+    let acct = null, t = null;
     if (auth.valid()){
       setStatus('Loading your signed-in account...');
-      acct = await myAccount();
+      acct = await myAccount(); t = acctTicket();
       if (!acct) throw new Error('No Destiny account found on your signed-in Bungie account.');
     } else {
     setStatus('Finding ' + full + '...');
@@ -949,9 +1001,11 @@ async function scan(opts = {}){
     }
     setStatus('Loading inventory...');
     state.acct = { membershipType: acct.membershipType, membershipId: acct.membershipId };
-    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,300,304,305,310');
+    // 206 = saved loadouts, so a weapon used in one is protected (unknown when Bungie doesn't send it)
+    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,206,300,304,305,310');
     state.bungieTime = p.responseMintedTimestamp ? new Date(p.responseMintedTimestamp).getTime() : 0;
     await defsP; await wlP;
+    if (t && !ticketLive(t)) throw staleAccount();   // signed out or another account while this was loading: drop it
     buildItems(p);
     if (state.wlSlim && state.items.some(i => !state.wlCovered.has(i.hash))){ setStatus('New weapon found, reading the full god roll lists...'); await loadWishlist({ full: true }); }
     rerate();
@@ -966,6 +1020,7 @@ async function scan(opts = {}){
     if (gone.length){ const m = gone.length + (gone.length === 1 ? ' weapon' : ' weapons') + ' gone since last check (dismantled or deleted).'; toast(m); setStatus(m); }
     else if (silent) setStatus(prevStatus);
   } catch (e){
+    if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
     state.scanErr = e.message;
     setStatus(e.message, true);
   } finally {
@@ -994,6 +1049,8 @@ function buildItems(p){
   const reusable = (p.itemComponents.reusablePlugs && p.itemComponents.reusablePlugs.data) || {};
   const chars = (p.characters && p.characters.data) || {};
   const instances = (p.itemComponents.instances && p.itemComponents.instances.data) || {};
+  const statsC = (p.itemComponents.stats && p.itemComponents.stats.data) || {};   // component 304: this copy's stats as configured
+  const lo = window.WeaponEval ? WeaponEval.loadoutIds(p) : { known: false, ids: new Set() };   // component 206
   const where = cid => cid ? CLASS[(chars[cid] || {}).classType] || 'Character' : 'Vault';
   // characters for the "pull to" picker, most recently played first
   state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
@@ -1007,12 +1064,14 @@ function buildItems(p){
       if (!d || d.it !== 3 || !it.itemInstanceId) continue;   // itemType 3 = weapon
       const sk = (sockets[it.itemInstanceId] || {}).sockets || [];
       const active = [], have = new Set(), sel = new Set();
+      let enh = false;
       sk.forEach(s => {
         if (!s.plugHash) return;
         const n = nameOf(s.plugHash);
         if (!n) return;
         have.add(normName(n)); sel.add(normName(n));
         const def = state.defs[s.plugHash];
+        if (/enhanced/i.test(def.t || '')) enh = true;
         if (s.isVisible !== false && !HIDE_PLUG.test(def.t) && !HIDE_PLUG.test(n)) active.push(n);
       });
       const rp = (reusable[it.itemInstanceId] || {}).plugs || {};
@@ -1030,7 +1089,9 @@ function buildItems(p){
       sk.forEach((s, idx) => { if (s.plugHash) cur[idx] = s.plugHash; });
       for (const k in rp) owned[k] = rp[k].map(p => p.plugItemHash);
       const pm = it.bucketHash === PM_BUCKET;
-      out.push({ hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
+      const st0 = ((statsC[it.itemInstanceId] || {}).stats) || {}, stats = {};
+      for (const k in st0) stats[k] = st0[k].value;
+      out.push({ element: window.WeaponView ? (WeaponView.ELEMENTS[inst.damageTypeHash] || '') : '', enh, loadout: lo.known ? lo.ids.has(String(it.itemInstanceId)) : null, stats: Object.keys(stats).length ? stats : null, hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
         charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), crafted: !!(it.state & 8), plugAt, cur, owned });
     }
   };
@@ -1060,21 +1121,23 @@ function v2ctx(){
     state.v2names = { wl: state.wl, m };
   }
   const fresh = (state.wlInfo || []).filter(l => l.at).map(l => l.name + ' ' + new Date(l.at).toLocaleDateString()).join(', ');
-  return { wl: state.wl, nameOf, typeOf, fresh, siblings: item => (state.v2names.m.get(baseName(item.name)) || []).filter(h => h !== item.hash) };
+  const ats = (state.wlInfo || []).map(l => l.at).filter(Boolean);
+  return { wl: state.wl, nameOf, typeOf, fresh, freshAt: ats.length ? Math.min(...ats) : 0, siblings: item => (state.v2names.m.get(baseName(item.name)) || []).filter(h => h !== item.hash) };
 }
 function v2item(it, extra){
   const tags = (tagStore()[it.id] || []); const t = Array.isArray(tags) ? tags.join(' ') : tags;
-  return Object.assign({ hash: it.hash, name: it.name, have: it.have, sel: it.sel, type: it.type, tier: it.tier, locked: it.locked, crafted: it.crafted,
+  return Object.assign({ id: it.id, hash: it.hash, name: it.name, have: it.have, sel: it.sel, type: it.type, tier: it.tier, gearTier: it.gearTier, locked: it.locked, crafted: it.crafted,
+    equipped: it.equipped, stats: it.stats || null, plugAt: it.plugAt || null, loadout: it.loadout, element: it.element || '', enh: !!it.enh,
     adept: /\((adept|timelost|harrowed)\)/i.test(it.name || ''), mine: !!(it.r && it.r.isMine), tags: t, copies: it.copies }, extra || {});
 }
-const isProtected = i => !!(i.locked || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length));
+const isProtected = i => !!(i.locked || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
 
 function rerate(){
   const mode = $('mode').value;
-  const copies = new Map(); for (const it of state.items){ const k = baseName(it.name); copies.set(k, (copies.get(k) || 0) + 1); }
-  for (const it of state.items) it.copies = copies.get(baseName(it.name));
+  const copies = new Map(); for (const it of state.items){ copies.set(it.hash, (copies.get(it.hash) || 0) + 1); }
+  for (const it of state.items) it.copies = copies.get(it.hash);
   const V2 = v2on(), ctx2 = V2 ? v2ctx() : null;
-  LABEL.unrated = V2 ? 'Review' : 'Unrated'; LABEL.trash = V2 ? 'Dismantle?' : 'Trash';
+  // one set of words everywhere (unified verdicts, weaponeval.js): Trash is never called Dismantle, and a Trash verdict never dismantles anything
   for (const it of state.items){
     it.r = it.tier === 6 ? { verdict: 'exotic', reason: 'Exotic, perks are fixed' } : rateItem(it.hash, it.have, nameOf, state.wl, mode);
     // your own saved god roll for this weapon (by name, so reissues count) wins over the lists
@@ -1136,23 +1199,33 @@ function rerate(){
       const res = RollEngine.rate(v2item(it), Object.assign({}, ctx2, ids ? { profiles: ids } : {}));
       it.v2 = res;
       const top = Object.values(res.profiles).sort((a, b) => b.score - a.score)[0];
-      const verdict = res.verdict === 'keep' ? (res.god || it.r.isMine ? 'god' : 'close') : res.verdict === 'dismantle' ? 'trash' : 'unrated';
+      // one authoritative result per copy (weaponeval.js): verdict, PvE / PvP grades, rolls, protection, confidence
+      const ev = window.WeaponEval ? WeaponEval.evaluate(v2item(it), Object.assign({}, ctx2, ids ? { profiles: ids } : {})) : null;
+      it.ev = ev;
+      const verdict = ev ? (ev.verdict === 'notrated' ? 'unrated' : ev.verdict) : res.verdict === 'keep' ? (res.god || it.r.isMine ? 'god' : 'close') : res.verdict === 'dismantle' ? 'trash' : 'unrated';
       const legacy = it.r;
-      it.r = Object.assign({}, legacy, { verdict, reason: res.reasons[0] || legacy.reason, v2: true, mlabel: top ? top.label : '' });
-      it.score = top ? top.score : null;   // best this copy can reach; the Why panel shows the selected-perks score too
+      it.r = Object.assign({}, legacy, { verdict, reason: (ev && ev.reasons[0]) || res.reasons[0] || legacy.reason, v2: true, mlabel: ev ? ev.bestFor : top ? top.label : '' });
+      it.score = ev ? Math.max(ev.pve ? ev.pve.score : -1, ev.pvp ? ev.pvp.score : -1) : top ? top.score : null;   // best this copy can reach
+      if (it.score < 0) it.score = null;
       it.split = RollEngine.split(it.hash, it.have, nameOf, h => (state.defs[h] || {}).t, state.wl, { type: it.type, sel: it.sel });
-      if (top && top.best.pair){ const want = [top.best.pair.a, top.best.pair.b].filter(Boolean); it.swap = want.filter(k => !it.sel.has(k)).map(k => (RollEngine.prepare(it.hash, state.wl, nameOf, h => (state.defs[h] || {}).t) || { label: {} }).label[k] || k); }
+      if (ev && ev.changes.length) it.swap = ev.changes.map(c => c.perk);
+      else if (top && top.best.pair){ const want = [top.best.pair.a, top.best.pair.b].filter(Boolean); it.swap = want.filter(k => !it.sel.has(k)).map(k => (RollEngine.prepare(it.hash, state.wl, nameOf, h => (state.defs[h] || {}).t) || { label: {} }).label[k] || k); }
     }
   }
   // duplicates: rank copies of the same weapon by score, then power
   const groups = new Map();
-  for (const it of state.items){ if (it.tier === 6) continue; const g = groups.get(it.name) || []; g.push(it); groups.set(it.name, g); }
+  for (const it of state.items){ if (it.tier === 6) continue; const g = groups.get(it.hash) || []; g.push(it); groups.set(it.hash, g); }
   for (const it of state.items){ it.dupCount = 1; it.dupRank = 1; }
   for (const g of groups.values()){
     if (g.length < 2) continue;
     g.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.power - a.power);
     g.forEach((it, i) => { it.dupCount = g.length; it.dupRank = i + 1; });
   }
+  for (const it of state.items) if (it.ev && window.WeaponView) it.split = WeaponView.alignSplit(it.split, it.ev);
+  // what each copy is for (best for PvE / PvP / an activity, valuable alternative, potentially redundant, protected)
+  const cmp = window.WeaponEval ? WeaponEval.compareCopies(state.items.map(i => i.ev).filter(Boolean)) : {};
+  for (const it of state.items) it.dupRole = it.ev && cmp[it.hash] ? cmp[it.hash].roles[it.id] : null;
+  recordAll();
   // what you own, so the Vendors page can tell you if a vendor weapon beats it
   try {
     const wi = {};
@@ -1165,26 +1238,39 @@ function rerate(){
   // per item verdicts, so the Character page can label every weapon the same way
   try {
     const vm = {};
-    for (const it of state.items) if (it.id) vm[it.id] = [it.r.verdict, (it.r.reason || '').slice(0, 110), it.dupCount > 1 ? it.dupRank + '/' + it.dupCount : '', it.tier !== 6 && !it.gearTier ? 1 : 0, it.split || null];
-    ls.set('verdicts:weapons', JSON.stringify({ at: Date.now(), m: vm }));
+    for (const it of state.items) if (it.id) vm[it.id] = [it.r.verdict, (it.r.reason || '').slice(0, 110), it.dupCount > 1 ? it.dupRank + '/' + it.dupCount : '', it.tier !== 6 && !it.gearTier ? 1 : 0, it.split || null,
+      it.ev && window.WeaponEval ? Object.assign(WeaponEval.compact(it.ev), it.dupRole ? { d: it.dupRole.best.slice(0, 3), dr: it.dupRole.redundant ? 1 : 0 } : {}) : null];
+    ls.set('verdicts:weapons', JSON.stringify({ at: Date.now(), m: vm })); if (window.WeaponEval) WeaponEval.forgetSaved();
   } catch {}
   const c = {}; state.items.forEach(i => c[i.r.verdict] = (c[i.r.verdict] || 0) + 1);
   try { ls.set('weaponSummary', JSON.stringify({ at: Date.now(), total: state.items.length, c })); } catch {}   // for the Home view
   if (typeof renderHome === 'function') renderHome();
-  setStatus('Scanned ' + state.items.length + ' weapons. ' + (c.god || 0) + ' god rolls, ' + (c.close || 0) + ' close, ' + (c.trash || 0) + ' trash.');
+  setStatus('Scanned ' + state.items.length + ' weapons. ' + (c.god || 0) + ' god rolls, ' + (c.keep || 0) + ' keep, ' + (c.close || 0) + ' close, ' + (c.review || 0) + ' review, ' + (c.trash || 0) + ' trash.');
   renderChips(c);
   $('dimbar').classList.remove('hidden');
   render();
+  if (curView === 'dim') renderDim();
 }
 
+// shared record per copy (weaponview.js): what filters, search, counts and badges read
+function recordAll(){ if (!window.WeaponView) return; const ts = tagStore(); for (const it of state.items){ const t = ts[it.id]; it.rec = WeaponView.fromItem(it, { tags: Array.isArray(t) ? t.join(' ') : (t || '') }); } }
+state.wf = window.WeaponView ? WeaponView.loadState() : {};
 function renderChips(c){
-  $('chips').innerHTML = ['god','close','trash','unrated','exotic'].map(v =>
+  if (window.WeaponView){
+    // unified filter bar: counts over every scanned weapon in scope (not the rendered page)
+    const recs = state.items.map(i => i.rec).filter(Boolean), q = $('filterText').value.trim();
+    $('wfBar').innerHTML = WeaponView.barHtml(state.wf, WeaponView.counts(recs, state.wf, q), { total: WeaponView.apply(recs, Object.assign({}, state.wf, { verdict: undefined }), q).length, q, open: $('wfBar')._wfOpen });
+    WeaponView.wire($('wfBar'), state.wf, () => { renderChips(); render(); }, () => { $('filterText').value = ''; });
+    $('chips').classList.add('hidden');
+    return;
+  }
+  $('chips').innerHTML = ['god','keep','close','review','trash','unrated','exotic'].map(v =>
     '<span class="chip ' + (state.filter.has(v) ? 'on' : '') + '" data-v="' + v + '">' + LABEL[v] + '<b>' + (c[v] || 0) + '</b></span>').join('');
   $('chips').querySelectorAll('.chip').forEach(ch => ch.onclick = () => {
     const v = ch.dataset.v; state.filter.has(v) ? state.filter.delete(v) : state.filter.add(v); renderChips(c); render();
   });
 }
-$('filterText').oninput = render;
+$('filterText').oninput = () => { render(); if (window.WeaponView) renderChips(); };
 $('onlyDupes').onchange = render;
 $('sort').onchange = render;
 
@@ -1199,10 +1285,14 @@ function perkChips(entry, have, sel){
 
 function modeVal(i, m){ const x = i.split && i.split[m]; return !x ? -1 : x[4] ? 0 : x[0]; }
 function render(){
+  recordAll();   // fresh records: tags, favorites and your calls can change between renders
   const q = $('filterText').value.trim().toLowerCase();
   const sort = $('sort').value;
   const onlyDupes = $('onlyDupes').checked;
-  let list = state.items.filter(i => state.filter.has(i.r.verdict) && (!onlyDupes || i.dupCount > 1) && (!q || (i.name + ' ' + i.type).toLowerCase().includes(q)));
+  // one filter system (weaponview.js): chips and search use the same predicates, so "trash t5" equals Trash + Tier 5
+  let list = window.WeaponView && state.items.every(i => i.rec)
+    ? state.items.filter(i => WeaponView.passes(i.rec, state.wf, q) && (!onlyDupes || i.dupCount > 1))
+    : state.items.filter(i => state.filter.has(i.r.verdict) && (!onlyDupes || i.dupCount > 1) && (!q || (i.name + ' ' + i.type).toLowerCase().includes(q)));
   list.sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name)
     : sort === 'type' ? a.type.localeCompare(b.type) || a.name.localeCompare(b.name)
     : sort === 'dupes' ? (b.dupCount > 1) - (a.dupCount > 1) || a.name.localeCompare(b.name) || a.dupRank - b.dupRank
@@ -1218,7 +1308,8 @@ function render(){
       (i.charId ? '<button class="needauth" data-act="vault" data-id="' + esc(i.id) + '" title="Send to vault">To vault</button>' : '');
     const extraLines = (i.mine && !i.r.isMine ? '<div class="roles">My god roll: has ' + i.mine.hit + ' of ' + i.mine.total + ' perks</div>' : '') +
       (i.srcs && i.srcs.length ? '<div class="srcs">Matched in: ' + i.srcs.map(esc).join(', ') + '</div>' : '') +
-      (i.dupCount > 1 && i.dupRank !== 1 ? '<div class="srcs">Copy ' + i.dupRank + ' of ' + i.dupCount + ', weaker than your best</div>' : '') +
+      (i.dupCount > 1 && i.dupRole ? '<div class="srcs">' + (i.dupRole.best.length ? 'Best of your ' + i.dupCount + ' copies for ' + esc(i.dupRole.best.slice(0, 3).join(', ')) : i.dupRole.alt ? 'Valuable alternative copy (' + i.dupCount + ' owned)' : i.dupRole.protected ? 'Protected copy (' + i.dupCount + ' owned)' : 'Potentially redundant copy (' + i.dupCount + ' owned)') + '</div>'
+        : i.dupCount > 1 && i.dupRank !== 1 ? '<div class="srcs">Copy ' + i.dupRank + ' of ' + i.dupCount + ', weaker than your best</div>' : '') +
       (i.active.length ? '<div class="perks">' + i.active.map(n => '<span class="perk">' + esc(n) + '</span>').join('') + '</div>' : '') +
       (note ? '<p class="cnote">' + esc(note) + '</p>' : '');
     return '<div class="card wcard ' + r.verdict + (state.picked.has(i.id) ? ' picked' : '') + '" data-open="' + esc(i.id) + '" title="Click for perks and stats">' +
@@ -1231,17 +1322,21 @@ function render(){
           (i.aegis ? '<span class="aegis t' + i.aegis + '" title="Weapon tier from Aegis Endgame Analysis">' + i.aegis + '</span>' : '') +
           (i.gearTier ? '<span class="ctier" title="Gear tier ' + i.gearTier + '">T' + i.gearTier + '</span>' : '') +
           '<span class="badge ' + r.verdict + '">' + LABEL[r.verdict] + (r.mlabel ? '<span class="bmode"> · ' + r.mlabel + '</span>' : '') + '</span></div></div>' +
-      // middle: why, and only the recommended perks
-      '<div class="body">' +
+      // middle: shared badges (weaponview.js), why, and only the recommended perks
+      '<div class="body">' + (i.rec && window.WeaponView ? WeaponView.badges(i.rec, { noVerdictBadge: true }) : '') +
         (i.postmaster ? '<div class="eqbadge pm" title="In the postmaster. Pull takes it out first.">📬 In the postmaster (' + esc(i.loc.replace('Postmaster (', '').replace(')', '')) + ')</div>' : '') +
         (i.equipped ? '<div class="eqbadge" title="Bungie can\'t move an equipped item. Use Unequip, or swap it in game.">⚔ Equipped on ' + esc(i.loc.replace(' (equipped)', '')) + '</div>' : '') +
         (noteFor(i.id) ? '<div class="mynote" title="Your note. Click the card to edit.">📝 ' + esc(noteFor(i.id)) + '</div>' : '') +
+        (i.rec && i.rec.rn ? '<div class="wv-rn" title="Verdict, roll score and PvE / PvP grades answer different questions">' + esc(i.rec.rn) + '</div>' : '') +
         '<div class="reason">' + esc(r.reason) + (r.matches > 1 ? ' · ' + r.matches + ' rolls' : '') +
           (i.roles && i.roles.length ? '<span class="roles"> · ' + i.roles.map(esc).join(', ') + '</span>' : '') + '</div>' +
         (i.split && typeof modeGraph === 'function' ? modeGraph(i.split, { compact: true }) : '') +
         '<div class="scoreline">' +
-          (i.dupCount > 1 && i.dupRank === 1 ? '<span class="dup best">Best of ' + i.dupCount + '</span>' : '') +
-          (i.dupCount > 1 && i.dupRank !== 1 ? '<span class="dup">Copy ' + i.dupRank + '/' + i.dupCount + '</span>' : '') + '</div>' +
+          // duplicates: what this copy is for (shared comparison), not one overall rank
+          (i.dupCount > 1 && i.dupRole ? (i.dupRole.best.length ? '<span class="dup best" title="Best of your ' + i.dupCount + ' copies for ' + esc(i.dupRole.best.join(', ')) + '">Best for ' + esc(i.dupRole.best[0]) + (i.dupRole.best.length > 1 ? ' +' + (i.dupRole.best.length - 1) : '') + '</span>'
+            : '<span class="dup">' + (i.dupRole.alt ? 'Alternative copy' : i.dupRole.protected ? 'Protected copy' : 'Potentially redundant') + '</span>')
+          : (i.dupCount > 1 && i.dupRank === 1 ? '<span class="dup best">Best of ' + i.dupCount + '</span>' : '') +
+            (i.dupCount > 1 && i.dupRank !== 1 ? '<span class="dup">Copy ' + i.dupRank + '/' + i.dupCount + '</span>' : '')) + '</div>' +
         (i.swap && i.swap.length ? '<div class="swapnote">Swap to: ' + i.swap.map(esc).join(', ') + '</div>' : '') +
         (showRoll ? perkChips(r.entry, i.have, i.sel) : '') +
         (extraLines ? '<details class="more"><summary>Show all perks' + (note ? ' &amp; notes' : '') + '</summary>' + extraLines + '</details>' : '') +
@@ -1503,7 +1598,7 @@ function renderDetail(){
   const baseStats = calcStats(D.base), newStats = calcStats(statSel);
   const picks = godPicks(def.hash);
   // roll engine v2: best and alternative perks for the chosen activity, and the Why this roll panel
-  let v2best = new Set(), v2alt = new Set(), whyHtml = '';
+  let v2best = new Set(), v2alt = new Set(), whyHtml = '', liveEv = null;
   if (v2on() && state.wl && !(def.inventory && def.inventory.tierType === 6)){
     const pool = { all: new Set(columns.flatMap(c => c.opts.map(h => normName(plugName(h))))) };
     // trait columns too, so a weapon nobody has rated gets an engine estimate from its real perk pool
@@ -1518,7 +1613,8 @@ function renderDetail(){
       const prep = RollEngine.prepare(def.hash, state.wl, nameOf, h => (state.defs[h] || {}).t);
       if (prep){ const br = RollEngine.bestRolls(prep, RollEngine.validate(prep, pool).recs, Object.assign({ id: prof }, RollEngine.PROFILES[prof]), ownHave, 3);
         br.rolls.forEach((x, i) => { const tgt = i === 0 ? v2best : v2alt; [x.a, x.b].filter(Boolean).forEach(k => tgt.add(k)); ['b', 'm', 'o'].forEach(c => (x.cols[c] || []).forEach((o, j) => (i === 0 && j === 0 ? v2best : v2alt).add(o.k))); }); }
-      whyHtml = RollEngine.whyHtml(it2, ctx);
+      liveEv = window.WeaponEval ? WeaponEval.evaluate(it2, ctx) : null;
+      whyHtml = (liveEv ? WeaponEval.whyHtml(liveEv, k => lbl.get(k) || k, { owned: !!item }) : '') + RollEngine.whyHtml(it2, ctx, window.WeaponEval ? { detail: true } : undefined);
     } catch (e){ console.warn('roll engine v2', e); }
   }
   const mine = myRolls()[normName(def.displayProperties.name)];
@@ -1572,7 +1668,8 @@ function renderDetail(){
   if (typeof modeSplit === 'function' && state.wl){
     const previewing = changed.length > 0 || !item;
     const selNames = new Set(Object.values(sel).map(h => normName(plugName(h))).filter(Boolean));
-    const sp = !previewing && item.split ? item.split : modeSplit(def.hash, selNames, nameOf, h => (state.defs[h] || {}).t, state.wl);
+    let sp = !previewing && item.split ? item.split : modeSplit(def.hash, selNames, nameOf, h => (state.defs[h] || {}).t, state.wl);
+    if (previewing && liveEv && window.WeaponView) sp = WeaponView.alignSplit(sp, liveEv);   // same scores as the summary above
     splitHtml = '<div class="dsplit"><div class="dim-lbl">' + (previewing ? (item ? 'PvE vs PvP for the perks you picked' : 'PvE vs PvP for the perks shown') : 'PvE vs PvP for this copy') + '</div>' + modeGraph(sp) + '</div>';
   }
   // PvE / PvP / My god roll buttons (one click previews the whole roll; click again for the next one)
@@ -1610,11 +1707,24 @@ function renderDetail(){
           '<button class="ghost needauth" id="dLock">' + (item.locked ? '🔒 Unlock' : '🔓 Lock') + '</button>' +
           (item.equipped ? '<button class="ghost needauth" id="dUneq">Unequip (swap in another weapon)</button>' : (item.charId !== selChar() ? '<button class="ghost needauth" id="dPull">Pull to character</button>' : '')) : '') +
         (item ? '<div class="dim-lbl">DIM tag</div>' + tagBoxes(item.id, tagFor(item)) : '') +
+        // your own protection for this copy (rollPrefs, kept per Destiny account). Never changes the roll's score.
+        (item && window.WeaponEval ? (pf => '<div class="dim-lbl">Your protection</div><div class="evprefs">' +
+          '<label title="Protected copies are never cleanup candidates. The verdict stays the same."><input type="checkbox" data-evpref="protect"' + (pf.protect[item.id] ? ' checked' : '') + '> Protect this copy</label>' +
+          '<label title="Favorites are protected. The verdict stays the same."><input type="checkbox" data-evpref="fav"' + (pf.fav[item.id] ? ' checked' : '') + '> Favorite</label>' +
+          '<label title="Your own call, shown next to the computed verdict, never instead of it. Keep or God roll also protects the copy.">Your call <select data-evpref="override"><option value="">none</option>' +
+            Object.entries(WeaponEval.VERDICTS).map(([k, v]) => '<option value="' + k + '"' + (pf.override[item.id] === k ? ' selected' : '') + '>' + esc(v.text) + '</option>').join('') + '</select></label></div>')(WeaponEval.prefs()) : '') +
         (item ? '<div class="dim-lbl">My notes</div><textarea id="dNote" rows="4" maxlength="1000" placeholder="Anything about this copy, e.g. keep for raid DPS, swap to Rolling Storm">' + esc(noteFor(item.id)) + '</textarea>' +
           '<button class="tagapply" id="dNoteSave" disabled>Save note</button>' : '') +
         '<div class="dimhelp">Applying perks only works while your character is in orbit, a social space, or offline. Mod and masterwork picks preview stats only. Lock, Pull and Apply need Sign in with Bungie.</div>' +
       '</div></div>' +
     '<div id="dtip" class="dtip hidden"></div>';
+  $('dbody').querySelectorAll('[data-evpref]').forEach(cb => cb.onchange = () => {
+    const k = cb.dataset.evpref, v = k === 'override' ? (cb.value || null) : (cb.checked ? 1 : null);
+    WeaponEval.setPref(k, item.id, v);
+    rerate(); renderDetail();
+    toast(k === 'override' ? (v ? 'Your call saved: ' + WeaponEval.VERDICTS[v].text + '. The computed verdict is unchanged.' : 'Your call removed')
+      : v ? (k === 'fav' ? 'Marked as a favorite: protected' : 'Protected: never a cleanup candidate') : 'Protection removed');
+  });
   const tip = $('dtip');
   const showTip = (b, h) => {
     const p = plugs[h]; if (!p) return;
@@ -1689,6 +1799,7 @@ function renderDetail(){
         const h = (item.owned[k] || []).find(x => normName(plugName(x)) === want);
         await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +k, socketArrayType: 0, plugItemHash: h }, itemId: item.id, characterId: item.charId, membershipType: state.acct.membershipType });
         item.cur[k] = h; item.sel = new Set(Object.values(item.cur).map(x => normName(nameOf(x))));
+        if (window.WeaponEval) WeaponEval.markStale(item.id, 'perks');
         await sleep(600);
       }
       D.base = Object.assign({}, item.cur); D.preview = {}; D.roll = null;
@@ -1713,7 +1824,8 @@ async function applyTags(i, arr){
   setTags(i.id, arr);
   let extra = '';
   if ($('tagLockSync').checked && auth.valid() && state.acct){
-    const want = (arr.includes('favorite') || arr.includes('keep')) ? true : arr.includes('junk') ? false : null;
+    // locking only: a tag never unlocks anything (junk, trash or a cleanup suggestion must not change the lock state)
+    const want = (arr.includes('favorite') || arr.includes('keep')) ? true : null;
     if (want !== null && i.locked !== want){ await setLock(i, want); extra = want ? ' and locked' : ' and unlocked'; }
   }
   return extra;
@@ -1764,7 +1876,16 @@ function wireBulkBar(){
   };
   const needAuth = fn => async () => { if (!auth.valid()){ setStatus('Sign in with Bungie first (top right). Sign-in lasts about an hour.', true); return; } await fn(); };
   $('bulkLock').onclick = needAuth(() => bulkRun('Locking', async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
-  $('bulkUnlock').onclick = needAuth(() => bulkRun('Unlocking', async i => { if (!i.locked) return 'skip'; await setLock(i, false); await sleep(250); }));
+  // unlocking is only ever this explicit click, confirmed, and never touches favorites, equipped copies, copies in a saved
+  // loadout or copies you protected (they are skipped and counted)
+  // unknown protection blocks it too: a copy not rated yet, or whose saved loadout use is not known, stays locked
+  const keepLocked = i => i.equipped || !i.ev || i.ev.personal.fav || i.ev.personal.protect || i.ev.protection.loadout !== 'no' || [].concat(tagStore()[i.id] || []).includes('favorite');   // your own tags, not the suggestion
+  $('bulkUnlock').onclick = needAuth(async () => {
+    const sel = state.items.filter(i => state.picked.has(i.id) && i.locked), held = sel.filter(keepLocked).length;
+    if (!sel.length){ toast('None of the selected weapons are locked'); return; }
+    if (!confirm('Unlock ' + (sel.length - held) + ' selected weapon' + (sel.length - held === 1 ? '' : 's') + ' in game?' + (held ? ' ' + held + ' favorite, equipped, saved loadout (or loadout unknown) or protected copies stay locked.' : ''))) return;
+    await bulkRun('Unlocking', async i => { if (!i.locked || keepLocked(i)) return 'skip'; await setLock(i, false); await sleep(250); });
+  });
   $('bulkPull').onclick = needAuth(() => bulkRun('Pulling', async i => { const t = selChar(); if (i.charId === t) return 'skip'; await pullTo(i, t); await sleep(300); }));
   $('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; }));
   $('bulkApply').onclick = needAuth(() => bulkRun('Applying god roll perks', async i => { if (!i.swap || !i.swap.length) return 'skip'; await applyPerks(i); }));
@@ -1810,12 +1931,13 @@ function setTags(id, arr){ const s = tagStore(); s[id] = arr; ls.set('tags', JSO
 function tagFor(i){
   const s = tagStore();
   if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); }
-  const map = { god: $('tagGod').value, close: $('tagClose').value, trash: $('tagTrash').value };
-  const weakerDupe = i.dupCount > 1 && i.dupRank > 1 && i.r.verdict !== 'trash' && !isProtected(i);
+  // junk only for cleanup candidates: a protected or low confidence Trash weapon is never suggested for dismantling
+  const map = { god: $('tagGod').value, keep: $('tagKeep') ? $('tagKeep').value : 'keep', close: $('tagClose').value, trash: !i.ev || i.ev.cleanup === 'candidate' ? $('tagTrash').value : '' };
+  const weakerDupe = i.dupCount > 1 && (i.dupRole ? i.dupRole.redundant : i.dupRank > 1) && i.r.verdict !== 'trash' && !isProtected(i);
   const t = (weakerDupe && $('tagDupe').value) || map[i.r.verdict] || '';
   return t ? [t] : [];
 }
-['tagGod', 'tagClose', 'tagTrash', 'tagDupe'].forEach(id => $(id).addEventListener('change', () => state.items.length && render()));
+['tagGod', 'tagKeep', 'tagClose', 'tagTrash', 'tagDupe'].forEach(id => $(id).addEventListener('change', () => state.items.length && render()));
 
 // ---- in-game actions (need Bungie sign-in) ----
 // "Auto" follows the character you're playing: the one Bungie reports in an activity now, else the last played
@@ -1843,6 +1965,7 @@ async function applyPerks(i){
       plug: { socketIndex: at.socketIndex, socketArrayType: 0, plugItemHash: at.plugItemHash },
       itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType });
     i.sel.add(normName(name));
+    if (window.WeaponEval) WeaponEval.markStale(i.id, 'perks');   // other pages: out of date until rated again
     await sleep(600);   // Bungie allows about 2 perk changes per second
   }
   i.swap = [];
@@ -1871,6 +1994,7 @@ async function bulkLock(filterFn, label){
   if (!auth.valid()){ setStatus('Sign in with Bungie first (top right).', true); return; }
   const list = state.items.filter(i => filterFn(i) && !i.locked);
   if (!list.length){ toast('Nothing to lock'); return; }
+  if (!confirm('Lock ' + list.length + ' ' + label + ' in game? Nothing is unlocked.')) return;
   let done = 0, failed = 0;
   for (const i of list){
     setStatus('Locking ' + label + ': ' + (done + failed + 1) + ' of ' + list.length + ' (' + i.name + ')...');
@@ -1886,26 +2010,54 @@ async function bulkLock(filterFn, label){
 /* copyText: core.js */
 function dimSearch(items){ return items.map(i => 'id:' + i.id).join(' or '); }
 
-$('btnSearch').onclick = () => {
+function copyShownSearch(){
   const list = state.shown || [];
   if (!list.length){ toast('No weapons shown'); return; }
   copyText(dimSearch(list), 'Copied a DIM search for ' + list.length + ' weapons');
-};
+}
+$('btnSearch').onclick = copyShownSearch;
+$('btnSearchShown').onclick = () => { copyShownSearch(); $('wBulk').open = false; };
+
+/* DIM Export view (#dim): reads the same evaluation as every page (weaponeval.js through weaponview.js records) and
+   says, before you export, which tag each verdict gets and why most Trash gets none. Nothing here writes to Bungie. */
+function renderDim(){
+  const signed = auth.valid(), items = state.items || [];
+  const gate = $('dimGate');
+  gate.classList.toggle('hidden', signed && items.length > 0);
+  if (!signed) gate.innerHTML = '<div><b>Sign in to export your weapons.</b> <span class="dim-lbl">Tags and notes come from your own inventory and verdicts. Weapon Lookup works without signing in.</span></div><div class="bar"><button class="primary" type="button" id="dimSignin">Sign in with Bungie</button></div>';
+  else if (!items.length) gate.innerHTML = '<div><b>' + (state.scanning ? 'Reading your weapons...' : 'Your weapons are not loaded yet.') + '</b> <span class="dim-lbl">They load on their own once you are signed in.</span></div>';
+  if ($('dimSignin')) $('dimSignin').onclick = () => $('btnAuth').click();
+  if (!signed || !items.length || !window.WeaponView){ $('dimSummary').innerHTML = ''; return; }
+  const recs = items.map(i => i.rec).filter(Boolean), c = WeaponView.counts(recs, {}, '').verdict;
+  const trash = items.filter(i => i.ev && i.ev.verdict === 'trash'), cand = trash.filter(i => i.ev.cleanup === 'candidate');
+  const why = { prot: trash.filter(i => i.ev.protection.status === 'protected').length, low: trash.filter(i => i.ev.confidence === 'low' || i.ev.confidence === 'none').length, lo: trash.filter(i => i.ev.protection.loadout === 'unknown').length };
+  const tag = id => { const el = $(id); return el && el.value ? el.value : '(skip)'; };
+  const shown = (state.shown || []).length, filt = state.wf && Object.keys(state.wf).length || $('filterText').value.trim();
+  $('dimSummary').innerHTML = '<div class="panel dimsum-p"><div class="dimsum-g">' +
+    [['god', 'God roll', tag('tagGod')], ['keep', 'Keep', tag('tagKeep')], ['close', 'Close roll', tag('tagClose')], ['review', 'Review', 'no tag'], ['notrated', 'Not rated', 'no tag']].map(([k, l, t]) =>
+      '<div><span class="vbadge sm ' + WeaponEval.VERDICTS[k].cls + '">' + esc(WeaponEval.VERDICTS[k].label) + '</span><b>' + (c[k] || 0) + '</b><small>tag: ' + esc(t) + '</small></div>').join('') +
+    '<div><span class="vbadge sm v-trash">TRASH</span><b>' + trash.length + '</b><small>' + cand.length + ' cleanup candidate' + (cand.length === 1 ? '' : 's') + ' tagged ' + esc(tag('tagTrash')) + '</small></div></div>' +
+    '<p class="dim-lbl">Trash rates the roll only. Only cleanup candidates (unprotected, high confidence, saved loadout use known) get the ' + esc(tag('tagTrash')) + ' tag and the trash search. ' +
+      (trash.length - cand.length) + ' Trash weapon' + (trash.length - cand.length === 1 ? '' : 's') + ' get no tag: ' + why.prot + ' protected, ' + why.low + ' low confidence, ' + why.lo + ' with saved loadout use unknown (one weapon can be in more than one group). Your own tags always win; notes you wrote are kept and sent with the CSV.</p>' +
+    '<p class="dim-lbl">' + (filt ? 'My Weapons filters show ' + shown + ' weapon' + (shown === 1 ? '' : 's') + '.' : 'No filters on My Weapons: "shown weapons" means all ' + items.length + '.') + ' <a href="#weapons">Change filters</a></p></div>';
+}
 
 function copyVerdict(v, what){
-  const list = state.items.filter(i => i.r.verdict === v && (v !== 'trash' || !isProtected(i)));
-  if (!list.length){ toast('No ' + LABEL[v].toLowerCase() + ' weapons'); return; }
-  copyText(dimSearch(list), 'Copied ' + list.length + ' ' + LABEL[v].toLowerCase() + ' weapons. Paste into DIM, select all, then ' + what + '.');
+  // trash: only cleanup candidates (unprotected, high confidence, loadout use known); protected Trash stays out
+  const list = state.items.filter(i => i.r.verdict === v && (v !== 'trash' || (i.ev ? i.ev.cleanup === 'candidate' : !isProtected(i))));
+  if (!list.length){ toast(v === 'trash' ? 'No cleanup candidates (protected, low confidence and unknown loadout Trash is left out)' : 'No ' + LABEL[v].toLowerCase() + ' weapons'); return; }
+  copyText(dimSearch(list), 'Copied ' + list.length + ' ' + (v === 'trash' ? 'cleanup candidates (Trash you still review by hand)' : LABEL[v].toLowerCase() + ' weapons') + '. Paste into DIM, select all, then ' + what + '.');
 }
 $('btnSearchGod').onclick = () => copyVerdict('god', 'Lock');
 $('btnSearchTrash').onclick = () => copyVerdict('trash', 'move to your character');
 $('btnSearchDupes').onclick = () => {
-  const list = state.items.filter(i => i.dupCount > 1 && i.dupRank > 1 && !isProtected(i));
+  const list = state.items.filter(i => i.dupCount > 1 && (i.dupRole ? i.dupRole.redundant : i.dupRank > 1) && !isProtected(i));
   if (!list.length){ toast('No weaker duplicates (locked and protected copies are left out)'); return; }
   copyText(dimSearch(list), 'Copied ' + list.length + ' weaker duplicates. Your best copy of each weapon is left out.');
 };
 
-const csvCell = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
+// quoted, and a cell that starts like a formula (= + - @) gets a leading ' so a spreadsheet never runs it
+const csvCell = s => { let v = String(s ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
 $('btnCsv').onclick = () => {
   const map = { god: $('tagGod').value, close: $('tagClose').value, trash: $('tagTrash').value };
   const withNotes = $('tagNotes').checked;
@@ -1939,17 +2091,44 @@ let lookupTimer, lastLookup = null;
 $('lookupText').oninput = () => { clearTimeout(lookupTimer); lookupTimer = setTimeout(() => { lookup(); renderLookupHome(); }, 200); };
 $('lookupMode').onchange = () => { if (lastLookup) showRolls(lastLookup); };
 
+/* Public lookup filters: only what the weapon data this page keeps can answer (lite manifest: name, type, rarity,
+   slot; god roll lists: which activities curators recommend it for). Element, ammo, source and craftable are not in
+   that data, so they are shown disabled and labelled, never guessed. OR inside a group, AND across groups. */
+const LK_F = [['rar', 'Rarity', [['6', 'Exotic'], ['5', 'Legendary']]], ['slot', 'Slot', [['1498876634', 'Kinetic'], ['2465295065', 'Energy'], ['953998645', 'Power']]], ['adept', 'Adept', [['adept', 'Adept or timelost']]],
+  ['act', 'Activity', [['pve', 'PvE'], ['pvp', 'PvP'], ['pvp.3v3', 'Trials'], ['pvp.comp', 'Competitive'], ['pve.raid', 'Raids'], ['pve.gm', 'Grandmasters'], ['pve.boss', 'Boss DPS'], ['pve.adds', 'Add clear']]]];
+const LK_OFF = ['Element', 'Ammo', 'Source', 'Craftable'];
+state.lk = {};
+function lkPass(h){
+  const d = state.defs[h]; if (!d || d.it !== 3) return false;
+  const f = state.lk;
+  if (f.rar && f.rar.size && !f.rar.has(String(d.tier))) return false;
+  if (f.slot && f.slot.size && !f.slot.has(String(d.b))) return false;
+  if (f.adept && f.adept.size && !/\((adept|timelost|harrowed)\)/i.test(d.n)) return false;
+  if (f.act && f.act.size){
+    const prep = window.RollEngine ? RollEngine.prepare(h, state.wl, nameOf, x => (state.defs[x] || {}).t) : null; if (!prep) return false;
+    const ok = [...f.act].some(id => { const P = RollEngine.PROFILES[id]; const fit = prep.recs.filter(r => r.mode === P.mode || r.mode === 'both' || (!r.mode && !prep.tagged)); return P.roles ? fit.some(r => P.roles.test(r.roles)) : fit.length > 0; });
+    if (!ok) return false;
+  }
+  return true;
+}
+function renderLkFilters(){
+  $('lkFilters').innerHTML = LK_F.map(([g, l, items]) => '<span class="wf-lbl">' + l + '</span>' + items.map(([k, t]) => '<button type="button" class="chip' + (state.lk[g] && state.lk[g].has(k) ? ' on' : '') + '" data-lkf="' + g + ':' + k + '">' + esc(t) + '</button>').join('')).join('') +
+    LK_OFF.map(t => '<button type="button" class="chip off" disabled title="' + t + ' is not in the weapon data this page keeps, so it is not offered as a filter.">' + t + ' (not available)</button>').join('');
+}
+$('lkFilters').addEventListener('click', e => { const b = e.target.closest('[data-lkf]'); if (!b) return; const [g, k] = b.dataset.lkf.split(':'); const s = state.lk[g] || (state.lk[g] = new Set()); s.has(k) ? s.delete(k) : s.add(k); renderLkFilters(); lookup(); renderLookupHome(); });
+renderLkFilters();
+const lkActive = () => Object.values(state.lk).some(s => s && s.size);
 function lookup(){
   if (!state.defs || !state.wl) return;
   if (state.wlSlim){ setStatus('Reading the full god roll lists...'); loadWishlist({ full: true }).then(() => { setStatus('Ready.'); lookup(); }).catch(e => setStatus(e.message, true)); return; }
   const q = $('lookupText').value.trim().toLowerCase();
   $('lookupRolls').innerHTML = '';
-  if (q.length < 2){ $('lookupResults').innerHTML = ''; return; }
+  if (q.length < 2 && !lkActive()){ $('lookupResults').innerHTML = ''; return; }
   const hits = [];
   for (const h of state.wl.good.keys()){
     const d = state.defs[h];
-    if (d && d.it === 3 && d.n.toLowerCase().includes(q)) hits.push(h);
-    if (hits.length > 40) break;
+    if (d && d.it === 3 && (q.length < 2 || d.n.toLowerCase().includes(q)) && lkPass(h)) hits.push(h);
+    if (hits.length > (q.length < 2 ? 60 : 40)) break;
   }
   $('lookupResults').innerHTML = hits.map(h => {
     const d = state.defs[h];
@@ -1989,7 +2168,7 @@ function lkTile(h, sub){
 }
 async function renderLookupHome(){
   const box = $('lookupHome'); if (!box || !state.defs) return;
-  if ($('lookupText').value.trim().length >= 2){ box.classList.add('hidden'); return; }
+  if ($('lookupText').value.trim().length >= 2 || lkActive()){ box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
   await lkData();
   const W = (lkIntel && lkIntel.w) || {};
@@ -2126,6 +2305,7 @@ function viewOf(h){
   h = (h || '').replace(/^#/, '');
   if (/^lookup(=|$)/.test(h)) return 'lookup';
   if (/^settings(-|$)/.test(h)) return 'settings';
+  if (h === 'dim') return 'dim';
   if (h === 'weapons' || h === 'scan' || /^open=/.test(h)) return 'weapons';
   return 'home';
 }
@@ -2135,6 +2315,8 @@ function route(){
   $('view-home').classList.toggle('hidden', v !== 'home');
   $('view-scan').classList.toggle('hidden', v !== 'weapons');
   $('view-lookup').classList.toggle('hidden', v !== 'lookup');
+  $('view-dim').classList.toggle('hidden', v !== 'dim');
+  if (v === 'dim') renderDim();
   $('settings').classList.toggle('open', v === 'settings');
   document.querySelector('.subtabs').classList.add('hidden');
   document.querySelectorAll('.subtabs .tab').forEach(x => x.classList.toggle('active', x.dataset.view === (v === 'lookup' ? 'lookup' : 'scan')));
@@ -2171,7 +2353,7 @@ function renderWeaponsGate(){
   $('bungieName').placeholder = 'Someone\'s Bungie name, e.g. Guardian#1234 (read only)';
   if (signed){
     const m = state.me, hc = homeRead('homeChars');
-    $('acctChip').innerHTML = '<span class="dot ok"></span>' + (m && m.name ? esc(m.name) + (m.platform ? ' <span class="dim-lbl">' + esc(m.platform) + '</span>' : '') : hc && hc.name ? esc(hc.name) : 'Your signed-in account');
+    $('acctChip').innerHTML = accountChipHtml(!(m && m.name) && hc && hc.name ? hc.name : '');
   }
 }
 $('wGateSignin').onclick = () => $('btnAuth').click();
@@ -2250,7 +2432,7 @@ function renderHome(){
   $('homeStats').innerHTML =
     homeStat('Weapons', w ? n(w.total) : pending, w ? 'owned' + age(w.at) : pendSub, ws, '#weapons') +
     homeStat('God rolls', w ? n(wc.god) : '—', w ? 'keep and lock' : '', 'gold' + ws, '#weapons') +
-    homeStat('Need review', w ? n((wc.close || 0) + (wc.review || 0)) : '—', w ? 'close to a recommended roll' : '', 'blue' + ws, '#weapons') +
+    homeStat('Close or review', w ? n((wc.close || 0) + (wc.review || 0)) : '—', w ? n(wc.keep) + ' more to keep' : '', 'blue' + ws, '#weapons') +
     homeStat('Trash', w ? n(wc.trash) : '—', w ? 'you decide what to dismantle' : '', 'red' + ws, '#weapons') +
     homeStat('Armor keepers', a ? n(ac.keep) : '—', a ? n(ac.trash) + ' trash · ' + n(ac.legacy) + ' get newer' + age(a.at) : 'not read yet: open Armor triage', 'green' + (a ? staleCls(a.at) : ' pending'), 'armor.html');
   // needs attention: postmaster, vault, Tower vendors
@@ -2291,8 +2473,12 @@ setInterval(() => document.querySelectorAll('[data-hcd]').forEach(e => e.textCon
 window.addEventListener('storage', renderHome);
 window.viewsReady = true;
 route();
-$('tagLockSync').checked = ls.get('tagLockSync') !== '0';
-$('tagLockSync').onchange = () => ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0');
+$('tagLockSync').checked = ls.get('tagLockSync') === '1' && ls.get('tagLockSyncOk') === '1';   // an old saved setting alone never turns it on   // off unless you turned it on: it changes lock state in game
+// locking from a tag Apply is an in-game change: turning it on asks first (it never unlocks)
+$('tagLockSync').onchange = () => {
+  if ($('tagLockSync').checked && !confirm('From now on, applying a favorite or keep tag on a card also locks that weapon in game. Nothing is ever unlocked. Turn this on?')) $('tagLockSync').checked = false;
+  ls.set('tagLockSync', $('tagLockSync').checked ? '1' : '0'); ls.set('tagLockSyncOk', $('tagLockSync').checked ? '1' : '');
+};
 wireBulkBar();
 updateAuthUi();
 (async () => {

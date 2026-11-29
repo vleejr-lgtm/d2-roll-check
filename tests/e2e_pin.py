@@ -64,9 +64,11 @@ async def main():
     print('needauth hidden before sign-in:', await pg.locator('.card [data-act=lock]').first.is_visible())
     print('stream after first scan:', await pg.inner_text('#streamCount'))
     await pg.click('#btnStream'); print('stream:', (await pg.inner_text('#streamList')).replace('\n',' | ')[:200]); await pg.click('#streamClose')
-    EXTRA.append({"itemHash":H,"itemInstanceId":"b","state":0,"bucketHash":215593132})
     await pg.evaluate("sessionStorage.setItem('oauthState','xyz'); sessionStorage.setItem('returnTo','index.html#weapons')")
-    await pg.goto(url+'?code=CODE1&state=xyz'); await pg.wait_for_selector('.card[data-open="b"]', timeout=60000); await pg.wait_for_timeout(500)
+    await pg.goto(url+'?code=CODE1&state=xyz'); await pg.wait_for_selector('.card', timeout=60000); await pg.wait_for_timeout(500)
+    # signed-out lookups record nothing: the first signed-in read sets the baseline, a later read finds the new drop
+    EXTRA.append({"itemHash":H,"itemInstanceId":"b","state":0,"bucketHash":215593132})
+    await pg.evaluate("scan({silent:true}); 1"); await pg.wait_for_selector('.card[data-open="b"]', timeout=60000); await pg.wait_for_timeout(500)
     print('card b:', (await pg.inner_text('.card[data-open="b"] .eqbadge'))[:60], '| count badge:', await pg.inner_text('#streamCount'))
     await pg.click('#btnStream'); await pg.wait_for_timeout(200)
     print('stream:', (await pg.inner_text('#streamList')).replace('\n',' | ')[:330])
