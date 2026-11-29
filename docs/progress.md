@@ -244,7 +244,20 @@ Full report: `docs/release-pr2.md` (summary, root causes, architecture, rules, s
 ## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
 Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.
 
-## PR 3: Apply God Perks for This Weapon (after PR 2)
+## PR 3: Apply God Perks for This Weapon (`feature/apply-god-perks`, from main d4497fa) — milestone complete (fixtures and mocks)
+Design, API contract, rules and limitations: `docs/apply-god-perks.md`. Draft PR only; no merge, no deploy, no live inventory write.
+- [x] Audit: card `Apply perks`, `#bulkApply` and `#dApply` wrote directly (no confirmation, no re-read, success = HTTP success) and pulled vault copies to a character first. All three now open one checked flow; bulk perk changes removed (one weapon at a time); no automatic pull
+- [x] Bungie contract checked against the official docs (InsertSocketPlugFree, MoveEquipDestinyItems scope already in use, free and reversible only, orbit / social / offline; item read with 300,305,307,310; plug definition material requirement fields)
+- [x] `applyplan.js`: targets per activity (best and alternative selectable rolls, confidence), plan per perk socket, eligibility (perk column, enabled, canInsert, free, not enhancement / crafting / mod / masterwork, reversible), account and copy checks, serialized executor with read back, stale refusal, stop on failure / mismatch / unexpected change / account change, restore and retry plans, panel text
+- [x] Detail view panel: activity and roll pickers, before / after per perk, requirements, confidence, Review (read only), explicit confirmation naming the copy, Apply, report with manual fallback, Retry, Restore; duplicate clicks ignored; preferences, tags, notes, locks untouched; stale verdict mark and roll popup cache cleared after a change
+- [x] Tests: `tests/apply_tests.js` (76 checks) and `tests/e2e_apply.py` (page: public Lookup, preview without calls, review read only, double click = one serialized run, exact socket / plug / character, read back, already optimal, restore, stale, other account, partial failure and retry, read back mismatch, unavailable plug, rate limit, network error, vault copy, bulk refusal, mobile, signed out, no other item action)
+- [x] Follow up (owner, Nov 29): local sign-in is blocked (the Bungie app redirects to the production site), so validation moves to production behind an opt-in setting, off by default (`applyPerks`, Settings, General); every path and the write call check it
+- [x] Scoring explanation discrepancy from the screenshots fixed (weaponeval.js keeps the curated pick's own score; see docs/apply-god-perks.md)
+- Results after the follow up (local, Windows): 59 page tests pass with no retries, node suites tower 86, engine 42, intel 41, eval 102, view 44, apply 80, worker 12
+- [x] Local dev server: no longer stops on a HEAD request; service worker fetches versioned files network first on an unstamped local copy (deployed builds unchanged)
+- [ ] Owner: live test on a chosen weapon in orbit, with approval (not done: no authorized live session)
+- Results (local, Windows, Nov 29): 59 page tests pass with no retries (incl. new e2e_apply), node suites tower 86, engine 42, intel 41, eval 102, view 44, apply 76, worker 12. Found while testing: a copy object without perk sets (hand-built in e2e_detail3) broke the panel; it now skips copies not read from the signed-in account before computing targets. CI: see the PR. Screenshots (fixtures): `docs/screenshots/pr3/`
+
 
 ## PR 4: Autonomous Operations (after PR 3)
 Discord channels: `#d2-roll-check` (public, webhook "D2 Roll Intelligence", secret `DISCORD_UPDATES_WEBHOOK_URL`) and `#d2-system-health` (private, "D2 Operations", `DISCORD_HEALTH_WEBHOOK_URL`). The test workflow footer already says `#d2-roll-check`.

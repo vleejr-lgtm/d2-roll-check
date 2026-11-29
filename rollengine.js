@@ -469,7 +469,8 @@
       : '<div class="why2"><div class="why-h"><b>Why this roll?</b><span class="wv ' + r.verdict + '">' + vtxt + (r.god ? ' · god roll' : '') + '</span></div>' +
       '<ul class="why-r">' + r.reasons.map(x => '<li>' + h(x) + '</li>').join('') + '</ul>';
     if (ids.length){
-      html += '<table class="why-t"><tr><th>Activity</th><th title="Score with the perks this copy can select">Best here</th><th title="Score with the perks selected right now">Selected</th><th>Confidence</th><th>Backed by</th></tr>' +
+      html += '<p class="dim-lbl why-scale">Curator match: how closely the perks follow curator picks (0 to 100). A different measure from the roll score above, which also weighs perk mechanics and stats.</p>' +
+        '<table class="why-t"><tr><th>Activity</th><th title="Curator match with the perks this copy can select">Best here</th><th title="Curator match with the perks selected right now">Selected</th><th>Confidence</th><th>Backed by</th></tr>' +
         ids.map(id => { const p = r.profiles[id], c = CONF[p.conf]; return '<tr class="' + (id.includes('.') ? 'sub' : 'main') + '"><td>' + h(p.label) + (p.fallback ? ' <i title="No curator tagged a roll for this activity, so general ' + (p.mode === 'pve' ? 'PvE' : 'PvP') + ' picks are used">≈</i>' : '') + '</td><td><b>' + p.score + '</b></td><td>' + (p.selected ?? '–') + '</td><td><span class="cf ' + c[1] + '">' + c[0] + '</span></td><td>' + p.best.support + ' of ' + p.curators + '</td></tr>'; }).join('') + '</table>';
       // best complete rolls per main activity
       for (const id of opts.rolls || ['pve', 'pve.boss', 'pve.adds', 'pvp', 'pvp.3v3']){

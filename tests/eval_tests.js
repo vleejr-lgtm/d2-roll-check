@@ -57,7 +57,7 @@ const ach = W.evaluate(it({ have: set('Arrowhead Brake', 'Accurized Rounds', 'Ou
   plugAt: { [N('Outlaw')]: { socketIndex: 3, plugItemHash: 10 }, [N('Kill Clip')]: { socketIndex: 4, plugItemHash: 20 } } }), C());
 ok(ach.verdict === 'god' && ach.god === 'achievable', 'god roll only through other owned perks: GOD ROLL (achievable)', [ach.verdict, ach.god]);
 ok(ach.changes.length === 2 && ach.changes.every(c => c.socketIndex != null && c.plugItemHash != null), 'changes carry socket index and plug hash for PR 3', ach.changes);
-ok(ach.reasons.some(r => /instead of farming/.test(r)), 'explains it can select the perks instead of farming another copy');
+ok(ach.reasons.some(r => /the perks are on this copy/.test(r)) && ach.reasons.some(r => /^Select .* roll/.test(r) || /Switching is optional/.test(r)), 'explains the perks are on this copy, then either what to select or why switching is optional');
 ok(ach.changesAdvised === true && ach.reasons.some(r => /^Select Outlaw and Kill Clip/.test(r)), 'advises selecting the perks when they score higher than the selected ones', ach.reasons);
 ok(ach.pve.selected < ach.pve.score, 'selected roll scores below the best achievable', [ach.pve.selected, ach.pve.score]);
 ok(ach.theoretical && ach.theoretical.own === true && ach.missing.length === 0, 'theoretical best is owned: nothing missing');

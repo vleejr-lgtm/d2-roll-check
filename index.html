@@ -139,6 +139,20 @@
   .bulkbar .sep{width:1px;height:22px;background:var(--line)}
   .bulkbar button.apply{color:#f0c060;border-color:#7a5a1a}
   .dside .tagboxes{margin-bottom:4px}
+  /* Apply god perks (applyplan.js) */
+  .apbox{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line2);border-radius:var(--radius-sm);background:var(--panel2)}
+  .apbox .aprow{display:flex;flex-direction:column;gap:3px;font-size:var(--fs-xs);color:var(--dim)} .apbox select{width:100%}
+  .apconf,.apfresh{font-size:var(--fs-xs);color:var(--dim)} .apconf b{color:var(--text)}
+  .aplist{list-style:none;margin:0;padding:0;font-size:var(--fs-xs)} .aplist li{padding:6px 0;border-top:1px solid var(--line)}
+  .aphead{display:flex;justify-content:space-between;gap:8px;color:var(--faint)} .apst{white-space:nowrap;font-weight:600}
+  .apchg{color:var(--text);margin-top:2px;overflow-wrap:break-word} .ap-same .apchg{color:var(--dim)} .aparr{color:var(--faint)}
+  .aplist .ap-go .apst{color:var(--accent)} .aplist .ap-ok .apst{color:#3FB37F} .aplist .ap-bad .apst{color:#E5534B} .aplist .ap-warn .apst,.aplist .ap-man .apst{color:#E0A23A} .aplist .ap-miss .apst,.aplist .ap-skip .apst,.aplist .ap-same .apst{color:var(--faint)}
+  .apwhy{color:var(--dim);font-size:var(--fs-xs);margin-top:2px}
+  .apman,.apreq{margin:0;padding-left:16px;font-size:var(--fs-xs);color:var(--dim)} .apreq{color:var(--faint)}
+  .apnote{font-size:var(--fs-xs);color:var(--dim)} .apnote.ok{color:#3FB37F} .apnote.err{color:#E5534B}
+  .apconfirm{font-size:var(--fs-sm,12px);padding:6px 8px;border-left:3px solid var(--accent);background:var(--panel3)}
+  .aprep{font-size:var(--fs-sm,12px);padding:6px 8px;border-radius:var(--radius-xs);background:var(--panel3)} .aprep.ap-ok{border-left:3px solid #3FB37F} .aprep.ap-warn{border-left:3px solid #E0A23A} .aprep.ap-bad{border-left:3px solid #E5534B}
+  .apcounts{display:flex;flex-wrap:wrap;gap:8px;color:var(--dim);font-size:var(--fs-xs);margin-top:2px}
   .tagapply{font:inherit;font-size:12px;padding:3px 10px;border-radius:4px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer}
   .tagapply:disabled{opacity:.4;cursor:default}
   .tagapply.ready:not(:disabled){background:#2f6fb0;border-color:#2f6fb0;color:#fff;font-weight:600}
@@ -196,6 +210,7 @@
 <script src="rollengine.js?v=__BUILD__"></script>
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
+<script src="applyplan.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -263,6 +278,9 @@
     <small id="keyHelp">The key, client_id and sign-in token are stored only in this browser. Your Bungie app's Origin Header must be <code id="setOrigin">this site's origin</code> and its Redirect URL must be <code id="setRedirect">this site's address</code>. Use a separate Bungie app for each address you run from (for example localhost and the hosted site).</small>
       <label>This browser</label>
       <div class="bar"><button class="ghost" id="setClearAcct" title="Removes saved verdicts, drops and character picks for the signed-in account. Tags and notes stay.">Clear my cached account data</button></div>
+      <label>Apply god perks (preview)</label>
+      <label class="setcheck"><input type="checkbox" id="applyPerksOn"> Let this browser change perks on my weapons</label>
+      <p class="dim-lbl" id="applyPerksHelp">Off by default. While off, My Weapons offers no Apply perks button, review or perk change, and sends none. While on, each change is for one weapon, shown first, confirmed by you, limited to free and reversible perks, and checked against Bungie after it is made. Saved in this browser only. The roll popup's single perk buttons are a separate, older feature and are not affected.</p>
     </div>
     <div class="setgroup" id="setIntel" data-setgroup="intel">
       <h3>Roll Intelligence</h3>
@@ -1007,6 +1025,8 @@ async function scan(opts = {}){
     await defsP; await wlP;
     if (t && !ticketLive(t)) throw staleAccount();   // signed out or another account while this was loading: drop it
     buildItems(p);
+    // whose items these are: the signed-in account's own (only those can get Apply god perks), or a read only name lookup
+    state.itemsOwner = t ? (ls.get('acctOwner') || '') : '';
     if (state.wlSlim && state.items.some(i => !state.wlCovered.has(i.hash))){ setStatus('New weapon found, reading the full god roll lists...'); await loadWishlist({ full: true }); }
     rerate();
     trackDrops(p);
@@ -1092,7 +1112,7 @@ function buildItems(p){
       const st0 = ((statsC[it.itemInstanceId] || {}).stats) || {}, stats = {};
       for (const k in st0) stats[k] = st0[k].value;
       out.push({ element: window.WeaponView ? (WeaponView.ELEMENTS[inst.damageTypeHash] || '') : '', enh, loadout: lo.known ? lo.ids.has(String(it.itemInstanceId)) : null, stats: Object.keys(stats).length ? stats : null, hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
-        charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), crafted: !!(it.state & 8), plugAt, cur, owned });
+        charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), crafted: !!(it.state & 8), plugAt, cur, owned, rp });
     }
   };
   const privacyHidden = !p.profileInventory || !p.profileInventory.data;
@@ -1347,7 +1367,7 @@ function render(){
         '<span class="cacts">' +
           '<button class="needauth" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + ' in game">' + (i.locked ? '🔒' : '🔓') + '</button>' +
           pullBtn +
-          (i.swap && i.swap.length ? '<button class="needauth apply" data-act="apply" data-id="' + esc(i.id) + '" title="Switches to the god roll perks in game. Must be in orbit, a social space, or offline.">Apply perks</button>' : '') +
+          (apOn() && i.swap && i.swap.length ? '<button class="needauth apply" data-act="apply" data-id="' + esc(i.id) + '" title="Review the god roll perk changes for this copy, then confirm. Must be in orbit, a social space, or offline.">Apply perks</button>' : '') +
           '<button data-copy="id:' + esc(i.id) + '" title="Copy a DIM search for this exact weapon">Copy DIM</button>' +
         '</span>' +
       '</div>' +
@@ -1562,6 +1582,7 @@ function calcStats(selection){
 
 async function openDetail(item, hash){
   D.item = item; D.preview = {}; D.extra = {}; D.data = null; D.roll = null; D.rolls = null;
+  if (AP.id !== (item && item.id) || !AP.busy) apReset(item);
   $('detail').classList.remove('hidden');
   $('dbody').innerHTML = '<div class="dloading">Loading perks and stats from Bungie...</div>';
   try {
@@ -1698,12 +1719,12 @@ function renderDetail(){
       (changed.length && notOwned.length ? '<div class="swapnote">This copy does not have: ' + notOwned.map(k => esc(plugName(D.preview[k]))).join(', ') + '. Those can only be saved as your god roll, not applied.</div>' : '') +
       modHtml + (whyHtml ? '<div class="dsub why2wrap">' + whyHtml + '</div>' : '') +
       '</div>' +
-      '<div class="dside">' + splitHtml + rollBtns + mwHtml +
+      '<div class="dside">' + splitHtml + rollBtns + apHtml(columns) + mwHtml +
         '<button class="primary" id="dSave">★ Save as My god roll</button>' +
         (mine ? '<button class="ghost" id="dClear">Clear my god roll</button>' : '') +
         (changed.length || extraChanged ? '<button class="ghost" id="dReset">Reset to ' + (item ? 'current perks' : 'default') + '</button>' : '') +
         (item ? '' : '<div class="dim-lbl theory">Picking perks here only previews stats. It never changes a weapon in game.</div>') +
-        (item ? '<button class="ghost needauth apply" id="dApply"' + (!changed.length || notOwned.length ? ' disabled title="Pick perks this copy has, different from the current ones"' : '') + '>Apply selected perks in game</button>' +
+        (item ? '<button class="ghost needauth apply" id="dApply"' + (!apOn() ? ' disabled title="Apply god perks is off. Turn it on in Settings, General."' : !changed.length || notOwned.length ? ' disabled title="Pick perks this copy has, different from the current ones"' : '') + '>Apply selected perks in game</button>' +
           '<button class="ghost needauth" id="dLock">' + (item.locked ? '🔒 Unlock' : '🔓 Lock') + '</button>' +
           (item.equipped ? '<button class="ghost needauth" id="dUneq">Unequip (swap in another weapon)</button>' : (item.charId !== selChar() ? '<button class="ghost needauth" id="dPull">Pull to character</button>' : '')) : '') +
         (item ? '<div class="dim-lbl">DIM tag</div>' + tagBoxes(item.id, tagFor(item)) : '') +
@@ -1790,24 +1811,145 @@ function renderDetail(){
   if ($('dLock')) $('dLock').onclick = async () => { try { await setLock(item, !item.locked); toast((item.locked ? 'Locked ' : 'Unlocked ') + item.name); } catch (e){ setStatus(e.message, true); } render(); renderDetail(); };
   if ($('dPull')) $('dPull').onclick = async () => { try { await pullTo(item, selChar()); toast('Pulled to ' + item.loc); } catch (e){ setStatus(e.message, true); } render(); renderDetail(); };
   if ($('dUneq')) $('dUneq').onclick = async () => { try { const sub = await unequip(item); toast('Equipped ' + sub.name + ' instead'); } catch (e){ setStatus(e.message, true); } render(); renderDetail(); };
-  if ($('dApply')) $('dApply').onclick = async () => {
-    $('dApply').disabled = true;
-    try {
-      if (!item.charId){ toast('Pulling to your character first...'); await pullTo(item, selChar()); await sleep(300); }
-      for (const k of changed){
-        const want = normName(plugName(D.preview[k]));
-        const h = (item.owned[k] || []).find(x => normName(plugName(x)) === want);
-        await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +k, socketArrayType: 0, plugItemHash: h }, itemId: item.id, characterId: item.charId, membershipType: state.acct.membershipType });
-        item.cur[k] = h; item.sel = new Set(Object.values(item.cur).map(x => normName(nameOf(x))));
-        if (window.WeaponEval) WeaponEval.markStale(item.id, 'perks');
-        await sleep(600);
-      }
-      D.base = Object.assign({}, item.cur); D.preview = {}; D.roll = null;
-      toast('Perks applied to ' + item.name);
-      rerate();
-    } catch (e){ setStatus(item.name + ': ' + e.message + '\nPerk changes only work in orbit, a social space, or offline.', true); }
-    renderDetail();
+  // your own picks from the perk grid: the same checked flow as the recommended rolls (fresh read, confirm, read back)
+  if ($('dApply')) $('dApply').onclick = () => {
+    if (!apOn()) return;
+    const want = changed.map(k => { const w = normName(plugName(D.preview[k]));
+      return { socketIndex: +k, key: w, plugHash: (item.owned[k] || []).find(x => normName(plugName(x)) === w) || D.preview[k], role: 'pick', name: plugName(D.preview[k]).replace(/^Enhanced\s+/i, '') }; });
+    Object.assign(AP, { custom: true, restore: false, want, rep: null, phase: 'pick', note: '' });
+    apReview();
   };
+  apWire();
+}
+
+/* ---- Apply god perks for this weapon (applyplan.js) ----
+   Owned copies of the signed-in account only. Preview from the last scan (no calls), then Review reads this exact copy
+   from Bungie and shows what would change, Apply reads it again, refuses if anything changed since the review, and
+   sends one free socket change at a time, each read back before the next. Never moves, equips, locks or buys. */
+// opt in per browser (localStorage applyPerks = '1'): off unless turned on in Settings, General. Every path checks it,
+// including the last step before each write
+function apOn(){ return ls.get('applyPerks') === '1'; }
+const AP = { id: null };
+function apReset(item){ Object.assign(AP, { id: item ? item.id : null, act: null, roll: 0, phase: 'pick', plan: null, want: null, rep: null, note: '', noteErr: false,
+  custom: false, restore: false, confirmed: null, targets: null, tkey: '', busy: false, canRetry: false, canRestore: false, lastWant: null }); }
+apReset(null);
+// only copies read from the signed-in account itself (never a name lookup, never another account's leftovers)
+const apOwn = item => !!(item && auth.valid() && state.acct && state.itemsOwner && state.itemsOwner === (ls.get('acctOwner') || '') && state.items.includes(item));
+function apOpts(columns){ return { defs: D.data.plugs, perkSockets: columns.map(c => c.socketIndex), labels: Object.fromEntries(columns.map(c => [c.socketIndex, c.label])) }; }
+function apTargets(item, columns){
+  if (!window.ApplyPlan || !v2on() || !state.wl || item.tier === 6 || !item.have) return [];
+  const key = item.id + '|' + [...item.have].sort().join(',') + '|' + [...(item.sel || [])].sort().join(',') + '|' + (state.wl.sources || []).join(',');
+  if (AP.tkey === key && AP.targets) return AP.targets;
+  const pool = { all: new Set(columns.flatMap(c => c.opts.map(h => normName(plugName(h))))) };
+  columns.forEach(c => { const m = /^Perk ([12])$/.exec(c.label || ''); if (m) pool['t' + m[1]] = new Set(c.opts.map(h => normName(plugName(h)))); });
+  const lbl = new Map(columns.flatMap(c => c.opts.map(h => [normName(plugName(h)), plugName(h).replace(/^Enhanced\s+/i, '')])));
+  let t = [];
+  try { t = ApplyPlan.targets(v2item(item), Object.assign(v2ctx(), { pool, label: k => lbl.get(k) || k }), RollEngine); } catch (e){ console.warn('apply targets', e); }
+  // the activity shown first: your preferred one, else the one the evaluation rated this copy best for, else the first
+  const pref = ((window.WeaponEval && WeaponEval.prefs().activities) || []).find(a => t.some(x => x.id === a));
+  const evBest = item.ev && (item.ev.bestId || (item.ev.pve && item.ev.pve.best) || (item.ev.pvp && item.ev.pvp.best));
+  t.first = pref || (t.some(x => x.id === evBest) ? evBest : t[0] && t[0].id);
+  AP.tkey = key; AP.targets = t;
+  return t;
+}
+function apWantNow(){
+  if (AP.custom || AP.restore) return AP.want;
+  const t = (AP.targets || []).find(x => x.id === AP.act); if (!t) return null;
+  return (t.rolls[AP.roll] || t.rolls[0]).want;
+}
+function apHtml(columns){
+  const item = D.item; if (!item || !window.ApplyPlan || item.tier === 6) return '';
+  if (!apOn()) return '<div class="apbox" id="apBox"><div class="dim-lbl">Apply god perks</div><div class="apnote">Off in this browser. Turn it on in Settings, General, to review and apply perk changes on your own copies.</div></div>';
+  if (!apOwn(item)) return '<div class="apbox" id="apBox"><div class="dim-lbl">Apply god perks</div>' + (AP.rep && AP.rep.why ? '<div class="apnote err" role="status">' + esc(AP.rep.why) + '</div>' : '') + '<div class="apnote">' +
+    (auth.valid() ? 'Rescan My Weapons with your signed-in account to apply perks to this copy.' : 'Sign in with Bungie to apply perks to your own copies.') + '</div></div>';
+  let targets = [];
+  try { targets = apTargets(item, columns); } catch (e){ console.warn('apply targets', e); }
+  if (!AP.act || !targets.some(x => x.id === AP.act)) AP.act = targets.first || null;
+  const want = apWantNow();
+  // pick phase: the plan from the last scan, no calls
+  if (AP.phase === 'pick') AP.plan = want ? ApplyPlan.build(ApplyPlan.fromScan(item), want, apOpts(columns)) : null;
+  const where = item.charId ? ((state.chars.find(c => c.id === item.charId) || {}).name || 'on a character') : item.postmaster ? 'Postmaster' : 'Vault';
+  return ApplyPlan.panelHtml({ targets, act: AP.act, roll: AP.roll, phase: AP.phase, plan: AP.plan, rep: AP.rep, weapon: item.name, where, signedIn: auth.valid(),
+    custom: AP.custom, restore: AP.restore, note: AP.note, noteErr: AP.noteErr, canRetry: AP.canRetry, canRestore: AP.canRestore });
+}
+function apWire(){
+  const on = (id, fn) => { const el = $(id); if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'click', fn); };
+  on('apAct', e => { if (AP.busy) return; Object.assign(AP, { act: e.target.value, roll: 0, phase: 'pick', custom: false, restore: false, rep: null, note: '' }); renderDetail(); });
+  on('apRoll', e => { if (AP.busy) return; Object.assign(AP, { roll: +e.target.value || 0, phase: 'pick', rep: null, note: '' }); renderDetail(); });
+  on('apReview', () => apReview());
+  on('apGo', () => apGo());
+  on('apCancel', () => { if (AP.busy) return; Object.assign(AP, { phase: 'pick', confirmed: null, custom: false, restore: false, note: '' }); renderDetail(); });
+  on('apRetry', () => { if (AP.busy) return; Object.assign(AP, { want: AP.lastWant, custom: true, restore: false, rep: null }); apReview(); });
+  on('apRestore', () => { if (AP.busy || !AP.rep) return; Object.assign(AP, { want: ApplyPlan.restoreWant(AP.rep), restore: true, custom: true, rep: null }); apReview(); });
+  on('apDone', () => { if (AP.busy) return; Object.assign(AP, { phase: 'pick', rep: null, custom: false, restore: false, note: '', canRetry: false, canRestore: false }); renderDetail(); });
+}
+// the exact copy, from Bungie, for the account that confirmed
+function apIo(item, conf){
+  return {
+    read: async () => ApplyPlan.liveFrom(await bungie('/Destiny2/' + conf.mt + '/Profile/' + conf.mid + '/Item/' + item.id + '/?components=300,305,307,310'), item.id),
+    insert: (s, plan) => !apOn() ? Promise.reject(new Error('Apply god perks was turned off. Nothing more was sent.')) : bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: s.socketIndex, socketArrayType: 0, plugItemHash: s.to.h }, itemId: item.id, characterId: plan.charId, membershipType: conf.mt }),
+    context: live => ApplyPlan.checkContext(live, { id: item.id, hash: item.hash, signedIn: auth.valid(), enabled: apOn(),
+      accountOk: ticketLive(conf.ticket) && !!state.acct && String(state.acct.membershipId) === conf.mid && (ls.get('acctOwner') || '') === conf.owner && state.itemsOwner === conf.owner,
+      tokenLeft: ((auth.get() || {}).exp || 0) - Date.now() }),
+    sleep
+  };
+}
+// plug definitions Bungie's answer uses that the detail view has not loaded yet
+async function apDefs(live){
+  const miss = new Set(); live.sockets.forEach(s => { if (s.h && !D.data.plugs[s.h]) miss.add(s.h); });
+  for (const k in live.reusable) for (const p of live.reusable[k]) if (!D.data.plugs[p.h]) miss.add(p.h);
+  if (miss.size) Object.assign(D.data.plugs, await entMany('DestinyInventoryItemDefinition', [...miss]));
+}
+// Review: read this copy now and show exactly what would change. Reads only.
+async function apReview(){
+  const item = D.item; if (!item || AP.busy || !D.data || !apOn()) return;
+  const want = apWantNow(); if (!want || !want.length) return;
+  if (!apOwn(item)){ Object.assign(AP, { note: 'Sign in and scan your own account first.', noteErr: true }); renderDetail(); return; }
+  const conf = { mt: state.acct.membershipType, mid: String(state.acct.membershipId), owner: ls.get('acctOwner') || '', ticket: acctTicket() };
+  Object.assign(AP, { busy: true, note: 'Checking this copy with Bungie...', noteErr: false }); renderDetail();
+  const columns = D.data.columns;
+  try {
+    const io = apIo(item, conf), live = await io.read();
+    const cx = io.context(live);
+    if (!cx.ok){ Object.assign(AP, { phase: 'pick', note: cx.why, noteErr: true }); return; }
+    await apDefs(live);
+    const opts = apOpts(columns), plan = ApplyPlan.build(live, want, opts);
+    Object.assign(AP, { plan, lastWant: want, confirmed: plan.apply ? { plan, want, opts, conf } : null, phase: plan.apply ? 'review' : 'checked', canRetry: false, canRestore: false,
+      note: plan.optimal ? 'Bungie shows this roll already selected. Nothing was sent.' : plan.apply ? '' : 'Nothing the app can change. Nothing was sent.', noteErr: false });
+  } catch (e){ const c = ApplyPlan.classify(e); Object.assign(AP, { phase: 'pick', note: c.why + ' Nothing was changed.', noteErr: true }); }
+  finally { AP.busy = false; if (D.item === item) renderDetail(); }
+}
+// Apply: the confirmed plan, re-checked against a fresh read, one change at a time with a read back after each
+async function apGo(){
+  const item = D.item; if (!item || AP.busy || !AP.confirmed || AP.phase !== 'review' || ApplyPlan.busy() || !apOn()) return;
+  const conf = AP.confirmed;
+  Object.assign(AP, { busy: true, phase: 'running', note: 'Applying one change at a time. Keep the game in orbit, a social space, or offline.', noteErr: false }); renderDetail();
+  let rep;
+  try { rep = await ApplyPlan.execute(conf, apIo(item, conf.conf)); }
+  catch (e){ rep = { code: 'error', why: ApplyPlan.classify(e).why, applied: [], unchanged: [], failed: [], unverified: [], notTried: [], manual: [] }; }
+  const here = AP.id === item.id;
+  if (here) AP.busy = false;
+  if (rep.code === 'busy') return;
+  if (rep.code === 'stale' && here){
+    // something changed between the review and the click: show the new plan, a new confirmation is needed
+    Object.assign(AP, { plan: rep.plan, confirmed: rep.plan.apply ? Object.assign({}, conf, { plan: rep.plan }) : null, phase: rep.plan.apply ? 'review' : 'checked', note: rep.why, noteErr: true });
+    if (D.item === item) renderDetail(); return;
+  }
+  if (rep.after){
+    rep.after.forEach((h, k) => { if (h) item.cur[k] = h; });
+    item.sel = new Set(Object.values(item.cur).map(x => normName(nameOf(x))).filter(Boolean));
+  }
+  if (rep.applied.length || rep.unverified.length){
+    if (window.WeaponEval) WeaponEval.markStale(item.id, 'perks');   // other pages: out of date until rated again
+    if (window.rollForget) rollForget(item.id);
+    item.swap = [];
+  }
+  if (rep.applied.length) toast('Applied ' + rep.applied.length + ' perk change' + (rep.applied.length === 1 ? '' : 's') + ' to ' + item.name + ' (read back from Bungie)');
+  if (here) Object.assign(AP, { rep, phase: 'report', note: '', canRetry: !!(rep.failed.length || rep.unverified.length || rep.notTried.length),
+    canRestore: rep.applied.length > 0 && !AP.restore, targets: null, tkey: '' });
+  if (D.item === item){ D.base = Object.assign({}, item.cur); D.preview = {}; D.roll = null; }
+  try { rerate(); } catch (e){ console.warn(e); }
+  if (D.item === item) renderDetail();
 }
 
 // ---- tag tick boxes: tick any number, then Apply ----
@@ -1888,7 +2030,13 @@ function wireBulkBar(){
   });
   $('bulkPull').onclick = needAuth(() => bulkRun('Pulling', async i => { const t = selChar(); if (i.charId === t) return 'skip'; await pullTo(i, t); await sleep(300); }));
   $('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; }));
-  $('bulkApply').onclick = needAuth(() => bulkRun('Applying god roll perks', async i => { if (!i.swap || !i.swap.length) return 'skip'; await applyPerks(i); }));
+  // no bulk perk changes: one weapon at a time, each reviewed and confirmed in its own Apply god perks panel
+  $('bulkApply').onclick = needAuth(() => {
+    if (!apOn()){ toast('Apply god perks is off. Turn it on in Settings, General.'); return; }
+    const sel = state.items.filter(i => state.picked.has(i.id));
+    if (sel.length !== 1){ toast('Apply god perks works on one weapon at a time. Select one weapon, then review its changes.'); return; }
+    applyPerks(sel[0]);
+  });
   $('bulkAll').onclick = () => { (state.shown || []).forEach(i => state.picked.add(i.id)); render(); };
   $('bulkNone').onclick = () => { state.picked.clear(); render(); };
 }
@@ -1955,31 +2103,23 @@ const byId = id => state.items.find(i => i.id === id);
 /* transfer: core.js */
 /* pullFromPostmaster: core.js */
 /* pullTo: core.js */
+// Apply perks (card button, Bulk actions): opens this copy's Apply god perks panel. Nothing is sent from here: the panel
+// reads the copy from Bungie, shows the exact changes and waits for a confirmation (one weapon at a time, never a pull).
 async function applyPerks(i){
-  const target = selChar();
-  if (!i.charId){ setStatus('Pulling ' + i.name + ' to your character first...'); await pullTo(i, target); await sleep(300); }
-  for (const name of i.swap){
-    const at = i.plugAt[normName(name)];
-    if (!at) throw new Error('Could not find where to put ' + name + ' on this ' + i.name + '.');
-    await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', {
-      plug: { socketIndex: at.socketIndex, socketArrayType: 0, plugItemHash: at.plugItemHash },
-      itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType });
-    i.sel.add(normName(name));
-    if (window.WeaponEval) WeaponEval.markStale(i.id, 'perks');   // other pages: out of date until rated again
-    await sleep(600);   // Bungie allows about 2 perk changes per second
-  }
-  i.swap = [];
+  if (!apOn()){ toast('Apply god perks is off. Turn it on in Settings, General.'); return; }
+  await openDetail(i, i.hash);
+  const b = $('apBox'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' });
 }
 async function runAction(act, id, btn){
   const i = byId(id); if (!i) return;
   if (!state.acct){ setStatus('Scan first.', true); return; }
+  if (act === 'apply'){ await applyPerks(i); return; }   // review and confirm in the detail view, never a direct write
   btn.disabled = true;
   try {
     if (act === 'lock'){ await setLock(i, !i.locked); toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name); }
     else if (act === 'pull'){ await pullTo(i, selChar()); toast('Pulled ' + i.name + ' to ' + i.loc); }
     else if (act === 'unequip'){ const sub = await unequip(i); toast('Equipped ' + sub.name + ' instead. ' + i.name + ' is free to move.'); }
     else if (act === 'vault'){ if (i.postmaster){ await pullFromPostmaster(i); } if (i.equipped) throw new Error('Unequip it in game first.'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; toast('Sent ' + i.name + ' to the vault'); }
-    else if (act === 'apply'){ const n = i.swap.length; await applyPerks(i); toast('Applied ' + n + ' perk' + (n > 1 ? 's' : '') + ' to ' + i.name); }
     setStatus('');
   } catch (e){
     if (isGoneError(e)){ dropGone(i); setStatus(''); return; }
@@ -2386,6 +2526,16 @@ function renderSettings(){
   $('adminMode').checked = dev;
   $('adminCards').classList.toggle('hidden', !dev);
 }
+// Apply god perks opt in (apOn, with the panel code)
+$('applyPerksOn').checked = apOn();
+$('applyPerksOn').onchange = () => {
+  const on = $('applyPerksOn').checked;
+  if (on && !confirm('Turn on Apply god perks in this browser? Perk changes happen in game on your own weapons. Each one is shown and confirmed first.')){ $('applyPerksOn').checked = false; return; }
+  ls.set('applyPerks', on ? '1' : '0');
+  if (!on && typeof AP === 'object') Object.assign(AP, { phase: 'pick', confirmed: null, plan: null });
+  toast(on ? 'Apply god perks is on in this browser' : 'Apply god perks is off: no perk changes are offered or sent');
+  render(); if (D.item && D.data) renderDetail();
+};
 $('adminMode').onchange = () => { ls.set('adminMode', $('adminMode').checked ? '1' : '0'); renderSettings(); };
 $('setClearAcct').onclick = () => { clearAccountData(); state.items = []; render(); setStatus('Cleared the cached results for this account on this browser. Tags and notes stay.'); };
 
