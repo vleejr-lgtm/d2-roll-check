@@ -40,6 +40,22 @@ Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Opera
 - Home: featured activities and vendor rewards beyond the Tower summary need Today / Vendors data saved the same way (`towerSummary` pattern).
 - Operations Dashboard in Settings → Administration: PR 4.
 
+## Task 01: Tower map accuracy and animated glows (`fix/tower-map-accuracy`, from main e0f00cf)
+PR #51 and #52 merged; #52 deployed. Deployed assets verified equal to the repo, so caching was not the cause.
+- [x] Root cause of the static ring: unclosed `:root{` in tower.html's style nested every rule, so `@keyframes` were dropped. Block closed; every page rule has an explicit `:root ` prefix (same specificity against theme.css). Computed style diff, 9 states, every element and property: 0 changes
+- [x] Director style glow: halo breathe + short rays + ripple, 2.2 s, opacity/transform only, steady icon; amber = softer app note, no rays; neutral, away, unknown, stale static
+- [x] Glow animation setting (Auto / On / Off, `towerMotion`), reduced motion note; refresh no longer paused by an open panel
+- [x] Calibrated against the owner's in-game screenshot (icon glyph identity, transform fitted on 5 verified vendors, confirmed by wall edges): Xûr to his Bazaar IX icon, Saint-14 to the Hangar, Ikora confirmed, the three archives placed, landing zone on the fast travel icon, area labels moved. Map zones; olive fleck removed (the curved structure stays: it is real); duplicate pins folded
+- [x] Rank at cap noted in diagnostics; calibration rows carry the map spot provenance
+- [x] Tests: tower_tests.js 86 checks (new section 13 with an in-game calibration fixture), new e2e_tower_motion.py, e2e_tower.py and e2e_tower_states.py still pass. Fixture data only
+- [ ] Owner: Move pins for Ada-1, Hawthorne and Amanda (not identifiable in the reference); same character, same moment calibration report
+- [ ] Not verified live: no authorized test session was run by Claude
+- [ ] Outstanding live calibration issue: the owner's in-game Director shows Zavala green and Rahool neutral, the site showed the opposite. No API evidence explains it yet (no documented field says a pin glows; Rahool amber comes from the app's own blocked note). Keep open until a same character, same moment calibration report settles it
+- Not fixed here (scope): character.html, shaders.html and vault.html also open `:root{` without closing it (no keyframes there today). Moved to Task 02A as required cleanup
+
+## Task 02A: required application-wide CSS cleanup (do first in 02A, not started)
+- [ ] Close the malformed `:root{` blocks in `character.html`, `shaders.html` and `vault.html` the way tower.html was fixed in #53: close the variables rule, prefix each page rule with `:root ` so it keeps outranking theme.css, then run a computed style diff per page (every element, desktop / mobile / open panels) and expect 0 changes. Today those pages have no `@keyframes`, so nothing is visibly broken, but any animation added there would be silently dropped
+
 ## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
 Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.
 

@@ -52,19 +52,34 @@
   const VENDORS = [
     { key: 'zavala', name: 'Commander Zavala', hashes: [69482069], re: /zavala/i, role: 'Vanguard', pos: [54.67, 84.15], at: 'icon' },
     { key: 'shaxx', name: 'Lord Shaxx', hashes: [3603221665], re: /shaxx/i, role: 'Crucible', pos: [44.75, 78.67], at: 'icon' },
-    { key: 'xur', name: 'Xûr', hashes: [2190858386], re: /^x[uû]r$|agent of the nine/i, role: 'Agent of the Nine', pos: [48.08, 70.96], at: 'glow', weekend: true },
-    { key: 'saint14', name: 'Saint-14', hashes: [765357505], re: /saint-?14/i, role: 'Trials of Osiris', pos: [84.25, 54.22], at: 'icon' },
+    // Calibrated Nov 28 from the owner's in-game Director screenshot (In-Game-Tower.png, 2000 x 933, zoomed and cropped):
+    // game px = (-336.04 + 23.398 * x%, -325.14 + 13.084 * y%), fitted on Rahool, Banshee, Tess, Shaxx and Zavala (every
+    // residual under 1.1 px) and confirmed by the walls: no other offset or scale lines the map's edges up better.
+    // Identity by glyph: the site draws Bungie's own mapIcon for each vendor hash, and the same glyph sits in game.
+    // Xûr: his IX icon is in the Bazaar (fixed spot since The Final Shape). The old spot (48.08, 70.96) was a glow guess.
+    { key: 'xur', name: 'Xûr', hashes: [2190858386], re: /^x[uû]r$|agent of the nine/i, role: 'Agent of the Nine', pos: [25.94, 34.02], at: 'icon', zone: 'bazaar', weekend: true },
+    { key: 'saint14', name: 'Saint-14', hashes: [765357505], re: /saint-?14/i, role: 'Trials of Osiris', pos: [91.76, 45.33], at: 'icon' },
     { key: 'saladin', name: 'Lord Saladin', hashes: [895295461], re: /saladin/i, role: 'Iron Banner', pos: [2.6, 46, 1], at: 'edge' },
     { key: 'drifter', name: 'The Drifter', hashes: [248695599], re: /drifter/i, role: 'Gambit', pos: [2.6, 56, 1], at: 'edge' },
     { key: 'banshee', name: 'Banshee-44', hashes: [672118013], re: /banshee/i, role: 'Gunsmith', pos: [44.25, 69.48], at: 'icon' },
     { key: 'rahool', name: 'Master Rahool', hashes: [2255782930], re: /rahool|cryptarch/i, role: 'Cryptarch', pos: [47.08, 58.81], at: 'icon' },
     { key: 'ada', name: 'Ada-1', hashes: [350061650], re: /ada-?1/i, role: 'Armor and shaders', pos: [57.42, 60.3], at: 'guess' },
-    { key: 'ikora', name: 'Ikora Rey', hashes: [1976548992], re: /ikora/i, role: 'Vanguard', pos: [19.42, 54.96], at: 'guess' },
+    { key: 'ikora', name: 'Ikora Rey', hashes: [1976548992], re: /ikora/i, role: 'Vanguard', pos: [19.41, 54.89], at: 'icon' },
     { key: 'hawthorne', name: 'Suraya Hawthorne', hashes: [3347378076], re: /hawthorne/i, role: 'Clan', pos: [15.33, 54.52], at: 'guess' },
     { key: 'tess', name: 'Tess Everis', hashes: [3361454721], re: /tess|eververse/i, role: 'Eververse', pos: [56.67, 65.63], at: 'icon' },
     { key: 'eva', name: 'Eva Levante', hashes: [919809084], re: /\beva\b/i, role: 'Event vendor', pos: [2.6, 66, 1], at: 'edge' },
+    { key: 'lostlights', name: 'Monument to Lost Lights', hashes: [], re: /monument to lost lights/i, role: 'Exotic archive', pos: [48.12, 69.41], at: 'icon' },
+    { key: 'seasonspast', name: 'Monument to Seasons Past', hashes: [], re: /monument to seasons past/i, role: 'Legendary archive', pos: [48.12, 64.29], at: 'icon' },
+    { key: 'questarchive', name: 'Quest Archive', hashes: [], re: /quest archive/i, role: 'Quest archive', pos: [56.93, 55.57], at: 'icon' },
     { key: 'amanda', name: 'Amanda Holliday', hashes: [460529231], re: /amanda|holliday/i, role: 'Shipwright', pos: [80.17, 58.52], at: 'guess' }
   ];
+  // Map landmarks in the same percent space as the pins (16:9 map, 0..100), measured on assets/tower-map.webp: the
+  // walkable area of each zone. Used to place and test pins against the map's own features, not screenshot pixels.
+  const ZONES = { bazaar: { name: 'Bazaar', box: [6, 28, 31, 60] }, courtyard: { name: 'Courtyard', box: [34, 34, 63, 88] }, hangar: { name: 'Hangar', box: [61, 28, 98, 70] } };
+  const inZone = (pos, z) => { const b = (ZONES[z] || {}).box; return !!b && pos[0] >= b[0] && pos[0] <= b[2] && pos[1] >= b[1] && pos[1] <= b[3]; };
+  // Non vendor markers. Only spots seen on the owner's in-game map: the Courtyard fast travel icon (circle with the down
+  // arrow) at game px 889, 313 of In-Game-Tower.png. Others are left out until a reference shows them.
+  const LANDMARKS = [{ key: 'courtyard-lz', kind: 'landing', name: 'Courtyard landing zone (fast travel)', pos: [52.36, 48.77], at: 'icon', zone: 'courtyard' }];
   const identify = (vh, name) => {
     const byHash = VENDORS.find(v => v.hashes.includes(+vh)); if (byHash) return { id: byHash, by: 'hash' };
     const byName = VENDORS.find(v => v.re.test(name || '')); return byName ? { id: byName, by: 'name' } : { id: null, by: '' };
@@ -76,6 +91,8 @@
     [/gunsmith/i, 'banshee'], [/eververse|bright dust/i, 'tess'], [/strange (coin|gear|favor|offers?)/i, 'xur'], [/cryptarch|decrypt/i, 'rahool'], [/\bclan\b/i, 'hawthorne']];
   const AMBIGUOUS = /iron|trials|osiris|cipher|exotic|engram|armou?r|weapons?/i;
 
+  // the last word of a vendor's name as a whole word ("Commander Zavala" → /\bZavala\b/i)
+  const lastWord = name => new RegExp('\\b' + name.split(/\s+/).pop().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
   const plural = (n, name) => n === 1 || /s$/i.test(name) ? name : name + 's';
   /* ---------- currencies ---------- */
   const COMMON = new Set([3159615086 /* Glimmer */, 1022552290 /* Legendary Shards */, 2817410917 /* Bright Dust */, 3147280338 /* Silver */]);
@@ -127,6 +144,7 @@
         else { blockedR++; add('block', 'Rank reward earned but Bungie says it can\'t be claimed yet', 'progression rewardItemStates: Earned without ClaimAllowed', { key: 'rankblock' }); }
       });
     } else if (v.vc && !pr) ignored.push('No reputation track on this vendor');
+    if (pr && pr.levelCap > 0 && pr.level >= pr.levelCap) ignored.push('Rank ' + pr.level + ' is at the cap (' + pr.levelCap + '): the game may offer a rank reset here; Bungie has no field for that (not used for the glow)');
     // sale items
     let newCount = 0;
     const spend = new Map(), services = new Map();
@@ -215,7 +233,23 @@
     const common = commonSet(raw);
     // pins: a vendor with its own map icon, or one the registry knows by hash
     // subOnly = a vendor with no location (hidden reward tracks and sub screens): never a pin, only folded into one
-    const pins = raw.filter(v => !v.subOnly && v.visible !== false && (v.mapIcon || (v.idn.id && v.idn.by === 'hash')));
+    let pins = raw.filter(v => !v.subOnly && v.visible !== false && (v.mapIcon || (v.idn.id && v.idn.by === 'hash')));
+    // one marker per vendor: two answers for the same registry vendor (hash and name match) keep the hash one, and an
+    // unregistered screen with its own map icon whose name points at a registry vendor on the map ("Xûr's Strange Gear
+    // Offers") is folded into that vendor below instead of becoming a second, misplaced pin on the map edge
+    const regKeys = new Set(pins.filter(p => p.idn.id).map(p => p.idn.id.key));
+    const byHashKeys = new Set(pins.filter(p => p.idn.id && p.idn.by === 'hash').map(p => p.idn.id.key));
+    const nameHit = v => {
+      const r = VENDORS.find(r => regKeys.has(r.key) && (r.re.test(v.name) || lastWord(r.name).test(v.name))); if (r) return r;
+      const k = KEYWORDS.find(([re]) => re.test(v.name));
+      return k && regKeys.has(k[1]) ? VENDORS.find(r => r.key === k[1]) : null;
+    };
+    const folded = [];
+    pins = pins.filter(v => {
+      if (v.idn.id && v.idn.by === 'name' && byHashKeys.has(v.idn.id.key)){ folded.push({ vh: v.vh, name: v.name, into: v.idn.id.name, why: 'same vendor as a hash match' }); v.idn = { id: null, by: '' }; return false; }
+      if (!v.idn.id){ const r = nameHit(v); if (r){ folded.push({ vh: v.vh, name: v.name, into: r.name, why: 'name points at ' + r.name }); return false; } }
+      return true;
+    });
     const pinByKey = new Map(pins.filter(p => p.idn.id).map(p => [p.idn.id.key, p]));
     // a currency that only one pin charges belongs to that pin (verified from live sale data, not names)
     const curOwner = new Map();
@@ -225,7 +259,7 @@
       if (pins.includes(c)) continue;
       const text = c.name + ' ' + Object.values(c.catOf || {}).join(' ');
       let parent = null, why = '', conf = '';
-      const named = pins.find(p => p.idn.id && (p.idn.id.re.test(c.name) || new RegExp('\\b' + p.name.split(/\s+/).pop().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(c.name)));
+      const named = pins.find(p => p.idn.id && (p.idn.id.re.test(c.name) || lastWord(p.name).test(c.name)));
       if (named){ parent = named; why = 'its name mentions ' + named.name; conf = 'high'; }
       if (!parent && c.vc && c.vc.progression && c.vc.progression.progressionHash){
         const p = pins.find(p => p.vc && p.vc.progression && p.vc.progression.progressionHash === c.vc.progression.progressionHash);
@@ -289,7 +323,7 @@
         defaultPos: idn ? idn.pos : null, posAt: idn ? idn.at : '', state, status, reasons, ignored, items, missing, services, counts, xur, conf, subs: (p.subs || []).map(s => ({ vh: s.vh, name: s.name, why: s.why, conf: s.conf })),
         glow: state === 'action' || state === 'block' || state === 'new', at: ctx.now };
     });
-    return { vendors: out, grouping, unmapped, common: [...common] };
+    return { vendors: out, grouping, unmapped, folded, common: [...common] };
   }
 
   /* ---------- sanitized diagnostics ---------- */
@@ -304,13 +338,17 @@
         xur: v.xur ? { here: v.xur.here, source: v.xur.src } : undefined,
         items: v.items.map(i => ({ item: i.n, hash: i.h, augments: i.aug, augmentsDecoded: i.augNames, saleStatus: i.ss, saleStatusDecoded: i.saleNames, failureCodes: i.failN || 0, lockedUnlocks: i.locks || 0, blocked: i.blocked,
           costs: i.costs.map(c => ({ hash: c.h, qty: c.q, have: c.have, common: c.common })), category: i.cat })) })),
-      unmapped: tower.unmapped, grouping: tower.grouping, commonCurrencies: tower.common };
+      unmapped: tower.unmapped, grouping: tower.grouping, folded: tower.folded || [], commonCurrencies: tower.common };
   }
   // Calibration: what you saw in game vs what the page decided, per vendor, with the evidence behind the page's call.
   // observed[vh] = 'green' | 'amber' | 'cyan' | 'none' | 'unsure' (older 'glow' / 'noglow' still accepted).
   // rendered[vh] (optional) = the indicator the page actually drew, read from the DOM: a classification defect is the
   // engine choosing the wrong state; a rendering defect is the right state drawn as the wrong indicator.
   const INDICATOR = { action: 'green', block: 'amber', new: 'cyan', idle: 'none', away: 'none', unknown: 'unknown' };
+  // Which indicators pulse on the map. Green and cyan stand for game style signals; amber is the app's own "blocked"
+  // note (never claimed to be a game glow): it pulses gently, without the rays, so it reads differently. Neutral, away,
+  // unknown and stale never move.
+  const MOTION = { green: 'director', cyan: 'director', amber: 'app', none: 'static', unknown: 'static' };
   const IND_TXT = { green: 'green glow', amber: 'amber glow', cyan: 'cyan glow', none: 'no glow', unknown: 'unknown (dashed)', glow: 'glowing (any color)' };
   function calibrate(tower, observed, rendered, have){
     const rows = [];
@@ -320,7 +358,7 @@
       const site = INDICATOR[v.state] || 'unknown', drawn = rendered && rendered[vh] ? rendered[vh] : site;
       const same = (a, b) => a === b || (a === 'glow' && ['green', 'amber', 'cyan'].includes(b));
       const curs = [...new Set(v.items.flatMap(i => i.costs.filter(c => !c.common).map(c => c.h)))];
-      const row = { vendor: v.name, hash: v.vh, expected: IND_TXT[inGame] || inGame, app: IND_TXT[site], drawn: IND_TXT[drawn] || drawn, state: v.state, confidence: v.conf,
+      const row = { vendor: v.name, hash: v.vh, mapSpot: v.posAt || 'none', expected: IND_TXT[inGame] || inGame, app: IND_TXT[site], drawn: IND_TXT[drawn] || drawn, state: v.state, confidence: v.conf,
         reason: v.reasons.length ? v.reasons.map(r => r.t).join('; ') : v.status,
         evidence: v.reasons.map(r => r.src + (r.conf && r.conf !== 'api' ? ' (' + r.conf + ')' : '')),
         currencies: curs.filter(h => (have || {})[h] > 0).map(h => ({ hash: h, have: have[h] })),
@@ -355,6 +393,6 @@
   // engrams waiting to be decrypted: items in the character's Engrams bucket
   const ENGRAM_BUCKET = 375726501;
   function engramCount(profile, cid){ return (((((profile || {}).characterInventories || {}).data || {})[cid] || {}).items || []).filter(it => it.bucketHash === ENGRAM_BUCKET).reduce((a, it) => a + (it.quantity || 1), 0); }
-  const api = { ENGRAM_BUCKET, engramCount, INDICATOR, AUG, SALE, REWARD, VENDORS, KEYWORDS, COMMON, decodeAugments, decodeSale, saleText, decodeReward, identify, balances, commonSet, analyzeVendor, xurStatus, buildTower, diagnostics, calibrate };
+  const api = { ZONES, inZone, LANDMARKS, MOTION, ENGRAM_BUCKET, engramCount, INDICATOR, AUG, SALE, REWARD, VENDORS, KEYWORDS, COMMON, decodeAugments, decodeSale, saleText, decodeReward, identify, balances, commonSet, analyzeVendor, xurStatus, buildTower, diagnostics, calibrate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TowerIntel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -5,208 +5,230 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>D2 Roll Check · Tower</title>
 <style>
-  :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5;
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  body:not(.authed) .needauth{display:none!important}
-  .hidden{display:none!important}
-  .modal{position:fixed;inset:0;background:rgba(5,7,10,.78);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
-  .authbanner{display:flex;gap:14px;align-items:center;justify-content:center;background:#3a2a10;border-bottom:1px solid #6b4d16;color:#f0d08a;padding:9px 16px;font-size:13.5px}
-  .authbanner.soon{background:#1f2a36;border-color:#2b4f6b;color:#9fc6ef}
-  .stream{position:fixed;top:0;right:0;bottom:0;width:390px;max-width:100%;background:#12161c;border-left:1px solid var(--line);z-index:48;display:flex;flex-direction:column;box-shadow:-10px 0 30px #0009}
-  .stream-head{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
-  #streamList{overflow:auto;flex:1;padding:8px 10px 20px}
-  .sev{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px;background:var(--panel)}
-  .sev.info{color:var(--dim)} .sev.gone{color:#c9d1db}
-  .sev.drop{display:flex;gap:10px} .sev.drop img{width:44px;height:44px;border-radius:4px;flex:none;background:#000}
-  .sev.unseen{border-color:#2fd3c8}
-  .sb-body{flex:1;min-width:0} .sb-top{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
-  .sw{float:right;color:var(--dim);font-size:11px;margin-left:8px}
-  .sloc{margin-top:3px;color:#c9d1db} .sloc.pm{color:#ffd27a;font-weight:600}
-  .sbtn{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
-  .sbtn button,.sbtn a{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;text-decoration:none}
-  .sbtn button:hover,.sbtn a:hover{color:var(--text)}
-  .sb{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 6px;border-radius:3px;white-space:nowrap;background:#3a4656;color:#fff}
-  .sb-god{background:#e8b84a;color:#1a1300} .sb-close{background:#4aa3e8;color:#041320} .sb-trash{background:#d9534f}
-  .sb-exotic{background:#ceae33;color:#1a1300} .sb-keep{background:#3fb37f;color:#04140b} .sb-legacy{background:#c98a2e;color:#1a1000} .sb-review{background:#4aa3e8;color:#041320}
-  .scount{background:#2fd3c8;color:#04201e;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
-  .eqbadge.pm{color:#9fe7ff;background:#10303a;border-color:#2b5f6b}
-  body.streampinned{padding-right:390px}
-  body.streampinned .stream{box-shadow:none}
-  body.streampinned .bulkbar{left:calc((100% - 390px) / 2)}
-  body.streampinned .toast{left:calc((100% - 390px) / 2)}
-  body.streampinned .modal{right:390px}
-  #streamPin.on{color:#2fd3c8;border-color:#2fd3c8}
-  header{flex-wrap:wrap;row-gap:8px} header h1,header .tab,header button,header select,header #authStatus{white-space:nowrap}
-  .toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);background:var(--keep);color:#03140c;padding:8px 16px;border-radius:6px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:70}
-  .toast.show{opacity:1}
-  .sitefoot{max-width:1500px;margin:30px auto 0;padding:16px 22px 160px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px;line-height:1.7}
-  .sitefoot a{color:#9fc6ef} .sitefoot code{color:var(--text)}
-  #charSel{padding:6px 8px;font-size:13px}
-  .sb-new{background:#2fd3c8;color:#04201e}
-  .sb-new{background:#2fd3c8;color:#04201e}
-  .sb-new{background:#2fd3c8;color:#04201e}
+  :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5; }
+  /* Every page rule below is prefixed with :root on purpose: theme.css loads after this style and uses the same
+     class names, so these rules need one extra pseudo class of specificity to keep winning (they always had it:
+     the :root rule here used to be left open, which nested everything in it). Keep the prefix on new rules. */
+  :root *{box-sizing:border-box}
+  :root body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  :root body:not(.authed) .needauth{display:none!important}
+  :root .hidden{display:none!important}
+  :root .modal{position:fixed;inset:0;background:rgba(5,7,10,.78);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
+  :root .authbanner{display:flex;gap:14px;align-items:center;justify-content:center;background:#3a2a10;border-bottom:1px solid #6b4d16;color:#f0d08a;padding:9px 16px;font-size:13.5px}
+  :root .authbanner.soon{background:#1f2a36;border-color:#2b4f6b;color:#9fc6ef}
+  :root .stream{position:fixed;top:0;right:0;bottom:0;width:390px;max-width:100%;background:#12161c;border-left:1px solid var(--line);z-index:48;display:flex;flex-direction:column;box-shadow:-10px 0 30px #0009}
+  :root .stream-head{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+  :root #streamList{overflow:auto;flex:1;padding:8px 10px 20px}
+  :root .sev{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px;background:var(--panel)}
+  :root .sev.info{color:var(--dim)} :root .sev.gone{color:#c9d1db}
+  :root .sev.drop{display:flex;gap:10px} :root .sev.drop img{width:44px;height:44px;border-radius:4px;flex:none;background:#000}
+  :root .sev.unseen{border-color:#2fd3c8}
+  :root .sb-body{flex:1;min-width:0} :root .sb-top{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+  :root .sw{float:right;color:var(--dim);font-size:11px;margin-left:8px}
+  :root .sloc{margin-top:3px;color:#c9d1db} :root .sloc.pm{color:#ffd27a;font-weight:600}
+  :root .sbtn{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+  :root .sbtn button, :root .sbtn a{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;text-decoration:none}
+  :root .sbtn button:hover, :root .sbtn a:hover{color:var(--text)}
+  :root .sb{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 6px;border-radius:3px;white-space:nowrap;background:#3a4656;color:#fff}
+  :root .sb-god{background:#e8b84a;color:#1a1300} :root .sb-close{background:#4aa3e8;color:#041320} :root .sb-trash{background:#d9534f}
+  :root .sb-exotic{background:#ceae33;color:#1a1300} :root .sb-keep{background:#3fb37f;color:#04140b} :root .sb-legacy{background:#c98a2e;color:#1a1000} :root .sb-review{background:#4aa3e8;color:#041320}
+  :root .scount{background:#2fd3c8;color:#04201e;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
+  :root .eqbadge.pm{color:#9fe7ff;background:#10303a;border-color:#2b5f6b}
+  :root body.streampinned{padding-right:390px}
+  :root body.streampinned .stream{box-shadow:none}
+  :root body.streampinned .bulkbar{left:calc((100% - 390px) / 2)}
+  :root body.streampinned .toast{left:calc((100% - 390px) / 2)}
+  :root body.streampinned .modal{right:390px}
+  :root #streamPin.on{color:#2fd3c8;border-color:#2fd3c8}
+  :root header{flex-wrap:wrap;row-gap:8px} :root header h1, :root header .tab, :root header button, :root header select, :root header #authStatus{white-space:nowrap}
+  :root .toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);background:var(--keep);color:#03140c;padding:8px 16px;border-radius:6px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:70}
+  :root .toast.show{opacity:1}
+  :root .sitefoot{max-width:1500px;margin:30px auto 0;padding:16px 22px 160px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px;line-height:1.7}
+  :root .sitefoot a{color:#9fc6ef} :root .sitefoot code{color:var(--text)}
+  :root #charSel{padding:6px 8px;font-size:13px}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
   /* ---- tower page (Tower 2.0: Director style map, live vendor states) ---- */
-  .btnlike{display:inline-flex; align-items:center; cursor:pointer}
-  .twtools{display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; padding:10px 14px; margin-bottom:14px}
-  .twtools .spacer{flex:1}
-  .twadmin{margin-top:20px; border:1px dashed var(--line2); border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:12px}
-  .twadmin-h{display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center}
-  .twadmin-h .spacer{flex:1}
-  .twadminlink{margin-left:auto}
-  .twchar{display:inline-flex; align-items:center; gap:8px; font-size:12.5px; color:var(--dim)}
-  .twctx{font-size:12.5px; color:var(--dim)} .twctx b{color:var(--text)}
-  .twzoom{display:inline-flex; gap:4px} .twzoom button{min-width:32px; padding:0 8px}
-  .twlegend{display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--dim)}
-  .twlegend span{display:inline-flex; align-items:center; gap:5px}
-  .lg{width:11px; height:11px; border-radius:50%; display:inline-block; border:2px solid #4b6a5e}
-  .lg.action{border-color:#c9ffd9; box-shadow:0 0 8px 2px #57f59a99} .lg.block{border-color:#f2b14a; box-shadow:0 0 6px 1px #f2b14a88}
-  .lg.new{border-color:#4fd8ff; box-shadow:0 0 6px 1px #4fd8ff88} .lg.idle{border-color:#5e786d} .lg.away{border-color:#3a4446; opacity:.6} .lg.unknown{border:2px dashed #9aa4b2}
+  :root .btnlike{display:inline-flex; align-items:center; cursor:pointer}
+  :root .twtools{display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; padding:10px 14px; margin-bottom:14px}
+  :root .twtools .spacer{flex:1}
+  :root .twadmin{margin-top:20px; border:1px dashed var(--line2); border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:12px}
+  :root .twadmin-h{display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center}
+  :root .twadmin-h .spacer{flex:1}
+  :root .twadminlink{margin-left:auto}
+  :root .twchar{display:inline-flex; align-items:center; gap:8px; font-size:12.5px; color:var(--dim)}
+  :root .twctx{font-size:12.5px; color:var(--dim)} :root .twctx b{color:var(--text)}
+  :root .twzoom{display:inline-flex; gap:4px} :root .twzoom button{min-width:32px; padding:0 8px}
+  :root .twlegend{display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--dim)}
+  :root .twlegend span{display:inline-flex; align-items:center; gap:5px}
+  :root .lg{width:11px; height:11px; border-radius:50%; display:inline-block; border:2px solid #4b6a5e}
+  :root .lg.action{border-color:#c9ffd9; box-shadow:0 0 8px 2px #57f59a99} :root .lg.block{border-color:#f2b14a; box-shadow:0 0 6px 1px #f2b14a88}
+  :root .lg.new{border-color:#4fd8ff; box-shadow:0 0 6px 1px #4fd8ff88} :root .lg.idle{border-color:#5e786d} :root .lg.away{border-color:#3a4446; opacity:.6} :root .lg.unknown{border:2px dashed #9aa4b2}
+  :root .lg.lz{border-radius:2px; transform:rotate(45deg) scale(.8); border-color:#cfe5d8}
   /* layout: map + activity panel */
-  .twlayout{display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:16px; align-items:start}
-  .twlayout > *{min-width:0}   /* a zoomed map scrolls inside its view; it must never widen the column */
-  .twview{max-width:100%}
-  @media (max-width:1180px){ .twlayout{grid-template-columns:minmax(0,1fr)} }
-  .twview{position:relative; overflow:auto; padding:28px; border:1px solid #1d3a33; border-radius:var(--radius);
+  :root .twlayout{display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:16px; align-items:start}
+  :root .twlayout > *{min-width:0}   /* a zoomed map scrolls inside its view; it must never widen the column */
+  :root .twview{max-width:100%}
+  @media (max-width:1180px){ :root .twlayout{grid-template-columns:minmax(0,1fr)} }
+  :root .twview{position:relative; overflow:auto; padding:28px; border:1px solid #1d3a33; border-radius:var(--radius);
     background:radial-gradient(120% 90% at 45% 60%, #0f2420 0, #070d0c 70%); box-shadow:inset 0 0 90px #000c}
-  .twmap{position:relative; width:100%; margin-inline:auto; aspect-ratio:16/9; overflow:visible; background:transparent center/100% 100% no-repeat; flex:none}
+  :root .twmap{position:relative; width:100%; margin-inline:auto; aspect-ratio:16/9; overflow:visible; background:transparent center/100% 100% no-repeat; flex:none}
   /* layers: cleaned in-game map (raster), traced line work (vector, stays sharp when zoomed), labels, pins */
-  .twmap .twbg, .twmap .twlines{position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; user-select:none; border-radius:4px}
-  .twmap .twbg{object-fit:fill; background:#0b1413}
-  .twmap .twlines{mix-blend-mode:screen; opacity:.9}
-  .twmap.shot .twbg, .twmap.shot .twlines{display:none}
-  .twview.grab{cursor:grab} .twview.panning{cursor:grabbing; user-select:none}
-  .twlayout.twfull{position:fixed; inset:0; z-index:60; background:#050a09; padding:12px; grid-template-columns:minmax(0,1fr) 340px; gap:12px; margin:0}
-  .twlayout.twfull .twview{height:calc(100vh - 70px); display:flex; align-items:flex-start}
-  .twlayout.twfull .twside{max-height:calc(100vh - 24px); top:0}
-  @media (max-width:900px){ .twlayout.twfull{grid-template-columns:1fr; overflow:auto} .twlayout.twfull .twview{height:70vh} }
-  .twmap svg.twlabels{position:absolute; inset:0; width:100%; height:100%; overflow:hidden; pointer-events:none}
-  .twmap.shot svg.twlabels{display:none}
+  :root .twmap .twbg, :root .twmap .twlines{position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; user-select:none; border-radius:4px}
+  :root .twmap .twbg{object-fit:fill; background:#0b1413}
+  :root .twmap .twlines{mix-blend-mode:screen; opacity:.9}
+  :root .twmap.shot .twbg, :root .twmap.shot .twlines{display:none}
+  :root .twview.grab{cursor:grab} :root .twview.panning{cursor:grabbing; user-select:none}
+  :root .twlayout.twfull{position:fixed; inset:0; z-index:60; background:#050a09; padding:12px; grid-template-columns:minmax(0,1fr) 340px; gap:12px; margin:0}
+  :root .twlayout.twfull .twview{height:calc(100vh - 70px); display:flex; align-items:flex-start}
+  :root .twlayout.twfull .twside{max-height:calc(100vh - 24px); top:0}
+  @media (max-width:900px){ :root .twlayout.twfull{grid-template-columns:1fr; overflow:auto} :root .twlayout.twfull .twview{height:70vh} }
+  :root .twmap svg.twlabels{position:absolute; inset:0; width:100%; height:100%; overflow:hidden; pointer-events:none}
+  :root .twmap.shot svg.twlabels{display:none}
   /* Director drawing */
-  .twmap .g{stroke:#12302a; stroke-width:1} .twmap .G{stroke:#1a443b; stroke-width:1.5}
-  .twmap .sh{fill:#020605; opacity:.8}
-  .twmap .z{fill:url(#twzone); stroke:#7fc9b2; stroke-width:3; stroke-opacity:.8; stroke-linejoin:round}
-  .twmap .z.court{fill:url(#twcourt)} .twmap .z.deck{fill:url(#twdeck)}
-  .twmap .ze{fill:none; stroke:#b9f0dd; stroke-width:1.2; stroke-opacity:.28; stroke-dasharray:2 10}
-  .twmap .pl{fill:#13302a; stroke:#9fe0c9; stroke-width:2; stroke-opacity:.7} .twmap .hx{fill:none; stroke:#cfeee3; stroke-width:3; stroke-opacity:.5}
-  .twmap .st{fill:#0b1c18; stroke:#6fb39f; stroke-width:2; stroke-opacity:.55}
-  .twmap .wk{fill:none; stroke:#6ff0c2; stroke-width:4; stroke-opacity:.22; stroke-dasharray:14 12; stroke-linecap:round}
-  .twmap .zl{fill:#e6f2ec; font:400 25px Georgia, 'Times New Roman', serif; letter-spacing:5px; opacity:.88; paint-order:stroke; stroke:#0a1210; stroke-width:4px}
-  .twmap .zt{fill:#cfe0d8; font:400 26px Inter, system-ui, sans-serif; letter-spacing:12px; opacity:.6}
-  .twmap .zs{fill:#86b5a6; font:500 20px Inter, system-ui, sans-serif; letter-spacing:5px; opacity:.75}
-  .twmap .cmp{fill:none; stroke:#7fc9b2; stroke-opacity:.5; stroke-width:2} .twmap .cmpt{fill:#9fd8c6; font:600 22px Inter, system-ui, sans-serif}
+  :root .twmap .g{stroke:#12302a; stroke-width:1} :root .twmap .G{stroke:#1a443b; stroke-width:1.5}
+  :root .twmap .sh{fill:#020605; opacity:.8}
+  :root .twmap .z{fill:url(#twzone); stroke:#7fc9b2; stroke-width:3; stroke-opacity:.8; stroke-linejoin:round}
+  :root .twmap .z.court{fill:url(#twcourt)} :root .twmap .z.deck{fill:url(#twdeck)}
+  :root .twmap .ze{fill:none; stroke:#b9f0dd; stroke-width:1.2; stroke-opacity:.28; stroke-dasharray:2 10}
+  :root .twmap .pl{fill:#13302a; stroke:#9fe0c9; stroke-width:2; stroke-opacity:.7} :root .twmap .hx{fill:none; stroke:#cfeee3; stroke-width:3; stroke-opacity:.5}
+  :root .twmap .st{fill:#0b1c18; stroke:#6fb39f; stroke-width:2; stroke-opacity:.55}
+  :root .twmap .wk{fill:none; stroke:#6ff0c2; stroke-width:4; stroke-opacity:.22; stroke-dasharray:14 12; stroke-linecap:round}
+  :root .twmap .zl{fill:#e6f2ec; font:400 25px Georgia, 'Times New Roman', serif; letter-spacing:5px; opacity:.88; paint-order:stroke; stroke:#0a1210; stroke-width:4px}
+  :root .twmap .zt{fill:#cfe0d8; font:400 26px Inter, system-ui, sans-serif; letter-spacing:12px; opacity:.6}
+  :root .twmap .zs{fill:#86b5a6; font:500 20px Inter, system-ui, sans-serif; letter-spacing:5px; opacity:.75}
+  :root .twmap .cmp{fill:none; stroke:#7fc9b2; stroke-opacity:.5; stroke-width:2} :root .twmap .cmpt{fill:#9fd8c6; font:600 22px Inter, system-ui, sans-serif}
   /* pins */
-  .twpin{position:absolute; transform:translate(-50%,-50%); width:clamp(18px,2.6%,56px); aspect-ratio:46/58; display:block; cursor:pointer; border:0; padding:0; background:none; z-index:2; outline-offset:6px}
-  .twpin img{position:relative; width:100%; height:100%; object-fit:contain; display:block; filter:drop-shadow(0 2px 3px #000c); transition:transform .12s, filter .3s; z-index:1}
-  .twpin .ini{position:relative; z-index:1; display:grid; place-items:center; width:100%; height:100%; background:#1f3d33; border:2px solid #cfe5d8; color:#fff; font:700 12px Inter, system-ui, sans-serif;
+  :root .twpin{position:absolute; transform:translate(-50%,-50%); width:clamp(18px,2.6%,56px); aspect-ratio:46/58; display:block; cursor:pointer; border:0; padding:0; background:none; z-index:2; outline-offset:6px}
+  :root .twpin img{position:relative; width:100%; height:100%; object-fit:contain; display:block; filter:drop-shadow(0 2px 3px #000c); transition:filter .2s; z-index:1}
+  :root .twpin .ini{position:relative; z-index:1; display:grid; place-items:center; width:100%; height:100%; background:#1f3d33; border:2px solid #cfe5d8; color:#fff; font:700 12px Inter, system-ui, sans-serif;
     clip-path:polygon(50% 0, 100% 20%, 100% 80%, 50% 100%, 0 80%, 0 20%)}
-  .twpin:hover img, .twpin.on img{transform:scale(1.15)}
-  .twpin.on::before{content:""; position:absolute; left:50%; top:46%; width:190%; aspect-ratio:1; transform:translate(-50%,-50%); border-radius:50%; border:2px solid #E2B74B; box-shadow:0 0 12px #E2B74B88; pointer-events:none}
-  .twpin .ray, .twpin .ring{position:absolute; left:50%; top:46%; aspect-ratio:1; transform:translate(-50%,-50%); border-radius:50%; pointer-events:none; opacity:0; transition:opacity .45s}
-  .twpin .ray{width:270%; --c:#c6ffd8; --h:#57f59a;
-    background:radial-gradient(circle, color-mix(in srgb, var(--h) 40%, transparent) 0 26%, transparent 27%), repeating-conic-gradient(var(--c) 0 3deg, transparent 3deg 15deg);
-    -webkit-mask:radial-gradient(circle, transparent 29%, #000 30%, #000 46%, transparent 50%); mask:radial-gradient(circle, transparent 29%, #000 30%, #000 46%, transparent 50%);
-    filter:drop-shadow(0 0 6px var(--h))}
-  .twpin .ring{width:160%; border:2px solid var(--h, #57f59a); box-shadow:0 0 18px 4px color-mix(in srgb, var(--h, #57f59a) 45%, transparent)}
-  .twpin.st-action .ray, .twpin.st-block .ray, .twpin.st-new .ray, .twpin.glow .ray{opacity:1; animation:twspin 16s linear infinite, twpulse 2.6s ease-in-out infinite}
-  .twpin.st-action .ring, .twpin.st-block .ring, .twpin.st-new .ring{opacity:.9; animation:twring 2.6s ease-out infinite}
-  .twpin.st-block .ray{--c:#ffd79a; --h:#f2a93b; animation-duration:26s, 3.4s} .twpin.st-block .ring{--h:#f2a93b; border-color:#f2a93b}
-  .twpin.st-new .ray{--c:#b9f1ff; --h:#3fcfff; animation-duration:22s, 3s} .twpin.st-new .ring{--h:#3fcfff; border-color:#3fcfff}
-  .twpin.st-idle img{filter:drop-shadow(0 2px 3px #000c) saturate(.75)}
-  .twpin.st-away{opacity:.38} .twpin.st-away img{filter:grayscale(1)} .twpin.unlisted{opacity:.28}
-  .twpin.st-unknown .ring{opacity:.8; border:2px dashed #9aa4b2; box-shadow:none; animation:none}
-  .twpin.stale .ring{opacity:.75!important; border:2px dashed #9aa4b2!important; box-shadow:none!important; animation:none!important}
-  .twpin.stale .ray{opacity:.25!important; animation:none!important} .twpin.stale img{filter:grayscale(.6) drop-shadow(0 2px 3px #000c)}
-  /* soft illumination behind a lit pin, like the Director's vendor glow */
-  .twpin .halo{position:absolute; left:50%; top:46%; width:220%; aspect-ratio:1; transform:translate(-50%,-50%); border-radius:50%; pointer-events:none; opacity:0;
-    background:radial-gradient(circle, color-mix(in srgb, var(--h, #57f59a) 38%, transparent) 0%, transparent 62%); transition:opacity .45s}
-  .twpin.st-action .halo{--h:#57f59a; opacity:1} .twpin.st-block .halo{--h:#f2a93b; opacity:1} .twpin.st-new .halo{--h:#3fcfff; opacity:1}
-  .twpin.stale .halo{opacity:.2}
-  .twpin .gly{position:absolute; right:-30%; top:-18%; z-index:3; min-width:16px; height:16px; padding:0 3px; border-radius:8px; font:700 10px/16px Inter, system-ui, sans-serif; text-align:center;
+  /* the icon never moves or scales (no layout shift, the anchor stays put): hover and selection only brighten it */
+  :root .twpin:hover img, :root .twpin.on img{filter:drop-shadow(0 2px 3px #000c) brightness(1.25)}
+  :root .twpin.on::before{content:""; position:absolute; left:50%; top:46%; width:190%; aspect-ratio:1; transform:translate(-50%,-50%); border-radius:50%; border:2px solid #E2B74B; box-shadow:0 0 12px #E2B74B88; pointer-events:none; z-index:2}
+  /* ---- glow (Director style) ----
+     Three layers behind the icon, each only changing opacity and transform (composited, no layout work):
+     .halo a soft radial light, .ray short outward rays, .ring a ripple that grows and fades. One 2.2 s cycle.
+     Green (action) and cyan (new stock) get all three. Amber (blocked) is the app's own note, not a game glow: halo and
+     ripple only, slower and softer, no rays, plus the ⚠ badge. Idle, away, unknown and stale never move. */
+  :root .twpin .halo, :root .twpin .ray, :root .twpin .ring{position:absolute; left:50%; top:46%; aspect-ratio:1; border-radius:50%; pointer-events:none; opacity:0; transform:translate(-50%,-50%); will-change:transform, opacity; backface-visibility:hidden}
+  :root .twpin .halo{width:230%; background:radial-gradient(circle, color-mix(in srgb, var(--h, #57f59a) 55%, transparent) 0%, color-mix(in srgb, var(--h, #57f59a) 22%, transparent) 38%, transparent 66%)}
+  :root .twpin .ray{width:250%; --c:#c6ffd8;
+    background:repeating-conic-gradient(var(--c) 0 4deg, transparent 4deg 22.5deg);
+    -webkit-mask:radial-gradient(circle, transparent 31%, #000 33%, #000 44%, transparent 49%); mask:radial-gradient(circle, transparent 31%, #000 33%, #000 44%, transparent 49%);
+    filter:drop-shadow(0 0 4px var(--h, #57f59a))}
+  :root .twpin .ring{width:150%; border:2px solid var(--h, #57f59a); box-shadow:0 0 14px 3px color-mix(in srgb, var(--h, #57f59a) 45%, transparent)}
+  :root .twpin.st-action{--h:#57f59a} :root .twpin.st-new{--h:#3fcfff} :root .twpin.st-new .ray{--c:#b9f1ff} :root .twpin.st-block{--h:#f2a93b}
+  /* static look (also the reduced motion fallback): clearly lit, nothing moving */
+  :root .twpin.st-action .halo, :root .twpin.st-new .halo, :root .twpin.st-block .halo{opacity:.9}
+  :root .twpin.st-action .ray, :root .twpin.st-new .ray{opacity:.85}
+  :root .twpin.st-action .ring, :root .twpin.st-new .ring, :root .twpin.st-block .ring{opacity:.9}
+  /* moving look, only while the map allows motion (.twmap.motion, see #twMotion) */
+  :root .twmap.motion .twpin.st-action .halo, :root .twmap.motion .twpin.st-new .halo{animation:twbreathe 2.2s ease-in-out infinite}
+  :root .twmap.motion .twpin.st-action .ray, :root .twmap.motion .twpin.st-new .ray{animation:twrays 2.2s ease-in-out infinite}
+  :root .twmap.motion .twpin.st-action .ring, :root .twmap.motion .twpin.st-new .ring{animation:twripple 2.2s ease-out infinite}
+  :root .twmap.motion .twpin.st-block .halo{animation:twbreathe-soft 3s ease-in-out infinite}
+  :root .twmap.motion .twpin.st-block .ring{animation:twripple-soft 3s ease-out infinite}
+  :root .twpin.st-idle img{filter:drop-shadow(0 2px 3px #000c) saturate(.75)}
+  :root .twpin.st-away{opacity:.38} :root .twpin.st-away img{filter:grayscale(1)} :root .twpin.unlisted{opacity:.28}
+  :root .twpin.st-unknown .ring{opacity:.8; border:2px dashed #9aa4b2; box-shadow:none}
+  :root .twpin.stale .ring{opacity:.75!important; border:2px dashed #9aa4b2!important; box-shadow:none!important; animation:none!important}
+  :root .twpin.stale .ray, :root .twpin.stale .halo{opacity:.2!important; animation:none!important} :root .twpin.stale img{filter:grayscale(.6) drop-shadow(0 2px 3px #000c)}
+  :root .twpin .gly{position:absolute; right:-30%; top:-18%; z-index:3; min-width:16px; height:16px; padding:0 3px; border-radius:8px; font:700 10px/16px Inter, system-ui, sans-serif; text-align:center;
     background:#0b1110; border:1px solid #fff4; color:#fff; display:none}
-  .twpin.st-action .gly, .twpin.st-block .gly, .twpin.st-new .gly, .twpin.st-unknown .gly{display:block}
-  .twpin.st-action .gly{color:#c9ffd9; border-color:#57f59a} .twpin.st-block .gly{color:#ffd79a; border-color:#f2a93b} .twpin.st-new .gly{color:#b9f1ff; border-color:#3fcfff}
-  .twpin.edge::after{content:"‹"; position:absolute; right:112%; top:30%; color:#cfe5d8; font:300 26px/1 Inter, system-ui, sans-serif; text-shadow:0 0 4px #000}
-  .twpin .tlbl{position:absolute; top:106%; left:50%; transform:translateX(-50%); white-space:nowrap; font:600 11px Inter, system-ui, sans-serif; letter-spacing:.04em; color:#e6f5ea; background:#000c; padding:1px 7px; border-radius:4px;
+  :root .twpin.st-action .gly, :root .twpin.st-block .gly, :root .twpin.st-new .gly, :root .twpin.st-unknown .gly{display:block}
+  :root .twpin.st-action .gly{color:#c9ffd9; border-color:#57f59a} :root .twpin.st-block .gly{color:#ffd79a; border-color:#f2a93b} :root .twpin.st-new .gly{color:#b9f1ff; border-color:#3fcfff}
+  :root .twpin.edge::after{content:"‹"; position:absolute; right:112%; top:30%; color:#cfe5d8; font:300 26px/1 Inter, system-ui, sans-serif; text-shadow:0 0 4px #000}
+  :root .twpin .tlbl{position:absolute; top:106%; left:50%; transform:translateX(-50%); white-space:nowrap; font:600 11px Inter, system-ui, sans-serif; letter-spacing:.04em; color:#e6f5ea; background:#000c; padding:1px 7px; border-radius:4px;
     opacity:0; pointer-events:none; transition:opacity .12s; z-index:3}
-  .twpin:hover .tlbl, .twpin:focus-visible .tlbl, .twpin.on .tlbl, .twmap.arranging .tlbl, .twmap.labels .tlbl{opacity:1}
-  .twmap.shot .twpin img, .twmap.shot .twpin .ini{opacity:0}
-  .twmap.arranging .twpin{cursor:grab} .twmap.arranging .twpin.drag{cursor:grabbing; z-index:5}
-  .twmap.arranging{outline:2px dashed var(--accent); outline-offset:6px} .twmap.arranging.shot .twpin img{opacity:.55}
-  @keyframes twspin{to{transform:translate(-50%,-50%) rotate(360deg)}}
-  @keyframes twpulse{50%{opacity:.55}}
-  @keyframes twring{0%{transform:translate(-50%,-50%) scale(.75); opacity:.9} 100%{transform:translate(-50%,-50%) scale(1.35); opacity:0}}
-  @media (prefers-reduced-motion:reduce){ .twpin .ray, .twpin .ring{animation:none!important} .twmap{transition:none} }
+  :root .twpin:hover .tlbl, :root .twpin:focus-visible .tlbl, :root .twpin.on .tlbl, :root .twmap.arranging .tlbl, :root .twmap.labels .tlbl{opacity:1}
+  :root .twmap.shot .twpin img, :root .twmap.shot .twpin .ini{opacity:0}
+  :root .twmap.arranging .twpin{cursor:grab} :root .twmap.arranging .twpin.drag{cursor:grabbing; z-index:5}
+  :root .twmap.arranging{outline:2px dashed var(--accent); outline-offset:6px} :root .twmap.arranging.shot .twpin img{opacity:.55}
+  /* landing zones and other non vendor markers: a small diamond, never lit, never in the vendor list */
+  :root .twmark{position:absolute; transform:translate(-50%,-50%); width:clamp(10px,1.1%,24px); aspect-ratio:1; z-index:1}
+  :root .twmark i{display:block; width:100%; height:100%; transform:rotate(45deg); border:2px solid #cfe5d8; background:#0b1c18cc; box-shadow:0 0 0 2px #0008}
+  :root .twmark .tlbl{position:absolute; top:150%; left:50%; transform:translateX(-50%); white-space:nowrap; font:600 11px Inter, system-ui, sans-serif; color:#e6f5ea; background:#000c; padding:1px 7px; border-radius:4px; opacity:0; pointer-events:none; transition:opacity .12s}
+  :root .twmark:hover .tlbl, :root .twmark:focus-visible .tlbl, :root .twmap.labels .twmark .tlbl{opacity:1}
+  :root .twmap.shot .twmark{display:none}
+  :root .twmotion{display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--dim)} :root .twmotion select{height:26px; font-size:12px}
+  :root .twmotionnote{font-size:12px; color:#ffcf8a}
   /* activity panel */
-  .twside{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:12px; display:flex; flex-direction:column; gap:10px; max-height:calc(100vh - var(--hdr) - 40px); position:sticky; top:calc(var(--hdr) + 12px); min-width:0}
-  @media (max-width:1180px){ .twside{position:static; max-height:none} }
-  .twside-h{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap} .twside-h b{font-size:14px}
-  .twchips{display:flex; flex-wrap:wrap; gap:6px} .twchips button{height:26px; padding:0 10px; font-size:12px; border-radius:999px}
-  .twchips button.on{border-color:var(--accent); color:var(--accent)} .twchips button i{font-style:normal; color:var(--faint); margin-left:4px}
-  .twlist{display:flex; flex-direction:column; gap:8px; overflow:auto; min-height:0}
-  .twrowv{white-space:normal; display:grid; grid-template-columns:32px 1fr; gap:10px; align-items:start; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); cursor:pointer; text-align:left; font:inherit; color:inherit; width:100%}
-  .twrowv:hover, .twrowv.on{border-color:var(--accent)}
-  .twrowv img{width:32px; height:40px; object-fit:contain} .twrowv > .ini, .twhead > .ini{display:grid; place-items:center; width:32px; height:40px; background:#1f3d33; border-radius:4px; color:#e6f5ea; font:700 12px Inter, system-ui, sans-serif} .twrowv > div{min-width:0}
-  .twrowv .nm{display:flex; gap:6px; align-items:baseline; flex-wrap:wrap} .twrowv .nm b{font-size:13.5px} .twrowv .role{font-size:11.5px; color:var(--faint)}
-  .twrowv .rs{display:block; font-size:12px; color:var(--dim); margin-top:2px; overflow-wrap:anywhere}
-  .twrowv .rs.g{color:#a8f5c4} .twrowv .rs.w{color:#ffcf8a} .twrowv .rs.n{color:#a5e8ff}
-  .twrowv.st-action{border-color:#2f6b4a; background:#10241a} .twrowv.st-block{border-color:#6b4f22; background:#221a0e} .twrowv.st-new{border-color:#1f5466; background:#0e1d24}
-  .twrowv.st-away{opacity:.6}
-  .twrowv .cb{display:flex; gap:4px; flex-wrap:wrap; margin-top:4px} .twrowv .cb span{font-size:10.5px; padding:0 6px; border-radius:999px; border:1px solid var(--line2); color:var(--dim)} .twrowv .cb span.g{border-color:#2f6b4a; color:#a8f5c4}
-  .twbadge{font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:1px 7px; border-radius:999px; border:1px solid var(--line2); color:var(--dim); white-space:nowrap}
-  .twbadge.action{color:#c9ffd9; border-color:#2f6b4a} .twbadge.block{color:#ffd79a; border-color:#6b4f22} .twbadge.new{color:#b9f1ff; border-color:#1f5466} .twbadge.unknown{border-style:dashed}
-  .twnone{color:var(--dim); font-size:13px; padding:6px 2px}
+  :root .twside{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:12px; display:flex; flex-direction:column; gap:10px; max-height:calc(100vh - var(--hdr) - 40px); position:sticky; top:calc(var(--hdr) + 12px); min-width:0}
+  @media (max-width:1180px){ :root .twside{position:static; max-height:none} }
+  :root .twside-h{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap} :root .twside-h b{font-size:14px}
+  :root .twchips{display:flex; flex-wrap:wrap; gap:6px} :root .twchips button{height:26px; padding:0 10px; font-size:12px; border-radius:999px}
+  :root .twchips button.on{border-color:var(--accent); color:var(--accent)} :root .twchips button i{font-style:normal; color:var(--faint); margin-left:4px}
+  :root .twlist{display:flex; flex-direction:column; gap:8px; overflow:auto; min-height:0}
+  :root .twrowv{white-space:normal; display:grid; grid-template-columns:32px 1fr; gap:10px; align-items:start; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); cursor:pointer; text-align:left; font:inherit; color:inherit; width:100%}
+  :root .twrowv:hover, :root .twrowv.on{border-color:var(--accent)}
+  :root .twrowv img{width:32px; height:40px; object-fit:contain} :root .twrowv > .ini, :root .twhead > .ini{display:grid; place-items:center; width:32px; height:40px; background:#1f3d33; border-radius:4px; color:#e6f5ea; font:700 12px Inter, system-ui, sans-serif} :root .twrowv > div{min-width:0}
+  :root .twrowv .nm{display:flex; gap:6px; align-items:baseline; flex-wrap:wrap} :root .twrowv .nm b{font-size:13.5px} :root .twrowv .role{font-size:11.5px; color:var(--faint)}
+  :root .twrowv .rs{display:block; font-size:12px; color:var(--dim); margin-top:2px; overflow-wrap:anywhere}
+  :root .twrowv .rs.g{color:#a8f5c4} :root .twrowv .rs.w{color:#ffcf8a} :root .twrowv .rs.n{color:#a5e8ff}
+  :root .twrowv.st-action{border-color:#2f6b4a; background:#10241a} :root .twrowv.st-block{border-color:#6b4f22; background:#221a0e} :root .twrowv.st-new{border-color:#1f5466; background:#0e1d24}
+  :root .twrowv.st-away{opacity:.6}
+  :root .twrowv .cb{display:flex; gap:4px; flex-wrap:wrap; margin-top:4px} :root .twrowv .cb span{font-size:10.5px; padding:0 6px; border-radius:999px; border:1px solid var(--line2); color:var(--dim)} :root .twrowv .cb span.g{border-color:#2f6b4a; color:#a8f5c4}
+  :root .twbadge{font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:1px 7px; border-radius:999px; border:1px solid var(--line2); color:var(--dim); white-space:nowrap}
+  :root .twbadge.action{color:#c9ffd9; border-color:#2f6b4a} :root .twbadge.block{color:#ffd79a; border-color:#6b4f22} :root .twbadge.new{color:#b9f1ff; border-color:#1f5466} :root .twbadge.unknown{border-style:dashed}
+  :root .twnone{color:var(--dim); font-size:13px; padding:6px 2px}
   /* diagnostics */
-  .twdiag{border-collapse:collapse; font-size:12px; width:100%} .twdiag th,.twdiag td{border-bottom:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top} .twdiag th{color:var(--faint); font-weight:600}
-  .twdv{border:1px solid var(--line); border-radius:6px; margin:6px 0; background:var(--panel2)} .twdv > summary{padding:6px 10px; cursor:pointer; font-size:12.5px}
-  .twdv .in{padding:4px 10px 10px; font-size:12px} .twdv code{font-size:11.5px} .twdv ul{margin:4px 0; padding-left:18px}
-  .twcal{display:grid; grid-template-columns:minmax(160px,1fr) auto auto; gap:6px 12px; align-items:center; font-size:12.5px; margin:8px 0}
-  .twcaltbl{overflow-x:auto} .twcaltbl tr.ok td{background:#0f1f16} .twcaltbl tr.bad td{background:#1c160b} .twcaltbl select{height:28px; font-size:12px}
-  .twcaltbl ul{margin:4px 0 0; padding-left:16px}
-  .ind{display:inline-block; font-size:11px; font-weight:700; padding:1px 8px; border-radius:999px; border:1px solid var(--line2)} .ind.green{color:#c9ffd9; border-color:#57f59a} .ind.amber{color:#ffd79a; border-color:#f2a93b}
-  .ind.cyan{color:#b9f1ff; border-color:#3fcfff} .ind.unknown{border-style:dashed; color:var(--dim)} .ind.none{color:var(--faint)}
-  .twmis{border:1px solid #6b4f22; background:#1c160b; border-radius:6px; padding:8px 10px; margin:6px 0; font-size:12.5px} .twmis.ok{border-color:#2f6b4a; background:#0f1f16}
+  :root .twdiag{border-collapse:collapse; font-size:12px; width:100%} :root .twdiag th, :root .twdiag td{border-bottom:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top} :root .twdiag th{color:var(--faint); font-weight:600}
+  :root .twdv{border:1px solid var(--line); border-radius:6px; margin:6px 0; background:var(--panel2)} :root .twdv > summary{padding:6px 10px; cursor:pointer; font-size:12.5px}
+  :root .twdv .in{padding:4px 10px 10px; font-size:12px} :root .twdv code{font-size:11.5px} :root .twdv ul{margin:4px 0; padding-left:18px}
+  :root .twcal{display:grid; grid-template-columns:minmax(160px,1fr) auto auto; gap:6px 12px; align-items:center; font-size:12.5px; margin:8px 0}
+  :root .twcaltbl{overflow-x:auto} :root .twcaltbl tr.ok td{background:#0f1f16} :root .twcaltbl tr.bad td{background:#1c160b} :root .twcaltbl select{height:28px; font-size:12px}
+  :root .twcaltbl ul{margin:4px 0 0; padding-left:16px}
+  :root .ind{display:inline-block; font-size:11px; font-weight:700; padding:1px 8px; border-radius:999px; border:1px solid var(--line2)} :root .ind.green{color:#c9ffd9; border-color:#57f59a} :root .ind.amber{color:#ffd79a; border-color:#f2a93b}
+  :root .ind.cyan{color:#b9f1ff; border-color:#3fcfff} :root .ind.unknown{border-style:dashed; color:var(--dim)} :root .ind.none{color:var(--faint)}
+  :root .twmis{border:1px solid #6b4f22; background:#1c160b; border-radius:6px; padding:8px 10px; margin:6px 0; font-size:12.5px} :root .twmis.ok{border-color:#2f6b4a; background:#0f1f16}
   /* vendor detail */
-  .twpanel{position:fixed; z-index:45; width:min(560px, calc(100vw - 24px)); max-height:min(80vh, 780px); overflow:auto; background:#11161b; border:1px solid var(--line2); border-radius:var(--radius);
+  :root .twpanel{position:fixed; z-index:45; width:min(560px, calc(100vw - 24px)); max-height:min(80vh, 780px); overflow:auto; background:#11161b; border:1px solid var(--line2); border-radius:var(--radius);
     box-shadow:0 18px 50px #000c; padding:14px 16px}
-  .twpanel h3{margin:0; font-size:17px} .twpanel .twsub{font-size:12.5px; color:var(--dim); margin-top:2px}
-  .twhead{display:flex; gap:12px; align-items:center; margin-bottom:10px} .twhead img{width:48px; height:48px; border-radius:6px; background:#0A0C0F; object-fit:contain}
-  .twhead .x{margin-left:auto}
-  .twrep{display:grid; grid-template-columns:auto 1fr auto; gap:8px; align-items:center; font-size:12.5px; color:var(--dim); margin:0 0 10px}
-  .twbar{height:6px; border-radius:3px; background:#1f2730; overflow:hidden} .twbar i{display:block; height:100%; background:linear-gradient(90deg,#57f59a,#c6ffd8)}
-  .twcur{display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px} .twcur span{display:inline-flex; gap:5px; align-items:center; font-size:12px; padding:2px 8px; border:1px solid var(--line); border-radius:999px} .twcur img{width:16px; height:16px}
-  .twwhy{border:1px solid #2f6b4a; background:#10241a; border-radius:8px; padding:9px 12px; margin:0 0 12px; font-size:13px; color:#c9f5d6}
-  .twwhy.block{border-color:#6b4f22; background:#221a0e; color:#ffe1ad} .twwhy.new{border-color:#1f5466; background:#0e1d24; color:#cdefff}
-  .twwhy.none{border-color:var(--line); background:var(--panel); color:var(--dim)} .twwhy.unk{border-style:dashed}
-  .twsvc{display:flex; flex-direction:column; gap:6px; margin:0 0 12px}
-  .twsvc .sv{display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); font-size:13px}
-  .twsvc .sv.ready{border-color:#2f6b4a; background:#10241a} .twsvc .sv.blocked{border-color:#6b4f22; background:#1c160b}
-  .twclosed > summary{cursor:pointer; list-style:none} .twclosed > summary::before{content:'› '} .twclosed[open] > summary::before{content:'⌄ '}
-  .twsvc .sv.closed{opacity:.7; padding:5px 10px; font-size:12.5px} .twsvc .sv.closed .nd{color:var(--dim)}
-  .twsvc .nd{flex-basis:100%; font-size:12px; color:#ffcf8a}
-  .twcur .lbl{border:0; padding:2px 0; color:var(--faint)}
-  .twdx{margin-top:14px; border:1px solid var(--line); border-radius:8px; background:var(--panel)} .twdx > summary{padding:7px 10px; cursor:pointer; font-size:12.5px; color:var(--dim)}
-  .twdx .in{padding:2px 12px 10px; font-size:12px; color:var(--dim); display:flex; flex-direction:column; gap:6px} .twdx ul{margin:2px 0; padding-left:18px}
-  .twfsep{font-size:10.5px; color:var(--faint); text-transform:uppercase; letter-spacing:.06em; align-self:center; margin-left:4px} .twchips button.tag{border-style:dashed}
-  .twside.stale .twrowv{opacity:.75}
-  .twwhy b{color:inherit} .twwhy ul{margin:4px 0 0; padding-left:18px} .twwhy li{margin:2px 0} .twwhy .src{color:var(--faint); font-size:11px}
-  .twcat{font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin:12px 0 6px; border-bottom:1px solid var(--line); padding-bottom:4px}
-  .twitems{display:flex; flex-direction:column; gap:6px}
-  .twit{display:grid; grid-template-columns:44px 1fr auto; gap:10px; align-items:center; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel)}
-  .twit.cant{border-color:#5a2a28; background:#1a1213}
-  .twit.ready{border-color:#2f6b4a; background:#10241a}
-  .twit .ic{width:44px; height:44px; border-radius:4px; background:#0A0C0F; display:block}
-  .twit .nm{font-weight:650; font-size:13.5px} .twit .nm.rl{cursor:help; text-decoration:underline dotted #ffffff55}
-  .twit .ty{font-size:11.5px; color:var(--dim)}
-  .twit .why{font-size:12px; margin-top:3px; color:#f0a09b} .twit .why.ok{color:#8fe3ac}
-  .twit .pick{font-size:11.5px; margin-top:3px; color:#c7d3e0} .twit .pick b{color:#E2B74B} .twit .pick .est{color:var(--dim)}
-  .twcost{display:flex; flex-direction:column; align-items:flex-end; gap:3px; font-size:12px; white-space:nowrap}
-  .twcost span{display:inline-flex; align-items:center; gap:4px} .twcost img{width:16px; height:16px}
-  .twcost .short{color:#f0a09b}
-  .twst{font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:1px 7px; border-radius:999px; border:1px solid}
-  .twst.ok{color:#8fe3ac; border-color:#2f6b4a} .twst.no{color:#f0a09b; border-color:#7a3a36} .twst.rw{color:#1a1300; background:var(--accent); border-color:var(--accent)}
-  @media (max-width:700px){ .twview{padding:16px} .twpin .tlbl{display:none}
-    .twpanel{left:8px!important; right:8px; top:auto!important; bottom:8px; width:auto; max-height:72vh; border-radius:12px 12px 8px 8px} }
+  :root .twpanel h3{margin:0; font-size:17px} :root .twpanel .twsub{font-size:12.5px; color:var(--dim); margin-top:2px}
+  :root .twhead{display:flex; gap:12px; align-items:center; margin-bottom:10px} :root .twhead img{width:48px; height:48px; border-radius:6px; background:#0A0C0F; object-fit:contain}
+  :root .twhead .x{margin-left:auto}
+  :root .twrep{display:grid; grid-template-columns:auto 1fr auto; gap:8px; align-items:center; font-size:12.5px; color:var(--dim); margin:0 0 10px}
+  :root .twbar{height:6px; border-radius:3px; background:#1f2730; overflow:hidden} :root .twbar i{display:block; height:100%; background:linear-gradient(90deg,#57f59a,#c6ffd8)}
+  :root .twcur{display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px} :root .twcur span{display:inline-flex; gap:5px; align-items:center; font-size:12px; padding:2px 8px; border:1px solid var(--line); border-radius:999px} :root .twcur img{width:16px; height:16px}
+  :root .twwhy{border:1px solid #2f6b4a; background:#10241a; border-radius:8px; padding:9px 12px; margin:0 0 12px; font-size:13px; color:#c9f5d6}
+  :root .twwhy.block{border-color:#6b4f22; background:#221a0e; color:#ffe1ad} :root .twwhy.new{border-color:#1f5466; background:#0e1d24; color:#cdefff}
+  :root .twwhy.none{border-color:var(--line); background:var(--panel); color:var(--dim)} :root .twwhy.unk{border-style:dashed}
+  :root .twsvc{display:flex; flex-direction:column; gap:6px; margin:0 0 12px}
+  :root .twsvc .sv{display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); font-size:13px}
+  :root .twsvc .sv.ready{border-color:#2f6b4a; background:#10241a} :root .twsvc .sv.blocked{border-color:#6b4f22; background:#1c160b}
+  :root .twclosed > summary{cursor:pointer; list-style:none} :root .twclosed > summary::before{content:'› '} :root .twclosed[open] > summary::before{content:'⌄ '}
+  :root .twsvc .sv.closed{opacity:.7; padding:5px 10px; font-size:12.5px} :root .twsvc .sv.closed .nd{color:var(--dim)}
+  :root .twsvc .nd{flex-basis:100%; font-size:12px; color:#ffcf8a}
+  :root .twcur .lbl{border:0; padding:2px 0; color:var(--faint)}
+  :root .twdx{margin-top:14px; border:1px solid var(--line); border-radius:8px; background:var(--panel)} :root .twdx > summary{padding:7px 10px; cursor:pointer; font-size:12.5px; color:var(--dim)}
+  :root .twdx .in{padding:2px 12px 10px; font-size:12px; color:var(--dim); display:flex; flex-direction:column; gap:6px} :root .twdx ul{margin:2px 0; padding-left:18px}
+  :root .twfsep{font-size:10.5px; color:var(--faint); text-transform:uppercase; letter-spacing:.06em; align-self:center; margin-left:4px} :root .twchips button.tag{border-style:dashed}
+  :root .twside.stale .twrowv{opacity:.75}
+  :root .twwhy b{color:inherit} :root .twwhy ul{margin:4px 0 0; padding-left:18px} :root .twwhy li{margin:2px 0} :root .twwhy .src{color:var(--faint); font-size:11px}
+  :root .twcat{font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin:12px 0 6px; border-bottom:1px solid var(--line); padding-bottom:4px}
+  :root .twitems{display:flex; flex-direction:column; gap:6px}
+  :root .twit{display:grid; grid-template-columns:44px 1fr auto; gap:10px; align-items:center; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel)}
+  :root .twit.cant{border-color:#5a2a28; background:#1a1213}
+  :root .twit.ready{border-color:#2f6b4a; background:#10241a}
+  :root .twit .ic{width:44px; height:44px; border-radius:4px; background:#0A0C0F; display:block}
+  :root .twit .nm{font-weight:650; font-size:13.5px} :root .twit .nm.rl{cursor:help; text-decoration:underline dotted #ffffff55}
+  :root .twit .ty{font-size:11.5px; color:var(--dim)}
+  :root .twit .why{font-size:12px; margin-top:3px; color:#f0a09b} :root .twit .why.ok{color:#8fe3ac}
+  :root .twit .pick{font-size:11.5px; margin-top:3px; color:#c7d3e0} :root .twit .pick b{color:#E2B74B} :root .twit .pick .est{color:var(--dim)}
+  :root .twcost{display:flex; flex-direction:column; align-items:flex-end; gap:3px; font-size:12px; white-space:nowrap}
+  :root .twcost span{display:inline-flex; align-items:center; gap:4px} :root .twcost img{width:16px; height:16px}
+  :root .twcost .short{color:#f0a09b}
+  :root .twst{font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:1px 7px; border-radius:999px; border:1px solid}
+  :root .twst.ok{color:#8fe3ac; border-color:#2f6b4a} :root .twst.no{color:#f0a09b; border-color:#7a3a36} :root .twst.rw{color:#1a1300; background:var(--accent); border-color:var(--accent)}
+  @media (max-width:700px){ :root .twview{padding:16px} :root .twpin .tlbl{display:none}
+    :root .twpanel{left:8px!important; right:8px; top:auto!important; bottom:8px; width:auto; max-height:72vh; border-radius:12px 12px 8px 8px} }
+  @keyframes twbreathe{0%,100%{opacity:.5; transform:translate(-50%,-50%) scale(.9)} 50%{opacity:1; transform:translate(-50%,-50%) scale(1.08)}}
+  @keyframes twrays{0%,100%{opacity:.3; transform:translate(-50%,-50%) scale(.92)} 50%{opacity:1; transform:translate(-50%,-50%) scale(1.1)}}
+  @keyframes twripple{0%{opacity:.95; transform:translate(-50%,-50%) scale(.8)} 70%{opacity:.15} 100%{opacity:0; transform:translate(-50%,-50%) scale(1.35)}}
+  @keyframes twbreathe-soft{0%,100%{opacity:.45; transform:translate(-50%,-50%) scale(.94)} 50%{opacity:.9; transform:translate(-50%,-50%) scale(1.04)}}
+  @keyframes twripple-soft{0%{opacity:.8; transform:translate(-50%,-50%) scale(.85)} 100%{opacity:0; transform:translate(-50%,-50%) scale(1.22)}}
 </style>
 <link rel="stylesheet" href="theme.css?v=__BUILD__">
 <link rel="manifest" href="manifest.webmanifest">
@@ -269,10 +291,15 @@
       <div class="twview" id="twView"><div class="twmap" id="twMap">
         <img class="twbg" src="assets/tower-map.webp?v=__BUILD__" alt="" decoding="async" draggable="false">
         <img class="twlines" src="assets/tower-lines.svg?v=__BUILD__" alt="" decoding="async" draggable="false">
-        <div id="twPins"></div></div></div>
+        <div id="twMarks"></div><div id="twPins"></div></div></div>
       <div class="twlegend" style="margin-top:8px">
-        <span><i class="lg action"></i>✦ Something to collect or spend</span><span><i class="lg block"></i>⚠ There, but blocked</span><span><i class="lg new"></i>★ New stock</span>
-        <span><i class="lg idle"></i>Nothing actionable</span><span><i class="lg away"></i>Not here</span><span><i class="lg unknown"></i>? Bungie didn't send enough</span></div>
+        <span title="Pulses like the Director. From Bungie's vendor data; reasons marked inferred are the page's reading, see the vendor details"><i class="lg action"></i>✦ Something to collect or spend</span>
+        <span title="Pulses like the Director. Bungie's New flag on an item"><i class="lg new"></i>★ New stock</span>
+        <span title="The page's own note, not a glow the game shows: something here is blocked for you. Softer pulse, no rays"><i class="lg block"></i>⚠ Blocked (app note, not a game glow)</span>
+        <span><i class="lg idle"></i>Nothing actionable</span><span><i class="lg away"></i>Not here</span><span><i class="lg unknown"></i>? Unknown or stale (no pulse)</span>
+        <span><i class="lg lz"></i>Landing zone</span>
+        <label class="twmotion" title="Glow animation. Auto follows your system's reduce motion setting">Glow animation <select id="twMotion"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select></label>
+        <span class="twmotionnote hidden" id="twMotionNote">Glows are still because your system asks for reduced motion. Pick On to animate them.</span></div>
     </div>
     <aside class="twside" id="twSide" aria-label="Vendor activity">
       <div class="twside-h"><b>Vendor activity</b><span class="dim-lbl" id="twFresh"></span></div>
@@ -452,8 +479,9 @@ function posOf(v, i){
 // vendor icons removed; assets/tower-lines.svg: the line work traced as vectors so it stays sharp when zoomed).
 // This SVG only adds the area names on top, in the same 2400 x 1350 space as the pins.
 const MAP_SVG = '<svg class="twlabels" viewBox="0 0 ' + MAP_W + ' ' + MAP_H + '" preserveAspectRatio="none" aria-hidden="true">' +
-  '<text class="zl" x="426" y="606" text-anchor="middle">BAZAAR</text><text class="zl" x="1224" y="740" text-anchor="middle">COURTYARD</text>' +
-  '<text class="zl" x="2122" y="650" text-anchor="middle">HANGAR</text><text class="zt" x="1226" y="1258" text-anchor="middle">TOWER</text></svg>';
+  // area names where the game prints them (In-Game-Tower.png, same calibration as the pins in towerintel.js)
+  '<text class="zl" x="422" y="479" text-anchor="middle">BAZAAR</text><text class="zl" x="1006" y="594" text-anchor="middle">COURTYARD</text>' +
+  '<text class="zl" x="1793" y="515" text-anchor="middle">HANGAR</text><text class="zt" x="1226" y="1258" text-anchor="middle">TOWER</text></svg>';
 const fmtWhen = t => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
 const isXur = v => v.key === 'xur';
@@ -533,6 +561,23 @@ document.addEventListener('error', e => {
   const v = state.vend.find(x => x.vh === +(host.dataset.vh || openVh)), ini = document.createElement('span');
   ini.className = 'ini'; ini.textContent = ((v && v.short) || '?').slice(0, 2); im.replaceWith(ini);
 }, true);
+/* ---- glow animation: Auto follows the system's reduce motion setting, On / Off override it (localStorage towerMotion).
+   The page adds .motion to the map only when glows may move; every keyframe changes only opacity and transform. ---- */
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+let twMotion = ls.get('towerMotion') || 'auto'; if (!['auto', 'on', 'off'].includes(twMotion)) twMotion = 'auto';
+function applyMotion(){
+  const on = twMotion === 'on' || (twMotion === 'auto' && !RM.matches);
+  $('twMap').classList.toggle('motion', on);
+  if ($('twMotion').value !== twMotion) $('twMotion').value = twMotion;
+  $('twMotionNote').classList.toggle('hidden', !(twMotion === 'auto' && RM.matches));
+}
+$('twMotion').onchange = () => { twMotion = $('twMotion').value; ls.set('towerMotion', twMotion); applyMotion(); };
+if (RM.addEventListener) RM.addEventListener('change', applyMotion);
+// non vendor markers (verified landing zones) from towerintel.js, drawn once in the same percent space as the pins
+function drawMarks(){
+  const host = $('twMarks'); if (!host || host.childElementCount) return;
+  host.innerHTML = (TI.LANDMARKS || []).map(m => '<span class="twmark mk-' + esc(m.kind) + '" data-mark="' + esc(m.key) + '" role="img" tabindex="0" aria-label="' + esc(m.name) + '" style="left:' + m.pos[0] + '%;top:' + m.pos[1] + '%"><i></i><span class="tlbl">' + esc(m.name) + '</span></span>').join('');
+}
 // pins are updated in place (keyed by vendor hash) so running glow animations don't restart on every refresh
 function drawPins(){
   const host = $('twPins'), seen = new Set();
@@ -593,13 +638,14 @@ function render(){
   const map = $('twMap'); map.classList.toggle('arranging', arranging); map.classList.toggle('shot', !!mapImg);
   map.style.backgroundImage = mapImg ? 'url("' + mapImg + '")' : '';
   if (!map.querySelector('svg.twlabels')) $('twPins').insertAdjacentHTML('beforebegin', MAP_SVG);
-  applyZoom(); drawPins(); drawSide();
+  applyZoom(); applyMotion(); drawMarks(); drawPins(); drawSide();
   const glowing = state.vend.filter(v => v.glow);
   $('twCount').textContent = state.vend.length ? glowing.length + ' of ' + state.vend.length + ' vendors need attention' : '';
   const c = (state.chars || []).find(x => x.id === state.cid);
   $('twCtx').innerHTML = c ? 'Showing <b>' + esc(c.name) + '</b>' + (state.twMode === 'auto' ? ' (last played)' : '') + (state.twMode === 'all' ? ', compared with your other characters' : '') : '';
   freshLine(); diag();
-  if (openVh && !arranging) drawPanel();
+  // an open panel is redrawn only when that vendor's data changed, so a background refresh doesn't reset it
+  if (openVh && !arranging){ const ov = state.vend.find(x => x.vh === openVh); if (!ov || panelSigOf(ov) !== panelSig) drawPanel(); }
 }
 function freshLine(){
   const el = $('twFresh'); if (!el) return;
@@ -631,6 +677,8 @@ function diag(){
         i.saleStatus + ' = ' + esc(i.saleStatusDecoded.join('+') || 'ok') + '</td><td>' + esc(i.costs.map(c => c.qty + ' × ' + nameOf(c.hash) + ' (' + c.have + (c.common ? ', common' : '') + ')').join(', ') || 'free') + '</td><td>' + esc(i.category) + '</td></tr>').join('') + '</table>' +
       '</div></details>').join('') +
     (D.unmapped.length ? '<h4 style="margin:12px 0 4px">Sub screens not attached to any vendor</h4><ul>' + D.unmapped.map(u => '<li>' + esc(u.name) + ' <code>' + u.vh + '</code>: ' + u.items + ' items, ' + esc(u.why) + (u.reasons.length ? '. Would have said: ' + esc(u.reasons.join('; ')) : '') + '</li>').join('') + '</ul>' : '') +
+    (D.folded.length ? '<p class="dim-lbl">Folded into a vendor instead of a second pin: ' + esc(D.folded.map(f => f.name + ' → ' + f.into + ' (' + f.why + ')').join('; ')) + '</p>' : '') +
+    '<p class="dim-lbl">Map spots: ' + esc(state.vend.filter(v => v.posAt && v.posAt !== 'icon').map(v => v.name + ' ' + v.posAt + (v.posAt === 'zone' || v.posAt === 'guess' ? ' (exact spot pending calibration)' : '')).join('; ') || 'all from icons') + '. Use Move pins to correct a spot.</p>' +
     '<p class="dim-lbl">Grouping: ' + esc(D.grouping.map(g => g.childName + ' → ' + g.parentName + ' (' + g.why + ', ' + g.conf + ')').join('; ') || 'none') + '</p>';
 }
 $('twDiagCopy').onclick = () => { copyText(JSON.stringify(diagExport(), null, 1)); setStatus('Diagnostics copied. They contain game hashes and counts only: no tokens, keys, account or character ids.'); };
@@ -750,8 +798,11 @@ function itemHtml(v, it){
 // rank, the vendor currencies you actually hold, then the stock. Zero balances, ignored signals and raw flags go in
 // "Details from Bungie" at the bottom; a zero balance is shown up top only inside the line that explains a shortfall.
 const SVC_TXT = { ready: 'Ready', open: 'Open', blocked: 'Blocked', closed: 'Not for you yet' };
+let panelSig = '';
+const panelSigOf = v => JSON.stringify([v.state, v.reasons.map(r => r.t), v.items.length, v.services && v.services.map(x => x.status), !!state.stale]);
 function drawPanel(){
   const v = state.vend.find(x => x.vh === openVh), pn = $('twPanel'); if (!v){ closePanel(); return; }
+  panelSig = panelSigOf(v);
   const a = v.a, pr = v.vc && v.vc.progression;
   const cls = v.state === 'block' ? ' block' : v.state === 'new' ? ' new' : v.glow ? '' : ' none';
   const seen = new Set(), rs = v.reasons.filter(r => !seen.has(r.t) && seen.add(r.t));
@@ -904,7 +955,7 @@ async function readVendors(acct, cid){
 // week, rotating vendors). Shown dimmed so the map is complete; they're page only and never part of the engine's state.
 function unlisted(have, cid){
   const keys = new Set(have.map(v => v.key).filter(Boolean));
-  return TI.VENDORS.filter(r => !keys.has(r.key)).map(r => adapt({ vh: r.hashes[0], key: r.key, name: r.name, role: r.role, idBy: 'registry', def: null, vc: null, mapIcon: '', icon: '', where: 'The Tower',
+  return TI.VENDORS.filter(r => !keys.has(r.key) && r.hashes.length).map(r => adapt({ vh: r.hashes[0], key: r.key, name: r.name, role: r.role, idBy: 'registry', def: null, vc: null, mapIcon: '', icon: '', where: 'The Tower',
     defaultPos: r.pos, posAt: r.at, state: 'away', status: 'Bungie isn\'t listing this vendor right now (event, rotating or seasonal vendor)', reasons: [], ignored: [], items: [], missing: [],
     counts: { rewards: 0, claimable: 0, blocked: 0, newStock: 0, exchanges: 0 }, xur: null, conf: 'high', subs: [], glow: false, unlisted: true }, cid));
 }
@@ -969,7 +1020,7 @@ function updateFooter(){
     'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 60;
-function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !openVh && !arranging && Date.now() - (state.lastScan || 0) > minAge; }
+function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !arranging && Date.now() - (state.lastScan || 0) > minAge; }
 window.addEventListener('focus', () => { if (autoRefreshOk(15e3)) scan({ silent: true }); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && autoRefreshOk(REFRESH_SECS * 1000)) scan({ silent: true }); });
 function tickRefresh(){

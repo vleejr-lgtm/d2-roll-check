@@ -30,6 +30,38 @@ Your live page showed 21 vendors, 1 needing attention (Rahool, amber), 0 rewards
 
 What this doesn't prove: whether the game lights a pin for each of these signals. Rahool amber may be right (you hold a currency for a blocked service) or wrong. That's what calibration settles.
 
+## Corrective pass, Nov 28 (branch `fix/tower-map-accuracy`, after #52 deployed at e0f00cf)
+
+Deployed assets were checked first: `tower.html`, `towerintel.js` and `assets/tower-map.webp` on GitHub Pages at `?v=e0f00cf0` are byte for byte the repo files (JS differs only in CRLF line endings). Caching was not the cause.
+
+| Owner report | Root cause found | Fix |
+|---|---|---|
+| The glow ring is static | The page `<style>` opens `:root{` on its first rule and never closes it (since the Tower page was added in #44). Chrome's CSS nesting reads every following rule as nested in `:root`. Normal rules still match, but `@keyframes` can't be nested, so `twspin`, `twpulse` and `twring` were dropped. The pins named animations that didn't exist, so nothing moved. The old test only checked that `animation-name` wasn't `none`, which passed. A second, separate cause: with the system's reduce motion setting on (Windows: Settings → Accessibility → Visual effects → Animation effects off), the page turned every glow off with no explanation | The `:root` block is now closed and every page rule carries an explicit `:root ` prefix, the same specificity nesting gave it, so theme.css still loses where it did. A computed style diff of every element in nine page states (desktop, wide, tablet, mobile, panels open, admin view, zoomed, signed out) found 0 changes against the old nested stylesheet; closing it without the prefix changed 1,600 to 5,000 properties per state. The keyframes now exist. New Director style glow: steady icon, a radial halo that breathes, short outward rays and a ripple, one 2.2 s cycle, opacity and transform only. Glow animation setting (Auto / On / Off, `towerMotion`); Auto follows the system and the page says when it is holding the glows still. The test now samples frames: opacity and transform must change |
+| Map went stale while looking at a vendor | Auto refresh skipped whenever a vendor panel was open (hover opens one and it stays). After 10 minutes the map turned stale: dashed and still | Refresh also runs with a panel open. The panel is only redrawn when that vendor's data changed |
+| IX icon in the lower Courtyard instead of the Bazaar | The icon is Xûr: the site draws Bungie's map glyph for his hash 2190858386, and the same IX glyph is in the Bazaar in game. His registry spot (48.08, 70.96) was matched by a glow, not by his icon | Moved onto his in-game icon (25.94, 34.02), see Calibration below |
+| Leftover game marks on the map | An olive fleck on the curved structure east of the Courtyard stairs | `tools/towermap/residual.py` repaints the fleck only. (A first pass removed the whole curve; the in-game map shows it is real architecture, so it was put back.) |
+| Possible duplicate pins | An unregistered screen with its own map icon (for example Xûr's Strange Gear Offers) became a second pin on the left edge | It now folds into the vendor its name points at (`folded` in the diagnostics) |
+
+Amber is the page's own "blocked" note, not a glow the game shows. It pulses softer and slower than green and cyan, has no rays, keeps the ⚠ badge, and the legend says "not a game glow". Neutral, away, unknown and stale never move.
+
+### Calibration against the owner's screenshots (Nov 28)
+
+References: `In-Game-Tower.png` (Director, 2000 x 933, zoomed and cropped; authoritative) and `Website-Tower-PR52.png` (production before this branch). Not committed (owner screenshots).
+
+1. **Identity first.** Each site pin shows Bungie's own `mapIcon` for that vendor's hash; the same glyph art appears in game. Matched: IX = Xûr, eagle = Saint-14, cube = Rahool, bullet = Banshee-44, swords = Shaxx, EU = Tess, Vanguard glyph = Zavala, mountain = Ikora, and from the site's activity list: box = Monument to Lost Lights, ⋈K = Monument to Seasons Past, crown = Quest Archive.
+2. **Transform from verified vendors.** Rahool, Banshee, Tess, Shaxx and Zavala (measured on the original full screenshot) give game px = (-336.04 + 23.398 x%, -325.14 + 13.084 y%), aspect 1.788 (16:9), every residual under 1.1 px.
+3. **Checked against architecture.** The map image warped by that transform was compared with the game screenshot's wall edges; no shift (±12 px) or scale (±1.5%) lines them up better.
+4. **New spots** (map percent): Xûr 25.94, 34.02 (Bazaar); Saint-14 91.76, 45.33 (Hangar; the old 84.25, 54.22 was off); Ikora 19.41, 54.89 (her mountain icon, was a guess, unchanged within 0.07); Monument to Lost Lights 48.12, 69.41; Monument to Seasons Past 48.12, 64.29; Quest Archive 56.93, 55.57 (these three used to sit on the left edge); landing zone 52.36, 48.77 (the fast travel icon; the earlier 47.08, 46.67 was a different mark); area labels moved to where the game prints them. Unchanged and confirmed: Rahool, Banshee, Tess, Shaxx, Zavala.
+5. **Left for manual calibration (`guess`):** Ada-1 (her arch glyph is not in the screenshot, and her guessed spot is on a different, four circle icon), Suraya Hawthorne (off the left of the crop), Amanda Holliday (her guessed spot is empty floor). Off map edge vendors (Saladin, Drifter, Eva) stay on the edge; the game also clamps Drifter's S to the left edge.
+6. **In-game icons not identified** (no matching site pin): diamond west of the stairs, eye shield south of the stairs, four circle cross and tree east of the stairs, a clover and a Bazaar glyph clamped to the left edge, the large hexagon in the Hangar (an activity, not a vendor), the Destiny emblem shield at the top of the stairs. None were added.
+7. **Zavala green, Rahool neutral in game** (site: Zavala nothing to do, Rahool amber). Still open: no documented field explains Zavala's glow, and Rahool's amber is the app's own blocked note. Needs a same character, same moment calibration report.
+
+Regression: `tests/tower_tests.js` keeps the in-game icon pixels as a fixture and checks every identified vendor lands within 0.15 % of its pin.
+
+Map landmarks: `TI.ZONES` (Bazaar, Courtyard, Hangar areas in map percent, measured on the map image) and `TI.LANDMARKS`. The only landmark drawn is the Courtyard landing zone (fast travel), at its in-game icon. Other landing zones aren't drawn because no reference shows them.
+
+Zavala green in game, neutral on the site, and Rahool the other way round: these can't be settled from code. Screenshots from different times can show different states. The engine reads every documented signal; a rank at its cap is now listed in the diagnostics as a possible in-game reason (Bungie has no reset field), never as a glow. The calibration report (same character, same moment) is the way to find the missing signal.
+
 ### State priority (documented and tested)
 
 `away` > `action` > `block` > `new` > `unknown` > `idle`. A vendor with one ready service and one blocked service is `action`, and the blocked service is still listed. Indicators: action = green, block = amber, new = cyan, idle = no glow, unknown = gray dashed ring, stale (last good read, refresh failing or over 10 minutes old) = every lit pin turns gray dashed with the glow muted.

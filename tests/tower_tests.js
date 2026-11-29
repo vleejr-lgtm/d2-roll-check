@@ -189,5 +189,48 @@ c12 = T.calibrate(tw, { [RAH]: 'amber' }, { [RAH]: 'none' }, {})[0];
 ok(!c12.match && /^rendering/.test(c12.defect), 'right state drawn wrong → rendering defect', c12.defect);
 ok(T.calibrate(tw, { [RAH]: 'amber' }, { [RAH]: 'amber' }, {})[0].match, 'same state and same drawing → match');
 
+console.log('13. map accuracy and Director style indicators (Nov 28 corrective)');
+// placement: every registry spot is a percent of the 16:9 map; Xûr sits in the Bazaar zone, not the lower Courtyard
+const vx = T.VENDORS.find(v => v.key === 'xur');
+ok(T.inZone(vx.pos, 'bazaar') && !T.inZone(vx.pos, 'courtyard') && vx.at === 'icon', 'Xûr default spot is in the Bazaar, at his IX icon', vx);
+// calibration fixture: icon centres measured on the owner's In-Game-Tower.png (2000 x 933 crop) and the fitted transform
+// game px = (-336.04 + 23.398 x, -325.14 + 13.084 y). Every positively identified vendor must land within 0.15 % of its pin.
+const GAME = { rahool: [766, 444], banshee: [700, 585], tess: [990, 533], shaxx: [710, 705], zavala: [943, 775], xur: [271, 120], saint14: [1811, 268], ikora: [118, 393],
+  lostlights: [790, 583], seasonspast: [790, 516], questarchive: [996, 402] };
+const off = Object.entries(GAME).map(([k, [gx, gy]]) => { const v = T.VENDORS.find(x => x.key === k); return [k, Math.max(Math.abs((gx + 336.04) / 23.398 - v.pos[0]), Math.abs((gy + 325.14) / 13.084 - v.pos[1]))]; });
+ok(off.every(([, d]) => d < .15), 'every identified vendor matches its in-game icon within 0.15 % of the map', off.map(([k, d]) => k + ' ' + d.toFixed(3)));
+ok(['ada', 'hawthorne', 'amanda'].every(k => T.VENDORS.find(v => v.key === k).at === 'guess'), 'vendors not identifiable in the reference keep "guess" for manual calibration');
+ok(T.inZone(T.VENDORS.find(v => v.key === 'saint14').pos, 'hangar') && T.inZone(T.VENDORS.find(v => v.key === 'ikora').pos, 'bazaar'), 'Saint-14 in the Hangar, Ikora in the Bazaar');
+ok(T.identify(1, 'Monument to Lost Lights').id.key === 'lostlights' && T.identify(1, 'Quest Archive').by === 'name', 'archives without a verified hash are found by name');
+ok(T.VENDORS.every(v => v.pos[0] >= 0 && v.pos[0] <= 100 && v.pos[1] >= 0 && v.pos[1] <= 100 && ['icon', 'glow', 'guess', 'edge', 'zone'].includes(v.at)), 'every registry spot is a map percent with a provenance tag');
+ok(['zavala', 'shaxx', 'banshee', 'rahool', 'tess', 'lostlights', 'seasonspast', 'questarchive'].every(k => T.inZone(T.VENDORS.find(v => v.key === k).pos, 'courtyard')), 'icon-measured Courtyard vendors sit inside the Courtyard landmark');
+ok(T.VENDORS.filter(v => v.at === 'edge').every(v => v.pos[0] < 5), 'off-map vendors stay on the left edge');
+ok(T.LANDMARKS.length === 1 && T.LANDMARKS[0].kind === 'landing' && T.inZone(T.LANDMARKS[0].pos, 'courtyard') && Math.abs((889 + 336.04) / 23.398 - T.LANDMARKS[0].pos[0]) < .15, 'one verified landing zone (Courtyard fast travel icon in game), a non vendor marker');
+// Xûr present / absent
+let x13 = st(build([V(XUR, 'Xûr', [sale(901, [[COIN, 3]])])], { [COIN]: 5 }, Date.UTC(2026, 10, 28, 20)), XUR);
+ok(x13.state === 'action' && x13.xur.here, 'Saturday: Xûr here, coins to spend → action', x13.state);
+x13 = st(build([V(XUR, 'Xûr', [sale(901, [[COIN, 3]])])], { [COIN]: 5 }, Date.UTC(2026, 11, 2, 12)), XUR);
+ok(x13.state === 'away' && !x13.glow, 'Wednesday: Xûr absent, no glow even with coins', x13.state);
+// duplicate pins: an unregistered screen with its own map icon whose name points at a vendor folds into that vendor
+tw = build([V(XUR, 'Xûr', [sale(901, [[COIN, 3]])]), V(7001, 'Xûr\'s Strange Gear Offers', [sale(903, [[COIN, 1]])]), V(7002, 'Lord Shaxx', [], { mapIcon: '/m.png' }), V(SHX, 'Lord Shaxx', [])], { [COIN]: 5 }, FRI);
+ok(!tw.vendors.some(v => v.vh === 7001) && tw.folded.some(f => f.vh === 7001 && f.into === 'Xûr') && st(tw, XUR).subs.some(s => s.vh === 7001), 'Strange Gear screen with its own map icon joins Xûr, no second pin', tw.folded);
+ok(tw.vendors.filter(v => v.key === 'shaxx').length === 1 && st(tw, SHX), 'a name-only twin of a hash-matched vendor is not a second pin', tw.vendors.map(v => v.name));
+ok(tw.vendors.some(v => v.vh === 7001) === false && tw.vendors.length === 2, 'two pins for two vendors');
+// mixed services: one ready and one blocked on the same vendor: action, both listed with their own status
+tw = build([V(ZAV, 'Commander Zavala', [sale(900, [[VENG, 1]]), sale(901, [[XCIPH, 1], [GLIM, 99999]])], { catOf: { 0: 'Vanguard Engram', 1: 'Exotic Focusing' } })], { [VENG]: 2, [XCIPH]: 1, [GLIM]: 10 });
+z = st(tw, ZAV);
+const svc13 = Object.fromEntries(z.services.map(s => [s.name, s.status]));
+ok(z.state === 'action' && svc13['Vanguard Engram'] === 'ready' && svc13['Exotic Focusing'] === 'blocked', 'open service + blocked service: action, Vanguard Engram ready, Exotic Focusing blocked', svc13);
+ok(z.reasons.some(r => r.k === 'block' && /Exotic Cipher/.test(r.t)) && z.services.find(s => s.name === 'Exotic Focusing').needs.some(n => /Glimmer/.test(n)), 'the blocked service keeps its own reason and shortfall');
+// missing evidence stays Unknown, never "nothing to do"
+ok(st(build([V(ZAV, 'Commander Zavala', [], { vc: null })]), ZAV).state === 'unknown', 'no vendor component → unknown');
+ok(st(build([V(ZAV, 'Commander Zavala', [], { noSales: true })]), ZAV).state === 'unknown', 'no stock list for this vendor → unknown');
+ok(st(build([V(ZAV, 'Commander Zavala', [], { salesKnown: false })]), ZAV).status !== 'No actionable rewards detected', 'no sales component → not "nothing to do"');
+// rank at cap: noted for calibration, never a glow
+z = st(build([V(ZAV, 'Commander Zavala', [], { vc: { enabled: true, progression: { level: 16, levelCap: 16, rewardItemStates: [] } } })]), ZAV);
+ok(z.state === 'idle' && z.ignored.some(x => /at the cap/.test(x)), 'rank at its cap is a diagnostics note, not a glow', z.ignored);
+// which indicators move
+ok(T.MOTION.green === 'director' && T.MOTION.cyan === 'director' && T.MOTION.amber === 'app' && T.MOTION.none === 'static' && T.MOTION.unknown === 'static', 'green and cyan pulse Director style, amber pulses as an app note, neutral and unknown never move');
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
