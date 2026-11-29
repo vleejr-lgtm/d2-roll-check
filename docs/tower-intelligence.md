@@ -2,6 +2,62 @@
 
 Branch `feature/tower-intelligence-v2`. Not merged.
 
+## Task 03B (Nov 29): Director notifications apart from vendor intelligence (`fix/tower-notification-accuracy`)
+Owner's live check, same character, same moment: in game Xûr and Commander Zavala pulse, Master Rahool does not. The site showed Xûr with no notification, Zavala "Available, nothing to do", Rahool amber "Blocked". Nothing below is hardcoded to these three vendors; the fixtures rebuild the situation and the rules are general.
+
+### Root causes (from the code, checked against both screenshots)
+- **Rahool amber**: an app rule, not a game signal. Any vendor currency you hold whose purchases are all blocked produced a `block` reason ("you hold 83 Enhancement Prisms but can't use it: need 1 Exotic Engram"), and `block` drew a pulsing amber glow. Holding upgrade materials without an Exotic Engram lit Rahool.
+- **Affordable exchanges were green**: "you can spend X here" was an `action`, so owning a currency was treated like a game notification. The game does not pulse for that.
+- **Zavala "nothing to do"**: rank rewards were read only from the vendor answer's `progression`, never from the character's own progressions (profile component 202, not requested). A rank at its cap was only a diagnostics note, and the idle text claimed "nothing to do" although Bungie exposes no seen state for bounties, quests or rank resets.
+- **Xûr not pulsing**: `away` outranked everything, and a registry Xûr screen marked `enabled: false` made him away even when his live screen (folded in by name, e.g. "Xûr's Strange Gear Offers") was enabled. In his window with stock and no `New` flag, no rule could light him.
+- The page read stayed "fresh" across a daily reset as long as it was under 10 minutes old.
+
+### Classifications (every vendor, independent of each other)
+`classes` per vendor (engine `buildTower`, shown in the diagnostics export): availability (here / away and the source), claimable rewards (rank rewards from 202 or the vendor answer, free items, rewards waiting), engrams (Rahool: the character's Engrams bucket), reputation (level, cap, at cap, source), exchanges you can afford, purchasable items, blocked purchases, new stock, quests and bounties on offer, Director tier with the reasons, advisories, data completeness.
+
+### Director tier (what the map shows)
+| Tier | State key | Map | Rules |
+|---|---|---|---|
+| Confirmed | `action` | green pulse ✦ | a signal Bungie exposes directly: rank reward Earned + ClaimAllowed (character progressions 202 first, the vendor answer second), sale Free and not Owned, RewardAvailable |
+| Inferred | `new` | cyan pulse ★, labelled inferred with a confidence | New stock (`augments` New); NexusAttention (flag documented, meaning not); engrams in the Engrams bucket (Rahool, medium); rank at its cap (a reset is likely, medium; clears as soon as the progression shows the rank below the cap) |
+| App advisory | `block` | **no glow, no pulse**: a small static ⓘ badge | blocked purchases (sale status, failure codes, unlocks, a currency you're short on), exchanges you can afford, rank reward earned but not ClaimAllowed. Listed in the vendor details under "App advisories (the page's own notes, not a game notification)" |
+| None | `idle` | neutral | data complete, no signal: "No notification signal from Bungie" (never "nothing to do") |
+| Insufficient evidence | `idle` or `block` | neutral, **never animated** | the vendor is here, sells items or takes your currency, but Bungie's answer has no signal for it (Xûr's weekend visit). The page says so instead of guessing |
+| Unknown | `unknown` | gray dashed | Bungie didn't send the vendor component or this vendor's stock list |
+| Unavailable | `away` | dimmed | Xûr outside Fri 17:00 to Tue 17:00 UTC, or every Xûr screen disabled |
+Priority: away > confirmed > inferred > advisory > unknown > idle. An advisory never outranks or imitates a game notification. Stale (a failed refresh, over 10 minutes old, or **a daily reset at 17:00 UTC since the last read**) turns every lit pin gray dashed with the motion off. Reduced motion and the Glow animation setting are unchanged.
+
+### API evidence used (profile `102,103,200,201,202,205,300`, vendors `400,401,402,600`)
+- `characterProgressions.data[characterId].progressions[progressionHash].rewardItemStates` / `level` / `levelCap` (202, new): the character's own rank reward states for a vendor's reputation track; the vendor answer's `progression` is the fallback.
+- Vendor component (400): `enabled`, `canPurchase`, `progression`. Sales (402): `augments`, `saleStatus`, `failureIndexes`, `unlockStatuses`, `costs`. Currency lookup (600). Character inventory: the Engrams bucket.
+- Not exposed by Bungie, so never claimed: the Director's own pulse, an item's "seen" state, quest and bounty notification state, rank reset availability. Where these could matter the tier is inferred (labelled) or the vendor stays neutral with the diagnostics listing quests and bounties on offer.
+- Vendor hashes and name aliases: unchanged registry (hash first, name second); folded screens and sub screens keep their own `enabled` flag (Xûr). Character specific: rank rewards, engrams and stock are read per character; currencies are account wide.
+
+### Notification lifecycle (follow-up requirements, Nov 29)
+- Every successful read (auto-refresh every 60 s while the page is visible, focus, ↻, character switch) classifies every vendor from scratch with the latest authenticated data. Nothing is remembered as "pulsing": a notification exists only while Bungie's data supports it.
+- What the API shows and so clears a notification on the next read: a claimed rank reward (`rewardItemStates` Claimed), a reset rank (level below the cap; `currentResetCount` going up is reported as "rank reset confirmed by Bungie"), decrypted or moved engrams (Engrams bucket), a free item claimed (Owned), a reward collected (RewardAvailable gone), new stock seen or replaced (New gone). Several reasons: the pulse stays until the last one clears.
+- Not exposed, so never claimed: whether a notification was dismissed or seen in game, quest and bounty notification state, Xûr's weekly seen state. These are "insufficient evidence" (neutral, no motion) or listed as possible reasons in the calibration row.
+- `TI.transitions(previous, next)` lists what started, stopped or changed per vendor with the reason in words; the activity panel shows "Since the last read" (`#twChanges`) for 15 minutes. Map pins, vendor cards, filters and the attention count are drawn from the same read, together.
+- Stale answers: `TI.newerRead` drops an answer that Bungie minted (`responseMintedTimestamp`) before the one on screen, so a slow read cannot bring back a notification a newer one cleared; the request sequence guard (`state.seq`) still drops answers for another character or account.
+- No extra requests (the same profile and vendor reads, 202 added to the profile components), the existing backoff on failures, never a claim or a purchase.
+
+### Calibration and diagnostics (Tower → Admin view)
+- In game choice per vendor: **Pulsing / Not pulsing / Not sure** (the game shows a pulse or nothing; older reports with green / amber / cyan still read).
+- Each row: in-game observation, the page's classification (confirmed / inferred / none / unknown), what the page actually drew (read from the DOM: pulse confirmed, pulse inferred, app advisory, no pulse, unknown), the Bungie fields behind every reason, missing components, confidence and the inference reason, character and read time (and a note when a daily reset passed since), and the defect type: classification (wrong call), rendering (right call drawn wrong) or unknown (Bungie didn't send enough).
+- Export (Copy mismatch report / Copy diagnostics): sanitized JSON with game hashes, counts, decoded flags, classifications, components and refresh time. No tokens, account or character ids, Bungie names.
+- Observations only validate rules; they never override a vendor's state.
+
+### Map (owner's second in-game screenshot, Nov 29, 1405 x 1008)
+Fitted on six vendors identified by glyph in both screenshots (Xûr, Rahool, Banshee, Shaxx, Zavala, Ikora): site % = (0.06107 x − 14.109, 0.08200 y + 6.865), residual under 0.2 %, cross-checked on the Courtyard landing zone (predicted 52.34, 48.85; stored 52.36, 48.77).
+- Added: the **Annex landing zone** (fast travel) at (9.28, 69.19) and the **ANNEX** area label (at the map's left edge, where the game prints it).
+- Moved, verified by the vendor's own glyph: **The Drifter** from the left edge to the Annex (11.36, 59.18); **Ada-1** from a guessed Courtyard spot to the Annex at the map's left edge (in game 0.49, 37.86; drawn at 1.2). **Suraya Hawthorne**'s guessed spot is confirmed (15.27, 54.84).
+- Not placed (identity not verifiable from either screenshot): a swirl glyph off the map image's left edge, a knot glyph at (7.57, 51.39), and the cross glyph at Ada-1's old spot (57.4, 60.3). Amanda Holliday stays a guess. Saladin and Eva stay on the edge.
+
+### Limitations
+- Fixtures are synthetic, built from the reported situation; no live vendor answer was read by Claude. The inferred rules (rank at cap, Xûr's visit, engrams) are the most likely explanations, not proven: the owner's calibration report is how to confirm or drop each one.
+- Zavala pulsing for a reason other than an unclaimed reward or a rank reset (quests, bounties, a weekly track) cannot be seen in Bungie's data: it shows as neutral, and the calibration row lists the quests and bounties on offer as the possible reason.
+- Xûr's in-game pulse during his visit is not reproducible from Bungie's data: his answer carries no reward, free item, claimable rank or seen state for his weekly stock. Only a New flag, a free item or a reward lights him; otherwise the page shows "insufficient evidence" and never animates him for being here.
+
 ## Why Zavala and Xûr didn't glow, and why Shaxx did
 
 Found by reading the old `tower.html` code. Each cause shows up in tests with synthetic data. None of it has been confirmed against your live account yet; that's what the calibration export is for.
@@ -76,10 +132,10 @@ There is **no field that says a map pin is glowing**. The page rebuilds it from 
 | Same, without ClaimAllowed | Blocked | Documented flags |
 | Sale `augments` Free (131072), not Owned (128) | Action: free item | Documented flags |
 | Sale `augments` RewardAvailable (2) | Action (Bungie marks it deprecated, still read) | Documented flags |
-| Sale `augments` NexusAttention (512) | Action, labelled "meaning inferred" | Flag documented, effect on the map is a guess |
-| Exchange you can afford that costs a non common currency | Action | From sale costs and balances |
+| Sale `augments` NexusAttention (512) | Inferred notification (was Action) | Flag documented, effect on the map is a guess |
+| Exchange you can afford that costs a non common currency | App advisory since Task 03B (was Action) | From sale costs and balances |
 | Any of the above with a non zero `saleStatus`, a `failureIndexes` entry, an unset `unlockStatuses` entry, or a cost you're short on | Blocked, with the vendor's own failure text | Documented fields |
-| Items in the character's Engrams bucket (375726501) | Action on Master Rahool | **Inferred**: inventory, not a vendor field |
+| Items in the character's Engrams bucket (375726501) | Inferred notification on Master Rahool (was Action) | **Inferred**: inventory, not a vendor field |
 | No stock list for this vendor in the answer | Unknown, never "nothing to do" | Absence of data |
 | Sale `augments` New (8) | New stock | Documented flag |
 | Featured, Ending, OnSale, Owned, DailyOffer, Locked, unknown bits | Shown in diagnostics only | |
@@ -89,7 +145,7 @@ Xûr: Bungie lists his shop all week, so the page uses the published Fri 17:00 t
 
 ## States
 
-`action` (✦, green), `block` (⚠, amber), `new` (★, cyan), `idle` (no glow), `away` (dimmed), `unknown` (dashed ring, "?": Bungie didn't send the vendor or sales component), plus a stale flag when the last good read is over 10 minutes old or refreshes are failing. Each state has a symbol as well as a colour. The colours are the app's choice, not a claim about the game's. "No actionable rewards detected" is only shown when the data is complete; otherwise the page says "Vendor status unavailable".
+Since Task 03B: `action` = confirmed notification (✦, green pulse), `new` = inferred notification (★, cyan pulse), `block` = app advisory (ⓘ badge, no glow, no pulse), `idle` = no notification signal (no glow), `away` (dimmed), `unknown` (dashed ring, "?": Bungie didn't send the vendor or sales component), plus a stale flag when the last good read is over 10 minutes old or refreshes are failing. Each state has a symbol as well as a colour. The colours are the app's choice, not a claim about the game's. "No actionable rewards detected" is only shown when the data is complete; otherwise the page says "Vendor status unavailable".
 
 ## Architecture
 

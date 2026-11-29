@@ -113,3 +113,7 @@ The Characters item card used to show the verdict, recommendation, protection an
 - Off My Weapons, a changed copy shows no duplicate role (best for / potentially redundant) until the next My Weapons scan; the rank order is updated.
 - Your own saved god roll (My god roll) only counts on My Weapons.
 - Vault copies: perk changes are refused until the copy is on a character (Bungie does not document vault socket changes).
+
+## Known issues (production, Nov 29)
+- **Yeartide Apex, intermittent, deferred.** A single switch from Feeding Frenzy to Heal Clip ran into Bungie's rate limit (throttled answer). The read back that followed reported Heal Clip selected, but the perk icons on screen looked inconsistent with that. Choosing another recommended roll from the Roll dropdown afterwards worked normally. Not reproduced with fixtures, so not changed. If it recurs: capture the panel report (or the column status text) and the time, and check whether the card was redrawn from a throttled answer while the status came from the later read back. Monitoring of Bungie rate limits and latency is part of the Prompt 04 requirements.
+

@@ -22,9 +22,10 @@ lite = {str(VENG): L("Vanguard Engram", "Engram", 8), str(CENG): L("Crucible Eng
 now = datetime.datetime.now(datetime.timezone.utc)
 future = (now + datetime.timedelta(days=4)).strftime('%Y-%m-%dT17:00:00Z')
 V = lambda h, **k: dict({"vendorHash": h, "vendorLocationIndex": 0, "nextRefreshDate": future, "enabled": True, "canPurchase": True}, **k)
+ctl = {"slow_c1": 0, "fail": False, "claimed": False, "minted": ""}
 def vendors_for(titan):
   return {
-  "vendors": {"data": {str(ZAV): V(ZAV, progression={"level": 9, "progressToNextLevel": 300, "nextLevelAt": 1000}), str(SHX): V(SHX), str(BAN): V(BAN, progression={"level": 16, "rewardItemStates": [6, 10] if not titan else [6, 2], "progressToNextLevel": 50, "nextLevelAt": 100}),
+  "vendors": {"data": {str(ZAV): V(ZAV, progression={"level": 9, "progressToNextLevel": 300, "nextLevelAt": 1000}), str(SHX): V(SHX), str(BAN): V(BAN, progression={"level": 16, "rewardItemStates": ([6, 6] if ctl["claimed"] else [6, 10]) if not titan else [6, 2], "progressToNextLevel": 50, "nextLevelAt": 100}),
     str(HID): V(HID), str(NES): V(NES), str(XUR): V(XUR), str(WK): V(WK), str(ARM): V(ARM), **{str(h): V(h) for h in EXTRA}}},
   "categories": {"data": {str(ZAV): {"categories": [{"displayCategoryIndex": 0, "itemIndexes": [0]}, {"displayCategoryIndex": 1, "itemIndexes": [1]}]}}},
   "currencyLookups": {"data": {"itemQuantities": {str(VENG): 2, str(GLIM): 1000, str(COIN): 0 if titan else 9}}},
@@ -64,7 +65,7 @@ prof = {"profileInventory": {"data": {"items": [{"itemHash": CENG, "quantity": 2
         "characterInventories": {"data": {"c1": {"items": []}, "c2": {"items": []}}}, "characterEquipment": {"data": {"c1": {"items": []}, "c2": {"items": []}}}, "itemComponents": {"instances": {"data": {}}}}
 ok = lambda r: {"ErrorCode": 1, "Response": r}
 PIN = open(os.path.join(HERE, 'fixtures', 'visual', 'pin.png'), 'rb').read()
-calls = []; ctl = {"slow_c1": 0, "fail": False}
+calls = []
 def check(cond, msg):
   print(('  ok   ' if cond else '  FAIL ') + msg)
   if not cond: errs.append(msg)
@@ -109,7 +110,7 @@ async def main():
         body = ok(vendors_for(cid == 'c2'))
       elif '/Manifest/' in u:
         parts = u.rstrip('/').split('/'); body = ok(ents.get(parts[-2] + '/' + parts[-1], {}))
-      elif '/Profile/' in u: body = ok(prof)
+      elif '/Profile/' in u: body = ok(dict(prof, responseMintedTimestamp=ctl["minted"]) if ctl["minted"] else prof)
       elif 'raw.githubusercontent' in u: return await rt.fulfill(status=404, body='')
       await rt.fulfill(status=200, content_type='application/json', body=json.dumps(body))
     await pg.route('**/*', route)
@@ -120,7 +121,7 @@ async def main():
     check(await st(ZAV) == 'st-action', 'Zavala: action (engram exchange that also costs Glimmer, plus the weekly free reward)')
     zt = await pg.get_attribute('.twpin[data-vh="%d"]' % ZAV, 'aria-label')
     check('Free item' in zt and 'Weekly' in zt and 'spend 2 Vanguard Engrams' in zt, 'Zavala reasons name the weekly sub screen and the engrams: ' + zt.replace('\n', ' | '))
-    check(await st(XUR) in ('st-action', 'st-away'), 'Xûr: action with 9 Strange Coins when here, away otherwise')
+    check(await st(XUR) in ('st-block', 'st-idle', 'st-away'), 'Xûr: never pulses just for being here or taking coins (advisory or neutral while here, away otherwise)')
     shx = await pg.get_attribute('.twpin[data-vh="%d"]' % SHX, 'aria-label')
     check('Iron Cipher' not in shx, 'Iron Ciphers are not attributed to Shaxx (the old bug)')
     check(await st(SHX) == 'st-block' and 'Crucible Engram' in shx, 'Shaxx: blocked engram turn-in (inventory full)')
@@ -132,7 +133,7 @@ async def main():
     check('You hold 2 Vanguard Engram' in side, 'activity row shows the relevant currency balance')
     await pg.click('[data-twf="block"]'); await pg.wait_for_timeout(100)
     rows = await pg.eval_on_selector_all('#twList .twrowv', "e => e.map(x => x.dataset.vh)")
-    check(rows == [str(SHX)], 'Blocked filter shows only Shaxx: %s' % rows)
+    check(str(SHX) in rows and set(rows) <= {str(SHX), str(XUR)}, 'App advisory filter: Shaxx (blocked purchase) and, while he is here, Xûr (coins he takes): %s' % rows)
     check(await pg.evaluate("localStorage.getItem('towerFilter')") == 'block', 'filter saved (towerFilter)')
     await pg.click('[data-twf="all"]')
     # detail panel
@@ -165,12 +166,14 @@ async def main():
     dt = await pg.inner_text('#twDiagBody'); check('Sub screens not attached' in dt and 'only ambiguous words' in dt, 'diagnostics list the unmapped sub screen and why')
     # calibration
     await pg.click('#twCalib'); await pg.wait_for_timeout(100)
-    await pg.select_option('select[data-calv="%d"]' % SHX, 'green'); await pg.select_option('select[data-calv="%d"]' % ZAV, 'green'); await pg.wait_for_timeout(100)
+    # in game the Director shows a pulse or nothing (Task 03B): the owner reports both pulsing
+    await pg.select_option('select[data-calv="%d"]' % SHX, 'pulse'); await pg.select_option('select[data-calv="%d"]' % ZAV, 'pulse'); await pg.wait_for_timeout(100)
     cal = await pg.inner_text('#twCalibBody'); print('CALIB:', cal.replace('\n', ' | ')[:400])
     rowtxt = lambda vh: pg.eval_on_selector('select[data-calv="%d"]' % vh, 'e => e.closest("tr").innerText')
     zr, sr = await rowtxt(ZAV), await rowtxt(SHX)
-    check('match' in zr and 'Green' in zr and 'mismatch' not in zr, 'calibration: Zavala green in game, page decided and drew green: match')
-    check('classification mismatch' in sr and 'Amber' in sr, 'calibration: Shaxx green in game but amber on the page is a classification mismatch')
+    print('ZAV row:', zr.replace('\n', ' | ')[:300]); print('SHX row:', sr.replace('\n', ' | ')[:300])
+    check('match' in zr and 'Pulse' in zr and 'mismatch' not in zr, 'calibration: Zavala pulsing in game, page decided and drew a pulse: match')
+    check('classification mismatch' in sr and 'advisory' in sr.lower(), 'calibration: Shaxx pulsing in game but only an app advisory on the page is a classification mismatch, and says the advisory is not a pulse')
     check('2 of' in cal and '1 differ' in cal, 'calibration counts checked and differing vendors')
     # character switch with a slow, stale answer for the old character
     ctl["slow_c1"] = 1.5
@@ -190,6 +193,26 @@ async def main():
     await pg.evaluate("scan({ force: true })"); await pg.wait_for_timeout(1200)
     check(await pg.query_selector('.twpin[data-vh="%d"]' % ZAV) is not None and 'Stale' in await pg.inner_text('#twFresh'), 'Bungie down: last good vendors stay, marked stale')
     ctl["fail"] = False
+    # Task 03B lifecycle: the Warlock claims Banshee's rank reward in game; the next read clears the pulse, the list,
+    # the filters and the attention count together, and says why. A slower, older answer can't bring it back.
+    await pg.select_option('#twChar', 'c1'); await pg.wait_for_timeout(1500)
+    ctl["minted"] = '2026-11-29T20:00:00Z'; await pg.evaluate("scan({ force: true })"); await pg.wait_for_timeout(1500)
+    b0 = await st(BAN); n0 = await pg.inner_text('#twCount'); f0 = await pg.inner_text('#twFilter')
+    ctl["claimed"] = True; ctl["minted"] = '2026-11-29T20:01:00Z'
+    await pg.evaluate("scan({ force: true, silent: true })"); await pg.wait_for_timeout(1500)
+    b1 = await st(BAN); n1 = await pg.inner_text('#twCount'); chg = await pg.inner_text('#twChanges')
+    print('lifecycle:', b0, n0, '->', b1, n1, '|', chg.replace('\n', ' | '))
+    check(b0 == 'st-action' and b1 != 'st-action' and 'pulse' not in b1, 'reward claimed in game: Banshee stops pulsing on the next read (%s -> %s)' % (b0, b1))
+    check(int(n1.split(' ')[0]) == int(n0.split(' ')[0]) - 1, 'attention count drops by one (%s -> %s)' % (n0, n1))
+    check('Banshee-44: notification cleared (rank reward claimed)' in chg, 'the activity panel says what cleared and why')
+    check(await pg.locator('#twList .twrowv.st-action[data-vh="%d"]' % BAN).count() == 0, 'the vendor card left the confirmed group')
+    ctl["claimed"] = False; ctl["minted"] = '2026-11-29T20:00:30Z'   # an older answer, minted before the one on screen
+    await pg.evaluate("scan({ force: true, silent: true })"); await pg.wait_for_timeout(1500)
+    check(await st(BAN) == b1, 'an answer minted before the one shown is dropped: the cleared notification stays cleared')
+    ctl["minted"] = '2026-11-29T20:02:00Z'
+    await pg.evaluate("scan({ force: true, silent: true })"); await pg.wait_for_timeout(1500)
+    check(await st(BAN) == 'st-action' and 'notification started' in await pg.inner_text('#twChanges'), 'a new reward in a newer answer starts the notification again')
+    ctl["minted"] = ''
     await pg.screenshot(path='/home/claude/tests/out/tower2.png', full_page=True)
     # move pins still saved
     await pg.click('#twArrange')

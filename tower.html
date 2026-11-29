@@ -121,15 +121,16 @@
   :root .twpin .ring{width:150%; border:2px solid var(--h, #57f59a); box-shadow:0 0 14px 3px color-mix(in srgb, var(--h, #57f59a) 45%, transparent)}
   :root .twpin.st-action{--h:#57f59a} :root .twpin.st-new{--h:#3fcfff} :root .twpin.st-new .ray{--c:#b9f1ff} :root .twpin.st-block{--h:#f2a93b}
   /* static look (also the reduced motion fallback): clearly lit, nothing moving */
-  :root .twpin.st-action .halo, :root .twpin.st-new .halo, :root .twpin.st-block .halo{opacity:.9}
+  :root .twpin.st-action .halo, :root .twpin.st-new .halo{opacity:.9}
   :root .twpin.st-action .ray, :root .twpin.st-new .ray{opacity:.85}
-  :root .twpin.st-action .ring, :root .twpin.st-new .ring, :root .twpin.st-block .ring{opacity:.9}
+  :root .twpin.st-action .ring, :root .twpin.st-new .ring{opacity:.9}
+  /* app advisory (Task 03B): the page's own purchasing note. Not a game notification, so no halo, ring, rays or motion:
+     only the small static badge on the icon */
+  :root .twpin.st-block .halo, :root .twpin.st-block .ring, :root .twpin.st-block .ray{opacity:0!important; animation:none!important}
   /* moving look, only while the map allows motion (.twmap.motion, see #twMotion) */
   :root .twmap.motion .twpin.st-action .halo, :root .twmap.motion .twpin.st-new .halo{animation:twbreathe 2.2s ease-in-out infinite}
   :root .twmap.motion .twpin.st-action .ray, :root .twmap.motion .twpin.st-new .ray{animation:twrays 2.2s ease-in-out infinite}
   :root .twmap.motion .twpin.st-action .ring, :root .twmap.motion .twpin.st-new .ring{animation:twripple 2.2s ease-out infinite}
-  :root .twmap.motion .twpin.st-block .halo{animation:twbreathe-soft 3s ease-in-out infinite}
-  :root .twmap.motion .twpin.st-block .ring{animation:twripple-soft 3s ease-out infinite}
   :root .twpin.st-idle img{filter:drop-shadow(0 2px 3px #000c) saturate(.75)}
   :root .twpin.st-away{opacity:.38} :root .twpin.st-away img{filter:grayscale(1)} :root .twpin.unlisted{opacity:.28}
   :root .twpin.st-unknown .ring{opacity:.8; border:2px dashed #9aa4b2; box-shadow:none}
@@ -195,6 +196,8 @@
   :root .twwhy{border:1px solid #2f6b4a; background:#10241a; border-radius:8px; padding:9px 12px; margin:0 0 12px; font-size:13px; color:#c9f5d6}
   :root .twwhy.block{border-color:#6b4f22; background:#221a0e; color:#ffe1ad} :root .twwhy.new{border-color:#1f5466; background:#0e1d24; color:#cdefff}
   :root .twwhy.none{border-color:var(--line); background:var(--panel); color:var(--dim)} :root .twwhy.unk{border-style:dashed}
+  :root .twadv{margin-top:8px; padding-top:8px; border-top:1px solid #6b4f2266; color:#ffe1ad} :root .twadv b{color:#ffd79a}
+  :root .twchanges{font-size:var(--fs-xs); color:var(--dim); border:1px solid var(--line2); border-radius:var(--radius-sm); padding:6px 10px; margin:0 0 8px} :root .twchanges ul{margin:2px 0 0; padding-left:16px} :root .twchanges b{color:var(--text)}
   :root .twsvc{display:flex; flex-direction:column; gap:6px; margin:0 0 12px}
   :root .twsvc .sv{display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); font-size:13px}
   :root .twsvc .sv.ready{border-color:#2f6b4a; background:#10241a} :root .twsvc .sv.blocked{border-color:#6b4f22; background:#1c160b}
@@ -297,10 +300,10 @@
         <img class="twlines" src="assets/tower-lines.svg?v=__BUILD__" alt="" decoding="async" draggable="false">
         <div id="twMarks"></div><div id="twPins"></div></div></div>
       <div class="twlegend" style="margin-top:8px">
-        <span title="Pulses like the Director. From Bungie's vendor data; reasons marked inferred are the page's reading, see the vendor details"><i class="lg action"></i>✦ Something to collect or spend</span>
-        <span title="Pulses like the Director. Bungie's New flag on an item"><i class="lg new"></i>★ New stock</span>
-        <span title="The page's own note, not a glow the game shows: something here is blocked for you. Softer pulse, no rays"><i class="lg block"></i>⚠ Blocked (app note, not a game glow)</span>
-        <span><i class="lg idle"></i>Nothing actionable</span><span><i class="lg away"></i>Not here</span><span><i class="lg unknown"></i>? Unknown or stale (no pulse)</span>
+        <span title="Pulses like the Director. A signal Bungie exposes directly: a rank reward to claim, a free item, a reward waiting"><i class="lg action"></i>✦ Notification (confirmed)</span>
+        <span title="Pulses like the Director. Likely in game but Bungie does not expose it as such: new stock, engrams to decrypt, a rank reset, Xûr's visit. The vendor details say why and how sure"><i class="lg new"></i>★ Notification (inferred)</span>
+        <span title="The page's own note, never a game notification: a blocked purchase or an exchange you could make. A small badge, no glow, no pulse"><i class="lg block"></i>ⓘ App advisory (not a game glow)</span>
+        <span><i class="lg idle"></i>No notification signal</span><span><i class="lg away"></i>Not here</span><span><i class="lg unknown"></i>? Unknown or stale (no pulse)</span>
         <span><i class="lg lz"></i>Landing zone</span>
         <label class="twmotion" title="Glow animation. Auto follows your system's reduce motion setting">Glow animation <select id="twMotion"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select></label>
         <span class="twmotionnote hidden" id="twMotionNote">Glows are still because your system asks for reduced motion. Pick On to animate them.</span></div>
@@ -450,12 +453,17 @@ async function loadDefs(){
    currency) and says which signal each reason came from. See docs/tower-intelligence.md. */
 const TI = window.TowerIntel;
 const RESET_H = 17;
+// the last daily reset (17:00 UTC) before now; a read older than it is stale whatever its age (stock and rewards reset)
+const lastReset = now => { const d = new Date(now); const r = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), RESET_H); return r <= now ? r : r - 864e5; };
+const resetSince = t => !!t && lastReset(Date.now()) > t;
 const nameOf = h => ((state.defs || {})[h] || {}).n || 'Item';
 const iconOf = h => ((state.defs || {})[h] || {}).i || '';
 const cleanCat = n => (n || '').replace(/\s*\([^)]*\{var:[^)]*\)/g, '').replace(/\{var:\d+\}/g, '').replace(/\s{2,}/g, ' ').trim();
 const isGearDef = d => d && (d.it === 3 || d.it === 2);
-const STATE_TXT = { action: 'Action available', block: 'Blocked', new: 'New stock', idle: 'Available, nothing to do', away: 'Not here', unknown: 'Status unavailable', stale: 'Data is stale' };
-const GLYPH = { action: '✦', block: '⚠', new: '★', unknown: '?' };
+const STATE_TXT = { action: 'Notification (confirmed)', block: 'App advisory', new: 'Notification (inferred)', idle: 'No notification signal', away: 'Not here', unknown: 'Status unavailable', stale: 'Data is stale' };
+const GLYPH = { action: '✦', block: 'i', new: '★', unknown: '?' };
+// one mark per reason kind: confirmed ✦, inferred ★, blocked purchase ⚠, an exchange you could make ⓘ
+const RICON = { action: '✦ ', new: '★ ', block: '⚠ ', advice: 'ⓘ ' };
 // turn an engine vendor into what the loot pool panel draws
 function adapt(tv, cid){
   const items = tv.items.map(i => ({ vh: i.vh, ix: i.ix, h: i.h, d: (state.defs || {})[i.h] || { n: i.n, t: '', i: '' }, q: i.q, costs: i.costs, short: i.short, fails: i.fails, why: i.why || [],
@@ -485,7 +493,7 @@ function posOf(v, i){
 const MAP_SVG = '<svg class="twlabels" viewBox="0 0 ' + MAP_W + ' ' + MAP_H + '" preserveAspectRatio="none" aria-hidden="true">' +
   // area names where the game prints them (In-Game-Tower.png, same calibration as the pins in towerintel.js)
   '<text class="zl" x="422" y="479" text-anchor="middle">BAZAAR</text><text class="zl" x="1006" y="594" text-anchor="middle">COURTYARD</text>' +
-  '<text class="zl" x="1793" y="515" text-anchor="middle">HANGAR</text><text class="zt" x="1226" y="1258" text-anchor="middle">TOWER</text></svg>';
+  '<text class="zl" x="10" y="738" text-anchor="start">ANNEX</text><text class="zl" x="1793" y="515" text-anchor="middle">HANGAR</text><text class="zt" x="1226" y="1258" text-anchor="middle">TOWER</text></svg>';
 const fmtWhen = t => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
 const isXur = v => v.key === 'xur';
@@ -493,7 +501,7 @@ function pinTip(v){
   if (v.state === 'away') return v.name + ': not at the Tower now' + (v.xur ? '. Back ' + fmtWhen(v.xur.arrives) + '.' : '.');
   if (v.state === 'unknown') return v.name + ': ' + v.status + '.';
   if (!v.reasons.length) return v.name + ': ' + (v.status || 'No actionable rewards detected') + '. Click for the loot pool.';
-  return v.name + ' · ' + STATE_TXT[v.state] + ':\n' + v.reasons.map(r => (r.k === 'block' ? '⚠ ' : r.k === 'new' ? '★ ' : '✦ ') + r.t).join('\n');
+  return v.name + ' · ' + STATE_TXT[v.state] + ':\n' + v.reasons.map(r => (RICON[r.k] || '✦ ') + r.t).join('\n');
 }
 let mapImg = null;
 /* ---- view: zoom (buttons, ctrl + wheel, pinch on touch via the browser), pan (drag the map), reset, full screen ----
@@ -611,9 +619,9 @@ function drawPins(){
 // Filters. The first group is one state per vendor, so its counts add up to All. The second group (marked ·) is by
 // reason: a vendor with a rank reward and an exchange shows in both, so those counts overlap on purpose.
 const FILTERS = [['all', 'All vendors', () => true],
-  ['action', 'Action available', v => v.state === 'action'], ['block', 'Blocked', v => v.state === 'block'], ['new', 'New stock', v => v.state === 'new'],
-  ['idle', 'Nothing to do', v => v.state === 'idle'], ['unknown', 'Unknown', v => v.state === 'unknown'], ['away', 'Not here', v => v.state === 'away'],
-  ['reward', '· Rewards ready', v => v.reasons.some(r => r.k === 'action' && /^(rank|rw|fr|na|engrams)/.test(r.key))], ['spend', '· Currency exchanges', v => v.reasons.some(r => r.k === 'action' && r.cur)]];
+  ['action', 'Notification (confirmed)', v => v.state === 'action'], ['new', 'Notification (inferred)', v => v.state === 'new'], ['block', 'App advisory', v => v.state === 'block'],
+  ['idle', 'No signal', v => v.state === 'idle'], ['unknown', 'Unknown', v => v.state === 'unknown'], ['away', 'Not here', v => v.state === 'away'],
+  ['reward', '· Rewards ready', v => v.reasons.some(r => (r.k === 'action' || r.k === 'new') && /^(rank|rw|fr|na|engrams|cap)/.test(r.key))], ['spend', '· Currency exchanges', v => v.reasons.some(r => (r.k === 'advice' || r.k === 'block') && r.cur)]];
 let twFilter = ls.get('towerFilter') || 'all'; if (!FILTERS.some(f => f[0] === twFilter)) twFilter = 'all';
 function drawSide(){
   const f = FILTERS.find(x => x[0] === twFilter) || FILTERS[0];
@@ -621,12 +629,21 @@ function drawSide(){
   $('twFilter').innerHTML = FILTERS.map(([k, label, fn]) => { const n = state.vend.filter(fn).length; if (!n && k !== 'all' && k !== twFilter) return '';
     const tag = label[0] === '·' && !sep; if (tag) sep = true;
     return (tag ? '<span class="twfsep" title="By reason: a vendor can be in more than one of these">by reason</span>' : '') + '<button class="ghost' + (k === twFilter ? ' on' : '') + (label[0] === '·' ? ' tag' : '') + '" data-twf="' + k + '" aria-pressed="' + (k === twFilter) + '">' + label.replace(/^· /, '') + '<i>' + n + '</i></button>'; }).join('');
-  const rank = { action: 0, block: 1, new: 2, unknown: 3, idle: 4, away: 5 };
+  const rank = { action: 0, new: 1, block: 2, unknown: 3, idle: 4, away: 5 };
   $('twSide').classList.toggle('stale', !!state.stale);
+  // since the last read of this character: notifications that started or stopped, and why (Task 03B lifecycle)
+  let chg = document.getElementById('twChanges');
+  if (!chg){ chg = document.createElement('div'); chg.id = 'twChanges'; chg.className = 'twchanges'; chg.setAttribute('role', 'status'); chg.setAttribute('aria-live', 'polite'); $('twFilter').before(chg); }
+  const cl = state.changes && Date.now() - state.changes.at < 15 * 60e3 ? state.changes.list : [];
+  chg.innerHTML = cl.length ? '<b>Since the last read</b><ul>' + cl.map(c => '<li>' + esc(c.name) + ': ' +
+      (c.change === 'stopped' ? 'notification cleared' : c.change === 'started' ? 'notification started' : 'notification changed') +
+      (c.cleared.length ? ' (' + esc([...new Set(c.cleared.map(x => x.why))].join(', ')) + ')' : '') + (c.added.length ? ' (' + esc(c.added.map(x => x.text).slice(0, 2).join('; ')) + ')' : '') +
+      (c.resetConfirmed ? ' · rank reset confirmed by Bungie' : '') + '</li>').join('') + '</ul>' : '';
+  chg.classList.toggle('hidden', !cl.length);
   const list = state.vend.filter(f[2]).sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
   const cur = v => { const hs = [...new Set(v.reasons.filter(r => r.cur).map(r => r.cur))]; return hs.map(h => (state.bal.have[h] || 0).toLocaleString() + ' ' + nameOf(h)).join(', '); };
   $('twList').innerHTML = list.length ? list.map(v => {
-    const rs = v.reasons.slice(0, 3).map(r => '<span class="rs ' + (r.k === 'block' ? 'w' : r.k === 'new' ? 'n' : 'g') + '">' + (r.k === 'block' ? '⚠ ' : r.k === 'new' ? '★ ' : '✦ ') + esc(r.t) + '</span>').join('') +
+    const rs = v.reasons.slice(0, 3).map(r => '<span class="rs ' + (r.k === 'block' || r.k === 'advice' ? 'w' : r.k === 'new' ? 'n' : 'g') + '">' + (RICON[r.k] || '✦ ') + esc(r.t) + '</span>').join('') +
       (v.reasons.length > 3 ? '<span class="rs">+' + (v.reasons.length - 3) + ' more</span>' : '') + (v.reasons.length ? '' : '<span class="rs">' + esc(v.state === 'away' && v.xur ? 'Back ' + fmtWhen(v.xur.arrives) : v.status) + '</span>');
     const cmp = state.compare && state.compare[v.vh] ? '<div class="cb">' + state.compare[v.vh].map(c => '<span class="' + (c.glow ? 'g' : '') + '" title="' + esc(c.cls + ': ' + STATE_TXT[c.state]) + '">' + esc(c.cls) + (c.glow ? ' ✦' : '') + '</span>').join('') + '</div>' : '';
     const money = cur(v);
@@ -661,7 +678,7 @@ function freshLine(){
 /* ---- Vendor Intelligence Diagnostics + calibration ---- */
 function diagExport(){
   const c = (state.chars || []).find(x => x.id === state.cid);
-  return TI.diagnostics(state.tower || { vendors: [], unmapped: [], grouping: [], common: [] }, { manifest: state.manVer, characterClass: c ? c.name : '', at: state.lastScan, currencySource: state.bal && state.bal.lookup ? 'vendor currency lookup (600)' : 'profile currencies and inventories' });
+  return TI.diagnostics(state.tower || { vendors: [], unmapped: [], grouping: [], common: [] }, { manifest: state.manVer, characterClass: c ? c.name : '', at: state.lastScan, resetPassed: resetSince(state.lastScan), components: 'profile 102,103,200,201,202,205,300 / vendors 400,401,402,600', currencySource: state.bal && state.bal.lookup ? 'vendor currency lookup (600)' : 'profile currencies and inventories' });
 }
 function diag(){
   const el = $('twDiagBody'); if (!el) return;
@@ -708,22 +725,26 @@ function drawnIndicator(vh){
   const p = document.querySelector('.twpin[data-vh="' + vh + '"]'); if (!p) return 'none';
   const ring = p.querySelector('.ring'), halo = p.querySelector('.halo');
   if (ring && getComputedStyle(ring).borderTopStyle === 'dashed' && +getComputedStyle(ring).opacity > .3) return 'unknown';
+  if (p.classList.contains('st-block')){ const g = p.querySelector('.gly'); return g && getComputedStyle(g).display !== 'none' && +getComputedStyle(halo || g).opacity < .5 ? 'advisory' : 'amber'; }
   if (!halo || +getComputedStyle(halo).opacity < .5) return 'none';
   const h = getComputedStyle(halo).getPropertyValue('--h').trim().toLowerCase();
   return { '#57f59a': 'green', '#f2a93b': 'amber', '#3fcfff': 'cyan' }[h] || 'unknown';
 }
-const CAL_OPTS = [['', 'Not checked'], ['green', 'Green glow'], ['amber', 'Amber glow'], ['cyan', 'Cyan glow'], ['none', 'No glow'], ['unsure', 'Not sure']];
-const IND_LBL = { green: 'Green', amber: 'Amber', cyan: 'Cyan', none: 'None', unknown: 'Unknown' };
-function calRows(){ const rendered = {}; for (const v of state.vend) rendered[v.vh] = drawnIndicator(v.vh); return TI.calibrate(state.tower, calib || {}, rendered, (state.bal || {}).have || {}); }
+const CAL_OPTS = [['', 'Not checked'], ['pulse', 'Pulsing'], ['none', 'Not pulsing'], ['unsure', 'Not sure']];
+const IND_LBL = { green: 'Pulse (confirmed)', cyan: 'Pulse (inferred)', advisory: 'App advisory, no pulse', amber: 'Amber glow', none: 'No pulse', unknown: 'Unknown' };
+const calMeta = () => { const c = (state.chars || []).find(x => x.id === state.cid); return { characterClass: c ? c.name : '', at: state.lastScan }; };
+function calRows(){ const rendered = {}; for (const v of state.vend) rendered[v.vh] = drawnIndicator(v.vh); return TI.calibrate(state.tower, calib || {}, rendered, (state.bal || {}).have || {}, calMeta()); }
 function drawCalib(){
   const box = $('twCalibBody'); box.classList.toggle('hidden', !calib); $('twCalibCopy').classList.toggle('hidden', !calib);
   if (!calib || !state.tower) { if (calib) box.innerHTML = '<p class="dim-lbl">Refresh first.</p>'; return; }
   const rows = calRows(), byVh = new Map(rows.map(r => [String(r.hash), r]));
   const live = state.vend.filter(v => !v.unlisted);
   const done = rows.length, bad = rows.filter(r => !r.match).length;
-  box.innerHTML = '<p>Open the Director on the Tower map in game. For each vendor pick what its icon shows there. The page compares that with its own call and with what it actually drew. Nothing here changes how the page decides.</p>' +
+  const m = calMeta();
+  box.innerHTML = '<p>Open the Director on the Tower map in game. For each vendor pick whether its icon is pulsing there. The page compares that with its own call (confirmed, inferred, advisory or none) and with what it actually drew. Your answers only check the rules: they never change how the page decides.</p>' +
+    '<p class="dim-lbl">Character: ' + esc(m.characterClass || '?') + ' · vendors read ' + (m.at ? new Date(m.at).toLocaleTimeString() : 'never') + (resetSince(m.at) ? ' · a daily reset passed since: refresh before comparing' : '') + '</p>' +
     '<p class="dim-lbl">' + done + ' of ' + live.length + ' checked · ' + (done - bad) + ' match · ' + bad + ' differ</p>' +
-    '<div class="twcaltbl"><table class="twdiag"><tr><th>Vendor</th><th>In game</th><th>Page decided</th><th>Page drew</th><th>Why the page decided it</th><th>Confidence</th><th>Result</th></tr>' +
+    '<div class="twcaltbl"><table class="twdiag"><tr><th>Vendor</th><th>In game</th><th>Page decided</th><th>Page drew</th><th>Why the page decided it (Bungie fields)</th><th>Confidence</th><th>Result</th></tr>' +
     live.map(v => {
       const r = byVh.get(String(v.vh)), dec = TI.INDICATOR[v.state] || 'unknown', drew = drawnIndicator(v.vh);
       const ev = v.reasons.length ? v.reasons.map(x => esc(x.t) + ' <span class="dim-lbl">[' + esc(x.src) + ']</span>').join('<br>') : esc(v.status || '');
@@ -810,8 +831,13 @@ function drawPanel(){
   const a = v.a, pr = v.vc && v.vc.progression;
   const cls = v.state === 'block' ? ' block' : v.state === 'new' ? ' new' : v.glow ? '' : ' none';
   const seen = new Set(), rs = v.reasons.filter(r => !seen.has(r.t) && seen.add(r.t));
-  const why = rs.length ? '<div class="twwhy' + cls + '"><b>' + esc(STATE_TXT[v.state]) + (state.stale ? ' (last good read, may be out of date)' : '') + '</b><ul>' + rs.map(r => '<li>' + (r.k === 'block' ? '⚠ ' : r.k === 'new' ? '★ ' : '✦ ') + esc(r.t) +
-      ' <span class="src">' + esc(r.src) + (r.scope === 'account' ? ', account wide' : '') + (/inferred/.test(r.conf || '') ? ', inferred' : '') + '</span></li>').join('') + '</ul></div>'
+  // the Director notification (confirmed / inferred) first; the page's own advisories apart, never presented as a glow
+  const li = r => '<li>' + (RICON[r.k] || '✦ ') + esc(r.t) + ' <span class="src">' + esc(r.src) + (r.scope === 'account' ? ', account wide' : '') + (/inferred/.test(r.conf || '') ? ', ' + esc(r.conf) : '') + '</span></li>';
+  const dir = rs.filter(r => r.k === 'action' || r.k === 'new'), adv = rs.filter(r => r.k === 'block' || r.k === 'advice');
+  const why = rs.length ? '<div class="twwhy' + cls + '">' +
+      (dir.length ? '<b>' + esc(STATE_TXT[v.state === 'block' ? 'idle' : v.state]) + (state.stale ? ' (last good read, may be out of date)' : '') + ' <span class="src">confidence ' + esc(v.conf) + '</span></b><ul>' + dir.map(li).join('') + '</ul>'
+        : '<b>No game notification signal' + (state.stale ? ' (last good read, may be out of date)' : '') + '</b>') +
+      (adv.length ? '<div class="twadv"><b>App advisories</b> <span class="src">the page\'s own notes, not a game notification</span><ul>' + adv.map(li).join('') + '</ul></div>' : '') + '</div>'
     : '<div class="twwhy none' + (v.state === 'unknown' ? ' unk' : '') + '">' + esc(v.state === 'away' && v.xur ? 'Xûr isn\'t at the Tower now; back ' + fmtWhen(v.xur.arrives) + '. This is the stock Bungie lists for him.' : v.status) + '</div>';
   const svcs = (v.services || []).filter(x => x.items);
   const SO = { ready: 0, blocked: 1, open: 2, closed: 3 };
@@ -976,7 +1002,7 @@ async function scan(opts = {}){
     const acct = await getAccount();
     const t = acctTicket();
     if (!opts.silent) setStatus('Reading your characters and what you hold...');
-    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,103,200,201,205,300');
+    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,103,200,201,202,205,300');
     await defsP;
     if (!ticketLive(t)) return;   // signed out or another account meanwhile: drop this answer
     const chars = (p.characters && p.characters.data) || {};
@@ -992,9 +1018,21 @@ async function scan(opts = {}){
     const now = Date.now(), towers = {};
     for (const [id, x] of reads){
       const bal = TI.balances(p, x.r, id);
-      towers[id] = { tower: TI.buildTower(x.raw, { nameOf, have: bal.have, now, engrams: TI.engramCount(p, id) }), bal };
+      // 202 = character progressions: the authoritative rank reward states (claimable rewards per vendor track)
+      const progressions = ((((p.characterProgressions || {}).data || {})[id]) || {}).progressions || null;
+      towers[id] = { tower: TI.buildTower(x.raw, { nameOf, have: bal.have, now, engrams: TI.engramCount(p, id), progressions }), bal };
     }
     const main = towers[cid];
+    // Task 03B lifecycle: every read is classified from scratch, so a claimed reward, a decrypted engram or a reset rank
+    // clears its notification on the next read (auto-refresh or ↻). An answer Bungie minted before the one on screen
+    // (a slow read finishing late) is dropped, so it can never bring a cleared notification back.
+    const minted = p.responseMintedTimestamp || '';
+    state.minted = state.minted || {};
+    if (state.cid === cid && !TI.newerRead(state.minted[cid], minted)) return;
+    state.minted[cid] = minted || state.minted[cid];
+    // what started or stopped since the last read of the same character (shown in the activity panel)
+    if (state.tower && state.cid === cid){ const ch = TI.transitions(state.tower, main.tower); if (ch.length) state.changes = { at: now, list: ch }; }
+    else state.changes = null;
     state.cid = cid; state.tower = main.tower; state.bal = main.bal; state.byChar = towers;
     state.vend = main.tower.vendors.map(v => adapt(v, cid)).concat(unlisted(main.tower.vendors, cid));
     state.compare = null;
@@ -1035,7 +1073,7 @@ function tickRefresh(){
   const el = $('lastScan'); if (!el) return;
   if (!state.lastScan){ el.textContent = ''; return; }
   // more than 10 minutes without a good read: say so on the page
-  if (Date.now() - state.lastScan > 10 * 60e3 && !state.stale){ state.stale = true; render(); }
+  if ((Date.now() - state.lastScan > 10 * 60e3 || resetSince(state.lastScan)) && !state.stale){ state.stale = true; render(); }
   el.textContent = 'Vendors read ' + new Date(state.lastScan).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (ls.get('autoRefresh') !== '0' ? ' · auto-refresh on' : '') + (state.stale ? ' · stale' : '');
   freshLine();
   if (Date.now() - state.lastScan > REFRESH_SECS * 1000 && autoRefreshOk(REFRESH_SECS * 1000)) scan({ silent: true });
