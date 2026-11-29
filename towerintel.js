@@ -52,29 +52,34 @@
   const VENDORS = [
     { key: 'zavala', name: 'Commander Zavala', hashes: [69482069], re: /zavala/i, role: 'Vanguard', pos: [54.67, 84.15], at: 'icon' },
     { key: 'shaxx', name: 'Lord Shaxx', hashes: [3603221665], re: /shaxx/i, role: 'Crucible', pos: [44.75, 78.67], at: 'icon' },
-    // Xûr: the old spot (48.08, 70.96, lower Courtyard) was matched by a glow, not by his icon. Since The Final Shape he
-    // has one fixed spot in the Bazaar (alley beside the ramen shop, published guides through 2026), and the owner's
-    // in-game map shows his IX icon in the upper left of the Bazaar. Zone verified, exact spot pending calibration.
-    { key: 'xur', name: 'Xûr', hashes: [2190858386], re: /^x[uû]r$|agent of the nine/i, role: 'Agent of the Nine', pos: [11.2, 44.6], at: 'zone', zone: 'bazaar', weekend: true },
-    { key: 'saint14', name: 'Saint-14', hashes: [765357505], re: /saint-?14/i, role: 'Trials of Osiris', pos: [84.25, 54.22], at: 'icon' },
+    // Calibrated Nov 28 from the owner's in-game Director screenshot (In-Game-Tower.png, 2000 x 933, zoomed and cropped):
+    // game px = (-336.04 + 23.398 * x%, -325.14 + 13.084 * y%), fitted on Rahool, Banshee, Tess, Shaxx and Zavala (every
+    // residual under 1.1 px) and confirmed by the walls: no other offset or scale lines the map's edges up better.
+    // Identity by glyph: the site draws Bungie's own mapIcon for each vendor hash, and the same glyph sits in game.
+    // Xûr: his IX icon is in the Bazaar (fixed spot since The Final Shape). The old spot (48.08, 70.96) was a glow guess.
+    { key: 'xur', name: 'Xûr', hashes: [2190858386], re: /^x[uû]r$|agent of the nine/i, role: 'Agent of the Nine', pos: [25.94, 34.02], at: 'icon', zone: 'bazaar', weekend: true },
+    { key: 'saint14', name: 'Saint-14', hashes: [765357505], re: /saint-?14/i, role: 'Trials of Osiris', pos: [91.76, 45.33], at: 'icon' },
     { key: 'saladin', name: 'Lord Saladin', hashes: [895295461], re: /saladin/i, role: 'Iron Banner', pos: [2.6, 46, 1], at: 'edge' },
     { key: 'drifter', name: 'The Drifter', hashes: [248695599], re: /drifter/i, role: 'Gambit', pos: [2.6, 56, 1], at: 'edge' },
     { key: 'banshee', name: 'Banshee-44', hashes: [672118013], re: /banshee/i, role: 'Gunsmith', pos: [44.25, 69.48], at: 'icon' },
     { key: 'rahool', name: 'Master Rahool', hashes: [2255782930], re: /rahool|cryptarch/i, role: 'Cryptarch', pos: [47.08, 58.81], at: 'icon' },
     { key: 'ada', name: 'Ada-1', hashes: [350061650], re: /ada-?1/i, role: 'Armor and shaders', pos: [57.42, 60.3], at: 'guess' },
-    { key: 'ikora', name: 'Ikora Rey', hashes: [1976548992], re: /ikora/i, role: 'Vanguard', pos: [19.42, 54.96], at: 'guess' },
+    { key: 'ikora', name: 'Ikora Rey', hashes: [1976548992], re: /ikora/i, role: 'Vanguard', pos: [19.41, 54.89], at: 'icon' },
     { key: 'hawthorne', name: 'Suraya Hawthorne', hashes: [3347378076], re: /hawthorne/i, role: 'Clan', pos: [15.33, 54.52], at: 'guess' },
     { key: 'tess', name: 'Tess Everis', hashes: [3361454721], re: /tess|eververse/i, role: 'Eververse', pos: [56.67, 65.63], at: 'icon' },
     { key: 'eva', name: 'Eva Levante', hashes: [919809084], re: /\beva\b/i, role: 'Event vendor', pos: [2.6, 66, 1], at: 'edge' },
+    { key: 'lostlights', name: 'Monument to Lost Lights', hashes: [], re: /monument to lost lights/i, role: 'Exotic archive', pos: [48.12, 69.41], at: 'icon' },
+    { key: 'seasonspast', name: 'Monument to Seasons Past', hashes: [], re: /monument to seasons past/i, role: 'Legendary archive', pos: [48.12, 64.29], at: 'icon' },
+    { key: 'questarchive', name: 'Quest Archive', hashes: [], re: /quest archive/i, role: 'Quest archive', pos: [56.93, 55.57], at: 'icon' },
     { key: 'amanda', name: 'Amanda Holliday', hashes: [460529231], re: /amanda|holliday/i, role: 'Shipwright', pos: [80.17, 58.52], at: 'guess' }
   ];
   // Map landmarks in the same percent space as the pins (16:9 map, 0..100), measured on assets/tower-map.webp: the
   // walkable area of each zone. Used to place and test pins against the map's own features, not screenshot pixels.
-  const ZONES = { bazaar: { name: 'Bazaar', box: [6, 37, 31, 60] }, courtyard: { name: 'Courtyard', box: [34, 34, 63, 88] }, hangar: { name: 'Hangar', box: [61, 28, 98, 70] } };
+  const ZONES = { bazaar: { name: 'Bazaar', box: [6, 28, 31, 60] }, courtyard: { name: 'Courtyard', box: [34, 34, 63, 88] }, hangar: { name: 'Hangar', box: [61, 28, 98, 70] } };
   const inZone = (pos, z) => { const b = (ZONES[z] || {}).box; return !!b && pos[0] >= b[0] && pos[0] <= b[2] && pos[1] >= b[1] && pos[1] <= b[3]; };
-  // Non vendor markers. Only spots seen on the owner's in-game map (the fast travel ring removed from the background by
-  // tools/towermap/clean.py, source pixel 565, 315 of 1200 x 675). Others are left out until a reference shows them.
-  const LANDMARKS = [{ key: 'courtyard-lz', kind: 'landing', name: 'Courtyard landing zone (fast travel)', pos: [47.08, 46.67], at: 'icon', zone: 'courtyard' }];
+  // Non vendor markers. Only spots seen on the owner's in-game map: the Courtyard fast travel icon (circle with the down
+  // arrow) at game px 889, 313 of In-Game-Tower.png. Others are left out until a reference shows them.
+  const LANDMARKS = [{ key: 'courtyard-lz', kind: 'landing', name: 'Courtyard landing zone (fast travel)', pos: [52.36, 48.77], at: 'icon', zone: 'courtyard' }];
   const identify = (vh, name) => {
     const byHash = VENDORS.find(v => v.hashes.includes(+vh)); if (byHash) return { id: byHash, by: 'hash' };
     const byName = VENDORS.find(v => v.re.test(name || '')); return byName ? { id: byName, by: 'name' } : { id: null, by: '' };

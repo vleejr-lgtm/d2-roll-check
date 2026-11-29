@@ -143,7 +143,7 @@ async def main():
         # Xûr in the Bazaar; landing zone marker
         xz = await pg.evaluate("(() => { const v = state.vend.find(x => x.key === 'xur'); return TI.inZone(posOf(v, 0), 'bazaar'); })()")
         check(xz, 'Xûr pin drawn in the Bazaar')
-        lz = await pg.evaluate("(() => { const m = document.querySelector('.twmark[data-mark=\"courtyard-lz\"]'), r = m.getBoundingClientRect(), b = twMap.getBoundingClientRect(); return [!m.closest('.twpin'), !twList.textContent.includes('landing'), Math.abs(r.left + r.width / 2 - (b.left + .4708 * b.width)) < 1.5, m.getAttribute('aria-label'), r.width < 30 && r.height < 30]; })()")
+        lz = await pg.evaluate("(() => { const m = document.querySelector('.twmark[data-mark=\"courtyard-lz\"]'), r = m.getBoundingClientRect(), b = twMap.getBoundingClientRect(); return [!m.closest('.twpin'), !twList.textContent.includes('landing'), Math.abs(r.left + r.width / 2 - (b.left + .5236 * b.width)) < 1.5, m.getAttribute('aria-label'), r.width < 30 && r.height < 30]; })()")
         check(lz[0] and lz[1] and lz[2] and 'landing' in lz[3] and lz[4], 'landing zone: non vendor marker at its map spot, not in the vendor list %s' % lz)
         await pg.screenshot(path=OUT + 'tower_motion_desktop.png')
         check(not errs, 'no page errors %s' % errs[:2])

@@ -479,8 +479,9 @@ function posOf(v, i){
 // vendor icons removed; assets/tower-lines.svg: the line work traced as vectors so it stays sharp when zoomed).
 // This SVG only adds the area names on top, in the same 2400 x 1350 space as the pins.
 const MAP_SVG = '<svg class="twlabels" viewBox="0 0 ' + MAP_W + ' ' + MAP_H + '" preserveAspectRatio="none" aria-hidden="true">' +
-  '<text class="zl" x="426" y="606" text-anchor="middle">BAZAAR</text><text class="zl" x="1224" y="740" text-anchor="middle">COURTYARD</text>' +
-  '<text class="zl" x="2122" y="650" text-anchor="middle">HANGAR</text><text class="zt" x="1226" y="1258" text-anchor="middle">TOWER</text></svg>';
+  // area names where the game prints them (In-Game-Tower.png, same calibration as the pins in towerintel.js)
+  '<text class="zl" x="422" y="479" text-anchor="middle">BAZAAR</text><text class="zl" x="1006" y="594" text-anchor="middle">COURTYARD</text>' +
+  '<text class="zl" x="1793" y="515" text-anchor="middle">HANGAR</text><text class="zt" x="1226" y="1258" text-anchor="middle">TOWER</text></svg>';
 const fmtWhen = t => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
 const isXur = v => v.key === 'xur';
@@ -954,7 +955,7 @@ async function readVendors(acct, cid){
 // week, rotating vendors). Shown dimmed so the map is complete; they're page only and never part of the engine's state.
 function unlisted(have, cid){
   const keys = new Set(have.map(v => v.key).filter(Boolean));
-  return TI.VENDORS.filter(r => !keys.has(r.key)).map(r => adapt({ vh: r.hashes[0], key: r.key, name: r.name, role: r.role, idBy: 'registry', def: null, vc: null, mapIcon: '', icon: '', where: 'The Tower',
+  return TI.VENDORS.filter(r => !keys.has(r.key) && r.hashes.length).map(r => adapt({ vh: r.hashes[0], key: r.key, name: r.name, role: r.role, idBy: 'registry', def: null, vc: null, mapIcon: '', icon: '', where: 'The Tower',
     defaultPos: r.pos, posAt: r.at, state: 'away', status: 'Bungie isn\'t listing this vendor right now (event, rotating or seasonal vendor)', reasons: [], ignored: [], items: [], missing: [],
     counts: { rewards: 0, claimable: 0, blocked: 0, newStock: 0, exchanges: 0 }, xur: null, conf: 'high', subs: [], glow: false, unlisted: true }, cid));
 }

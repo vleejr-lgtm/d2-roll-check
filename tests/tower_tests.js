@@ -192,11 +192,20 @@ ok(T.calibrate(tw, { [RAH]: 'amber' }, { [RAH]: 'amber' }, {})[0].match, 'same s
 console.log('13. map accuracy and Director style indicators (Nov 28 corrective)');
 // placement: every registry spot is a percent of the 16:9 map; Xûr sits in the Bazaar zone, not the lower Courtyard
 const vx = T.VENDORS.find(v => v.key === 'xur');
-ok(T.inZone(vx.pos, 'bazaar') && !T.inZone(vx.pos, 'courtyard') && vx.at === 'zone', 'Xûr default spot is in the Bazaar (zone verified, exact spot pending calibration)', vx);
+ok(T.inZone(vx.pos, 'bazaar') && !T.inZone(vx.pos, 'courtyard') && vx.at === 'icon', 'Xûr default spot is in the Bazaar, at his IX icon', vx);
+// calibration fixture: icon centres measured on the owner's In-Game-Tower.png (2000 x 933 crop) and the fitted transform
+// game px = (-336.04 + 23.398 x, -325.14 + 13.084 y). Every positively identified vendor must land within 0.15 % of its pin.
+const GAME = { rahool: [766, 444], banshee: [700, 585], tess: [990, 533], shaxx: [710, 705], zavala: [943, 775], xur: [271, 120], saint14: [1811, 268], ikora: [118, 393],
+  lostlights: [790, 583], seasonspast: [790, 516], questarchive: [996, 402] };
+const off = Object.entries(GAME).map(([k, [gx, gy]]) => { const v = T.VENDORS.find(x => x.key === k); return [k, Math.max(Math.abs((gx + 336.04) / 23.398 - v.pos[0]), Math.abs((gy + 325.14) / 13.084 - v.pos[1]))]; });
+ok(off.every(([, d]) => d < .15), 'every identified vendor matches its in-game icon within 0.15 % of the map', off.map(([k, d]) => k + ' ' + d.toFixed(3)));
+ok(['ada', 'hawthorne', 'amanda'].every(k => T.VENDORS.find(v => v.key === k).at === 'guess'), 'vendors not identifiable in the reference keep "guess" for manual calibration');
+ok(T.inZone(T.VENDORS.find(v => v.key === 'saint14').pos, 'hangar') && T.inZone(T.VENDORS.find(v => v.key === 'ikora').pos, 'bazaar'), 'Saint-14 in the Hangar, Ikora in the Bazaar');
+ok(T.identify(1, 'Monument to Lost Lights').id.key === 'lostlights' && T.identify(1, 'Quest Archive').by === 'name', 'archives without a verified hash are found by name');
 ok(T.VENDORS.every(v => v.pos[0] >= 0 && v.pos[0] <= 100 && v.pos[1] >= 0 && v.pos[1] <= 100 && ['icon', 'glow', 'guess', 'edge', 'zone'].includes(v.at)), 'every registry spot is a map percent with a provenance tag');
-ok(['zavala', 'shaxx', 'banshee', 'rahool', 'tess'].every(k => T.inZone(T.VENDORS.find(v => v.key === k).pos, 'courtyard')), 'icon-measured Courtyard vendors sit inside the Courtyard landmark');
+ok(['zavala', 'shaxx', 'banshee', 'rahool', 'tess', 'lostlights', 'seasonspast', 'questarchive'].every(k => T.inZone(T.VENDORS.find(v => v.key === k).pos, 'courtyard')), 'icon-measured Courtyard vendors sit inside the Courtyard landmark');
 ok(T.VENDORS.filter(v => v.at === 'edge').every(v => v.pos[0] < 5), 'off-map vendors stay on the left edge');
-ok(T.LANDMARKS.length === 1 && T.LANDMARKS[0].kind === 'landing' && T.inZone(T.LANDMARKS[0].pos, 'courtyard') && T.LANDMARKS[0].at === 'icon', 'one verified landing zone (Courtyard fast travel), a non vendor marker');
+ok(T.LANDMARKS.length === 1 && T.LANDMARKS[0].kind === 'landing' && T.inZone(T.LANDMARKS[0].pos, 'courtyard') && Math.abs((889 + 336.04) / 23.398 - T.LANDMARKS[0].pos[0]) < .15, 'one verified landing zone (Courtyard fast travel icon in game), a non vendor marker');
 // Xûr present / absent
 let x13 = st(build([V(XUR, 'Xûr', [sale(901, [[COIN, 3]])])], { [COIN]: 5 }, Date.UTC(2026, 10, 28, 20)), XUR);
 ok(x13.state === 'action' && x13.xur.here, 'Saturday: Xûr here, coins to spend → action', x13.state);

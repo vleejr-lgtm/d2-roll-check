@@ -45,10 +45,10 @@ PR #51 and #52 merged; #52 deployed. Deployed assets verified equal to the repo,
 - [x] Root cause of the static ring: unclosed `:root{` in tower.html's style nested every rule, so `@keyframes` were dropped. Block closed; every page rule has an explicit `:root ` prefix (same specificity against theme.css). Computed style diff, 9 states, every element and property: 0 changes
 - [x] Director style glow: halo breathe + short rays + ripple, 2.2 s, opacity/transform only, steady icon; amber = softer app note, no rays; neutral, away, unknown, stale static
 - [x] Glow animation setting (Auto / On / Off, `towerMotion`), reduced motion note; refresh no longer paused by an open panel
-- [x] Xûr moved to the Bazaar (`zone`, exact spot pending calibration); map zones and the Courtyard landing zone marker; residual half ring removed from the map image; duplicate pins folded
+- [x] Calibrated against the owner's in-game screenshot (icon glyph identity, transform fitted on 5 verified vendors, confirmed by wall edges): Xûr to his Bazaar IX icon, Saint-14 to the Hangar, Ikora confirmed, the three archives placed, landing zone on the fast travel icon, area labels moved. Map zones; olive fleck removed (the curved structure stays: it is real); duplicate pins folded
 - [x] Rank at cap noted in diagnostics; calibration rows carry the map spot provenance
-- [x] Tests: tower_tests.js 82 checks (new section 13), new e2e_tower_motion.py, e2e_tower.py and e2e_tower_states.py still pass. Fixture data only
-- [ ] Owner: same character, same moment, calibrate in game; Move pins for Xûr, Ada-1, Ikora, Hawthorne, Amanda; send the mismatch report
+- [x] Tests: tower_tests.js 86 checks (new section 13 with an in-game calibration fixture), new e2e_tower_motion.py, e2e_tower.py and e2e_tower_states.py still pass. Fixture data only
+- [ ] Owner: Move pins for Ada-1, Hawthorne and Amanda (not identifiable in the reference); same character, same moment calibration report
 - [ ] Not verified live: no authorized test session was run by Claude
 - [ ] Outstanding live calibration issue: the owner's in-game Director shows Zavala green and Rahool neutral, the site showed the opposite. No API evidence explains it yet (no documented field says a pin glows; Rahool amber comes from the app's own blocked note). Keep open until a same character, same moment calibration report settles it
 - Not fixed here (scope): character.html, shaders.html and vault.html also open `:root{` without closing it (no keyframes there today). Moved to Task 02A as required cleanup

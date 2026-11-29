@@ -1,7 +1,7 @@
-"""Remove a game marker left half cleaned in assets/tower-map.webp (the light half ring with a yellow fragment east of
-the Courtyard fast travel spot, map pixels centred near x 1343, y 815). Works on the published webp itself, since the
-original screenshot isn't kept in the repo. The disc sits on plain floor (checked on a crop), so it is
-repainted from its surroundings with matching grain.
+"""Remove the olive fleck left on the curved structure east of the Courtyard stairs in assets/tower-map.webp (a
+leftover of a game marker; the arc itself is real map architecture and the in-game Director draws it too, so it stays).
+Works on the published webp itself, since the original screenshot isn't kept in the repo. Only the olive pixels inside
+the box are repainted from their surroundings.
 
 Usage: python tools/towermap/residual.py [--check]   (--check only reports how many pixels would change)
 """
@@ -10,21 +10,19 @@ import cv2, numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAP = os.path.join(HERE, '..', '..', 'assets', 'tower-map.webp')
-# the half ring with its dark centre and yellow fragment: one disc, centre and radius measured on the webp
-DISCS = [(1338, 822, 72)]   # cx, cy, r in map pixels (2400 x 1350)
+BOX = (1290, 750, 1400, 880)   # x0, y0, x1, y1 in map pixels (2400 x 1350), around the arc
 
 img = cv2.imread(MAP, cv2.IMREAD_COLOR)
 assert img is not None and img.shape[:2] == (1350, 2400), 'unexpected map size'
+x0, y0, x1, y1 = BOX
+roi = img[y0:y1, x0:x1].astype(np.int16)
+b, g, r = roi[..., 0], roi[..., 1], roi[..., 2]
+yellow = ((g - b > 16)).astype(np.uint8) * 255   # the floor is gray green (green over blue about 5); the fleck is olive, about 28
 mask = np.zeros(img.shape[:2], np.uint8)
-for cx, cy, r in DISCS: cv2.circle(mask, (cx, cy), r, 255, -1)
+mask[y0:y1, x0:x1] = cv2.dilate(yellow, np.ones((5, 5), np.uint8))
 n = int((mask > 0).sum())
 print('pixels to repaint:', n)
-if '--check' in sys.argv: sys.exit(0)
-out = cv2.inpaint(img, mask, 9, cv2.INPAINT_TELEA)
-# floor grain so the patch doesn't look airbrushed
-rng = np.random.default_rng(7)
-noise = rng.normal(0, 2.2, out.shape).astype(np.float32)
-blend = (mask > 0)[..., None]
-out = np.where(blend, np.clip(out.astype(np.float32) + noise, 0, 255), out).astype(np.uint8)
+if '--check' in sys.argv or not n: sys.exit(0)
+out = cv2.inpaint(img, mask, 5, cv2.INPAINT_TELEA)
 cv2.imwrite(MAP, out, [cv2.IMWRITE_WEBP_QUALITY, 90])
 print('written', MAP)
