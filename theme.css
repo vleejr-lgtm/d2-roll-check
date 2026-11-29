@@ -949,6 +949,9 @@ button.ghost,a.ghost,a.navbtn{height:32px; padding:0 12px; font-size:13px; borde
 .vbadge.v-god{background:var(--v-god); color:#1a1300} .vbadge.v-keep{background:var(--v-keep); color:#04140b} .vbadge.v-close{background:var(--v-close); color:#041320}
 .vbadge.v-review{background:var(--v-review); color:#1d1200} .vbadge.v-trash{background:var(--v-trash); color:#fff} .vbadge.v-none{background:transparent; color:var(--dim); border-color:var(--line3)}
 .vbadge.v-prot{background:transparent; color:var(--text); border-color:var(--line3)}
+.vbadge.v-legacy{background:#D98A3A; color:#1a1000}   /* Armor Triage "Get newer" (armorview.js) */
+.wf-chip.wv-legacy.on{border-color:#D98A3A}
+.af-na{font-size:var(--fs-xs)}
 .ev-why{border:1px solid var(--line2); border-radius:var(--radius); background:var(--panel2); padding:12px 14px; display:flex; flex-direction:column; gap:8px; margin-bottom:10px}
 .ev-h{display:flex; align-items:center; gap:8px; flex-wrap:wrap} .ev-h > b{font-size:var(--fs-lg)} .ev-sub{color:var(--dim); font-size:var(--fs-xs)}
 .ev-grades{display:flex; flex-wrap:wrap; gap:6px 14px} .ev-g small{color:var(--dim)}

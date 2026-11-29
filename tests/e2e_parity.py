@@ -201,7 +201,7 @@ async def main():
       iid = 'Z%d' % n; v = V6[n % 6]
       items.append({"itemHash": H, "itemInstanceId": iid, "state": 1 if n % 4 == 0 else 0, "bucketHash": 138197802}); inst[iid] = {"primaryStat": {"value": 550}, "gearTier": 1 + n % 5}
       m[iid] = [('unrated' if v == 'notrated' else v), '', '', 0, None, {"v": v, "g": "", "pe": [30 if v == 'trash' else 80, 30, 'h', 'PvE'], "pp": None, "bf": "PvE", "c": "h" if n % 2 else "l", "t": "community",
-        "p": "none", "pw": [], "cl": ("candidate" if (n // 6) % 2 else "review") if v == 'trash' else "no", "lo": "no", "ch": [], "ms": [], "mt": ["", 1 + n % 5], "why": "", "ev": "eval-1.0.0", "ac": [], "el": "solar", "dc": 1}]
+        "p": "none", "pw": [], "cl": ("candidate" if (n // 6) % 2 else "review") if v == 'trash' else "no", "lo": "no", "ch": [], "ms": [], "mt": ["", 1 + n % 5], "why": "", "ev": "eval-1.1.0", "ac": [], "el": "solar", "dc": 1}]
     state['prof'] = {"profileInventory": {"data": {"items": items}}, "characters": prof["characters"], "characterInventories": {"data": {"c1": {"items": []}}}, "characterEquipment": {"data": {"c1": {"items": []}}}, "itemComponents": {"instances": {"data": inst}}}
     await pg.evaluate("v => localStorage.setItem('verdicts:weapons', JSON.stringify({at: Date.now(), m: v}))", m)
     await pg.goto('file:///home/claude/godroll-checker/vault.html'); await pg.wait_for_selector('.vit', timeout=30000); await pg.wait_for_timeout(400)

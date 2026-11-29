@@ -73,7 +73,7 @@ async def main():
     six = ['god','keep','close','review','trash','notrated']
     for k in ('a','b'):
       ev = saved[k][5] if len(saved[k]) > 5 else None
-      check(bool(ev) and ev.get('ev') == 'eval-1.0.0' and ev.get('v') in six, 'copy %s: unified result saved by instance id (%s)' % (k, ev and ev.get('v')))
+      check(bool(ev) and ev.get('ev') == 'eval-1.1.0' and ev.get('v') in six, 'copy %s: unified result saved by instance id (%s)' % (k, ev and ev.get('v')))
       page_v = saved[k][0]
       check((ev['v'] == 'notrated' and page_v == 'unrated') or page_v == ev['v'], 'copy %s: page verdict is the unified verdict' % k)
       badge = await pg.inner_text('.card[data-open="%s"] .badge' % k)
@@ -94,7 +94,7 @@ async def main():
     check('Why this roll?' in why and 'PVE' in why and 'PVP' in why, 'detail: Why this roll? with PvE and PvP grades')
     check('Weapon standing' in why and 'not this roll' in why, 'detail: weapon standing shown apart from the roll')
     check('Protection' in why and 'Locked' in why, 'detail: protection reasons')
-    check('Evaluation eval-1.0.0' in why, 'detail: versions shown')
+    check('Evaluation eval-1.1.0' in why, 'detail: versions shown')
     await pg.screenshot(path='/home/claude/tests/eval_detail.png')
     # your own protection: per account, never changes the verdict, never calls a Bungie item action
     await pg.click('#dClose') if await pg.locator('#dClose').count() else None

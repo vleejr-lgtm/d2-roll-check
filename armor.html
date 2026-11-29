@@ -243,6 +243,7 @@
 <script src="rollengine.js?v=__BUILD__"></script>
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
+<script src="armorview.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
@@ -896,8 +897,14 @@ function triage(){
   // per item verdicts, so the Character page can label every armor piece the same way
   try {
     const vm = {};
-    for (const i of state.items) if (i.id) vm[i.id] = [i.v, (i.why || '').slice(0, 160), i.legacy ? 1 : 0, i.exotic ? 1 : 0];
-    ls.set('verdicts:armor', JSON.stringify({ at: Date.now(), m: vm }));
+    // 5th element (Task 03D, read by armorview.js on the Vault, Characters and roll cards): the facts this verdict was
+    // made from, so other pages show the same classification and can tell when the copy changed since (hash, tier).
+    // Only a signed-in scan of your own account is saved; a read only name lookup never writes it.
+    const lo = state.loadouts || { known: false, ids: new Set() };
+    for (const i of state.items) if (i.id) vm[i.id] = [i.v, (i.why || '').slice(0, 160), i.legacy ? 1 : 0, i.exotic ? 1 : 0,
+      { h: i.hash, t: i.tier || 0, a: i.arch || '', x: i.tert || '', s: i.set || '', sl: i.slot, c: i.cls, tot: i.total || 0, st: STATS.map(k => i.base[k] || 0),
+        mw: invested(i) ? 1 : 0, lo: lo.known ? (lo.ids.has(String(i.id)) ? 1 : 0) : null, rk: i.groupSize > 1 ? i.rank + '/' + i.groupSize : '', eq: i.equipped ? 1 : 0, lk: i.locked ? 1 : 0 }];
+    if (!state.lookup) ls.set('verdicts:armor', JSON.stringify({ at: Date.now(), owner: ls.get('acctOwner') || '', v: 2, stats: STATS, m: vm }));
   } catch {}
   renderSummary(); renderChips(); renderGet(); render();
   if (!state.setInfo) loadSetInfo().then(() => { if (state.setInfo) renderGet(); });

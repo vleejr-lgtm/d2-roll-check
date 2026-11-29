@@ -636,12 +636,33 @@
     return nb;
   }
   const pic = (o, cls) => o.i ? '<img decoding="async" class="' + (cls || '') + '" src="' + img(o.i) + '" alt="">' : '<span class="rp-noimg ' + (cls || '') + '"></span>';
+  /* The saved evaluation for this exact copy with what this page knows now (Task 03D): the tier in this card's header,
+     lock, equipped and saved loadouts. Weapons: weaponeval.js result (weaponview.js); armor: Armor Triage (armorview.js). */
+  function liveOf(x){
+    const g = state.gear && state.gear.get ? state.gear.get(x.id) : null;
+    const pg = typeof byId === 'function' ? byId(x.id) : null;
+    const src = pg && pg.id === x.id ? pg : g;
+    const b = { hash: +x.hash || 0, name: x.name, type: x.type, tier: x.tier || 0, power: x.power || 0 };
+    if (src){ Object.assign(b, { locked: !!src.locked, equipped: !!src.equipped, loc: src.loc || '', where: src.postmaster ? 'pm' : src.charId ? 'char' : 'vault' });
+      if (src.loadout === true || src.loadout === false) b.loadout = src.loadout;
+      if (src.rar || src.tier) b.rar = src.rar || src.tier;
+      if (src.cls != null) b.cls = src.cls; if (src.bucket || src.b) b.bucket = src.bucket || src.b; if (src.set) b.set = src.set; }
+    return b;
+  }
+  function evalSummary(x){
+    if (x.vendor) return '';
+    const d = state.defs && state.defs[x.hash];
+    const armor = d ? d.it === 2 : !!(window.ArmorView && ArmorView.saved(x.id));
+    if (armor && window.ArmorView){ const b = liveOf(x); if (d){ if (b.cls == null) b.cls = d.c; if (!b.bucket) b.bucket = d.b; if (!b.rar) b.rar = d.tier; } return ArmorView.summaryHtml(ArmorView.fromSaved(x.id, b)); }
+    if (window.WeaponView && window.WeaponEval && WeaponEval.saved(x.id)) return WeaponView.summaryHtml(WeaponView.fromSaved(x.id, liveOf(x)));
+    return '';
+  }
   function rollHtml(x){
     const frame = x.rows.filter(r => r.kind === 'frame'), perks = x.rows.filter(r => r.kind === 'perk'), mods = x.rows.filter(r => r.kind === 'mod');
     const swap = (r, o) => esc(x.id + '|' + r.ix + '|' + o.h + '|' + x.hash);
     return '<div class="rp" data-rollbox="' + esc(x.id) + '" data-rh="' + esc(x.hash) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
       moveBar(x.id) +
-      (window.WeaponView && window.WeaponEval && WeaponEval.saved(x.id) ? WeaponView.summaryHtml(WeaponView.fromSaved(x.id)) : '') +
+      evalSummary(x) +
       (!x.vendor && window.PerkPanel ? PerkPanel.cardLine(x.id, x.hash) : '') +
       (x.split && (x.split.pve || x.split.pvp) && typeof modeGraph === 'function' ? modeGraph(x.split) : typeof savedSplit === 'function' && savedSplit(x.id) ? modeGraph(savedSplit(x.id)) : '') +
       (x.stats.length ? '<div class="rp-stats">' + x.stats.map(s => '<div class="rp-stat"><span>' + esc(s.n) + '</span>' + (NOBAR.has(s.h) || s.v > 100 ? '<i class="nobar"></i>' : '<i><em style="width:' + Math.max(0, Math.min(100, s.v)) + '%"></em></i>') + '<b>' + s.v + '</b></div>').join('') + '</div>' : '') +

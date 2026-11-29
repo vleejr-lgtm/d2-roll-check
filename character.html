@@ -162,6 +162,7 @@
 <script src="rollengine.js?v=__BUILD__"></script>
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
+<script src="armorview.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
@@ -413,7 +414,8 @@ const WEAP_B = new Set([B.kin, B.ene, B.pow]), ARMOR_B = new Set([B.helm, B.arms
 let VMAP = null;
 function verdictMaps(){
   if (VMAP) return VMAP;
-  const read = k => { try { return JSON.parse(ls.get(k) || 'null'); } catch { return null; } };
+  // only the signed-in account's own maps (rating.js verdictMap checks the owner stamp)
+  const read = k => { try { const m = window.verdictMap ? verdictMap(ls.get(k)) : JSON.parse(ls.get(k) || 'null'); return m && m.m && Object.keys(m.m).length ? m : null; } catch { return null; } };
   return (VMAP = { w: read('verdicts:weapons'), a: read('verdicts:armor') });
 }
 // returns { tag, cls, label, why } or null
@@ -421,7 +423,7 @@ function verdictOf(i){
   if (!i || !i.id) return null;
   const b = i.defB || i.b, M = verdictMaps();
   if (WEAP_B.has(b) && M.w && M.w.m[i.id] && M.w.m[i.id][5] && window.WeaponView){
-    const rec = WeaponView.fromSaved(i.id, { locked: !!i.locked, equipped: !!i.equipped, name: i.name, type: i.type, rar: i.rar, tier: i.gearTier || 0 }), t = WeaponView.tag(rec);
+    const rec = WeaponView.fromSaved(i.id, { hash: i.hash, locked: !!i.locked, equipped: !!i.equipped, name: i.name, type: i.type, rar: i.rar, tier: i.gearTier || 0 }), t = WeaponView.tag(rec);
     if (t) return { tag: t.tag, cls: t.cls, label: t.label, rec, low: t.low,
       why: (rec.why || '') + (rec.prot === 'protected' ? ' Protected: ' + rec.pw.join(', ') + '.' : '') + (t.low ? ' Low confidence: check before acting.' : '') + (rec.cl === 'candidate' ? ' Cleanup candidate (manual review).' : '') };
   }
@@ -437,6 +439,12 @@ function verdictOf(i){
     if (v === 'exotic') return { tag: 'EXO', cls: 'exo', label: 'Exotic', why: 'Exotic, perks are fixed.' + dupNote };
     if (old) return { tag: 'OLD', cls: 'old', label: 'Old gear, get newer', why: (why ? why + '.' : '') + oldNote };
     return { tag: 'N/R', cls: 'unr', label: 'Not rated', why: (why || 'No community recommendations for this weapon') + '.' };
+  }
+  if (ARMOR_B.has(b) && M.a && M.a.m[i.id] && window.ArmorView){
+    // the shared Armor Triage record (armorview.js): same words, protection and cleanup state as the Vault and roll cards
+    const rec = ArmorView.fromSaved(i.id, { hash: i.hash, name: i.name, rar: i.rar, tier: i.gearTier || 0, cls: i.cls, bucket: b, locked: !!i.locked, equipped: !!i.equipped }), t = ArmorView.tag(rec);
+    if (t) return { tag: t.tag, cls: t.cls, label: t.label, arec: rec, low: t.low,
+      why: (rec.why || '') + (rec.prot === 'protected' && rec.v === 'trash' ? ' Protected: ' + rec.pw.join(', ') + '.' : '') + (rec.stale ? ' ' + rec.stale + ': rescan Armor triage.' : '') + (rec.cl === 'candidate' ? ' Cleanup candidate (manual review).' : '') };
   }
   if (ARMOR_B.has(b) && M.a && M.a.m[i.id]){
     const [v, why, legacy, exotic] = M.a.m[i.id];
@@ -758,7 +766,7 @@ const RAR = { 6: 'Exotic', 5: 'Legendary', 4: 'Rare', 3: 'Uncommon', 2: 'Common'
 // perks and the Apply action), so the popover does not repeat it; armor and a card that fails to load keep this line
 const rollShown = i => !!(i.id && typeof rollHtmlFor === 'function' && WEAP_B.has(i.defB || i.b));
 function verdOnce(i){ return rollShown(i) ? '' : verdLine(i); }
-function verdLine(i){ const v = ls.get('charLabels') === '0' ? null : verdictOf(i); if (v && v.rec && window.WeaponView) return '<div class="cverd">' + WeaponView.summaryHtml(v.rec) + '</div>'; return v ? '<div class="cverd"><span class="vb ' + v.cls + '">' + esc(v.label) + '</span>' + esc(v.why || '') + '</div>' : ''; }
+function verdLine(i){ const v = ls.get('charLabels') === '0' ? null : verdictOf(i); if (v && v.rec && window.WeaponView) return '<div class="cverd">' + WeaponView.summaryHtml(v.rec) + '</div>'; if (v && v.arec && window.ArmorView) return '<div class="cverd">' + ArmorView.summaryHtml(v.arec) + '</div>'; return v ? '<div class="cverd"><span class="vb ' + v.cls + '">' + esc(v.label) + '</span>' + esc(v.why || '') + '</div>' : ''; }
 function openItem(key, anchor, c){
   const i = c.items.find(x => (x.id || ('h' + x.hash)) === key); if (!i) return;
   const others = state.full.filter(x => x.id !== c.id);

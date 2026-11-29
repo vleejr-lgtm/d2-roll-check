@@ -78,7 +78,9 @@
   :root .vacts{display:flex; gap:4px; flex:none}
   :root .vacts button{font-size:11.5px; padding:3px 8px}
   :root .vacts button.on{color:var(--accent); border-color:rgba(226,183,75,.5)}
-  :root .vmore{display:flex; justify-content:center; margin:18px 0}
+  :root .vmore{display:flex; justify-content:center; gap:8px; margin:18px 0}
+  :root .vhint{font-size:12px} :root .vhint:empty{display:none}
+  :root .vfacts{font-size:11.5px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   :root .vempty{padding:40px 20px; text-align:center; color:var(--dim)}
   :root .vgroup{margin:18px 0 0} :root .vgroup h3{font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:0 0 8px}
   :root .shsignin{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:12px 16px; border:1px solid rgba(226,183,75,.3); background:var(--accent-soft); border-radius:var(--radius-sm); margin-bottom:14px; font-size:13px}
@@ -96,6 +98,7 @@
 <script src="rollengine.js?v=__BUILD__"></script>
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
+<script src="armorview.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
@@ -151,9 +154,11 @@
     <div class="vrow"><span class="flbl">Where</span><div class="chips" id="vWhere"></div></div>
     <div class="vrow"><span class="flbl">What</span><div class="chips" id="vKind"></div><span class="dim-lbl vcount" id="vCount"></span></div>
     <div id="vWf" class="wfbar" title="Weapon verdict and inventory filters. They show weapons only."></div>
+    <div id="vAf" class="wfbar hidden" title="Armor Triage classification and inventory filters. They show armor only."></div>
+    <div class="dim-lbl vhint" id="vHint"></div>
   </div>
   <div id="vList"></div>
-  <div class="vmore hidden" id="vMoreWrap"><button class="ghost" id="vMore">Show more</button></div>
+  <div class="vmore hidden" id="vMoreWrap"><button class="ghost" id="vMore">Show more</button><button class="ghost" id="vAll">Show all</button></div>
 </main>
 <footer class="sitefoot" id="sitefoot">Data: Bungie.net API</footer>
 
@@ -282,12 +287,14 @@ const RARITY = { 6: 'Exotic', 5: 'Legendary', 4: 'Rare', 3: 'Uncommon', 2: 'Comm
 const SKIP_TYPES = new Set([16]);   // subclasses
 function readItems(p){
   const chars = (p.characters && p.characters.data) || {}, inst = ((p.itemComponents || {}).instances || {}).data || {};
+  const charName = cid => (state.chars.find(c => c.id === cid) || {}).name || CLASS[(chars[cid] || {}).classType] || 'Character';
   const out = [];
   const add = (list, cid, eq) => { for (const it of list || []){
     const d = state.defs[it.itemHash]; if (!d || !d.n || SKIP_TYPES.has(d.it)) continue;
     const ins = it.itemInstanceId ? inst[it.itemInstanceId] || {} : {};
-    const pm = it.bucketHash === PM_BUCKET, who = cid ? (CLASS[(chars[cid] || {}).classType] || 'Character') : 'Vault';
-    out.push({ id: it.itemInstanceId || null, hash: it.itemHash, name: d.n, icon: d.i, type: d.t, it: d.it, kind: kindOf(d.it), rar: d.tier, cls: d.c,
+    const pm = it.bucketHash === PM_BUCKET, who = cid ? charName(cid) : 'Vault';
+    const lo = state.loadouts && state.loadouts.known && it.itemInstanceId ? state.loadouts.ids.has(String(it.itemInstanceId)) : null;
+    out.push({ id: it.itemInstanceId || null, hash: it.itemHash, name: d.n, icon: d.i, type: d.t, it: d.it, kind: kindOf(d.it), rar: d.tier, cls: d.c, bucket: d.b, loadout: lo,
       qty: it.quantity || 1, charId: cid || null, equipped: !!eq, postmaster: pm, locked: !!(it.state & 1),
       loc: pm ? 'Postmaster (' + who + ')' : who + (eq ? ' (equipped)' : ''), where: pm ? 'pm' : cid || 'vault',
       power: ins.primaryStat ? ins.primaryStat.value : 0, gearTier: ins.gearTier || 0, set: state.sets[it.itemHash] || '' });
@@ -312,15 +319,19 @@ async function scan(opts = {}){
     const acct = await getAccount();
     const t = acctTicket();
     if (!opts.silent) setStatus('Reading your vault and characters...');
-    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,103,200,201,204,205,300,304,305,310');
+    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,103,200,201,204,205,206,300,304,305,310');
     await defsP;
     if (!ticketLive(t)) throw staleAccount();   // signed out or another account meanwhile: drop this answer
     const chars = (p.characters && p.characters.data) || {};
     state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
       .map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light, cls: c.classType }));
+    // two characters of one class get a number, so Where and every location line stay unambiguous
+    state.chars.forEach(c => { const same = state.chars.filter(x => x.cls === c.cls); if (same.length > 1) c.name += ' ' + (same.indexOf(c) + 1); });
     fillCharSel(p); updateAuthUi();
     trackDrops(p);
     if (!p.profileInventory || !p.profileInventory.data) setStatus('Bungie didn\'t return your vault. Check that you\'re signed in with the right account.', true);
+    // saved loadouts (component 206) for every item of this read, by exact instance id; unknown when Bungie didn't send it
+    state.loadouts = window.WeaponEval ? WeaponEval.loadoutIds(p) : { known: false, ids: new Set() };
     state.items = readItems(p);
     await readSpace(p);
     try { state.inv = await readInventory(p); } catch (e){ console.warn('inventory', e); state.inv = null; }
@@ -360,105 +371,205 @@ function invForChar(){
   return inventoryHtml(mine, name, tabs);
 }
 document.addEventListener('click', e => { const t = e.target.closest('[data-invc]'); if (!t) return; invPick = t.dataset.invc; render(); });
-let fWhere = ls.get('vaultWhere') || 'all', fKind = ls.get('vaultKind') || 'all', fSort = ls.get('vaultSort') || 'type', fText = '', shown = 200;
+let fWhere = ls.get('vaultWhere') || 'all', fKind = ls.get('vaultKind') || 'all', fSort = ls.get('vaultSort') || 'type', fText = '';
+/* Every matching item is reachable (Task 03D): search, sort, filters and counts run over the whole inventory; the list
+   draws 200 rows at a time and the next 200 load by themselves when you scroll near the end (Show more / Show all
+   do the same by click). Nothing is cut off at 200. */
 const PAGE_SIZE = 200;
-$('vSort').value = ['type', 'name', 'power', 'rarity', 'loc'].includes(fSort) ? fSort : 'type';
+let shown = PAGE_SIZE;
+// sort options follow the category in What: the shared ones, plus weapon or armor ones
+const SORTS = {
+  base: [['type', 'Sort: type'], ['name', 'Name A–Z'], ['power', 'Power (high first)'], ['rarity', 'Rarity'], ['loc', 'Location']],
+  weapons: [['type', 'Sort: weapon type'], ['verdict', 'Verdict (best first)'], ['pve', 'Best for PvE'], ['pvp', 'Best for PvP'], ['tier', 'Tier (high first)'], ['name', 'Name A–Z'], ['power', 'Power (high first)'], ['rarity', 'Rarity'], ['loc', 'Location']],
+  armor: [['type', 'Sort: slot'], ['verdict', 'Classification'], ['tier', 'Tier (high first)'], ['total', 'Base stat total'], ['cls', 'Class'], ['name', 'Name A–Z'], ['power', 'Power (high first)'], ['rarity', 'Rarity'], ['loc', 'Location']]
+};
+const sortsFor = () => SORTS[fKind] || SORTS.base;
+const curSort = () => sortsFor().some(o => o[0] === fSort) ? fSort : 'type';
+function fillSort(){
+  const opts = sortsFor(), sel = $('vSort'), cur = curSort();
+  const sig = fKind + '|' + cur; if (sel._sig === sig) return; sel._sig = sig;
+  sel.innerHTML = opts.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + esc(l) + '</option>').join('');
+  $('vSearch').placeholder = fKind === 'weapons' ? 'Search weapons: trash t5, god roll pvp, keep hand cannon, cleanup, locked'
+    : fKind === 'armor' ? 'Search armor: trash hunter, keep t5 helmet, protected, loadout, powerhouse, cleanup, exotic'
+    : 'Search: trash t5, god roll pvp, keep hunter helmet, exotic, titan, locked, postmaster';
+}
 // search words all have to match: name, type, location, rarity, class, tier ("t5"), set, "locked", "equipped"
 const hay = i => [(i.kind === 'weapons' && i.id && typeof savedSplit === 'function' && savedSplit(i.id) ? modeShort(savedSplit(i.id)) + ' ' + modeDecide(savedSplit(i.id)).text : ''), i.name, i.type, i.loc, RARITY[i.rar] || '', CLASS[i.cls] || '', i.gearTier ? 't' + i.gearTier + ' tier ' + i.gearTier : '', i.set, i.locked ? 'locked' : '', i.equipped ? 'equipped' : '', i.postmaster ? 'postmaster' : '', (KINDS.find(k => k[0] === i.kind) || [])[1]].join(' ').toLowerCase();
-/* Weapons use the shared record and search (weaponview.js): the same verdict words, filters and results as My Weapons.
-   While a weapon filter or a weapon keyword (trash, god roll, pvp...) is active, only weapons are listed. */
+/* Weapons use the shared record and search (weaponview.js), armor the shared Armor Triage record (armorview.js): the
+   same verdict words, filters and results as My Weapons and Armor triage, by exact instance id. Weapon filters show
+   with Weapons (and with All, as before), armor filters with Armor. A keyword one of them knows (trash, god roll,
+   protected...) matches only weapons and armor; items with neither drop out while such a keyword or a filter is on. */
 const vwf = window.WeaponView ? WeaponView.loadState() : {};
-const recOf = i => i.kind === 'weapons' && i.id && window.WeaponView ? (WeaponView.fromSaved(i.id, { hash: i.hash, name: i.name, type: i.type, rar: i.rar, tier: i.gearTier || 0, loc: i.loc,
-  where: i.where === 'pm' || i.postmaster ? 'pm' : i.charId ? 'char' : 'vault', charName: i.charId ? (state.chars.find(c => c.id === i.charId) || {}).name || '' : '', locked: !!i.locked, equipped: !!i.equipped, exotic: i.rar === 6 })) : null;   // built fresh: lock and equip state change with every action
+const vaf = window.ArmorView ? ArmorView.loadState() : {};
+const whereOf = i => i.where === 'pm' || i.postmaster ? 'pm' : i.charId ? 'char' : 'vault';
+const charOf = i => i.charId ? (state.chars.find(c => c.id === i.charId) || {}).name || '' : '';
+// records are built once per draw (lock, equip, location and loadouts change with every action and read)
+let RC = new Map();
+function recOf(i){
+  if (!i.id || (i.kind !== 'weapons' && i.kind !== 'armor')) return null;
+  if (RC.has(i.id)) return RC.get(i.id);
+  let r = null;
+  if (i.kind === 'weapons' && window.WeaponView) r = WeaponView.fromSaved(i.id, { hash: i.hash, name: i.name, type: i.type, rar: i.rar, tier: i.gearTier || 0, loc: i.loc,
+    where: whereOf(i), charName: charOf(i), locked: !!i.locked, equipped: !!i.equipped, exotic: i.rar === 6, loadout: i.loadout });
+  else if (i.kind === 'armor' && window.ArmorView) r = ArmorView.fromSaved(i.id, { hash: i.hash, name: i.name, type: i.type, rar: i.rar, tier: i.gearTier || 0, cls: i.cls, bucket: i.bucket,
+    set: i.set, power: i.power, loc: i.loc, where: whereOf(i), charName: charOf(i), locked: !!i.locked, equipped: !!i.equipped, loadout: i.loadout });
+  RC.set(i.id, r); return r;
+}
 function scoped(){ return state.items.filter(i => (fWhere === 'all' || i.where === fWhere) && (fKind === 'all' || i.kind === fKind)); }
 function filtered(){
   const words = fText.trim().toLowerCase().split(/\s+/).filter(Boolean), q = words.join(' ');
-  const ss = window.WeaponView ? WeaponView.searchState(q) : { st: {}, words };
-  const weaponOnly = Object.keys(ss.st).length > 0 || Object.keys(vwf).length > 0;
+  const ws = window.WeaponView ? WeaponView.searchState(q) : { st: {} }, as = window.ArmorView ? ArmorView.searchState(q) : { st: {} };
+  const useW = fKind !== 'armor', useA = fKind === 'armor';
+  const wOn = useW && Object.keys(vwf).length > 0, aOn = useA && Object.keys(vaf).length > 0;
+  const keyword = Object.keys(ws.st).length > 0 || Object.keys(as.st).length > 0;
   return scoped().filter(i => { const r = recOf(i);
-    if (r) return WeaponView.passes(r, vwf, q, null, { extraHay: hay(i) });
-    if (weaponOnly) return false;
+    if (r && i.kind === 'weapons'){ if (aOn) return false; return WeaponView.passes(r, useW ? vwf : {}, q, null, { extraHay: hay(i) }); }
+    if (r && i.kind === 'armor'){ if (wOn) return false; return ArmorView.passes(r, useA ? vaf : {}, q, null, { extraHay: hay(i) }); }
+    if (wOn || aOn || keyword) return false;
     return !words.length || words.every(w => hay(i).includes(w)); });
 }
 function renderWf(){
-  if (!window.WeaponView || !$('vWf')) return;
-  const recs = scoped().map(recOf).filter(Boolean);
-  if (!recs.length){ $('vWf').innerHTML = ''; return; }
-  $('vWf').innerHTML = WeaponView.barHtml(vwf, WeaponView.counts(recs, vwf, fText.trim()), { total: WeaponView.apply(recs, Object.assign({}, vwf, { verdict: undefined }), fText.trim()).length, q: fText.trim(), hide: ['where'], open: $('vWf')._wfOpen });
-  WeaponView.wire($('vWf'), vwf, () => { shown = PAGE_SIZE; render(); }, () => { $('vSearch').value = ''; fText = ''; });
+  const q = fText.trim();
+  if (window.WeaponView && $('vWf')){
+    const recs = fKind === 'armor' ? [] : scoped().filter(i => i.kind === 'weapons').map(recOf).filter(Boolean);
+    $('vWf').classList.toggle('hidden', !recs.length);
+    if (!recs.length) $('vWf').innerHTML = '';
+    else {
+      $('vWf').innerHTML = WeaponView.barHtml(vwf, WeaponView.counts(recs, vwf, q), { total: WeaponView.apply(recs, Object.assign({}, vwf, { verdict: undefined }), q).length, q, hide: ['where'], open: $('vWf')._wfOpen });
+      WeaponView.wire($('vWf'), vwf, () => { shown = PAGE_SIZE; render(); }, () => { $('vSearch').value = ''; fText = ''; });
+    }
+  }
+  if (window.ArmorView && $('vAf')){
+    const recs = fKind === 'armor' ? scoped().map(recOf).filter(Boolean) : [];
+    $('vAf').classList.toggle('hidden', !recs.length);
+    if (!recs.length) $('vAf').innerHTML = '';
+    else {
+      $('vAf').innerHTML = ArmorView.barHtml(vaf, ArmorView.counts(recs, vaf, q), { total: ArmorView.apply(recs, Object.assign({}, vaf, { verdict: undefined }), q).length, rated: recs.filter(r => r.rated).length, q, open: $('vAf')._afOpen });
+      ArmorView.wire($('vAf'), vaf, () => { shown = PAGE_SIZE; render(); }, () => { $('vSearch').value = ''; fText = ''; });
+    }
+  }
+  const nA = fKind === 'all' ? scoped().filter(i => i.kind === 'armor' && i.id).length : 0;
+  $('vHint').textContent = fKind === 'all' && nA ? 'Pick Armor in What for the Armor Triage filters (classification, class, slot, tier, archetype, set, loadout). The filters above are for weapons.' : '';
 }
+const VRANK = { god: 0, keep: 1, close: 2, review: 3, legacy: 3, trash: 4, notrated: 5 };
 function sorted(list){
   const name = (a, b) => a.name.localeCompare(b.name);
   const ko = i => KINDS.findIndex(k => k[0] === i.kind);
-  return list.slice().sort(fSort === 'name' ? name
-    : fSort === 'power' ? (a, b) => b.power - a.power || name(a, b)
-    : fSort === 'rarity' ? (a, b) => b.rar - a.rar || name(a, b)
-    : fSort === 'loc' ? (a, b) => a.loc.localeCompare(b.loc) || name(a, b)
+  const R = i => recOf(i) || {};
+  const vr = i => { const r = R(i); return r.rated === false || !r.v ? 5 : VRANK[r.v] ?? 5; };
+  const sc = (i, m) => { const r = R(i), x = m === 'pve' ? r.pe : r.pp; return x ? x[0] : -1; };
+  const slotO = i => { const k = window.ArmorView ? ArmorView.SLOTS.indexOf(ArmorView.SLOT_B[i.bucket]) : -1; return k < 0 ? 9 : k; };
+  const s = curSort();
+  return list.slice().sort(s === 'name' ? name
+    : s === 'power' ? (a, b) => b.power - a.power || name(a, b)
+    : s === 'rarity' ? (a, b) => b.rar - a.rar || name(a, b)
+    : s === 'loc' ? (a, b) => a.loc.localeCompare(b.loc) || name(a, b)
+    : s === 'tier' ? (a, b) => (b.gearTier || 0) - (a.gearTier || 0) || name(a, b)
+    : s === 'verdict' ? (a, b) => vr(a) - vr(b) || name(a, b)
+    : s === 'pve' || s === 'pvp' ? (a, b) => sc(b, s) - sc(a, s) || name(a, b)
+    : s === 'total' ? (a, b) => (R(b).total || 0) - (R(a).total || 0) || name(a, b)
+    : s === 'cls' ? (a, b) => (a.cls ?? 9) - (b.cls ?? 9) || slotO(a) - slotO(b) || name(a, b)
+    : fKind === 'armor' ? (a, b) => slotO(a) - slotO(b) || (a.cls ?? 9) - (b.cls ?? 9) || b.rar - a.rar || name(a, b)
     : (a, b) => ko(a) - ko(b) || a.type.localeCompare(b.type) || b.rar - a.rar || name(a, b));
 }
 function chips(el, opts, cur, attr, key, set){
   el.innerHTML = opts.map(([k, l, n]) => '<span class="chip' + (cur === k ? ' on' : '') + '" ' + attr + '="' + esc(k) + '">' + esc(l) + (n != null ? '<b>' + n + '</b>' : '') + '</span>').join('');
   el.querySelectorAll('[' + attr + ']').forEach(c => c.onclick = () => { set(c.getAttribute(attr)); ls.set(key, c.getAttribute(attr)); shown = PAGE_SIZE; render(); });
 }
+// armor goes only to a character of its class (class 3 = any class)
+const classOk = (i, cid) => i.kind !== 'armor' || i.cls == null || i.cls > 2 || (state.chars.find(c => c.id === cid) || {}).cls === i.cls;
 function itemHtml(i){
-  const canMove = !!i.id && auth.valid() && state.acct, target = selChar();
+  const canMove = !!i.id && auth.valid() && state.acct, target = selChar(), tname = ((state.chars.find(c => c.id === target) || {}).name) || 'character';
+  const pullOk = classOk(i, target);
   const acts = canMove ? [
-    (i.charId !== target || i.postmaster) && !i.equipped ? '<button class="ghost" data-act="pull" data-id="' + esc(i.id) + '" title="Move to your ' + esc(((state.chars.find(c => c.id === target) || {}).name) || 'character') + ' (Pull to: menu, top right)">' + (i.postmaster ? '📬 Pull' : '⬇ Pull') + '</button>' : '',
+    (i.charId !== target || i.postmaster) && !i.equipped ? '<button class="ghost" data-act="pull" data-id="' + esc(i.id) + '"' + (pullOk ? ' title="Move to your ' + esc(tname) + ' (Pull to: menu, top right)"' : ' disabled title="' + esc(CLASS[i.cls] || 'Class') + ' armor: it can only go to a ' + esc(CLASS[i.cls] || 'matching') + ' character. Pick one in Pull to."') + '>' + (i.postmaster ? '📬 Pull' : '⬇ Pull') + '</button>' : '',
     i.charId && !i.equipped && !i.postmaster ? '<button class="ghost" data-act="vault" data-id="' + esc(i.id) + '" title="Send to the vault">Vault</button>' : '',
     (i.kind === 'weapons' || i.kind === 'armor') ? '<button class="ghost' + (i.locked ? ' on' : '') + '" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + '">' + (i.locked ? '🔒' : '🔓') + '</button>' : ''].join('') : '';
+  const r = recOf(i);
+  // the weapon's verdict, grades, protection and cleanup state, or the armor's Armor Triage classification: on the row
+  const verd = r && i.kind === 'weapons' && r.v ? '<div class="mgshort">' + WeaponView.badges(r, { small: true }) + '</div>'
+    : i.kind === 'weapons' && i.id && typeof savedSplit === 'function' && savedSplit(i.id) ? '<div class="mgshort">' + esc(modeShort(savedSplit(i.id)) + ' · ' + modeDecide(savedSplit(i.id)).text) + '</div>'
+    : r && i.kind === 'armor' ? '<div class="mgshort">' + ArmorView.badges(r, { small: true }) + '</div>' : '';
+  const meta = i.kind === 'armor' && r ? [ArmorView.facts(r), i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ') : [i.type, RARITY[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ');
+  const where = i.loc + (i.loadout === true ? ' · in a saved loadout' : '');
   return '<div class="vit r' + i.rar + '"' + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(i.icon) + '" alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
     '<div class="vbody"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + '</div>' +
-    '<div class="vmeta">' + esc([i.type, RARITY[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ')) + '</div>' +
-    // the weapon's verdict, grades, protection and cleanup state: visible on the row, not only in the popup
-    (recOf(i) && recOf(i).v ? '<div class="mgshort">' + WeaponView.badges(recOf(i), { small: true }) + '</div>'
-      : i.kind === 'weapons' && i.id && typeof savedSplit === 'function' && savedSplit(i.id) ? '<div class="mgshort">' + esc(modeShort(savedSplit(i.id)) + ' · ' + modeDecide(savedSplit(i.id)).text) + '</div>' : '') +
-    '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(i.loc) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · 🔒' : '') + '</div></div>' +
+    '<div class="vmeta" title="' + esc(meta) + '">' + esc(meta) + '</div>' + verd +
+    '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(where) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · 🔒' : '') + '</div></div>' +
     (acts ? '<div class="vacts">' + acts + '</div>' : '') + '</div>';
 }
 // a verified perk change re-rated that copy (perkpanel.js): redraw with its new label
 window.addEventListener('d2rc:verdicts', () => { if (window.WeaponEval) WeaponEval.forgetSaved(); if (typeof render === 'function') render(); });
+// Armor Triage or My Weapons saved new results in another tab or a labeler frame: redraw with them
+window.addEventListener('storage', e => { if ((e.key === 'verdicts:armor' || e.key === 'verdicts:weapons' || e.key === 'tags') && state.items.length){ if (window.ArmorView) ArmorView.forget(); render(); } });
+let curList = [];
 function render(){
+  RC = new Map();
   const authed = auth.valid();
   $('vSignin').classList.toggle('hidden', authed);
   $('vTools').classList.toggle('hidden', !state.items.length);
-  if (!state.items.length){ $('vSum').innerHTML = ''; $('vSpace').innerHTML = ''; $('vList').innerHTML = authed && !state.scanning ? '' : ''; $('vMoreWrap').classList.add('hidden'); $('vCount').textContent = ''; return; }
+  if (!state.items.length){ $('vSum').innerHTML = ''; $('vSpace').innerHTML = ''; $('vList').innerHTML = ''; $('vMoreWrap').classList.add('hidden'); $('vCount').textContent = ''; curList = []; return; }
   const n = w => state.items.filter(i => i.where === w).length;
   const vaultGear = state.items.filter(i => i.where === 'vault' && (i.kind === 'weapons' || i.kind === 'armor')).length;
   const gen = (state.space || []).find(b => b.h === 138197802);
   $('vSpace').innerHTML = spaceHtml() + invForChar();
-  $('vSum').innerHTML = [['Vault', n('vault'), gen && gen.cap ? (gen.cap - gen.used).toLocaleString() + ' of ' + gen.cap.toLocaleString() + ' vault slots free' : vaultGear + ' weapons and armor']].concat(state.chars.map(c => [c.name, n(c.id), c.light ? 'Power ' + c.light : '']))
+  $('vSum').innerHTML = [['Vault', n('vault'), gen && gen.cap ? (gen.cap - gen.used).toLocaleString() + ' of ' + gen.cap.toLocaleString() + ' vault slots free' : vaultGear + ' weapons and armor']].concat(state.chars.map(c => [c.name, n(c.id), [c.light ? 'Power ' + c.light : '', state.items.filter(i => i.where === c.id && i.equipped).length + ' equipped'].filter(Boolean).join(' · ')]))
     .concat([['Postmaster', n('pm'), n('pm') ? state.chars.map(c => { const k = state.items.filter(i => i.postmaster && i.charId === c.id).length; return c.name + ' ' + (typeof pmLabel === 'function' ? pmLabel(k) : k + '/21'); }).join(' · ') : 'Empty']])
     .map(([k, v, s]) => '<div class="hstat' + (k === 'Postmaster' && v >= 18 ? ' gold' : '') + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="s">' + esc(s) + '</div></div>').join('');
   chips($('vWhere'), [['all', 'Everywhere', state.items.length], ['vault', 'Vault', n('vault')]].concat(state.chars.map(c => [c.id, c.name, n(c.id)])).concat([['pm', 'Postmaster', n('pm')]]), fWhere, 'data-w', 'vaultWhere', v => { fWhere = v; invPick = ''; });
   const inWhere = state.items.filter(i => fWhere === 'all' || i.where === fWhere);
   chips($('vKind'), [['all', 'All', inWhere.length]].concat(KINDS.map(([k, l]) => [k, l, inWhere.filter(i => i.kind === k).length]).filter(x => x[2] || x[0] === fKind)), fKind, 'data-k', 'vaultKind', v => fKind = v);
+  fillSort();
   renderWf();
-  const list = sorted(filtered()), page = list.slice(0, shown);
-  $('vCount').textContent = 'Showing ' + page.length + ' of ' + list.length;
+  curList = sorted(filtered());
+  drawList();
+}
+// draws the first `shown` rows of the current result (filters, search and sort already ran over everything)
+function drawList(){
+  const list = curList, page = list.slice(0, shown);
+  $('vCount').textContent = 'Showing ' + page.length + ' of ' + list.length + (list.length > page.length ? ' (scroll for more)' : '');
   if (!list.length){ $('vList').innerHTML = '<div class="vempty">Nothing matches. Try fewer words, or set Where and What back to All.</div>'; $('vMoreWrap').classList.add('hidden'); return; }
-  // group by kind when sorting by type, so the list reads like an inventory
-  if (fSort === 'type'){
-    const groups = []; for (const i of page){ const g = groups[groups.length - 1]; if (g && g.k === i.kind) g.items.push(i); else groups.push({ k: i.kind, items: [i] }); }
-    $('vList').innerHTML = groups.map(g => '<div class="vgroup"><h3>' + esc((KINDS.find(k => k[0] === g.k) || [])[1]) + ' <span class="dim-lbl">' + list.filter(i => i.kind === g.k).length + '</span></h3><div class="vgrid">' + g.items.map(itemHtml).join('') + '</div></div>').join('');
+  // group by kind when sorting by type, so the list reads like an inventory (armor by slot)
+  if (curSort() === 'type'){
+    const gk = i => fKind === 'armor' && window.ArmorView ? (ArmorView.SLOT_B[i.bucket] || 'Other armor') : i.kind;
+    const gl = k => fKind === 'armor' ? k : (KINDS.find(x => x[0] === k) || [])[1];
+    const tot = {}; for (const i of list){ const k = gk(i); tot[k] = (tot[k] || 0) + 1; }
+    const groups = []; for (const i of page){ const g = groups[groups.length - 1], k = gk(i); if (g && g.k === k) g.items.push(i); else groups.push({ k, items: [i] }); }
+    $('vList').innerHTML = groups.map(g => '<div class="vgroup"><h3>' + esc(gl(g.k)) + ' <span class="dim-lbl">' + tot[g.k] + '</span></h3><div class="vgrid">' + g.items.map(itemHtml).join('') + '</div></div>').join('');
   } else $('vList').innerHTML = '<div class="vgrid">' + page.map(itemHtml).join('') + '</div>';
-  $('vMoreWrap').classList.toggle('hidden', list.length <= shown);
+  const more = list.length > shown;
+  $('vMoreWrap').classList.toggle('hidden', !more);
   $('vMore').textContent = 'Show ' + Math.min(PAGE_SIZE, list.length - shown) + ' more';
+  $('vAll').textContent = 'Show all ' + list.length;
   $('vList').querySelectorAll('[data-act]').forEach(b => b.onclick = () => act(b.dataset.act, b.dataset.id, b));
 }
+function showMore(all){ if (curList.length <= shown) return; shown = all ? curList.length : shown + PAGE_SIZE; drawList(); }
+// the next rows load by themselves when the end of the list comes near (the buttons stay for keyboards)
+if ('IntersectionObserver' in window) new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && !$('vMoreWrap').classList.contains('hidden')) requestAnimationFrame(() => showMore(false)); }, { rootMargin: '0px 0px 800px 0px' }).observe($('vMoreWrap'));
 async function act(a, id, btn){
   const i = state.items.find(x => x.id === id); if (!i) return;
   btn.disabled = true;
   try {
-    if (a === 'pull'){ const t = selChar(); await pullTo(i, t); i.where = t; i.loc = (state.chars.find(c => c.id === t) || {}).name || 'Character'; toast('Moved ' + i.name + ' to your ' + i.loc); }
-    else if (a === 'vault'){ await transfer(i, true, i.charId); i.charId = null; i.where = 'vault'; i.loc = 'Vault'; toast('Sent ' + i.name + ' to the vault'); }
+    if (a === 'pull'){ const t = selChar(); if (!classOk(i, t)) throw new Error(i.name + ' is ' + (CLASS[i.cls] || 'class') + ' armor: pick a ' + (CLASS[i.cls] || 'matching') + ' character in Pull to.');
+      await pullTo(i, t); const nm = (state.chars.find(c => c.id === t) || {}).name || 'Character';
+      // it is on that character now, in its inventory: not equipped, no longer in the postmaster
+      Object.assign(i, { charId: t, where: t, postmaster: false, equipped: false, loc: nm }); toast('Moved ' + i.name + ' to your ' + nm); }
+    else if (a === 'vault'){ await transfer(i, true, i.charId); Object.assign(i, { charId: null, where: 'vault', equipped: false, postmaster: false, loc: 'Vault' }); toast('Sent ' + i.name + ' to the vault'); }
     else if (a === 'lock'){ await setLock(i, !i.locked); toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name); }
   } catch (e){ setStatus(isGoneError(e) ? i.name + ' is no longer there. Refresh to update the list.' : e.message, true); }
   render();
 }
 let searchT;
 $('vSearch').oninput = () => { clearTimeout(searchT); searchT = setTimeout(() => { fText = $('vSearch').value; shown = PAGE_SIZE; render(); }, 120); };
-$('vSort').onchange = () => { fSort = $('vSort').value; ls.set('vaultSort', fSort); render(); };
-$('vMore').onclick = () => { shown += PAGE_SIZE; render(); };
+$('vSort').onchange = () => { fSort = $('vSort').value; ls.set('vaultSort', fSort); shown = PAGE_SIZE; render(); };
+$('vMore').onclick = () => showMore(false);
+$('vAll').onclick = () => showMore(true);
+/* Inventory facts for later tools (a loadout manager, an armor optimizer): one plain record per item of the last read,
+   exact instance ids, with location, class restriction, saved loadout use and the shared evaluation. Read only. */
+window.vaultInventory = () => state.items.map(i => { const r = recOf(i);
+  return { v: 'inv-1', id: i.id, hash: i.hash, name: i.name, kind: i.kind, bucket: i.bucket, slot: i.kind === 'armor' && window.ArmorView ? ArmorView.SLOT_B[i.bucket] || '' : '', cls: i.cls,
+    where: whereOf(i), charId: i.charId, equipped: i.equipped, postmaster: i.postmaster, locked: i.locked, inLoadout: i.loadout, gearTier: i.gearTier, power: i.power, rar: i.rar, set: i.set,
+    eval: r ? { rated: !!r.rated, v: r.v || '', prot: r.prot, why: (r.pw || []).slice(), cleanup: r.cl, stale: r.stale || '', arch: r.arch || '', tert: r.tert || '', total: r.total || 0 } : null }; });
 $('charSel').addEventListener('change', render);
 // "/" jumps to the search box
 document.addEventListener('keydown', e => { if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)){ e.preventDefault(); $('vSearch').focus(); } });
