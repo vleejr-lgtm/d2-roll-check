@@ -2,15 +2,29 @@
    Loaded after each page's own <style>, so it only restyles. No IDs, classes used by scripts, or behavior change here. */
 
 :root{
-  --bg:#0D0F12; --panel:#161A20; --panel2:#1C2129; --panel3:#222832;
-  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14);
-  --text:#F1F5F9; --dim:#94A3B8; --faint:#64748B;
-  --accent:#E2B74B; --accent-ink:#1A1405; --accent-soft:rgba(226,183,75,.12);
+  /* ---- design tokens: every page and component reads these ---- */
+  /* surfaces, darkest to lightest */
+  --bg:#0A0B0D; --panel:#121418; --panel2:#171A1F; --panel3:#1E2228; --raise:#252A31;
+  --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.12); --line3:rgba(255,255,255,.2);
+  /* text */
+  --text:#ECEFF3; --dim:#9AA4B2; --faint:#687384;
+  /* accent: gold, for primary actions, active states and key numbers only */
+  --accent:#E2B74B; --accent-ink:#1A1405; --accent-soft:rgba(226,183,75,.12); --accent-line:rgba(226,183,75,.45);
+  /* verdicts and rarity */
   --god:#E2B74B; --exotic:#E2B74B; --keep:#3FB37F; --ok:#3FB37F;
   --close:#5BA8E6; --review:#5BA8E6; --trash:#E5534B; --legacy:#D98A3A; --unrated:#64748B;
-  --radius:12px; --radius-sm:8px;
-  --wrap:1440px; --gutter:24px;
+  --r-exotic:#CEAE33; --r-legendary:#7A4FD0; --r-rare:#5076A3; --r-common:#366F42;
+  /* shape */
+  --radius:8px; --radius-sm:6px; --radius-xs:4px;
+  /* spacing scale (4px base) */
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px;
+  /* type scale */
+  --fs-xs:11px; --fs-sm:12.5px; --fs-md:13.5px; --fs-lg:15px; --fs-xl:18px; --fs-2xl:24px;
+  --font:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+  /* layout */
+  --wrap:2400px; --gutter:20px; --hdr:52px; --side:0px; --side-w:232px; --side-mini:60px;
   --edge:max(var(--gutter), calc((100% - var(--wrap)) / 2 + var(--gutter)));
+  --ease:cubic-bezier(.2,.7,.2,1); --t:.14s;
 }
 
 @media (max-width:640px){ :root{ --gutter:16px; } }   /* same side padding on every page; tighter on phones */
@@ -618,3 +632,185 @@ button,.chip,a.navbtn,.badge,select{white-space:nowrap}
 .skipt{width:44px; height:44px; border:1px solid #3a4150; border-radius:3px; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#0A0C0F; color:var(--dim); font-size:11px}
 .skipt img{width:100%; height:100%} .skipt.r6{border-color:#c9a227} .skipt.r5{border-color:#7b4fd4} .skipt.r4{border-color:#4a7fc8}
 .invtabs{display:inline-flex;gap:6px;margin-left:14px;vertical-align:middle} .invtabs .chip{font-size:12px;padding:2px 10px}
+
+/* =====================================================================================================
+   UI modernization layer (shell.js + design tokens). Everything below restyles only: no IDs or hooks.
+   ===================================================================================================== */
+
+/* ---------- base ---------- */
+body{font-family:var(--font); font-size:14px; line-height:1.5}
+*{scrollbar-width:thin; scrollbar-color:#2a3038 transparent}
+::-webkit-scrollbar{width:10px; height:10px} ::-webkit-scrollbar-thumb{background:#2a3038; border-radius:10px; border:2px solid var(--bg)} ::-webkit-scrollbar-track{background:transparent}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
+a{color:#93BFEA}
+h2,.sect h2{font-size:var(--fs-xl); font-weight:650; letter-spacing:-.01em}
+h3{font-size:var(--fs-lg)}
+main{gap:20px; padding:20px var(--gutter) 56px}
+main > section:not(.settings),#view-scan,#view-lookup{gap:14px}
+
+/* ---------- app shell: sidebar ---------- */
+.has-shell body{--side:var(--side-w); padding-left:var(--side)}
+@media (min-width:1024px){ .has-shell.sn-mini body{--side:var(--side-mini)} }
+@media (max-width:1023px){ .has-shell body{--side:0px} }
+.in-frame body{--side:0px!important; padding-left:0!important}
+.sidenav{position:fixed; top:0; bottom:0; left:0; width:var(--side); z-index:46; display:flex; flex-direction:column;
+  background:#0C0E11; border-right:1px solid var(--line); overflow:hidden; transition:width var(--t) var(--ease)}
+.sn-top{height:var(--hdr); flex:none; display:flex; align-items:center; padding:0 12px; border-bottom:1px solid var(--line)}
+.sn-brand{display:flex; align-items:center; gap:12px; min-width:0; color:var(--text); text-decoration:none; font-weight:750; font-size:12px; letter-spacing:.16em; text-transform:uppercase; white-space:nowrap}
+.sn-brand:hover{color:var(--accent)}
+.sn-logo{flex:none; width:12px; height:12px; margin:0 12px 0 10px; transform:rotate(45deg); background:var(--accent); border-radius:2px; box-shadow:0 0 0 3px var(--accent-soft)}
+.sn-brand .sn-t{margin-left:-12px}
+.sn-nav{flex:1; overflow-y:auto; overflow-x:hidden; padding:10px 8px 12px}
+.sn-group + .sn-group{margin-top:14px}
+.sn-h{font-size:10.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--faint); padding:0 10px 6px; white-space:nowrap}
+.sn-a{position:relative; display:flex; align-items:center; gap:12px; width:100%; height:36px; padding:0 10px; margin:1px 0; border:0; border-radius:var(--radius-sm);
+  background:none; color:var(--dim); font:inherit; font-size:var(--fs-md); font-weight:500; text-decoration:none; text-align:left; white-space:nowrap; cursor:pointer;
+  transition:background var(--t), color var(--t)}
+.sn-a:hover{color:var(--text); background:rgba(255,255,255,.045)}
+.sn-a.on{color:var(--text); background:var(--accent-soft)}
+.sn-a.on::before{content:""; position:absolute; left:-8px; top:8px; bottom:8px; width:3px; border-radius:0 3px 3px 0; background:var(--accent)}
+.sn-a.on .sn-ic{color:var(--accent)}
+.sn-ic{flex:none; width:20px; height:20px}
+.sn-t{overflow:hidden; text-overflow:ellipsis}
+.sn-ext{flex:none; width:13px; height:13px; margin-left:auto; color:var(--faint)}
+.sn-badge{margin-left:auto; min-width:18px; height:18px; padding:0 5px; border-radius:9px; display:grid; place-items:center; background:var(--accent); color:var(--accent-ink); font-size:10.5px; font-weight:800; line-height:1}
+.sn-badge.hot{background:var(--trash); color:#fff}
+.sn-foot{flex:none; border-top:1px solid var(--line); padding:8px}
+.sn-toggle .sn-ic{transition:transform var(--t)}
+.sn-tip{position:fixed; z-index:80; pointer-events:none; background:var(--raise); color:var(--text); border:1px solid var(--line2); border-radius:var(--radius-xs);
+  padding:5px 9px; font-size:12.5px; font-weight:500; white-space:nowrap; box-shadow:0 8px 24px #000a; transform:translateY(-50%)}
+@media (min-width:1024px){
+  .sn-mini .sidenav .sn-t,.sn-mini .sidenav .sn-ext{display:none}
+  .sn-mini .sidenav .sn-h{height:1px; padding:0; margin:0 10px 8px; font-size:0; background:var(--line)}
+  .sn-mini .sidenav .sn-group + .sn-group{margin-top:10px}
+  .sn-mini .sn-a{justify-content:center; padding:0}
+  .sn-mini .sn-a.on::before{left:-8px}
+  .sn-mini .sn-badge{position:absolute; top:3px; right:3px; min-width:15px; height:15px; padding:0 3px; font-size:9px}
+  .sn-mini .sn-toggle .sn-ic{transform:rotate(180deg)}
+  .sn-mini .sn-top{padding:0; justify-content:center} .sn-mini .sn-logo{margin:0}
+}
+.sn-burger{display:none!important}
+.sn-scrim{position:fixed; inset:0; z-index:61; background:rgba(0,0,0,.55)}
+.sn-scrim[hidden]{display:none}
+@media (max-width:1023px){
+  .sidenav{width:min(290px, 86vw); z-index:62; transform:translateX(-100%); transition:transform .2s var(--ease); box-shadow:none}
+  .sn-open .sidenav{transform:none; box-shadow:14px 0 40px #000b}
+  .sn-burger{display:inline-flex!important}
+  .sn-foot{display:none}
+  .sn-a{height:42px}   /* touch targets */
+}
+.in-frame .sidenav,.in-frame .sn-scrim{display:none!important}
+@media (prefers-reduced-motion:reduce){ .sidenav,.sn-a,.sn-toggle .sn-ic{transition:none} }
+
+/* ---------- compact header ---------- */
+.has-shell body > header{min-height:var(--hdr); padding:0 var(--gutter); gap:8px; flex-wrap:nowrap!important; row-gap:0;
+  background:rgba(10,11,13,.9); border-bottom:1px solid var(--line)}
+.has-shell body > header > h1,.has-shell body > header > nav.tabs{display:none!important}
+.has-shell body > header .spacer{flex:1}
+.hdr-title{display:flex; align-items:baseline; gap:8px; min-width:0; overflow:hidden; white-space:nowrap}
+.hdr-g{font-size:var(--fs-xs); font-weight:650; letter-spacing:.1em; text-transform:uppercase; color:var(--faint)}
+.hdr-g::after{content:"/"; margin-left:8px; color:var(--line3); letter-spacing:0}
+.hdr-p{font-size:var(--fs-lg); font-weight:650; color:var(--text); overflow:hidden; text-overflow:ellipsis}
+.has-shell header button.ghost,.has-shell header a.navbtn,.has-shell header select#charSel{height:32px; font-size:13px}
+.has-shell header button.ghost{padding:0 10px; color:var(--dim); border-color:var(--line2)}
+.has-shell header button.ghost:hover{color:var(--text); background:rgba(255,255,255,.05)}
+.has-shell header select#charSel{max-width:190px}
+.sn-burger{width:34px; padding:0!important; justify-content:center; border-color:transparent!important}
+.sn-burger svg{width:22px; height:22px}
+#btnStream .hb-ic{width:17px; height:17px; flex:none}
+#btnStream .hb-lbl{margin-left:2px}
+#btnStream .scount{margin-left:4px}
+.acct{position:relative; flex:none}
+.acct-btn .sn-ic{width:19px; height:19px}
+.acct-btn .acct-chev{width:14px; height:14px; color:var(--faint); margin-left:-2px}
+.acct-menu{position:absolute; right:0; top:calc(100% + 6px); z-index:64; min-width:250px; display:flex; flex-direction:column; gap:2px; padding:6px;
+  background:var(--panel3); border:1px solid var(--line2); border-radius:var(--radius); box-shadow:0 18px 44px rgba(0,0,0,.6)}
+.acct-menu.hidden{display:none!important}
+.acct-who{font-size:12px; color:var(--dim); padding:6px 10px 8px; margin-bottom:2px; border-bottom:1px solid var(--line); white-space:normal; line-height:1.4}
+.acct-menu #authStatus{display:none!important}
+.has-shell header .acct-menu button,.has-shell header .acct-menu a{display:flex; width:100%; justify-content:flex-start; height:34px; border:0; border-radius:var(--radius-sm);
+  background:none; color:var(--text); padding:0 10px; font-size:13.5px; text-decoration:none}
+.has-shell header .acct-menu button:hover,.has-shell header .acct-menu a:hover{background:rgba(255,255,255,.06)}
+@media (max-width:1279px){ #btnStream .hb-lbl{display:none} }
+@media (max-width:899px){ .acct-lbl,.hdr-g{display:none} .has-shell header select#charSel{max-width:150px} }
+@media (max-width:560px){
+  .has-shell body > header{gap:6px; padding:0 10px}
+  .has-shell header select#charSel{max-width:96px; padding:0 6px}
+  .acct-chev{display:none} .hdr-p{font-size:14px}
+  .has-shell header button.ghost{padding:0 8px}
+}
+body.streampinned header .tabs{display:none!important}
+
+/* ---------- surfaces and controls ---------- */
+.panel,.settings,.dimbar,.sum,.card,.act,.modelist details,.lsbox{border-radius:var(--radius); border-color:var(--line)}
+.panel{padding:16px}
+.settings{padding:20px}
+details.drawer > summary{padding:12px 16px}
+details.drawer > .drawer-body{padding:0 16px 16px}
+input:not([type=checkbox]):not([type=radio]),select{height:32px; padding:0 10px; font-size:13px}
+input,select,textarea{border-radius:var(--radius-sm); background:var(--panel2)}
+button.primary{height:32px; padding:0 14px; border-radius:var(--radius-sm)}
+button.ghost,a.ghost,a.navbtn{height:32px; padding:0 12px; font-size:13px; border-radius:var(--radius-sm); transition:background var(--t), border-color var(--t), color var(--t)}
+.chip{padding:4px 10px; font-size:12.5px; transition:background var(--t), border-color var(--t), color var(--t)}
+.chip.on{border-color:var(--accent-line)}
+.badge{border-radius:var(--radius-xs)}
+.pill{border-radius:var(--radius-xs)}
+.subtabs .tab{padding:9px 12px}
+
+/* toolbars sit under the compact header */
+.toolbar{top:var(--hdr); padding:10px 16px; gap:8px; background:rgba(10,11,13,.94)}
+.vnav{top:var(--hdr)!important}
+
+/* ---------- item cards: denser, more per row on big screens ---------- */
+.grid{gap:12px; grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr))}
+@media (min-width:2200px){ .grid{grid-template-columns:repeat(auto-fill,minmax(310px,1fr))} }
+.card.wcard{padding:12px 12px 10px 36px; gap:8px}
+.card{transition:border-color var(--t), background var(--t)}
+.card:hover{border-color:var(--line2); background:#14171c}
+.wcard .chead img{width:46px; height:46px; border-radius:var(--radius-xs)}
+.wcard .cfoot{padding-top:8px}
+.agrid{gap:12px}
+
+/* ---------- home ---------- */
+#view-home{gap:24px!important}
+#view-home .hero{background:var(--panel); padding:18px 20px}
+#view-home .hero h2{font-size:var(--fs-2xl); margin-bottom:6px}
+.hstat{padding:14px 16px} .hstat .v{font-size:24px}
+.navcard{padding:14px 16px}
+.feed .ev{padding:10px 14px}
+
+/* ---------- overlays ---------- */
+.dpanel{border-radius:10px} .dhead{border-radius:10px 10px 0 0}
+.modal{backdrop-filter:blur(2px)}
+.rollpop,.twpanel,.pmpanel,.stream{border-color:var(--line2)}
+.sitefoot{padding:20px var(--edge) 80px; font-size:12px; max-width:none; margin:24px 0 0}
+
+/* ---------- loading skeletons (shell.js sets html.is-loading while a page reads from Bungie) ---------- */
+@keyframes skel{to{background-position:-200% 0}}
+.is-loading #grid:empty,.is-loading #vList:empty,.is-loading #groups:empty,.is-loading #shGrid:empty,.is-loading #twPins:empty{
+  display:block; min-height:380px; border-radius:var(--radius);
+  background:linear-gradient(90deg, var(--panel) 0%, var(--panel3) 20%, var(--panel) 40%) 0 0/200% 100%;
+  -webkit-mask:repeating-linear-gradient(180deg,#000 0 112px,transparent 112px 124px); mask:repeating-linear-gradient(180deg,#000 0 112px,transparent 112px 124px);
+  animation:skel 1.3s linear infinite}
+.is-loading #twPins:empty{min-height:0; display:none}
+@media (prefers-reduced-motion:reduce){ .is-loading #grid:empty,.is-loading #vList:empty,.is-loading #groups:empty,.is-loading #shGrid:empty{animation:none} }
+
+/* ---------- mobile ---------- */
+@media (max-width:640px){
+  main{padding:14px var(--gutter) 48px; gap:16px}
+  .panel{padding:12px}
+  .toolbar{margin:0 calc(-1 * var(--gutter)); padding:10px var(--gutter)}
+}
+
+/* ---------- page passes ---------- */
+/* weapon and armor names get two lines before they cut off */
+.wcard .ctitle .name{white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.3}
+/* filter bars stay under the header while the list scrolls (desktop) */
+@media (min-width:1024px){
+  #vTools,#shTools{position:sticky; top:calc(var(--hdr) + 8px); z-index:25; box-shadow:0 8px 24px rgba(0,0,0,.35)}
+}
+.sum b{font-size:20px}
+.sectionhead{margin-bottom:10px}
+/* tables read as one family */
+.twdiag,.vdiag{font-variant-numeric:tabular-nums}
