@@ -961,14 +961,16 @@ async function scan(opts = {}){
     const nowIds = new Set(state.items.map(i => i.id));
     const gone = prevIds.size ? [...prevIds].filter(id => !nowIds.has(id)) : [];
     gone.forEach(id => state.picked.delete(id));
-    state.lastScan = Date.now();
+    state.lastScan = Date.now(); state.scanErr = '';
     tickRefresh();
     if (gone.length){ const m = gone.length + (gone.length === 1 ? ' weapon' : ' weapons') + ' gone since last check (dismantled or deleted).'; toast(m); setStatus(m); }
     else if (silent) setStatus(prevStatus);
   } catch (e){
+    state.scanErr = e.message;
     setStatus(e.message, true);
   } finally {
     $('btnScan').disabled = false; state.scanning = false;
+    if (typeof renderHome === 'function') renderHome();
   }
 }
 
@@ -2192,7 +2194,7 @@ function renderSettings(){
     try {
       const me = await (window.myMemberships ? myMemberships(bungie) : bungie('/User/GetMembershipsForCurrentUser/'));
       const pick = await chooseAccount(me.destinyMemberships || []);
-      clearAccountData(); ls.set('acctPick', String(pick.membershipId));
+      ls.set('acctPick', String(pick.membershipId)); await switchOwner((state.me && state.me.bnetId || '') + ':' + pick.membershipId);
       state.acct = { membershipType: pick.membershipType, membershipId: String(pick.membershipId) };
       if (state.me){ state.me.platform = PLATFORM[pick.membershipType] || ''; state.me.why = 'chosen'; }
       state.items = []; renderSettings(); setStatus('Switched account. Loading its weapons...'); scan();
@@ -2225,11 +2227,17 @@ function renderHome(){
     : 'Community god roll grading for Destiny 2. Sign in to see your own gear.';
   homeClocks();
   if (!signed) return;
+  // freshness: missing data is never shown as zero. Not read yet / loading / unavailable / stale (with its age).
+  const STALE = 6 * 3600e3;
+  const pending = state.scanning ? 'Loading…' : state.scanErr ? 'Unavailable' : 'Not read yet';
+  const pendSub = state.scanning ? 'reading your account' : state.scanErr ? 'Bungie didn\'t answer: ' + esc(state.scanErr.slice(0, 60)) : 'opens with My Weapons';
+  const age = t => t && Date.now() - t > STALE ? ' · as of ' + homeAgo(t) + ', may be out of date' : '';
+  const staleCls = t => t && Date.now() - t > STALE ? ' stale' : '';
   // characters
   const chars = (hc && hc.chars) || [];
-  $('homeChars').innerHTML = chars.map(c => '<div class="hchar" style="' + (c.bg ? '--bg:url(https://www.bungie.net' + esc(c.bg) + ')' : '') + '">' +
+  $('homeChars').innerHTML = (hc && Date.now() - hc.at > STALE ? '<div class="dim-lbl">Characters as of ' + homeAgo(hc.at) + '. They update when My Weapons reads your account.</div>' : '') + chars.map(c => '<div class="hchar" style="' + (c.bg ? '--bg:url(https://www.bungie.net' + esc(c.bg) + ')' : '') + '">' +
     (c.emblem ? '<img src="https://www.bungie.net' + esc(c.emblem) + '" alt="">' : '') + '<div><b>' + esc(c.cls) + '</b><span>' + esc(c.race) + (c.last ? ' · played ' + homeAgo(new Date(c.last).getTime()) : '') + '</span></div><div class="hpow">' + (c.light || '') + '</div></div>').join('') ||
-    '<div class="dim-lbl">Your characters show here after the first read of your account.</div>';
+    '<div class="dim-lbl">' + (state.scanning ? 'Reading your characters...' : state.scanErr ? 'Couldn\'t read your characters: ' + esc(state.scanErr) : 'Your characters show here after the first read of your account.') + '</div>';
   // weapon and armor counts
   let w = null;
   if (state.items && state.items.length){ const c = {}; state.items.forEach(i => c[i.r.verdict] = (c[i.r.verdict] || 0) + 1); w = { at: state.lastScan || Date.now(), total: state.items.length, c }; }
@@ -2237,24 +2245,29 @@ function renderHome(){
   const a = homeRead('armorSummary');
   const wc = (w && w.c) || {}, ac = (a && a.c) || {};
   const n = x => (x || 0).toLocaleString();
-  $('homeAt').textContent = w ? 'Weapons read ' + homeAgo(w.at) + (a ? ' · armor ' + homeAgo(a.at) : '') : 'Loading your weapons...';
+  $('homeAt').textContent = w ? 'Weapons read ' + homeAgo(w.at) + (a ? ' · armor ' + homeAgo(a.at) : '') : state.scanning ? 'Reading your weapons...' : state.scanErr ? 'Couldn\'t read your weapons' : 'Not read yet';
+  const ws = w ? staleCls(w.at) : ' pending';
   $('homeStats').innerHTML =
-    homeStat('Weapons', w ? n(w.total) : '—', 'owned', '', '#weapons') +
-    homeStat('God rolls', w ? n(wc.god) : '—', 'keep and lock', 'gold', '#weapons') +
-    homeStat('Need review', w ? n((wc.close || 0) + (wc.review || 0)) : '—', 'close to a recommended roll', 'blue', '#weapons') +
-    homeStat('Trash', w ? n(wc.trash) : '—', 'you decide what to dismantle', 'red', '#weapons') +
-    homeStat('Armor keepers', a ? n(ac.keep) : '—', a ? n(ac.trash) + ' trash · ' + n(ac.legacy) + ' get newer' : 'open Armor triage once', 'green', 'armor.html');
+    homeStat('Weapons', w ? n(w.total) : pending, w ? 'owned' + age(w.at) : pendSub, ws, '#weapons') +
+    homeStat('God rolls', w ? n(wc.god) : '—', w ? 'keep and lock' : '', 'gold' + ws, '#weapons') +
+    homeStat('Need review', w ? n((wc.close || 0) + (wc.review || 0)) : '—', w ? 'close to a recommended roll' : '', 'blue' + ws, '#weapons') +
+    homeStat('Trash', w ? n(wc.trash) : '—', w ? 'you decide what to dismantle' : '', 'red' + ws, '#weapons') +
+    homeStat('Armor keepers', a ? n(ac.keep) : '—', a ? n(ac.trash) + ' trash · ' + n(ac.legacy) + ' get newer' + age(a.at) : 'not read yet: open Armor triage', 'green' + (a ? staleCls(a.at) : ' pending'), 'armor.html');
   // needs attention: postmaster, vault, Tower vendors
   const attn = [];
   const pmMax = chars.reduce((m, c) => Math.max(m, c.pm || 0), 0);
-  if (chars.length) attn.push(homeStat('Postmaster', pmMax + '/21', pmMax >= 21 ? 'full on a character' : pmMax >= 15 ? 'almost full' : 'most on one character', pmMax >= 21 ? 'red' : pmMax >= 15 ? 'gold' : '', 'vault.html?v=__BUILD__'));
-  if (hc && hc.vault != null) attn.push(homeStat('Vault', n(hc.vault), 'items in the vault', '', 'vault.html?v=__BUILD__'));
+  attn.push(chars.length ? homeStat('Postmaster', pmMax + '/21', (pmMax >= 21 ? 'full on a character' : pmMax >= 15 ? 'almost full' : 'most on one character') + age(hc.at), (pmMax >= 21 ? 'red' : pmMax >= 15 ? 'gold' : '') + staleCls(hc.at), 'vault.html?v=__BUILD__')
+    : homeStat('Postmaster', pending === 'Not read yet' ? '—' : pending, 'not read yet', 'pending', 'vault.html?v=__BUILD__'));
+  attn.push(hc && hc.vault != null ? homeStat('Vault', n(hc.vault), 'items in the vault' + age(hc.at), staleCls(hc.at), 'vault.html?v=__BUILD__') : homeStat('Vault', '—', 'not read yet', 'pending', 'vault.html?v=__BUILD__'));
   const ts = homeRead('towerSummary');
-  attn.push(ts ? homeStat('Tower vendors', ts.glow.length ? ts.glow.length + '' : '0', ts.glow.length ? esc(ts.glow.slice(0, 3).map(g => g.n).join(', ')) + ' · ' + homeAgo(ts.at) : 'nothing to collect · ' + homeAgo(ts.at), ts.glow.length ? 'gold' : '', 'tower.html?v=__BUILD__')
-    : homeStat('Tower vendors', '—', 'open the Tower once', '', 'tower.html?v=__BUILD__'));
-  const ev = homeRead('stream') || [];
+  // vendor stock changes at the daily reset: a Tower read from before the last reset is out of date
+  const lastReset = homeUtc(null) - 864e5, tsOld = ts && ts.at < lastReset;
+  attn.push(ts ? homeStat('Tower vendors', tsOld ? '—' : ts.glow.length + '', tsOld ? 'last read before the daily reset (' + homeAgo(ts.at) + '): open the Tower' : ts.glow.length ? esc(ts.glow.slice(0, 3).map(g => g.n).join(', ')) + ' · ' + homeAgo(ts.at) : 'no vendor flagged · ' + homeAgo(ts.at), tsOld ? 'stale' : ts.glow.length ? 'gold' : '', 'tower.html?v=__BUILD__')
+    : homeStat('Tower vendors', '—', 'not read yet: open the Tower', 'pending', 'tower.html?v=__BUILD__'));
+  const evRaw = homeRead('stream'), ev = evRaw || [];
   const gods = ev.filter(e => e.kind !== 'info' && e.kind !== 'gone' && e.v === 'god').slice(0, 3);
-  attn.push(homeStat('Recent god rolls', gods.length ? gods.length + '' : '0', gods.length ? esc(gods.map(g => g.name).join(', ')) : 'none since the last drops', gods.length ? 'gold' : '', '#weapons'));
+  attn.push(!evRaw ? homeStat('Recent god rolls', '—', 'no drop history yet: drops are logged from your next refresh', 'pending', '#weapons')
+    : homeStat('Recent god rolls', gods.length + '', gods.length ? esc(gods.map(g => g.name).join(', ')) : 'none among the drops logged so far', gods.length ? 'gold' : '', '#weapons'));
   $('homeAttn').innerHTML = attn.join('');
   $('homeAttnAt').textContent = hc ? 'Account read ' + homeAgo(hc.at) : '';
   const recent = ev.filter(e => e.kind !== 'info').slice(0, 6);

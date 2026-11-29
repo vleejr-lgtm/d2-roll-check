@@ -295,7 +295,7 @@
   <select id="charSel" class="hidden" title="Character to pull drops to"></select>
   <button class="ghost" id="btnStream" title="New drops and dismantles">📡 Activity<b id="streamCount" class="scount hidden"></b></button>
   <button class="ghost" id="btnAuth">Sign in with Bungie</button>
-  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="API key and lists are set on the Weapons page">Settings</a>
+  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account, API key and god roll lists">Settings</a>
 </header>
 <div id="stream" class="stream hidden">
   <div class="stream-head"><b>📡 Activity Stream</b><span style="flex:1"></span>
@@ -380,7 +380,7 @@ setInterval(() => { const was = document.body.classList.contains('authed'); upda
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
-  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings on the Weapons page first.', true); return; }
+  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings first (Settings, General).', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'today.html'); } catch {}
@@ -936,7 +936,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (ls.get('apiKey')) scan(); else setStatus('Add your Bungie API key in Settings (on the Weapons page) first.', true);
+if (ls.get('apiKey')) scan(); else setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

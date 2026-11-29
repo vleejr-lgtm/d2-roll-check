@@ -125,5 +125,69 @@ ok(cal[0] && !cal[0].match && cal[0].possibleReasons.length, 'in game glowing, p
 tw = build(xurRaw(), { [COIN]: 7, [GLIM]: 1e5 }, FRI);
 ok(T.calibrate(tw, { [XUR]: 'glow' })[0].match, 'matching observation recorded as a match');
 
+console.log('12. live validation fixes (Nov 28): services, mixed costs, failures, missing stock, sub screens, engrams');
+const MAT = 120, SHARD = 1022552290, ASC = 121; N[MAT] = 'Spoils'; N[ASC] = 'Ascendant Shard';
+// Rahool shaped: Materials Exchange (common currency only, open), Focused Decoding (needs Exotic Ciphers you don't hold)
+const rah = (have) => build([V(RAH, 'Master Rahool', [sale(904, [[GLIM, 1000], [SHARD, 10]]), sale(901, [[XCIPH, 1], [GLIM, 10000]]), sale(902, [[XCIPH, 1], [SHARD, 50]])],
+  { catOf: { 0: 'Materials Exchange', 1: 'Focused Decoding', 2: 'Focused Decoding' } })], have);
+let r12 = st(rah({ [GLIM]: 50000, [SHARD]: 400, [XCIPH]: 0 }), RAH);
+const svc = n => r12.services.find(x => x.name === n);
+ok(svc('Materials Exchange').status === 'open' && svc('Focused Decoding').status === 'blocked', 'services tracked separately: Materials Exchange open, Focused Decoding blocked', r12.services);
+ok(svc('Focused Decoding').needs.some(w => /need 1 Exotic Cipher, you have 0/.test(w)), 'blocked service names the missing requirement', svc('Focused Decoding').needs);
+ok(r12.state === 'idle' && !r12.glow, 'common currency only + no cipher: no glow, nothing forced', r12.state);
+r12 = st(rah({ [GLIM]: 50000, [SHARD]: 400, [XCIPH]: 1 }), RAH);
+ok(r12.state === 'action' && r12.reasons.some(r => /^Focused Decoding: you can spend 1 Exotic Cipher/.test(r.t)), 'mixed cost (cipher + Glimmer): affordable → green, reason names the service', r12.reasons.map(r => r.t));
+r12 = st(rah({ [GLIM]: 50, [SHARD]: 400, [XCIPH]: 1 }), RAH);
+ok(r12.state === 'action' && svc('Focused Decoding').status === 'ready', 'one exchange short on Glimmer, the other affordable: still action (highest priority wins)', r12.reasons.map(r => r.t));
+r12 = st(rah({ [GLIM]: 50, [SHARD]: 0, [XCIPH]: 1 }), RAH);
+ok(r12.state === 'block' && r12.reasons.filter(r => r.k === 'block').length === 1, 'every cipher exchange short on a common currency: one amber reason, not one per item', r12.reasons.map(r => r.t));
+ok(new Set(r12.reasons.map(r => r.t)).size === r12.reasons.length, 'no duplicate messages');
+// failureIndexes / unlock statuses with saleStatus 0
+let f12 = st(build([V(ZAV, 'Commander Zavala', [sale(900, [[VENG, 1]], { failureIndexes: [0] })])], { [VENG]: 3 }), ZAV);
+ok(f12.state === 'block' && f12.items[0].blocked && /inventory is full/.test(f12.items[0].why.join()), 'failureIndexes with saleStatus 0 is blocked (vendor failure text used)', f12.items[0]);
+f12 = st(build([V(ZAV, 'Commander Zavala', [sale(900, [[VENG, 1]], { unlockStatuses: [{ unlockHash: 1, isSet: false }] })])], { [VENG]: 3 }), ZAV);
+ok(f12.state === 'block' && /Locked/.test(f12.items[0].why.join()), 'an unlock that is not set blocks the exchange');
+f12 = st(build([V(ZAV, 'Commander Zavala', [sale(900, [[VENG, 5]], { saleStatus: 2 })])], { [VENG]: 3 }), ZAV);
+ok(!f12.items[0].why.some(w => /Not enough currency/.test(w)) && f12.items[0].short.length === 1, '"Not enough currency" dropped when the exact shortfall is shown', f12.items[0].why);
+// claimable reward
+f12 = st(build([V(ZAV, 'Commander Zavala', [sale(904, [], { augments: 131072 })])]), ZAV);
+ok(f12.state === 'action' && f12.counts.claimable === 1, 'free, not owned, no failure → claimable reward');
+f12 = st(build([V(ZAV, 'Commander Zavala', [sale(904, [], { augments: 131072 | 128 })])]), ZAV);
+ok(f12.state === 'idle', 'free but already owned → not a reward');
+// cosmetic stock priced in tokens you hold none of: the service is "closed", one quiet line, no per-token shortfall list
+r12 = st(rah({ [GLIM]: 50000, [SHARD]: 400 }), RAH);
+{ const tw2 = build([V(RAH, 'Master Rahool', [sale(904, [[GLIM, 1]]), sale(903, [[777, 1]]), sale(903, [[778, 1]]), sale(903, [[779, 1]])], { catOf: { 0: 'Materials Exchange', 1: 'Ornaments', 2: 'Ornaments', 3: 'Ornaments' } })], { [GLIM]: 10 });
+  const orn = st(tw2, RAH).services.find(x => x.name === 'Ornaments');
+  ok(orn.status === 'closed' && orn.needs.length === 1 && /3 currencies you hold none of/.test(orn.needs[0]) && st(tw2, RAH).state === 'idle', 'zero-balance token stock: service closed, one summary line, no amber', orn); }
+// incorrectly classified currency: a cosmetic token you hold none of never lights or blocks anything
+f12 = st(build([V(BAN, 'Banshee-44', [sale(903, [[777, 1]]), sale(903, [[778, 1]]), sale(903, [[779, 1]])])], {}), BAN);
+ok(f12.state === 'idle' && !f12.reasons.length, 'zero balance cosmetic currencies: no reason, no glow', f12.reasons);
+// missing stock list for one vendor only
+tw = build([V(ZAV, 'Commander Zavala', [], { noSales: true }), V(SHX, 'Lord Shaxx', [])]);
+ok(st(tw, ZAV).state === 'unknown' && st(tw, SHX).state === 'idle', 'stock list missing for one vendor → that vendor unknown, the others unaffected', [st(tw, ZAV).state, st(tw, SHX).state]);
+ok(st(tw, ZAV).conf === 'low', 'unknown state has low confidence');
+// sub screen with no location (hidden weekly track) folds into its pin; an unlinked one is not a pin
+tw = build([V(ZAV, 'Commander Zavala', []), V(5560, 'Weekly: Vanguard Arms Rewards', [sale(904, [], { augments: 131072 })], { mapIcon: '', visible: false, subOnly: true }),
+  V(5561, 'Seasonal Ledger', [sale(904, [], { augments: 131072 })], { mapIcon: '/x.png', subOnly: true })]);
+ok(st(tw, ZAV).state === 'action' && st(tw, ZAV).reasons.some(r => /Weekly: Vanguard Arms Rewards/.test(r.t)), 'location-less weekly track joins Zavala and lights him', st(tw, ZAV).reasons);
+ok(!tw.vendors.some(v => v.vh === 5561) && tw.unmapped.some(u => u.name === 'Seasonal Ledger'), 'a location-less vendor with no link never becomes a pin, it is listed as unmapped');
+// engrams waiting (inferred)
+const prof = { characterInventories: { data: { c1: { items: [{ itemHash: EXENG, bucketHash: T.ENGRAM_BUCKET, quantity: 1 }, { itemHash: 5, bucketHash: 1 }] } } } };
+ok(T.engramCount(prof, 'c1') === 1, 'engram count reads the Engrams bucket only');
+f12 = st(T.buildTower([V(RAH, 'Master Rahool', [])], { nameOf, have: {}, now: FRI, engrams: 1 }), RAH);
+ok(f12.state === 'action' && /inferred/.test(f12.reasons[0].conf) && f12.conf === 'medium', 'engrams in inventory light Rahool, labelled inferred, medium confidence', f12.reasons);
+// state priority documented: action > block > new > unknown > idle
+tw = build([V(ZAV, 'Commander Zavala', [sale(900, [[VENG, 1]]), sale(901, [[VENG, 9]]), sale(902, [], { augments: 8 })])], { [VENG]: 2 });
+ok(st(tw, ZAV).state === 'action' && st(tw, ZAV).reasons[0].k === 'action', 'action outranks new; reasons ordered action, block, new');
+tw = build([V(ZAV, 'Commander Zavala', [sale(902, [], { augments: 8 })], { noSales: false })]);
+ok(st(tw, ZAV).state === 'new' && T.INDICATOR.new === 'cyan' && T.INDICATOR.block === 'amber' && T.INDICATOR.action === 'green' && T.INDICATOR.unknown === 'unknown', 'indicator per state: green, amber, cyan, unknown');
+// calibration rows: evidence, currencies held, defect type
+tw = rah({ [GLIM]: 50, [SHARD]: 0, [XCIPH]: 1 });
+let c12 = T.calibrate(tw, { [RAH]: 'green' }, { [RAH]: 'amber' }, { [XCIPH]: 1 })[0];
+ok(!c12.match && c12.defect === 'classification' && c12.evidence.length && c12.currencies[0].have === 1 && c12.missingRequirements.length, 'calibration row: classification defect with evidence, held currency and missing requirement', c12);
+c12 = T.calibrate(tw, { [RAH]: 'amber' }, { [RAH]: 'none' }, {})[0];
+ok(!c12.match && /^rendering/.test(c12.defect), 'right state drawn wrong → rendering defect', c12.defect);
+ok(T.calibrate(tw, { [RAH]: 'amber' }, { [RAH]: 'amber' }, {})[0].match, 'same state and same drawing → match');
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
