@@ -27,11 +27,12 @@ def vendors_for(titan):
   return {
   "vendors": {"data": {str(ZAV): V(ZAV, progression={"level": 9, "progressToNextLevel": 300, "nextLevelAt": 1000}), str(SHX): V(SHX), str(BAN): V(BAN, progression={"level": 16, "rewardItemStates": ([6, 6] if ctl["claimed"] else [6, 10]) if not titan else [6, 2], "progressToNextLevel": 50, "nextLevelAt": 100}),
     str(HID): V(HID), str(NES): V(NES), str(XUR): V(XUR), str(WK): V(WK), str(ARM): V(ARM), **{str(h): V(h) for h in EXTRA}}},
-  "categories": {"data": {str(ZAV): {"categories": [{"displayCategoryIndex": 0, "itemIndexes": [0]}, {"displayCategoryIndex": 1, "itemIndexes": [1]}]}}},
+  "categories": {"data": {str(ZAV): {"categories": [{"displayCategoryIndex": 0, "itemIndexes": [0]}, {"displayCategoryIndex": 1, "itemIndexes": [1]}, {"displayCategoryIndex": 2, "itemIndexes": [2]}]}}},
   "currencyLookups": {"data": {"itemQuantities": {str(VENG): 2, str(GLIM): 1000, str(COIN): 0 if titan else 9}}},
   "sales": {"data": {
     str(ZAV): {"saleItems": {"0": {"vendorItemIndex": 0, "itemHash": ZW, "costs": [{"itemHash": VENG, "quantity": 1}, {"itemHash": GLIM, "quantity": 100}], "saleStatus": 0, "augments": 8},
-                             "1": {"vendorItemIndex": 1, "itemHash": ZW2, "costs": [{"itemHash": GLIM, "quantity": 999999}], "saleStatus": 2}}},
+                             "1": {"vendorItemIndex": 1, "itemHash": ZW2, "costs": [{"itemHash": GLIM, "quantity": 999999}], "saleStatus": 2},
+                             "2": {"vendorItemIndex": 2, "itemHash": BW, "costs": [], "saleStatus": 0, "failureIndexes": [0]}}},
     str(SHX): {"saleItems": {"0": {"vendorItemIndex": 0, "itemHash": CW, "costs": [{"itemHash": CENG, "quantity": 1}], "saleStatus": 1, "failureIndexes": [0]}}},
     str(BAN): {"saleItems": {"0": {"vendorItemIndex": 0, "itemHash": BW, "costs": [{"itemHash": GLIM, "quantity": 500}], "saleStatus": 0, "augments": 16 | 64}}},
     str(HID): {"saleItems": {"0": {"vendorItemIndex": 0, "itemHash": BW, "costs": [], "saleStatus": 0}}},
@@ -45,7 +46,9 @@ single = {"sales": {"data": vendors_for(False)["sales"]["data"][str(BAN)]["saleI
                      "stats": {"data": {"0": {"stats": {"4284893193": {"statHash": 4284893193, "value": 600}}}}}}}
 def VD(n, **k): return dict({"displayProperties": {"name": n, "icon": "/common/v.png", "mapIcon": "/common/map.png"}, "visible": True, "locations": [{"destinationHash": 9001}], "displayCategories": [], "failureStrings": []}, **k)
 ents = {
-  "DestinyVendorDefinition/%d" % ZAV: VD("Commander Zavala", displayCategories=[{"displayProperties": {"name": "Vanguard Engram ({var:123})"}}, {"displayProperties": {"name": "Weapons"}}]),
+  "DestinyVendorDefinition/%d" % ZAV: VD("Commander Zavala", factionHash=611314723, displayCategories=[{"displayProperties": {"name": "Vanguard Engram ({var:123})"}}, {"displayProperties": {"name": "Weapons"}}, {"identifier": "category.rank_rewards_seasonal", "displayProperties": {"name": "Rank Rewards"}}]),
+  # Task 03C: the manifest faction gives Zavala's rank track (live: Vanguard Tactical → Vanguard Rank)
+  "DestinyFactionDefinition/611314723": {"displayProperties": {"name": "Vanguard Tactical"}, "progressionHash": 457612306, "vendors": [{"vendorHash": ZAV}]},
   "DestinyVendorDefinition/%d" % SHX: VD("Lord Shaxx", failureStrings=["Make room in your inventory first."]),
   "DestinyVendorDefinition/%d" % BAN: VD("Banshee-44", displayProperties={"name": "Banshee-44", "icon": "/common/v.png", "mapIcon": "/broken.png"}),
   "DestinyVendorDefinition/%d" % HID: VD("Hidden Preview", visible=False, displayProperties={"name": "Hidden Preview"}),
@@ -62,6 +65,7 @@ prof = {"profileInventory": {"data": {"items": [{"itemHash": CENG, "quantity": 2
         "profileCurrencies": {"data": {"items": [{"itemHash": GLIM, "quantity": 1000}, {"itemHash": ICIPH, "quantity": 7}]}},
         "characters": {"data": {"c1": {"characterId": "c1", "classType": 2, "light": 550, "dateLastPlayed": "2026-11-27T00:00:00Z"},
                                 "c2": {"characterId": "c2", "classType": 0, "light": 540, "dateLastPlayed": "2026-11-20T00:00:00Z"}}},
+        "characterProgressions": {"data": {"c1": {"progressions": {"457612306": {"progressionHash": 457612306, "level": 9, "levelCap": 16, "rewardItemStates": [], "currentResetCount": 0}}}}},
         "characterInventories": {"data": {"c1": {"items": []}, "c2": {"items": []}}}, "characterEquipment": {"data": {"c1": {"items": []}, "c2": {"items": []}}}, "itemComponents": {"instances": {"data": {}}}}
 ok = lambda r: {"ErrorCode": 1, "Response": r}
 PIN = open(os.path.join(HERE, 'fixtures', 'visual', 'pin.png'), 'rb').read()
@@ -157,6 +161,15 @@ async def main():
     d = await pg.evaluate("JSON.stringify(diagExport())")
     check('"augmentsDecoded"' in d and '"rewardItemStates"' in d and 'Armor' in d, 'diagnostics carry raw + decoded flags and the unmapped Iron Cipher screen')
     check(not any(x in d for x in ['"42"', 'c1', 'c2', 'Bearer', '"T"']), 'diagnostics contain no membership id, character id or token')
+    # Task 03C: v2 export, no balances, the rank track found through the manifest faction, category ids from the page
+    dj = json.loads(d); zd = next(v for v in dj['vendors'] if v['hash'] == ZAV)
+    check(dj['v'] == 2 and '"have"' not in d and all('enough' in c for v in dj['vendors'] for i in v['items'] for c in i['costs']), 'diagnostics v2 carry "enough" per cost, never a currency balance')
+    check(zd['rank'] and zd['rank']['progressionHash'] == 457612306 and 'manifest: faction' in zd['rank']['trackFrom'] and 'character progressions (202)' in zd['rank']['source'], 'Zavala rank track from the manifest faction, rank from character progressions (202): %s' % zd['rank'])
+    check(any(i['categoryId'] == 'category.rank_rewards_seasonal' for i in zd['items']) and any('rank reward): not claimable yet' in x for x in zd['ignored']), 'Rank Rewards screen read by its manifest identifier; a reward that needs the next rank is listed, not lit')
+    await pg.evaluate("document.getElementById('twDiagBefore').click()")
+    check(await pg.evaluate("!document.getElementById('twDiagAfter').disabled && !!state.diagBefore && state.diagBefore.label === 'before'"), 'Save as before keeps the read for a before and after report')
+    dd = await pg.evaluate("JSON.stringify(TowerIntel.diagnosticsDiff(state.diagBefore, diagExport()))")
+    check('"kind":"d2rc-tower-diagnostics-diff"' in dd and not any(x in dd for x in ['"42"', 'c1', 'Bearer']), 'before and after diff builds in the page and stays sanitized')
     # developer tools are not on the player page; the admin view (#admin) shows them
     check(await pg.evaluate("document.getElementById('twAdmin').offsetParent === null && document.getElementById('twOpts').offsetParent === null && document.getElementById('twDiag').offsetParent === null"), 'player view hides Tower Configuration and Vendor Diagnostics')
     check(await pg.evaluate("document.getElementById('twAdminLink').classList.contains('hidden')"), 'no admin link for players (developer tools off)')

@@ -329,6 +329,8 @@
     <div class="drawer-body" style="display:block">
       <div class="bar" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px">
         <button class="ghost" id="twDiagCopy" title="Copies a sanitized report: no tokens, keys, account or character ids">Copy diagnostics</button>
+        <button class="ghost" id="twDiagBefore" title="Keeps this read as the before half of a before and after check (in memory only)">Save as before</button>
+        <button class="ghost" id="twDiagAfter" disabled title="Refresh after one action in game, then copy both reads and what changed">Copy before and after</button>
         <button class="ghost" id="twCalib">Calibration mode</button>
         <button class="ghost hidden" id="twCalibCopy">Copy mismatch report</button>
       </div>
@@ -636,7 +638,7 @@ function drawSide(){
   if (!chg){ chg = document.createElement('div'); chg.id = 'twChanges'; chg.className = 'twchanges'; chg.setAttribute('role', 'status'); chg.setAttribute('aria-live', 'polite'); $('twFilter').before(chg); }
   const cl = state.changes && Date.now() - state.changes.at < 15 * 60e3 ? state.changes.list : [];
   chg.innerHTML = cl.length ? '<b>Since the last read</b><ul>' + cl.map(c => '<li>' + esc(c.name) + ': ' +
-      (c.change === 'stopped' ? 'notification cleared' : c.change === 'started' ? 'notification started' : 'notification changed') +
+      (c.change === 'stopped' ? 'notification cleared' : c.change === 'started' ? 'notification started' : c.change === 'unverified' ? 'not checked: Bungie\'s answer was incomplete, nothing counted as claimed' : 'notification changed') +
       (c.cleared.length ? ' (' + esc([...new Set(c.cleared.map(x => x.why))].join(', ')) + ')' : '') + (c.added.length ? ' (' + esc(c.added.map(x => x.text).slice(0, 2).join('; ')) + ')' : '') +
       (c.resetConfirmed ? ' · rank reset confirmed by Bungie' : '') + '</li>').join('') + '</ul>' : '';
   chg.classList.toggle('hidden', !cl.length);
@@ -678,8 +680,28 @@ function freshLine(){
 /* ---- Vendor Intelligence Diagnostics + calibration ---- */
 function diagExport(){
   const c = (state.chars || []).find(x => x.id === state.cid);
-  return TI.diagnostics(state.tower || { vendors: [], unmapped: [], grouping: [], common: [] }, { manifest: state.manVer, characterClass: c ? c.name : '', at: state.lastScan, resetPassed: resetSince(state.lastScan), components: 'profile 102,103,200,201,202,205,300 / vendors 400,401,402,600', currencySource: state.bal && state.bal.lookup ? 'vendor currency lookup (600)' : 'profile currencies and inventories' });
+  // observations: what the calibration table says the game showed (pulse / none), so a report carries both sides
+  const observed = {};
+  let cal = {}; try { cal = calib || {}; } catch {}   // calib is declared further down; a draw before that line runs has none
+  for (const [vh, o] of Object.entries(cal)) if (o && o !== 'unsure') observed[vh] = o === 'none' || o === 'noglow' ? 'not pulsing' : 'pulsing';
+  const sr = state.shownRead || {};
+  return TI.diagnostics(state.tower || { vendors: [], unmapped: [], grouping: [], common: [] }, { manifest: state.manVer, characterClass: c ? c.name : '', at: state.lastScan, resetPassed: resetSince(state.lastScan), components: 'profile 102,103,200,201,202,205,300 / vendors 400,401,402,600', currencySource: state.bal && state.bal.lookup ? 'vendor currency lookup (600)' : 'profile currencies and inventories',
+    profileMinted: sr.profile || '', vendorsMinted: sr.vendors || '', observed });
 }
+// Task 03C: same character, same moment before and after one action in game (claim, buy, decrypt), sanitized both times
+$('twDiagBefore').onclick = () => {
+  if (!state.tower){ setStatus('Refresh first: there is no read to keep yet.'); return; }
+  state.diagBefore = Object.assign(diagExport(), { label: 'before' }); state.diagBeforeCid = state.cid; $('twDiagAfter').disabled = false;
+  setStatus('Kept this read as "before". Do one thing in game, refresh (↻), then Copy before and after.');
+};
+$('twDiagAfter').onclick = () => {
+  const b = state.diagBefore; if (!b) return;
+  if (state.diagBeforeCid !== state.cid){ setStatus('The before read is for another character. Switch back, or Save as before again.', true); return; }
+  const a = Object.assign(diagExport(), { label: 'after' });
+  if (a.at === b.at){ setStatus('This is still the same read. Refresh (↻) after the action in game, then copy.'); return; }
+  copyText(JSON.stringify({ kind: 'd2rc-tower-before-after', v: 1, before: b, after: a, diff: TI.diagnosticsDiff(b, a) }, null, 1));
+  setStatus('Before and after copied, with what changed per vendor. Game hashes, flags and counts only: no tokens, ids or balances.');
+};
 function diag(){
   const el = $('twDiagBody'); if (!el) return;
   if (!state.tower){ el.innerHTML = '<p class="dim-lbl">Sign in and refresh to see what Bungie sent.</p>'; return; }
@@ -692,10 +714,12 @@ function diag(){
       '<div><b>Detected</b><ul>' + (v.reasons.map(r => '<li>' + esc(r.text) + ' <span class="dim-lbl">[' + esc(r.signal) + '; ' + esc(r.scope) + '; ' + esc(r.confidence) + ']</span></li>').join('') || '<li>nothing</li>') + '</ul></div>' +
       '<div><b>Ignored signals</b><ul>' + (v.ignored.map(x => '<li>' + esc(x) + '</li>').join('') || '<li>none</li>') + '</ul></div>' +
       (v.missing.length ? '<div><b>Missing from Bungie\'s answer</b>: ' + esc(v.missing.join(', ')) + '</div>' : '') +
-      (v.rank ? '<div><b>Rank</b> ' + esc(String(v.rank.level ?? '')) + ', reward states: ' + esc(v.rank.rewardItemStates.map(s => s.raw + ' = ' + (s.decoded.join('+') || 'none')).join(', ') || 'none') + '</div>' : '') +
+      (v.partial && v.partial.length ? '<div><b>Sub screens with incomplete data</b>: ' + esc(v.partial.join(', ')) + '</div>' : '') +
+      (v.rank ? '<div><b>Rank</b> ' + esc(String(v.rank.level ?? 'not in this read')) + (v.rank.levelCap != null ? ' of ' + esc(String(v.rank.levelCap)) : '') + (v.rank.resets != null ? ', resets ' + esc(String(v.rank.resets)) : '') +
+        ', track <code>' + esc(String(v.rank.progressionHash || 'none')) + '</code> (' + esc(v.rank.trackFrom || 'unknown') + '; ' + esc(v.rank.source || '') + '), reward states: ' + esc(v.rank.rewardItemStates.map(s => s.raw + ' = ' + (s.decoded.join('+') || 'none')).join(', ') || 'none') + '</div>' : '') +
       (v.xur ? '<div><b>Xûr</b>: ' + (v.xur.here ? 'here' : 'away') + ' (' + esc(v.xur.source) + ')</div>' : '') +
-      '<table class="twdiag" style="margin-top:6px"><tr><th>Item</th><th>Augments</th><th>Sale status</th><th>Costs (have)</th><th>Screen</th></tr>' + v.items.map(i => '<tr><td>' + esc(i.item) + ' <code>' + i.hash + '</code></td><td>' + i.augments + ' = ' + esc(i.augmentsDecoded.join('+') || 'none') + '</td><td>' +
-        i.saleStatus + ' = ' + esc(i.saleStatusDecoded.join('+') || 'ok') + '</td><td>' + esc(i.costs.map(c => c.qty + ' × ' + nameOf(c.hash) + ' (' + c.have + (c.common ? ', common' : '') + ')').join(', ') || 'free') + '</td><td>' + esc(i.category) + '</td></tr>').join('') + '</table>' +
+      '<table class="twdiag" style="margin-top:6px"><tr><th>Item</th><th>Augments</th><th>Sale status</th><th>Costs</th><th>Screen</th></tr>' + v.items.map(i => '<tr><td>' + esc(i.item) + ' <code>' + i.hash + '</code></td><td>' + i.augments + ' = ' + esc(i.augmentsDecoded.join('+') || 'none') + '</td><td>' +
+        i.saleStatus + ' = ' + esc(i.saleStatusDecoded.join('+') || 'ok') + '</td><td>' + esc(i.costs.map(c => c.qty + ' × ' + nameOf(c.hash) + ' (' + (c.enough ? 'enough' : 'short') + (c.common ? ', common' : '') + ')').join(', ') || 'free') + '</td><td>' + esc(i.category) + (i.categoryId ? ' <code>' + esc(i.categoryId) + '</code>' : '') + (i.claim ? ' · ' + esc(i.claim) : '') + '</td></tr>').join('') + '</table>' +
       '</div></details>').join('') +
     (D.unmapped.length ? '<h4 style="margin:12px 0 4px">Sub screens not attached to any vendor</h4><ul>' + D.unmapped.map(u => '<li>' + esc(u.name) + ' <code>' + u.vh + '</code>: ' + u.items + ' items, ' + esc(u.why) + (u.reasons.length ? '. Would have said: ' + esc(u.reasons.join('; ')) : '') + '</li>').join('') + '</ul>' : '') +
     (D.folded.length ? '<p class="dim-lbl">Folded into a vendor instead of a second pin: ' + esc(D.folded.map(f => f.name + ' → ' + f.into + ' (' + f.why + ')').join('; ')) + '</p>' : '') +
@@ -960,6 +984,10 @@ async function readVendors(acct, cid){
   const dests = await entMany('DestinyDestinationDefinition', destH);
   const places = await entMany('DestinyPlaceDefinition', Object.values(dests).map(d => d.placeHash).filter(Boolean));
   const salesKnown = !!(r.sales && r.sales.data);
+  // Task 03C: faction definitions (manifest) give each vendor's reputation track and its own sub screens
+  const facH = [...new Set(hashes.map(h => vDefs[h] && vDefs[h].factionHash).filter(Boolean))];
+  let factionDefs = {};
+  try { factionDefs = await entMany('DestinyFactionDefinition', facH); } catch { factionDefs = {}; }
   const raw = [];
   for (const vh of hashes){
     const def = vDefs[vh], vc = vData[vh]; if (!def) continue;
@@ -969,17 +997,18 @@ async function readVendors(acct, cid){
     // sub screen candidates: the engine folds them into a Tower pin only on a verified link, never as a pin of their own
     const subOnly = !where;
     if (!subOnly && !/tower|last city/i.test(where)) continue;
-    const catOf = {};
+    const catOf = {}, catIdOf = {};
     for (const c of ((((r.categories || {}).data || {})[vh] || {}).categories || [])){
       const dc = (def.displayCategories || [])[c.displayCategoryIndex], n = cleanCat(dc && dc.displayProperties && dc.displayProperties.name);
-      for (const ix of c.itemIndexes || []) catOf[ix] = n;
+      // the display category's manifest identifier (category.rank_rewards_seasonal...): a verified key, not a name
+      for (const ix of c.itemIndexes || []){ catOf[ix] = n; catIdOf[ix] = (dc && dc.identifier) || ''; }
     }
     const dp = def.displayProperties || {};
     const saleList = salesKnown ? (((r.sales || {}).data || {})[vh]) : null;
-    raw.push({ vh, name: dp.name || 'Vendor', def, vc, where, catOf, salesKnown, subOnly, noSales: salesKnown && !saleList, visible: def.visible !== false, mapIcon: dp.mapIcon || '', icon: dp.smallTransparentIcon || dp.icon || '',
+    raw.push({ vh, name: dp.name || 'Vendor', def, vc, where, catOf, catIdOf, salesKnown, subOnly, noSales: salesKnown && !saleList, visible: def.visible !== false, mapIcon: dp.mapIcon || '', icon: dp.smallTransparentIcon || dp.icon || '',
       sales: ((((r.sales || {}).data || {})[vh]) || {}).saleItems || {} });
   }
-  return { r, raw };
+  return { r, raw, factionDefs };
 }
 // Tower vendors in the registry that Bungie's answer doesn't include right now (event vendors, Iron Banner outside its
 // week, rotating vendors). Shown dimmed so the map is complete; they're page only and never part of the engine's state.
@@ -990,7 +1019,7 @@ function unlisted(have, cid){
     counts: { rewards: 0, claimable: 0, blocked: 0, newStock: 0, exchanges: 0 }, xur: null, conf: 'high', subs: [], glow: false, unlisted: true }, cid));
 }
 // sign out or another account: nothing of the previous account stays on screen (core.js accountReset)
-function clearPersonal(){ state.seq = (state.seq || 0) + 1; state.vend = []; state.tower = null; state.have = {}; state.compare = {}; state.chars = []; state.acct = null; render(); }
+function clearPersonal(){ state.seq = (state.seq || 0) + 1; state.shownRead = null; state.diagBefore = null; state.vend = []; state.tower = null; state.have = {}; state.compare = {}; state.chars = []; state.acct = null; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
   if (opts.silent && state.failCount && Date.now() < state.nextTry) return;   // back off after failures
@@ -1019,17 +1048,23 @@ async function scan(opts = {}){
     for (const [id, x] of reads){
       const bal = TI.balances(p, x.r, id);
       // 202 = character progressions: the authoritative rank reward states (claimable rewards per vendor track)
-      const progressions = ((((p.characterProgressions || {}).data || {})[id]) || {}).progressions || null;
-      towers[id] = { tower: TI.buildTower(x.raw, { nameOf, have: bal.have, now, engrams: TI.engramCount(p, id), progressions }), bal };
+      const cp = (((p.characterProgressions || {}).data || {})[id]) || {};
+      // Task 03C: the factions map (202) and the manifest faction definitions find a vendor's rank when its answer
+      // carries no progressionHash
+      towers[id] = { tower: TI.buildTower(x.raw, { nameOf, have: bal.have, now, engrams: TI.engramCount(p, id), progressions: cp.progressions || null, factions: cp.factions || null, factionDefs: x.factionDefs || {} }), bal,
+        vMinted: (x.r && x.r.responseMintedTimestamp) || '' };
     }
     const main = towers[cid];
     // Task 03B lifecycle: every read is classified from scratch, so a claimed reward, a decrypted engram or a reset rank
-    // clears its notification on the next read (auto-refresh or ↻). An answer Bungie minted before the one on screen
-    // (a slow read finishing late) is dropped, so it can never bring a cleared notification back.
-    const minted = p.responseMintedTimestamp || '';
-    state.minted = state.minted || {};
-    if (state.cid === cid && !TI.newerRead(state.minted[cid], minted)) return;
-    state.minted[cid] = minted || state.minted[cid];
+    // clears its notification on the next read (auto-refresh or ↻). Task 03C: a read replaces the one on screen only when
+    // it is for the account and character in view, started after it, and neither Bungie timestamp (profile, vendors) is
+    // older (TI.acceptRead). Answers without timestamps still draw when they are the newer request.
+    const owner = ls.get('acctOwner') || '';
+    const nextRead = { seq, owner, cid, profile: p.responseMintedTimestamp || '', vendors: main.vMinted };
+    const gate = TI.acceptRead(state.shownRead, nextRead, { owner, cid: twCid() });
+    if (!gate.ok){ state.dropped = { at: now, why: gate.why }; return; }
+    state.shownRead = nextRead;
+    state.minted = Object.assign(state.minted || {}, { [cid]: nextRead.profile || (state.minted || {})[cid] });
     // what started or stopped since the last read of the same character (shown in the activity panel)
     if (state.tower && state.cid === cid){ const ch = TI.transitions(state.tower, main.tower); if (ch.length) state.changes = { at: now, list: ch }; }
     else state.changes = null;

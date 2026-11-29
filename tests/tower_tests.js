@@ -16,7 +16,7 @@ const st = (tw, vh) => tw.vendors.find(v => v.vh === vh);
 
 console.log('1. bitmasks');
 ok(JSON.stringify(T.decodeAugments(8 | 512 | 131072)) === JSON.stringify(['New', 'NexusAttention', 'Free']), 'combined augments decode to every flag', T.decodeAugments(8 | 512 | 131072));
-ok(T.decodeAugments(1 << 22).includes('bit 4194304'), 'unknown augment bits stay visible as "bit N"', T.decodeAugments(1 << 22));
+ok(T.decodeAugments(1 << 26).includes('bit 67108864') && T.decodeAugments(1 << 22).includes('Savings') && T.decodeAugments(8388608).includes('Ineligible'), 'unknown augment bits stay visible as "bit N"; documented ones (Savings, Ineligible) are named', T.decodeAugments(1 << 26));
 ok(JSON.stringify(T.decodeReward(2 | 8)) === JSON.stringify(['Earned', 'ClaimAllowed']), 'reward states decode as flags, not a single value');
 ok(JSON.stringify(T.decodeSale(1 | 2)) === JSON.stringify(['NoInventorySpace', 'NoFunds']), 'sale status decodes as flags');
 
@@ -41,7 +41,7 @@ ok(x.xur.here && /schedule/.test(x.xur.src), 'here inside Fri 17:00 to Tue 17:00
 tw = build(xurRaw(), { [COIN]: 7, [GLIM]: 50000 }, TUE_AFTER);
 ok(st(tw, XUR).state === 'away', 'Tuesday 17:30 UTC: away, no glow even with coins');
 tw = build(xurRaw(), {}, FRI);
-ok(st(tw, XUR).state === 'idle' && !st(tw, XUR).glow && /insufficient evidence/.test(st(tw, XUR).status) && st(tw, XUR).ignored.some(x => /seen state/.test(x)), 'present with stock and nothing actionable: no pulse, "insufficient evidence", the limit explained', st(tw, XUR).state);
+ok(st(tw, XUR).state === 'idle' && !st(tw, XUR).glow && /insufficient evidence/.test(st(tw, XUR).status) && st(tw, XUR).ignored.some(x => /not proven which/.test(x) && /Rank Rewards screen/.test(x) && !/seen state the API/.test(x)), 'present with stock and nothing actionable: no pulse, "insufficient evidence", the signals checked listed, no unproven cause claimed', st(tw, XUR).state);
 tw = build([V(XUR, 'Xûr', [sale(901, [[COIN, 3]])], { vc: { enabled: false } })], { [COIN]: 7 }, FRI);
 ok(st(tw, XUR).state === 'away' && /live/.test(st(tw, XUR).xur.src), 'live enabled=false wins over the schedule');
 ok(T.xurStatus(null, WED).arrives === Date.UTC(2026, 11, 4, 17), 'next arrival is Friday 17:00 UTC');
@@ -184,7 +184,7 @@ ok(st(tw, ZAV).state === 'new' && T.INDICATOR.new === 'cyan' && T.INDICATOR.bloc
 // calibration rows: evidence, currencies held, defect type
 tw = rah({ [GLIM]: 50, [SHARD]: 0, [XCIPH]: 1 });
 let c12 = T.calibrate(tw, { [RAH]: 'pulse' }, { [RAH]: 'advisory' }, { [XCIPH]: 1 })[0];
-ok(!c12.match && c12.defect === 'classification' && c12.evidence.length && c12.currencies[0].have === 1 && c12.missingRequirements.length && c12.possibleReasons.some(x => /advisory/.test(x)), 'calibration row: classification defect with evidence, held currency, missing requirement, and the advisory named as not a pulse', c12);
+ok(!c12.match && c12.defect === 'classification' && c12.evidence.length && c12.currencies[0].held === true && !('have' in c12.currencies[0]) && c12.missingRequirements.length && c12.possibleReasons.some(x => /advisory/.test(x)), 'calibration row: classification defect with evidence, held currency, missing requirement, and the advisory named as not a pulse', c12);
 c12 = T.calibrate(tw, { [RAH]: 'none' }, { [RAH]: 'green' }, {})[0];
 ok(!c12.match && /^rendering/.test(c12.defect), 'advisory decided but a pulse drawn → rendering defect', c12.defect);
 ok(T.calibrate(tw, { [RAH]: 'none' }, { [RAH]: 'advisory' }, {})[0].match && T.calibrate(tw, { [RAH]: 'noglow' }, { [RAH]: 'advisory' }, {})[0].match, 'Rahool with materials but no engram: not pulsing in game = advisory only = match (old "noglow" reports too)');
@@ -298,7 +298,7 @@ ok(ch[0].change === 'stopped' && /engrams/.test(ch[0].cleared[0].why), 'engrams 
 // a free item collected: the item is Owned now
 const free = owned => T.buildTower([V(BAN, 'Banshee-44', [sale(900, [], { augments: 131072 | (owned ? 128 : 0) })])], { nameOf, have: {}, now: FRI });
 ch = T.transitions(free(false), free(true));
-ok(ch[0].change === 'stopped' && ch[0].cleared[0].why === 'free item collected', 'free item claimed → the notification stops');
+ok(ch[0].change === 'stopped' && /^free item collected \(Bungie now shows it Owned\)/.test(ch[0].cleared[0].why) && ch[0].cleared[0].confirmed === true, 'free item claimed → the notification stops, confirmed by the Owned flag', ch);
 // Xûr present, nothing actionable: no unsupported pulse, ever
 const xa = T.buildTower([V(XUR, 'Xûr', [sale(901, [[COIN, 3]]), sale(902, [[GLIM, 5]])])], { nameOf, have: { [COIN]: 9, [GLIM]: 99 }, now: Date.UTC(2026, 10, 29, 20) });
 ok(!st(xa, XUR).glow && st(xa, XUR).classes.director.tier === 'insufficient evidence' && T.MOTION[T.INDICATOR[st(xa, XUR).state]] === 'static', 'Xûr present, sells items, takes your coins: no pulse (insufficient evidence)', st(xa, XUR).classes.director);
@@ -314,5 +314,93 @@ const zc = cid => st(T.buildTower([V(ZAV, 'Commander Zavala', [], { vc: { enable
 ok(zc('c1').state === 'action' && zc('c2').state === 'idle', 'character switch: the Hunter with an unclaimed rank reward pulses, the Warlock without does not');
 // an older answer never brings back a cleared notification
 ok(T.newerRead('2026-11-29T20:00:05Z', '2026-11-29T20:01:00Z') && !T.newerRead('2026-11-29T20:01:00Z', '2026-11-29T20:00:05Z') && T.newerRead('', '2026-11-29T20:00:05Z'), 'an answer minted before the one shown is dropped (no stale restore)');
+console.log('16. Task 03C: live parity engine corrections (owner report Nov 29: Xûr and Zavala pulse in game, Rahool does not)');
+// hashes from the live manifest (Nov 29 2026): Zavala factionHash 611314723 → Vanguard Rank 457612306; Xûr 1357903713 → Xûr Rank 2411069437
+const VFAC = 611314723, VRANK = 457612306, XFAC = 1357903713, XRANK = 2411069437;
+const FDEFS = { [VFAC]: { progressionHash: VRANK, vendors: [{ vendorHash: ZAV }, { vendorHash: 7001 }] }, [XFAC]: { progressionHash: XRANK, vendors: [{ vendorHash: XUR }] } };
+const zdef = extra => Object.assign({ failureStrings: ['', 'Requires Next Rank', 'Requires all previous rewards to be claimed'], factionHash: VFAC }, extra || {});
+const b16 = (raw, o) => T.buildTower(raw, Object.assign({ nameOf, have: {}, now: FRI }, o || {}));
+// D1: the vendor answer has a progression without progressionHash; the manifest faction finds the character's track
+let z16 = st(b16([V(ZAV, 'Commander Zavala', [], { def: zdef(), vc: { enabled: true, progression: { level: 16, levelCap: 16, rewardItemStates: [] } } })],
+  { factionDefs: FDEFS, progressions: { [VRANK]: { level: 5, levelCap: 16, rewardItemStates: [6, 10] } } }), ZAV);
+ok(z16.state === 'action' && /character progressions \(202\)/.test(z16.reasons[0].src) && z16.rank.progressionHash === VRANK && /manifest: faction/.test(z16.rank.hashSource), 'D1: no progressionHash in the vendor answer → manifest faction → character progression (202) rank reward', [z16.reasons, z16.rank]);
+z16 = st(b16([V(ZAV, 'Commander Zavala', [], { def: zdef(), vc: { enabled: true } })], { factions: { [VFAC]: { factionHash: VFAC, progressionHash: VRANK, level: 3, levelCap: 16, rewardItemStates: [10] } } }), ZAV);
+ok(z16.state === 'action' && /character factions \(202\)/.test(z16.reasons[0].src), 'D1: no vendor progression at all → the character factions map (202) still gives the rank', z16.reasons);
+z16 = st(b16([V(ZAV, 'Commander Zavala', [], { def: zdef(), vc: { enabled: true } })], { factionDefs: FDEFS }), ZAV);
+ok(z16.classes.track.hash === VRANK && !z16.classes.track.found && z16.ignored.some(x => /manifest track 457612306 not in the character/.test(x)), 'D1: track known from the manifest but missing from the read → said so, no rank invented', z16.ignored);
+// D2: a real rank 0 on the character never falls back to the vendor's stale rank 16 (no false "at the cap")
+z16 = st(b16([V(ZAV, 'Commander Zavala', [], { def: zdef(), vc: { enabled: true, progression: { progressionHash: VRANK, level: 16, levelCap: 16, rewardItemStates: [] } } })],
+  { progressions: { [VRANK]: { level: 0, levelCap: 16, rewardItemStates: [], currentResetCount: 0 } } }), ZAV);
+ok(z16.rank.level === 0 && !z16.rank.atCap && z16.state === 'idle' && z16.rank.resets === 0, 'D2: character rank 0 stays 0 (explicit missing checks, not ||): no rank reset inferred', z16.rank);
+z16 = st(b16([V(ZAV, 'Commander Zavala', [], { def: zdef(), vc: { enabled: true, progression: { progressionHash: VRANK, level: 16, levelCap: 16, rewardItemStates: [] } } })],
+  { progressions: { [VRANK]: { level: 16, levelCap: 0, rewardItemStates: [] } } }), ZAV);
+ok(z16.rank.levelCap === 0 && !z16.rank.atCap, 'D2: a cap of 0 on the character is not replaced by the vendor cap');
+// D3: RewardAvailable with saleStatus 0 but a cost you can't pay, or a failure code → blocked, never a confirmed action
+z16 = st(b16([V(BAN, 'Banshee-44', [sale(904, [[VENG, 5]], { augments: 2 })])], { have: { [VENG]: 1 } }), BAN);
+ok(z16.state === 'block' && !z16.glow && /blocked/.test(z16.reasons[0].t), 'D3: RewardAvailable + saleStatus 0 + short cost → blocked advisory, no pulse', z16.reasons);
+z16 = st(b16([V(BAN, 'Banshee-44', [sale(904, [], { augments: 2, failureIndexes: [0] })])]), BAN);
+ok(z16.state === 'block' && !z16.glow, 'D3: RewardAvailable + failureIndexes → blocked, no pulse', z16.reasons);
+z16 = st(b16([V(BAN, 'Banshee-44', [sale(904, [], { augments: 131072 | 8388608 })])]), BAN);
+ok(z16.state === 'block' && !z16.glow && /Ineligible/.test(z16.reasons[0].t), 'D3: a Free item Bungie marks Ineligible is blocked', z16.reasons);
+// D4: RewardAvailable together with Owned (or Complete) = already acquired: not a notification, kept in the diagnostics
+z16 = st(b16([V(BAN, 'Banshee-44', [sale(904, [], { augments: 2 | 128 }), sale(903, [], { augments: 2 | 4 })])]), BAN);
+ok(z16.state === 'idle' && !z16.reasons.length && z16.ignored.filter(x => /already acquired/.test(x)).length === 2 && z16.counts.claimable === 0, 'D4: RewardAvailable + Owned / Complete → no notification, listed as already acquired', [z16.reasons, z16.ignored]);
+// Rank Rewards screen (category.rank_rewards_seasonal): the live way rank rewards are offered
+const rrZ = (saleExtra, o) => V(ZAV, 'Commander Zavala', [sale(904, [], saleExtra), sale(900, [[GLIM, 10]])], Object.assign({ def: zdef(), catOf: { 0: 'Rank Rewards' }, catIdOf: { 0: 'category.rank_rewards_seasonal' }, vc: { enabled: true, progression: { progressionHash: VRANK, level: 4, levelCap: 16, rewardItemStates: [] } } }, o || {}));
+z16 = st(b16([rrZ({})]), ZAV);
+ok(z16.state === 'action' && z16.glow && /Rank reward ready to claim: Package/.test(z16.reasons[0].t) && /category\.rank_rewards_seasonal/.test(z16.reasons[0].src) && z16.reasons[0].conf === 'api' && z16.classes.claimableRewards === 1, 'Zavala: a rank reward you can take in the Rank Rewards screen → confirmed notification', z16.reasons);
+z16 = st(b16([rrZ({ failureIndexes: [1] })]), ZAV);
+ok(z16.state === 'idle' && !z16.glow && z16.ignored.some(x => /rank reward\): not claimable yet: Requires Next Rank/.test(x)), 'Rank reward that needs the next rank: no notification, no advisory, listed as not claimable yet', [z16.state, z16.ignored]);
+z16 = st(b16([rrZ({ augments: 128 })]), ZAV);
+ok(z16.state === 'idle' && !z16.reasons.length, 'Rank reward already Owned: nothing');
+const rrX = now => st(T.buildTower([V(XUR, 'Xûr', [sale(904, []), sale(901, [[COIN, 3]])], { def: { failureStrings: [], factionHash: XFAC }, catOf: { 0: 'Rank Rewards' }, catIdOf: { 0: 'category.rank_rewards_seasonal' } })], { nameOf, have: { [COIN]: 9 }, now, factionDefs: FDEFS }), XUR);
+ok(rrX(FRI).state === 'action' && rrX(FRI).glow && rrX(FRI).classes.director.tier === 'confirmed', 'Xûr: a claimable reward in his Rank Rewards screen during his window → confirmed pulse (same rule as every vendor, not hardcoded)', rrX(FRI).reasons);
+ok(rrX(WED).state === 'away' && !rrX(WED).glow, 'Xûr outside his window: away, even with a claimable rank reward');
+// reward track screens: free and claimable now → inferred, never confirmed
+z16 = st(b16([V(ZAV, 'Commander Zavala', [sale(904, [])], { def: zdef(), catOf: { 0: 'Weekly: Vanguard Arms Rewards' }, catIdOf: { 0: 'quartermaster_rewards' } })]), ZAV);
+ok(z16.state === 'new' && /inferred/.test(z16.reasons[0].conf) && /Weekly: Vanguard Arms Rewards/.test(z16.reasons[0].t), 'Reward track item, free and claimable → inferred notification (labelled)', z16.reasons);
+// D5: grouping by the manifest faction beats keywords; disabled screens never light; sub screen gaps are carried up
+let t16 = b16([V(ZAV, 'Commander Zavala', [], { def: zdef(), vc: { enabled: true } }), V(7001, 'Armor', [sale(904, [], { augments: 131072 })], { mapIcon: '', visible: false, def: zdef() })], { factionDefs: FDEFS });
+ok(t16.grouping.some(g => g.childName === 'Armor' && g.conf === 'high' && /same faction as Commander Zavala in the manifest \(611314723, listed in its vendors\)/.test(g.why)) && st(t16, ZAV).state === 'action', 'D5: a sub screen with only an ambiguous name joins its vendor through the manifest faction', t16.grouping);
+t16 = b16([V(ZAV, 'Commander Zavala', [], { def: zdef(), vc: { enabled: true } }), V(7001, 'Vanguard Bonus', [sale(904, [], { augments: 131072 })], { mapIcon: '', visible: false, def: zdef(), vc: { enabled: false } })]);
+z16 = st(t16, ZAV);
+ok(z16.state === 'idle' && !z16.glow && z16.ignored.some(x => /disabled in Bungie's answer, signal not used: Free item/.test(x)), 'D5: a disabled sub screen\'s free item does not light the vendor', z16.ignored);
+t16 = b16([V(ZAV, 'Commander Zavala', [sale(900, [[GLIM, 1]])], { def: zdef(), vc: { enabled: true } }), V(7001, 'Vanguard Bonus', [], { mapIcon: '', visible: false, def: zdef(), noSales: true })]);
+z16 = st(t16, ZAV);
+ok(z16.state === 'idle' && /^partial: Vanguard Bonus: this vendor's stock list/.test(z16.classes.data) && z16.partial.length === 1, 'D5: a sub screen without its stock list makes the vendor "partial", not complete', z16.classes.data);
+t16 = b16([V(ZAV, 'Commander Zavala', [], { def: zdef(), vc: { enabled: true } }), V(7002, 'Bounty Board', [sale(904, [], { augments: 131072 })], { mapIcon: '', visible: false, def: { failureStrings: [] }, vc: { enabled: true, progression: { level: 2, rewardItemStates: [] } } })],
+  { factionDefs: { 9: { progressionHash: VRANK } }, progressions: {} });
+ok(!t16.grouping.some(g => g.childName === 'Bounty Board'), 'D5: a sub screen with no faction and no track hash is not attached by an empty track match', t16.grouping);
+// D7: an incomplete read never reports a notification as cleared; a claim or reset needs supporting data
+const t7a = b16([rrZ({})]), t7b = b16([rrZ({}, { noSales: true, sales: {} })]);
+ch = T.transitions(t7a, t7b);
+ok(ch.length === 1 && ch[0].change === 'unverified' && !ch[0].cleared.length && ch[0].unverified.length === 1 && /incomplete/.test(ch[0].unverified[0].why), 'D7: next read without the stock list → "unverified", nothing reported as claimed', ch);
+ch = T.transitions(t7a, b16([rrZ({}, { sales: {} })]));
+ok(ch[0].change === 'stopped' && ch[0].cleared[0].confirmed === false && /not confirmed as claimed/.test(ch[0].cleared[0].why), 'D7: reward gone from the stock list → stopped, but "not confirmed as claimed"', ch);
+ch = T.transitions(t7a, b16([rrZ({ augments: 128 })]));
+ok(ch[0].cleared[0].confirmed === true && /rank reward claimed \(Bungie now shows it Owned\)/.test(ch[0].cleared[0].why), 'D7: reward now Owned → claimed, confirmed', ch);
+const capT = (lvl, resets, o) => b16([V(ZAV, 'Commander Zavala', [sale(900, [[GLIM, 1]])], Object.assign({ def: zdef(), vc: { enabled: true, progression: { progressionHash: VRANK, level: lvl, levelCap: 16, currentResetCount: resets, rewardItemStates: [] } } }, o || {}))]);
+ch = T.transitions(capT(16, 1), b16([V(ZAV, 'Commander Zavala', [sale(900, [[GLIM, 1]])], { def: zdef(), vc: { enabled: true } })]));
+ok(!ch.some(c => c.resetConfirmed) && ch[0].cleared.every(c => !c.confirmed && /reset not confirmed/.test(c.why)), 'D7: rank data missing after a capped read → no "rank reset", not confirmed', ch);
+ch = T.transitions(capT(16, 1), capT(0, 2));
+ok(ch[0].resetConfirmed && ch[0].cleared[0].confirmed && /rank reset/.test(ch[0].cleared[0].why), 'D7: reset count up and rank below the cap → reset confirmed', ch);
+// D8: request order, account and character guards, both timestamps, untimestamped answers still accepted
+const R = (seq, o) => Object.assign({ seq, owner: 'A', cid: 'c1', profile: '', vendors: '' }, o || {});
+ok(T.acceptRead(null, R(1), { owner: 'A', cid: 'c1' }).ok, 'D8: first read accepted');
+ok(!T.acceptRead(R(1), R(2, { owner: 'B' }), { owner: 'A', cid: 'c1' }).ok, 'D8: an answer for another account than the one in view is rejected');
+ok(!T.acceptRead(R(1), R(2, { cid: 'c2' }), { owner: 'A', cid: 'c1' }).ok, 'D8: an answer for another character than the one in view is rejected');
+ok(T.acceptRead(R(1, { cid: 'c2' }), R(2), { owner: 'A', cid: 'c1' }).ok, 'D8: after a character switch the new character\'s first read is accepted');
+ok(!T.acceptRead(R(5), R(4), { owner: 'A', cid: 'c1' }).ok, 'D8: a request started before the shown one is rejected even without timestamps');
+ok(T.acceptRead(R(4), R(5), { owner: 'A', cid: 'c1' }).ok && /no timestamp/.test(T.acceptRead(R(4), R(5)).why), 'D8: a newer untimestamped answer is accepted');
+ok(!T.acceptRead(R(4, { profile: '2026-11-29T20:01:00Z' }), R(5, { profile: '2026-11-29T20:00:00Z' })).ok, 'D8: a newer request with an older profile timestamp is rejected');
+ok(!T.acceptRead(R(4, { vendors: '2026-11-29T20:01:00Z' }), R(5, { profile: '2026-11-29T20:05:00Z', vendors: '2026-11-29T20:00:00Z' })).ok, 'D8: an older vendors timestamp is rejected even when the profile is newer');
+ok(T.acceptRead(R(4, { profile: '2026-11-29T20:01:00Z' }), R(5, { profile: '' })).ok, 'D8: a timestamp missing on one side → accepted on request order');
+// diagnostics v2: no balances, the track source, category ids; a before/after diff in Bungie's own fields
+const d16 = T.diagnostics(b16([rrZ({})], { have: { [GLIM]: 123456 } }), { at: FRI, profileMinted: '2026-11-29T20:00:00Z', observed: { [ZAV]: 'pulsing' } });
+const js16 = JSON.stringify(d16), zd = d16.vendors[0];
+ok(d16.v === 2 && !/"have"/.test(js16) && !/123456/.test(js16) && zd.items[1].costs[0].enough === true && zd.items[0].categoryId === 'category.rank_rewards_seasonal' && zd.items[0].claim === 'rank reward' && zd.rank.progressionHash === VRANK && zd.observation === 'pulsing' && d16.minted.profile, 'diagnostics v2: no currency balances (only enough / not), category id, claim kind, rank track, observation, Bungie timestamps', zd);
+const d16b = T.diagnostics(b16([rrZ({ augments: 128 })]), { at: FRI + 60e3, observed: { [ZAV]: 'not pulsing' } });
+const df = T.diagnosticsDiff(d16, d16b);
+ok(df.vendors.length === 1 && df.vendors[0].state === 'action → idle' && df.vendors[0].observation === 'pulsing → not pulsing' && df.vendors[0].items.some(i => i.change === 'flags' && /→ Owned/.test(i.augments)) && df.vendors[0].reasons.gone.length === 1, 'before/after diff: state, observation and item flag changes per vendor', df);
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
