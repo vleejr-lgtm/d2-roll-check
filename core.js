@@ -161,7 +161,7 @@ function chooseAccount(ms){
    from localStorage, then the new owner's saved copies (if any) come back. Nobody sees the previous account's verdicts,
    drops, summaries or character picks, and nothing is thrown away. Tags and notes are keyed by item instance id, so
    another account never owns those items and never sees them; they stay where they are. */
-const ACCOUNT_KEYS = ['verdicts:weapons', 'verdicts:armor', 'weaponSummary', 'armorSummary', 'weaponIndex', 'armorIndex', 'known:all', 'known:miss', 'stream', 'streamSeen',
+const ACCOUNT_KEYS = ['verdicts:weapons', 'verdicts:armor', 'rollPrefs', 'weaponSummary', 'armorSummary', 'weaponIndex', 'armorIndex', 'known:all', 'known:miss', 'stream', 'streamSeen',
   'towerSummary', 'homeChars', 'pullChar2', 'vendChar', 'todayChar', 'towerChar', 'charView', 'charAllShow'];
 function clearAccountData(all){
   for (const k of ACCOUNT_KEYS){ try { localStorage.removeItem(k); } catch {} }

@@ -160,6 +160,7 @@
 <script src="config.js" onerror="this.remove()"></script>
 <script src="rating.js?v=__BUILD__"></script>
 <script src="rollengine.js?v=__BUILD__"></script>
+<script src="weaponeval.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -421,11 +422,13 @@ function verdictOf(i){
     const oldNote = old ? ' Old weapon (no tier): a new Tier 5 copy rolls better.' : '';
     const dupNote = dup ? (dup.startsWith('1/') ? ' Best of your ' + dup.split('/')[1] + ' copies.' : ' Copy ' + dup.replace('/', ' of ') + ', weaker than your best.') : '';
     if (v === 'god') return { tag: 'GOD', cls: 'god', label: 'God roll', why: why + '.' + dupNote + oldNote };
-    if (v === 'close') return { tag: 'CLOSE', cls: 'close', label: 'Close', why: why + '.' + dupNote + oldNote };
+    if (v === 'keep') return { tag: 'KEEP', cls: 'keep', label: 'Keep', why: why + '.' + dupNote + oldNote };
+    if (v === 'close') return { tag: 'CLOSE', cls: 'close', label: 'Close roll', why: why + '.' + dupNote + oldNote };
+    if (v === 'review') return { tag: 'REVIEW', cls: 'review', label: 'Review', why: why + '.' + dupNote + oldNote };
     if (v === 'trash') return { tag: 'TRASH', cls: 'trash', label: 'Trash', why: why + '.' + dupNote + oldNote };
     if (v === 'exotic') return { tag: 'EXO', cls: 'exo', label: 'Exotic', why: 'Exotic, perks are fixed.' + dupNote };
     if (old) return { tag: 'OLD', cls: 'old', label: 'Old gear, get newer', why: (why ? why + '.' : '') + oldNote };
-    return { tag: '?', cls: 'unr', label: 'Unrated', why: (why || 'No community recommendations for this weapon') + '.' };
+    return { tag: 'N/R', cls: 'unr', label: 'Not rated', why: (why || 'No community recommendations for this weapon') + '.' };
   }
   if (ARMOR_B.has(b) && M.a && M.a.m[i.id]){
     const [v, why, legacy, exotic] = M.a.m[i.id];

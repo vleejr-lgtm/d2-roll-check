@@ -136,6 +136,35 @@ PR #51, #52, #53 verified in origin/main. Baseline before changes: 52/52 page te
 - [x] `character.html`, `shaders.html`, `vault.html`: the `:root{` variables rule is closed and every page rule carries an explicit `:root ` prefix (same specificity against theme.css as the old nesting gave). Same script as tower.html in #53
 - [x] Computed style diff: during the real page tests, at each screenshot the page's stylesheet was swapped back to the old one in the same DOM and every element's full computed style (plus ::before / ::after and the box) compared, at the test's width, 1920, 1200 and 390 px, with the Activity and Postmaster panels and every drawer open. 66 states, 35,515 element snapshots: **0 differences**. Sensitivity check: the same comparison against "closed without the prefix" finds 3,254 differences on one Characters state
 
+## Task 02B: scoring, mechanics, roll quality and inventory protection (same branch, PR #54) — checkpoint 1
+Design and rules: `docs/weapon-evaluation.md`. Fixture tests only; no live session.
+
+### Audit (before changes)
+- Roll engine v2 already had: curator consensus per recommendation, 11 activity profiles, mechanics tags (`mech-2026.11.1`), 5 versioned synergy rules, perk pool validation (detail view), confidence from curators, Review instead of Dismantle on thin data, basic protections. Kept as is; the legacy engine stays the fallback
+- Root causes of inconsistent verdicts on the Weapons page: v2 results were squeezed into the old four keys (v2 "keep" without a god flag became CLOSE, "review" became Unrated, "dismantle" became Trash), and the labels flipped to "Dismantle?" in v2 mode; the legacy score added the Aegis tier (weapon meta) into the roll score; duplicates were grouped by weapon name (reissues mixed) and ranked by one number; weapon stats were never used; protection and verdict were one field
+- Other pages (Vault, Characters, Activity, roll popup) only read `verdicts:weapons`, so they inherit whatever the Weapons page decides: one evaluation saved by instance id is the right place to unify (02C does the page UI)
+
+### Done
+- [x] `weaponeval.js` (`eval-1.0.0`): result schema per instance (definition, instance, selected roll, best selectable roll, best possible roll, alternatives, missing perks, perks to select with socket index and plug hash for PR 3, meta standing, roll quality, PvE and PvP grades, every activity, confidence with reasons, protection, recommendation type, sources, freshness, engine / mechanics / rules / weights / stats / data versions)
+- [x] Six verdicts with written evidence rules (GOD ROLL selected vs achievable, KEEP, CLOSE ROLL, REVIEW, TRASH, NOT RATED); missing data never Trash; PvP value blocks Trash from weak PvE; low confidence goes to Review; one curator is not enough for GOD ROLL
+- [x] Weighted dimensions (`weights-2026.11.1`, the brief's starting targets), documented fallback (left out and reweighted, never invented or penalized, listed, confidence lowered); mechanics alone never better than Review
+- [x] Stat intelligence (`stats-2026.11.1`): priorities per weapon type and mode on the copy's configured stats; no TTK / DPS numbers (no verified formulas)
+- [x] Meta strength apart from roll quality (Aegis never in the score, explained when they differ)
+- [x] Protection apart from the verdict, Cleanup candidate stricter than Trash and always manual
+- [x] Duplicates by exact hash: best copy per activity, valuable alternatives, identical redundant copies, protected copies
+- [x] Personal preferences `rollPrefs` (account key, put away per Destiny account): preferred activities, favorites, protect, overrides stored
+- [x] Cache keyed by instance, perks, selection, stats, protection facts, preferences, pool, versions, data set; bounded
+- [x] Weapons page: verdict from the unified result (keys god, keep, close, review, trash, unrated = Not rated, exotic), chips for all, "Dismantle?" gone, copies counted per hash, duplicate roles on cards, DIM export tags only potentially redundant copies as weaker duplicates, compact result saved for every page, detail view "Why this roll?" summary (grades, rolls, standing, protection, cleanup, confidence, versions) above the curator detail
+- [x] Shared verdict tokens and badge (`--v-*`, `.vbadge`); `savedLabel` and the Characters page map keep / review / Not rated
+- [x] Tests: new `tests/eval_tests.js` (85 checks: schema, god selected / achievable with sockets, keep / close / review / not rated, trash evidence, cleanup and protection, PvP keeps a weak PvE weapon, meta never in the score, stats per type and unavailable, weights, cache invalidation, preferences, duplicates, exotic, compact copy, badge text), new `tests/e2e_eval.py` (node suite plus the Weapons page: saved unified result per copy, page verdict = unified verdict, card badge words, protection saved apart, no "Dismantle?", six chips, other pages read the same label, Why this roll? summary)
+
+- Results (local, Windows): 56 page tests pass, node suites tower 86, engine 42, intel 37, eval 85, worker 12. CI runs on push
+
+### Not done in this checkpoint (next)
+- [ ] Calibrate thresholds and weights against real lists (benchmark in 02D); fixture numbers only so far
+- [ ] Saved loadout detection (field supported, nothing reads loadouts yet); personal override editing (UI, 02C)
+- [ ] Every other surface (Vault, Characters, Postmaster, popovers, Lookup, DIM) showing the unified badge and filters: 02C
+
 ## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
 Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.
 

@@ -44,6 +44,8 @@
   .badge.god{background:var(--god);color:#1a1300} .badge.close{background:var(--close);color:#041320}
   .badge.trash{background:var(--trash);color:#fff} .badge.unrated{background:var(--unrated);color:#fff}
   .badge.exotic{background:var(--exotic);color:#1a1300}
+  .badge.keep{background:var(--v-keep);color:#04140b} .badge.review{background:var(--v-review);color:#1d1200}
+  .card.keep{border-left-color:var(--v-keep)} .card.review{border-left-color:var(--v-review)}
   .perks{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
   .perk{font-size:12px;padding:2px 7px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);color:var(--dim)}
   .perk.hit{color:var(--ok);border-color:#2b6b50}
@@ -192,6 +194,7 @@
 <script src="config.js" onerror="this.remove()"></script>
 <script src="rating.js?v=__BUILD__"></script>
 <script src="rollengine.js?v=__BUILD__"></script>
+<script src="weaponeval.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -586,9 +589,9 @@ function getPresetState(){
   return out;
 }
 const $ = id => document.getElementById(id);
-const state = { defs: null, wl: null, items: [], picked: new Set(), filter: new Set(['god','close','trash','unrated','exotic']) };
-const VERDICT_ORDER = { god: 0, close: 1, exotic: 2, unrated: 3, trash: 4 };
-const LABEL = { god: 'God roll', close: 'Close', trash: 'Trash', unrated: 'Unrated', exotic: 'Exotic' };
+const state = { defs: null, wl: null, items: [], picked: new Set(), filter: new Set(['god','keep','close','review','trash','unrated','exotic']) };
+const VERDICT_ORDER = { god: 0, keep: 1, close: 2, exotic: 3, review: 4, unrated: 5, trash: 6 };
+const LABEL = { god: 'God roll', keep: 'Keep', close: 'Close roll', review: 'Review', trash: 'Trash', unrated: 'Not rated', exotic: 'Exotic' };
 const CLASS = ['Titan', 'Hunter', 'Warlock'];
 
 /* setStatus: core.js */
@@ -996,6 +999,7 @@ function buildItems(p){
   const reusable = (p.itemComponents.reusablePlugs && p.itemComponents.reusablePlugs.data) || {};
   const chars = (p.characters && p.characters.data) || {};
   const instances = (p.itemComponents.instances && p.itemComponents.instances.data) || {};
+  const statsC = (p.itemComponents.stats && p.itemComponents.stats.data) || {};   // component 304: this copy's stats as configured
   const where = cid => cid ? CLASS[(chars[cid] || {}).classType] || 'Character' : 'Vault';
   // characters for the "pull to" picker, most recently played first
   state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
@@ -1032,7 +1036,9 @@ function buildItems(p){
       sk.forEach((s, idx) => { if (s.plugHash) cur[idx] = s.plugHash; });
       for (const k in rp) owned[k] = rp[k].map(p => p.plugItemHash);
       const pm = it.bucketHash === PM_BUCKET;
-      out.push({ hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
+      const st0 = ((statsC[it.itemInstanceId] || {}).stats) || {}, stats = {};
+      for (const k in st0) stats[k] = st0[k].value;
+      out.push({ stats: Object.keys(stats).length ? stats : null, hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
         charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), crafted: !!(it.state & 8), plugAt, cur, owned });
     }
   };
@@ -1062,21 +1068,23 @@ function v2ctx(){
     state.v2names = { wl: state.wl, m };
   }
   const fresh = (state.wlInfo || []).filter(l => l.at).map(l => l.name + ' ' + new Date(l.at).toLocaleDateString()).join(', ');
-  return { wl: state.wl, nameOf, typeOf, fresh, siblings: item => (state.v2names.m.get(baseName(item.name)) || []).filter(h => h !== item.hash) };
+  const ats = (state.wlInfo || []).map(l => l.at).filter(Boolean);
+  return { wl: state.wl, nameOf, typeOf, fresh, freshAt: ats.length ? Math.min(...ats) : 0, siblings: item => (state.v2names.m.get(baseName(item.name)) || []).filter(h => h !== item.hash) };
 }
 function v2item(it, extra){
   const tags = (tagStore()[it.id] || []); const t = Array.isArray(tags) ? tags.join(' ') : tags;
-  return Object.assign({ hash: it.hash, name: it.name, have: it.have, sel: it.sel, type: it.type, tier: it.tier, locked: it.locked, crafted: it.crafted,
+  return Object.assign({ id: it.id, hash: it.hash, name: it.name, have: it.have, sel: it.sel, type: it.type, tier: it.tier, gearTier: it.gearTier, locked: it.locked, crafted: it.crafted,
+    equipped: it.equipped, stats: it.stats || null, plugAt: it.plugAt || null,
     adept: /\((adept|timelost|harrowed)\)/i.test(it.name || ''), mine: !!(it.r && it.r.isMine), tags: t, copies: it.copies }, extra || {});
 }
-const isProtected = i => !!(i.locked || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length));
+const isProtected = i => !!(i.locked || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
 
 function rerate(){
   const mode = $('mode').value;
-  const copies = new Map(); for (const it of state.items){ const k = baseName(it.name); copies.set(k, (copies.get(k) || 0) + 1); }
-  for (const it of state.items) it.copies = copies.get(baseName(it.name));
+  const copies = new Map(); for (const it of state.items){ copies.set(it.hash, (copies.get(it.hash) || 0) + 1); }
+  for (const it of state.items) it.copies = copies.get(it.hash);
   const V2 = v2on(), ctx2 = V2 ? v2ctx() : null;
-  LABEL.unrated = V2 ? 'Review' : 'Unrated'; LABEL.trash = V2 ? 'Dismantle?' : 'Trash';
+  // one set of words everywhere (unified verdicts, weaponeval.js): Trash is never called Dismantle, and a Trash verdict never dismantles anything
   for (const it of state.items){
     it.r = it.tier === 6 ? { verdict: 'exotic', reason: 'Exotic, perks are fixed' } : rateItem(it.hash, it.have, nameOf, state.wl, mode);
     // your own saved god roll for this weapon (by name, so reissues count) wins over the lists
@@ -1138,23 +1146,31 @@ function rerate(){
       const res = RollEngine.rate(v2item(it), Object.assign({}, ctx2, ids ? { profiles: ids } : {}));
       it.v2 = res;
       const top = Object.values(res.profiles).sort((a, b) => b.score - a.score)[0];
-      const verdict = res.verdict === 'keep' ? (res.god || it.r.isMine ? 'god' : 'close') : res.verdict === 'dismantle' ? 'trash' : 'unrated';
+      // one authoritative result per copy (weaponeval.js): verdict, PvE / PvP grades, rolls, protection, confidence
+      const ev = window.WeaponEval ? WeaponEval.evaluate(v2item(it), Object.assign({}, ctx2, ids ? { profiles: ids } : {})) : null;
+      it.ev = ev;
+      const verdict = ev ? (ev.verdict === 'notrated' ? 'unrated' : ev.verdict) : res.verdict === 'keep' ? (res.god || it.r.isMine ? 'god' : 'close') : res.verdict === 'dismantle' ? 'trash' : 'unrated';
       const legacy = it.r;
-      it.r = Object.assign({}, legacy, { verdict, reason: res.reasons[0] || legacy.reason, v2: true, mlabel: top ? top.label : '' });
-      it.score = top ? top.score : null;   // best this copy can reach; the Why panel shows the selected-perks score too
+      it.r = Object.assign({}, legacy, { verdict, reason: (ev && ev.reasons[0]) || res.reasons[0] || legacy.reason, v2: true, mlabel: ev ? ev.bestFor : top ? top.label : '' });
+      it.score = ev ? Math.max(ev.pve ? ev.pve.score : -1, ev.pvp ? ev.pvp.score : -1) : top ? top.score : null;   // best this copy can reach
+      if (it.score < 0) it.score = null;
       it.split = RollEngine.split(it.hash, it.have, nameOf, h => (state.defs[h] || {}).t, state.wl, { type: it.type, sel: it.sel });
-      if (top && top.best.pair){ const want = [top.best.pair.a, top.best.pair.b].filter(Boolean); it.swap = want.filter(k => !it.sel.has(k)).map(k => (RollEngine.prepare(it.hash, state.wl, nameOf, h => (state.defs[h] || {}).t) || { label: {} }).label[k] || k); }
+      if (ev && ev.changes.length) it.swap = ev.changes.map(c => c.perk);
+      else if (top && top.best.pair){ const want = [top.best.pair.a, top.best.pair.b].filter(Boolean); it.swap = want.filter(k => !it.sel.has(k)).map(k => (RollEngine.prepare(it.hash, state.wl, nameOf, h => (state.defs[h] || {}).t) || { label: {} }).label[k] || k); }
     }
   }
   // duplicates: rank copies of the same weapon by score, then power
   const groups = new Map();
-  for (const it of state.items){ if (it.tier === 6) continue; const g = groups.get(it.name) || []; g.push(it); groups.set(it.name, g); }
+  for (const it of state.items){ if (it.tier === 6) continue; const g = groups.get(it.hash) || []; g.push(it); groups.set(it.hash, g); }
   for (const it of state.items){ it.dupCount = 1; it.dupRank = 1; }
   for (const g of groups.values()){
     if (g.length < 2) continue;
     g.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.power - a.power);
     g.forEach((it, i) => { it.dupCount = g.length; it.dupRank = i + 1; });
   }
+  // what each copy is for (best for PvE / PvP / an activity, valuable alternative, potentially redundant, protected)
+  const cmp = window.WeaponEval ? WeaponEval.compareCopies(state.items.map(i => i.ev).filter(Boolean)) : {};
+  for (const it of state.items) it.dupRole = it.ev && cmp[it.hash] ? cmp[it.hash].roles[it.id] : null;
   // what you own, so the Vendors page can tell you if a vendor weapon beats it
   try {
     const wi = {};
@@ -1167,20 +1183,21 @@ function rerate(){
   // per item verdicts, so the Character page can label every weapon the same way
   try {
     const vm = {};
-    for (const it of state.items) if (it.id) vm[it.id] = [it.r.verdict, (it.r.reason || '').slice(0, 110), it.dupCount > 1 ? it.dupRank + '/' + it.dupCount : '', it.tier !== 6 && !it.gearTier ? 1 : 0, it.split || null];
+    for (const it of state.items) if (it.id) vm[it.id] = [it.r.verdict, (it.r.reason || '').slice(0, 110), it.dupCount > 1 ? it.dupRank + '/' + it.dupCount : '', it.tier !== 6 && !it.gearTier ? 1 : 0, it.split || null,
+      it.ev && window.WeaponEval ? Object.assign(WeaponEval.compact(it.ev), it.dupRole ? { d: it.dupRole.best.slice(0, 3), dr: it.dupRole.redundant ? 1 : 0 } : {}) : null];
     ls.set('verdicts:weapons', JSON.stringify({ at: Date.now(), m: vm }));
   } catch {}
   const c = {}; state.items.forEach(i => c[i.r.verdict] = (c[i.r.verdict] || 0) + 1);
   try { ls.set('weaponSummary', JSON.stringify({ at: Date.now(), total: state.items.length, c })); } catch {}   // for the Home view
   if (typeof renderHome === 'function') renderHome();
-  setStatus('Scanned ' + state.items.length + ' weapons. ' + (c.god || 0) + ' god rolls, ' + (c.close || 0) + ' close, ' + (c.trash || 0) + ' trash.');
+  setStatus('Scanned ' + state.items.length + ' weapons. ' + (c.god || 0) + ' god rolls, ' + (c.keep || 0) + ' keep, ' + (c.close || 0) + ' close, ' + (c.review || 0) + ' review, ' + (c.trash || 0) + ' trash.');
   renderChips(c);
   $('dimbar').classList.remove('hidden');
   render();
 }
 
 function renderChips(c){
-  $('chips').innerHTML = ['god','close','trash','unrated','exotic'].map(v =>
+  $('chips').innerHTML = ['god','keep','close','review','trash','unrated','exotic'].map(v =>
     '<span class="chip ' + (state.filter.has(v) ? 'on' : '') + '" data-v="' + v + '">' + LABEL[v] + '<b>' + (c[v] || 0) + '</b></span>').join('');
   $('chips').querySelectorAll('.chip').forEach(ch => ch.onclick = () => {
     const v = ch.dataset.v; state.filter.has(v) ? state.filter.delete(v) : state.filter.add(v); renderChips(c); render();
@@ -1220,7 +1237,8 @@ function render(){
       (i.charId ? '<button class="needauth" data-act="vault" data-id="' + esc(i.id) + '" title="Send to vault">To vault</button>' : '');
     const extraLines = (i.mine && !i.r.isMine ? '<div class="roles">My god roll: has ' + i.mine.hit + ' of ' + i.mine.total + ' perks</div>' : '') +
       (i.srcs && i.srcs.length ? '<div class="srcs">Matched in: ' + i.srcs.map(esc).join(', ') + '</div>' : '') +
-      (i.dupCount > 1 && i.dupRank !== 1 ? '<div class="srcs">Copy ' + i.dupRank + ' of ' + i.dupCount + ', weaker than your best</div>' : '') +
+      (i.dupCount > 1 && i.dupRole ? '<div class="srcs">' + (i.dupRole.best.length ? 'Best of your ' + i.dupCount + ' copies for ' + esc(i.dupRole.best.slice(0, 3).join(', ')) : i.dupRole.alt ? 'Valuable alternative copy (' + i.dupCount + ' owned)' : i.dupRole.protected ? 'Protected copy (' + i.dupCount + ' owned)' : 'Potentially redundant copy (' + i.dupCount + ' owned)') + '</div>'
+        : i.dupCount > 1 && i.dupRank !== 1 ? '<div class="srcs">Copy ' + i.dupRank + ' of ' + i.dupCount + ', weaker than your best</div>' : '') +
       (i.active.length ? '<div class="perks">' + i.active.map(n => '<span class="perk">' + esc(n) + '</span>').join('') + '</div>' : '') +
       (note ? '<p class="cnote">' + esc(note) + '</p>' : '');
     return '<div class="card wcard ' + r.verdict + (state.picked.has(i.id) ? ' picked' : '') + '" data-open="' + esc(i.id) + '" title="Click for perks and stats">' +
@@ -1520,7 +1538,7 @@ function renderDetail(){
       const prep = RollEngine.prepare(def.hash, state.wl, nameOf, h => (state.defs[h] || {}).t);
       if (prep){ const br = RollEngine.bestRolls(prep, RollEngine.validate(prep, pool).recs, Object.assign({ id: prof }, RollEngine.PROFILES[prof]), ownHave, 3);
         br.rolls.forEach((x, i) => { const tgt = i === 0 ? v2best : v2alt; [x.a, x.b].filter(Boolean).forEach(k => tgt.add(k)); ['b', 'm', 'o'].forEach(c => (x.cols[c] || []).forEach((o, j) => (i === 0 && j === 0 ? v2best : v2alt).add(o.k))); }); }
-      whyHtml = RollEngine.whyHtml(it2, ctx);
+      whyHtml = (window.WeaponEval ? WeaponEval.whyHtml(WeaponEval.evaluate(it2, ctx), k => lbl.get(k) || k, { owned: !!item }) : '') + RollEngine.whyHtml(it2, ctx, window.WeaponEval ? { detail: true } : undefined);
     } catch (e){ console.warn('roll engine v2', e); }
   }
   const mine = myRolls()[normName(def.displayProperties.name)];
@@ -1813,7 +1831,7 @@ function tagFor(i){
   const s = tagStore();
   if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); }
   const map = { god: $('tagGod').value, close: $('tagClose').value, trash: $('tagTrash').value };
-  const weakerDupe = i.dupCount > 1 && i.dupRank > 1 && i.r.verdict !== 'trash' && !isProtected(i);
+  const weakerDupe = i.dupCount > 1 && (i.dupRole ? i.dupRole.redundant : i.dupRank > 1) && i.r.verdict !== 'trash' && !isProtected(i);
   const t = (weakerDupe && $('tagDupe').value) || map[i.r.verdict] || '';
   return t ? [t] : [];
 }

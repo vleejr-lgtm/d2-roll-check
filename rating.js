@@ -140,7 +140,7 @@
     const w = cache.m[id];
     if (w){
       const [v, , , old] = w, sp = w[4] || null;
-      const L = { god: ['GOD', 'god', 'God roll'], close: ['CLOSE', 'close', 'Close'], trash: ['TRASH', 'trash', 'Trash'], exotic: ['EXO', 'exo', 'Exotic'] }[v] || (old ? ['OLD', 'old', 'Old gear'] : ['?', 'unr', 'Unrated']);
+      const L = { god: ['GOD', 'god', 'God roll'], keep: ['KEEP', 'keep', 'Keep'], close: ['CLOSE', 'close', 'Close roll'], review: ['REVIEW', 'review', 'Review'], trash: ['TRASH', 'trash', 'Trash'], exotic: ['EXO', 'exo', 'Exotic'] }[v] || (old ? ['OLD', 'old', 'Old gear'] : ['N/R', 'unr', 'Not rated']);
       return { tag: L[0], cls: L[1], label: L[2], short: modeShort(sp), split: sp };
     }
     if (!acache || Date.now() - acacheAt > 3000){ try { acache = JSON.parse(localStorage.getItem('verdicts:armor') || 'null') || { m: {} }; } catch { acache = { m: {} }; } acacheAt = Date.now(); }
