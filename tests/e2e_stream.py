@@ -63,10 +63,15 @@ async def main():
     await pg.wait_for_selector('.card', timeout=60000)
     print('needauth hidden before sign-in:', await pg.locator('.card [data-act=lock]').first.is_visible())
     print('stream after first scan:', await pg.inner_text('#streamCount'))
-    await pg.click('#btnStream'); print('stream:', (await pg.inner_text('#streamList')).replace('\n',' | ')[:200]); await pg.click('#streamClose')
-    EXTRA.append({"itemHash":H,"itemInstanceId":"b","state":0,"bucketHash":215593132})
+    await pg.click('#btnStream'); st0 = (await pg.inner_text('#streamList')).replace('\n',' | ')[:200]; print('stream:', st0); await pg.click('#streamClose')
+    # a signed-out lookup of a Bungie name is someone else's inventory: never recorded as your drops
+    if 'Sign in to see your activity' not in st0: errs.append('signed-out lookup shows personal history')
+    if await pg.evaluate("!!localStorage.getItem('stream') || !!localStorage.getItem('known:all')"): errs.append('signed-out lookup wrote drop history')
     await pg.evaluate("sessionStorage.setItem('oauthState','xyz'); sessionStorage.setItem('returnTo','index.html#weapons')")
-    await pg.goto(url+'?code=CODE1&state=xyz'); await pg.wait_for_selector('.card[data-open="b"]', timeout=60000); await pg.wait_for_timeout(500)
+    await pg.goto(url+'?code=CODE1&state=xyz'); await pg.wait_for_selector('.card', timeout=60000); await pg.wait_for_timeout(500)
+    # signed in: the first read sets the baseline, a later read finds the new postmaster drop
+    EXTRA.append({"itemHash":H,"itemInstanceId":"b","state":0,"bucketHash":215593132})
+    await pg.evaluate("scan({silent:true}); 1"); await pg.wait_for_selector('.card[data-open="b"]', timeout=60000); await pg.wait_for_timeout(500)
     print('card b:', (await pg.inner_text('.card[data-open="b"] .eqbadge'))[:60], '| count badge:', await pg.inner_text('#streamCount'))
     await pg.click('#btnStream'); await pg.wait_for_timeout(200)
     print('stream:', (await pg.inner_text('#streamList')).replace('\n',' | ')[:330])

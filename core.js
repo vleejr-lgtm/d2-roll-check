@@ -213,9 +213,30 @@ function accountReset(why){
 }
 // sign out: forget the token and everything tied to this sign-in session (cached memberships, the picked account in memory)
 function signOut(){
+  const owner = ls.get('acctOwner') || '';
   auth.set(null); ls.set('authAuto', '');
   try { sessionStorage.removeItem('acctMe'); } catch {}
   accountReset('signout');
+  if (owner) putAwayAccount(owner);
+}
+/* Signed out, nothing personal stays readable in this browser's localStorage: the account's saved results (Activity
+   stream history, verdicts, summaries, character picks) go to IndexedDB acctStash:<owner>, the same store a switch
+   uses, and come back only when myAccount() resolves that same owner again (switchOwner). The keys are removed only
+   after the copy is saved, so a failed save loses nothing (pages hide the history while signed out either way). */
+async function putAwayAccount(owner){
+  const keep = {}; for (const k of ACCOUNT_KEYS){ const v = ls.get(k); if (v != null) keep[k] = v; }
+  try { await cacheSet('acctStash:' + owner, { at: Date.now(), keep }); if (!(await cacheGet('acctStash:' + owner))) return false; } catch { return false; }
+  if ((auth.get() || {}).token) return false;   // signed in again meanwhile: switchOwner takes it from here
+  clearAccountData(false);
+  try { localStorage.removeItem('acctOwner'); } catch {}
+  return true;
+}
+// Is the saved personal history in localStorage the signed-in account's own? Needs a token, a known owner, and the
+// token's Bungie id (when Bungie sent one) to be that owner's. Until myAccount() has run, the answer is no.
+function historyVisible(){
+  const a = auth.get() || {}, owner = ls.get('acctOwner') || '';
+  if (!a.token || !owner) return false;
+  return !(a.bnetId && owner.split(':')[0] !== String(a.bnetId));
 }
 // another tab signed out or signed in as someone else: do the same here (a renewal of the same account changes nothing)
 window.addEventListener('storage', e => {

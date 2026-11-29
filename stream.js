@@ -14,7 +14,9 @@
 
   function load(){ try { return JSON.parse(ls.get('stream') || '[]'); } catch { return []; } }
   function save(a){ ls.set('stream', JSON.stringify(a.slice(0, 200))); }
-  function push(evs){ if (!evs.length) return; save(evs.concat(load())); renderStream(); }
+  function push(evs){ if (!evs.length || !mine()) return; save(evs.concat(load())); renderStream(); }
+  // the history in localStorage is personal: shown and added to only for the signed-in account it belongs to (core.js)
+  const mine = () => typeof historyVisible !== 'function' || historyVisible();
   function timeAgo(t){ const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t).toLocaleDateString(); }
 
   // every weapon and armor piece on the account, from the profile any page already loaded
@@ -79,8 +81,11 @@
   }
 
   window.trackDrops = function(p){
-    try { pmCapture(p); } catch (e){ console.warn('postmaster', e); }
+    if (mine()) try { pmCapture(p); } catch (e){ console.warn('postmaster', e); }
     try { if (window.rollCapture) window.rollCapture(p); } catch {}
+    // a signed-out lookup of someone else's name, or an answer for an account that is no longer signed in, is never
+    // recorded as your drops, dismantles or postmaster
+    if (!mine()){ pm = null; try { pmButton(); } catch {} return; }
     if (!p || !p.profileInventory || !p.profileInventory.data) return;   // vault hidden: everything there would look dismantled
     const gear = gearFromProfile(p);
     state.gear = new Map(gear.map(g => [g.id, g]));
@@ -162,6 +167,12 @@
   }
 
   function renderStream(){
+    if (!mine()){
+      $('streamCount').textContent = ''; $('streamCount').classList.add('hidden');
+      if (!$('stream').classList.contains('hidden')) $('streamList').innerHTML = '<div class="dim-lbl" id="streamPrivate" style="padding:14px">' +
+        ((auth.get() || {}).token ? 'Loading your account...' : 'Sign in to see your activity. Your history is kept for your account and comes back when you sign in with it.') + '</div>';
+      return;
+    }
     const ev = load(), seen = +(ls.get('streamSeen') || 0);
     const unseen = ev.filter(e => e.t > seen && e.kind !== 'info').length;
     $('streamCount').textContent = unseen; $('streamCount').classList.toggle('hidden', !unseen);
@@ -218,7 +229,7 @@
   $('streamMute').checked = ls.get('streamMute') === '1';
   $('streamMute').onchange = () => ls.set('streamMute', $('streamMute').checked ? '1' : '0');
   setInterval(renderStream, 30e3);
-  window.addEventListener('storage', e => { if (e.key === 'stream' || e.key === 'verdicts:weapons' || e.key === 'verdicts:armor') renderStream(); });
+  window.addEventListener('storage', e => { if (e.key === 'stream' || e.key === 'verdicts:weapons' || e.key === 'verdicts:armor' || e.key === 'acctOwner' || e.key === 'auth') renderStream(); });
   renderStream();
 
 
@@ -515,6 +526,7 @@
     profIC = null; rollCache.clear(); for (const k in profChar) delete profChar[k];
     pm = null; try { pmButton(); if (!$('pmPanel').classList.contains('hidden')) pmRender(); } catch {}
     rpop.classList.add('hidden');
+    try { renderStream(); } catch {}
   });
   const LITE_CAT = t => /shader/i.test(t) ? 'shader' : /ornament/i.test(t) ? 'ornament' : /tracker/i.test(t) ? 'tracker' : /memento/i.test(t) ? 'memento' : /transmat/i.test(t) ? 'transmat'
     : /intrinsic/i.test(t) ? 'intrinsics' : /masterwork/i.test(t) ? 'masterwork' : /origin/i.test(t) ? 'origin' : /catalyst/i.test(t) ? 'catalyst' : '';

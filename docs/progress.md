@@ -53,7 +53,9 @@ PR #51 and #52 merged; #52 deployed. Deployed assets verified equal to the repo,
 - [ ] Outstanding live calibration issue: the owner's in-game Director shows Zavala green and Rahool neutral, the site showed the opposite. No API evidence explains it yet (no documented field says a pin glows; Rahool amber comes from the app's own blocked note). Keep open until a same character, same moment calibration report settles it
 - Not fixed here (scope): character.html, shaders.html and vault.html also open `:root{` without closing it (no keyframes there today). Moved to Task 02A as required cleanup
 
-## Task 02A: account resolution (PR 2, branch `feature/roll-intelligence-v2`, from main 94294df)
+## Task 02A: account resolution (PR 2, branch `feature/roll-intelligence-v2`, from main 94294df) — milestone complete (fixture tested)
+Single PR for Tasks 02A to 02D: draft PR #54 (https://github.com/vleejr-lgtm/d2-roll-check/pull/54), stays draft, no merge or deploy. Task 02B starts only on the owner's next prompt.
+CI (GitHub Actions, Linux): run 46243224385 on 4d31385: page tests 54 passed, 0 failed, no retries. The run for the privacy commit is listed under "Activity stream privacy".
 PR #51, #52, #53 verified in origin/main. Baseline before changes: 52/52 page tests pass (Windows run through a local URL shim).
 
 ### Root causes (reproduced with fixtures, not live)
@@ -83,7 +85,7 @@ PR #51, #52, #53 verified in origin/main. Baseline before changes: 52/52 page te
 |---|---|---|---|---|---|
 | Home (`index.html`) | cached summaries only, no API calls | none | cache first (PR 1) | sign out clears via `accountReset` | e2e_nav |
 | Today | character activities | none | yes | ticket + `clearPersonal` | e2e_account sweep, e2e_today, e2e_today2 |
-| Activity stream (stream.js) | drops history per owner | none | with each page | rolls and postmaster dropped on reset; history kept per owner (see open items) | e2e_stream, e2e_pm_stream |
+| Activity stream (stream.js) | drops history per owner | none | with each page | hidden signed out and until the owner is confirmed; put away per owner on sign out and switch; nothing recorded from signed-out or stale reads | e2e_stream_privacy, e2e_stream, e2e_pm_stream |
 | My Weapons (`#weapons`) | weapons | hidden, chip shown | yes | ticket, page clears on sign out | e2e_account sweep, e2e_nav |
 | Weapon Lookup (`#lookup`) | none (public) | n/a | public, no sign-in | n/a | e2e_account (signed out), e2e_nav |
 | Armor Triage | armor | **removed from view signed in** (kept in DOM for the separate signed-out lookup), chip shown | **yes (was only with a valid token, silent otherwise)** | ticket + `clearPersonal` | e2e_account |
@@ -102,8 +104,18 @@ PR #51, #52, #53 verified in origin/main. Baseline before changes: 52/52 page te
 
 ### Open items (not done)
 - [ ] Live validation: no authorized live session was run. Fixture results only; the production regression is not confirmed fixed until the deployed site is checked
-- [ ] Activity stream history stays visible after sign out (kept per owner in `stream`, put away on a switch); decide whether to hide it while signed out
+- [x] Activity stream privacy (owner decision Nov 29: hide while signed out), see below
 - [ ] The weapons page labeler iframe and Home have no `clearPersonal` of their own (Home reads only caches that `switchOwner` swaps)
+
+### Activity stream privacy (done)
+- Before: signed out, the Activity stream still showed the last account's drops and the unseen count, and `stream`, `known:all`, verdicts and summaries stayed readable in localStorage. A signed-out name lookup (My Weapons) also recorded the looked-up player's items as your drops and postmaster
+- Now (core.js `signOut` / `putAwayAccount` / `historyVisible`, stream.js `mine()`):
+  - Sign out puts the account's saved results (`ACCOUNT_KEYS`: stream history, known items, verdicts, summaries, character picks) into IndexedDB `acctStash:<owner>` and only then removes them and `acctOwner` from localStorage (a failed save removes nothing)
+  - The panel and the unseen count show nothing personal while signed out ("Sign in to see your activity...") and while the token's Bungie id doesn't match the saved owner ("Loading your account..."), at once in this tab and through the `storage` event in other tabs
+  - The history comes back only when `myAccount()` resolves that same owner (`switchOwner` restores its stash); another account gets its own history
+  - `trackDrops` records nothing (drops, dismantles, postmaster) unless the history belongs to the signed-in account, so signed-out lookups and answers that arrive after a sign out are never written
+- Results (local, Windows): 55 page tests pass (54 on the full run, then `e2e_pin.py` updated the same way as `e2e_stream.py` and passing), node suites tower 86, engine 42, intel 37, worker 12. CI for this commit: see PR #54
+- Tests: new `tests/e2e_stream_privacy.py` (18 checks: A's drop shown, owner set, second tab, sign out hides at once with no badge, cross-tab sign out hides history and cards, nothing personal left in localStorage, A's stash holds it, signed-out read records nothing, B never sees A's history, token and owner mismatch hidden until confirmed, A gets its own history back, B's put away, late answer after sign out not drawn, not stashed, not written). `tests/e2e_stream.py` updated: a signed-out name lookup now records nothing and shows the sign-in note; the postmaster drop is found by a second signed-in read
 
 ## Characters page inventory (Task 02A addition, owner request Nov 28)
 ### Root causes (from the code, matched against the owner's production screenshots)
