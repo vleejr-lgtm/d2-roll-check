@@ -7,3 +7,4 @@ config.js
 tests/out/
 __pycache__/
 tests/*.png
+tests/bench/data/

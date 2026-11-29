@@ -814,3 +814,31 @@ button.ghost,a.ghost,a.navbtn{height:32px; padding:0 12px; font-size:13px; borde
 .sectionhead{margin-bottom:10px}
 /* tables read as one family */
 .twdiag,.vdiag{font-variant-numeric:tabular-nums}
+
+/* ---------- roll engine v2: Why this roll? ---------- */
+.why2wrap{margin-top:14px}
+.why2{border:1px solid var(--line2); border-radius:var(--radius); background:var(--panel2); padding:12px 14px; display:flex; flex-direction:column; gap:10px}
+.why-h{display:flex; align-items:center; gap:10px} .why-h b{font-size:var(--fs-lg)}
+.wv{font-size:11px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; padding:2px 8px; border-radius:var(--radius-xs); border:1px solid}
+.wv.keep{color:var(--keep); border-color:rgba(63,179,127,.5)} .wv.review{color:var(--review); border-color:rgba(91,168,230,.5)} .wv.dismantle{color:var(--trash); border-color:rgba(229,83,75,.5)}
+.why-r{margin:0; padding-left:18px; font-size:13px; color:var(--dim)} .why-r li{margin:2px 0}
+.why-t{border-collapse:collapse; width:100%; font-size:12.5px}
+.why-t th{text-align:left; color:var(--faint); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.05em; padding:4px 8px; border-bottom:1px solid var(--line)}
+.why-t td{padding:4px 8px; border-bottom:1px solid var(--line)} .why-t tr.sub td:first-child{padding-left:20px; color:var(--dim)} .why-t tr.main td{font-weight:600}
+.why-t i{color:var(--faint); font-style:normal; cursor:help}
+.cf{font-size:11px; font-weight:700; padding:1px 7px; border-radius:999px; border:1px solid}
+.cf.hi{color:var(--keep); border-color:rgba(63,179,127,.5)} .cf.md{color:var(--review); border-color:rgba(91,168,230,.5)} .cf.lo{color:var(--legacy); border-color:rgba(217,138,58,.5)} .cf.no{color:var(--faint); border-color:var(--line2)}
+.why-roll{border-top:1px solid var(--line); padding-top:8px} .why-rh{font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--faint); margin-bottom:4px}
+.why-rh i{font-style:normal; text-transform:none; letter-spacing:0; font-weight:500}
+.why-c{display:flex; flex-wrap:wrap; gap:5px; align-items:center; padding:4px 0} .why-c.top .rk{color:var(--accent)}
+.why-c .rk{font-size:11px; font-weight:700; color:var(--dim); min-width:38px}
+.why-c .cn{font-size:11.5px; color:var(--dim); margin-left:4px; cursor:help}
+.pk{font-size:12px; padding:2px 8px; border-radius:var(--radius-xs); border:1px solid var(--line2); white-space:nowrap}
+.pk.best{border-color:var(--accent-line); color:var(--text)} .pk.alt{border-color:rgba(91,168,230,.45)}
+.pk.own{background:rgba(63,179,127,.1)} .pk.miss{opacity:.6; border-style:dashed}
+.syn{flex-basis:100%; display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--dim); padding-left:42px} .syn.est{color:var(--faint); font-style:italic}
+.why-f{display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--dim); border-top:1px solid var(--line); padding-top:8px}
+.perk-o.v2best{box-shadow:0 0 0 2px var(--accent)} .perk-o.v2alt{box-shadow:0 0 0 2px rgba(91,168,230,.8)}
+.lg2{padding:0 4px; border-radius:3px} .lg2.best{box-shadow:inset 0 0 0 1px var(--accent)} .lg2.alt{box-shadow:inset 0 0 0 1px rgba(91,168,230,.8)}
+.v2s{margin:0; padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:13px}
+.v2s .pill.on{color:var(--keep)} .v2s .pill.off{color:var(--faint)}
