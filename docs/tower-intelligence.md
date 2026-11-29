@@ -2,6 +2,42 @@
 
 Branch `feature/tower-intelligence-v2`. Not merged.
 
+## Task 03C (Nov 29): live notification accuracy and engine corrections (`fix/tower-live-notification-parity`)
+Production check after #57, same character, same moment: in game Xûr and Zavala pulse, Rahool does not. The site showed Xûr with no notification signal, Zavala not pulsing, Rahool a static advisory (correct), 0 of 21 vendors needing attention. Nothing is hardcoded to a vendor; every rule below is general.
+
+### What the live manifest shows (read Nov 29 2026, version 245114.26.10.13.2000-1, public endpoint, no account data)
+- `DestinyProgressionDefinition` for Vanguard Rank (457612306), Crucible Rank, Gunsmith Rank, Xûr Rank (2411069437) and the other rank tracks: 16 steps and **no `rewardItems`**. So `rewardItemStates` in component 202 and in the vendor answer is empty for them: the 03B rank reward rule could not fire on live data for Zavala or Xûr.
+- Rank rewards are offered as sale items under a display category whose `identifier` is `category.rank_rewards_seasonal` ("Rank Rewards"). Zavala, Xûr (2190858386) and the other rank vendors have it; their `failureStrings` include "Requires Next Rank", "Requires Next Major Rank", "Requires Rank 16 Completed", "Requires all previous rewards to be claimed". Zavala also has `category_vendor_rewards` ("Call to Arms Rewards") and `quartermaster_rewards` ("Weekly: Vanguard Arms Rewards").
+- `DestinyVendorDefinition.factionHash` → `DestinyFactionDefinition.progressionHash` maps each rank vendor to its track (Zavala → Vanguard Tactical 611314723 → Vanguard Rank; Xûr → The Nine 1357903713 → Xûr Rank; Shaxx, Saint-14, Drifter, Banshee, Hawthorne likewise). Rahool, Saladin, Ada-1, Ikora, Tess have no rank track. `DestinyFactionDefinition.vendors` lists a vendor's own extra screens (Monument to Lost Lights and its per expansion screens, the Quest Archive screens, Eververse screens, a second Ikora screen).
+- `DestinyVendorItemState` has more documented bits than the engine knew (SetDiscount, PriceDrop, Charity, SeasonalRewardExpiration, BestDeal, Popular, Paracausal, Cryptarch, ArtifactPerkOwned, Savings, Ineligible, ArtifactPerkBoosted); all are now named, Locked and Ineligible block a claim.
+
+### Defects corrected
+1. Rank track lookup no longer needs a `progressionHash` in the vendor answer: vendor answer, then the manifest faction, then the character's `factions` map (202).
+2. Rank level and cap use explicit missing checks: a real rank 0 or cap 0 on the character no longer falls back to the vendor's 16 (which inferred a false rank reset).
+3. RewardAvailable uses the same blocked evaluation as everything else (sale status, failure codes, unlocks, costs, Locked / Ineligible): a zero sale status with an unpaid cost or a failure code is a blocked advisory, never a confirmed notification.
+4. RewardAvailable (or Free) together with Owned or Complete is "already acquired": listed in the diagnostics, never a notification. Bungie documents Owned as already acquired and Complete as rewards complete.
+5. Grouping: the manifest faction first ("same faction as Commander Zavala in the manifest"), then the resolved track, then the name, a currency, a keyword. A sub screen Bungie marks `enabled: false` never lights its vendor (its signals go to the ignored list). A sub screen without its stock list makes the vendor `partial`, shown in `classes.data` and the diagnostics.
+6. Xûr: the unproven "seen state" claim is gone. When he is here and no supported signal is present, the diagnostics list what was checked (rank states, Rank Rewards screen, RewardAvailable, Free, New, NexusAttention) and say the cause is not in Bungie's answer, without naming one.
+7. Lifecycle: an incomplete next read reports `unverified` and nothing as cleared. Each cleared reason carries `confirmed`: claimed only when Bungie now shows the item Owned or Complete (or blocked), a rank reset only when the reset count went up or the rank is below the cap with rank data present. "Gone from the stock list" and "rank data missing" say "not confirmed".
+8. Read ordering: `acceptRead(shown, next, current)` rejects an answer for another account or character than the one in view, a request started before the shown one, and an older profile or vendors `responseMintedTimestamp`; a newer request without timestamps is still drawn.
+
+### New signal (general, from the manifest identifier)
+- `action` (confirmed): a sale item in `category.rank_rewards_seasonal` you can take now (not blocked, not Owned / Complete). Bungie says the rank reward is claimable; that is the same tier as an Earned + ClaimAllowed rank reward.
+- `new` (inferred, medium): a free item in a reward track screen (`category_vendor_rewards`, `quartermaster_rewards`) you can take now.
+- A rank reward that needs the next rank or earlier rewards: no notification and no advisory (normal progress), one line in the diagnostics.
+
+### Signals verified vs not
+- Verified from Bungie's contract and the live manifest: the category identifiers, the faction → progression links, the empty `rewardItems`, the failure strings, the augment and sale status bits.
+- Not verified against a live account here (no credentials used): whether Zavala's and Xûr's current pulse is a claimable item in their Rank Rewards screen. It is the most likely cause the API exposes. The before and after report below settles it.
+- Still impossible to determine from the API: whether the player has looked at new stock or bounties (no seen state), quest step notifications that live outside vendor sales, and any pulse with none of the supported signals present. These stay "insufficient evidence" (no pulse), never a fabricated one.
+
+### Before and after observations (admin view, Vendor Diagnostics)
+1. Same character in game and on the site. Turn on Calibration mode and mark each vendor Pulsing / Not pulsing as the game shows it.
+2. Save as before (`#twDiagBefore`).
+3. Do one thing in game (claim one rank reward at Zavala, for example). Note which pulse stopped.
+4. Refresh (↻), update the calibration marks, then Copy before and after (`#twDiagAfter`): both sanitized reports plus `diagnosticsDiff` (state, observation, item flags, rank per vendor).
+The reports hold game hashes, decoded flags, counts, "enough / short" per cost and Bungie's response timestamps. No tokens, keys, membership or character ids, names, instance ids or currency balances.
+
 ## Task 03B (Nov 29): Director notifications apart from vendor intelligence (`fix/tower-notification-accuracy`)
 Owner's live check, same character, same moment: in game Xûr and Commander Zavala pulse, Master Rahool does not. The site showed Xûr with no notification, Zavala "Available, nothing to do", Rahool amber "Blocked". Nothing below is hardcoded to these three vendors; the fixtures rebuild the situation and the rules are general.
 

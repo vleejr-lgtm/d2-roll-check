@@ -28,12 +28,27 @@
    ready service and one blocked service is "action"; the blocked service is still listed.
    - shown, never a reason by itself: Featured, Ending, OnSale, Owned, DailyOffer, Locked and unknown bits
    Common currencies (Glimmer, Bright Dust, Silver, Legendary Shards, and anything at least 3 Tower vendors charge)
-   never cause a glow. */
+   never cause a glow.
+   Task 03C (Nov 29): rank rewards are also read from the Rank Rewards screen (category.rank_rewards_seasonal), the rank
+   track is found through the manifest faction, one blocked evaluation covers every rule, already acquired rewards are
+   ignored, an incomplete read never clears a notification, and reads are ordered by account, character, request and
+   Bungie's timestamps (acceptRead). See docs/tower-intelligence.md, Task 03C. */
 (function(root){
   'use strict';
   /* ---------- enums ---------- */
   const AUG = [[1, 'Incomplete'], [2, 'RewardAvailable'], [4, 'Complete'], [8, 'New'], [16, 'Featured'], [32, 'Ending'], [64, 'OnSale'],
-    [128, 'Owned'], [256, 'WideView'], [512, 'NexusAttention'], [4096, 'DailyOffer'], [131072, 'Free'], [262144, 'Locked']];
+    [128, 'Owned'], [256, 'WideView'], [512, 'NexusAttention'], [1024, 'SetDiscount'], [2048, 'PriceDrop'], [4096, 'DailyOffer'], [8192, 'Charity'],
+    [16384, 'SeasonalRewardExpiration'], [32768, 'BestDeal'], [65536, 'Popular'], [131072, 'Free'], [262144, 'Locked'], [524288, 'Paracausal'],
+    [1048576, 'Cryptarch'], [2097152, 'ArtifactPerkOwned'], [4194304, 'Savings'], [8388608, 'Ineligible'], [16777216, 'ArtifactPerkBoosted']];
+  // Task 03C: augments that stop a claim (Bungie's DestinyVendorItemState: Locked, Ineligible) and that mean it was
+  // already taken (Owned, Complete). A RewardAvailable or Free item with either set is not a notification.
+  const AUG_BLOCK = 262144 | 8388608, AUG_TAKEN = 128 | 4;
+  // Display category identifiers from DestinyVendorDefinition.displayCategories (manifest, verified Nov 29 2026):
+  // Zavala, Shaxx, Xûr and the other rank vendors list their rank rewards under category.rank_rewards_seasonal. Their
+  // progression definitions (Vanguard Rank, Xûr Rank...) define no rewardItems, so rewardItemStates stays empty in live
+  // data: the rank reward is the sale item in this screen. Reward tracks (Call to Arms, Weekly: Vanguard Arms Rewards)
+  // use category_vendor_rewards and quartermaster_rewards.
+  const RANK_CAT = /rank_rewards/i, TRACK_CAT = /^(category_vendor_rewards|quartermaster_rewards)$/i;
   const SALE = [[1, 'NoInventorySpace', 'Your inventory is full for this item'], [2, 'NoFunds', 'Not enough currency'], [4, 'NoProgression', 'Vendor rank too low'],
     [8, 'NoUnlock', 'Locked: needs an unlock first'], [16, 'NoQuantity', 'Sold out'], [32, 'OutsidePurchaseWindow', 'Not on sale right now'],
     [64, 'NotAvailable', 'Not available to you'], [128, 'UniquenessViolation', 'You can only hold one'], [256, 'UnknownError', 'Bungie reported an unknown error'],
@@ -139,6 +154,29 @@
     return out;
   }
 
+  /* ---------- reputation track (Task 03C) ---------- */
+  // Which progression is this vendor's rank, and where the character's copy of it comes from. Order: the vendor answer's
+  // progressionHash, then the manifest (DestinyVendorDefinition.factionHash → DestinyFactionDefinition.progressionHash,
+  // verified Nov 29 2026: Zavala → Vanguard Tactical → Vanguard Rank 457612306, Xûr → The Nine → Xûr Rank 2411069437),
+  // then the character's faction progression (component 202 factions[factionHash], which carries its progressionHash).
+  // ctx.progressions = 202 progressions, ctx.factions = 202 factions, ctx.factionDefs = faction definitions by hash.
+  function progressionOf(v, ctx){
+    ctx = ctx || {};
+    const pr = v.vc && v.vc.progression, faction = (v.def && v.def.factionHash) || 0;
+    const fdef = faction && ctx.factionDefs ? ctx.factionDefs[faction] : null;
+    const cfac = faction && ctx.factions ? ctx.factions[faction] : null;
+    let hash = 0, hashSrc = '';
+    if (pr && pr.progressionHash){ hash = pr.progressionHash; hashSrc = 'vendor answer (400)'; }
+    else if (fdef && fdef.progressionHash){ hash = fdef.progressionHash; hashSrc = 'manifest: faction ' + faction + ' progressionHash'; }
+    else if (cfac && cfac.progressionHash){ hash = cfac.progressionHash; hashSrc = 'character factions (202)'; }
+    let cprog = null, cSrc = '';
+    if (hash && ctx.progressions && ctx.progressions[hash]){ cprog = ctx.progressions[hash]; cSrc = 'character progressions (202)'; }
+    else if (cfac && (!hash || !cfac.progressionHash || cfac.progressionHash === hash)){ cprog = cfac; cSrc = 'character factions (202)'; }
+    return { hash, hashSrc, faction, cprog, cSrc };
+  }
+  // an item that is a reward to take, not a purchase: RewardAvailable, Free, the rank reward screen, a free track reward
+  const claimItem = i => !!(i.reward || i.free || i.rankReward || i.trackReward);
+
   /* ---------- one vendor ---------- */
   // v: { vh, name, def, vc, sales, catOf }   ctx: { nameOf, isGear, have, common, now }
   function analyzeVendor(v, ctx){
@@ -150,25 +188,30 @@
     else if (v.noSales) missing.push('this vendor\'s stock list (402)');
     // rank rewards
     const pr = v.vc && v.vc.progression;
-    // the character's own progression (profile component 202) is the authoritative copy of the rank reward states; the
-    // vendor answer carries the same track, used when 202 is missing
-    const cprog = pr && pr.progressionHash && ctx.progressions ? ctx.progressions[pr.progressionHash] : null;
+    // The character's own progression (profile component 202) is the authoritative copy of the rank. Task 03C: the
+    // track is found from the vendor answer's progressionHash, else from the manifest (vendor factionHash →
+    // DestinyFactionDefinition.progressionHash), else from the character's factions map (202 factions[factionHash]).
+    const tr = progressionOf(v, ctx);
+    const cprog = tr.cprog;
     const rStates = cprog && Array.isArray(cprog.rewardItemStates) ? cprog.rewardItemStates : pr && pr.rewardItemStates;
-    const rSrc = cprog ? 'character progressions (202) rewardItemStates' : 'vendor progression rewardItemStates';
-    const level = (cprog && cprog.level) || (pr && pr.level) || 0, levelCap = (cprog && cprog.levelCap) || (pr && pr.levelCap) || 0;
+    const rSrc = cprog ? tr.cSrc + ' rewardItemStates' : 'vendor progression rewardItemStates';
+    // explicit missing checks: a real rank 0 (or cap 0) on the character never falls back to the vendor's copy
+    const val = k => cprog && cprog[k] != null ? cprog[k] : pr && pr[k] != null ? pr[k] : null;
+    const level = val('level'), levelCap = val('levelCap');
+    const hasRank = !!(pr || cprog);
     let rewards = 0, claimable = 0, blockedR = 0;
-    if (pr && Array.isArray(rStates)){
+    if (hasRank && Array.isArray(rStates)){
       rStates.forEach((s, i) => {
         const inv = s & 1, earned = s & 2, claimed = s & 4, allowed = s & 8;
         if (!earned || claimed){ return; }
         if (inv){ ignored.push('Rank reward ' + (i + 1) + ' is earned but invisible'); return; }
         rewards++;
-        if (allowed){ claimable++; add('action', 'Rank reward ready to claim' + (level ? ' (rank ' + level + ')' : ''), rSrc + ': Earned + ClaimAllowed', { key: 'rank' }); }
+        if (allowed){ claimable++; add('action', 'Rank reward ready to claim' + (level != null ? ' (rank ' + level + ')' : ''), rSrc + ': Earned + ClaimAllowed', { key: 'rank' }); }
         else { blockedR++; add('block', 'Rank reward earned but Bungie says it can\'t be claimed yet', rSrc + ': Earned without ClaimAllowed', { key: 'rankblock' }); }
       });
-    } else if (v.vc && !pr) ignored.push('No reputation track on this vendor');
+    } else if (v.vc && !hasRank) ignored.push('No reputation track on this vendor' + (tr.hash ? ' in this answer (manifest track ' + tr.hash + ' not in the character\'s progressions)' : ''));
     // at the cap the game offers a rank reset at the vendor; Bungie has no field for it, so it is an inferred notification
-    const atCap = !!(pr && levelCap > 0 && level >= levelCap);
+    const atCap = !!(hasRank && levelCap > 0 && level != null && level >= levelCap);
     if (atCap && !claimable) add('new', 'Rank ' + level + ' is at the cap (' + levelCap + '): the game likely offers a rank reset here (inferred: Bungie has no field for it)', rSrc + ': level >= levelCap', { key: 'cap', conf: 'inferred (medium)' });
     // sale items
     let newCount = 0;
@@ -183,25 +226,44 @@
       let why = fails.length ? fails.slice() : saleText(ss).filter(t => !(short.length && /currency/i.test(t)));
       if (!fails.length && failN) why.push('Bungie says it can\'t be bought (failure code ' + s.failureIndexes.join(', ') + ')');
       if (locks) why.push('Locked: needs an unlock first');
+      if (aug & 8388608) why.push('Bungie marks it Ineligible');
+      else if (aug & 262144) why.push('Bungie marks it Locked');
       why = [...new Set(why)];
-      const blocked = !!ss || failN > 0 || locks > 0 || short.length > 0;
-      const owned = !!(aug & 128);
+      // Task 03C: one blocked evaluation for every rule (sale status, failure codes, unlocks, costs, Locked / Ineligible)
+      const blocked = !!ss || failN > 0 || locks > 0 || short.length > 0 || !!(aug & AUG_BLOCK);
+      const owned = !!(aug & 128), taken = !!(aug & AUG_TAKEN);
+      const catId = (v.catIdOf || {})[ix] || '';
+      // RewardAvailable together with Owned or Complete = already acquired (Bungie: Owned "already acquired", Complete
+      // "this item or its rewards are complete"): kept in the diagnostics, never a notification
       const it = { vh: v.vh, ix: +ix, h: s.itemHash, n: nameOf(s.itemHash), costs, short, fails, why, aug, failN, locks, augNames: names, ss, saleNames: decodeSale(ss), blocked, isNew: !!(aug & 8),
-        reward: !!(aug & 2), free: !!(aug & 131072) && !owned, attention: !!(aug & 512), exchange: false, cat: (v.catOf || {})[ix] || '', q: s.quantity || 1 };
+        reward: !!(aug & 2) && !taken, free: !!(aug & 131072) && !taken, attention: !!(aug & 512), exchange: false, cat: (v.catOf || {})[ix] || '', catId, q: s.quantity || 1,
+        apiPurchasable: s.apiPurchasable, rankReward: RANK_CAT.test(catId) && !taken, trackReward: TRACK_CAT.test(catId) && !taken && !costs.length };
       const vendorCur = costs.filter(c => !c.common);
       it.exchange = vendorCur.length > 0;
       items.push(it);
       const label = it.n;
-      if (it.reward) add(ss ? 'block' : 'action', (ss ? 'Reward waiting but blocked: ' : 'Reward waiting: ') + label + (ss ? ' (' + why.join('; ') + ')' : ''), 'sale augments: RewardAvailable', { key: 'rw' + ix });
+      if ((aug & 2) && taken) ignored.push(label + ': RewardAvailable with ' + (owned ? 'Owned' : 'Complete') + ' (already acquired, not a notification)');
+      if (it.reward) add(blocked ? 'block' : 'action', (blocked ? 'Reward waiting but blocked: ' : 'Reward waiting: ') + label + (blocked ? ' (' + why.join('; ') + ')' : ''), 'sale augments: RewardAvailable, not Owned or Complete', { key: 'rw' + ix });
       if (it.free) add(blocked ? 'block' : 'action', (blocked ? 'Free item blocked: ' : 'Free item to collect: ') + label + (blocked ? ' (' + why.join('; ') + ')' : ''), 'sale augments: Free, not Owned', { key: 'fr' + ix });
+      // the rank reward screen: a reward you can take now is Bungie's own claimable rank reward (confirmed); one that
+      // needs the next rank or earlier rewards first is normal and only listed in the diagnostics
+      if (it.rankReward){
+        if (!blocked) add('action', 'Rank reward ready to claim: ' + label, 'sale item in the Rank Rewards screen (' + catId + '): purchasable now, not Owned', { key: 'rr' + ix });
+        else ignored.push(label + ' (rank reward): not claimable yet: ' + (why.join('; ') || 'blocked'));
+      }
+      // a free item on a reward track you can take now: likely a game notification, but not proven: inferred
+      if (it.trackReward && !it.free && !it.reward){
+        if (!blocked) add('new', 'Reward to collect on ' + (it.cat || 'a reward track') + ': ' + label + ' (inferred: free and claimable now)', 'sale item in a reward track screen (' + catId + '): no cost, purchasable now, not Owned', { key: 'tr' + ix, conf: 'inferred (medium)' });
+        else ignored.push(label + ' (reward track): not claimable yet: ' + (why.join('; ') || 'blocked'));
+      }
       if (it.attention) add(blocked ? 'block' : 'new', 'Bungie flags ' + label + ' for attention' + (blocked ? ' but it\'s blocked (' + why.join('; ') + ')' : ' (inferred: the flag\'s meaning is not documented)'), 'sale augments: NexusAttention', { key: 'na' + ix, conf: 'inferred (meaning of the flag)' });
       if (it.isNew) newCount++;
-      for (const n of names) if (!['RewardAvailable', 'Free', 'NexusAttention', 'New'].includes(n)) ignored.push(label + ': ' + n + ' (presentation only)');
+      for (const n of names) if (!['RewardAvailable', 'Free', 'NexusAttention', 'New', 'Locked', 'Ineligible'].includes(n)) ignored.push(label + ': ' + n + ' (presentation only)');
       // services = the vendor's display categories (Materials Exchange, Focused Decoding...): tracked separately
       const svc = it.cat || 'For sale';
       const sv = services.get(svc) || { name: svc, items: 0, canGet: 0, blocked: 0, ready: 0, cold: 0, needs: new Set(), noneOf: new Set(), uses: new Set() };
       sv.items++; if (blocked) sv.blocked++; else sv.canGet++;
-      if (!blocked && (it.exchange || it.reward || it.free)) sv.ready++;
+      if (!blocked && (it.exchange || claimItem(it))) sv.ready++;
       // blocked only because it costs something you hold none of (cosmetic tokens and the like): not a shortfall worth listing
       const cold = blocked && !why.length && short.length && short.every(x => !x.have);
       if (cold){ sv.cold++; short.forEach(x => sv.noneOf.add(x.h)); sv.coldNeeds = (sv.coldNeeds || new Set()); short.forEach(x => sv.coldNeeds.add('need ' + x.q.toLocaleString() + ' ' + nameOf(x.h) + ', you have 0')); }
@@ -233,8 +295,11 @@
       // closed = nothing open and every block is a currency you hold none of; shown last and quietly, never amber
       status: x.ready ? 'ready' : x.canGet ? 'open' : x.cold === x.blocked ? 'closed' : 'blocked' }));
     const quests = items.filter(i => /quest|bount/i.test(i.cat || '') && !(i.aug & 128) && !i.blocked).length;
-    return { reasons, ignored, items, missing, services: svcList, rank: pr ? { level, levelCap, atCap, src: rSrc, resets: (cprog && cprog.currentResetCount != null ? cprog.currentResetCount : pr.currentResetCount) } : null,
-      counts: { rewards: rewards + items.filter(i => i.reward || i.free).length, claimable: claimable + items.filter(i => (i.reward || i.free) && !i.blocked).length,
+    return { reasons, ignored, items, missing, services: svcList,
+      rank: hasRank ? { level, levelCap, atCap, src: rSrc, resets: val('currentResetCount'), progressionHash: tr.hash || null, hashSource: tr.hashSrc, factionHash: tr.faction || null,
+        states: Array.isArray(rStates) ? rStates.slice() : null, toNext: val('progressToNextLevel'), nextAt: val('nextLevelAt') } : null,
+      track: { hash: tr.hash || null, hashSource: tr.hashSrc, factionHash: tr.faction || null, found: hasRank },
+      counts: { rewards: rewards + items.filter(i => claimItem(i)).length, claimable: claimable + items.filter(i => claimItem(i) && !i.blocked).length,
       blocked: blockedR + items.filter(i => (i.reward || i.free || i.attention) && i.blocked).length, newStock: newCount, exchanges: [...spend.values()].reduce((a, e) => a + e.ok, 0),
       blockedBuys: items.filter(i => i.blocked).length, purchasable: items.filter(i => !i.blocked && !(i.aug & 128)).length, quests } };
   }
@@ -288,10 +353,21 @@
       if (pins.includes(c)) continue;
       const text = c.name + ' ' + Object.values(c.catOf || {}).join(' ');
       let parent = null, why = '', conf = '';
-      const named = pins.find(p => p.idn.id && (p.idn.id.re.test(c.name) || lastWord(p.name).test(c.name)));
-      if (named){ parent = named; why = 'its name mentions ' + named.name; conf = 'high'; }
-      if (!parent && c.vc && c.vc.progression && c.vc.progression.progressionHash){
-        const p = pins.find(p => p.vc && p.vc.progression && p.vc.progression.progressionHash === c.vc.progression.progressionHash);
+      // Task 03C: verified manifest relationships first. Same faction (DestinyVendorDefinition.factionHash, also listed
+      // in DestinyFactionDefinition.vendors), then the same reputation track, then the name, a currency, a keyword.
+      const fh = c.def && c.def.factionHash;
+      if (fh){
+        const p = pins.find(p => p.def && p.def.factionHash === fh);
+        const listed = ctx.factionDefs && ctx.factionDefs[fh] && (ctx.factionDefs[fh].vendors || []).some(x => +x.vendorHash === +c.vh);
+        if (p){ parent = p; why = 'same faction as ' + p.name + ' in the manifest (' + fh + (listed ? ', listed in its vendors' : '') + ')'; conf = 'high'; }
+      }
+      if (!parent){
+        const named = pins.find(p => p.idn.id && (p.idn.id.re.test(c.name) || lastWord(p.name).test(c.name)));
+        if (named){ parent = named; why = 'its name mentions ' + named.name; conf = 'high'; }
+      }
+      const ch = progressionOf(c, ctx).hash;
+      if (!parent && ch){
+        const p = pins.find(p => progressionOf(p, ctx).hash === ch);
         if (p){ parent = p; why = 'same reputation track as ' + p.name; conf = 'high'; }
       }
       if (!parent){
@@ -317,8 +393,13 @@
       const items = a.items.slice(), reasons = a.reasons.slice(), ignored = a.ignored.slice(), missing = a.missing.slice();
       const services = a.services.slice();
       const counts = Object.assign({}, a.counts);
+      const partial = [];
       for (const s of p.subs || []){
         for (const it of s.a.items){ it.cat = s.name + (it.cat && it.cat !== s.name ? ' · ' + it.cat : ''); items.push(it); }
+        // a sub screen with incomplete data: the vendor is still classified from what is known, but says it is partial
+        for (const m of s.a.missing) partial.push(s.name + ': ' + m);
+        // a screen Bungie marks disabled is not open to the player: its stock is listed, its signals never light the pin
+        if (s.vcEnabled === false){ for (const r of s.a.reasons) ignored.push(s.name + ' is disabled in Bungie\'s answer, signal not used: ' + r.t); ignored.push(...s.a.ignored.map(x => s.name + ': ' + x)); continue; }
         for (const r of s.a.reasons){
           // the same exchange can show on the pin and on its sub screen: one reason per currency or reward key
           if (reasons.some(x => x.key === r.key && /^sp|^rank/.test(r.key))) continue;
@@ -340,11 +421,16 @@
         const liveSub = (p.subs || []).find(s => /x[uû]r/i.test(s.name) && s.vcEnabled !== false && s.a.items.length);
         if (liveSub) xur = Object.assign({}, xur, { here: true, src: 'schedule; live: ' + liveSub.name + ' is enabled (the registry screen is not)' });
       }
-      // Being here, selling items or taking currencies is never a notification. When the game pulses Xûr and Bungie's
-      // answer has no reward, free item, New flag or claimable rank for him, that pulse comes from state the API does not
-      // expose (the game's seen state for his weekly stock): insufficient evidence, shown neutral, never animated.
+      // Being here, selling items or taking currencies is never a notification. Task 03C: his rank (Xûr Rank, through
+      // the manifest faction) and his Rank Rewards screen are checked like any other vendor. When none of the supported
+      // signals is present, what the game uses for his pulse is not known: insufficient evidence, shown neutral, never
+      // animated. Nothing here claims which unexposed state it is.
       const insufficient = !!(xur && xur.here && items.length && !reasons.some(r => r.k === 'action' || r.k === 'new'));
-      if (insufficient) ignored.push('Xûr is here with ' + items.length + ' item' + (items.length > 1 ? 's' : '') + ': no reward, free item, New flag or rank reward in Bungie\'s answer. If the game pulses him, it uses a seen state the API does not expose (insufficient evidence, no pulse).');
+      if (insufficient){
+        const rr = items.filter(i => i.rankReward);
+        ignored.push('Xûr is here with ' + items.length + ' item' + (items.length > 1 ? 's' : '') + '. Checked: rank reward states (' + (a.rank ? a.rank.src : 'no rank track in this read') + '), Rank Rewards screen (' +
+          (rr.length ? rr.length + ' item' + (rr.length > 1 ? 's' : '') + ', none claimable now' : 'no items') + '), RewardAvailable, Free, New, NexusAttention: none present. If the game pulses him, the cause is not in Bungie\'s answer (not proven which state it is; insufficient evidence, no pulse).');
+      }
       let state;
       const complete = !missing.length;
       // Director first (confirmed, then inferred); the app's advisories never outrank or imitate a game notification
@@ -370,10 +456,11 @@
         reputation: a.rank ? { level: a.rank.level, cap: a.rank.levelCap, atCap: a.rank.atCap, resets: a.rank.resets, source: a.rank.src } : null,
         exchanges: counts.exchanges, purchasable: counts.purchasable || 0, blockedPurchases: counts.blockedBuys || 0, newStock: counts.newStock, quests: counts.quests || 0,
         director: { tier: insufficient && (state === 'idle' || state === 'block') ? 'insufficient evidence' : { action: 'confirmed', new: 'inferred', block: 'none', idle: 'none', away: 'unavailable', unknown: 'unknown' }[state], why: has('action').concat(has('new')) },
-        advisory: has('block').concat(has('advice')), data: missing.length ? 'incomplete: ' + missing.join(', ') : 'complete'
+        advisory: has('block').concat(has('advice')), data: missing.length ? 'incomplete: ' + missing.join(', ') : partial.length ? 'partial: ' + partial.join(', ') : 'complete',
+        track: a.track
       };
       return { vh: p.vh, key: idn ? idn.key : '', name: p.name, role: idn ? idn.role : '', idBy: p.idn.by || 'map icon', def: p.def, vc: p.vc, mapIcon: p.mapIcon, icon: p.icon, where: p.where,
-        defaultPos: idn ? idn.pos : null, posAt: idn ? idn.at : '', state, status, reasons, ignored, items, missing, services, counts, xur, conf, subs: (p.subs || []).map(s => ({ vh: s.vh, name: s.name, why: s.why, conf: s.conf })),
+        defaultPos: idn ? idn.pos : null, posAt: idn ? idn.at : '', state, status, reasons, ignored, items, missing, partial, rank: a.rank, services, counts, xur, conf, subs: (p.subs || []).map(s => ({ vh: s.vh, name: s.name, why: s.why, conf: s.conf })),
         classes, advisory: reasons.some(r => r.k === 'block' || r.k === 'advice'), glow: state === 'action' || state === 'new', at: ctx.now };
     });
     return { vendors: out, grouping, unmapped, folded, common: [...common] };
@@ -382,9 +469,36 @@
   /* ---------- notification lifecycle ---------- */
   // Every read is classified from scratch, so a notification stops as soon as Bungie's data no longer supports it and
   // starts when it does. transitions() says what changed between two reads of the same character, per vendor, in words.
-  const CLEARED = { rank: 'rank reward claimed', cap: 'rank reset (below the cap now)', engrams: 'engrams decrypted or moved', fr: 'free item collected', rw: 'reward claimed',
-    new: 'new items seen or gone from stock', na: 'Bungie\'s attention flag cleared' };
-  const kindOf = key => (/^(rank|cap|engrams|fr|rw|new|na)/.exec(key || '') || [''])[0];
+  // CLEARED = what a cleared reason means when the next read confirms it; anything not confirmed says so instead.
+  const CLEARED = { rank: 'rank reward claimed', rr: 'rank reward claimed', cap: 'rank reset (below the cap now)', engrams: 'engrams decrypted or moved', fr: 'free item collected', rw: 'reward claimed',
+    tr: 'track reward collected', new: 'new items seen or gone from stock', na: 'Bungie\'s attention flag cleared' };
+  const NOT_CONFIRMED = 'no longer in Bungie\'s data (not confirmed as claimed)';
+  const kindOf = key => (/^(rank|cap|engrams|fr|rw|rr|tr|new|na)/.exec(key || '') || [''])[0];
+  // Task 03C: a read is evidence only when Bungie sent everything for this vendor (no missing component or stock list)
+  const evidenceOf = v => !!v && !(v.missing || []).length && v.state !== 'unknown' && !v.stale;
+  // why one reason is gone, from what the next read actually shows (never "claimed" or "reset" without data)
+  function clearedWhy(r, o, v){
+    const kind = kindOf(r.key);
+    const m = /^(rw|fr|rr|tr|na)(\d+)(?:@(\d+))?/.exec(r.key || '');
+    if (m){
+      const vh = m[3] || v.vh, it = (v.items || []).find(i => String(i.vh) === String(vh) && String(i.ix) === m[2]);
+      if (!it) return { why: 'gone from the stock list (not confirmed as claimed)', confirmed: false };
+      if (it.aug & AUG_TAKEN) return { why: CLEARED[kind] + ' (Bungie now shows it ' + (it.aug & 128 ? 'Owned' : 'Complete') + ')', confirmed: true };
+      if (kind === 'na' && !(it.aug & 512)) return { why: CLEARED.na, confirmed: true };
+      if (it.blocked) return { why: 'no longer claimable: ' + (it.why.join('; ') || 'blocked'), confirmed: true };
+      return { why: NOT_CONFIRMED, confirmed: false };
+    }
+    const rep = v.classes && v.classes.reputation, orep = o.classes && o.classes.reputation;
+    if (kind === 'rank') return rep && Array.isArray((v.rank || {}).states) ? { why: CLEARED.rank, confirmed: true } : { why: 'rank data missing in this read (not confirmed as claimed)', confirmed: false };
+    if (kind === 'cap'){
+      const more = rep && orep && rep.resets != null && orep.resets != null && rep.resets > orep.resets;
+      const below = rep && rep.level != null && rep.cap > 0 && rep.level < rep.cap;
+      return more || below ? { why: CLEARED.cap, confirmed: true } : { why: 'rank data missing in this read (reset not confirmed)', confirmed: false };
+    }
+    if (kind === 'engrams') return v.classes && v.classes.engrams === 0 ? { why: CLEARED.engrams, confirmed: true } : { why: NOT_CONFIRMED, confirmed: false };
+    if (kind === 'new') return { why: CLEARED.new, confirmed: true };
+    return { why: NOT_CONFIRMED, confirmed: false };
+  }
   function transitions(prev, next){
     const out = [], before = new Map(((prev && prev.vendors) || []).map(v => [String(v.vh), v]));
     for (const v of (next && next.vendors) || []){
@@ -392,12 +506,19 @@
       const dir = x => x.reasons.filter(r => r.k === 'action' || r.k === 'new');
       const ok = new Set(dir(o).map(r => r.key)), nk = new Set(dir(v).map(r => r.key));
       const cleared = dir(o).filter(r => !nk.has(r.key)), added = dir(v).filter(r => !ok.has(r.key));
-      const resetSeen = o.classes && v.classes && o.classes.reputation && v.classes.reputation &&
-        ((v.classes.reputation.resets != null && o.classes.reputation.resets != null && v.classes.reputation.resets > o.classes.reputation.resets) || (o.classes.reputation.atCap && !v.classes.reputation.atCap));
+      // incomplete next read: nothing is reported as cleared; the vendor is "unverified" until a complete read
+      if (!evidenceOf(v)){
+        if (cleared.length || o.glow !== v.glow) out.push({ vh: v.vh, name: v.name, change: 'unverified', from: o.state, to: v.state, cleared: [], added: added.map(r => ({ key: r.key, text: r.t })),
+          unverified: cleared.map(r => ({ key: r.key, text: r.t, why: 'Bungie\'s answer was incomplete for this vendor (' + ((v.missing || []).join(', ') || v.state) + ')' })), resetConfirmed: false });
+        continue;
+      }
+      const rep = v.classes && v.classes.reputation, orep = o.classes && o.classes.reputation;
+      const resetSeen = !!(rep && orep && rep.level != null && orep.level != null &&
+        ((rep.resets != null && orep.resets != null && rep.resets > orep.resets) || (orep.atCap && !rep.atCap && rep.cap > 0)));
       if (!cleared.length && !added.length && o.glow === v.glow && !resetSeen) continue;
       out.push({ vh: v.vh, name: v.name, change: o.glow && !v.glow ? 'stopped' : !o.glow && v.glow ? 'started' : 'changed', from: o.state, to: v.state,
-        cleared: cleared.map(r => ({ key: r.key, text: r.t, why: CLEARED[kindOf(r.key)] || 'no longer in Bungie\'s data' })), added: added.map(r => ({ key: r.key, text: r.t })),
-        resetConfirmed: !!resetSeen });
+        cleared: cleared.map(r => Object.assign({ key: r.key, text: r.t }, clearedWhy(r, o, v))), added: added.map(r => ({ key: r.key, text: r.t })),
+        resetConfirmed: resetSeen });
     }
     return out;
   }
@@ -407,21 +528,78 @@
     const a = Date.parse(shownMinted || '') || 0, b = Date.parse(nextMinted || '') || 0;
     return !a || !b || b >= a;
   }
+  // Task 03C: the full check before a read replaces the one on screen.
+  // shown / next: { seq, owner, cid, profile, vendors } (profile and vendors = Bungie's responseMintedTimestamp, may be
+  // missing). current: { owner, cid } = what the page shows now. Rules, in order:
+  //   another account or character than the one in view → rejected (its answer belongs to nobody on screen)
+  //   nothing shown yet, or shown for another account or character → accepted
+  //   a request started before the shown one (lower seq) → rejected
+  //   either timestamp (profile or vendors) older than the shown one → rejected
+  //   a timestamp missing on one side → accepted on request order alone (valid untimestamped answers still draw)
+  function acceptRead(shown, next, current){
+    if (!next) return { ok: false, why: 'no answer' };
+    if (current && ((current.owner != null && next.owner != null && String(current.owner) !== String(next.owner)) || (current.cid != null && String(current.cid) !== String(next.cid))))
+      return { ok: false, why: 'answer for another account or character than the one in view' };
+    if (!shown || String(shown.owner) !== String(next.owner) || String(shown.cid) !== String(next.cid)) return { ok: true, why: 'first read for this account and character' };
+    if (shown.seq != null && next.seq != null && next.seq < shown.seq) return { ok: false, why: 'request started before the read on screen' };
+    for (const k of ['profile', 'vendors']){
+      const a = Date.parse(shown[k] || '') || 0, b = Date.parse(next[k] || '') || 0;
+      if (a && b && b < a) return { ok: false, why: k + ' answer minted before the one on screen' };
+    }
+    const timed = ['profile', 'vendors'].some(k => Date.parse(shown[k] || '') && Date.parse(next[k] || ''));
+    return { ok: true, why: timed ? 'newer or same Bungie timestamp' : 'no timestamp to compare: newer request' };
+  }
 
   /* ---------- sanitized diagnostics ---------- */
-  // No tokens, keys, membership or character ids, Bungie names: only public game hashes, counts and decoded flags.
+  // No tokens, keys, membership or character ids, Bungie names, item instance ids or currency balances: only public game
+  // hashes, counts, decoded flags and "enough / not enough" per cost. Task 03C (v 2): the resolved rank track and where it
+  // came from, display category identifiers, apiPurchasable, Bungie's response timestamps (not identifiers), and an
+  // observation slot per vendor so a before and an after read can be paired with what the game showed.
+  const SIGNALS = ['rank reward states (Earned + ClaimAllowed)', 'Rank Rewards screen (category.rank_rewards_seasonal) item purchasable now', 'reward track screen free item purchasable now (inferred)',
+    'RewardAvailable without Owned / Complete', 'Free without Owned / Complete', 'New', 'NexusAttention (inferred)', 'rank at its cap (inferred)', 'engrams in the Engrams bucket for Rahool (inferred)'];
   function diagnostics(tower, meta){
-    return { kind: 'd2rc-tower-diagnostics', v: 1, at: new Date(meta && meta.at || Date.now()).toISOString(), manifest: (meta && meta.manifest) || '', character: (meta && meta.characterClass) || '',
-      currencySource: (meta && meta.currencySource) || '',
-      refreshedAt: (meta && meta.at) ? new Date(meta.at).toISOString() : '', resetPassed: !!(meta && meta.resetPassed), components: (meta && meta.components) || '',
+    meta = meta || {};
+    return { kind: 'd2rc-tower-diagnostics', v: 2, at: new Date(meta.at || Date.now()).toISOString(), manifest: meta.manifest || '', character: meta.characterClass || '',
+      currencySource: meta.currencySource || '',
+      refreshedAt: meta.at ? new Date(meta.at).toISOString() : '', resetPassed: !!meta.resetPassed, components: meta.components || '',
+      minted: { profile: meta.profileMinted || '', vendors: meta.vendorsMinted || '' }, label: meta.label || '', signalsChecked: SIGNALS,
+      howTo: 'Same character, same moment: copy this, note in game which vendors pulse (observation: pulsing / not pulsing), do one thing in game (claim, buy, decrypt), refresh, copy again, then compare.',
       vendors: tower.vendors.map(v => ({ vendor: v.name, hash: v.vh, identifiedBy: v.idBy, mapSpot: v.posAt || 'none', state: v.state, glow: v.glow, director: v.classes ? v.classes.director : null, advisory: v.classes ? v.classes.advisory : [], classes: v.classes || null, confidence: v.conf,
-        enabled: v.vc ? v.vc.enabled : null, canPurchase: v.vc ? v.vc.canPurchase : null, locationIndex: v.vc ? v.vc.vendorLocationIndex : null,
-        rank: v.vc && v.vc.progression ? { level: v.vc.progression.level, rewardItemStates: (v.vc.progression.rewardItemStates || []).map(s => ({ raw: s, decoded: decodeReward(s) })) } : null,
-        subVendors: v.subs, services: v.services, reasons: v.reasons.map(r => ({ kind: r.k, text: r.t, signal: r.src, scope: r.scope, confidence: r.conf })), ignored: v.ignored.slice(0, 40), missing: v.missing,
+        observation: (meta.observed && meta.observed[v.vh]) || '',
+        enabled: v.vc ? v.vc.enabled : null, canPurchase: v.vc ? v.vc.canPurchase : null, locationIndex: v.vc ? v.vc.vendorLocationIndex : null, factionHash: (v.def && v.def.factionHash) || null,
+        rank: v.rank ? { level: v.rank.level, levelCap: v.rank.levelCap, atCap: v.rank.atCap, resets: v.rank.resets, toNext: v.rank.toNext, nextAt: v.rank.nextAt, source: v.rank.src, progressionHash: v.rank.progressionHash, trackFrom: v.rank.hashSource,
+          rewardItemStates: (v.rank.states || []).map(s => ({ raw: s, decoded: decodeReward(s) })) }
+          : v.classes && v.classes.track && v.classes.track.hash ? { progressionHash: v.classes.track.hash, trackFrom: v.classes.track.hashSource, source: 'not in this read', rewardItemStates: [] } : null,
+        subVendors: v.subs, services: v.services, reasons: v.reasons.map(r => ({ kind: r.k, text: r.t, signal: r.src, scope: r.scope, confidence: r.conf })), ignored: v.ignored.slice(0, 60), missing: v.missing, partial: v.partial || [],
         xur: v.xur ? { here: v.xur.here, source: v.xur.src } : undefined,
-        items: v.items.map(i => ({ item: i.n, hash: i.h, augments: i.aug, augmentsDecoded: i.augNames, saleStatus: i.ss, saleStatusDecoded: i.saleNames, failureCodes: i.failN || 0, lockedUnlocks: i.locks || 0, blocked: i.blocked,
-          costs: i.costs.map(c => ({ hash: c.h, qty: c.q, have: c.have, common: c.common })), category: i.cat })) })),
+        items: v.items.map(i => ({ item: i.n, hash: i.h, index: i.ix, screen: i.vh, augments: i.aug, augmentsDecoded: i.augNames, saleStatus: i.ss, saleStatusDecoded: i.saleNames, failureCodes: i.failN || 0, failures: i.fails || [], lockedUnlocks: i.locks || 0, blocked: i.blocked,
+          apiPurchasable: i.apiPurchasable == null ? null : !!i.apiPurchasable, claim: i.rankReward ? 'rank reward' : i.trackReward ? 'track reward' : i.reward ? 'reward' : i.free ? 'free' : '',
+          costs: i.costs.map(c => ({ hash: c.h, qty: c.q, enough: c.have >= c.q, common: c.common })), category: i.cat, categoryId: i.catId || '' })) })),
       unmapped: tower.unmapped, grouping: tower.grouping, folded: tower.folded || [], commonCurrencies: tower.common };
+  }
+  // Two sanitized reports (before and after one in-game action) → what changed per vendor, in Bungie's own fields.
+  function diagnosticsDiff(before, after){
+    const out = [], A = new Map(((before && before.vendors) || []).map(v => [String(v.hash), v]));
+    const itemKey = i => i.screen + ':' + i.index + ':' + i.hash;
+    for (const b of (after && after.vendors) || []){
+      const a = A.get(String(b.hash)); if (!a) { out.push({ vendor: b.vendor, hash: b.hash, change: 'only in the after read' }); continue; }
+      const d = { vendor: b.vendor, hash: b.hash, state: a.state === b.state ? undefined : a.state + ' → ' + b.state, observation: a.observation !== b.observation ? (a.observation || '?') + ' → ' + (b.observation || '?') : undefined, items: [], reasons: {} };
+      const ra = new Set(a.reasons.map(r => r.text)), rb = new Set(b.reasons.map(r => r.text));
+      d.reasons = { gone: [...ra].filter(x => !rb.has(x)), added: [...rb].filter(x => !ra.has(x)) };
+      const ia = new Map(a.items.map(i => [itemKey(i), i]));
+      for (const i of b.items){
+        const o = ia.get(itemKey(i)); ia.delete(itemKey(i));
+        if (!o){ d.items.push({ item: i.item, hash: i.hash, change: 'added', augments: i.augmentsDecoded, saleStatus: i.saleStatusDecoded }); continue; }
+        if (o.augments !== i.augments || o.saleStatus !== i.saleStatus || o.failureCodes !== i.failureCodes || o.blocked !== i.blocked || o.apiPurchasable !== i.apiPurchasable)
+          d.items.push({ item: i.item, hash: i.hash, change: 'flags', augments: o.augmentsDecoded.join('+') + ' → ' + i.augmentsDecoded.join('+'), saleStatus: o.saleStatusDecoded.join('+') + ' → ' + i.saleStatusDecoded.join('+'), failures: o.failureCodes + ' → ' + i.failureCodes, blocked: o.blocked + ' → ' + i.blocked });
+      }
+      for (const o of ia.values()) d.items.push({ item: o.item, hash: o.hash, change: 'removed' });
+      const rk = x => x.rank ? [x.rank.level, x.rank.resets, x.rank.toNext, (x.rank.rewardItemStates || []).map(s => s.raw).join(',')].join('|') : '';
+      if (rk(a) !== rk(b)) d.rank = { before: a.rank, after: b.rank };
+      if (d.state || d.observation || d.items.length || d.reasons.gone.length || d.reasons.added.length || d.rank) out.push(d);
+    }
+    return { kind: 'd2rc-tower-diagnostics-diff', v: 1, before: { at: before && before.at, minted: before && before.minted, label: before && before.label }, after: { at: after && after.at, minted: after && after.minted, label: after && after.label },
+      sameCharacter: !!(before && after && before.character === after.character), vendors: out };
   }
   // Calibration: what you saw in game vs what the page decided, per vendor, with the evidence behind the page's call.
   // observed[vh] = 'green' | 'amber' | 'cyan' | 'none' | 'unsure' (older 'glow' / 'noglow' still accepted).
@@ -453,7 +631,7 @@
         reason: v.reasons.length ? v.reasons.map(r => r.t).join('; ') : v.status,
         fields: v.reasons.map(r => r.src), evidence: v.reasons.map(r => r.src + (r.conf && r.conf !== 'api' ? ' (' + r.conf + ')' : '')),
         advisory: v.classes ? v.classes.advisory : [], classes: v.classes || null,
-        currencies: curs.filter(h => (have || {})[h] > 0).map(h => ({ hash: h, have: have[h] })),
+        currencies: curs.filter(h => (have || {})[h] > 0).map(h => ({ hash: h, held: true })),
         rewards: v.counts ? { rankOrFree: v.counts.rewards, claimable: v.counts.claimable, blocked: v.counts.blocked } : null,
         missingRequirements: [...new Set((v.services || []).filter(x => x.status === 'blocked').flatMap(x => x.needs))].slice(0, 6),
         missingData: v.missing, character: (meta && meta.characterClass) || '', refreshedAt: meta && meta.at ? new Date(meta.at).toISOString() : '',
@@ -469,6 +647,10 @@
           if (v.state === 'block') guess.push('The page only has its own advisory here (' + v.reasons.map(r => r.t).join('; ') + '), which is never shown as a pulse');
           const flagged = v.items.filter(i => i.augNames.some(n => !['Owned', 'OnSale'].includes(n)));
           if (flagged.length) guess.push('Item flags present but not treated as a pulse: ' + [...new Set(flagged.flatMap(i => i.augNames))].join(', '));
+          const rr = v.items.filter(i => i.rankReward);
+          if (rr.length) guess.push('Rank Rewards screen: ' + rr.length + ' item(s), none claimable now (' + [...new Set(rr.flatMap(i => i.why))].slice(0, 3).join('; ') + ')');
+          if (v.classes && v.classes.track && v.classes.track.hash && !v.classes.track.found) guess.push('Rank track ' + v.classes.track.hash + ' (' + v.classes.track.hashSource + ') is not in this read: the rank reward states could not be checked');
+          if (v.partial && v.partial.length) guess.push('Sub screens with incomplete data: ' + v.partial.join(', '));
           if (v.classes && v.classes.quests) guess.push(v.classes.quests + ' quest or bounty item(s) on offer: Bungie exposes no "seen" state for them');
           if (!guess.length) guess.push('No signal in the vendor data explains it: the game may use something the API doesn\'t expose (quest steps, bounties, seen state, a sub screen with no verified link). Check the unmapped sub screens.');
         } else {
@@ -485,6 +667,6 @@
   // engrams waiting to be decrypted: items in the character's Engrams bucket
   const ENGRAM_BUCKET = 375726501;
   function engramCount(profile, cid){ return (((((profile || {}).characterInventories || {}).data || {})[cid] || {}).items || []).filter(it => it.bucketHash === ENGRAM_BUCKET).reduce((a, it) => a + (it.quantity || 1), 0); }
-  const api = { ZONES, inZone, LANDMARKS, MOTION, PULSES, transitions, newerRead, CLEARED, ENGRAM_BUCKET, engramCount, INDICATOR, AUG, SALE, REWARD, VENDORS, KEYWORDS, COMMON, decodeAugments, decodeSale, saleText, decodeReward, identify, balances, commonSet, analyzeVendor, xurStatus, buildTower, diagnostics, calibrate };
+  const api = { ZONES, inZone, LANDMARKS, MOTION, PULSES, transitions, newerRead, acceptRead, progressionOf, diagnosticsDiff, RANK_CAT, TRACK_CAT, SIGNALS, CLEARED, ENGRAM_BUCKET, engramCount, INDICATOR, AUG, SALE, REWARD, VENDORS, KEYWORDS, COMMON, decodeAugments, decodeSale, saleText, decodeReward, identify, balances, commonSet, analyzeVendor, xurStatus, buildTower, diagnostics, calibrate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TowerIntel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

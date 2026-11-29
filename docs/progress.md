@@ -335,6 +335,16 @@ Discord channels: `#d2-roll-check` (public, webhook "D2 Roll Intelligence", secr
 - [ ] Optional: redeploy the worker for `/ops/report` and the second keepalive
 - [ ] Optional: turn on GitHub secret scanning, push protection and Dependabot alerts (currently off; free for public repos)
 
+## Task 03C: Tower live notification accuracy and engine corrections (`fix/tower-live-notification-parity`, from main 76b2841) — milestone complete (fixtures and live manifest)
+Details: `docs/tower-intelligence.md` (Task 03C). Draft PR only; no merge, no deploy, no worker deploy, no purchase or claim.
+- [x] Live manifest audit (public, no account data): rank tracks define no `rewardItems`; rank rewards are sale items in `category.rank_rewards_seasonal` (Zavala, Xûr and the other rank vendors); vendor `factionHash` → faction `progressionHash`; faction `vendors` lists a vendor's own screens; missing `DestinyVendorItemState` bits added
+- [x] Eight engine defects fixed: track lookup without `progressionHash` (manifest faction, 202 factions), explicit null handling for rank and cap, one blocked evaluation for RewardAvailable, RewardAvailable / Free with Owned or Complete ignored, grouping by manifest faction first plus disabled and partial sub screens, Xûr text without an unproven cause, incomplete reads never clear (confirmed vs not per cleared reason), `acceptRead` with account, character, request and timestamp guards
+- [x] New general signals: claimable Rank Rewards item = confirmed; free claimable reward track item = inferred
+- [x] Diagnostics v2 (no balances, rank track and source, category ids, apiPurchasable, timestamps, observations) and before / after export (`#twDiagBefore`, `#twDiagAfter`, `TI.diagnosticsDiff`)
+- [x] Tests: tower_tests.js 150 (+35, section 16 reproduces each defect), e2e_tower.py checks the page wiring (faction defs, category ids, v2 export, before / after)
+- [ ] Owner: one before and after report from the game (Zavala rank reward claim) to confirm the Rank Rewards signal live
+- Results (local, Windows): node tower 150, engine 42, intel 41, eval 102, apply 103, view 44, ops 95, worker 28; page suite 61 of 61 (incl. e2e_ops), no failures. CI: see the PR
+
 ## Known test flakes
 - `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.
 - Headless Chromium can refuse one element screenshot; `visual()` in e2e_tower.py retries once.
