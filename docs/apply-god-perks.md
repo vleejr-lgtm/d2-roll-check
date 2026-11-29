@@ -1,9 +1,9 @@
 # Apply god perks for this weapon (PR 3)
 
-One owned weapon copy, one activity roll, one confirmed run. Engine: `applyplan.js` (`window.ApplyPlan`, `apply-1.0.0`, no DOM, no requests of its own). Page: index.html detail view (`apHtml`, `apReview`, `apGo`). Tests: `tests/apply_tests.js` (80 checks, via `tests/e2e_apply.py`) and `tests/e2e_apply.py` (page, mocked stateful Bungie).
+One owned weapon copy, one activity roll, one confirmed run. Engine: `applyplan.js` (`window.ApplyPlan`, `apply-1.0.0`, no DOM, no requests of its own). Panel: `perkpanel.js` (`window.PerkPanel`, every page, Task 03A). Tests: `tests/apply_tests.js` (97 checks, via `tests/e2e_apply.py`), `tests/e2e_apply.py` (My Weapons), `tests/e2e_perk_pages.py` (every other owned weapon surface), speed `tests/perf_perk.py`.
 
 ## Opt in (off by default)
-Settings, General: **Let this browser change perks on my weapons** (`#applyPerksOn`, localStorage `applyPerks = '1'`, asks before turning on). Per browser, so turning it on for a test changes nothing for anyone else. While off: no card `Apply perks` button, `#bulkApply` and `#dApply` refuse, the panel only says how to turn it on, `apReview` / `apGo` / `applyPerks` return at once, and the write call itself refuses (`apIo.insert`, plus `checkContext` code `off`), so turning it off mid run stops the rest. The roll popup's single perk buttons (stream.js, older feature) are not part of this and are not affected.
+Settings, General: **Let this browser change perks on my weapons** (`#applyPerksOn`, localStorage `applyPerks = '1'`, asks before turning on). Per browser, so turning it on for a test changes nothing for anyone else. While off: no card `Apply perks` button, `#bulkApply` and `#dApply` refuse, the panel only says how to turn it on, `apReview` / `apGo` / `applyPerks` return at once, and the write call itself refuses (`apIo.insert`, plus `checkContext` code `off`), so turning it off mid run stops the rest. Since Task 03A the roll card's single perk buttons are covered too (not clickable while off, and the shared path refuses).
 
 ## Audit of what existed before
 | Control | Before | Now |
@@ -59,3 +59,57 @@ The detail view said "Your selected perks score as well as the curated Boss DPS 
 - Instant, per browser: untick the setting (or run `localStorage.removeItem('applyPerks')`). Off is the default for every other browser.
 - Perks on a weapon: **Restore previous perks** after a run, or switch them back in game (only free, reversible perk switches are ever made).
 - Code: open a PR that reverts the squash merge commit (`git revert <sha>` on a new branch; main is protected), merge it; Pages redeploys from main. No storage key or saved data changes shape in this PR (one new key, `applyPerks`), so a revert needs no data cleanup.
+
+## Task 03A: every owned weapon surface, speed and feedback (`fix/perk-application-performance`)
+The panel and every weapon perk change are one shared implementation now: `perkpanel.js` (`window.PerkPanel`) on every page, on top of `applyplan.js` (rules, plan, executor) and `weaponeval.js` (evaluation). My Weapons mounts it in the detail view; the roll card (stream.js) mounts it from its action line on Vault, Characters, All + vault, Postmaster and the Activity stream. No page has its own copy.
+
+### Root cause analysis (measured before changing anything)
+Mocked Bungie, reads 250 ms, socket changes 800 ms (`tests/perf_perk.py`, 400 weapons). Bungie time = union of the request intervals in the window; app time = the rest.
+
+| Stage | Before | Cause |
+|---|---|---|
+| Single perk click (roll card) | 1 change + 1 full item read; no timeout; one global lock | Bungie's socket change dominates; the spinner had no stages and no bound, so a slow or lost answer looked like a spinner forever; the global lock silently ignored clicks on any other copy and on mods |
+| Apply 2 changes | 3433 ms (Bungie 2393, app 1040): 2 changes + 3 item reads | a fixed 600 ms sleep between changes; a separate read back after every change even though Bungie's answer to the change carries the item; after the run `rerate()` re-rated every weapon and redrew every card |
+| After a change, other pages | the copy marked out of date until the next My Weapons scan (hidden labeler frame = full inventory scan) | no way to re-rate one copy outside My Weapons |
+| Manifest lookups | no repeat downloads (IndexedDB `ent:` cache, `entMany` in parallel) | not a cause |
+| Duplicate requests | roll reads share one promise per copy (`rollCache`) | not a cause |
+
+### What changed
+- **No fixed sleeps**: changes are spaced at least 500 ms apart from the previous start (Bungie allows about 2 a second); `bungieAction` still retries a throttled answer.
+- **Bungie's answer is the read back only when it is authoritative for this copy**: the answer to `InsertSocketPlugFree` carries the item. It confirms a step only when the answer's own item data names this exact instance id and weapon hash (never filled in from what was expected), it carries the full socket list, and that socket shows the new plug. Anything less (no item identity, another instance or hash, a partial or missing socket list, the old plug, an error, a timeout) and the copy is read separately (up to 3 reads). The mod list uses the same rule. Success is never HTTP success alone.
+- **Bounded waits**: reads give up after 15 s, changes after 20 s (`bungie(path, body, plain, { timeout })`, AbortController). A timed out change is never retried automatically; the copy is read and the step is **Unconfirmed** (network errors too), and nothing more is sent.
+- **Stages**: Validating, Applying (n of m), Verifying with Bungie, then Applied, Failed or Unconfirmed, on the panel and on the clicked perk's column. The click is acknowledged at once.
+- **One lock per copy** (`ApplyPlan.busy(id)`): duplicate clicks on the same copy do nothing; other copies and other controls stay usable.
+- **Targeted refresh**: My Weapons re-rates only the changed copy (`rerateOne`, then `finishRate(true)`, which compares every copy again, so duplicate roles, the junk and weaker duplicate suggestions and the DIM export come from fresh data). Other pages re-rate it with the same evaluation from the saved recommendations (`PerkPanel.reEvaluate`, `WeaponEval.entry`), re-order the duplicate ranks of that weapon, save it for every page and redraw (`d2rc:verdicts`). The copy's previous duplicate role (best for / potentially redundant) is dropped there, never carried over, until My Weapons compares every copy again. Cleanup candidacy always comes from the copy's own fresh evaluation (scores, confidence, protection), never from a duplicate role, and junk is only suggested for cleanup candidates. A change that could not be confirmed marks the copy out of date instead (never a cleanup candidate).
+- **Single perk clicks** go through the same checked path (`PerkPanel.single` → `ApplyPlan.execute` in single mode): the opt-in setting, your own copy (the page's own profile read, `state.gear`), the account, a free, selectable, reversible weapon perk, on a character. The state the player saw is the starting point (no extra read before), one socket, one plug.
+- **Mods** keep their own list and stay outside the perk setting (a different feature), with their own safeguards: own copy, same account, a confirmation when the mod's definition has a material cost, bounded waits, success only when Bungie shows the mod.
+- Fixed while testing: the roll card closed when you scrolled inside it (any scroll closed it), so the lower buttons of a long card were unreachable; a card redraw kept the Apply panel and the perk click result.
+
+### Measured after (same harness)
+| Operation | Before | After |
+|---|---|---|
+| Apply 2 changes | 3432 ms total, Bungie 2377, app 1055; 2 changes + 3 reads | 2407 ms total, Bungie 1858, app 549; 2 changes + 1 read |
+| Review | 402 ms, 1 read | 404 ms, 1 read |
+| Re-rating after a change (400 weapons) | 64 ms (every weapon, then every card) | 39 ms (one weapon, then the shared steps) |
+| Single perk click | 1112 ms total, Bungie 1068, app 44; 1 change + 1 item read | 864 ms total, Bungie 803, app 61; 1 change, no read (confirmed by Bungie's answer) |
+App time after includes drawing the report, the targeted re-rating and redrawing the cards and the detail view. Live socket changes are slower than this mock; the stages and the 20 s bound are what changes the experience there.
+
+### Route by route (owned weapons)
+| Surface | Entry | Recommended rolls, activity, alternatives, confidence | Review / Apply / Retry / Restore | Single perk clicks | Explanations when not applicable | Full detail view | Refresh after a change |
+|---|---|---|---|---|---|---|---|
+| My Weapons detail (`index.html#weapons`, `#open=<id>`) | card click, card `Apply perks`, `#bulkApply` (one weapon) | panel (`#apMount`) | yes | perk grid previews, `#dApply` applies through the panel | yes | it is the full view | `rerateOne` |
+| Vault (`vault.html`) | tile → roll card | `Review recommended perks (n)` opens the panel in the card | yes | roll card perk buttons | yes (vault copy: move it first, Move buttons in the card) | `Full weapon details` link | `reEvaluate`, tiles redraw |
+| Characters, one character (`character.html`) | item card (`#cPop`) → roll card | same | yes | same | yes | link | same |
+| Characters, All + vault | the same item card | same | yes | same | yes | link | same |
+| Postmaster (📬 panel, Characters postmaster box) | row → roll card | same | yes (after a pull) | same | Postmaster: pull it first | link | same |
+| Activity stream (every page) | entry → roll card | same | yes | same | yes | link | same |
+| Weapon Lookup (`#lookup=<hash>`) | public | theoretical rolls only | **no** (read only) | none | n/a | n/a | n/a |
+| Vendors, Xûr, Tower roll cards | vendor stock | community picks only | **no** (not an owned copy) | none (disabled) | n/a | n/a | n/a |
+The Characters item card used to show the verdict, recommendation, protection and confidence twice (its own line and the roll card's summary); for weapons with a roll card the card's summary is now the one evaluation section (the page's line stays for armor and as a fallback when the card cannot load).
+
+### Limitations
+- Mocked Bungie only; no live write. Bungie's answer to `InsertSocketPlugFree` is documented as `DestinyItemChangeResponse` (with `item`); if live answers do not carry the sockets, every step falls back to a read (as before, without the sleep).
+- Other pages need the recommendations My Weapons saves (`wlSlim`): a weapon picked up after the last scan shows "Stale or incomplete data" until My Weapons runs once.
+- Off My Weapons, a changed copy shows no duplicate role (best for / potentially redundant) until the next My Weapons scan; the rank order is updated.
+- Your own saved god roll (My god roll) only counts on My Weapons.
+- Vault copies: perk changes are refused until the copy is on a character (Bungie does not document vault socket changes).

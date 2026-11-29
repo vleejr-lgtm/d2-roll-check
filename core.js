@@ -20,25 +20,33 @@ async function net(url, what, opts){
   try { return await fetch(url, opts); }
   catch (e){ console.error('Fetch failed for', what, url, e); throw new Error('Could not download ' + what + '.\nURL: ' + url + '\nUsually an ad blocker, browser shield or firewall. Press F12, Console tab, for the exact reason.'); }
 }
-async function bungie(path, body, plainBody){
+// opts.timeout (ms): give up waiting after that long ("Bungie request timed out"), so nothing spins forever. A timed out
+// write may still land at Bungie: callers re-read the item before deciding anything (applyplan.js does).
+async function bungie(path, body, plainBody, opts){
   const key = ls.get('apiKey');
   if (!key) throw new Error('Add your Bungie API key in Settings on the Weapons page first.');
   const headers = { 'X-API-Key': key };
   if (body && !plainBody) headers['Content-Type'] = 'application/json';
   if (auth.valid()) headers.Authorization = 'Bearer ' + auth.get().token;
-  const r = await net('https://www.bungie.net/Platform' + path, 'Bungie API (' + path.split('/').slice(0, 3).join('/') + ')', { method: body ? 'POST' : 'GET', headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined });
+  const ms = opts && opts.timeout, ctl = ms && typeof AbortController === 'function' ? new AbortController() : null;
+  const tm = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
+  let r;
+  try { r = await net('https://www.bungie.net/Platform' + path, 'Bungie API (' + path.split('/').slice(0, 3).join('/') + ')', { method: body ? 'POST' : 'GET', headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined }); }
+  catch (e){ if (ctl && ctl.signal.aborted) throw new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s'); throw e; }
+  finally { clearTimeout(tm); }
   let j; try { j = await r.json(); } catch { throw new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); }
   if (j.ErrorCode !== 1) throw new Error(j.Message || j.ErrorStatus || 'Bungie API error');
   return j.Response;
 }
-async function bungieAction(path, body){
+async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
   // Bungie throttles item moves when they come too fast: wait a moment and try again instead of failing
-  // (lets multi-step moves run back to back with no fixed pauses)
+  // (lets multi-step moves run back to back with no fixed pauses). A timeout is never retried: the write may have landed.
   for (let n = 0; ; n++){
-    try { return await bungie(path, body); }
+    try { return await bungie(path, body, false, opts); }
     catch (e){
-      if (/Could not download/.test(e.message)){ try { return await bungie(path, body, true); } catch (e2){ e = e2; } }
+      if (/timed out/.test(e.message)) throw e;
+      if (/Could not download/.test(e.message)){ try { return await bungie(path, body, true, opts); } catch (e2){ e = e2; } }
       if (n < 3 && /thrott|too many|too quickly|try again/i.test(e.message || '')){ await sleep(350 * (n + 1)); continue; }
       throw e;
     }

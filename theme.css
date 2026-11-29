@@ -1024,3 +1024,33 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .wbulk:not([open]) > .wbulk-menu{display:none}
 .wbulk-menu{max-width:calc(100vw - 32px); box-sizing:border-box}
 .ist.perm{color:var(--v-review); border-color:rgba(224,162,58,.5)}
+
+/* ===== Apply god perks (applyplan.js, perkpanel.js): the same panel in the detail view and every roll card ===== */
+.apbox{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line2);border-radius:var(--radius-sm);background:var(--panel2)}
+.apbox .aprow{display:flex;flex-direction:column;gap:3px;font-size:var(--fs-xs);color:var(--dim)} .apbox select{width:100%}
+.apconf,.apfresh{font-size:var(--fs-xs);color:var(--dim)} .apconf b{color:var(--text)}
+.aplist{list-style:none;margin:0;padding:0;font-size:var(--fs-xs)} .aplist li{padding:6px 0;border-top:1px solid var(--line)}
+.aphead{display:flex;justify-content:space-between;gap:8px;color:var(--faint)} .apst{white-space:nowrap;font-weight:600}
+.apchg{color:var(--text);margin-top:2px;overflow-wrap:break-word} .ap-same .apchg{color:var(--dim)} .aparr{color:var(--faint)}
+.aplist .ap-go .apst{color:var(--accent)} .aplist .ap-ok .apst{color:#3FB37F} .aplist .ap-bad .apst{color:#E5534B} .aplist .ap-warn .apst,.aplist .ap-man .apst{color:#E0A23A} .aplist .ap-miss .apst,.aplist .ap-skip .apst,.aplist .ap-same .apst{color:var(--faint)}
+.apwhy{color:var(--dim);font-size:var(--fs-xs);margin-top:2px}
+.apman,.apreq{margin:0;padding-left:16px;font-size:var(--fs-xs);color:var(--dim)} .apreq{color:var(--faint)}
+.apnote{font-size:var(--fs-xs);color:var(--dim)} .apnote.ok{color:#3FB37F} .apnote.err{color:#E5534B}
+.apconfirm{font-size:var(--fs-sm,12px);padding:6px 8px;border-left:3px solid var(--accent);background:var(--panel3)}
+.aprep{font-size:var(--fs-sm,12px);padding:6px 8px;border-radius:var(--radius-xs);background:var(--panel3)} .aprep.ap-ok{border-left:3px solid #3FB37F} .aprep.ap-warn{border-left:3px solid #E0A23A} .aprep.ap-bad{border-left:3px solid #E5534B}
+.apcounts{display:flex;flex-wrap:wrap;gap:8px;color:var(--dim);font-size:var(--fs-xs);margin-top:2px}
+.dside .apbox button, .rp-apply .apbox button{width:100%}
+.apstage{display:flex;align-items:center;gap:8px;font-size:var(--fs-xs);color:var(--accent)}
+.apspin{width:12px;height:12px;border:2px solid var(--line3);border-top-color:var(--accent);border-radius:50%;animation:apspin .9s linear infinite;flex:none}
+@keyframes apspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.apspin{animation:none;border-top-color:var(--accent)}}
+.apwhyno{margin:0;padding-left:16px;font-size:var(--fs-xs);color:#E0A23A}
+.aptime{color:var(--faint)}
+.rp-apply{margin:8px 0 4px;display:flex;flex-direction:column;gap:6px;font-size:var(--fs-xs)}
+.rp-apply .apopen{align-self:flex-start;white-space:nowrap}
+.rp-apply .apopen.apply{color:var(--accent);border-color:rgba(226,183,75,.45)}
+.rp-apply .apbox{padding:8px}
+.rp-st{font-size:var(--fs-xs);margin-top:3px;color:var(--dim)} .rp-st.go{color:var(--accent)} .rp-st.ok{color:#3FB37F} .rp-st.bad{color:#E5534B} .rp-st.warn{color:#E0A23A}
+.rp-busy .rp-alt{pointer-events:none;opacity:.55} .rp-busy .rp-alt.busy{opacity:1;outline:2px solid var(--accent);outline-offset:1px}
+.rp-apline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.rp-full{color:var(--dim);font-size:var(--fs-xs);margin-left:auto} .rp-full:hover{color:var(--accent)}

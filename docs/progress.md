@@ -259,6 +259,19 @@ Design, API contract, rules and limitations: `docs/apply-god-perks.md`. Draft PR
 - Results (local, Windows, Nov 29): 59 page tests pass with no retries (incl. new e2e_apply), node suites tower 86, engine 42, intel 41, eval 102, view 44, apply 76, worker 12. Found while testing: a copy object without perk sets (hand-built in e2e_detail3) broke the panel; it now skips copies not read from the signed-in account before computing targets. CI: see the PR. Screenshots (fixtures): `docs/screenshots/pr3/`
 
 
+## Task 03A: perk application speed and every owned weapon surface (`fix/perk-application-performance`, from main 258a609) — milestone complete (fixtures and mocks)
+Design, root causes, measurements, route matrix and limitations: `docs/apply-god-perks.md` (Task 03A section). Draft PR only; no merge, no deploy, no live inventory write.
+- [x] Measured first (`tests/perf_perk.py`, mocked reads 250 ms, changes 800 ms, 400 weapons): Apply 2 changes 3432 ms (app 1055: a fixed 600 ms sleep, a read back after every change, every weapon re-rated after); single perk click 1112 ms (a full item read after the change, no timeout, no stages, one global lock)
+- [x] After: Apply 2 changes 2407 ms (2 changes + 1 read), single perk click 864 ms (1 change, no read), re-rating one copy 39 ms instead of every weapon; Bungie's answer to the change confirms it when it shows the perk on this copy, else the copy is read as before
+- [x] Stages (Validating, Applying, Verifying with Bungie, Applied / Failed / Unconfirmed), click acknowledged at once, one lock per copy, 15 s / 20 s bounds, a timeout is Unconfirmed and read again before anything else
+- [x] One shared panel (`perkpanel.js`) for My Weapons and every roll card (Vault, Characters, All + vault, Postmaster, Activity), with explanations instead of silence, explicit Move buttons for vault / Postmaster copies, Full weapon details link
+- [x] Single perk buttons through the same checks and the same opt-in setting; mods kept separate with their own safeguards (own copy, account, material cost confirmation, bounded wait, confirmed by Bungie)
+- [x] Targeted re-evaluation after a verified change on every page (`rerateOne`, `PerkPanel.reEvaluate`, shared `WeaponEval.entry`), duplicate ranks re-ordered, other pages redraw (`d2rc:verdicts`)
+- [x] Characters item card: one evaluation section for weapons (it was shown twice)
+- [x] Found while testing: scrolling inside the roll card closed it; a card redraw dropped an open panel and the perk result
+- [ ] Owner: live test (opt in on one browser, one weapon in orbit)
+- Task 03B (Tower Director parity) is queued as its own PR after 03A is merged (owner's order); screenshots received Nov 29
+
 ## PR 4: Autonomous Operations (after PR 3)
 Discord channels: `#d2-roll-check` (public, webhook "D2 Roll Intelligence", secret `DISCORD_UPDATES_WEBHOOK_URL`) and `#d2-system-health` (private, "D2 Operations", `DISCORD_HEALTH_WEBHOOK_URL`). The test workflow footer already says `#d2-roll-check`.
 

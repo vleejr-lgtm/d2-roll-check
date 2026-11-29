@@ -127,6 +127,13 @@ function fake(o){
       st.cur[s.socketIndex] = s.to.h;
       if (o.sideEffect === st.n) st.cur[1] = 2;                   // something else changed too
       if (o.switchAccount === st.n) st.ok = false;               // signed in as someone else meanwhile
+      if (o.answer){   // Bungie's answer carries the item
+        const a = resp({ cur: st.cur.slice(), id: o.answerId || st.id, hash: o.answerHash });
+        if (o.answerShape === 'noitem') delete a.item;                                  // sockets but no item identity
+        if (o.answerShape === 'short') a.sockets.data.sockets = a.sockets.data.sockets.slice(0, 5);   // part of the socket list
+        if (o.answerShape === 'nosockets') delete a.sockets;
+        return { item: a };
+      }
       return 0;
     },
     context: lv => A.checkContext(lv, Object.assign({}, exp, { accountOk: st.ok })),
@@ -175,11 +182,47 @@ const confirm = (want, cur, reusable) => { const lv = live({ cur, reusable }); r
 
   // network error on the first write: nothing applied, the rest not tried
   f = fake({ failAt: 1, failMsg: 'Could not download Bungie API' }); r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
-  ok(r.code === 'network' && r.failed.length === 1 && r.notTried.length === 1 && r.applied.length === 0 && f.st.n === 1, 'network error: stop, one failed, one not tried', r.code);
+  ok(r.code === 'unverified' && r.unverified.length === 1 && r.unverified[0].code === 'network' && r.notTried.length === 1 && r.applied.length === 0 && f.st.n === 1, 'network error: re-read, still the old perk: Unconfirmed, stop, the rest not tried', r.code);
+  f = fake({ failAt: 1, failMsg: 'Bungie request timed out after 15 s' }); r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
+  ok(r.code === 'unverified' && r.unverified[0].code === 'timeout' && f.st.reads >= 2 && f.st.n === 1, 'timeout: the copy is read again before anything else, Unconfirmed, nothing more sent', [r.code, f.st.reads]);
+  ok(A.classify(new Error('signal is aborted without reason')).code === 'timeout', 'an aborted request counts as a timeout');
   f = fake({ failAt: 1, failMsg: 'Throttled: too many requests' }); r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
   ok(r.code === 'rate' && /limiting/.test(r.why), 'rate limit: stop with a wait and retry note', r.why);
   f = fake({ failAt: 1, failMsg: 'Character must be in orbit or a social space' }); r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
   ok(r.code === 'context' && /orbit/.test(r.why), 'not in orbit: explained', r.why);
+
+  // Bungie's answer to the change carries this copy's sockets: that is the read back, no extra read
+  f = fake({ answer: true }); r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
+  ok(r.code === 'done' && f.st.reads === 1 && r.applied.every(s => s.verified === 'answer'), 'answer shows the perks: verified from Bungie\'s answer, one read in total', [r.code, f.st.reads]);
+  f = fake({ answer: true, answerId: 'other' }); r = await A.execute(confirm(W('Outlaw')), f.io);
+  ok(r.code === 'done' && f.st.reads === 2 && r.applied[0].verified === 'read', 'answer for another instance is ignored: the copy is read back');
+  for (const [shape, extra, what] of [['noitem', {}, 'sockets without the item\'s own instance id and hash'], ['', { answerHash: 4001 }, 'another weapon hash'],
+    ['short', {}, 'only part of the socket list'], ['nosockets', {}, 'no socket data']]){
+    f = fake(Object.assign({ answer: true, answerShape: shape }, extra)); r = await A.execute(confirm(W('Outlaw')), f.io);
+    ok(r.code === 'done' && f.st.reads === 2 && r.applied[0].verified === 'read', 'answer with ' + what + ': not accepted, a separate read back confirms it', [r.code, f.st.reads, r.applied[0] && r.applied[0].verified]);
+  }
+  f = fake({ answer: true, ignore: true }); r = await A.execute(confirm(W('Outlaw')), f.io);
+  ok(r.code === 'unverified', 'answer without the change (HTTP success alone): read back, Unconfirmed');
+  // stages for the page: validating, applying, verifying, done (in that order)
+  const seen = []; f = fake({ answer: true }); f.io.stage = s => seen.push(s); await A.execute(confirm(W('Outlaw')), f.io);
+  ok(seen.join(',') === 'validating,applying,verifying,done', 'progress stages reported', seen);
+  // one explicit perk click: the state the player saw, one socket, nothing else
+  f = fake({ answer: true }); const pre = live();
+  r = await A.execute({ single: true, pre, want: [{ socketIndex: 3, plugHash: 10, key: N('Outlaw'), role: 'pick', name: 'Outlaw' }], opts: OPTS }, f.io);
+  ok(r.code === 'done' && f.st.reads === 0 && f.st.n === 1 && f.st.calls[0].plugItemHash === 10, 'single click: no extra read before, one change, confirmed by the answer', [r.code, f.st.reads, f.st.n]);
+  f = fake(); r = await A.execute({ single: true, pre: live({ cur: [900, 1, 3, 10, 21, 50, 60] }), want: [{ socketIndex: 3, plugHash: 10, key: N('Outlaw'), name: 'Outlaw' }], opts: OPTS }, f.io);
+  ok(r.code === 'optimal' && f.st.n === 0, 'single click on the perk already selected: nothing sent');
+  f = fake(); r = await A.execute({ single: true, pre: live({ reusable: { 3: plugs(10, 11), 4: plugs(70, 21) } }), want: [{ socketIndex: 4, plugHash: 70, key: N('Paid Perk'), name: 'Paid Perk' }], opts: OPTS }, f.io);
+  ok(r.code === 'manual' && f.st.n === 0 && /materials/.test(r.why), 'single click on a paid plug: refused, nothing sent', r.why);
+  f = fake(); f.st.ok = false; r = await A.execute({ single: true, pre: live(), want: [{ socketIndex: 3, plugHash: 10, key: N('Outlaw') }], opts: OPTS }, f.io);
+  ok(r.code === 'account' && f.st.n === 0, 'single click after an account switch: refused');
+  // one lock per weapon: another copy can change at the same time, the same copy cannot
+  const fa = fake({ answer: true }), fb = fake({ answer: true }); fb.st.id = 'i9';
+  const cb = { plan: A.build(live({ id: 'i9' }), W('Outlaw'), OPTS), want: W('Outlaw'), opts: OPTS };
+  fb.io.context = lv => A.checkContext(lv, Object.assign({}, exp, { id: 'i9' }));
+  const [ra, rb] = await Promise.all([A.execute(confirm(W('Outlaw')), fa.io), A.execute(cb, fb.io)]);
+  ok(ra.code === 'done' && rb.code === 'done', 'two different copies: both run', [ra.code, rb.code]);
+  ok(r.t && typeof r.t.bungie === 'number' && typeof r.t.app === 'number', 'timings split into Bungie and app time');
 
   // partial failure: the first change worked, the second failed
   f = fake({ failAt: 2 }); r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
@@ -244,7 +287,7 @@ const confirm = (want, cur, reusable) => { const lv = live({ cur, reusable }); r
   const opt = A.panelHtml({ targets: T, act: 'pve', phase: 'pick', plan: p2, weapon: 'X', signedIn: true });
   ok(/Already selected on this copy/.test(opt) && !opt.includes('id="apReview"') && !opt.includes('id="apGo"'), 'already optimal: no Review or Apply button');
   const so = A.panelHtml({ targets: T, act: 'pve', phase: 'pick', plan: p1, weapon: 'X', signedIn: false });
-  ok(/id="apReview" disabled/.test(so), 'signed out: Review disabled');
+  ok(/id="apReview" data-ap="review" disabled/.test(so), 'signed out: Review disabled');
   const rp2 = A.panelHtml({ targets: T, act: 'pve', phase: 'report', rep: r, weapon: 'X', signedIn: true, canRestore: true });
   ok(/2 applied/.test(rp2) && rp2.includes('id="apRestore"') && rp2.includes('id="apDone"'), 'report: counts, restore offered');
   f = fake({ failAt: 2 }); const rpf = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
@@ -254,8 +297,19 @@ const confirm = (want, cur, reusable) => { const lv = live({ cur, reusable }); r
   console.log('9. static: only the free socket call');
   const src = fs.readFileSync(path.join(root, 'applyplan.js'), 'utf8');
   ok(!/fetch\(|XMLHttpRequest|TransferItem|EquipItem|SetLockState|PullFromPostmaster|InsertSocketPlug\//.test(src), 'applyplan.js makes no request of its own and names no other action');
+  const pp = fs.readFileSync(path.join(root, 'perkpanel.js'), 'utf8');
+  ok((pp.match(/\/Actions\//g) || []).length === 1 && pp.includes('InsertSocketPlugFree') && !/TransferItem|EquipItem|SetLockState|pullTo|transfer\(|setLock/.test(pp), 'shared panel (perkpanel.js): InsertSocketPlugFree only, no move, equip or lock');
+  ok(/insert: \(step, plan\) => !on\(\)/.test(pp) && /enabled: on\(\)/.test(pp), 'shared panel: the opt-in setting is checked by the write call and the account check');
   const blk = idx.slice(idx.indexOf('/* ---- Apply god perks for this weapon'), idx.indexOf('// ---- tag tick boxes'));
-  ok(blk.length > 1000 && (blk.match(/\/Actions\//g) || []).length === 1 && blk.includes('InsertSocketPlugFree') && !/TransferItem|EquipItem|SetLockState|pullTo|transfer\(|setLock/.test(blk), 'page flow: InsertSocketPlugFree only, no move, equip or lock');
+  ok(blk.length > 500 && !/\/Actions\/|TransferItem|EquipItem|SetLockState|pullTo|transfer\(|setLock/.test(blk) && blk.includes('PerkPanel.mount'), 'My Weapons mounts the shared panel and writes nothing itself');
+  // every weapon perk change in the roll card goes through the shared checked path; only the mod list writes on its own
+  const sj = fs.readFileSync(path.join(root, 'stream.js'), 'utf8');
+  const swapH = sj.slice(sj.indexOf("const b = e.target.closest('[data-swap]')"), sj.indexOf('/* Mod changes'));
+  ok(swapH.length > 200 && swapH.includes('PerkPanel.single') && !/bungieAction|InsertSocketPlug/.test(swapH), 'roll card perk clicks: the shared checked path, no direct write');
+  ok((sj.match(/InsertSocketPlugFree/g) || []).length === 1 && sj.indexOf('InsertSocketPlugFree') > sj.indexOf('/* Mod changes'), 'stream.js writes a socket only in the mod list (its own safeguards)');
+  ok(/String\(ad\.itemInstanceId \|\| ''\) === String\(id\) && \+ad\.itemHash === \+hash/.test(sj), 'mod list: Bungie\'s answer counts only when it names this exact copy (instance id and hash), else the copy is read');
+  ok(/role: null/.test(pp) && !/prev\.dr/.test(pp), 'a change off My Weapons never carries the last scan\'s duplicate role over');
+  ok(/perksOn\(\) \? ' data-swap=/.test(sj), 'perk buttons are only clickable while perk changes are turned on');
   const ap = idx.slice(idx.indexOf('async function applyPerks(i){'), idx.indexOf('async function runAction'));
   ok(!/pullTo|bungieAction|transfer\(/.test(ap), 'card and bulk Apply perks only open the review (no pull, no write)');
 

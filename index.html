@@ -139,20 +139,7 @@
   .bulkbar .sep{width:1px;height:22px;background:var(--line)}
   .bulkbar button.apply{color:#f0c060;border-color:#7a5a1a}
   .dside .tagboxes{margin-bottom:4px}
-  /* Apply god perks (applyplan.js) */
-  .apbox{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line2);border-radius:var(--radius-sm);background:var(--panel2)}
-  .apbox .aprow{display:flex;flex-direction:column;gap:3px;font-size:var(--fs-xs);color:var(--dim)} .apbox select{width:100%}
-  .apconf,.apfresh{font-size:var(--fs-xs);color:var(--dim)} .apconf b{color:var(--text)}
-  .aplist{list-style:none;margin:0;padding:0;font-size:var(--fs-xs)} .aplist li{padding:6px 0;border-top:1px solid var(--line)}
-  .aphead{display:flex;justify-content:space-between;gap:8px;color:var(--faint)} .apst{white-space:nowrap;font-weight:600}
-  .apchg{color:var(--text);margin-top:2px;overflow-wrap:break-word} .ap-same .apchg{color:var(--dim)} .aparr{color:var(--faint)}
-  .aplist .ap-go .apst{color:var(--accent)} .aplist .ap-ok .apst{color:#3FB37F} .aplist .ap-bad .apst{color:#E5534B} .aplist .ap-warn .apst,.aplist .ap-man .apst{color:#E0A23A} .aplist .ap-miss .apst,.aplist .ap-skip .apst,.aplist .ap-same .apst{color:var(--faint)}
-  .apwhy{color:var(--dim);font-size:var(--fs-xs);margin-top:2px}
-  .apman,.apreq{margin:0;padding-left:16px;font-size:var(--fs-xs);color:var(--dim)} .apreq{color:var(--faint)}
-  .apnote{font-size:var(--fs-xs);color:var(--dim)} .apnote.ok{color:#3FB37F} .apnote.err{color:#E5534B}
-  .apconfirm{font-size:var(--fs-sm,12px);padding:6px 8px;border-left:3px solid var(--accent);background:var(--panel3)}
-  .aprep{font-size:var(--fs-sm,12px);padding:6px 8px;border-radius:var(--radius-xs);background:var(--panel3)} .aprep.ap-ok{border-left:3px solid #3FB37F} .aprep.ap-warn{border-left:3px solid #E0A23A} .aprep.ap-bad{border-left:3px solid #E5534B}
-  .apcounts{display:flex;flex-wrap:wrap;gap:8px;color:var(--dim);font-size:var(--fs-xs);margin-top:2px}
+  /* Apply god perks panel: shared styles in theme.css (every page shows it) */
   .tagapply{font:inherit;font-size:12px;padding:3px 10px;border-radius:4px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer}
   .tagapply:disabled{opacity:.4;cursor:default}
   .tagapply.ready:not(:disabled){background:#2f6fb0;border-color:#2f6fb0;color:#fff;font-weight:600}
@@ -211,6 +198,7 @@
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
+<script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -1152,86 +1140,99 @@ function v2item(it, extra){
 }
 const isProtected = i => !!(i.locked || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
 
+// one weapon: legacy match, your own god roll, v2 evaluation, splits and swaps (the same steps for every copy)
+function rateOne(it, mode, V2, ctx2){
+    it.r = it.tier === 6 ? { verdict: 'exotic', reason: 'Exotic, perks are fixed' } : rateItem(it.hash, it.have, nameOf, state.wl, mode);
+  // your own saved god roll for this weapon (by name, so reissues count) wins over the lists
+  const mine = myRolls()[normName(it.name)];
+  it.mine = null;
+  if (mine && it.tier !== 6){
+    const hit = mine.names.filter(n => it.have.has(n)).length;
+    it.mine = { hit, total: mine.names.length };
+    if (hit === mine.names.length){
+      const e = { p: mine.hashes, n: 0, m: '', ti: 0, g: true, s: -1 };
+      it.r = { verdict: 'god', reason: 'Matches MY god roll', entry: e, full: [e], matches: 1, isMine: true };
+    }
+  }
+  const swapsFor = e => e.p.filter(h => { const k = normName(nameOf(h)); return it.have.has(k) && !it.sel.has(k); }).map(nameOf);
+  it.roles = []; it.score = null; it.srcs = [];
+  // Aegis letter tier for the weapon itself (from the Aegis list, matched or not)
+  it.aegis = '';
+  for (const e of (state.wl.good.get(it.hash) || [])) if (e.at){ it.aegis = e.at; break; }
+  const aegisBonus = { S: 8, A: 5, B: 2, C: 0, D: -3, E: -6, F: -8 }[it.aegis] || 0;
+  if (it.r.isMine){
+    it.srcs = ['My god roll'];
+    it.swap = swapsFor(it.r.entry);
+    it.score = Math.max(0, Math.min(100, 100 - it.swap.length * 3));
+  } else if (it.r.verdict === 'god'){
+    // a "god roll" needs a real recommendation: 2+ trait perks, or a full 4+ perk roll.
+    // Partial lines (barrel + mag only, or a single trait) only count as close.
+    const typeOf = h => (state.defs[h] || {}).t || '';
+    const strong = e => e.p.length === 0 || e.p.length >= 4 || e.p.filter(h => /trait/i.test(typeOf(h))).length >= 2;
+    const strongFull = it.r.full.filter(strong);
+    if (!strongFull.length){
+      it.r = { verdict: 'close', reason: 'Only matches part of a recommended roll (not both traits)', entry: it.r.full.sort((a, b) => b.p.length - a.p.length)[0], frac: 0.6 };
+    } else {
+      it.r.full = strongFull; it.r.matches = strongFull.length;
+    }
+  }
+  if (it.r.verdict === 'god' && !it.r.isMine){
+    it.srcs = [...new Set(it.r.full.map(e => state.wl.sources[e.s]))];
+    // prefer the matched roll that needs the fewest swaps, then a "god" tagged one
+    const ranked = it.r.full.map(e => ({ e, s: swapsFor(e).length })).sort((a, b) => a.s - b.s || b.e.p.length - a.e.p.length || (b.e.g - a.e.g));
+    it.r.entry = ranked[0].e;
+    const roles = new Set(it.r.full.map(e => roleName(e)).filter(Boolean));
+    it.roles = [...roles];
+    it.score = Math.max(0, Math.min(100, 64 + (it.r.full.some(e => e.g) ? 8 : 0) + Math.min(roles.size, 3) * 4 + Math.min(it.srcs.length, 3) * 3 - ranked[0].s * 3 + it.gearTier * 2 + aegisBonus));
+  } else if (it.r.verdict === 'close'){
+    it.score = Math.max(0, Math.round(30 + 30 * it.r.frac + it.gearTier * 2 + aegisBonus));
+  } else if (it.r.verdict === 'trash'){
+    it.score = Math.round(25 * (it.r.frac || 0) + it.gearTier);
+  }
+  it.r.mlabel = it.r.isMine || it.r.verdict === 'exotic' || it.r.verdict === 'unrated' ? '' : mode === 'pve' ? 'PvE' : mode === 'pvp' ? 'PvP'
+    : modeLabelOf(it.r.verdict === 'god' ? it.r.full : it.r.entry ? [it.r.entry] : []);
+  // PvE and PvP scored separately (rating.js), whatever the overall verdict says
+  it.split = typeof modeSplit === 'function' ? modeSplit(it.hash, it.have, nameOf, h => (state.defs[h] || {}).t, state.wl) : null;
+  // perks from the matched roll that are on the gun but not currently selected
+  it.swap = (it.r.verdict === 'god' || it.r.verdict === 'close') && it.r.entry ? swapsFor(it.r.entry) : [];
+  it.v2 = null;
+  if (V2 && it.tier !== 6){
+    // v2 decides the verdict and score; the legacy match is kept for swaps and as the fallback engine
+    const ids = mode === 'pve' ? Object.keys(RollEngine.PROFILES).filter(k => k.startsWith('pve')) : mode === 'pvp' ? Object.keys(RollEngine.PROFILES).filter(k => k.startsWith('pvp')) : null;
+    const res = RollEngine.rate(v2item(it), Object.assign({}, ctx2, ids ? { profiles: ids } : {}));
+    it.v2 = res;
+    const top = Object.values(res.profiles).sort((a, b) => b.score - a.score)[0];
+    // one authoritative result per copy (weaponeval.js): verdict, PvE / PvP grades, rolls, protection, confidence
+    const ev = window.WeaponEval ? WeaponEval.evaluate(v2item(it), Object.assign({}, ctx2, ids ? { profiles: ids } : {})) : null;
+    it.ev = ev;
+    const verdict = ev ? (ev.verdict === 'notrated' ? 'unrated' : ev.verdict) : res.verdict === 'keep' ? (res.god || it.r.isMine ? 'god' : 'close') : res.verdict === 'dismantle' ? 'trash' : 'unrated';
+    const legacy = it.r;
+    it.r = Object.assign({}, legacy, { verdict, reason: (ev && ev.reasons[0]) || res.reasons[0] || legacy.reason, v2: true, mlabel: ev ? ev.bestFor : top ? top.label : '' });
+    it.score = ev ? Math.max(ev.pve ? ev.pve.score : -1, ev.pvp ? ev.pvp.score : -1) : top ? top.score : null;   // best this copy can reach
+    if (it.score < 0) it.score = null;
+    it.split = RollEngine.split(it.hash, it.have, nameOf, h => (state.defs[h] || {}).t, state.wl, { type: it.type, sel: it.sel });
+    if (ev && ev.changes.length) it.swap = ev.changes.map(c => c.perk);
+    else if (top && top.best.pair){ const want = [top.best.pair.a, top.best.pair.b].filter(Boolean); it.swap = want.filter(k => !it.sel.has(k)).map(k => (RollEngine.prepare(it.hash, state.wl, nameOf, h => (state.defs[h] || {}).t) || { label: {} }).label[k] || k); }
+  }
+}
 function rerate(){
   const mode = $('mode').value;
   const copies = new Map(); for (const it of state.items){ copies.set(it.hash, (copies.get(it.hash) || 0) + 1); }
   for (const it of state.items) it.copies = copies.get(it.hash);
   const V2 = v2on(), ctx2 = V2 ? v2ctx() : null;
   // one set of words everywhere (unified verdicts, weaponeval.js): Trash is never called Dismantle, and a Trash verdict never dismantles anything
-  for (const it of state.items){
-    it.r = it.tier === 6 ? { verdict: 'exotic', reason: 'Exotic, perks are fixed' } : rateItem(it.hash, it.have, nameOf, state.wl, mode);
-    // your own saved god roll for this weapon (by name, so reissues count) wins over the lists
-    const mine = myRolls()[normName(it.name)];
-    it.mine = null;
-    if (mine && it.tier !== 6){
-      const hit = mine.names.filter(n => it.have.has(n)).length;
-      it.mine = { hit, total: mine.names.length };
-      if (hit === mine.names.length){
-        const e = { p: mine.hashes, n: 0, m: '', ti: 0, g: true, s: -1 };
-        it.r = { verdict: 'god', reason: 'Matches MY god roll', entry: e, full: [e], matches: 1, isMine: true };
-      }
-    }
-    const swapsFor = e => e.p.filter(h => { const k = normName(nameOf(h)); return it.have.has(k) && !it.sel.has(k); }).map(nameOf);
-    it.roles = []; it.score = null; it.srcs = [];
-    // Aegis letter tier for the weapon itself (from the Aegis list, matched or not)
-    it.aegis = '';
-    for (const e of (state.wl.good.get(it.hash) || [])) if (e.at){ it.aegis = e.at; break; }
-    const aegisBonus = { S: 8, A: 5, B: 2, C: 0, D: -3, E: -6, F: -8 }[it.aegis] || 0;
-    if (it.r.isMine){
-      it.srcs = ['My god roll'];
-      it.swap = swapsFor(it.r.entry);
-      it.score = Math.max(0, Math.min(100, 100 - it.swap.length * 3));
-    } else if (it.r.verdict === 'god'){
-      // a "god roll" needs a real recommendation: 2+ trait perks, or a full 4+ perk roll.
-      // Partial lines (barrel + mag only, or a single trait) only count as close.
-      const typeOf = h => (state.defs[h] || {}).t || '';
-      const strong = e => e.p.length === 0 || e.p.length >= 4 || e.p.filter(h => /trait/i.test(typeOf(h))).length >= 2;
-      const strongFull = it.r.full.filter(strong);
-      if (!strongFull.length){
-        it.r = { verdict: 'close', reason: 'Only matches part of a recommended roll (not both traits)', entry: it.r.full.sort((a, b) => b.p.length - a.p.length)[0], frac: 0.6 };
-      } else {
-        it.r.full = strongFull; it.r.matches = strongFull.length;
-      }
-    }
-    if (it.r.verdict === 'god' && !it.r.isMine){
-      it.srcs = [...new Set(it.r.full.map(e => state.wl.sources[e.s]))];
-      // prefer the matched roll that needs the fewest swaps, then a "god" tagged one
-      const ranked = it.r.full.map(e => ({ e, s: swapsFor(e).length })).sort((a, b) => a.s - b.s || b.e.p.length - a.e.p.length || (b.e.g - a.e.g));
-      it.r.entry = ranked[0].e;
-      const roles = new Set(it.r.full.map(e => roleName(e)).filter(Boolean));
-      it.roles = [...roles];
-      it.score = Math.max(0, Math.min(100, 64 + (it.r.full.some(e => e.g) ? 8 : 0) + Math.min(roles.size, 3) * 4 + Math.min(it.srcs.length, 3) * 3 - ranked[0].s * 3 + it.gearTier * 2 + aegisBonus));
-    } else if (it.r.verdict === 'close'){
-      it.score = Math.max(0, Math.round(30 + 30 * it.r.frac + it.gearTier * 2 + aegisBonus));
-    } else if (it.r.verdict === 'trash'){
-      it.score = Math.round(25 * (it.r.frac || 0) + it.gearTier);
-    }
-    it.r.mlabel = it.r.isMine || it.r.verdict === 'exotic' || it.r.verdict === 'unrated' ? '' : mode === 'pve' ? 'PvE' : mode === 'pvp' ? 'PvP'
-      : modeLabelOf(it.r.verdict === 'god' ? it.r.full : it.r.entry ? [it.r.entry] : []);
-    // PvE and PvP scored separately (rating.js), whatever the overall verdict says
-    it.split = typeof modeSplit === 'function' ? modeSplit(it.hash, it.have, nameOf, h => (state.defs[h] || {}).t, state.wl) : null;
-    // perks from the matched roll that are on the gun but not currently selected
-    it.swap = (it.r.verdict === 'god' || it.r.verdict === 'close') && it.r.entry ? swapsFor(it.r.entry) : [];
-    it.v2 = null;
-    if (V2 && it.tier !== 6){
-      // v2 decides the verdict and score; the legacy match is kept for swaps and as the fallback engine
-      const ids = mode === 'pve' ? Object.keys(RollEngine.PROFILES).filter(k => k.startsWith('pve')) : mode === 'pvp' ? Object.keys(RollEngine.PROFILES).filter(k => k.startsWith('pvp')) : null;
-      const res = RollEngine.rate(v2item(it), Object.assign({}, ctx2, ids ? { profiles: ids } : {}));
-      it.v2 = res;
-      const top = Object.values(res.profiles).sort((a, b) => b.score - a.score)[0];
-      // one authoritative result per copy (weaponeval.js): verdict, PvE / PvP grades, rolls, protection, confidence
-      const ev = window.WeaponEval ? WeaponEval.evaluate(v2item(it), Object.assign({}, ctx2, ids ? { profiles: ids } : {})) : null;
-      it.ev = ev;
-      const verdict = ev ? (ev.verdict === 'notrated' ? 'unrated' : ev.verdict) : res.verdict === 'keep' ? (res.god || it.r.isMine ? 'god' : 'close') : res.verdict === 'dismantle' ? 'trash' : 'unrated';
-      const legacy = it.r;
-      it.r = Object.assign({}, legacy, { verdict, reason: (ev && ev.reasons[0]) || res.reasons[0] || legacy.reason, v2: true, mlabel: ev ? ev.bestFor : top ? top.label : '' });
-      it.score = ev ? Math.max(ev.pve ? ev.pve.score : -1, ev.pvp ? ev.pvp.score : -1) : top ? top.score : null;   // best this copy can reach
-      if (it.score < 0) it.score = null;
-      it.split = RollEngine.split(it.hash, it.have, nameOf, h => (state.defs[h] || {}).t, state.wl, { type: it.type, sel: it.sel });
-      if (ev && ev.changes.length) it.swap = ev.changes.map(c => c.perk);
-      else if (top && top.best.pair){ const want = [top.best.pair.a, top.best.pair.b].filter(Boolean); it.swap = want.filter(k => !it.sel.has(k)).map(k => (RollEngine.prepare(it.hash, state.wl, nameOf, h => (state.defs[h] || {}).t) || { label: {} }).label[k] || k); }
-    }
-  }
+  for (const it of state.items) rateOne(it, mode, V2, ctx2);
+  finishRate();
+}
+/* After a verified perk change: re-rate that one copy (and nothing else), then the cheap shared steps (duplicate
+   ranking, roles, saved results for every page, counts). The full rerate() is for a scan or a list / mode change. */
+function rerateOne(it){
+  if (!it || !state.wl) return;
+  const V2 = v2on();
+  rateOne(it, $('mode').value, V2, V2 ? v2ctx() : null);
+  finishRate(true);
+}
+function finishRate(quiet){
   // duplicates: rank copies of the same weapon by score, then power
   const groups = new Map();
   for (const it of state.items){ if (it.tier === 6) continue; const g = groups.get(it.hash) || []; g.push(it); groups.set(it.hash, g); }
@@ -1258,14 +1259,16 @@ function rerate(){
   // per item verdicts, so the Character page can label every weapon the same way
   try {
     const vm = {};
-    for (const it of state.items) if (it.id) vm[it.id] = [it.r.verdict, (it.r.reason || '').slice(0, 110), it.dupCount > 1 ? it.dupRank + '/' + it.dupCount : '', it.tier !== 6 && !it.gearTier ? 1 : 0, it.split || null,
-      it.ev && window.WeaponEval ? Object.assign(WeaponEval.compact(it.ev), it.dupRole ? { d: it.dupRole.best.slice(0, 3), dr: it.dupRole.redundant ? 1 : 0 } : {}) : null];
+    // the shared entry builder (weaponeval.js): a perk change on any page writes the same shape
+    for (const it of state.items) if (it.id) vm[it.id] = window.WeaponEval ? WeaponEval.entry(it.ev || null, { verdict: it.r.verdict, reason: it.r.reason || '', rank: it.dupCount > 1 ? it.dupRank + '/' + it.dupCount : '',
+      old: it.tier !== 6 && !it.gearTier, split: it.split || null, role: it.dupRole || null })
+      : [it.r.verdict, (it.r.reason || '').slice(0, 110), it.dupCount > 1 ? it.dupRank + '/' + it.dupCount : '', it.tier !== 6 && !it.gearTier ? 1 : 0, it.split || null, null];
     ls.set('verdicts:weapons', JSON.stringify({ at: Date.now(), m: vm })); if (window.WeaponEval) WeaponEval.forgetSaved();
   } catch {}
   const c = {}; state.items.forEach(i => c[i.r.verdict] = (c[i.r.verdict] || 0) + 1);
   try { ls.set('weaponSummary', JSON.stringify({ at: Date.now(), total: state.items.length, c })); } catch {}   // for the Home view
   if (typeof renderHome === 'function') renderHome();
-  setStatus('Scanned ' + state.items.length + ' weapons. ' + (c.god || 0) + ' god rolls, ' + (c.keep || 0) + ' keep, ' + (c.close || 0) + ' close, ' + (c.review || 0) + ' review, ' + (c.trash || 0) + ' trash.');
+  if (!quiet) setStatus('Scanned ' + state.items.length + ' weapons. ' + (c.god || 0) + ' god rolls, ' + (c.keep || 0) + ' keep, ' + (c.close || 0) + ' close, ' + (c.review || 0) + ' review, ' + (c.trash || 0) + ' trash.');
   renderChips(c);
   $('dimbar').classList.remove('hidden');
   render();
@@ -1582,7 +1585,7 @@ function calcStats(selection){
 
 async function openDetail(item, hash){
   D.item = item; D.preview = {}; D.extra = {}; D.data = null; D.roll = null; D.rolls = null;
-  if (AP.id !== (item && item.id) || !AP.busy) apReset(item);
+  if (item && window.PerkPanel) PerkPanel.reset(item.id);   // a fresh panel unless a change for this copy is running
   $('detail').classList.remove('hidden');
   $('dbody').innerHTML = '<div class="dloading">Loading perks and stats from Bungie...</div>';
   try {
@@ -1813,143 +1816,48 @@ function renderDetail(){
   if ($('dUneq')) $('dUneq').onclick = async () => { try { const sub = await unequip(item); toast('Equipped ' + sub.name + ' instead'); } catch (e){ setStatus(e.message, true); } render(); renderDetail(); };
   // your own picks from the perk grid: the same checked flow as the recommended rolls (fresh read, confirm, read back)
   if ($('dApply')) $('dApply').onclick = () => {
-    if (!apOn()) return;
+    if (!apOn() || !D.item) return;
     const want = changed.map(k => { const w = normName(plugName(D.preview[k]));
       return { socketIndex: +k, key: w, plugHash: (item.owned[k] || []).find(x => normName(plugName(x)) === w) || D.preview[k], role: 'pick', name: plugName(D.preview[k]).replace(/^Enhanced\s+/i, '') }; });
-    Object.assign(AP, { custom: true, restore: false, want, rep: null, phase: 'pick', note: '' });
-    apReview();
+    const s = PerkPanel.state(item.id); if (s.busy) return;
+    Object.assign(s, { custom: true, restore: false, want, rep: null, phase: 'pick', note: '' });
+    const m = $('apMount'); if (m && m.__host){ PerkPanel.redraw(item.id); const r = m.querySelector('[data-ap="review"]'); if (r) r.click(); }
   };
-  apWire();
+  apMount(columns);
 }
 
-/* ---- Apply god perks for this weapon (applyplan.js) ----
-   Owned copies of the signed-in account only. Preview from the last scan (no calls), then Review reads this exact copy
-   from Bungie and shows what would change, Apply reads it again, refuses if anything changed since the review, and
-   sends one free socket change at a time, each read back before the next. Never moves, equips, locks or buys. */
-// opt in per browser (localStorage applyPerks = '1'): off unless turned on in Settings, General. Every path checks it,
-// including the last step before each write
-function apOn(){ return ls.get('applyPerks') === '1'; }
-const AP = { id: null };
-function apReset(item){ Object.assign(AP, { id: item ? item.id : null, act: null, roll: 0, phase: 'pick', plan: null, want: null, rep: null, note: '', noteErr: false,
-  custom: false, restore: false, confirmed: null, targets: null, tkey: '', busy: false, canRetry: false, canRestore: false, lastWant: null }); }
-apReset(null);
+/* ---- Apply god perks for this weapon: the shared panel (perkpanel.js + applyplan.js), the same one every page uses ----
+   This page only supplies the copy, its plug definitions and perk columns from the detail view, its own loaded lists,
+   and a targeted refresh after a verified change (rerateOne: this copy only, no inventory scan). */
+function apOn(){ return !!(window.PerkPanel && PerkPanel.on()); }
 // only copies read from the signed-in account itself (never a name lookup, never another account's leftovers)
 const apOwn = item => !!(item && auth.valid() && state.acct && state.itemsOwner && state.itemsOwner === (ls.get('acctOwner') || '') && state.items.includes(item));
-function apOpts(columns){ return { defs: D.data.plugs, perkSockets: columns.map(c => c.socketIndex), labels: Object.fromEntries(columns.map(c => [c.socketIndex, c.label])) }; }
-function apTargets(item, columns){
-  if (!window.ApplyPlan || !v2on() || !state.wl || item.tier === 6 || !item.have) return [];
-  const key = item.id + '|' + [...item.have].sort().join(',') + '|' + [...(item.sel || [])].sort().join(',') + '|' + (state.wl.sources || []).join(',');
-  if (AP.tkey === key && AP.targets) return AP.targets;
+function apHtml(columns){
+  const item = D.item; if (!item || !window.PerkPanel || item.tier === 6) return '';
+  return '<div id="apMount" data-apmount="' + esc(item.id) + '"></div>';
+}
+function apMount(columns){
+  const item = D.item, el = $('apMount'); if (!item || !el || !window.PerkPanel) return;
   const pool = { all: new Set(columns.flatMap(c => c.opts.map(h => normName(plugName(h))))) };
   columns.forEach(c => { const m = /^Perk ([12])$/.exec(c.label || ''); if (m) pool['t' + m[1]] = new Set(c.opts.map(h => normName(plugName(h)))); });
   const lbl = new Map(columns.flatMap(c => c.opts.map(h => [normName(plugName(h)), plugName(h).replace(/^Enhanced\s+/i, '')])));
-  let t = [];
-  try { t = ApplyPlan.targets(v2item(item), Object.assign(v2ctx(), { pool, label: k => lbl.get(k) || k }), RollEngine); } catch (e){ console.warn('apply targets', e); }
-  // the activity shown first: your preferred one, else the one the evaluation rated this copy best for, else the first
-  const pref = ((window.WeaponEval && WeaponEval.prefs().activities) || []).find(a => t.some(x => x.id === a));
-  const evBest = item.ev && (item.ev.bestId || (item.ev.pve && item.ev.pve.best) || (item.ev.pvp && item.ev.pvp.best));
-  t.first = pref || (t.some(x => x.id === evBest) ? evBest : t[0] && t[0].id);
-  AP.tkey = key; AP.targets = t;
-  return t;
-}
-function apWantNow(){
-  if (AP.custom || AP.restore) return AP.want;
-  const t = (AP.targets || []).find(x => x.id === AP.act); if (!t) return null;
-  return (t.rolls[AP.roll] || t.rolls[0]).want;
-}
-function apHtml(columns){
-  const item = D.item; if (!item || !window.ApplyPlan || item.tier === 6) return '';
-  if (!apOn()) return '<div class="apbox" id="apBox"><div class="dim-lbl">Apply god perks</div><div class="apnote">Off in this browser. Turn it on in Settings, General, to review and apply perk changes on your own copies.</div></div>';
-  if (!apOwn(item)) return '<div class="apbox" id="apBox"><div class="dim-lbl">Apply god perks</div>' + (AP.rep && AP.rep.why ? '<div class="apnote err" role="status">' + esc(AP.rep.why) + '</div>' : '') + '<div class="apnote">' +
-    (auth.valid() ? 'Rescan My Weapons with your signed-in account to apply perks to this copy.' : 'Sign in with Bungie to apply perks to your own copies.') + '</div></div>';
-  let targets = [];
-  try { targets = apTargets(item, columns); } catch (e){ console.warn('apply targets', e); }
-  if (!AP.act || !targets.some(x => x.id === AP.act)) AP.act = targets.first || null;
-  const want = apWantNow();
-  // pick phase: the plan from the last scan, no calls
-  if (AP.phase === 'pick') AP.plan = want ? ApplyPlan.build(ApplyPlan.fromScan(item), want, apOpts(columns)) : null;
-  const where = item.charId ? ((state.chars.find(c => c.id === item.charId) || {}).name || 'on a character') : item.postmaster ? 'Postmaster' : 'Vault';
-  return ApplyPlan.panelHtml({ targets, act: AP.act, roll: AP.roll, phase: AP.phase, plan: AP.plan, rep: AP.rep, weapon: item.name, where, signedIn: auth.valid(),
-    custom: AP.custom, restore: AP.restore, note: AP.note, noteErr: AP.noteErr, canRetry: AP.canRetry, canRestore: AP.canRestore });
-}
-function apWire(){
-  const on = (id, fn) => { const el = $(id); if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'click', fn); };
-  on('apAct', e => { if (AP.busy) return; Object.assign(AP, { act: e.target.value, roll: 0, phase: 'pick', custom: false, restore: false, rep: null, note: '' }); renderDetail(); });
-  on('apRoll', e => { if (AP.busy) return; Object.assign(AP, { roll: +e.target.value || 0, phase: 'pick', rep: null, note: '' }); renderDetail(); });
-  on('apReview', () => apReview());
-  on('apGo', () => apGo());
-  on('apCancel', () => { if (AP.busy) return; Object.assign(AP, { phase: 'pick', confirmed: null, custom: false, restore: false, note: '' }); renderDetail(); });
-  on('apRetry', () => { if (AP.busy) return; Object.assign(AP, { want: AP.lastWant, custom: true, restore: false, rep: null }); apReview(); });
-  on('apRestore', () => { if (AP.busy || !AP.rep) return; Object.assign(AP, { want: ApplyPlan.restoreWant(AP.rep), restore: true, custom: true, rep: null }); apReview(); });
-  on('apDone', () => { if (AP.busy) return; Object.assign(AP, { phase: 'pick', rep: null, custom: false, restore: false, note: '', canRetry: false, canRestore: false }); renderDetail(); });
-}
-// the exact copy, from Bungie, for the account that confirmed
-function apIo(item, conf){
-  return {
-    read: async () => ApplyPlan.liveFrom(await bungie('/Destiny2/' + conf.mt + '/Profile/' + conf.mid + '/Item/' + item.id + '/?components=300,305,307,310'), item.id),
-    insert: (s, plan) => !apOn() ? Promise.reject(new Error('Apply god perks was turned off. Nothing more was sent.')) : bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: s.socketIndex, socketArrayType: 0, plugItemHash: s.to.h }, itemId: item.id, characterId: plan.charId, membershipType: conf.mt }),
-    context: live => ApplyPlan.checkContext(live, { id: item.id, hash: item.hash, signedIn: auth.valid(), enabled: apOn(),
-      accountOk: ticketLive(conf.ticket) && !!state.acct && String(state.acct.membershipId) === conf.mid && (ls.get('acctOwner') || '') === conf.owner && state.itemsOwner === conf.owner,
-      tokenLeft: ((auth.get() || {}).exp || 0) - Date.now() }),
-    sleep
-  };
-}
-// plug definitions Bungie's answer uses that the detail view has not loaded yet
-async function apDefs(live){
-  const miss = new Set(); live.sockets.forEach(s => { if (s.h && !D.data.plugs[s.h]) miss.add(s.h); });
-  for (const k in live.reusable) for (const p of live.reusable[k]) if (!D.data.plugs[p.h]) miss.add(p.h);
-  if (miss.size) Object.assign(D.data.plugs, await entMany('DestinyInventoryItemDefinition', [...miss]));
-}
-// Review: read this copy now and show exactly what would change. Reads only.
-async function apReview(){
-  const item = D.item; if (!item || AP.busy || !D.data || !apOn()) return;
-  const want = apWantNow(); if (!want || !want.length) return;
-  if (!apOwn(item)){ Object.assign(AP, { note: 'Sign in and scan your own account first.', noteErr: true }); renderDetail(); return; }
-  const conf = { mt: state.acct.membershipType, mid: String(state.acct.membershipId), owner: ls.get('acctOwner') || '', ticket: acctTicket() };
-  Object.assign(AP, { busy: true, note: 'Checking this copy with Bungie...', noteErr: false }); renderDetail();
-  const columns = D.data.columns;
-  try {
-    const io = apIo(item, conf), live = await io.read();
-    const cx = io.context(live);
-    if (!cx.ok){ Object.assign(AP, { phase: 'pick', note: cx.why, noteErr: true }); return; }
-    await apDefs(live);
-    const opts = apOpts(columns), plan = ApplyPlan.build(live, want, opts);
-    Object.assign(AP, { plan, lastWant: want, confirmed: plan.apply ? { plan, want, opts, conf } : null, phase: plan.apply ? 'review' : 'checked', canRetry: false, canRestore: false,
-      note: plan.optimal ? 'Bungie shows this roll already selected. Nothing was sent.' : plan.apply ? '' : 'Nothing the app can change. Nothing was sent.', noteErr: false });
-  } catch (e){ const c = ApplyPlan.classify(e); Object.assign(AP, { phase: 'pick', note: c.why + ' Nothing was changed.', noteErr: true }); }
-  finally { AP.busy = false; if (D.item === item) renderDetail(); }
-}
-// Apply: the confirmed plan, re-checked against a fresh read, one change at a time with a read back after each
-async function apGo(){
-  const item = D.item; if (!item || AP.busy || !AP.confirmed || AP.phase !== 'review' || ApplyPlan.busy() || !apOn()) return;
-  const conf = AP.confirmed;
-  Object.assign(AP, { busy: true, phase: 'running', note: 'Applying one change at a time. Keep the game in orbit, a social space, or offline.', noteErr: false }); renderDetail();
-  let rep;
-  try { rep = await ApplyPlan.execute(conf, apIo(item, conf.conf)); }
-  catch (e){ rep = { code: 'error', why: ApplyPlan.classify(e).why, applied: [], unchanged: [], failed: [], unverified: [], notTried: [], manual: [] }; }
-  const here = AP.id === item.id;
-  if (here) AP.busy = false;
-  if (rep.code === 'busy') return;
-  if (rep.code === 'stale' && here){
-    // something changed between the review and the click: show the new plan, a new confirmation is needed
-    Object.assign(AP, { plan: rep.plan, confirmed: rep.plan.apply ? Object.assign({}, conf, { plan: rep.plan }) : null, phase: rep.plan.apply ? 'review' : 'checked', note: rep.why, noteErr: true });
-    if (D.item === item) renderDetail(); return;
-  }
-  if (rep.after){
-    rep.after.forEach((h, k) => { if (h) item.cur[k] = h; });
-    item.sel = new Set(Object.values(item.cur).map(x => normName(nameOf(x))).filter(Boolean));
-  }
-  if (rep.applied.length || rep.unverified.length){
-    if (window.WeaponEval) WeaponEval.markStale(item.id, 'perks');   // other pages: out of date until rated again
-    if (window.rollForget) rollForget(item.id);
-    item.swap = [];
-  }
-  if (rep.applied.length) toast('Applied ' + rep.applied.length + ' perk change' + (rep.applied.length === 1 ? '' : 's') + ' to ' + item.name + ' (read back from Bungie)');
-  if (here) Object.assign(AP, { rep, phase: 'report', note: '', canRetry: !!(rep.failed.length || rep.unverified.length || rep.notTried.length),
-    canRestore: rep.applied.length > 0 && !AP.restore, targets: null, tkey: '' });
-  if (D.item === item){ D.base = Object.assign({}, item.cur); D.preview = {}; D.roll = null; }
-  try { rerate(); } catch (e){ console.warn(e); }
-  if (D.item === item) renderDetail();
+  const ctx = v2on() && state.wl ? Object.assign(v2ctx(), { pool, label: k => lbl.get(k) || k }) : null;
+  const ev = item.ev, where = item.charId ? ((state.chars.find(c => c.id === item.charId) || {}).name || 'on a character') : item.postmaster ? 'Postmaster' : 'Vault';
+  PerkPanel.mount(el, {
+    item, defs: D.data.plugs, columns: columns.map(c => ({ socketIndex: c.socketIndex, label: c.label })), ids: true,
+    ctx, ctxWhy: !v2on() ? 'The v2 roll engine is off (Settings, Roll Intelligence), so there are no recommended rolls to apply.' : !state.wl ? 'Stale or incomplete data: the god roll lists are not loaded yet. Rescan.' : '',
+    evalItem: () => v2item(item), first: ev && (ev.bestId || (ev.pve && ev.pve.best) || (ev.pvp && ev.pvp.best)),
+    own: () => apOwn(item), where,
+    move: '<div class="apnote">Use Pull to character below (it moves only when you click it).</div>',
+    possible: ev && ev.theoretical && ev.missing && ev.missing.length ? 'Best possible roll: ' + ev.theoretical.traits.join(' + ') + ' (needs ' + ev.missing.join(', ') + ', not on this copy).' : '',
+    // after a verified change: this copy only, then the cards and this view
+    reEvaluate: async () => { rerateOne(item); return true; },
+    after: () => {
+      item.owned = {}; for (const k in (item.rp || {})) item.owned[k] = item.rp[k].map(p => p.plugItemHash);
+      item.swap = (item.ev && item.ev.changes && item.ev.changesAdvised !== false) ? item.ev.changes.map(c => c.perk) : [];
+      if (D.item === item){ D.base = Object.assign({}, item.cur); D.preview = {}; D.roll = null; renderDetail(); }
+    }
+  });
 }
 
 // ---- tag tick boxes: tick any number, then Apply ----
@@ -2527,12 +2435,12 @@ function renderSettings(){
   $('adminCards').classList.toggle('hidden', !dev);
 }
 // Apply god perks opt in (apOn, with the panel code)
+window.addEventListener('d2rc:verdicts', () => { if (window.WeaponEval) WeaponEval.forgetSaved(); });
 $('applyPerksOn').checked = apOn();
 $('applyPerksOn').onchange = () => {
   const on = $('applyPerksOn').checked;
   if (on && !confirm('Turn on Apply god perks in this browser? Perk changes happen in game on your own weapons. Each one is shown and confirmed first.')){ $('applyPerksOn').checked = false; return; }
   ls.set('applyPerks', on ? '1' : '0');
-  if (!on && typeof AP === 'object') Object.assign(AP, { phase: 'pick', confirmed: null, plan: null });
   toast(on ? 'Apply god perks is on in this browser' : 'Apply god perks is off: no perk changes are offered or sent');
   render(); if (D.item && D.data) renderDetail();
 };
