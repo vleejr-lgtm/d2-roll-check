@@ -8,6 +8,8 @@
 # snapshots are checksummed and kept for rollback (run this workflow with "rollback" set). A failing run or a stale
 # source opens a GitHub issue labelled intel-sync, closed again on the next healthy run.
 # Pull requests run a dry run (real downloads, nothing pushed) when the sync code changes.
+# Before a sync the engine, pipeline and evaluation suites run; if one fails new data is held (not published).
+# The operations monitor (ops-monitor.yml) watches this schedule and starts a catch-up run when one is missed.
 name: Roll intelligence sync
 
 on:
@@ -52,11 +54,23 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       DRY: ${{ github.event_name == 'pull_request' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
+
+      # regression gate: the engine and pipeline suites must pass before new data is published (held otherwise;
+      # the last good data stays live and the alert below opens)
+      - name: Engine checks before publishing
+        id: checks
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          for t in engine intel eval; do
+            node "tests/${t}_tests.js" > "/tmp/${t}.log" 2>&1 || { echo "::error::tests/${t}_tests.js failed"; tail -25 "/tmp/${t}.log"; exit 1; }
+            tail -1 "/tmp/${t}.log"
+          done
 
       - name: Check out the last published data
         run: |
@@ -70,7 +84,7 @@ jobs:
           fi
 
       - name: Restore download cache (wishlists, manifest index)
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: .intel-cache
           key: intel-cache-${{ github.run_id }}
@@ -84,12 +98,14 @@ jobs:
           FORCE: ${{ inputs.force }}
           ROLLBACK: ${{ inputs.rollback }}
           UNPIN: ${{ inputs.unpin }}
+          HOLD: ${{ steps.checks.outcome == 'failure' && 'engine checks failed before publishing' || '' }}
         run: |
           set -euo pipefail
           args=(--data intel-data --cache .intel-cache)
           [[ "$DRY" == "true" ]] && args+=(--dry-run)
           [[ "${FORCE:-}" == "true" ]] && args+=(--force)
           [[ "${UNPIN:-}" == "true" ]] && args+=(--unpin)
+          [[ -n "${HOLD:-}" ]] && args+=(--hold "$HOLD")
           if [[ -n "${ROLLBACK:-}" ]]; then
             [[ "$ROLLBACK" =~ ^[0-9]{8}-[0-9]{4}-[0-9a-f]{6}$ ]] || { echo "rollback must look like 20261128-1717-abc123"; exit 1; }
             args+=(--rollback "$ROLLBACK")
