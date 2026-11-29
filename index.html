@@ -191,6 +191,7 @@
 <link rel="dns-prefetch" href="https://www.bungie.net">
 <script src="config.js" onerror="this.remove()"></script>
 <script src="rating.js?v=__BUILD__"></script>
+<script src="rollengine.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -252,6 +253,9 @@
     </div>
     <label>God roll lists (combined)</label>
     <div id="presetList" class="presets"></div>
+    <label for="rollEngine">Roll scoring engine</label>
+    <select id="rollEngine"><option value="v2">v2: curator consensus, activities, mechanics, confidence (default)</option><option value="legacy">Legacy: wishlist match only</option></select>
+    <details class="drawer v2src"><summary>Data sources <span class="dim-lbl">what the v2 engine uses, and what it doesn't</span></summary><div class="drawer-body" id="v2Sources"></div></details>
     <label for="wlCustom">Extra wishlist URLs, one per line (DIM format, optional)</label>
     <textarea id="wlCustom" rows="2" placeholder="https://raw.githubusercontent.com/..."></textarea>
     <small id="keyHelp">The key, client_id and sign-in token are stored only in this browser. Your Bungie app's Origin Header must be <code id="setOrigin">this site's origin</code> and its Redirect URL must be <code id="setRedirect">this site's address</code>. Use a separate Bungie app for each address you run from (for example localhost and the hosted site).</small>
@@ -405,7 +409,7 @@ function modeOf(tags, notes){
 // Parses DIM wishlist text. Returns { good: Map<itemHash, entry[]>, trash: Map<itemHash, entry[]>, notes: string[] }
 // entry = { p: perkHash[], n: noteIndex, m: 'pve'|'pvp'|'both'|'' }
 // Parses one DIM wishlist into acc (so several lists can be merged). src = list index, defMode = 'pve'/'pvp'/'' for untagged rolls.
-function parseWishlist(text, acc, src, defMode){
+function parseWishlist(text, acc, src, defMode, listName){
   acc = acc || { good: new Map(), trash: new Map(), notes: [''], noteIdx: new Map([['', 0]]) };
   src = src || 0; defMode = defMode || '';
   const { good, trash, notes, noteIdx } = acc;
@@ -415,7 +419,11 @@ function parseWishlist(text, acc, src, defMode){
     if (i === undefined){ i = notes.length; notes.push(s); noteIdx.set(s, i); }
     return i;
   };
-  let blockNotes = '', blockTags = '', blockTitle = '';
+  let blockNotes = '', blockTags = '', blockTitle = '', section = '';
+  // provenance for roll engine v2: b = recommendation block (one notes line and the lines under it), c = curator
+  acc.blk = acc.blk || 0; let blk = ++acc.blk, curId = -1;
+  const curOf = () => { if (curId < 0) curId = noteId(window.RollEngine ? RollEngine.curatorOf(blockNotes, section, listName) : (listName || '')); return curId; };
+  const newBlock = () => { blk = ++acc.blk; curId = -1; };
   let start = 0;
   const len = text.length;
   while (start < len){
@@ -423,13 +431,14 @@ function parseWishlist(text, acc, src, defMode){
     if (end < 0) end = len;
     const line = text.slice(start, end).trim();
     start = end + 1;
-    if (!line){ blockNotes = ''; blockTags = ''; blockTitle = ''; continue; }
-    if (line.startsWith('//notes:')){ [blockNotes, blockTags] = splitTags(line.slice(8)); continue; }
+    if (!line){ blockNotes = ''; blockTags = ''; blockTitle = ''; newBlock(); continue; }
+    if (line.startsWith('title:')){ section = line.slice(6).trim(); newBlock(); continue; }
+    if (line.startsWith('//notes:')){ [blockNotes, blockTags] = splitTags(line.slice(8)); newBlock(); continue; }
     if (line.startsWith('//')){
       // roll titles look like "// 21% Delirium - PvE Boss god AB 1"
       const c = line.replace(/^\/\/\s*/, '');
       const i = c.indexOf(' - ');
-      if (i > 0 && !c.startsWith('(') && !/^https?:|taken from/i.test(c)) blockTitle = c.slice(i + 3).replace(/\s+\d+$/, '').trim();
+      if (i > 0 && !c.startsWith('(') && !/^https?:|taken from/i.test(c)){ blockTitle = c.slice(i + 3).replace(/\s+\d+$/, '').trim(); newBlock(); }
       continue;
     }
     if (!line.startsWith('dimwishlist:')) continue;
@@ -442,7 +451,8 @@ function parseWishlist(text, acc, src, defMode){
     if (Math.abs(item) === WILDCARD) continue;           // perk-only wildcard rolls are skipped
     const perks = m[2] ? m[2].split(',').filter(Boolean).map(Number) : [];
     const noteText = n || blockNotes, tagText = t || blockTags;
-    const entry = { p: perks, n: noteId(noteText), m: modeOf(tagText, noteText) || defMode, ti: noteId(blockTitle), g: /god/i.test(tagText + ' ' + blockTitle), s: src };
+    if (n) newBlock();   // a line with its own notes is its own recommendation
+    const entry = { p: perks, n: noteId(noteText), m: modeOf(tagText, noteText) || defMode, ti: noteId(blockTitle), g: /god/i.test(tagText + ' ' + blockTitle), s: src, b: blk, c: n ? noteId(window.RollEngine ? RollEngine.curatorOf(n, section, listName) : (listName || '')) : curOf() };
     const at = /\bAegis ([SABCDEF])\b/.exec(noteText);
     if (at) entry.at = at[1];
     const map = item < 0 ? trash : good, key = Math.abs(item);
@@ -550,6 +560,10 @@ $('apiKey').value = ls.get('apiKey') || '';
   $('wlCustom').value = ls.get('wlCustom') || (legacy && !PRESETS.some(p => p.url === legacy) ? legacy : '');
 })();
 $('bungieName').value = ls.get('bungieName') || '';
+// roll engine switch (localStorage rollEngine: 'v2' default, 'legacy' = the old wishlist matcher on every page)
+$('rollEngine').value = ls.get('rollEngine') === 'legacy' ? 'legacy' : 'v2';
+$('rollEngine').onchange = () => { ls.set('rollEngine', $('rollEngine').value); if (state.items.length) rerate(); if (D.data && !$('detail').classList.contains('hidden')) renderDetail(); toast('Roll engine: ' + ($('rollEngine').value === 'v2' ? 'v2' : 'legacy')); };
+if (window.RollEngine) $('v2Sources').innerHTML = '<ul class="v2s">' + RollEngine.SOURCES.map(x => '<li><b>' + esc(x.name) + '</b> <span class="pill ' + (x.on ? 'on' : 'off') + '">' + (x.on ? 'used' : 'not used') + '</span> <span class="dim-lbl">' + esc(x.kind) + '. ' + esc(x.note) + '</span></li>').join('') + '</ul><div class="dim-lbl">Engine ' + RollEngine.VERSION + ', mechanics ' + RollEngine.MECH_VERSION + ', rules ' + RollEngine.RULES_VERSION + '.</div>';
 $('btnSettings').onclick = () => $('settings').classList.toggle('open');
 $('clientId').value = ls.get('clientId') || '';
 if (SHARED_APP){ $('keyFields').classList.add('hidden'); $('keyHelp').classList.add('hidden'); $('sharedApp').classList.remove('hidden'); }
@@ -667,7 +681,7 @@ function activeLists(){
 // Speed: parsing every list (≈46 MB) takes about a second, so after a full parse the page keeps a "slim" copy in
 // IndexedDB (wlSlim) with only the rolls for weapons you own. The next load uses it straight away; the full lists
 // are parsed only when something needs them (Look up, a weapon the slim copy doesn't cover, changed lists).
-const wlSig = lists => lists.map(l => l.url + '@' + (l.mode || '')).join('|');
+const wlSig = lists => 'p2|' + lists.map(l => l.url + '@' + (l.mode || '')).join('|');   // p2: entries carry block and curator (roll engine v2)
 async function loadWishlist(opts = {}){
   if (state.wl && (!state.wlSlim || !opts.full)) return state.wl;
   const lists = activeLists();
@@ -695,7 +709,7 @@ async function loadWishlist(opts = {}){
     }
     setStatus('Parsing wishlist ' + (i + 1) + ' of ' + lists.length + ': ' + L.name + '...');
     await new Promise(r => setTimeout(r, 0));
-    acc = parseWishlist(text, acc, i, L.mode);
+    acc = parseWishlist(text, acc, i, L.mode, L.name);
     L.rolls = (text.match(/^dimwishlist:/gm) || []).length;
     L.at = cached && cached.at ? cached.at : Date.now();
     const tm = /^title:(.*)$/m.exec(text); L.title = tm ? tm[1].trim() : '';
@@ -712,7 +726,7 @@ async function saveSlimWishlist(){
   const owned = [...new Set(state.items.map(i => i.hash))].sort((a, b) => a - b), key = owned.join(',');
   if (state.slimKey === key) return;
   const notes = [''], idx = new Map([[0, 0]]), ni = n => { if (!idx.has(n)){ idx.set(n, notes.length); notes.push(state.wl.notes[n] || ''); } return idx.get(n); };
-  const copy = e => Object.assign({}, e, { n: ni(e.n || 0), ti: ni(e.ti || 0) });
+  const copy = e => Object.assign({}, e, { n: ni(e.n || 0), ti: ni(e.ti || 0) }, e.c !== undefined ? { c: ni(e.c) } : {});
   const good = new Map(), trash = new Map();
   for (const h of owned){ const g = state.wl.good.get(h), t = state.wl.trash.get(h); if (g) good.set(h, g.map(copy)); if (t) trash.set(h, t.map(copy)); }
   const at = Math.min(...state.wlInfo.map(l => l.at || Date.now()));
@@ -853,7 +867,7 @@ function buildItems(p){
       for (const k in rp) owned[k] = rp[k].map(p => p.plugItemHash);
       const pm = it.bucketHash === PM_BUCKET;
       out.push({ hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
-        charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), plugAt, cur, owned });
+        charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), crafted: !!(it.state & 8), plugAt, cur, owned });
     }
   };
   const privacyHidden = !p.profileInventory || !p.profileInventory.data;
@@ -870,8 +884,33 @@ function modeLabelOf(entries){
   const pve = m.has('pve') || m.has('both'), pvp = m.has('pvp') || m.has('both');
   return pve && pvp ? 'PvE + PvP' : pve ? 'PvE' : pvp ? 'PvP' : '';
 }
+// ---- roll engine v2 (rollengine.js): shared context for the Weapons page ----
+const v2on = () => !!(window.RollEngine && RollEngine.enabled());
+const baseName = n => normName((n || '').replace(/\s*\((adept|timelost|harrowed|baroque)\)\s*$/i, ''));
+function v2ctx(){
+  const typeOf = h => (state.defs[h] || {}).t || '';
+  // reissues and adept copies: other weapon hashes with the same base name that have recommendations
+  if (!state.v2names || state.v2names.wl !== state.wl){
+    const m = new Map();
+    for (const h of state.wl.good.keys()){ const d = state.defs[h]; if (!d) continue; const k = baseName(d.n); (m.get(k) || m.set(k, []).get(k)).push(h); }
+    state.v2names = { wl: state.wl, m };
+  }
+  const fresh = (state.wlInfo || []).filter(l => l.at).map(l => l.name + ' ' + new Date(l.at).toLocaleDateString()).join(', ');
+  return { wl: state.wl, nameOf, typeOf, fresh, siblings: item => (state.v2names.m.get(baseName(item.name)) || []).filter(h => h !== item.hash) };
+}
+function v2item(it, extra){
+  const tags = (tagStore()[it.id] || []); const t = Array.isArray(tags) ? tags.join(' ') : tags;
+  return Object.assign({ hash: it.hash, name: it.name, have: it.have, sel: it.sel, type: it.type, tier: it.tier, locked: it.locked, crafted: it.crafted,
+    adept: /\((adept|timelost|harrowed)\)/i.test(it.name || ''), mine: !!(it.r && it.r.isMine), tags: t, copies: it.copies }, extra || {});
+}
+const isProtected = i => !!(i.locked || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length));
+
 function rerate(){
   const mode = $('mode').value;
+  const copies = new Map(); for (const it of state.items){ const k = baseName(it.name); copies.set(k, (copies.get(k) || 0) + 1); }
+  for (const it of state.items) it.copies = copies.get(baseName(it.name));
+  const V2 = v2on(), ctx2 = V2 ? v2ctx() : null;
+  LABEL.unrated = V2 ? 'Review' : 'Unrated'; LABEL.trash = V2 ? 'Dismantle?' : 'Trash';
   for (const it of state.items){
     it.r = it.tier === 6 ? { verdict: 'exotic', reason: 'Exotic, perks are fixed' } : rateItem(it.hash, it.have, nameOf, state.wl, mode);
     // your own saved god roll for this weapon (by name, so reissues count) wins over the lists
@@ -926,6 +965,20 @@ function rerate(){
     it.split = typeof modeSplit === 'function' ? modeSplit(it.hash, it.have, nameOf, h => (state.defs[h] || {}).t, state.wl) : null;
     // perks from the matched roll that are on the gun but not currently selected
     it.swap = (it.r.verdict === 'god' || it.r.verdict === 'close') && it.r.entry ? swapsFor(it.r.entry) : [];
+    it.v2 = null;
+    if (V2 && it.tier !== 6){
+      // v2 decides the verdict and score; the legacy match is kept for swaps and as the fallback engine
+      const ids = mode === 'pve' ? Object.keys(RollEngine.PROFILES).filter(k => k.startsWith('pve')) : mode === 'pvp' ? Object.keys(RollEngine.PROFILES).filter(k => k.startsWith('pvp')) : null;
+      const res = RollEngine.rate(v2item(it), Object.assign({}, ctx2, ids ? { profiles: ids } : {}));
+      it.v2 = res;
+      const top = Object.values(res.profiles).sort((a, b) => b.score - a.score)[0];
+      const verdict = res.verdict === 'keep' ? (res.god || it.r.isMine ? 'god' : 'close') : res.verdict === 'dismantle' ? 'trash' : 'unrated';
+      const legacy = it.r;
+      it.r = Object.assign({}, legacy, { verdict, reason: res.reasons[0] || legacy.reason, v2: true, mlabel: top ? top.label : '' });
+      it.score = top ? top.score : null;   // best this copy can reach; the Why panel shows the selected-perks score too
+      it.split = RollEngine.split(it.hash, it.have, nameOf, h => (state.defs[h] || {}).t, state.wl, { type: it.type, sel: it.sel });
+      if (top && top.best.pair){ const want = [top.best.pair.a, top.best.pair.b].filter(Boolean); it.swap = want.filter(k => !it.sel.has(k)).map(k => (RollEngine.prepare(it.hash, state.wl, nameOf, h => (state.defs[h] || {}).t) || { label: {} }).label[k] || k); }
+    }
   }
   // duplicates: rank copies of the same weapon by score, then power
   const groups = new Map();
@@ -1285,6 +1338,22 @@ function renderDetail(){
   const statSel = Object.assign({}, sel, D.extra);   // mods and masterwork change the preview, not what gets applied
   const baseStats = calcStats(D.base), newStats = calcStats(statSel);
   const picks = godPicks(def.hash);
+  // roll engine v2: best and alternative perks for the chosen activity, and the Why this roll panel
+  let v2best = new Set(), v2alt = new Set(), whyHtml = '';
+  if (v2on() && state.wl && !(def.inventory && def.inventory.tierType === 6)){
+    const pool = { all: new Set(columns.flatMap(c => c.opts.map(h => normName(plugName(h))))) };
+    const selNames = new Set(Object.values(sel).map(h => normName(plugName(h))).filter(Boolean));
+    const ownHave = item ? item.have : pool.all;
+    const it2 = item ? v2item(item, { sel: selNames }) : { hash: def.hash, name: def.displayProperties.name, have: ownHave, sel: selNames, type: def.itemTypeDisplayName, tier: 5 };
+    const ctx = Object.assign(v2ctx(), { pool });
+    const prof = $('mode').value === 'pvp' ? 'pvp' : 'pve';
+    try {
+      const prep = RollEngine.prepare(def.hash, state.wl, nameOf, h => (state.defs[h] || {}).t);
+      if (prep){ const br = RollEngine.bestRolls(prep, RollEngine.validate(prep, pool).recs, Object.assign({ id: prof }, RollEngine.PROFILES[prof]), ownHave, 3);
+        br.rolls.forEach((x, i) => { const tgt = i === 0 ? v2best : v2alt; [x.a, x.b].filter(Boolean).forEach(k => tgt.add(k)); ['b', 'm', 'o'].forEach(c => (x.cols[c] || []).forEach((o, j) => (i === 0 && j === 0 ? v2best : v2alt).add(o.k))); }); }
+      whyHtml = RollEngine.whyHtml(it2, ctx);
+    } catch (e){ console.warn('roll engine v2', e); }
+  }
   const mine = myRolls()[normName(def.displayProperties.name)];
   const mineNames = new Set(mine ? mine.names : []);
   const statHtml = newStats.map((s, idx) => {
@@ -1307,7 +1376,8 @@ function renderDetail(){
       const pc = picks.get(k) || 0;
       const isPick = pc && maxPick && pc >= maxPick * 0.25;
       const enh = /enhanced/i.test(p.itemTypeDisplayName || '');
-      return '<button class="perk-o' + (selected ? ' sel' : '') + (owned ? ' own' : '') + (item && !owned ? ' notown' : '') + (enh ? ' enh' : '') + '" data-col="' + c.socketIndex + '" data-plug="' + h + '">' +
+      const v2c = v2best.has(k) ? ' v2best' : v2alt.has(k) ? ' v2alt' : '';
+      return '<button class="perk-o' + (selected ? ' sel' : '') + (owned ? ' own' : '') + (item && !owned ? ' notown' : '') + (enh ? ' enh' : '') + v2c + '" data-col="' + c.socketIndex + '" data-plug="' + h + '"' + (v2c ? ' title="' + (v2c === ' v2best' ? 'Best recommended perk' : 'Alternative viable perk') + '"' : '') + '>' +
         '<img decoding="async" src="https://www.bungie.net' + esc(p.displayProperties.icon) + '" alt="">' +
         (selected ? '<b class="chk">✓</b>' : '') + (mineNames.has(k) ? '<b class="star" title="In MY god roll">★</b>' : isPick ? '<b class="thumb" title="Recommended in the god roll lists">👍</b>' : '') +
         '</button>';
@@ -1358,11 +1428,11 @@ function renderDetail(){
         (r ? '<span class="dim-lbl">' + esc(r.reason) + (item.score != null ? ' · Score ' + item.score : '') + (item.aegis ? ' · Aegis ' + item.aegis : '') + '</span>' : '') + '</div>' +
       '</div><button class="ghost dclose" id="dClose">✕</button></div>' +
     '<div class="dgrid"><div class="dstats"><h4>Stats' + (changed.length || extraChanged ? ' <small>(preview)</small>' : '') + '</h4>' + statHtml + '</div>' +
-      '<div class="dperks"><h4>Perks <small>click to preview · ✓ selected' + (item ? ' · bright = on this copy' : '') + ' · 👍 list pick · ★ my god roll</small>' +
+      '<div class="dperks"><h4>Perks <small>click to preview · ✓ selected' + (item ? ' · bright = on this copy' : '') + (v2best.size ? ' · <span class="lg2 best">gold ring</span> best · <span class="lg2 alt">blue ring</span> alternative' : ' · 👍 list pick') + ' · ★ my god roll</small>' +
         (enhAvail ? '<button class="enhtog' + (D.enh ? ' on' : '') + '" id="dEnh" title="Show the enhanced version of each perk where the weapon has one">Enhanced</button>' : '') + '</h4>' +
         '<div class="pcols">' + colHtml + '</div>' +
       (changed.length && notOwned.length ? '<div class="swapnote">This copy does not have: ' + notOwned.map(k => esc(plugName(D.preview[k]))).join(', ') + '. Those can only be saved as your god roll, not applied.</div>' : '') +
-      modHtml +
+      modHtml + (whyHtml ? '<div class="dsub why2wrap">' + whyHtml + '</div>' : '') +
       '</div>' +
       '<div class="dside">' + splitHtml + rollBtns + mwHtml +
         '<button class="primary" id="dSave">★ Save as My god roll</button>' +
@@ -1573,7 +1643,7 @@ function tagFor(i){
   const s = tagStore();
   if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); }
   const map = { god: $('tagGod').value, close: $('tagClose').value, trash: $('tagTrash').value };
-  const weakerDupe = i.dupCount > 1 && i.dupRank > 1 && i.r.verdict !== 'trash';
+  const weakerDupe = i.dupCount > 1 && i.dupRank > 1 && i.r.verdict !== 'trash' && !isProtected(i);
   const t = (weakerDupe && $('tagDupe').value) || map[i.r.verdict] || '';
   return t ? [t] : [];
 }
@@ -1655,15 +1725,15 @@ $('btnSearch').onclick = () => {
 };
 
 function copyVerdict(v, what){
-  const list = state.items.filter(i => i.r.verdict === v);
+  const list = state.items.filter(i => i.r.verdict === v && (v !== 'trash' || !isProtected(i)));
   if (!list.length){ toast('No ' + LABEL[v].toLowerCase() + ' weapons'); return; }
   copyText(dimSearch(list), 'Copied ' + list.length + ' ' + LABEL[v].toLowerCase() + ' weapons. Paste into DIM, select all, then ' + what + '.');
 }
 $('btnSearchGod').onclick = () => copyVerdict('god', 'Lock');
 $('btnSearchTrash').onclick = () => copyVerdict('trash', 'move to your character');
 $('btnSearchDupes').onclick = () => {
-  const list = state.items.filter(i => i.dupCount > 1 && i.dupRank > 1);
-  if (!list.length){ toast('No weaker duplicates'); return; }
+  const list = state.items.filter(i => i.dupCount > 1 && i.dupRank > 1 && !isProtected(i));
+  if (!list.length){ toast('No weaker duplicates (locked and protected copies are left out)'); return; }
   copyText(dimSearch(list), 'Copied ' + list.length + ' weaker duplicates. Your best copy of each weapon is left out.');
 };
 

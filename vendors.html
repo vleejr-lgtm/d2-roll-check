@@ -227,6 +227,7 @@
 <link rel="dns-prefetch" href="https://www.bungie.net">
 <script src="config.js" onerror="this.remove()"></script>
 <script src="rating.js?v=__BUILD__"></script>
+<script src="rollengine.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -365,7 +366,7 @@ function modeOf(tags, notes){
   const pve = /pve/.test(s), pvp = /pvp/.test(s);
   return pve && pvp ? 'both' : pve ? 'pve' : pvp ? 'pvp' : '';
 }
-function parseWishlist(text, acc, src, defMode, want){
+function parseWishlist(text, acc, src, defMode, want, listName){
   acc = acc || { good: new Map(), trash: new Map(), notes: [''], noteIdx: new Map([['', 0]]) };
   src = src || 0; defMode = defMode || '';
   const { good, trash, notes, noteIdx } = acc;
@@ -375,7 +376,11 @@ function parseWishlist(text, acc, src, defMode, want){
     if (i === undefined){ i = notes.length; notes.push(s); noteIdx.set(s, i); }
     return i;
   };
-  let blockNotes = '', blockTags = '', blockTitle = '';
+  let blockNotes = '', blockTags = '', blockTitle = '', section = '';
+  // provenance for roll engine v2: b = recommendation block (one notes line and the lines under it), c = curator
+  acc.blk = acc.blk || 0; let blk = ++acc.blk, curId = -1;
+  const curOf = () => { if (curId < 0) curId = noteId(window.RollEngine ? RollEngine.curatorOf(blockNotes, section, listName) : (listName || '')); return curId; };
+  const newBlock = () => { blk = ++acc.blk; curId = -1; };
   let start = 0;
   const len = text.length;
   while (start < len){
@@ -383,13 +388,14 @@ function parseWishlist(text, acc, src, defMode, want){
     if (end < 0) end = len;
     const line = text.slice(start, end).trim();
     start = end + 1;
-    if (!line){ blockNotes = ''; blockTags = ''; blockTitle = ''; continue; }
-    if (line.startsWith('//notes:')){ [blockNotes, blockTags] = splitTags(line.slice(8)); continue; }
+    if (!line){ blockNotes = ''; blockTags = ''; blockTitle = ''; newBlock(); continue; }
+    if (line.startsWith('title:')){ section = line.slice(6).trim(); newBlock(); continue; }
+    if (line.startsWith('//notes:')){ [blockNotes, blockTags] = splitTags(line.slice(8)); newBlock(); continue; }
     if (line.startsWith('//')){
       // roll titles look like "// 21% Delirium - PvE Boss god AB 1"
       const c = line.replace(/^\/\/\s*/, '');
       const i = c.indexOf(' - ');
-      if (i > 0 && !c.startsWith('(') && !/^https?:|taken from/i.test(c)) blockTitle = c.slice(i + 3).replace(/\s+\d+$/, '').trim();
+      if (i > 0 && !c.startsWith('(') && !/^https?:|taken from/i.test(c)){ blockTitle = c.slice(i + 3).replace(/\s+\d+$/, '').trim(); newBlock(); }
       continue;
     }
     if (!line.startsWith('dimwishlist:')) continue;
@@ -403,7 +409,8 @@ function parseWishlist(text, acc, src, defMode, want){
     if (want && !want.has(Math.abs(item))) continue;   // only the weapons vendors are selling           // perk-only wildcard rolls are skipped
     const perks = m[2] ? m[2].split(',').filter(Boolean).map(Number) : [];
     const noteText = n || blockNotes, tagText = t || blockTags;
-    const entry = { p: perks, n: noteId(noteText), m: modeOf(tagText, noteText) || defMode, ti: noteId(blockTitle), g: /god/i.test(tagText + ' ' + blockTitle), s: src };
+    if (n) newBlock();   // a line with its own notes is its own recommendation
+    const entry = { p: perks, n: noteId(noteText), m: modeOf(tagText, noteText) || defMode, ti: noteId(blockTitle), g: /god/i.test(tagText + ' ' + blockTitle), s: src, b: blk, c: n ? noteId(window.RollEngine ? RollEngine.curatorOf(n, section, listName) : (listName || '')) : curOf() };
     const at = /\bAegis ([SABCDEF])\b/.exec(noteText);
     if (at) entry.at = at[1];
     const map = item < 0 ? trash : good, key = Math.abs(item);
@@ -547,7 +554,7 @@ async function loadWishlist(want){
     }
     setStatus('Checking vendor weapons against ' + L.name + '...');
     await sleep(0);
-    acc = parseWishlist(text, acc, i, L.mode, want);
+    acc = parseWishlist(text, acc, i, L.mode, want, L.name);
   }
   acc = acc || { good: new Map(), trash: new Map(), notes: [''], noteIdx: new Map() };
   acc.sources = lists.map(l => l.name);

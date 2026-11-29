@@ -20,6 +20,8 @@
 
   function modeSplit(hash, have, nameOf, typeOf, wl){
     if (!wl || !wl.good) return null;
+    // roll engine v2 (rollengine.js) answers in the same shape unless Settings switched back to the legacy engine
+    if (window.RollEngine && RollEngine.enabled()) return RollEngine.split(hash, have, nameOf, typeOf, wl, { type: typeOf(hash) || '' });
     const owned = h => have.has(norm(nameOf(h)));
     const isTrait = h => /trait/i.test(typeOf(h) || '');
     const good = wl.good.get(hash) || [], bad = (wl.trash && wl.trash.get(hash)) || [];
