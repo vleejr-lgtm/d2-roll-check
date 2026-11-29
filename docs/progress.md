@@ -50,7 +50,11 @@ PR #51 and #52 merged; #52 deployed. Deployed assets verified equal to the repo,
 - [x] Tests: tower_tests.js 82 checks (new section 13), new e2e_tower_motion.py, e2e_tower.py and e2e_tower_states.py still pass. Fixture data only
 - [ ] Owner: same character, same moment, calibrate in game; Move pins for Xûr, Ada-1, Ikora, Hawthorne, Amanda; send the mismatch report
 - [ ] Not verified live: no authorized test session was run by Claude
-- Latent, not fixed here: character.html, shaders.html and vault.html also open `:root{` without closing it (no keyframes there today)
+- [ ] Outstanding live calibration issue: the owner's in-game Director shows Zavala green and Rahool neutral, the site showed the opposite. No API evidence explains it yet (no documented field says a pin glows; Rahool amber comes from the app's own blocked note). Keep open until a same character, same moment calibration report settles it
+- Not fixed here (scope): character.html, shaders.html and vault.html also open `:root{` without closing it (no keyframes there today). Moved to Task 02A as required cleanup
+
+## Task 02A: required application-wide CSS cleanup (do first in 02A, not started)
+- [ ] Close the malformed `:root{` blocks in `character.html`, `shaders.html` and `vault.html` the way tower.html was fixed in #53: close the variables rule, prefix each page rule with `:root ` so it keeps outranking theme.css, then run a computed style diff per page (every element, desktop / mobile / open panels) and expect 0 changes. Today those pages have no `@keyframes`, so nothing is visibly broken, but any animation added there would be silently dropped
 
 ## PR 2: Roll Intelligence v2 gaps (after PR 1 is merged)
 Stat dimensions, meta tier vs roll quality, recommendation types, activity filters, clan favorites, equipped / loadout / niche protection, Clarity adapter behind a disabled flag (partnership email already drafted), benchmarks.
