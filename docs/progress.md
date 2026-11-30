@@ -379,7 +379,7 @@ Details, compatibility matrix, pinned references and the owner checklist: `docs/
 - [x] Owner approved; squash merged into main and deployed to GitHub Pages; production checked for the new build, Loadouts and the signed-out shared build viewer
 - [ ] **Pending manual production validation:** live DIM round trip (docs/loadout-interoperability.md section 5: Open in DIM, own dim.gg link back in, dim-data.json, D2ArmorPicker link, share link signed out, Discord text). Owner runs it on the production site (local authenticated testing redirects there). Until then DIM compatibility is verified against DIM's source only
 
-## Task 05C: Armor Optimizer engine (`feature/armor-optimizer-engine`, from main 58d6bed) — milestone complete (fixtures)
+## Task 05C: Armor Optimizer engine (`feature/armor-optimizer-engine`, from main 58d6bed) — merged and deployed (PR #64, 6c4fe27)
 Model, rules and sources, contract, algorithm and correctness argument, benchmarks: `docs/armor-optimizer.md`. Draft PR B only; no merge, no deploy, no 05D to 05G or 06.
 - [x] Rules audit at pinned revisions (DIM b14bb3ef loadout builder, D2ArmorPicker 74d906c4, d2ai d8d18b0e): 0 to 200, Armor 3.0 vs legacy masterwork, energy, stat mods, artifice, tuning, exotics, set bonuses; per definition values read, never hard coded
 - [x] `modrules.js` (reusable for Prompt 06): plug kinds, energy and socket fitting, exact automatic stat mods
@@ -387,15 +387,20 @@ Model, rules and sources, contract, algorithm and correctness argument, benchmar
 - [x] Tests: `optimizer_tests.js` 88 checks (37 exhaustive oracle comparisons, automatic mods vs brute force, properties, owner sample goals), `e2e_optimizer_worker.py` (workers equal the engine, page never stalls, cancel, cache); benchmark `tests/bench/optimizer_report.md` (1,500 pieces PvE goals 2.5 s one thread, 7.7 s for 1,500 pieces of one class; other scenarios under 1 s)
 - [x] Compact, collapsible loadout cards (owner request from 05B production testing): collapsed by default, Expand all / Collapse all, remembered in `loOpen`, kept across refresh; `e2e_loadout_cards.py`; screenshots `docs/screenshots/05c_cards_*`
 - [x] Pre-merge review (Nov 30): fixed the profile reader counting Armor 3.0 masterwork and Balanced Tuning on every stat (DIM counts them only on zero-base stats) and class dependent fragments; expansion preferences now per account (`loOpen` v 2), chevrons linked to their details (`aria-controls`); added an independent reference solver, cache invalidation, worker time limit, keyboard and no item action checks. `optimizer_tests.js` 96 checks
-- [ ] Owner: review; compare a real inventory against DIM / D2ArmorPicker once 05D gives it a page
+- [x] Owner approved; squash merged as 6c4fe27 and deployed (production build 6c4fe275 checked: Loadouts loads without errors, cards collapsed by default with full notes, DIM link round trip, protection, engine in workers; no Bungie request made)
+- [ ] Owner: compare a real inventory against DIM / D2ArmorPicker once 05D gives it a page
 - Not done by design: the optimizer page (05D), applying builds (05E), mod management UI (06). Not compared with DIM / D2ArmorPicker on identical inputs (they need their own apps)
 
 ## Roadmap after 05C (recorded Nov 30 2026)
-Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **Prompt 06**.
+Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **05J** → **Prompt 06**.
+
+**Mobile compatibility is required in every milestone from 05D to 05I**: each must work on a phone (iPhone Safari and Android Chrome widths, 390 px and up), with page tests at phone width and no sideways scrolling, before it is considered done. 05J then handles what remains across the whole app.
 - **05H — Loadout Studio, Artifact Management and UI Optimization** (not started)
 - **05I — Cloud Build Storage and Cross-Device Synchronization** (not started). The saved build model (`d2rc.loadout` v 1: stable `id`, `rev`, `createdAt` / `updatedAt`, `archivedAt`, account scoped owner, inert `ext`) and the private backup format (`d2rc.backup` v 1) are the starting point; nothing in 05A to 05C stores builds outside this browser.
   - Cloudflare prework done by the owner: Workers Free account active, MFA on, account owned deployment token created, GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, token expires **February 27, 2027**. Credentials **not yet validated**. Planned deployment through GitHub Actions and Wrangler. **No Cloudflare infrastructure provisioned yet.** Not touched during 05C.
-- **Prompt 06 — Universal Weapon and Armor Mod Management and Performance**: scheduled after 05I. Builds on `modrules.js` (plug kinds incl. weapon mods, energy and socket fitting, conditional plug rules), which 05D, 05E and 05H also use.
+- **05J — Universal Mobile UI and Responsive Performance Optimization** (not started; after 05I, before Prompt 06). Scope: a full mobile pass over every page, touch targets, layout and performance on phones.
+  - Outstanding iPhone production layout issues (reported by the owner from production testing): **list to be filled in from the owner's report**; the specific issues were not given in writing yet, so none are recorded here as fact. Each one, once listed, gets a page test at phone width in 05J.
+- **Prompt 06 — Universal Weapon and Armor Mod Management and Performance**: scheduled after 05J (which follows 05I). Builds on `modrules.js` (plug kinds incl. weapon mods, energy and socket fitting, conditional plug rules), which 05D, 05E and 05H also use.
 
 ## Known test flakes
 - `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.
