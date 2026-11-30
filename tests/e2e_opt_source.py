@@ -103,7 +103,7 @@ async def main():
         n1 = await runs()
         # ---- manual mode ----
         await pg.uncheck('#opAutoRun'); await mins('35'); await pg.wait_for_timeout(900)
-        bar = await pg.inner_text('#opBar')
+        bar = await pg.inner_text('#opBar') + await pg.inner_text('#opBarMeta')   # 05F hotfix: the read details moved below the sticky row
         lb = await labels()
         st = await pg.evaluate("OptView.resultCheck(OptView.opt().result.sets[0])")
         check(await runs() == n1 and 'Settings changed since these results' in bar, 'manual mode: nothing runs, results marked out of date')

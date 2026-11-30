@@ -200,7 +200,11 @@ async def main():
         await pg.focus('[data-opstat="Super"]'); await pg.keyboard.press('Alt+ArrowUp'); await pg.keyboard.press('Alt+ArrowUp'); await pg.keyboard.press('Alt+ArrowUp')
         order = await pg.evaluate("OptView.settings().order")
         check(order[1] == 'Super' and await pg.evaluate("document.activeElement.dataset.opstat") == 'Super', 'Alt + arrow keys move a row and keep focus %s' % order)
-        await pg.drag_and_drop('[data-opstat="Melee"]', '[data-opstat="Weapons"]')
+        # 05F hotfix: priority drags start only from the handle (pointer events, a movement threshold); the row itself is not draggable
+        await pg.locator('[data-opstat="Weapons"]').scroll_into_view_if_needed(); await pg.locator('[data-opgrip="Melee"]').scroll_into_view_if_needed()
+        gb = await pg.locator('[data-opgrip="Melee"]').bounding_box(); tb = await pg.locator('[data-opstat="Weapons"]').bounding_box()
+        await pg.mouse.move(gb['x'] + gb['width'] / 2, gb['y'] + gb['height'] / 2); await pg.mouse.down()
+        await pg.mouse.move(tb['x'] + 40, tb['y'] + tb['height'] / 2, steps=10); await pg.mouse.up()
         order2 = await pg.evaluate("OptView.settings().order")
         check(order2.index('Melee') < order.index('Melee'), 'drag a stat row to change its priority %s' % order2)
         await pg.check('[data-opign="Melee"]')
@@ -242,7 +246,7 @@ async def main():
         # ---- pin and exclude from a result ----
         first = (await ui_ids())[0].split(',')
         await pg.click('#opRes .op-set >> nth=0 >> [data-oppin="%s"]' % first[2])
-        check(await pg.evaluate("OptView.settings().pinned") == [first[2]] and 'Settings changed since these results' in await pg.inner_text('#opBar'), 'pin from a result: kept, results marked out of date, no automatic search')
+        check(await pg.evaluate("OptView.settings().pinned") == [first[2]] and 'Settings changed since these results' in await pg.inner_text('#opBarMeta'), 'pin from a result: kept, results marked out of date, no automatic search')
         await run_opt()
         check(all(r.split(',')[2] == first[2] for r in await ui_ids()), 'pinned chest in every result')
         await pg.click('[data-opunpin="%s"]' % first[2])

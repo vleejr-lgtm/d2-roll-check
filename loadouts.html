@@ -209,6 +209,7 @@
   :root .li-ctl label{flex-wrap:wrap}
   :root #loImport, :root #loExport{overflow-x:hidden}
   /* Armor Optimizer and Build Creator (Task 05D) */
+  :root #loOptimizer{container:opt / inline-size}
   :root .op-layout{display:grid; grid-template-columns:minmax(300px, 380px) minmax(0, 1fr); gap:18px; align-items:start}
   :root .op-ctl{position:sticky; top:calc(var(--hdr) + 8px); max-height:calc(100vh - var(--hdr) - 16px); overflow:auto; background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); padding:12px; min-width:0}
   :root .op-res{min-width:0; display:flex; flex-direction:column}
@@ -219,11 +220,18 @@
   :root .op-chk{flex-direction:row; align-items:flex-start; gap:6px} :root .op-chk input{margin-top:2px}
   :root .op-why{margin:2px 0 6px}
   :root .op-stats{list-style:none; margin:6px 0; padding:0; display:flex; flex-direction:column; gap:6px}
-  :root .op-st{border:1px solid var(--line2); border-radius:var(--radius-sm); padding:6px 8px; background:var(--panel2); cursor:grab}
+  :root .op-st{border:1px solid var(--line2); border-radius:var(--radius-sm); padding:6px 8px; background:var(--panel2)}
+  :root .op-st.op-dragging{opacity:.6; border-style:dashed} :root .op-st.op-drop{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent)}
   :root .op-st:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
   :root .op-st.off{opacity:.65}
   :root .op-st-h{display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12.5px} :root .op-st-h .spacer{flex:1}
-  :root .op-grip{color:var(--faint); letter-spacing:-2px}
+  /* the only place a priority drag starts: a 28 px target, no page pan on touch (touch-action only here), no text selection */
+  :root .op-grip{color:var(--faint); letter-spacing:-2px; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:28px; margin:-4px 0 -4px -4px; border-radius:var(--radius-xs)}
+  /* stat icons: one size, on the text baseline, apart from the drag handle */
+  :root .op-si{width:16px; height:16px; vertical-align:-3px; margin-right:4px; flex:none; object-fit:contain}
+  :root .op-stn{display:inline-flex; align-items:center; gap:0; min-width:0} :root .op-stn .op-si{margin:0 4px}
+  :root .op-tbl th .op-si{width:14px; height:14px; vertical-align:-2px}
+  :root .op-grip:hover{background:var(--raise); color:var(--text)} :root .op-st.op-dragging .op-grip{cursor:grabbing}
   :root .op-mv{width:26px; height:26px; padding:0; font-size:11px}
   :root .op-ign{font-size:11.5px; color:var(--dim); display:inline-flex; gap:4px; align-items:center}
   :root .op-st-r{display:grid; grid-template-columns:64px minmax(0,1fr) 64px; gap:6px; align-items:end; margin-top:4px}
@@ -232,14 +240,18 @@
   :root .op-grid2{display:grid; grid-template-columns:1fr 1fr; gap:8px}
   :root .op-locs, :root .op-arch{display:flex; flex-wrap:wrap; gap:6px 10px; margin:6px 0} :root .op-arch .chip{height:24px; font-size:11.5px}
   :root .op-x{background:none; border:0; color:inherit; padding:0 0 0 6px; height:auto; cursor:pointer; font-size:11px}
-  :root .op-foot{display:flex; flex-wrap:wrap; gap:6px; align-items:flex-end; border-top:1px solid var(--line); padding-top:8px; margin-top:6px}
+  :root .op-foot{display:flex; flex-wrap:wrap; gap:6px; align-items:flex-end; border-top:1px solid var(--line); padding-top:8px; margin-top:6px; min-width:0}
+  :root .op-foot button{max-width:100%; white-space:normal; height:auto; min-height:32px; text-align:left; overflow-wrap:anywhere}
   :root .op-prow{display:grid; grid-template-columns:36px minmax(0,1fr) auto; gap:8px; align-items:center; padding:5px 4px; border-bottom:1px solid var(--line); font-size:12.5px}
   :root .op-prow img{width:36px; height:36px; border-radius:4px} :root .op-prow .m{font-size:11px; color:var(--dim); overflow-wrap:anywhere}
   :root .op-pacts{display:flex; gap:4px} :root .op-pacts button{height:26px; padding:0 8px; font-size:12px}
-  :root .op-bar{position:sticky; top:var(--hdr); z-index:5; background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); padding:10px 12px; margin-bottom:10px}
+  :root .op-bar{position:sticky; top:var(--hdr); z-index:5; background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); padding:8px 12px; margin-bottom:6px; box-shadow:0 6px 12px -8px #000c}
+  :root .op-barx{margin-bottom:10px; padding:0 2px} :root .op-barx:empty{display:none}
+  /* anything scrolled into view inside the results stops below the sticky toolbar */
+  :root #opRes [id], :root #opRes .op-set{scroll-margin-top:calc(var(--hdr) + var(--opbar, 56px) + 8px)}
   :root .op-bar-a{display:flex; gap:8px; align-items:center; flex-wrap:wrap} :root .op-sum{font-size:12.5px; color:var(--dim); min-width:0; overflow-wrap:anywhere}
   :root .op-prog{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px; font-size:12px} :root .op-prog progress{flex:1 1 160px; height:8px; accent-color:var(--accent)}
-  :root .op-meta{margin-top:6px} :root .op-warn{color:var(--v-review); font-weight:600} :root .op-notes{margin-top:4px}
+  :root .op-meta{margin-top:0} :root .op-warn{color:var(--v-review); font-weight:600} :root .op-notes{margin-top:4px}
   :root .op-status{padding:8px 12px; border-radius:var(--radius-sm); border:1px solid var(--line2); margin-bottom:10px; font-size:13px}
   :root .op-status.st-optimal{border-color:rgba(63,179,127,.5)} :root .op-status.st-best-found{border-color:rgba(224,162,58,.55)} :root .op-status.st-infeasible, :root .op-status.st-invalid, :root .op-status.st-error{border-color:rgba(229,83,75,.5)}
   :root .op-eq{display:flex; flex-wrap:wrap; gap:4px 14px; align-items:baseline; padding:8px 12px; border:1px dashed var(--line3); border-radius:var(--radius-sm); margin-bottom:10px; font-size:12.5px}
@@ -250,8 +262,9 @@
   :root .op-unres .lt-i{position:relative}
   :root .op-resl{display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center} :root .op-resb{height:auto; min-height:28px; white-space:normal; text-align:left}
   :root .op-resolver{border:1px solid var(--line3); border-radius:var(--radius-sm); padding:10px 12px; margin:-4px 0 10px; background:var(--panel2); display:flex; flex-direction:column; gap:6px}
-  :root .op-rc{display:flex; gap:10px; align-items:center; padding:6px; border:1px solid var(--line); border-radius:var(--radius-xs); min-width:0}
-  :root .op-rc.on{border-color:var(--accent)} :root .op-rcn{flex:1; min-width:0; overflow-wrap:anywhere}
+  :root .op-rc{display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; padding:6px; border:1px solid var(--line); border-radius:var(--radius-xs); min-width:0}
+  :root .op-rcn{flex:1 1 180px}
+  :root .op-rc.on{border-color:var(--accent)} :root .op-rcn{min-width:0; overflow-wrap:anywhere}
   :root .op-saved{padding:8px 12px; border:1px solid var(--line3); border-left:3px solid var(--accent); border-radius:var(--radius-sm); margin-bottom:10px; font-size:12.5px; display:flex; gap:8px; align-items:center; flex-wrap:wrap}
   :root .op-h{font-size:var(--fs-md, 14px); margin:6px 0} :root .op-pow{display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; margin:4px 0}
   :root .op-mods summary{cursor:pointer} :root .op-autorun{display:inline-flex; gap:4px; align-items:center; white-space:nowrap}
@@ -262,6 +275,8 @@
   :root .op-tools{display:flex; gap:10px 16px; flex-wrap:wrap; align-items:flex-end; margin-bottom:8px}
   :root .op-set{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); padding:10px 12px; margin-bottom:8px; min-width:0}
   :root .op-set.closest{border-style:dashed; opacity:.9}
+  :root .op-set .lo-chip, :root .op-eq .lo-chip, :root .op-from .lo-chip{white-space:normal; height:auto; min-height:20px; max-width:100%; overflow-wrap:anywhere; padding-top:1px; padding-bottom:1px}
+  :root .op-eq, :root .op-from, :root .op-set, :root .op-status, :root .op-bar{overflow-wrap:anywhere}
   :root .op-set-h{display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center} :root .op-set-h .spacer{flex:1}
   :root .op-rank{font-weight:800; color:var(--accent); min-width:28px}
   :root .op-cmpl{display:inline-flex; gap:4px; align-items:center}
@@ -279,8 +294,8 @@
   :root .op-more{width:100%}
   :root .le-st{display:flex; flex-direction:column; gap:3px; border:1px solid var(--line); border-radius:var(--radius-sm); padding:6px; min-width:0} :root .le-st b{font-size:12px}
   :root .le-st select{height:28px}
-  @media (max-width:1100px){ :root .op-layout{grid-template-columns:minmax(0, 1fr)} :root .op-ctl{position:static; max-height:none} }
-  @media (max-width:640px){ :root .op-bar{position:fixed; left:0; right:0; bottom:0; top:auto; border-radius:0; margin:0; z-index:40; padding:8px 12px; box-shadow:0 -6px 18px #0008} :root .op-res{padding-bottom:110px} :root .op-meta, :root .op-notes{display:none} :root .op-st-r{grid-template-columns:56px minmax(0,1fr) 56px} :root .op-set-h .lo-acts button{height:28px} }
+  @container opt (max-width: 940px){ :root .op-layout{grid-template-columns:minmax(0, 1fr)} :root .op-ctl{position:static; max-height:none} }
+  @media (max-width:640px){ :root .op-bar{position:fixed; left:0; right:0; bottom:0; top:auto; border-radius:0; margin:0; z-index:40; padding:8px 12px; box-shadow:0 -6px 18px #0008} :root .op-res{padding-bottom:calc(var(--opbar, 96px) + 16px)} :root .op-barx{margin-top:0} :root .op-meta, :root .op-notes{display:none} :root .op-st-r{grid-template-columns:56px minmax(0,1fr) 56px} :root .op-set-h .lo-acts button{height:28px} }
   @media (max-width:900px){ :root .lo-body{grid-template-columns:1fr} :root .le-grid{grid-template-columns:1fr} :root .le-stats{grid-template-columns:repeat(3, 1fr)} }
   @media (max-width:640px){ :root .li-r{grid-template-columns:1fr; gap:2px} :root .li-r.hd{display:none} :root #loImport, :root #loExport{padding:8px} :root #loImport .lo-box, :root #loExport .lo-box{padding:14px} }
   @media (max-width:640px){ :root .lt{width:46px} :root .lt .lt-i{width:44px; height:44px} :root .lo-gear{gap:10px} :root .lorow{padding:12px} :root .lo-grp > .tiles{flex-wrap:wrap} :root #loEditor{padding:8px} :root #loEditor .lo-box{padding:14px} }
@@ -475,7 +490,9 @@ async function loadGameDefs(snap){
   await Promise.all([one('DestinyLoadoutNameDefinition', 'nameHash', 'name'), one('DestinyLoadoutColorDefinition', 'colorHash', 'color'), one('DestinyLoadoutIconDefinition', 'iconHash', 'icon')]);
 }
 async function loadStatDefs(snap){
-  const hs = [...new Set(snap.chars.flatMap(c => Object.keys(c.stats).map(Number)))].filter(h => h !== 1935470627 && !state.statDefs[h]);
+  // the character stats plus the six armor stats (their icons label the optimizer; the same definitions, so no extra request when a character has them)
+  const six = window.ModRules ? Object.values(ModRules.RULES.statHash) : [];
+  const hs = [...new Set(snap.chars.flatMap(c => Object.keys(c.stats).map(Number)).concat(six))].filter(h => h !== 1935470627 && !state.statDefs[h]);
   if (!hs.length) return;
   try { Object.assign(state.statDefs, await entMany('DestinyStatDefinition', hs)); } catch {}
 }
