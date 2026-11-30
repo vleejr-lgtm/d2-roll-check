@@ -163,3 +163,30 @@ Details: `docs/apply-loadouts.md` section 6. The engine is unchanged.
 One click search from a build card, Auto optimize (manual mode, debounce), the Original build card with the copy
 picker, mod reconciliation, Update Current Build / Save as New / Save as My Build, Review plan for results that cannot be
 applied, power warnings and Min power shortcuts. Root causes, tests and performance: `docs/release-pr5.md`.
+
+## 10. 05F hotfix: slider and priority drag, toolbar, responsive layout, stat icons
+
+Production finding (signed in, build `d06d43c4`): dragging a stat slider dragged the whole stat card, and the optimizer
+overlapped and clipped when the window was resized.
+
+- **Priority drag**: the stat cards are no longer `draggable` (an HTML5 drag on the card took over slider drags). A
+  drag starts only from the handle `[data-opgrip]` (28 px target), only after the pointer moves 6 px, and reorders once
+  on release (one Auto optimize search). Pointer events cover mouse, pen and touch; only the handle has
+  `touch-action: none`, so a swipe elsewhere on a card scrolls the page. ▲ ▼ and Alt + arrow keys are unchanged.
+- **No redraw under the pointer**: while a pointer holds a slider, number box, select or the handle, a redraw (a search
+  finishing) waits until release. Sliders only commit on release, so the 400 ms debounce still gives one search.
+- **Toolbar**: only the Optimize / Cancel / Auto optimize row and progress stay sticky; the read details and notes
+  (`#opBarMeta`) scroll with the page. Anything scrolled into view in the results stops below the toolbar
+  (`scroll-margin-top` from the toolbar's measured height `--opbar`); on phones the results keep room for the fixed bar.
+- **Layout**: the two columns follow the width the optimizer really has (a container query on `#loOptimizer`, so the
+  sidebar, a pinned Activity panel and browser zoom count), stacking under 940 px. Warnings, trade-offs and long button
+  labels wrap inside their cards; copy picker rows wrap. No `overflow: hidden` was added.
+- **Stat icons**: Bungie's own icons (`DestinyStatDefinition` for the six hashes in `modrules.js`, read with the
+  character stats through the shared definition cache) next to the stat names in the stat rows, Equipped now, Original
+  build, results, breakdowns and comparisons. 16 px (14 px in tables), decorative (`alt=""`), never inside the handle; an
+  icon that fails to load is hidden, not replaced by a generic one.
+- Tests: `tests/e2e_opt_layout.py` (63 checks: mouse and touch slider drags, number input, card text drags, the handle
+  threshold and one reorder, keyboard, toolbar, Clear all / Reset defaults, 1920 to 375 px, collapsed sidebar, 125 % and
+  150 % zoom as their CSS viewport and pixel ratio, icons and no extra definition request). Against the deployed code the
+  slider, card text, handle and icon checks fail. Engine, Bungie writes and saved build data unchanged.
+

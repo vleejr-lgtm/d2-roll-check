@@ -188,6 +188,14 @@
   function maybeAuto(){ if (!O.autoOnce || !ready()) return; O.autoOnce = false; go({ auto: true }); }
 
   /* ---------- drawing ---------- */
+  /* Bungie's own stat icons (DestinyStatDefinition.displayProperties.icon for the six armor stat hashes in modrules.js),
+     from the definitions the page already reads with the character stats (entMany, cached). Decorative: the stat name is
+     always written next to it. No icon yet, or one that fails to load (hidden, not the generic placeholder) = the name alone. */
+  function statIcon(x){
+    const h = MR().RULES.statHash[x], d = h && state.statDefs && state.statDefs[h], p = d && d.displayProperties && d.displayProperties.icon;
+    return p ? '<img class="op-si" src="' + img(p) + '" alt="" aria-hidden="true" decoding="async" onerror="this.hidden=true">' : '';
+  }
+  const SL = x => statIcon(x) + x;
   const fmt = n => n == null ? '–' : Number(n).toLocaleString();
   const diffHtml = d => d == null || d === 0 ? '' : '<span class="op-d ' + (d > 0 ? 'up' : 'dn') + '">' + (d > 0 ? '+' : '') + d + '</span>';
   function rec(id){ return state.snap && state.snap.items[id] || null; }
@@ -200,9 +208,11 @@
   }
   function draw(){
     const el = $('loOptimizer'); if (!el || view() !== 'optimizer') return;
+    if (O.hold){ O.drawPending = true; return; }   // a pointer holds a control: redraw on release
     if ((O.autoOnce || O.autoWait) && !O.run) setTimeout(kick, 0);
     const focus = document.activeElement && document.activeElement.id, pos = focus && document.activeElement.selectionStart;
     el.innerHTML = pageHtml();
+    watchBar();
     if (focus){ const f = $(focus); if (f){ f.focus(); try { if (pos != null) f.setSelectionRange(pos, pos); } catch {} } }
   }
   function drawStatus(){ const x = $('opLoad'); if (x) x.textContent = O.loading || ''; else draw(); }
@@ -231,8 +241,8 @@
     const eq = (() => { const c = charOf(s.cls), e = c && O.equippedSets[c.id]; return e && e.ok ? e.stats : null; })();
     return '<ol class="op-stats" id="opStats">' + s.order.map((x, i) => {
       const c = s.stats[x];
-      return '<li class="op-st' + (c.ignore ? ' off' : '') + '" data-opstat="' + x + '" draggable="true" tabindex="0" aria-label="' + esc(x + ', priority ' + (i + 1) + (c.ignore ? ', ignored' : ', minimum ' + c.min + ', maximum ' + c.max)) + '">' +
-        '<div class="op-st-h"><span class="op-grip" aria-hidden="true">⋮⋮</span><b>' + (i + 1) + '. ' + x + '</b>' + (eq ? '<span class="dim-lbl" title="Equipped now (calculated with the same rules)">now ' + eq[x].total + '</span>' : '') + (att && att[x] ? '<span class="dim-lbl" title="Best this stat can reach on its own under your filters (not together with the others)">max ' + att[x].withMods + '</span>' : '') +
+      return '<li class="op-st' + (c.ignore ? ' off' : '') + '" data-opstat="' + x + '" tabindex="0" aria-label="' + esc(x + ', priority ' + (i + 1) + (c.ignore ? ', ignored' : ', minimum ' + c.min + ', maximum ' + c.max)) + '">' +
+        '<div class="op-st-h"><span class="op-grip" data-opgrip="' + x + '" title="Drag to change the priority (or use ▲ ▼, or Alt + arrow keys)" aria-hidden="true">⋮⋮</span><b class="op-stn">' + (i + 1) + '. ' + SL(x) + '</b>' + (eq ? '<span class="dim-lbl" title="Equipped now (calculated with the same rules)">now ' + eq[x].total + '</span>' : '') + (att && att[x] ? '<span class="dim-lbl" title="Best this stat can reach on its own under your filters (not together with the others)">max ' + att[x].withMods + '</span>' : '') +
         '<span class="spacer"></span><button class="ghost op-mv" type="button" data-opmv="' + x + ':-1"' + (i ? '' : ' disabled') + ' aria-label="Move ' + x + ' up">▲</button><button class="ghost op-mv" type="button" data-opmv="' + x + ':1"' + (i < 5 ? '' : ' disabled') + ' aria-label="Move ' + x + ' down">▼</button>' +
         '<label class="op-ign" title="Ignore this stat: it is not scored and has no minimum"><input type="checkbox" data-opign="' + x + '"' + (c.ignore ? ' checked' : '') + '> Ignore</label></div>' +
         (c.ignore ? '' : '<div class="op-st-r"><label>Min <input type="number" min="0" max="200" step="5" inputmode="numeric" data-opmin="' + x + '" id="opMin' + x + '" value="' + c.min + '"></label>' +
@@ -326,7 +336,8 @@
       '<button class="ghost" type="button" id="opCancel"' + (r ? '' : ' disabled') + '>Cancel</button>' +
       '<label class="dim-lbl op-autorun" title="On: a search starts on its own shortly after you change a setting. Off: only the Optimize button searches."><input type="checkbox" id="opAutoRun"' + (s.autoRun ? ' checked' : '') + '> Auto optimize</label><span class="op-sum" id="opSum">' + esc(summary(s)) + '</span></div>' +
       (r ? '<div class="op-prog"><progress id="opProg" max="100" value="' + Math.round(r.frac * 100) + '" aria-label="Search progress"></progress><span id="opTime">0.0 s</span><span class="dim-lbl" id="opWork">starting</span></div>' : '') +
-      '<div class="dim-lbl op-meta">' + n + ' ' + CLS[s.cls] + ' armor pieces in the read of ' + new Date(O.itemsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (O.loading ? ' · <span id="opLoad">' + esc(O.loading) + '</span>' : '') + (stale && !r ? ' · <b class="op-warn">Settings changed since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize to update them') + '. They cannot be applied until then</b>' : '') +
+      // only the action row and progress stay sticky; the read details and notes scroll with the page (05F hotfix)
+      '</div><div class="op-barx" id="opBarMeta"><div class="dim-lbl op-meta">' + n + ' ' + CLS[s.cls] + ' armor pieces in the read of ' + new Date(O.itemsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (O.loading ? ' · <span id="opLoad">' + esc(O.loading) + '</span>' : '') + (stale && !r ? ' · <b class="op-warn">Settings changed since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize to update them') + '. They cannot be applied until then</b>' : '') +
         (O.result && O.resultAt && O.itemsAt !== O.resultAt && !r ? ' · <b class="op-warn" id="opStaleInv">Inventory read again since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize') + '. They cannot be applied until then</b>' : '') + '</div>' +
       (notes.length ? '<ul class="li-list op-notes">' + notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>';
   }
@@ -347,7 +358,7 @@
     const c = charOf(s.cls), e = c && O.equippedSets[c.id];
     if (!c) return '';
     if (!e || !e.ok) return '<div class="op-eq dim-lbl">Equipped now (' + esc(c.name) + '): ' + esc(e ? e.reason : 'not read') + '</div>';
-    return '<div class="op-eq" id="opEq"><span class="op-eq-l">Equipped now · ' + esc(c.name) + '</span><span class="op-stl">' + STATS.map(x => '<span><i>' + x + '</i> <b>' + e.stats[x].total + '</b></span>').join('') + '<span><i>Total</i> <b>' + e.total + '</b></span></span>' +
+    return '<div class="op-eq" id="opEq"><span class="op-eq-l">Equipped now · ' + esc(c.name) + '</span><span class="op-stl">' + STATS.map(x => '<span><i>' + SL(x) + '</i> <b>' + e.stats[x].total + '</b></span>').join('') + '<span><i>Total</i> <b>' + e.total + '</b></span></span>' +
       '<span class="dim-lbl">Calculated with the optimizer rules from this read (armor, plugged mods, fragments). Bungie\'s own character stats may differ by effects not modelled.</span></div>';
   }
   // what kind of source the optimizer was opened from (decides Update Current Build, Save as New / Save as My Build)
@@ -400,7 +411,7 @@
       (un.length ? ' Not resolved: ' + un.map(u => '<button class="ghost op-resb" type="button" data-opresolve="' + u.i + '" title="' + esc(u.reason) + '">' + esc(u.label) + ' · ' + esc(u.reason) + '</button>').join(' ') : '') + '</div>';
     const pw = avgOf(Object.entries(base.ids).filter(([sl]) => ASLOTS.includes(sl)).map(([, id]) => id));
     const stats = !O.items ? '<span class="dim-lbl">Stats once your armor is read.</span>' : r && !r.fail ?
-      '<span class="op-stl">' + STATS.map(x => '<span><i>' + x + '</i> <b>' + r.stats[x].total + '</b></span>').join('') + '<span><i>Total</i> <b>' + r.total + '</b></span>' + (pw ? '<span><i>Power</i> <b>' + pw + '</b></span>' : '') + '</span>' +
+      '<span class="op-stl">' + STATS.map(x => '<span><i>' + SL(x) + '</i> <b>' + r.stats[x].total + '</b></span>').join('') + '<span><i>Total</i> <b>' + r.total + '</b></span>' + (pw ? '<span><i>Power</i> <b>' + pw + '</b></span>' : '') + '</span>' +
         '<span class="dim-lbl">Calculated from the build\'s own armor copies, its planned mods and ' + esc(r.fragsW) + ', with masterwork and tuning as they are now (no assumed upgrades)' + (r.why.length ? '. ' + esc(r.why.join('; ')) : '') + '.</span>' :
       '<span class="dim-lbl op-warn" id="opBaseNo">Stats not calculated: ' + esc(aun.length ? aun.map(u => u.label).join(', ') + ' not resolved to one of your copies' : (r && r.reason) || 'no armor in the build') + '. No totals are made up.' + (aun.length ? '' : '') + '</span>' +
         (aun.length ? ' <button class="ghost" type="button" data-opresolve="' + aun[0].i + '">Resolve gear</button>' : '');
@@ -465,7 +476,7 @@
       return '<span class="op-piece">' + t + (x.tuningChange ? '<span class="op-tag" title="Change its tuning">tune</span>' : '') + ((x.assumes || []).length ? '<span class="op-tag warn" title="' + esc(x.assumes.join(', ')) + '">MW</span>' : '') +
         (o.noActs ? '' : '<span class="op-pa"><button class="ghost" type="button" data-oppin="' + esc(x.id) + '" title="Pin this piece" aria-label="Pin ' + esc(x.name) + '"' + (s.pinned.includes(x.id) ? ' disabled' : '') + '>📌</button><button class="ghost" type="button" data-opex="' + esc(x.id) + '" title="Exclude this piece" aria-label="Exclude ' + esc(x.name) + '">⦸</button></span>') + '</span>'; }).join('');
     const stl = STATS.map(x => { const st = set.stats[x], short = !st.ignored && st.min && st.total < st.min;
-      return '<span class="' + (st.ignored ? 'ign' : short ? 'short' : '') + '" title="' + esc(x + ': ' + st.total + (st.wasted ? ', ' + st.wasted + ' wasted' : '') + (st.min ? ', your minimum ' + st.min : '')) + '"><i>' + x + '</i> <b>' + st.total + '</b>' + (d ? diffHtml(d[x].diff) : '') + (st.wasted ? '<span class="op-w">−' + st.wasted + '</span>' : '') + '</span>'; }).join('') +
+      return '<span class="' + (st.ignored ? 'ign' : short ? 'short' : '') + '" title="' + esc(x + ': ' + st.total + (st.wasted ? ', ' + st.wasted + ' wasted' : '') + (st.min ? ', your minimum ' + st.min : '')) + '"><i>' + SL(x) + '</i> <b>' + st.total + '</b>' + (d ? diffHtml(d[x].diff) : '') + (st.wasted ? '<span class="op-w">−' + st.wasted + '</span>' : '') + '</span>'; }).join('') +
       '<span><i>Total</i> <b>' + total + '</b>' + (d ? diffHtml(d.Total.diff) : '') + '</span>';
     const exo = set.items.find(x => x.exotic), setsHere = {};
     for (const x of set.items){ const it = itemOf(x.id); if (it && it.setName) setsHere[it.setName] = (setsHere[it.setName] || 0) + 1; }
@@ -481,7 +492,7 @@
       (open ? breakdownHtml(set, en) : '') + '</article>';
   }
   function breakdownHtml(set, en){
-    const row = (x, st) => '<tr><th scope="row">' + x + '</th><td>' + st.armor + '</td><td>' + (st.requiredMods || '') + '</td><td>' + (st.modifiers || '') + '</td><td>' + (st.conditional ? st.conditional + (st.ignored ? '' : '') : '') + '</td><td>' + (st.autoMods ? '+' + st.autoMods : '') + '</td><td><b>' + st.total + '</b></td><td>' + (st.wasted || '') + '</td><td>' + (st.ignored ? 'ignored' : (st.min || 0) + ' to ' + st.max) + '</td></tr>';
+    const row = (x, st) => '<tr><th scope="row">' + SL(x) + '</th><td>' + st.armor + '</td><td>' + (st.requiredMods || '') + '</td><td>' + (st.modifiers || '') + '</td><td>' + (st.conditional ? st.conditional + (st.ignored ? '' : '') : '') + '</td><td>' + (st.autoMods ? '+' + st.autoMods : '') + '</td><td><b>' + st.total + '</b></td><td>' + (st.wasted || '') + '</td><td>' + (st.ignored ? 'ignored' : (st.min || 0) + ' to ' + st.max) + '</td></tr>';
     const mods = set.placement.map(p => { const m = O.modDefs[p.hash] || (set.autoMods.find(a => a.hash === p.hash) || {}); const nm = (O.modDefs[p.hash] && O.modDefs[p.hash].name) || (m.stat ? '+' + m.value + ' ' + m.stat : 'Mod ' + p.hash); return SLOTW[p.slot] + ': ' + nm; });
     return '<div class="op-bd"><div class="op-tw"><table class="op-tbl"><caption class="dim-lbl">Stat breakdown (Armor 3.0 rules ' + esc(MR().RULES.version) + ', engine ' + esc(AO().VERSION) + ')</caption><thead><tr><th>Stat</th><th>Armor</th><th>Mods asked</th><th>Subclass</th><th>Conditional</th><th>Stat mods</th><th>Final</th><th>Wasted</th><th>Your range</th></tr></thead><tbody>' +
       STATS.map(x => row(x, set.stats[x])).join('') + '</tbody></table></div>' +
@@ -511,7 +522,7 @@
     const pv = (a.power != null && b.power != null) ? b.power - a.power : null;
     const slotRow = sl => { const x = a.ids[sl], y = b.ids[sl], rx = x && rec(x), ry = y && rec(y);
       return '<tr><th scope="row">' + SLOTW[sl] + '</th><td>' + (rx ? tile(rx, sl) + ' <span class="dim-lbl">' + esc(rx.name) + ' · ' + (rx.power || '–') + '</span>' : '–') + '</td><td>' + (ry ? tile(ry, sl) + ' <span class="dim-lbl">' + esc(ry.name) + ' · ' + (ry.power || '–') + '</span>' : '–') + '</td><td>' + (x && x === y ? 'same' : 'differs') + '</td></tr>'; };
-    return '<div class="op-cmp" id="opCmp"><b>Compare ' + esc(a.label) + ' and ' + esc(b.label) + '</b> <span class="dim-lbl">differences are the second minus the first</span><div class="op-tw"><table class="op-tbl"><thead><tr><th></th>' + cols.map(x => '<th>' + x + '</th>').join('') + '<th>Power</th></tr></thead><tbody>' +
+    return '<div class="op-cmp" id="opCmp"><b>Compare ' + esc(a.label) + ' and ' + esc(b.label) + '</b> <span class="dim-lbl">differences are the second minus the first</span><div class="op-tw"><table class="op-tbl"><thead><tr><th></th>' + cols.map(x => '<th>' + (STATS.includes(x) ? SL(x) : x) + '</th>').join('') + '<th>Power</th></tr></thead><tbody>' +
       '<tr><th scope="row">' + esc(a.label) + '</th>' + cols.map(x => '<td>' + fmt(d[x].a) + '</td>').join('') + '<td>' + fmt(a.power) + '</td></tr><tr><th scope="row">' + esc(b.label) + '</th>' + cols.map(x => '<td>' + fmt(d[x].b) + ' ' + diffHtml(d[x].diff) + '</td>').join('') + '<td>' + fmt(b.power) + ' ' + diffHtml(pv) + '</td></tr></tbody></table></div>' +
       '<div class="op-tw"><table class="op-tbl op-cmpg"><thead><tr><th>Slot</th><th>' + esc(a.label) + '</th><th>' + esc(b.label) + '</th><th></th></tr></thead><tbody>' + ASLOTS.map(slotRow).join('') + '</tbody></table></div></div>';
   }
@@ -540,7 +551,7 @@
     if (r.status === 'infeasible' || r.status === 'incomplete'){
       h += (r.why && r.why.length ? '<ul class="li-list warn op-why">' + r.why.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '');
       const att = r.bestAttainable || {};
-      h += '<div class="op-tw"><table class="op-tbl"><caption class="dim-lbl">' + esc(r.bestAttainableNote || '') + '</caption><thead><tr><th></th>' + STATS.map(x => '<th>' + x + '</th>').join('') + '</tr></thead><tbody><tr><th scope="row">Armor alone</th>' + STATS.map(x => '<td>' + (att[x] ? att[x].armor : '–') + '</td>').join('') + '</tr><tr><th scope="row">With stat mods</th>' + STATS.map(x => '<td>' + (att[x] ? att[x].withMods : '–') + '</td>').join('') + '</tr><tr><th scope="row">Your minimum</th>' + STATS.map(x => '<td>' + (s.stats[x].ignore ? 'ignored' : s.stats[x].min) + '</td>').join('') + '</tr></tbody></table></div>';
+      h += '<div class="op-tw"><table class="op-tbl"><caption class="dim-lbl">' + esc(r.bestAttainableNote || '') + '</caption><thead><tr><th></th>' + STATS.map(x => '<th>' + SL(x) + '</th>').join('') + '</tr></thead><tbody><tr><th scope="row">Armor alone</th>' + STATS.map(x => '<td>' + (att[x] ? att[x].armor : '–') + '</td>').join('') + '</tr><tr><th scope="row">With stat mods</th>' + STATS.map(x => '<td>' + (att[x] ? att[x].withMods : '–') + '</td>').join('') + '</tr><tr><th scope="row">Your minimum</th>' + STATS.map(x => '<td>' + (s.stats[x].ignore ? 'ignored' : s.stats[x].min) + '</td>').join('') + '</tr></tbody></table></div>';
       if (O.sugg.length) h += '<div class="op-sugg" id="opSugg"><b>What you could change</b> <span class="dim-lbl">Nothing changes until you pick one. Then press Optimize, or use Apply and optimize.</span><ol>' + O.sugg.map(g => '<li>' + esc(g.text) + (g.patch ? ' <button class="ghost" type="button" data-opsug="' + esc(g.id) + '">Apply</button><button class="ghost" type="button" data-opsugrun="' + esc(g.id) + '">Apply and optimize</button>' : '') + '</li>').join('') + '</ol></div>';
       if (r.closest && r.closest.sets && r.closest.sets.length) h += '<div class="dim-lbl op-closest">' + esc(r.closest.note) + ' They are not valid for your minimums and cannot be saved from here.</div>' + r.closest.sets.map(x => setRow(x, s, eqS, { closest: true, noActs: true, key: 'c' + x.rank })).join('');
     }
@@ -844,7 +855,7 @@
   function onInput(e){
     if (view() !== 'optimizer') return;
     const t = e.target;
-    if (t.id === 'opSearch'){ O.s = B().normalizeSettings(Object.assign({}, settings(), { search: t.value })); clearTimeout(saveT); saveT = setTimeout(() => { B().saveSettings(store(), owner(), O.s); const b = $('opBar'); if (b) b.outerHTML = barHtml(O.s); autoSchedule(); }, 300); return; }
+    if (t.id === 'opSearch'){ O.s = B().normalizeSettings(Object.assign({}, settings(), { search: t.value })); clearTimeout(saveT); saveT = setTimeout(() => { B().saveSettings(store(), owner(), O.s); const b = $('opBar'), m = $('opBarMeta'); if (m) m.remove(); if (b){ b.outerHTML = barHtml(O.s); watchBar(); } autoSchedule(); }, 300); return; }
     if (t.id === 'opPickQ'){ O.pickQ = t.value; draw(); return; }
     if (t.id === 'opResQ'){ O.resQ = t.value; draw(); return; }
     if (t.dataset.oprmin || t.dataset.oprmax){ const k = t.dataset.oprmin || t.dataset.oprmax, n = $(t.dataset.oprmin ? 'opMin' + k : 'opMax' + k); if (n) n.value = t.value; }
@@ -855,13 +866,52 @@
     if (row && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target === row){ e.preventDefault(); const k = row.dataset.opstat; commit(B().moveStat(settings(), k, e.key === 'ArrowUp' ? -1 : 1)); const r = document.querySelector('[data-opstat="' + k + '"]'); if (r) r.focus(); }
     if (e.key === 'Enter' && e.target.closest && e.target.closest('#opCtl') && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox'){ e.target.dispatchEvent(new Event('change', { bubbles: true })); }
   }
-  function onDrag(e){
-    if (view() !== 'optimizer') return;
-    const row = e.target.closest && e.target.closest('[data-opstat]');
-    if (e.type === 'dragstart' && row){ O.drag = row.dataset.opstat; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', O.drag); } catch {} }
-    else if (e.type === 'dragover' && row && O.drag){ e.preventDefault(); }
-    else if (e.type === 'drop' && row && O.drag){ e.preventDefault(); const s = settings(), from = s.order.indexOf(O.drag), to = s.order.indexOf(row.dataset.opstat); if (from >= 0 && to >= 0 && from !== to){ const o = s.order.slice(); o.splice(to, 0, o.splice(from, 1)[0]); commit(Object.assign({}, s, { order: o, preset: null })); } O.drag = null; }
-    else if (e.type === 'dragend') O.drag = null;
+  /* Priority drag (05F hotfix): only from the handle ([data-opgrip]), only after the pointer moves DRAG_MIN px, one
+     reorder on release (so one Auto optimize search). Pointer events cover mouse, pen and touch; the handle alone has
+     touch-action: none, so a swipe anywhere else on a stat card scrolls the page. While a pointer holds a control in the
+     settings (a slider, a number box, the handle), the panel is not redrawn under it: a search finishing then waits. */
+  const DRAG_MIN = 6;
+  let pd = null;
+  function hold(on){ O.hold = on; if (!on && O.drawPending){ O.drawPending = false; draw(); } }
+  function onPointerDown(e){
+    if (view() !== 'optimizer' || !e.target.closest) return;
+    const g = e.target.closest('[data-opgrip]');
+    if (g && e.button === 0){
+      e.preventDefault();
+      pd = { k: g.dataset.opgrip, x: e.clientX, y: e.clientY, id: e.pointerId, on: false, to: null };
+      try { g.setPointerCapture(e.pointerId); } catch {}
+      hold(true); return;
+    }
+    if (e.target.closest('#opCtl input, #opCtl select')) hold(true);
+  }
+  function onPointerMove(e){
+    if (!pd || e.pointerId !== pd.id) return;
+    if (!pd.on){ if (Math.hypot(e.clientX - pd.x, e.clientY - pd.y) < DRAG_MIN) return; pd.on = true; const r = document.querySelector('[data-opstat="' + pd.k + '"]'); if (r) r.classList.add('op-dragging'); }
+    e.preventDefault();
+    const el = document.elementFromPoint(e.clientX, e.clientY), row = el && el.closest && el.closest('[data-opstat]');
+    for (const r of document.querySelectorAll('.op-st.op-drop')) if (r !== row) r.classList.remove('op-drop');
+    pd.to = row && row.dataset.opstat !== pd.k ? row.dataset.opstat : null;
+    if (pd.to) row.classList.add('op-drop');
+  }
+  function onPointerEnd(e){
+    const d = pd;
+    if (d && (!e || e.pointerId === d.id || e.type === 'blur')){
+      pd = null;
+      for (const r of document.querySelectorAll('.op-dragging, .op-drop')) r.classList.remove('op-dragging', 'op-drop');
+      if (d.on && d.to && e && e.type === 'pointerup'){
+        const s = settings(), from = s.order.indexOf(d.k), to = s.order.indexOf(d.to);
+        O.hold = false;
+        if (from >= 0 && to >= 0 && from !== to){ const o = s.order.slice(); o.splice(to, 0, o.splice(from, 1)[0]); commit(Object.assign({}, s, { order: o, preset: null })); }
+      }
+    }
+    if (O.hold) hold(false);
+  }
+  // the toolbar's height, for scroll margins and the phone bottom padding (it wraps to more rows on narrow screens)
+  let barRO = null;
+  function watchBar(){
+    const bar = $('opBar'), root = $('loOptimizer'); if (!bar || !root || !window.ResizeObserver) return;
+    if (!barRO) barRO = new ResizeObserver(() => { const b = $('opBar'); if (b) root.style.setProperty('--opbar', Math.ceil(b.getBoundingClientRect().height) + 'px'); });
+    barRO.disconnect(); barRO.observe(bar);
   }
   // recorded on the summary click itself (the toggle event comes a moment later, after a quick change may have redrawn
   // the panel), and from toggle events of sections still on the page (keyboard, find in page)
@@ -871,7 +921,10 @@
   document.addEventListener('change', onChange);
   document.addEventListener('input', onInput);
   document.addEventListener('keydown', onKey);
-  for (const k of ['dragstart', 'dragover', 'drop', 'dragend']) document.addEventListener(k, onDrag);
+  document.addEventListener('pointerdown', onPointerDown, true);
+  document.addEventListener('pointermove', onPointerMove);
+  for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, onPointerEnd, true);
+  window.addEventListener('blur', () => onPointerEnd({ type: 'blur' }));
   window.addEventListener('d2rc:account', () => clear());
 
   // after an applied loadout: results and stat breakdowns came from the old inventory; the next read rebuilds them
@@ -918,7 +971,7 @@
     if (!O.items) return '';
     const r = evalBuild(lo); if (!r || r.none) return '';
     if (!r.ok) return '<div class="lo-stats"><span class="src">Planned stats: not calculated (' + esc(r.reason) + ').</span></div>';
-    return '<div class="lo-stats">' + STATS.map(x => '<span>' + x + ' <b>' + r.stats[x].total + '</b></span>').join('') + '<span>Total <b>' + r.total + '</b></span><span class="src">Planned stats, calculated with the optimizer rules from this read' + (r.char ? ' (fragments equipped on ' + esc(r.char.name) + ')' : '') + (r.why.length ? '. ' + esc(r.why[0]) : '') + '.</span></div>';
+    return '<div class="lo-stats">' + STATS.map(x => '<span>' + SL(x) + ' <b>' + r.stats[x].total + '</b></span>').join('') + '<span>Total <b>' + r.total + '</b></span><span class="src">Planned stats, calculated with the optimizer rules from this read' + (r.char ? ' (fragments equipped on ' + esc(r.char.name) + ')' : '') + (r.why.length ? '. ' + esc(r.why[0]) : '') + '.</span></div>';
   }
   function editorHtml(lo){
     if (!O.items) return '<div class="op-bd" id="leStats"><b>Stat breakdown</b> <span class="dim-lbl">Needs armor stats from Bungie (one larger read).</span> <button class="ghost" type="button" id="leReadStats">Read armor stats</button>' + (O.loading ? ' <span class="dim-lbl">' + esc(O.loading) + '</span>' : '') + '</div>';
@@ -929,7 +982,7 @@
     const e = r.char && O.equippedSets[r.char.id], d = e && e.ok ? B().compare(e, r) : null;
     return '<div class="op-bd" id="leStats"><b>Stat breakdown</b> <span class="st st-' + (r.status === 'ready' ? 'exact' : r.status === 'actionable' ? 'differs' : 'missing') + '">' + esc((STATUS_W[r.status] || [r.status])[0]) + '</span>' + slots +
       '<div class="op-tw"><table class="op-tbl"><thead><tr><th>Stat</th><th>Armor</th><th>Mods</th><th>Subclass</th><th>Conditional</th><th>Final</th><th>Wasted</th>' + (d ? '<th>vs equipped</th>' : '') + '</tr></thead><tbody>' +
-      STATS.map(x => { const st = r.stats[x]; return '<tr><th scope="row">' + x + '</th><td>' + st.armor + '</td><td>' + (st.requiredMods || '') + '</td><td>' + (st.modifiers || '') + '</td><td>' + (st.conditional || '') + '</td><td><b>' + st.total + '</b></td><td>' + (st.wasted || '') + '</td>' + (d ? '<td>' + (diffHtml(d[x].diff) || '=') + '</td>' : '') + '</tr>'; }).join('') +
+      STATS.map(x => { const st = r.stats[x]; return '<tr><th scope="row">' + SL(x) + '</th><td>' + st.armor + '</td><td>' + (st.requiredMods || '') + '</td><td>' + (st.modifiers || '') + '</td><td>' + (st.conditional || '') + '</td><td><b>' + st.total + '</b></td><td>' + (st.wasted || '') + '</td>' + (d ? '<td>' + (diffHtml(d[x].diff) || '=') + '</td>' : '') + '</tr>'; }).join('') +
       '<tr><th scope="row">Total</th><td colspan="4"></td><td><b>' + r.total + '</b></td><td></td>' + (d ? '<td>' + (diffHtml(d.Total.diff) || '=') + '</td>' : '') + '</tr></tbody></table></div>' +
       '<div class="dim-lbl">Energy: ' + esc(r.energy.map(x => SLOTW[x.slot] + ' ' + (x.cap == null ? '?' : x.used + '/' + x.cap)).join(' · ')) + (r.why.length ? '. ' + esc(r.why.join('; ')) : '') + '. Masterwork and tuning as they are now; fragments ' + (r.char ? 'equipped on ' + esc(r.char.name) : 'not counted') + '.</div></div>';
   }
@@ -949,7 +1002,7 @@
       const nm = z => z ? ((z.id && rec(z.id)) || {}).name || nameOf(z.hash) || 'Item ' + z.hash : '–';
       const yn = b ? nm(y) : (c && state.snap.equipped[c.id] && state.snap.equipped[c.id][sl] ? (rec(state.snap.equipped[c.id][sl]) || {}).name : '–');
       return '<tr><th scope="row">' + esc(L.SLOT_LABEL[sl]) + '</th><td>' + esc(nm(x)) + '</td><td>' + esc(yn || '–') + '</td><td>' + ((x && y && x.id === y.id && x.hash === y.hash) || (!b && x && c && state.snap.equipped[c.id] && state.snap.equipped[c.id][sl] === x.id) ? 'same' : 'differs') + '</td></tr>'; };
-    return head + '<div class="lorow"><div class="op-tw"><table class="op-tbl"><thead><tr><th></th>' + STATS.concat('Total').map(x => '<th>' + x + '</th>').join('') + '</tr></thead><tbody>' +
+    return head + '<div class="lorow"><div class="op-tw"><table class="op-tbl"><thead><tr><th></th>' + STATS.concat('Total').map(x => '<th>' + (STATS.includes(x) ? SL(x) : x) + '</th>').join('') + '</tr></thead><tbody>' +
       '<tr><th scope="row">' + esc(a.name) + '</th>' + STATS.map(x => '<td>' + cell(ea, x) + '</td>').join('') + '<td>' + (ea && ea.ok ? ea.total : '–') + '</td></tr>' +
       '<tr><th scope="row">' + esc(lb) + '</th>' + STATS.map(x => '<td>' + cell(eb, x) + (d ? ' ' + diffHtml(d[x].diff) : '') + '</td>').join('') + '<td>' + (eb && eb.ok ? eb.total : '–') + (d ? ' ' + diffHtml(d.Total.diff) : '') + '</td></tr></tbody></table></div>' +
       [ea, eb].filter(r => r && !r.ok).map(r => '<div class="dim-lbl">Not calculated: ' + esc(r.reason) + '</div>').join('') +

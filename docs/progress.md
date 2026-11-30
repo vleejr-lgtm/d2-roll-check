@@ -435,6 +435,7 @@ Merged Nov 30 2026 as PR #68 (squash `ca17737`, head `0120429`, owner approved a
 - [x] Clear all and Reset defaults (owner request): cancel the search, save per account and class, one Auto optimize run, source build kept and never written
 - [x] Tests: `e2e_opt_source.py` (62), `e2e_lookup_reset.py` (29), `buildopt_tests.js` (73); `e2e_opt_workflow.py`, `e2e_build_creator.py` updated for the intended changes. Screenshots `docs/screenshots/05f/`
 - [ ] Owner: signed-in checklist in docs/release-pr5.md section 10 (production template `VERNON PVP - Outbreak Perfected`, DIM / D2ArmorPicker comparison, controlled live apply). None of it was done for the report
+- [x] Hotfix `fix/optimizer-slider-interaction` (owner, production `d06d43c4`): priority drag only from the handle with a threshold, no redraw under a held control, compact sticky toolbar, container query layout (sidebar, pinned panel, zoom), wrapping warnings, Bungie stat icons. `docs/build-creator.md` section 10, `tests/e2e_opt_layout.py`
 - Not done by design: Update Template for portable templates, saved copy picks, exotic class item perk picker (05H), in-game slot writes (05G)
 
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
