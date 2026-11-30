@@ -399,7 +399,17 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
 - **05I — Cloud Build Storage and Cross-Device Synchronization** (not started). The saved build model (`d2rc.loadout` v 1: stable `id`, `rev`, `createdAt` / `updatedAt`, `archivedAt`, account scoped owner, inert `ext`) and the private backup format (`d2rc.backup` v 1) are the starting point; nothing in 05A to 05C stores builds outside this browser.
   - Cloudflare prework done by the owner: Workers Free account active, MFA on, account owned deployment token created, GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, token expires **February 27, 2027**. Credentials **not yet validated**. Planned deployment through GitHub Actions and Wrangler. **No Cloudflare infrastructure provisioned yet.** Not touched during 05C.
 - **05J — Universal Mobile UI and Responsive Performance Optimization** (not started; after 05I, before Prompt 06). Scope: a full mobile pass over every page, touch targets, layout and performance on phones.
-  - Outstanding iPhone production layout issues (reported by the owner from production testing): **list to be filled in from the owner's report**; the specific issues were not given in writing yet, so none are recorded here as fact. Each one, once listed, gets a page test at phone width in 05J.
+  - Outstanding iPhone Safari production issues (observed by the owner):
+    - Home dashboard content exceeds the mobile viewport.
+    - Armor item descriptions extend beyond the right edge of the screen.
+    - Armor inventory rows do not resize or wrap correctly.
+    - The top navigation Pull to dropdown is clipped.
+    - Header controls consume too much horizontal space.
+    - Dashboard countdown cards are oversized for mobile.
+    - Excessive vertical spacing reduces information density.
+    - Desktop-style layouts need responsive mobile alternatives.
+  - Find and fix the underlying cause of each one during 05J; do not hide overflow globally.
+  - Responsive testing across every page of the app, on iOS Safari and Android Chrome, while keeping desktop behavior. Each issue above gets a page test at phone width.
 - **Prompt 06 — Universal Weapon and Armor Mod Management and Performance**: scheduled after 05J (which follows 05I). Builds on `modrules.js` (plug kinds incl. weapon mods, energy and socket fitting, conditional plug rules), which 05D, 05E and 05H also use.
 
 ## Known test flakes
