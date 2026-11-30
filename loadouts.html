@@ -140,7 +140,39 @@
   :root .le-prow:hover{background:var(--panel3)}
   :root .le-prow img{width:40px; height:40px; border-radius:4px}
   :root .le-prow b{font-size:13px} :root .le-prow .m{font-size:11.5px; color:var(--dim)}
+  /* import, export, share (Task 05B) */
+  :root #loImport .lo-box, :root #loExport .lo-box{background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); width:min(1040px, 100%); padding:18px 20px; margin:auto 0}
+  :root #loImport h3, :root #loExport h3{margin:0 0 4px}
+  :root .li-in{display:flex; flex-direction:column; gap:8px; margin:12px 0}
+  :root .li-in textarea{min-height:90px; resize:vertical; font:12.5px/1.4 ui-monospace,Consolas,monospace; background:var(--panel); color:var(--text); border:1px solid var(--line2); border-radius:var(--radius-sm); padding:8px; overflow-wrap:anywhere}
+  :root .li-row{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+  :root .li-row .dim-lbl{flex:1 1 260px}
+  :root .li-ent{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); padding:12px 14px; margin-bottom:10px}
+  :root .li-ent.off{opacity:.6}
+  :root .li-ent-h{display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; margin-bottom:8px}
+  :root .li-ent-h input[type=text]{flex:1 1 220px; max-width:360px}
+  :root .li-ctl{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0}
+  :root .li-ctl label{font-size:12px; color:var(--dim); display:flex; gap:6px; align-items:center}
+  :root .li-map{margin:6px 0; border-top:1px solid var(--line)}
+  :root .li-r{display:grid; grid-template-columns:110px minmax(0,1.1fr) minmax(0,1.1fr) minmax(0,1.5fr); gap:4px 12px; padding:6px 0; border-bottom:1px solid var(--line); font-size:12.5px; align-items:center}
+  :root .li-r.hd{font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint)}
+  :root .li-r .w{color:var(--dim); overflow-wrap:anywhere} :root .li-r select{max-width:100%; height:28px; font-size:12px}
+  :root .st{display:inline-flex; align-items:center; height:20px; padding:0 8px; border-radius:999px; font-size:11.5px; border:1px solid var(--line2); white-space:nowrap}
+  :root .st-exact{color:var(--keep); border-color:rgba(63,179,127,.5)} :root .st-match{color:#9fd8b8; border-color:rgba(63,179,127,.35)}
+  :root .st-differs, :root .st-reissue{color:var(--v-close); border-color:rgba(91,168,230,.45)} :root .st-missing{color:var(--v-review); border-color:rgba(224,162,58,.5)} :root .st-unknown{color:var(--faint); border-style:dashed}
+  :root .li-list{margin:4px 0 0; padding-left:18px; font-size:12px; color:var(--dim)} :root .li-list.warn{color:var(--v-review)} :root .li-list.dup{color:var(--v-close)}
+  :root .lx-sec{border-top:1px solid var(--line); padding:12px 0}
+  :root .lx-sec h4{margin:0 0 6px; font-size:13.5px}
+  :root .lx-sec pre, :root .lx-sec textarea{width:100%; max-height:220px; overflow:auto; margin:6px 0 0; font:11.5px/1.4 ui-monospace,Consolas,monospace; background:var(--panel); color:var(--text); border:1px solid var(--line2); border-radius:var(--radius-sm); padding:8px; white-space:pre-wrap; overflow-wrap:anywhere}
+  :root .lx-sec textarea{min-height:150px; resize:vertical}
+  :root .lx-sec input[readonly]{width:100%; font-size:12px}
+  :root .lx-warn{margin-top:8px; padding:8px 12px; border:1px solid rgba(224,162,58,.45); border-radius:var(--radius-sm); color:#f0c98a; font-size:12.5px}
+  :root .lx-opts{display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; font-size:12.5px; color:var(--dim)}
+  :root .lx-opts input[type=text]{width:180px}
+  :root .ls-box{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); padding:16px 18px; margin-bottom:14px}
+  :root .ls-plugs{font-size:12.5px; color:var(--dim); margin-top:6px}
   @media (max-width:900px){ :root .lo-body{grid-template-columns:1fr} :root .le-grid{grid-template-columns:1fr} :root .le-stats{grid-template-columns:repeat(3, 1fr)} }
+  @media (max-width:640px){ :root .li-r{grid-template-columns:1fr; gap:2px} :root .li-r.hd{display:none} :root #loImport, :root #loExport{padding:8px} :root #loImport .lo-box, :root #loExport .lo-box{padding:14px} }
   @media (max-width:640px){ :root .lt{width:46px} :root .lt .lt-i{width:44px; height:44px} :root .lo-gear{gap:10px} :root .lorow{padding:12px} :root .lo-grp > .tiles{flex-wrap:wrap} :root #loEditor{padding:8px} :root #loEditor .lo-box{padding:14px} }
 </style>
 <link rel="stylesheet" href="theme.css?v=__BUILD__">
@@ -157,6 +189,7 @@
 <script src="weaponview.js?v=__BUILD__"></script>
 <script src="armorview.js?v=__BUILD__"></script>
 <script src="loadouts.js?v=__BUILD__"></script>
+<script src="loadoutio.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
@@ -204,8 +237,11 @@
     <section class="losec" id="loImported"></section>
   </div>
   <div id="loOptimizer" class="hidden"></div>
+  <div id="loShareView" class="hidden"></div>
 </main>
 <div class="modal hidden" id="loEditor" role="dialog" aria-modal="true" aria-labelledby="leTitle"><div class="lo-box" id="loEditBox"></div></div>
+<div class="modal hidden" id="loImport" role="dialog" aria-modal="true" aria-labelledby="liTitle"><div class="lo-box" id="liBox"></div></div>
+<div class="modal hidden" id="loExport" role="dialog" aria-modal="true" aria-labelledby="lxTitle"><div class="lo-box" id="lxBox"></div></div>
 <footer class="sitefoot" id="sitefoot">Data: Bungie.net API</footer>
 <script>
 /* ===================== shared helpers (same storage as every page) ===================== */
@@ -260,7 +296,7 @@ const nameOf = h => (state.defs && state.defs[h] && state.defs[h].n) || '';
 const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
 const selChar = () => { if (!state.chars.length) return null; const v = $('charSel').value; return (v && v !== 'auto' && state.chars.some(c => c.id === v)) ? v : state.chars[0].id; };
 $('charSel').onchange = () => ls.set('pullChar2', $('charSel').value);
-const view = () => location.hash === '#optimizer' ? 'optimizer' : 'loadouts';
+const view = () => location.hash === '#optimizer' ? 'optimizer' : /^#share=/.test(location.hash) ? 'share' : 'loadouts';
 addEventListener('hashchange', () => render());
 
 /* ===================== item names (shared manifestArmor cache with Armor, Vault, Characters) ===================== */
@@ -335,6 +371,7 @@ async function scan(opts = {}){
     try { if (window.rollCapture) window.rollCapture(p); } catch {}   // roll cards from this read (no extra request)
     await loadBuilds(t);
     if (!opts.silent) setStatus('');
+    resumePendingShare();
     // plug names and kinds (subclass aspects, fragments, armor mods) load after the first draw, then redraw in place
     loadPlugDefs(snap).then(() => { if (state.snap === snap && ticketLive(t)){ render(); if (state.draft) drawEditor(); } });
   } catch (e){
@@ -357,7 +394,7 @@ addEventListener('d2rc:loadouts', async () => { if (!auth.valid() || !state.snap
 // sign out or another account: nothing of the previous account stays on screen or in memory
 function clearPersonal(){
   state.snap = null; state.items = []; state.chars = []; state.loadouts = null; state.builds = null; state.owner = ''; state.buildsSeq++;
-  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; closeEditor(true); render();
+  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; closeEditor(true); closeImport(true); closeExport(); render();
 }
 
 /* ===================== drawing ===================== */
@@ -488,9 +525,11 @@ function buildRow(b){
     prot ? ['<span class="lo-chip prot" title="These exact copies are protected from cleanup and bulk unlock on every page while this build exists">Protects ' + prot + ' item' + (prot === 1 ? '' : 's') + '</span>'] : [],
     rev.length ? ['<span class="lo-chip warn" title="References that are not one exact copy: they protect nothing until resolved">' + rev.length + ' need review</span>'] : [],
     missing ? ['<span class="lo-chip warn" title="Exact copies not in the current read (dismantled, or Bungie did not send them)">' + missing + ' not found</span>'] : [],
-    b.archivedAt ? ['<span class="lo-chip">Archived</span>'] : []);
+    b.archivedAt ? ['<span class="lo-chip">Archived</span>'] : [],
+    b.form === L.FORM.TEMPLATE ? ['<span class="lo-chip src" title="Definitions and desired perks only. Protects none of your gear.">Template · protects nothing</span>', ownChip(b)] : [],
+    b.items.some(x => x.equip === false) ? ['<span class="lo-chip" title="Items the loadout carries without equipping them">' + b.items.filter(x => x.equip === false).length + ' not equipped</span>'] : []);
   return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + '" data-build="' + esc(b.id) + '"><div class="lorow-h"><span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
-    '<div class="lo-acts"><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
+    '<div class="lo-acts"><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
     '<div class="lo-body"><div>' + gearHtml(b) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
     (b.notes ? '<div class="lo-notes">' + esc(b.notes) + '</div>' : '') +
     '<div class="lo-meta">Saved build · revision ' + b.rev + ' · updated ' + fmtDate(b.updatedAt) + (b.game && b.game.manifest ? ' · manifest ' + esc(b.game.manifest) : '') + '</div></article>';
@@ -500,23 +539,33 @@ function renderMine(){
   const head = '<h3>My builds <span class="dim-lbl">private, saved in this browser for this Destiny account only (no cloud sync)</span></h3>';
   const tools = '<div class="lo-tools"><input type="search" id="loQ" placeholder="Search names, tags, notes, items" autocomplete="off" value="' + esc(state.q) + '">' +
     '<select id="loSort" aria-label="Sort builds"><option value="recent"' + (state.sort === 'recent' ? ' selected' : '') + '>Sort: recent</option><option value="name"' + (state.sort === 'name' ? ' selected' : '') + '>Sort: name</option></select>' +
-    '<label class="dim-lbl"><input type="checkbox" id="loArch"' + (state.showArch ? ' checked' : '') + '> Show archived</label><button class="ghost" type="button" id="loNew">New blank build</button></div>';
+    '<label class="dim-lbl"><input type="checkbox" id="loArch"' + (state.showArch ? ' checked' : '') + '> Show archived</label><button class="ghost" type="button" id="loNew">New blank build</button>' +
+    '<button class="ghost" type="button" id="loImportBtn" title="DIM loadouts and links, dim.gg links, D2 Roll Check builds and backups">Import build</button><button class="ghost" type="button" id="loBackupBtn" title="Every build, with private references to your own item instances">Back up all (private)</button></div>';
   if (state.buildsErr){ el.innerHTML = head + '<div class="lo-empty">Your saved builds could not be read: ' + esc(state.buildsErr) + '. Gear in them stays protected; nothing was deleted.</div>'; return; }
   if (!state.builds){ el.innerHTML = head + '<div class="lo-empty">Loading your saved builds...</div>'; return; }
-  const list = state.builds.filter(buildMatches).sort(state.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.updatedAt - a.updatedAt);
-  const hidden = state.builds.length - list.length;
-  el.innerHTML = head + tools + (list.length ? list.map(buildRow).join('') : '<div class="lo-empty">' + (state.builds.length ? 'No build matches' + (hidden ? ' (' + hidden + ' hidden by the class, archive or search filter)' : '') + '.' : 'No saved builds yet. Save what you have equipped, copy an in-game loadout, or start a blank build.') + '</div>') +
+  const mine = state.builds.filter(b => b.form !== L.FORM.TEMPLATE);   // templates are listed under Imported templates
+  const list = mine.filter(buildMatches).sort(sortFn());
+  const hidden = mine.length - list.length;
+  el.innerHTML = head + tools + (list.length ? list.map(buildRow).join('') : '<div class="lo-empty">' + (mine.length ? 'No build matches' + (hidden ? ' (' + hidden + ' hidden by the class, archive or search filter)' : '') + '.' : 'No saved builds yet. Save what you have equipped, copy an in-game loadout, start a blank build, or import one.') + '</div>') +
     (list.length && hidden ? '<div class="lo-why">' + hidden + ' more hidden by the class, archive or search filter.</div>' : '');
 }
+const sortFn = () => state.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.updatedAt - a.updatedAt;
 function renderImported(){
-  $('loImported').innerHTML = '<h3>Imported templates <span class="dim-lbl">DIM and portable JSON imports</span></h3><div class="lo-empty">Importing is not available yet (next milestone). Imported builds will be listed here, apart from your own builds and the in-game slots, and are never synchronized with them.</div>';
+  const head = '<h3>Imported templates <span class="dim-lbl">portable builds (DIM, dim.gg, shared links, JSON). Definitions and desired perks only: they protect none of your gear.</span></h3>';
+  if (!auth.valid() || !state.builds){ $('loImported').innerHTML = head + '<div class="lo-empty">Sign in to import builds. A shared build link opens without signing in.</div>'; return; }
+  const all = state.builds.filter(b => b.form === L.FORM.TEMPLATE), list = all.filter(buildMatches).sort(sortFn());
+  $('loImported').innerHTML = head + '<div class="lo-tools"><button class="ghost" type="button" id="loImportBtn2">Import build</button><span class="dim-lbl">Imports are kept apart from your own builds and the in-game slots, and are never synchronized with them.</span></div>' +
+    (list.length ? list.map(buildRow).join('') : '<div class="lo-empty">' + (all.length ? 'No template matches the class, archive or search filter.' : 'No imported templates yet.') + '</div>');
 }
 function renderOptimizer(){
   $('loOptimizer').innerHTML = '<div class="lohead"><h2>Armor Optimizer</h2></div><div class="panel lo-opt"><p><b>Not built yet.</b> This page will find armor combinations for stat targets from the armor you own. Nothing is calculated here today, and no results are shown until the solver exists and is tested.</p>' +
     '<p class="dim-lbl">Meanwhile: set stat targets on a saved build in <a href="loadouts.html?v=__BUILD__#loadouts">Loadouts</a>, or use <a href="https://d2armorpicker.com/" target="_blank" rel="noopener">D2ArmorPicker ↗</a> (outside site).</p></div>';
 }
 function render(){
-  const opt = view() === 'optimizer';
+  const v = view(), opt = v === 'optimizer';
+  $('loShareView').classList.toggle('hidden', v !== 'share');
+  $('loTitle').textContent = v === 'share' ? 'Shared build' : 'Loadouts';
+  if (v === 'share'){ $('loView').classList.add('hidden'); $('loOptimizer').classList.add('hidden'); $('loGate').classList.add('hidden'); document.title = 'D2 Roll Check · Shared build'; loadShare(); renderShare(); return; }
   $('loView').classList.toggle('hidden', opt); $('loOptimizer').classList.toggle('hidden', !opt);
   document.title = 'D2 Roll Check · ' + (opt ? 'Armor Optimizer' : 'Loadouts');
   if (opt){ renderOptimizer(); $('loGate').classList.add('hidden'); return; }
@@ -537,6 +586,8 @@ document.addEventListener('click', async e => {
   const gs = t.closest('[data-gslot]'); if (gs){ const i = +gs.dataset.gslot; state.openSlot = state.openSlot && state.openSlot.i === i && state.openSlot.cid === state.sel ? null : { cid: state.sel, i }; renderGame(); return; }
   if (t.closest('#loSaveEq')){ const c = selChar0(); openEditor(L.fromEquipped(state.snap, c.id, { plugCategoryOf: plugCat, statName, account: state.acct }), null); return; }
   const gsave = t.closest('[data-gsave]'); if (gsave){ const c = selChar0(); try { openEditor(L.fromGameSlot(state.snap, c.id, +gsave.dataset.gsave, { plugCategoryOf: plugCat, account: state.acct, name: gameName(state.snap.game[c.id][+gsave.dataset.gsave]) }), null); } catch (err){ setStatus(err.message, true); } return; }
+  if (t.closest('#loImportBtn') || t.closest('#loImportBtn2')){ openImport(); return; }
+  if (t.closest('#loBackupBtn')){ backupAll(); return; }
   if (t.closest('#loNew')){ const c = selChar0(); openEditor(L.blank({ cls: c ? c.cls : 3, manifest: state.manVer, account: state.acct }), null); return; }
   const ba = t.closest('[data-bact]'); if (ba){ const row = ba.closest('[data-build]'), b = (state.builds || []).find(x => x.id === row.dataset.build); if (b) buildAction(ba.dataset.bact, b, ba); return; }
 });
@@ -551,6 +602,7 @@ async function buildAction(a, b, btn){
   if (!owner || owner !== (ls.get('acctOwner') || '')){ setStatus('The signed-in account changed. Reload the page.', true); return; }
   try {
     if (a === 'edit') return openEditor(b, b);
+    if (a === 'export') return openExport(b);
     if (a === 'dup'){ btn.disabled = true; await L.store().save(owner, L.clone(b), { mode: 'new' }); toast('Duplicated as a new build'); }
     else if (a === 'arch'){ btn.disabled = true; await L.store().archive(owner, b.id, !b.archivedAt, b.rev); toast(b.archivedAt ? 'Restored' : 'Archived (it still protects its gear)'); }
     else if (a === 'del'){
@@ -675,14 +727,357 @@ $('loEditor').addEventListener('change', e => {
   if (t.dataset.lestat){ const n = t.dataset.lestat, v = t.value === '' ? null : Math.max(0, Math.min(200, Math.round(+t.value))); edit(lo => { if (v == null) delete lo.stats.targets[n]; else lo.stats.targets[n] = { min: v, priority: null }; }); return; }
   if (t.id === 'leTagAdd' && t.value.trim()){ const n = t.value.trim().slice(0, 24); edit(lo => { if (!lo.tags.includes(n)) lo.tags = lo.tags.concat(n).slice(0, 12); }); return; }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.draft && !$('loEditor').classList.contains('hidden')){ if (state.draft.pick){ state.draft.pick = null; drawEditor(); } else closeEditor(false); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.exp){ closeExport(); return; } if (e.key === 'Escape' && state.imp){ closeImport(false); return; } if (e.key === 'Escape' && state.draft && !$('loEditor').classList.contains('hidden')){ if (state.draft.pick){ state.draft.pick = null; drawEditor(); } else closeEditor(false); } });
+
+/* ===================== import, export, share (Task 05B, loadoutio.js) =====================
+   All local. The one outbound read: a dim.gg link you paste, when you press Read (DIM's public share endpoint, no
+   sign-in, nothing of yours sent). Nothing here writes to Bungie or DIM, and imports only ever save new builds unless
+   you pick a build to replace and confirm it. Imported data is drawn as text (esc) and never runs. */
+const IO = window.LoadoutIO;
+const acctNow = () => state.acct ? { membershipType: state.acct.membershipType, membershipId: String(state.acct.membershipId) } : null;
+const ioCtx = () => ({ defs: state.defs || null, account: auth.valid() ? acctNow() : null, plugCategoryOf: plugCat, manifest: state.manVer, selfOrigins: [location.origin] });
+const itemName = h => nameOf(h) || '';
+const plugName = h => (state.plugDefs[h] || {}).n || nameOf(h) || '';
+function hashesOf(lo){
+  const out = [];
+  for (const x of lo.items) for (const p of x.plugs || []) out.push(p.hash);
+  if (lo.subclass){ for (const p of lo.subclass.plugs || []) out.push(p.hash); out.push(...plugList(lo.subclass)); }
+  return out.concat(lo.mods || []);
+}
+// plug names and kinds (aspect, fragment...) for what an import or export shows; cached in IndexedDB by entMany
+async function ensurePlugs(hashes){
+  const want = [...new Set(hashes)].filter(h => h && !state.plugDefs[h]).slice(0, 400);
+  if (!want.length) return false;
+  try { const got = await entMany('DestinyInventoryItemDefinition', want);
+    for (const h in got){ const d = got[h] || {}; state.plugDefs[h] = { n: (d.displayProperties || {}).name || '', i: (d.displayProperties || {}).icon || '', c: (d.plug || {}).plugCategoryIdentifier || '', t: d.itemTypeDisplayName || '' }; }
+    return true; } catch { return false; }
+}
+function download(name, text){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+const fileSafe = s => String(s || 'build').normalize('NFKD').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) || 'build';
+const stamp = () => new Date().toISOString().slice(0, 10);
+const chip = (t, cls, tip) => t ? '<span class="lo-chip' + (cls ? ' ' + cls : '') + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + esc(t) + '</span>' : '';
+// a template's items against your gear (Imported templates rows)
+function ownChip(b){
+  if (!state.snap) return '';
+  const s = IO.resolve({ tpl: b, ids: [] }, state.snap, state.defs || {}).summary;
+  const have = s.match + s.differs;
+  return chip('You own ' + have + ' of ' + s.total + (s.missing ? ' · ' + s.missing + ' to farm' : '') + (s.reissue ? ' · ' + s.reissue + ' other version' : ''), s.missing ? 'warn' : '', 'Compared by item definition and desired perks with your current read. Nothing is picked for you.');
+}
+
+/* ---------- Import dialog ---------- */
+const MANUAL_DIM = 'Manual way: open the link in DIM and save the loadout there, then DIM Settings, Backup & Import, Download Data Backup, and import that dim-data.json file here (only its loadouts are read).';
+function openImport(pre){
+  if (!auth.valid() || !(ls.get('acctOwner') || '')){ setStatus('Sign in to import builds into your list. A shared build link opens without signing in.', true); return; }
+  state.imp = { owner: ls.get('acctOwner') || '', text: '', entries: [], ignored: [], err: '', note: '', busy: false, seq: 0 };
+  $('loImport').classList.remove('hidden');
+  if (pre) prepEntries(pre);
+  drawImport();
+  const ta = $('liText'); if (ta && !pre) ta.focus();
+}
+function closeImport(force){
+  const I = state.imp; if (!I){ $('loImport').classList.add('hidden'); return true; }
+  if (!force && I.entries.some(e => !e.saved) && !confirm('Close the import? Nothing was saved yet.')) return false;
+  state.imp = null; $('loImport').classList.add('hidden'); $('liBox').innerHTML = ''; return true;
+}
+function prepEntries(res){
+  const I = state.imp; if (!I) return;
+  for (const e of res.entries){
+    e.k = 'e' + (++I.seq);
+    e.name = e.native ? e.native.name : e.tpl.name;
+    e.mode = e.native ? 'restore' : 'template';
+    e.choices = {};
+    e.map = IO.resolve(e, state.snap, state.defs || {});
+    e.dups = IO.duplicates(e, state.builds || []);
+    e.act = e.dups.some(d => d.same) ? 'skip' : 'new';
+    I.entries.push(e);
+  }
+  for (const g of res.ignored || []) if (!I.ignored.includes(g)) I.ignored.push(g);
+  ensurePlugs(res.entries.flatMap(e => hashesOf(e.native || e.tpl))).then(() => {
+    if (state.imp !== I) return;
+    for (const e of res.entries){ const t = e.native || e.tpl; if (t.subclass && t.subclass.plugs && t.subclass.plugs.length && !t.subclass.super) IO.sortSubclass(t.subclass, plugCat, t.known); }
+    drawImport();
+  });
+}
+async function importRead(){
+  const I = state.imp; if (!I || I.busy) return;
+  const text = ($('liText') || {}).value || ''; I.text = text; I.err = ''; I.busy = true; drawImport();
+  try {
+    const res = IO.parseText(text, ioCtx());
+    res.ignored = res.ignored || [];
+    for (const p of res.pending){
+      if (p.kind === 'dimgg'){
+        I.note = 'Reading ' + p.text.slice(0, 60) + ' from DIM\'s public share server...'; drawImport();
+        const got = await IO.fetchDimShare(p.shareId);
+        if (state.imp !== I) return;
+        res.entries.push(...IO.fromObject({ loadout: got.loadout, shareUrl: got.shareUrl }, ioCtx(), { source: got.shareUrl, format: 'dimgg' }).entries);
+      } else if (p.kind === 'share'){
+        res.entries.push(...IO.fromObject(await IO.decodeShare(p.code), ioCtx(), { source: 'share link' }).entries);
+      }
+    }
+    if (!res.entries.length) throw new Error('Nothing to import in that.');
+    prepEntries(res); I.text = '';
+  } catch (e){ I.err = e.message + (e.manual ? ' ' + MANUAL_DIM : ''); }
+  finally { I.busy = false; I.note = ''; if (state.imp === I) drawImport(); }
+}
+async function importFiles(files){
+  const I = state.imp; if (!I) return;
+  I.err = '';
+  const errs = [];
+  for (const f of [...files].slice(0, 10)){
+    if (f.size > IO.LIMITS.file){ errs.push(f.name + ': larger than 4 MB, not read.'); continue; }
+    try {
+      const res = IO.parseText(await f.text(), ioCtx(), { max: IO.LIMITS.file, source: 'file ' + f.name.slice(0, 80) });
+      if (res.pending.length) throw new Error('This file holds links; paste them instead.');
+      if (state.imp !== I) return;
+      prepEntries(res);
+    } catch (e){ errs.push(f.name + ': ' + e.message); }
+  }
+  if (files.length > 10) errs.push('Only the first 10 files were read.');
+  I.err = errs.join(' ');
+  drawImport();
+}
+function mapRowHtml(e, r){
+  const t = e.tpl, x = t.items[r.i];
+  const nm = itemName(x.hash) || 'Item ' + x.hash;
+  const want = r.want.length ? r.want.map(h => plugName(h) || String(h)).join(', ') : 'any roll';
+  let gear = '<span class="st st-' + r.status + '">' + esc(IO.STATUS_WORD[r.status]) + '</span>';
+  if (r.status === 'exact') gear += ' <span class="dim-lbl">' + esc(r.cands[0] ? r.cands[0].loc : '') + '</span>';
+  if (r.note) gear += '<div class="dim-lbl">' + esc(r.note) + '</div>';
+  if (e.mode === 'mapped' && r.status !== 'exact' && r.cands.length){
+    gear += '<div><select data-lichoose="' + e.k + ':' + r.i + '" aria-label="Copy to use for ' + esc(nm) + '"><option value="">Keep as a requirement (protects nothing)</option>' +
+      r.cands.slice(0, 20).map(c => '<option value="' + esc(c.id) + '"' + (e.choices[r.i] === c.id ? ' selected' : '') + '>' + esc([c.name, c.loc, c.power ? c.power + ' power' : '', c.of ? c.got + '/' + c.of + ' wanted perks' + (c.socketsKnown ? '' : ' (sockets not read)') : ''].filter(Boolean).join(' · ')) + '</option>').join('') + '</select></div>';
+  } else if (r.cands.length && r.status !== 'exact') gear += '<div class="dim-lbl">' + r.cands.length + ' cop' + (r.cands.length === 1 ? 'y' : 'ies') + ': ' + esc(r.cands.slice(0, 3).map(c => c.loc + (c.of ? ' ' + c.got + '/' + c.of : '')).join(', ')) + '</div>';
+  return '<div class="li-r"><span>' + esc(L.SLOT_LABEL[x.slot] || x.slot) + (x.equip === false ? ' <span class="dim-lbl">(not equipped)</span>' : '') + '</span><span title="' + x.hash + '">' + esc(nm) + '</span><span class="w">' + esc(want) + '</span><span>' + gear + '</span></div>';
+}
+function entryHtml(e){
+  const t = e.native || e.tpl, sm = e.map.summary, signed = auth.valid() && !!state.snap;
+  const tg = Object.entries(t.stats.targets || {}).filter(([, v]) => v && (v.min != null || v.legacy || v.priority)).sort((a, b) => (a[1].priority || 99) - (b[1].priority || 99));
+  const chips = [chip(e.label, 'src', 'Format and where it came from: ' + e.source), chip(clsName(t.cls), 'cls'), e.alias ? chip('by ' + e.alias) : '',
+    t.exotic && t.exotic.armor ? chip('Exotic: ' + (itemName(t.exotic.armor) || t.exotic.armor)) : '',
+    t.subclass && t.subclass.hash ? chip('Subclass: ' + (itemName(t.subclass.hash) || t.subclass.hash)) : '',
+    t.mods ? chip(t.mods.length + ' armor mod' + (t.mods.length === 1 ? '' : 's')) : '',
+    t.artifact ? chip('Artifact' + (t.artifact.season ? ', season ' + t.artifact.season : '') + ': ' + (t.artifact.unlocked || []).length + ' perks') : chip('Artifact: not included', 'src'),
+    tg.length ? chip('Stats: ' + tg.map(([n, v]) => v.min != null ? n + ' ' + v.min + '+' : v.legacy && v.legacy.minTier ? n + ' tier ' + v.legacy.minTier + ' (old)' : n).join(', '), '', 'Stat targets in priority order. Old tier targets are kept as tiers, not stat values.') : '',
+    signed ? chip(sm.exact + ' exact · ' + (sm.match + sm.differs) + ' you own · ' + sm.reissue + ' other version · ' + sm.missing + ' to farm', sm.missing ? 'warn' : '') : chip('Sign in to compare with your gear', 'src')].join('');
+  const list = (cls, title, a) => a.length ? '<div class="dim-lbl" style="margin-top:6px">' + esc(title) + '</div><ul class="li-list ' + cls + '">' + a.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '';
+  const dups = e.dups.map(d => '"' + d.name + '" (' + d.why.join(', ') + ')');
+  const others = (state.builds || []).filter(b => !e.dups.some(d => d.id === b.id)).slice(0, 50);
+  const modeOpts = [e.native ? ['restore', 'Restore as saved (your backup, exact copies)'] : null, ['template', 'Template (portable, protects nothing)'], signed ? ['mapped', 'My build (your exact copies, plus copies you pick)'] : null].filter(Boolean);
+  const sc = t.subclass && t.subclass.hash ? '<div class="li-r"><span>Subclass</span><span>' + esc(itemName(t.subclass.hash) || 'Subclass ' + t.subclass.hash) + '</span><span class="w">' + esc(plugList(t.subclass).concat((t.subclass.plugs || []).map(p => p.hash)).filter((h, i, a) => a.indexOf(h) === i).map(h => plugName(h) || h).join(', ') || 'no plugs') + '</span><span><span class="st st-' + (e.map.sub ? e.map.sub.status : 'unknown') + '">' + esc(e.map.sub ? (e.map.sub.status === 'match' ? 'You have it' : IO.STATUS_WORD[e.map.sub.status]) : '') + '</span></span></div>' : '';
+  return '<div class="li-ent' + (e.selected ? '' : ' off') + '" data-li="' + e.k + '"><div class="li-ent-h"><label class="dim-lbl"><input type="checkbox" data-lisel="' + e.k + '"' + (e.selected ? ' checked' : '') + '> Import</label>' +
+    '<input type="text" maxlength="80" data-liname="' + e.k + '" value="' + esc(e.name) + '" aria-label="Name for this build"></div>' +
+    '<div class="lo-chips">' + chips + '</div>' +
+    '<div class="li-ctl"><label>Save as <select data-limode="' + e.k + '">' + modeOpts.map(([v, l]) => '<option value="' + v + '"' + (e.mode === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></label>' +
+    '<label>If it is already here <select data-liact="' + e.k + '"><option value="new"' + (e.act === 'new' ? ' selected' : '') + '>Save as a new build</option><option value="skip"' + (e.act === 'skip' ? ' selected' : '') + '>Skip</option>' +
+      e.dups.map(d => '<option value="replace:' + esc(d.id) + '"' + (e.act === 'replace:' + d.id ? ' selected' : '') + '>Replace "' + esc(d.name) + '" (duplicate)</option>').join('') +
+      others.map(b => '<option value="replace:' + esc(b.id) + '"' + (e.act === 'replace:' + b.id ? ' selected' : '') + '>Replace "' + esc(b.name) + '"</option>').join('') + '</select></label></div>' +
+    (e.native && e.mode === 'restore' ? '' : '<div class="li-map"><div class="li-r hd"><span>Slot</span><span>Item</span><span>Wanted plugs</span><span>Your gear</span></div>' + sc + e.map.rows.map(r => mapRowHtml(e, r)).join('') + '</div>') +
+    (e.native && e.mode === 'restore' ? '<div class="dim-lbl">Restores the build exactly as backed up: ' + t.items.length + ' items, ' + L.exactIds(t).length + ' exact copies (they are protected again once saved).</div>' : '') +
+    (t.notes ? '<div class="lo-notes">' + esc(t.notes.slice(0, 600)) + (t.notes.length > 600 ? '...' : '') + '</div>' : '') +
+    list('dup', 'Already in your builds', dups) + list('warn', 'Warnings', e.warnings) + list('', 'Kept, not used here', e.unsupported) + list('warn', 'Not imported', e.losses) + '</div>';
+}
+function drawImport(){
+  const I = state.imp; if (!I) return;
+  const sel = I.entries.filter(e => e.selected && e.act !== 'skip').length;
+  $('liBox').innerHTML = '<h3 id="liTitle">Import builds</h3><div class="dim-lbl">Nothing is saved until you review it and press Save. Nothing changes in game or in DIM. Existing builds are only replaced when you pick one and confirm.</div>' +
+    '<div class="li-in"><textarea id="liText" spellcheck="false" placeholder="Paste a D2 Roll Check build or backup, a DIM loadout JSON, a DIM loadout link (app.destinyitemmanager.com/loadouts?loadout=...), a D2ArmorPicker DIM link, a dim.gg link, or a D2 Roll Check share link">' + esc(I.text) + '</textarea>' +
+    '<div class="li-row"><button class="ghost" type="button" id="liRead"' + (I.busy ? ' disabled' : '') + '>' + (I.busy ? 'Reading...' : 'Read') + '</button><input type="file" id="liFile" accept=".json,application/json" multiple aria-label="Pick build or backup files">' +
+    '<span class="dim-lbl">A dim.gg link is read from DIM\'s public share server when you press Read (no sign-in, nothing of yours is sent). In-game loadouts: In-game loadouts section, Save a copy as build.</span></div></div>' +
+    (I.note ? '<div class="dim-lbl" role="status">' + esc(I.note) + '</div>' : '') +
+    (I.err ? '<div class="le-err" id="liErr" role="alert">' + esc(I.err) + '</div>' : '') +
+    (I.ignored.length ? '<ul class="li-list">' + I.ignored.map(g => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '') +
+    '<div id="liEntries">' + I.entries.filter(e => !e.saved).map(entryHtml).join('') + '</div>' +
+    '<div class="le-foot"><span class="dim-lbl">' + (I.entries.length ? I.entries.length + ' found · ' + sel + ' to save' : 'Nothing read yet') + '</span><span class="spacer"></span><button class="ghost" type="button" id="liCancel">Cancel</button>' +
+    '<button class="primary" type="button" id="liSave"' + (sel && !I.busy ? '' : ' disabled') + '>Save ' + (sel || '') + ' build' + (sel === 1 ? '' : 's') + '</button></div>';
+}
+async function importSave(){
+  const I = state.imp; if (!I || I.busy) return;
+  const owner = ls.get('acctOwner') || '';
+  if (!auth.valid() || !owner || owner !== I.owner || (state.owner && owner !== state.owner)){ I.err = 'Sign in again before saving. Nothing was saved.'; drawImport(); return; }
+  const todo = I.entries.filter(e => e.selected && !e.saved && e.act !== 'skip');
+  if (!todo.length) return;
+  const tgt = e => (state.builds || []).find(b => 'replace:' + b.id === e.act);
+  const repl = todo.filter(e => e.act.startsWith('replace:'));
+  if (repl.some(e => !tgt(e))){ I.err = 'A build picked to be replaced is gone. Pick again.'; drawImport(); return; }
+  if (repl.length && !confirm('Replace ' + repl.length + ' saved build' + (repl.length === 1 ? '' : 's') + ' in this browser?\n\n' + repl.map(e => '• "' + tgt(e).name + '" becomes "' + e.name + '"').join('\n') + '\n\nThe old version is overwritten. Gear it protected stays protected only if the new version still holds it. Nothing changes in game.')) return;
+  I.busy = true; I.err = ''; drawImport();
+  const failed = [];
+  let n = 0;
+  for (const e of todo){
+    try {
+      const lo = IO.toSave(e, e.map, e.mode, { name: e.name, account: acctNow(), snap: state.snap, choices: e.choices });
+      if (e.act.startsWith('replace:')){ const cur = tgt(e); await L.store().save(owner, Object.assign(lo, { id: cur.id }), { mode: 'update', baseRev: cur.rev }); }
+      else await L.store().save(owner, lo, { mode: 'new' });
+      e.saved = true; n++;
+    } catch (err){ failed.push('"' + e.name + '": ' + err.message); }
+  }
+  await loadBuilds(acctTicket());
+  if (state.imp !== I) return;
+  I.busy = false;
+  render();
+  if (!failed.length){ closeImport(true); toast('Imported ' + n + ' build' + (n === 1 ? '' : 's')); return; }
+  I.err = (n ? n + ' saved. ' : '') + 'Not saved: ' + failed.join(' ');
+  drawImport();
+}
+$('loImport').addEventListener('click', e => {
+  const I = state.imp; if (!I) return;
+  const t = e.target;
+  if (t.id === 'liRead') importRead();
+  else if (t.id === 'liCancel') closeImport(false);
+  else if (t.id === 'liSave') importSave();
+});
+$('loImport').addEventListener('input', e => {
+  const I = state.imp; if (!I) return;
+  const t = e.target;
+  if (t.id === 'liText'){ I.text = t.value; return; }
+  if (t.dataset.liname){ const en = I.entries.find(x => x.k === t.dataset.liname); if (en) en.name = t.value; }
+});
+$('loImport').addEventListener('change', e => {
+  const I = state.imp; if (!I) return;
+  const t = e.target, en = k => I.entries.find(x => x.k === k);
+  if (t.id === 'liFile'){ if (t.files && t.files.length) importFiles(t.files); return; }
+  if (t.dataset.lisel){ const x = en(t.dataset.lisel); if (x){ x.selected = t.checked; drawImport(); } return; }
+  if (t.dataset.limode){ const x = en(t.dataset.limode); if (x){ x.mode = t.value; drawImport(); } return; }
+  if (t.dataset.liact){ const x = en(t.dataset.liact); if (x){ x.act = t.value; drawImport(); } return; }
+  if (t.dataset.lichoose){ const [k, i] = t.dataset.lichoose.split(':'); const x = en(k); if (x){ if (t.value) x.choices[i] = t.value; else delete x.choices[i]; } return; }
+});
+
+/* ---------- Export dialog ---------- */
+function openExport(b){
+  state.exp = { b, notes: false, tags: false, alias: '', ids: false, share: null, busy: false };
+  $('loExport').classList.remove('hidden');
+  drawExport();
+  ensurePlugs(hashesOf(b)).then(() => { if (state.exp && state.exp.b === b) drawExport(); });
+}
+function closeExport(){ state.exp = null; $('loExport').classList.add('hidden'); $('lxBox').innerHTML = ''; }
+function drawExport(){
+  const X = state.exp; if (!X) return;
+  const b = X.b, owned = b.form !== L.FORM.TEMPLATE;
+  const pf = IO.exportBuild(b, X), json = JSON.stringify(pf, null, 2);
+  const dx = IO.toDim(b, { privateIds: X.ids && owned, notes: X.notes }), dl = IO.dimLink(dx.loadout);
+  const disc = IO.discordText(b, { nameOf: itemName, plugName, tags: X.tags, link: X.share && X.share.ok ? X.share.url : '', alias: X.alias, source: SRC_WORD[b.provenance.source] || '' });
+  X.out = { json, dimUrl: dl.url, dimJson: JSON.stringify(dx.loadout, null, 2), disc, file: fileSafe(b.name) };
+  const incl = ['name', 'class', b.subclass ? 'subclass and its plugs' : '', b.items.length ? b.items.length + ' items by definition with desired perks' : '', b.mods && b.mods.length ? b.mods.length + ' mod' + (b.mods.length === 1 ? '' : 's') : '', Object.keys(b.stats.targets || {}).length ? 'stat goals' : '', b.artifact ? 'artifact perks' : '', b.cosmetics ? 'fashion' : '', X.notes && b.notes ? 'your notes' : '', X.tags && b.tags.length ? 'tags' : '', X.alias ? 'your alias' : ''].filter(Boolean);
+  $('lxBox').innerHTML = '<h3 id="lxTitle">Export "' + esc(b.name) + '"</h3><div class="dim-lbl">Nothing is sent anywhere from here: you download or copy, and decide where it goes.</div>' +
+    '<div class="lx-opts" style="margin-top:10px"><label><input type="checkbox" id="lxNotes"' + (X.notes ? ' checked' : '') + '> Include notes</label><label><input type="checkbox" id="lxTags"' + (X.tags ? ' checked' : '') + '> Include tags</label>' +
+      '<label>Author alias <input type="text" id="lxAlias" maxlength="40" placeholder="optional" value="' + esc(X.alias) + '"></label></div>' +
+    '<div class="lx-sec"><h4>Portable build (JSON)</h4><div class="dim-lbl">For clan mates, another browser or D2 Roll Check on the hosted site. No account, character or item instance ids, no inventory, no sign-in data. Format <code>d2rc.build</code> v1 (docs/schema).</div>' +
+      '<div class="lo-acts" style="margin-top:8px"><button class="ghost" type="button" id="lxDl">Download .json</button><button class="ghost" type="button" id="lxCopy">Copy JSON</button></div><pre id="lxJson">' + esc(json) + '</pre></div>' +
+    '<div class="lx-sec"><h4>DIM</h4><div class="dim-lbl">A DIM loadout link (the format DIM\'s own loadout links and D2ArmorPicker use: checked against DIM\'s source, ' + esc(IO.REF.dim) + '). DIM opens it in its loadout editor; you save it there and can make your own dim.gg link from DIM. Not tested here in DIM\'s live app (that needs your DIM sign-in). DIM cannot import this JSON directly; the JSON is for a manual handoff.</div>' +
+      (owned ? '<div class="lx-opts" style="margin-top:6px"><label><input type="checkbox" id="lxIds"' + (X.ids ? ' checked' : '') + '> Include my item instance ids (private: only for your own DIM, never share this link)</label></div>' : '') +
+      '<div class="lo-acts" style="margin-top:8px"><a class="btn ghost" id="lxDimOpen" href="' + esc(dl.url) + '" target="_blank" rel="noopener noreferrer"' + (dl.ok ? '' : ' aria-disabled="true"') + '>Open in DIM ↗</a><button class="ghost" type="button" id="lxDimLink"' + (dl.ok ? '' : ' disabled') + '>Copy DIM link</button><button class="ghost" type="button" id="lxDimJson">Copy DIM loadout JSON</button></div>' +
+      (dl.ok ? '' : '<div class="lx-warn">The DIM link would be ' + dl.length + ' characters (limit ' + IO.LIMITS.dimLink + '), too long for some browsers. Copy the DIM JSON instead.</div>') +
+      (dx.losses.length ? '<div class="dim-lbl" style="margin-top:6px">Not sent to DIM</div><ul class="li-list warn">' + dx.losses.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' : '') + '</div>' +
+    '<div class="lx-sec"><h4>Share link</h4><div class="dim-lbl">The whole build is packed into the link itself (after the #), so no server stores it and nothing is published. Included: ' + esc(incl.join(', ')) + '. Never included: your account, characters, item instance ids, inventory or sign-in.</div>' +
+      '<div class="lx-warn">Anyone with the link can read this build. A copied link cannot be taken back.</div>' +
+      '<div class="lo-acts" style="margin-top:8px"><button class="ghost" type="button" id="lxShareMake"' + (X.busy ? ' disabled' : '') + '>' + (X.share ? 'Make the link again' : 'Create share link') + '</button>' + (X.share && X.share.ok ? '<button class="ghost" type="button" id="lxShareCopy">Copy share link</button>' : '') + '</div>' +
+      (X.share ? (X.share.ok ? '<input readonly id="lxShareUrl" value="' + esc(X.share.url) + '" aria-label="Share link" style="margin-top:6px">' : '<div class="lx-warn">Too large for a link (' + X.share.length + ' characters, limit ' + IO.LIMITS.shareChars + '). Share the portable JSON file instead.</div>') : '') + '</div>' +
+    '<div class="lx-sec"><h4>Discord text</h4><div class="dim-lbl">Plain text to paste into a channel yourself. Nothing is posted for you. Mentions are disarmed.' + (X.share && X.share.ok ? '' : ' Create a share link first to include it.') + '</div>' +
+      '<textarea readonly id="lxDiscord" aria-label="Discord text">' + esc(disc) + '</textarea><div class="lo-acts" style="margin-top:8px"><button class="ghost" type="button" id="lxDiscordCopy">Copy text</button></div></div>' +
+    '<div class="le-foot"><span class="spacer"></span><button class="primary" type="button" id="lxClose">Done</button></div>';
+}
+async function makeShare(){
+  const X = state.exp; if (!X || X.busy) return;
+  X.busy = true; drawExport();
+  try { const r = await IO.encodeShare(IO.sharePayload(X.b, X)); if (state.exp !== X) return; X.share = { ok: r.ok, url: location.origin + location.pathname + '#share=' + r.code, length: r.length }; }
+  catch (e){ setStatus('Could not make the link: ' + e.message, true); }
+  finally { if (state.exp === X){ X.busy = false; drawExport(); } }
+}
+$('loExport').addEventListener('click', e => {
+  const X = state.exp; if (!X) return;
+  const t = e.target.closest('button, a') || e.target;
+  if (t.id === 'lxClose') closeExport();
+  else if (t.id === 'lxDl') download('d2rc-build-' + X.out.file + '.json', X.out.json);
+  else if (t.id === 'lxCopy') copyText(X.out.json, 'Build JSON copied');
+  else if (t.id === 'lxDimLink') copyText(X.out.dimUrl, 'DIM link copied');
+  else if (t.id === 'lxDimJson') copyText(X.out.dimJson, 'DIM loadout JSON copied');
+  else if (t.id === 'lxDimOpen' && t.getAttribute('aria-disabled') === 'true') e.preventDefault();
+  else if (t.id === 'lxShareMake') makeShare();
+  else if (t.id === 'lxShareCopy') copyText(X.share.url, 'Share link copied');
+  else if (t.id === 'lxDiscordCopy') copyText(X.out.disc, 'Discord text copied');
+});
+$('loExport').addEventListener('change', e => {
+  const X = state.exp; if (!X) return;
+  const t = e.target;
+  if (t.id === 'lxNotes' || t.id === 'lxTags' || t.id === 'lxIds'){ X[{ lxNotes: 'notes', lxTags: 'tags', lxIds: 'ids' }[t.id]] = t.checked; X.share = null; drawExport(); }
+  else if (t.id === 'lxAlias'){ X.alias = t.value.slice(0, 40); X.share = null; drawExport(); }
+});
+function backupAll(){
+  const list = state.builds || [];
+  if (!list.length){ setStatus('No builds to back up yet.', true); return; }
+  if (!confirm('Download a private backup of all ' + list.length + ' build' + (list.length === 1 ? '' : 's') + '?\n\nIt contains references to your own item instances and your Destiny membership id. Keep it to yourself (share single builds with Export). It never contains your sign-in.')) return;
+  download('d2rc-backup-' + stamp() + '.json', JSON.stringify(IO.exportBackup(list, acctNow()), null, 1));
+  toast('Backup downloaded');
+}
+
+/* ---------- Shared build viewer (#share=...): works signed out, reads nothing of anyone's account ---------- */
+async function loadShare(){
+  const m = location.hash.match(/^#share=(.+)$/), code = m ? m[1] : '';
+  if (state.sv && state.sv.code === code) return;
+  const S = state.sv = { code, busy: true };
+  try {
+    const obj = await IO.decodeShare(code);
+    if (state.sv !== S) return;
+    Object.assign(S, { obj, busy: false });
+    if (!state.defs && ls.get('apiKey')) { try { await loadDefs(); } catch {} }
+    S.entry = IO.fromObject(obj, ioCtx(), { source: 'share link' }).entries[0];
+    renderShare();
+    const t = S.entry.tpl;
+    if (await ensurePlugs(hashesOf(t)) && t.subclass && t.subclass.plugs && t.subclass.plugs.length && !t.subclass.super) IO.sortSubclass(t.subclass, plugCat, t.known);
+  } catch (e){ if (state.sv === S) Object.assign(S, { err: e.message, busy: false }); }
+  if (state.sv === S && view() === 'share') renderShare();
+}
+function renderShare(){
+  const el = $('loShareView'), S = state.sv;
+  const back = '<a class="btn ghost" href="loadouts.html?v=__BUILD__#loadouts">Back to Loadouts</a>';
+  if (!S || S.busy || (!S.err && !S.entry)){ el.innerHTML = '<div class="lohead"></div><div class="lo-empty">Opening the build in the link...</div>'; return; }
+  if (S.err){ el.innerHTML = '<div class="lohead"></div><div class="lo-empty">' + esc(S.err) + '</div><div class="lo-acts" style="margin-top:10px">' + back + '</div>'; return; }
+  const e = S.entry, t = e.tpl;
+  const m = state.snap && auth.valid() ? IO.resolve(e, state.snap, state.defs || {}) : null;
+  const tg = Object.entries(t.stats.targets || {}).filter(([, v]) => v && (v.min != null || v.legacy || v.priority)).sort((a, b) => (a[1].priority || 99) - (b[1].priority || 99));
+  const sc = t.subclass ? [t.subclass.super ? 'Super: ' + (plugName(t.subclass.super) || t.subclass.super) : '', t.subclass.aspects && t.subclass.aspects.length ? 'Aspects: ' + t.subclass.aspects.map(h => plugName(h) || h).join(', ') : '', t.subclass.fragments && t.subclass.fragments.length ? 'Fragments: ' + t.subclass.fragments.map(h => plugName(h) || h).join(', ') : ''].filter(Boolean) : [];
+  const mods = {}; for (const h of t.mods || []) mods[h] = (mods[h] || 0) + 1;
+  el.innerHTML = '<div class="lohead"><h3 id="lsName" style="margin:0; font-size:18px">' + esc(t.name) + '</h3>' + chip(clsName(t.cls), 'cls') + (e.alias ? chip('Shared by ' + e.alias, '', 'The name the author chose to show. Not checked.') : '') + '<span class="spacer"></span>' + back + '</div>' +
+    '<div class="lx-warn" style="margin:0 0 14px">Shared build link: anyone with the link can read it. It holds no account, character or item ids, and opening it reads nothing from anyone\'s account.</div>' +
+    '<div class="ls-box"><div class="lo-body"><div>' + gearHtml(t) + '</div><div>' +
+      (tg.length ? '<div class="lo-chips">' + tg.map(([n, v]) => chip(v.min != null ? n + ' ≥ ' + v.min + (v.max != null ? ' (max ' + v.max + ')' : '') : v.legacy && v.legacy.minTier ? n + ' tier ' + v.legacy.minTier + ' (old tiers)' : n + ' (priority ' + v.priority + ')', '', 'The author\'s stat goal. Nothing is calculated here.')).join('') + '</div>' : '') +
+      (sc.length ? '<div class="ls-plugs">' + esc(sc.join(' · ')) + '</div>' : t.subclass && t.subclass.plugs && t.subclass.plugs.length ? '<div class="ls-plugs">Subclass: ' + esc(t.subclass.plugs.map(p => plugName(p.hash) || p.hash).join(', ')) + '</div>' : '') +
+      (t.mods && t.mods.length ? '<div class="ls-plugs">Mods: ' + esc(Object.entries(mods).map(([h, n]) => (n > 1 ? n + '× ' : '') + (plugName(+h) || h)).join(', ')) + '</div>' : '') +
+      (t.artifact ? '<div class="ls-plugs">Artifact' + (t.artifact.season ? ' (season ' + t.artifact.season + ')' : '') + ': ' + esc((t.artifact.unlocked || []).map(h => plugName(h) || h).join(', ')) + '</div>' : '') +
+      (m ? '<div class="lo-chips" style="margin-top:8px">' + chip('You own ' + (m.summary.match + m.summary.differs) + ' of ' + m.summary.total + (m.summary.missing ? ' · ' + m.summary.missing + ' to farm' : ''), m.summary.missing ? 'warn' : '') + '</div>' : '') +
+    '</div></div>' + (t.notes ? '<div class="lo-notes"><b>Notes from the author:</b> ' + esc(t.notes) + '</div>' : '') + '</div>' +
+    '<div class="lo-acts"><button class="primary" type="button" id="lsSave">' + (auth.valid() ? 'Save a copy to my builds' : 'Sign in to save a copy') + '</button><button class="ghost" type="button" id="lsJson">Download JSON</button></div>' +
+    '<div class="lo-why">Saving makes a template in your own list (it protects none of your gear). You review it first and can map it to your copies.</div>';
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('#lsJson') && state.sv && state.sv.entry){ download('d2rc-build-' + fileSafe(state.sv.entry.tpl.name) + '.json', JSON.stringify(IO.exportBuild(state.sv.entry.tpl, { notes: true, tags: true }), null, 2)); return; }
+  if (t.closest('#lsSave') && state.sv && state.sv.obj){
+    if (!auth.valid()){ try { sessionStorage.setItem('loPendingShare', state.sv.code); } catch {} $('btnAuth').click(); return; }
+    const code = state.sv.code;
+    location.hash = '#loadouts';
+    openShareImport(code);
+  }
+});
+async function openShareImport(code){
+  try { const obj = await IO.decodeShare(code); openImport(IO.fromObject(obj, ioCtx(), { source: 'share link' })); }
+  catch (e){ setStatus(e.message, true); }
+}
+// a share opened signed out, then signed in: offer the import once the account and its builds are read
+function resumePendingShare(){
+  let code = ''; try { code = sessionStorage.getItem('loPendingShare') || ''; sessionStorage.removeItem('loPendingShare'); } catch {}
+  if (code && auth.valid() && !state.imp) openShareImport(code);
+}
 
 function updateFooter(){
   $('sitefoot').innerHTML = ['<b>Your gear and in-game loadouts:</b> Bungie.net API (read only, signed in)', '<b>Saved builds:</b> this browser only (IndexedDB), per Destiny account. Not synchronized anywhere.',
     '<b>Names and icons:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'), 'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 90;
-function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && Date.now() - (state.lastScan || 0) > minAge; }
+function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && Date.now() - (state.lastScan || 0) > minAge; }
 window.addEventListener('focus', () => { if (autoRefreshOk(30e3)) scan({ silent: true }); });
 function tickRefresh(){
   const el = $('lastScan'); if (!el) return;

@@ -124,7 +124,11 @@ Activity (stream.js), roll cards (`WeaponView.fromSaved` / `ArmorView.fromSaved`
 
 No new write endpoint. Nothing here locks, unlocks, moves, equips or changes an in-game loadout.
 
-## 6. Future interoperability (designed for, not built)
+## 6. Interoperability (built in 05B: see docs/loadout-interoperability.md)
+
+Additive model fields, still `v 1`: owned items may carry desired `plugs` apart from their `sockets`, `crafted`,
+`subclass.plugs` (socket positions), stat targets `max` and `legacy` (old DIM tiers), set bonus `hash`, artifact `season`
+in templates, up to 80 item references. The design notes below were written before 05B and still hold.
 
 - 05B: `toTemplate` is the portable export; imports normalize into `form: template` or into owned builds whose references
   are resolved only to an exact copy (`res: exact`), else `ambiguous` / `unresolved` (Needs review, no protection). DIM's

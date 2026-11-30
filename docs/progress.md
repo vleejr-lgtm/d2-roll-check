@@ -368,6 +368,16 @@ Design, model, storage, protection and routes: `docs/loadout-model.md`. Draft PR
 - [ ] Owner: review on a real account (live authenticated test not run: fixtures only)
 - Not done by design: imports / exports and DIM interoperability (05B), optimizer (05C / 05D), applying builds (05E), artifact (labelled not supported), effective stat totals (labelled not calculated)
 
+## Task 05B: Portable builds, DIM interoperability and sharing (`feature/loadout-interoperability`, from main f646db8) — milestone complete (fixtures)
+Details, compatibility matrix, pinned references and the owner checklist: `docs/loadout-interoperability.md`. Draft PR only; no merge, no deploy, no 05C to 05F.
+- [x] Compatibility audit at pinned revisions (DIM b14bb3ef, dim-api 8510ede5, D2ArmorPicker 74d906c4): DIM's link contract, Loadout shape, share endpoints (read public, create needs DIM auth), backup file, D2AP's outbound link; one live public dim.gg read (200, open CORS, no key)
+- [x] `loadoutio.js`: safe parsing, every format in and out, mapping (exact / match / differs / reissue / missing), duplicates, DIM export, share link codec, Discord text, privacy check
+- [x] Loadouts page: Import dialog (paste, files, links, DIM backups, review, rename, skip, confirmed replace), Export dialog (portable JSON, DIM link and JSON, share link, Discord), private backup, shared build viewer signed out, Imported templates section
+- [x] Model additions (additive, v 1): desired plugs on owned items, subclass socket positions, stat max and legacy tiers, set bonus hash, artifact season
+- [x] Tests: `interop_tests.js` 142 checks, `e2e_interop.py`; 05A's 65 loadout checks unchanged; docs, schema, examples, screenshots `docs/screenshots/05b_*`
+- [ ] Owner: live DIM checklist (docs/loadout-interoperability.md section 5), review, approve
+- Not verified here: the live DIM app opening our link (needs the owner's DIM sign-in)
+
 ## Known test flakes
 - `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.
 - Headless Chromium can refuse one element screenshot; `visual()` in e2e_tower.py retries once.
