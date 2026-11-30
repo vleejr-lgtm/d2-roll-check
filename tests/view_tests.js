@@ -89,7 +89,8 @@ ok(ctx.savedLabel('Z1').tag === 'TRASH' && ctx.savedLabel('Z1').prot, 'savedLabe
 console.log('6b. out of date saved verdicts (Task 02D)');
 const vw = JSON.parse(store['verdicts:weapons']); vw.m.Z2 = JSON.parse(JSON.stringify(vw.m.Z1)); vw.m.Z2[5].p = 'none'; vw.m.Z2[5].pw = []; vw.m.Z2[5].cl = 'candidate';
 vw.m.Z3 = JSON.parse(JSON.stringify(vw.m.Z2)); vw.m.Z3[5].ev = 'eval-0.9.0'; store['verdicts:weapons'] = JSON.stringify(vw); W.forgetSaved();
-ok(V.fromSaved('Z2', { locked: false }).cl === 'candidate' && !V.fromSaved('Z2', { locked: false }).stale, 'a fresh saved candidate stays a candidate', V.fromSaved('Z2', { locked: false }));
+ok(V.fromSaved('Z2', { locked: false, loadout: false }).cl === 'candidate' && !V.fromSaved('Z2', { locked: false, loadout: false }).stale, 'a fresh saved candidate stays a candidate when this read shows no loadout', V.fromSaved('Z2', { locked: false, loadout: false }));
+ok(V.fromSaved('Z2', { locked: false }).cl === 'review' && V.fromSaved('Z2', { locked: false }).lo === 'unknown', 'without loadouts on this read: manual review (a cached absence never makes it safe)');
 W.markStale('Z2', 'perks');
 const z2 = V.fromSaved('Z2', { locked: false });
 ok(z2.stale === 'Perks changed since it was rated' && z2.cl === 'review' && /Rescan to update/.test(V.badges(z2)), 'perks changed: out of date, never a cleanup candidate, says so');
@@ -124,6 +125,11 @@ ok(r4.lo === 'yes' && r4.prot === 'protected' && r4.cl === 'review', 'a saved lo
 const r4b = V.fromSaved('R4', { hash: 100, tier: 4, locked: false, equipped: false, loadout: false });
 ok(r4b.lo === 'no' && r4b.cl === 'candidate', 'loadout known and none: the scan\'s cleanup state stands', [r4b.lo, r4b.cl]);
 ok(!V.fromSaved('X', { hash: 100, tier: 2 }).rated, 'an entry saved for another item hash is never used (Not rated)');
+wsave(Object.assign(JSON.parse(store['verdicts:weapons']).m, { L1: went({ v: 'trash', g: '', cl: 'review', p: 'protected', pw: ['Used in a saved loadout'], lo: 'yes' }) }), 'B1:42');
+const l1 = V.fromSaved('L1', { hash: 100, tier: 4, locked: false, equipped: false, loadout: null });
+ok(l1.prot === 'protected' && l1.pw.some(w => /at the last scan/.test(w)) && l1.pw.some(w => /did not send saved loadouts/.test(w)) && l1.cl === 'review', 'weapon: no loadouts on this read, the membership the scan saw still protects and says why', l1.pw);
+const r4u = V.fromSaved('R4', { hash: 100, tier: 4, locked: false, equipped: false, loadout: null });
+ok(r4u.lo === 'unknown' && r4u.cl === 'review' && r4u.prot !== 'protected', 'weapon: a saved candidate with no loadouts on this read is manual review (flagged, not protected)', [r4u.lo, r4u.cl, r4u.prot]);
 store.acctOwner = 'B9:77'; W.forgetSaved();
 ok(!V.fromSaved('R5', { hash: 100, tier: 5 }).rated && ctx.savedSplit('R5') === null, 'a map saved by another account is not read');
 store.acctOwner = 'B1:42'; W.forgetSaved();
@@ -134,15 +140,23 @@ const aext = o => Object.assign({ h: 201, t: 5, a: 'Powerhouse', x: 'Class', s: 
 const asave = (m, owner, at) => { store['verdicts:armor'] = JSON.stringify({ at: at || Date.now(), owner: owner == null ? 'B1:42' : owner, v: 2, stats: STATS, m }); A.forget(); };
 asave({ T1: ['trash', 'Dismantle this one.', 0, 0, aext()], T2: ['trash', 'Dismantle this one.', 0, 0, aext({ lo: 1 })], T3: ['trash', 'Dismantle this one.', 0, 0],
   K1: ['keep', 'Keep this one.', 0, 0, aext({ t: 4 })], L1: ['legacy', 'Old armor', 1, 0, aext({ t: 0, a: '' })], T4: ['trash', 'x', 0, 0, aext({ lo: null })], F1: ['keep', '', 0, 0, aext({ h: 555 })] });
-const live = (id, o) => A.fromSaved(id, Object.assign({ hash: 201, rar: 5, tier: 5, cls: 1, bucket: 3448274439, locked: false, equipped: false, loadout: null }, o || {}));
+const live = (id, o) => A.fromSaved(id, Object.assign({ hash: 201, rar: 5, tier: 5, cls: 1, bucket: 3448274439, locked: false, equipped: false, loadout: false }, o || {}));   // loadout: false = this read sent 206, not in one
 const t1 = live('T1');
 ok(t1.v === 'trash' && t1.cl === 'candidate' && t1.prot === 'none' && t1.arch === 'Powerhouse' && t1.stats.Super === 30 && t1.slot === 'Helmet' && t1.clsName === 'Hunter', 'fresh unprotected Trash with no loadout: cleanup candidate, with archetype, stats, slot, class', [t1.cl, t1.arch]);
 ok(live('T1', { locked: true }).cl === 'review' && live('T1', { locked: true }).pw.includes('Locked'), 'locked now: protected, manual review');
 ok(live('T1', { equipped: true }).prot === 'protected' && live('T1', { equipped: true }).cl === 'review', 'equipped: protected, never a cleanup candidate');
 ok(live('T1', { loadout: true }).lo === 'yes' && live('T1', { loadout: true }).cl === 'review', 'in a saved loadout on this read: protected');
-ok(live('T2').lo === 'yes' && live('T2').cl === 'review' && live('T2', { loadout: false }).cl === 'candidate', 'saved loadout from the Armor Triage scan, replaced by this read when known');
+const t2u = live('T2', { loadout: null });
+ok(t2u.lo === 'unknown' && t2u.prot === 'protected' && t2u.pw.some(w => /at the last read/.test(w)) && t2u.cl === 'review', 'no loadouts on this read: membership seen before still protects, and says so', t2u.pw);
+ok(live('T2').lo === 'no' && live('T2').cl === 'candidate', 'this read shows it in no loadout: normal eligibility');
+const t1u = live('T1', { loadout: null });
+ok(t1u.lo === 'unknown' && t1u.cl === 'review' && !t1u.junk && t1u.flags.some(w => /Bungie did not send saved loadouts/.test(w)) && /no junk suggestion/.test(t1u.clWhy), 'cached absence from loadouts never makes it safe: unknown now, manual review, explained', t1u.clWhy);
+ok(live('T1', { loadout: undefined }).cl === 'review', 'a page that does not read loadouts: never a cleanup candidate');
+ok(live('T1', { loadout: false }).cl === 'candidate' && live('T1', { loadout: false }).junk, 'a fresh read with loadouts restores normal eligibility');
+ok(live('T1', { protect: true }) && A.eligibility({ v: 'trash', rated: true, loadout: false, protect: true }).cl === 'review' && A.eligibility({ v: 'trash', rated: true, loadout: false, protect: true }).pw.includes('You protected it'), 'protected by you: manual review');
+ok(A.eligibility({ v: 'keep', rated: true, loadout: false }).cl === 'no' && !A.eligibility({ v: 'keep', rated: true, loadout: false }).junk, 'Keep is never a junk suggestion');
 ok(live('T3').rated && live('T3').stale && live('T3').cl === 'review', 'saved by an older Armor Triage: shown, out of date, never a cleanup candidate', live('T3').stale);
-ok(live('T4').lo === 'unknown' && live('T4').cl === 'review', 'loadout use unknown: never a cleanup candidate');
+ok(live('T4', { loadout: null }).lo === 'unknown' && live('T4', { loadout: null }).cl === 'review', 'loadout use unknown: never a cleanup candidate');
 ok(/Tier 4 then, Tier 5 now/.test(live('K1').stale), 'tier changed since the rating: out of date', live('K1').stale);
 ok(!live('F1').rated && live('F1').foreign, 'an entry for another item hash: Not rated');
 ok(!live('NONE').rated && A.tag(live('NONE')) === null && /NOT RATED/.test(A.badges(live('NONE'))), 'no entry: Not rated, never a junk suggestion');
@@ -156,12 +170,12 @@ asave(JSON.parse(store['verdicts:armor']).m, 'B9:77');
 ok(!live('T1').rated, 'armor map saved by another account is not read');
 asave(JSON.parse(store['verdicts:armor']).m, 'B1:42');
 // filters and search
-const arecs = ['T1', 'T2', 'T3', 'K1', 'L1', 'T4', 'F1', 'NONE'].map(id => live(id));
+const arecs = ['T1', 'T2', 'T3', 'K1', 'L1', 'T4', 'F1', 'NONE'].map(id => live(id, id === 'T2' ? { loadout: true } : {}));
 const ac = A.counts(arecs, {}, '');
-ok(ac.verdict.trash === 4 && ac.verdict.keep === 1 && ac.verdict.legacy === 1 && ac.verdict.notrated === 2 && ac.flags.cleanup === 1, 'classification and cleanup counts over the whole list', ac.verdict);
+ok(ac.verdict.trash === 4 && ac.verdict.keep === 1 && ac.verdict.legacy === 1 && ac.verdict.notrated === 2 && ac.flags.cleanup === 2, 'classification and cleanup counts over the whole list', ac.verdict);
 const q = (s, st) => A.apply(arecs, st || {}, s).map(r => r.id).sort().join(',');
 ok(q('trash hunter') === q('', { verdict: new Set(['trash']), cls: new Set(['1']) }) && q('trash hunter') === 'T1,T2,T3,T4', 'search "trash hunter" = Trash + Hunter chips', q('trash hunter'));
-ok(q('cleanup') === 'T1' && q('out of date') === 'K1,T3' && q('loadout') === 'T2' && q('powerhouse t5') === 'K1,T1,T2,T4', 'keywords: cleanup, out of date, loadout, archetype + tier', [q('cleanup'), q('out of date'), q('loadout'), q('powerhouse t5')]);
+ok(q('cleanup') === 'T1,T4' && q('out of date') === 'K1,T3' && q('loadout') === 'T2' && q('powerhouse t5') === 'K1,T1,T2,T4', 'keywords: cleanup, out of date, loadout, archetype + tier', [q('cleanup'), q('out of date'), q('loadout'), q('powerhouse t5')]);
 ok(ctx.savedLabel('T1').label === 'Trash' && ctx.savedLabel('T2').label === 'Trash · protected', 'savedLabel (Activity, Postmaster) uses the same armor words');
 // a switch in the same tab, inside the 3 s cache window and with no cache reset: the next read checks the owner again
 ok(live('T1').rated && V.fromSaved('R5', { hash: 100, tier: 5 }).rated && ctx.savedLabel('T1'), 'before the switch: both maps read (caches warm)');

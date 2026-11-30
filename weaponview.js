@@ -9,7 +9,7 @@
    Searching "trash" or "dismantle" only finds a verdict; it never authorizes anything. Cleanup candidates are their own
    filter: a protected or low confidence Trash weapon is never shown as safe to dismantle. */
 (function(){
-  const VERSION = 'view-1.1.0';
+  const VERSION = 'view-1.2.0';
   const EV = () => window.WeaponEval;
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
   const ELEMENTS = { 3373582085: 'kinetic', 2303181850: 'arc', 1847026933: 'solar', 3454344768: 'void', 151347233: 'stasis', 3949783978: 'strand' };
@@ -55,14 +55,18 @@
       stale: c.st ? 'Perks changed since it was rated' : c.ev && c.ev !== EV().VERSION ? 'Rated by an older evaluator' : liveTier && savedTier && liveTier !== savedTier ? 'Item tier changed since it was rated (Tier ' + savedTier + ' then, Tier ' + liveTier + ' now)' : EV().savedAt && Date.now() - EV().savedAt() > 7 * 864e5 ? 'Rated more than 7 days ago' : '',
       el: r.el || c.el || '', enh: r.enh || !!c.en, crafted: r.crafted || !!c.cr, adept: r.adept || !!c.ad, dup: c.dc || r.dup, dupBest: c.d || [], redundant: !!c.dr, perks: r.perks.length ? r.perks : (c.pk || []), rated: true }), liveLoadout(r, base), fixProt(r);
   }
-  // saved loadouts read by this page now (component 206: true / false) win over the scan's; null keeps the saved state.
-  // Unknown never becomes safe here: a copy that was not a cleanup candidate never gains it without a new scan.
+  /* Saved loadouts (Task 03D, same rule as armorview.js eligibility): only this page's read says where a copy is now
+     (base.loadout true / false from component 206). Without it (not sent, or a page that does not read loadouts) the
+     membership is unknown: a membership the scan saw still protects, an absence it saw never makes a copy safe, and a
+     cleanup candidate becomes manual review with the reason shown. A copy never gains candidacy here. */
+  const LO_IN = 'Used in a saved loadout', LO_BEFORE = 'In a saved loadout at the last scan (no loadout data on this read)', LO_UNK = 'Saved loadout use unknown: Bungie did not send saved loadouts on this read';
   function liveLoadout(r, base){
-    const lo = base && base.loadout;
-    if (lo !== true && lo !== false) return;
-    r.pw = r.pw.filter(w => w !== 'Used in a saved loadout' && w !== 'Saved loadout use unknown').concat(lo ? ['Used in a saved loadout'] : []);
-    if (lo && r.cl === 'candidate') r.cl = 'review';
-    r.lo = lo ? 'yes' : 'no';
+    const lo = base && base.loadout, was = r.lo === 'yes' || r.pw.includes(LO_IN);
+    r.pw = r.pw.filter(w => w !== LO_IN && !/^Saved loadout use unknown/.test(w));
+    if (lo === true){ r.pw.push(LO_IN); r.lo = 'yes'; }
+    else if (lo === false) r.lo = 'no';
+    else { r.lo = 'unknown'; if (was) r.pw.push(LO_BEFORE); r.pw.push(LO_UNK); }
+    if (r.lo !== 'no' && r.cl === 'candidate') r.cl = 'review';
   }
   // protection from the reasons, with the live lock / equip state: flagged reasons only flag, every other reason protects.
   // A copy locked since the last scan loses a cleanup candidacy; an unlocked one never gains one here (needs a new scan).

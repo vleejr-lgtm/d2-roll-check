@@ -308,7 +308,7 @@ function readItems(p){
 $('btnScan').onclick = () => scan({ force: true });
 $('vSigninBtn').onclick = () => $('btnAuth').click();
 // sign out or another account: nothing of the previous account stays on screen (core.js accountReset)
-function clearPersonal(){ state.items = []; state.chars = []; state.space = []; state.vmoney = []; state.vslots = null; state.inv = null; state.lastScan = 0; render(); }
+function clearPersonal(){ state.loadouts = null; state.items = []; state.chars = []; state.space = []; state.vmoney = []; state.vslots = null; state.inv = null; state.lastScan = 0; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
   if (!auth.valid()){ render(); setStatus('Sign in with Bungie (top right) to see your vault and inventory.'); return; }

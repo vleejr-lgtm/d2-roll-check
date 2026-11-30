@@ -344,7 +344,7 @@
         <button class="ghost" id="btnSearchTrash">Copy DIM search: trash armor</button>
         <button class="ghost" id="btnSearchKeep">Copy DIM search: keepers</button>
         <label class="dim-lbl"><input type="checkbox" id="tagLockSync"> Tag Apply also locks favorite and keep (asks first, never unlocks)</label>
-        <div class="help">Suggested tags: keepers get no tag (or what you set), trash gets <b>junk</b>. Tick tags on a card and click Apply to change them. To send tags to DIM: Export, then in DIM Settings → Spreadsheets → Import tags/notes from CSV. After clearing trash, open <a href="https://d2armorpicker.com/" target="_blank" rel="noopener" style="color:#9fc6ef">D2ArmorPicker</a> to build loadouts from what's left.</div>
+        <div class="help">Suggested tags: keepers get no tag (or what you set); only cleanup candidates get <b>junk</b> (Trash that is not equipped, locked, protected or in a saved loadout, with saved loadouts read this time). Tick tags on a card and click Apply to change them. To send tags to DIM: Export, then in DIM Settings → Spreadsheets → Import tags/notes from CSV. After clearing trash, open <a href="https://d2armorpicker.com/" target="_blank" rel="noopener" style="color:#9fc6ef">D2ArmorPicker</a> to build loadouts from what's left.</div>
       </div>
     </details>
   </div>
@@ -663,7 +663,7 @@ $('aGateBtn').onclick = () => {
 };
 // sign out or another account: drop everything drawn for the previous one (core.js accountReset calls this)
 function clearPersonal(why){
-  state.items = []; state.chars = []; state.picked.clear(); state.lastScan = 0; state.bungieTime = 0; state.shown = [];
+  state.items = []; state.chars = []; state.loadouts = null; state.picked.clear(); state.lastScan = 0; state.bungieTime = 0; state.shown = [];
   state.view = null; state.viewMsg = ''; state.lookup = '';
   $('grid').innerHTML = ''; $('summary').classList.add('hidden'); $('summary').innerHTML = '';
   $('getPanel').classList.add('hidden'); $('getBody').innerHTML = ''; $('toolbar').classList.add('hidden');
@@ -1010,7 +1010,7 @@ function render(){
           (i.tert ? '<span class="pill">+' + esc(i.tert) + '</span>' : '') + (i.set ? '<span class="pill">' + esc(i.set) + '</span>' : '') +
           '<span class="pill">Total ' + i.total + '</span></div>' +
         '<div class="stats">' + statHtml + '</div>' +
-        '<div class="reason' + (i.v === 'trash' ? ' dismantle' : '') + '">' + esc(i.why) + '</div>' +
+        '<div class="reason' + (i.v === 'trash' && elOf(i).junk ? ' dismantle' : '') + '">' + esc(window.ArmorView ? ArmorView.whyFor(i.why, elOf(i).cl) : i.why) + '</div>' + elHtml(i) +
         (note ? '<div class="mynote">📝 ' + esc(note) + '</div>' : '') +
       '</div>' +
       // footer: one tag menu, then compact actions
@@ -1042,7 +1042,25 @@ const TAG_PRIORITY = ['favorite', 'keep', 'infuse', 'archive', 'junk'];
 const primaryTag = arr => TAG_PRIORITY.find(t => arr.includes(t)) || '';
 function tagStore(){ try { return JSON.parse(ls.get('tags') || '{}'); } catch { return {}; } }
 function setTags(id, arr){ const s = tagStore(); s[id] = arr; ls.set('tags', JSON.stringify(s)); }
-function tagFor(i){ const s = tagStore(); if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); } return i.v === 'trash' ? ['junk'] : []; }
+/* Protection and cleanup eligibility (Task 03D): the one shared decision (armorview.js ArmorView.eligibility), with this
+   read's facts: equipped, locked, saved loadouts from component 206 (unknown when Bungie did not send them, or on a read
+   only name lookup), your favorite / keep tags and Protect this copy. The verdict stays as Armor Triage made it. */
+function elOf(i){
+  const t = [].concat(tagStore()[i.id] || []), lo = state.loadouts;
+  const protect = window.WeaponEval ? !!(WeaponEval.prefs().protect || {})[i.id] : false;
+  if (!window.ArmorView) return { lo: 'unknown', pw: [], flags: [], prot: 'none', cl: i.v === 'trash' ? 'review' : 'no', clWhy: '', junk: false };
+  return ArmorView.eligibility({ v: i.v, rated: true, stale: '', equipped: !!i.equipped, locked: !!i.locked, loadout: lo && lo.known ? lo.ids.has(String(i.id)) : null, tags: t, protect });
+}
+// your own tags always win and are never changed here; the suggested junk tag is only for a cleanup candidate
+function tagFor(i){ const s = tagStore(); if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); } return elOf(i).junk ? ['junk'] : []; }
+// Protected / Manual review / Cleanup candidate next to a Trash verdict (the verdict itself is unchanged)
+function elHtml(i){
+  if (i.v !== 'trash') return '';
+  const e = elOf(i);
+  return '<div class="wv-badges aelig">' + (e.prot === 'protected' ? '<span class="vbadge v-prot sm" title="' + esc(e.pw.join(', ')) + '">PROTECTED</span>' : '') +
+    (e.lo === 'unknown' ? '<span class="wv-chip warn" title="' + esc(e.flags[0] || '') + '">Loadout use unknown</span>' : '') +
+    (e.cl === 'candidate' ? '<span class="wv-chip cl" title="' + esc(e.clWhy) + '">Cleanup candidate</span>' : '<span class="wv-chip" title="' + esc(e.clWhy) + '">Manual review</span>') + '</div>';
+}
 function noteStore(){ try { return JSON.parse(ls.get('notes') || '{}'); } catch { return {}; } }
 function noteFor(id){ return noteStore()[id] || ''; }
 function setNote(id, text){ const s = noteStore(); if (text) s[id] = text; else delete s[id]; ls.set('notes', JSON.stringify(s)); }
@@ -1185,7 +1203,8 @@ $('tagLockSync').onchange = () => {
 
 /* ===================== DIM export ===================== */
 const dimSearch = list => list.map(i => 'id:' + i.id).join(' or ');
-$('btnSearchTrash').onclick = () => { const l = state.items.filter(i => i.v === 'trash'); l.length ? copyText(dimSearch(l), 'Copied a DIM search for ' + l.length + ' trash pieces') : toast('No trash armor'); };
+// cleanup candidates only, the same decision as the junk tag: protected, equipped, locked, saved loadout and unknown loadout Trash stays out
+$('btnSearchTrash').onclick = () => { const all = state.items.filter(i => i.v === 'trash'), l = all.filter(i => elOf(i).junk); l.length ? copyText(dimSearch(l), 'Copied a DIM search for ' + l.length + ' cleanup candidate' + (l.length === 1 ? '' : 's') + (all.length > l.length ? ' (' + (all.length - l.length) + ' protected or unknown loadout Trash left out)' : '')) : toast(all.length ? 'No cleanup candidates: every Trash piece is protected or its loadout use is unknown' : 'No trash armor'); };
 $('btnSearchKeep').onclick = () => { const l = state.items.filter(i => i.v === 'keep'); l.length ? copyText(dimSearch(l), 'Copied a DIM search for ' + l.length + ' keepers') : toast('Nothing to copy'); };
 // quoted, and a cell that starts like a formula (= + - @) gets a leading ' so a spreadsheet never runs it
 const csvCell = s => { let v = String(s ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
@@ -1194,7 +1213,7 @@ $('btnCsv').onclick = () => {
   for (const i of state.items){
     const tags = tagFor(i), note = noteFor(i.id);
     if (!tags.length && !note) continue;
-    rows.push([i.id, i.hash, i.name, primaryTag(tags), (note ? note + ' | ' : '') + (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Roll Check armor: ' + i.v + '. ' + i.why]);
+    rows.push([i.id, i.hash, i.name, primaryTag(tags), (note ? note + ' | ' : '') + (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Roll Check armor: ' + i.v + '. ' + i.why + (i.v === 'trash' ? ' ' + elOf(i).clWhy : '')]);
   }
   if (rows.length === 1){ toast('Nothing to export'); return; }
   const a = document.createElement('a');

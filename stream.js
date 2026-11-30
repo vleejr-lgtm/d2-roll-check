@@ -23,6 +23,8 @@
   function gearFromProfile(p){
     const chars = (p.characters && p.characters.data) || {};
     const insts = ((p.itemComponents || {}).instances || {}).data || {};
+    // saved loadouts when this page's profile read has component 206 (true / false), else unknown (null)
+    const LO = window.WeaponEval ? WeaponEval.loadoutIds(p) : { known: false, ids: new Set() };
     const out = [];
     const add = (items, cid, eq) => {
       for (const it of items || []){
@@ -35,7 +37,7 @@
         const pm = it.bucketHash === PM;
         out.push({ kind, id: it.itemInstanceId, hash: it.itemHash, name: d.n, icon: d.i, type: d.t, tier: d.tier,
           charId: cid || null, equipped: !!eq, locked: !!(it.state & 1), postmaster: pm, loc: pm ? 'Postmaster (' + where + ')' : where,
-          power: inst.primaryStat ? inst.primaryStat.value : 0, gearTier: inst.gearTier || 0 });
+          power: inst.primaryStat ? inst.primaryStat.value : 0, gearTier: inst.gearTier || 0, loadout: LO.known ? LO.ids.has(String(it.itemInstanceId)) : null });
       }
     };
     if (p.profileInventory && p.profileInventory.data) add(p.profileInventory.data.items, null, false);

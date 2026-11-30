@@ -79,6 +79,24 @@ Trash, Not rated) and the same badges on the Vault, Characters tiles and item ca
   saved by another account (owner stamp) are not read (`rating.js` `verdictMap`, used by `WeaponEval.saved`,
   `savedSplit`, `savedLabel`, `ArmorView`, the Characters page).
 
+## Safety follow-up: one cleanup decision, loadouts only from the current read
+
+Two limits found during verification are fixed in the same PR.
+
+1. **Armor Triage protection and DIM export parity.** Armor Triage marked equipped, locked, protected and saved loadout
+   Trash as plain Trash and suggested `junk` for it (`tagFor`, the CSV export, the trash search). Now every surface uses
+   one decision, `ArmorView.eligibility` (armorview.js): Armor Triage cards, its default tag, CSV notes and trash search,
+   the Vault, Characters, roll cards, Postmaster and Activity. The Trash verdict and its quality stay; the card shows
+   PROTECTED and Manual review, and the "Dismantle this one." advice is shown only for a cleanup candidate. A junk tag
+   is suggested only for a cleanup candidate. Your own tags, locks and loadouts are never changed (a tag you set is
+   exported as you set it). My Weapons: without a unified evaluation a Trash weapon no longer gets junk unless it is
+   unprotected, not equipped and this read shows it in no loadout; a "weaker duplicate → junk" tag needs the same.
+2. **Missing or stale loadout data.** Loadout membership counts only from the current read's component 206. When
+   Bungie does not send it (or the page does not read it), membership is unknown: a membership seen before still
+   protects ("In a saved loadout at the last read"), an absence seen before never makes an item safe, and nothing is
+   a cleanup candidate or gets a junk suggestion until a read with loadouts. Same rule for weapons (weaponview.js
+   `liveLoadout`) and armor. Characters now reads component 206 too; roll cards use their page's read.
+
 ## Classifications and filters (armor)
 
 | Shown | From | Cleanup candidate |
@@ -87,7 +105,7 @@ Trash, Not rated) and the same badges on the Vault, Characters tiles and item ca
 | Protected (overlay) | equipped, locked, saved loadout, favorite or keep tag (live) | never |
 | Rescan to update (overlay) | saved by an older Armor Triage, tier changed, or older than 7 days | never |
 | Not rated | no saved verdict, another item hash, another account | never |
-| Cleanup candidate | Trash, fresh, nothing protects it, loadout use known and none | manual review only |
+| Cleanup candidate | Trash, fresh, nothing protects it, this read's saved loadouts show it in none | manual review only |
 
 Armor filters (shown with What = Armor): Classification, Class, Slot, Tier, Rarity, Lock, Inventory (Equipped,
 Saved loadout, Protected, Duplicates, Masterworked, Cleanup candidates, Out of date), selects Archetype, Tertiary stat,
@@ -112,4 +130,5 @@ and the shared evaluation (rated, verdict, protection reasons, cleanup, out of d
 - `tests/view_tests.js` Task 03D section (live tier, foreign hash, owner, loadouts, ArmorView classification, stale,
   protection, counts, search).
 - `tests/e2e_account.py`: Armor Triage saves the owner stamp and per instance facts.
+- `tests/e2e_armor_elig.py` (new): equipped, saved loadout, locked, favorite and protected Trash armor, DIM export junk suppression, your own tags kept, no loadout data, refresh restoring eligibility, account reset.
 - `tests/shots_vault_parity.py` (by hand): before / after screenshots in `docs/screenshots/03d_*`.

@@ -12,7 +12,7 @@
      category, AND across; search keywords are the chip predicates). Filters whose data was not saved say so.
    Nothing here changes the inventory. A Trash verdict never authorizes dismantling. */
 (function(){
-  const VERSION = 'aview-1.0.0';
+  const VERSION = 'aview-1.1.0';
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
   const CLASS = ['Titan', 'Hunter', 'Warlock'];
   const SLOT_B = { 3448274439: 'Helmet', 3551918588: 'Arms', 14239492: 'Chest', 20886954: 'Legs', 1585787867: 'Class item' };
@@ -53,9 +53,9 @@
       locked: live ? !!b.locked : !!(ext && ext.lk), equipped: live ? !!b.equipped : !!(ext && ext.eq),
       arch: '', tert: '', total: 0, stats: null, mw: null, dup: 0, rank: '', v: '', why: '', legacy: false, rated: false, stale: '', foreign };
     r.clsName = CLASS[r.cls] || 'Any class';
-    // saved loadouts: this read's component 206 wins, else the one Armor Triage saw; neither = unknown (never safe)
-    const lo = b.loadout === true || b.loadout === false ? b.loadout : ext && ext.lo != null ? !!ext.lo : null;
-    r.lo = lo === true ? 'yes' : lo === false ? 'no' : 'unknown';
+    // saved loadouts: only this read's component 206 says where a piece is now (b.loadout true / false). Without it the
+    // membership is unknown; a membership Armor Triage saw still protects, an absence it saw never makes a piece safe.
+    const loNow = b.loadout === true || b.loadout === false ? b.loadout : null, loBefore = ext && ext.lo === 1;
     if (x && !foreign){
       r.rated = true; r.v = x[0] || 'keep'; r.why = x[1] || ''; r.legacy = !!x[2];
       if (ext){
@@ -70,17 +70,31 @@
       r.stale = !ext ? 'Rated by an older Armor Triage' : savedTier && b.tier && +b.tier !== savedTier ? 'Tier changed since it was rated (Tier ' + savedTier + ' then, Tier ' + b.tier + ' now)'
         : savedAt() && Date.now() - savedAt() > STALE_DAYS * 864e5 ? 'Rated more than ' + STALE_DAYS + ' days ago' : '';
     }
-    // protection: the live facts first, then your tags and loadouts. Any of them keeps a piece out of cleanup.
     const tg = tagsOf(id);
     r.fav = tg.includes('favorite'); r.tagKeep = tg.includes('keep');
-    r.pw = [].concat(r.equipped ? ['Equipped'] : [], r.locked ? ['Locked'] : [], r.lo === 'yes' ? ['Used in a saved loadout'] : [], r.fav ? ['Favorite tag'] : [], r.tagKeep ? ['Tagged keep'] : []);
-    r.prot = r.pw.length ? 'protected' : 'none';
-    r.flags = [].concat(r.lo === 'unknown' ? ['Saved loadout use unknown'] : [], r.stale ? [r.stale] : []);
-    // cleanup candidate: Trash by Armor Triage, fresh, nothing protects it and loadout use is known to be none.
-    r.cl = r.v === 'trash' ? (r.rated && !r.stale && r.prot === 'none' && r.lo === 'no' ? 'candidate' : 'review') : 'no';
-    r.clWhy = r.v !== 'trash' ? '' : r.cl === 'candidate' ? 'Cleanup candidate: Trash by Armor Triage rules, nothing protects it and it is in no saved loadout. Manual review required; nothing is dismantled by the app.'
-      : 'Manual review required (' + [].concat(r.pw, r.flags).join(', ') + ').';
-    return r;
+    return Object.assign(r, eligibility({ v: r.v, rated: r.rated, stale: r.stale, equipped: r.equipped, locked: r.locked, loadout: loNow, loadoutBefore: loBefore, tags: tg, protect: protectedByYou(id) }));
+  }
+  const protectedByYou = id => { try { return !!((JSON.parse(localStorage.getItem('rollPrefs') || '{}').protect || {})[id]); } catch { return false; } };
+  /* The one armor protection and cleanup decision (Task 03D), used by Armor Triage itself, the Vault, Characters, roll
+     cards, Postmaster, Activity and the Armor Triage DIM export. The verdict is never changed here.
+     f: { v, rated, stale, equipped, locked, loadout: true / false / null (this read's component 206; null = not sent),
+          loadoutBefore: true when an earlier read saw it in a saved loadout, tags: [], protect: you protected it }
+     Returns { lo: yes / no / unknown, pw: protection reasons, prot, flags, cl: candidate / review / no, clWhy, junk }.
+     junk = the only case a junk tag may be suggested: a cleanup candidate. */
+  // Armor Triage's reason starts "Dismantle this one." for Trash; that advice is shown only for a cleanup candidate
+  const whyFor = (why, cl) => cl === 'candidate' ? why || '' : String(why || '').replace(/^Dismantle this one\.\s*/, 'Weaker copy, not suggested for cleanup. ');
+  function eligibility(f){
+    const tags = f.tags || [];
+    const lo = f.loadout === true ? 'yes' : f.loadout === false ? 'no' : 'unknown';
+    const pw = [].concat(f.equipped ? ['Equipped'] : [], f.locked ? ['Locked'] : [], lo === 'yes' ? ['Used in a saved loadout'] : [],
+      lo === 'unknown' && f.loadoutBefore ? ['In a saved loadout at the last read (Bungie did not send loadouts this time)'] : [],
+      tags.includes('favorite') ? ['Favorite tag'] : [], tags.includes('keep') ? ['Tagged keep'] : [], f.protect ? ['You protected it'] : []);
+    const flags = [].concat(lo === 'unknown' ? ['Saved loadout use unknown: Bungie did not send saved loadouts on this read'] : [], f.stale ? [f.stale] : []);
+    const prot = pw.length ? 'protected' : 'none';
+    const cl = f.v === 'trash' ? (f.rated && !f.stale && prot === 'none' && lo === 'no' ? 'candidate' : 'review') : 'no';
+    const clWhy = f.v !== 'trash' ? '' : cl === 'candidate' ? 'Cleanup candidate: Trash by Armor Triage rules, nothing protects it and this read shows it in no saved loadout. Manual review required; nothing is dismantled by the app.'
+      : 'Manual review required, no junk suggestion: ' + [].concat(pw, flags).join(', ') + '.';
+    return { lo, pw, prot, flags, cl, clWhy, junk: cl === 'candidate' };
   }
 
   /* ---------- words ---------- */
@@ -116,7 +130,7 @@
       line('Armor', esc(facts(r))) + line('Protection', r.pw.length ? esc(r.pw.join(', ')) : '') + '</div>';
     const st = r.stats ? Object.entries(r.stats).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([n, v]) => esc(n) + ' ' + v).join(', ') : '';
     return '<div class="wv-sum">' + badges(r, { small: true }) +
-      (r.why ? '<div class="wv-why">' + esc(r.why) + '</div>' : '') +
+      (r.why ? '<div class="wv-why">' + esc(whyFor(r.why, r.cl)) + '</div>' : '') +
       line('Armor', esc(facts(r))) +
       line('Base stats', st ? st + (r.total ? ' <small>total ' + r.total + '</small>' : '') : '') +
       line('Masterwork', r.mw == null ? '' : r.mw ? 'Masterworked or modded' : 'Not masterworked or modded') +
@@ -218,5 +232,5 @@
     root.addEventListener('change', e => { const sel = e.target.closest('[data-afs]'); if (!sel) return; const s = root._afst; if (sel.value) s[sel.dataset.afs] = new Set([sel.value]); else delete s[sel.dataset.afs]; saveState(s); onChange(s); });
   }
 
-  window.ArmorView = { VERSION, SLOT_B, SLOTS, CLASS, CATS, SELECTS, ALIAS, saved, savedAt, forget, fromSaved, tag, badges, facts, summaryHtml, parse, searchState, passes, apply, counts, barHtml, wire, loadState, saveState, labelOf };
+  window.ArmorView = { VERSION, eligibility, whyFor, SLOT_B, SLOTS, CLASS, CATS, SELECTS, ALIAS, saved, savedAt, forget, fromSaved, tag, badges, facts, summaryHtml, parse, searchState, passes, apply, counts, barHtml, wire, loadState, saveState, labelOf };
 })();

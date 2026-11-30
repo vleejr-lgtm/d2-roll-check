@@ -225,6 +225,30 @@ async def main():
     await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(300)
     await pg.fill('#vSearch', 'riptide'); await pg.wait_for_timeout(400); await pg.screenshot(path=shot + 'weapons_desktop.png')
 
+    # ---- 5b. missing loadout data: nothing is a cleanup candidate until a read with loadouts (weapons and armor) ----
+    await pg.fill('#vSearch', ''); await pg.wait_for_timeout(200)
+    keep_lo = prof.pop('characterLoadouts')
+    await pg.click('#btnScan'); await pg.wait_for_timeout(1500)
+    await pg.click('[data-k="armor"]'); await pg.wait_for_timeout(400); await pg.evaluate("document.querySelector('#vAf details').open = true")
+    ca = await pg.evaluate("+document.querySelector('#vAf [data-af=\"flags:cleanup\"] b').textContent")
+    lo = await pg.evaluate("+document.querySelector('#vAf [data-af=\"flags:loadout\"] b').textContent")
+    check(ca == 0, 'no loadouts on this read: no armor cleanup candidates (%s)' % ca)
+    why = await pg.evaluate("(() => { const r = ArmorView.fromSaved('A3', { hash: 209, tier: 4, cls: 0, locked: false, equipped: false, loadout: null }); return [r.cl, r.clWhy]; })()")
+    sv = await pg.evaluate("(() => { const i = state.items.find(x => x.id === %s); return [i.loadout, recOf(i).cl, recOf(i).pw]; })()" % json.dumps(loadout_ids[0]))
+    check(sv[0] is None and sv[1] == 'review' and any('at the last read' in w for w in sv[2]), 'a loadout piece Armor Triage saw stays protected and says so (%s)' % sv[2])
+    check(lo == 0, 'Saved loadout filter counts only this read (0 when unknown)')
+    await pg.click('[data-k="weapons"]'); await pg.wait_for_timeout(400); await pg.evaluate("document.querySelector('#vWf details').open = true")
+    cw = await pg.evaluate("+document.querySelector('#vWf [data-wf=\"flags:cleanup\"] b').textContent")
+    check(cw == 0, 'no loadouts on this read: no weapon cleanup candidates either (%s)' % cw)
+    tip = await pg.evaluate("(() => { const i = state.items.find(x => x.id === 'W4'); return recOf(i).pw.join(' | '); })()")
+    check('did not send saved loadouts' in tip, 'the weapon reason says why (%s)' % tip[:80])
+    prof['characterLoadouts'] = keep_lo
+    await pg.click('#btnScan'); await pg.wait_for_timeout(1500)
+    cw2 = await pg.evaluate("+document.querySelector('#vWf [data-wf=\"flags:cleanup\"] b').textContent")
+    await pg.click('[data-k="armor"]'); await pg.wait_for_timeout(400)
+    ca2 = await pg.evaluate("+document.querySelector('#vAf [data-af=\"flags:cleanup\"] b').textContent")
+    check(ca2 == exp['cand'] and cw2 == exp_tr - 1, 'a read with loadouts restores normal eligibility (armor %s, weapons %s)' % (ca2, cw2))
+
     # ---- 6. account isolation: maps saved by another account are never shown ----
     await pg.evaluate("(() => { for (const k of ['verdicts:weapons', 'verdicts:armor']){ const m = JSON.parse(localStorage.getItem(k)); m.owner = 'B9:77'; localStorage.setItem(k, JSON.stringify(m)); } })()")
     await pg.evaluate("ls.set('acctOwner', 'B1:42')")
