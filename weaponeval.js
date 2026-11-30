@@ -153,7 +153,7 @@
     const p = prefs(), id = item.id || '';
     return [VERSION, WEIGHTS_VERSION, STATS_VERSION, RE().VERSION, RE().MECH_VERSION, RE().RULES_VERSION, dataSig(ctx.wl), (ctx.profiles || []).join('+'),
       id || 'h' + item.hash, item.hash, setSig(item.have), setSig(item.sel), item.stats ? JSON.stringify(item.stats) : '-',
-      [item.locked, item.equipped, item.crafted, item.adept, item.mine, item.copies, item.tags, item.tier, item.gearTier, item.loadout, item.element, item.enh].join('|'),
+      [item.locked, item.equipped, item.crafted, item.adept, item.mine, item.copies, item.tags, item.tier, item.gearTier, item.loadout, item.build, item.element, item.enh].join('|'),
       id ? [p.fav[id] ? 1 : 0, p.protect[id] ? 1 : 0, p.override[id] || ''].join('') : '', (p.activities || []).join('+'), ctx.fresh || '',
       ctx.pool ? Object.keys(ctx.pool).sort().map(k => k + ':' + setSig(ctx.pool[k])).join(';') : 'nopool'].join('~');
   }
@@ -416,7 +416,10 @@
     // saved loadouts (profile component 206): true = this exact instance is in one, false = read and not in any,
     // null / undefined = not known (component missing or private). Unknown is never treated as safe.
     p.loadout = item.loadout === true ? 'yes' : item.loadout === false ? 'no' : 'unknown';
-    if (item.loadout === true) add('protected', 'Used in a saved loadout');
+    // a saved D2 Roll Check build (item.build) is named as one; an in-game loadout keeps its own words
+    if (item.loadout === true && item.build !== true) add('protected', 'Used in a saved loadout');
+    else if (item.loadout === true && item.game === true) add('protected', 'Used in a saved loadout');
+    if (item.build === true) add('protected', 'In a saved build (D2 Roll Check)');
     else if (p.loadout === 'unknown' && item.id && !out.exotic) add('flagged', 'Saved loadout use unknown');
     if ((item.gearTier || 0) >= 4) add('flagged', 'Tier ' + item.gearTier + ' (harder to get again)');
     const acts = Object.values(out.activities);
@@ -514,14 +517,32 @@
     return out;
   }
 
-  /* Saved loadouts from a profile read with component 206 (characterLoadouts). Returns { known, ids }: known is false
-     when Bungie did not send the component (privacy, or a request without 206), so callers report "unknown". */
+  /* Saved loadouts: the one resolver every page uses. Two sources, both by exact instance id:
+     - in-game loadouts from a profile read with component 206 (characterLoadouts): game, gameKnown is false when Bungie
+       did not send the component (privacy, or a request without 206);
+     - your saved D2 Roll Check builds (loadouts.js, Task 05A): builds, buildsKnown is false when that list can't be read.
+     Returns { known, ids, game, builds, gameKnown, buildsKnown }: ids = both, known = both sources read. Use inLoadout(lo, id)
+     for one copy: true when either source holds it, false only when both were read and neither does, else null (unknown). */
   function loadoutIds(p){
     const d = p && p.characterLoadouts && p.characterLoadouts.data;
-    if (!d || typeof d !== 'object') return { known: false, ids: new Set() };
-    const ids = new Set();
-    for (const cid in d) for (const lo of (d[cid] || {}).loadouts || []) for (const x of lo.items || []) if (x && x.itemInstanceId && x.itemInstanceId !== '0') ids.add(String(x.itemInstanceId));
-    return { known: true, ids };
+    const gameKnown = !!(d && typeof d === 'object'), game = new Set();
+    if (gameKnown) for (const cid in d) for (const lo of (d[cid] || {}).loadouts || []) for (const x of lo.items || []) if (x && x.itemInstanceId && x.itemInstanceId !== '0') game.add(String(x.itemInstanceId));
+    const L = typeof window !== 'undefined' && window.Loadouts;
+    const nat = L ? L.protectedSet() : { known: true, ids: new Set() };
+    if (L) L.noteGame(game, gameKnown);
+    return { known: gameKnown && nat.known, ids: new Set([...game, ...nat.ids]), game, builds: nat.ids, gameKnown, buildsKnown: nat.known };
+  }
+  // one copy, with the builds checked again now (a build saved in another tab since this read protects at once)
+  function inLoadout(lo, id){
+    if (!id) return null;
+    id = String(id);
+    const L = typeof window !== 'undefined' && window.Loadouts;
+    // builds are read live (added in another tab: protected now; deleted and confirmed: no longer), the game part is this read's
+    const live = L ? L.protectedSet() : null;
+    if (lo && lo.game ? lo.game.has(id) : lo && lo.ids && lo.ids.has(id)) return true;
+    if (live && live.ids.has(id)) return true;
+    const known = lo && lo.game ? lo.gameKnown && (!live || live.known) : !!(lo && lo.known);
+    return known ? false : null;
   }
 
   /* ===================== compact copy for other pages =====================
@@ -609,6 +630,6 @@
     return h;
   }
 
-  window.WeaponEval = { VERSION, whyHtml, REC, loadoutIds, savedAt, markStale, forgetSaved, WEIGHTS_VERSION, STATS_VERSION, VERDICTS, WEIGHTS, T, STAT, STAT_NAME, STAT_PRIORITY, DIM_LABEL, grade, statScore, evaluate, compareCopies, compact, entry, saved, badge, protectBadge,
+  window.WeaponEval = { VERSION, whyHtml, REC, loadoutIds, inLoadout, savedAt, markStale, forgetSaved, WEIGHTS_VERSION, STATS_VERSION, VERDICTS, WEIGHTS, T, STAT, STAT_NAME, STAT_PRIORITY, DIM_LABEL, grade, statScore, evaluate, compareCopies, compact, entry, saved, badge, protectBadge,
     prefs, setPref, cacheSize: () => cache.size, clearCache: () => cache.clear(), _cacheKey: cacheKey };
 })();

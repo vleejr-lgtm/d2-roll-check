@@ -163,6 +163,7 @@
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
 <script src="armorview.js?v=__BUILD__"></script>
+<script src="loadouts.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
@@ -333,7 +334,7 @@ function mk(it, cid, eq, inst){
   return { id: it.itemInstanceId || null, hash: it.itemHash, name: d.n || 'Item', icon: d.i || '', type: d.t || '', rar: d.tier || 0, cls: d.c, b: it.bucketHash, defB: d.b || it.bucketHash,
     qty: it.quantity || 1, charId: cid, equipped: eq, postmaster: false, locked: !!(it.state & 1), power: ins.primaryStat ? ins.primaryStat.value : 0, gearTier: ins.gearTier || 0,
     canEquip: ins.canEquip !== false, cannotEquipReason: ins.cannotEquipReason || 0, loc: '',
-    loadout: it.itemInstanceId && state.loadouts && state.loadouts.known ? state.loadouts.ids.has(String(it.itemInstanceId)) : null };
+    loadout: it.itemInstanceId && state.loadouts ? WeaponEval.inLoadout(state.loadouts, it.itemInstanceId) : null };
 }
 function readChars(p){
   const chars = (p.characters && p.characters.data) || {}, inst = ((p.itemComponents || {}).instances || {}).data || {};

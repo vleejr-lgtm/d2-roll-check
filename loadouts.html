@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D2 Roll Check · Loadouts</title>
+<style>
+  :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5; }
+  /* Every page rule below is prefixed with :root on purpose: theme.css loads after this style and uses the same
+     class names, so these rules need one extra pseudo class of specificity to keep winning (they always had it:
+     the :root rule here used to be left open, which nested everything in it). Keep the prefix on new rules. */
+  :root *{box-sizing:border-box}
+  :root body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  :root body:not(.authed) .needauth{display:none!important}
+  :root .hidden{display:none!important}
+  :root .modal{position:fixed;inset:0;background:rgba(5,7,10,.78);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
+  :root .authbanner{display:flex;gap:14px;align-items:center;justify-content:center;background:#3a2a10;border-bottom:1px solid #6b4d16;color:#f0d08a;padding:9px 16px;font-size:13.5px}
+  :root .authbanner.soon{background:#1f2a36;border-color:#2b4f6b;color:#9fc6ef}
+  :root .stream{position:fixed;top:0;right:0;bottom:0;width:390px;max-width:100%;background:#12161c;border-left:1px solid var(--line);z-index:48;display:flex;flex-direction:column;box-shadow:-10px 0 30px #0009}
+  :root .stream-head{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+  :root #streamList{overflow:auto;flex:1;padding:8px 10px 20px}
+  :root .sev{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px;background:var(--panel)}
+  :root .sev.info{color:var(--dim)} :root .sev.gone{color:#c9d1db}
+  :root .sev.drop{display:flex;gap:10px} :root .sev.drop img{width:44px;height:44px;border-radius:4px;flex:none;background:#000}
+  :root .sev.unseen{border-color:#2fd3c8}
+  :root .sb-body{flex:1;min-width:0} :root .sb-top{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+  :root .sw{float:right;color:var(--dim);font-size:11px;margin-left:8px}
+  :root .sloc{margin-top:3px;color:#c9d1db} :root .sloc.pm{color:#ffd27a;font-weight:600}
+  :root .sbtn{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+  :root .sbtn button, :root .sbtn a{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;text-decoration:none}
+  :root .sbtn button:hover, :root .sbtn a:hover{color:var(--text)}
+  :root .sb{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 6px;border-radius:3px;white-space:nowrap;background:#3a4656;color:#fff}
+  :root .sb-god{background:#e8b84a;color:#1a1300} :root .sb-close{background:#4aa3e8;color:#041320} :root .sb-trash{background:#d9534f}
+  :root .sb-exotic{background:#ceae33;color:#1a1300} :root .sb-keep{background:#3fb37f;color:#04140b} :root .sb-legacy{background:#c98a2e;color:#1a1000} :root .sb-review{background:#4aa3e8;color:#041320}
+  :root .scount{background:#2fd3c8;color:#04201e;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
+  :root .eqbadge.pm{color:#9fe7ff;background:#10303a;border-color:#2b5f6b}
+  :root body.streampinned{padding-right:390px}
+  :root body.streampinned .stream{box-shadow:none}
+  :root body.streampinned .bulkbar{left:calc((100% - 390px) / 2)}
+  :root body.streampinned .toast{left:calc((100% - 390px) / 2)}
+  :root body.streampinned .modal{right:390px}
+  :root #streamPin.on{color:#2fd3c8;border-color:#2fd3c8}
+  :root header{flex-wrap:wrap;row-gap:8px} :root header h1, :root header .tab, :root header button, :root header select, :root header #authStatus{white-space:nowrap}
+  :root .toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);background:var(--keep);color:#03140c;padding:8px 16px;border-radius:6px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:70}
+  :root .toast.show{opacity:1}
+  :root .sitefoot{max-width:1500px;margin:30px auto 0;padding:16px 22px 160px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px;line-height:1.7}
+  :root .sitefoot a{color:#9fc6ef} :root .sitefoot code{color:var(--text)}
+  :root #charSel{padding:6px 8px;font-size:13px}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+  :root .sb-new{background:#2fd3c8;color:#04201e}
+
+
+  /* ---- loadouts page (Task 05A) ---- */
+  :root .shsignin{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:12px 16px; border:1px solid rgba(226,183,75,.3); background:var(--accent-soft); border-radius:var(--radius-sm); margin-bottom:14px; font-size:13px}
+  :root .shsignin b{color:var(--accent)}
+  :root .lohead{display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; margin-bottom:14px}
+  :root .lohead h2{margin:0}
+  :root .lohead .spacer{flex:1}
+  :root .lotabs{display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:16px}
+  :root .lotab{display:flex; align-items:center; gap:8px; padding:4px 12px 4px 4px; height:40px; border-radius:var(--radius-sm); border:1px solid var(--line2); background:var(--panel); color:var(--text); cursor:pointer; font:inherit}
+  :root .lotab img{width:30px; height:30px; border-radius:4px} :root .lotab b{display:block; font-size:13px; line-height:1.1} :root .lotab span{font-size:11.5px; color:var(--dim)}
+  :root .lotab.on{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset}
+  :root .lotab.cls{padding:4px 12px}
+  :root .losec{margin-bottom:20px}
+  :root .losec > h3{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin:0 0 10px; font-size:15px}
+  :root .losec > h3 .dim-lbl{font-weight:400; font-size:12.5px}
+  :root .lorow{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); padding:14px 16px; margin-bottom:10px}
+  :root .lorow.arch{opacity:.7; border-style:dashed}
+  :root .lorow-h{display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-bottom:10px}
+  :root .lorow-h .lo-name{font-size:15px; font-weight:700}
+  :root .lorow-h .spacer{flex:1}
+  :root .lo-meta{font-size:12px; color:var(--dim)}
+  :root .lo-body{display:grid; grid-template-columns:auto 1fr; gap:10px 18px; align-items:start}
+  :root .lo-gear{display:flex; flex-wrap:wrap; gap:14px}
+  :root .lo-grp{display:flex; flex-direction:column; gap:4px}
+  :root .lo-grp > .lbl{font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint)}
+  :root .lo-grp > .tiles{display:flex; gap:6px}
+  :root .lt{position:relative; width:56px; flex:none; display:flex; flex-direction:column; align-items:center; gap:2px}
+  :root .lt .lt-i{position:relative; width:52px; height:52px; border-radius:4px; border:2px solid #3a4150; background:#0A0C0F; overflow:hidden}
+  :root .lt .lt-i img{width:100%; height:100%; display:block}
+  :root .lt.r6 .lt-i{border-color:#c9a227} :root .lt.r5 .lt-i{border-color:#7b4fd4} :root .lt.r4 .lt-i{border-color:#4a7fc8} :root .lt.r3 .lt-i{border-color:#3e8a50}
+  :root .lt.miss .lt-i, :root .lt.empty .lt-i{border-style:dashed; border-color:var(--line3); background:transparent}
+  :root .lt.miss .lt-i{border-color:var(--v-review)}
+  :root .lt .lt-s{font-size:10px; color:var(--faint); line-height:1.1; text-align:center; max-width:56px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  :root .lt .pw{position:absolute; right:0; bottom:0; font-size:10px; font-weight:700; background:rgba(0,0,0,.72); color:#fff; padding:0 3px; border-top-left-radius:3px}
+  :root .lt .vt{position:absolute; left:0; bottom:0; font-size:7.5px; font-weight:800; padding:0 2px; border-top-right-radius:3px; line-height:13px; color:#0b0d10; background:#8b95a5}
+  :root .lt .vt.god{background:#E2B74B} :root .lt .vt.keep{background:#3FB37F} :root .lt .vt.close{background:#5BA8E6} :root .lt .vt.review{background:#E0A23A} :root .lt .vt.trash{background:#E5534B; color:#fff}
+  :root .lt .lk{position:absolute; right:1px; top:0; font-size:9px}
+  :root .lt .q{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--v-review); font-weight:800; font-size:18px}
+  :root .lo-stats{display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12.5px}
+  :root .lo-stats span{display:inline-flex; gap:4px; align-items:baseline} :root .lo-stats b{font-size:14px}
+  :root .lo-stats .src{flex-basis:100%; font-size:11.5px; color:var(--faint)}
+  :root .lo-chips{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px}
+  :root .lo-chip{display:inline-flex; align-items:center; height:20px; padding:0 8px; border-radius:999px; font-size:11.5px; border:1px solid var(--line2); color:var(--dim); white-space:nowrap}
+  :root .lo-chip.cls{color:var(--text); border-color:var(--line3)}
+  :root .lo-chip.src{border-style:dashed}
+  :root .lo-chip.warn{color:var(--v-review); border-color:rgba(224,162,58,.5)}
+  :root .lo-chip.prot{color:var(--keep); border-color:rgba(63,179,127,.45)}
+  :root .lo-notes{margin-top:8px; font-size:12.5px; color:var(--dim); white-space:pre-wrap; overflow-wrap:anywhere}
+  :root .lo-acts{display:flex; gap:6px; flex-wrap:wrap}
+  :root .lo-acts button{height:28px; padding:0 10px; font-size:12.5px}
+  :root .lo-tools{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px}
+  :root .lo-tools input[type=search]{flex:1; min-width:200px; max-width:420px}
+  :root .gslots{display:grid; grid-template-columns:repeat(auto-fill, minmax(176px, 1fr)); gap:8px}
+  :root .gslot{display:flex; gap:8px; align-items:center; text-align:left; padding:6px 8px; min-height:52px; border-radius:var(--radius-sm); border:1px solid var(--line2); background:var(--panel); color:var(--text); font:inherit; cursor:pointer; position:relative; overflow:hidden}
+  :root .gslot .sw{position:absolute; left:0; top:0; bottom:0; width:4px; background:#3a4150; float:none; margin:0}
+  :root .gslot img{width:36px; height:36px; border-radius:4px; flex:none; background:#0A0C0F}
+  :root .gslot .gs-t{display:flex; flex-direction:column; min-width:0} :root .gslot .gs-t b{font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis} :root .gslot .gs-t span{font-size:11.5px; color:var(--dim)}
+  :root .gslot.empty{border-style:dashed; color:var(--faint); cursor:default}
+  :root .gslot.on{border-color:var(--accent)}
+  :root .gslot.warn .gs-t span{color:var(--v-review)}
+  :root .gdetail{margin-top:10px}
+  :root .lo-empty{padding:16px; border:1px dashed var(--line3); border-radius:var(--radius); color:var(--dim); font-size:13px}
+  :root .lo-why{font-size:12px; color:var(--faint); margin-top:6px}
+  :root .lo-opt{padding:20px}
+  /* editor */
+  :root #loEditor .lo-box{background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); width:min(1040px, 100%); padding:18px 20px; margin:auto 0}
+  :root #loEditor h3{margin:0 0 4px}
+  :root .le-grid{display:grid; grid-template-columns:1fr 1fr; gap:12px 20px; margin:12px 0}
+  :root .le-grid label{display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--dim)}
+  :root .le-grid .full{grid-column:1 / -1}
+  :root .le-grid textarea{min-height:70px; resize:vertical; font:inherit; background:var(--panel); color:var(--text); border:1px solid var(--line2); border-radius:var(--radius-sm); padding:8px}
+  :root .le-tags{display:flex; flex-wrap:wrap; gap:6px}
+  :root .le-slots{display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:8px; margin:8px 0 12px}
+  :root .le-slot{display:flex; gap:10px; align-items:center; padding:8px; border:1px solid var(--line2); border-radius:var(--radius-sm); background:var(--panel)}
+  :root .le-slot .le-i{flex:1; min-width:0} :root .le-slot .le-i b{display:block; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis} :root .le-slot .le-i span{display:block; font-size:11px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  :root .le-slot button{height:26px; padding:0 8px; font-size:12px}
+  :root .le-stats{display:grid; grid-template-columns:repeat(6, minmax(80px, 1fr)); gap:8px}
+  :root .le-stats label{font-size:11.5px; color:var(--dim); display:flex; flex-direction:column; gap:3px}
+  :root .le-stats input{width:100%}
+  :root .le-issues{margin:8px 0; font-size:12.5px} :root .le-issues div{padding:2px 0} :root .le-issues .error{color:var(--trash)} :root .le-issues .warn{color:var(--v-review)}
+  :root .le-foot{display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; align-items:center; border-top:1px solid var(--line); padding-top:12px; margin-top:12px}
+  :root .le-foot .spacer{flex:1}
+  :root .le-err{margin-top:10px; padding:8px 12px; border:1px solid rgba(229,83,75,.5); border-radius:var(--radius-sm); color:#f1a39e; font-size:12.5px}
+  :root .le-pick{margin-top:8px; border:1px solid var(--line2); border-radius:var(--radius-sm); background:var(--panel); padding:8px}
+  :root .le-pick input{width:100%; margin-bottom:6px}
+  :root .le-plist{max-height:320px; overflow:auto}
+  :root .le-prow{display:grid; grid-template-columns:40px 1fr auto; gap:10px; align-items:center; width:100%; text-align:left; padding:6px; border:0; border-bottom:1px solid var(--line); background:none; color:var(--text); font:inherit; cursor:pointer; height:auto}
+  :root .le-prow:hover{background:var(--panel3)}
+  :root .le-prow img{width:40px; height:40px; border-radius:4px}
+  :root .le-prow b{font-size:13px} :root .le-prow .m{font-size:11.5px; color:var(--dim)}
+  @media (max-width:900px){ :root .lo-body{grid-template-columns:1fr} :root .le-grid{grid-template-columns:1fr} :root .le-stats{grid-template-columns:repeat(3, 1fr)} }
+  @media (max-width:640px){ :root .lt{width:46px} :root .lt .lt-i{width:44px; height:44px} :root .lo-gear{gap:10px} :root .lorow{padding:12px} :root .lo-grp > .tiles{flex-wrap:wrap} :root #loEditor{padding:8px} :root #loEditor .lo-box{padding:14px} }
+</style>
+<link rel="stylesheet" href="theme.css?v=__BUILD__">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0D0F12">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preconnect" href="https://www.bungie.net" crossorigin>
+<link rel="dns-prefetch" href="https://www.bungie.net">
+<script src="config.js" onerror="this.remove()"></script>
+<script src="rating.js?v=__BUILD__"></script>
+<script src="rollengine.js?v=__BUILD__"></script>
+<script src="weaponeval.js?v=__BUILD__"></script>
+<script src="weaponview.js?v=__BUILD__"></script>
+<script src="armorview.js?v=__BUILD__"></script>
+<script src="loadouts.js?v=__BUILD__"></script>
+<script src="applyplan.js?v=__BUILD__"></script>
+<script src="perkpanel.js?v=__BUILD__"></script>
+<script src="core.js?v=__BUILD__"></script>
+<script src="shell.js?v=__BUILD__"></script>
+</head>
+<body>
+<header>
+  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Roll Check</a></h1>
+  <nav class="tabs">
+    <a class="nav" href="today.html?v=__BUILD__">Today</a>
+    <a class="nav" href="index.html?v=__BUILD__#weapons">Weapons</a>
+    <a class="nav" href="armor.html?v=__BUILD__">Armor triage</a>
+    <a class="nav" href="vault.html?v=__BUILD__">Vault</a>
+    <a class="nav" href="character.html?v=__BUILD__">Character</a>
+    <a class="nav active" href="loadouts.html?v=__BUILD__#loadouts">Loadouts</a>
+    <a class="nav" href="vendors.html?v=__BUILD__">Vendors &amp; Xûr</a>
+    <a class="nav" href="tower.html?v=__BUILD__">Tower</a>
+    <a class="nav" href="shaders.html?v=__BUILD__">Shaders</a>
+  </nav>
+  <div class="spacer"></div>
+  <span id="authStatus" class="dim-lbl"></span>
+  <select id="charSel" class="hidden" title="Character to pull drops to"></select>
+  <button class="ghost" id="btnStream" title="New drops and dismantles">📡 Activity<b id="streamCount" class="scount hidden"></b></button>
+  <button class="ghost" id="btnAuth">Sign in with Bungie</button>
+  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account, API key and god roll lists">Settings</a>
+</header>
+<div id="stream" class="stream hidden">
+  <div class="stream-head"><b>📡 Activity Stream</b><span style="flex:1"></span>
+    <label class="dim-lbl"><input type="checkbox" id="streamMute"> Mute pop-ups</label>
+    <button class="ghost" id="streamPin" title="Dock the panel and move the page over so nothing is hidden">📌 Pin</button>
+    <button class="ghost" id="streamClear">Clear</button><button class="ghost" id="streamClose">✕</button></div>
+  <div class="dim-lbl" style="padding:0 14px 8px">New weapon and armor drops and dismantles found by each refresh. Tracks both on every page.</div>
+  <div id="streamList"></div>
+</div>
+<div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
+<main>
+  <div id="status"></div>
+  <div class="lohead"><h2 id="loTitle">Loadouts</h2><span class="acctchip hidden" id="loAcct"></span><span class="spacer"></span><span class="dim-lbl" id="lastScan"></span></div>
+  <div class="shsignin hidden" id="loGate"><span id="loGateText"></span><button class="primary" id="loGateBtn">Sign in with Bungie</button></div>
+  <div id="loView">
+    <div class="lotabs" id="loTabs"></div>
+    <section class="losec" id="loEquipped"></section>
+    <section class="losec" id="loGame"></section>
+    <section class="losec" id="loMine"></section>
+    <section class="losec" id="loImported"></section>
+  </div>
+  <div id="loOptimizer" class="hidden"></div>
+</main>
+<div class="modal hidden" id="loEditor" role="dialog" aria-modal="true" aria-labelledby="leTitle"><div class="lo-box" id="loEditBox"></div></div>
+<footer class="sitefoot" id="sitefoot">Data: Bungie.net API</footer>
+<script>
+/* ===================== shared helpers (same storage as every page) ===================== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const SITE_CFG = window.D2RC_CONFIG || {};
+const SHARED_APP = !!(SITE_CFG.apiKey && SITE_CFG.clientId);
+const ls = { get: k => { if (SHARED_APP && (k === 'apiKey' || k === 'clientId')) return SITE_CFG[k]; try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* setStatus, toast, copyText, idb, cacheGet, cacheSet, net, bungie, bungieAction, ent, entMany, getAccount: core.js */
+const auth = {
+  get(){ try { return JSON.parse(ls.get('auth') || 'null'); } catch { return null; } },
+  set(v){ ls.set('auth', v ? JSON.stringify(v) : ''); },
+  valid(){ const a = this.get(); return !!(a && a.token && a.exp > Date.now() + 60e3); }
+};
+function updateAuthUi(){
+  const ok = auth.valid(), a = auth.get();
+  $('btnAuth').textContent = ok ? 'Sign out' : 'Sign in with Bungie';
+  $('authStatus').textContent = ok ? 'Signed in until ' + new Date(a.exp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  $('charSel').classList.toggle('hidden', !ok || !state.chars.length);
+  document.body.classList.toggle('authed', ok);
+  const b = $('authBanner');
+  if (b){
+    const left = a && a.token ? a.exp - Date.now() : null;
+    if (a && a.token && !ok){ b.className = 'authbanner'; $('authBannerText').textContent = 'Your Bungie sign-in expired (it lasts about an hour). Your saved builds stay in this browser.'; $('authBannerBtn').textContent = 'Sign in again'; }
+    else if (ok && left < 5 * 60e3){ b.className = 'authbanner soon'; $('authBannerText').textContent = 'Bungie sign-in ends in ' + Math.max(1, Math.round(left / 60e3)) + ' min.'; $('authBannerBtn').textContent = 'Renew sign-in'; }
+    else b.className = 'authbanner hidden';
+  }
+}
+$('authBannerBtn').onclick = () => { if (auth.valid()) auth.set(Object.assign(auth.get(), { exp: 0 })); $('btnAuth').click(); };
+setInterval(() => { const was = document.body.classList.contains('authed'); updateAuthUi(); if (was !== auth.valid()) render(); }, 20e3);
+$('btnAuth').onclick = () => {
+  if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
+  const cid = ls.get('clientId');
+  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings first (Settings, General).', true); return; }
+  if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
+  const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'loadouts.html' + (location.hash === '#optimizer' ? '#optimizer' : '')); } catch {}
+  location.href = 'https://www.bungie.net/en/OAuth/Authorize?client_id=' + encodeURIComponent(cid) + '&response_type=code&state=' + st;
+};
+
+/* ===================== state =====================
+   Read only page: one profile read (components below) and manifest lookups. It never sends an item action, and it
+   never fills state.gear (the roll card's Move and perk buttons need it), so a click here cannot change your inventory. */
+const COMPONENTS = '100,102,200,201,205,206,300,305';
+const L = window.Loadouts;
+const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, me: null, items: [], scanning: false, lastScan: 0, scanErr: '',
+  snap: null, loadouts: null, plugDefs: {}, statDefs: {}, gameDefs: { name: {}, color: {}, icon: {} },
+  builds: null, buildsErr: '', buildsSeq: 0, owner: '', sel: ls.get('loChar') || '', allCls: ls.get('loAllCls') === '1', q: '', sort: ls.get('loSort') || 'recent', showArch: false, openSlot: null, draft: null };
+const CLASS = ['Titan', 'Hunter', 'Warlock'];
+const nameOf = h => (state.defs && state.defs[h] && state.defs[h].n) || '';
+const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
+const selChar = () => { if (!state.chars.length) return null; const v = $('charSel').value; return (v && v !== 'auto' && state.chars.some(c => c.id === v)) ? v : state.chars[0].id; };
+$('charSel').onchange = () => ls.set('pullChar2', $('charSel').value);
+const view = () => location.hash === '#optimizer' ? 'optimizer' : 'loadouts';
+addEventListener('hashchange', () => render());
+
+/* ===================== item names (shared manifestArmor cache with Armor, Vault, Characters) ===================== */
+async function loadDefs(){
+  if (state.defs) return;
+  const man = await bungie('/Destiny2/Manifest/');
+  state.manVer = man.version; updateFooter();
+  const cached = await cacheGet('manifestArmor');
+  if (cached && cached.version === man.version){ state.defs = cached.data; state.sets = cached.sets || {}; return; }
+  const paths = man.jsonWorldComponentContentPaths.en;
+  setStatus('Downloading item definitions (first run only, about 30 to 60 MB)...');
+  const raw = await (await net('https://www.bungie.net' + paths.DestinyInventoryItemLiteDefinition, 'the Bungie item definitions file')).json(), data = {};
+  for (const h in raw){ const d = raw[h], dp = d.displayProperties || {}, inv = d.inventory || {};
+    data[h] = { n: dp.name || '', i: dp.icon || '', t: d.itemTypeDisplayName || '', it: d.itemType, tier: inv.tierType || 0, b: inv.bucketTypeHash || 0, c: d.classType }; }
+  const sets = {};
+  if (paths.DestinyEquipableItemSetDefinition){
+    try { const sraw = await (await net('https://www.bungie.net' + paths.DestinyEquipableItemSetDefinition, 'armor set definitions')).json();
+      for (const h in sraw){ const sd = sraw[h]; for (const ih of (sd.setItems || [])) sets[ih] = (sd.displayProperties || {}).name || ''; } }
+    catch (e){ console.warn('Set definitions unavailable', e.message); }
+  }
+  await cacheSet('manifestArmor', { version: man.version, data, sets });
+  state.defs = data; state.sets = sets;
+}
+// full plug definitions (category identifiers sort subclass plugs and armor mods) for the plugs this read shows
+async function loadPlugDefs(snap){
+  const hs = new Set();
+  for (const cid in snap.equipped) for (const slot in snap.equipped[cid]) for (const h of snap.sockets[snap.equipped[cid][slot]] || []) if (h) hs.add(h);
+  for (const cid in snap.game) for (const g of snap.game[cid]) for (const x of g.items) for (const h of x.plugs) hs.add(h);
+  const want = [...hs].filter(h => !state.plugDefs[h]).slice(0, 600);
+  if (!want.length) return;
+  try { const got = await entMany('DestinyInventoryItemDefinition', want);
+    for (const h in got){ const d = got[h] || {}; state.plugDefs[h] = { n: (d.displayProperties || {}).name || '', i: (d.displayProperties || {}).icon || '', c: (d.plug || {}).plugCategoryIdentifier || '', t: d.itemTypeDisplayName || '' }; } }
+  catch (e){ console.warn('plug definitions', e.message); }
+}
+async function loadGameDefs(snap){
+  const pick = k => [...new Set(Object.values(snap.game).flat().map(g => g[k]).filter(Boolean))];
+  const one = async (type, k, key) => { const hs = pick(k).filter(h => !state.gameDefs[key][h]); if (!hs.length) return; try { Object.assign(state.gameDefs[key], await entMany(type, hs)); } catch {} };
+  await Promise.all([one('DestinyLoadoutNameDefinition', 'nameHash', 'name'), one('DestinyLoadoutColorDefinition', 'colorHash', 'color'), one('DestinyLoadoutIconDefinition', 'iconHash', 'icon')]);
+}
+async function loadStatDefs(snap){
+  const hs = [...new Set(snap.chars.flatMap(c => Object.keys(c.stats).map(Number)))].filter(h => h !== 1935470627 && !state.statDefs[h]);
+  if (!hs.length) return;
+  try { Object.assign(state.statDefs, await entMany('DestinyStatDefinition', hs)); } catch {}
+}
+const statName = h => ((state.statDefs[h] || {}).displayProperties || {}).name || 'Stat ' + h;
+const plugCat = h => (state.plugDefs[h] || {}).c || '';
+
+/* ===================== read ===================== */
+$('loGateBtn').onclick = () => { if (!auth.valid()) $('btnAuth').click(); else scan({ force: true }); };
+async function scan(opts = {}){
+  if (state.scanning) return;
+  if (!auth.valid()){ render(); return; }
+  state.scanning = true; render();
+  try {
+    const defsP = loadDefs(); defsP.catch(() => {});
+    const acct = await getAccount();
+    const t = acctTicket();
+    if (!opts.silent) setStatus('Reading your characters and in-game loadouts...');
+    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + COMPONENTS);
+    await defsP;
+    if (!ticketLive(t)) throw staleAccount();
+    const snap = L.snapshot(p, { defs: state.defs, sets: state.sets, manifest: state.manVer });
+    await Promise.all([loadGameDefs(snap), loadStatDefs(snap)]);   // small: slot names, colors, icons, stat names
+    if (!ticketLive(t)) throw staleAccount();
+    // one snapshot for every section: drawn together, never mixed with an older read
+    state.snap = snap; state.lastScan = Date.now(); state.scanErr = '';
+    state.loadouts = WeaponEval.loadoutIds(p);   // the shared resolver: in-game loadouts (206) plus your saved builds
+    state.chars = snap.chars.map(c => ({ id: c.id, name: c.name, light: c.light, cls: c.cls }));
+    state.items = Object.values(snap.items);
+    if (!state.chars.some(c => c.id === state.sel)) state.sel = (state.chars[0] || {}).id || '';
+    fillCharSel(p); updateAuthUi();
+    try { if (window.rollCapture) window.rollCapture(p); } catch {}   // roll cards from this read (no extra request)
+    await loadBuilds(t);
+    if (!opts.silent) setStatus('');
+    // plug names and kinds (subclass aspects, fragments, armor mods) load after the first draw, then redraw in place
+    loadPlugDefs(snap).then(() => { if (state.snap === snap && ticketLive(t)){ render(); if (state.draft) drawEditor(); } });
+  } catch (e){
+    if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
+    state.scanErr = e.message; setStatus(e.message, true);
+  } finally { state.scanning = false; render(); tickRefresh(); }
+}
+// the signed-in account's saved builds (IndexedDB loadouts:<owner>); a late answer for another account is dropped
+async function loadBuilds(t){
+  const owner = ls.get('acctOwner') || '', seq = ++state.buildsSeq;
+  if (!owner){ state.builds = null; return; }
+  try {
+    const list = await L.store().list(owner);
+    if (seq !== state.buildsSeq || (t && !ticketLive(t)) || (ls.get('acctOwner') || '') !== owner) return;
+    state.builds = list; state.owner = owner; state.buildsErr = '';
+  } catch (e){ if (seq === state.buildsSeq){ state.builds = null; state.buildsErr = e.message; } }
+}
+// another tab saved, changed or deleted a build: read the list again (protection is already live through the mirror)
+addEventListener('d2rc:loadouts', async () => { if (!auth.valid() || !state.snap) return; await loadBuilds(acctTicket()); render(); });
+// sign out or another account: nothing of the previous account stays on screen or in memory
+function clearPersonal(){
+  state.snap = null; state.items = []; state.chars = []; state.loadouts = null; state.builds = null; state.owner = ''; state.buildsSeq++;
+  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; closeEditor(true); render();
+}
+
+/* ===================== drawing ===================== */
+function verdictTag(r){
+  if (!r || !r.id) return null;
+  try {
+    if (r.it === 3 && window.WeaponView && WeaponEval.saved(r.id)) return WeaponView.tag(WeaponView.fromSaved(r.id, { hash: r.hash, locked: r.locked, equipped: r.equipped, loadout: WeaponEval.inLoadout(state.loadouts, r.id), name: r.name, type: r.type, rar: r.rar, tier: r.tier }));
+    if (r.it === 2 && window.ArmorView && ArmorView.saved(r.id)) return ArmorView.tag(ArmorView.fromSaved(r.id, { hash: r.hash, name: r.name, rar: r.rar, tier: r.tier, cls: r.cls, bucket: r.bucket, locked: r.locked, equipped: r.equipped, loadout: WeaponEval.inLoadout(state.loadouts, r.id) }));
+  } catch {}
+  return null;
+}
+// one tile: icon, power, tier, lock, verdict, slot label; data-roll opens the shared roll card (read only here)
+function tile(r, slot, extra){
+  const lbl = '<span class="lt-s">' + esc(extra && extra.label || L.SLOT_LABEL[slot] || '') + '</span>';
+  if (!r) return '<span class="lt ' + (extra && extra.miss ? 'miss' : 'empty') + '" title="' + esc(extra && extra.title || (L.SLOT_LABEL[slot] || '') + ': empty') + '"><span class="lt-i">' + (extra && extra.miss ? '<span class="q">?</span>' : '') + '</span>' + lbl + '</span>';
+  const v = verdictTag(r);
+  const tip = [r.name, r.type, r.power ? 'Power ' + r.power : '', r.tier ? 'Tier ' + r.tier : '', r.loc, r.locked ? 'Locked' : '', v ? v.label : ''].filter(Boolean).join(' · ');
+  const pic = r.icon ? '<img decoding="async" src="' + img(r.icon) + '" alt="">' : '';
+  return '<span class="lt r' + (r.rar || 0) + '" data-roll="' + esc(r.id) + '" data-rh="' + r.hash + '" title="' + esc(tip) + '" aria-label="' + esc((L.SLOT_LABEL[slot] || '') + ': ' + tip) + '"><span class="lt-i">' + (typeof tierIcon === 'function' ? tierIcon(pic, r.tier) : pic) +
+    (r.power ? '<span class="pw">' + r.power + '</span>' : '') + (r.locked ? '<span class="lk" aria-hidden="true">🔒</span>' : '') + (v ? '<span class="vt ' + esc(v.cls) + '">' + esc(v.tag) + '</span>' : '') + '</span>' + lbl + '</span>';
+}
+// a subclass tile from its definition (the copy itself, when this read has it)
+function subTile(s, plugs){
+  if (!s || !s.hash) return tile(null, 'subclass');
+  const d = (state.defs && state.defs[s.hash]) || {}, r = s.id && state.snap && state.snap.items[s.id];
+  const names = plugs ? plugs.map(h => (state.plugDefs[h] || {}).n).filter(Boolean) : [];
+  const tip = (d.n || 'Subclass') + (names.length ? ': ' + names.join(', ') : '');
+  return '<span class="lt r' + (d.tier || 0) + '" title="' + esc(tip) + '"' + (r ? ' data-roll="' + esc(r.id) + '" data-rh="' + r.hash + '"' : '') + '><span class="lt-i">' + (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '') + '</span><span class="lt-s">Subclass</span></span>';
+}
+function plugList(s){ if (!s) return []; return [s.super, s.abilities.classAbility, s.abilities.movement, s.abilities.melee, s.abilities.grenade].concat(s.aspects || [], s.fragments || []).filter(Boolean); }
+// the gear of one build (or snapshot) grouped like the in-game screen
+function gearHtml(lo){
+  const by = {}; for (const x of lo.items) if (x.equip !== false && x.slot !== 'unplaced') by[x.slot] = x;
+  const recOf = x => x && x.id && state.snap ? state.snap.items[x.id] || null : null;
+  const t = slot => { const x = by[slot]; if (!x) return tile(null, slot); const r = recOf(x); if (r) return tile(r, slot);
+    if (lo.form === L.FORM.TEMPLATE || x.res === 'definition'){ const d = (state.defs || {})[x.hash] || {}; return tile({ id: '', hash: x.hash, name: d.n || 'Item ' + x.hash, icon: d.i, rar: d.tier, type: d.t, loc: 'Any copy (definition only)' }, slot); }
+    return tile(null, slot, { miss: true, title: (L.SLOT_LABEL[slot] || '') + ': this copy is not in the current read (' + (x.res === 'exact' ? 'not found' : x.res) + ')' }); };
+  const unplaced = lo.items.filter(x => x.slot === 'unplaced');
+  return '<div class="lo-gear"><div class="lo-grp"><span class="lbl">Subclass</span><div class="tiles">' + subTile(lo.subclass, plugList(lo.subclass)) + '</div></div>' +
+    '<div class="lo-grp"><span class="lbl">Weapons</span><div class="tiles">' + L.WEAPON_SLOTS.map(t).join('') + '</div></div>' +
+    '<div class="lo-grp"><span class="lbl">Armor</span><div class="tiles">' + L.ARMOR_SLOTS.map(t).join('') + '</div></div>' +
+    (unplaced.length ? '<div class="lo-grp"><span class="lbl">Not found</span><div class="tiles">' + unplaced.map(() => tile(null, 'unplaced', { miss: true, label: 'Missing', title: 'Referenced copy not in this read (dismantled, or not sent by Bungie)' })).join('') + '</div></div>' : '') + '</div>';
+}
+const KNOWN_WORD = { read: '', manual: '', empty: 'none', partial: 'partly read', unavailable: 'not read', unsupported: 'not supported yet' };
+// stat strip: a Bungie snapshot is labelled with its source and time; targets are your goals; nothing is calculated
+function statsHtml(lo, live){
+  const snap = live || (lo.stats && lo.stats.snapshot);
+  const tg = (lo.stats && lo.stats.targets) || {};
+  let h = '';
+  if (snap && snap.values && Object.keys(snap.values).length){
+    h += '<div class="lo-stats">' + Object.entries(snap.values).map(([k, v]) => '<span>' + esc(k) + ' <b>' + v + '</b></span>').join('') +
+      '<span class="src">' + (live ? 'From Bungie, equipped now (character stats Bungie calculated, nothing added here)' : 'Equipped snapshot from Bungie, ' + new Date(snap.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '. Not the current stats.') + '</span></div>';
+  } else if (!live) h += '<div class="lo-stats"><span class="src">Effective stats: not calculated. Needs the Armor Optimizer (not built yet), so no totals are shown.</span></div>';
+  const tgs = Object.entries(tg).filter(([, v]) => v && v.min != null);
+  if (tgs.length) h += '<div class="lo-chips">' + tgs.map(([k, v]) => '<span class="lo-chip" title="Your target, not a calculated value">' + esc(k) + ' ≥ ' + v.min + '</span>').join('') + '</div>';
+  return h;
+}
+function factsHtml(lo){
+  const out = [];
+  const mods = lo.mods ? lo.mods.length : null;
+  out.push('<span class="lo-chip' + (mods == null ? ' src' : '') + '" title="Armor mods read from the sockets of the referenced copies">' + (mods == null ? 'Mods: ' + (KNOWN_WORD[lo.known.mods] || 'not read') : mods + ' armor mod' + (mods === 1 ? '' : 's')) + '</span>');
+  if (lo.setBonuses && lo.setBonuses.length) for (const s of lo.setBonuses) out.push('<span class="lo-chip" title="Pieces of this set in the build (from the manifest). Set bonus rules are not evaluated here.">' + esc(s.name) + ' ' + s.count + '/5</span>');
+  out.push('<span class="lo-chip src" title="Seasonal artifact perks are not part of this read">Artifact: ' + KNOWN_WORD[lo.known.artifact] + '</span>');
+  if (lo.subclass && lo.known.subclass === 'partial') out.push('<span class="lo-chip src" title="Plugs kept as Bungie sent them; their kind (aspect, fragment...) is not known yet">Subclass plugs: partly read</span>');
+  return '<div class="lo-chips">' + out.join('') + '</div>';
+}
+const fmtDate = t => t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+const SRC_WORD = { equipped: 'From equipped', 'game-slot': 'Copy of an in-game loadout', blank: 'Built by hand', clone: 'Duplicate', template: 'Template', 'import-dim': 'DIM import', 'import-json': 'JSON import', unknown: 'Unknown source' };
+const clsName = c => L.CLASS[c] || 'Any class';
+
+function renderTabs(){
+  if (!state.snap){ $('loTabs').innerHTML = ''; return; }
+  $('loTabs').innerHTML = state.snap.chars.map(c => '<button type="button" class="lotab' + (c.id === state.sel ? ' on' : '') + '" data-loc="' + esc(c.id) + '">' + (c.emblem ? '<img src="' + img(c.emblem) + '" alt="">' : '') + '<span><b>' + esc(c.name) + '</b><span>' + c.light + ' Power</span></span></button>').join('') +
+    '<label class="dim-lbl" title="Show every saved build, also those for another class and general templates (Any class)"><input type="checkbox" id="loAllCls"' + (state.allCls ? ' checked' : '') + '> All classes</label>';
+}
+function selChar0(){ return state.snap ? state.snap.chars.find(c => c.id === state.sel) || state.snap.chars[0] : null; }
+function renderEquipped(){
+  const c = selChar0(), el = $('loEquipped');
+  if (!c){ el.innerHTML = ''; return; }
+  const snap = state.snap;
+  const lo = L.fromEquipped(snap, c.id, { plugCategoryOf: plugCat, statName, account: state.acct });
+  const live = lo.stats.snapshot ? { values: lo.stats.snapshot.values } : null;
+  el.innerHTML = '<h3>Equipped now <span class="dim-lbl">' + esc(c.name) + ' · read ' + new Date(snap.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span></h3>' +
+    '<div class="lorow"><div class="lo-body"><div>' + gearHtml(lo) + '</div><div>' + statsHtml(lo, live) + factsHtml(lo) + '</div></div>' +
+    '<div class="lo-acts" style="margin-top:10px"><button class="primary" id="loSaveEq" type="button">Save as build</button><span class="dim-lbl">Saves a private copy in this browser. Nothing changes in game.</span></div></div>';
+}
+function gameName(g){ const n = state.gameDefs.name[g.nameHash]; return (n && n.name) || (n && n.displayProperties && n.displayProperties.name) || 'Loadout ' + (g.index + 1); }
+function renderGame(){
+  const c = selChar0(), el = $('loGame');
+  if (!c){ el.innerHTML = ''; return; }
+  const snap = state.snap;
+  const head = '<h3>In-game loadouts <span class="dim-lbl">read only, from Bungie (saved loadout slots). Never changed here.</span></h3>';
+  if (!snap.gameKnown){ el.innerHTML = head + '<div class="lo-empty">Bungie did not share your in-game loadouts on this read (privacy setting or a partial answer). Gear in them is treated as unknown, never as safe to clean up.</div>'; return; }
+  const slots = snap.game[c.id] || [];
+  if (!slots.length){ el.innerHTML = head + '<div class="lo-empty">No in-game loadout slots for this character in Bungie\'s answer. Slots you have not unlocked yet are not sent.</div>'; return; }
+  const open = state.openSlot && state.openSlot.cid === c.id ? state.openSlot.i : -1;
+  el.innerHTML = head + '<div class="gslots">' + slots.map(g => {
+    const col = state.gameDefs.color[g.colorHash], ic = state.gameDefs.icon[g.iconHash];
+    const used = g.items.filter(x => x.res !== 'empty').length;
+    const sub = g.empty ? 'Empty slot' : used + ' item' + (used === 1 ? '' : 's') + (g.missing ? ' · ' + g.missing + ' not found' : '');
+    return '<button type="button" class="gslot' + (g.empty ? ' empty' : '') + (g.missing ? ' warn' : '') + (open === g.index ? ' on' : '') + '" data-gslot="' + g.index + '"' + (g.empty ? ' disabled' : '') + ' aria-expanded="' + (open === g.index) + '">' +
+      '<span class="sw"' + (col && col.colorImagePath ? ' style="background:center/cover url(' + img(col.colorImagePath) + ')"' : '') + '></span>' +
+      (ic && ic.iconImagePath ? '<img src="' + img(ic.iconImagePath) + '" alt="">' : '<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">') +
+      '<span class="gs-t"><b>' + esc(g.empty ? 'Slot ' + (g.index + 1) : gameName(g)) + '</b><span>' + esc(sub) + '</span></span></button>';
+  }).join('') + '</div>' + (open >= 0 && slots[open] ? gameDetail(c, slots[open]) : '');
+}
+function gameDetail(c, g){
+  let lo; try { lo = L.fromGameSlot(state.snap, c.id, g.index, { plugCategoryOf: plugCat, account: state.acct }); } catch (e){ return '<div class="lo-empty gdetail">' + esc(e.message) + '</div>'; }
+  return '<div class="lorow gdetail" id="loGameDetail"><div class="lorow-h"><span class="lo-name">' + esc(gameName(g)) + '</span><span class="lo-chip src">In-game slot ' + (g.index + 1) + ' · read only</span>' +
+    (g.missing ? '<span class="lo-chip warn">' + g.missing + ' item' + (g.missing === 1 ? '' : 's') + ' not found in this read</span>' : '') + '<span class="spacer"></span>' +
+    '<div class="lo-acts"><button class="ghost" type="button" data-gsave="' + g.index + '">Save a copy as build</button></div></div>' + gearHtml(lo) + factsHtml(lo) +
+    '<div class="lo-why">The in-game slot stays as it is. A copy saved here is a separate build and is never synchronized back.</div></div>';
+}
+function buildMatches(b){
+  const c = selChar0();
+  if (!state.allCls && c && b.cls !== 3 && b.cls !== c.cls) return false;
+  if (b.archivedAt && !state.showArch) return false;
+  const q = state.q.trim().toLowerCase(); if (!q) return true;
+  const names = b.items.map(x => (x.id && state.snap && state.snap.items[x.id] ? state.snap.items[x.id].name : (state.defs || {})[x.hash] ? state.defs[x.hash].n : '')).join(' ');
+  const hay = [b.name, b.notes, b.tags.join(' '), clsName(b.cls), names].join(' ').toLowerCase();
+  return q.split(/\s+/).every(w => hay.includes(w));
+}
+function buildRow(b){
+  const rev = L.needsReview(b), missing = b.items.filter(x => x.res === 'exact' && x.id && state.snap && !state.snap.items[x.id]).length;
+  const prot = L.exactIds(b).length;
+  const chips = ['<span class="lo-chip cls">' + esc(clsName(b.cls)) + '</span>'].concat(b.tags.map(t => '<span class="lo-chip">' + esc(t) + '</span>'),
+    ['<span class="lo-chip src" title="Where this build came from">' + esc(SRC_WORD[b.provenance.source] || b.provenance.source) + '</span>'],
+    prot ? ['<span class="lo-chip prot" title="These exact copies are protected from cleanup and bulk unlock on every page while this build exists">Protects ' + prot + ' item' + (prot === 1 ? '' : 's') + '</span>'] : [],
+    rev.length ? ['<span class="lo-chip warn" title="References that are not one exact copy: they protect nothing until resolved">' + rev.length + ' need review</span>'] : [],
+    missing ? ['<span class="lo-chip warn" title="Exact copies not in the current read (dismantled, or Bungie did not send them)">' + missing + ' not found</span>'] : [],
+    b.archivedAt ? ['<span class="lo-chip">Archived</span>'] : []);
+  return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + '" data-build="' + esc(b.id) + '"><div class="lorow-h"><span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
+    '<div class="lo-acts"><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
+    '<div class="lo-body"><div>' + gearHtml(b) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
+    (b.notes ? '<div class="lo-notes">' + esc(b.notes) + '</div>' : '') +
+    '<div class="lo-meta">Saved build · revision ' + b.rev + ' · updated ' + fmtDate(b.updatedAt) + (b.game && b.game.manifest ? ' · manifest ' + esc(b.game.manifest) : '') + '</div></article>';
+}
+function renderMine(){
+  const el = $('loMine');
+  const head = '<h3>My builds <span class="dim-lbl">private, saved in this browser for this Destiny account only (no cloud sync)</span></h3>';
+  const tools = '<div class="lo-tools"><input type="search" id="loQ" placeholder="Search names, tags, notes, items" autocomplete="off" value="' + esc(state.q) + '">' +
+    '<select id="loSort" aria-label="Sort builds"><option value="recent"' + (state.sort === 'recent' ? ' selected' : '') + '>Sort: recent</option><option value="name"' + (state.sort === 'name' ? ' selected' : '') + '>Sort: name</option></select>' +
+    '<label class="dim-lbl"><input type="checkbox" id="loArch"' + (state.showArch ? ' checked' : '') + '> Show archived</label><button class="ghost" type="button" id="loNew">New blank build</button></div>';
+  if (state.buildsErr){ el.innerHTML = head + '<div class="lo-empty">Your saved builds could not be read: ' + esc(state.buildsErr) + '. Gear in them stays protected; nothing was deleted.</div>'; return; }
+  if (!state.builds){ el.innerHTML = head + '<div class="lo-empty">Loading your saved builds...</div>'; return; }
+  const list = state.builds.filter(buildMatches).sort(state.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.updatedAt - a.updatedAt);
+  const hidden = state.builds.length - list.length;
+  el.innerHTML = head + tools + (list.length ? list.map(buildRow).join('') : '<div class="lo-empty">' + (state.builds.length ? 'No build matches' + (hidden ? ' (' + hidden + ' hidden by the class, archive or search filter)' : '') + '.' : 'No saved builds yet. Save what you have equipped, copy an in-game loadout, or start a blank build.') + '</div>') +
+    (list.length && hidden ? '<div class="lo-why">' + hidden + ' more hidden by the class, archive or search filter.</div>' : '');
+}
+function renderImported(){
+  $('loImported').innerHTML = '<h3>Imported templates <span class="dim-lbl">DIM and portable JSON imports</span></h3><div class="lo-empty">Importing is not available yet (next milestone). Imported builds will be listed here, apart from your own builds and the in-game slots, and are never synchronized with them.</div>';
+}
+function renderOptimizer(){
+  $('loOptimizer').innerHTML = '<div class="lohead"><h2>Armor Optimizer</h2></div><div class="panel lo-opt"><p><b>Not built yet.</b> This page will find armor combinations for stat targets from the armor you own. Nothing is calculated here today, and no results are shown until the solver exists and is tested.</p>' +
+    '<p class="dim-lbl">Meanwhile: set stat targets on a saved build in <a href="loadouts.html?v=__BUILD__#loadouts">Loadouts</a>, or use <a href="https://d2armorpicker.com/" target="_blank" rel="noopener">D2ArmorPicker ↗</a> (outside site).</p></div>';
+}
+function render(){
+  const opt = view() === 'optimizer';
+  $('loView').classList.toggle('hidden', opt); $('loOptimizer').classList.toggle('hidden', !opt);
+  document.title = 'D2 Roll Check · ' + (opt ? 'Armor Optimizer' : 'Loadouts');
+  if (opt){ renderOptimizer(); $('loGate').classList.add('hidden'); return; }
+  const ok = auth.valid();
+  const gate = !ok ? (auth.get() && auth.get().token ? 'Your Bungie sign-in expired. Sign in again to see your gear, in-game loadouts and saved builds.' : 'Sign in to see your equipped gear, in-game loadouts and your saved builds. Builds are private and stay in this browser.')
+    : !state.snap && state.scanErr ? 'Could not read your characters: ' + state.scanErr : !state.snap ? 'Reading your characters...' : '';
+  $('loGate').classList.toggle('hidden', !gate); $('loGateText').innerHTML = gate ? '<b>' + esc(gate) + '</b>' : '';
+  $('loGateBtn').textContent = !ok ? 'Sign in with Bungie' : 'Try again'; $('loGateBtn').classList.toggle('hidden', ok && !state.scanErr);
+  $('loAcct').classList.toggle('hidden', !ok || !state.me); if (ok && state.me) $('loAcct').innerHTML = accountChipHtml();
+  if (!ok || !state.snap){ ['loTabs', 'loEquipped', 'loGame', 'loMine', 'loImported'].forEach(id => $(id).innerHTML = ''); if (!ok) renderImported(); return; }
+  renderTabs(); renderEquipped(); renderGame(); renderMine(); renderImported();
+}
+
+/* ===================== actions (all local, nothing sent to Bungie) ===================== */
+document.addEventListener('click', async e => {
+  const t = e.target;
+  const tab = t.closest('[data-loc]'); if (tab){ state.sel = tab.dataset.loc; ls.set('loChar', state.sel); state.openSlot = null; render(); return; }
+  const gs = t.closest('[data-gslot]'); if (gs){ const i = +gs.dataset.gslot; state.openSlot = state.openSlot && state.openSlot.i === i && state.openSlot.cid === state.sel ? null : { cid: state.sel, i }; renderGame(); return; }
+  if (t.closest('#loSaveEq')){ const c = selChar0(); openEditor(L.fromEquipped(state.snap, c.id, { plugCategoryOf: plugCat, statName, account: state.acct }), null); return; }
+  const gsave = t.closest('[data-gsave]'); if (gsave){ const c = selChar0(); try { openEditor(L.fromGameSlot(state.snap, c.id, +gsave.dataset.gsave, { plugCategoryOf: plugCat, account: state.acct, name: gameName(state.snap.game[c.id][+gsave.dataset.gsave]) }), null); } catch (err){ setStatus(err.message, true); } return; }
+  if (t.closest('#loNew')){ const c = selChar0(); openEditor(L.blank({ cls: c ? c.cls : 3, manifest: state.manVer, account: state.acct }), null); return; }
+  const ba = t.closest('[data-bact]'); if (ba){ const row = ba.closest('[data-build]'), b = (state.builds || []).find(x => x.id === row.dataset.build); if (b) buildAction(ba.dataset.bact, b, ba); return; }
+});
+document.addEventListener('input', e => { if (e.target.id === 'loQ'){ state.q = e.target.value; const pos = e.target.selectionStart; renderMine(); const q = $('loQ'); if (q){ q.focus(); try { q.setSelectionRange(pos, pos); } catch {} } } });
+document.addEventListener('change', e => {
+  if (e.target.id === 'loSort'){ state.sort = e.target.value; ls.set('loSort', state.sort); renderMine(); }
+  else if (e.target.id === 'loArch'){ state.showArch = e.target.checked; renderMine(); }
+  else if (e.target.id === 'loAllCls'){ state.allCls = e.target.checked; ls.set('loAllCls', state.allCls ? '1' : '0'); renderMine(); }
+});
+async function buildAction(a, b, btn){
+  const owner = state.owner;
+  if (!owner || owner !== (ls.get('acctOwner') || '')){ setStatus('The signed-in account changed. Reload the page.', true); return; }
+  try {
+    if (a === 'edit') return openEditor(b, b);
+    if (a === 'dup'){ btn.disabled = true; await L.store().save(owner, L.clone(b), { mode: 'new' }); toast('Duplicated as a new build'); }
+    else if (a === 'arch'){ btn.disabled = true; await L.store().archive(owner, b.id, !b.archivedAt, b.rev); toast(b.archivedAt ? 'Restored' : 'Archived (it still protects its gear)'); }
+    else if (a === 'del'){
+      const n = L.exactIds(b).length;
+      if (!confirm('Delete the build "' + b.name + '" from this browser? This cannot be undone.' + (n ? ' Its ' + n + ' item' + (n === 1 ? '' : 's') + ' will no longer be protected by it (other protections stay).' : '') + ' Nothing changes in game.')) return;
+      btn.disabled = true; await L.store().remove(owner, b.id, b.rev); toast('Build deleted');
+    }
+    await loadBuilds(acctTicket()); render();
+  } catch (err){ setStatus(err.message, true); if (btn) btn.disabled = false; }
+}
+
+/* ===================== editor (a draft: Save as new by default, Update only the revision you opened) ===================== */
+function openEditor(lo, base){
+  const d = L.normalize(lo);
+  // the draft belongs to the account it was opened for: saving it under any other account is refused
+  state.draft = { owner: state.owner || ls.get('acctOwner') || '', lo: d, base: base ? { id: base.id, rev: base.rev, name: base.name } : null, hist: [], saved: JSON.stringify(d), pick: null, pq: '' };
+  $('loEditor').classList.remove('hidden'); drawEditor();
+  const n = $('leName'); if (n) n.focus();
+}
+function closeEditor(force){
+  const D = state.draft; if (!D){ $('loEditor').classList.add('hidden'); return true; }
+  if (!force && JSON.stringify(D.lo) !== D.saved && !confirm('Discard the changes to this draft?')) return false;
+  state.draft = null; $('loEditor').classList.add('hidden'); $('loEditBox').innerHTML = ''; return true;
+}
+function edit(fn){ const D = state.draft; D.err = ''; D.hist.push(JSON.stringify(D.lo)); if (D.hist.length > 50) D.hist.shift(); fn(D.lo); drawEditor(); }
+const recOf = id => id && state.snap ? state.snap.items[id] || null : null;
+function slotLine(lo, slot){
+  if (slot === 'subclass'){
+    const sc = lo.subclass, d = sc && sc.hash ? (state.defs || {})[sc.hash] || {} : null;
+    const names = sc ? plugList(sc).map(h => (state.plugDefs[h] || {}).n).filter(Boolean) : [];
+    return '<div class="le-slot">' + subTile(sc, plugList(sc)) + '<div class="le-i"><b>' + esc(d ? d.n || 'Subclass' : 'Empty') + '</b><span title="' + esc(names.join(', ')) + '">' + esc(sc ? (names.length ? names.length + ' abilities, aspects and fragments' : 'Plugs ' + (KNOWN_WORD[lo.known.subclass] || 'kept as read')) : 'Nothing chosen') + '</span></div>' +
+      '<button class="ghost" type="button" data-lepick="subclass">' + (sc ? 'Change' : 'Choose') + '</button>' + (sc ? '<button class="ghost" type="button" data-leclear="subclass" aria-label="Clear Subclass">✕</button>' : '') + '</div>';
+  }
+  const x = lo.items.find(i => i.slot === slot && i.equip !== false), r = x && recOf(x.id);
+  const d = x && !r && x.hash ? (state.defs || {})[x.hash] || {} : null;
+  const name = r ? r.name : d ? (d.n || 'Item ' + x.hash) + (x.res === 'exact' ? ' (not in this read)' : '') : 'Empty';
+  const meta = r ? [r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : ''].filter(Boolean).join(' · ') : x ? (x.res === 'exact' ? 'Copy not found' : x.res === 'definition' ? 'Any copy' : 'Needs review') : 'Nothing chosen';
+  return '<div class="le-slot">' + (r ? tile(r, slot) : tile(null, slot, x ? { miss: true } : null)) + '<div class="le-i"><b title="' + esc(name) + '">' + esc(name) + '</b><span>' + esc(meta) + '</span>' + (r ? '<span title="' + esc(r.loc) + '">' + esc(r.loc) + '</span>' : '') + '</div>' +
+    '<button class="ghost" type="button" data-lepick="' + slot + '">' + (x ? 'Change' : 'Choose') + '</button>' + (x ? '<button class="ghost" type="button" data-leclear="' + slot + '" aria-label="Clear ' + esc(L.SLOT_LABEL[slot]) + '">✕</button>' : '') + '</div>';
+}
+// every copy this read has for the slot (and class), with the facts that matter for picking one
+function candidates(slot, cls){
+  const b = L.BUCKET_OF[slot];
+  return Object.values(state.snap.items).filter(r => r.bucket === b && (slot === 'subclass' || !L.ARMOR_SLOTS.includes(slot) || cls === 3 || r.cls === 3 || r.cls === cls) && (slot !== 'subclass' || cls === 3 || r.cls === cls))
+    .sort((a, b2) => (b2.equipped - a.equipped) || (b2.power - a.power) || a.name.localeCompare(b2.name));
+}
+function pickerHtml(D){
+  const slot = D.pick, list = candidates(slot, D.lo.cls), q = D.pq.toLowerCase().trim();
+  const shown = list.filter(r => !q || (r.name + ' ' + r.type + ' ' + r.loc).toLowerCase().includes(q)).slice(0, 150);
+  const row = r => {
+    const v = verdictTag(r), inLo = WeaponEval.inLoadout(state.loadouts, r.id);
+    const facts = [CLASS[r.cls] || (r.cls === 3 ? '' : ''), r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', v ? v.label : (r.it === 3 || r.it === 2 ? 'Not rated' : ''), r.locked ? 'Locked' : '', inLo === true ? 'In a saved loadout' : inLo === null ? 'Loadout use unknown' : '', r.loc].filter(Boolean).join(' · ');
+    return '<button type="button" class="le-prow" data-lechoose="' + esc(r.id) + '">' + (r.icon ? '<img src="' + img(r.icon) + '" alt="">' : '<span></span>') + '<span><b>' + esc(r.name) + '</b><br><span class="m">' + esc(r.type + ' · ' + facts) + '</span></span><span class="m">' + (r.equipped ? 'Equipped' : '') + '</span></button>';
+  };
+  return '<div class="le-pick" id="lePick"><input type="search" id="lePickQ" placeholder="Filter ' + esc(L.SLOT_LABEL[slot]) + ' (' + list.length + ' in this read)" autocomplete="off" value="' + esc(D.pq) + '">' +
+    '<div class="le-plist">' + (shown.map(row).join('') || '<div class="dim-lbl" style="padding:8px">Nothing in this read fits ' + esc(L.SLOT_LABEL[slot]) + ' for ' + esc(clsName(D.lo.cls)) + '.</div>') + '</div></div>';
+}
+function drawEditor(){
+  const D = state.draft; if (!D) return;
+  const lo = D.lo, v = L.validate(lo, state.snap);
+  const tagset = new Set(lo.tags);
+  const statIn = n => { const t = lo.stats.targets[n] || {}; return '<label>' + esc(n) + '<input type="number" min="0" max="200" step="5" data-lestat="' + esc(n) + '" value="' + (t.min != null ? t.min : '') + '" placeholder="any"></label>'; };
+  const mods = lo.mods ? lo.mods.map(h => (state.plugDefs[h] || {}).n || 'Mod ' + h) : null;
+  $('loEditBox').innerHTML = '<h3 id="leTitle">' + (D.base ? 'Edit build: ' + esc(D.base.name) + ' <span class="dim-lbl">revision ' + D.base.rev + '</span>' : 'New build') + '</h3>' +
+    '<div class="dim-lbl">Draft: nothing is saved until you click Save. ' + esc(SRC_WORD[lo.provenance.source] || '') + (lo.provenance.from && lo.provenance.from.readAt ? ', read ' + new Date(lo.provenance.from.readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '') + '.</div>' +
+    '<div class="le-grid"><label>Name<input id="leName" maxlength="80" value="' + esc(lo.name) + '"></label>' +
+    '<label>Class<select id="leCls">' + [2, 1, 0, 3].map(c => '<option value="' + c + '"' + (lo.cls === c ? ' selected' : '') + '>' + esc(clsName(c)) + (c === 3 ? ' (general template)' : '') + '</option>').join('') + '</select></label>' +
+    '<div class="full"><div class="dim-lbl" style="margin-bottom:4px">Tags</div><div class="le-tags">' + L.TAGS.concat(lo.tags.filter(t => !L.TAGS.includes(t))).map(t => '<button type="button" class="chip' + (tagset.has(t) ? ' on' : '') + '" data-letag="' + esc(t) + '" aria-pressed="' + tagset.has(t) + '">' + esc(t) + '</button>').join('') +
+      '<input id="leTagAdd" placeholder="Add a tag" maxlength="24" style="width:120px"></div></div>' +
+    '<label class="full">Notes<textarea id="leNotes" maxlength="4000">' + esc(lo.notes) + '</textarea></label></div>' +
+    '<div class="dim-lbl">Gear (from your current inventory; one exact copy per slot)</div><div class="le-slots">' + ['subclass'].concat(L.WEAPON_SLOTS, L.ARMOR_SLOTS).map(s => slotLine(lo, s)).join('') + '</div>' +
+    (D.pick ? pickerHtml(D) : '') +
+    '<div class="dim-lbl" style="margin:10px 0 4px">Stat targets (your goals; nothing is calculated against them yet)</div><div class="le-stats">' + L.STATS.map(statIn).join('') + '</div>' +
+    '<div class="lo-chips" style="margin-top:10px"><span class="lo-chip' + (mods ? '' : ' src') + '" title="' + esc(mods ? mods.join(', ') : '') + '">Armor mods: ' + (mods ? mods.length + ' (kept from the copies, edited in game)' : KNOWN_WORD[lo.known.mods] || 'not read') + '</span><span class="lo-chip src">Artifact: ' + KNOWN_WORD[lo.known.artifact] + '</span></div>' +
+    '<div class="le-issues">' + v.issues.map(i => '<div class="' + i.level + '">' + (i.level === 'error' ? '✕ ' : '! ') + esc(i.text) + '</div>').join('') + '<div class="dim-lbl">' + esc(v.note) + '</div></div>' +
+    (D.err ? '<div class="le-err" id="leErr" role="alert">' + esc(D.err) + '</div>' : '') +
+    '<div class="le-foot"><button class="ghost" type="button" id="leUndo"' + (D.hist.length ? '' : ' disabled') + '>Undo</button><span class="spacer"></span><button class="ghost" type="button" id="leCancel">Cancel</button>' +
+    (D.base ? '<button class="ghost" type="button" id="leUpdate" title="Replace revision ' + D.base.rev + ' of this build">Update "' + esc(D.base.name) + '"</button>' : '') +
+    '<button class="primary" type="button" id="leSaveNew">Save as new build</button></div>';
+  if (D.pick){ const q = $('lePickQ'); if (q && D.focusPick){ q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch {} } }
+}
+$('loEditor').addEventListener('click', async e => {
+  const D = state.draft; if (!D) return;
+  const t = e.target;
+  if (t === $('loEditor')) return;
+  const tg = t.closest('[data-letag]'); if (tg){ const n = tg.dataset.letag; edit(lo => { lo.tags = lo.tags.includes(n) ? lo.tags.filter(x => x !== n) : lo.tags.concat(n).slice(0, 12); }); return; }
+  const pk = t.closest('[data-lepick]'); if (pk){ D.pick = D.pick === pk.dataset.lepick ? null : pk.dataset.lepick; D.pq = ''; D.focusPick = true; drawEditor(); D.focusPick = false; return; }
+  const cl = t.closest('[data-leclear]'); if (cl){ const s = cl.dataset.leclear; edit(lo => { if (s === 'subclass') lo.subclass = null; else lo.items = lo.items.filter(x => x.slot !== s); }); return; }
+  const ch = t.closest('[data-lechoose]'); if (ch){ const r = recOf(ch.dataset.lechoose); if (!r) return; const slot = D.pick; D.pick = null;
+    edit(lo => {
+      if (slot === 'subclass'){ lo.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], plugCat); lo.known.subclass = state.snap.sockets[r.id] ? (lo.subclass.sorted ? 'read' : 'partial') : 'partial'; return; }
+      lo.items = lo.items.filter(x => x.slot !== slot).concat(L.itemRef({ slot, hash: r.hash, id: r.id, equip: true, sockets: state.snap.sockets[r.id] || null, cls: r.cls }, L.FORM.OWNED));
+      if (L.ARMOR_SLOTS.includes(slot)) lo.known.armor = 'manual'; else lo.known.weapons = 'manual';
+    }); return; }
+  if (t.id === 'leUndo'){ const prev = D.hist.pop(); if (prev){ D.lo = JSON.parse(prev); drawEditor(); } return; }
+  if (t.id === 'leCancel'){ closeEditor(false); return; }
+  if (t.id === 'leSaveNew' || t.id === 'leUpdate'){
+    const owner = ls.get('acctOwner') || '';
+    if (!auth.valid() || !owner || owner !== D.owner || (state.owner && owner !== state.owner)){ D.err = 'Sign in again before saving. The draft stays open.'; drawEditor(); return; }
+    const v = L.validate(D.lo, state.snap);
+    if (!v.ok && !confirm('This build has problems:\n' + v.issues.filter(i => i.level === 'error').map(i => '• ' + i.text).join('\n') + '\n\nSave it anyway?')) return;
+    t.disabled = true;
+    try {
+      const lo = Object.assign({}, D.lo, { account: D.lo.account && D.lo.account.membershipId ? D.lo.account : state.acct ? { membershipType: state.acct.membershipType, membershipId: state.acct.membershipId } : null });
+      const saved = t.id === 'leUpdate' ? await L.store().save(owner, Object.assign(lo, { id: D.base.id }), { mode: 'update', baseRev: D.base.rev }) : await L.store().save(owner, lo, { mode: 'new' });
+      toast((t.id === 'leUpdate' ? 'Updated "' : 'Saved "') + saved.name + '"');
+      closeEditor(true); await loadBuilds(acctTicket()); render();
+    } catch (err){ D.err = err.message; drawEditor(); }   // shown in the editor, next to the buttons (a notice would cover them)
+  }
+});
+$('loEditor').addEventListener('input', e => {
+  const D = state.draft; if (!D) return;
+  const t = e.target;
+  if (t.id === 'lePickQ'){ D.pq = t.value; D.focusPick = true; drawEditor(); D.focusPick = false; return; }
+  // text fields are kept in the draft without a redraw (focus stays where you type); each field is one undo step
+  if (t.id === 'leName' || t.id === 'leNotes'){ const k = t.id === 'leName' ? 'name' : 'notes'; if (!D.typing || D.typing !== t.id){ D.hist.push(JSON.stringify(D.lo)); D.typing = t.id; } D.lo[k] = t.value; const u = $('leUndo'); if (u) u.disabled = false; return; }
+});
+$('loEditor').addEventListener('change', e => {
+  const D = state.draft; if (!D) return;
+  const t = e.target; D.typing = null;
+  if (t.id === 'leCls'){ edit(lo => { lo.cls = +t.value; }); return; }
+  if (t.dataset.lestat){ const n = t.dataset.lestat, v = t.value === '' ? null : Math.max(0, Math.min(200, Math.round(+t.value))); edit(lo => { if (v == null) delete lo.stats.targets[n]; else lo.stats.targets[n] = { min: v, priority: null }; }); return; }
+  if (t.id === 'leTagAdd' && t.value.trim()){ const n = t.value.trim().slice(0, 24); edit(lo => { if (!lo.tags.includes(n)) lo.tags = lo.tags.concat(n).slice(0, 12); }); return; }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.draft && !$('loEditor').classList.contains('hidden')){ if (state.draft.pick){ state.draft.pick = null; drawEditor(); } else closeEditor(false); } });
+
+function updateFooter(){
+  $('sitefoot').innerHTML = ['<b>Your gear and in-game loadouts:</b> Bungie.net API (read only, signed in)', '<b>Saved builds:</b> this browser only (IndexedDB), per Destiny account. Not synchronized anywhere.',
+    '<b>Names and icons:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'), 'Not affiliated with Bungie'].join('<br>');
+}
+const REFRESH_SECS = 90;
+function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && Date.now() - (state.lastScan || 0) > minAge; }
+window.addEventListener('focus', () => { if (autoRefreshOk(30e3)) scan({ silent: true }); });
+function tickRefresh(){
+  const el = $('lastScan'); if (!el) return;
+  el.textContent = state.lastScan ? 'Read ' + new Date(state.lastScan).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' · read only' : '';
+  if (state.lastScan && Date.now() - state.lastScan > REFRESH_SECS * 1000 && autoRefreshOk(REFRESH_SECS * 1000)) scan({ silent: true });
+}
+setInterval(tickRefresh, 5000);
+let lastInput = Date.now();
+['pointerdown', 'keydown', 'wheel'].forEach(t => addEventListener(t, () => { lastInput = Date.now(); }, { passive: true }));
+/* autoRenew: core.js */
+
+/* ===================== activity stream hooks (stream.js) ===================== */
+const PAGE = 'loadouts';
+const streamInfo = null, streamOpen = null;
+const byId = id => (state.items || []).find(i => i.id === id) || null;
+const runAction = () => {};
+
+updateFooter();
+updateAuthUi();
+render();
+if (!ls.get('apiKey')) setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
+else afterLoad(() => scan());
+</script>
+<script src="stream.js?v=__BUILD__"></script>
+</body>
+</html>

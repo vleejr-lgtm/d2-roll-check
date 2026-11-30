@@ -37,7 +37,7 @@
         const pm = it.bucketHash === PM;
         out.push({ kind, id: it.itemInstanceId, hash: it.itemHash, name: d.n, icon: d.i, type: d.t, tier: d.tier,
           charId: cid || null, equipped: !!eq, locked: !!(it.state & 1), postmaster: pm, loc: pm ? 'Postmaster (' + where + ')' : where,
-          power: inst.primaryStat ? inst.primaryStat.value : 0, gearTier: inst.gearTier || 0, loadout: LO.known ? LO.ids.has(String(it.itemInstanceId)) : null });
+          power: inst.primaryStat ? inst.primaryStat.value : 0, gearTier: inst.gearTier || 0, loadout: window.WeaponEval && WeaponEval.inLoadout ? WeaponEval.inLoadout(LO, it.itemInstanceId) : (LO.known ? LO.ids.has(String(it.itemInstanceId)) : null) });
       }
     };
     if (p.profileInventory && p.profileInventory.data) add(p.profileInventory.data.items, null, false);

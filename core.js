@@ -277,7 +277,7 @@ function chooseAccount(ms){
    drops, summaries or character picks, and nothing is thrown away. Tags and notes are keyed by item instance id, so
    another account never owns those items and never sees them; they stay where they are. */
 const ACCOUNT_KEYS = ['verdicts:weapons', 'verdicts:armor', 'rollPrefs', 'weaponSummary', 'armorSummary', 'weaponIndex', 'armorIndex', 'known:all', 'known:miss', 'stream', 'streamSeen',
-  'towerSummary', 'homeChars', 'pullChar2', 'vendChar', 'todayChar', 'towerChar', 'charView', 'charAllShow',
+  'towerSummary', 'homeChars', 'pullChar2', 'vendChar', 'todayChar', 'towerChar', 'charView', 'charAllShow', 'loChar',
   'opsTelemetry'];   // perk run history names weapons: kept per account, put away on sign out (PR 4)
 function clearAccountData(all){
   for (const k of ACCOUNT_KEYS){ try { localStorage.removeItem(k); } catch {} }

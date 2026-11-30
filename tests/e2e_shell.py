@@ -2,7 +2,7 @@
 # closes after picking a page, account menu, compact 52px header, no horizontal scroll, no page errors.
 import asyncio
 from playwright.async_api import async_playwright
-PAGES = ['index.html#home','index.html#weapons','today.html','armor.html','vault.html','character.html','vendors.html','tower.html','shaders.html']
+PAGES = ['index.html#home','index.html#weapons','today.html','armor.html','vault.html','character.html','vendors.html','tower.html','shaders.html','loadouts.html']
 async def main():
   async with async_playwright() as p:
     b = await p.chromium.launch(); bad = 0
