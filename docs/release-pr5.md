@@ -184,6 +184,31 @@ Owner checklist (production, signed in; none of these were done for this report)
 9. Turn Apply loadouts off and confirm nothing can be sent; sign out and check other tabs, sharing and account
    isolation; check a phone.
 
+## 12. Pre-merge review (Nov 30)
+
+Independent review of the whole diff against `origin/main` on `e0ef163`. Two defects found and fixed:
+
+- **Mods could be dropped on save.** The build's own mod list has no cap (DIM imports keep up to 120), but Save as New
+  and Update Current Build wrote back only automatic stat mods, required mods (15 at most) and unreadable or unsupported
+  ones. Mods over the 15 limit, or ones removed from the required list, were lost from the saved build. Now every mod
+  the search does not use is kept (`modReport` categories `over` and `dropped`), shown in the mod list and the Update
+  preview. Check: 18 listed mods give 15 kept, 2 over, 1 automatic, and the 2 are kept for saving.
+- **A due search could stall.** An Auto optimize search that came due while Loadouts was shown (or before the read
+  finished) never ran on return. It is now marked pending and starts once when the optimizer is shown and ready
+  (`autoWait`, `kick`), never while a search runs and never after a Cancel. Check: one search on return.
+
+Reviewed and kept as designed:
+
+- An optimizer result from a template whose weapons are not resolved still applies its armor (always exact copies).
+  The unresolved weapon slots are left untouched and listed as an issue in the plan. Theoretical, stale, tuning and
+  mismatched results cannot run (`statBlock`).
+- A switch to another character of the same class during a search is not detected by the result signature; Apply then
+  re-checks the totals with the current fragments and refuses a mismatch. Display only, no write risk.
+- Changed test waits: the old "click Optimize, then wait" became "wait for the result the card's own search produced"
+  (it times out if no search runs), `e2e_build_creator.py` runs its manual flow with Auto optimize off, and one wait in
+  `e2e_opt_source.py` accepts a result without sets for a search that is meant to find none. None of them can pass
+  without the behavior they check.
+
 ## 11. Commits, PR and CI
 
 Draft PR C: https://github.com/vleejr-lgtm/d2-roll-check/pull/68 (branch `feature/integration-qa-release`, from

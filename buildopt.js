@@ -261,7 +261,7 @@
     lo.items = set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: n.cls, plugs: placedPlugs(set, x.slot) }, L.FORM.OWNED));
     for (const x of (ctx.extra || [])) lo.items.push(L.itemRef(Object.assign({ equip: true }, x), L.FORM.OWNED));
     if (ctx.subclass) lo.subclass = ctx.subclass;
-    // ctx.keepMods: mods of a source build the optimizer could not use (unread, unsupported): kept, never dropped (05F)
+    // ctx.keepMods: mods of a source build the search does not use (unreadable, not armor mods, over 15, not required): kept, never dropped (05F)
     lo.mods = (set.autoMods || []).map(m => m.hash).concat(n.requiredMods.slice(), (ctx.keepMods || []).map(h => +h).filter(h => Number.isInteger(h) && h > 0));
     Object.assign(lo, buildFields(n));
     const exo = set.items.find(x => x.exotic);

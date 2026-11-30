@@ -143,7 +143,7 @@
     clearTimeout(autoT);
     if (!O.items){ if (!(o && o.auto)) setStatus('Armor stats are not read yet.', true); return; }
     const req = request(s), mine = { started: Date.now(), frac: 0, nodes: 0, workers: 0, auto: !!(o && o.auto) }, own = owner(), cls = s.cls, sg = sig(s), at = O.itemsAt, fp = itemsFp();
-    O.run = mine; O.result = null; O.cmp = []; O.open = {}; O.page = PAGE; O.sugg = []; O.saved = null; draw();
+    O.run = mine; O.autoWait = false; O.result = null; O.cmp = []; O.open = {}; O.page = PAGE; O.sugg = []; O.saved = null; draw();
     clearInterval(timer); timer = setInterval(drawProgress, 100);
     let r;
     try { r = await AO().run(req, { onProgress: p => { if (O.run !== mine) return; mine.frac = p.fraction; mine.nodes = p.nodes; mine.workers = p.workers; } }); }
@@ -171,7 +171,7 @@
     commit(next);
     clearTimeout(saveT); B().saveSettings(store(), owner(), O.s);   // saved now, not after the 200 ms debounce
   }
-  function stopRun(why){ clearTimeout(autoT); if (!O.run) return; try { AO().cancel(why); } catch {} O.run = null; clearInterval(timer); }
+  function stopRun(why){ clearTimeout(autoT); O.autoWait = false; if (!O.run) return; try { AO().cancel(why); } catch {} O.run = null; clearInterval(timer); }
   function cancel(){ if (!O.run){ clearTimeout(autoT); return; } stopRun('cancelled'); O.result = { status: 'cancelled', sets: [] }; draw(); }
   const busy = () => !!O.run;
   // ready = the armor read, mod definitions and the source build's required mods are all in: a search can start
@@ -182,7 +182,7 @@
   function autoSchedule(){
     clearTimeout(autoT);
     if (!O.s || !settings().autoRun) return;
-    autoT = setTimeout(() => { if (ready() && !fresh() && settings().autoRun) go({ auto: true }); }, DEBOUNCE);
+    autoT = setTimeout(() => { if (!settings().autoRun || fresh()) return; if (ready()) go({ auto: true }); else O.autoWait = true; }, DEBOUNCE);
   }
   // one search when a build is opened from Loadouts (Optimize on its card), as soon as everything is read
   function maybeAuto(){ if (!O.autoOnce || !ready()) return; O.autoOnce = false; go({ auto: true }); }
@@ -193,8 +193,14 @@
   function rec(id){ return state.snap && state.snap.items[id] || null; }
   function itemOf(id){ return (O.items || []).find(x => x.id === id) || null; }
   function sel(id, opts, val, label, attrs){ return '<select id="' + id + '"' + (attrs || '') + ' aria-label="' + esc(label) + '">' + opts.map(([v, t]) => '<option value="' + esc(v) + '"' + (String(v) === String(val) ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>'; }
+  // a search that was due while the optimizer was not shown (or not ready) starts when it is shown again
+  function kick(){
+    if (O.autoOnce){ maybeAuto(); return; }
+    if (O.autoWait && ready() && !O.run){ O.autoWait = false; if (settings().autoRun && !fresh()) go({ auto: true }); }
+  }
   function draw(){
     const el = $('loOptimizer'); if (!el || view() !== 'optimizer') return;
+    if ((O.autoOnce || O.autoWait) && !O.run) setTimeout(kick, 0);
     const focus = document.activeElement && document.activeElement.id, pos = focus && document.activeElement.selectionStart;
     el.innerHTML = pageHtml();
     if (focus){ const f = $(focus); if (f){ f.focus(); try { if (pos != null) f.setSelectionRange(pos, pos); } catch {} } }
@@ -366,17 +372,17 @@
       else if (!['general', 'slot', 'activity'].includes(m.kind)){ k = 'unsupported'; why = 'not an armor mod the optimizer places (' + (m.kind || 'unknown kind') + ')'; }
       else if (s.autoMods && (m.stats || []).length){ k = 'auto'; why = 'stat mod: the search picks the least energy stat mods instead'; }
       else if (m.cost == null && !O.modDefs[h]){ k = 'unread'; why = 'its energy cost is not in the definition'; }
-      else { const i = left.indexOf(+h); if (i >= 0){ left.splice(i, 1); k = 'kept'; why = 'required in the search'; } else { k = 'dropped'; why = 'not in the required mods now (removed in the settings, or over 15)'; } }
+      else { const i = left.indexOf(+h); if (i >= 0){ left.splice(i, 1); k = 'kept'; why = 'required in the search'; } else if (s.requiredMods.length >= 15){ k = 'over'; why = 'over the 15 required mods the search takes: kept in the build, not searched'; } else { k = 'dropped'; why = 'not required in this search (removed in the settings): kept in the build'; } }
       rows.push({ h: +h, nm, k, why });
     }
     const n = k => rows.filter(r => r.k === k).length;
     return { rows, total: rows.length, kept: n('kept'), auto: n('auto'), unread: n('unread'), unsupported: n('unsupported'), dropped: n('dropped'),
-      dup: rows.length - new Set(rows.map(r => r.h)).size, keep: rows.filter(r => r.k === 'unread' || r.k === 'unsupported').map(r => r.h) };
+      dup: rows.length - new Set(rows.map(r => r.h)).size, over: n('over'), keep: rows.filter(r => r.k !== 'kept' && r.k !== 'auto').map(r => r.h) };   // every mod the search does not use stays in a saved build
   }
   function modLine(f){
     const m = modReport(f); if (!m.total) return '<span class="dim-lbl">No armor mods listed in the build.</span>';
     const parts = [m.kept + ' kept as required', m.auto ? m.auto + ' stat mod' + (m.auto === 1 ? '' : 's') + ' left to the automatic stat mods' : '', m.unread ? m.unread + ' not readable (kept in the build, not searched)' : '',
-      m.unsupported ? m.unsupported + ' not armor mods (kept in the build)' : '', m.dropped ? m.dropped + ' not required now' : ''].filter(Boolean);
+      m.unsupported ? m.unsupported + ' not armor mods (kept in the build)' : '', m.over ? m.over + ' over the limit of 15 (kept in the build)' : '', m.dropped ? m.dropped + ' not required now (kept in the build)' : ''].filter(Boolean);
     const grp = {}; for (const r of m.rows){ const k = r.nm + '|' + r.k; (grp[k] = grp[k] || Object.assign({ n: 0 }, r)).n++; }
     return '<details class="op-mods" id="opModRep"><summary class="dim-lbl">' + m.total + ' mod' + (m.total === 1 ? '' : 's') + ' in the build' + (m.dup ? ' (' + m.dup + ' duplicate' + (m.dup === 1 ? '' : 's') + ')' : '') + ': ' + esc(parts.join(', ')) + '</summary><ul class="li-list">' +
       Object.values(grp).map(r => '<li data-opmodk="' + r.k + '"><b>' + esc(r.nm) + '</b>' + (r.n > 1 ? ' ×' + r.n : '') + ' <span class="dim-lbl">' + esc(r.why) + '</span></li>').join('') + '</ul></details>';
@@ -585,7 +591,7 @@
     const tune = set.items.filter(x => x.tuningChange), asm = set.items.flatMap(x => x.assumes || []);
     return 'Update "' + b.name + '" (revision ' + b.rev + ') with result #' + set.rank + '?\n\nArmor:\n' + lines.join('\n') +
       '\n\nStats: ' + st + '\nAverage armor power: ' + (pw || '–') + ' → ' + B().avgPower(set) +
-      '\nMods: ' + (set.autoMods || []).length + ' stat mods placed per piece, ' + s.requiredMods.length + ' required mods' + (mr.keep.length ? ', ' + mr.keep.length + ' mods the optimizer could not read kept as they are' : '') +
+      '\nMods: ' + (set.autoMods || []).length + ' stat mods placed per piece, ' + s.requiredMods.length + ' required mods' + (mr.keep.length ? ', ' + mr.keep.length + ' other mods of the build the search does not use (unreadable, not armor mods, over the limit, not required now) kept as they are' : '') +
       '\nStat goals and optimizer choices: the current settings' +
       (tune.length ? '\nTuning to change in game yourself: ' + tune.map(x => x.name || SLOTW[x.slot]).join(', ') : '') +
       (set.status === 'theoretical' ? '\nTheoretical: ' + ((set.why || [])[0] || 'assumes upgrades') + (asm.length ? ' (' + [...new Set(asm)].join(', ') + ')' : '') + '. Saved as a plan only.' : '') +
@@ -873,7 +879,7 @@
   function clear(){
     if (O.run){ try { AO().cancel('account changed'); } catch {} }
     clearInterval(timer); clearTimeout(autoT);
-    Object.assign(O, { s: null, owner: '', items: null, itemsAt: 0, read: null, plugged: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {}, loading: '', loadErr: '', run: null, result: null, resultSig: '', page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', sugg: [], autoOnce: false, resolving: null, resQ: '', saved: null, saving: false, resultGen: 0 });
+    Object.assign(O, { s: null, owner: '', items: null, itemsAt: 0, read: null, plugged: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {}, loading: '', loadErr: '', run: null, result: null, resultSig: '', page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', sugg: [], autoOnce: false, autoWait: false, resolving: null, resQ: '', saved: null, saving: false, resultGen: 0 });
   }
 
   /* ---------- Build Creator: a build's stats through the same engine ----------

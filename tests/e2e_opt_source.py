@@ -81,6 +81,8 @@ async def main():
         check(mr['t'] == len(MODS) and mr['k'] + mr['a'] + mr['u'] + mr['s'] + mr['d'] == mr['t'], 'imported mod count reconciled: every listed mod accounted for %s' % mr)
         check(mr['k'] == 2 and mr['req'].count(9120) == 2 and mr['dup'] == 1 and mr['a'] == 1, 'duplicates kept as required (two copies), the stat mod left to automatic mods %s' % mr)
         check(5003 in mr['keep'] and 99999999 in mr['keep'], 'unsupported and unreadable mods kept for saving, never searched %s' % mr['keep'])
+        ov = await pg.evaluate("(() => { const s = OptView.settings(), keep = s.requiredMods.slice(); s.requiredMods = Array(15).fill(9120); OptView.opt().s = BuildOpt.normalizeSettings(s); const m = OptView.modReport({ build: { mods: Array(17).fill(9120).concat([9101]) } }); s.requiredMods = keep; OptView.opt().s = BuildOpt.normalizeSettings(s); return { t: m.total, k: m.kept, o: m.over, a: m.auto, keep: m.keep.length } })()")
+        check(ov == {'t': 18, 'k': 15, 'o': 2, 'a': 1, 'keep': 2}, 'over the 15 limit: counted as over and kept for saving, never discarded %s' % ov)
         check(await pg.locator('#opImproved').count() == 1 and await pg.locator('#opRes .op-trade').count() > 0, 'valid baseline: Show only improved builds and trade-offs against the original')
 
         # ---- Auto optimize: debounced, one search for a burst of changes ----
@@ -92,6 +94,13 @@ async def main():
         check(n1 - n0 == 1 and fresh, 'three quick changes: one search, with the latest settings (%d)' % (n1 - n0))
         await pg.click('#opRes .op-set >> nth=0'); await pg.wait_for_timeout(700)
         check(await runs() == n1, 'no search for unrelated UI clicks')
+        # ---- a search due while another view is shown runs on return ----
+        nw0 = await runs()
+        await mins('15'); await pg.evaluate("location.hash = '#loadouts'"); await pg.wait_for_timeout(900)
+        nw1 = await runs()
+        await pg.evaluate("location.hash = '#optimizer'"); await pg.wait_for_timeout(600); await settle()
+        check(nw1 == nw0 and await runs() == nw0 + 1 and await pg.evaluate("OptView.opt().resultSig === OptView.sig(OptView.settings())"), 'a debounced search due while Loadouts was shown runs once on return (%d, %d)' % (nw1 - nw0, await runs() - nw0))
+        n1 = await runs()
         # ---- manual mode ----
         await pg.uncheck('#opAutoRun'); await mins('35'); await pg.wait_for_timeout(900)
         bar = await pg.inner_text('#opBar')
