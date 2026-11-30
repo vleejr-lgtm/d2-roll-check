@@ -186,4 +186,12 @@ Owner checklist (production, signed in; none of these were done for this report)
 
 ## 11. Commits, PR and CI
 
-Filled in on the final commit (section kept short on purpose; the PR description carries the same numbers).
+Draft PR C: https://github.com/vleejr-lgtm/d2-roll-check/pull/68 (branch `feature/integration-qa-release`, from
+`02128f8`). Code commit `b041aa6`; this report section is filled in by the commit after it.
+
+Local run on the code commit (Windows 11, Python 3.13, Playwright Chromium, `run_all.py -j 4`): **78 page tests, 0
+failed, nothing passed on retry**. Node suites: optimizer 106, interop 155, loadout 65, apply engine 78, buildopt 73.
+Secret scan: 265 tracked files, 0 findings. Earlier runs during the work: one runner crash from Windows' default code
+page decoding a test's output (fixed by running with `PYTHONUTF8=1`, not a test failure), and three detail tests that
+failed only when run from the wrong folder (file:// paths need the `C:\home\d2cwd` working folder described in
+CLAUDE.md). CI (Ubuntu) is reported on the PR.
