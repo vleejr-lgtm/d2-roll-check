@@ -167,6 +167,8 @@
     r.order = statList(o.order); r.ignore = statList(o.ignore);
     for (const k of ['strict', 'autoMods', 'conditional', 'includeLegacy']) if (typeof o[k] === 'boolean') r[k] = o[k];
     if (Number.isInteger(o.minPower) && o.minPower >= 0 && o.minPower < 10000) r.minPower = o.minPower;
+    // the mods the player required (05E: kept apart from the automatic stat mods, so a build reopened in the optimizer keeps them)
+    if (Array.isArray(o.requiredMods)) r.requiredMods = o.requiredMods.map(hashNum).filter(Boolean).slice(0, 10);
     r.archetypes = Array.isArray(o.archetypes) ? o.archetypes.filter(a => typeof a === 'string' && /^[A-Za-z]{3,20}$/.test(a)).slice(0, 12) : [];
     r.sets = {};
     if (o.sets && typeof o.sets === 'object') for (const k of Object.keys(o.sets).slice(0, 3)) if ((o.sets[k] === 2 || o.sets[k] === 4) && clean(k) && k.length <= 80) r.sets[clean(k)] = o.sets[k];

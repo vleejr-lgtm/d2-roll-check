@@ -153,6 +153,27 @@
   /* import, export, share (Task 05B) */
   :root #loImport .lo-box, :root #loExport .lo-box{background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); width:min(1040px, 100%); padding:18px 20px; margin:auto 0}
   :root #loImport h3, :root #loExport h3{margin:0 0 4px}
+  :root #loApply .lo-box{background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); width:min(980px, 100%); padding:18px 20px; margin:auto 0}
+  :root #loApply h3{margin:0 0 4px}
+  :root .la-off, :root .la-err{margin:10px 0; padding:10px 12px; border-radius:var(--radius-sm); border:1px solid rgba(224,162,58,.5); background:rgba(224,162,58,.08)}
+  :root .la-err{border-color:rgba(229,83,75,.55); background:rgba(229,83,75,.08)}
+  :root .la-map{display:flex; flex-direction:column; gap:6px; margin:10px 0}
+  :root .la-pick{display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; justify-content:space-between}
+  :root .la-pick select{max-width:100%; min-width:0; flex:1 1 280px}
+  :root .la-sum{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0 6px}
+  :root .la-steps{display:flex; flex-direction:column; gap:4px; margin:8px 0}
+  :root .la-h{font-size:var(--fs-xs); color:var(--dim); text-transform:uppercase; letter-spacing:.06em; margin-top:8px}
+  :root .la-step{display:grid; grid-template-columns:96px minmax(0,1fr) auto; gap:10px; align-items:start; padding:7px 10px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm)}
+  :root .la-k{color:var(--dim); font-size:var(--fs-xs); padding-top:2px}
+  :root .la-n{display:flex; flex-direction:column; gap:2px; min-width:0; overflow-wrap:anywhere}
+  :root .la-d{font-size:12.5px}
+  :root .la-w{font-size:12px; color:var(--dim)}
+  :root .la-imp{margin:8px 0; font-size:13px}
+  :root .la-ok{margin:10px 0}
+  :root .st-go{color:var(--accent); border-color:rgba(226,183,75,.5)} :root .st-ok{color:var(--keep); border-color:rgba(63,179,127,.5)} :root .st-same{color:var(--dim)}
+  :root .st-bad{color:var(--v-trash); border-color:rgba(229,83,75,.5)} :root .st-man, :root .st-warn{color:var(--v-review); border-color:rgba(224,162,58,.5)} :root .st-skip{color:var(--faint); border-style:dashed}
+  :root .op-base{border-color:rgba(226,183,75,.35)}
+  @media (max-width:640px){ :root .la-step{grid-template-columns:minmax(0,1fr) auto} :root .la-k{grid-column:1 / -1} }
   :root .li-in{display:flex; flex-direction:column; gap:8px; margin:12px 0}
   :root .li-in textarea{min-height:90px; resize:vertical; font:12.5px/1.4 ui-monospace,Consolas,monospace; background:var(--panel); color:var(--text); border:1px solid var(--line2); border-radius:var(--radius-sm); padding:8px; overflow-wrap:anywhere}
   :root .li-row{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
@@ -273,6 +294,7 @@
 <script src="optimizerview.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
+<script src="applyloadout.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -324,6 +346,7 @@
 <div class="modal hidden" id="loEditor" role="dialog" aria-modal="true" aria-labelledby="leTitle"><div class="lo-box" id="loEditBox"></div></div>
 <div class="modal hidden" id="loImport" role="dialog" aria-modal="true" aria-labelledby="liTitle"><div class="lo-box" id="liBox"></div></div>
 <div class="modal hidden" id="loExport" role="dialog" aria-modal="true" aria-labelledby="lxTitle"><div class="lo-box" id="lxBox"></div></div>
+<div class="modal hidden" id="loApply" role="dialog" aria-modal="true" aria-labelledby="laTitle"><div class="lo-box" id="laBox"></div></div>
 <footer class="sitefoot" id="sitefoot">Data: Bungie.net API</footer>
 <script>
 /* ===================== shared helpers (same storage as every page) ===================== */
@@ -366,8 +389,8 @@ $('btnAuth').onclick = () => {
 };
 
 /* ===================== state =====================
-   Read only page: one profile read (components below) and manifest lookups. It never sends an item action, and it
-   never fills state.gear (the roll card's Move and perk buttons need it), so a click here cannot change your inventory. */
+   One profile read (components below) and manifest lookups. The only item actions are the reviewed and confirmed
+   Apply (Task 05E, applyloadout.js, opt in per account); it never fills state.gear (the roll card's Move and perk buttons need it), so a click here cannot change your inventory. */
 const COMPONENTS = '100,102,200,201,205,206,300,305';
 // the Armor Optimizer and the stat breakdowns also need stats (304) and the plugs each socket can take (310: tuning
 // options): one larger read, only once you open the optimizer or ask for stats (state.wantStats, this tab only)
@@ -499,7 +522,7 @@ addEventListener('d2rc:loadouts', async () => { if (!auth.valid() || !state.snap
 // sign out or another account: nothing of the previous account stays on screen or in memory
 function clearPersonal(){
   state.snap = null; state.items = []; state.chars = []; state.loadouts = null; state.builds = null; state.owner = ''; state.buildsSeq++;
-  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; state.cmp = []; state.statsAsked = false; OptView.clear(); closeEditor(true); closeImport(true); closeExport(); render();
+  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; state.cmp = []; state.statsAsked = false; OptView.clear(); closeEditor(true); closeImport(true); closeExport(); closeApply(true); render();
 }
 
 /* ===================== drawing ===================== */
@@ -679,7 +702,7 @@ function buildRow(b){
   // compact by default: header (name, class, source, protection, ownership), gear, stats, targets and mod count stay
   // visible; notes and the full setup open below. Actions stay in the header (room for Apply / Optimize later).
   return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + (isOpen(k) ? ' open' : '') + '" data-build="' + esc(b.id) + '" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, b.name) + '<span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
-    '<div class="lo-acts"><button class="ghost" type="button" data-bact="opt" title="Open in the Armor Optimizer with its goals (your gear is searched; the build is not changed)">Optimize</button><button class="ghost" type="button" data-bact="cmp" aria-pressed="' + (state.cmp || []).includes(b.id) + '" title="Compare with another build, or with what is equipped">' + ((state.cmp || []).includes(b.id) ? 'Comparing' : 'Compare') + '</button><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
+    '<div class="lo-acts"><button class="ghost" type="button" data-bact="apply" title="Review the moves, equips and free changes for one of your characters, then confirm (nothing is sent before that)">Apply</button><button class="ghost" type="button" data-bact="opt" title="Open in the Armor Optimizer with its goals (your gear is searched; the build is not changed)">Optimize</button><button class="ghost" type="button" data-bact="cmp" aria-pressed="' + (state.cmp || []).includes(b.id) + '" title="Compare with another build, or with what is equipped">' + ((state.cmp || []).includes(b.id) ? 'Comparing' : 'Compare') + '</button><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
     '<div class="lo-body"><div>' + gearHtml(b) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
     '<div class="lo-more" id="' + esc(panelId(k)) + '" role="region" aria-label="' + esc('Details of ' + b.name) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · revision ' + b.rev + ' · updated ' + fmtDate(b.updatedAt) + (b.game && b.game.manifest ? ' · manifest ' + esc(b.game.manifest) : '') + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
 }
@@ -735,7 +758,7 @@ function render(){
   renderTabs(); renderEquipped(); renderGame(); renderCompare(); renderMine(); renderImported();
 }
 
-/* ===================== actions (all local, nothing sent to Bungie) ===================== */
+/* ===================== actions (all local, nothing sent to Bungie; Apply is the reviewed exception below) ===================== */
 document.addEventListener('click', async e => {
   const t = e.target;
   const tab = t.closest('[data-loc]'); if (tab){ state.sel = tab.dataset.loc; ls.set('loChar', state.sel); state.openSlot = null; render(); return; }
@@ -765,6 +788,7 @@ async function buildAction(a, b, btn){
   const owner = state.owner;
   if (!owner || owner !== (ls.get('acctOwner') || '')){ setStatus('The signed-in account changed. Reload the page.', true); return; }
   try {
+    if (a === 'apply') return window.applyOpen({ kind: 'build', b });
     if (a === 'opt'){ state.wantStats = true; return OptView.fromBuildOpen(b); }
     if (a === 'cmp'){ state.cmp = (state.cmp || []).includes(b.id) ? state.cmp.filter(x => x !== b.id) : (state.cmp || []).concat(b.id).slice(-2); render(); if (state.cmp.length) $('loCompare').scrollIntoView({ block: 'nearest' }); return; }
     if (a === 'edit') return openEditor(b, b);
@@ -779,6 +803,215 @@ async function buildAction(a, b, btn){
     await loadBuilds(acctTicket()); render();
   } catch (err){ setStatus(err.message, true); if (btn) btn.disabled = false; }
 }
+
+/* ===================== Apply a build (Task 05E, applyloadout.js, docs/apply-loadouts.md) =====================
+   The only place on this page that can change your inventory, and only after: the per account opt-in (Settings,
+   General), a fresh read and plan, your confirmation of that exact plan, and the same plan rebuilt from another fresh
+   read right before the first write. TransferItem, EquipItem and InsertSocketPlugFree only, one at a time, each read
+   back. Public viewers, imports, the optimizer and refreshes never get here. */
+const AL = window.ApplyLoadout;
+const AP_READ = '100,102,200,201,205,206,300,305,310';
+const AP_BUCKETS = [1498876634, 2465295065, 953998645, 3448274439, 3551918588, 14239492, 20886954, 1585787867, 4023194814, 138197802];
+const AP_KIND = { vault: 'To vault', pull: 'Move', equip: 'Equip', perk: 'Weapon perk', mod: 'Armor mod', subplug: 'Subclass', item: 'Item', carry: 'Carry', manual: 'Item' };
+const AP_RES = { apply: 'go', applied: 'ok', unchanged: 'same', blocked: 'bad', manual: 'man', skip: 'skip', failed: 'bad', unconfirmed: 'warn', nottried: 'skip', cancelled: 'skip' };
+const alOwner = () => ls.get('acctOwner') || '';
+const alOn = () => { try { return AL.enabled(localStorage, alOwner()); } catch { return false; } };
+// Apply from a saved build, an imported template or an optimizer result (optimizerview.js calls this)
+window.applyOpen = src => {
+  if (!auth.valid() || !state.snap || !state.acct){ setStatus('Sign in and let the page read your characters first.', true); return; }
+  if (state.ap && state.ap.phase === 'run'){ setStatus('An apply is running. Stop it first.', true); return; }
+  const cls = src.kind === 'result' ? src.cls : src.b.cls;
+  const chars = state.snap.chars.filter(c => cls === 3 || c.cls === cls);
+  const sel = chars.find(c => c.id === (src.target || state.sel)) || chars[0];
+  const A = state.ap = { src, owner: alOwner(), ticket: acctTicket(), chars, target: sel ? sel.id : '', choices: {}, map: null, phase: 'setup', plan: null, rep: null, err: '', note: '', cancel: false, live: {} };
+  if (src.kind === 'build' && src.b.form === L.FORM.TEMPLATE) apResolve(A);
+  $('loApply').classList.remove('hidden'); drawApply();
+};
+// a template against your read: the exact copy the source named, else the only copy you own; anything else is your pick
+function apResolve(A){
+  const b = A.src.b;
+  A.map = LoadoutIO.resolve({ tpl: b, ids: [] }, state.snap, state.defs || {});
+  A.choices = {};
+  A.map.rows.forEach((r, i) => { const id = r.status === 'exact' ? r.chosen : r.cands.length === 1 && r.status !== 'reissue' ? r.cands[0].id : ''; if (id) A.choices[i] = id; });
+  if (b.subclass && b.subclass.hash){ const subs = Object.values(state.snap.items).filter(x => x.hash === b.subclass.hash && x.charId === A.target); if (subs.length === 1) A.choices.subclass = subs[0].id; }
+}
+function apTargets(A){
+  const s = A.src;
+  if (s.kind === 'result') return AL.targets({ items: s.set.items }, { kind: 'result', mods: (s.set.placement || []).map(p => ({ slot: p.slot, hash: p.hash })), extra: s.extra, subclass: s.subclass });
+  return AL.targets(s.b, { choices: A.choices });
+}
+function closeApply(force){
+  const A = state.ap;
+  if (A && A.phase === 'run' && !force){ setStatus('Stop the apply first (Stop after this step).', true); return; }
+  if (A && A.phase === 'run') A.cancel = true;
+  state.ap = null; $('loApply').classList.add('hidden'); $('laBox').innerHTML = '';
+}
+// one fresh read and the plan from it (also the rebuild right before the first write)
+async function apPlan(A){
+  const acct = state.acct;
+  const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + AP_READ, null, false, { timeout: 15000 });
+  if (!ticketLive(A.ticket) || alOwner() !== A.owner) throw staleAccount();
+  const read = AL.index(p);
+  const t = A.restoreFrom ? { want: [], left: [] } : apTargets(A);
+  const hs = new Set();
+  const addSock = r => { if (!r) return; for (const s of r.sockets || []) if (s.h) hs.add(s.h); for (const k in r.reusable || {}) for (const x of r.reusable[k]) hs.add(x.h); };
+  for (const w of t.want){ hs.add(w.hash); addSock(read.items[w.id]); for (const x of w.plugs || []) hs.add(x.hash); for (const h of w.sockets || []) if (h) hs.add(h);
+    if (w.sub) for (const h of [w.sub.super].concat(Object.values(w.sub.abilities || {}), w.sub.aspects || [], w.sub.fragments || [])) if (h) hs.add(h); }
+  for (const id in read.items){ const r = read.items[id]; if (r.charId === A.target && r.equipped) hs.add(r.hash); }
+  if (A.restoreFrom) for (const r of A.restoreFrom.rows || []) { hs.add(r.hash); if (r.fromH) hs.add(r.fromH); if (r.toH) hs.add(r.toH); addSock(read.items[r.id]); }
+  const [defs, buckets] = await Promise.all([entMany('DestinyInventoryItemDefinition', [...hs]), entMany('DestinyInventoryBucketDefinition', AP_BUCKETS)]);
+  if (!ticketLive(A.ticket) || alOwner() !== A.owner) throw staleAccount();
+  const caps = {}; for (const b of AP_BUCKETS) if (buckets[b] && Number.isInteger(buckets[b].itemCount)) caps[b] = buckets[b].itemCount;
+  const vaultCap = caps[138197802] || null; delete caps[138197802];
+  const perksOn = ls.get('applyPerks') === '1';
+  if (A.restoreFrom) return { plan: AL.restorePlan(A.restoreFrom, read, defs, { perksOn, vaultCap }), read, defs };
+  const s = A.src, cls = s.kind === 'result' ? s.cls : s.b.cls;
+  const statCheck = s.kind === 'result' ? OptView.resultCheck(s.set) : null;
+  const theoretical = s.kind === 'build' && s.b.form === L.FORM.TEMPLATE && A.map && A.map.rows.some(r => r.status === 'missing') ? 'The template lists gear you do not own' : '';
+  const plan = AL.plan({ target: A.target, cls, want: t.want, left: t.left, read, defs, caps, vaultCap, perksOn, statCheck, theoretical, owner: A.owner });
+  if (s.kind === 'result' && s.keptOut) plan.issues.push(s.keptOut + ' weapon or other slot of the source template is not one of your exact copies and is left out');
+  return { plan, read, defs };
+}
+async function apReview(){
+  const A = state.ap; if (!A) return;
+  A.phase = 'reading'; A.err = ''; drawApply();
+  try { const r = await apPlan(A); if (state.ap !== A) return; Object.assign(A, r); A.phase = 'review'; A.at = Date.now(); }
+  catch (e){ if (state.ap !== A) return; A.phase = A.restoreFrom ? 'report' : 'setup'; A.err = e.stale ? 'The signed-in account changed. Nothing was read or sent.' : 'Could not read your inventory: ' + e.message; if (e.stale){ closeApply(true); setStatus(A.err, true); return; } }
+  drawApply();
+}
+function apContext(A, s){
+  const no = (code, why) => ({ ok: false, code, why });
+  if (!alOn()) return no('off', 'Applying loadouts is off for this account (Settings, General).');
+  if (!auth.valid()) return no('signin', 'Your Bungie sign-in ended. Sign in again.');
+  if (!ticketLive(A.ticket) || alOwner() !== A.owner) return no('account', 'The signed-in account changed.');
+  const left = ((auth.get() || {}).exp || 0) - Date.now();
+  if (left < (s ? AL.TOKEN_STEP : AL.TOKEN_START)) return no('token', 'Your sign-in ends in under ' + (s ? '2' : '5') + ' minutes. Sign in again, then review again.');
+  if (s && s.kind === 'perk' && ls.get('applyPerks') !== '1') return no('perksoff', 'Apply god perks was turned off.');
+  if (s && window.ApplyPlan && ApplyPlan.busy(s.id)) return no('busy', 'A perk change for ' + (s.name || 'this weapon') + ' is running in this tab.');
+  return { ok: true };
+}
+async function apGo(){
+  const A = state.ap; if (!A || !A.plan || A.phase !== 'review') return;
+  if (!$('laOk') || !$('laOk').checked){ setStatus('Tick the confirmation first.', true); return; }
+  const c = apContext(A, null); if (!c.ok){ A.err = c.why + ' Nothing was sent.'; drawApply(); return; }
+  if (Date.now() - (A.at || 0) > 5 * 60e3){ A.err = 'This plan is over 5 minutes old. Review it again.'; drawApply(); return; }
+  A.phase = 'run'; A.cancel = false; A.live = {}; A.err = ''; drawApply();
+  const mt = state.acct.membershipType, mid = state.acct.membershipId;
+  const io = { key: A.owner, cancelled: () => A.cancel || state.ap !== A, context: s => apContext(A, s),
+    rebuild: async () => { const r = await apPlan(A); A.read = r.read; A.defs = r.defs; A.fresh = r.plan; return r.plan; },
+    readItem: async id => AL.itemFrom(await bungie('/Destiny2/' + mt + '/Profile/' + mid + '/Item/' + id + '/?components=300,305,307,310', null, false, { timeout: 15000 }), id),
+    write: s => { if (!alOn()) throw new Error('Applying loadouts is off'); const [path, body] = AL.request(s, A.plan.target, mt); return bungieAction(path, body, { timeout: 20000 }); },
+    stage: (s, x) => { if (state.ap !== A || !s) return; A.live[s.n] = x.phase === 'applying' ? 'Applying' : 'Verifying with Bungie…'; const el = document.querySelector('[data-lastep="' + s.n + '"] .la-st'); if (el) el.textContent = A.live[s.n]; } };
+  const run = async () => { window.d2rcApplying = true; try { return await AL.execute(A.plan, io); } finally { window.d2rcApplying = false; } };
+  let rep;
+  try {
+    // one apply per account across this browser's tabs
+    rep = navigator.locks ? await navigator.locks.request('d2rc-apply:' + A.owner, { ifAvailable: true }, lock => lock ? run() : { code: 'busy', why: 'Another tab is applying a loadout for this account. Nothing was sent.', rows: [], pre: {} }) : await run();
+  } catch (e){ rep = { code: 'error', why: e.message, rows: [], pre: {} }; }
+  if (state.ap !== A){ apAfter(rep, A); return; }
+  if (rep.code === 'stale' && rep.fresh){ A.plan = rep.fresh; A.phase = 'review'; A.at = Date.now(); A.err = rep.why; drawApply(); return; }
+  A.rep = rep; A.phase = 'report'; drawApply(); apAfter(rep, A);
+}
+// after a run: a sanitized summary, verdicts and optimizer results from the old inventory marked out of date, one read
+function apAfter(rep, A){
+  const name = A.src.kind === 'result' ? A.src.name : A.src.b.name;
+  try { AL.logAdd(localStorage, A.owner, AL.summary(rep, { name, cls: A.plan && A.plan.cls, restore: !!A.restoreFrom })); } catch {}
+  const done = (rep.rows || []).filter(r => r.result === 'applied' || r.result === 'unconfirmed');
+  if (!done.length) return;
+  for (const r of done) if (r.kind === 'perk'){ try { WeaponEval.markStale(r.id, 'Perks changed by Apply loadout'); } catch {} try { if (window.rollForget) rollForget(r.id); } catch {} }
+  try { OptView.invalidate(); } catch {}
+  scan({ force: true, silent: true });
+}
+function apRestore(){
+  const A = state.ap; if (!A || !A.rep) return;
+  A.restoreFrom = A.rep; A.rep = null; A.plan = null; apReview();
+}
+function apStepRow(s, res){
+  const r = res || s.status, w = AL.STATUS[r] || r;
+  const det = (s.kind === 'perk' || s.kind === 'mod') && s.toN ? (s.column ? s.column + ': ' : '') + (s.fromN || 'empty') + ' → ' + s.toN : '';
+  return '<div class="la-step" data-lastep="' + s.n + '"><span class="la-k">' + esc(AP_KIND[s.kind] || s.kind) + '</span><span class="la-n"><b>' + esc(s.name || AL.LABEL[s.slot] || '') + '</b> <span class="dim-lbl">' + esc(AL.LABEL[s.slot] || '') + '</span>' +
+    (det ? '<span class="la-d">' + esc(det) + '</span>' : '') + '<span class="la-w">' + esc(s.why || '') + '</span></span><span class="la-st st st-' + (AP_RES[r] || 'skip') + '">' + esc((state.ap && state.ap.phase === 'run' && state.ap.live[s.n]) || w) + '</span></div>';
+}
+function drawApply(){
+  const A = state.ap, el = $('laBox'); if (!A){ el.innerHTML = ''; return; }
+  const name = A.src.kind === 'result' ? A.src.name : A.src.b.name, c = A.chars.find(x => x.id === A.target);
+  const on = alOn();
+  let h = '<h3 id="laTitle">Apply ' + esc(name) + '</h3><div class="dim-lbl">Moves, equips and free changes on your own gear, shown first and confirmed by you. Nothing is sent before you confirm, and nothing costs materials, is dismantled, bought, upgraded or moved out of the way. In-game loadout slots are not touched.</div>';
+  if (!on) h += '<div class="la-off" id="laOff"><b>Applying loadouts is off for this Destiny account.</b> You can review the plan; to apply it, turn it on in <a href="index.html?v=__BUILD__#settings-general">Settings, General</a>.</div>';
+  if (A.err) h += '<div class="la-err" role="alert">' + esc(A.err) + '</div>';
+  const busy = A.phase === 'run' || A.phase === 'reading';
+  if (!A.restoreFrom) h += '<div class="li-row"><label class="op-f">Character <select id="laChar"' + (busy || A.phase === 'report' ? ' disabled' : '') + '>' + A.chars.map(x => '<option value="' + esc(x.id) + '"' + (x.id === A.target ? ' selected' : '') + '>' + esc(x.name) + ' · ' + x.light + ' Power</option>').join('') + '</select></label>' +
+    (!A.chars.length ? '<span class="lo-chip warn">No ' + esc(L.CLASS[A.src.kind === 'result' ? A.src.cls : A.src.b.cls]) + ' on this account</span>' : '') + '</div>';
+  if (A.map && A.phase !== 'report' && !A.restoreFrom){
+    h += '<div class="la-map"><b>Your copies</b> <span class="dim-lbl">A template names items, not your copies. Pick the copy to use for each slot; the app only picks one for you when you own exactly one.</span>' +
+      A.map.rows.map((r, i) => '<label class="la-pick"><span>' + esc(L.SLOT_LABEL[r.slot] || r.slot) + ' · ' + esc(((state.defs || {})[r.hash] || {}).n || 'Item') + ' <span class="st st-' + r.status + '">' + esc(LoadoutIO.STATUS_WORD ? LoadoutIO.STATUS_WORD[r.status] || r.status : r.status) + '</span></span><select data-lapick="' + i + '"' + (busy ? ' disabled' : '') + '><option value="">Leave this slot as it is</option>' +
+        r.cands.map(x => '<option value="' + esc(x.id) + '"' + (A.choices[i] === x.id ? ' selected' : '') + '>' + esc(x.name + ' · ' + x.loc + ' · ' + x.power + (x.of ? ' · ' + x.got + '/' + x.of + ' perks' : '')) + '</option>').join('') + '</select></label>').join('') + '</div>';
+  }
+  if (A.phase === 'setup' || A.phase === 'reading'){
+    const log = AL.logGet(localStorage, A.owner).slice(0, 3);
+    h += '<div class="lo-ed-foot"><button class="primary" type="button" id="laReview"' + (A.phase === 'reading' || !A.chars.length ? ' disabled' : '') + '>' + (A.phase === 'reading' ? 'Reading from Bungie…' : 'Review plan') + '</button><button class="ghost" type="button" id="laClose">Close</button><span class="dim-lbl">Review reads your inventory once. It sends nothing.</span></div>' +
+      (log.length ? '<details class="la-log"><summary class="dim-lbl">Last runs on this browser</summary>' + log.map(x => '<div class="dim-lbl">' + esc(new Date(x.at).toLocaleString()) + ' · ' + esc(x.build) + ' · ' + x.counts.applied + ' applied, ' + x.counts.failed + ' failed, ' + x.counts.unconfirmed + ' unconfirmed · ' + esc(x.why) + '</div>').join('') + '</details>' : '');
+    $('laBox').innerHTML = h; return;
+  }
+  const P = A.plan;
+  if (A.phase === 'review' && P){
+    const ready = AL.READY[P.readiness] || P.readiness;
+    h += '<div class="la-sum"><span class="st st-' + (P.readiness === 'ready' ? 'exact' : P.readiness === 'needs' ? 'differs' : 'missing') + '" id="laReady">' + esc(ready) + '</span> ' +
+      '<span>' + P.counts.apply + ' change' + (P.counts.apply === 1 ? '' : 's') + ' to send · ' + P.counts.unchanged + ' already done · ' + (P.counts.blocked + P.counts.manual) + ' manual or blocked · ' + P.counts.skip + ' skipped</span>' +
+      (P.unsupported ? '<span class="lo-chip warn">' + esc(P.unsupported) + '</span>' : '') + (P.theoretical ? '<span class="lo-chip warn">' + esc(P.theoretical) + '</span>' : '') + '</div>';
+    if (P.issues.length) h += '<ul class="li-list warn">' + P.issues.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
+    const im = AL.impact(P, { clsOf: Object.fromEntries(state.snap.chars.map(x => [x.id, x.cls])), nameOf: id => (A.read && A.read.items[id] && ((A.defs || {})[A.read.items[id].hash] || {}).displayProperties || {}).name,
+      gameOf: id => { for (const cid in state.snap.game) for (const g of state.snap.game[cid]) if (g.items.some(x => x.id === id)) return g.index + 1; return 0; } });
+    const order = P.run.map(n => P.steps[n]), rest = P.steps.filter(s => s.status !== 'apply');
+    h += '<div class="la-steps" id="laSteps">' + (order.length ? '<div class="la-h">In this order</div>' + order.map(s => apStepRow(s)).join('') : '') + (rest.length ? '<div class="la-h">Not sent</div>' + rest.map(s => apStepRow(s)).join('') : '') + '</div>';
+    if (im.length) h += '<div class="la-imp"><b>Also affects</b><ul class="li-list">' + im.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
+    const st = A.src.kind === 'result' ? OptView.resultCheck(A.src.set) : (OptView.opt().items ? OptView.evalBuild(A.src.b) : null);
+    h += '<div class="la-imp" id="laStats"><b>Expected armor stats</b> ' + (st && st.ok ? STATS_L.map(x => x + ' ' + st.stats[x].total).join(' · ') + ' <span class="dim-lbl">(optimizer rules from your last armor read; Bungie\'s own numbers after the change may differ by effects not modelled)</span>' : '<span class="dim-lbl">Not calculated' + (st && st.why ? ': ' + esc(Array.isArray(st.why) ? st.why[0] || '' : st.why) : st && st.reason ? ': ' + esc(st.reason) : ' (read armor stats on this page first)') + '</span>') + '</div>';
+    const can = P.canRun && on;
+    h += '<label class="setcheck la-ok"><input type="checkbox" id="laOk"' + (can ? '' : ' disabled') + '> Send these ' + P.counts.apply + ' change' + (P.counts.apply === 1 ? '' : 's') + ' to my ' + esc(c ? c.name : A.restoreFrom ? L.CLASS[P.cls] || 'character' : 'character') + ', in this order</label>' +
+      '<div class="lo-ed-foot"><button class="primary" type="button" id="laGo" disabled>Apply ' + P.counts.apply + ' change' + (P.counts.apply === 1 ? '' : 's') + '</button><button class="ghost" type="button" id="laReview">Read again</button><button class="ghost" type="button" id="laClose">Close</button>' +
+      '<span class="dim-lbl">' + (!on ? 'Turned off for this account.' : !P.canRun ? (P.counts.apply ? 'Fix what is listed first.' : 'Nothing to send.') : 'Read again right before the first change; if anything differs, nothing is sent and you confirm the new plan.') + '</span></div>';
+    $('laBox').innerHTML = h; return;
+  }
+  if (A.phase === 'run' && P){
+    h += '<div class="la-sum"><span class="st st-differs">Applying</span> <span>One change at a time, each checked with Bungie. Keep the game in orbit, a social space, or offline.</span></div>';
+    h += '<div class="la-steps" id="laSteps">' + P.run.map(n => apStepRow(P.steps[n], 'apply')).join('') + '</div>';
+    h += '<div class="lo-ed-foot"><button class="ghost" type="button" id="laCancel"' + (A.cancel ? ' disabled' : '') + '>' + (A.cancel ? 'Stopping after this step…' : 'Stop after this step') + '</button></div>';
+    $('laBox').innerHTML = h; return;
+  }
+  if (A.phase === 'report' && A.rep){
+    const R = A.rep, n = k => (R.rows || []).filter(r => r.result === k).length;
+    const tone = R.code === 'done' ? 'exact' : n('applied') ? 'differs' : 'missing';
+    h += '<div class="la-sum" id="laReport"><span class="st st-' + tone + '">' + esc(R.code === 'done' ? 'Done' : R.code === 'cancelled' ? 'Stopped' : n('applied') ? 'Partly applied' : 'Not applied') + '</span> <span>' + esc(R.why) + '</span></div>' +
+      '<div class="dim-lbl">' + ['applied', 'unchanged', 'failed', 'unconfirmed', 'blocked', 'manual'].map(k => n(k) + ' ' + (AL.STATUS[k] || k).toLowerCase()).join(' · ') + ' · ' + (n('skip') + n('nottried') + n('cancelled')) + ' skipped or not tried</div>';
+    h += '<div class="la-steps" id="laSteps">' + (R.rows || []).map(r => apStepRow(r, r.result)).join('') + '</div>';
+    const left = (R.rows || []).some(r => ['failed', 'unconfirmed', 'nottried', 'cancelled'].includes(r.result));
+    const undo = !A.restoreFrom && (R.rows || []).some(r => r.result === 'applied');
+    h += '<div class="lo-ed-foot">' + (left ? '<button class="ghost" type="button" id="laRetry" title="Reads again and shows a new plan for what is left">Review the rest</button>' : '') +
+      (undo ? '<button class="ghost" type="button" id="laRestore" title="A new plan that puts back what this run changed, where nothing changed since. Not a full rollback.">Review a restore</button>' : '') +
+      '<button class="primary" type="button" id="laClose">Done</button><span class="dim-lbl">Only what Bungie showed after each change counts as applied. Retry and restore are new plans you confirm again.</span></div>';
+    $('laBox').innerHTML = h; return;
+  }
+  $('laBox').innerHTML = h;
+}
+const STATS_L = ['Weapons', 'Health', 'Class', 'Grenade', 'Super', 'Melee'];
+// leaving the page while a change is in flight would leave its result unknown: the browser asks first
+addEventListener('beforeunload', e => { if (window.d2rcApplying){ e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('click', e => {
+  const t = e.target; if (!t.closest('#loApply')) return;
+  if (t.closest('#laReview')){ apReview(); return; }
+  if (t.closest('#laGo')){ apGo(); return; }
+  if (t.closest('#laCancel')){ if (state.ap){ state.ap.cancel = true; drawApply(); } return; }
+  if (t.closest('#laRetry')){ const A = state.ap; A.rep = null; A.plan = null; A.restoreFrom = null; A.phase = 'setup'; apReview(); return; }
+  if (t.closest('#laRestore')){ apRestore(); return; }
+  if (t.closest('#laClose')){ closeApply(); return; }
+});
+document.addEventListener('change', e => {
+  const t = e.target, A = state.ap; if (!A || !t.closest('#loApply')) return;
+  if (t.id === 'laChar'){ A.target = t.value; A.plan = null; A.phase = 'setup'; if (A.map) apResolve(A); drawApply(); return; }
+  if (t.dataset.lapick != null){ if (t.value) A.choices[t.dataset.lapick] = t.value; else delete A.choices[t.dataset.lapick]; A.plan = null; A.phase = 'setup'; drawApply(); return; }
+  if (t.id === 'laOk'){ const g = $('laGo'); if (g) g.disabled = !(t.checked && A.plan && A.plan.canRun && alOn()); }
+});
 
 /* ===================== editor (a draft: Save as new by default, Update only the revision you opened) ===================== */
 function openEditor(lo, base){
@@ -1261,7 +1494,7 @@ function updateFooter(){
     '<b>Names and icons:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'), 'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 90;
-function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && !OptView.busy() && Date.now() - (state.lastScan || 0) > minAge; }
+function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && !state.ap && !OptView.busy() && Date.now() - (state.lastScan || 0) > minAge; }
 window.addEventListener('focus', () => { if (autoRefreshOk(30e3)) scan({ silent: true }); });
 function tickRefresh(){
   const el = $('lastScan'); if (!el) return;

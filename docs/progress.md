@@ -405,6 +405,16 @@ Design, data, behavior, gaps: `docs/build-creator.md`; research review and perfo
 - [x] Pre-merge review (Nov 30): worker lifecycle tests made deterministic (cancel while starting, while searching after a progress message, after completion; newer run replaces older; account switch; every worker's terminate counted), engine `opt-1.0.1` (an exotic asked for by name is never dropped by the Tier or archetype filter), DIM "no exotic" / "any exotic" and masterwork levels carried into the optimizer, settings sections stay open across redraws, touch and tablet checks, the 700 piece single class case added to the benchmark
 - Not done by design: subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing (05H), exotic class item perk selection (05H), weapon recommendations per activity, applying builds (05E)
 
+## Task 05E: Safe Apply Loadouts (`feature/safe-apply-loadouts`, from main 4eb1f838) — milestone complete (fixtures and mocks), draft PR
+Design, capability matrix, ordering, safety, recovery, limits: `docs/apply-loadouts.md`. Draft PR only; no merge, no deploy, no 05F.
+- [x] API audit against Bungie's OpenAPI spec v2.21.9: TransferItem, EquipItem, InsertSocketPlugFree used (MoveEquipDestinyItems, no new scope); EquipItems not used (ignored items make answers ambiguous); InsertSocketPlug (AWA), PullFromPostmaster and Loadouts/* never used; in-game slots left to 05G
+- [x] `applyloadout.js`: per account opt-in (default off, `applyPerks` does not enable it), exact targets (templates only by your pick or the only copy you own), plan with ordering and every blocked / manual / skipped reason, readiness, executor with fresh rebuild and signature, read before and after each step, stop on anything unconfirmed, cancel, account and token guards, cross-tab Web Lock, restore as a new plan, sanitized log
+- [x] Apply on saved builds, imported templates and optimizer results; optimizer results re-checked (status ready, same totals) before Apply
+- [x] 05D integration fix (owner report): Optimize on a build carries id, revision, class, source and the whole build; build stats apart from equipped; results compared with the build; Show only improved builds; Compare loadout, Update loadout (revision checked, confirmed), Save as new (keeps weapons and subclass; template weapons stay definitions), Apply; required mods in `optimizer.requiredMods`
+- [x] Tests: `applylo_tests.js` 66 checks, `e2e_apply_loadout.py`, `e2e_opt_workflow.py`; screenshots `docs/screenshots/05e_*`
+- [ ] Owner: controlled production validation (docs/apply-loadouts.md section 5) after deploy approval; no live mutation was made
+- Not done by design: in-game slots (05G), subclass plug, tuning and masterwork changes (manual), artifact, cosmetics (05H), cloud (05I)
+
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
 Proposed by the owner. Order: after Prompt 06, before Prompt 08. Each part gets its own brief.
 - 07A — Guardian Analytics and Lifetime Statistics

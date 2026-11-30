@@ -204,6 +204,8 @@
     o.minPower = int(opt.minPower, 0, 9999, 0);
     o.archetypes = Array.isArray(opt.archetypes) ? opt.archetypes.filter(a => A() && A().ARCH[a]) : [];
     if (b.subclass && Array.isArray(b.subclass.fragments) && b.subclass.fragments.length) o.subclass = 'build';
+    // required mods: what the build saved as required (05E); older builds get theirs from OptView (non stat mods of b.mods)
+    if (Array.isArray(opt.requiredMods)) o.requiredMods = opt.requiredMods.slice();
     return normalizeSettings(o);
   }
   // what a build asks for that these settings can not apply (shown next to "From build", never dropped silently)
@@ -231,7 +233,7 @@
   function optimizerField(n){
     return { v: 1, objective: n.objective, order: n.order.slice(), ignore: STATS.filter(x => n.stats[x].ignore), strict: n.strict, exoticMode: n.exotic.mode,
       masterwork: n.upgrades.masterwork, tuning: n.upgrades.tuning, autoMods: n.autoMods, conditional: n.includeConditional, minPower: n.minPower,
-      includeLegacy: n.includeLegacy, archetypes: n.archetypes.slice(), sets: Object.assign({}, n.sets) };
+      includeLegacy: n.includeLegacy, archetypes: n.archetypes.slice(), sets: Object.assign({}, n.sets), requiredMods: n.requiredMods.slice() };
   }
 
   /* ---------- a result to a new build (never an update of an existing one) ----------
