@@ -150,3 +150,10 @@ differences are in docs/armor-optimizer.md section 6.
 - UI: an opened settings section stays open when a change redraws the panel (it used to close); touch taps (move,
   ignore, Optimize) at phone width; no horizontal overflow at 390, 768 and 1440 px.
 - `e2e_build_creator.py`: 81 checks.
+
+## 8. Loadout to optimizer to loadout (Task 05E fix)
+
+Optimize on a saved or imported build now keeps the whole build as the baseline: its stats (`#opBase`) apart from
+Equipped now, results compared with it, Show only improved builds, and per result Compare loadout, Update loadout
+(owned builds, revision checked and confirmed), Save as new (keeps the build's weapons and subclass) and Apply (05E).
+Details: `docs/apply-loadouts.md` section 6. The engine is unchanged.

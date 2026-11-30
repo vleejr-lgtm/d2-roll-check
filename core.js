@@ -455,7 +455,7 @@ function autoRenew(){
   const a = auth.get(); if (!a || !a.token) return false;
   const expired = !auth.valid(), idle = Date.now() - lastInput > 60e3;
   if (!expired && !(a.exp - Date.now() < 4 * 60e3 && idle)) return false;   // renew early only when nobody is clicking
-  if (state.scanning) return false;
+  if (state.scanning || window.d2rcApplying) return false;   // never leave the page while a reviewed apply is sending (Task 05E)
   let last = 0; try { last = +sessionStorage.getItem('renewAt') || 0; } catch {}
   if (Date.now() - last < 3 * 60e3) return false;
   const cid = ls.get('clientId'); if (!cid) return false;

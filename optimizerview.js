@@ -82,6 +82,7 @@
       await discoverMods(p, armor);
       if (!ticketLive(t)) return;
       O.loading = ''; equippedAll(); draw();
+      if (O.from && O.from.modsPending) fromMods();
     } catch (e){ O.loading = ''; O.loadErr = e.message; draw(); }
   }
   /* The stat and slot mods you own: the armor's mod sockets name their plug set (item definition socket entries whose
@@ -290,10 +291,21 @@
     return '<div class="op-eq" id="opEq"><span class="op-eq-l">Equipped now · ' + esc(c.name) + '</span><span class="op-stl">' + STATS.map(x => '<span><i>' + x + '</i> <b>' + e.stats[x].total + '</b></span>').join('') + '<span><i>Total</i> <b>' + e.total + '</b></span></span>' +
       '<span class="dim-lbl">Calculated with the optimizer rules from this read (armor, plugged mods, fragments). Bungie\'s own character stats may differ by effects not modelled.</span></div>';
   }
+  // the source build's own stats, apart from what the character has equipped now
+  function baseRow(){
+    const f = O.from; if (!f) return '';
+    const r = baseEval();
+    const keep = (f.build.items || []).filter(x => L.WEAPON_SLOTS.includes(x.slot)).length + (f.build.subclass && f.build.subclass.hash ? 1 : 0);
+    const head = '<span class="op-eq-l">This build · ' + esc(f.name) + (f.form === 'template' ? ' (template, resolved to your copies)' : ' · revision ' + f.rev) + '</span>';
+    const body = !O.items ? '<span class="dim-lbl">Stats once your armor is read.</span>' : !r || r.fail ? '<span class="dim-lbl">Stats not calculated: ' + esc((r && r.reason) || 'no armor') + '.</span>' :
+      '<span class="op-stl">' + STATS.map(x => '<span><i>' + x + '</i> <b>' + r.stats[x].total + '</b></span>').join('') + '<span><i>Total</i> <b>' + r.total + '</b></span></span>';
+    return '<div class="op-eq op-base" id="opBase">' + head + body + '<span class="dim-lbl">' + (r && !r.fail ? 'Results are compared with this build.' : 'Results are compared with what is equipped until the stats of this build can be calculated.') + ' Saving or applying a result keeps its ' + (keep ? 'weapons and subclass' : 'other slots') + ' as they are' + (f.form === 'template' ? '; the template itself never changes' : '') + '.</span></div>';
+  }
   function setRow(set, s, eqS, o){
     o = o || {};
     const k = o.key || 'r' + set.rank, open = !!O.open[k];
-    const d = eqS ? B().compare({ stats: eqS }, set) : null;
+    const be = baseOk();
+    const d = be ? B().compare({ stats: be.stats }, set) : eqS ? B().compare({ stats: eqS }, set) : null;
     const en = B().energyLeft(set, B().toRequest(s, { modDefs: O.modDefs }).requiredMods);
     const total = STATS.reduce((a, x) => a + set.stats[x].total, 0);
     const [sw, stip] = STATUS_W[set.status] || [set.status, ''];
@@ -311,7 +323,10 @@
     return '<article class="op-set' + (open ? ' open' : '') + (o.closest ? ' closest' : '') + '" data-opset="' + esc(k) + '"><div class="op-set-h"><span class="op-rank">' + (o.closest ? '≈' : '#' + set.rank) + '</span><span class="st st-' + (set.status === 'ready' ? 'exact' : set.status === 'actionable' ? 'differs' : 'missing') + '" title="' + esc(stip) + '">' + esc(o.closest ? 'Short of your minimums' : sw) + '</span>' +
       '<span class="op-stl">' + stl + '</span><span class="spacer"></span><div class="lo-acts">' +
       '<button class="ghost" type="button" data-opmore="' + esc(k) + '" aria-expanded="' + open + '">' + (open ? 'Hide breakdown' : 'Breakdown') + '</button>' +
-      (o.noActs ? '' : '<label class="dim-lbl op-cmpl"><input type="checkbox" data-opcmp="' + set.rank + '"' + (O.cmp.includes(set.rank) ? ' checked' : '') + '> Compare</label><button class="ghost" type="button" data-opsave="' + set.rank + '">Save as build</button><button class="ghost" type="button" data-opexp="' + set.rank + '">Export</button>') + '</div></div>' +
+      (o.noActs ? '' : '<label class="dim-lbl op-cmpl"><input type="checkbox" data-opcmp="' + set.rank + '"' + (O.cmp.includes(set.rank) ? ' checked' : '') + '> Compare</label>' +
+        (O.from ? '<button class="ghost" type="button" data-opcmpb="' + set.rank + '" title="Compare with ' + esc(O.from.name) + '">Compare loadout</button>' : '') +
+        (O.from && O.from.form !== 'template' ? '<button class="ghost" type="button" data-opupd="' + set.rank + '" title="Put this armor into revision ' + O.from.rev + ' of ' + esc(O.from.name) + ' (asks first)">Update loadout</button>' : '') +
+        '<button class="ghost" type="button" data-opsave="' + set.rank + '">' + (O.from ? 'Save as new' : 'Save as build') + '</button><button class="ghost" type="button" data-opapply="' + set.rank + '" title="Review the moves, equips and mods, then confirm (nothing is sent before that)">Apply</button><button class="ghost" type="button" data-opexp="' + set.rank + '">Export</button>') + '</div></div>' +
       '<div class="op-gear">' + tiles + '</div><div class="lo-chips">' + facts.map(f => '<span class="lo-chip">' + esc(f) + '</span>').join('') + (set.why.length ? '<span class="lo-chip warn" title="' + esc(set.why.join('; ')) + '">' + esc(set.why[0]) + '</span>' : '') + '</div>' +
       (open ? breakdownHtml(set, en) : '') + '</article>';
   }
@@ -333,7 +348,8 @@
   function cmpHtml(s, sets, eqS){
     const pick = O.cmp.map(r => sets.find(x => x.rank === r)).filter(Boolean);
     if (!pick.length) return '';
-    const a = pick.length === 2 ? pick[0] : eqS ? { stats: eqS, label: 'Equipped now' } : null, b = pick.length === 2 ? pick[1] : pick[0];
+    const be = baseOk();
+    const a = pick.length === 2 ? pick[0] : be ? { stats: be.stats, label: 'This build', items: Object.entries(O.from.base.ids).filter(([sl]) => ASLOTS.includes(sl)).map(([slot, id]) => ({ slot, id })) } : eqS ? { stats: eqS, label: 'Equipped now' } : null, b = pick.length === 2 ? pick[1] : pick[0];
     if (!a) return '';
     const d = B().compare(a, b), la = a.label || '#' + a.rank, lb = '#' + b.rank;
     const changed = a.items ? b.items.filter(x => !a.items.some(y => y.id === x.id)).map(x => SLOTW[x.slot]) : null;
@@ -344,14 +360,19 @@
   function resultsHtml(s){
     const r = O.result;
     const c = charOf(s.cls), e = c && O.equippedSets[c.id], eqS = e && e.ok ? e.stats : null;
-    let h = eqRow(s);
+    let h = eqRow(s) + baseRow();
     if (!r) return h + (O.run ? '' : '<div class="lo-empty">Set your goals on the left and press <b>Optimize</b>. Nothing runs while you type.</div>');
     h += statusLine(r);
     if (r.sets && r.sets.length){
-      const sorted = B().sortSets(r.sets, s.sort, e && e.ids);
+      const be = baseOk();
+      const all = B().sortSets(r.sets, s.sort, e && e.ids);
+      const sorted = be && O.improvedOnly ? all.filter(x => improved(x, be, s)) : all;
       h += '<div class="op-tools"><label class="op-f">Sort ' + sel('opSort', [['objective', 'By your ranking'], ['power', 'Highest power'], ['changes', 'Fewest changes from equipped'], ['energy', 'Least mod energy']], s.sort, 'Sort results') + '</label>' +
         '<label class="dim-lbl"><input type="checkbox" id="opWithGear"' + (O.withGear ? ' checked' : '') + '> Save with ' + esc(c ? c.name : 'the character') + '\'s equipped weapons and subclass</label>' +
-        (s.sort !== 'objective' ? '<span class="dim-lbl">Reorders the same ' + r.sets.length + ' results; # is the rank by your settings.</span>' : '') + '</div>';
+        (s.sort !== 'objective' ? '<span class="dim-lbl">Reorders the same ' + r.sets.length + ' results; # is the rank by your settings.</span>' : '') +
+        (be ? '<label class="dim-lbl" title="Improved: no stat you did not ignore is lower than the build\'s, and at least one is higher"><input type="checkbox" id="opImproved"' + (O.improvedOnly ? ' checked' : '') + '> Show only improved builds (' + all.filter(x => improved(x, be, s)).length + ' of ' + all.length + ')</label>' : '') +
+        '<span class="dim-lbl">Differences are against ' + (be ? 'this build' : 'what is equipped') + '.</span></div>';
+      if (be && O.improvedOnly && !sorted.length) h += '<div class="lo-empty">No result beats the build on every stat you did not ignore. Untick the filter to see them all.</div>';
       h += cmpHtml(s, r.sets, eqS);
       h += sorted.slice(0, O.page).map(x => setRow(x, s, eqS)).join('');
       if (sorted.length > O.page) h += '<button class="ghost op-more" type="button" id="opMore">Show ' + Math.min(PAGE, sorted.length - O.page) + ' more (' + (sorted.length - O.page) + ' left)</button>';
@@ -374,7 +395,8 @@
     const set = setByRank(rank); if (!set) return;
     const s = settings(), c = charOf(s.cls);
     const ctx = { manifest: state.manVer, account: state.acct ? { membershipType: state.acct.membershipType, membershipId: String(state.acct.membershipId) } : null, sockets: state.snap.sockets, readAt: O.itemsAt };
-    if (O.withGear && c){
+    if (O.from && !O.withGear) Object.assign(ctx, keepFrom(O.from), { name: (O.from.name + ' (optimized)').slice(0, 80) });
+    else if (O.withGear && c){
       const eq = state.snap.equipped[c.id] || {};
       ctx.extra = L.WEAPON_SLOTS.filter(sl => eq[sl]).map(sl => { const r = rec(eq[sl]); return { slot: sl, hash: r.hash, id: r.id, sockets: state.snap.sockets[r.id] || null }; });
       if (eq.subclass){ const r = rec(eq.subclass); if (r) ctx.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], h => catOf(h) || (state.plugDefs[h] || {}).c || ''); }
@@ -382,13 +404,119 @@
     const lo = B().resultToBuild(set, s, ctx);
     openEditor(lo, null);
   }
+  // what a result keeps from its source build: weapons and subclass (owned build: its exact copies; template: definitions
+  // only, so a template never turns into exact private references without you picking them)
+  function keepFrom(f){
+    const tpl = f.form === 'template', b = f.build;
+    const extra = (b.items || []).filter(x => !ASLOTS.includes(x.slot) && x.slot !== 'unplaced').map(x => ({ slot: x.slot, hash: x.hash, equip: x.equip !== false, id: tpl ? null : x.id, res: tpl || !x.id ? 'definition' : x.res, sockets: tpl ? null : x.sockets, plugs: x.plugs }));
+    const sub = b.subclass && b.subclass.hash ? Object.assign({}, b.subclass, tpl ? { id: null } : {}) : null;
+    return { extra, subclass: sub };
+  }
+  // Update loadout: this result's armor goes into the source build (same id, next revision), after its revision is
+  // checked and you confirm. Weapons, subclass, name, notes and every other field stay. Templates are never updated.
+  async function updateFromResult(rank){
+    const set = setByRank(rank), f = O.from; if (!set || !f) return;
+    if (f.form === 'template'){ setStatus('An imported template is never changed from here. Use Save as new.', true); return; }
+    if (owner() !== state.owner){ setStatus('The signed-in account changed. Nothing was saved.', true); return; }
+    const b = (state.builds || []).find(x => x.id === f.id);
+    if (!b){ setStatus('That build is gone. Use Save as new.', true); return; }
+    if (b.rev !== f.rev){ setStatus('"' + b.name + '" changed since you opened it (now revision ' + b.rev + '). Nothing was saved. Open it in the optimizer again.', true); return; }
+    const old = {}; for (const x of b.items) if (ASLOTS.includes(x.slot) && x.equip !== false) old[x.slot] = x;
+    const lines = set.items.map(x => (SLOTW[x.slot] || x.slot) + ': ' + (old[x.slot] && old[x.slot].id === x.id ? 'unchanged' : ((rec(old[x.slot] && old[x.slot].id) || {}).name || 'none') + ' to ' + (x.name || 'piece')));
+    if (!confirm('Update "' + b.name + '" (revision ' + b.rev + ') with result #' + set.rank + '?\n\n' + lines.join('\n') + '\n\nWeapons, subclass, name and notes stay. Nothing changes in game.')) return;
+    try {
+      const s = settings(), nb = L.normalize(b);
+      const sock = state.snap.sockets || {};
+      nb.items = nb.items.filter(x => !(ASLOTS.includes(x.slot) && x.equip !== false)).concat(set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: s.cls, plugs: B().placedPlugs(set, x.slot) }, L.FORM.OWNED)));
+      nb.mods = (set.autoMods || []).map(m => m.hash).concat(s.requiredMods.slice());
+      Object.assign(nb, B().buildFields(s));
+      const saved = await L.store().save(state.owner, nb, { mode: 'update', baseRev: b.rev });
+      O.from.rev = saved.rev; O.from.build = JSON.parse(JSON.stringify(saved)); O.from.base = baseline(saved);
+      toast('Updated "' + saved.name + '" to revision ' + saved.rev); await loadBuilds(acctTicket()); draw();
+    } catch (e){ setStatus(e.message, true); }
+  }
+  // Apply a result: the page's 05E pipeline (preflight, confirmation, read back). The result's stats are checked again first.
+  function applyResult(rank){
+    const set = setByRank(rank); if (!set) return;
+    const s = settings(), c = charOf(s.cls);
+    const keep = O.from ? keepFrom(O.from) : { extra: [], subclass: null };
+    window.applyOpen({ kind: 'result', set, cls: s.cls, target: c ? c.id : '', name: O.from ? O.from.name + ' (result #' + set.rank + ')' : 'Optimizer result #' + set.rank,
+      extra: keep.extra.filter(x => x.id && x.res === 'exact'), subclass: keep.subclass && keep.subclass.id ? keep.subclass : null, keptOut: keep.extra.filter(x => !(x.id && x.res === 'exact')).length });
+  }
+  // the result checked again against this read: same pieces, same totals, every planned mod fits (05E feasibility gate)
+  function resultCheck(set){
+    if (!O.items) return { ok: false, why: 'Armor stats are not read: open the optimizer again' };
+    // theoretical = assumes upgrades, unread stats or energy, unconfirmed mod ownership, an old read: never applied.
+    // actionable is fine when its only changes are mods (Apply inserts them); a tuning change is manual in 05E.
+    if (set.status === 'theoretical') return { ok: false, why: 'This result is theoretical (' + ((set.why || [])[0] || 'assumptions') + '): it cannot be applied' };
+    const tune = set.items.filter(x => x.tuningChange);
+    if (tune.length) return { ok: false, why: 'This result needs a tuning change on ' + tune.map(x => x.name || SLOTW[x.slot]).join(', ') + ', which the app does not make. Change it in game, or set Tuning to Keep current, then optimize again' };
+    if (set.status !== 'ready' && set.status !== 'actionable') return { ok: false, why: 'This result cannot be applied (' + set.status + ')' };
+    const s = settings(), ids = {}; for (const x of set.items) ids[x.slot] = x.id;
+    const mods = (set.autoMods || []).concat(B().toRequest(s, { modDefs: O.modDefs }).requiredMods || []);
+    const r = B().evaluatePieces(ids, O.items, { cls: s.cls, mods, modifiers: modifiers(s), snapshot: snapOf() });
+    if (!r.ok) return { ok: false, why: 'Checked again, these pieces do not form this result: ' + r.reason };
+    const off = STATS.filter(x => r.stats[x].total !== set.stats[x].total);
+    if (off.length) return { ok: false, why: 'Checked again, the stats differ (' + off.map(x => x + ' ' + r.stats[x].total + ' instead of ' + set.stats[x].total).join(', ') + '): optimize again' };
+    return { ok: true, stats: r.stats, total: r.total };
+  }
   function exportResult(rank){ const set = setByRank(rank); if (!set) return; const s = settings(); openExport(B().resultToBuild(set, s, { manifest: state.manVer, account: null, sockets: state.snap.sockets })); }
+  /* The build as the comparison baseline. An owned build: its exact references. A template: each item resolved against
+     your own read (LoadoutIO.resolve): the copy named in it, else the only copy you own of that item; two or more copies,
+     another version or none stay unresolved (never guessed). Only used to calculate stats: nothing is saved. */
+  function baseline(b){
+    const out = { lo: b, unresolved: [], ids: {} };
+    if (b.form !== 'template'){ for (const x of b.items) if (x.res === 'exact' && x.id) out.ids[x.slot] = x.id; else if (x.slot !== 'unplaced') out.unresolved.push(L.SLOT_LABEL[x.slot] || x.slot); return out; }
+    const IO = window.LoadoutIO;
+    if (!IO || !state.snap){ out.unresolved = b.items.map(x => L.SLOT_LABEL[x.slot] || x.slot); return out; }
+    const m = IO.resolve({ tpl: b, ids: [] }, state.snap, state.defs || {});
+    const items = b.items.map((x, i) => {
+      const r = m.rows[i], id = r.status === 'exact' ? r.chosen : r.cands.length === 1 && r.status !== 'reissue' ? r.cands[0].id : null;
+      if (!id) out.unresolved.push((L.SLOT_LABEL[x.slot] || x.slot) + (r.cands.length > 1 ? ' (' + r.cands.length + ' copies: pick one when you apply)' : r.status === 'reissue' ? ' (other version owned)' : ' (not owned)'));
+      else out.ids[x.slot] = id;
+      return { slot: x.slot, hash: x.hash, equip: x.equip !== false, id, res: id ? 'exact' : 'definition', plugs: x.plugs };
+    });
+    out.lo = Object.assign({}, b, { items });
+    return out;
+  }
+  function baseEval(){ const f = O.from; if (!f || !O.items) return null; const r = evalBuild(f.base.lo); return r && r.ok ? r : r ? Object.assign({ fail: true }, r) : null; }
+  const baseOk = () => { const r = baseEval(); return r && !r.fail ? r : null; };
+  // improved = no stat you did not ignore is lower than the build's, and at least one is higher (a strict improvement)
+  function improved(set, base, s){
+    const keys = STATS.filter(x => !s.stats[x].ignore);
+    return keys.every(x => set.stats[x].total >= base.stats[x].total) && keys.some(x => set.stats[x].total > base.stats[x].total);
+  }
+  /* Required mods of builds saved before 05E (no optimizer.requiredMods): the build's non stat mods become required,
+     its stat mods are left to the automatic stat mods (every mod stays required when automatic mods are off). Mod
+     definitions are read first (they may not be loaded when Optimize is pressed on Loadouts); runs again after ingest. */
+  async function fromMods(){
+    const f = O.from; if (!f || !f.modsPending) return;
+    const hs = f.build.mods.slice();
+    try { await fullDefs(hs, ''); } catch {}
+    if (O.from !== f || !f.modsPending) return;
+    const req = [], unk = [];
+    for (const h of hs){ const m = O.modDefs[h] || (O.full[h] ? MR().modFromDef(O.full[h]) : null); if (!m || m.cost == null && !O.modDefs[h]){ unk.push(h); continue; } if (['general', 'slot', 'activity'].includes(m.kind) && (!O.s.autoMods || !(m.stats || []).length)) req.push(h); }
+    if (unk.length && !O.items) return;   // wait for the armor read, then decide
+    f.modsPending = false;
+    const s = settings(); s.requiredMods = [...new Set(s.requiredMods.concat(req))].slice(0, 10); O.s = B().normalizeSettings(s);
+    if (req.length) f.notes.push(req.length + ' mod' + (req.length === 1 ? '' : 's') + ' of the build kept as required');
+    if (unk.length) f.notes.push(unk.length + ' mod' + (unk.length === 1 ? '' : 's') + ' of the build could not be read and ' + (unk.length === 1 ? 'is' : 'are') + ' not required');
+    B().saveSettings(store(), owner(), O.s); draw();
+  }
   function fromBuildOpen(b){
     O.s = B().fromBuild(b, settings()); O.result = null; O.cmp = []; O.page = PAGE;
     let frags = null;
     if (b.subclass && (b.subclass.fragments || []).length){ const defs = b.subclass.fragments.map(h => O.full[h]).filter(Boolean); frags = defs.length ? MR().modifiersFromPlugs(defs, { cls: b.cls }) : null; if (!frags) O.s.subclass = 'equipped'; }
-    O.from = { id: b.id, rev: b.rev, name: b.name, form: b.form, frags, notes: B().fromBuildNotes(b) };
+    const notes = B().fromBuildNotes(b);
+    // the build's own exotic armor piece when it never stored one (older builds)
+    if (O.s.exotic.mode !== 'hash'){ const ex = b.items.find(x => ASLOTS.includes(x.slot) && x.equip !== false && ((state.defs || {})[x.hash] || {}).tier === 6); if (ex) O.s.exotic = { mode: 'hash', hash: ex.hash }; }
+    const base = baseline(b);
+    if (base.unresolved.length) notes.push('Not resolved to one of your copies: ' + base.unresolved.join(', ') + ' (left out of the build\'s stats)');
+    O.from = { id: b.id, rev: b.rev, name: b.name, form: b.form, cls: b.cls, source: (b.provenance || {}).source || '', build: JSON.parse(JSON.stringify(b)), frags, notes, base,
+      modsPending: !(b.optimizer && Array.isArray(b.optimizer.requiredMods)) && Array.isArray(b.mods) && b.mods.length > 0 };
+    O.improvedOnly = false;
     B().saveSettings(store(), owner(), O.s);
+    fromMods();
     if (location.hash !== '#optimizer') location.hash = '#optimizer'; else draw();
   }
   async function updateBuild(){
@@ -430,6 +558,9 @@
     if (q('#opSaveSet')){ saveSettingsBuild(); return; }
     if (q('#opMore')){ O.page += PAGE; draw(); return; }
     if ((x = q('[data-opsave]'))){ saveResult(x.dataset.opsave); return; }
+    if ((x = q('[data-opupd]'))){ updateFromResult(x.dataset.opupd); return; }
+    if ((x = q('[data-opapply]'))){ applyResult(x.dataset.opapply); return; }
+    if ((x = q('[data-opcmpb]'))){ const r = +x.dataset.opcmpb; O.cmp = O.cmp.length === 1 && O.cmp[0] === r ? [] : [r]; draw(); const c = document.getElementById('opCmp'); if (c) c.scrollIntoView({ block: 'nearest' }); return; }
     if ((x = q('[data-opexp]'))){ exportResult(x.dataset.opexp); return; }
     if ((x = q('[data-opsug]')) || (x = q('[data-opsugrun]'))){ const id = x.dataset.opsug || x.dataset.opsugrun, g = O.sugg.find(y => y.id === id); if (!g) return; commit(B().applySuggestion(settings(), g)); if (x.dataset.opsugrun) go(); return; }
   }
@@ -460,6 +591,7 @@
       case 'opN': commit(Object.assign({}, s, { results: +t.value })); return;
       case 'opSort': commit(Object.assign({}, s, { sort: t.value })); return;
       case 'opWithGear': O.withGear = t.checked; return;
+      case 'opImproved': O.improvedOnly = t.checked; draw(); return;
     }
   }
   // typing never runs a search: the search box and picker filter are kept as you type (saved with the settings)
@@ -495,6 +627,8 @@
   for (const k of ['dragstart', 'dragover', 'drop', 'dragend']) document.addEventListener(k, onDrag);
   window.addEventListener('d2rc:account', () => clear());
 
+  // after an applied loadout: results and stat breakdowns came from the old inventory; the next read rebuilds them
+  function invalidate(){ if (O.run){ try { AO().cancel('inventory changed'); } catch {} O.run = null; } O.result = null; O.cmp = []; O.items = null; O.itemsAt = 0; }
   function clear(){
     if (O.run){ try { AO().cancel('account changed'); } catch {} }
     clearInterval(timer);
@@ -575,5 +709,5 @@
       '<div class="dim-lbl">Stats calculated with the optimizer rules from this read. Diffs are the second minus the first.</div></div>';
   }
 
-  window.OptView = { opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll };
+  window.OptView = { opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, baseline, improved, invalidate };
 })();

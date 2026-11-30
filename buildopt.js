@@ -204,6 +204,8 @@
     o.minPower = int(opt.minPower, 0, 9999, 0);
     o.archetypes = Array.isArray(opt.archetypes) ? opt.archetypes.filter(a => A() && A().ARCH[a]) : [];
     if (b.subclass && Array.isArray(b.subclass.fragments) && b.subclass.fragments.length) o.subclass = 'build';
+    // required mods: what the build saved as required (05E); older builds get theirs from OptView (non stat mods of b.mods)
+    if (Array.isArray(opt.requiredMods)) o.requiredMods = opt.requiredMods.slice();
     return normalizeSettings(o);
   }
   // what a build asks for that these settings can not apply (shown next to "From build", never dropped silently)
@@ -231,7 +233,7 @@
   function optimizerField(n){
     return { v: 1, objective: n.objective, order: n.order.slice(), ignore: STATS.filter(x => n.stats[x].ignore), strict: n.strict, exoticMode: n.exotic.mode,
       masterwork: n.upgrades.masterwork, tuning: n.upgrades.tuning, autoMods: n.autoMods, conditional: n.includeConditional, minPower: n.minPower,
-      includeLegacy: n.includeLegacy, archetypes: n.archetypes.slice(), sets: Object.assign({}, n.sets) };
+      includeLegacy: n.includeLegacy, archetypes: n.archetypes.slice(), sets: Object.assign({}, n.sets), requiredMods: n.requiredMods.slice() };
   }
 
   /* ---------- a result to a new build (never an update of an existing one) ----------
@@ -243,7 +245,7 @@
     const L = root.Loadouts, n = normalizeSettings(s);
     const lo = L.blank({ cls: n.cls, manifest: ctx.manifest || null, account: ctx.account || null, source: 'optimizer', name: ctx.name || nameFor(set, n) });
     const sock = ctx.sockets || {};
-    lo.items = set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: n.cls }, L.FORM.OWNED));
+    lo.items = set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: n.cls, plugs: placedPlugs(set, x.slot) }, L.FORM.OWNED));
     for (const x of (ctx.extra || [])) lo.items.push(L.itemRef(Object.assign({ equip: true }, x), L.FORM.OWNED));
     if (ctx.subclass) lo.subclass = ctx.subclass;
     lo.mods = (set.autoMods || []).map(m => m.hash).concat(n.requiredMods.slice());
@@ -259,6 +261,9 @@
     lo.provenance = Object.assign(lo.provenance, { source: 'optimizer', engine: (A() || {}).VERSION, rules: (R() || {}).RULES ? R().RULES.version : '', readAt: ctx.readAt || null });
     return L.normalize(lo);
   }
+  // the mods the result places on one piece, as desired plugs without a socket index (05E Apply picks the socket of
+  // that mod's category); null when the result places none there (then nothing is asked for that piece)
+  function placedPlugs(set, slot){ const m = (set.placement || []).filter(p => p.slot === slot).map(p => ({ socket: null, hash: p.hash })); return m.length ? m : null; }
   function nameFor(set, n){
     const top = n.order.filter(x => !n.stats[x].ignore).slice(0, 3).map(x => x + ' ' + set.stats[x].total).join(' · ');
     return ('Optimized: ' + top).slice(0, 80);
@@ -388,7 +393,7 @@
   }
 
   root.BuildOpt = { VERSION, SV, STATS, SLOTS, PRESETS, SORTS, LOCS, presetOf, defaults, normalizeSettings, applyPreset, moveStat, clearFilters,
-    KEY, loadSettings, saveSettings, toRequest, requestNotes, searchIds, fromBuild, fromBuildNotes, buildFields, optimizerField, resultToBuild, nameFor,
+    KEY, loadSettings, saveSettings, toRequest, requestNotes, searchIds, fromBuild, fromBuildNotes, buildFields, optimizerField, resultToBuild, placedPlugs, nameFor,
     evaluatePieces, armorIds, isEmptyMod, compare, changesFrom, avgPower, sortSets, energyLeft, modsFromDefs, modTableFrom, suggestions, applySuggestion };
   if (typeof module === 'object' && module.exports) module.exports = root.BuildOpt;
 })(typeof window !== 'undefined' ? window : globalThis);

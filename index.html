@@ -201,6 +201,7 @@
 <script src="loadouts.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
+<script src="applyloadout.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -270,6 +271,9 @@
       <div class="bar"><button class="ghost" id="setClearAcct" title="Removes saved verdicts, drops and character picks for the signed-in account. Tags and notes stay.">Clear my cached account data</button></div>
       <label>Apply god perks (preview)</label>
       <label class="setcheck"><input type="checkbox" id="applyPerksOn"> Let this browser change perks on my weapons</label>
+      <label>Apply loadouts (preview)</label>
+      <label class="setcheck"><input type="checkbox" id="applyLoOn"> Let this browser apply my saved builds to my characters (this Destiny account only)</label>
+      <p class="dim-lbl" id="applyLoHelp">Off by default, for every account. While off, the Apply button on Loadouts only reviews a plan and sends nothing. While on, every apply is reviewed, confirmed by you, read again before the first change, sent one change at a time (moves, equips, free perk and mod changes; never materials, dismantles, purchases or in-game loadout slots) and checked against Bungie after each one. Weapon perk changes also need Apply god perks below.</p>
       <p class="dim-lbl" id="applyPerksHelp">Off by default. While off, My Weapons offers no Apply perks button, review or perk change, and sends none. While on, each change is for one weapon, shown first, confirmed by you, limited to free and reversible perks, and checked against Bungie after it is made. Saved in this browser only. The roll popup's single perk buttons are a separate, older feature and are not affected.</p>
     </div>
     <div class="setgroup" id="setIntel" data-setgroup="intel">
@@ -2511,6 +2515,7 @@ $('wGateSignin').onclick = () => $('btnAuth').click();
 
 // Settings: General (account), Roll Intelligence (lists, engine, data), Administration (developer tools)
 function renderSettings(){
+  try { syncApplyLo(); } catch {}
   const signed = auth.valid(), m = state.me, hc = homeRead('homeChars');
   const name = (m && m.name) || (hc && hc.name) || '';
   $('setAcct').innerHTML = '<label>Bungie account</label><div class="setacct-row">' +
@@ -2549,6 +2554,16 @@ $('applyPerksOn').onchange = () => {
   toast(on ? 'Apply god perks is on in this browser' : 'Apply god perks is off: no perk changes are offered or sent');
   render(); if (D.item && D.data) renderDetail();
 };
+// Apply loadouts opt in (Task 05E): per Destiny account, applyloadout.js owns the stored shape
+function syncApplyLo(){ const o = ls.get('acctOwner') || '', el = $('applyLoOn'); el.disabled = !o || !auth.valid(); el.checked = !!o && ApplyLoadout.enabled(localStorage, o); }
+$('applyLoOn').onchange = () => {
+  const o = ls.get('acctOwner') || '', on = $('applyLoOn').checked;
+  if (!o){ $('applyLoOn').checked = false; return; }
+  if (on && !confirm('Turn on Apply loadouts for this Destiny account in this browser? Builds you apply move and equip your gear in game. Every apply is shown and confirmed first.')){ $('applyLoOn').checked = false; return; }
+  ApplyLoadout.setEnabled(localStorage, o, on);
+  toast(on ? 'Apply loadouts is on for this account in this browser' : 'Apply loadouts is off: nothing is sent');
+};
+window.addEventListener('d2rc:account', () => { try { syncApplyLo(); } catch {} });
 $('adminMode').onchange = () => { ls.set('adminMode', $('adminMode').checked ? '1' : '0'); renderSettings(); };
 $('setClearAcct').onclick = () => { clearAccountData(); state.items = []; render(); setStatus('Cleared the cached results for this account on this browser. Tags and notes stay.'); };
 
