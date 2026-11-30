@@ -60,10 +60,17 @@
      membership is unknown: a membership the scan saw still protects, an absence it saw never makes a copy safe, and a
      cleanup candidate becomes manual review with the reason shown. A copy never gains candidacy here. */
   const LO_IN = 'Used in a saved loadout', LO_BEFORE = 'In a saved loadout at the last scan (no loadout data on this read)', LO_UNK = 'Saved loadout use unknown: Bungie did not send saved loadouts on this read';
+  /* Saved D2 Roll Check builds (loadouts.js, Task 05A) are checked live by exact instance id: a build protects its copies
+     on every page at once, says so in its own words (never as a tag or a suggestion), and stops only after the build
+     is deleted. An in-game loadout keeps the words above. */
+  const LO_BUILD = 'In a saved build (D2 Roll Check)';
   function liveLoadout(r, base){
-    const lo = base && base.loadout, was = r.lo === 'yes' || r.pw.includes(LO_IN);
-    r.pw = r.pw.filter(w => w !== LO_IN && !/^Saved loadout use unknown/.test(w));
-    if (lo === true){ r.pw.push(LO_IN); r.lo = 'yes'; }
+    const L = window.Loadouts, bld = !!(L && r.id && L.has(r.id)), g = L && r.id ? L.gameHas(r.id) : null;
+    let lo = base && base.loadout;
+    const was = r.lo === 'yes' || r.pw.includes(LO_IN);
+    r.pw = r.pw.filter(w => w !== LO_IN && w !== LO_BUILD && !/^Saved loadout use unknown/.test(w));
+    if (bld) lo = true;
+    if (lo === true){ if (!bld || g === true) r.pw.push(LO_IN); if (bld) r.pw.push(LO_BUILD); r.lo = 'yes'; }
     else if (lo === false) r.lo = 'no';
     else { r.lo = 'unknown'; if (was) r.pw.push(LO_BEFORE); r.pw.push(LO_UNK); }
     if (r.lo !== 'no' && r.cl === 'candidate') r.cl = 'review';

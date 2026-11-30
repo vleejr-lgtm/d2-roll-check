@@ -244,6 +244,7 @@
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
 <script src="armorview.js?v=__BUILD__"></script>
+<script src="loadouts.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
@@ -1049,7 +1050,7 @@ function elOf(i){
   const t = [].concat(tagStore()[i.id] || []), lo = state.loadouts;
   const protect = window.WeaponEval ? !!(WeaponEval.prefs().protect || {})[i.id] : false;
   if (!window.ArmorView) return { lo: 'unknown', pw: [], flags: [], prot: 'none', cl: i.v === 'trash' ? 'review' : 'no', clWhy: '', junk: false };
-  return ArmorView.eligibility({ v: i.v, rated: true, stale: '', equipped: !!i.equipped, locked: !!i.locked, loadout: lo && lo.known ? lo.ids.has(String(i.id)) : null, tags: t, protect });
+  return ArmorView.eligibility({ v: i.v, rated: true, stale: '', equipped: !!i.equipped, locked: !!i.locked, loadout: WeaponEval.inLoadout(lo, i.id), build: !!(window.Loadouts && Loadouts.has(i.id)), game: window.Loadouts ? Loadouts.gameHas(i.id) : null, tags: t, protect });
 }
 // your own tags always win and are never changed here; the suggested junk tag is only for a cleanup candidate
 function tagFor(i){ const s = tagStore(); if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); } return elOf(i).junk ? ['junk'] : []; }
@@ -1162,7 +1163,7 @@ $('bulkTags').querySelectorAll('input').forEach(cb => cb.onchange = () => cb.clo
 $('bulkTagApply').onclick = () => { const arr = [...$('bulkTags').querySelectorAll('input:checked')].map(c => c.value); bulkRun(arr.length ? 'Tagging ' + arr.join(' + ') : 'Clearing tags', picked(), async i => { await applyTags(i, arr); }); };
 $('bulkLock').onclick = needAuth(() => bulkRun('Locking', picked(), async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
 // unlocking only from this explicit, confirmed click; favorites and equipped pieces stay locked
-const keepLockedA = i => i.equipped || [].concat(tagStore()[i.id] || []).includes('favorite') || (state.loadouts && state.loadouts.ids.has(String(i.id)));
+const keepLockedA = i => i.equipped || [].concat(tagStore()[i.id] || []).includes('favorite') || (state.loadouts && state.loadouts.ids.has(String(i.id))) || !!(window.Loadouts && Loadouts.has(i.id));
 $('bulkUnlock').onclick = needAuth(async () => {
   const sel = picked().filter(i => i.locked), held = sel.filter(keepLockedA).length;
   if (!sel.length){ toast('None of the selected pieces are locked'); return; }

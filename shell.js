@@ -33,6 +33,8 @@
     menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
     user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5"/><circle cx="12" cy="12" r="9.5"/>',
     chevron: '<path d="m6 9 6 6 6-6"/>',
+    loadouts: '<rect x="3" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13" width="7.5" height="7.5" rx="1.5"/><path d="M17.25 13.5v7M13.75 17h7"/>',
+    optimizer: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><circle cx="16" cy="9.5" r="2"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'
   };
   const icon = (k, cls) => '<svg class="' + (cls || 'sn-ic') + '" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + I[k] + '</svg>';
@@ -51,6 +53,10 @@
       { k: 'vault', t: 'Vault', href: 'vault.html' + q, page: 'vault.html' },
       { k: 'character', t: 'Characters', href: 'character.html' + q, page: 'character.html' },
       { k: 'postmaster', t: 'Postmaster', act: 'btnPM', auth: true } ] },
+    // Task 05A: native builds; the optimizer is a labelled placeholder until 05C / 05D
+    { g: 'Build Crafting', items: [
+      { k: 'loadouts', t: 'Loadouts', href: 'loadouts.html' + q + '#loadouts', page: 'loadouts.html', hash: '#loadouts' },
+      { k: 'optimizer', t: 'Armor Optimizer', href: 'loadouts.html' + q + '#optimizer', page: 'loadouts.html', hash: '#optimizer' } ] },
     { g: 'Destiny Resources', items: [
       { k: 'vendors', t: 'Vendors & Xûr', href: 'vendors.html' + q, page: 'vendors.html' },
       { k: 'tower', t: 'Tower', href: 'tower.html' + q, page: 'tower.html' },
@@ -65,6 +71,7 @@
   const isActive = it => {
     if (!it.page || it.dim || it.ext) return false;
     if (it.page !== file()) return false;
+    if (it.page === 'loadouts.html') return it.hash === (location.hash === '#optimizer' ? '#optimizer' : '#loadouts');
     if (it.page !== 'index.html') return true;
     // same rules as index.html route(): no hash = Home, #lookup=<hash> = Weapon Lookup, #open=<id> = My Weapons
     const h = location.hash || '#home';

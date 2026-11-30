@@ -72,12 +72,14 @@
     }
     const tg = tagsOf(id);
     r.fav = tg.includes('favorite'); r.tagKeep = tg.includes('keep');
-    return Object.assign(r, eligibility({ v: r.v, rated: r.rated, stale: r.stale, equipped: r.equipped, locked: r.locked, loadout: loNow, loadoutBefore: loBefore, tags: tg, protect: protectedByYou(id) }));
+    const L = window.Loadouts, build = !!(L && id && L.has(id));
+    return Object.assign(r, eligibility({ v: r.v, rated: r.rated, stale: r.stale, equipped: r.equipped, locked: r.locked, loadout: build ? true : loNow, loadoutBefore: loBefore, tags: tg, protect: protectedByYou(id),
+      build, game: L && id ? L.gameHas(id) : null }));
   }
   const protectedByYou = id => { try { return !!((JSON.parse(localStorage.getItem('rollPrefs') || '{}').protect || {})[id]); } catch { return false; } };
   /* The one armor protection and cleanup decision (Task 03D), used by Armor Triage itself, the Vault, Characters, roll
      cards, Postmaster, Activity and the Armor Triage DIM export. The verdict is never changed here.
-     f: { v, rated, stale, equipped, locked, loadout: true / false / null (this read's component 206; null = not sent),
+     f: { v, rated, stale, equipped, locked, loadout: true / false / null (this read's component 206; null = not sent), build: in a saved build,
           loadoutBefore: true when an earlier read saw it in a saved loadout, tags: [], protect: you protected it }
      Returns { lo: yes / no / unknown, pw: protection reasons, prot, flags, cl: candidate / review / no, clWhy, junk }.
      junk = the only case a junk tag may be suggested: a cleanup candidate. */
@@ -86,7 +88,8 @@
   function eligibility(f){
     const tags = f.tags || [];
     const lo = f.loadout === true ? 'yes' : f.loadout === false ? 'no' : 'unknown';
-    const pw = [].concat(f.equipped ? ['Equipped'] : [], f.locked ? ['Locked'] : [], lo === 'yes' ? ['Used in a saved loadout'] : [],
+    // f.build: a saved D2 Roll Check build holds this exact piece (Task 05A); named as a build, never as a tag
+    const pw = [].concat(f.equipped ? ['Equipped'] : [], f.locked ? ['Locked'] : [], lo === 'yes' && (!f.build || f.game === true) ? ['Used in a saved loadout'] : [], f.build ? ['In a saved build (D2 Roll Check)'] : [],
       lo === 'unknown' && f.loadoutBefore ? ['In a saved loadout at the last read (Bungie did not send loadouts this time)'] : [],
       tags.includes('favorite') ? ['Favorite tag'] : [], tags.includes('keep') ? ['Tagged keep'] : [], f.protect ? ['You protected it'] : []);
     const flags = [].concat(lo === 'unknown' ? ['Saved loadout use unknown: Bungie did not send saved loadouts on this read'] : [], f.stale ? [f.stale] : []);

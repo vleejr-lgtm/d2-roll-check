@@ -218,7 +218,7 @@ async def main():
         # ---- 8. every personal route: no name to type, loads on its own ----
         ctx, pg = await ctx_page('TA')
         for path, sel in (('index.html#weapons', '#acctChip'), ('armor.html', '#acctChip'), ('vault.html', None), ('character.html', None),
-                          ('vendors.html', None), ('today.html', None), ('tower.html', None), ('shaders.html', None)):
+                          ('vendors.html', None), ('today.html', None), ('tower.html', None), ('shaders.html', None), ('loadouts.html', '#loAcct')):
             n = cnt('profile')
             await pg.goto(BASE + path); await pg.wait_for_timeout(2500)
             name_inputs = await pg.evaluate("[...document.querySelectorAll('input')].filter(i => i.offsetParent && /bungie ?name|#1234/i.test((i.placeholder||'') + i.id)).length")

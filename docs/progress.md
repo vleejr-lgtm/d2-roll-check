@@ -356,6 +356,17 @@ Details and root causes: `docs/vault-inventory-parity.md`. Draft PR only; no mer
 - [x] Tests: new e2e_vault_parity.py, eval section 14, view Task 03D section, e2e_account owner check; before / after screenshots `docs/screenshots/03d_*`
 - [ ] Owner: open My Weapons and Armor triage once after deploy so saved results are rewritten by the new versions (older ones show Rescan to update until then)
 
+## Task 05A: Native Loadout Manager (`feature/loadout-manager`, from main 83f8f5f) — milestone complete (fixtures)
+Design, model, storage, protection and routes: `docs/loadout-model.md`. Draft PR A only; no merge, no deploy, no 05B to 05F.
+- [x] Audit: profile components, manifest caches, account resolution, Characters, PR2 loadout resolver, Armor Triage / armorview.js, eval-1.1.0 / weaponview.js, roll cards, PR3 apply engine (not used: no writes), PR4 telemetry
+- [x] Versioned model `d2rc.loadout` v1 (`lo-1.0.0`): owned build vs portable template, string ids (precision loss = unresolved), inert `ext`, unavailable vs empty per part, migration, clone vs update with revision check
+- [x] Account scoped IndexedDB store `loadouts:<owner>` (Web Lock, read back after writes) and protection mirror `loIds:<owner>` (gains first, loses only after a confirmed write; rebuilt on load); no cloud sync
+- [x] `loadouts.html`: Build Crafting nav group (Loadouts, Armor Optimizer placeholder), character tabs + All classes, Equipped now with Bungie's own stats, In-game loadouts (206, read only: empty, partial, missing), My builds (search, sort, archive, duplicate, edit, delete with confirmation), Imported placeholder, editor draft (manual picks, undo, cancel, Save as new / Update revision, basic validation), phone stacked cards
+- [x] Protection: native builds join in-game loadouts in `WeaponEval.loadoutIds` / `inLoadout` on My Weapons, Vault, Characters, Postmaster, Activity, roll cards, Armor Triage (cards, junk, CSV, trash search, bulk unlock); reason "In a saved build (D2 Roll Check)"; unreadable list = unknown
+- [x] Tests: `loadout_tests.js` 54 checks, `e2e_loadouts.py`, `e2e_loadout_protect.py`; the page added to `e2e_shell`, `e2e_pin_layout`, `e2e_account` sweeps; screenshots `docs/screenshots/05a_*`
+- [ ] Owner: review on a real account (live authenticated test not run: fixtures only)
+- Not done by design: imports / exports and DIM interoperability (05B), optimizer (05C / 05D), applying builds (05E), artifact (labelled not supported), effective stat totals (labelled not calculated)
+
 ## Known test flakes
 - `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.
 - Headless Chromium can refuse one element screenshot; `visual()` in e2e_tower.py retries once.

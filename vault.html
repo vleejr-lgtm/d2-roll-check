@@ -99,6 +99,7 @@
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
 <script src="armorview.js?v=__BUILD__"></script>
+<script src="loadouts.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
@@ -293,7 +294,7 @@ function readItems(p){
     const d = state.defs[it.itemHash]; if (!d || !d.n || SKIP_TYPES.has(d.it)) continue;
     const ins = it.itemInstanceId ? inst[it.itemInstanceId] || {} : {};
     const pm = it.bucketHash === PM_BUCKET, who = cid ? charName(cid) : 'Vault';
-    const lo = state.loadouts && state.loadouts.known && it.itemInstanceId ? state.loadouts.ids.has(String(it.itemInstanceId)) : null;
+    const lo = state.loadouts && it.itemInstanceId ? WeaponEval.inLoadout(state.loadouts, it.itemInstanceId) : null;
     out.push({ id: it.itemInstanceId || null, hash: it.itemHash, name: d.n, icon: d.i, type: d.t, it: d.it, kind: kindOf(d.it), rar: d.tier, cls: d.c, bucket: d.b, loadout: lo,
       qty: it.quantity || 1, charId: cid || null, equipped: !!eq, postmaster: pm, locked: !!(it.state & 1),
       loc: pm ? 'Postmaster (' + who + ')' : who + (eq ? ' (equipped)' : ''), where: pm ? 'pm' : cid || 'vault',

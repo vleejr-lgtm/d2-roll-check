@@ -198,6 +198,7 @@
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
 <script src="armorview.js?v=__BUILD__"></script>
+<script src="loadouts.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
@@ -1195,7 +1196,7 @@ function buildItems(p){
       const pm = it.bucketHash === PM_BUCKET;
       const st0 = ((statsC[it.itemInstanceId] || {}).stats) || {}, stats = {};
       for (const k in st0) stats[k] = st0[k].value;
-      out.push({ element: window.WeaponView ? (WeaponView.ELEMENTS[inst.damageTypeHash] || '') : '', enh, loadout: lo.known ? lo.ids.has(String(it.itemInstanceId)) : null, stats: Object.keys(stats).length ? stats : null, hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
+      out.push({ element: window.WeaponView ? (WeaponView.ELEMENTS[inst.damageTypeHash] || '') : '', enh, loadout: WeaponEval.inLoadout(lo, it.itemInstanceId), build: lo.builds ? lo.builds.has(String(it.itemInstanceId)) : false, game: lo.gameKnown ? lo.game.has(String(it.itemInstanceId)) : null, stats: Object.keys(stats).length ? stats : null, hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
         charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), crafted: !!(it.state & 8), plugAt, cur, owned, rp });
     }
   };
@@ -1231,13 +1232,15 @@ function v2ctx(){
 function v2item(it, extra){
   const tags = (tagStore()[it.id] || []); const t = Array.isArray(tags) ? tags.join(' ') : tags;
   return Object.assign({ id: it.id, hash: it.hash, name: it.name, have: it.have, sel: it.sel, type: it.type, tier: it.tier, gearTier: it.gearTier, locked: it.locked, crafted: it.crafted,
-    equipped: it.equipped, stats: it.stats || null, plugAt: it.plugAt || null, loadout: it.loadout, element: it.element || '', enh: !!it.enh,
+    equipped: it.equipped, stats: it.stats || null, plugAt: it.plugAt || null, loadout: window.Loadouts && Loadouts.has(it.id) ? true : it.loadout, build: !!(it.build || (window.Loadouts && Loadouts.has(it.id))), game: it.game, element: it.element || '', enh: !!it.enh,
     adept: /\((adept|timelost|harrowed)\)/i.test(it.name || ''), mine: !!(it.r && it.r.isMine), tags: t, copies: it.copies }, extra || {});
 }
 // cleanup eligibility without a unified evaluation (legacy engine): never protected, not equipped, and this read's
 // saved loadouts (component 206) show it in none. Unknown loadouts never make a copy safe (Task 03D).
-const cleanOk = i => i.ev ? i.ev.cleanup === 'candidate' : (!isProtected(i) && !i.equipped && i.loadout === false);
-const isProtected = i => !!(i.locked || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
+// a saved D2 Roll Check build (loadouts.js) is checked again now, so one saved in another tab since this scan protects too
+const inBuild = i => !!(window.Loadouts && i && i.id && Loadouts.has(i.id));
+const cleanOk = i => !inBuild(i) && (i.ev ? i.ev.cleanup === 'candidate' : (!isProtected(i) && !i.equipped && i.loadout === false));
+const isProtected = i => !!(i.locked || inBuild(i) || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
 
 // one weapon: legacy match, your own god roll, v2 evaluation, splits and swaps (the same steps for every copy)
 function rateOne(it, mode, V2, ctx2){
@@ -2028,7 +2031,7 @@ function wireBulkBar(){
   // unlocking is only ever this explicit click, confirmed, and never touches favorites, equipped copies, copies in a saved
   // loadout or copies you protected (they are skipped and counted)
   // unknown protection blocks it too: a copy not rated yet, or whose saved loadout use is not known, stays locked
-  const keepLocked = i => i.equipped || !i.ev || i.ev.personal.fav || i.ev.personal.protect || i.ev.protection.loadout !== 'no' || [].concat(tagStore()[i.id] || []).includes('favorite');   // your own tags, not the suggestion
+  const keepLocked = i => i.equipped || inBuild(i) || !i.ev || i.ev.personal.fav || i.ev.personal.protect || i.ev.protection.loadout !== 'no' || [].concat(tagStore()[i.id] || []).includes('favorite');   // your own tags, not the suggestion
   $('bulkUnlock').onclick = needAuth(async () => {
     const sel = state.items.filter(i => state.picked.has(i.id) && i.locked), held = sel.filter(keepLocked).length;
     if (!sel.length){ toast('None of the selected weapons are locked'); return; }
@@ -2089,7 +2092,7 @@ function tagFor(i){
   // junk only for cleanup candidates: a protected or low confidence Trash weapon is never suggested for dismantling
   const map = { god: $('tagGod').value, keep: $('tagKeep') ? $('tagKeep').value : 'keep', close: $('tagClose').value, trash: cleanOk(i) ? $('tagTrash').value : '' };
   // a weaker duplicate gets the duplicate tag only when it is not protected; junk there needs the same loadout check as Trash
-  const weakerDupe = i.dupCount > 1 && (i.dupRole ? i.dupRole.redundant : i.dupRank > 1) && i.r.verdict !== 'trash' && !isProtected(i) && ($('tagDupe').value !== 'junk' || (!i.equipped && i.loadout === false));
+  const weakerDupe = i.dupCount > 1 && (i.dupRole ? i.dupRole.redundant : i.dupRank > 1) && i.r.verdict !== 'trash' && !isProtected(i) && !inBuild(i) && ($('tagDupe').value !== 'junk' || (!i.equipped && i.loadout === false));
   const t = (weakerDupe && $('tagDupe').value) || map[i.r.verdict] || '';
   return t ? [t] : [];
 }
