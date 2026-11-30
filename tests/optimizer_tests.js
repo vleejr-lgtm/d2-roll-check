@@ -397,6 +397,30 @@ function sameAsOracle(input, label){
     ok(r.sets.length > 0 && r.sets.every(s => s.items.some(i => i.hash === 909090)), 'a required 11 energy helmet mod fits that exotic (1.0.0: infeasible)', r.status);
   }
 
+  console.log('13. Monument of Triumph rules (05D review): archetypes, exotics, actual vs assumed energy');
+  {
+    // Bungie, Dev Insights Abilities & Armor Preview (June 2026): six new archetypes, 12 in all
+    const BUNGIE = { Gunner: ['Weapons', 'Grenade'], Grenadier: ['Grenade', 'Super'], Specialist: ['Class', 'Weapons'], Bulwark: ['Health', 'Class'], Brawler: ['Melee', 'Health'], Paragon: ['Super', 'Melee'],
+      Siegebreaker: ['Health', 'Grenade'], Skirmisher: ['Melee', 'Weapons'], Demolitionist: ['Grenade', 'Class'], Colossus: ['Super', 'Health'], Reaver: ['Class', 'Melee'], Powerhouse: ['Weapons', 'Super'] };
+    ok(Object.keys(A.ARCH).length === 12 && Object.keys(BUNGIE).every(k => J(A.ARCH[k]) === J(BUNGIE[k])), 'the 12 archetypes with the primary and secondary stats Bungie published');
+    // the exotic you ask for by name is never dropped by the tier or archetype filter
+    const it = G.inventory(90, 31).filter(x => x.cls === 2);
+    const ex = it.find(x => x.slot === 'class');
+    Object.assign(ex, { exotic: true, tier: 0, arch: '', hash: 808080, energyCap: 10 });
+    const byName = A.solve(base({ items: it, exotic: { mode: 'hash', hash: 808080 }, minTier: 4, archetypes: Object.keys(BUNGIE), limit: { results: 3 } }), { noClosest: true });
+    ok(byName.sets.length > 0 && byName.sets.every(s => s.items.some(i => i.hash === 808080)), 'asked exotic class item with no gear tier and no archetype: kept by the Tier 4+ and archetype filters', byName.status);
+    const anyEx = A.solve(base({ items: it, exotic: { mode: 'any' }, minTier: 4, limit: { results: 3 } }), { noClosest: true });
+    ok(!(anyEx.sets || []).some(s => s.items.some(i => i.hash === 808080)) && (anyEx.dropped['below tier 4'] || 0) > 0, 'any exotic with a Tier filter: the tierless exotic is left out and counted (not silent)');
+    // Armor 3.0 energy: always the read capacity, never raised by an assumed masterwork; legacy energy only with the assumption listed
+    const t5 = Object.assign({}, it.find(x => x.tier === 5 && !x.exotic), { energyCap: 7, mw: 0 });
+    const v = A.variants(t5, A.normalize(base({ items: [], upgrades: { masterwork: 'assume', tuning: 'off' } })).req);
+    ok(v[0].energy === 7 && v[0].assume.every(a => !/energy/.test(a)) && v[0].assumptions === 1, 'Armor 3.0: assumed masterwork changes stats only (listed), energy stays the read 7');
+    const lg = G.legacy(G.rng(5), { id: 'L1', slot: 'helmet', cls: 2 });
+    lg.energyCap = 7; lg.mw = false;
+    const cur = A.variants(lg, A.normalize(base({ items: [], includeLegacy: true })).req)[0], as = A.variants(lg, A.normalize(base({ items: [], includeLegacy: true, upgrades: { masterwork: 'assume', tuning: 'off' } })).req)[0];
+    ok(cur.energy === 7 && cur.assumptions === 0 && as.energy === 10 && as.assumptions === 1 && /masterwork/.test(as.assume[0]), 'legacy: 7 as read; assumed masterwork gives 10 and is listed as an assumption', [cur.energy, as.energy, as.assume]);
+  }
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

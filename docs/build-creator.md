@@ -104,7 +104,7 @@ in the optimizer gives the same settings. DIM links are unchanged (05B `toDim`).
 
 ## 5. Tests and results
 
-- `tests/buildopt_tests.js`: 59 checks (settings, store per account and class, request equals a hand built one, no
+- `tests/buildopt_tests.js`: 67 checks (settings, store per account and class, request equals a hand built one, no
   silent relaxing, round trip through portable JSON, result to a new build, breakdown of pinned pieces equals the
   search result, missing piece = no totals, unknown mod cost named, comparisons, sorts, mod data, suggestions only on
   request, no item action and no stat arithmetic outside the engine).
@@ -123,7 +123,7 @@ section 9.
 
 - Subclass ability, aspect and fragment picking from manifest eligibility, weapon perk editing, artifact and fashion
   editing: 05H (Loadout Studio). The editor keeps subclass and perks as read from a copy you pick.
-- Exotic class item perk pairs (`requirePerks`) are supported by the engine but have no picker yet.
+- Exotic class item perk pairs (`requirePerks`) are supported by the engine but have no picker yet: recorded for 05H.
 - Slot specific and activity mod pickers: only mods in the armor's general and slot mod plug sets are listed.
 - Total count of all feasible sets: the engine returns the best N exactly, not how many exist (said on the page).
 - Not compared with DIM or D2ArmorPicker on identical inputs: both need their own apps and sign in. Owner check below.
@@ -132,3 +132,21 @@ section 9.
 Owner check (production, real account): open Armor Optimizer, pick the same goals in DIM's Loadout Optimizer and
 D2ArmorPicker (same class, exotic, masterwork and tuning assumptions), compare the first results' stats. Known model
 differences are in docs/armor-optimizer.md section 6.
+
+## 7. Pre-merge review (Nov 30)
+
+- Optimizer reliability: the cancel and newer run checks in `e2e_optimizer_worker.py` cancelled after fixed 80 / 50 ms
+  sleeps on a request that finishes in about 15 ms, so they raced the result. They now synchronize on the worker
+  lifecycle: cancel right after start (workers created, no message yet), on the first progress message, and after
+  completion; a newer run started while the older one is searching; an account switch while searching. Every Worker
+  created and every terminate() is counted (12 of 12). Run five times in a row: no failure. On the page, a newer
+  Optimize while one runs replaces it and the older result never lands (`e2e_build_creator.py`).
+- Armor accuracy: see docs/armor-optimizer.md section 9 (pre-merge review): engine `opt-1.0.1` keeps an exotic you
+  ask for by name through the Tier and archetype filters; energy is the read capacity, never an assumption; the 12
+  archetypes match Bungie's table; breakdowns add up.
+- Build Creator: Save as build leaves the original build byte for byte unchanged; a result with assumed upgrades is
+  Theoretical (never labelled Ready) and says so in the saved notes; DIM imports keep "no exotic" / "any exotic" and the
+  masterwork assumption level, old tier targets are named as not applied.
+- UI: an opened settings section stays open when a change redraws the panel (it used to close); touch taps (move,
+  ignore, Optimize) at phone width; no horizontal overflow at 390, 768 and 1440 px.
+- `e2e_build_creator.py`: 81 checks.

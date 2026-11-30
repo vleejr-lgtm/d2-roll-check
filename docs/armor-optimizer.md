@@ -263,7 +263,7 @@ the 700 piece row: the same request on `OptGen.inventory(700, 8, { cls: 2 })`):
 | Inventory | Time | Note |
 |---|---|---|
 | 1,500 pieces, three classes (seed 7) | 2.5 s, 17.2M branches (same as 05C) | in the page with workers: 2.8 s, longest page timer gap 26 ms |
-| 700 pieces, one class (seed 8) | 11.5 s, 83M branches | slow case: more work than 1,500 pieces of one class (data dependent) |
+| 700 pieces, one class (seed 8) | 11.5 to 13.9 s, 82.6M branches | slow case: more work than 1,500 pieces of one class (data dependent); now a row of `optimizer_bench.js` ("700 pieces, all Warlock") |
 | 1,500 pieces, one class (seed 8) | 7.5 s, 33.3M branches (same as 05C) | `optimizer_bench.js` row "all Warlock" |
 
 Engine timings are unchanged from 05C (same branch counts; `node tests/bench/optimizer_bench.js`). Running the engine
@@ -276,3 +276,27 @@ per stat bounds are loose for the last two slots. A realistic account holds far 
 holds 700 items of every kind), and the page stays responsive (workers, Cancel, the time limit labelled
 Approximate). The improvement already named in 05C (a pairwise bound or meet in the middle over the last two slots)
 remains the next step and needs its own oracle checks; it is deferred, not done in 05D.
+
+### Pre-merge review (05D, Nov 30)
+
+Fixed:
+- **Engine `opt-1.0.1`**: the exotic you ask for by name is never dropped by the Tier or archetype filter. Armor 3.0
+  exotics can come without a gear tier from Bungie, and exotic class items keep their old rolls (no archetype), so a
+  Tier 4+ filter used to remove the exotic you picked and the search said "no exotic that fits". Other exotics are
+  still filtered, counted in "Left out by your filters", and the page says how many tierless exotics a Tier filter
+  removed. Regression checks: `optimizer_tests.js` section 13.
+- Armor 3.0 energy is Bungie's read capacity and is never raised by an assumption (assumed masterwork changes stats
+  only and is listed); legacy armor gets 10 only with "masterwork (legacy)" listed. Checked in section 13; no code
+  change needed beyond rules 1.0.1.
+- The 12 archetypes are checked against the table Bungie published (section 13).
+- Every result's breakdown adds up: armor + required mods + subclass (conditional ones when asked) + stat mods = final,
+  clamped to 0..200 (`buildopt_tests.js`).
+
+Performance opportunities (recorded, not done in 05D; each needs its own oracle checks):
+1. A pairwise bound over the last two slots (best combined value per stat pair, or meet in the middle over the two
+   smallest slots): the minimums bound is loose there, which is where the 700 and 1,500 single class cases spend
+   most of their branches.
+2. Balance worker shards by estimated subtree size instead of first slot index modulo the worker count (one worker
+   often finishes far later than the others).
+3. Reuse a run's bounds when only the result count or sort changes (the page already sorts without a new search).
+4. Cache automatic stat mod answers across runs of the same account and mod data (today per run).

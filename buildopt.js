@@ -160,6 +160,13 @@
     if (n.includeConditional) out.push('Counts conditional (runtime) fragment stats: results are marked theoretical');
     if (n.search) out.push('Only armor matching "' + n.search + '"');
     if (n.minTier || n.minPower || n.locations.length < LOCS.length || n.archetypes.length || n.includeLegacy) out.push('Armor filters are on');
+    // exotics Bungie reports without a gear tier (or exotic class items without an archetype) are left out by those filters,
+    // unless it is the exotic you asked for by name; said, never silent
+    const items = (ctx && ctx.items) || [];
+    const noTier = n.minTier ? items.filter(it => it.cls === n.cls && it.exotic && !it.tier && !(n.exotic.mode === 'hash' && it.hash === n.exotic.hash)).length : 0;
+    if (noTier) out.push(noTier + ' exotic piece' + (noTier === 1 ? '' : 's') + ' with no gear tier from Bungie left out by the Tier filter (pick it as the exotic to keep it)');
+    const noArch = n.archetypes.length ? items.filter(it => it.cls === n.cls && it.exotic && !it.arch && !(n.exotic.mode === 'hash' && it.hash === n.exotic.hash)).length : 0;
+    if (noArch) out.push(noArch + ' exotic piece' + (noArch === 1 ? '' : 's') + ' with no archetype (exotic class items keep their old rolls) left out by the archetype filter');
     return out;
   }
 
@@ -178,14 +185,18 @@
     o.preset = null;
     if (OBJ.includes(opt.objective)) o.objective = opt.objective;
     o.strict = !!opt.strict;
-    const exHash = b.exotic && b.exotic.armor;
-    o.exotic = exHash ? { mode: 'hash', hash: exHash } : { mode: EXO.includes(opt.exoticMode) && opt.exoticMode !== 'hash' ? opt.exoticMode : 'optional', hash: null };
+    const exHash = b.exotic && b.exotic.armor, dim = isObj(b.ext) && isObj(b.ext.dim) ? b.ext.dim : {};
+    // DIM's "no exotic" (-1) and "any exotic" (-2) are kept with an imported build (05B) and mean the same here
+    const dimExo = dim.exoticArmorHash === -1 ? 'none' : dim.exoticArmorHash === -2 ? 'any' : null;
+    o.exotic = exHash ? { mode: 'hash', hash: exHash } : { mode: EXO.includes(opt.exoticMode) && opt.exoticMode !== 'hash' ? opt.exoticMode : dimExo || 'optional', hash: null };
     o.sets = {}; for (const sb of (b.setBonuses || [])) if (sb && sb.name && (sb.count === 2 || sb.count === 4) && b.form === 'template') o.sets[sb.name] = sb.count;
     if (isObj(opt.sets)) for (const k of Object.keys(opt.sets)) if (opt.sets[k] === 2 || opt.sets[k] === 4) o.sets[k] = opt.sets[k];
     if (b.form !== 'template'){ o.pinned = (b.pinned || []).map(strId).filter(Boolean); o.excluded = (b.excluded || []).map(strId).filter(Boolean).filter(x => !o.pinned.includes(x)); }
     else { o.pinned = []; o.excluded = []; }
     const up = b.upgrades || {};
-    o.upgrades = { masterwork: MW.includes(opt.masterwork) ? opt.masterwork : up.masterworkArmor === true ? 'assume' : 'current', tuning: TUNE.includes(opt.tuning) ? opt.tuning : 'current' };
+    // DIM assumeArmorMasterwork: 1 none, 2 legendary, 3 all, 4 all plus artifice (kept in ext.dim by the 05B import)
+    const dimMw = dim.assumeArmorMasterwork === 2 ? 'assume-legendary' : dim.assumeArmorMasterwork >= 3 ? 'assume' : dim.assumeArmorMasterwork === 1 ? 'current' : null;
+    o.upgrades = { masterwork: MW.includes(opt.masterwork) ? opt.masterwork : dimMw || (up.masterworkArmor === true ? 'assume' : 'current'), tuning: TUNE.includes(opt.tuning) ? opt.tuning : 'current' };
     o.minTier = Number.isInteger(up.tierAssumption) ? clamp(up.tierAssumption, 0, 5) : int(opt.minTier, 0, 5, 0);
     if (opt.autoMods === false) o.autoMods = false;
     o.includeConditional = !!opt.conditional;
@@ -194,6 +205,17 @@
     o.archetypes = Array.isArray(opt.archetypes) ? opt.archetypes.filter(a => A() && A().ARCH[a]) : [];
     if (b.subclass && Array.isArray(b.subclass.fragments) && b.subclass.fragments.length) o.subclass = 'build';
     return normalizeSettings(o);
+  }
+  // what a build asks for that these settings can not apply (shown next to "From build", never dropped silently)
+  function fromBuildNotes(b){
+    const out = []; if (!isObj(b)) return out;
+    const tg = (b.stats && b.stats.targets) || {};
+    const legacy = STATS.filter(x => tg[x] && tg[x].legacy && tg[x].min == null);
+    if (legacy.length) out.push('Old tier targets (' + legacy.join(', ') + ') are kept with the build but not used: set minimums here');
+    if (b.form === 'template') for (const sb of (b.setBonuses || [])) if (sb && !sb.name && sb.count) out.push('A set goal (set ' + (sb.hash || '?') + ', ' + sb.count + ' pieces) could not be matched to a set name and is not applied');
+    const dim = isObj(b.ext) && isObj(b.ext.dim) ? b.ext.dim : {};
+    if (dim.assumeArmorMasterwork === 4) out.push('DIM "masterwork and artifice" assumption: artifice does not apply to Armor 3.0, treated as masterworked');
+    return out;
   }
   // the fields of a build that carry these settings (merged into a draft: name, gear and notes stay yours)
   function buildFields(s, o){
@@ -366,7 +388,7 @@
   }
 
   root.BuildOpt = { VERSION, SV, STATS, SLOTS, PRESETS, SORTS, LOCS, presetOf, defaults, normalizeSettings, applyPreset, moveStat, clearFilters,
-    KEY, loadSettings, saveSettings, toRequest, requestNotes, searchIds, fromBuild, buildFields, optimizerField, resultToBuild, nameFor,
+    KEY, loadSettings, saveSettings, toRequest, requestNotes, searchIds, fromBuild, fromBuildNotes, buildFields, optimizerField, resultToBuild, nameFor,
     evaluatePieces, armorIds, isEmptyMod, compare, changesFrom, avgPower, sortSets, energyLeft, modsFromDefs, modTableFrom, suggestions, applySuggestion };
   if (typeof module === 'object' && module.exports) module.exports = root.BuildOpt;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -190,5 +190,27 @@ console.log('no scoring outside the engine');
   ok(!/InsertSocketPlug|EquipItem|TransferItem|SetLockState|bungieAction/.test(src), 'no item action anywhere in the optimizer UI');
 }
 
+console.log('05D review: breakdown identity, DIM parameters, filter notes');
+{
+  const s = Object.assign(B.defaults(2), { stats: Object.assign(B.defaults(2).stats, { Grenade: { min: 140, max: 200 }, Class: { min: 60, max: 120 } }), includeConditional: true, requiredMods: [5], upgrades: { masterwork: 'assume', tuning: 'optimize' } });
+  const mods = [{ stat: 'Grenade', value: 10 }, { stat: 'Class', value: -10 }, { stat: 'Super', value: 20, conditional: true }];
+  const r = A.solve(B.toRequest(s, { items, modTable: G.MOD_TABLE, modDefs: { 5: { hash: 5, name: 'Req', kind: 'general', cost: 1, stats: [{ stat: 'Melee', value: 5 }], unlocked: true } }, modifiers: mods, snapshot: snap }));
+  const bad = [];
+  for (const set of r.sets) for (const x of S6){ const st = set.stats[x], raw = st.armor + st.requiredMods + st.modifiers + st.autoMods; if (Math.max(0, Math.min(200, raw)) !== st.total) bad.push([set.rank, x, raw, st.total]); }
+  ok(r.sets.length > 0 && !bad.length, 'every result: armor + required mods + subclass (conditional included when asked) + stat mods = final', bad.slice(0, 3));
+  ok(r.sets.every(x => x.status === 'theoretical' && x.why.some(w => /assumes|conditional/.test(w))), 'assumed upgrades or conditional stats: every set is theoretical with its reason (never ready)');
+  const placed = r.sets.every(x => x.placement.filter(p => p.hash === 5).length === 1 && B.energyLeft(x, [{ hash: 5, cost: 1 }]).every(e => e.left == null || e.left >= 0));
+  ok(placed, 'the required mod is placed once in every set, no piece over its energy');
+  const dimJson = { name: 'DIM build', classType: 2, parameters: { exoticArmorHash: -2, assumeArmorMasterwork: 2, statConstraints: [{ statHash: MR.RULES.statHash.Super, minStat: 100 }, { statHash: MR.RULES.statHash.Grenade, minTier: 5 }] }, equipped: [], unequipped: [] };
+  const t = IO.parseText(JSON.stringify(dimJson), { account: null }).entries[0].tpl, fs2 = B.fromBuild(t);
+  ok(fs2.exotic.mode === 'any' && fs2.upgrades.masterwork === 'assume-legendary' && fs2.stats.Super.min === 100 && fs2.order[0] === 'Super', 'DIM loadout: any exotic, legendary masterwork assumption and stat minimums carried into the optimizer', [fs2.exotic, fs2.upgrades, fs2.order]);
+  ok(B.fromBuildNotes(t).some(x => /Old tier targets \(Grenade\)/.test(x)), 'old DIM tier targets named as not applied (kept with the build)');
+  const none = IO.parseText(JSON.stringify({ name: 'x', classType: 2, parameters: { exoticArmorHash: -1 }, equipped: [] }), { account: null }).entries[0].tpl;
+  ok(B.fromBuild(none).exotic.mode === 'none', 'DIM no exotic kept');
+  const ex = Object.assign({}, items.find(i => i.cls === 2 && i.exotic), { tier: 0, id: 'EX0' });
+  ok(B.requestNotes(Object.assign(B.defaults(2), { minTier: 5 }), { items: items.concat(ex) }).some(x => /no gear tier from Bungie left out by the Tier filter/.test(x)), 'Tier filter with tierless exotics: said above the results');
+  ok(!B.requestNotes(Object.assign(B.defaults(2), { minTier: 5, exotic: { mode: 'hash', hash: ex.hash } }), { items: [ex] }).some(x => /no gear tier/.test(x)), 'not said for the exotic you asked for (it is kept)');
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

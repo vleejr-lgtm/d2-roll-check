@@ -331,6 +331,21 @@ async def main():
         await pg.click('#opUpdBuild'); await pg.wait_for_timeout(600)
         bl = await pg.evaluate("(state.builds || []).map(b => [b.name, b.rev, b.stats.targets.Weapons && b.stats.targets.Weapons.min, b.items.length])")
         check(bl == [['Grenade build', 2, 50, 8]] and any('revision 1' in m for m in dialogs['seen']), 'explicit revision update after a confirmation, gear kept %s' % bl)
+        orig = await pg.evaluate("JSON.stringify(state.builds[0])")
+        await pg.click('[data-opsec="up"] > summary')
+        await pg.select_option('#opMw', 'assume')
+        check(await pg.evaluate("document.querySelector('[data-opsec=up]').open"), 'an opened settings section stays open after a change redraws the panel')
+        await run_opt()
+        sts = await pg.evaluate("OptView.opt().result.sets.map(s => [s.status, s.items.some(i => (i.assumes || []).length)])")
+        labels = await pg.eval_on_selector_all('#opRes .op-set .op-set-h > .st', 'e => e.map(x => x.textContent)')
+        check(sts and all(st == 'theoretical' for st, a in sts if a) and all(l != 'Ready' for l, (st, a) in zip(labels, sts) if a), 'assumed masterwork: those results are Theoretical, never labelled Ready %s' % labels[:4])
+        await pg.click('#opRes [data-opsave="1"]'); await pg.wait_for_selector('#leName')
+        dn = await pg.evaluate("state.draft.lo.notes")
+        check('(theoretical)' in dn and 'Assumes' in dn, 'a saved theoretical result says so in its notes %s' % dn[:90])
+        await pg.fill('#leName', 'Second build'); await pg.click('#leSaveNew'); await pg.wait_for_timeout(700)
+        after = await pg.evaluate("[(state.builds || []).length, JSON.stringify(state.builds.find(b => b.name === 'Grenade build'))]")
+        check(after[0] == 2 and after[1] == orig, 'Save as build adds a new build; the original is byte for byte unchanged')
+        await pg.select_option('#opMw', 'current')
 
         # ---- export, import as a template, optimize with the recipient's gear ----
         rt = await pg.evaluate("""(() => { const b = state.builds[0]; const port = JSON.stringify(LoadoutIO.exportBuild(b, {}));
@@ -378,6 +393,14 @@ async def main():
         check(st in ('optimal', 'best-found'), '1,500 pieces (3 classes) with demanding goals and every tuning: %s in %d ms' % (st, ms))
         check(gaps[0] < 200, 'page stays responsive during the run (longest timer gap %d ms over %d ticks)' % tuple(gaps))
         print('PERF 1500 pieces: %d ms engine, %.1f s wall, max gap %d ms' % (ms, time.time() - t1, gaps[0]))
+        # an older page run can not overwrite a newer one: start a long run, change a goal, start again
+        await pg.evaluate("""(() => { const o = OptView.opt(); o.items = OptGen.inventory(1500, 7); o.modTable = OptGen.MOD_TABLE; o.result = null;
+            o.s = BuildOpt.normalizeSettings(Object.assign(BuildOpt.defaults(2), { stats: Object.assign(BuildOpt.defaults(2).stats, { Grenade: { min: 150, max: 200 }, Health: { min: 100, max: 200 }, Class: { min: 70, max: 200 } }), upgrades: { masterwork: 'assume', tuning: 'optimize' } }));
+            window.FIRST = OptView.go(); })()""")
+        await pg.wait_for_function("OptView.opt().run && OptView.opt().run.nodes > 0", timeout=30000)
+        await pg.evaluate("""(async () => { const o = OptView.opt(); o.s = BuildOpt.normalizeSettings(Object.assign({}, o.s, { stats: Object.assign({}, o.s.stats, { Health: { min: 0, max: 200 }, Class: { min: 0, max: 200 } }) })); await OptView.go(); await FIRST; })()""")
+        lat = await pg.evaluate("[OptView.opt().result.status, OptView.opt().resultSig === JSON.stringify(BuildOpt.normalizeSettings(OptView.settings())), OptView.opt().result.sets.every(s => s.stats.Health.min === 0)]")
+        check(lat[0] == 'optimal' and lat[1] and lat[2], 'a newer Optimize replaces a running one; the older result never replaces it %s' % lat)
         await pg.reload(); await pg.wait_for_selector('#opGo', timeout=30000)
 
         # ---- editor: breakdown and redo ----
@@ -401,7 +424,23 @@ async def main():
         ov = await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
         check(ov, 'phone: breakdown tables scroll inside their box, not the page')
         await pg.screenshot(path='/home/claude/tests/opt_mobile.png', full_page=True)
+        await pg.set_viewport_size({'width': 768, 'height': 1024}); await pg.wait_for_timeout(300)
+        check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), 'tablet (768 px): no horizontal overflow')
         await pg.set_viewport_size({'width': 1440, 'height': 1000})
+        # touch: a phone context (touch events, mobile viewport) using taps only
+        tctx = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+        await tctx.route('**/*', route)
+        tp = await tctx.new_page(); tp.on('pageerror', lambda e: perr.append(str(e)))
+        await tp.goto(URL); await tp.evaluate("localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
+        await tp.goto(URL + '#optimizer'); await tp.reload(); await tp.wait_for_selector('#opGo', timeout=30000)
+        o0 = await tp.evaluate("OptView.settings().order")
+        await tp.tap('[data-opmv="%s:-1"]' % o0[1])
+        await tp.tap('[data-opign="%s"]' % o0[5])
+        o1 = await tp.evaluate("[OptView.settings().order, OptView.settings().stats['%s'].ignore]" % o0[5])
+        check(o1[0][0] == o0[1] and o1[1], 'touch: tap moves a stat up and ticks Ignore %s' % o1)
+        await tp.tap('#opGo'); await tp.wait_for_function("!OptView.busy() && OptView.opt().result", timeout=30000)
+        check(await tp.evaluate("OptView.opt().result.status") in ('optimal', 'infeasible') and await tp.evaluate("document.documentElement.scrollWidth <= innerWidth"), 'touch: tap Optimize, results without horizontal overflow')
+        await tctx.close()
 
         # ---- read only ----
         acts = [u for u in STATE['reqs'] if '/Actions/' in u]

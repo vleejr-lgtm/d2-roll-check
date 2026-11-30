@@ -13,7 +13,7 @@
   const CLS = ['Titan', 'Hunter', 'Warlock'];
   const COSMETIC = /shader|ornament|transmog|memento|emblem|tracker|ghost projection|universal ornament/i;
   const PAGE = 10;
-  const O = { s: null, owner: '', items: null, itemsAt: 0, read: null, full: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {},
+  const O = { sec: {}, s: null, owner: '', items: null, itemsAt: 0, read: null, full: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {},
     loading: '', loadErr: '', run: null, result: null, resultSig: '', resultAt: 0, page: PAGE, open: {}, cmp: [], from: null, pick: null, pickQ: '', withGear: false, drag: null, sugg: [] };
   const opt = () => O;
   const owner = () => (typeof ls === 'object' && ls.get('acctOwner')) || '';
@@ -213,24 +213,24 @@
     const modOpts = [['', O.mods.length ? 'Add a required mod...' : 'No mod list read']].concat(O.mods.filter(m => m.cost != null).map(m => [m.hash, (m.kind === 'slot' ? SLOTW[m.slot] + ': ' : 'General: ') + m.name + ' · ' + m.cost + ' energy' + (m.unlocked ? '' : ' (not unlocked)')]));
     return classPick(s) +
       '<div class="op-row2">' + (c ? '<span class="dim-lbl">Compared with ' + esc(c.name) + '\'s equipped armor</span>' : '<span class="dim-lbl">No character of this class</span>') + '</div>' +
-      (O.from ? '<div class="op-from">From build <b>' + esc(O.from.name) + '</b>' + (O.from.form === 'template' ? ' (template: optimized with your gear)' : '') + ' <button class="ghost" type="button" id="opFromClear">Detach</button></div>' : '') +
-      '<details class="op-sec" open><summary>Stats and priority</summary>' +
+      (O.from ? '<div class="op-from">From build <b>' + esc(O.from.name) + '</b>' + (O.from.form === 'template' ? ' (template: optimized with your gear)' : '') + ' <button class="ghost" type="button" id="opFromClear">Detach</button>' + ((O.from.notes || []).length ? '<ul class="li-list warn">' + O.from.notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>' : '') +
+      secOpen('stats', true) + '<summary>Stats and priority</summary>' +
         '<label class="op-f">Preset ' + sel('opPreset', [['', 'Custom']].concat(B().PRESETS.map(p => [p.id, p.name])), s.preset || '', 'Activity preset') + '</label>' +
         (pre ? '<div class="dim-lbl op-why">' + esc(pre.why) + ' A starting point, not a meta: every value stays editable.</div>' : '') +
         '<div class="dim-lbl">Drag a stat, or use ▲ ▼ (Alt + arrow keys on a row), to set its priority.</div>' + statRows(s) +
         '<label class="op-f">Rank by ' + sel('opObj', [['priority', 'Priority order'], ['total', 'Highest total (up to your maximums)'], ['balanced', 'Most balanced (lowest stat first)']], s.objective, 'Ranking') + '</label>' +
         '<label class="op-f op-chk"><input type="checkbox" id="opStrict"' + (s.strict ? ' checked' : '') + '> Strict maximums (leave out sets above a maximum; off = points above it only count as wasted)</label></details>' +
-      '<details class="op-sec" open><summary>Exotic, sets and mods</summary>' +
+      secOpen('exo', true) + '<summary>Exotic, sets and mods</summary>' +
         '<label class="op-f">' + sel('opExo', exoticOpts(s), s.exotic.mode === 'hash' ? 'h:' + s.exotic.hash : s.exotic.mode, 'Exotic') + '</label>' +
         '<label class="op-f">' + sel('opSet', setOpts(s), '', 'Set bonus') + '</label>' + (sets ? '<div class="lo-chips">' + sets + '</div>' : '') +
         '<label class="op-f op-chk"><input type="checkbox" id="opAuto"' + (s.autoMods ? ' checked' : '') + '> Add stat mods to reach minimums (least energy)</label><div class="dim-lbl">' + esc(O.modNote) + '</div>' +
         '<label class="op-f">' + sel('opModAdd', modOpts, '', 'Required mod') + '</label>' + (req ? '<div class="lo-chips">' + req + '</div>' : '') + '</details>' +
-      '<details class="op-sec"><summary>Upgrades and subclass</summary>' +
+      secOpen('up', false) + '<summary>Upgrades and subclass</summary>' +
         '<label class="op-f">Masterwork ' + sel('opMw', [['current', 'As they are now'], ['assume', 'Assume every piece masterworked'], ['assume-legendary', 'Assume legendaries masterworked']], s.upgrades.masterwork, 'Masterwork') + '</label>' +
         '<label class="op-f">Tuning (Tier 5) ' + sel('opTune', [['current', 'As plugged now'], ['optimize', 'Try every tuning the piece can take'], ['off', 'Ignore tuning']], s.upgrades.tuning, 'Tuning') + '</label>' +
         '<label class="op-f">Subclass ' + sel('opSub', [['equipped', 'Count fragments equipped on ' + (c ? c.name : 'this class')], ['none', 'Armor and mods only']].concat(O.from && O.from.frags ? [['build', 'Fragments of the build']] : []), s.subclass, 'Subclass fragments') + '</label>' +
         '<label class="op-f op-chk"><input type="checkbox" id="opCond"' + (s.includeConditional ? ' checked' : '') + '> Count runtime (conditional) fragment bonuses (marked theoretical)</label></details>' +
-      '<details class="op-sec"' + (s.search || s.minTier || s.minPower || s.archetypes.length || s.locations.length < 3 || s.includeLegacy || s.pinned.length || s.excluded.length ? ' open' : '') + '><summary>Armor filters, pins and exclusions</summary>' +
+      secOpen('filters', !!(s.search || s.minTier || s.minPower || s.archetypes.length || s.locations.length < 3 || s.includeLegacy || s.pinned.length || s.excluded.length)) + '<summary>Armor filters, pins and exclusions</summary>' +
         '<label class="op-f">Search <input type="search" id="opSearch" placeholder="name, archetype, set, tier 5..." value="' + esc(s.search) + '" autocomplete="off"></label>' +
         '<div class="op-grid2"><label class="op-f">Tier ' + sel('opTier', [[0, 'Any tier'], [3, 'Tier 3+'], [4, 'Tier 4+'], [5, 'Tier 5']], s.minTier, 'Minimum tier') + '</label>' +
         '<label class="op-f">Min power <input type="number" id="opPower" min="0" max="9999" value="' + (s.minPower || '') + '" placeholder="any"></label></div>' +
@@ -243,6 +243,8 @@
         '<button class="ghost" type="button" id="opClearF">Clear filters</button><button class="ghost" type="button" id="opReset">Reset all</button></div>' +
       '<div class="op-foot"><button class="ghost" type="button" id="opSaveSet" title="A new build holding these goals and choices (no gear)">Save settings as new build</button>' + (O.from && O.from.form !== 'template' ? '<button class="ghost" type="button" id="opUpdBuild" title="Write these goals and choices into revision ' + O.from.rev + ' of the build">Update "' + esc(O.from.name) + '"</button>' : '') + '</div>';
   }
+  // a section you opened or closed stays that way across redraws (every setting change redraws the panel)
+  function secOpen(k, dflt){ const on = k in O.sec ? O.sec[k] : dflt; return '<details class="op-sec" data-opsec="' + k + '"' + (on ? ' open' : '') + '>'; }
   function pickerHtml(s){
     const q = O.pickQ.toLowerCase().trim();
     const list = O.items.filter(it => it.cls === s.cls && (!q || (it.name + ' ' + it.arch + ' ' + it.slot + ' ' + (it.setName || '')).toLowerCase().includes(q)))
@@ -259,7 +261,7 @@
   }
   function barHtml(s){
     const r = O.run, stale = O.result && O.resultSig && O.resultSig !== sig(s);
-    const notes = B().requestNotes(s, { modTable: O.modTable });
+    const notes = B().requestNotes(s, { modTable: O.modTable, items: O.items });
     const n = O.items.filter(it => it.cls === s.cls).length;
     return '<div class="op-bar" id="opBar"><div class="op-bar-a"><button class="primary" type="button" id="opGo"' + (r ? ' disabled' : '') + '>' + (r ? 'Optimizing...' : 'Optimize') + '</button>' +
       '<button class="ghost" type="button" id="opCancel"' + (r ? '' : ' disabled') + '>Cancel</button><span class="op-sum" id="opSum">' + esc(summary(s)) + '</span></div>' +
@@ -385,7 +387,7 @@
     O.s = B().fromBuild(b, settings()); O.result = null; O.cmp = []; O.page = PAGE;
     let frags = null;
     if (b.subclass && (b.subclass.fragments || []).length){ const defs = b.subclass.fragments.map(h => O.full[h]).filter(Boolean); frags = defs.length ? MR().modifiersFromPlugs(defs, { cls: b.cls }) : null; if (!frags) O.s.subclass = 'equipped'; }
-    O.from = { id: b.id, rev: b.rev, name: b.name, form: b.form, frags };
+    O.from = { id: b.id, rev: b.rev, name: b.name, form: b.form, frags, notes: B().fromBuildNotes(b) };
     B().saveSettings(store(), owner(), O.s);
     if (location.hash !== '#optimizer') location.hash = '#optimizer'; else draw();
   }
@@ -482,6 +484,10 @@
     else if (e.type === 'drop' && row && O.drag){ e.preventDefault(); const s = settings(), from = s.order.indexOf(O.drag), to = s.order.indexOf(row.dataset.opstat); if (from >= 0 && to >= 0 && from !== to){ const o = s.order.slice(); o.splice(to, 0, o.splice(from, 1)[0]); commit(Object.assign({}, s, { order: o, preset: null })); } O.drag = null; }
     else if (e.type === 'dragend') O.drag = null;
   }
+  // recorded on the summary click itself (the toggle event comes a moment later, after a quick change may have redrawn
+  // the panel), and from toggle events of sections still on the page (keyboard, find in page)
+  document.addEventListener('click', e => { const sm = e.target.closest && e.target.closest('[data-opsec] > summary'); if (sm) O.sec[sm.parentElement.dataset.opsec] = !sm.parentElement.open; }, true);
+  document.addEventListener('toggle', e => { const d = e.target; if (d && d.isConnected && d.dataset && d.dataset.opsec) O.sec[d.dataset.opsec] = d.open; }, true);
   document.addEventListener('click', onClick);
   document.addEventListener('change', onChange);
   document.addEventListener('input', onInput);
