@@ -482,7 +482,9 @@
     return { v: REQ_V, engine: VERSION, rules: R().RULES.version, status, approximate: timedOut,
       sets: groups, pareto, warnings: P.warnings.slice(), counts: P.counts, dropped: P.dropped,
       work: { represented: P.represented, instanceSets: P.instances, nodes: stats.nodes, evaluated: stats.evaluated, leaves: stats.leaves, pruned: stats.pruned, fails: stats.fails, ms: elapsed, workers: parts.length, limits: timedOut ? { ms: q.limit.ms, nodes: q.limit.nodes } : null },
-      why: groups.length ? null : explain(P, stats), bestAttainable: attainable(P), sources: R().RULES.sources };
+      why: groups.length ? null : explain(P, stats), bestAttainable: attainable(P),
+      bestAttainableNote: 'Each stat on its own under your filters: not reachable together, and "withMods" assumes every stat mod goes to that stat',
+      sources: R().RULES.sources };
   }
   function describe(e, P, byId, rank){
     const q = P.q, picks = e.ids.map((id, i) => byId[id + '#' + e.tunings[i]]);
@@ -607,7 +609,9 @@
       let known = !!st[id];
       for (const k in ((st[id] || {}).stats || {})){ const n = R().STAT_OF[+k]; if (n) base[n] += st[id].stats[k].value; }
       let system = ins.gearTier ? 3 : 2, mw = null, tuning = null, artifice = false, activityTag = null, arch = '';
-      const perks = [];
+      const perks = [], zeroPlugs = [];
+      const ADJ = ['general', 'slot', 'artifice', 'tuning', 'masterwork', 'activity'];
+      // first pass: plugs with plain stats; plugs that only count on the zero-base stats wait for the second pass
       sock.forEach((s, i) => {
         if (!s || !s.plugHash) return;
         const pd = plugDefs[s.plugHash];
@@ -618,15 +622,27 @@
         if (m.kind === 'artifice') artifice = true;
         if (m.kind === 'activity') activityTag = m.tag;
         if (m.kind === 'intrinsic') perks.push(s.plugHash);
-        if (['general', 'slot', 'artifice', 'tuning', 'masterwork', 'activity'].includes(m.kind)) for (const x of m.stats) base[x.stat] -= x.value;
+        if (m.rule === 'zero-base') zeroPlugs.push(m);
+        else if (m.rule === 'never') {}
+        else if (ADJ.includes(m.kind)) for (const x of m.stats) base[x.stat] -= x.value;
         else if (m.stats.length && m.kind === 'unknown') known = false;
-        if (m.kind === 'masterwork') mw = system === 3 ? Math.max(0, ...m.stats.map(x => x.value)) : (ins.energy && ins.energy.energyCapacity === 10);
-        if (m.kind === 'tuning'){
-          const opts = (((rp[id] || {}).plugs || {})[i] || []).map(x => plugDefs[x.plugItemHash]).filter(Boolean).map(R().modFromDef).filter(o => o.stats.length)
-            .map(o => ({ hash: o.hash, name: o.name, deltas: Object.fromEntries(o.stats.map(x => [x.stat, x.value])), balanced: o.stats.every(x => x.value > 0) }));
-          tuning = { current: m.stats.length ? s.plugHash : null, options: opts, read: !!rp[id] };
-        }
+        if (m.kind === 'masterwork') mw = system === 3 || m.rule === 'zero-base' ? Math.max(0, ...m.stats.concat(m.conditional).map(x => x.value)) : (ins.energy && ins.energy.energyCapacity === 10);
+        if (m.kind === 'tuning') tuning = { current: m.stats.length || m.conditional.length ? s.plugHash : null, socket: i, options: [], read: !!rp[id] };
       });
+      // second pass: a stat is zero-base when what is left of it is no more than these plugs add to it (Armor 3.0
+      // rolls sit far above a masterwork level; DIM's archetypeArmorMasterwork rule). Only there do they count.
+      const zeroAdd = Object.fromEntries(STATS.map(s => [s, 0]));
+      for (const m of zeroPlugs) for (const x of m.stats.concat(m.conditional)) zeroAdd[x.stat] += x.value;
+      const zero = new Set(STATS.filter(s => base[s] <= zeroAdd[s]));
+      if (arch) for (const s of ARCH[arch]) zero.delete(s);
+      for (const m of zeroPlugs) for (const x of R().activeStats(m, { zero: z => zero.has(z) })) base[x.stat] -= x.value;
+      if (tuning){
+        // the plugs this copy can take; Balanced Tuning also counts only on the zero-base stats
+        tuning.options = (((rp[id] || {}).plugs || {})[tuning.socket] || []).map(x => plugDefs[x.plugItemHash]).filter(Boolean).map(R().modFromDef)
+          .map(o => { const st3 = o.rule ? R().activeStats(o, { zero: z => zero.has(z) }) : o.stats; return { hash: o.hash, name: o.name, deltas: Object.fromEntries(st3.map(x => [x.stat, x.value])), balanced: o.rule === 'zero-base' || (st3.length > 0 && st3.every(x => x.value > 0)) }; })
+          .filter(o => Object.keys(o.deltas).length);
+        delete tuning.socket;
+      }
       for (const s of STATS) if (base[s] < 0){ base[s] = 0; known = false; }
       if (system === 3 && mw == null) mw = 0;
       const set = ctx.setOf ? ctx.setOf(it.itemHash) : null;

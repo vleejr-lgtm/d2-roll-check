@@ -114,6 +114,14 @@ async def main():
           return r.status;
         })()""")
         check(own == 'cancelled', 'a result for an account that is no longer signed in is dropped')
+        tl = await pg.evaluate("""(async () => {
+          ArmorOptimizer._cache.clear();
+          const t0 = performance.now();
+          const r = await ArmorOptimizer.run(REQ(1500, 76, { cls: 2, limit: { ms: 150 } }), { workers: 2 });
+          return { status: r.status, approx: r.approximate, ms: performance.now() - t0, limits: r.work && r.work.limits, cached: ArmorOptimizer._cache.size };
+        })()""")
+        check(tl['status'] in ('best-found', 'incomplete', 'infeasible') and (tl['status'] == 'infeasible' or (tl['approx'] and tl['limits'])) and tl['ms'] < 3000 and tl['cached'] == 0,
+              'time limit in workers: stops, labelled not optimal with its limits, never cached (%s, %d ms)' % (tl['status'], tl['ms']))
         inv = await pg.evaluate("(async () => (await ArmorOptimizer.run({ cls: 7 })).status)()")
         check(inv == 'invalid', 'an invalid request is answered, not thrown')
         other = [u for u in reqs if not u.startswith(BASE)]

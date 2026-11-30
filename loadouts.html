@@ -310,10 +310,21 @@ const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, me: nul
 const CLASS = ['Titan', 'Hunter', 'Warlock'];
 /* Which cards are open (localStorage loOpen: {v: 1, ids: {key: 1}}; keys 'b:<build id>' and 'g:<character>:<slot>').
    A display choice only: build ids are random and hold nothing of the account. Collapsed is the default. */
-const OPEN = (() => { try { const o = JSON.parse(ls.get('loOpen') || 'null'); return o && o.v === 1 && o.ids && typeof o.ids === 'object' ? o.ids : {}; } catch { return {}; } })();
-const isOpen = k => OPEN[k] === 1;
-function setOpen(k, on){ if (on) OPEN[k] = 1; else delete OPEN[k]; const keys = Object.keys(OPEN); if (keys.length > 500) for (const x of keys.slice(0, keys.length - 500)) delete OPEN[x]; ls.set('loOpen', JSON.stringify({ v: 1, ids: OPEN })); }
-const chev = (k, name) => '<button class="ghost lo-chev" type="button" data-lotoggle="' + esc(k) + '" aria-expanded="' + isOpen(k) + '" aria-label="' + esc((isOpen(k) ? 'Hide' : 'Show') + ' details of ' + name) + '" title="Details">›</button>';
+// kept per Destiny account (v 2: {v, owners: {owner: {key: 1}}}): one account's choices never apply to another's cards;
+// signed out there is no owner, so nothing is remembered. A v 1 value (one shared list) is dropped.
+function openAll(){ try { const o = JSON.parse(ls.get('loOpen') || 'null'); return o && o.v === 2 && o.owners && typeof o.owners === 'object' ? o : { v: 2, owners: {} }; } catch { return { v: 2, owners: {} }; } }
+const openOwner = () => ls.get('acctOwner') || '';
+const isOpen = k => { const o = openOwner(); return !!o && ((openAll().owners[o] || {})[k] === 1); };
+function setOpen(k, on){
+  const owner = openOwner(); if (!owner) return;
+  const all = openAll(), mine = all.owners[owner] = all.owners[owner] || {};
+  if (on) mine[k] = 1; else delete mine[k];
+  const keys = Object.keys(mine); if (keys.length > 500) for (const x of keys.slice(0, keys.length - 500)) delete mine[x];
+  if (!Object.keys(mine).length) delete all.owners[owner];
+  ls.set('loOpen', JSON.stringify(all));
+}
+const panelId = k => 'more-' + String(k).replace(/[^A-Za-z0-9_-]/g, '_');
+const chev = (k, name) => '<button class="ghost lo-chev" type="button" data-lotoggle="' + esc(k) + '" aria-controls="' + esc(panelId(k)) + '" aria-expanded="' + isOpen(k) + '" aria-label="' + esc((isOpen(k) ? 'Hide' : 'Show') + ' details of ' + name) + '" title="Details">›</button>';
 const nameOf = h => (state.defs && state.defs[h] && state.defs[h].n) || '';
 const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
 const selChar = () => { if (!state.chars.length) return null; const v = $('charSel').value; return (v && v !== 'auto' && state.chars.some(c => c.id === v)) ? v : state.chars[0].id; };
@@ -529,7 +540,7 @@ function gameDetail(c, g){
   return '<div class="lorow gdetail' + (isOpen(k) ? ' open' : '') + '" id="loGameDetail" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, gameName(g)) + '<span class="lo-name">' + esc(gameName(g)) + '</span><span class="lo-chip src">In-game slot ' + (g.index + 1) + ' · read only</span>' +
     (g.missing ? '<span class="lo-chip warn">' + g.missing + ' item' + (g.missing === 1 ? '' : 's') + ' not found in this read</span>' : '') + '<span class="spacer"></span>' +
     '<div class="lo-acts"><button class="ghost" type="button" data-gsave="' + g.index + '">Save a copy as build</button></div></div>' + gearHtml(lo) + factsHtml(lo) +
-    '<div class="lo-more">' + detailsHtml(lo) + '</div>' +
+    '<div class="lo-more" id="' + esc(panelId(k)) + '" role="region" aria-label="' + esc('Details of ' + gameName(g)) + '">' + detailsHtml(lo) + '</div>' +
     '<div class="lo-why">The in-game slot stays as it is. A copy saved here is a separate build and is never synchronized back.</div></div>';
 }
 // everything a card keeps out of its compact view: full notes, subclass setup, every piece, stat goals, mods, artifact
@@ -598,7 +609,7 @@ function buildRow(b){
   return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + (isOpen(k) ? ' open' : '') + '" data-build="' + esc(b.id) + '" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, b.name) + '<span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
     '<div class="lo-acts"><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
     '<div class="lo-body"><div>' + gearHtml(b) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
-    '<div class="lo-more" id="more-' + esc(b.id) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · revision ' + b.rev + ' · updated ' + fmtDate(b.updatedAt) + (b.game && b.game.manifest ? ' · manifest ' + esc(b.game.manifest) : '') + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
+    '<div class="lo-more" id="' + esc(panelId(k)) + '" role="region" aria-label="' + esc('Details of ' + b.name) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · revision ' + b.rev + ' · updated ' + fmtDate(b.updatedAt) + (b.game && b.game.manifest ? ' · manifest ' + esc(b.game.manifest) : '') + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
 }
 function renderMine(){
   const el = $('loMine');

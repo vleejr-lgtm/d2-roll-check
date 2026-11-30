@@ -27,6 +27,17 @@
     },
     energy: { armor3Tier5: 11, armor3: 10, armor2Max: 10 },           // DIM maxEnergyCapacity: Tier 5 = 11; Edge of Fate drops are at max energy
     exoticsPerSet: 1,
+    /* Plugs whose stats only apply in part (DIM stats-conditional.ts getPlugStatActivationRule at the pinned revision):
+       Armor 3.0 masterwork plugs and Balanced Tuning list stats on all six, but only count on the stats with no base
+       roll; Echo of Persistence and Spark of Focus give -10 only to the class ability stat of the wearer's class;
+       Elemental Capacitor's listed stats never count. */
+    conditional: {
+      zeroBaseCategory: /^v460\.plugs\.armor\.masterworks/i,
+      zeroBaseHashes: [3122197216],                 // Balanced Tuning
+      classHashes: [2272984671, 1727069360],        // Echo of Persistence, Spark of Focus
+      classStat: { 0: 'Health', 1: 'Weapons', 2: 'Class' },
+      neverHashes: [3511092054, 711234314],         // Elemental Capacitor (and its enhanced version)
+    },
     setBonusCounts: [2, 4],
     sources: [
       'DestinyItemManager/DIM@b14bb3ef6a06: src/app/loadout/known-values.ts, src/app/loadout-builder/types.ts, src/app/search/d2-known-values.ts, src/app/loadout-drawer/loadout-utils.ts (calculateAssumedMasterworkStats), src/app/loadout/armor-upgrade-utils.ts, src/app/loadout-builder/process/mappers.ts, src/app/loadout-builder/process-worker/auto-stat-mod-utils.ts, process.ts, set-tracker.ts',
@@ -75,8 +86,10 @@
       (iv.isConditionallyActive || iv.conditional ? conditional : stats).push({ stat: s, value: iv.value });
     }
     const m = /^enhancements\.v2_(head|arms|chest|legs|class_item)/.exec(String(cat).toLowerCase());
+    const C = RULES.conditional;
+    const rule = C.neverHashes.includes(def.hash) ? 'never' : C.classHashes.includes(def.hash) ? 'class' : (C.zeroBaseHashes.includes(def.hash) || C.zeroBaseCategory.test(cat)) ? 'zero-base' : null;
     return { hash: def.hash, name: ((def.displayProperties || {}).name) || def.n || '', cat, kind, slot: m ? SLOT_CAT[m[1]] : null,
-      tag: kind === 'activity' ? String(cat).toLowerCase() : null, cost, stats, conditional };
+      tag: kind === 'activity' ? String(cat).toLowerCase() : null, cost, stats, conditional, rule };
   }
   // stat deltas of a list of mods ({stat: value}); conditional ones only when asked
   function statsOf(mods, withConditional){
@@ -84,11 +97,24 @@
     for (const m of mods) for (const x of (withConditional ? (m.stats || []).concat(m.conditional || []) : (m.stats || []))) out[x.stat] += x.value;
     return out;
   }
+  /* The stats of a plug that apply here. ctx: { zero(stat) -> true when the piece has no base roll in it, cls }.
+     zero-base plugs count only where zero() says so; class plugs only on the wearer's class stat (unknown class:
+     none); never plugs: none; other plugs: their unconditional stats. */
+  function activeStats(m, ctx){
+    ctx = ctx || {};
+    const all = (m.stats || []).concat(m.conditional || []);
+    if (m.rule === 'never') return [];
+    if (m.rule === 'zero-base') return ctx.zero ? all.filter(x => ctx.zero(x.stat)) : [];
+    if (m.rule === 'class'){ const s = RULES.conditional.classStat[ctx.cls]; return s ? all.filter(x => x.stat === s) : []; }
+    return m.stats || [];
+  }
   /* Modifiers from subclass plugs (fragments, aspects ...): every non zero stat in their investmentStats, with the
-     plug's name as the source. Conditional stats are marked and only count when asked. */
-  function modifiersFromPlugs(defs){
+     plug's name as the source; class dependent ones only for o.cls. Conditional stats are marked and only count when asked. */
+  function modifiersFromPlugs(defs, o){
+    o = o || {};
     const out = [];
     for (const d of defs || []){ const m = modFromDef(d); if (!m) continue;
+      if (m.rule === 'class' || m.rule === 'never'){ for (const x of activeStats(m, { cls: o.cls })) if (x.value) out.push({ source: m.name || String(m.hash), hash: m.hash, stat: x.stat, value: x.value, conditional: false }); continue; }
       for (const x of m.stats) if (x.value) out.push({ source: m.name || String(m.hash), hash: m.hash, stat: x.stat, value: x.value, conditional: false });
       for (const x of m.conditional) if (x.value) out.push({ source: m.name || String(m.hash), hash: m.hash, stat: x.stat, value: x.value, conditional: true }); }
     return out;
@@ -209,6 +235,6 @@
     return best || { ok: false, reason: 'mods-do-not-fit' };
   }
 
-  root.ModRules = { RULES, STATS, STAT_OF, SLOTS, plugKind, modFromDef, statsOf, modifiersFromPlugs, capacity, fit, autoStatMods, optionsFor };
+  root.ModRules = { RULES, STATS, STAT_OF, SLOTS, plugKind, modFromDef, activeStats, statsOf, modifiersFromPlugs, capacity, fit, autoStatMods, optionsFor };
   if (typeof module === 'object' && module.exports) module.exports = root.ModRules;
 })(typeof window !== 'undefined' ? window : globalThis);

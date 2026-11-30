@@ -256,6 +256,17 @@ function sameAsOracle(input, label){
   console.log('9. cache keys, profile reader');
   const k1 = A.cacheKey(base({ items: itemsC })), k2 = A.cacheKey(base({ items: itemsC, snapshot: Object.assign({}, snap, { owner: 'B2:77' }) })), k3 = A.cacheKey(base({ items: itemsC, pinned: [itemsC[0].id] }));
   ok(k1 !== k2 && k1 !== k3 && k1.startsWith('B1:42|') && k1.includes(MR.RULES.version) && k1.includes(A.VERSION), 'cache key: account, read, manifest, rules and engine versions, and the whole request');
+  const kb = base({ items: itemsC });
+  const variantsK = [
+    ['inventory (a stat changed)', Object.assign({}, kb, { items: itemsC.map((x, i) => i ? x : Object.assign({}, x, { base: Object.assign({}, x.base, { Grenade: x.base.Grenade + 1 }) })) })],
+    ['inventory read time', Object.assign({}, kb, { snapshot: Object.assign({}, snap, { at: snap.at + 1 }) })],
+    ['subclass modifiers', Object.assign({}, kb, { modifiers: [{ source: 'Fragment', stat: 'Grenade', value: 10 }] })],
+    ['required mods', Object.assign({}, kb, { requiredMods: [{ hash: 1, kind: 'general', cost: 3, stats: [] }] })],
+    ['mod data', Object.assign({}, kb, { modTable: null })],
+    ['manifest version', Object.assign({}, kb, { snapshot: Object.assign({}, snap, { manifest: 'v10' }) })],
+    ['upgrade assumptions', Object.assign({}, kb, { upgrades: { masterwork: 'assume', tuning: 'current' } })] ];
+  const kk = A.cacheKey(kb);
+  ok(variantsK.every(([, r2]) => A.cacheKey(r2) !== kk) && A.cacheKey(base({ items: itemsC })) === kk, 'cache key changes with inventory, read time, subclass, required mods, mod data, manifest and upgrade choices, and only then');
   const H = MR.RULES.statHash;
   const plugDefs = {
     9001: { hash: 9001, displayProperties: { name: 'Grenadier' }, plug: { plugCategoryIdentifier: 'armor_archetypes' }, investmentStats: [] },
@@ -280,6 +291,97 @@ function sameAsOracle(input, label){
   ok(read.find(x => x.id === '6917529000000000002').statsKnown === false, 'a plug with stats the rules can not place: stats marked not fully known');
   const old = read.find(x => x.id === '6917529000000000003');
   ok(old.system === 2 && old.equipped && old.loc === 'char' && old.statsKnown === false, 'legacy piece without a stats read: legacy, equipped, stats unknown');
+
+  console.log('10. Bungie plug shapes: zero-base masterwork and Balanced Tuning, class fragments (DIM stats-conditional rules)');
+  // Bungie lists the Armor 3.0 masterwork plug's value on all six stats and Balanced Tuning's +1 on all six; they
+  // only count on the three stats with no base roll. The piece: Grenadier (Grenade 30, Super 25) + tertiary Class 20,
+  // masterwork level 4 (+4 on Weapons, Health, Melee), Balanced Tuning plugged (+1 on the same three).
+  const all6 = v => S6.map(s => ({ statTypeHash: H[s], value: v }));
+  const pd2 = { 9101: { hash: 9101, plug: { plugCategoryIdentifier: 'v460.plugs.armor.masterworks.stacks' }, investmentStats: all6(4) },
+    3122197216: { hash: 3122197216, displayProperties: { name: 'Balanced Tuning' }, plug: { plugCategoryIdentifier: 'core.gear_systems.armor_tiering.plugs.tuning.mods' }, investmentStats: all6(1) },
+    9102: { hash: 9102, plug: { plugCategoryIdentifier: 'core.gear_systems.armor_tiering.plugs.tuning.mods' }, investmentStats: [{ statTypeHash: H.Grenade, value: 5 }, { statTypeHash: H.Class, value: -5 }] },
+    9001: plugDefs[9001] };
+  const st2 = { [H.Grenade]: 30, [H.Super]: 25, [H.Class]: 20, [H.Weapons]: 5, [H.Health]: 5, [H.Melee]: 5 };
+  const prof2 = { profileInventory: { data: { items: [{ itemHash: 501, itemInstanceId: '6917529000000000011', bucketHash: 138197802 }] } },
+    itemComponents: { instances: { data: { '6917529000000000011': { gearTier: 5, energy: { energyCapacity: 11 } } } }, stats: { data: { '6917529000000000011': { stats: Object.fromEntries(Object.entries(st2).map(([h, v]) => [h, { value: v }])) } } },
+      sockets: { data: { '6917529000000000011': { sockets: [{ plugHash: 9001 }, { plugHash: 9101 }, { plugHash: 3122197216 }] } } },
+      reusablePlugs: { data: { '6917529000000000011': { plugs: { 2: [{ plugItemHash: 3122197216 }, { plugItemHash: 9102 }] } } } } } };
+  const z = A.fromProfile(prof2, { defs, plugDefs: pd2 })[0];
+  ok(J(S6.map(s => z.base[s])) === J([0, 0, 20, 30, 25, 0]) && z.mw === 4 && z.statsKnown, 'raw roll exact: masterwork and Balanced only taken off the three zero stats (no double count, no under count)', S6.map(s => z.base[s]));
+  const bt = z.tuning.options.find(o => o.balanced);
+  ok(bt && J(Object.keys(bt.deltas).sort()) === J(['Health', 'Melee', 'Weapons']) && z.tuning.options.find(o => o.hash === 9102).deltas.Grenade === 5, 'Balanced Tuning option counts +1 only on the zero stats; directional tuning keeps its two stats');
+  const zr = A.normalize(base({ items: [] })).req;
+  const zv = A.variants(z, Object.assign({}, zr, { upgrades: { masterwork: 'current', tuning: 'current' } }))[0];
+  ok(J(zv.stats) === J(S6.map(s => st2[H[s]])), 'rebuilt with current masterwork and tuning: exactly Bungie\'s own numbers');
+  const zva = A.variants(z, Object.assign({}, zr, { upgrades: { masterwork: 'assume', tuning: 'current' } }))[0];
+  ok(J(zva.stats) === J([6, 6, 20, 30, 25, 6]), 'assumed masterwork: +5 on the zero stats (DIM: value 0 becomes 5) plus Balanced +1, nothing on rolled stats');
+  const fr = MR.modifiersFromPlugs([{ hash: 2272984671, displayProperties: { name: 'Echo of Persistence' }, plug: { plugCategoryIdentifier: 'shared.void.fragments' }, investmentStats: [{ statTypeHash: H.Weapons, value: -10 }, { statTypeHash: H.Health, value: -10 }, { statTypeHash: H.Class, value: -10 }] },
+    { hash: 3511092054, displayProperties: { name: 'Elemental Capacitor' }, plug: { plugCategoryIdentifier: 'enhancements.v2_class_item' }, investmentStats: [{ statTypeHash: H.Weapons, value: 10 }] }], { cls: 2 });
+  ok(J(fr.map(m => [m.stat, m.value])) === J([['Class', -10]]), 'class dependent fragment: -10 only to the Warlock\'s class stat; Elemental Capacitor stats never count');
+  ok(MR.modifiersFromPlugs([{ hash: 1727069360, plug: { plugCategoryIdentifier: 'shared.arc.fragments' }, investmentStats: [{ statTypeHash: H.Weapons, value: -10 }, { statTypeHash: H.Health, value: -10 }] }], {}).length === 0, 'class dependent fragment with no class given: not counted (never guessed)');
+
+  console.log('11. independent reference solver (no engine code: own candidates, stats, mods, ranking)');
+  // Built only from the raw generated pieces and the documented rules: masterwork +level on zero stats (assume = 5),
+  // tuning from each piece's own plugs, energy Tier 5 = 11 else 10, one stat mod per piece with brute force over every
+  // assignment, ranked by the priority stats (capped at max), then fewer assumptions, less mod energy, total of all six
+  // (capped at 200), average power. Compared: every engine result's score and totals, in order.
+  function reference(items, o){
+    const per = { helmet: [], arms: [], chest: [], legs: [], class: [] };
+    for (const it of items){
+      if (it.cls !== o.cls || it.system !== 3) continue;
+      const lvl = o.assume ? 5 : it.mw || 0;
+      const mw = S6.map(s => it.base[s] + (it.base[s] === 0 ? lvl : 0));
+      const tunes = [null];
+      if (o.tuning && it.tuning) tunes.push(...it.tuning.options);
+      for (const t of tunes) per[it.slot].push({ it, stats: mw.map((v, k) => Math.max(0, v + (t ? (t.deltas[S6[k]] || 0) : 0))), energy: it.tier === 5 ? 11 : 10, assume: o.assume && (it.mw || 0) < 5 ? 1 : 0 });
+    }
+    const best = new Map(), slots = ['helmet', 'arms', 'chest', 'legs', 'class'], pick = [];
+    (function rec(d){
+      if (d === 5){
+        if (pick.filter(v => v.it.exotic).length > 1) return;
+        const T = S6.map((s, k) => pick.reduce((a, v) => a + v.stats[k], 0) + (o.mod[s] || 0));
+        const def = S6.map((s, k) => Math.max(0, ((o.min || {})[s] || 0) - T[k]));
+        let energy = null;
+        if (def.some(Boolean)){
+          const need = S6.filter((s, k) => def[k]);
+          const choice = [null].concat(need.flatMap(s => [[s, 'minor'], [s, 'major']]));
+          const cur = [];
+          (function mods(i){
+            if (i === 5){ let e = 0; const add = S6.map(() => 0); for (let k = 0; k < 5; k++){ const c = cur[k]; if (!c) continue; const m = G.MOD_TABLE[c[0]][c[1]]; if (m.cost > pick[k].energy) return; e += m.cost; add[S6.indexOf(c[0])] += c[1] === 'major' ? 10 : 5; }
+              if (def.every((x, k) => add[k] >= x) && (energy === null || e < energy)) energy = e; return; }
+            for (const c of choice){ cur[i] = c; mods(i + 1); }
+          })(0);
+          if (energy === null) return;
+        } else energy = 0;
+        const key = o.order.map(s => Math.min(T[S6.indexOf(s)], 200)).concat([-pick.reduce((a, v) => a + v.assume, 0), -energy, T.reduce((a, x) => a + Math.min(200, x), 0), Math.floor(pick.reduce((a, v) => a + (v.it.power || 0), 0) / 5)]);
+        const ik = pick.map(v => v.it.id).join(',');
+        const prev = best.get(ik);
+        if (!prev || A.cmpKey(key, prev.key) > 0) best.set(ik, { key, ik, T: T.map(x => Math.min(200, x)) });
+        return;
+      }
+      for (const v of per[slots[d]]){ pick[d] = v; rec(d + 1); }
+    })(0);
+    return [...best.values()].sort((a, b) => A.cmpKey(b.key, a.key));
+  }
+  let indep = 0, indepN = 0;
+  for (let t = 0; t < 12; t++){
+    const rr2 = G.rng(700 + t), tuning = t % 3 === 0;
+    const items = G.inventory(tuning ? 15 : 20, 800 + t, { cls: 2, exoticShare: tuning ? 0 : 0.3 });
+    const order = S6.slice().sort(() => rr2() - 0.5), min = {};
+    for (const s of S6) if (rr2() < 0.3) min[s] = 25 + Math.floor(rr2() * 50);
+    const mod = rr2() < 0.5 ? { Grenade: 10, Weapons: -10 } : {};
+    const o = { cls: 2, order, min, mod, assume: rr2() < 0.5, tuning };
+    const ref = reference(items, o);
+    const req = base({ items, order, stats: Object.fromEntries(Object.entries(min).map(([s, v]) => [s, { min: v }])), modifiers: Object.entries(mod).map(([stat, value]) => ({ source: 'Fragment', stat, value })),
+      upgrades: { masterwork: o.assume ? 'assume' : 'current', tuning: tuning ? 'optimize' : 'off' }, limit: { results: 8 } });
+    const r = A.solve(req, { noClosest: true });
+    const got = []; for (const s of r.sets){ got.push({ key: s.score.key.slice(0, -5), T: S6.map(n => Math.min(200, s.stats[n].armor + s.stats[n].modifiers)) }); for (const a of s.alternatives) got.push({ key: s.score.key.slice(0, -5), T: null }); }
+    const want = ref.slice(0, 8);
+    indepN++;
+    if (got.length === want.length && got.every((g, i) => J(g.key) === J(want[i].key) && (!g.T || J(g.T) === J(want[i].T)))) indep++;
+    else console.log('    reference mismatch', t, J({ got: got.slice(0, 2), want: want.slice(0, 2).map(w => ({ key: w.key, T: w.T })) }));
+  }
+  ok(indep === indepN, 'independent reference: same scores, same totals, same order and count in ' + indepN + ' generated requests', { indep, indepN });
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

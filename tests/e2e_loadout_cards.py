@@ -34,6 +34,7 @@ errors = []
 def check(c, m):
     print(('ok   ' if c else 'FAIL ') + m)
     if not c: errors.append(m)
+REQS = []
 LONG = ('Gameplay plan: open with Well, keep Heat Rises up, swap to the fusion for the boss. ' * 60)[:4000]
 
 async def main():
@@ -44,6 +45,7 @@ async def main():
         ctx = await b.new_context(viewport={'width': 1440, 'height': 1000})
         async def route(rt):
             u = rt.request.url
+            REQS.append(u)
             if '127.0.0.1' in u: return await rt.continue_()
             if '/Manifest/DestinyInventoryItemDefinition/' in u:
                 h = int(u.rstrip('/').split('/')[-1]); n, c = PLUG.get(h, ('Plug %d' % h, ''))
@@ -100,7 +102,7 @@ async def main():
         check('Well of Radiance' in more and 'Heat Rises' in more and 'Ember of Torches' in more and '2× Weapons Mod' in more and 'Grenade 150+' in more and 'Sunbracers' in more, 'opened: super, aspects, fragments, mods, stat goals and every piece')
         check(await pg.get_attribute('#loImported .lorow [data-lotoggle]', 'aria-expanded') == 'true', 'chevron says expanded')
         key = await pg.get_attribute('#loImported .lorow', 'data-lokey')
-        check(json.loads(await pg.evaluate("localStorage.getItem('loOpen')"))['ids'].get(key) == 1, 'the choice is remembered locally (loOpen)')
+        check(json.loads(await pg.evaluate("localStorage.getItem('loOpen')"))['owners']['B1:42'].get(key) == 1, 'the choice is remembered locally, under this account (loOpen)')
         rec = await pg.evaluate("(async () => Object.values((await cacheGet('loadouts:B1:42')).builds).find(b => b.name === 'Imported raid plan').notes)()")
         check(rec == LONG, 'stored notes are never cut by the card')
         await pg.screenshot(path='/home/claude/tests/loadout_cards_open.png', full_page=True)
@@ -117,7 +119,7 @@ async def main():
         await pg.click('#loImported [data-loall="close"]'); await pg.wait_for_timeout(100)
         check(await pg.locator('#loImported .lorow.open').count() == 0 and await pg.locator('#loMine .lorow.open').count() == 2, 'Collapse all closes the Imported templates only')
         await pg.click('#loMine [data-loall="close"]'); await pg.wait_for_timeout(100)
-        check(await pg.locator('.lorow.open').count() == 0 and not json.loads(await pg.evaluate("localStorage.getItem('loOpen')"))['ids'], 'Collapse all everywhere: nothing open, nothing remembered as open')
+        check(await pg.locator('.lorow.open').count() == 0 and not json.loads(await pg.evaluate("localStorage.getItem('loOpen')"))['owners'].get('B1:42'), 'Collapse all everywhere: nothing open, nothing remembered as open')
 
         # archived builds are compact too
         await pg.check('#loArch'); await pg.wait_for_timeout(150)
@@ -141,6 +143,16 @@ async def main():
         check('Heat Rises' in gd and 'Fatebringer' in gd, 'in-game slot details open on demand (aspects, pieces)')
         check('[object' not in await pg.evaluate("document.querySelector('main').textContent"), 'source line reads as text (no raw objects)')
 
+        # preferences are per account: another account's choice opens nothing here; keyboard and aria-controls
+        await pg.evaluate("(() => { const k = document.querySelector('#loMine .lorow').dataset.lokey; localStorage.setItem('loOpen', JSON.stringify({ v: 2, owners: { 'B2:77': { [k]: 1 } } })); renderMine(); })()")
+        check(await pg.locator('#loMine .lorow.open').count() == 0, "another account's expansion choice never opens a card here")
+        await pg.focus('#loMine .lorow [data-lotoggle]'); await pg.keyboard.press('Enter'); await pg.wait_for_timeout(100)
+        ac = await pg.get_attribute('#loMine .lorow [data-lotoggle]', 'aria-controls')
+        check(await pg.locator('#loMine .lorow.open').count() == 1 and await pg.is_visible('#' + ac) and await pg.get_attribute('#' + ac, 'role') == 'region', 'keyboard opens a card; the chevron controls its labelled details region')
+        lo = json.loads(await pg.evaluate("localStorage.getItem('loOpen')"))['owners']
+        check(set(lo) == {'B1:42', 'B2:77'} and len(lo['B2:77']) == 1, 'each account keeps its own choices')
+        await pg.keyboard.press('Enter'); await pg.wait_for_timeout(100)
+
         # phone
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
         check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'phone: no sideways scroll')
@@ -149,6 +161,7 @@ async def main():
         await pg.click('#loMine .lorow [data-lotoggle]'); await pg.wait_for_timeout(100)
         check(await pg.locator('#loMine .lorow.open').count() == 1, 'phone: a card opens')
         await pg.screenshot(path='/home/claude/tests/loadout_cards_phone.png', full_page=True)
+        check(not [u for u in REQS if '/Actions/' in u], 'no item action request (cards and details are read only)')
         check(not perr, 'no page errors %s' % perr[:2])
         await b.close()
     srv.shutdown()

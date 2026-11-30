@@ -386,8 +386,16 @@ Model, rules and sources, contract, algorithm and correctness argument, benchmar
 - [x] `armoroptimizer.js` + worker: request contract v1, candidates, exact dominance pruning, branch and bound with admissible bounds, monotone ranking (priority / total / balanced, preferences, deterministic ties), readiness (ready / actionable / theoretical), explanations, closest sets, profile reader, workers with progress, cancel, account switch and per account memory cache
 - [x] Tests: `optimizer_tests.js` 88 checks (37 exhaustive oracle comparisons, automatic mods vs brute force, properties, owner sample goals), `e2e_optimizer_worker.py` (workers equal the engine, page never stalls, cancel, cache); benchmark `tests/bench/optimizer_report.md` (1,500 pieces PvE goals 2.5 s one thread, 7.7 s for 1,500 pieces of one class; other scenarios under 1 s)
 - [x] Compact, collapsible loadout cards (owner request from 05B production testing): collapsed by default, Expand all / Collapse all, remembered in `loOpen`, kept across refresh; `e2e_loadout_cards.py`; screenshots `docs/screenshots/05c_cards_*`
+- [x] Pre-merge review (Nov 30): fixed the profile reader counting Armor 3.0 masterwork and Balanced Tuning on every stat (DIM counts them only on zero-base stats) and class dependent fragments; expansion preferences now per account (`loOpen` v 2), chevrons linked to their details (`aria-controls`); added an independent reference solver, cache invalidation, worker time limit, keyboard and no item action checks. `optimizer_tests.js` 96 checks
 - [ ] Owner: review; compare a real inventory against DIM / D2ArmorPicker once 05D gives it a page
 - Not done by design: the optimizer page (05D), applying builds (05E), mod management UI (06). Not compared with DIM / D2ArmorPicker on identical inputs (they need their own apps)
+
+## Roadmap after 05C (recorded Nov 30 2026)
+Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **Prompt 06**.
+- **05H — Loadout Studio, Artifact Management and UI Optimization** (not started)
+- **05I — Cloud Build Storage and Cross-Device Synchronization** (not started). The saved build model (`d2rc.loadout` v 1: stable `id`, `rev`, `createdAt` / `updatedAt`, `archivedAt`, account scoped owner, inert `ext`) and the private backup format (`d2rc.backup` v 1) are the starting point; nothing in 05A to 05C stores builds outside this browser.
+  - Cloudflare prework done by the owner: Workers Free account active, MFA on, account owned deployment token created, GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, token expires **February 27, 2027**. Credentials **not yet validated**. Planned deployment through GitHub Actions and Wrangler. **No Cloudflare infrastructure provisioned yet.** Not touched during 05C.
+- **Prompt 06 — Universal Weapon and Armor Mod Management and Performance**: scheduled after 05I. Builds on `modrules.js` (plug kinds incl. weapon mods, energy and socket fitting, conditional plug rules), which 05D, 05E and 05H also use.
 
 ## Known test flakes
 - `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.

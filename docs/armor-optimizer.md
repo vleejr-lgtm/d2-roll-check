@@ -8,7 +8,7 @@ The optimizer interface is 05D; nothing here changes the page, writes to Bungie,
 | `modrules.js` (`window.ModRules`) | Versioned armor rules (`armor-rules-1.0.0`) with sources, plug classification, mod energy fitting, automatic stat mods. Meant to be reused by Prompt 06 (mod management) |
 | `armoroptimizer.js` (`window.ArmorOptimizer`) | Request contract, candidates, pruning, branch and bound search, ranking, explanations, profile reader, browser controller (workers, cancel, cache) |
 | `armoroptimizer.worker.js` | One shard of a search off the page |
-| `tests/optimizer_tests.js` (+ `e2e_optimizer_unit.py`) | 88 checks: rules, request, exhaustive oracle, properties, stat model, edge cases, owner goals, profile reader |
+| `tests/optimizer_tests.js` (+ `e2e_optimizer_unit.py`) | 96 checks: rules, request, exhaustive oracle, independent reference solver, properties, stat model, Bungie plug shapes, edge cases, owner goals, cache keys, profile reader |
 | `tests/e2e_optimizer_worker.py` | The engine in Chromium: workers, progress, responsiveness, cancel, account switch, cache, fallback |
 | `tests/bench/optimizer_bench.js`, `tests/bench/optimizer_report.md` | Benchmark and its last report |
 | `tests/fixtures/optimizer_gen.js` | Seeded synthetic inventories (mod costs in it are test values) |
@@ -32,6 +32,7 @@ coded and are read from the manifest by the caller.
 | Exotics | at most one per set | DIM process worker, D2ArmorPicker |
 | Set bonuses | 2 and 4 piece goals by `DestinyEquipableItemSetDefinition` hash | DIM `SetBonusCounts`, manifest `setPerks.requiredSetCount` |
 | Subclass fragments and other modifiers | their `investmentStats`, bonuses and penalties, conditional ones apart | manifest (`ModRules.modifiersFromPlugs`) |
+| Plugs that only count in part | Armor 3.0 masterwork plugs and Balanced Tuning (3122197216) list stats on all six but count only on the stats with no base roll; Echo of Persistence (2272984671) and Spark of Focus (1727069360) give -10 only to the wearer's class stat (Hunter Weapons, Titan Health, Warlock Class; no class given = not counted); Elemental Capacitor (3511092054, 711234314) stats never count | DIM `stats-conditional.ts` (`archetypeArmorMasterwork`, `classType`, `never`), `d2-known-values.ts` `ModsWithConditionalStats` |
 
 Pinned references: `DestinyItemManager/DIM@b14bb3ef6a06` (`loadout-builder/` process worker, mappers, types, set
 tracker, auto stat mod utils), `Mijago/D2ArmorPicker@74d906c476d1` (`results-builder.worker.ts`, constants),
@@ -116,10 +117,25 @@ prefers sets that need fewer mods.
    general mod per piece, largest cost to the piece with the most energy left, slot and activity mods on their pieces).
    Results are kept by distinct pieces (the best tuning of the same pieces wins).
 
-Exact mode is checked against an exhaustive oracle that shares no search code (it enumerates every combination of
-every candidate): 17 curated requests and 20 randomized ones (25 to 34 pieces, or 10 pieces with every tuning;
-random minimums, strict maximums, ignored stats, objectives, exotic modes, sets, result counts) give the same sets in
-the same order. Automatic mods are checked against brute force over every assignment in 120 random cases.
+Two independent checks:
+
+- **Search completeness** (`exhaustive oracle`): enumerates every combination of every candidate with no pruning or
+  bounds and ranks them with the same keys: 17 curated requests and 20 randomized ones (25 to 34 pieces, or 10 pieces
+  with every tuning; random minimums, strict maximums, ignored stats, objectives, exotic modes, sets, result counts)
+  give the same sets, in the same order and the same count.
+- **Stats and ranking** (`independent reference`): written from the documented rules only, sharing no engine code
+  (own candidates, masterwork and tuning arithmetic, energy, brute force over every stat mod assignment, own ranking):
+  12 generated requests with minimums, fragment bonuses and penalties, assumed masterwork and every tuning give the
+  same scores and totals, in the same order and the same count.
+- Automatic mods alone: brute force over every assignment in 120 random cases.
+
+Workers split the first slot by candidate. That is exact even though two tunings of one piece can land in different
+shards: inside a shard results are kept one per piece set, so a set pushed out of a shard's best N has N different
+piece sets above it, each at least as good everywhere, and the same holds after merging (tested with 1 to 6 shards).
+
+Theoretical vs simultaneous: `bestAttainable` is each stat on its own (labelled in `bestAttainableNote`: not reachable
+together, and "withMods" assumes every stat mod on that one stat). Only `sets` are combinations that reach their
+numbers together.
 
 Limits: `limit.ms` (60 s by default) and `limit.nodes`. When one is hit the result is `best-found` (or `incomplete`
 with nothing found), `approximate: true`, with the limit shown; counts are the real ones.
@@ -131,8 +147,10 @@ Workers (one core left for the page); each worker runs its shard in 25 ms slices
 150 ms. Merging shards is exact (each shard is searched completely). Without workers (old browsers, `file://`) the same
 search runs on the page in 8 ms slices. A newer run, `cancel()`, an account switch (`d2rc:account`) or a different
 signed-in owner when it finishes ends a run, terminates its workers and drops its result. Results are cached in
-memory only (10 entries), keyed by account, read time, manifest, rules and engine versions and the whole request, and
-the cache is emptied on an account switch. Nothing is stored in localStorage or IndexedDB. The worker reads nothing and
+memory only (10 entries, optimal results only, never a limited or cancelled one), keyed by account, read time,
+manifest, rules and engine versions and the whole request (inventory, subclass modifiers, required mods, mod data,
+upgrade choices: each tested to change the key), and the cache is emptied on an account switch. A time limit is
+enforced inside each worker (tested: 150 ms limit stops in under 200 ms, labelled best found). Nothing is stored in localStorage or IndexedDB. The worker reads nothing and
 sends nothing anywhere but back to the page.
 
 ## 6. Benchmarks
@@ -157,7 +175,26 @@ ranks by the capped total including automatic mods and keeps the first found set
 D2ArmorPicker works in tiers and limits results; both pick tuning per set with heuristics, this engine tries every
 tuning plug a piece has when asked.
 
-## 7. Not in 05C
+## 7. Pre-merge review (Nov 30)
+
+Fixed: the profile reader treated Armor 3.0 masterwork plugs and Balanced Tuning as counting on every stat (Bungie
+lists them on all six): a masterworked Tier 5 piece read up to 15 points low on its rolled stats and Balanced Tuning
+options added +1 to all six. Now they count only on the zero-base stats (DIM's rule), class dependent fragments only
+on the wearer's class stat, Elemental Capacitor never. Added the independent reference solver, cache invalidation and
+worker time limit checks, and per account card preferences.
+
+Checked, no change needed: pruning and bounds (exhaustive oracle, monotone keys), shard merging, stale and cancelled
+runs, worker cleanup (terminated on done, cancel, error, account switch), no inventory or manifest reloads (the engine
+reads nothing; cards toggle in place), no Bungie request, write or storage from the engine (only page and worker
+messages, same origin scripts), saved build schema and DIM interoperability untouched (`loadouts.js`, `loadoutio.js`
+unchanged).
+
+Remaining limits: demanding minimums over very large single class inventories take seconds on one thread (7.7 s for
+1,500 pieces of one class; workers divide it); the profile reader decides zero-base stats by value (rolls are far
+above a masterwork level, confirmed with the archetype plug when present); crafted dates are not used for matching;
+not compared with DIM or D2ArmorPicker on identical inputs.
+
+## 8. Not in 05C
 
 The optimizer page (05D), applying a build (05E), mod management UI (Prompt 06). `modrules.js` is ready for 06:
 plug kinds include weapon mods and cosmetics, `fit` and `autoStatMods` are independent of armor sets.
