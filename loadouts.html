@@ -140,6 +140,16 @@
   :root .le-prow:hover{background:var(--panel3)}
   :root .le-prow img{width:40px; height:40px; border-radius:4px}
   :root .le-prow b{font-size:13px} :root .le-prow .m{font-size:11.5px; color:var(--dim)}
+  /* compact cards (Task 05C): collapsed by default, details on demand */
+  :root .lo-chev{width:28px; height:28px; padding:0; display:inline-flex; align-items:center; justify-content:center; flex:none; font-size:16px; line-height:1; transition:transform var(--t)}
+  :root .lorow.open > .lorow-h .lo-chev{transform:rotate(90deg)}
+  :root .lo-more{display:none; margin-top:10px; padding-top:10px; border-top:1px solid var(--line)}
+  :root .lorow.open > .lo-more{display:block}
+  :root .lo-dl{display:grid; grid-template-columns:150px minmax(0,1fr); gap:4px 14px; font-size:12.5px; margin:0}
+  :root .lo-dl dt{color:var(--faint)} :root .lo-dl dd{margin:0; overflow-wrap:anywhere}
+  :root .lo-items{margin:8px 0 0; padding:0; list-style:none; font-size:12.5px} :root .lo-items li{padding:3px 0; border-bottom:1px solid var(--line)} :root .lo-items .m{color:var(--dim)}
+  :root .lo-foldall{display:inline-flex; gap:6px}
+  @media (max-width:640px){ :root .lo-dl{grid-template-columns:1fr} :root .lo-dl dt{margin-top:6px} }
   /* import, export, share (Task 05B) */
   :root #loImport .lo-box, :root #loExport .lo-box{background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); width:min(1040px, 100%); padding:18px 20px; margin:auto 0}
   :root #loImport h3, :root #loExport h3{margin:0 0 4px}
@@ -298,6 +308,12 @@ const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, me: nul
   snap: null, loadouts: null, plugDefs: {}, statDefs: {}, gameDefs: { name: {}, color: {}, icon: {} },
   builds: null, buildsErr: '', buildsSeq: 0, owner: '', sel: ls.get('loChar') || '', allCls: ls.get('loAllCls') === '1', q: '', sort: ls.get('loSort') || 'recent', showArch: false, openSlot: null, draft: null };
 const CLASS = ['Titan', 'Hunter', 'Warlock'];
+/* Which cards are open (localStorage loOpen: {v: 1, ids: {key: 1}}; keys 'b:<build id>' and 'g:<character>:<slot>').
+   A display choice only: build ids are random and hold nothing of the account. Collapsed is the default. */
+const OPEN = (() => { try { const o = JSON.parse(ls.get('loOpen') || 'null'); return o && o.v === 1 && o.ids && typeof o.ids === 'object' ? o.ids : {}; } catch { return {}; } })();
+const isOpen = k => OPEN[k] === 1;
+function setOpen(k, on){ if (on) OPEN[k] = 1; else delete OPEN[k]; const keys = Object.keys(OPEN); if (keys.length > 500) for (const x of keys.slice(0, keys.length - 500)) delete OPEN[x]; ls.set('loOpen', JSON.stringify({ v: 1, ids: OPEN })); }
+const chev = (k, name) => '<button class="ghost lo-chev" type="button" data-lotoggle="' + esc(k) + '" aria-expanded="' + isOpen(k) + '" aria-label="' + esc((isOpen(k) ? 'Hide' : 'Show') + ' details of ' + name) + '" title="Details">›</button>';
 const nameOf = h => (state.defs && state.defs[h] && state.defs[h].n) || '';
 const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
 const selChar = () => { if (!state.chars.length) return null; const v = $('charSel').value; return (v && v !== 'auto' && state.chars.some(c => c.id === v)) ? v : state.chars[0].id; };
@@ -509,10 +525,51 @@ function renderGame(){
 }
 function gameDetail(c, g){
   let lo; try { lo = L.fromGameSlot(state.snap, c.id, g.index, { plugCategoryOf: plugCat, account: state.acct }); } catch (e){ return '<div class="lo-empty gdetail">' + esc(e.message) + '</div>'; }
-  return '<div class="lorow gdetail" id="loGameDetail"><div class="lorow-h"><span class="lo-name">' + esc(gameName(g)) + '</span><span class="lo-chip src">In-game slot ' + (g.index + 1) + ' · read only</span>' +
+  const k = 'g:' + c.id + ':' + g.index;
+  return '<div class="lorow gdetail' + (isOpen(k) ? ' open' : '') + '" id="loGameDetail" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, gameName(g)) + '<span class="lo-name">' + esc(gameName(g)) + '</span><span class="lo-chip src">In-game slot ' + (g.index + 1) + ' · read only</span>' +
     (g.missing ? '<span class="lo-chip warn">' + g.missing + ' item' + (g.missing === 1 ? '' : 's') + ' not found in this read</span>' : '') + '<span class="spacer"></span>' +
     '<div class="lo-acts"><button class="ghost" type="button" data-gsave="' + g.index + '">Save a copy as build</button></div></div>' + gearHtml(lo) + factsHtml(lo) +
+    '<div class="lo-more">' + detailsHtml(lo) + '</div>' +
     '<div class="lo-why">The in-game slot stays as it is. A copy saved here is a separate build and is never synchronized back.</div></div>';
+}
+// everything a card keeps out of its compact view: full notes, subclass setup, every piece, stat goals, mods, artifact
+function detailsHtml(lo, o){
+  o = o || {};
+  const nm = h => h ? (state.plugDefs[h] || {}).n || nameOf(h) || 'Plug ' + h : '';
+  const rows = [];
+  const sc = lo.subclass;
+  if (sc && sc.hash){
+    const ab = sc.abilities || {};
+    rows.push(['Subclass', esc(nameOf(sc.hash) || 'Subclass ' + sc.hash)]);
+    if (sc.super) rows.push(['Super', esc(nm(sc.super))]);
+    const abil = [['Class ability', ab.classAbility], ['Movement', ab.movement], ['Melee', ab.melee], ['Grenade', ab.grenade]].filter(x => x[1]);
+    if (abil.length) rows.push(['Abilities', esc(abil.map(x => x[0] + ': ' + nm(x[1])).join(' · '))]);
+    if (sc.aspects && sc.aspects.length) rows.push(['Aspects', esc(sc.aspects.map(nm).join(', '))]);
+    if (sc.fragments && sc.fragments.length) rows.push(['Fragments', esc(sc.fragments.map(nm).join(', '))]);
+    if (!sc.super && !(sc.aspects || []).length && sc.plugs && sc.plugs.length) rows.push(['Subclass plugs', esc(sc.plugs.map(p => nm(p.hash)).join(', '))]);
+    else if (sc.other && sc.other.length) rows.push(['Other plugs', esc(sc.other.map(nm).join(', '))]);
+  }
+  const tg = Object.entries((lo.stats && lo.stats.targets) || {}).filter(([, v]) => v && (v.min != null || v.max != null || v.priority || v.legacy)).sort((a, b) => (a[1].priority || 99) - (b[1].priority || 99));
+  if (tg.length) rows.push(['Stat goals', esc(tg.map(([n, v]) => n + (v.min != null ? ' ' + v.min + '+' : '') + (v.max != null ? ' (max ' + v.max + ')' : '') + (v.legacy && v.legacy.minTier ? ' tier ' + v.legacy.minTier + ' (old tiers)' : '') + (v.priority ? ' #' + v.priority : '')).join(', '))]);
+  if (lo.stats && lo.stats.snapshot && lo.stats.snapshot.values) rows.push(['Bungie stats', esc(Object.entries(lo.stats.snapshot.values).map(([k, v]) => k + ' ' + v).join(', ') + ' (snapshot ' + new Date(lo.stats.snapshot.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ')')]);
+  if (lo.mods && lo.mods.length){ const c = {}; for (const h of lo.mods) c[h] = (c[h] || 0) + 1; rows.push(['Armor mods', esc(Object.entries(c).map(([h, n]) => (n > 1 ? n + '× ' : '') + nm(+h)).join(', '))]); }
+  if (lo.cosmetics && lo.cosmetics.bySlot){ const n = Object.values(lo.cosmetics.bySlot).reduce((a, l) => a + (l || []).length, 0); if (n) rows.push(['Fashion', n + ' shader and ornament plug' + (n === 1 ? '' : 's')]); }
+  if (lo.artifact && lo.artifact.unlocked) rows.push(['Artifact', esc((lo.artifact.season ? 'Season ' + lo.artifact.season + ': ' : '') + lo.artifact.unlocked.map(nm).join(', '))]);
+  if (lo.setBonuses && lo.setBonuses.length) rows.push(['Armor sets', esc(lo.setBonuses.map(x => (x.name || 'Set ' + x.hash) + ' ' + x.count + (lo.form === L.FORM.TEMPLATE ? ' (goal)' : '/5')).join(', '))]);
+  if (lo.upgrades && (lo.upgrades.masterworkArmor != null || lo.upgrades.tierAssumption != null)) rows.push(['Assumptions', esc([lo.upgrades.masterworkArmor != null ? 'masterworked armor: ' + (lo.upgrades.masterworkArmor ? 'yes' : 'no') : '', lo.upgrades.tierAssumption != null ? 'tier ' + lo.upgrades.tierAssumption : ''].filter(Boolean).join(', '))]);
+  const pv = lo.provenance || {};
+  const from = typeof pv.from === 'string' ? pv.from : pv.from && pv.from.readAt ? 'read ' + fmtDate(pv.from.readAt) : '';
+  rows.push(['Source', esc([SRC_WORD[pv.source] || pv.source, typeof pv.format === 'string' ? pv.format : '', from, pv.at ? fmtDate(pv.at) : ''].filter(Boolean).join(' · '))]);
+  // every piece, equipped and carried, with what this read says about it
+  const items = lo.items.map(x => {
+    const r = x.id && state.snap ? state.snap.items[x.id] : null, d = (state.defs || {})[x.hash] || {};
+    const facts = r ? [r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', r.loc, r.locked ? 'locked' : ''] : [x.res === 'exact' ? 'not in this read' : x.res === 'definition' || lo.form === L.FORM.TEMPLATE ? 'any copy' : x.res];
+    const want = (x.plugs || []).filter(p => p.hash).map(p => nm(p.hash));
+    return '<li><b>' + esc(L.SLOT_LABEL[x.slot] || x.slot) + '</b> ' + esc((r && r.name) || d.n || 'Item ' + x.hash) + (x.equip === false ? ' <span class="m">(carried, not equipped)</span>' : '') +
+      ' <span class="m">' + esc(facts.filter(Boolean).join(' · ')) + (want.length ? ' · wanted: ' + esc(want.slice(0, 8).join(', ')) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span></li>';
+  });
+  return '<dl class="lo-dl">' + rows.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + v + '</dd>').join('') + '</dl>' + (items.length ? '<ul class="lo-items">' + items.join('') + '</ul>' : '') +
+    (lo.notes ? '<div class="lo-notes">' + esc(lo.notes) + '</div>' : '') + (o.meta || '');
 }
 function buildMatches(b){
   const c = selChar0();
@@ -534,11 +591,14 @@ function buildRow(b){
     b.archivedAt ? ['<span class="lo-chip">Archived</span>'] : [],
     b.form === L.FORM.TEMPLATE ? ['<span class="lo-chip src" title="Definitions and desired perks only. Protects none of your gear.">Template · protects nothing</span>', ownChip(b)] : [],
     b.items.some(x => x.equip === false) ? ['<span class="lo-chip" title="Items the loadout carries without equipping them">' + b.items.filter(x => x.equip === false).length + ' not equipped</span>'] : []);
-  return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + '" data-build="' + esc(b.id) + '"><div class="lorow-h"><span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
+  const k = 'b:' + b.id, mods = b.mods ? b.mods.length : 0;
+  if (b.notes) chips.push('<span class="lo-chip src" title="Open the card to read them">Notes</span>');
+  // compact by default: header (name, class, source, protection, ownership), gear, stats, targets and mod count stay
+  // visible; notes and the full setup open below. Actions stay in the header (room for Apply / Optimize later).
+  return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + (isOpen(k) ? ' open' : '') + '" data-build="' + esc(b.id) + '" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, b.name) + '<span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
     '<div class="lo-acts"><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
     '<div class="lo-body"><div>' + gearHtml(b) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
-    (b.notes ? '<div class="lo-notes">' + esc(b.notes) + '</div>' : '') +
-    '<div class="lo-meta">Saved build · revision ' + b.rev + ' · updated ' + fmtDate(b.updatedAt) + (b.game && b.game.manifest ? ' · manifest ' + esc(b.game.manifest) : '') + '</div></article>';
+    '<div class="lo-more" id="more-' + esc(b.id) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · revision ' + b.rev + ' · updated ' + fmtDate(b.updatedAt) + (b.game && b.game.manifest ? ' · manifest ' + esc(b.game.manifest) : '') + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
 }
 function renderMine(){
   const el = $('loMine');
@@ -546,7 +606,7 @@ function renderMine(){
   const tools = '<div class="lo-tools"><input type="search" id="loQ" placeholder="Search names, tags, notes, items" autocomplete="off" value="' + esc(state.q) + '">' +
     '<select id="loSort" aria-label="Sort builds"><option value="recent"' + (state.sort === 'recent' ? ' selected' : '') + '>Sort: recent</option><option value="name"' + (state.sort === 'name' ? ' selected' : '') + '>Sort: name</option></select>' +
     '<label class="dim-lbl"><input type="checkbox" id="loArch"' + (state.showArch ? ' checked' : '') + '> Show archived</label><button class="ghost" type="button" id="loNew">New blank build</button>' +
-    '<button class="ghost" type="button" id="loImportBtn" title="DIM loadouts and links, dim.gg links, D2 Roll Check builds and backups">Import build</button><button class="ghost" type="button" id="loBackupBtn" title="Every build, with private references to your own item instances">Back up all (private)</button></div>';
+    '<button class="ghost" type="button" id="loImportBtn" title="DIM loadouts and links, dim.gg links, D2 Roll Check builds and backups">Import build</button><button class="ghost" type="button" id="loBackupBtn" title="Every build, with private references to your own item instances">Back up all (private)</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="mine">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="mine">Collapse all</button></span>' + '</div>';
   if (state.buildsErr){ el.innerHTML = head + '<div class="lo-empty">Your saved builds could not be read: ' + esc(state.buildsErr) + '. Gear in them stays protected; nothing was deleted.</div>'; return; }
   if (!state.builds){ el.innerHTML = head + '<div class="lo-empty">Loading your saved builds...</div>'; return; }
   const mine = state.builds.filter(b => b.form !== L.FORM.TEMPLATE);   // templates are listed under Imported templates
@@ -560,7 +620,7 @@ function renderImported(){
   const head = '<h3>Imported templates <span class="dim-lbl">portable builds (DIM, dim.gg, shared links, JSON). Definitions and desired perks only: they protect none of your gear.</span></h3>';
   if (!auth.valid() || !state.builds){ $('loImported').innerHTML = head + '<div class="lo-empty">Sign in to import builds. A shared build link opens without signing in.</div>'; return; }
   const all = state.builds.filter(b => b.form === L.FORM.TEMPLATE), list = all.filter(buildMatches).sort(sortFn());
-  $('loImported').innerHTML = head + '<div class="lo-tools"><button class="ghost" type="button" id="loImportBtn2">Import build</button><span class="dim-lbl">Imports are kept apart from your own builds and the in-game slots, and are never synchronized with them.</span></div>' +
+  $('loImported').innerHTML = head + '<div class="lo-tools"><button class="ghost" type="button" id="loImportBtn2">Import build</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="imported">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="imported">Collapse all</button></span>' + '<span class="dim-lbl">Imports are kept apart from your own builds and the in-game slots, and are never synchronized with them.</span></div>' +
     (list.length ? list.map(buildRow).join('') : '<div class="lo-empty">' + (all.length ? 'No template matches the class, archive or search filter.' : 'No imported templates yet.') + '</div>');
 }
 function renderOptimizer(){
@@ -592,6 +652,12 @@ document.addEventListener('click', async e => {
   const gs = t.closest('[data-gslot]'); if (gs){ const i = +gs.dataset.gslot; state.openSlot = state.openSlot && state.openSlot.i === i && state.openSlot.cid === state.sel ? null : { cid: state.sel, i }; renderGame(); return; }
   if (t.closest('#loSaveEq')){ const c = selChar0(); openEditor(L.fromEquipped(state.snap, c.id, { plugCategoryOf: plugCat, statName, account: state.acct }), null); return; }
   const gsave = t.closest('[data-gsave]'); if (gsave){ const c = selChar0(); try { openEditor(L.fromGameSlot(state.snap, c.id, +gsave.dataset.gsave, { plugCategoryOf: plugCat, account: state.acct, name: gameName(state.snap.game[c.id][+gsave.dataset.gsave]) }), null); } catch (err){ setStatus(err.message, true); } return; }
+  const tg = t.closest('[data-lotoggle]');
+  if (tg){ const card = tg.closest('[data-lokey]'), k = tg.dataset.lotoggle, on = !isOpen(k); setOpen(k, on); if (card){ card.classList.toggle('open', on); tg.setAttribute('aria-expanded', String(on)); tg.setAttribute('aria-label', (on ? 'Hide' : 'Show') + ' details of ' + ((card.querySelector('.lo-name') || {}).textContent || 'this build')); } return; }
+  const fa = t.closest('[data-loall]');
+  if (fa){ const sec = fa.dataset.loscope === 'imported' ? $('loImported') : $('loMine'), on = fa.dataset.loall === 'open';
+    for (const card of sec.querySelectorAll('[data-lokey]')) setOpen(card.dataset.lokey, on);
+    if (fa.dataset.loscope === 'imported') renderImported(); else renderMine(); return; }
   if (t.closest('#loImportBtn') || t.closest('#loImportBtn2')){ openImport(); return; }
   if (t.closest('#loBackupBtn')){ backupAll(); return; }
   if (t.closest('#loNew')){ const c = selChar0(); openEditor(L.blank({ cls: c ? c.cls : 3, manifest: state.manVer, account: state.acct }), null); return; }
