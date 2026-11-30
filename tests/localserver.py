@@ -9,7 +9,15 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         super().end_headers()
 
+class _Server(http.server.ThreadingHTTPServer):
+    # A page that stops a download (a terminated Web Worker, a closed tab) drops its connection. That is the client's
+    # choice, not a server or page error, so it is not printed as a traceback (run_all.py fails a test on one).
+    def handle_error(self, request, client_address):
+        import sys
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)): return
+        super().handle_error(request, client_address)
+
 def start(root='/home/claude/godroll-checker'):
-    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(_Quiet, directory=root))
+    srv = _Server(('127.0.0.1', 0), functools.partial(_Quiet, directory=root))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, 'http://127.0.0.1:%d/' % srv.server_port
