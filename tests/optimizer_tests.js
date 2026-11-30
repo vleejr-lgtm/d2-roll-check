@@ -383,6 +383,20 @@ function sameAsOracle(input, label){
   }
   ok(indep === indepN, 'independent reference: same scores, same totals, same order and count in ' + indepN + ' generated requests', { indep, indepN });
 
+  // ---------- rules 1.0.1: Armor 3.0 energy from Bungie's read (Monument of Triumph exotics have Tier 5 stats) ----------
+  console.log('12. energy: read capacity decides (regression, rules 1.0.1)');
+  {
+    ok(MR.capacity({ system: 3, tier: 0, exotic: true, energyCap: 11 }) === 11, 'exotic with no gear tier and 11 energy read: 11 (1.0.0 gave 10)');
+    ok(MR.capacity({ system: 3, tier: 0, exotic: true, energyCap: 10 }) === 10 && MR.capacity({ system: 3, tier: 0, exotic: true }) === 10, 'Collections roll (10 read) and unread exotic stay at 10');
+    ok(MR.capacity({ system: 3, tier: 5, energyCap: 11 }) === 11 && MR.capacity({ system: 3, tier: 3, energyCap: 10 }) === 10 && MR.capacity({ system: 3, tier: 5 }) === 11, 'tiered pieces unchanged');
+    ok(MR.capacity({ system: 3, tier: 4, energyCap: 14 }) === 11 && MR.capacity({ system: 3, tier: 5, energyCap: 7 }) === 7 && MR.capacity({ system: 3, tier: 5, energyCap: 7 }, true) === 11, 'never above 11; a lower read counts unless a masterwork is assumed');
+    const it = G.inventory(60, 21).filter(x => x.cls === 2);
+    const ex = it.find(x => x.slot === 'helmet');
+    Object.assign(ex, { exotic: true, tier: 0, energyCap: 11, hash: 909090 });
+    const r = A.solve(base({ items: it, exotic: { mode: 'hash', hash: 909090 }, requiredMods: [{ hash: 1, kind: 'slot', slot: 'helmet', cost: 11, stats: [] }], limit: { results: 3 } }), { noClosest: true });
+    ok(r.sets.length > 0 && r.sets.every(s => s.items.some(i => i.hash === 909090)), 'a required 11 energy helmet mod fits that exotic (1.0.0: infeasible)', r.status);
+  }
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

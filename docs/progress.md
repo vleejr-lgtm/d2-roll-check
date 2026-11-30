@@ -391,6 +391,23 @@ Model, rules and sources, contract, algorithm and correctness argument, benchmar
 - [ ] Owner: compare a real inventory against DIM / D2ArmorPicker once 05D gives it a page
 - Not done by design: the optimizer page (05D), applying builds (05E), mod management UI (06). Not compared with DIM / D2ArmorPicker on identical inputs (they need their own apps)
 
+## Task 05D: Build Creator and Armor Optimizer interface (`feature/build-creator-optimizer-ui`, from main 9c6fec2) — milestone complete (fixtures), draft PR
+Design, data, behavior, gaps: `docs/build-creator.md`; research review and performance: `docs/armor-optimizer.md` section 9. Draft PR only; no merge, no deploy, no 05E.
+- [x] Optimizer page on the 05C engine (no second engine, no engine file changed): class selector, stat priority (drag, ▲▼, Alt + arrows), min / max / ignore with range controls 0 to 200, presets with reasons, objective, strict vs soft maximums, exotic, set goals, auto stat mods, required mods, masterwork / tuning / fragment / conditional assumptions, filters, pins and exclusions, per account and class settings (`optSettings`)
+- [x] Optimize / Cancel, progress, elapsed time, branches and workers; status exact vs approximate; results with difference from equipped, readiness (Ready / Needs changes / Theoretical), breakdown, energy per piece, mod placement, compare, sort, pagination; no match reasons, best attainable, closest sets labelled, suggestions applied only on request
+- [x] Save as build (a new draft, exact ids, optional equipped weapons and subclass), Export, open a build or an imported template in the optimizer with its settings, explicit revision update after a confirmation; model field `optimizer` (additive v1) carried by portable exports
+- [x] Build Creator: card Optimize and Compare, planned stats on cards, editor stat goals (min / max / priority), stat breakdown vs equipped, slot states, Redo, Open in optimizer
+- [x] Research review of Mijago's references and the owner's Kaggle review (Armor 2.0 vs 3.0 separated, licences, no code copied, legacy rules not adopted); the slow case (demanding minimums, large single class inventory) documented with a reproducible command, the stronger bound deferred
+- [x] Checked against Bungie's Monument of Triumph articles (12 archetypes, exotic Tier 5 stats and tuning, Collections rolls, exotic class items, Ghost Armorer mods): one defect fixed, Armor 3.0 energy now from Bungie's read capacity (rules `armor-rules-1.0.1`; a tierless exotic with 11 energy counted as 10), regression checks in optimizer_tests.js (96 to 101)
+- [ ] Owner: one live read to see whether Bungie sends a gear tier for Armor 3.0 exotics (affects only the Tier filter)
+- [x] Tests: `buildopt_tests.js` 59 checks, `e2e_build_creator.py`; `e2e_loadouts.py` placeholder check replaced. Screenshots `docs/screenshots/05d_*`
+- [ ] Owner: compare a real inventory with DIM and D2ArmorPicker on the same goals (production, signed in)
+- Not done by design: subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing (05H), exotic class item perk picker, weapon recommendations per activity, applying builds (05E)
+
+## Proposed: Prompt 08 — Armor Farming and Build Improvement Intelligence (recorded Nov 30 2026, not started; not part of 05D)
+Future scope (owner): theoretical armor generation and optimization; identification of the missing armor needed to reach stat targets; armor replacement simulations; personalized farming and focusing recommendations; inventory coverage analysis; new drop build improvement detection; integration with Armor Triage and inventory protection.
+Inputs already available: the 05C engine and its closest sets and best attainable per stat, 05D no match suggestions, Armor 3.0 rules (12 archetypes, tertiary, tier totals, tuning), Bungie's Monument of Triumph focusing rules (Ghost Armorer mods: chosen archetype about 1 in 2; tiered focusing per activity). Legacy Armor 2.0 generation research (Mijago's Kaggle notebook and gist) is not to be reused for Armor 3.0. Needs a manifest driven model of what each source can drop before any recommendation.
+
 ## Roadmap after 05C (recorded Nov 30 2026)
 Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **05J** → **Prompt 06**.
 

@@ -541,6 +541,7 @@
       notes: o.notes ? str(lo.notes).slice(0, 4000) : '', tags: o.tags ? t.tags.slice() : [],
       subclass: t.subclass, items: t.items, mods: t.mods, exotic: t.exotic, setBonuses: t.setBonuses, cosmetics: t.cosmetics, artifact: t.artifact,
       stats: { targets: t.stats.targets }, upgrades: t.upgrades, known: t.known, game: t.game };
+    if (t.optimizer) out.optimizer = t.optimizer;   // Task 05D: optimizer choices (enums and stat names only)
     if (out.subclass) delete out.subclass.id;
     out.items = out.items.map(x => { const c = Object.assign({}, x); delete c.note; return c; });
     const dim = lo.ext && isObj(lo.ext.dim) ? lo.ext.dim : null;   // DIM fields kept from an import travel with the template (ids stripped)

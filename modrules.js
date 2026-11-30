@@ -9,8 +9,8 @@
 (function(root){
   'use strict';
   const RULES = Object.freeze({
-    version: 'armor-rules-1.0.0',
-    checked: '2026-11-29',
+    version: 'armor-rules-1.0.1',
+    checked: '2026-11-30',
     stats: ['Weapons', 'Health', 'Class', 'Grenade', 'Super', 'Melee'],
     // Armor 3.0 stat hashes (DIM generated-enums StatHashes; the old Mobility ... Strength hashes renamed in Edge of Fate)
     statHash: { Weapons: 2996146975, Health: 392767087, Class: 1943323491, Grenade: 1735777505, Super: 144602215, Melee: 4244567218 },
@@ -121,10 +121,18 @@
   }
 
   /* ---------- energy ----------
-     Armor 3.0: Tier 5 = 11, other tiers 10 (they drop at max). Legacy: its own capacity, or 10 when a masterwork is
-     assumed. null = unknown (a piece with unknown energy never takes a mod). */
+     Armor 3.0: Bungie's own instance capacity when read (at most 11); without it the tier rule: Tier 5 = 11, other
+     tiers 10 (they drop at max). Since Monument of Triumph (June 2026) Armor 3.0 exotics have Tier 5 stats (Collections
+     rolls excepted), and an exotic may carry no gear tier: its read capacity decides, never the tier (rules 1.0.1;
+     1.0.0 capped such a piece at 10). Legacy: its own capacity, or 10 when a masterwork is assumed. null = unknown (a
+     piece with unknown energy never takes a mod). */
   function capacity(item, assumeMasterwork){
-    if (item.system === 3){ const max = item.tier === 5 ? RULES.energy.armor3Tier5 : RULES.energy.armor3; return Number.isInteger(item.energyCap) && item.energyCap > 0 && !assumeMasterwork ? Math.min(max, item.energyCap) : max; }
+    if (item.system === 3){
+      const byTier = item.tier === 5 ? RULES.energy.armor3Tier5 : RULES.energy.armor3;
+      if (!Number.isInteger(item.energyCap) || item.energyCap <= 0) return byTier;
+      const read = Math.min(RULES.energy.armor3Tier5, item.energyCap);
+      return assumeMasterwork ? Math.max(byTier, read) : read;
+    }
     if (assumeMasterwork) return RULES.energy.armor2Max;
     return Number.isInteger(item.energyCap) ? item.energyCap : null;
   }

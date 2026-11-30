@@ -187,6 +187,67 @@
   :root #loImport .lo-box > *, :root #loExport .lo-box > *, :root .li-ent, :root .li-ctl label{min-width:0; max-width:100%}
   :root .li-ctl label{flex-wrap:wrap}
   :root #loImport, :root #loExport{overflow-x:hidden}
+  /* Armor Optimizer and Build Creator (Task 05D) */
+  :root .op-layout{display:grid; grid-template-columns:minmax(300px, 380px) minmax(0, 1fr); gap:18px; align-items:start}
+  :root .op-ctl{position:sticky; top:calc(var(--hdr) + 8px); max-height:calc(100vh - var(--hdr) - 16px); overflow:auto; background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); padding:12px; min-width:0}
+  :root .op-res{min-width:0; display:flex; flex-direction:column}
+  :root .op-cls{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px} :root .op-cls .lotab{height:32px}
+  :root .op-row2, :root .op-from{font-size:12px; margin-bottom:8px} :root .op-from{padding:6px 8px; border:1px dashed var(--line3); border-radius:var(--radius-sm); display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+  :root .op-sec{border-top:1px solid var(--line); padding:8px 0} :root .op-sec > summary{cursor:pointer; font-weight:700; font-size:13px; padding:4px 0}
+  :root .op-f{display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--dim); margin:6px 0; min-width:0} :root .op-f select, :root .op-f input{max-width:100%; min-width:0}
+  :root .op-chk{flex-direction:row; align-items:flex-start; gap:6px} :root .op-chk input{margin-top:2px}
+  :root .op-why{margin:2px 0 6px}
+  :root .op-stats{list-style:none; margin:6px 0; padding:0; display:flex; flex-direction:column; gap:6px}
+  :root .op-st{border:1px solid var(--line2); border-radius:var(--radius-sm); padding:6px 8px; background:var(--panel2); cursor:grab}
+  :root .op-st:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+  :root .op-st.off{opacity:.65}
+  :root .op-st-h{display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12.5px} :root .op-st-h .spacer{flex:1}
+  :root .op-grip{color:var(--faint); letter-spacing:-2px}
+  :root .op-mv{width:26px; height:26px; padding:0; font-size:11px}
+  :root .op-ign{font-size:11.5px; color:var(--dim); display:inline-flex; gap:4px; align-items:center}
+  :root .op-st-r{display:grid; grid-template-columns:64px minmax(0,1fr) 64px; gap:6px; align-items:end; margin-top:4px}
+  :root .op-st-r label{display:flex; flex-direction:column; font-size:11px; color:var(--faint)} :root .op-st-r input[type=number]{width:100%; height:28px}
+  :root .op-range{display:flex; flex-direction:column; gap:0; min-width:0} :root .op-range input{width:100%; height:16px; accent-color:var(--accent)}
+  :root .op-grid2{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+  :root .op-locs, :root .op-arch{display:flex; flex-wrap:wrap; gap:6px 10px; margin:6px 0} :root .op-arch .chip{height:24px; font-size:11.5px}
+  :root .op-x{background:none; border:0; color:inherit; padding:0 0 0 6px; height:auto; cursor:pointer; font-size:11px}
+  :root .op-foot{display:flex; flex-wrap:wrap; gap:6px; align-items:flex-end; border-top:1px solid var(--line); padding-top:8px; margin-top:6px}
+  :root .op-prow{display:grid; grid-template-columns:36px minmax(0,1fr) auto; gap:8px; align-items:center; padding:5px 4px; border-bottom:1px solid var(--line); font-size:12.5px}
+  :root .op-prow img{width:36px; height:36px; border-radius:4px} :root .op-prow .m{font-size:11px; color:var(--dim); overflow-wrap:anywhere}
+  :root .op-pacts{display:flex; gap:4px} :root .op-pacts button{height:26px; padding:0 8px; font-size:12px}
+  :root .op-bar{position:sticky; top:var(--hdr); z-index:5; background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); padding:10px 12px; margin-bottom:10px}
+  :root .op-bar-a{display:flex; gap:8px; align-items:center; flex-wrap:wrap} :root .op-sum{font-size:12.5px; color:var(--dim); min-width:0; overflow-wrap:anywhere}
+  :root .op-prog{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px; font-size:12px} :root .op-prog progress{flex:1 1 160px; height:8px; accent-color:var(--accent)}
+  :root .op-meta{margin-top:6px} :root .op-warn{color:var(--v-review); font-weight:600} :root .op-notes{margin-top:4px}
+  :root .op-status{padding:8px 12px; border-radius:var(--radius-sm); border:1px solid var(--line2); margin-bottom:10px; font-size:13px}
+  :root .op-status.st-optimal{border-color:rgba(63,179,127,.5)} :root .op-status.st-best-found{border-color:rgba(224,162,58,.55)} :root .op-status.st-infeasible, :root .op-status.st-invalid, :root .op-status.st-error{border-color:rgba(229,83,75,.5)}
+  :root .op-eq{display:flex; flex-wrap:wrap; gap:4px 14px; align-items:baseline; padding:8px 12px; border:1px dashed var(--line3); border-radius:var(--radius-sm); margin-bottom:10px; font-size:12.5px}
+  :root .op-eq-l{font-weight:700}
+  :root .op-stl{display:flex; flex-wrap:wrap; gap:2px 12px; font-size:12.5px; min-width:0} :root .op-stl span{white-space:nowrap} :root .op-stl i{font-style:normal; color:var(--dim)} :root .op-stl b{font-size:14px}
+  :root .op-stl .short b{color:var(--trash)} :root .op-stl .ign{opacity:.5}
+  :root .op-d{font-size:11px; margin-left:2px} :root .op-d.up{color:var(--keep)} :root .op-d.dn{color:var(--trash)} :root .op-w{font-size:10.5px; color:var(--v-review); margin-left:3px}
+  :root .op-tools{display:flex; gap:10px 16px; flex-wrap:wrap; align-items:flex-end; margin-bottom:8px}
+  :root .op-set{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); padding:10px 12px; margin-bottom:8px; min-width:0}
+  :root .op-set.closest{border-style:dashed; opacity:.9}
+  :root .op-set-h{display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center} :root .op-set-h .spacer{flex:1}
+  :root .op-rank{font-weight:800; color:var(--accent); min-width:28px}
+  :root .op-cmpl{display:inline-flex; gap:4px; align-items:center}
+  :root .op-gear{display:flex; flex-wrap:wrap; gap:10px; margin:8px 0 4px}
+  :root .op-piece{position:relative; display:flex; flex-direction:column; align-items:center; gap:2px}
+  :root .op-pa{display:flex; gap:2px} :root .op-pa button{width:26px; height:22px; padding:0; font-size:11px}
+  :root .op-tag{position:absolute; top:-4px; right:-4px; font-size:9px; font-weight:800; padding:0 3px; border-radius:3px; background:var(--v-close); color:#041320}
+  :root .op-tag.warn{background:var(--v-review); right:auto; left:-4px}
+  :root .op-bd{margin-top:8px; padding-top:8px; border-top:1px solid var(--line); font-size:12.5px; min-width:0}
+  :root .op-tw{max-width:100%; overflow-x:auto; margin:6px 0}
+  :root .op-tbl{border-collapse:collapse; font-size:12px; min-width:100%} :root .op-tbl th, :root .op-tbl td{padding:3px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap}
+  :root .op-tbl th[scope=row], :root .op-tbl thead th:first-child{text-align:left} :root .op-tbl thead th{color:var(--faint); font-weight:600} :root .op-tbl caption{text-align:left; padding:2px 0; caption-side:top}
+  :root .op-cmp, :root .op-sugg{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); padding:10px 12px; margin-bottom:10px; font-size:12.5px}
+  :root .op-sugg ol{margin:6px 0 0; padding-left:20px} :root .op-sugg li{margin:4px 0} :root .op-sugg button{height:26px; padding:0 8px; font-size:12px; margin-left:4px}
+  :root .op-more{width:100%}
+  :root .le-st{display:flex; flex-direction:column; gap:3px; border:1px solid var(--line); border-radius:var(--radius-sm); padding:6px; min-width:0} :root .le-st b{font-size:12px}
+  :root .le-st select{height:28px}
+  @media (max-width:1100px){ :root .op-layout{grid-template-columns:minmax(0, 1fr)} :root .op-ctl{position:static; max-height:none} }
+  @media (max-width:640px){ :root .op-bar{position:fixed; left:0; right:0; bottom:0; top:auto; border-radius:0; margin:0; z-index:40; padding:8px 12px; box-shadow:0 -6px 18px #0008} :root .op-res{padding-bottom:110px} :root .op-meta, :root .op-notes{display:none} :root .op-st-r{grid-template-columns:56px minmax(0,1fr) 56px} :root .op-set-h .lo-acts button{height:28px} }
   @media (max-width:900px){ :root .lo-body{grid-template-columns:1fr} :root .le-grid{grid-template-columns:1fr} :root .le-stats{grid-template-columns:repeat(3, 1fr)} }
   @media (max-width:640px){ :root .li-r{grid-template-columns:1fr; gap:2px} :root .li-r.hd{display:none} :root #loImport, :root #loExport{padding:8px} :root #loImport .lo-box, :root #loExport .lo-box{padding:14px} }
   @media (max-width:640px){ :root .lt{width:46px} :root .lt .lt-i{width:44px; height:44px} :root .lo-gear{gap:10px} :root .lorow{padding:12px} :root .lo-grp > .tiles{flex-wrap:wrap} :root #loEditor{padding:8px} :root #loEditor .lo-box{padding:14px} }
@@ -206,6 +267,10 @@
 <script src="armorview.js?v=__BUILD__"></script>
 <script src="loadouts.js?v=__BUILD__"></script>
 <script src="loadoutio.js?v=__BUILD__"></script>
+<script src="modrules.js?v=__BUILD__"></script>
+<script src="armoroptimizer.js?v=__BUILD__"></script>
+<script src="buildopt.js?v=__BUILD__"></script>
+<script src="optimizerview.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
@@ -249,6 +314,7 @@
     <div class="lotabs" id="loTabs"></div>
     <section class="losec" id="loEquipped"></section>
     <section class="losec" id="loGame"></section>
+    <section class="losec" id="loCompare"></section>
     <section class="losec" id="loMine"></section>
     <section class="losec" id="loImported"></section>
   </div>
@@ -303,6 +369,10 @@ $('btnAuth').onclick = () => {
    Read only page: one profile read (components below) and manifest lookups. It never sends an item action, and it
    never fills state.gear (the roll card's Move and perk buttons need it), so a click here cannot change your inventory. */
 const COMPONENTS = '100,102,200,201,205,206,300,305';
+// the Armor Optimizer and the stat breakdowns also need stats (304) and the plugs each socket can take (310: tuning
+// options): one larger read, only once you open the optimizer or ask for stats (state.wantStats, this tab only)
+const needStats = () => view() === 'optimizer' || state.wantStats;
+const components = () => COMPONENTS + (needStats() ? ',304,310' : '');
 const L = window.Loadouts;
 const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, me: null, items: [], scanning: false, lastScan: 0, scanErr: '',
   snap: null, loadouts: null, plugDefs: {}, statDefs: {}, gameDefs: { name: {}, color: {}, icon: {} },
@@ -388,7 +458,7 @@ async function scan(opts = {}){
     const acct = await getAccount();
     const t = acctTicket();
     if (!opts.silent) setStatus('Reading your characters and in-game loadouts...');
-    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + COMPONENTS);
+    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + components());
     await defsP;
     if (!ticketLive(t)) throw staleAccount();
     const snap = L.snapshot(p, { defs: state.defs, sets: state.sets, manifest: state.manVer });
@@ -407,6 +477,8 @@ async function scan(opts = {}){
     resumePendingShare();
     // plug names and kinds (subclass aspects, fragments, armor mods) load after the first draw, then redraw in place
     loadPlugDefs(snap).then(() => { if (state.snap === snap && ticketLive(t)){ render(); if (state.draft) drawEditor(); } });
+    // armor records, mods and fragments for the optimizer and stat breakdowns (Task 05D), after the first draw
+    if (p.itemComponents && p.itemComponents.stats) OptView.ingest(p, snap, t).then(() => { if (state.snap === snap && ticketLive(t)){ render(); if (state.draft) drawEditor(); } });
   } catch (e){
     if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
     state.scanErr = e.message; setStatus(e.message, true);
@@ -427,7 +499,7 @@ addEventListener('d2rc:loadouts', async () => { if (!auth.valid() || !state.snap
 // sign out or another account: nothing of the previous account stays on screen or in memory
 function clearPersonal(){
   state.snap = null; state.items = []; state.chars = []; state.loadouts = null; state.builds = null; state.owner = ''; state.buildsSeq++;
-  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; closeEditor(true); closeImport(true); closeExport(); render();
+  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; state.cmp = []; state.statsAsked = false; OptView.clear(); closeEditor(true); closeImport(true); closeExport(); render();
 }
 
 /* ===================== drawing ===================== */
@@ -480,7 +552,7 @@ function statsHtml(lo, live){
   if (snap && snap.values && Object.keys(snap.values).length){
     h += '<div class="lo-stats">' + Object.entries(snap.values).map(([k, v]) => '<span>' + esc(k) + ' <b>' + v + '</b></span>').join('') +
       '<span class="src">' + (live ? 'From Bungie, equipped now (character stats Bungie calculated, nothing added here)' : 'Equipped snapshot from Bungie, ' + new Date(snap.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '. Not the current stats.') + '</span></div>';
-  } else if (!live) h += '<div class="lo-stats"><span class="src">Effective stats: not calculated. Needs the Armor Optimizer (not built yet), so no totals are shown.</span></div>';
+  } else if (!live){ const calc = OptView.cardStats(lo); h += calc || '<div class="lo-stats"><span class="src">Effective stats: not calculated yet. Open the Armor Optimizer or Compare to read armor stats; no totals are shown until then.</span></div>'; }
   const tgs = Object.entries(tg).filter(([, v]) => v && v.min != null);
   if (tgs.length) h += '<div class="lo-chips">' + tgs.map(([k, v]) => '<span class="lo-chip" title="Your target, not a calculated value">' + esc(k) + ' ≥ ' + v.min + '</span>').join('') + '</div>';
   return h;
@@ -495,7 +567,7 @@ function factsHtml(lo){
   return '<div class="lo-chips">' + out.join('') + '</div>';
 }
 const fmtDate = t => t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-const SRC_WORD = { equipped: 'From equipped', 'game-slot': 'Copy of an in-game loadout', blank: 'Built by hand', clone: 'Duplicate', template: 'Template', 'import-dim': 'DIM import', 'import-json': 'JSON import', unknown: 'Unknown source' };
+const SRC_WORD = { optimizer: 'From the optimizer', equipped: 'From equipped', 'game-slot': 'Copy of an in-game loadout', blank: 'Built by hand', clone: 'Duplicate', template: 'Template', 'import-dim': 'DIM import', 'import-json': 'JSON import', unknown: 'Unknown source' };
 const clsName = c => L.CLASS[c] || 'Any class';
 
 function renderTabs(){
@@ -607,7 +679,7 @@ function buildRow(b){
   // compact by default: header (name, class, source, protection, ownership), gear, stats, targets and mod count stay
   // visible; notes and the full setup open below. Actions stay in the header (room for Apply / Optimize later).
   return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + (isOpen(k) ? ' open' : '') + '" data-build="' + esc(b.id) + '" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, b.name) + '<span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
-    '<div class="lo-acts"><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
+    '<div class="lo-acts"><button class="ghost" type="button" data-bact="opt" title="Open in the Armor Optimizer with its goals (your gear is searched; the build is not changed)">Optimize</button><button class="ghost" type="button" data-bact="cmp" aria-pressed="' + (state.cmp || []).includes(b.id) + '" title="Compare with another build, or with what is equipped">' + ((state.cmp || []).includes(b.id) ? 'Comparing' : 'Compare') + '</button><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
     '<div class="lo-body"><div>' + gearHtml(b) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
     '<div class="lo-more" id="' + esc(panelId(k)) + '" role="region" aria-label="' + esc('Details of ' + b.name) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · revision ' + b.rev + ' · updated ' + fmtDate(b.updatedAt) + (b.game && b.game.manifest ? ' · manifest ' + esc(b.game.manifest) : '') + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
 }
@@ -634,14 +706,21 @@ function renderImported(){
   $('loImported').innerHTML = head + '<div class="lo-tools"><button class="ghost" type="button" id="loImportBtn2">Import build</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="imported">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="imported">Collapse all</button></span>' + '<span class="dim-lbl">Imports are kept apart from your own builds and the in-game slots, and are never synchronized with them.</span></div>' +
     (list.length ? list.map(buildRow).join('') : '<div class="lo-empty">' + (all.length ? 'No template matches the class, archive or search filter.' : 'No imported templates yet.') + '</div>');
 }
+// Armor Optimizer (Task 05D): optimizerview.js draws it; the first visit asks for the larger read with stats
 function renderOptimizer(){
-  $('loOptimizer').innerHTML = '<div class="lohead"><h2>Armor Optimizer</h2></div><div class="panel lo-opt"><p><b>Not built yet.</b> This page will find armor combinations for stat targets from the armor you own. Nothing is calculated here today, and no results are shown until the solver exists and is tested.</p>' +
-    '<p class="dim-lbl">Meanwhile: set stat targets on a saved build in <a href="loadouts.html?v=__BUILD__#loadouts">Loadouts</a>, or use <a href="https://d2armorpicker.com/" target="_blank" rel="noopener">D2ArmorPicker ↗</a> (outside site).</p></div>';
+  OptView.draw();
+  if (auth.valid() && state.snap && !OptView.opt().items && !OptView.opt().loading && !state.scanning && !state.statsAsked){ state.statsAsked = true; scan({ silent: true }); }
+}
+function renderCompare(){
+  const ids = (state.cmp || []).filter(id => (state.builds || []).some(b => b.id === id));
+  state.cmp = ids;
+  $('loCompare').innerHTML = ids.length ? OptView.compareHtml(ids.map(id => state.builds.find(b => b.id === id))) : '';
+  if (ids.length && !OptView.opt().items && !OptView.opt().loading && !state.statsAsked && !state.scanning){ state.statsAsked = true; state.wantStats = true; setTimeout(() => scan({ silent: true }), 0); }
 }
 function render(){
   const v = view(), opt = v === 'optimizer';
   $('loShareView').classList.toggle('hidden', v !== 'share');
-  $('loTitle').textContent = v === 'share' ? 'Shared build' : 'Loadouts';
+  $('loTitle').textContent = v === 'share' ? 'Shared build' : v === 'optimizer' ? 'Armor Optimizer' : 'Loadouts';
   if (v === 'share'){ $('loView').classList.add('hidden'); $('loOptimizer').classList.add('hidden'); $('loGate').classList.add('hidden'); document.title = 'D2 Roll Check · Shared build'; loadShare(); renderShare(); return; }
   $('loView').classList.toggle('hidden', opt); $('loOptimizer').classList.toggle('hidden', !opt);
   document.title = 'D2 Roll Check · ' + (opt ? 'Armor Optimizer' : 'Loadouts');
@@ -653,7 +732,7 @@ function render(){
   $('loGateBtn').textContent = !ok ? 'Sign in with Bungie' : 'Try again'; $('loGateBtn').classList.toggle('hidden', ok && !state.scanErr);
   $('loAcct').classList.toggle('hidden', !ok || !state.me); if (ok && state.me) $('loAcct').innerHTML = accountChipHtml();
   if (!ok || !state.snap){ ['loTabs', 'loEquipped', 'loGame', 'loMine', 'loImported'].forEach(id => $(id).innerHTML = ''); if (!ok) renderImported(); return; }
-  renderTabs(); renderEquipped(); renderGame(); renderMine(); renderImported();
+  renderTabs(); renderEquipped(); renderGame(); renderCompare(); renderMine(); renderImported();
 }
 
 /* ===================== actions (all local, nothing sent to Bungie) ===================== */
@@ -670,6 +749,8 @@ document.addEventListener('click', async e => {
     for (const card of sec.querySelectorAll('[data-lokey]')) setOpen(card.dataset.lokey, on);
     if (fa.dataset.loscope === 'imported') renderImported(); else renderMine(); return; }
   if (t.closest('#loImportBtn') || t.closest('#loImportBtn2')){ openImport(); return; }
+  if (t.closest('#loCmpClose')){ state.cmp = []; render(); return; }
+  if (t.closest('#leReadStats')){ state.wantStats = true; state.statsAsked = true; scan({ force: true }); return; }
   if (t.closest('#loBackupBtn')){ backupAll(); return; }
   if (t.closest('#loNew')){ const c = selChar0(); openEditor(L.blank({ cls: c ? c.cls : 3, manifest: state.manVer, account: state.acct }), null); return; }
   const ba = t.closest('[data-bact]'); if (ba){ const row = ba.closest('[data-build]'), b = (state.builds || []).find(x => x.id === row.dataset.build); if (b) buildAction(ba.dataset.bact, b, ba); return; }
@@ -684,6 +765,8 @@ async function buildAction(a, b, btn){
   const owner = state.owner;
   if (!owner || owner !== (ls.get('acctOwner') || '')){ setStatus('The signed-in account changed. Reload the page.', true); return; }
   try {
+    if (a === 'opt'){ state.wantStats = true; return OptView.fromBuildOpen(b); }
+    if (a === 'cmp'){ state.cmp = (state.cmp || []).includes(b.id) ? state.cmp.filter(x => x !== b.id) : (state.cmp || []).concat(b.id).slice(-2); render(); if (state.cmp.length) $('loCompare').scrollIntoView({ block: 'nearest' }); return; }
     if (a === 'edit') return openEditor(b, b);
     if (a === 'export') return openExport(b);
     if (a === 'dup'){ btn.disabled = true; await L.store().save(owner, L.clone(b), { mode: 'new' }); toast('Duplicated as a new build'); }
@@ -710,7 +793,7 @@ function closeEditor(force){
   if (!force && JSON.stringify(D.lo) !== D.saved && !confirm('Discard the changes to this draft?')) return false;
   state.draft = null; $('loEditor').classList.add('hidden'); $('loEditBox').innerHTML = ''; return true;
 }
-function edit(fn){ const D = state.draft; D.err = ''; D.hist.push(JSON.stringify(D.lo)); if (D.hist.length > 50) D.hist.shift(); fn(D.lo); drawEditor(); }
+function edit(fn){ const D = state.draft; D.err = ''; D.hist.push(JSON.stringify(D.lo)); if (D.hist.length > 50) D.hist.shift(); D.fut = []; fn(D.lo); drawEditor(); }
 const recOf = id => id && state.snap ? state.snap.items[id] || null : null;
 function slotLine(lo, slot){
   if (slot === 'subclass'){
@@ -747,7 +830,9 @@ function drawEditor(){
   const D = state.draft; if (!D) return;
   const lo = D.lo, v = L.validate(lo, state.snap);
   const tagset = new Set(lo.tags);
-  const statIn = n => { const t = lo.stats.targets[n] || {}; return '<label>' + esc(n) + '<input type="number" min="0" max="200" step="5" data-lestat="' + esc(n) + '" value="' + (t.min != null ? t.min : '') + '" placeholder="any"></label>'; };
+  const statIn = n => { const t = lo.stats.targets[n] || {}; return '<div class="le-st"><b>' + esc(n) + '</b><label>Min<input type="number" min="0" max="200" step="5" data-lestat="' + esc(n) + '" value="' + (t.min != null ? t.min : '') + '" placeholder="any"></label>' +
+    '<label>Max<input type="number" min="0" max="200" step="5" data-lestatmax="' + esc(n) + '" value="' + (t.max != null ? t.max : '') + '" placeholder="200"></label>' +
+    '<label>Priority<select data-lestatpri="' + esc(n) + '"><option value="">–</option>' + [1, 2, 3, 4, 5, 6].map(i => '<option' + (t.priority === i ? ' selected' : '') + '>' + i + '</option>').join('') + '</select></label></div>'; };
   const mods = lo.mods ? lo.mods.map(h => (state.plugDefs[h] || {}).n || 'Mod ' + h) : null;
   $('loEditBox').innerHTML = '<h3 id="leTitle">' + (D.base ? 'Edit build: ' + esc(D.base.name) + ' <span class="dim-lbl">revision ' + D.base.rev + '</span>' : 'New build') + '</h3>' +
     '<div class="dim-lbl">Draft: nothing is saved until you click Save. ' + esc(SRC_WORD[lo.provenance.source] || '') + (lo.provenance.from && lo.provenance.from.readAt ? ', read ' + new Date(lo.provenance.from.readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '') + '.</div>' +
@@ -758,11 +843,12 @@ function drawEditor(){
     '<label class="full">Notes<textarea id="leNotes" maxlength="4000">' + esc(lo.notes) + '</textarea></label></div>' +
     '<div class="dim-lbl">Gear (from your current inventory; one exact copy per slot)</div><div class="le-slots">' + ['subclass'].concat(L.WEAPON_SLOTS, L.ARMOR_SLOTS).map(s => slotLine(lo, s)).join('') + '</div>' +
     (D.pick ? pickerHtml(D) : '') +
-    '<div class="dim-lbl" style="margin:10px 0 4px">Stat targets (your goals; nothing is calculated against them yet)</div><div class="le-stats">' + L.STATS.map(statIn).join('') + '</div>' +
+    '<div class="dim-lbl" style="margin:10px 0 4px">Stat goals (minimum, maximum, priority 1 = first). The optimizer searches for them; they never change your gear.</div><div class="le-stats">' + L.STATS.map(statIn).join('') + '</div>' +
+    OptView.editorHtml(lo) +
     '<div class="lo-chips" style="margin-top:10px"><span class="lo-chip' + (mods ? '' : ' src') + '" title="' + esc(mods ? mods.join(', ') : '') + '">Armor mods: ' + (mods ? mods.length + ' (kept from the copies, edited in game)' : KNOWN_WORD[lo.known.mods] || 'not read') + '</span><span class="lo-chip src">Artifact: ' + KNOWN_WORD[lo.known.artifact] + '</span></div>' +
     '<div class="le-issues">' + v.issues.map(i => '<div class="' + i.level + '">' + (i.level === 'error' ? '✕ ' : '! ') + esc(i.text) + '</div>').join('') + '<div class="dim-lbl">' + esc(v.note) + '</div></div>' +
     (D.err ? '<div class="le-err" id="leErr" role="alert">' + esc(D.err) + '</div>' : '') +
-    '<div class="le-foot"><button class="ghost" type="button" id="leUndo"' + (D.hist.length ? '' : ' disabled') + '>Undo</button><span class="spacer"></span><button class="ghost" type="button" id="leCancel">Cancel</button>' +
+    '<div class="le-foot"><button class="ghost" type="button" id="leUndo"' + (D.hist.length ? '' : ' disabled') + '>Undo</button><button class="ghost" type="button" id="leRedo"' + ((D.fut || []).length ? '' : ' disabled') + '>Redo</button><button class="ghost" type="button" id="leOpt" title="Search your armor for the goals of this draft">Open in optimizer</button><span class="spacer"></span><button class="ghost" type="button" id="leCancel">Cancel</button>' +
     (D.base ? '<button class="ghost" type="button" id="leUpdate" title="Replace revision ' + D.base.rev + ' of this build">Update "' + esc(D.base.name) + '"</button>' : '') +
     '<button class="primary" type="button" id="leSaveNew">Save as new build</button></div>';
   if (D.pick){ const q = $('lePickQ'); if (q && D.focusPick){ q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch {} } }
@@ -780,7 +866,9 @@ $('loEditor').addEventListener('click', async e => {
       lo.items = lo.items.filter(x => x.slot !== slot).concat(L.itemRef({ slot, hash: r.hash, id: r.id, equip: true, sockets: state.snap.sockets[r.id] || null, cls: r.cls }, L.FORM.OWNED));
       if (L.ARMOR_SLOTS.includes(slot)) lo.known.armor = 'manual'; else lo.known.weapons = 'manual';
     }); return; }
-  if (t.id === 'leUndo'){ const prev = D.hist.pop(); if (prev){ D.lo = JSON.parse(prev); drawEditor(); } return; }
+  if (t.id === 'leUndo'){ const prev = D.hist.pop(); if (prev){ (D.fut = D.fut || []).push(JSON.stringify(D.lo)); D.lo = JSON.parse(prev); drawEditor(); } return; }
+  if (t.id === 'leRedo'){ const next = (D.fut || []).pop(); if (next){ D.hist.push(JSON.stringify(D.lo)); D.lo = JSON.parse(next); drawEditor(); } return; }
+  if (t.id === 'leOpt'){ const lo = L.normalize(D.lo); if (JSON.stringify(D.lo) !== D.saved && !confirm('Open this draft in the optimizer? The draft is closed without saving (its goals go with it).')) return; closeEditor(true); state.wantStats = true; OptView.fromBuildOpen(D.base ? Object.assign(lo, { id: D.base.id, rev: D.base.rev, name: D.base.name }) : lo); return; }
   if (t.id === 'leCancel'){ closeEditor(false); return; }
   if (t.id === 'leSaveNew' || t.id === 'leUpdate'){
     const owner = ls.get('acctOwner') || '';
@@ -807,7 +895,12 @@ $('loEditor').addEventListener('change', e => {
   const D = state.draft; if (!D) return;
   const t = e.target; D.typing = null;
   if (t.id === 'leCls'){ edit(lo => { lo.cls = +t.value; }); return; }
-  if (t.dataset.lestat){ const n = t.dataset.lestat, v = t.value === '' ? null : Math.max(0, Math.min(200, Math.round(+t.value))); edit(lo => { if (v == null) delete lo.stats.targets[n]; else lo.stats.targets[n] = { min: v, priority: null }; }); return; }
+  if (t.dataset.lestat || t.dataset.lestatmax || t.dataset.lestatpri){
+    const n = t.dataset.lestat || t.dataset.lestatmax || t.dataset.lestatpri, raw = t.value === '' ? null : Math.round(+t.value);
+    const v = raw == null || !Number.isFinite(raw) ? null : t.dataset.lestatpri ? Math.max(1, Math.min(6, raw)) : Math.max(0, Math.min(200, raw));
+    edit(lo => { const cur = Object.assign({ min: null, priority: null }, lo.stats.targets[n] || {});
+      if (t.dataset.lestat) cur.min = v; else if (t.dataset.lestatmax){ if (v == null) delete cur.max; else cur.max = v; } else cur.priority = v;
+      if (cur.min == null && cur.max == null && !cur.priority) delete lo.stats.targets[n]; else lo.stats.targets[n] = cur; }); return; }
   if (t.id === 'leTagAdd' && t.value.trim()){ const n = t.value.trim().slice(0, 24); edit(lo => { if (!lo.tags.includes(n)) lo.tags = lo.tags.concat(n).slice(0, 12); }); return; }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.exp){ closeExport(); return; } if (e.key === 'Escape' && state.imp){ closeImport(false); return; } if (e.key === 'Escape' && state.draft && !$('loEditor').classList.contains('hidden')){ if (state.draft.pick){ state.draft.pick = null; drawEditor(); } else closeEditor(false); } });
@@ -1168,7 +1261,7 @@ function updateFooter(){
     '<b>Names and icons:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'), 'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 90;
-function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && Date.now() - (state.lastScan || 0) > minAge; }
+function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && !OptView.busy() && Date.now() - (state.lastScan || 0) > minAge; }
 window.addEventListener('focus', () => { if (autoRefreshOk(30e3)) scan({ silent: true }); });
 function tickRefresh(){
   const el = $('lastScan'); if (!el) return;
