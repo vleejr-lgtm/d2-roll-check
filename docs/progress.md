@@ -436,6 +436,16 @@ Merged Nov 30 2026 as PR #68 (squash `ca17737`, head `0120429`, owner approved a
 - [x] Tests: `e2e_opt_source.py` (62), `e2e_lookup_reset.py` (29), `buildopt_tests.js` (73); `e2e_opt_workflow.py`, `e2e_build_creator.py` updated for the intended changes. Screenshots `docs/screenshots/05f/`
 - [ ] Owner: signed-in checklist in docs/release-pr5.md section 10 (production template `VERNON PVP - Outbreak Perfected`, DIM / D2ArmorPicker comparison, controlled live apply). None of it was done for the report
 - [x] Hotfix `fix/optimizer-slider-interaction` (owner, production `d06d43c4`): priority drag only from the handle with a threshold, no redraw under a held control, compact sticky toolbar, container query layout (sidebar, pinned panel, zoom), wrapping warnings, Bungie stat icons. `docs/build-creator.md` section 10, `tests/e2e_opt_layout.py`
+  - Merged Nov 30 2026 as PR #70 (squash `8805a18`, head `04ee160`, owner approved after CI: secret scan 0 findings,
+    79 page tests, 0 failed). The first head `21ab2ef` failed CI on Ubuntu (a priority drag could not reach a row out of
+    view in the scrolling settings panel); fixed by edge auto-scroll during a drag, with a short window test.
+  - Deployed build `8805a189`. Signed-out production smoke test: every page reference stamped `8805a189`; the served
+    code has the handle drag, threshold, auto-scroll, held control redraw guard, container layout and stat icons;
+    Bungie's six stat definitions resolve with their own icons (Weapons icon loads); Optimizer, Loadouts, Weapon Lookup
+    (New Land Beyond reset) and Settings load with no console errors; no horizontal scroll at 375 px; `applyLoadouts`
+    and `applyPerks` unset for a new user.
+  - [ ] Owner: signed-in production check of slider drags, priority reordering, toolbar and layout at the real window
+    sizes. Browser zoom was tested as the CSS viewport and pixel ratio it gives, not with the browser's own zoom
 - Not done by design: Update Template for portable templates, saved copy picks, exotic class item perk picker (05H), in-game slot writes (05G)
 
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
