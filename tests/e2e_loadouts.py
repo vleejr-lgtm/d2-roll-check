@@ -244,9 +244,9 @@ async def main():
         m = await pg.evaluate(MIRROR)
         check(len(await builds()) == 4 and 'K2' not in m['ids'] and 'K1' in m['ids'], 'deleted: its only copy loses build protection, shared ones keep it')
         # a failed write never removes protection
-        rm = await pg.evaluate("""(async () => { const id = state.builds.find(b => b.name === 'Solar Well stale').id; const orig = window.cacheSet; window.cacheSet = async () => {};
-            let err = ''; try { await Loadouts.store().remove('B1:42', id); } catch (e){ err = e.message; } window.cacheSet = orig; return [err, Object.keys(JSON.parse(localStorage.getItem('loIds:B1:42')).ids).length]; })()""")
-        check('did not keep the change' in rm[0] and rm[1] == 9, 'storage failure on delete: error, protection unchanged %s' % rm)
+        rm = await pg.evaluate("""(async () => { const id = state.builds.find(b => b.name === 'Solar Well stale').id; const orig = window.idb; window.idb = () => orig().then(db => ({ transaction: (n, m) => { if (m === 'readwrite') throw new Error('write blocked'); return db.transaction(n, m); } }));
+            let err = ''; try { await Loadouts.store().remove('B1:42', id); } catch (e){ err = e.message; } window.idb = orig; return [err, Object.keys(JSON.parse(localStorage.getItem('loIds:B1:42')).ids).length]; })()""")
+        check('write blocked' in rm[0] and rm[1] == 9, 'storage failure on delete: error, protection unchanged %s' % rm)
 
         # ---- no item action was ever sent from this page ----
         await pg.hover('#loEquipped [data-roll="K1"]'); await pg.wait_for_timeout(600)
@@ -268,6 +268,33 @@ async def main():
         check('Not built yet' in opt and await pg.is_hidden('#loView'), 'Armor Optimizer is a labelled placeholder')
         check(await pg.evaluate("document.querySelector('.sn-a[data-snk=\"optimizer\"]').classList.contains('on')"), 'optimizer nav item active')
         await pg.goto(URL); await pg.wait_for_selector('#loMine .lorow', timeout=20000)
+
+        # ---- unreadable browser storage: an error, never "no builds", protection kept ----
+        ids0 = sorted((await pg.evaluate(MIRROR))['ids'])
+        await pg.evaluate("window._idb = window.idb; window.idb = () => Promise.reject(new Error('IndexedDB blocked')); 1")
+        await pg.evaluate("loadBuilds(acctTicket()).then(() => render())"); await pg.wait_for_timeout(300)
+        await pg.evaluate("Loadouts.boot()"); await pg.wait_for_timeout(300)
+        mine = await pg.inner_text('#loMine')
+        check('could not be read' in mine and 'No saved builds yet' not in mine, 'unreadable storage: says so, never "no builds"')
+        check(sorted((await pg.evaluate(MIRROR))['ids']) == ids0 and await pg.evaluate("Loadouts.has('K1')"), 'unreadable storage: protection unchanged')
+        await pg.evaluate("window.idb = window._idb; void loadBuilds(acctTicket()).then(() => render())"); await pg.wait_for_timeout(300)
+        check(len(await builds()) == 4, 'storage readable again: builds back')
+
+        # ---- account switch with the editor open: the draft goes, nothing is saved anywhere ----
+        n0 = await pg.evaluate("cacheGet('loadouts:B1:42').then(r => Object.keys(r.builds).length)")
+        await pg.click('#loNew'); await pg.fill('#leName', 'Half typed')
+        await pg.evaluate("accountReset('switch')"); await pg.wait_for_timeout(200)
+        check(await pg.is_hidden('#loEditor') and await pg.evaluate("state.draft === null"), 'account switch closes the open editor and drops the draft')
+        await pg.goto(URL); await pg.wait_for_selector('#loMine .lorow', timeout=20000)
+        # a draft opened for one account can never be saved under another, even if it stayed open
+        await pg.click('#loNew'); await pg.fill('#leName', 'Wrong owner')
+        await pg.evaluate("localStorage.setItem('acctOwner', 'B2:77')"); await pg.click('#leSaveNew'); await pg.wait_for_timeout(400)
+        check('Sign in again before saving' in await pg.inner_text('#leErr'), 'draft for another account: save refused in the editor')
+        await pg.evaluate("localStorage.setItem('acctOwner', 'B1:42')")
+        n1 = await pg.evaluate("cacheGet('loadouts:B1:42').then(r => Object.keys(r.builds).length)")
+        n2 = await pg.evaluate("cacheGet('loadouts:B2:77').then(r => r ? Object.keys(r.builds).length : 0)")
+        check(n1 == n0 and n2 == 0, 'no build written to either account (%d, %d)' % (n1, n2))
+        dialogs['answer'] = True; await pg.click('#leCancel'); await pg.wait_for_timeout(100)
 
         # ---- cross-tab sign out: the other tab clears ----
         pg2 = await ctx.new_page(); await pg2.goto(URL); await pg2.wait_for_selector('#loMine .lorow', timeout=20000)

@@ -172,6 +172,12 @@
     t.provenance = { source: 'template', at: now(), app: 'd2rollcheck', model: MODEL };
     t.stats.snapshot = null;
     t.ext = {};
+    // cosmetics and artifact are kept opaque on owned builds; a template keeps only definition hashes from them, so
+    // nothing private nested inside (instance ids, account data) can travel in a portable build
+    const hashesOf = v => Array.isArray(v) ? v.map(hashNum).filter(Boolean) : [];
+    t.cosmetics = t.cosmetics && t.cosmetics.bySlot && typeof t.cosmetics.bySlot === 'object'
+      ? { bySlot: Object.fromEntries(Object.entries(t.cosmetics.bySlot).filter(([k]) => BUCKET_OF[k]).map(([k, v]) => [k, hashesOf(v)])) } : null;
+    t.artifact = t.artifact && Array.isArray(t.artifact.unlocked) ? { unlocked: hashesOf(t.artifact.unlocked) } : null;
     return t;
   }
   // exact instance ids an owned build references (the only thing that protects a copy)
@@ -416,7 +422,8 @@
             if (rec.builds[b.id]) b = Object.assign(b, { id: newId() });
             b.rev = 1; b.createdAt = b.createdAt || now(); b.updatedAt = now();
           }
-          addToMirror(owner, b);   // protect first: the mirror only gains ids before the write
+          // protect first: the mirror gains the ids before the write; if it can't (storage full), nothing is saved
+          if (!addToMirror(owner, b)) throw new Error('Your browser could not record which items this build protects (storage full or blocked). Nothing was saved.');
           rec.builds[b.id] = b;
           const back = await write(owner, rec);
           setMirror(owner, back);
@@ -449,11 +456,13 @@
       // reload check: rebuild the mirror from IndexedDB (another tab, a cleared localStorage). Returns true when it changed.
       async reconcile(owner){
         if (!okOwner(owner)) return false;
-        const rec = await read(owner), m = readMirror(owner), want = mirrorOf(rec);
-        const same = m && JSON.stringify(Object.keys(m.ids).sort()) === JSON.stringify(Object.keys(want.ids).sort());
-        if (same && !(m.absent && rec.rev)) return false;
-        if (!rec.rev && m && m.absent) return false;
-        setMirror(owner, rec); return true;
+        const rec = await read(owner);   // throws when IndexedDB can't be read: nothing changes
+        // no saved record (never saved, or storage cleared or not reachable): never removes protection the mirror holds
+        if (!rec.rev) return false;
+        const m = readMirror(owner), want = mirrorOf(rec);
+        const same = m && !m.absent && JSON.stringify(Object.keys(m.ids).sort()) === JSON.stringify(Object.keys(want.ids).sort());
+        if (same) return false;
+        return setMirror(owner, rec);
       },
       readMirror, okOwner
     };
@@ -487,7 +496,13 @@
   let pageStore = null;
   function store(){
     if (pageStore) return pageStore;
-    const kv = { get: k => root.cacheGet(k), set: (k, v) => root.cacheSet(k, v) };
+    // strict kv (not core.js cacheGet / cacheSet, which turn errors into "nothing stored"): an IndexedDB error is an
+    // error here, so an unreadable store never reads as "no builds" and never removes protection
+    const req = (mode, fn) => root.idb().then(db => new Promise((res, rej) => {
+      const t = db.transaction('kv', mode), q = fn(t.objectStore('kv'));
+      t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error || new Error('Browser storage error')); t.onabort = () => rej(t.error || new Error('Browser storage write was aborted'));
+    }));
+    const kv = { get: k => req('readonly', o => o.get(k)), set: (k, v) => req('readwrite', o => o.put(v, k)) };
     const lock = root.navigator && root.navigator.locks ? (name, fn) => root.navigator.locks.request(name, fn) : null;
     pageStore = makeStore(kv, storageOf(), lock);
     return pageStore;

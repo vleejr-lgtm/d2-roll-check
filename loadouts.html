@@ -565,7 +565,8 @@ async function buildAction(a, b, btn){
 /* ===================== editor (a draft: Save as new by default, Update only the revision you opened) ===================== */
 function openEditor(lo, base){
   const d = L.normalize(lo);
-  state.draft = { lo: d, base: base ? { id: base.id, rev: base.rev, name: base.name } : null, hist: [], saved: JSON.stringify(d), pick: null, pq: '' };
+  // the draft belongs to the account it was opened for: saving it under any other account is refused
+  state.draft = { owner: state.owner || ls.get('acctOwner') || '', lo: d, base: base ? { id: base.id, rev: base.rev, name: base.name } : null, hist: [], saved: JSON.stringify(d), pick: null, pq: '' };
   $('loEditor').classList.remove('hidden'); drawEditor();
   const n = $('leName'); if (n) n.focus();
 }
@@ -648,12 +649,12 @@ $('loEditor').addEventListener('click', async e => {
   if (t.id === 'leCancel'){ closeEditor(false); return; }
   if (t.id === 'leSaveNew' || t.id === 'leUpdate'){
     const owner = ls.get('acctOwner') || '';
-    if (!auth.valid() || !owner || (state.owner && owner !== state.owner)){ D.err = 'Sign in again before saving. The draft stays open.'; drawEditor(); return; }
+    if (!auth.valid() || !owner || owner !== D.owner || (state.owner && owner !== state.owner)){ D.err = 'Sign in again before saving. The draft stays open.'; drawEditor(); return; }
     const v = L.validate(D.lo, state.snap);
     if (!v.ok && !confirm('This build has problems:\n' + v.issues.filter(i => i.level === 'error').map(i => '• ' + i.text).join('\n') + '\n\nSave it anyway?')) return;
     t.disabled = true;
     try {
-      const lo = Object.assign({}, D.lo, { account: state.acct ? { membershipType: state.acct.membershipType, membershipId: state.acct.membershipId } : D.lo.account });
+      const lo = Object.assign({}, D.lo, { account: D.lo.account && D.lo.account.membershipId ? D.lo.account : state.acct ? { membershipType: state.acct.membershipType, membershipId: state.acct.membershipId } : null });
       const saved = t.id === 'leUpdate' ? await L.store().save(owner, Object.assign(lo, { id: D.base.id }), { mode: 'update', baseRev: D.base.rev }) : await L.store().save(owner, lo, { mode: 'new' });
       toast((t.id === 'leUpdate' ? 'Updated "' : 'Saved "') + saved.name + '"');
       closeEditor(true); await loadBuilds(acctTicket()); render();

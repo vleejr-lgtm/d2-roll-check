@@ -41,6 +41,17 @@ const OWNER = '111:4611686018467000001', OTHER = '222:4611686018467000002';
   ok(!('id' in t.items[0]) && t.items[0].hash === 2001 && t.items[0].plugs.map(p => p.hash).join() === '8001,8002', 'template keeps hash and desired plugs, no instance');
   ok(L.exactIds(t).length === 0, 'a template protects nothing');
   ok(!JSON.stringify(t).includes('"9"') && !JSON.stringify(t).includes('123'), 'no account or instance ids anywhere in the template');
+  // private data hidden in fields the model keeps opaque or does not know (ext, cosmetics, artifact, provenance, subclass)
+  const SECRET = ['4611686018467999999', '6917529999999999999', 'Bearer-abc-token', 'refresh-xyz', '31415926'];
+  const poisoned = L.normalize({ name: 'P', cls: 2, account: { membershipType: 3, membershipId: SECRET[0] }, subclass: { hash: 10, id: SECRET[1] },
+    items: [{ slot: 'helmet', hash: 30, id: SECRET[1], sockets: [601] }], pinned: [SECRET[1]], excluded: [SECRET[1]],
+    provenance: { source: 'equipped', from: { characterId: SECRET[4], readAt: 1 } }, stats: { snapshot: { source: 'bungie-character', at: 1, values: { 11: 1 } } },
+    cosmetics: { bySlot: { helmet: [602], bogus: [SECRET[4]] }, instanceId: SECRET[1], nested: { token: SECRET[2] } },
+    artifact: { unlocked: [701, SECRET[1]], owner: SECRET[0] }, futureAuth: { token: SECRET[2], refresh: SECRET[3] }, ext: { membershipId: SECRET[0] } });
+  const pt = JSON.stringify(L.toTemplate(poisoned));
+  ok(SECRET.every(x => !pt.includes(x)), 'template from a build with private data in unknown, opaque and nested fields carries none of it', SECRET.filter(x => pt.includes(x)));
+  ok(pt.includes('602') && pt.includes('701') && pt.includes('601'), 'template keeps the definition hashes (cosmetic, artifact, plug)');
+  ok(JSON.stringify(L.toTemplate(L.toTemplate(poisoned))) .length > 0 && L.toTemplate(L.normalize(JSON.parse(pt))).ext && Object.keys(L.toTemplate(L.normalize(JSON.parse(pt))).ext).length === 0, 'making a template again stays clean');
 
   console.log('3. clone vs update');
   const c = L.clone(own);
@@ -110,6 +121,32 @@ const OWNER = '111:4611686018467000001', OTHER = '222:4611686018467000002';
   delete store['loIds:' + OWNER];
   ok(await ST.reconcile(OWNER) === true && Object.keys(ST.readMirror(OWNER).ids).join() === '2', 'a cleared mirror is rebuilt');
   ok(await ST.reconcile(OWNER) === false, 'no change when they match');
+
+  console.log('7b. storage failures never remove protection');
+  const before = Object.keys(ST.readMirror(OWNER).ids).join();
+  const brokenKv = { get: async () => { throw new Error('IndexedDB blocked'); }, set: async () => { throw new Error('IndexedDB blocked'); } };
+  const SB = L.makeStore(brokenKv, ctx.localStorage);
+  threw = ''; try { await SB.reconcile(OWNER); } catch (e){ threw = e.message; }
+  ok(/blocked/.test(threw) && Object.keys(ST.readMirror(OWNER).ids).join() === before, 'unreadable IndexedDB: reconcile changes nothing');
+  threw = ''; try { await SB.list(OWNER); } catch (e){ threw = e.message; }
+  ok(/blocked/.test(threw), 'unreadable IndexedDB: the list is an error, never "no builds"');
+  const emptyKv = L.makeStore({ get: async () => undefined, set: async () => {} }, ctx.localStorage);
+  ok(await emptyKv.reconcile(OWNER) === false && Object.keys(ST.readMirror(OWNER).ids).join() === before, 'no saved record (cleared or another database): protection kept');
+  const SW = L.makeStore({ get: kv.get, set: async () => { throw new Error('write failed'); } }, ctx.localStorage);   // reads work, the write fails
+  threw = ''; try { await SW.save(OWNER, L.normalize({ account: { membershipType: 3, membershipId: '4611686018467000001' }, items: [{ slot: 'legs', hash: 20, id: '55' }] }), {}); } catch (e){ threw = e.message; }
+  ok(/write failed/.test(threw) && L.protectedSet(OWNER).ids.has('55'), 'failed save: the copy stays protected (protection is added before the write)');
+  const fullLs = { getItem: k => ctx.localStorage.getItem(k), setItem: () => { throw new Error('QuotaExceededError'); }, removeItem: () => {} };
+  const SF = L.makeStore(kv, fullLs);
+  const nBefore = (await ST.list(OWNER)).length;
+  threw = ''; try { await SF.save(OWNER, L.normalize({ account: { membershipType: 3, membershipId: '4611686018467000001' }, items: [{ slot: 'arms', hash: 20, id: '66' }] }), {}); } catch (e){ threw = e.message; }
+  ok(/could not record which items/.test(threw) && (await ST.list(OWNER)).length === nBefore, 'protection list full: the build is not saved (never saved unprotected)');
+  const cur = (await ST.list(OWNER))[0];
+  threw = ''; try { await SW.save(OWNER, Object.assign({}, cur, { items: [] }), { mode: 'update', baseRev: cur.rev }); } catch (e){ threw = e.message; }
+  ok(threw && L.protectedSet(OWNER).ids.has('2'), 'failed update that drops an item: that item stays protected');
+  threw = ''; try { await SW.archive(OWNER, cur.id, true, cur.rev); } catch (e){ threw = e.message; }
+  ok(threw && L.protectedSet(OWNER).ids.has('2'), 'failed archive: protection unchanged');
+  await ST.reconcile(OWNER);   // back to the confirmed state for the next section
+  ok(!L.protectedSet(OWNER).ids.has('55'), 'reconcile against a readable record drops ids no saved build holds');
 
   console.log('8. shared resolver: in-game loadouts + saved builds');
   store.acctOwner = OWNER;

@@ -56,6 +56,8 @@ Rules:
 - **Clone vs update:** clone = new id, rev 1, "(copy)", `provenance.clonedFrom`. Update = same id, rev + 1, only when the
   caller names the revision it edited (`store.save(owner, lo, {mode: 'update', baseRev})`). Save as new is the default;
   a draft of a build that changed in another tab is refused and stays open.
+- **Templates are only made by `toTemplate`**: account, instance ids, pins, provenance, the stats snapshot and every unknown field are dropped; cosmetics and artifact keep definition hashes only. Tested with private ids and tokens hidden in unknown, opaque and nested fields.
+- An open draft belongs to the account it was opened for; saving it under another account is refused, and an account switch closes it.
 - What is **not** claimed: effective stats are never calculated (05C); set bonus rules are not evaluated (pieces per set
   only); armor mods are read from sockets but edited in game; in-game slots store applied plugs, not every socket
   (`perks: partial`). The page labels each of these.
@@ -112,9 +114,12 @@ Activity (stream.js), roll cards (`WeaponView.fromSaved` / `ArmorView.fromSaved`
 | Template, definition hash, missing / unresolved / ambiguous reference | Protects nothing; shown as Needs review on the build |
 | Archived build | Still protects until deleted |
 | Mirror unreadable | Unknown: no cleanup candidate, Armor bulk unlock refuses |
-| IndexedDB write fails | Error, mirror unchanged (protection never removed) |
+| IndexedDB write fails (save, update, archive, delete) | Error, mirror unchanged or only gained ids (protection never removed) |
+| IndexedDB unreadable | The store reads through its own strict calls (not `cacheGet`, which turns errors into "nothing stored"): the page says the builds could not be read, the mirror is not touched |
+| Protection list cannot be written (storage full) | The build is not saved, so no build exists that does not protect its copies |
 | Delete confirmed by a read back | Mirror rewritten; copies only that build held lose build protection |
 | Mirror cleared, builds still in IndexedDB | Rebuilt on every page load (`Loadouts.boot` → `reconcile`) |
+| No saved record in IndexedDB (cleared, evicted) | `reconcile` never removes ids: protection stays until a readable record says otherwise |
 | Another account / signed out | That account's builds protect and show nothing |
 
 No new write endpoint. Nothing here locks, unlocks, moves, equips or changes an in-game loadout.
@@ -131,7 +136,7 @@ No new write endpoint. Nothing here locks, unlocks, moves, equips or changes an 
 
 ## 7. Tests
 
-- `tests/loadout_tests.js` (node, through `e2e_loadout_unit.py`): 54 checks: forms, string ids and precision loss,
+- `tests/loadout_tests.js` (node, through `e2e_loadout_unit.py`): 65 checks: forms, string ids and precision loss,
   unknown fields, unavailable vs empty, migration, templates, clone, snapshot, equipped, in-game slots (empty, missing),
   validation, store (account scope, new vs update, stale revision, another membership, delete after a confirmed write,
   failed write, archive), reconcile, the shared resolver (both sources, unknown, another account, signed out), reasons.
