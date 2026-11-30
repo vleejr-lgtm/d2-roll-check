@@ -250,7 +250,10 @@ async def main():
         await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T2',exp:Date.now()+3600e3,bnetId:'B1'}))"); await pg.goto(URL); await pg.wait_for_selector('#loMine .lorow', timeout=20000)
         await pg.click('#loImportBtn'); await pg.fill('#liText', DIMURL); await pg.click('#liRead'); await pg.wait_for_selector('#liEntries .li-ent', timeout=10000)
         await pg.screenshot(path='/home/claude/tests/interop_import_mobile.png', full_page=True)
-        check(await pg.evaluate("document.querySelector('#loImport .lo-box').scrollWidth <= innerWidth"), 'import dialog fits a phone')
+        wide = await pg.evaluate("""(() => { const box = document.querySelector('#loImport .lo-box'), r0 = box.getBoundingClientRect();
+            const out = [...box.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 1; }).slice(0, 3).map(e => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right));
+            return r0.right <= innerWidth + 1 ? out : ['box ' + Math.round(r0.right)].concat(out); })()""")
+        check(not wide, 'import dialog fits a phone %s' % wide)
         check(not any('/Actions/' in u for u in STATE['reqs']), 'no item action request in the whole run')
         check(not any(u.startswith('http') and '127.0.0.1' not in u and 'bungie.net' not in u and 'api.destinyitemmanager.com/loadout_share?shareId=' not in u for u in STATE['reqs']), 'no request to any other host %s' % [u for u in STATE['reqs'] if 'bungie' not in u and 'destinyitemmanager' not in u][:3])
         check(not perr, 'no page errors %s' % perr[:3])
