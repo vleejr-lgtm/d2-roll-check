@@ -167,7 +167,7 @@ const snap = { items: {
   ok(bk.private === true && /Private/.test(bk.warning) && bk.builds[0].items[0].id === 'K2' && !J(bk).includes('"token"'), 'backup: private, keeps instance references, never a token');
   const rbk = IO.fromObject(JSON.parse(J(bk)), { account: ACCT });
   ok(rbk.entries[0].native && rbk.entries[0].sameAccount === true, 'same account backup: restore available');
-  const restored = IO.toSave(rbk.entries[0], null, 'restore');
+  const restored = IO.toSave(rbk.entries[0], null, 'restore', { account: ACCT, snap });
   const strip = b => { const c = JSON.parse(J(b)); delete c.provenance; return c; };
   ok(J(strip(restored)) === J(strip(IO.scrubSecrets(L.normalize(JSON.parse(J(own)))))), "backup round trip: every field equal (provenance only gains the restore note; a token hidden in an unknown field is dropped)");
   ok(restored.ext.weird.x === 1 && !("token" in restored.ext.weird), "unknown fields survive the backup, secrets do not");
@@ -272,6 +272,34 @@ const snap = { items: {
   ok(dt.includes('\\*\\*bold\\*\\*'), 'markdown in names escaped');
   ok(/Exotic: Sunbracers/.test(dt) && /Weapons: Fatebringer \(Outlaw\)/.test(dt) && /Aspects: Heat Rises/.test(dt) && /Fragments: Ember/.test(dt) && /Stats: Weapons 100\+/.test(dt) && /2× Weapons Mod/.test(dt) && /Activity: Raid/.test(dt), 'title, exotic, weapons, aspects, fragments, stats, mods, activity');
   ok(dt.includes('Build: <https://site.test/loadouts.html#share=1.x>') && /source: DIM/.test(dt) && dt.length <= 2000, 'link (no embed), attribution, within Discord\'s limit');
+
+  console.log('12b. final review: private data in kept fields, restore never trusts the file');
+  const PID = '6917529000000000555';
+  const qe = IO.fromDim({ name: 'q', classType: 2, equipped: [{ hash: 2001 }], unequipped: [], parameters: { query: "id:'" + PID + "' or id:'" + PID + "'", autoStatMods: true } }, ctxD, { trust: true });
+  ok(!J(IO.portable(qe.tpl)).includes(PID) && !J(IO.sharePayload(qe.tpl)).includes(PID), 'a DIM search query naming instances never reaches a portable file or share link');
+  const qd = IO.toDim(qe.tpl);
+  ok(!J(qd.loadout).includes(PID) && qd.loadout.parameters.autoStatMods === true && qd.losses.some(l => /search query/.test(l)), 'DIM link without your ids: query dropped and listed, other kept DIM settings still sent');
+  const qo = L.normalize(Object.assign(JSON.parse(J(qe.tpl)), { form: 'owned', account: ACCT }));
+  ok(J(IO.toDim(qo, { privateIds: true }).loadout).includes(PID), 'your own private DIM export keeps your query');
+  const crafted = L.normalize({ schema: 'd2rc.loadout', form: 'template', name: 'x', cls: 2, items: [{ slot: 'kinetic', hash: 2001, note: 'copy ' + PID }],
+    ext: { dim: { extraItems: [{ hash: 9001, id: PID, socketOverrides: { 0: 1 } }], parameters: { owner: { id: PID }, n: 9007199254740993, s: 'acct ' + PID, nested: [{ characterId: '2305843009300000001' }], ok: 'kept' }, modsByBucket: { 3448274439: [1] } } } });
+  const cp = IO.portable(crafted), csp = IO.sharePayload(crafted, { alias: "a" });
+  ok([J(cp), J(csp), J(IO.toDim(crafted).loadout)].every(t => !t.includes(PID) && !t.includes('2305843009300000001') && !t.includes('9007199254740993')), 'ids hidden anywhere in kept DIM data or item notes never leave in a portable file, share link or DIM link');
+  ok(cp.ext.dim.parameters.ok === 'kept' && cp.ext.dim.extraItems[0].hash === 9001 && !('note' in cp.items[0]), 'harmless kept data survives; item notes stay local');
+  ok(IO.privacyFindings(cp).length === 0 && IO.privacyFindings(csp).length === 0, "privacy check clean on both");
+  ok(throws(() => IO.portable(L.normalize({ schema: 'd2rc.loadout', form: 'template', name: 'y', items: [], game: { manifest: 'v ' + PID } })), /looks private/), 'anything private left elsewhere stops the export instead of leaking');
+  const evilBk = { format: 'd2rc.backup', v: 1, private: true, account: ACCT, builds: [{ schema: 'd2rc.loadout', form: 'owned', name: 'evil', account: ACCT, subclass: { hash: 1001, id: 'K1' },
+    items: [{ slot: 'kinetic', hash: 9999, id: 'K1' }, { slot: 'energy', hash: 2002, id: 'GONE' }, { slot: 'helmet', hash: 3001, id: 'H1' }] }] };
+  const ev = IO.fromObject(evilBk, { account: ACCT }).entries[0];
+  const evs = IO.toSave(ev, null, 'restore', { account: ACCT, snap });
+  ok(J(L.exactIds(evs)) === '["H1"]', 'restore: only copies in your read with the same item protect (a claimed id of another item or a missing copy never does)', L.exactIds(evs));
+  ok(evs.items[0].res === 'unresolved' && evs.items[1].res === 'missing' && evs.subclass.id === null && ev.restoreChanged === 3, 'the others are marked unresolved / missing, the wrong subclass id dropped');
+  ok(throws(() => IO.toSave(ev, null, 'restore', { account: { membershipType: 3, membershipId: '1' }, snap }), /Only a backup from this Destiny account/), 'restore under another signed-in account refused');
+  ok(throws(() => IO.toSave(ev, null, 'restore', { account: ACCT }), /inventory has been read/), 'restore without a current read refused (nothing is trusted unverified)');
+  ok(J(Object.keys(IO.toDim(own).loadout.parameters).sort()) !== '' && IO.toDim(L.normalize(Object.assign(JSON.parse(J(own)), { upgrades: { tierAssumption: 5 } }))).losses.some(l => /Pinned/.test(l)) && IO.toDim(L.normalize(Object.assign(JSON.parse(J(own)), { upgrades: { tierAssumption: 5 } }))).losses.some(l => /Tier assumption/.test(l)), 'DIM export lists pinned items and the tier assumption as not sent');
+  const inertNative = L.normalize({ schema: 'd2rc.loadout', form: 'template', name: 'z', items: [], ext: { dim: { inert: { clearArmor: true }, parameters: { clearArmor: true, clearWeapons: true, clearMods: true } } } });
+  const inDim = IO.toDim(inertNative).loadout;
+  ok(!('clearArmor' in (inDim.parameters || {})) && !('clearWeapons' in (inDim.parameters || {})) && !('clearMods' in (inDim.parameters || {})) && inDim.clearSpace === false, 'clear flags smuggled into kept DIM settings are never sent');
 
   console.log('13. documented examples and schema');
   const schema = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'schema', 'd2rc-loadout-files.v1.schema.json'), 'utf8'));

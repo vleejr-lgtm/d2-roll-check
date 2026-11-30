@@ -205,7 +205,29 @@ async def main():
             await pg.fill('#liText', bad); await pg.click('#liRead'); await pg.wait_for_timeout(250)
             check(want in await pg.inner_text('#liErr'), 'refused with a reason: %s' % want)
         check(await pg.evaluate("({}).x") is None, 'no prototype pollution from a pasted file')
-        await pg.click('#liCancel')
+        # final review: markup in notes, alias and unknown field names never runs
+        xss = '<img src=x onerror=window.__xss=2>'
+        evil = {"format": "d2rc.share", "v": 1, "by": xss, "build": {"schema": "d2rc.loadout", "v": 1, "form": "template", "name": xss, "notes": xss, "tags": [xss], "cls": 2, "items": [{"slot": "kinetic", "hash": 2001, "note": xss}], xss: {xss: 1}}}
+        await pg.fill('#liText', json.dumps(evil)); await pg.click('#liRead'); await pg.wait_for_selector('#liEntries .li-ent', timeout=10000); await pg.wait_for_timeout(200)
+        check(await pg.evaluate("window.__xss") is None and await pg.locator('#loImport img[src="x"]').count() == 0 and 'onerror' in await pg.inner_text('#liEntries'), 'markup in alias, notes, tags and unknown field names shows as text and never runs')
+        await pg.evaluate("state.imp.entries = []; drawImport()")
+        # final review: a backup that claims this account never protects what is not verified in this read
+        crafted = {"format": "d2rc.backup", "v": 1, "private": True, "account": {"membershipType": 3, "membershipId": "42"}, "builds": [{"schema": "d2rc.loadout", "v": 1, "form": "owned", "id": "lo_evil_000001", "name": "Crafted backup", "cls": 2,
+                   "account": {"membershipType": 3, "membershipId": "42"}, "items": [{"slot": "kinetic", "hash": 9999, "id": "K2"}, {"slot": "energy", "hash": 2002, "id": "NOPE"}, {"slot": "helmet", "hash": 3001, "id": "WH"}]}]}
+        await pg.fill('#liText', json.dumps(crafted)); await pg.click('#liRead'); await pg.wait_for_selector('#liEntries .li-ent', timeout=10000)
+        check('1 of 3 exact copies are in your inventory now' in await pg.inner_text('#liEntries'), 'restore preview says which copies are verified')
+        m0 = set((await pg.evaluate(MIRROR) or {'ids': {}})['ids'])
+        await pg.click('#liSave'); await pg.wait_for_timeout(700)
+        cb = await pg.evaluate("(state.builds || []).find(b => b.name === 'Crafted backup')")
+        m1 = set((await pg.evaluate(MIRROR) or {'ids': {}})['ids'])
+        check(cb and [x['res'] for x in cb['items']] == ['unresolved', 'missing', 'exact'] and m1 - m0 <= {'WH'} and 'K2' not in m1 and 'NOPE' not in m1, 'crafted backup: only the verified copy protects; a claimed id of another item and a missing copy do not %s' % (cb and [x['res'] for x in cb['items']]))
+        # final review: an account change right before Save stops it
+        await pg.click('#loImportBtn'); await pg.fill('#liText', DIMURL); await pg.click('#liRead'); await pg.wait_for_selector('#liEntries .li-ent', timeout=10000)
+        await pg.select_option('[data-liact]', 'new'); nb = len(await builds())
+        await pg.evaluate("localStorage.setItem('acctOwner', 'B9:99')"); await pg.click('#liSave'); await pg.wait_for_timeout(400)
+        check('Sign in again' in await pg.inner_text('#liErr') and len(await builds()) == nb and await pg.evaluate("localStorage.getItem('loadouts:B9:99')") is None, 'account changed before Save: nothing saved for either account')
+        await pg.evaluate("localStorage.setItem('acctOwner', 'B1:42')")
+        dialogs['answer'] = True; await pg.click('#liCancel')
 
         # ---- export: portable JSON, DIM link, share link, Discord ----
         await pg.evaluate("state.allCls = true"); await pg.click('#loSaveEq'); await pg.wait_for_selector('#leName'); await pg.fill('#leName', 'Solar Well'); await pg.fill('#leNotes', 'private plan'); await pg.click('#leSaveNew'); await pg.wait_for_timeout(600)
@@ -234,7 +256,7 @@ async def main():
         # ---- private backup, then restore from the file (same account): nothing overwritten ----
         async with pg.expect_download() as dl: await pg.click('#loBackupBtn')
         bpath = await (await dl.value).path(); bk = json.load(open(bpath, encoding='utf-8'))
-        check(bk['format'] == 'd2rc.backup' and bk['private'] is True and bk['account']['membershipId'] == '42' and len(bk['builds']) == 3 and '"T"' not in json.dumps(bk), 'backup: private, every build, never the sign-in')
+        check(bk['format'] == 'd2rc.backup' and bk['private'] is True and bk['account']['membershipId'] == '42' and len(bk['builds']) == len(await builds()) and '"T"' not in json.dumps(bk), 'backup: private, every build, never the sign-in')
         check(any('private' in s.lower() and 'membership' in s for s in dialogs['seen']), 'backup asks first and says it is private')
         n0 = len(await builds())
         await pg.click('#loImportBtn'); await pg.set_input_files('#liFile', bpath); await pg.wait_for_selector('#liEntries .li-ent', timeout=10000)

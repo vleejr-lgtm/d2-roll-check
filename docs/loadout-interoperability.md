@@ -69,6 +69,9 @@ an imported id exists). In-game loadouts keep the 05A flow (In-game loadouts, Sa
 - Ids are trusted only from sources that may be yours (a DIM link or JSON you paste, your own profile in a DIM backup,
   your own `d2rc.backup`) and only once the exact copy is found in your own read. dim.gg shares, share links, other
   profiles in a DIM backup and other accounts' backups never carry ids into a mapping (`foreignIds` counted and shown).
+- Restoring a backup never trusts the file's claims: it needs the signed-in account to be the one in the backup and a
+  current read, and only references whose copy is in that read with the same item hash stay exact. The rest become
+  `missing` or `unresolved` (protect nothing) and the preview and the result say how many.
 - Nothing is ever chosen for you except an exact copy. Candidates are sorted the same way every time (full perk match,
   matched perks, equipped, power, tier, id). Desired perks are kept even when no copy has them.
 - Crafted / reshaped copies: the crafted date is kept and sent back to DIM; it is not used for matching (needs crafted
@@ -128,12 +131,18 @@ sessionStorage `loPendingShare` and opens the preview after sign in. Download JS
   refused, so no SSRF or redirect target to validate), JSON content type and size checked. Records one view on DIM's
   side (DIM's own app does the same). The service worker never touches other origins.
 - Secrets: anything named like a credential is dropped from every export (`scrubSecrets`); builds never hold the sign-in.
+- Kept data that travels (DIM fields from an import, in a portable file, share link or a DIM link without your ids) is
+  scrubbed of id-like keys, numbers too large for a definition hash and strings with 15 or more digits, which also drops
+  a DIM search query that names item instances (`id:'6917...'`, as D2ArmorPicker writes). Item notes stay local. A
+  final `privacyFindings` check stops a portable export or share link instead of letting anything private through.
+- The import save and the backup are fixed to the account, read and build list they started with; a switch half way
+  stops them, so nothing of one account is saved under or downloaded for another.
 - Imported content is data: clear flags are inert, nothing moves, equips, locks or writes. No tabular export was added
   (the DIM CSV export is unchanged), so formula injection does not apply here.
 
 ## 5. Tests
 
-- `tests/interop_tests.js` (node, via `tests/e2e_interop_unit.py`): 142 checks. Safe parsing, DIM's own link test cases
+- `tests/interop_tests.js` (node, via `tests/e2e_interop_unit.py`): 155 checks. Safe parsing, DIM's own link test cases
   at the pinned revision, the live dim.gg answer (sanitized), the D2ArmorPicker old and current shapes, DIM backup
   profiles, mapping statuses and foreign ids, native formats and versions, lossless backup round trip, duplicates, DIM
   export and DIM round trip (normalized fields equal; losses listed), share codec and bomb, the dim.gg read (no

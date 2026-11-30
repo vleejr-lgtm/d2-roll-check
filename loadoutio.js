@@ -306,7 +306,20 @@
     e.key = raw.provenance.importKey || '';
     return e;
   }
-  function stripIds(v){ return JSON.parse(JSON.stringify(v, (k, x) => (/id$/i.test(k) && k !== 'id') || /instance|membership/i.test(k) ? undefined : x)); }
+  /* Kept, opaque data (ext.dim, unknown DIM fields) can hold another player's or your own private ids anywhere.
+     Before such data travels (portable file, share link, DIM link without your ids) drop: id-like keys (id, ids,
+     ...Id, instance, membership, character, account, owner, platform, bnet), numbers that do not fit a definition hash, and strings with a run of 15 or more digits
+     (so a DIM search query that names item instances, like id:'6917...', is dropped; is:weapon stays). */
+  const PRIVATE_KEY = /^ids?$|Ids?$|_ids?$|instance|membership|character|account|owner|platform|bnet/i;
+  function stripIds(v, d){
+    d = d || 0;
+    if (d > LIMITS.depth + 2) return null;
+    if (Array.isArray(v)) return v.map(x => stripIds(x, d + 1)).filter(x => x !== undefined);
+    if (isObj(v)){ const o = {}; for (const k of Object.keys(v)){ if (PRIVATE_KEY.test(k) || SECRET_KEY.test(k) || BAD_KEYS.has(k)) continue; const x = stripIds(v[k], d + 1); if (x !== undefined) o[k] = x; } return o; }
+    if (typeof v === 'number') return Number.isFinite(v) && Math.abs(v) <= 4294967295 ? v : undefined;
+    if (typeof v === 'string') return /\d{15,}/.test(v) || /^Bearer\s/i.test(v) ? undefined : v;
+    return v;
+  }
   function sortSubclass(s, cat, known){
     const t = Lo().subclassFrom(s.hash, null, (s.plugs || []).reduce((a, p) => { a[p.socket] = p.hash; return a; }, []), cat);
     Object.assign(s, { super: t.super, abilities: t.abilities, aspects: t.aspects, fragments: t.fragments, other: t.other });
@@ -462,6 +475,18 @@
     if (mode === 'restore'){
       if (!e.native) throw new Error('Only a backup from this Destiny account can be restored as it was');
       const b = L.normalize(e.native);
+      if (!o.account || !b.account || String(o.account.membershipId) !== String(b.account.membershipId)) throw new Error('Only a backup from this Destiny account can be restored as it was');
+      if (!o.snap || !o.snap.items) throw new Error('Wait until your inventory has been read, then restore');
+      let changed = 0;
+      b.items = b.items.map(x => {
+        if (x.res !== 'exact' || !x.id) return x;
+        const r = o.snap.items[x.id];
+        if (r && r.hash === x.hash) return x;
+        changed++;
+        return Object.assign({}, x, { res: r ? 'unresolved' : 'missing', note: r ? 'In the backup, but that copy is another item in your inventory' : 'In the backup, but not in your inventory when restored' });
+      });
+      if (b.subclass && b.subclass.id){ const r = o.snap.items[b.subclass.id]; if (!r || r.hash !== b.subclass.hash){ b.subclass.id = null; changed++; } }
+      e.restoreChanged = changed;
       if (o.name) b.name = clean(o.name).slice(0, 80) || b.name;
       b.provenance = Object.assign({}, b.provenance, { restoredAt: Date.now(), restoredFrom: e.format });
       return b;
@@ -517,9 +542,14 @@
       subclass: t.subclass, items: t.items, mods: t.mods, exotic: t.exotic, setBonuses: t.setBonuses, cosmetics: t.cosmetics, artifact: t.artifact,
       stats: { targets: t.stats.targets }, upgrades: t.upgrades, known: t.known, game: t.game };
     if (out.subclass) delete out.subclass.id;
+    out.items = out.items.map(x => { const c = Object.assign({}, x); delete c.note; return c; });
     const dim = lo.ext && isObj(lo.ext.dim) ? lo.ext.dim : null;   // DIM fields kept from an import travel with the template (ids stripped)
     if (dim){ const keep = {}; for (const k of ['extraItems', 'parameters', 'modsByBucket', 'exoticArmorHash', 'assumeArmorMasterwork']) if (dim[k] != null) keep[k] = stripIds(scrubSecrets(dim[k])); if (Object.keys(keep).length) out.ext = { dim: keep }; }
-    return scrubSecrets(out);
+    const res = scrubSecrets(out);
+    // last guard: name, notes and tags are your own words; anything else that looks private stops the export
+    const found = privacyFindings(Object.assign({}, res, { name: '', notes: '', tags: [] }));
+    if (found.length) throw new Error('This build holds data that looks private (' + found.slice(0, 2).join(', ') + '). Nothing was exported.');
+    return res;
   }
   function exportBuild(lo, o){ return { format: FORMAT.BUILD, v: VERSION, exportedAt: new Date().toISOString(), app: 'D2 Roll Check', build: portable(lo, o) }; }
   function exportBuilds(list, o){ return { format: FORMAT.BUILDS, v: VERSION, exportedAt: new Date().toISOString(), app: 'D2 Roll Check', builds: list.map(b => portable(b, o)) }; }
@@ -580,9 +610,15 @@
     }
     if (Number.isInteger(dim.assumeArmorMasterwork)) p.assumeArmorMasterwork = dim.assumeArmorMasterwork;
     else if (lo.upgrades && typeof lo.upgrades.masterworkArmor === 'boolean') p.assumeArmorMasterwork = lo.upgrades.masterworkArmor ? 3 : 1;
-    if (isObj(dim.parameters)) for (const [k, v] of Object.entries(dim.parameters)) if (!DIM_PARAM_MAPPED.has(k) && !(k in p)) { p[k] = plain(v); kept.push(k); }
+    const passed = isObj(dim.parameters) ? (own ? plain(dim.parameters) : stripIds(dim.parameters)) : {};
+    if (isObj(dim.parameters) && !own && typeof dim.parameters.query === 'string' && !('query' in passed)) lose('DIM search query (it names item instances; included only with your own ids)');
+    for (const [k, v] of Object.entries(passed)) if (!DIM_PARAM_MAPPED.has(k) && !(k in p)) { p[k] = v; kept.push(k); }
     if (dim.inert && Object.values(dim.inert).some(Boolean)) lose('DIM clear settings (' + Object.keys(dim.inert).filter(k => dim.inert[k]).join(', ') + '): never sent');
     if (lo.notes && !o.notes) lose('Notes (not included: tick Include notes)');
+    if (lo.items.some(x => x.note)) lose('Notes on single items');
+    if ((lo.pinned && lo.pinned.length) || (lo.excluded && lo.excluded.length)) lose('Pinned and excluded items');
+    if (lo.upgrades && lo.upgrades.tierAssumption != null) lose('Tier assumption');
+    if (lo.exotic && lo.exotic.weapon) kept.push('exotic weapon (as an equipped item)');
     if (lo.tags && lo.tags.length) lose('Tags (DIM loadouts have no tags)');
     if (lo.stats && lo.stats.snapshot) lose('Stats snapshot from Bungie (DIM calculates its own)');
     if (lo.known && lo.known.cosmetics === 'partial' && lo.cosmetics) kept.push('fashion read from the copies');

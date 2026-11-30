@@ -375,6 +375,7 @@ Details, compatibility matrix, pinned references and the owner checklist: `docs/
 - [x] Loadouts page: Import dialog (paste, files, links, DIM backups, review, rename, skip, confirmed replace), Export dialog (portable JSON, DIM link and JSON, share link, Discord), private backup, shared build viewer signed out, Imported templates section
 - [x] Model additions (additive, v 1): desired plugs on owned items, subclass socket positions, stat max and legacy tiers, set bonus hash, artifact season
 - [x] Tests: `interop_tests.js` 142 checks, `e2e_interop.py`; 05A's 65 loadout checks unchanged; docs, schema, examples, screenshots `docs/screenshots/05b_*`
+- [x] Final review (Nov 30): fixed ids reaching portable files, share links and DIM links through kept DIM data (an id naming search query, nested ids), backup restore trusting the file's own ownership claim (now verified against the current read), and the import save / backup not pinned to one account; DIM export lists pinned items, tier assumption and item notes as not sent. interop_tests.js 155 checks
 - [ ] Owner: live DIM checklist (docs/loadout-interoperability.md section 5), review, approve
 - Not verified here: the live DIM app opening our link (needs the owner's DIM sign-in)
 

@@ -881,7 +881,7 @@ function entryHtml(e){
       e.dups.map(d => '<option value="replace:' + esc(d.id) + '"' + (e.act === 'replace:' + d.id ? ' selected' : '') + '>Replace "' + esc(d.name) + '" (duplicate)</option>').join('') +
       others.map(b => '<option value="replace:' + esc(b.id) + '"' + (e.act === 'replace:' + b.id ? ' selected' : '') + '>Replace "' + esc(b.name) + '"</option>').join('') + '</select></label></div>' +
     (e.native && e.mode === 'restore' ? '' : '<div class="li-map"><div class="li-r hd"><span>Slot</span><span>Item</span><span>Wanted plugs</span><span>Your gear</span></div>' + sc + e.map.rows.map(r => mapRowHtml(e, r)).join('') + '</div>') +
-    (e.native && e.mode === 'restore' ? '<div class="dim-lbl">Restores the build exactly as backed up: ' + t.items.length + ' items, ' + L.exactIds(t).length + ' exact copies (they are protected again once saved).</div>' : '') +
+    (e.native && e.mode === 'restore' ? '<div class="dim-lbl">Restores the build as backed up: ' + t.items.length + ' items. ' + (state.snap ? t.items.filter(x => x.res === 'exact' && x.id && state.snap.items[x.id] && state.snap.items[x.id].hash === x.hash).length + ' of ' + t.items.filter(x => x.res === 'exact' && x.id).length + ' exact copies are in your inventory now and will be protected; the others are kept as missing and protect nothing.' : 'Copies are checked against your inventory when you save.') + '</div>' : '') +
     (t.notes ? '<div class="lo-notes">' + esc(t.notes.slice(0, 600)) + (t.notes.length > 600 ? '...' : '') + '</div>' : '') +
     list('dup', 'Already in your builds', dups) + list('warn', 'Warnings', e.warnings) + list('', 'Kept, not used here', e.unsupported) + list('warn', 'Not imported', e.losses) + '</div>';
 }
@@ -902,7 +902,10 @@ function drawImport(){
 async function importSave(){
   const I = state.imp; if (!I || I.busy) return;
   const owner = ls.get('acctOwner') || '';
-  if (!auth.valid() || !owner || owner !== I.owner || (state.owner && owner !== state.owner)){ I.err = 'Sign in again before saving. Nothing was saved.'; drawImport(); return; }
+  // the account, its read and its builds are fixed for the whole save: a switch half way stops it (nothing of either account is mixed)
+  const acct = acctNow(), snap = state.snap;
+  if (!auth.valid() || !owner || owner !== I.owner || (state.owner && owner !== state.owner) || !acct || owner.split(':')[1] !== acct.membershipId){ I.err = 'Sign in again before saving. Nothing was saved.'; drawImport(); return; }
+  const same = () => (ls.get('acctOwner') || '') === owner && state.imp === I && state.snap === snap;
   const todo = I.entries.filter(e => e.selected && !e.saved && e.act !== 'skip');
   if (!todo.length) return;
   const tgt = e => (state.builds || []).find(b => 'replace:' + b.id === e.act);
@@ -910,21 +913,23 @@ async function importSave(){
   if (repl.some(e => !tgt(e))){ I.err = 'A build picked to be replaced is gone. Pick again.'; drawImport(); return; }
   if (repl.length && !confirm('Replace ' + repl.length + ' saved build' + (repl.length === 1 ? '' : 's') + ' in this browser?\n\n' + repl.map(e => '• "' + tgt(e).name + '" becomes "' + e.name + '"').join('\n') + '\n\nThe old version is overwritten. Gear it protected stays protected only if the new version still holds it. Nothing changes in game.')) return;
   I.busy = true; I.err = ''; drawImport();
-  const failed = [];
+  const failed = [], notes = [];
   let n = 0;
   for (const e of todo){
+    if (!same()){ failed.push('the signed-in account or its read changed, so the rest was not saved'); break; }
     try {
-      const lo = IO.toSave(e, e.map, e.mode, { name: e.name, account: acctNow(), snap: state.snap, choices: e.choices });
+      const lo = IO.toSave(e, e.map, e.mode, { name: e.name, account: acct, snap, choices: e.choices });
       if (e.act.startsWith('replace:')){ const cur = tgt(e); await L.store().save(owner, Object.assign(lo, { id: cur.id }), { mode: 'update', baseRev: cur.rev }); }
       else await L.store().save(owner, lo, { mode: 'new' });
       e.saved = true; n++;
+      if (e.restoreChanged) notes.push('"' + e.name + '": ' + e.restoreChanged + ' reference' + (e.restoreChanged === 1 ? '' : 's') + ' not in your inventory as backed up, kept as missing (they protect nothing)');
     } catch (err){ failed.push('"' + e.name + '": ' + err.message); }
   }
   await loadBuilds(acctTicket());
   if (state.imp !== I) return;
   I.busy = false;
   render();
-  if (!failed.length){ closeImport(true); toast('Imported ' + n + ' build' + (n === 1 ? '' : 's')); return; }
+  if (!failed.length){ closeImport(true); toast('Imported ' + n + ' build' + (n === 1 ? '' : 's')); if (notes.length) setStatus(notes.join(' · ')); return; }
   I.err = (n ? n + ' saved. ' : '') + 'Not saved: ' + failed.join(' ');
   drawImport();
 }
@@ -1012,10 +1017,13 @@ $('loExport').addEventListener('change', e => {
   else if (t.id === 'lxAlias'){ X.alias = t.value.slice(0, 40); X.share = null; drawExport(); }
 });
 function backupAll(){
-  const list = state.builds || [];
+  const list = state.builds || [], owner = state.owner, acct = acctNow();
+  // only the signed-in account's own list, read for that account (never another account's builds after a switch)
+  if (!auth.valid() || !owner || owner !== (ls.get('acctOwner') || '') || !acct || owner.split(':')[1] !== acct.membershipId){ setStatus('Sign in again before making a backup.', true); return; }
   if (!list.length){ setStatus('No builds to back up yet.', true); return; }
   if (!confirm('Download a private backup of all ' + list.length + ' build' + (list.length === 1 ? '' : 's') + '?\n\nIt contains references to your own item instances and your Destiny membership id. Keep it to yourself (share single builds with Export). It never contains your sign-in.')) return;
-  download('d2rc-backup-' + stamp() + '.json', JSON.stringify(IO.exportBackup(list, acctNow()), null, 1));
+  if (state.owner !== owner || (ls.get('acctOwner') || '') !== owner){ setStatus('The signed-in account changed. Nothing was downloaded.', true); return; }
+  download('d2rc-backup-' + stamp() + '.json', JSON.stringify(IO.exportBackup(list, acct), null, 1));
   toast('Backup downloaded');
 }
 
