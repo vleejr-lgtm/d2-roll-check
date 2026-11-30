@@ -299,7 +299,7 @@
     const head = '<span class="op-eq-l">This build · ' + esc(f.name) + (f.form === 'template' ? ' (template, resolved to your copies)' : ' · revision ' + f.rev) + '</span>';
     const body = !O.items ? '<span class="dim-lbl">Stats once your armor is read.</span>' : !r || r.fail ? '<span class="dim-lbl">Stats not calculated: ' + esc((r && r.reason) || 'no armor') + '.</span>' :
       '<span class="op-stl">' + STATS.map(x => '<span><i>' + x + '</i> <b>' + r.stats[x].total + '</b></span>').join('') + '<span><i>Total</i> <b>' + r.total + '</b></span></span>';
-    return '<div class="op-eq op-base" id="opBase">' + head + body + '<span class="dim-lbl">Results are compared with this build. Saving or applying a result keeps its ' + (keep ? 'weapons and subclass' : 'other slots') + ' as they are' + (f.form === 'template' ? '; the template itself never changes' : '') + '.</span></div>';
+    return '<div class="op-eq op-base" id="opBase">' + head + body + '<span class="dim-lbl">' + (r && !r.fail ? 'Results are compared with this build.' : 'Results are compared with what is equipped until the stats of this build can be calculated.') + ' Saving or applying a result keeps its ' + (keep ? 'weapons and subclass' : 'other slots') + ' as they are' + (f.form === 'template' ? '; the template itself never changes' : '') + '.</span></div>';
   }
   function setRow(set, s, eqS, o){
     o = o || {};
@@ -427,7 +427,7 @@
     try {
       const s = settings(), nb = L.normalize(b);
       const sock = state.snap.sockets || {};
-      nb.items = nb.items.filter(x => !(ASLOTS.includes(x.slot) && x.equip !== false)).concat(set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: s.cls }, L.FORM.OWNED)));
+      nb.items = nb.items.filter(x => !(ASLOTS.includes(x.slot) && x.equip !== false)).concat(set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: s.cls, plugs: B().placedPlugs(set, x.slot) }, L.FORM.OWNED)));
       nb.mods = (set.autoMods || []).map(m => m.hash).concat(s.requiredMods.slice());
       Object.assign(nb, B().buildFields(s));
       const saved = await L.store().save(state.owner, nb, { mode: 'update', baseRev: b.rev });
@@ -446,7 +446,12 @@
   // the result checked again against this read: same pieces, same totals, every planned mod fits (05E feasibility gate)
   function resultCheck(set){
     if (!O.items) return { ok: false, why: 'Armor stats are not read: open the optimizer again' };
-    if (set.status !== 'ready') return { ok: false, why: 'This result assumes upgrades or tuning you have not made (' + set.status + '). Make them in game, then optimize again' };
+    // theoretical = assumes upgrades, unread stats or energy, unconfirmed mod ownership, an old read: never applied.
+    // actionable is fine when its only changes are mods (Apply inserts them); a tuning change is manual in 05E.
+    if (set.status === 'theoretical') return { ok: false, why: 'This result is theoretical (' + ((set.why || [])[0] || 'assumptions') + '): it cannot be applied' };
+    const tune = set.items.filter(x => x.tuningChange);
+    if (tune.length) return { ok: false, why: 'This result needs a tuning change on ' + tune.map(x => x.name || SLOTW[x.slot]).join(', ') + ', which the app does not make. Change it in game, or set Tuning to Keep current, then optimize again' };
+    if (set.status !== 'ready' && set.status !== 'actionable') return { ok: false, why: 'This result cannot be applied (' + set.status + ')' };
     const s = settings(), ids = {}; for (const x of set.items) ids[x.slot] = x.id;
     const mods = (set.autoMods || []).concat(B().toRequest(s, { modDefs: O.modDefs }).requiredMods || []);
     const r = B().evaluatePieces(ids, O.items, { cls: s.cls, mods, modifiers: modifiers(s), snapshot: snapOf() });

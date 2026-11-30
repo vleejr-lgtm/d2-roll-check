@@ -65,7 +65,7 @@
       out.items[id] = { id, hash: +it.itemHash, charId: cid || '', equipped: !!eq, postmaster: it.bucketHash === PM, vault: !cid, bucket: +it.bucketHash,
         sockets: sk[id] ? (sk[id].sockets || []).map(s => ({ h: +(s && s.plugHash) || 0, enabled: !s || s.isEnabled !== false })) : null,
         reusable: rp[id] ? Object.fromEntries(Object.entries(rp[id].plugs || {}).map(([k, a]) => [k, a.map(x => ({ h: +x.plugItemHash, canInsert: x.canInsert !== false, enabled: x.enabled !== false }))])) : {},
-        energyCap: ins.energy && Number.isInteger(ins.energy.energyCapacity) ? ins.energy.energyCapacity : null, canEquip: ins.canEquip !== false };
+        energyCap: ins.energy && Number.isInteger(ins.energy.energyCapacity) ? ins.energy.energyCapacity : null, energyUsed: ins.energy && Number.isInteger(ins.energy.energyUsed) ? ins.energy.energyUsed : null, canEquip: ins.canEquip !== false };
     };
     for (const it of (((p || {}).profileInventory || {}).data || {}).items || []) add(it, '', false);
     for (const cid in (((p || {}).characterInventories || {}).data || {})) for (const it of p.characterInventories.data[cid].items || []) add(it, str(cid), false);
@@ -152,13 +152,14 @@
         if (t.slot === 'subclass'){ add(Object.assign(base, { kind: 'item', status: 'blocked', code: 'subclass', why: 'Subclasses cannot move between characters' })); continue; }
         if (r.equipped){ add(Object.assign(base, { kind: 'item', status: 'manual', code: 'donor', from: r.charId, why: 'Equipped on your ' + CLASS[(R.chars[r.charId] || {}).cls] + '. Equip something else there first; the app never unequips or swaps gear on another character' })); continue; }
         const b = (d.inventory || {}).bucketTypeHash || r.bucket;   // a vault copy reports the vault bucket: its slot is the definition's
-        if (room[b] != null && room[b] <= 0){ add(Object.assign(base, { kind: 'item', status: 'blocked', code: 'room', why: 'No room in this slot on the ' + CLASS[ch.cls] + ' (the app never moves other gear to make room)' })); continue; }
+        if (room[b] == null){ add(Object.assign(base, { kind: 'item', status: 'blocked', code: 'room', why: 'The size of this slot could not be read, so the app does not move it' })); continue; }
+        if (room[b] <= 0){ add(Object.assign(base, { kind: 'item', status: 'blocked', code: 'room', why: 'No room in this slot on the ' + CLASS[ch.cls] + ' (the app never moves other gear to make room)' })); continue; }
         if (r.charId){
-          if (vaultFree != null && vaultFree <= 0){ add(Object.assign(base, { kind: 'item', status: 'blocked', code: 'vault', why: 'The vault is full: moving between characters goes through it' })); continue; }
+          if (vaultFree == null || vaultFree <= 0){ add(Object.assign(base, { kind: 'item', status: 'blocked', code: 'vault', why: vaultFree == null ? 'The vault size could not be read: moving between characters goes through it' : 'The vault is full: moving between characters goes through it' })); continue; }
           deps.push(add(Object.assign({}, base, { kind: 'vault', from: r.charId, why: 'From your ' + CLASS[(R.chars[r.charId] || {}).cls] + ' to the vault (on the way)' })).n);
         }
         deps.push(add(Object.assign({}, base, { kind: 'pull', from: '', to: target, deps: deps.slice(), why: 'From the vault to your ' + CLASS[ch.cls] })).n);
-        if (room[b] != null) room[b]--;
+        room[b]--;
       }
       if (t.equip){
         if (r.charId === target && r.equipped) add(Object.assign({}, base, { kind: 'equip', status: 'unchanged', why: 'Already equipped' }));
@@ -173,16 +174,24 @@
       else if (ARMOR.includes(t.slot)) modSteps(t, r, base, deps);
     }
     for (const l of (inp.left || [])) add({ slot: l.slot, hash: l.hash, name: nm(l.hash) || LABEL[l.slot] || 'Item', kind: 'item', status: 'blocked', code: 'unresolved', why: l.why });
-    // exotics: one weapon and one armor piece. An equip that would make two is blocked, never worked around
-    for (const grp of [WEAPON, ARMOR]){
-      const ex = grp.filter(sl => finalEq[sl] && isExotic(R.items[finalEq[sl]], defs));
-      if (ex.length > 1){
-        const keep = ex.filter(sl => !steps.some(s => s.kind === 'equip' && s.status === 'apply' && s.id === finalEq[sl]));
-        for (const s of steps) if (s.kind === 'equip' && s.status === 'apply' && s.exotic && grp.includes(s.slot)){ s.status = 'blocked'; s.code = 'exotic'; s.why = 'Two exotics: ' + keep.map(sl => nm(R.items[finalEq[sl]].hash) || LABEL[sl]).concat(s.name).join(' and ') + '. Add a non exotic ' + keep.map(sl => LABEL[sl]).join(' / ') + ' to the build, or change it in game'; }
+    // a step whose dependency is blocked cannot run (deps always point to earlier steps: one pass in order)
+    const depCheck = () => { for (const s of steps) if (s.status === 'apply' && (s.deps || []).some(n => steps[n].status !== 'apply' && steps[n].status !== 'unchanged')){ s.status = 'blocked'; s.code = 'dep'; s.why = 'Needs step ' + (s.deps.find(n => steps[n].status !== 'apply' && steps[n].status !== 'unchanged') + 1) + ', which cannot run'; } };
+    depCheck();
+    // exotics: one weapon and one armor piece, counted on what will really be equipped (equips that cannot run leave
+    // the current item in place). An equip that would make two is blocked, never worked around.
+    const nowEq = {}; for (const id in R.items){ const r = R.items[id]; if (r.charId === target && r.equipped){ const sl = slotOfBucket(r.bucket); if (sl) nowEq[sl] = id; } }
+    for (let pass = 0; pass < 3; pass++){
+      const fin = Object.assign({}, nowEq); for (const s of steps) if (s.kind === 'equip' && s.status === 'apply') fin[s.slot] = s.id;
+      let changed = false;
+      for (const grp of [WEAPON, ARMOR]){
+        const ex = grp.filter(sl => fin[sl] && isExotic(R.items[fin[sl]], defs));
+        if (ex.length < 2) continue;
+        const keep = ex.filter(sl => !steps.some(s => s.kind === 'equip' && s.status === 'apply' && s.id === fin[sl]));
+        for (const s of steps) if (s.kind === 'equip' && s.status === 'apply' && s.exotic && grp.includes(s.slot)){ changed = true; s.status = 'blocked'; s.code = 'exotic'; s.why = 'Two exotics: ' + keep.map(sl => nm(R.items[fin[sl]].hash) || LABEL[sl]).concat(s.name).join(' and ') + '. Add a non exotic ' + keep.map(sl => LABEL[sl]).join(' / ') + ' to the build, or change it in game'; }
       }
+      if (!changed) break;
+      depCheck();
     }
-    // a step whose dependency is blocked cannot run
-    for (const s of steps) if (s.status === 'apply' && (s.deps || []).some(n => steps[n].status !== 'apply' && steps[n].status !== 'unchanged')){ s.status = 'blocked'; s.code = 'dep'; s.why = 'Needs step ' + (s.deps.find(n => steps[n].status !== 'apply') + 1) + ', which cannot run'; }
     if (inp.statCheck && !inp.statCheck.ok) issues.push(inp.statCheck.why);
     return finish({ steps, issues, theoretical: inp.theoretical, statBlock: inp.statCheck && !inp.statCheck.ok });
 
@@ -217,7 +226,8 @@
       const wantPlugs = t.plugs ? t.plugs.slice() : t.sockets ? t.sockets.map((h, i) => ({ socket: i, hash: h })).filter(p => p.hash) : [];
       if (!wantPlugs.length) return;
       if (!r.sockets){ add(Object.assign({}, base, { kind: 'mod', status: 'manual', why: 'Bungie did not send this piece\'s sockets' })); return; }
-      const kindOf = h => M.plugKind(((defs[h] || {}).plug || {}).plugCategoryIdentifier || '');
+      const catOf = h => (((defs[h] || {}).plug || {}).plugCategoryIdentifier || '');
+      const kindOf = h => M.plugKind(catOf(h));
       const costOf = h => { const m = M.modFromDef(defs[h]); return m ? m.cost : null; };
       const changes = [];
       const usedSockets = new Set();
@@ -226,8 +236,8 @@
         let i = w.socket;
         // no socket index (optimizer placement): a socket of the same kind (general, slot, activity), the same mod or an
         // empty one first, else the first free one of that kind (its mod is then shown as replaced)
-        if (i == null && w.general){
-          const same = (s, k) => !usedSockets.has(k) && kindOf(s.h) === wk;
+        if (i == null){
+          const same = (s, k) => !usedSockets.has(k) && catOf(s.h) && catOf(s.h) === catOf(w.hash);
           i = r.sockets.findIndex((s, k) => same(s, k) && s.h === +w.hash);
           if (i < 0) i = r.sockets.findIndex((s, k) => same(s, k) && isEmptyPlug(s.h, defs));
           if (i < 0) i = r.sockets.findIndex(same);
@@ -242,6 +252,7 @@
         const def = defs[w.hash], pl = (def && def.plug) || {};
         const why = !def ? 'Mod details could not be loaded' : !['general', 'slot', 'activity'].includes(wk) ? 'Not an armor mod' : pl.insertionMaterialRequirementHash || pl.enabledMaterialRequirementHash ? 'Costs materials in game, so the app does not do it' :
           costOf(w.hash) == null ? 'Unknown energy cost' : !['general', 'slot', 'activity', 'empty'].includes(ck) && !isEmptyPlug(cur, defs) ? 'The socket holds something that is not an armor mod' :
+          catOf(cur) !== catOf(w.hash) ? 'This socket takes ' + (ck === 'slot' ? 'another slot\'s mods' : 'another kind of mod') + ', not ' + (nm(w.hash) || 'this mod') :
           !r.sockets[i].enabled ? 'This socket is disabled' : !ownedPlug(w.hash, r, i) ? 'You do not own this mod (or Bungie says it cannot be inserted here)' : '';
         if (why){ add(Object.assign({}, base, { kind: 'mod', status: 'manual', socket: i, fromH: cur, fromN: nm(cur), toH: w.hash, toN: nm(w.hash), code: 'mod', why: (nm(w.hash) || 'Mod') + ': ' + why })); continue; }
         changes.push({ socket: i, from: cur, to: +w.hash, delta: costOf(w.hash) - (isEmptyPlug(cur, defs) ? 0 : (costOf(cur) || 0)), curUnknown: !isEmptyPlug(cur, defs) && costOf(cur) == null });
@@ -251,7 +262,7 @@
       const used = r.sockets.reduce((a, s) => a + (['general', 'slot', 'activity'].includes(kindOf(s.h)) && !isEmptyPlug(s.h, defs) ? (costOf(s.h) || 0) : 0), 0);
       const unknownNow = r.sockets.some(s => ['general', 'slot', 'activity'].includes(kindOf(s.h)) && !isEmptyPlug(s.h, defs) && costOf(s.h) == null);
       const total = used + changes.reduce((a, c) => a + c.delta, 0);
-      const bad = cap == null ? 'Energy capacity not read' : unknownNow || changes.some(c => c.curUnknown) ? 'A plugged mod has an unknown energy cost' : total > cap ? 'Needs ' + total + ' energy, the piece has ' + cap : '';
+      const bad = cap == null ? 'Energy capacity not read' : r.energyUsed != null && r.energyUsed !== used ? 'Bungie reports ' + r.energyUsed + ' energy used, the plugged mods add up to ' + used + ': not sent' : unknownNow || changes.some(c => c.curUnknown) ? 'A plugged mod has an unknown energy cost' : total > cap ? 'Needs ' + total + ' energy, the piece has ' + cap : '';
       // ascending energy change: every step in between stays within capacity (prefix sums of a sorted list peak at an end)
       changes.sort((a, b) => a.delta - b.delta || a.socket - b.socket);
       for (const c of changes) add(Object.assign({}, base, { kind: 'mod', status: bad ? 'manual' : 'apply', code: bad ? 'energy' : '', socket: c.socket, fromH: c.from, fromN: nm(c.from) || 'Empty', toH: c.to, toN: nm(c.to), deps: deps.slice(),
@@ -272,7 +283,7 @@
       const theo = o.theoretical || (st.some(s => s.code === 'missing' || s.code === 'unresolved') ? 'Some gear of the build is not owned or not chosen' : '');
       const readiness = o.unsupported ? 'unsupported' : theo ? 'theoretical' : counts.blocked || counts.manual || o.statBlock ? 'needs' : 'ready';
       // the signature is the plan itself (never Bungie's minted time: it changes on every read even when nothing else does)
-      const sig = [VERSION, target, inp.owner || ''].concat(st.map(s => [s.kind, s.id || '', s.socket != null ? s.socket : '', s.fromH || '', s.toH || '', s.from || '', s.status].join(':'))).join('|');
+      const sig = [VERSION, target, inp.owner || ''].concat(st.map(s => [s.kind, s.id || '', s.socket != null ? s.socket : '', s.fromH || '', s.toH || '', s.from || '', s.replaces || '', s.status, s.why || ''].join(':'))).join('|');
       return { v: VERSION, target, cls: ch ? ch.cls : null, owner: inp.owner || '', steps: st, run: run.map(s => s.n), counts, issues: o.issues || [], readiness, unsupported: o.unsupported || '', theoretical: theo,
         canRun: !o.unsupported && !o.statBlock && run.length > 0, sig };
     }
@@ -329,6 +340,7 @@
         if (fresh && fresh.id === s.id) before = fresh;   // the same item again: its read back is the check, no second read
         else try { rep.reads++; before = await io.readItem(s.id); } catch (e){ stop = 'read'; rep.code = 'read'; rep.why = 'Could not read ' + s.name + ' before changing it. Stopped.'; rep.rows.push(Object.assign(s, { result: 'nottried' })); continue; }
         if (!rep.pre[s.id]) rep.pre[s.id] = snapItem(before);
+        if ((s.kind === 'perk' || s.kind === 'mod') && before.charId === pl.target && ((before.sockets || [])[s.socket] || {}).h === s.toH){ rep.rows.push(Object.assign(s, { result: 'unchanged', why: 'Already shows it: nothing sent' })); done.add(s.n); continue; }
         const unsafe = check(s, before, pl);
         if (unsafe){ stop = 'changed'; rep.code = 'changed'; rep.why = s.name + ' changed since the plan (' + unsafe + '). Stopped: nothing more was sent.'; rep.rows.push(Object.assign(s, { result: 'nottried', why: unsafe })); continue; }
         const wait = last ? spacing - (Date.now() - last) : 0; if (wait > 0) await sleep(wait);
@@ -374,7 +386,7 @@
     if (s.kind === 'vault') return b.charId !== s.from ? 'no longer on that character' : b.equipped ? 'now equipped there' : '';
     if (s.kind === 'pull') return b.charId === (s.restoreTo || pl.target) ? 'already on that character' : !b.vault ? 'not in the vault' : '';
     if (s.kind === 'equip') return b.charId !== pl.target ? 'not on this character' : '';
-    if (s.kind === 'perk' || s.kind === 'mod'){ if (b.charId !== pl.target) return 'not on this character'; const h = ((b.sockets || [])[s.socket] || {}).h; return h === s.toH ? '' : h !== s.fromH ? 'the socket shows something else now' : ''; }
+    if (s.kind === 'perk' || s.kind === 'mod'){ if (b.charId !== pl.target) return 'not on this character'; const h = ((b.sockets || [])[s.socket] || {}).h; return h !== s.fromH ? 'the socket shows something else now' : ''; }
     return '';
   }
   function reached(s, a, target){
@@ -445,6 +457,8 @@
         const v = add(Object.assign({}, base, { kind: 'vault', from: target, why: 'Back to the vault' }));
         if (x.to){
           if (vaultFree != null && vaultFree <= 0){ v.status = 'blocked'; v.why = 'The vault is full'; continue; }
+          const bk = ((defs[x.hash] || {}).inventory || {}).bucketTypeHash, cap = (o.caps || {})[bk];
+          if (cap == null || cap - 1 - (((read.counts[x.to] || {})[bk]) || 0) <= 0){ v.status = 'manual'; v.why = cap == null ? 'The size of that slot could not be read: move it back yourself' : 'No room back on that character: move it yourself'; continue; }
           add(Object.assign({}, base, { kind: 'pull', to: x.to, from: '', deps: [v.n], why: 'Back to your ' + CLASS[(read.chars[x.to] || {}).cls], restoreTo: x.to }));
         }
       }

@@ -54,8 +54,9 @@ plugged). Readiness: **Ready** (everything sendable), **Needs changes** (somethi
 (gear not owned or not chosen), **Unsupported** (wrong class for the character, partial read).
 
 Optimizer results are checked again before they can be applied (production feedback: speed is not proof of accuracy):
-the result must be `ready` (no masterwork or tuning assumption), and `BuildOpt.evaluatePieces` on the same pieces and
-planned mods must give the same totals as the result. Any difference blocks Apply with the reason. The engine is
+the result must not be `theoretical` (assumed upgrades, unread stats or energy, unconfirmed mod ownership, an old read) and
+must need no tuning change (tuning is manual); a result whose only changes are mods is allowed, since Apply inserts them.
+`BuildOpt.evaluatePieces` on the same pieces and planned mods must give the same totals as the result. Any difference blocks Apply with the reason. The engine is
 unchanged.
 
 The dialog shows every step, what each equip replaces, the impact on other characters and their in-game loadouts,
@@ -140,3 +141,27 @@ Now (`optimizerview.js`):
   modelled.
 - The Web Lock needs a browser with `navigator.locks` (every current one); without it only the in-tab guard applies.
 - Not validated against a live account. Throttle limits beyond `bungieAction`'s three retries stop the run (Rate).
+
+## 8. Pre-merge review (Nov 30)
+
+Defects found and fixed, each with a regression check (`applylo_tests.js` 69 to 78 checks, `e2e_opt_workflow.py`):
+- Optimizer results needing only mods were refused (the engine marks any result with stat or required mods `actionable`).
+  The check now refuses `theoretical` results and results needing a tuning change; mods only results can be applied.
+- Optimizer mod placement was lost when a result was saved (Save as new, Update loadout): the mods were only a flat
+  list, so applying the saved build never inserted them while its expected stats counted them. Each piece now keeps its
+  placed mods as desired plugs without a socket index (`BuildOpt.placedPlugs`); Apply picks the socket of that mod's
+  plug category.
+- Mods are only planned into a socket of the same plug category (a helmet mod never goes to a general socket), and only
+  when the plugged mods add up to the energy Bungie reports as used.
+- An unread slot or vault size blocks the move (it was treated as free).
+- Exotic checks run on what will really be equipped once blocked steps are taken out, then dependencies again.
+- The plan signature also covers what each equip replaces and the energy numbers.
+- A socket that already shows the planned plug right before its step is reported Already done, not written again.
+- Restore checks room on the character an item goes back to (manual when full or unread).
+- A template copy you pick of another version is planned with its own hash (it was blocked as a mismatch).
+- After an account switch the finished run's summary is kept for its own account and no verdict of the new account is touched.
+
+Reviewed and unchanged: endpoint contracts and bodies, exact instance and owner checks, the read back reuse (only the
+read back of the step just done on the same item, with no app write in between, ever stands in for a fresh read),
+cancellation (stops after the request in flight is read back), timeouts (never resent), cross-tab lock and double
+click, subclass / tuning / artifact never reported applied, unresolved templates get no stat totals.

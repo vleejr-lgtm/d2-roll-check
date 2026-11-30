@@ -26,7 +26,7 @@ plug(500, 'Empty Mod Socket', 'General Armor Mod', 'enhancements.v2_general'); p
 plug(502, 'Super Mod', 'General Armor Mod', 'enhancements.v2_general', { plug: { energyCost: { energyCost: 3 } } }); plug(503, 'Big Mod', 'Helmet Armor Mod', 'enhancements.v2_head', { plug: { energyCost: { energyCost: 6 } } });
 plug(504, 'Paid Mod', 'Helmet Armor Mod', 'enhancements.v2_head', { plug: { energyCost: { energyCost: 1 }, insertionMaterialRequirementHash: 77 } });
 plug(505, 'Mystery Mod', 'Helmet Armor Mod', 'enhancements.v2_head'); plug(506, 'Hand Mod', 'Helmet Armor Mod', 'enhancements.v2_head', { plug: { energyCost: { energyCost: 2 } } });
-plug(507, 'Small Mod', 'Helmet Armor Mod', 'enhancements.v2_head', { plug: { energyCost: { energyCost: 1 } } });
+plug(507, 'Small Mod', 'Helmet Armor Mod', 'enhancements.v2_head', { plug: { energyCost: { energyCost: 1 } } }); plug(508, 'Empty Mod Socket', 'Helmet Armor Mod', 'enhancements.v2_head');
 plug(600, 'Crimson Shader', 'Shader', 'shader'); plug(601, 'Default Shader', 'Shader', 'shader'); plug(610, 'Balanced Tuning', 'Tuning', 'armor_tuning');
 plug(700, 'Well of Radiance', 'Super', 'warlock.solar.supers'); plug(701, 'Heat Rises', 'Aspect', 'warlock.solar.aspects'); plug(702, 'Icarus Dash', 'Aspect', 'warlock.solar.aspects');
 
@@ -40,7 +40,7 @@ function world(o){
   put('K2', 101, 'w1', true, [1, 3, 10, 20], WR);
   put('E1', 102, 'w1', true, []); put('P1', 105, 'w1', true, []); put('P2', 103, 'h1', false, []); put('P3', 105, 'h1', true, []);
   put('ACE', 104, 'vault', false, [1, 3, 10, 20], WR);
-  put('WH', 200, 'w1', true, [500, 600, 502], {}); put('WA', 205, 'w1', true, [500]); put('WC', 202, 'w1', true, [500]); put('XC', 203, 'vault', false, [500]); put('SB', 201, 'vault', false, [500]);
+  put('WH', 200, 'w1', true, [508, 600, 502], {}); put('WA', 205, 'w1', true, [500]); put('WC', 202, 'w1', true, [500]); put('XC', 203, 'vault', false, [500]); put('SB', 201, 'vault', false, [500]);
   put('WH2', 200, 'vault', false, [507, 500, 600], {}, 10); put('HH', 204, 'vault', false, [500]);
   put('SUB1', 300, 'w1', true, [700, 701]); put('PMX', 101, 'pm:w1', false, [1, 3, 10, 20], WR);
   if (o.mod) o.mod(W, put);
@@ -52,7 +52,7 @@ function world(o){
       if (x.where === 'vault') vault.push(ent); else if (x.where.startsWith('pm:')) inv[x.where.slice(3)].push(ent); else (x.eq ? eq : inv)[x.where].push(ent);
       if (x.sockets) sk[id] = { sockets: x.sockets.map(h => ({ plugHash: h, isEnabled: true })) };
       rp[id] = { plugs: Object.fromEntries(Object.entries(x.reusable).map(([k, a]) => [k, a.map(h => ({ plugItemHash: h, canInsert: true, enabled: true }))])) };
-      inst[id] = { energy: { energyCapacity: x.energy } };
+      inst[id] = { energy: Object.assign({ energyCapacity: x.energy }, x.energyUsed != null ? { energyUsed: x.energyUsed } : {}) };
     }
     for (let n = 0; n < (o.vaultFill || 0); n++) vault.push({ itemHash: 9, bucketHash: VAULT, quantity: 1 });
     for (let n = 0; n < (o.kFill || 0); n++) inv.w1.push({ itemHash: 101, itemInstanceId: 'F' + n, bucketHash: K });
@@ -159,7 +159,22 @@ const T = (slot, id, hash, x) => Object.assign({ slot, id, hash, equip: true, pl
   pl = planFor(W, [T('chest', 'XC', 203), T('arms', 'SB', 201)]);
   ok(pl.steps.filter(s => s.code === 'exotic').length === 2, 'two exotic armor pieces: both equips blocked');
 
-  sec('plan: weapon perks (applyplan rules)');
+  // exotic arms equipped now; the build brings a legendary arms piece and an exotic chest
+  W = world({ mod: (W, put) => { W.items.WA.hash = 201; put('PA', 205, 'vault', false, [500]); } });
+  pl = planFor(W, [T('arms', 'PA', 205), T('chest', 'XC', 203)]);
+  const eqo = pl.run.map(n => pl.steps[n]).filter(s => s.kind === 'equip').map(s => s.id);
+  ok(pl.canRun && eqo.join() === 'PA,XC', 'exotic moves from arms to chest: the legendary arms first, then the exotic chest', eqo);
+  pl = planFor(W, [T('arms', 'PA', 205), T('chest', 'XC', 203)], { caps: Object.assign({}, CAPS, { [ARMS]: 1 }) });
+  ok(pl.steps.find(s => s.id === 'PA').code === 'room' && pl.steps.find(s => s.kind === 'equip' && s.id === 'XC').code === 'exotic', 'the legendary arms cannot move: the exotic chest is blocked too (the exotic arms stay)');
+  pl = planFor(W, [T('arms', 'PA', 205)], { caps: { [K]: 10 } });
+  ok(pl.steps[0].code === 'room' && /could not be read/.test(pl.steps[0].why), 'slot size not read: blocked, never assumed free');
+  pl = planFor(W, [T('power', 'P2', 103)], { vaultCap: null });
+  ok(pl.steps[0].code === 'vault' && /could not be read/.test(pl.steps[0].why), 'vault size not read: character to character blocked');
+  W = world();
+  const sA = planFor(W, [T('kinetic', 'K1', 100)]).sig; W.items.K2.eq = false; W.items.ACE.where = 'w1'; W.items.ACE.eq = true; W.items.ACE.hash = 101;
+  ok(planFor(W, [T('kinetic', 'K1', 100)]).sig !== sA, 'another equipped item to replace changes the signature');
+
+  sec('plan: weapon perks (applyplan rules)'); W = world();
   pl = planFor(W, [T('kinetic', 'K2', 101, { sockets: [2, 3, 11, 21] })]);
   const perks = pl.steps.filter(s => s.kind === 'perk');
   ok(perks.filter(s => s.status === 'apply').length === 3 && perks.filter(s => s.status === 'unchanged').length === 1, 'three perk changes, one already selected', perks.map(s => [s.socket, s.status]));
@@ -183,8 +198,14 @@ const T = (slot, id, hash, x) => Object.assign({ slot, id, hash, equip: true, pl
   W.owned.delete(503); pl = planFor(W, [T('helmet', 'WH', 200, { sockets: [503, 600, 502] })]);
   ok(/do not own/.test(pl.steps.find(s => s.kind === 'mod').why), 'mod not owned: manual');
   W = world();
-  pl = planFor(W, [T('helmet', 'WH', 200, { sockets: [500, 601, 500] })]);
+  pl = planFor(W, [T('helmet', 'WH', 200, { sockets: [508, 601, 500] })]);
   ok(pl.steps.filter(s => s.status === 'skip').length === 2 && !pl.canRun, 'empty socket in the build: the plugged mod stays; cosmetics skipped');
+  pl = planFor(W, [T('helmet', 'WH', 200, { plugs: [{ socket: 2, hash: 506 }] })]);
+  ok(/takes another kind of mod/.test(pl.steps.find(s => s.kind === 'mod').why) && !pl.canRun, 'a helmet mod aimed at the general socket: manual, never sent (exact socket category)');
+  W = world({ mod: W => { W.items.WH.energyUsed = 7; } });
+  pl = planFor(W, [T('helmet', 'WH', 200, { sockets: [503, 600, 502] })]);
+  ok(/Bungie reports 7 energy used/.test(pl.steps.find(s => s.kind === 'mod' && s.socket === 0).why), 'energy sum different from the energy Bungie reports: not sent');
+  W = world();
   pl = planFor(W, [T('helmet', 'WH', 200, { plugs: [{ socket: 0, hash: 610 }] })]);
   ok(pl.steps[pl.steps.length - 1].status === 'manual' && /Tuning/.test(pl.steps[pl.steps.length - 1].why), 'tuning: manual');
   // ascending energy order on one piece: 7 + 1 + ... (cap 10): remove the big one first
@@ -210,7 +231,7 @@ const T = (slot, id, hash, x) => Object.assign({ slot, id, hash, equip: true, pl
   ok(JSON.stringify(W.calls[0][1]) === JSON.stringify({ itemReferenceHash: 100, stackSize: 1, transferToVault: false, itemId: 'K1', characterId: 'w1', membershipType: 3 }), 'transfer body exact');
   ok(JSON.stringify(W.calls[2][1]) === JSON.stringify({ plug: { socketIndex: 0, socketArrayType: 0, plugItemHash: 2 }, itemId: 'K1', characterId: 'w1', membershipType: 3 }), 'socket body exact');
   ok(W.items.K1.where === 'w1' && W.items.K1.eq && W.items.K2.where === 'w1' && !W.items.K2.eq && W.items.WH.sockets[0] === 503, 'world shows the build');
-  ok(rep.pre.K1 && rep.pre.K1.vault && rep.pre.WH.sockets[0] === 500, 'pre-state captured for a restore');
+  ok(rep.pre.K1 && rep.pre.K1.vault && rep.pre.WH.sockets[0] === 508, 'pre-state captured for a restore');
   const sum = X.summary(rep, { name: 'Test', cls: 2 });
   ok(!JSON.stringify(sum).match(/K1|WH|w1|B1:42/) && sum.counts.applied === 4, 'summary has no ids', sum);
   rep = await X.execute(planFor(W, wantA), io(W, { want: wantA }));
@@ -274,6 +295,10 @@ const T = (slot, id, hash, x) => Object.assign({ slot, id, hash, equip: true, pl
   rep = await X.execute(pl, io(W, { want: wantA, onWrite: s => { if (s.kind === 'perk') W.items.K1.sockets[1] = 4; } }));
   ok(rep.code === 'unexpected', 'another socket changed at the same time: stops');
 
+  W = world(); pl = planFor(W, wantA);
+  rep = await X.execute(pl, io(W, { want: wantA, onWrite: s => { if (s.kind === 'perk') W.items.WH.sockets[0] = 503; } }));
+  ok(rep.code === 'done' && rep.rows.find(r => r.kind === 'mod' && r.socket === 0).result === 'unchanged' && W.calls.length === 3, 'a socket that already shows the planned mod: nothing sent for it', rep.rows.map(r => [r.kind, r.result]));
+
   sec('restore (a new reviewed plan)');
   W = world(); pl = planFor(W, wantA);
   rep = await X.execute(pl, io(W, { want: wantA }));
@@ -286,6 +311,12 @@ const T = (slot, id, hash, x) => Object.assign({ slot, id, hash, equip: true, pl
   const rows = rr.rows.map(r => [r.kind, r.result]);
   ok(rr.code === 'done' && W.items.K2.eq && W.items.K1.where === 'vault' && W.items.K1.sockets[0] === 1 && W.items.WH.sockets[0] === 507, 'restore ran: previous state back, the outside change kept', rows);
   ok(W.calls.length - calls0 === 3, 'restore sent 3 changes');
+
+  W = world(); const wantP = [T('power', 'P2', 103)]; pl = planFor(W, wantP);
+  rep = await X.execute(pl, io(W, { want: wantP }));
+  for (let q = 0; q < 9; q++) W.items['HF' + q] = { id: 'HF' + q, hash: 105, where: 'h1', eq: false, sockets: [], reusable: {}, energy: 10 };
+  const rp2 = X.restorePlan(rep, X.index(W.profile()), defs, { perksOn: true, vaultCap: 700, caps: CAPS });
+  ok(rep.code === 'done' && rp2.steps.some(s => s.kind === 'vault' && s.status === 'manual' && /No room back/.test(s.why)) && !rp2.steps.some(s => s.kind === 'pull'), 'restore: no room back on the other character, manual, nothing moved half way', rp2.steps.map(s => [s.kind, s.status]));
 
   sec('impact');
   W = world(); pl = planFor(W, [T('power', 'P2', 103)]);

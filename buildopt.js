@@ -245,7 +245,7 @@
     const L = root.Loadouts, n = normalizeSettings(s);
     const lo = L.blank({ cls: n.cls, manifest: ctx.manifest || null, account: ctx.account || null, source: 'optimizer', name: ctx.name || nameFor(set, n) });
     const sock = ctx.sockets || {};
-    lo.items = set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: n.cls }, L.FORM.OWNED));
+    lo.items = set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: n.cls, plugs: placedPlugs(set, x.slot) }, L.FORM.OWNED));
     for (const x of (ctx.extra || [])) lo.items.push(L.itemRef(Object.assign({ equip: true }, x), L.FORM.OWNED));
     if (ctx.subclass) lo.subclass = ctx.subclass;
     lo.mods = (set.autoMods || []).map(m => m.hash).concat(n.requiredMods.slice());
@@ -261,6 +261,9 @@
     lo.provenance = Object.assign(lo.provenance, { source: 'optimizer', engine: (A() || {}).VERSION, rules: (R() || {}).RULES ? R().RULES.version : '', readAt: ctx.readAt || null });
     return L.normalize(lo);
   }
+  // the mods the result places on one piece, as desired plugs without a socket index (05E Apply picks the socket of
+  // that mod's category); null when the result places none there (then nothing is asked for that piece)
+  function placedPlugs(set, slot){ const m = (set.placement || []).filter(p => p.slot === slot).map(p => ({ socket: null, hash: p.hash })); return m.length ? m : null; }
   function nameFor(set, n){
     const top = n.order.filter(x => !n.stats[x].ignore).slice(0, 3).map(x => x + ' ' + set.stats[x].total).join(' · ');
     return ('Optimized: ' + top).slice(0, 80);
@@ -390,7 +393,7 @@
   }
 
   root.BuildOpt = { VERSION, SV, STATS, SLOTS, PRESETS, SORTS, LOCS, presetOf, defaults, normalizeSettings, applyPreset, moveStat, clearFilters,
-    KEY, loadSettings, saveSettings, toRequest, requestNotes, searchIds, fromBuild, fromBuildNotes, buildFields, optimizerField, resultToBuild, nameFor,
+    KEY, loadSettings, saveSettings, toRequest, requestNotes, searchIds, fromBuild, fromBuildNotes, buildFields, optimizerField, resultToBuild, placedPlugs, nameFor,
     evaluatePieces, armorIds, isEmptyMod, compare, changesFrom, avgPower, sortSets, energyLeft, modsFromDefs, modTableFrom, suggestions, applySuggestion };
   if (typeof module === 'object' && module.exports) module.exports = root.BuildOpt;
 })(typeof window !== 'undefined' ? window : globalThis);

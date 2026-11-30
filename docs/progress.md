@@ -412,6 +412,7 @@ Design, capability matrix, ordering, safety, recovery, limits: `docs/apply-loado
 - [x] Apply on saved builds, imported templates and optimizer results; optimizer results re-checked (status ready, same totals) before Apply
 - [x] 05D integration fix (owner report): Optimize on a build carries id, revision, class, source and the whole build; build stats apart from equipped; results compared with the build; Show only improved builds; Compare loadout, Update loadout (revision checked, confirmed), Save as new (keeps weapons and subclass; template weapons stay definitions), Apply; required mods in `optimizer.requiredMods`
 - [x] Tests: `applylo_tests.js` 66 checks, `e2e_apply_loadout.py`, `e2e_opt_workflow.py`; screenshots `docs/screenshots/05e_*`
+- [x] Pre-merge review (Nov 30): mods only optimizer results applicable, mod placement kept on saved results, exact socket category and Bungie energy cross-check for mods, unread slot sizes block, exotic check after blocked steps, restore room check, reissue picks; `applylo_tests.js` 78 checks (docs/apply-loadouts.md section 8)
 - [ ] Owner: controlled production validation (docs/apply-loadouts.md section 5) after deploy approval; no live mutation was made
 - Not done by design: in-game slots (05G), subclass plug, tuning and masterwork changes (manual), artifact, cosmetics (05H), cloud (05I)
 

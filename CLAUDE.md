@@ -389,7 +389,7 @@ Every other known set (Pantheos Resplendent, Bushido, Techsec, Ferropotent, Lumi
 
 - Every Bungie write from Loadouts goes through `ApplyLoadout.execute` with the page's `io` (`apPlan` read, `apContext`, `bungieAction` with 20 s, item reads with 15 s). Never call `transfer()` / `pullTo()` from it: their Make room path moves other gear.
 - Never report Applied without the read back; never resend after a timeout; a stale signature means a new confirmation. Restore is a new reviewed plan, never automatic.
-- Optimizer results are checked again (`OptView.resultCheck`: status ready, same totals through `BuildOpt.evaluatePieces`) before they can be applied.
+- Optimizer results are checked again (`OptView.resultCheck`: never theoretical, no tuning change, same totals through `BuildOpt.evaluatePieces`; mods only results are allowed, Apply inserts the mods) before they can be applied.
 - Tests: `tests/applylo_tests.js` (`e2e_applylo_unit.py`), `tests/e2e_apply_loadout.py`, `tests/e2e_opt_workflow.py` (fixture `tests/applylo_world.py`, http origin). No live mutation in any test.
 
 ## Armor Optimizer engine (Task 05C, modrules.js, armoroptimizer.js, docs/armor-optimizer.md)

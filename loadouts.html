@@ -838,7 +838,10 @@ function apResolve(A){
 function apTargets(A){
   const s = A.src;
   if (s.kind === 'result') return AL.targets({ items: s.set.items }, { kind: 'result', mods: (s.set.placement || []).map(p => ({ slot: p.slot, hash: p.hash })), extra: s.extra, subclass: s.subclass });
-  return AL.targets(s.b, { choices: A.choices });
+  const t = AL.targets(s.b, { choices: A.choices });
+  // a copy you picked of another version (reissue) is planned as that copy, with its own item hash
+  if (s.b.form === L.FORM.TEMPLATE) for (const w of t.want){ const r = state.snap && state.snap.items[w.id]; if (r && r.hash !== w.hash) w.hash = r.hash; }
+  return t;
 }
 function closeApply(force){
   const A = state.ap;
@@ -864,7 +867,7 @@ async function apPlan(A){
   const caps = {}; for (const b of AP_BUCKETS) if (buckets[b] && Number.isInteger(buckets[b].itemCount)) caps[b] = buckets[b].itemCount;
   const vaultCap = caps[138197802] || null; delete caps[138197802];
   const perksOn = ls.get('applyPerks') === '1';
-  if (A.restoreFrom) return { plan: AL.restorePlan(A.restoreFrom, read, defs, { perksOn, vaultCap }), read, defs };
+  if (A.restoreFrom) return { plan: AL.restorePlan(A.restoreFrom, read, defs, { perksOn, vaultCap, caps }), read, defs };
   const s = A.src, cls = s.kind === 'result' ? s.cls : s.b.cls;
   const statCheck = s.kind === 'result' ? OptView.resultCheck(s.set) : null;
   const theoretical = s.kind === 'build' && s.b.form === L.FORM.TEMPLATE && A.map && A.map.rows.some(r => r.status === 'missing') ? 'The template lists gear you do not own' : '';
@@ -917,7 +920,7 @@ function apAfter(rep, A){
   const name = A.src.kind === 'result' ? A.src.name : A.src.b.name;
   try { AL.logAdd(localStorage, A.owner, AL.summary(rep, { name, cls: A.plan && A.plan.cls, restore: !!A.restoreFrom })); } catch {}
   const done = (rep.rows || []).filter(r => r.result === 'applied' || r.result === 'unconfirmed');
-  if (!done.length) return;
+  if (!done.length || alOwner() !== A.owner) return;   // another account signed in meanwhile: its data is not touched
   for (const r of done) if (r.kind === 'perk'){ try { WeaponEval.markStale(r.id, 'Perks changed by Apply loadout'); } catch {} try { if (window.rollForget) rollForget(r.id); } catch {} }
   try { OptView.invalidate(); } catch {}
   scan({ force: true, silent: true });
