@@ -1831,7 +1831,9 @@ function renderDetail(){
       '<div class="dside">' + splitHtml + rollBtns + apHtml(columns) + mwHtml +
         '<button class="primary" id="dSave">★ Save as My god roll</button>' +
         (mine ? '<button class="ghost" id="dClear">Clear my god roll</button>' : '') +
-        (changed.length || extraChanged ? '<button class="ghost" id="dReset">Reset to ' + (item ? 'current perks' : 'default') + '</button>' : '') +
+        // always shown next to Save as My god roll (05F: it used to appear only after a change, so a fixed roll exotic or a
+        // recommended roll equal to the defaults had none); disabled while the preview is already at its defaults
+        (pv => '<button class="ghost" id="dReset"' + (pv ? '' : ' disabled') + ' title="' + (pv ? 'Back to ' + (item ? 'this copy\'s current perks, mods and masterwork' : 'the default perks, mods and masterwork') + '. Your saved god roll, tags and gear are not touched.' : 'Nothing to reset: the preview shows ' + (item ? 'this copy as it is' : 'the defaults')) + '">Reset to ' + (item ? 'current perks' : 'default') + '</button>')(changed.length > 0 || extraChanged || Object.keys(D.preview).length > 0 || !!D.roll) +
         (item ? '' : '<div class="dim-lbl theory">Picking perks here only previews stats. It never changes a weapon in game.</div>') +
         (item ? '<button class="ghost needauth apply" id="dApply"' + (!apOn() ? ' disabled title="Apply god perks is off. Turn it on in Settings, General."' : !changed.length || notOwned.length ? ' disabled title="Pick perks this copy has, different from the current ones"' : '') + '>Apply selected perks in game</button>' +
           '<button class="ghost needauth" id="dLock">' + (item.locked ? '🔒 Unlock' : '🔓 Lock') + '</button>' +
@@ -1900,6 +1902,8 @@ function renderDetail(){
     renderDetail();
   });
   $('dClose').onclick = closeDetail;
+  // a transient preview reset only: perk, mod and masterwork picks and the recommended roll. Never a request, never the
+  // saved god roll (myRolls), tags, favorites or the Enhanced display choice.
   if ($('dReset')) $('dReset').onclick = () => { D.preview = {}; D.extra = {}; D.roll = null; renderDetail(); };
   $('dSave').onclick = () => {
     // save the selected perk in every column that has a real choice (skips fixed and origin columns)

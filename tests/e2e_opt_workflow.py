@@ -53,13 +53,14 @@ async def main():
         check(f['req'] == [9120], 'utility mod kept as required, the stat mod left to automatic mods %s' % f['req'])
         check(f['gmin'] == 60 and f['exo']['mode'] != 'hash', 'stat targets from structured data; nothing read from the notes (no 200, no exotic from text) %s' % f)
         base = await pg.inner_text('#opBase'); eq = await pg.inner_text('#opEq')
-        check('This build' in base and 'Base Warlock' in base and 'Total' in base and 'Equipped now' in eq and 'This build' not in eq, 'build stats shown apart from equipped stats')
-        st = await pg.evaluate("OptView.opt().result"); check(st is None, 'nothing runs on its own')
+        check('Original build' in base and 'Base Warlock' in base and 'Total' in base and 'Equipped now' in eq and 'Original build' not in eq, 'build stats shown apart from equipped stats')
+        # 05F: Optimize on a card searches once on its own (no second click); nothing else runs on its own
+        await pg.wait_for_function("!OptView.busy() && OptView.opt().result && OptView.opt().result.sets", timeout=40000)
+        check(await pg.evaluate("OptView.opt().autoOnce") is False, 'one search ran on its own after Optimize on the card')
 
         # ---- results against the build, improved filter, compare ----
-        await pg.click('#opGo'); await pg.wait_for_function("!OptView.busy() && OptView.opt().result", timeout=40000)
         txt = await pg.inner_text('#loOptimizer')
-        check('Differences are against this build' in txt, 'results compared with the build')
+        check('Differences are against the original build' in txt, 'results compared with the build')
         n_all = await pg.locator('#opRes .op-set:not(.closest)').count()
         await pg.check('#opImproved'); await pg.wait_for_timeout(200)
         imp = await pg.evaluate("""(() => { const be = OptView.evalBuild(OptView.opt().from.base.lo), s = OptView.settings(); return [...document.querySelectorAll('#opRes .op-set:not(.closest)')].map(el => { const r = +el.dataset.opset.slice(1); const set = OptView.opt().result.sets.find(x => x.rank === r); return OptView.improved(set, be, s); }); })()""")
@@ -73,9 +74,9 @@ async def main():
         check(ov <= 1, 'phone: optimizer with the build baseline has no horizontal overflow (%d)' % ov)
         await pg.screenshot(path='/home/claude/tests/optwf_baseline_mobile.png')
         await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200)
-        check('This build' in await pg.inner_text('#opCmp'), 'Compare loadout: result against the original build')
+        check('Original build' in await pg.inner_text('#opCmp'), 'Compare original: result against the original build')
         acts = await pg.eval_on_selector_all('#opRes .op-set:not(.closest) .lo-acts button', 'e=>e.map(x=>x.textContent)')
-        check(all(a in acts for a in ('Compare loadout', 'Update loadout', 'Save as new', 'Apply')), 'actions on a result from a build %s' % acts)
+        check(all(a in acts for a in ('Compare original', 'Compare equipped', 'Update Current Build', 'Save as New', 'Apply')), 'actions on a result from a build %s' % sorted(set(acts)))
 
         # ---- Update loadout: confirmation, revision, everything else kept ----
         dialogs['answer'] = False
@@ -85,7 +86,7 @@ async def main():
         res_ids = await pg.evaluate("OptView.opt().result.sets.find(x => x.rank === 1).items.map(x => [x.slot, x.id])")
         await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(700)
         bl = await builds(); bd = bl[0]
-        check('revision 1' in dialogs['seen'][-1] and 'Weapons, subclass, name and notes stay' in dialogs['seen'][-1], 'confirmation names the revision and what stays')
+        check('revision 1' in dialogs['seen'][-1] and 'Weapons, subclass, name and notes stay' in dialogs['seen'][-1] and 'Armor:' in dialogs['seen'][-1] and 'Stats:' in dialogs['seen'][-1] and 'Average armor power' in dialogs['seen'][-1], 'confirmation previews old and new armor, stats and power, names the revision and what stays')
         arm = {x[0]: x[1] for x in bd['items'] if x[0] in ARM}
         check(bd['rev'] == 2 and arm == dict(res_ids), 'updated to revision 2 with the result armor %s' % bd['items'])
         check([x[1] for x in bd['items'] if x[0] in ('kinetic', 'energy', 'power')] == ['K1', 'E1', 'P1'] and bd['sub'] == 'SUBW' and bd['name'] == 'Base Warlock' and bd['notes'] == BUILD['notes'], 'weapons, subclass, name and notes kept')
@@ -100,7 +101,7 @@ async def main():
         # ---- Save as new keeps the original and the build's weapons and subclass ----
         await pg.click('#opRes [data-opsave="1"]'); await pg.wait_for_selector('#leName')
         dr = await pg.evaluate("(() => { const d = state.draft.lo; return { name: d.name, w: d.items.filter(x => ['kinetic','energy','power'].includes(x.slot)).map(x => [x.id, x.res]), sub: d.subclass && d.subclass.id, base: state.draft.base } })()")
-        check(dr['w'] == [['K1', 'exact'], ['E1', 'exact'], ['P1', 'exact']] and dr['sub'] == 'SUBW' and dr['base'] is None and '(optimized)' in dr['name'], 'Save as new: a new draft with the build\'s weapons and subclass %s' % dr)
+        check(dr['w'] == [['K1', 'exact'], ['E1', 'exact'], ['P1', 'exact']] and dr['sub'] == 'SUBW' and dr['base'] is None and dr['name'] == 'Base Warlock - Optimized', 'Save as new: a new draft with the build\'s weapons and subclass %s' % dr)
         pp = await pg.evaluate("(() => { const set = OptView.opt().result.sets.find(x => x.rank === 1); const want = (set.placement || []).map(p => p.slot + ':' + p.hash).sort(); const got = state.draft.lo.items.flatMap(x => (x.plugs || []).map(p => x.slot + ':' + p.hash + ':' + p.socket)).sort(); return [want, got]; })()")
         check([w + ':None' for w in pp[0]] == [g.replace(':null', ':None') for g in pp[1]], 'placed stat mods kept per piece (no socket index: Apply picks the socket of that category) %s' % pp)
         await pg.click('#leSaveNew'); await pg.wait_for_timeout(700)
@@ -141,11 +142,11 @@ async def main():
         await pg.wait_for_function("OptView.opt().items && OptView.opt().from", timeout=30000)
         fb = await pg.evaluate("(() => { const f = OptView.opt().from; return { form: f.form, ids: f.base.ids, un: f.base.unresolved, smin: OptView.settings().stats.Super.min } })()")
         check(fb['form'] == 'template' and fb['ids'].get('helmet') == ARM['helmet'] and fb['ids'].get('arms') == '3201000000' and fb['smin'] == 50, 'template resolved to the only copy you own of each item; DIM stat goal loaded %s' % fb)
-        check(any('kinetic' in u.lower() or 'Kinetic' in u for u in fb['un']), 'two Fatebringers: kinetic stays unresolved (never guessed) %s' % fb['un'])
+        check(any(u['slot'] == 'kinetic' and len(u['cands']) == 2 for u in fb['un']), 'two Fatebringers: kinetic stays unresolved (never guessed) %s' % [(u['slot'], u['reason']) for u in fb['un']])
         base = await pg.inner_text('#opBase')
-        check('template' in base and 'Stats not calculated' in base and 'Total' not in base, 'template missing armor: no made up totals for the build %s' % base[:160])
-        await pg.click('#opGo'); await pg.wait_for_function("!OptView.busy() && OptView.opt().result", timeout=40000)
-        check(await pg.locator('#opRes [data-opupd]').count() == 0 and await pg.locator('#opRes [data-opsave]').count() > 0, 'template: no Update loadout, Save as new only')
+        check('Imported template' in base and 'Stats not calculated' in base and 'Total' not in base, 'template missing armor: no made up totals for the build %s' % base[:160])
+        await pg.wait_for_function("!OptView.busy() && OptView.opt().result && OptView.opt().result.sets", timeout=40000)
+        check(await pg.locator('#opRes [data-opupd]').count() == 0 and 'Save as My Build' in await pg.inner_text('#opRes [data-opsave="1"]'), 'template: no Update, Save as My Build only')
         check(await pg.locator('#opImproved').count() == 0 and 'Differences are against what is equipped' in await pg.inner_text('#loOptimizer'), 'no build totals: no improved filter, differences against equipped')
         n_b = len(await builds())
         await pg.click('#opRes [data-opsave="1"]'); await pg.wait_for_selector('#leName')

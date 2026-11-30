@@ -54,7 +54,7 @@
     return { v: SV, cls: [0, 1, 2].includes(+cls) ? +cls : 2, preset: null, order: STATS.slice(), stats: Object.fromEntries(STATS.map(s => [s, { min: 0, max: 200, ignore: false }])),
       objective: 'priority', strict: false, exotic: { mode: 'optional', hash: null }, pinned: [], excluded: [], sets: {}, minTier: 0, minPower: 0,
       locations: LOCS.slice(), includeLegacy: false, archetypes: [], search: '', autoMods: true, requiredMods: [], upgrades: { masterwork: 'current', tuning: 'current' },
-      subclass: 'equipped', includeConditional: false, results: 10, sort: 'objective', prefer: [] };
+      subclass: 'equipped', includeConditional: false, results: 10, sort: 'objective', prefer: [], autoRun: true };
   }
   function normalizeSettings(s, cls){
     const d = defaults(isObj(s) && [0, 1, 2].includes(+s.cls) ? +s.cls : cls);
@@ -80,13 +80,14 @@
     d.archetypes = Array.isArray(s.archetypes) ? s.archetypes.filter(a => A() && A().ARCH[a]).slice(0, 12) : [];
     d.search = String(s.search || '').slice(0, 80);
     d.autoMods = s.autoMods !== false;
-    d.requiredMods = Array.isArray(s.requiredMods) ? s.requiredMods.map(h => +h).filter(h => Number.isInteger(h) && h > 0).slice(0, 10) : [];
+    d.requiredMods = Array.isArray(s.requiredMods) ? s.requiredMods.map(h => +h).filter(h => Number.isInteger(h) && h > 0).slice(0, 15) : [];   // 05F: 15 = three mod sockets on each of five pieces; duplicates are kept
     const up = isObj(s.upgrades) ? s.upgrades : {};
     d.upgrades = { masterwork: MW.includes(up.masterwork) ? up.masterwork : 'current', tuning: TUNE.includes(up.tuning) ? up.tuning : 'current' };
     d.subclass = SUBC.includes(s.subclass) ? s.subclass : 'equipped';
     d.includeConditional = !!s.includeConditional;
     d.results = int(s.results, 1, 50, 10);
     d.sort = SORTS.includes(s.sort) ? s.sort : 'objective';
+    d.autoRun = s.autoRun !== false;   // 05F: re-run after a settings change (debounced); false = manual (Optimize button only)
     d.prefer = Array.isArray(s.prefer) ? s.prefer.filter(p => p === 'fewest-changes' || p === 'fewest-upgrades') : [];
     return d;
   }
@@ -109,6 +110,18 @@
     for (const k of ['minTier', 'minPower', 'locations', 'includeLegacy', 'archetypes', 'search', 'excluded']) o[k] = d[k];
     return o;
   }
+  // 05F Clear all: every requirement off (six stats 0 to 200, not ignored; any exotic; no set goals, required mods,
+  // pins, exclusions, search, tier, archetype or power filter). Order, ranking, upgrades, subclass, locations, result
+  // count, sort and Auto optimize stay as you set them. The class is kept.
+  function clearAll(s){
+    const o = normalizeSettings(s), d = defaults(o.cls);
+    o.stats = d.stats; o.preset = null; o.exotic = d.exotic; o.sets = {}; o.requiredMods = []; o.pinned = []; o.excluded = [];
+    o.search = ''; o.minTier = 0; o.archetypes = []; o.minPower = 0;
+    return normalizeSettings(o);
+  }
+  // 05F Reset defaults: the documented defaults (defaults(cls)) for the same class; Auto optimize keeps your choice (a
+  // mode of the page, not a search setting)
+  function resetDefaults(s){ const o = normalizeSettings(s); return Object.assign(defaults(o.cls), { autoRun: o.autoRun }); }
 
   /* ---------- settings store: localStorage optSettings = {v: 1, owners: {owner: {cls: settings}}} ----------
      Per Destiny account and class. Signed out there is no owner, so nothing is remembered. Display choices only:
@@ -248,7 +261,8 @@
     lo.items = set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: n.cls, plugs: placedPlugs(set, x.slot) }, L.FORM.OWNED));
     for (const x of (ctx.extra || [])) lo.items.push(L.itemRef(Object.assign({ equip: true }, x), L.FORM.OWNED));
     if (ctx.subclass) lo.subclass = ctx.subclass;
-    lo.mods = (set.autoMods || []).map(m => m.hash).concat(n.requiredMods.slice());
+    // ctx.keepMods: mods of a source build the search does not use (unreadable, not armor mods, over 15, not required): kept, never dropped (05F)
+    lo.mods = (set.autoMods || []).map(m => m.hash).concat(n.requiredMods.slice(), (ctx.keepMods || []).map(h => +h).filter(h => Number.isInteger(h) && h > 0));
     Object.assign(lo, buildFields(n));
     const exo = set.items.find(x => x.exotic);
     lo.exotic = { armor: exo ? exo.hash : null, weapon: null };
@@ -392,7 +406,7 @@
     return normalizeSettings(o);
   }
 
-  root.BuildOpt = { VERSION, SV, STATS, SLOTS, PRESETS, SORTS, LOCS, presetOf, defaults, normalizeSettings, applyPreset, moveStat, clearFilters,
+  root.BuildOpt = { VERSION, SV, STATS, SLOTS, PRESETS, SORTS, LOCS, presetOf, defaults, normalizeSettings, applyPreset, moveStat, clearFilters, clearAll, resetDefaults,
     KEY, loadSettings, saveSettings, toRequest, requestNotes, searchIds, fromBuild, fromBuildNotes, buildFields, optimizerField, resultToBuild, placedPlugs, nameFor,
     evaluatePieces, armorIds, isEmptyMod, compare, changesFrom, avgPower, sortSets, energyLeft, modsFromDefs, modTableFrom, suggestions, applySuggestion };
   if (typeof module === 'object' && module.exports) module.exports = root.BuildOpt;

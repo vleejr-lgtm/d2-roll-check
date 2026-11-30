@@ -157,3 +157,9 @@ Optimize on a saved or imported build now keeps the whole build as the baseline:
 Equipped now, results compared with it, Show only improved builds, and per result Compare loadout, Update loadout
 (owned builds, revision checked and confirmed), Save as new (keeps the build's weapons and subclass) and Apply (05E).
 Details: `docs/apply-loadouts.md` section 6. The engine is unchanged.
+
+## 9. Task 05F: production fixes
+
+One click search from a build card, Auto optimize (manual mode, debounce), the Original build card with the copy
+picker, mod reconciliation, Update Current Build / Save as New / Save as My Build, Review plan for results that cannot be
+applied, power warnings and Min power shortcuts. Root causes, tests and performance: `docs/release-pr5.md`.

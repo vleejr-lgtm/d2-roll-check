@@ -110,6 +110,22 @@ console.log('a result to a new build');
   ok(lo.provenance.source === 'optimizer' && lo.stats.targets.Grenade.min === 120 && lo.optimizer && J(lo.mods) === J(set.autoMods.map(m => m.hash)), 'source, goals, choices and planned stat mods kept');
   const lo2 = B.resultToBuild(set, s, { extra: [{ slot: 'kinetic', hash: 1, id: 'K1' }], subclass: L.subclassFrom(3, 'SUB', [], () => '') });
   ok(lo2.items.some(x => x.slot === 'kinetic' && x.id === 'K1') && lo2.subclass && lo2.subclass.id === 'SUB', 'with gear: equipped weapons and subclass added by exact id');
+  // 05F: mods of a source build the optimizer could not use are kept on the saved result, never dropped
+  const lo3 = B.resultToBuild(set, Object.assign({}, s, { requiredMods: [9120, 9120] }), { keepMods: [5003, 99999999, 'x'] });
+  ok(J(lo3.mods) === J(set.autoMods.map(m => m.hash).concat([9120, 9120, 5003, 99999999])), '05F: required duplicates and unusable source mods kept on the saved result', lo3.mods);
+  const n5 = B.normalizeSettings({ cls: 2, requiredMods: Array.from({ length: 20 }, (_, i) => 9000 + (i % 3)), autoRun: false });
+  ok(n5.requiredMods.length === 15 && n5.requiredMods.filter(h => h === 9000).length === 5 && n5.autoRun === false && B.defaults(2).autoRun === true && B.normalizeSettings({}).autoRun === true, '05F: 15 required mods with duplicates kept; Auto optimize on by default, off kept');
+  const L5 = require('../loadouts.js');
+  const b5 = L5.normalize({ name: 'x', cls: 2, form: 'owned', items: [], optimizer: { requiredMods: Array.from({ length: 20 }, () => 9120) } });
+  ok(b5.optimizer && b5.optimizer.requiredMods.length === 15, '05F: the build model keeps 15 required mods (duplicates)', b5.optimizer);
+  const busy = B.normalizeSettings({ cls: 1, order: ['Melee', 'Class', 'Weapons', 'Health', 'Grenade', 'Super'], objective: 'total', stats: { Grenade: { min: 50, max: 150, ignore: true } }, exotic: { mode: 'none' }, sets: { 'Fixture Set A': 2 },
+    requiredMods: [9120], pinned: ['p1'], excluded: ['x1'], search: 'gun', minTier: 5, archetypes: ['Gunner'], minPower: 500, upgrades: { masterwork: 'assume', tuning: 'optimize' }, autoRun: false });
+  const ca = B.clearAll(busy);
+  ok(ca.cls === 1 && Object.values(ca.stats).every(x => x.min === 0 && x.max === 200 && !x.ignore) && ca.exotic.mode === 'optional' && !Object.keys(ca.sets).length && !ca.requiredMods.length && !ca.pinned.length && !ca.excluded.length && ca.search === '' && ca.minTier === 0 && !ca.archetypes.length && ca.minPower === 0,
+    '05F Clear all: stats 0 to 200, no exotic, set, mod, pin, exclusion, search, tier, archetype or power requirement', ca);
+  ok(J(ca.order) === J(busy.order) && ca.objective === 'total' && ca.upgrades.masterwork === 'assume' && ca.autoRun === false, '05F Clear all keeps the order, ranking, upgrades and Auto optimize choice');
+  const rd = B.resetDefaults(busy), d1 = B.defaults(1);
+  ok(rd.cls === 1 && rd.autoRun === false && J(Object.assign({}, rd, { autoRun: true })) === J(d1), '05F Reset defaults: the documented defaults for the same class, Auto optimize choice kept', rd);
   ok(L.exactIds(lo).length === 5, 'saved, it protects exactly the five pieces');
 }
 
