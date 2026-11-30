@@ -35,7 +35,7 @@
   const RES = ['exact', 'missing', 'unresolved', 'ambiguous', 'definition'];
   // top level keys this version understands; anything else goes to ext (kept, never read, written back unchanged)
   const KNOWN = new Set(['schema', 'v', 'model', 'form', 'id', 'rev', 'createdAt', 'updatedAt', 'archivedAt', 'name', 'notes', 'tags', 'cls', 'account', 'provenance',
-    'game', 'subclass', 'items', 'mods', 'exotic', 'setBonuses', 'cosmetics', 'artifact', 'stats', 'pinned', 'excluded', 'upgrades', 'known', 'ext']);
+    'game', 'subclass', 'items', 'mods', 'exotic', 'setBonuses', 'cosmetics', 'artifact', 'stats', 'pinned', 'excluded', 'upgrades', 'optimizer', 'known', 'ext']);
 
   const str = v => v == null ? '' : String(v);
   const MAX_SAFE = Number.MAX_SAFE_INTEGER;
@@ -69,7 +69,7 @@
       account: null, provenance: { source: o.source || 'blank', at: t, app: 'd2rollcheck', model: MODEL },
       game: { manifest: o.manifest || null },
       subclass: null, items: [], mods: null, exotic: { armor: null, weapon: null }, setBonuses: null, cosmetics: null, artifact: null,
-      stats: { targets: {}, snapshot: null }, pinned: [], excluded: [], upgrades: { masterworkArmor: null, tierAssumption: null },
+      stats: { targets: {}, snapshot: null }, pinned: [], excluded: [], upgrades: { masterworkArmor: null, tierAssumption: null }, optimizer: null,
       known: known0(), ext: {} };
     lo.known.artifact = 'unsupported'; lo.known.setBonuses = 'unavailable';
     if (o.account && lo.form === FORM.OWNED) lo.account = { membershipType: +o.account.membershipType || 0, membershipId: idStr(o.account.membershipId) };
@@ -145,6 +145,7 @@
     const ids = a => Array.isArray(a) ? a.map(form === FORM.OWNED ? idStr : hashNum).filter(Boolean) : [];
     lo.pinned = ids(m.pinned); lo.excluded = ids(m.excluded);
     lo.upgrades = { masterworkArmor: typeof (m.upgrades || {}).masterworkArmor === 'boolean' ? m.upgrades.masterworkArmor : null, tierAssumption: Number.isInteger((m.upgrades || {}).tierAssumption) ? m.upgrades.tierAssumption : null };
+    lo.optimizer = optimizerRef(m.optimizer);
     lo.known = known0();
     for (const f of FIELDS){ const s = m.known && m.known[f]; if (STATUS.includes(s)) lo.known[f] = s; }
     if (!(m.known && m.known.artifact)) lo.known.artifact = 'unsupported';
@@ -154,6 +155,22 @@
     if (form === FORM.TEMPLATE){ lo.account = null; }
     deriveExotic(lo, opts.rarityOf);
     return lo;
+  }
+  /* Armor Optimizer choices kept with a build (Task 05D, additive in v 1): only known keys, enums and small numbers.
+     Pins and exclusions stay in pinned / excluded (instance ids, never in a template); stat goals in stats.targets. */
+  const OPT_ENUM = { objective: ['priority', 'total', 'balanced'], exoticMode: ['optional', 'none', 'any', 'hash'], masterwork: ['current', 'assume', 'assume-legendary'], tuning: ['off', 'current', 'optimize'] };
+  function optimizerRef(o){
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    const r = { v: 1 };
+    for (const k in OPT_ENUM) if (OPT_ENUM[k].includes(o[k])) r[k] = o[k];
+    const statList = a => Array.isArray(a) ? a.filter((x, i, l) => STATS.includes(x) && l.indexOf(x) === i) : [];
+    r.order = statList(o.order); r.ignore = statList(o.ignore);
+    for (const k of ['strict', 'autoMods', 'conditional', 'includeLegacy']) if (typeof o[k] === 'boolean') r[k] = o[k];
+    if (Number.isInteger(o.minPower) && o.minPower >= 0 && o.minPower < 10000) r.minPower = o.minPower;
+    r.archetypes = Array.isArray(o.archetypes) ? o.archetypes.filter(a => typeof a === 'string' && /^[A-Za-z]{3,20}$/.test(a)).slice(0, 12) : [];
+    r.sets = {};
+    if (o.sets && typeof o.sets === 'object') for (const k of Object.keys(o.sets).slice(0, 3)) if ((o.sets[k] === 2 || o.sets[k] === 4) && clean(k) && k.length <= 80) r.sets[clean(k)] = o.sets[k];
+    return r;
   }
   // v0 (no v) had the same field names; future steps go here (v1 -> v2 ...). Never rewrites ext.
   function migrate(raw){

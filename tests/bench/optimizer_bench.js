@@ -14,7 +14,9 @@ const SCEN = {
   'Total objective, no minimums, every tuning': { objective: 'total', upgrades: { masterwork: 'assume', tuning: 'optimize' } },
   'Any exotic + 2 piece set + Weapons 100': { exotic: { mode: 'any' }, sets: { 901: 2 }, stats: { Weapons: { min: 100 } }, upgrades: { masterwork: 'assume', tuning: 'current' } },
 };
-const INV = [['100 pieces (3 classes)', G.inventory(100, 7)], ['400 pieces (3 classes)', G.inventory(400, 7)], ['1,500 pieces (3 classes)', G.inventory(1500, 7)], ['1,500 pieces, all Warlock', G.inventory(1500, 8, { cls: 2 })]];
+const INV = [['100 pieces (3 classes)', G.inventory(100, 7)], ['400 pieces (3 classes)', G.inventory(400, 7)], ['1,500 pieces (3 classes)', G.inventory(1500, 7)], ['1,500 pieces, all Warlock', G.inventory(1500, 8, { cls: 2 })],
+  // 05D review: a data dependent slow case (more work than 1,500 pieces of one class): kept for the next bound improvement
+  ['700 pieces, all Warlock', G.inventory(700, 8, { cls: 2 })]];
 const rows = [];
 const fmt = n => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
 for (const [iname, items] of INV){

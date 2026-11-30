@@ -262,10 +262,10 @@ async def main():
         await pg.screenshot(path='/home/claude/tests/loadouts_phone_editor.png')
         await pg.click('#leCancel'); await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200)
 
-        # ---- optimizer placeholder ----
+        # ---- optimizer page (05D replaced the placeholder) ----
         await pg.goto(URL + '#optimizer'); await pg.wait_for_timeout(800)
         opt = await pg.inner_text('#loOptimizer')
-        check('Not built yet' in opt and await pg.is_hidden('#loView'), 'Armor Optimizer is a labelled placeholder')
+        check(await pg.inner_text('#loTitle') == 'Armor Optimizer' and 'Not built yet' not in opt and await pg.is_hidden('#loView'), 'Armor Optimizer page replaces the placeholder (Task 05D; covered in e2e_build_creator.py)')
         check(await pg.evaluate("document.querySelector('.sn-a[data-snk=\"optimizer\"]').classList.contains('on')"), 'optimizer nav item active')
         await pg.goto(URL); await pg.wait_for_selector('#loMine .lorow', timeout=20000)
 

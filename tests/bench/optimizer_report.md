@@ -6,19 +6,23 @@ Inventories are synthetic (tests/fixtures/optimizer_gen.js), class Warlock is op
 
 | Inventory | Scenario | Result | Cold ms | Warm ms | Nodes visited | Sets evaluated | Combinations represented | Piece combinations | Candidates per slot (kept) | Heap |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 100 pieces (3 classes) | PvE goals (Grenade 150, Health 100, Class 70), assume masterwork, every tuning | infeasible | 10 | 11 | 33.6k | 0 | 3.6M | 12.3k | 19/13/25/24/24 (17/12/22/21/21) | 1.3 MB |
-| 100 pieces (3 classes) | PvP priority (Weapons, Health, Class, Super), current upgrades | optimal | 3 | 1 | 333 | 71 | 12.3k | 12.3k | 7/7/7/6/6 (7/7/7/6/6) | 1.5 MB |
-| 100 pieces (3 classes) | Total objective, no minimums, every tuning | optimal | 4 | 4 | 639 | 338 | 3.6M | 12.3k | 19/13/25/24/24 (17/12/22/21/21) | 3.2 MB |
-| 100 pieces (3 classes) | Any exotic + 2 piece set + Weapons 100 | optimal | 5 | 4 | 819 | 25 | 12.3k | 12.3k | 7/7/7/6/6 (7/7/7/6/6) | 1.0 MB |
-| 400 pieces (3 classes) | PvE goals (Grenade 150, Health 100, Class 70), assume masterwork, every tuning | optimal | 234 | 194 | 1.1M | 11.2k | 1.5B | 13.3M | 69/39/93/68/86 (62/37/82/61/76) | 5.6 MB |
-| 400 pieces (3 classes) | PvP priority (Weapons, Health, Class, Super), current upgrades | optimal | 6 | 7 | 4.0k | 153 | 13.3M | 13.3M | 27/27/27/26/26 (27/27/27/26/26) | 5.9 MB |
-| 400 pieces (3 classes) | Total objective, no minimums, every tuning | optimal | 6 | 6 | 1.4k | 23 | 1.5B | 13.3M | 69/39/93/68/86 (62/37/82/61/76) | 5.1 MB |
-| 400 pieces (3 classes) | Any exotic + 2 piece set + Weapons 100 | optimal | 110 | 100 | 48.9k | 123 | 13.3M | 13.3M | 27/27/27/26/26 (27/27/27/26/26) | 5.3 MB |
-| 1,500 pieces (3 classes) | PvE goals (Grenade 150, Health 100, Class 70), assume masterwork, every tuning | optimal | 2553 | 2744 | 17.2M | 28.0k | 1954.4B | 10.0B | 250/268/322/304/298 (225/240/285/270/265) | 4.3 MB |
-| 1,500 pieces (3 classes) | PvP priority (Weapons, Health, Class, Super), current upgrades | optimal | 22 | 23 | 20.4k | 233 | 10.0B | 10.0B | 100/100/100/100/100 (100/100/100/100/100) | 9.7 MB |
-| 1,500 pieces (3 classes) | Total objective, no minimums, every tuning | optimal | 27 | 24 | 8.8k | 22 | 1954.4B | 10.0B | 250/268/322/304/298 (225/240/285/270/265) | 12.9 MB |
-| 1,500 pieces (3 classes) | Any exotic + 2 piece set + Weapons 100 | optimal | 186 | 183 | 111.5k | 127 | 10.0B | 10.0B | 100/100/100/100/100 (100/100/100/100/100) | 33.7 MB |
-| 1,500 pieces, all Warlock | PvE goals (Grenade 150, Health 100, Class 70), assume masterwork, every tuning | optimal | 7606 | 7663 | 33.3M | 56.4k | 523120.2B | 2430.0B | 948/828/882/834/906 (839/737/785/745/805) | 8.9 MB |
-| 1,500 pieces, all Warlock | PvP priority (Weapons, Health, Class, Super), current upgrades | optimal | 62 | 67 | 80.1k | 207 | 2430.0B | 2430.0B | 300/300/300/300/300 (300/300/300/300/300) | 28.6 MB |
-| 1,500 pieces, all Warlock | Total objective, no minimums, every tuning | optimal | 618 | 594 | 986.5k | 26 | 523120.2B | 2430.0B | 948/828/882/834/906 (839/737/785/745/805) | 26.2 MB |
-| 1,500 pieces, all Warlock | Any exotic + 2 piece set + Weapons 100 | optimal | 584 | 593 | 313.8k | 168 | 2430.0B | 2430.0B | 300/300/300/300/300 (300/300/300/300/300) | 21.6 MB |
+| 100 pieces (3 classes) | PvE goals (Grenade 150, Health 100, Class 70), assume masterwork, every tuning | infeasible | 10 | 7 | 33.6k | 0 | 3.6M | 12.3k | 19/13/25/24/24 (17/12/22/21/21) | 1.3 MB |
+| 100 pieces (3 classes) | PvP priority (Weapons, Health, Class, Super), current upgrades | optimal | 3 | 1 | 333 | 71 | 12.3k | 12.3k | 7/7/7/6/6 (7/7/7/6/6) | 0.0 MB |
+| 100 pieces (3 classes) | Total objective, no minimums, every tuning | optimal | 4 | 3 | 639 | 338 | 3.6M | 12.3k | 19/13/25/24/24 (17/12/22/21/21) | 3.2 MB |
+| 100 pieces (3 classes) | Any exotic + 2 piece set + Weapons 100 | optimal | 6 | 5 | 819 | 25 | 12.3k | 12.3k | 7/7/7/6/6 (7/7/7/6/6) | 1.3 MB |
+| 400 pieces (3 classes) | PvE goals (Grenade 150, Health 100, Class 70), assume masterwork, every tuning | optimal | 231 | 208 | 1.1M | 11.2k | 1.5B | 13.3M | 69/39/93/68/86 (62/37/82/61/76) | 0.0 MB |
+| 400 pieces (3 classes) | PvP priority (Weapons, Health, Class, Super), current upgrades | optimal | 3 | 3 | 4.0k | 153 | 13.3M | 13.3M | 27/27/27/26/26 (27/27/27/26/26) | 0.0 MB |
+| 400 pieces (3 classes) | Total objective, no minimums, every tuning | optimal | 4 | 4 | 1.4k | 23 | 1.5B | 13.3M | 69/39/93/68/86 (62/37/82/61/76) | 4.8 MB |
+| 400 pieces (3 classes) | Any exotic + 2 piece set + Weapons 100 | optimal | 94 | 131 | 48.9k | 123 | 13.3M | 13.3M | 27/27/27/26/26 (27/27/27/26/26) | 1.9 MB |
+| 1,500 pieces (3 classes) | PvE goals (Grenade 150, Health 100, Class 70), assume masterwork, every tuning | optimal | 2896 | 2767 | 17.2M | 28.0k | 1954.4B | 10.0B | 250/268/322/304/298 (225/240/285/270/265) | 0.0 MB |
+| 1,500 pieces (3 classes) | PvP priority (Weapons, Health, Class, Super), current upgrades | optimal | 12 | 12 | 20.4k | 233 | 10.0B | 10.0B | 100/100/100/100/100 (100/100/100/100/100) | 0.0 MB |
+| 1,500 pieces (3 classes) | Total objective, no minimums, every tuning | optimal | 12 | 23 | 8.8k | 22 | 1954.4B | 10.0B | 250/268/322/304/298 (225/240/285/270/265) | 22.7 MB |
+| 1,500 pieces (3 classes) | Any exotic + 2 piece set + Weapons 100 | optimal | 176 | 231 | 111.5k | 127 | 10.0B | 10.0B | 100/100/100/100/100 (100/100/100/100/100) | 0.0 MB |
+| 1,500 pieces, all Warlock | PvE goals (Grenade 150, Health 100, Class 70), assume masterwork, every tuning | optimal | 8115 | 8003 | 33.3M | 56.4k | 523120.2B | 2430.0B | 948/828/882/834/906 (839/737/785/745/805) | 1.0 MB |
+| 1,500 pieces, all Warlock | PvP priority (Weapons, Health, Class, Super), current upgrades | optimal | 56 | 43 | 80.1k | 207 | 2430.0B | 2430.0B | 300/300/300/300/300 (300/300/300/300/300) | 0.0 MB |
+| 1,500 pieces, all Warlock | Total objective, no minimums, every tuning | optimal | 601 | 608 | 986.5k | 26 | 523120.2B | 2430.0B | 948/828/882/834/906 (839/737/785/745/805) | 0.0 MB |
+| 1,500 pieces, all Warlock | Any exotic + 2 piece set + Weapons 100 | optimal | 608 | 608 | 313.8k | 168 | 2430.0B | 2430.0B | 300/300/300/300/300 (300/300/300/300/300) | 0.0 MB |
+| 700 pieces, all Warlock | PvE goals (Grenade 150, Health 100, Class 70), assume masterwork, every tuning | optimal | 13777 | 13905 | 82.6M | 26.2k | 10359.4B | 53.8B | 477/375/411/385/366 (421/336/366/344/328) | 1.0 MB |
+| 700 pieces, all Warlock | PvP priority (Weapons, Health, Class, Super), current upgrades | optimal | 24 | 19 | 24.7k | 160 | 53.8B | 53.8B | 141/141/141/139/138 (141/141/141/139/138) | 0.0 MB |
+| 700 pieces, all Warlock | Total objective, no minimums, every tuning | optimal | 141 | 101 | 162.3k | 24 | 10359.4B | 53.8B | 477/375/411/385/366 (421/336/366/344/328) | 15.1 MB |
+| 700 pieces, all Warlock | Any exotic + 2 piece set + Weapons 100 | optimal | 423 | 568 | 257.3k | 125 | 53.8B | 53.8B | 141/141/141/139/138 (141/141/141/139/138) | 25.1 MB |

@@ -13,7 +13,7 @@
 (function(root){
   'use strict';
   const R = () => root.ModRules;
-  const VERSION = 'opt-1.0.0', REQ_V = 1;
+  const VERSION = 'opt-1.0.1', REQ_V = 1;
   const STATS = ['Weapons', 'Health', 'Class', 'Grenade', 'Super', 'Melee'];
   const SLOTS = ['helmet', 'arms', 'chest', 'legs', 'class'];
   const SLOT_BUCKET = { helmet: 3448274439, arms: 3551918588, chest: 14239492, legs: 20886954, class: 1585787867 };
@@ -96,9 +96,12 @@
     if (q.excluded.includes(it.id)) return 'excluded';
     if (q.onlyIds && !q.onlyIds.includes(it.id) && !q.pinned.includes(it.id)) return 'search filter';
     if (it.system !== 3 && !q.includeLegacy) return 'legacy armor (not included)';
-    if (q.minTier && (it.tier || 0) < q.minTier) return 'below tier ' + q.minTier;
+    // the exotic you asked for by name is never dropped by the tier or archetype filter (opt-1.0.1): Armor 3.0 exotics
+    // can come without a gear tier from Bungie, and exotic class items keep their old rolls (no archetype)
+    const asked = q.exotic.mode === 'hash' && it.exotic && it.hash === q.exotic.hash;
+    if (q.minTier && !asked && (it.tier || 0) < q.minTier) return 'below tier ' + q.minTier;
     if (q.minPower && (it.power || 0) < q.minPower) return 'below power ' + q.minPower;
-    if (q.archetypes && q.archetypes.length && !q.archetypes.includes(it.arch)) return 'archetype filter';
+    if (q.archetypes && q.archetypes.length && !asked && !q.archetypes.includes(it.arch)) return 'archetype filter';
     if (q.setFilter && q.setFilter.length && !q.setFilter.includes(String(it.set))) return 'set filter';
     if (q.locations && !q.locations.includes(it.loc === 'char' ? 'char:' + it.charId : it.loc)) return 'location filter';
     if (q.onlyEquipped && !it.equipped) return 'not equipped';

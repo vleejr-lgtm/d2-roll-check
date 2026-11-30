@@ -90,7 +90,7 @@ async def main():
         check('Solar Well' in mine and 'Protects 9 items' in mine and 'Weapons ≥ 100' in mine and 'Equipped snapshot from Bungie' in mine, 'compact owned build: protection, stat target and Bungie stats visible')
         check(await pg.locator('#loMine .lorow').first.locator('.lt').count() >= 9, 'gear icons visible when collapsed')
         acts = await pg.eval_on_selector_all('#loImported .lorow [data-bact]', 'e=>e.filter(x=>x.offsetParent).map(x=>x.dataset.bact)')
-        check(acts == ['edit', 'export', 'dup', 'arch', 'del'], 'Edit, Export, Duplicate, Archive, Delete visible on a collapsed card %s' % acts)
+        check(acts == ['opt', 'cmp', 'edit', 'export', 'dup', 'arch', 'del'], 'Optimize, Compare (05D), Edit, Export, Duplicate, Archive, Delete visible on a collapsed card %s' % acts)
         hs = await pg.eval_on_selector_all('#loMine .lorow, #loImported .lorow', 'e=>e.map(x=>Math.round(x.getBoundingClientRect().height))')
         check(max(hs) < 300 and abs(hs[-1] - hs[0]) < 120, 'cards stay compact, the long-notes card included %s' % hs)
         await pg.screenshot(path='/home/claude/tests/loadout_cards_collapsed.png', full_page=True)

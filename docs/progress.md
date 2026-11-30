@@ -391,11 +391,58 @@ Model, rules and sources, contract, algorithm and correctness argument, benchmar
 - [ ] Owner: compare a real inventory against DIM / D2ArmorPicker once 05D gives it a page
 - Not done by design: the optimizer page (05D), applying builds (05E), mod management UI (06). Not compared with DIM / D2ArmorPicker on identical inputs (they need their own apps)
 
+## Task 05D: Build Creator and Armor Optimizer interface (`feature/build-creator-optimizer-ui`, from main 9c6fec2) — milestone complete (fixtures), draft PR
+Design, data, behavior, gaps: `docs/build-creator.md`; research review and performance: `docs/armor-optimizer.md` section 9. Draft PR only; no merge, no deploy, no 05E.
+- [x] Optimizer page on the 05C engine (no second engine, no engine file changed): class selector, stat priority (drag, ▲▼, Alt + arrows), min / max / ignore with range controls 0 to 200, presets with reasons, objective, strict vs soft maximums, exotic, set goals, auto stat mods, required mods, masterwork / tuning / fragment / conditional assumptions, filters, pins and exclusions, per account and class settings (`optSettings`)
+- [x] Optimize / Cancel, progress, elapsed time, branches and workers; status exact vs approximate; results with difference from equipped, readiness (Ready / Needs changes / Theoretical), breakdown, energy per piece, mod placement, compare, sort, pagination; no match reasons, best attainable, closest sets labelled, suggestions applied only on request
+- [x] Save as build (a new draft, exact ids, optional equipped weapons and subclass), Export, open a build or an imported template in the optimizer with its settings, explicit revision update after a confirmation; model field `optimizer` (additive v1) carried by portable exports
+- [x] Build Creator: card Optimize and Compare, planned stats on cards, editor stat goals (min / max / priority), stat breakdown vs equipped, slot states, Redo, Open in optimizer
+- [x] Research review of Mijago's references and the owner's Kaggle review (Armor 2.0 vs 3.0 separated, licences, no code copied, legacy rules not adopted); the slow case (demanding minimums, large single class inventory) documented with a reproducible command, the stronger bound deferred
+- [x] Checked against Bungie's Monument of Triumph articles (12 archetypes, exotic Tier 5 stats and tuning, Collections rolls, exotic class items, Ghost Armorer mods): one defect fixed, Armor 3.0 energy now from Bungie's read capacity (rules `armor-rules-1.0.1`; a tierless exotic with 11 energy counted as 10), regression checks in optimizer_tests.js (96 to 101)
+- [ ] Owner: one live read to see whether Bungie sends a gear tier for Armor 3.0 exotics (affects only the Tier filter)
+- [x] Tests: `buildopt_tests.js` 59 checks, `e2e_build_creator.py`; `e2e_loadouts.py` placeholder check replaced. Screenshots `docs/screenshots/05d_*`
+- [ ] Owner: compare a real inventory with DIM and D2ArmorPicker on the same goals (production, signed in)
+- [x] Pre-merge review (Nov 30): worker lifecycle tests made deterministic (cancel while starting, while searching after a progress message, after completion; newer run replaces older; account switch; every worker's terminate counted), engine `opt-1.0.1` (an exotic asked for by name is never dropped by the Tier or archetype filter), DIM "no exotic" / "any exotic" and masterwork levels carried into the optimizer, settings sections stay open across redraws, touch and tablet checks, the 700 piece single class case added to the benchmark
+- Not done by design: subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing (05H), exotic class item perk selection (05H), weapon recommendations per activity, applying builds (05E)
+
+## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
+Proposed by the owner. Order: after Prompt 06, before Prompt 08. Each part gets its own brief.
+- 07A — Guardian Analytics and Lifetime Statistics
+- 07B — Match History, Session Viewer and Map Analytics
+- 07C — Crucible Intelligence and Weapon Meta
+- 07D — Clan and Build Performance Analytics
+- 07E — Trials Intelligence and Fireteam Reports
+- 07F — Guardian Lookup and Player Comparison
+- 07G — Raid, Dungeon and PvE Reports
+- 07H — External Community Tools and Analytics Integration QA
+
+Research references (for features and presentation only): https://destinytracker.com/, https://destinytrialsreport.com/,
+https://guardian.report/, https://crucible.report/, https://raid.report/, https://dungeon.report/.
+Data rules: official Bungie API and manifest data only (activity history, post game carnage reports, historical stats,
+clan endpoints). Do not scrape these sites, do not bypass privacy settings or restricted permissions, and do not show a
+statistic Bungie's data does not support. Linking out to them is fine.
+
+## Proposed: Prompt 08 — Armor Farming and Build Improvement Intelligence (recorded Nov 30 2026, not started; not part of 05D)
+Future scope (owner): theoretical armor generation and optimization; identification of the missing armor needed to reach stat targets; armor replacement simulations; personalized farming and focusing recommendations; inventory coverage analysis; new drop build improvement detection; integration with Armor Triage and inventory protection.
+Inputs already available: the 05C engine and its closest sets and best attainable per stat, 05D no match suggestions, Armor 3.0 rules (12 archetypes, tertiary, tier totals, tuning), Bungie's Monument of Triumph focusing rules (Ghost Armorer mods: chosen archetype about 1 in 2; tiered focusing per activity). Legacy Armor 2.0 generation research (Mijago's Kaggle notebook and gist) is not to be reused for Armor 3.0. Needs a manifest driven model of what each source can drop before any recommendation.
+
+## Proposed: Phase 09 — Guardian Companion (recorded Nov 30 2026, not started; not part of 05D)
+Proposed by the owner. Order: after Prompt 08.
+- 09A — Rewards Pass and Unclaimed Reward Intelligence, with Home dashboard integration and official Bungie claim links
+- 09B — Journey, Guardian Ranks, Triumphs, Titles, Seals, Medals and Stat Trackers
+- 09C — Destiny Lore Library: searchable lore, bookmarks and reading progress
+- 09D — Collections, Shaping Progress, Patterns, Catalysts and Cosmetics
+- 09E — Guardian Companion Integration and Performance QA
+
+Data rules: official Bungie API and manifest data only (records, presentation nodes, lore, collectibles, progressions).
+No scraping, no bypassing restricted permissions, no invented statistics. Claims happen on Bungie's own pages through
+the links; the app does not claim rewards for you.
+
 ## Roadmap after 05C (recorded Nov 30 2026)
-Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **05J** → **Prompt 06**.
+Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **05J** → **Prompt 06** → Phase 07 (proposed, 07A to 07H) → Prompt 08 (proposed) → Phase 09 (proposed, 09A to 09E).
 
 **Mobile compatibility is required in every milestone from 05D to 05I**: each must work on a phone (iPhone Safari and Android Chrome widths, 390 px and up), with page tests at phone width and no sideways scrolling, before it is considered done. 05J then handles what remains across the whole app.
-- **05H — Loadout Studio, Artifact Management and UI Optimization** (not started)
+- **05H — Loadout Studio, Artifact Management and UI Optimization** (not started). Includes, from 05D: exotic class item perk selection (the engine already accepts `requirePerks`; the page has no picker), subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing
 - **05I — Cloud Build Storage and Cross-Device Synchronization** (not started). The saved build model (`d2rc.loadout` v 1: stable `id`, `rev`, `createdAt` / `updatedAt`, `archivedAt`, account scoped owner, inert `ext`) and the private backup format (`d2rc.backup` v 1) are the starting point; nothing in 05A to 05C stores builds outside this browser.
   - Cloudflare prework done by the owner: Workers Free account active, MFA on, account owned deployment token created, GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, token expires **February 27, 2027**. Credentials **not yet validated**. Planned deployment through GitHub Actions and Wrangler. **No Cloudflare infrastructure provisioned yet.** Not touched during 05C.
 - **05J — Universal Mobile UI and Responsive Performance Optimization** (not started; after 05I, before Prompt 06). Scope: a full mobile pass over every page, touch targets, layout and performance on phones.

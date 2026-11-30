@@ -72,27 +72,63 @@ async def main():
         })()""")
         check(fb['ok'] and fb['workers'] == 1 and fb['maxGap'] < 150, 'single thread fallback: same result in small slices (worst gap %d ms)' % fb['maxGap'])
 
-        # ---- cancel, newer run, account switch ----
+        # ---- cancel, newer run, account switch: synchronized on the worker lifecycle, never on a timer ----
+        # Every Worker the engine creates and every terminate() it calls is recorded. Runs are cancelled at a known
+        # point: right after starting (workers created, no message yet), on the first progress message (actively
+        # searching), and after completion. The demanding request takes about a second, so a progress message always
+        # comes before the result; if a run finished first the check fails (it is never skipped or retried).
         cn = await pg.evaluate("""(async () => {
           ArmorOptimizer._cache.clear();
-          const big = REQ(1500, 72, { upgrades: { masterwork: 'assume', tuning: 'optimize' }, objective: 'total', stats: {} });
-          const p = ArmorOptimizer.run(big, { workers: 2 });
-          await new Promise(r => setTimeout(r, 80));
-          ArmorOptimizer.cancel('test');
-          const r = await p;
-          const p1 = ArmorOptimizer.run(REQ(1500, 73, { objective: 'total', stats: {} }), { workers: 2 });
-          await new Promise(r => setTimeout(r, 50));
-          const p2 = ArmorOptimizer.run(REQ(200, 74), { workers: 2 });
-          const [a, b2] = await Promise.all([p1, p2]);
-          const p3 = ArmorOptimizer.run(REQ(1500, 75, { objective: 'total', stats: {} }), { workers: 2 });
-          await new Promise(r => setTimeout(r, 50));
+          const made = [], killed = new Set();
+          const RealWorker = window.Worker;
+          window.Worker = class extends RealWorker { constructor(u){ super(u); made.push(this); } terminate(){ killed.add(this); return super.terminate(); } };
+          const alive = () => made.filter(w => !killed.has(w)).length;
+          const heavy = seed => REQ(1500, seed, { upgrades: { masterwork: 'assume', tuning: 'optimize' } });
+          // a run plus a promise that settles on its first progress message ('progress') or on its result ('done')
+          const tracked = (req, o) => { let hit; const first = new Promise(r => { hit = r; }); const p = ArmorOptimizer.run(req, Object.assign({ workers: 2, onProgress: x => hit('progress') }, o || {})); return { p, first: Promise.race([first, p.then(() => 'done')]) }; };
+          const out = {};
+          // 1. while starting: cancelled before any worker message
+          let n0 = made.length;
+          const a = ArmorOptimizer.run(heavy(71), { workers: 2 });
+          const startedWorkers = made.length - n0;
+          ArmorOptimizer.cancel('starting');
+          const ra = await a;
+          out.starting = { status: ra.status, reason: ra.reason, workers: startedWorkers, alive: alive(), sets: (ra.sets || []).length };
+          // 2. while processing: on the first progress message
+          const b = tracked(heavy(72));
+          out.processing = { first: await b.first };
+          ArmorOptimizer.cancel('processing');
+          const rb = await b.p;
+          Object.assign(out.processing, { status: rb.status, reason: rb.reason, alive: alive(), sets: (rb.sets || []).length });
+          // 3. after completing: a late cancel changes nothing
+          const small = REQ(200, 74);
+          const rc = await ArmorOptimizer.run(small, { workers: 2 });
+          ArmorOptimizer.cancel('late');
+          out.completed = { status: rc.status, alive: alive(), same: JSON.stringify(IDS(rc)) === JSON.stringify(IDS(ArmorOptimizer.solve(small, { noClosest: true }))) };
+          // 4. a newer run while the older one is searching: the older result is dropped, the newer one is exact
+          ArmorOptimizer._cache.clear();
+          const older = tracked(heavy(73));
+          out.newer = { first: await older.first };
+          const newerReq = REQ(200, 75);
+          const nb = ArmorOptimizer.run(newerReq, { workers: 2 });
+          const [ro, rn] = await Promise.all([older.p, nb]);
+          Object.assign(out.newer, { older: ro.status, olderSets: (ro.sets || []).length, newer: rn.status, same: JSON.stringify(IDS(rn)) === JSON.stringify(IDS(ArmorOptimizer.solve(newerReq, { noClosest: true }))), alive: alive() });
+          // 5. account switch while searching
+          const sw = tracked(heavy(76));
+          out.sw = { first: await sw.first };
           dispatchEvent(new CustomEvent('d2rc:account', { detail: { why: 'switch' } }));
-          const c = await p3;
-          return { cancel: r.status, reason: r.reason, older: a.status, newer: b2.status, sw: c.status, cache: ArmorOptimizer._cache.size };
+          const rs = await sw.p;
+          Object.assign(out.sw, { status: rs.status, alive: alive(), cache: ArmorOptimizer._cache.size });
+          out.made = made.length;
+          window.Worker = RealWorker;
+          return out;
         })()""")
-        check(cn['cancel'] == 'cancelled' and cn['reason'] == 'test', 'cancel ends the run (workers terminated), nothing returned')
-        check(cn['older'] == 'cancelled' and cn['newer'] in ('optimal', 'infeasible'), 'a newer run replaces the older one (the older result is dropped)')
-        check(cn['sw'] == 'cancelled' and cn['cache'] == 0, 'account switch: the running job is cancelled and the cache emptied')
+        s1, s2, s3, s4, s5 = cn['starting'], cn['processing'], cn['completed'], cn['newer'], cn['sw']
+        check(s1['status'] == 'cancelled' and s1['reason'] == 'starting' and s1['workers'] == 2 and s1['alive'] == 0 and s1['sets'] == 0, 'cancel while starting: cancelled, both workers terminated, nothing returned %s' % s1)
+        check(s2['first'] == 'progress' and s2['status'] == 'cancelled' and s2['reason'] == 'processing' and s2['alive'] == 0 and s2['sets'] == 0, 'cancel while searching (after a progress message): cancelled, workers terminated, nothing returned %s' % s2)
+        check(s3['status'] == 'optimal' and s3['same'] and s3['alive'] == 0, 'cancel after completion changes nothing; finished workers are terminated %s' % s3)
+        check(s4['first'] == 'progress' and s4['older'] == 'cancelled' and s4['olderSets'] == 0 and s4['newer'] == 'optimal' and s4['same'] and s4['alive'] == 0, 'a newer run replaces a searching older one: older dropped, newer exact %s' % s4)
+        check(s5['first'] == 'progress' and s5['status'] == 'cancelled' and s5['alive'] == 0 and s5['cache'] == 0 and cn['made'] == 12, 'account switch while searching: cancelled, workers terminated, cache emptied (6 runs x 2 workers = 12 created, all terminated) %s %d' % (s5, cn['made']))
 
         # ---- cache: per account and request ----
         ch = await pg.evaluate("""(async () => {

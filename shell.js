@@ -53,7 +53,7 @@
       { k: 'vault', t: 'Vault', href: 'vault.html' + q, page: 'vault.html' },
       { k: 'character', t: 'Characters', href: 'character.html' + q, page: 'character.html' },
       { k: 'postmaster', t: 'Postmaster', act: 'btnPM', auth: true } ] },
-    // Task 05A: native builds; the optimizer is a labelled placeholder until 05C / 05D
+    // Task 05A: native builds; Task 05D: the Armor Optimizer page
     { g: 'Build Crafting', items: [
       { k: 'loadouts', t: 'Loadouts', href: 'loadouts.html' + q + '#loadouts', page: 'loadouts.html', hash: '#loadouts' },
       { k: 'optimizer', t: 'Armor Optimizer', href: 'loadouts.html' + q + '#optimizer', page: 'loadouts.html', hash: '#optimizer' } ] },
