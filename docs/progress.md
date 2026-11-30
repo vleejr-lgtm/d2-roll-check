@@ -405,15 +405,41 @@ Design, data, behavior, gaps: `docs/build-creator.md`; research review and perfo
 - [x] Pre-merge review (Nov 30): worker lifecycle tests made deterministic (cancel while starting, while searching after a progress message, after completion; newer run replaces older; account switch; every worker's terminate counted), engine `opt-1.0.1` (an exotic asked for by name is never dropped by the Tier or archetype filter), DIM "no exotic" / "any exotic" and masterwork levels carried into the optimizer, settings sections stay open across redraws, touch and tablet checks, the 700 piece single class case added to the benchmark
 - Not done by design: subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing (05H), exotic class item perk selection (05H), weapon recommendations per activity, applying builds (05E)
 
-## Proposed: Prompt 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
-Recorded as a proposed future milestone by the owner. Scope to be defined in its own brief. Place in the order: after Prompt 06, before Prompt 08.
+## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
+Proposed by the owner. Order: after Prompt 06, before Prompt 08. Each part gets its own brief.
+- 07A — Guardian Analytics and Lifetime Statistics
+- 07B — Match History, Session Viewer and Map Analytics
+- 07C — Crucible Intelligence and Weapon Meta
+- 07D — Clan and Build Performance Analytics
+- 07E — Trials Intelligence and Fireteam Reports
+- 07F — Guardian Lookup and Player Comparison
+- 07G — Raid, Dungeon and PvE Reports
+- 07H — External Community Tools and Analytics Integration QA
+
+Research references (for features and presentation only): https://destinytracker.com/, https://destinytrialsreport.com/,
+https://guardian.report/, https://crucible.report/, https://raid.report/, https://dungeon.report/.
+Data rules: official Bungie API and manifest data only (activity history, post game carnage reports, historical stats,
+clan endpoints). Do not scrape these sites, do not bypass privacy settings or restricted permissions, and do not show a
+statistic Bungie's data does not support. Linking out to them is fine.
 
 ## Proposed: Prompt 08 — Armor Farming and Build Improvement Intelligence (recorded Nov 30 2026, not started; not part of 05D)
 Future scope (owner): theoretical armor generation and optimization; identification of the missing armor needed to reach stat targets; armor replacement simulations; personalized farming and focusing recommendations; inventory coverage analysis; new drop build improvement detection; integration with Armor Triage and inventory protection.
 Inputs already available: the 05C engine and its closest sets and best attainable per stat, 05D no match suggestions, Armor 3.0 rules (12 archetypes, tertiary, tier totals, tuning), Bungie's Monument of Triumph focusing rules (Ghost Armorer mods: chosen archetype about 1 in 2; tiered focusing per activity). Legacy Armor 2.0 generation research (Mijago's Kaggle notebook and gist) is not to be reused for Armor 3.0. Needs a manifest driven model of what each source can drop before any recommendation.
 
+## Proposed: Phase 09 — Guardian Companion (recorded Nov 30 2026, not started; not part of 05D)
+Proposed by the owner. Order: after Prompt 08.
+- 09A — Rewards Pass and Unclaimed Reward Intelligence, with Home dashboard integration and official Bungie claim links
+- 09B — Journey, Guardian Ranks, Triumphs, Titles, Seals, Medals and Stat Trackers
+- 09C — Destiny Lore Library: searchable lore, bookmarks and reading progress
+- 09D — Collections, Shaping Progress, Patterns, Catalysts and Cosmetics
+- 09E — Guardian Companion Integration and Performance QA
+
+Data rules: official Bungie API and manifest data only (records, presentation nodes, lore, collectibles, progressions).
+No scraping, no bypassing restricted permissions, no invented statistics. Claims happen on Bungie's own pages through
+the links; the app does not claim rewards for you.
+
 ## Roadmap after 05C (recorded Nov 30 2026)
-Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **05J** → **Prompt 06** → Prompt 07 (proposed) → Prompt 08 (proposed).
+Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **05J** → **Prompt 06** → Phase 07 (proposed, 07A to 07H) → Prompt 08 (proposed) → Phase 09 (proposed, 09A to 09E).
 
 **Mobile compatibility is required in every milestone from 05D to 05I**: each must work on a phone (iPhone Safari and Android Chrome widths, 390 px and up), with page tests at phone width and no sideways scrolling, before it is considered done. 05J then handles what remains across the whole app.
 - **05H — Loadout Studio, Artifact Management and UI Optimization** (not started). Includes, from 05D: exotic class item perk selection (the engine already accepts `requirePerks`; the page has no picker), subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing
