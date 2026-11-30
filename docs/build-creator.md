@@ -170,7 +170,7 @@ Production finding (signed in, build `d06d43c4`): dragging a stat slider dragged
 overlapped and clipped when the window was resized.
 
 - **Priority drag**: the stat cards are no longer `draggable` (an HTML5 drag on the card took over slider drags). A
-  drag starts only from the handle `[data-opgrip]` (28 px target), only after the pointer moves 6 px, and reorders once
+  drag starts only from the handle `[data-opgrip]` (28 px target), only after the pointer moves 6 px (near the top or bottom edge the panel or page scrolls, so a row out of view can be reached), and reorders once
   on release (one Auto optimize search). Pointer events cover mouse, pen and touch; only the handle has
   `touch-action: none`, so a swipe elsewhere on a card scrolls the page. ▲ ▼ and Alt + arrow keys are unchanged.
 - **No redraw under the pointer**: while a pointer holds a slider, number box, select or the handle, a redraw (a search
@@ -185,7 +185,7 @@ overlapped and clipped when the window was resized.
   character stats through the shared definition cache) next to the stat names in the stat rows, Equipped now, Original
   build, results, breakdowns and comparisons. 16 px (14 px in tables), decorative (`alt=""`), never inside the handle; an
   icon that fails to load is hidden, not replaced by a generic one.
-- Tests: `tests/e2e_opt_layout.py` (63 checks: mouse and touch slider drags, number input, card text drags, the handle
+- Tests: `tests/e2e_opt_layout.py` (64 checks: mouse and touch slider drags, number input, card text drags, the handle
   threshold and one reorder, keyboard, toolbar, Clear all / Reset defaults, 1920 to 375 px, collapsed sidebar, 125 % and
   150 % zoom as their CSS viewport and pixel ratio, icons and no extra definition request). Against the deployed code the
   slider, card text, handle and icon checks fail. Engine, Bungie writes and saved build data unchanged.

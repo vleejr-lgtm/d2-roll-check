@@ -888,10 +888,21 @@
     if (!pd || e.pointerId !== pd.id) return;
     if (!pd.on){ if (Math.hypot(e.clientX - pd.x, e.clientY - pd.y) < DRAG_MIN) return; pd.on = true; const r = document.querySelector('[data-opstat="' + pd.k + '"]'); if (r) r.classList.add('op-dragging'); }
     e.preventDefault();
+    autoScroll(e.clientY);
     const el = document.elementFromPoint(e.clientX, e.clientY), row = el && el.closest && el.closest('[data-opstat]');
     for (const r of document.querySelectorAll('.op-st.op-drop')) if (r !== row) r.classList.remove('op-drop');
     pd.to = row && row.dataset.opstat !== pd.k ? row.dataset.opstat : null;
     if (pd.to) row.classList.add('op-drop');
+  }
+  // near the top or bottom edge while dragging, the settings panel (when it scrolls on its own) or the page scrolls, so
+  // a row out of view can be reached; driven by the pointer's own moves (no timer)
+  function autoScroll(y){
+    const EDGE = 48, STEP = 14, ctl = $('opCtl'), own = ctl && ctl.scrollHeight > ctl.clientHeight + 1 && getComputedStyle(ctl).overflowY !== 'visible';
+    const top = own ? Math.max(ctl.getBoundingClientRect().top, 0) : (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hdr')) || 52);
+    const bottom = own ? Math.min(ctl.getBoundingClientRect().bottom, innerHeight) : innerHeight;
+    const d = y < top + EDGE ? -STEP : y > bottom - EDGE ? STEP : 0;
+    if (!d) return;
+    if (own) ctl.scrollTop += d; else window.scrollBy(0, d);
   }
   function onPointerEnd(e){
     const d = pd;

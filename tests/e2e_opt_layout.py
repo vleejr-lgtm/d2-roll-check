@@ -109,20 +109,39 @@ async def main():
         await pg.locator('[data-opstat="Health"] .op-st-h b').scroll_into_view_if_needed(); card = await pg.locator('[data-opstat="Health"] .op-st-h b').bounding_box()
         await pg.mouse.move(card['x'] + 5, card['y'] + 5); await pg.mouse.down(); await pg.mouse.move(card['x'] + 5, card['y'] + 160, steps=8); await pg.mouse.up(); await pg.wait_for_timeout(300)
         check(await order(pg) == o0, 'a drag that starts on the card text never reorders')
-        last = o0.split(',')[-1]
-        await pg.locator('[data-opstat="%s"]' % last).scroll_into_view_if_needed(); await pg.locator('[data-opgrip="Weapons"]').scroll_into_view_if_needed()
+        # a target two rows below, in view together with the handle on any font metrics
+        tgt = o0.split(',')[o0.split(',').index('Weapons') + 2]
+        await pg.locator('[data-opstat="%s"]' % tgt).scroll_into_view_if_needed(); await pg.locator('[data-opgrip="Weapons"]').scroll_into_view_if_needed()
         g = await pg.locator('[data-opgrip="Weapons"]').bounding_box(); gx, gy = g['x'] + g['width'] / 2, g['y'] + g['height'] / 2
         await pg.mouse.move(gx, gy); await pg.mouse.down(); await pg.mouse.move(gx + 2, gy + 3, steps=2); await pg.mouse.up(); await pg.wait_for_timeout(300)
         check(await order(pg) == o0, 'handle: a 3 px wobble is below the threshold (no reorder)')
         n2 = await runs(pg)
-        t3 = await pg.locator('[data-opstat="%s"]' % last).bounding_box()
+        t3 = await pg.locator('[data-opstat="%s"]' % tgt).bounding_box()
         await pg.mouse.move(gx, gy); await pg.mouse.down()
         for i in range(1, 13): await pg.mouse.move(gx, gy + (t3['y'] + t3['height'] / 2 - gy) * i / 12); await pg.wait_for_timeout(30)
         during = await pg.evaluate("[OptView.settings().order.join(','), window.__runs, !!document.querySelector('.op-st.op-drop')]")
         await pg.mouse.up(); await idle(pg)
         o1 = await order(pg)
         check(during[0] == o0 and during[1] == n2 and during[2], 'handle drag: a drop target is shown, nothing changes until release %s' % during[1:])
-        check(o1.split(',').index('Weapons') == 5 and o1.split(',').index('Weapons') > o0.split(',').index('Weapons') and await runs(pg) == n2 + 1, 'handle drag: Weapons dropped on the last row, one reorder on release, one search (%s)' % o1)
+        check(o1.split(',').index('Weapons') == o0.split(',').index('Weapons') + 2 and await runs(pg) == n2 + 1, 'handle drag: Weapons dropped two rows down, one reorder on release, one search (%s)' % o1)
+        await idle(pg)
+        await pg.set_viewport_size({'width': 1440, 'height': 560}); await pg.wait_for_timeout(300)
+        await pg.evaluate("(() => { const c = document.getElementById('opCtl'); c.scrollTop = 0; window.scrollTo(0, 0); })()")
+        await pg.locator('[data-opgrip="Weapons"]').scroll_into_view_if_needed(); await pg.wait_for_timeout(100)
+        lastk = o1.split(',')[-1]
+        hidden = await pg.evaluate("k => { const r = document.querySelector('[data-opstat=\"' + k + '\"]').getBoundingClientRect(), c = document.getElementById('opCtl').getBoundingClientRect(); return r.top > Math.min(c.bottom, innerHeight); }", lastk)
+        g2 = await pg.locator('[data-opgrip="Weapons"]').bounding_box(); n3 = await runs(pg)
+        await pg.mouse.move(g2['x'] + g2['width'] / 2, g2['y'] + g2['height'] / 2); await pg.mouse.down()
+        await pg.mouse.move(g2['x'] + g2['width'] / 2, 545, steps=6)
+        for i in range(80):   # hold near the bottom edge, small moves (the scroll follows the pointer's moves)
+            await pg.mouse.move(g2['x'] + g2['width'] / 2 + (i % 2), 545); await pg.wait_for_timeout(15)
+            if await pg.evaluate("k => !!document.querySelector('[data-opstat=\"' + k + '\"].op-drop')", lastk): break
+        await pg.mouse.up(); await idle(pg)
+        o1b = await order(pg)
+        check(hidden and o1b.split(',')[-1] == 'Weapons' and await runs(pg) == n3 + 1, 'short window: dragging to the edge scrolls to an out of view row and drops there (%s, was hidden %s)' % (o1b, hidden))
+        await pg.set_viewport_size({'width': 1440, 'height': 900}); await pg.wait_for_timeout(200)
+        o1 = o1b
+        await pg.locator('[data-opmv="Weapons:-1"]').scroll_into_view_if_needed()
         await pg.click('[data-opmv="Weapons:-1"]'); await pg.wait_for_timeout(200)
         await pg.focus('[data-opstat="Health"]'); await pg.keyboard.press('Alt+ArrowUp'); await pg.wait_for_timeout(200)
         o2 = await order(pg)
