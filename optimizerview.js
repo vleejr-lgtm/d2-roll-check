@@ -14,11 +14,14 @@
   const COSMETIC = /shader|ornament|transmog|memento|emblem|tracker|ghost projection|universal ornament/i;
   const PAGE = 10;
   const O = { sec: {}, s: null, owner: '', items: null, itemsAt: 0, read: null, full: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {},
-    loading: '', loadErr: '', run: null, result: null, resultSig: '', resultAt: 0, page: PAGE, open: {}, cmp: [], from: null, pick: null, pickQ: '', withGear: false, drag: null, sugg: [] };
+    loading: '', loadErr: '', run: null, result: null, resultSig: '', resultAt: 0, resultGen: 0, page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', withGear: false, drag: null, sugg: [],
+    autoOnce: false, resolving: null, resQ: '', saved: null, saving: false };
   const opt = () => O;
   const owner = () => (typeof ls === 'object' && ls.get('acctOwner')) || '';
   const store = () => { try { return localStorage; } catch { return null; } };
-  const sig = s => JSON.stringify(B().normalizeSettings(s));
+  // the search inputs only: Auto optimize and the sort (a reorder of the same results) never make results stale
+  const sig = s => { const n = B().normalizeSettings(s); delete n.autoRun; delete n.sort; return JSON.stringify(n); };
+  const DEBOUNCE = 400;   // Auto optimize: one search after settings stop changing for this long
 
   /* ---------- settings ---------- */
   function classes(){ return state.snap ? [...new Set(state.snap.chars.map(c => c.cls))].filter(c => c >= 0 && c <= 2) : []; }
@@ -37,10 +40,11 @@
     O.s = B().normalizeSettings(s);
     clearTimeout(saveT); saveT = setTimeout(() => B().saveSettings(store(), owner(), O.s), 200);
     if (!(o && o.quiet)) draw();
+    if (!(o && o.noAuto)) autoSchedule();
   }
-  function setCls(cls){ B().saveSettings(store(), owner(), settings()); O.s = B().loadSettings(store(), owner(), cls); O.result = null; O.cmp = []; O.page = PAGE; draw(); }
+  // a class switch cancels the search in flight (its result belongs to the other class and is never adopted)
+  function setCls(cls){ stopRun('class changed'); B().saveSettings(store(), owner(), settings()); O.s = B().loadSettings(store(), owner(), cls); O.result = null; O.cmp = []; O.page = PAGE; draw(); autoSchedule(); }
 
-  /* ---------- reading: plug definitions, armor records, mods, fragments (after the page's profile read) ---------- */
   const isCosmeticHash = h => { const d = state.defs && state.defs[h]; return !!(d && COSMETIC.test(d.t || '')); };
   async function fullDefs(hashes, label){
     const want = [...new Set(hashes)].filter(h => h && !O.full[h]);
@@ -83,6 +87,12 @@
       if (!ticketLive(t)) return;
       O.loading = ''; equippedAll(); draw();
       if (O.from && O.from.modsPending) fromMods();
+      maybeAuto();
+      // a re-read that changed nothing the search uses (the timed refresh): the results stay current, no new search
+      if (O.result && O.resultAt !== O.itemsAt && O.resultFp && O.resultFp === itemsFp()) O.resultAt = O.itemsAt;
+      // results from an older read: Auto optimize searches again (debounced); manual mode keeps them marked
+      // "Inventory read again" and resultCheck refuses to apply them
+      if (O.result && O.resultAt !== O.itemsAt && settings().autoRun) autoSchedule();
     } catch (e){ O.loading = ''; O.loadErr = e.message; draw(); }
   }
   /* The stat and slot mods you own: the armor's mod sockets name their plug set (item definition socket entries whose
@@ -127,24 +137,55 @@
   /* ---------- running ---------- */
   function request(s){ return B().toRequest(s, { items: O.items || [], modTable: O.modTable, modDefs: O.modDefs, modifiers: modifiers(s), snapshot: snapOf() }); }
   let timer = 0;
-  async function go(){
+  let gen = 0, autoT = 0;
+  async function go(o){
     const s = settings();
-    if (!O.items){ setStatus('Armor stats are not read yet.', true); return; }
-    const req = request(s), mine = { started: Date.now(), frac: 0, nodes: 0, workers: 0 }, own = owner();
-    O.run = mine; O.result = null; O.cmp = []; O.open = {}; O.page = PAGE; O.sugg = []; draw();
+    clearTimeout(autoT);
+    if (!O.items){ if (!(o && o.auto)) setStatus('Armor stats are not read yet.', true); return; }
+    const req = request(s), mine = { started: Date.now(), frac: 0, nodes: 0, workers: 0, auto: !!(o && o.auto) }, own = owner(), cls = s.cls, sg = sig(s), at = O.itemsAt, fp = itemsFp();
+    O.run = mine; O.result = null; O.cmp = []; O.open = {}; O.page = PAGE; O.sugg = []; O.saved = null; draw();
     clearInterval(timer); timer = setInterval(drawProgress, 100);
     let r;
     try { r = await AO().run(req, { onProgress: p => { if (O.run !== mine) return; mine.frac = p.fraction; mine.nodes = p.nodes; mine.workers = p.workers; } }); }
     catch (e){ r = { status: 'error', errors: [e.message], sets: [] }; }
-    clearInterval(timer);
-    if (O.run !== mine || own !== owner()) return;   // replaced, cancelled or another account: dropped
-    O.run = null; O.result = r; O.resultSig = sig(s); O.resultAt = O.itemsAt; O.resultReq = { cls: s.cls };
+    if (O.run !== mine) return;   // replaced by a newer run or cancelled: dropped (the newer run owns the timer)
+    clearInterval(timer); O.run = null;
+    if (own !== owner() || settings().cls !== cls){ draw(); return; }   // another account or class: dropped
+    O.result = r; O.resultSig = sg; O.resultAt = at; O.resultFp = fp; O.resultReq = { cls }; O.resultGen = ++gen;
+    for (const x of r.sets || []) x.gen = O.resultGen;   // resultCheck refuses a set from an older search
     O.sugg = r.status === 'infeasible' || r.status === 'incomplete' ? B().suggestions(r, s, { hasModTable: !!O.modTable }) : [];
     O.resultMs = Date.now() - mine.started;
     draw();
   }
-  function cancel(){ if (!O.run) return; AO().cancel('cancelled'); O.run = null; clearInterval(timer); O.result = { status: 'cancelled', sets: [] }; draw(); }
+  // everything of a read the search and the result checks use: pieces (stats, power, energy, tuning, where), plugged
+  // mods, fragments and the mod list. Equal = a new read changed nothing for these results.
+  function itemsFp(){
+    if (!O.items) return '';
+    return JSON.stringify([O.items.map(x => [x.id, x.hash, x.base, x.power, x.tier, x.mw, x.energyCap, x.statsKnown, x.tuning && [x.tuning.current, (x.tuning.options || []).map(t => t.hash)], x.loc, x.charId, x.equipped]),
+      O.plugged, O.frags, Object.keys(O.modDefs).sort(), O.modTable]);
+  }
+  // Clear all / Reset defaults: the search in flight is cancelled and its results dropped, the new settings are saved
+  // for this account and class, then Auto optimize (if on) runs once. The source build is kept and never written.
+  function resetSettings(next){
+    stopRun('settings reset'); O.result = null; O.cmp = []; O.cmpWith = null; O.sugg = []; O.page = PAGE; O.autoOnce = false;
+    commit(next);
+    clearTimeout(saveT); B().saveSettings(store(), owner(), O.s);   // saved now, not after the 200 ms debounce
+  }
+  function stopRun(why){ clearTimeout(autoT); if (!O.run) return; try { AO().cancel(why); } catch {} O.run = null; clearInterval(timer); }
+  function cancel(){ if (!O.run){ clearTimeout(autoT); return; } stopRun('cancelled'); O.result = { status: 'cancelled', sets: [] }; draw(); }
   const busy = () => !!O.run;
+  // ready = the armor read, mod definitions and the source build's required mods are all in: a search can start
+  const ready = () => !!(O.items && !O.loading && typeof auth === 'object' && auth.valid() && view() === 'optimizer' && !(O.from && O.from.modsPending));
+  const fresh = () => !!(O.result && O.result.status !== 'cancelled' && O.resultSig === sig(settings()) && O.resultAt === O.itemsAt);
+  // Auto optimize: a settings change starts one search after DEBOUNCE ms (a newer change restarts the wait; a newer
+  // search cancels the older one in the engine). Nothing runs in manual mode, or when the results already match.
+  function autoSchedule(){
+    clearTimeout(autoT);
+    if (!O.s || !settings().autoRun) return;
+    autoT = setTimeout(() => { if (ready() && !fresh() && settings().autoRun) go({ auto: true }); }, DEBOUNCE);
+  }
+  // one search when a build is opened from Loadouts (Optimize on its card), as soon as everything is read
+  function maybeAuto(){ if (!O.autoOnce || !ready()) return; O.autoOnce = false; go({ auto: true }); }
 
   /* ---------- drawing ---------- */
   const fmt = n => n == null ? '–' : Number(n).toLocaleString();
@@ -214,7 +255,7 @@
     const modOpts = [['', O.mods.length ? 'Add a required mod...' : 'No mod list read']].concat(O.mods.filter(m => m.cost != null).map(m => [m.hash, (m.kind === 'slot' ? SLOTW[m.slot] + ': ' : 'General: ') + m.name + ' · ' + m.cost + ' energy' + (m.unlocked ? '' : ' (not unlocked)')]));
     return classPick(s) +
       '<div class="op-row2">' + (c ? '<span class="dim-lbl">Compared with ' + esc(c.name) + '\'s equipped armor</span>' : '<span class="dim-lbl">No character of this class</span>') + '</div>' +
-      (O.from ? '<div class="op-from">From build <b>' + esc(O.from.name) + '</b>' + (O.from.form === 'template' ? ' (template: optimized with your gear)' : '') + ' <button class="ghost" type="button" id="opFromClear">Detach</button>' + ((O.from.notes || []).length ? '<ul class="li-list warn">' + O.from.notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>' : '') +
+      (O.from ? '<div class="op-from">From ' + esc((KIND_W[O.from.kind] || 'build').toLowerCase()) + ' <b>' + esc(O.from.name) + '</b>' + (O.from.form === 'template' ? ' (optimized with your own gear; Update Template is not offered: a template holds item definitions, not your copies, so use Save as My Build)' : '') + ' <button class="ghost" type="button" id="opFromClear">Detach</button>' + ((O.from.notes || []).length ? '<ul class="li-list warn">' + O.from.notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>' : '') +
       secOpen('stats', true) + '<summary>Stats and priority</summary>' +
         '<label class="op-f">Preset ' + sel('opPreset', [['', 'Custom']].concat(B().PRESETS.map(p => [p.id, p.name])), s.preset || '', 'Activity preset') + '</label>' +
         (pre ? '<div class="dim-lbl op-why">' + esc(pre.why) + ' A starting point, not a meta: every value stays editable.</div>' : '') +
@@ -234,17 +275,28 @@
       secOpen('filters', !!(s.search || s.minTier || s.minPower || s.archetypes.length || s.locations.length < 3 || s.includeLegacy || s.pinned.length || s.excluded.length)) + '<summary>Armor filters, pins and exclusions</summary>' +
         '<label class="op-f">Search <input type="search" id="opSearch" placeholder="name, archetype, set, tier 5..." value="' + esc(s.search) + '" autocomplete="off"></label>' +
         '<div class="op-grid2"><label class="op-f">Tier ' + sel('opTier', [[0, 'Any tier'], [3, 'Tier 3+'], [4, 'Tier 4+'], [5, 'Tier 5']], s.minTier, 'Minimum tier') + '</label>' +
-        '<label class="op-f">Min power <input type="number" id="opPower" min="0" max="9999" value="' + (s.minPower || '') + '" placeholder="any"></label></div>' +
+        '<label class="op-f">Min power <input type="number" id="opPower" min="0" max="9999" value="' + (s.minPower || '') + '" placeholder="any"></label></div>' + powHtml(s) +
         '<div class="op-locs">' + [['char', 'On characters'], ['vault', 'Vault'], ['pm', 'Postmaster']].map(([k, t]) => '<label class="dim-lbl"><input type="checkbox" data-oploc="' + k + '"' + (s.locations.includes(k) ? ' checked' : '') + '> ' + t + '</label>').join('') +
           '<label class="dim-lbl"><input type="checkbox" id="opLegacy"' + (s.includeLegacy ? ' checked' : '') + '> Legacy armor</label></div>' +
         '<div class="op-arch">' + arch.map(a => '<button type="button" class="chip' + (s.archetypes.includes(a) ? ' on' : '') + '" data-oparch="' + a + '" aria-pressed="' + s.archetypes.includes(a) + '">' + a + '</button>').join('') + '</div>' +
         (pins || exs ? '<div class="lo-chips">' + pins + exs + '</div>' : '') +
         '<button class="ghost" type="button" id="opPickBtn">' + (O.pick ? 'Close item picker' : 'Pin or exclude a piece...') + '</button>' + (O.pick ? pickerHtml(s) : '') + '</details>' +
       '<div class="op-foot"><label class="op-f">Results ' + sel('opN', [[10, '10'], [20, '20'], [50, '50']], s.results, 'Number of results') + '</label>' +
-        '<button class="ghost" type="button" id="opClearF">Clear filters</button><button class="ghost" type="button" id="opReset">Reset all</button></div>' +
-      '<div class="op-foot"><button class="ghost" type="button" id="opSaveSet" title="A new build holding these goals and choices (no gear)">Save settings as new build</button>' + (O.from && O.from.form !== 'template' ? '<button class="ghost" type="button" id="opUpdBuild" title="Write these goals and choices into revision ' + O.from.rev + ' of the build">Update "' + esc(O.from.name) + '"</button>' : '') + '</div>';
+        '<button class="ghost" type="button" id="opClearF" title="Armor filters only: goals, pins and mods stay">Clear filters</button>' +
+        '<button class="ghost" type="button" id="opClearAll" title="All six stats back to 0 to 200; no exotic, set, mod, pin, exclusion, search, tier, archetype or power requirement. Order and upgrades stay">Clear all</button>' +
+        '<button class="ghost" type="button" id="opReset" title="Every search setting back to the app defaults for this class (asks first)">Reset defaults</button></div>' +
+        (O.from ? '<div class="dim-lbl op-resetnote" id="opResetNote">Clear all and Reset defaults change the search settings only. ' + esc(O.from.name) + ' stays attached and unchanged; Detach stops using it.</div>' : '') +
+      '<div class="op-foot"><button class="ghost" type="button" id="opSaveSet" title="A new build holding these goals and choices (no gear)">Save settings as new build</button>' + (O.from && O.from.kind === 'private' ? '<button class="ghost" type="button" id="opUpdBuild" title="Write these goals and choices into revision ' + O.from.rev + ' of the build">Update "' + esc(O.from.name) + '"</button>' : '') + '</div>';
   }
   // a section you opened or closed stays that way across redraws (every setting change redraws the panel)
+  // minimum piece power: a filter you set (never a stat goal, never changed for you); one click from the original
+  // build's or the equipped armor's lowest piece
+  function powHtml(s){
+    const f = O.from, c = charOf(s.cls), e = c && O.equippedSets[c.id];
+    const src = f ? minOf(Object.entries(f.base.ids).filter(([sl]) => ASLOTS.includes(sl)).map(([, id]) => id)) : null, eq = e && e.ids ? minOf(Object.values(e.ids)) : null;
+    const b = (v, t) => '<button class="ghost" type="button" data-oppow="' + v + '"' + (s.minPower === v ? ' disabled' : '') + '>' + esc(t) + '</button>';
+    return '<div class="op-pow dim-lbl" id="opPow">Leaves out armor below this power (a filter, not a stat goal). ' + (src ? b(src, 'Original build\'s lowest piece (' + src + ')') : '') + (eq ? b(eq, 'Equipped lowest piece (' + eq + ')') : '') + (s.minPower ? b(0, 'Any power') : '') + '</div>';
+  }
   function secOpen(k, dflt){ const on = k in O.sec ? O.sec[k] : dflt; return '<details class="op-sec" data-opsec="' + k + '"' + (on ? ' open' : '') + '>'; }
   function pickerHtml(s){
     const q = O.pickQ.toLowerCase().trim();
@@ -265,10 +317,11 @@
     const notes = B().requestNotes(s, { modTable: O.modTable, items: O.items });
     const n = O.items.filter(it => it.cls === s.cls).length;
     return '<div class="op-bar" id="opBar"><div class="op-bar-a"><button class="primary" type="button" id="opGo"' + (r ? ' disabled' : '') + '>' + (r ? 'Optimizing...' : 'Optimize') + '</button>' +
-      '<button class="ghost" type="button" id="opCancel"' + (r ? '' : ' disabled') + '>Cancel</button><span class="op-sum" id="opSum">' + esc(summary(s)) + '</span></div>' +
+      '<button class="ghost" type="button" id="opCancel"' + (r ? '' : ' disabled') + '>Cancel</button>' +
+      '<label class="dim-lbl op-autorun" title="On: a search starts on its own shortly after you change a setting. Off: only the Optimize button searches."><input type="checkbox" id="opAutoRun"' + (s.autoRun ? ' checked' : '') + '> Auto optimize</label><span class="op-sum" id="opSum">' + esc(summary(s)) + '</span></div>' +
       (r ? '<div class="op-prog"><progress id="opProg" max="100" value="' + Math.round(r.frac * 100) + '" aria-label="Search progress"></progress><span id="opTime">0.0 s</span><span class="dim-lbl" id="opWork">starting</span></div>' : '') +
-      '<div class="dim-lbl op-meta">' + n + ' ' + CLS[s.cls] + ' armor pieces in the read of ' + new Date(O.itemsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (O.loading ? ' · <span id="opLoad">' + esc(O.loading) + '</span>' : '') + (stale ? ' · <b class="op-warn">Settings changed since these results: press Optimize to update them</b>' : '') +
-        (O.result && O.resultAt && O.itemsAt > O.resultAt ? ' · <b class="op-warn">Inventory read again since these results</b>' : '') + '</div>' +
+      '<div class="dim-lbl op-meta">' + n + ' ' + CLS[s.cls] + ' armor pieces in the read of ' + new Date(O.itemsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (O.loading ? ' · <span id="opLoad">' + esc(O.loading) + '</span>' : '') + (stale && !r ? ' · <b class="op-warn">Settings changed since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize to update them') + '. They cannot be applied until then</b>' : '') +
+        (O.result && O.resultAt && O.itemsAt !== O.resultAt && !r ? ' · <b class="op-warn" id="opStaleInv">Inventory read again since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize') + '. They cannot be applied until then</b>' : '') + '</div>' +
       (notes.length ? '<ul class="li-list op-notes">' + notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>';
   }
   const STATUS_W = { ready: ['Ready', 'Everything is known and current: equip it as is'], actionable: ['Needs changes', 'You own everything: it needs mods or a tuning change you can make'], theoretical: ['Theoretical', 'Needs upgrades you have not made, or something could not be read'] };
@@ -291,20 +344,112 @@
     return '<div class="op-eq" id="opEq"><span class="op-eq-l">Equipped now · ' + esc(c.name) + '</span><span class="op-stl">' + STATS.map(x => '<span><i>' + x + '</i> <b>' + e.stats[x].total + '</b></span>').join('') + '<span><i>Total</i> <b>' + e.total + '</b></span></span>' +
       '<span class="dim-lbl">Calculated with the optimizer rules from this read (armor, plugged mods, fragments). Bungie\'s own character stats may differ by effects not modelled.</span></div>';
   }
-  // the source build's own stats, apart from what the character has equipped now
+  // what kind of source the optimizer was opened from (decides Update Current Build, Save as New / Save as My Build)
+  const KIND_W = { private: 'Private build', template: 'Imported template', draft: 'Unsaved draft' };
+  const armorUnres = f => f ? f.base.unresolved.filter(u => ASLOTS.includes(u.slot)) : [];
+  const avgOf = ids => { const p = ids.map(id => (rec(id) || {}).power || 0).filter(Boolean); return p.length ? Math.round(p.reduce((a, b) => a + b, 0) / p.length) : null; };
+  const minOf = ids => { const p = ids.map(id => (rec(id) || {}).power || 0).filter(Boolean); return p.length ? Math.min(...p) : null; };
+  function defTile(hash, slot, title){
+    const d = (state.defs || {})[hash] || {};
+    return '<span class="lt r' + (d.tier || 0) + ' op-unres" title="' + esc(title) + '" aria-label="' + esc((L.SLOT_LABEL[slot] || slot) + ': ' + title) + '"><span class="lt-i">' + (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '') + '<span class="q">?</span></span><span class="lt-s">' + esc(L.SLOT_LABEL[slot] || slot) + '</span></span>';
+  }
+  /* The build's mods counted and explained: the imported card counts every entry of the build's mod list; here each one
+     is kept as a required mod, left to the automatic stat mods, or not used, with the reason. Duplicates are kept. */
+  function modReport(f){
+    const s = settings(), list = Array.isArray(f.build.mods) ? f.build.mods : [];
+    const left = s.requiredMods.slice(), rows = [];
+    for (const h of list){
+      const m = O.modDefs[h] || (O.full[h] ? MR().modFromDef(O.full[h]) : null);
+      const nm = (m && m.name) || ((O.full[h] || {}).displayProperties || {}).name || 'Mod ' + h;
+      let k, why;
+      if (!m){ k = 'unread'; why = O.items ? 'its definition could not be read' : 'read with your armor'; }
+      else if (!['general', 'slot', 'activity'].includes(m.kind)){ k = 'unsupported'; why = 'not an armor mod the optimizer places (' + (m.kind || 'unknown kind') + ')'; }
+      else if (s.autoMods && (m.stats || []).length){ k = 'auto'; why = 'stat mod: the search picks the least energy stat mods instead'; }
+      else if (m.cost == null && !O.modDefs[h]){ k = 'unread'; why = 'its energy cost is not in the definition'; }
+      else { const i = left.indexOf(+h); if (i >= 0){ left.splice(i, 1); k = 'kept'; why = 'required in the search'; } else { k = 'dropped'; why = 'not in the required mods now (removed in the settings, or over 15)'; } }
+      rows.push({ h: +h, nm, k, why });
+    }
+    const n = k => rows.filter(r => r.k === k).length;
+    return { rows, total: rows.length, kept: n('kept'), auto: n('auto'), unread: n('unread'), unsupported: n('unsupported'), dropped: n('dropped'),
+      dup: rows.length - new Set(rows.map(r => r.h)).size, keep: rows.filter(r => r.k === 'unread' || r.k === 'unsupported').map(r => r.h) };
+  }
+  function modLine(f){
+    const m = modReport(f); if (!m.total) return '<span class="dim-lbl">No armor mods listed in the build.</span>';
+    const parts = [m.kept + ' kept as required', m.auto ? m.auto + ' stat mod' + (m.auto === 1 ? '' : 's') + ' left to the automatic stat mods' : '', m.unread ? m.unread + ' not readable (kept in the build, not searched)' : '',
+      m.unsupported ? m.unsupported + ' not armor mods (kept in the build)' : '', m.dropped ? m.dropped + ' not required now' : ''].filter(Boolean);
+    const grp = {}; for (const r of m.rows){ const k = r.nm + '|' + r.k; (grp[k] = grp[k] || Object.assign({ n: 0 }, r)).n++; }
+    return '<details class="op-mods" id="opModRep"><summary class="dim-lbl">' + m.total + ' mod' + (m.total === 1 ? '' : 's') + ' in the build' + (m.dup ? ' (' + m.dup + ' duplicate' + (m.dup === 1 ? '' : 's') + ')' : '') + ': ' + esc(parts.join(', ')) + '</summary><ul class="li-list">' +
+      Object.values(grp).map(r => '<li data-opmodk="' + r.k + '"><b>' + esc(r.nm) + '</b>' + (r.n > 1 ? ' ×' + r.n : '') + ' <span class="dim-lbl">' + esc(r.why) + '</span></li>').join('') + '</ul></details>';
+  }
+  // the Original build card: its gear with Bungie's icons, how each slot is resolved, its mods and its own stats
   function baseRow(){
     const f = O.from; if (!f) return '';
-    const r = baseEval();
-    const keep = (f.build.items || []).filter(x => L.WEAPON_SLOTS.includes(x.slot)).length + (f.build.subclass && f.build.subclass.hash ? 1 : 0);
-    const head = '<span class="op-eq-l">This build · ' + esc(f.name) + (f.form === 'template' ? ' (template, resolved to your copies)' : ' · revision ' + f.rev) + '</span>';
-    const body = !O.items ? '<span class="dim-lbl">Stats once your armor is read.</span>' : !r || r.fail ? '<span class="dim-lbl">Stats not calculated: ' + esc((r && r.reason) || 'no armor') + '.</span>' :
-      '<span class="op-stl">' + STATS.map(x => '<span><i>' + x + '</i> <b>' + r.stats[x].total + '</b></span>').join('') + '<span><i>Total</i> <b>' + r.total + '</b></span></span>';
-    return '<div class="op-eq op-base" id="opBase">' + head + body + '<span class="dim-lbl">' + (r && !r.fail ? 'Results are compared with this build.' : 'Results are compared with what is equipped until the stats of this build can be calculated.') + ' Saving or applying a result keeps its ' + (keep ? 'weapons and subclass' : 'other slots') + ' as they are' + (f.form === 'template' ? '; the template itself never changes' : '') + '.</span></div>';
+    const b = f.build, base = f.base, r = baseEval(), un = base.unresolved, aun = armorUnres(f);
+    const order = L.WEAPON_SLOTS.concat(ASLOTS);
+    const rows = base.rows.filter(x => x.equip && order.includes(x.slot)).sort((a, c) => order.indexOf(a.slot) - order.indexOf(c.slot));
+    const tiles = rows.map(x => x.id && rec(x.id) ? tile(rec(x.id), x.slot) : defTile(x.hash, x.slot, (((state.defs || {})[x.hash] || {}).n || 'Item') + ': ' + x.reason)).join('') +
+      (b.subclass && b.subclass.hash ? defTile(b.subclass.hash, 'subclass', (((state.defs || {})[b.subclass.hash] || {}).n || 'Subclass') + ' (subclass of the build)').replace(' op-unres', ' op-sub').replace('<span class="q">?</span>', '') : '');
+    const exact = rows.filter(x => x.id).length, picked = rows.filter(x => x.how === 'picked').length, only = rows.filter(x => x.how === 'only').length;
+    const resLine = '<div class="dim-lbl op-resl" id="opResLine">Exact copies known for ' + exact + ' of ' + rows.length + ' slots' + (picked ? ' (' + picked + ' picked by you)' : '') + (only ? ' (' + only + ' the only copy you own)' : '') + '.' +
+      (un.length ? ' Not resolved: ' + un.map(u => '<button class="ghost op-resb" type="button" data-opresolve="' + u.i + '" title="' + esc(u.reason) + '">' + esc(u.label) + ' · ' + esc(u.reason) + '</button>').join(' ') : '') + '</div>';
+    const pw = avgOf(Object.entries(base.ids).filter(([sl]) => ASLOTS.includes(sl)).map(([, id]) => id));
+    const stats = !O.items ? '<span class="dim-lbl">Stats once your armor is read.</span>' : r && !r.fail ?
+      '<span class="op-stl">' + STATS.map(x => '<span><i>' + x + '</i> <b>' + r.stats[x].total + '</b></span>').join('') + '<span><i>Total</i> <b>' + r.total + '</b></span>' + (pw ? '<span><i>Power</i> <b>' + pw + '</b></span>' : '') + '</span>' +
+        '<span class="dim-lbl">Calculated from the build\'s own armor copies, its planned mods and ' + esc(r.fragsW) + ', with masterwork and tuning as they are now (no assumed upgrades)' + (r.why.length ? '. ' + esc(r.why.join('; ')) : '') + '.</span>' :
+      '<span class="dim-lbl op-warn" id="opBaseNo">Stats not calculated: ' + esc(aun.length ? aun.map(u => u.label).join(', ') + ' not resolved to one of your copies' : (r && r.reason) || 'no armor in the build') + '. No totals are made up.' + (aun.length ? '' : '') + '</span>' +
+        (aun.length ? ' <button class="ghost" type="button" data-opresolve="' + aun[0].i + '">Resolve gear</button>' : '');
+    const tplOpt = aun.length ? '<div class="op-warn dim-lbl" id="opTplOpt">Template optimization: the search uses any eligible armor you own. Comparing with the original build' + (f.kind === 'private' ? ' and Update Current Build stay' : ' stays') + ' unavailable until ' + esc(aun.map(u => u.label).join(', ')) + (aun.length === 1 ? ' is' : ' are') + ' resolved.</div>' : '';
+    const head = '<span class="op-eq-l">Original build · ' + esc(f.name) + ' <span class="dim-lbl">' + esc(KIND_W[f.kind] || '') + (f.kind === 'private' ? ' · revision ' + f.rev : '') + (f.source ? ' · from ' + esc(f.source) : '') + '</span></span>';
+    return '<div class="op-eq op-base" id="opBase">' + head + '<div class="op-gear op-bgear">' + tiles + '</div>' + resLine + stats + tplOpt + modLine(f) +
+      '<span class="dim-lbl">' + (r && !r.fail ? 'Results are compared with the original build.' : 'Results are compared with what is equipped until the original build\'s stats can be calculated.') + ' Saving or applying a result keeps the build\'s weapons and subclass' + (f.kind === 'template' ? '; the template itself never changes' : '') + '.</span></div>' + resolverHtml(f);
+  }
+  // copy picker for one slot of the source build: never chosen for you when several copies fit
+  function resolverHtml(f){
+    const row = O.resolving != null && f.base.rows.find(x => x.i === O.resolving); if (!row) return '';
+    const q = O.resQ.trim().toLowerCase();
+    const cands = row.cands.filter(c => { const r = rec(c.id) || {}, it = itemOf(c.id) || {}; return !q || [c.name, c.loc, r.tier ? 'tier ' + r.tier : '', it.arch || '', c.equipped ? 'equipped' : ''].join(' ').toLowerCase().includes(q); });
+    const line = c => { const r = rec(c.id), it = itemOf(c.id), tot = it && it.base ? STATS.reduce((a, x) => a + (it.base[x] || 0), 0) : null;
+      const facts = ['Power ' + (c.power || '–'), c.tier ? 'Tier ' + c.tier : '', c.loc, c.equipped ? 'Equipped' : '', c.of ? c.got + ' of ' + c.of + ' perks of the build' : '', it && it.arch ? it.arch : '', tot != null ? 'Base stats ' + tot + ' (' + STATS.map(x => x.slice(0, 3) + ' ' + it.base[x]).join(', ') + ')' : ''].filter(Boolean);
+      return '<div class="op-rc' + (row.id === c.id && row.how === 'picked' ? ' on' : '') + '">' + (r ? tile(r, row.slot) : '') + '<span class="op-rcn"><b>' + esc(c.name) + '</b> <span class="dim-lbl">' + esc(facts.join(' · ')) + '</span></span>' +
+        '<button class="ghost" type="button" data-oppick="' + row.i + ':' + esc(c.id) + '" aria-pressed="' + (row.id === c.id && row.how === 'picked') + '">Use this copy</button></div>'; };
+    return '<div class="op-resolver" id="opResolver" role="region" aria-label="' + esc('Pick the copy for ' + row.label) + '"><b>Pick your copy: ' + esc(row.label) + ' · ' + esc(((state.defs || {})[row.hash] || {}).n || 'Item') + '</b> <span class="dim-lbl">' + esc(row.reason || '') + '. Only used for this build here: nothing is moved or saved.</span>' +
+      (row.cands.length > 4 ? '<label class="op-f">Search copies <input type="search" id="opResQ" value="' + esc(O.resQ) + '" placeholder="tier 5, vault, archetype..." autocomplete="off"></label>' : '') +
+      (cands.length ? cands.map(line).join('') : '<div class="lo-empty">' + (row.cands.length ? 'No copy matches the search.' : 'You own no copy of this item: it stays unresolved.') + '</div>') +
+      '<div class="lo-ed-foot">' + (row.how === 'picked' ? '<button class="ghost" type="button" data-oppick="' + row.i + ':">Clear my pick</button>' : '') + '<button class="ghost" type="button" id="opResClose">Close</button></div></div>';
+  }
+  // result power against the original build (else what is equipped); a drop is named, never filtered silently
+  function powerNote(set){
+    const f = O.from, be = baseOk(), c = charOf(settings().cls), e = c && O.equippedSets[c.id];
+    const ref = be && f ? { v: avgOf(Object.values(f.base.ids).filter(id => itemOf(id))), w: 'the original build' } : e && e.ids ? { v: avgOf(Object.values(e.ids)), w: 'equipped' } : null;
+    if (!ref || !ref.v) return '';
+    const avg = B().avgPower(set), low = set.items.filter(x => x.power && x.power < ref.v - 50);
+    if (avg > ref.v - 10 && !low.length) return '';
+    return 'Power ' + avg + ', ' + (ref.v - avg) + ' below ' + ref.w + ' (' + ref.v + ')' + (low.length ? '; lowest: ' + low.map(x => (x.name || SLOTW[x.slot]) + ' ' + x.power).join(', ') : '');
+  }
+  // trade-offs against the original build on the stats you did not ignore
+  function tradeNote(set, be, s){
+    const keys = STATS.filter(x => !s.stats[x].ignore), d = keys.map(x => [x, set.stats[x].total - be.stats[x].total]).filter(([, v]) => v);
+    if (!d.length) return 'Same stats as the original';
+    const up = d.filter(([, v]) => v > 0), dn = d.filter(([, v]) => v < 0);
+    return (dn.length ? (up.length ? 'Trade-off' : 'Lower') : 'Improved') + ' vs original: ' + d.map(([x, v]) => (v > 0 ? '+' : '−') + Math.abs(v) + ' ' + x).join(', ');
+  }
+  const chkMemo = new WeakMap();
+  function checkOf(set){ const k = O.itemsAt + '|' + O.resultGen + '|' + sig(settings()); const m = chkMemo.get(set); if (m && m.k === k) return m.v; const v = resultCheck(set); chkMemo.set(set, { k, v }); return v; }
+  // per result: Compare original / equipped, Update Current Build (private builds), Save as New (or Save as My Build
+  // for a template), Apply (only when it can really be applied; otherwise Review plan), Export
+  function actsHtml(set){
+    const f = O.from, be = baseOk(), chk = checkOf(set), aun = armorUnres(f);
+    return (f ? '<button class="ghost" type="button" data-opcmpb="' + set.rank + '"' + (be ? ' title="Compare with ' + esc(f.name) + '"' : ' disabled title="The original build\'s stats are not calculated: resolve its gear first"') + '>Compare original</button>' : '') +
+      '<button class="ghost" type="button" data-opcmpe="' + set.rank + '" title="Compare with what is equipped now">Compare equipped</button>' +
+      (f && f.kind === 'private' ? '<button class="ghost" type="button" data-opupd="' + set.rank + '"' + (aun.length ? ' disabled title="Resolve ' + esc(aun.map(u => u.label).join(', ')) + ' first"' : ' title="Put this armor into ' + esc(f.name) + ' (revision ' + f.rev + '), after a preview. Nothing changes in game."') + '>Update Current Build</button>' : '') +
+      '<button class="ghost" type="button" data-opsave="' + set.rank + '" title="' + (f && f.kind === 'template' ? 'A new private build with this armor; the template stays as it is' : 'A new build; the source stays as it is') + '">' + (f && f.kind === 'template' ? 'Save as My Build' : 'Save as New') + '</button>' +
+      '<button class="ghost" type="button" data-opapply="' + set.rank + '" data-opok="' + (chk.ok ? 1 : 0) + '" title="' + esc(chk.ok ? 'Review the moves, equips and mods, then confirm (nothing is sent before that)' : chk.why + '. Review only: nothing can be sent for it') + '">' + (chk.ok ? 'Apply' : 'Review plan') + '</button>' +
+      '<button class="ghost" type="button" data-opexp="' + set.rank + '">Export</button>';
   }
   function setRow(set, s, eqS, o){
     o = o || {};
     const k = o.key || 'r' + set.rank, open = !!O.open[k];
-    const be = baseOk();
+    const be = baseOk(), pw = o.noActs ? '' : powerNote(set);
     const d = be ? B().compare({ stats: be.stats }, set) : eqS ? B().compare({ stats: eqS }, set) : null;
     const en = B().energyLeft(set, B().toRequest(s, { modDefs: O.modDefs }).requiredMods);
     const total = STATS.reduce((a, x) => a + set.stats[x].total, 0);
@@ -323,11 +468,10 @@
     return '<article class="op-set' + (open ? ' open' : '') + (o.closest ? ' closest' : '') + '" data-opset="' + esc(k) + '"><div class="op-set-h"><span class="op-rank">' + (o.closest ? '≈' : '#' + set.rank) + '</span><span class="st st-' + (set.status === 'ready' ? 'exact' : set.status === 'actionable' ? 'differs' : 'missing') + '" title="' + esc(stip) + '">' + esc(o.closest ? 'Short of your minimums' : sw) + '</span>' +
       '<span class="op-stl">' + stl + '</span><span class="spacer"></span><div class="lo-acts">' +
       '<button class="ghost" type="button" data-opmore="' + esc(k) + '" aria-expanded="' + open + '">' + (open ? 'Hide breakdown' : 'Breakdown') + '</button>' +
-      (o.noActs ? '' : '<label class="dim-lbl op-cmpl"><input type="checkbox" data-opcmp="' + set.rank + '"' + (O.cmp.includes(set.rank) ? ' checked' : '') + '> Compare</label>' +
-        (O.from ? '<button class="ghost" type="button" data-opcmpb="' + set.rank + '" title="Compare with ' + esc(O.from.name) + '">Compare loadout</button>' : '') +
-        (O.from && O.from.form !== 'template' ? '<button class="ghost" type="button" data-opupd="' + set.rank + '" title="Put this armor into revision ' + O.from.rev + ' of ' + esc(O.from.name) + ' (asks first)">Update loadout</button>' : '') +
-        '<button class="ghost" type="button" data-opsave="' + set.rank + '">' + (O.from ? 'Save as new' : 'Save as build') + '</button><button class="ghost" type="button" data-opapply="' + set.rank + '" title="Review the moves, equips and mods, then confirm (nothing is sent before that)">Apply</button><button class="ghost" type="button" data-opexp="' + set.rank + '">Export</button>') + '</div></div>' +
-      '<div class="op-gear">' + tiles + '</div><div class="lo-chips">' + facts.map(f => '<span class="lo-chip">' + esc(f) + '</span>').join('') + (set.why.length ? '<span class="lo-chip warn" title="' + esc(set.why.join('; ')) + '">' + esc(set.why[0]) + '</span>' : '') + '</div>' +
+      (o.noActs ? '' : '<label class="dim-lbl op-cmpl"><input type="checkbox" data-opcmp="' + set.rank + '"' + (O.cmp.includes(set.rank) && !O.cmpWith ? ' checked' : '') + '> Compare results</label>' + actsHtml(set)) + '</div></div>' +
+      '<div class="op-gear">' + tiles + '</div><div class="lo-chips">' + facts.map(f => '<span class="lo-chip">' + esc(f) + '</span>').join('') + (set.why.length ? '<span class="lo-chip warn" title="' + esc(set.why.join('; ')) + '">' + esc(set.why[0]) + '</span>' : '') +
+        (be && !o.noActs ? '<span class="lo-chip op-trade" title="Stats you did not ignore, against the original build. A higher total alone is not an improvement.">' + esc(tradeNote(set, be, s)) + '</span>' : '') +
+        (pw ? '<span class="lo-chip warn op-pw" title="Average armor power of this result. Set Min power in Armor filters to leave out low power pieces.">' + esc(pw) + '</span>' : '') + '</div>' +
       (open ? breakdownHtml(set, en) : '') + '</article>';
   }
   function breakdownHtml(set, en){
@@ -345,24 +489,32 @@
     const s = settings(), top = s.order.filter(x => !s.stats[x].ignore).slice(0, 2);
     return { priority: 'priority order, first ' + top.map(x => x + ' ' + set.stats[x].scored).join(' then '), total: 'highest total up to your maximums', balanced: 'its lowest stat is the highest' }[set.score.objective] + '; ties go to fewer assumed upgrades, less mod energy, more stat points, then higher power';
   }
+  // one side of a comparison: label, stats, armor copies and their average power
+  function cmpSide(kind, set){
+    if (kind === 'base'){ const be = baseOk(); if (!be) return null; const ids = Object.fromEntries(Object.entries(O.from.base.ids).filter(([sl]) => ASLOTS.includes(sl))); return { label: 'Original build', stats: be.stats, ids, power: avgOf(Object.values(ids)) }; }
+    if (kind === 'eq'){ const c = charOf(settings().cls), e = c && O.equippedSets[c.id]; if (!e || !e.ok) return null; return { label: 'Equipped now', stats: e.stats, ids: e.ids, power: avgOf(Object.values(e.ids)) }; }
+    return { label: 'Result #' + set.rank, stats: set.stats, ids: Object.fromEntries(set.items.map(x => [x.slot, x.id])), power: B().avgPower(set) };
+  }
   function cmpHtml(s, sets, eqS){
     const pick = O.cmp.map(r => sets.find(x => x.rank === r)).filter(Boolean);
     if (!pick.length) return '';
     const be = baseOk();
-    const a = pick.length === 2 ? pick[0] : be ? { stats: be.stats, label: 'This build', items: Object.entries(O.from.base.ids).filter(([sl]) => ASLOTS.includes(sl)).map(([slot, id]) => ({ slot, id })) } : eqS ? { stats: eqS, label: 'Equipped now' } : null, b = pick.length === 2 ? pick[1] : pick[0];
-    if (!a) return '';
-    const d = B().compare(a, b), la = a.label || '#' + a.rank, lb = '#' + b.rank;
-    const changed = a.items ? b.items.filter(x => !a.items.some(y => y.id === x.id)).map(x => SLOTW[x.slot]) : null;
-    return '<div class="op-cmp" id="opCmp"><b>Compare ' + esc(la) + ' and ' + esc(lb) + '</b><div class="op-tw"><table class="op-tbl"><thead><tr><th></th>' + STATS.concat('Total').map(x => '<th>' + x + '</th>').join('') + '</tr></thead><tbody>' +
-      '<tr><th scope="row">' + esc(la) + '</th>' + STATS.concat('Total').map(x => '<td>' + fmt(d[x].a) + '</td>').join('') + '</tr><tr><th scope="row">' + esc(lb) + '</th>' + STATS.concat('Total').map(x => '<td>' + fmt(d[x].b) + ' ' + diffHtml(d[x].diff) + '</td>').join('') + '</tr></tbody></table></div>' +
-      (changed ? '<div class="dim-lbl">Different pieces: ' + esc(changed.join(', ') || 'none') + '</div>' : '<div class="dim-lbl">Pick a second result to compare two results; with one, it is compared with your equipped armor.</div>') + '</div>';
+    const a = pick.length === 2 ? cmpSide('set', pick[0]) : cmpSide(O.cmpWith === 'eq' || !be ? 'eq' : 'base'), b = cmpSide('set', pick.length === 2 ? pick[1] : pick[0]);
+    if (!a) return '<div class="op-cmp dim-lbl" id="opCmp">Nothing to compare with: ' + (O.cmpWith === 'eq' ? 'equipped armor not read' : 'the original build\'s stats are not calculated') + '.</div>';
+    const d = B().compare(a, b), cols = STATS.concat('Total');
+    const pv = (a.power != null && b.power != null) ? b.power - a.power : null;
+    const slotRow = sl => { const x = a.ids[sl], y = b.ids[sl], rx = x && rec(x), ry = y && rec(y);
+      return '<tr><th scope="row">' + SLOTW[sl] + '</th><td>' + (rx ? tile(rx, sl) + ' <span class="dim-lbl">' + esc(rx.name) + ' · ' + (rx.power || '–') + '</span>' : '–') + '</td><td>' + (ry ? tile(ry, sl) + ' <span class="dim-lbl">' + esc(ry.name) + ' · ' + (ry.power || '–') + '</span>' : '–') + '</td><td>' + (x && x === y ? 'same' : 'differs') + '</td></tr>'; };
+    return '<div class="op-cmp" id="opCmp"><b>Compare ' + esc(a.label) + ' and ' + esc(b.label) + '</b> <span class="dim-lbl">differences are the second minus the first</span><div class="op-tw"><table class="op-tbl"><thead><tr><th></th>' + cols.map(x => '<th>' + x + '</th>').join('') + '<th>Power</th></tr></thead><tbody>' +
+      '<tr><th scope="row">' + esc(a.label) + '</th>' + cols.map(x => '<td>' + fmt(d[x].a) + '</td>').join('') + '<td>' + fmt(a.power) + '</td></tr><tr><th scope="row">' + esc(b.label) + '</th>' + cols.map(x => '<td>' + fmt(d[x].b) + ' ' + diffHtml(d[x].diff) + '</td>').join('') + '<td>' + fmt(b.power) + ' ' + diffHtml(pv) + '</td></tr></tbody></table></div>' +
+      '<div class="op-tw"><table class="op-tbl op-cmpg"><thead><tr><th>Slot</th><th>' + esc(a.label) + '</th><th>' + esc(b.label) + '</th><th></th></tr></thead><tbody>' + ASLOTS.map(slotRow).join('') + '</tbody></table></div></div>';
   }
   function resultsHtml(s){
     const r = O.result;
     const c = charOf(s.cls), e = c && O.equippedSets[c.id], eqS = e && e.ok ? e.stats : null;
-    let h = eqRow(s) + baseRow();
-    if (!r) return h + (O.run ? '' : '<div class="lo-empty">Set your goals on the left and press <b>Optimize</b>. Nothing runs while you type.</div>');
-    h += statusLine(r);
+    let h = eqRow(s) + baseRow() + (O.saved ? savedHtml() : '');
+    if (!r) return h + (O.run ? '' : O.autoOnce ? '<div class="lo-empty">The search starts as soon as your armor and the build\'s mods are read.</div>' : '<div class="lo-empty">Set your goals on the left' + (s.autoRun ? '; the search runs a moment after you change a setting, or' : ' and') + ' press <b>Optimize</b>. Nothing runs while you type.</div>');
+    h += '<h3 class="op-h" id="opResH">Optimized results</h3>' + statusLine(r);
     if (r.sets && r.sets.length){
       const be = baseOk();
       const all = B().sortSets(r.sets, s.sort, e && e.ids);
@@ -371,7 +523,8 @@
         '<label class="dim-lbl"><input type="checkbox" id="opWithGear"' + (O.withGear ? ' checked' : '') + '> Save with ' + esc(c ? c.name : 'the character') + '\'s equipped weapons and subclass</label>' +
         (s.sort !== 'objective' ? '<span class="dim-lbl">Reorders the same ' + r.sets.length + ' results; # is the rank by your settings.</span>' : '') +
         (be ? '<label class="dim-lbl" title="Improved: no stat you did not ignore is lower than the build\'s, and at least one is higher"><input type="checkbox" id="opImproved"' + (O.improvedOnly ? ' checked' : '') + '> Show only improved builds (' + all.filter(x => improved(x, be, s)).length + ' of ' + all.length + ')</label>' : '') +
-        '<span class="dim-lbl">Differences are against ' + (be ? 'this build' : 'what is equipped') + '.</span></div>';
+        '<span class="dim-lbl">Differences are against ' + (be ? 'the original build' : 'what is equipped') + '.</span></div>' +
+        (r.sets.some(x => powerNote(x)) ? '<div class="dim-lbl op-warn" id="opPowWarn">Some results lower your armor power. Power is not a stat goal: <button class="ghost" type="button" id="opPowFind">Set a minimum power</button></div>' : '');
       if (be && O.improvedOnly && !sorted.length) h += '<div class="lo-empty">No result beats the build on every stat you did not ignore. Untick the filter to see them all.</div>';
       h += cmpHtml(s, r.sets, eqS);
       h += sorted.slice(0, O.page).map(x => setRow(x, s, eqS)).join('');
@@ -391,49 +544,83 @@
   /* ---------- events ---------- */
   const sets = () => (O.result && O.result.sets) || [];
   const setByRank = r => sets().find(x => x.rank === +r);
+  // Save as New (Save as My Build for a template): a new draft in the editor with an editable name; nothing is saved
+  // until you press Save there. The source stays as it is. Mods of the build the optimizer could not use are kept.
   function saveResult(rank){
     const set = setByRank(rank); if (!set) return;
-    const s = settings(), c = charOf(s.cls);
+    const s = settings(), c = charOf(s.cls), f = O.from;
     const ctx = { manifest: state.manVer, account: state.acct ? { membershipType: state.acct.membershipType, membershipId: String(state.acct.membershipId) } : null, sockets: state.snap.sockets, readAt: O.itemsAt };
-    if (O.from && !O.withGear) Object.assign(ctx, keepFrom(O.from), { name: (O.from.name + ' (optimized)').slice(0, 80) });
+    if (f && !O.withGear) Object.assign(ctx, keepFrom(f), { name: (f.name + ' - Optimized').slice(0, 80), keepMods: modReport(f).keep });
     else if (O.withGear && c){
       const eq = state.snap.equipped[c.id] || {};
       ctx.extra = L.WEAPON_SLOTS.filter(sl => eq[sl]).map(sl => { const r = rec(eq[sl]); return { slot: sl, hash: r.hash, id: r.id, sockets: state.snap.sockets[r.id] || null }; });
       if (eq.subclass){ const r = rec(eq.subclass); if (r) ctx.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], h => catOf(h) || (state.plugDefs[h] || {}).c || ''); }
+      if (f) ctx.keepMods = modReport(f).keep;
     }
     const lo = B().resultToBuild(set, s, ctx);
     openEditor(lo, null);
   }
-  // what a result keeps from its source build: weapons and subclass (owned build: its exact copies; template: definitions
-  // only, so a template never turns into exact private references without you picking them)
+  // what a result keeps from its source build: weapons and subclass. An owned build: its exact copies (or the copy you
+  // picked for one missing from the read). A template: definitions only, except a copy you picked yourself, so a
+  // template never turns into exact private references without you choosing them.
   function keepFrom(f){
-    const tpl = f.form === 'template', b = f.build;
-    const extra = (b.items || []).filter(x => !ASLOTS.includes(x.slot) && x.slot !== 'unplaced').map(x => ({ slot: x.slot, hash: x.hash, equip: x.equip !== false, id: tpl ? null : x.id, res: tpl || !x.id ? 'definition' : x.res, sockets: tpl ? null : x.sockets, plugs: x.plugs }));
+    const tpl = f.form === 'template', b = f.build, rows = f.base.rows;
+    const extra = (b.items || []).map((x, i) => [x, i]).filter(([x]) => !ASLOTS.includes(x.slot) && x.slot !== 'unplaced').map(([x, i]) => {
+      const row = rows.find(r => r.i === i), id = row && row.how === 'picked' ? row.id : tpl ? null : x.id;
+      return { slot: x.slot, hash: id && rec(id) ? rec(id).hash : x.hash, equip: x.equip !== false, id: id || null, res: id ? (tpl || (row && row.how === 'picked') ? 'exact' : x.res) : 'definition', sockets: id ? (tpl || (row && row.how === 'picked') ? (state.snap.sockets || {})[id] || null : x.sockets) : null, plugs: x.plugs };
+    });
     const sub = b.subclass && b.subclass.hash ? Object.assign({}, b.subclass, tpl ? { id: null } : {}) : null;
     return { extra, subclass: sub };
   }
-  // Update loadout: this result's armor goes into the source build (same id, next revision), after its revision is
-  // checked and you confirm. Weapons, subclass, name, notes and every other field stay. Templates are never updated.
+  function savedHtml(){ const v = O.saved; return '<div class="op-saved" id="opSaved" role="status">' + esc((v.kind === 'update' ? 'Updated "' : 'Saved "') + v.name + '" (revision ' + v.rev + '). Nothing changed in game.') + ' <button class="ghost" type="button" data-opgoto="' + esc(v.id) + '">Open in Loadouts</button></div>'; }
+  function noteSaved(b, kind){ if (!b) return; O.saved = { id: b.id, name: b.name, rev: b.rev, kind: kind || 'new' }; if (view() === 'optimizer') draw(); }
+  // the preview shown before Update Current Build: old and new armor, stats, power, mods, tuning and assumptions
+  function updatePreview(b, set){
+    const s = settings(), be = baseOk(), old = {}; for (const x of b.items) if (ASLOTS.includes(x.slot) && x.equip !== false) old[x.slot] = x;
+    const nm = id => { const r = rec(id); return r ? r.name + ' (' + (r.power || '–') + ')' : 'not in this read'; };
+    const lines = set.items.map(x => '  ' + (SLOTW[x.slot] || x.slot) + ': ' + (old[x.slot] && old[x.slot].id === x.id ? 'unchanged' : (old[x.slot] && old[x.slot].id ? nm(old[x.slot].id) : 'none') + ' → ' + (x.name || 'piece') + ' (' + (x.power || '–') + ')'));
+    const st = be ? STATS.map(x => x + ' ' + be.stats[x].total + ' → ' + set.stats[x].total).join(', ') + ' · Total ' + be.total + ' → ' + STATS.reduce((a, x) => a + set.stats[x].total, 0) : 'original stats not calculated';
+    const ids = Object.values(B().armorIds(b)), pw = avgOf(ids);
+    const mr = O.from ? modReport(O.from) : { keep: [] };
+    const tune = set.items.filter(x => x.tuningChange), asm = set.items.flatMap(x => x.assumes || []);
+    return 'Update "' + b.name + '" (revision ' + b.rev + ') with result #' + set.rank + '?\n\nArmor:\n' + lines.join('\n') +
+      '\n\nStats: ' + st + '\nAverage armor power: ' + (pw || '–') + ' → ' + B().avgPower(set) +
+      '\nMods: ' + (set.autoMods || []).length + ' stat mods placed per piece, ' + s.requiredMods.length + ' required mods' + (mr.keep.length ? ', ' + mr.keep.length + ' mods the optimizer could not read kept as they are' : '') +
+      '\nStat goals and optimizer choices: the current settings' +
+      (tune.length ? '\nTuning to change in game yourself: ' + tune.map(x => x.name || SLOTW[x.slot]).join(', ') : '') +
+      (set.status === 'theoretical' ? '\nTheoretical: ' + ((set.why || [])[0] || 'assumes upgrades') + (asm.length ? ' (' + [...new Set(asm)].join(', ') + ')' : '') + '. Saved as a plan only.' : '') +
+      '\n\nWeapons, subclass, name and notes stay as they are, and every other field. Nothing changes in game.';
+  }
+  // Update Current Build: this result's armor goes into the private source build (same id, next revision) after the
+  // preview and your confirmation. The account, the build and its revision are checked again in storage right before
+  // the write: a newer revision (another tab) stops it, never last write wins. Templates are never updated here.
   async function updateFromResult(rank){
-    const set = setByRank(rank), f = O.from; if (!set || !f) return;
-    if (f.form === 'template'){ setStatus('An imported template is never changed from here. Use Save as new.', true); return; }
-    if (owner() !== state.owner){ setStatus('The signed-in account changed. Nothing was saved.', true); return; }
+    const set = setByRank(rank), f = O.from; if (!set || !f || O.saving) return;
+    if (f.kind !== 'private'){ setStatus(f.kind === 'template' ? 'An imported template holds item definitions, not your copies: updating it with this armor would lose which copies the result uses. Use Save as My Build; the template stays as it is.' : 'This source is not a saved build. Use Save as New.', true); return; }
+    const aun = armorUnres(f); if (aun.length){ setStatus('Resolve ' + aun.map(u => u.label).join(', ') + ' of "' + f.name + '" first. Nothing was saved.', true); return; }
+    const own0 = owner();
+    if (own0 !== state.owner){ setStatus('The signed-in account changed. Nothing was saved.', true); return; }
     const b = (state.builds || []).find(x => x.id === f.id);
-    if (!b){ setStatus('That build is gone. Use Save as new.', true); return; }
-    if (b.rev !== f.rev){ setStatus('"' + b.name + '" changed since you opened it (now revision ' + b.rev + '). Nothing was saved. Open it in the optimizer again.', true); return; }
-    const old = {}; for (const x of b.items) if (ASLOTS.includes(x.slot) && x.equip !== false) old[x.slot] = x;
-    const lines = set.items.map(x => (SLOTW[x.slot] || x.slot) + ': ' + (old[x.slot] && old[x.slot].id === x.id ? 'unchanged' : ((rec(old[x.slot] && old[x.slot].id) || {}).name || 'none') + ' to ' + (x.name || 'piece')));
-    if (!confirm('Update "' + b.name + '" (revision ' + b.rev + ') with result #' + set.rank + '?\n\n' + lines.join('\n') + '\n\nWeapons, subclass, name and notes stay. Nothing changes in game.')) return;
+    if (!b){ setStatus('That build is gone. Use Save as New.', true); return; }
+    if (b.rev !== f.rev){ setStatus('"' + b.name + '" changed since you opened it (now revision ' + b.rev + '). Nothing was saved. Open it in the optimizer again, or use Save as New.', true); return; }
+    if (!confirm(updatePreview(b, set))) return;
+    O.saving = true;
     try {
-      const s = settings(), nb = L.normalize(b);
-      const sock = state.snap.sockets || {};
+      if (owner() !== own0 || owner() !== state.owner || O.from !== f) throw new Error('The signed-in account or the source build changed. Nothing was saved.');
+      const cur = (await L.store().list(own0)).find(x => x.id === f.id);
+      if (!cur) throw new Error('That build is gone. Nothing was saved. Use Save as New.');
+      if (cur.rev !== f.rev) throw Object.assign(new Error('"' + cur.name + '" changed since you opened it (now revision ' + cur.rev + '). Nothing was saved. Open it again from Loadouts, or use Save as New.'), { stale: true });
+      const s = settings(), nb = L.normalize(cur), sock = state.snap.sockets || {};
       nb.items = nb.items.filter(x => !(ASLOTS.includes(x.slot) && x.equip !== false)).concat(set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: s.cls, plugs: B().placedPlugs(set, x.slot) }, L.FORM.OWNED)));
-      nb.mods = (set.autoMods || []).map(m => m.hash).concat(s.requiredMods.slice());
+      nb.mods = (set.autoMods || []).map(m => m.hash).concat(s.requiredMods.slice(), modReport(f).keep);
       Object.assign(nb, B().buildFields(s));
-      const saved = await L.store().save(state.owner, nb, { mode: 'update', baseRev: b.rev });
-      O.from.rev = saved.rev; O.from.build = JSON.parse(JSON.stringify(saved)); O.from.base = baseline(saved);
+      if (owner() !== own0) throw new Error('The signed-in account changed. Nothing was saved.');
+      const saved = await L.store().save(own0, nb, { mode: 'update', baseRev: f.rev });
+      if (O.from === f){ f.rev = saved.rev; f.build = JSON.parse(JSON.stringify(saved)); f.picks = {}; }
+      O.saved = { id: saved.id, name: saved.name, rev: saved.rev, kind: 'update' };
       toast('Updated "' + saved.name + '" to revision ' + saved.rev); await loadBuilds(acctTicket()); draw();
-    } catch (e){ setStatus(e.message, true); }
+    } catch (e){ setStatus(e.message, true); if (e.stale) try { await loadBuilds(acctTicket()); } catch {} }
+    finally { O.saving = false; }
   }
   // Apply a result: the page's 05E pipeline (preflight, confirmation, read back). The result's stats are checked again first.
   function applyResult(rank){
@@ -446,6 +633,10 @@
   // the result checked again against this read: same pieces, same totals, every planned mod fits (05E feasibility gate)
   function resultCheck(set){
     if (!O.items) return { ok: false, why: 'Armor stats are not read: open the optimizer again' };
+    // a result of an older search, an older inventory read or other settings is never applied (05F)
+    if (set.gen != null && set.gen !== O.resultGen) return { ok: false, stale: true, why: 'A newer search replaced this result: optimize again' };
+    if (set.gen != null && O.resultAt !== O.itemsAt) return { ok: false, stale: true, why: 'Your inventory was read again since this result: optimize again' };
+    if (set.gen != null && O.resultSig !== sig(settings())) return { ok: false, stale: true, why: 'Settings changed since this result: optimize again' };
     // theoretical = assumes upgrades, unread stats or energy, unconfirmed mod ownership, an old read: never applied.
     // actionable is fine when its only changes are mods (Apply inserts them); a tuning change is manual in 05E.
     if (set.status === 'theoretical') return { ok: false, why: 'This result is theoretical (' + ((set.why || [])[0] || 'assumptions') + '): it cannot be applied' };
@@ -461,25 +652,56 @@
     return { ok: true, stats: r.stats, total: r.total };
   }
   function exportResult(rank){ const set = setByRank(rank); if (!set) return; const s = settings(); openExport(B().resultToBuild(set, s, { manifest: state.manVer, account: null, sockets: state.snap.sockets })); }
-  /* The build as the comparison baseline. An owned build: its exact references. A template: each item resolved against
-     your own read (LoadoutIO.resolve): the copy named in it, else the only copy you own of that item; two or more copies,
-     another version or none stay unresolved (never guessed). Only used to calculate stats: nothing is saved. */
-  function baseline(b){
-    const out = { lo: b, unresolved: [], ids: {} };
-    if (b.form !== 'template'){ for (const x of b.items) if (x.res === 'exact' && x.id) out.ids[x.slot] = x.id; else if (x.slot !== 'unplaced') out.unresolved.push(L.SLOT_LABEL[x.slot] || x.slot); return out; }
-    const IO = window.LoadoutIO;
-    if (!IO || !state.snap){ out.unresolved = b.items.map(x => L.SLOT_LABEL[x.slot] || x.slot); return out; }
-    const m = IO.resolve({ tpl: b, ids: [] }, state.snap, state.defs || {});
+  /* The source build resolved against your read (the Original build baseline). An owned build: its exact references
+     (a copy missing from this read stays unresolved until you pick another one). A template: the copy you picked, else
+     the only copy you own of that item; two or more copies, another version or none stay unresolved, never guessed
+     (LoadoutIO.resolve). picks: {itemIndex: instanceId} from the copy picker. Only used for stats, comparison, Save and
+     Apply of results; nothing is saved here. */
+  function baseline(b, picks){
+    picks = picks || {};
+    const out = { lo: b, unresolved: [], ids: {}, rows: [] }, IO = window.LoadoutIO, tpl = b.form === 'template';
+    const label = x => L.SLOT_LABEL[x.slot] || SLOTW[x.slot] || x.slot;
+    if (!IO || !state.snap){ b.items.forEach((x, i) => { if (x.slot === 'unplaced') return; const row = { i, slot: x.slot, hash: x.hash, equip: x.equip !== false, id: null, how: '', reason: 'not read yet', cands: [], label: label(x) }; out.rows.push(row); if (row.equip) out.unresolved.push(row); }); return out; }
+    const m = IO.resolve({ tpl: b, ids: b.items.map(x => !tpl && x.res === 'exact' && x.id ? String(x.id) : null) }, state.snap, state.defs || {});
     const items = b.items.map((x, i) => {
-      const r = m.rows[i], id = r.status === 'exact' ? r.chosen : r.cands.length === 1 && r.status !== 'reissue' ? r.cands[0].id : null;
-      if (!id) out.unresolved.push((L.SLOT_LABEL[x.slot] || x.slot) + (r.cands.length > 1 ? ' (' + r.cands.length + ' copies: pick one when you apply)' : r.status === 'reissue' ? ' (other version owned)' : ' (not owned)'));
-      else out.ids[x.slot] = id;
-      return { slot: x.slot, hash: x.hash, equip: x.equip !== false, id, res: id ? 'exact' : 'definition', plugs: x.plugs };
+      if (x.slot === 'unplaced') return x;
+      const r = m.rows[i], pk = picks[i] && r.cands.some(c => c.id === picks[i]) ? picks[i] : null;
+      let id = null, how = '';
+      if (pk){ id = pk; how = 'picked'; }
+      else if (r.status === 'exact'){ id = r.chosen; how = 'exact'; }
+      else if (tpl && r.cands.length === 1 && r.status !== 'reissue'){ id = r.cands[0].id; how = 'only'; }
+      const n = r.cands.length;
+      const reason = id ? '' : !tpl && x.id ? 'the saved copy is not in this read' + (n ? ': pick one of ' + n + ' other cop' + (n === 1 ? 'y' : 'ies') : '') :
+        n > 1 ? n + ' copies: pick one' : r.status === 'reissue' ? 'another version owned: pick it to use it' : n === 1 ? 'one copy: confirm it' : 'not owned';
+      const row = { i, slot: x.slot, hash: x.hash, equip: x.equip !== false, id, how, reason, cands: r.cands, status: r.status, label: label(x) };
+      out.rows.push(row);
+      if (id){ if (row.equip) out.ids[x.slot] = id; } else if (row.equip) out.unresolved.push(row);
+      return Object.assign({}, x, { id: id || null, res: id ? 'exact' : 'definition' });
     });
     out.lo = Object.assign({}, b, { items });
     return out;
   }
-  function baseEval(){ const f = O.from; if (!f || !O.items) return null; const r = evalBuild(f.base.lo); return r && r.ok ? r : r ? Object.assign({ fail: true }, r) : null; }
+  // the fragments of the source build's own subclass (never what a character has equipped now)
+  function buildFrags(f){ const fr = (f.build.subclass && f.build.subclass.fragments) || []; return !fr.length ? [] : f.frags || null; }
+  // memoized: one evaluation per read, resolution, fragments and mod definitions (it is drawn on every result row)
+  let beMemo = null;
+  function baseEval(){
+    const f = O.from; if (!f || !O.items) return null;
+    const b = f.base, k = [O.itemsAt, f.frags ? 1 : 0, Object.keys(O.modDefs).length, Object.keys(O.full).length, f.rev].join('|');
+    if (beMemo && beMemo.b === b && beMemo.k === k && beMemo.items === O.items) return beMemo.v;
+    const v = baseEvalNow(f);
+    beMemo = { b, k, items: O.items, v };
+    return v;
+  }
+  function baseEvalNow(f){
+    const aun = armorUnres(f);
+    if (aun.length) return { fail: true, ok: false, reason: aun.map(u => u.label).join(', ') + ' not resolved' };
+    const fr = buildFrags(f), r = evalBuild(f.base.lo, { modifiers: fr || [] });
+    if (!r) return null;
+    if (!r.ok) return Object.assign({ fail: true }, r);
+    r.fragsW = !(f.build.subclass && (f.build.subclass.fragments || []).length) ? 'no fragments (the build lists none)' : fr ? 'the fragments of the build\'s subclass' : 'no fragments (the build\'s fragment definitions are not read yet)';
+    return r;
+  }
   const baseOk = () => { const r = baseEval(); return r && !r.fail ? r : null; };
   // improved = no stat you did not ignore is lower than the build's, and at least one is higher (a strict improvement)
   function improved(set, base, s){
@@ -498,26 +720,34 @@
     for (const h of hs){ const m = O.modDefs[h] || (O.full[h] ? MR().modFromDef(O.full[h]) : null); if (!m || m.cost == null && !O.modDefs[h]){ unk.push(h); continue; } if (['general', 'slot', 'activity'].includes(m.kind) && (!O.s.autoMods || !(m.stats || []).length)) req.push(h); }
     if (unk.length && !O.items) return;   // wait for the armor read, then decide
     f.modsPending = false;
-    const s = settings(); s.requiredMods = [...new Set(s.requiredMods.concat(req))].slice(0, 10); O.s = B().normalizeSettings(s);
-    if (req.length) f.notes.push(req.length + ' mod' + (req.length === 1 ? '' : 's') + ' of the build kept as required');
-    if (unk.length) f.notes.push(unk.length + ' mod' + (unk.length === 1 ? '' : 's') + ' of the build could not be read and ' + (unk.length === 1 ? 'is' : 'are') + ' not required');
+    // duplicates are kept (two copies of a mod are two mods); only what the settings do not hold yet is added
+    const s = settings(), have = s.requiredMods.slice();
+    for (const h of req){ const i = have.indexOf(h); if (i >= 0) have.splice(i, 1); else s.requiredMods.push(h); }
+    s.requiredMods = s.requiredMods.slice(0, 15); O.s = B().normalizeSettings(s);
     B().saveSettings(store(), owner(), O.s); draw();
+    maybeAuto();
   }
   function fromBuildOpen(b){
-    O.s = B().fromBuild(b, settings()); O.result = null; O.cmp = []; O.page = PAGE;
+    stopRun('new source build');
+    O.s = B().fromBuild(b, settings()); O.result = null; O.cmp = []; O.cmpWith = null; O.page = PAGE; O.saved = null; O.resolving = null; O.resQ = '';
     let frags = null;
-    if (b.subclass && (b.subclass.fragments || []).length){ const defs = b.subclass.fragments.map(h => O.full[h]).filter(Boolean); frags = defs.length ? MR().modifiersFromPlugs(defs, { cls: b.cls }) : null; if (!frags) O.s.subclass = 'equipped'; }
+    const fr = (b.subclass && b.subclass.fragments) || [];
+    if (fr.length){ const defs = fr.map(h => O.full[h]).filter(Boolean); frags = defs.length === fr.length ? MR().modifiersFromPlugs(defs, { cls: b.cls }) : null; if (!frags) O.s.subclass = 'equipped'; }
     const notes = B().fromBuildNotes(b);
     // the build's own exotic armor piece when it never stored one (older builds)
     if (O.s.exotic.mode !== 'hash'){ const ex = b.items.find(x => ASLOTS.includes(x.slot) && x.equip !== false && ((state.defs || {})[x.hash] || {}).tier === 6); if (ex) O.s.exotic = { mode: 'hash', hash: ex.hash }; }
-    const base = baseline(b);
-    if (base.unresolved.length) notes.push('Not resolved to one of your copies: ' + base.unresolved.join(', ') + ' (left out of the build\'s stats)');
-    O.from = { id: b.id, rev: b.rev, name: b.name, form: b.form, cls: b.cls, source: (b.provenance || {}).source || '', build: JSON.parse(JSON.stringify(b)), frags, notes, base,
-      modsPending: !(b.optimizer && Array.isArray(b.optimizer.requiredMods)) && Array.isArray(b.mods) && b.mods.length > 0 };
+    const kind = b.form === 'template' ? 'template' : (state.builds || []).some(x => x.id === b.id && x.rev === b.rev) ? 'private' : 'draft';
+    const f = O.from = { id: b.id, rev: b.rev, name: b.name, form: b.form, kind, cls: b.cls, source: (b.provenance || {}).source || '', build: JSON.parse(JSON.stringify(b)), frags, notes, picks: {},
+      modsPending: !(b.optimizer && Array.isArray(b.optimizer.requiredMods)) && Array.isArray(b.mods) && b.mods.length > 0,
+      _b: null, get base(){ const k = JSON.stringify(this.picks) + '|' + this.rev; if (!this._b || this._b.snap !== state.snap || this._b.k !== k) this._b = Object.assign(baseline(this.build, this.picks), { snap: state.snap, k }); return this._b; } };
+    // the build's fragment definitions, for its own stats (read once; the search setting stays yours)
+    if (fr.length && !frags) fullDefs(fr, '').then(() => { if (O.from !== f) return; const defs = fr.map(h => O.full[h]).filter(Boolean); if (defs.length === fr.length){ f.frags = MR().modifiersFromPlugs(defs, { cls: b.cls }); draw(); } }).catch(() => {});
     O.improvedOnly = false;
+    O.autoOnce = true;   // one search as soon as everything is read: no second Optimize click
     B().saveSettings(store(), owner(), O.s);
     fromMods();
     if (location.hash !== '#optimizer') location.hash = '#optimizer'; else draw();
+    maybeAuto();
   }
   async function updateBuild(){
     const f = O.from; if (!f) return;
@@ -541,6 +771,13 @@
     if ((x = q('[data-opcls]'))){ setCls(+x.dataset.opcls); return; }
     if ((x = q('[data-opmv]'))){ const [st, d] = x.dataset.opmv.split(':'); commit(B().moveStat(settings(), st, +d)); const b = document.querySelector('[data-opmv="' + st + ':' + d + '"]'); if (b && !b.disabled) b.focus(); return; }
     if (q('#opGo')){ go(); return; }
+    if ((x = q('[data-opresolve]'))){ O.resolving = +x.dataset.opresolve; O.resQ = ''; draw(); const r = document.getElementById('opResolver'); if (r) r.scrollIntoView({ block: 'nearest' }); return; }
+    if ((x = q('[data-oppick]'))){ const f = O.from; if (!f) return; const v = x.dataset.oppick, i = +v.slice(0, v.indexOf(':')), id = v.slice(v.indexOf(':') + 1); if (id) f.picks[i] = id; else delete f.picks[i]; O.resolving = id ? null : i; draw(); return; }
+    if (q('#opResClose')){ O.resolving = null; draw(); return; }
+    if ((x = q('[data-opcmpe]'))){ const r = +x.dataset.opcmpe; O.cmp = O.cmp.length === 1 && O.cmp[0] === r && O.cmpWith === 'eq' ? [] : [r]; O.cmpWith = 'eq'; draw(); const c = document.getElementById('opCmp'); if (c) c.scrollIntoView({ block: 'nearest' }); return; }
+    if ((x = q('[data-oppow]'))){ commit(Object.assign({}, settings(), { minPower: +x.dataset.oppow || 0 })); return; }
+    if (q('#opPowFind')){ O.sec.filters = true; draw(); const p = document.getElementById('opPower'); if (p){ p.scrollIntoView({ block: 'center' }); p.focus(); } return; }
+    if ((x = q('[data-opgoto]'))){ const id = x.dataset.opgoto; location.hash = '#loadouts'; setTimeout(() => { const el = document.querySelector('[data-build="' + CSS.escape(id) + '"]'); if (el){ el.scrollIntoView({ block: 'center' }); el.classList.add('lo-flash'); } }, 300); return; }
     if (q('#opCancel')){ cancel(); return; }
     if ((x = q('[data-opmore]'))){ O.open[x.dataset.opmore] = !O.open[x.dataset.opmore]; draw(); return; }
     if ((x = q('[data-oppin]'))){ const s = settings(), id = x.dataset.oppin, it = itemOf(id); commit(Object.assign({}, s, { pinned: s.pinned.filter(p => { const o = itemOf(p); return !(o && it && o.slot === it.slot); }).concat(id), excluded: s.excluded.filter(p => p !== id) })); toast('Pinned ' + (it ? it.name : 'piece') + '. Press Optimize to search again.'); return; }
@@ -552,15 +789,16 @@
     if ((x = q('[data-oparch]'))){ const s = settings(), a = x.dataset.oparch; commit(Object.assign({}, s, { archetypes: s.archetypes.includes(a) ? s.archetypes.filter(y => y !== a) : s.archetypes.concat(a) })); return; }
     if (q('#opPickBtn')){ O.pick = !O.pick; draw(); return; }
     if (q('#opClearF')){ commit(B().clearFilters(settings())); return; }
-    if (q('#opReset')){ if (!confirm('Reset every optimizer setting for ' + CLS[settings().cls] + '?')) return; O.from = null; commit(B().defaults(settings().cls)); return; }
-    if (q('#opFromClear')){ O.from = null; draw(); return; }
+    if (q('#opClearAll')){ resetSettings(B().clearAll(settings())); return; }
+    if (q('#opReset')){ if (!confirm('Reset every optimizer search setting for ' + CLS[settings().cls] + ' to the defaults?' + (O.from ? '\n\nOnly the search settings change. "' + O.from.name + '" stays attached and is never changed; use Detach to stop using it.' : '') + '\nNothing changes in game.')) return; resetSettings(B().resetDefaults(settings())); return; }
+    if (q('#opFromClear')){ O.from = null; O.autoOnce = false; O.resolving = null; draw(); return; }
     if (q('#opUpdBuild')){ updateBuild(); return; }
     if (q('#opSaveSet')){ saveSettingsBuild(); return; }
     if (q('#opMore')){ O.page += PAGE; draw(); return; }
     if ((x = q('[data-opsave]'))){ saveResult(x.dataset.opsave); return; }
     if ((x = q('[data-opupd]'))){ updateFromResult(x.dataset.opupd); return; }
     if ((x = q('[data-opapply]'))){ applyResult(x.dataset.opapply); return; }
-    if ((x = q('[data-opcmpb]'))){ const r = +x.dataset.opcmpb; O.cmp = O.cmp.length === 1 && O.cmp[0] === r ? [] : [r]; draw(); const c = document.getElementById('opCmp'); if (c) c.scrollIntoView({ block: 'nearest' }); return; }
+    if ((x = q('[data-opcmpb]'))){ const r = +x.dataset.opcmpb; O.cmp = O.cmp.length === 1 && O.cmp[0] === r && O.cmpWith === 'base' ? [] : [r]; O.cmpWith = 'base'; draw(); const c = document.getElementById('opCmp'); if (c) c.scrollIntoView({ block: 'nearest' }); return; }
     if ((x = q('[data-opexp]'))){ exportResult(x.dataset.opexp); return; }
     if ((x = q('[data-opsug]')) || (x = q('[data-opsugrun]'))){ const id = x.dataset.opsug || x.dataset.opsugrun, g = O.sugg.find(y => y.id === id); if (!g) return; commit(B().applySuggestion(settings(), g)); if (x.dataset.opsugrun) go(); return; }
   }
@@ -572,7 +810,7 @@
     if (d.oprmin || d.oprmax){ const k = d.oprmin || d.oprmax, v = +t.value; let o = st(k, d.oprmin ? { min: v } : { max: v }); if (o.stats[k].min > o.stats[k].max){ if (d.oprmin) o.stats[k].max = v; else o.stats[k].min = v; } commit(o); return; }
     if (d.opign){ commit(st(d.opign, { ignore: t.checked })); return; }
     if (d.oploc){ const l = d.oploc; commit(Object.assign({}, s, { locations: t.checked ? s.locations.concat(l) : s.locations.filter(y => y !== l) })); return; }
-    if (d.opcmp){ const r = +d.opcmp; O.cmp = t.checked ? O.cmp.filter(y => y !== r).concat(r).slice(-2) : O.cmp.filter(y => y !== r); draw(); return; }
+    if (d.opcmp){ const r = +d.opcmp, base = O.cmpWith ? [] : O.cmp; O.cmpWith = null; O.cmp = t.checked ? base.filter(y => y !== r).concat(r).slice(-2) : base.filter(y => y !== r); draw(); return; }
     switch (t.id){
       case 'opPreset': commit(t.value ? B().applyPreset(s, t.value) : Object.assign({}, s, { preset: null })); return;
       case 'opObj': commit(Object.assign({}, s, { objective: t.value })); return;
@@ -589,17 +827,20 @@
       case 'opPower': commit(Object.assign({}, s, { minPower: +t.value || 0 })); return;
       case 'opLegacy': commit(Object.assign({}, s, { includeLegacy: t.checked })); return;
       case 'opN': commit(Object.assign({}, s, { results: +t.value })); return;
-      case 'opSort': commit(Object.assign({}, s, { sort: t.value })); return;
+      case 'opSort': commit(Object.assign({}, s, { sort: t.value }), { noAuto: true }); return;
+      case 'opAutoRun': commit(Object.assign({}, s, { autoRun: t.checked }), { noAuto: !t.checked }); return;
       case 'opWithGear': O.withGear = t.checked; return;
       case 'opImproved': O.improvedOnly = t.checked; draw(); return;
     }
   }
-  // typing never runs a search: the search box and picker filter are kept as you type (saved with the settings)
+  // typing never runs a search by itself: the search box is saved 300 ms after you stop typing, then Auto optimize (if on)
+  // waits its own 400 ms; the copy picker and piece picker filters never search
   function onInput(e){
     if (view() !== 'optimizer') return;
     const t = e.target;
-    if (t.id === 'opSearch'){ O.s = B().normalizeSettings(Object.assign({}, settings(), { search: t.value })); clearTimeout(saveT); saveT = setTimeout(() => { B().saveSettings(store(), owner(), O.s); const b = $('opBar'); if (b) b.outerHTML = barHtml(O.s); }, 300); return; }
+    if (t.id === 'opSearch'){ O.s = B().normalizeSettings(Object.assign({}, settings(), { search: t.value })); clearTimeout(saveT); saveT = setTimeout(() => { B().saveSettings(store(), owner(), O.s); const b = $('opBar'); if (b) b.outerHTML = barHtml(O.s); autoSchedule(); }, 300); return; }
     if (t.id === 'opPickQ'){ O.pickQ = t.value; draw(); return; }
+    if (t.id === 'opResQ'){ O.resQ = t.value; draw(); return; }
     if (t.dataset.oprmin || t.dataset.oprmax){ const k = t.dataset.oprmin || t.dataset.oprmax, n = $(t.dataset.oprmin ? 'opMin' + k : 'opMax' + k); if (n) n.value = t.value; }
   }
   function onKey(e){
@@ -628,11 +869,11 @@
   window.addEventListener('d2rc:account', () => clear());
 
   // after an applied loadout: results and stat breakdowns came from the old inventory; the next read rebuilds them
-  function invalidate(){ if (O.run){ try { AO().cancel('inventory changed'); } catch {} O.run = null; } O.result = null; O.cmp = []; O.items = null; O.itemsAt = 0; }
+  function invalidate(){ clearTimeout(autoT); if (O.run){ try { AO().cancel('inventory changed'); } catch {} O.run = null; } O.result = null; O.cmp = []; O.items = null; O.itemsAt = 0; }
   function clear(){
     if (O.run){ try { AO().cancel('account changed'); } catch {} }
-    clearInterval(timer);
-    Object.assign(O, { s: null, owner: '', items: null, itemsAt: 0, read: null, plugged: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {}, loading: '', loadErr: '', run: null, result: null, resultSig: '', page: PAGE, open: {}, cmp: [], from: null, pick: null, pickQ: '', sugg: [] });
+    clearInterval(timer); clearTimeout(autoT);
+    Object.assign(O, { s: null, owner: '', items: null, itemsAt: 0, read: null, plugged: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {}, loading: '', loadErr: '', run: null, result: null, resultSig: '', page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', sugg: [], autoOnce: false, resolving: null, resQ: '', saved: null, saving: false, resultGen: 0 });
   }
 
   /* ---------- Build Creator: a build's stats through the same engine ----------
@@ -647,15 +888,16 @@
     }
     return { mods: ids.flatMap(id => (O.plugged && O.plugged[id]) || []), unknown: [] };
   }
-  function evalBuild(lo){
+  function evalBuild(lo, o){
     if (!O.items) return null;
     const ids = B().armorIds(lo);
     if (!Object.keys(ids).length) return { ok: false, missing: ASLOTS.slice(), reason: 'No armor in this build', none: true };
     const pm = plannedMods(lo);
     const cls = [0, 1, 2].includes(lo.cls) ? lo.cls : null, c = cls != null ? charOf(cls) : null;
-    const r = B().evaluatePieces(ids, O.items, { cls, mods: pm.mods, modifiers: c ? O.frags[c.id] || [] : [], snapshot: snapOf() });
+    const own = o && Array.isArray(o.modifiers);
+    const r = B().evaluatePieces(ids, O.items, { cls, mods: pm.mods, modifiers: own ? o.modifiers : c ? O.frags[c.id] || [] : [], snapshot: snapOf() });
     if (pm.unknown.length && r.ok) r.why.push(pm.unknown.length + ' mod' + (pm.unknown.length === 1 ? '' : 's') + ' of the build not read');
-    r.char = c;
+    r.char = own ? null : c;
     return r;
   }
   function slotState(lo, slot){
@@ -709,5 +951,5 @@
       '<div class="dim-lbl">Stats calculated with the optimizer rules from this read. Diffs are the second minus the first.</div></div>';
   }
 
-  window.OptView = { opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, baseline, improved, invalidate };
+  window.OptView = { opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, baseline, improved, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
 })();

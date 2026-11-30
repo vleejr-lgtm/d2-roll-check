@@ -165,3 +165,10 @@ Reviewed and unchanged: endpoint contracts and bodies, exact instance and owner 
 read back of the step just done on the same item, with no app write in between, ever stands in for a fresh read),
 cancellation (stops after the request in flight is read back), timeouts (never resent), cross-tab lock and double
 click, subclass / tuning / artifact never reported applied, unresolved templates get no stat totals.
+
+## 9. Task 05F
+
+No change to the apply engine (`applylo-1.0.0`). The optimizer's gate in front of it is stricter: `OptView.resultCheck`
+also refuses a result from an older search, an older inventory read or other settings, and such results say Review
+plan instead of Apply. Copies you pick in the optimizer's copy picker flow into Apply as exact targets. See
+`docs/release-pr5.md`.

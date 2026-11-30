@@ -244,6 +244,18 @@
   :root .op-status.st-optimal{border-color:rgba(63,179,127,.5)} :root .op-status.st-best-found{border-color:rgba(224,162,58,.55)} :root .op-status.st-infeasible, :root .op-status.st-invalid, :root .op-status.st-error{border-color:rgba(229,83,75,.5)}
   :root .op-eq{display:flex; flex-wrap:wrap; gap:4px 14px; align-items:baseline; padding:8px 12px; border:1px dashed var(--line3); border-radius:var(--radius-sm); margin-bottom:10px; font-size:12.5px}
   :root .op-eq-l{font-weight:700}
+  /* 05F: original build card, copy picker, saved notice, power and trade-off notes */
+  :root .op-base{flex-direction:column; align-items:stretch}
+  :root .op-bgear{margin:6px 0 2px} :root .op-unres{opacity:.75; border-style:dashed} :root .op-unres .q{position:absolute; right:2px; bottom:2px; font-size:11px; font-weight:700; background:var(--bg); border-radius:3px; padding:0 3px}
+  :root .op-unres .lt-i{position:relative}
+  :root .op-resl{display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center} :root .op-resb{height:auto; min-height:28px; white-space:normal; text-align:left}
+  :root .op-resolver{border:1px solid var(--line3); border-radius:var(--radius-sm); padding:10px 12px; margin:-4px 0 10px; background:var(--panel2); display:flex; flex-direction:column; gap:6px}
+  :root .op-rc{display:flex; gap:10px; align-items:center; padding:6px; border:1px solid var(--line); border-radius:var(--radius-xs); min-width:0}
+  :root .op-rc.on{border-color:var(--accent)} :root .op-rcn{flex:1; min-width:0; overflow-wrap:anywhere}
+  :root .op-saved{padding:8px 12px; border:1px solid var(--line3); border-left:3px solid var(--accent); border-radius:var(--radius-sm); margin-bottom:10px; font-size:12.5px; display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+  :root .op-h{font-size:var(--fs-md, 14px); margin:6px 0} :root .op-pow{display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; margin:4px 0}
+  :root .op-mods summary{cursor:pointer} :root .op-autorun{display:inline-flex; gap:4px; align-items:center; white-space:nowrap}
+  :root .lo-flash{outline:2px solid var(--accent); outline-offset:2px}
   :root .op-stl{display:flex; flex-wrap:wrap; gap:2px 12px; font-size:12.5px; min-width:0} :root .op-stl span{white-space:nowrap} :root .op-stl i{font-style:normal; color:var(--dim)} :root .op-stl b{font-size:14px}
   :root .op-stl .short b{color:var(--trash)} :root .op-stl .ign{opacity:.5}
   :root .op-d{font-size:11px; margin-left:2px} :root .op-d.up{color:var(--keep)} :root .op-d.dn{color:var(--trash)} :root .op-w{font-size:10.5px; color:var(--v-review); margin-left:3px}
@@ -1107,17 +1119,19 @@ $('loEditor').addEventListener('click', async e => {
   if (t.id === 'leOpt'){ const lo = L.normalize(D.lo); if (JSON.stringify(D.lo) !== D.saved && !confirm('Open this draft in the optimizer? The draft is closed without saving (its goals go with it).')) return; closeEditor(true); state.wantStats = true; OptView.fromBuildOpen(D.base ? Object.assign(lo, { id: D.base.id, rev: D.base.rev, name: D.base.name }) : lo); return; }
   if (t.id === 'leCancel'){ closeEditor(false); return; }
   if (t.id === 'leSaveNew' || t.id === 'leUpdate'){
+    if (D.saving) return;   // one save per click: a second click while the first is writing creates nothing
     const owner = ls.get('acctOwner') || '';
     if (!auth.valid() || !owner || owner !== D.owner || (state.owner && owner !== state.owner)){ D.err = 'Sign in again before saving. The draft stays open.'; drawEditor(); return; }
     const v = L.validate(D.lo, state.snap);
     if (!v.ok && !confirm('This build has problems:\n' + v.issues.filter(i => i.level === 'error').map(i => '• ' + i.text).join('\n') + '\n\nSave it anyway?')) return;
-    t.disabled = true;
+    t.disabled = true; D.saving = true;
     try {
       const lo = Object.assign({}, D.lo, { account: D.lo.account && D.lo.account.membershipId ? D.lo.account : state.acct ? { membershipType: state.acct.membershipType, membershipId: state.acct.membershipId } : null });
       const saved = t.id === 'leUpdate' ? await L.store().save(owner, Object.assign(lo, { id: D.base.id }), { mode: 'update', baseRev: D.base.rev }) : await L.store().save(owner, lo, { mode: 'new' });
       toast((t.id === 'leUpdate' ? 'Updated "' : 'Saved "') + saved.name + '"');
       closeEditor(true); await loadBuilds(acctTicket()); render();
-    } catch (err){ D.err = err.message; drawEditor(); }   // shown in the editor, next to the buttons (a notice would cover them)
+      try { OptView.noteSaved(saved, t.id === 'leUpdate' ? 'update' : 'new'); } catch {}   // confirmation with a link, on the optimizer
+    } catch (err){ D.saving = false; D.err = err.message; drawEditor(); }   // shown in the editor, next to the buttons (a notice would cover them)
   }
 });
 $('loEditor').addEventListener('input', e => {
@@ -1176,7 +1190,7 @@ function ownChip(b){
   if (!state.snap) return '';
   const s = IO.resolve({ tpl: b, ids: [] }, state.snap, state.defs || {}).summary;
   const have = s.match + s.differs;
-  return chip('You own ' + have + ' of ' + s.total + (s.missing ? ' · ' + s.missing + ' to farm' : '') + (s.reissue ? ' · ' + s.reissue + ' other version' : ''), s.missing ? 'warn' : '', 'Compared by item definition and desired perks with your current read. Nothing is picked for you.');
+  return chip('You own ' + have + ' of ' + s.total + (s.missing ? ' · ' + s.missing + ' to farm' : '') + (s.reissue ? ' · ' + s.reissue + ' other version' : ''), s.missing ? 'warn' : '', 'Compared by item definition and desired perks with your current read. Owning an item is not the same as knowing which copy: Optimize and Apply ask you to pick when you own several. Nothing is picked for you.');
 }
 
 /* ---------- Import dialog ---------- */

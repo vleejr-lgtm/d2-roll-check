@@ -173,6 +173,8 @@ async def main():
         # ---- the optimizer: larger read, armor records, mods and fragments ----
         t0 = time.time()
         await pg.goto(URL + '#optimizer'); await pg.wait_for_selector('#opGo', timeout=30000)
+        # 05F: this part checks the manual mode (Auto optimize off for every class); Auto optimize is in e2e_opt_source.py
+        await pg.evaluate("(() => { const o = ls.get('acctOwner'); [0, 1, 2].forEach(c => BuildOpt.saveSettings(localStorage, o, Object.assign(BuildOpt.loadSettings(localStorage, o, c), { autoRun: false }))); OptView.opt().s = null; OptView.draw(); })()")
         check('304' in STATE['comps'][-1] and '310' in STATE['comps'][-1], 'optimizer asks for stats (304) and socket options (310) %s' % STATE['comps'][-1])
         check(await pg.evaluate("document.querySelector('.sn-a[data-snk=\"optimizer\"]').classList.contains('on')"), 'optimizer nav item active')
         info = await pg.evaluate("(() => { const o = OptView.opt(); return { n: o.items.length, t: !!o.modTable, stats: Object.keys(o.modTable || {}).length, mods: o.mods.length, frag: (o.frags.w1 || []).map(m => m.stat + m.value), known: o.items.filter(i => !i.statsKnown).length, tuned: o.items.filter(i => i.tuning && i.tuning.options.length).length, arch: o.items.filter(i => i.arch).length, sets: o.items.filter(i => i.set).length } })()")
@@ -226,7 +228,7 @@ async def main():
         check(mp == 0 or 'Mod placement' in bd, 'mod placement listed when stat mods are used')
         await pg.check('[data-opcmp="1"]'); await pg.check('[data-opcmp="2"]')
         cmp = await pg.inner_text('#opCmp')
-        check('Compare #1 and #2' in cmp and 'Different pieces' in cmp, 'compare two results %s' % cmp[:80])
+        check('Compare Result #1 and Result #2' in cmp and 'differs' in cmp and 'Power' in cmp, 'compare two results: stats, power and pieces slot by slot %s' % cmp[:80])
         await pg.uncheck('[data-opcmp="1"]')
         check('Equipped now' in await pg.inner_text('#opCmp'), 'one result: compared with equipped')
         await pg.screenshot(path='/home/claude/tests/opt_desktop.png', full_page=True)
@@ -295,8 +297,8 @@ async def main():
         g = await pg.evaluate("[OptView.settings().stats.Grenade.min, OptView.settings().stats.Super.min]")
         check(min(g) < 200 and await pg.evaluate("OptView.opt().result.status") == 'infeasible', 'Apply changes the setting only; no new search until asked %s' % g)
         await pg.click('#opSugg [data-opsugrun] >> nth=0')
-        await pg.wait_for_function("!OptView.busy() && OptView.opt().result && OptView.opt().result.status !== 'infeasible' || (!OptView.busy() && OptView.opt().resultSig === JSON.stringify(BuildOpt.normalizeSettings(OptView.settings())))", timeout=30000)
-        check(await pg.evaluate("OptView.opt().resultSig === JSON.stringify(BuildOpt.normalizeSettings(OptView.settings()))"), 'Apply and optimize runs with the accepted change')
+        await pg.wait_for_function("!OptView.busy() && OptView.opt().result && OptView.opt().result.status !== 'infeasible' || (!OptView.busy() && OptView.opt().resultSig === OptView.sig(OptView.settings()))", timeout=30000)
+        check(await pg.evaluate("OptView.opt().resultSig === OptView.sig(OptView.settings())"), 'Apply and optimize runs with the accepted change')
         for s_, v in (('Grenade', '150'), ('Super', '100')):
             await pg.fill('[data-opmin="%s"]' % s_, v); await pg.dispatch_event('[data-opmin="%s"]' % s_, 'change')
 
@@ -399,7 +401,7 @@ async def main():
             window.FIRST = OptView.go(); })()""")
         await pg.wait_for_function("OptView.opt().run && OptView.opt().run.nodes > 0", timeout=30000)
         await pg.evaluate("""(async () => { const o = OptView.opt(); o.s = BuildOpt.normalizeSettings(Object.assign({}, o.s, { stats: Object.assign({}, o.s.stats, { Health: { min: 0, max: 200 }, Class: { min: 0, max: 200 } }) })); await OptView.go(); await FIRST; })()""")
-        lat = await pg.evaluate("[OptView.opt().result.status, OptView.opt().resultSig === JSON.stringify(BuildOpt.normalizeSettings(OptView.settings())), OptView.opt().result.sets.every(s => s.stats.Health.min === 0)]")
+        lat = await pg.evaluate("[OptView.opt().result.status, OptView.opt().resultSig === OptView.sig(OptView.settings()), OptView.opt().result.sets.every(s => s.stats.Health.min === 0)]")
         check(lat[0] == 'optimal' and lat[1] and lat[2], 'a newer Optimize replaces a running one; the older result never replaces it %s' % lat)
         await pg.reload(); await pg.wait_for_selector('#opGo', timeout=30000)
 

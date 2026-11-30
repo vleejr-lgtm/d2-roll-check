@@ -416,6 +416,20 @@ Design, capability matrix, ordering, safety, recovery, limits: `docs/apply-loado
 - [ ] Owner: controlled production validation (docs/apply-loadouts.md section 5) after deploy approval; no live mutation was made
 - Not done by design: in-game slots (05G), subclass plug, tuning and masterwork changes (manual), artifact, cosmetics (05H), cloud (05I)
 
+## Task 05F: Integration QA, production fixes and release report (`feature/integration-qa-release`, from main 02128f8) — fixtures complete, draft PR C
+Release report, root causes, capability matrix, performance, rollback and owner checklist: `docs/release-pr5.md`. Draft PR only; no merge, no deploy, no 05G.
+- [x] One click Optimize on a saved build or template searches once on its own; Auto optimize (default on, manual mode, 400 ms debounce, superseded searches cancelled); class and account switch never adopt an old result
+- [x] Original build card (icons, exact copy resolution, own stats from its own copies, mods and fragments), copy picker for ambiguous copies (never chosen for you), template optimization labelled, Compare original / equipped / results
+- [x] Mod count reconciled (kept, duplicates, automatic stat mods, unreadable, not armor mods); duplicates kept; limit 15; unusable mods kept when saving
+- [x] Update Current Build (private builds: preview, confirmation, owner and revision rechecked at commit, fields and mod placement kept), Save as New (`- Optimized`, one record per click), Save as My Build (templates, never updated)
+- [x] Apply only for fresh, non theoretical results (Review plan otherwise); stale results (older search, read or settings) refused; unchanged re-reads keep results
+- [x] Power: warnings for a lower average or a low piece; Min power shortcuts (original lowest, equipped lowest, any)
+- [x] Weapon Lookup Reset to default always shown (exotic and legendary), disabled at the defaults; never touches saved god rolls, tags or gear
+- [x] Clear all and Reset defaults (owner request): cancel the search, save per account and class, one Auto optimize run, source build kept and never written
+- [x] Tests: `e2e_opt_source.py` (62), `e2e_lookup_reset.py` (29), `buildopt_tests.js` (73); `e2e_opt_workflow.py`, `e2e_build_creator.py` updated for the intended changes. Screenshots `docs/screenshots/05f/`
+- [ ] Owner: signed-in checklist in docs/release-pr5.md section 10 (production template `VERNON PVP - Outbreak Perfected`, DIM / D2ArmorPicker comparison, controlled live apply). None of it was done for the report
+- Not done by design: Update Template for portable templates, saved copy picks, exotic class item perk picker (05H), in-game slot writes (05G)
+
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
 Proposed by the owner. Order: after Prompt 06, before Prompt 08. Each part gets its own brief.
 - 07A — Guardian Analytics and Lifetime Statistics
@@ -450,10 +464,11 @@ No scraping, no bypassing restricted permissions, no invented statistics. Claims
 the links; the app does not claim rewards for you.
 
 ## Roadmap after 05C (recorded Nov 30 2026)
-Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **05J** → **Prompt 06** → Phase 07 (proposed, 07A to 07H) → Prompt 08 (proposed) → Phase 09 (proposed, 09A to 09E).
+Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **05J** → **05K** → **Prompt 06** → Phase 07 (proposed, 07A to 07H) → Prompt 08 (proposed) → Phase 09 (proposed, 09A to 09E).
 
 **Mobile compatibility is required in every milestone from 05D to 05I**: each must work on a phone (iPhone Safari and Android Chrome widths, 390 px and up), with page tests at phone width and no sideways scrolling, before it is considered done. 05J then handles what remains across the whole app.
-- **05H — Loadout Studio, Artifact Management and UI Optimization** (not started). Includes, from 05D: exotic class item perk selection (the engine already accepts `requirePerks`; the page has no picker), subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing
+- **05G — In-Game Loadout Management** (not started): writing in-game loadout slots (snapshot to an explicitly selected spare slot, never overwrite an important one). Nothing in 05A to 05F writes a slot.
+- **05H — Loadout Studio, Artifacts, Fashion, Visual Pickers and Impeccable design integration** (not started; Impeccable design integration recorded Nov 30 2026 as a future requirement, not started). Includes, from 05D: exotic class item perk selection (the engine already accepts `requirePerks`; the page has no picker), subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing
 - **05I — Cloud Build Storage and Cross-Device Synchronization** (not started). The saved build model (`d2rc.loadout` v 1: stable `id`, `rev`, `createdAt` / `updatedAt`, `archivedAt`, account scoped owner, inert `ext`) and the private backup format (`d2rc.backup` v 1) are the starting point; nothing in 05A to 05C stores builds outside this browser.
   - Cloudflare prework done by the owner: Workers Free account active, MFA on, account owned deployment token created, GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, token expires **February 27, 2027**. Credentials **not yet validated**. Planned deployment through GitHub Actions and Wrangler. **No Cloudflare infrastructure provisioned yet.** Not touched during 05C.
 - **05J — Universal Mobile UI and Responsive Performance Optimization** (not started; after 05I, before Prompt 06). Scope: a full mobile pass over every page, touch targets, layout and performance on phones.
@@ -468,7 +483,8 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
     - Desktop-style layouts need responsive mobile alternatives.
   - Find and fix the underlying cause of each one during 05J; do not hide overflow globally.
   - Responsive testing across every page of the app, on iOS Safari and Android Chrome, while keeping desktop behavior. Each issue above gets a page test at phone width.
-- **Prompt 06 — Universal Weapon and Armor Mod Management and Performance**: scheduled after 05J (which follows 05I). Builds on `modrules.js` (plug kinds incl. weapon mods, energy and socket fitting, conditional plug rules), which 05D, 05E and 05H also use.
+- **05K — Global Manifest Infrastructure, Edge Caching and Application Performance** (recorded Nov 30 2026 as a future requirement, not started; after 05J, before Prompt 06). Scope to be briefed: a shared manifest pipeline instead of per browser downloads, edge caching, application load performance. Nothing of it is implemented in 05F.
+- **Prompt 06 — Universal Weapon and Armor Mod Management and Performance**: scheduled after 05K (05J follows 05I, 05K follows 05J). Builds on `modrules.js` (plug kinds incl. weapon mods, energy and socket fitting, conditional plug rules), which 05D, 05E and 05H also use.
 
 ## Known test flakes
 - `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.
