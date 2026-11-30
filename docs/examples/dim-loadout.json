@@ -1,0 +1,67 @@
+{
+  "_note": "What Export, DIM produces (DIM Loadout, dim-api shapes/loadouts.ts). Losses: Notes (not included: tick Include notes); Tags (DIM loadouts have no tags)",
+  "loadout": {
+    "id": "d2rc",
+    "name": "Solar Well (example)",
+    "classType": 2,
+    "equipped": [
+      {
+        "hash": 3941205951,
+        "socketOverrides": {
+          "0": 1136882503,
+          "2": 1136882502,
+          "5": 2979486802,
+          "7": 1051276348
+        }
+      },
+      {
+        "hash": 2351180975,
+        "socketOverrides": {
+          "3": 3400784728,
+          "4": 1590375901
+        }
+      },
+      {
+        "hash": 1734844650
+      },
+      {
+        "hash": 3001
+      }
+    ],
+    "unequipped": [
+      {
+        "hash": 1363886209
+      }
+    ],
+    "clearSpace": false,
+    "parameters": {
+      "statConstraints": [
+        {
+          "statHash": 2996146975,
+          "minStat": 100
+        },
+        {
+          "statHash": 1735777505,
+          "minStat": 70
+        },
+        {
+          "statHash": 392767087,
+          "minTier": 5,
+          "maxTier": 10
+        }
+      ],
+      "mods": [
+        2645858828,
+        2645858828,
+        1484685887
+      ],
+      "artifactUnlocks": {
+        "unlockedItemHashes": [
+          2018732617,
+          1011764116
+        ],
+        "seasonNumber": 28
+      }
+    }
+  }
+}

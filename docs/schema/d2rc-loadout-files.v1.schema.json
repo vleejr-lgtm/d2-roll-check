@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vleejr-lgtm.github.io/d2-roll-check/schema/d2rc-loadout-files.v1.schema.json",
+  "title": "D2 Roll Check loadout files, version 1",
+  "description": "Portable build (d2rc.build), several portable builds (d2rc.builds), private backup (d2rc.backup) and share link payload (d2rc.share). Written by loadoutio.js (Task 05B). Readers refuse a higher v than they know; unknown fields are kept as inert data. Portable files and share payloads never hold account, character or item instance ids, inventory or sign-in data. See docs/loadout-interoperability.md.",
+  "oneOf": [
+    { "$ref": "#/$defs/buildFile" },
+    { "$ref": "#/$defs/buildsFile" },
+    { "$ref": "#/$defs/backupFile" },
+    { "$ref": "#/$defs/sharePayload" }
+  ],
+  "$defs": {
+    "hash": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Destiny definition hash (uint32)" },
+    "instanceId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$", "description": "Item instance id, always a string (64 bit). Only in private backups." },
+    "version": { "type": "integer", "const": 1 },
+    "plug": {
+      "type": "object", "required": ["hash"],
+      "properties": { "socket": { "type": ["integer", "null"], "minimum": 0, "maximum": 63 }, "hash": { "$ref": "#/$defs/hash" } }
+    },
+    "slot": { "enum": ["subclass", "kinetic", "energy", "power", "helmet", "arms", "chest", "legs", "class", "ghost", "unplaced"] },
+    "known": { "enum": ["read", "manual", "empty", "partial", "unavailable", "unsupported"] },
+    "target": {
+      "type": "object",
+      "properties": {
+        "min": { "type": ["integer", "null"], "minimum": 0, "maximum": 200 },
+        "max": { "type": ["integer", "null"], "minimum": 0, "maximum": 200 },
+        "priority": { "type": ["integer", "null"], "minimum": 1, "maximum": 6 },
+        "legacy": {
+          "type": "object", "description": "Tier goals from before Edge of Fate (DIM minTier / maxTier). Kept as tiers, never read as stat values.",
+          "properties": { "minTier": { "type": ["integer", "null"], "minimum": 0, "maximum": 10 }, "maxTier": { "type": ["integer", "null"], "minimum": 0, "maximum": 10 } }
+        }
+      }
+    },
+    "templateItem": {
+      "type": "object", "required": ["slot", "hash"],
+      "properties": {
+        "slot": { "$ref": "#/$defs/slot" }, "hash": { "$ref": "#/$defs/hash" }, "equip": { "type": "boolean" },
+        "plugs": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/plug" }, "description": "Desired socket choices (perks for weapons, any plug for the ghost)" },
+        "crafted": { "type": "integer", "description": "Crafted date in seconds (from DIM craftedDate), kept for a DIM export" },
+        "note": { "type": "string", "maxLength": 200 }
+      },
+      "not": { "anyOf": [{ "required": ["id"] }, { "required": ["sockets"] }] }
+    },
+    "subclass": {
+      "type": ["object", "null"],
+      "properties": {
+        "hash": { "$ref": "#/$defs/hash" }, "super": { "type": ["integer", "null"] },
+        "abilities": { "type": "object" }, "aspects": { "type": ["array", "null"] }, "fragments": { "type": ["array", "null"] }, "other": { "type": "array" },
+        "plugs": { "type": "array", "items": { "$ref": "#/$defs/plug" }, "description": "Plugs by socket index: what DIM socket overrides need" }
+      }
+    },
+    "template": {
+      "type": "object", "description": "A portable build (form template). Account and instance free.",
+      "required": ["schema", "v", "form", "name", "cls", "items"],
+      "properties": {
+        "schema": { "const": "d2rc.loadout" }, "v": { "$ref": "#/$defs/version" }, "model": { "type": "string" }, "form": { "const": "template" },
+        "name": { "type": "string", "maxLength": 80 }, "cls": { "enum": [0, 1, 2, 3], "description": "0 Titan, 1 Hunter, 2 Warlock, 3 any class" },
+        "notes": { "type": "string", "maxLength": 4000 }, "tags": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 24 } },
+        "subclass": { "$ref": "#/$defs/subclass" },
+        "items": { "type": "array", "maxItems": 80, "items": { "$ref": "#/$defs/templateItem" } },
+        "mods": { "type": ["array", "null"], "items": { "$ref": "#/$defs/hash" }, "description": "Armor mods, repeats allowed" },
+        "exotic": { "type": "object", "properties": { "armor": { "type": ["integer", "null"] }, "weapon": { "type": ["integer", "null"] } } },
+        "setBonuses": { "type": ["array", "null"], "items": { "type": "object", "properties": { "hash": { "$ref": "#/$defs/hash" }, "name": { "type": "string" }, "count": { "type": "integer", "minimum": 0, "maximum": 5 } } } },
+        "cosmetics": { "type": ["object", "null"], "properties": { "bySlot": { "type": "object", "additionalProperties": { "type": "array", "items": { "$ref": "#/$defs/hash" } } } } },
+        "artifact": { "type": ["object", "null"], "properties": { "unlocked": { "type": "array", "items": { "$ref": "#/$defs/hash" } }, "season": { "type": "integer" } } },
+        "stats": { "type": "object", "properties": { "targets": { "type": "object", "propertyNames": { "enum": ["Weapons", "Health", "Class", "Grenade", "Super", "Melee"] }, "additionalProperties": { "$ref": "#/$defs/target" } } } },
+        "upgrades": { "type": "object" },
+        "known": { "type": "object", "additionalProperties": { "$ref": "#/$defs/known" } },
+        "game": { "type": "object" },
+        "ext": { "type": "object", "description": "Kept, inert data (for example DIM fields from an import: ext.dim). Never executed." },
+        "account": false, "pinned": false, "excluded": false, "provenance": false
+      }
+    },
+    "ownedBuild": {
+      "type": "object", "description": "A private build of one Destiny account (only inside a backup).",
+      "required": ["schema", "v", "form", "id", "rev", "name", "items"],
+      "properties": {
+        "schema": { "const": "d2rc.loadout" }, "v": { "$ref": "#/$defs/version" }, "form": { "enum": ["owned", "template"] },
+        "id": { "type": "string", "pattern": "^lo_[a-z0-9_]{6,60}$" }, "rev": { "type": "integer", "minimum": 1 },
+        "account": { "type": ["object", "null"], "properties": { "membershipType": { "type": "integer" }, "membershipId": { "$ref": "#/$defs/instanceId" } } },
+        "items": { "type": "array", "maxItems": 80, "items": { "type": "object", "properties": { "id": { "type": ["string", "null"] }, "res": { "enum": ["exact", "missing", "unresolved", "ambiguous", "definition"] } } } }
+      }
+    },
+    "fileHead": {
+      "type": "object",
+      "properties": { "v": { "$ref": "#/$defs/version" }, "exportedAt": { "type": "string", "format": "date-time" }, "app": { "type": "string" } }
+    },
+    "buildFile": {
+      "allOf": [{ "$ref": "#/$defs/fileHead" }],
+      "type": "object", "required": ["format", "v", "build"],
+      "properties": { "format": { "const": "d2rc.build" }, "build": { "$ref": "#/$defs/template" } }
+    },
+    "buildsFile": {
+      "allOf": [{ "$ref": "#/$defs/fileHead" }],
+      "type": "object", "required": ["format", "v", "builds"],
+      "properties": { "format": { "const": "d2rc.builds" }, "builds": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/template" } } }
+    },
+    "backupFile": {
+      "allOf": [{ "$ref": "#/$defs/fileHead" }],
+      "type": "object", "required": ["format", "v", "private", "builds"],
+      "description": "Private: every field of every build, owned instance references included. Never a token.",
+      "properties": {
+        "format": { "const": "d2rc.backup" }, "private": { "const": true }, "warning": { "type": "string" }, "model": { "type": "string" },
+        "account": { "type": ["object", "null"], "properties": { "membershipType": { "type": "integer" }, "membershipId": { "type": "string" } } },
+        "builds": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/ownedBuild" } }
+      }
+    },
+    "sharePayload": {
+      "type": "object", "required": ["format", "v", "build"],
+      "description": "What a share link carries after #share=1. (deflate-raw, base64url) or #share=0. (base64url). At most 8000 characters encoded, 256 kB decoded.",
+      "properties": { "format": { "const": "d2rc.share" }, "v": { "$ref": "#/$defs/version" }, "by": { "type": "string", "maxLength": 40 }, "build": { "$ref": "#/$defs/template" } }
+    }
+  }
+}

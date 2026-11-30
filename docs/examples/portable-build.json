@@ -1,0 +1,146 @@
+{
+  "format": "d2rc.build",
+  "v": 1,
+  "exportedAt": "2026-11-29T00:00:00.000Z",
+  "app": "D2 Roll Check",
+  "build": {
+    "schema": "d2rc.loadout",
+    "v": 1,
+    "model": "lo-1.0.0",
+    "form": "template",
+    "name": "Solar Well (example)",
+    "cls": 2,
+    "notes": "Example notes",
+    "tags": [
+      "PvE",
+      "Raid"
+    ],
+    "subclass": {
+      "hash": 3941205951,
+      "super": 1136882502,
+      "abilities": {
+        "classAbility": null,
+        "movement": null,
+        "melee": null,
+        "grenade": null
+      },
+      "aspects": [
+        2979486802
+      ],
+      "fragments": [
+        1051276348
+      ],
+      "other": [],
+      "plugs": [
+        {
+          "socket": 0,
+          "hash": 1136882503
+        },
+        {
+          "socket": 2,
+          "hash": 1136882502
+        },
+        {
+          "socket": 5,
+          "hash": 2979486802
+        },
+        {
+          "socket": 7,
+          "hash": 1051276348
+        }
+      ]
+    },
+    "items": [
+      {
+        "slot": "kinetic",
+        "hash": 2351180975,
+        "equip": true,
+        "plugs": [
+          {
+            "socket": 3,
+            "hash": 3400784728
+          },
+          {
+            "socket": 4,
+            "hash": 1590375901
+          }
+        ]
+      },
+      {
+        "slot": "arms",
+        "hash": 1734844650,
+        "equip": true,
+        "plugs": []
+      },
+      {
+        "slot": "helmet",
+        "hash": 3001,
+        "equip": true,
+        "plugs": []
+      },
+      {
+        "slot": "power",
+        "hash": 1363886209,
+        "equip": false,
+        "plugs": []
+      }
+    ],
+    "mods": [
+      2645858828,
+      2645858828,
+      1484685887
+    ],
+    "exotic": {
+      "armor": null,
+      "weapon": null
+    },
+    "setBonuses": null,
+    "cosmetics": null,
+    "artifact": {
+      "unlocked": [
+        2018732617,
+        1011764116
+      ],
+      "season": 28
+    },
+    "stats": {
+      "targets": {
+        "Weapons": {
+          "min": 100,
+          "priority": 1
+        },
+        "Health": {
+          "min": null,
+          "priority": 3,
+          "legacy": {
+            "minTier": 5,
+            "maxTier": 10
+          }
+        },
+        "Grenade": {
+          "min": 70,
+          "priority": 2
+        }
+      }
+    },
+    "upgrades": {
+      "masterworkArmor": null,
+      "tierAssumption": null
+    },
+    "known": {
+      "subclass": "unavailable",
+      "weapons": "unavailable",
+      "armor": "unavailable",
+      "mods": "manual",
+      "perks": "unavailable",
+      "cosmetics": "unavailable",
+      "artifact": "manual",
+      "setBonuses": "unavailable",
+      "stats": "manual",
+      "ghost": "unavailable"
+    },
+    "game": {
+      "manifest": null
+    }
+  }
+}

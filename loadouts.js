@@ -50,6 +50,7 @@
   const lossy = v => typeof v === 'number' && !Number.isSafeInteger(v);
   const hashNum = v => { const n = Number(v); return Number.isInteger(n) && n > 0 && n <= 4294967295 ? n : null; };   // definition hashes are uint32
   const now = () => Date.now();
+  const MAX_ITEMS = 80;   // equipped plus unequipped references (DIM loadouts can carry a few dozen)
   function newId(){
     let r = '';
     try { const a = new Uint8Array(9); (root.crypto || require('crypto').webcrypto).getRandomValues(a); r = Array.from(a, b => b.toString(36).padStart(2, '0')).join(''); }
@@ -85,19 +86,25 @@
       if (lossy(x.id)){ r.id = null; r.res = 'unresolved'; r.note = 'Instance id lost precision before it reached the app'; }
       r.sockets = Array.isArray(x.sockets) ? x.sockets.map(h => hashNum(h)) : null;   // null = not read
       if (x.cls != null) r.cls = +x.cls;
+      // desired socket choices (Task 05B imports): kept apart from the sockets this copy has; absent = none asked for
+      if (Array.isArray(x.plugs)) r.plugs = plugList(x.plugs);
     } else {
-      r.plugs = Array.isArray(x.plugs) ? x.plugs.map(p => ({ socket: Number.isInteger(+p.socket) ? +p.socket : null, hash: hashNum(p.hash) })).filter(p => p.hash) :
+      r.plugs = Array.isArray(x.plugs) ? plugList(x.plugs) :
         Array.isArray(x.sockets) ? x.sockets.map((h, k) => ({ socket: k, hash: hashNum(h) })).filter(p => p.hash) : [];
     }
+    if (Number.isSafeInteger(+x.crafted) && +x.crafted > 0) r.crafted = +x.crafted;   // crafted date (seconds), matches reshaped copies
     if (x.note) r.note = clean(x.note).slice(0, 200);
     return r;
   }
+  // desired plugs [{socket, hash}]: socket index 0..63 (null when unknown), uint32 hash; at most 64
+  const plugList = a => a.filter(p => p && typeof p === 'object').map(p => ({ socket: Number.isInteger(+p.socket) && +p.socket >= 0 && +p.socket < 64 && p.socket !== null && p.socket !== '' ? +p.socket : null, hash: hashNum(p.hash) })).filter(p => p.hash).slice(0, 64);
   function subclassRef(s, form){
     if (!s || typeof s !== 'object') return null;
     const list = a => Array.isArray(a) ? a.map(hashNum).filter(Boolean) : null;
     const ab = s.abilities && typeof s.abilities === 'object' ? s.abilities : {};
     const r = { hash: hashNum(s.hash), super: hashNum(s.super), abilities: { classAbility: hashNum(ab.classAbility), movement: hashNum(ab.movement), melee: hashNum(ab.melee), grenade: hashNum(ab.grenade) },
       aspects: list(s.aspects), fragments: list(s.fragments), other: list(s.other) || [] };
+    if (Array.isArray(s.plugs)) r.plugs = plugList(s.plugs);   // the plugs by socket index (what DIM's socket overrides need)
     if (form === FORM.OWNED){ r.id = idStr(s.id); }
     return r;
   }
@@ -121,15 +128,19 @@
     if (m.game && typeof m.game === 'object') lo.game = { manifest: m.game.manifest ? clean(m.game.manifest).slice(0, 80) : null };
     lo.account = form === FORM.OWNED && m.account && typeof m.account === 'object' ? { membershipType: +m.account.membershipType || 0, membershipId: idStr(m.account.membershipId) } : null;
     lo.subclass = subclassRef(m.subclass, form);
-    lo.items = Array.isArray(m.items) ? m.items.filter(x => x && typeof x === 'object').map(x => itemRef(x, form)).filter(x => x.slot && (x.hash || x.id || form === FORM.OWNED)).slice(0, 40) : [];
+    lo.items = Array.isArray(m.items) ? m.items.filter(x => x && typeof x === 'object').map(x => itemRef(x, form)).filter(x => x.slot && (x.hash || x.id || form === FORM.OWNED)).slice(0, MAX_ITEMS) : [];
     lo.mods = Array.isArray(m.mods) ? m.mods.map(hashNum).filter(Boolean) : null;
     lo.exotic = { armor: hashNum(m.exotic && m.exotic.armor), weapon: hashNum(m.exotic && m.exotic.weapon) };
-    lo.setBonuses = Array.isArray(m.setBonuses) ? m.setBonuses.filter(s => s && s.name).map(s => ({ name: clean(s.name).slice(0, 60), count: +s.count || 0 })) : null;
+    lo.setBonuses = Array.isArray(m.setBonuses) ? m.setBonuses.filter(s => s && (s.name || hashNum(s.hash))).map(s => { const o = { name: clean(s.name).slice(0, 60), count: Math.max(0, Math.min(5, +s.count || 0)) }; if (hashNum(s.hash)) o.hash = hashNum(s.hash); return o; }).slice(0, 12) : null;
     lo.cosmetics = m.cosmetics && typeof m.cosmetics === 'object' ? JSON.parse(JSON.stringify(m.cosmetics)) : null;
     lo.artifact = m.artifact && typeof m.artifact === 'object' ? JSON.parse(JSON.stringify(m.artifact)) : null;
     const st = m.stats && typeof m.stats === 'object' ? m.stats : {};
     lo.stats = { targets: {}, snapshot: null };
-    for (const n of STATS){ const t = st.targets && st.targets[n]; if (t && typeof t === 'object'){ const min = Number.isFinite(+t.min) ? Math.max(0, Math.min(200, Math.round(+t.min))) : null; if (min != null || t.priority) lo.stats.targets[n] = { min, priority: t.priority ? Math.max(1, Math.min(6, +t.priority | 0)) : null }; } }
+    const statN = v => v != null && v !== '' && Number.isFinite(+v) ? Math.max(0, Math.min(200, Math.round(+v))) : null;
+    for (const n of STATS){ const t = st.targets && st.targets[n]; if (t && typeof t === 'object'){
+      const min = statN(t.min), max = statN(t.max), lg = t.legacy && typeof t.legacy === 'object' ? t.legacy : null;
+      const legacy = lg ? { minTier: Number.isFinite(+lg.minTier) && lg.minTier != null ? Math.max(0, Math.min(10, +lg.minTier | 0)) : null, maxTier: Number.isFinite(+lg.maxTier) && lg.maxTier != null ? Math.max(0, Math.min(10, +lg.maxTier | 0)) : null } : null;
+      if (min != null || max != null || t.priority || legacy){ const o = { min, priority: t.priority ? Math.max(1, Math.min(6, +t.priority | 0)) : null }; if (max != null) o.max = max; if (legacy) o.legacy = legacy; lo.stats.targets[n] = o; } } }
     if (st.snapshot && typeof st.snapshot === 'object' && st.snapshot.values) lo.stats.snapshot = { source: clean(st.snapshot.source) || 'unknown', at: +st.snapshot.at || null, values: Object.fromEntries(Object.entries(st.snapshot.values).filter(([, v]) => Number.isFinite(+v)).map(([k, v]) => [clean(k).slice(0, 30), +v])) };
     const ids = a => Array.isArray(a) ? a.map(form === FORM.OWNED ? idStr : hashNum).filter(Boolean) : [];
     lo.pinned = ids(m.pinned); lo.excluded = ids(m.excluded);
@@ -177,7 +188,7 @@
     const hashesOf = v => Array.isArray(v) ? v.map(hashNum).filter(Boolean) : [];
     t.cosmetics = t.cosmetics && t.cosmetics.bySlot && typeof t.cosmetics.bySlot === 'object'
       ? { bySlot: Object.fromEntries(Object.entries(t.cosmetics.bySlot).filter(([k]) => BUCKET_OF[k]).map(([k, v]) => [k, hashesOf(v)])) } : null;
-    t.artifact = t.artifact && Array.isArray(t.artifact.unlocked) ? { unlocked: hashesOf(t.artifact.unlocked) } : null;
+    t.artifact = t.artifact && Array.isArray(t.artifact.unlocked) ? Object.assign({ unlocked: hashesOf(t.artifact.unlocked) }, Number.isInteger(t.artifact.season) && t.artifact.season > 0 && t.artifact.season < 1000 ? { season: t.artifact.season } : {}) : null;
     return t;
   }
   // exact instance ids an owned build references (the only thing that protects a copy)
@@ -234,7 +245,7 @@
         out.game[cid] = ((p.characterLoadouts.data[cid] || {}).loadouts || []).map((lo, k) => {
           const items = (lo.items || []).map(x => {
             const id = idStr(x.itemInstanceId), rec = id ? out.items[id] : null;
-            return { id, rec: rec || null, plugs: (x.plugItemHashes || []).filter(h => h && h !== 2166136261), res: !id ? 'empty' : rec ? 'exact' : 'missing' };
+            return { id, rec: rec || null, plugs: (x.plugItemHashes || []).filter(h => h && h !== 2166136261), raw: (x.plugItemHashes || []).slice(0, 64), res: !id ? 'empty' : rec ? 'exact' : 'missing' };
           });
           const used = items.filter(x => x.res !== 'empty');
           return { index: k, cid, nameHash: lo.nameHash || 0, colorHash: lo.colorHash || 0, iconHash: lo.iconHash || 0, items, empty: !used.length, missing: used.filter(x => x.res === 'missing').length };
@@ -251,7 +262,8 @@
   function subclassFrom(hash, id, plugs, plugCategoryOf){
     const s = { hash: hashNum(hash), id: idStr(id), super: null, abilities: { classAbility: null, movement: null, melee: null, grenade: null }, aspects: [], fragments: [], other: [] };
     let sorted = 0;
-    for (const h of (plugs || []).filter(Boolean)){
+    s.plugs = (plugs || []).map((h, k) => ({ socket: k, hash: hashNum(h) })).filter(p => p.hash && p.hash !== 2166136261);
+    for (const h of (plugs || []).filter(h => h && h !== 2166136261)){   // 2166136261 = unset plug in in-game loadouts
       const c = String((plugCategoryOf && plugCategoryOf(h)) || '');
       if (/\.supers?$/.test(c)){ s.super = h; sorted++; }
       else if (/class_abilities$/.test(c)){ s.abilities.classAbility = h; sorted++; }
@@ -326,7 +338,7 @@
       if (x.res === 'empty') continue;
       if (x.res === 'missing'){ lo.items.push(itemRef({ slot: 'unplaced', hash: null, id: x.id, equip: true, res: 'missing', note: 'Not found in this read (dismantled, or not sent by Bungie)' }, FORM.OWNED)); continue; }
       const r = x.rec;
-      if (r.slot === 'subclass'){ lo.subclass = subclassFrom(r.hash, r.id, x.plugs, o.plugCategoryOf); continue; }
+      if (r.slot === 'subclass'){ lo.subclass = subclassFrom(r.hash, r.id, x.raw || x.plugs, o.plugCategoryOf); continue; }
       if (!r.slot) continue;   // emblem, sparrow, ship and other buckets: kept out of 05A builds
       lo.items.push(itemRef({ slot: r.slot, hash: r.hash, id: r.id, equip: true, sockets: x.plugs.length ? x.plugs : null, cls: r.cls }, FORM.OWNED));
     }
@@ -518,7 +530,7 @@
   }
 
   root.Loadouts = { SCHEMA, VERSION, MODEL, FORM, SLOTS, SLOT_OF, BUCKET_OF, SLOT_LABEL, WEAPON_SLOTS, ARMOR_SLOTS, CLASS, STATS, TAGS, FIELDS, STATUS,
-    idStr, newId, blank, normalize, migrate, clone, toTemplate, exactIds, needsReview, itemRef,
+    idStr, hashNum, newId, blank, normalize, migrate, clone, toTemplate, exactIds, needsReview, itemRef,
     snapshot, gameIds, fromEquipped, fromGameSlot, subclassFrom, validate,
     makeStore, store, boot, protectedSet, has, namesFor, noteGame, gameHas, REASON, KEY, MIRROR };
   if (typeof module === 'object' && module.exports) module.exports = root.Loadouts;
