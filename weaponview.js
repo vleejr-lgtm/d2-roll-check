@@ -9,7 +9,7 @@
    Searching "trash" or "dismantle" only finds a verdict; it never authorizes anything. Cleanup candidates are their own
    filter: a protected or low confidence Trash weapon is never shown as safe to dismantle. */
 (function(){
-  const VERSION = 'view-1.0.0';
+  const VERSION = 'view-1.2.0';
   const EV = () => window.WeaponEval;
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
   const ELEMENTS = { 3373582085: 'kinetic', 2303181850: 'arc', 1847026933: 'solar', 3454344768: 'void', 151347233: 'stasis', 3949783978: 'strand' };
@@ -40,14 +40,33 @@
     const r = Object.assign({ id, hash: 0, name: '', type: '', el: '', rar: 0, tier: 0, loc: '', where: 'vault', charName: '', locked: false, equipped: false, crafted: false, enh: false, adept: false,
       fav: false, dup: 1, dupBest: [], redundant: false, exotic: false, perks: [], ov: (P.override || {})[id] || '' }, base || {});
     if (P.fav[id]) r.fav = true;
-    if (!c) return Object.assign(r, { v: r.exotic ? 'notrated' : '', rated: false, pe: null, pp: null, ac: [], prot: r.locked ? 'protected' : 'none', pw: r.locked ? ['Locked'] : [], lo: 'unknown', cl: 'no', ch: [], ms: [], reasons: [] });
+    // exact instance only: an entry saved for another item hash under this id is never shown (Task 03D)
+    const foreign = c && c.h && r.hash && +c.h !== +r.hash;
+    if (!c || foreign) return Object.assign(r, { v: r.exotic ? 'notrated' : '', rated: false, pe: null, pp: null, ac: [], prot: r.locked ? 'protected' : 'none', pw: r.locked ? ['Locked'] : [], lo: 'unknown', cl: 'no', ch: [], ms: [], reasons: [] });
+    // the item tier the page reads now (Bungie's instance value) wins over the one saved at the last scan, in the facts
+    // and in the protection reason that names it
+    const liveTier = +(base && base.tier) || 0, savedTier = +((c.mt || [])[1]) || 0;
+    const tierWhy = w => /^Tier \d/.test(w) && liveTier ? 'Tier ' + liveTier + ' (harder to get again)' : w;
     return Object.assign(r, { v: c.v, god: c.g || '', pe: c.pe, pp: c.pp, bf: c.bf || '', ac: c.ac || [], conf: ({ h: 'high', m: 'medium', l: 'low', n: 'none' })[c.c] || c.c || '', rt: c.t || '',
       // live lock / equip state wins over the state at the last Weapons page scan
-      prot: c.p, pw: live ? (c.pw || []).filter(w => w !== 'Locked' && w !== 'Equipped').concat(r.locked ? ['Locked'] : [], r.equipped ? ['Equipped'] : []) : (c.pw || []).slice(), lo: c.lo || 'unknown', cl: c.cl || 'no',
-      ch: c.ch || [], adv: c.adv !== 0, rn: c.rn || '', ms: c.ms || [], aegis: (c.mt || [])[0] || '', tier: r.tier || (c.mt || [])[1] || 0, why: c.why || '', reasons: c.why ? [c.why] : [], godBasis: c.gb || '',
+      prot: c.p, pw: (live ? (c.pw || []).filter(w => w !== 'Locked' && w !== 'Equipped').concat(r.locked ? ['Locked'] : [], r.equipped ? ['Equipped'] : []) : (c.pw || []).slice()).map(tierWhy).filter(w => !(/^Tier \d/.test(w) && liveTier && liveTier < 4)), lo: c.lo || 'unknown', cl: c.cl || 'no',
+      ch: c.ch || [], adv: c.adv !== 0, rn: c.rn || '', ms: c.ms || [], up: c.up || [], aegis: (c.mt || [])[0] || '', tier: r.tier || (c.mt || [])[1] || 0, why: c.why || '', reasons: c.why ? [c.why] : [], godBasis: c.gb || '',
       // out of date: perks changed in the app since, another evaluator version, or rated more than 7 days ago
-      stale: c.st ? 'Perks changed since it was rated' : c.ev && c.ev !== EV().VERSION ? 'Rated by an older evaluator' : EV().savedAt && Date.now() - EV().savedAt() > 7 * 864e5 ? 'Rated more than 7 days ago' : '',
-      el: r.el || c.el || '', enh: r.enh || !!c.en, crafted: r.crafted || !!c.cr, adept: r.adept || !!c.ad, dup: c.dc || r.dup, dupBest: c.d || [], redundant: !!c.dr, perks: r.perks.length ? r.perks : (c.pk || []), rated: true }), fixProt(r);
+      stale: c.st ? 'Perks changed since it was rated' : c.ev && c.ev !== EV().VERSION ? 'Rated by an older evaluator' : liveTier && savedTier && liveTier !== savedTier ? 'Item tier changed since it was rated (Tier ' + savedTier + ' then, Tier ' + liveTier + ' now)' : EV().savedAt && Date.now() - EV().savedAt() > 7 * 864e5 ? 'Rated more than 7 days ago' : '',
+      el: r.el || c.el || '', enh: r.enh || !!c.en, crafted: r.crafted || !!c.cr, adept: r.adept || !!c.ad, dup: c.dc || r.dup, dupBest: c.d || [], redundant: !!c.dr, perks: r.perks.length ? r.perks : (c.pk || []), rated: true }), liveLoadout(r, base), fixProt(r);
+  }
+  /* Saved loadouts (Task 03D, same rule as armorview.js eligibility): only this page's read says where a copy is now
+     (base.loadout true / false from component 206). Without it (not sent, or a page that does not read loadouts) the
+     membership is unknown: a membership the scan saw still protects, an absence it saw never makes a copy safe, and a
+     cleanup candidate becomes manual review with the reason shown. A copy never gains candidacy here. */
+  const LO_IN = 'Used in a saved loadout', LO_BEFORE = 'In a saved loadout at the last scan (no loadout data on this read)', LO_UNK = 'Saved loadout use unknown: Bungie did not send saved loadouts on this read';
+  function liveLoadout(r, base){
+    const lo = base && base.loadout, was = r.lo === 'yes' || r.pw.includes(LO_IN);
+    r.pw = r.pw.filter(w => w !== LO_IN && !/^Saved loadout use unknown/.test(w));
+    if (lo === true){ r.pw.push(LO_IN); r.lo = 'yes'; }
+    else if (lo === false) r.lo = 'no';
+    else { r.lo = 'unknown'; if (was) r.pw.push(LO_BEFORE); r.pw.push(LO_UNK); }
+    if (r.lo !== 'no' && r.cl === 'candidate') r.cl = 'review';
   }
   // protection from the reasons, with the live lock / equip state: flagged reasons only flag, every other reason protects.
   // A copy locked since the last scan loses a cleanup candidacy; an unlocked one never gains one here (needs a new scan).
@@ -219,6 +238,7 @@
       (r.rn ? '<div class="wv-why wv-rn">' + esc(r.rn) + '</div>' : '') +
       line('Select', r.ch && r.ch.length && r.adv !== false ? r.ch.map(esc).join(' + ') + ' <small>already on this copy</small>' : '') +
       line('Needs another copy', r.ms && r.ms.length ? r.ms.map(esc).join(', ') : '') +
+      line('Optional upgrade', r.up && r.up.length ? r.up.map(esc).join(', ') + ' <small>best possible roll, another copy</small>' : '') +
       line('Weapon standing', (r.aegis ? 'Aegis ' + esc(r.aegis) + ' (the weapon, not this roll)' : '') + (r.tier ? (r.aegis ? ' · ' : '') + 'item Tier ' + r.tier : '')) +
       line('Protection', r.pw && r.pw.length ? esc(r.pw.join(', ')) : '') +
       line('Confidence', r.conf ? esc(r.conf) + (r.rt ? ' · ' + esc((EV().REC || {})[r.rt] || r.rt) : '') : '') +

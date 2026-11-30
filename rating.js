@@ -128,14 +128,27 @@
   // saved splits from the Weapons page scan (every page can read these by item instance id)
   // parsed once and kept for 3 s (pages call this for hundreds of tiles in one render)
   let cache = null, cacheAt = 0;
+  // a saved verdict map belongs to the Destiny account that scanned it (owner = acctOwner then): never shown for another
+  // account or while signed out. Maps saved before the owner stamp carry none and are put away per account (core.js).
+  // the owner a cached map was parsed for: a switch in this tab (core.js switchOwner) changes acctOwner, and the next
+  // read parses again instead of serving the previous account's map for the rest of the 3 s cache
+  const ownerNow = () => { try { return localStorage.getItem('acctOwner') || ''; } catch { return ''; } };
+  let cacheOwner = null, acacheOwner = null;
+  function mapFor(raw){
+    let m; try { m = JSON.parse(raw || 'null'); } catch { m = null; }
+    if (!m || !m.m) return { m: {} };
+    let cur = ''; try { cur = localStorage.getItem('acctOwner') || ''; } catch {}
+    return m.owner && m.owner !== cur ? { m: {}, foreign: true } : m;
+  }
   function savedSplit(id){
-    if (!cache || Date.now() - cacheAt > 3000){
-      try { cache = JSON.parse(localStorage.getItem('verdicts:weapons') || 'null') || { m: {} }; } catch { cache = { m: {} }; }
+    if (!cache || Date.now() - cacheAt > 3000 || cacheOwner !== ownerNow()){
+      cacheOwner = ownerNow();
+      try { cache = mapFor(localStorage.getItem('verdicts:weapons')); } catch { cache = { m: {} }; }
       cacheAt = Date.now();
     }
     const x = cache.m[id]; return x && x[4] ? x[4] : null;
   }
-  window.addEventListener('storage', e => { if (e.key === 'verdicts:weapons') cache = null; if (e.key === 'verdicts:armor') acache = null; });
+  window.addEventListener('storage', e => { if (e.key === 'verdicts:weapons' || e.key === 'acctOwner') cache = null; if (e.key === 'verdicts:armor' || e.key === 'acctOwner') acache = null; });
   // keep / trash label for any weapon or armor instance, from the last Weapons / Armor triage scans
   let acache = null, acacheAt = 0;
   function savedLabel(id){
@@ -148,14 +161,17 @@
       const L = { god: ['GOD', 'god', 'God roll'], keep: ['KEEP', 'keep', 'Keep'], close: ['CLOSE', 'close', 'Close roll'], review: ['REVIEW', 'review', 'Review'], trash: ['TRASH', 'trash', 'Trash'], exotic: ['EXO', 'exo', 'Exotic'] }[v] || (old ? ['OLD', 'old', 'Old gear'] : ['N/R', 'unr', 'Not rated']);
       return { tag: L[0], cls: L[1], label: L[2], short: modeShort(sp), split: sp };
     }
-    if (!acache || Date.now() - acacheAt > 3000){ try { acache = JSON.parse(localStorage.getItem('verdicts:armor') || 'null') || { m: {} }; } catch { acache = { m: {} }; } acacheAt = Date.now(); }
+    if (!acache || Date.now() - acacheAt > 3000 || acacheOwner !== ownerNow()){ acacheOwner = ownerNow(); try { acache = mapFor(localStorage.getItem('verdicts:armor')); } catch { acache = { m: {} }; } acacheAt = Date.now(); }
     const a = acache.m[id];
     if (!a) return null;
+    // the shared armor presentation (armorview.js): Protected, out of date and Not rated read the same everywhere
+    if (window.ArmorView){ const t = ArmorView.tag(ArmorView.fromSaved(id)); if (t) return { tag: t.tag, cls: t.cls, label: t.label, short: '', split: null, prot: t.prot }; }
     const [v, , legacy, exotic] = a;
     const L = v === 'trash' ? ['TRASH', 'trash', 'Trash'] : legacy && exotic ? ['OLD', 'oldx', 'Old exotic'] : legacy || v === 'legacy' ? ['OLD', 'old', 'Old gear'] : v === 'review' ? ['REVIEW', 'review', 'Review'] : ['KEEP', 'keep', 'Keep'];
     return { tag: L[0], cls: L[1], label: L[2], short: '', split: null };
   }
-  Object.assign(window, { savedLabel, modeSplit, weaponModes, modeGraph, modeShort, modeDecide: decide, modeGrade: grade, savedSplit });
+  window.addEventListener('d2rc:account', () => { cache = null; acache = null; });
+  Object.assign(window, { verdictOwner: ownerNow, verdictMap: mapFor, savedLabel, modeSplit, weaponModes, modeGraph, modeShort, modeDecide: decide, modeGrade: grade, savedSplit });
 })();
 
 /* Gear tier diamonds down the left edge of an item icon, like DIM. tierIcon wraps an <img> so the pips sit on it. */

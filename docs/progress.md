@@ -345,6 +345,17 @@ Details: `docs/tower-intelligence.md` (Task 03C). Draft PR only; no merge, no de
 - [ ] Owner: one before and after report from the game (Zavala rank reward claim) to confirm the Rank Rewards signal live
 - Results (local, Windows): node tower 150, engine 42, intel 41, eval 102, apply 103, view 44, ops 95, worker 28; page suite 61 of 61 (incl. e2e_ops), no failures. CI: see the PR
 
+## Task 03D: Vault inventory intelligence and filter parity (`fix/vault-inventory-parity`, from main 1bc3521)
+Details and root causes: `docs/vault-inventory-parity.md`. Draft PR only; no merge, no deploy, no worker deploy, no Prompt 05.
+- [x] Riptide tier: My Weapons read the tier from socket plug names (last `Tier N` match) instead of the instance `gearTier` every header uses; fixed, and saved tier reasons follow the live tier (out of date when it changed)
+- [x] Riptide God Roll + "needs another copy": rolls were computed for a different activity than the verdict, and a better optional pick was reported as required; `eval-1.1.0` fixes both (Optional upgrade)
+- [x] Armor Triage results on the Vault, Characters and roll cards through `armorview.js` (no second scoring engine); richer per instance save with owner stamp; signed-out lookups no longer write it
+- [x] Context filters: weapon bar for Weapons, armor bar for Armor; sorts and search examples follow What
+- [x] Every item reachable past 200 (scroll loading, Show more, Show all); counts and search over everything
+- [x] Location: saved loadouts (206) on the Vault, postmaster flag after Pull, class restricted Pull, numbered same class characters, exact instance + hash + account checks
+- [x] Tests: new e2e_vault_parity.py, eval section 14, view Task 03D section, e2e_account owner check; before / after screenshots `docs/screenshots/03d_*`
+- [ ] Owner: open My Weapons and Armor triage once after deploy so saved results are rewritten by the new versions (older ones show Rescan to update until then)
+
 ## Known test flakes
 - `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.
 - Headless Chromium can refuse one element screenshot; `visual()` in e2e_tower.py retries once.

@@ -32,6 +32,7 @@ add("NM",14,5,{W:30,S:25,H:20},[])
 add("RD1",20,5,{H:30,C:30,W:25,M:6,G:6,S:6},[902,970,971,960])   # DIM: base 75 + 13 mods + 15 MW = 103
 add("RD2",20,5,{C:30,W:25,H:20},[902])
 prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{"c1":{"characterId":"c1","classType":0,"light":550,"dateLastPlayed":"2026-11-25T00:00:00Z"}}},
+ "characterLoadouts":{"data":{"c1":{"loadouts":[]}}},  # saved loadouts read, none hold these items (Task 03D: junk needs this)
  "characterInventories":{"data":{"c1":{"items":[]}}},"characterEquipment":{"data":{"c1":{"items":[]}}},
  "itemComponents":{"instances":{"data":inst},"stats":{"data":st},"sockets":{"data":sk}}}
 ok=lambda r:{"ErrorCode":1,"Response":r}

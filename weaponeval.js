@@ -27,7 +27,7 @@
 
    Nothing here changes the inventory. A Trash verdict never authorizes dismantling. */
 (function(){
-  const VERSION = 'eval-1.0.0', WEIGHTS_VERSION = 'weights-2026.11.1', STATS_VERSION = 'stats-2026.11.1';
+  const VERSION = 'eval-1.1.0', WEIGHTS_VERSION = 'weights-2026.11.1', STATS_VERSION = 'stats-2026.11.1';
   const RE = () => window.RollEngine;
 
   /* ===================== verdicts ===================== */
@@ -184,7 +184,7 @@
       id, hash: item.hash, name: item.name || '', type: wtype, borrowed: r.borrowed || '',
       element: item.element || '', enhanced: !!item.enh, crafted: !!item.crafted, adept: !!item.adept, copies: item.copies || 1,
       exotic: item.tier === 6, verdict: 'notrated', god: null, pve: null, pvp: null, activities: {}, bestFor: '',
-      selected: null, achievable: null, theoretical: null, alternatives: [], missing: [], changes: [],
+      selected: null, achievable: null, theoretical: null, alternatives: [], missing: [], upgrade: [], changes: [],
       meta: { aegis: (r.standing || {}).aegis || '', pveCurators: (r.standing || {}).pveCurators || 0, pvpCurators: (r.standing || {}).pvpCurators || 0, itemTier: item.gearTier || 0 },
       recType: 'insufficient', confidence: 'none', confWhy: [], unavailable: [], reasons: [], protection: { status: 'none', why: [] }, cleanup: 'no',
       personal: { fav: !!P.fav[id], protect: !!P.protect[id], override: P.override[id] || '', mine: !!item.mine }, provisional: r.provisional || null, changed: r.changed || null
@@ -238,8 +238,11 @@
       const [pid, a] = acts[0];
       out[m] = { score: a.score, selected: a.selected, grade: grade(a.score), selGrade: grade(a.selected), best: pid, label: a.label, conf: a.conf, curators: Math.max(...acts.map(x => x[1].curators)), full: acts.some(x => x[1].full), fullSel: acts.some(x => x[1].fullSel) };
     }
-    rolls(out, item, ctx, prep, lab, r);
+    // the verdict first, then the rolls for the activity behind it: selected, best selectable and best possible all
+    // describe the same activity as the verdict (Task 03D: a God Roll for PvE no longer listed PvP or Add clear traits
+    // as "needs another copy")
     classify(out, item, r, prep);
+    rolls(out, item, ctx, prep, lab, r);
     recommendation(out, r, ctx);
     protection(out, item, r);
     explain(out, lab);
@@ -252,10 +255,16 @@
   function rolls(out, item, ctx, prep, lab, r){
     const E = RE(); if (!prep) return;
     const v = E.validate(prep, ctx.pool);
-    // the activity shown first: your preferred activity when this weapon is rated for it, else its best mode
+    // the activity behind the verdict; without one (review, trash, not rated) your preferred activity when this weapon
+    // is rated for it, else its best mode
     const order = ['pve', 'pvp'].filter(m => out[m]).sort((a, b) => out[b].score - out[a].score).map(m => out[m].best);
     const pref = (prefs().activities || []).find(a => out.activities[a] && out.activities[a].score != null);
-    const pid = pref || order[0]; if (!pid) return;
+    // a preferred activity still comes first when it agrees with the verdict: same mode, and for a God Roll a complete
+    // roll there too
+    const vb = out.bestId && out.activities[out.bestId] && out.activities[out.bestId].score != null ? out.activities[out.bestId] : null;
+    const pa = pref && out.activities[pref];
+    const prefOk = pa && (!vb || (pa.mode === vb.mode && (out.verdict !== 'god' || pa.full || pa.fullSel)));
+    const pid = (prefOk ? pref : '') || (vb ? out.bestId : '') || pref || order[0]; if (!pid) return;
     const prof = Object.assign({ id: pid }, E.PROFILES[pid]);
     const br = E.bestRolls(prep, v.recs, prof, item.have, 5);
     if (!br.rolls.length) return;
@@ -274,8 +283,14 @@
       out.changes = [];
       for (const k of [a.a, a.b].filter(Boolean)) if (!sel.has(k)){ const at = (item.plugAt || {})[k]; out.changes.push({ perk: lab(k), key: k, socketIndex: at ? at.socketIndex : null, plugItemHash: at ? at.plugItemHash : null }); }
     }
-    out.missing = th.own ? [] : th.missing.map(lab);
     const s = out.activities[pid];
+    // best possible roll traits this copy can't select. "Needs another copy" only when this copy has no complete
+    // recommended roll for the activity; when it has one (God Roll, selected or selectable) the rest is an optional
+    // upgrade, never a requirement
+    const gap = th.own ? [] : th.missing.map(lab);
+    const complete = out.verdict === 'god' || !!(s && (s.full || s.fullSel));
+    out.missing = complete ? [] : gap;
+    out.upgrade = complete ? gap : [];
     out.selected = { traits: (s.selPair || []).map(lab), score: s.selected, activity: prof.label, full: s.fullSel };
     out.sameRoll = !!(out.achievable && !out.changes.length);
   }
@@ -515,7 +530,7 @@
     if (!r) return null;
     const m = x => x ? [x.score, x.selected, x.conf[0], x.label] : null;
     return { v: r.verdict, g: r.god || '', pe: m(r.pve), pp: m(r.pvp), bf: r.bestFor, c: r.confidence[0], t: r.recType, p: r.protection.status, pw: r.protection.why.slice(0, 4),
-      cl: r.cleanup, lo: r.protection.loadout || '', rn: (r.ratingNote || '').slice(0, 240), ch: r.changes.map(c => c.perk), ms: r.missing.slice(0, 3), mt: [r.meta.aegis, r.meta.itemTier], why: (r.reasons[0] || '').slice(0, 140), ev: VERSION, ex: r.exotic ? 1 : 0,
+      cl: r.cleanup, lo: r.protection.loadout || '', rn: (r.ratingNote || '').slice(0, 240), ch: r.changes.map(c => c.perk), ms: r.missing.slice(0, 3), up: (r.upgrade || []).slice(0, 3), h: r.hash || 0, mt: [r.meta.aegis, r.meta.itemTier], why: (r.reasons[0] || '').slice(0, 140), ev: VERSION, ex: r.exotic ? 1 : 0,
       // for filters and search on other pages
       ac: Object.entries(r.activities).filter(([, a]) => a.score != null && a.score >= T.keep).map(([k]) => k).concat(r.bestId && r.verdict !== 'notrated' && r.verdict !== 'trash' ? [r.bestId] : []).filter((x, i, a) => a.indexOf(x) === i),
       gb: r.godBasis || '', adv: r.changesAdvised === false ? 0 : 1, el: r.element || '', en: r.enhanced ? 1 : 0, cr: r.crafted ? 1 : 0, ad: r.adept ? 1 : 0, dc: r.copies || 1, pk: (r.selected && r.selected.traits) || [] };
@@ -531,10 +546,12 @@
   }
   let scache = null, scacheAt = 0;
   function saved(id){
-    if (!scache || Date.now() - scacheAt > 3000){ try { scache = JSON.parse(localStorage.getItem('verdicts:weapons') || 'null') || { m: {} }; } catch { scache = { m: {} }; } scacheAt = Date.now(); }
+    const own = window.verdictOwner ? window.verdictOwner() : '';
+    if (!scache || Date.now() - scacheAt > 3000 || scache._own !== own){ try { scache = window.verdictMap ? window.verdictMap(localStorage.getItem('verdicts:weapons')) : (JSON.parse(localStorage.getItem('verdicts:weapons') || 'null') || { m: {} }); } catch { scache = { m: {} }; } scache._own = own; scacheAt = Date.now(); }
     const x = scache.m && scache.m[id]; return x && x[5] ? x[5] : null;
   }
-  window.addEventListener('storage', e => { if (e.key === 'verdicts:weapons') scache = null; if (e.key === 'rollPrefs') cache.clear(); });
+  window.addEventListener('storage', e => { if (e.key === 'verdicts:weapons' || e.key === 'acctOwner') scache = null; if (e.key === 'rollPrefs') cache.clear(); });
+  window.addEventListener('d2rc:account', () => { scache = null; });   // another account in this tab
   const savedAt = () => { saved(''); return (scache && scache.at) || 0; };
   const forgetSaved = () => { scache = null; };   // after writing verdicts:weapons in this page
   // a change made in the app (perks or mods switched) makes the saved verdict for that copy out of date until the
@@ -579,7 +596,8 @@
         (opts.owned !== false ? rollLine('Best on this copy', r.achievable, 'ach') : '') + rollLine('Best possible', r.theoretical, 'th') +
         (r.alternatives.length ? '<div class="ev-roll alt"><span class="ev-k">Also viable here</span>' + r.alternatives.slice(0, 2).map(x => x.traits.map(n => '<span class="pk">' + esc(n) + '</span>').join(' + ')).join(' · ') + '</div>' : '') +
         (r.changes.length && r.changesAdvised !== false ? '<div class="ev-roll chg"><span class="ev-k">Select</span>' + r.changes.map(c => '<span class="pk own">' + esc(c.perk) + '</span>').join('') + '<small>already on this copy</small></div>' : '') +
-        (r.missing.length && opts.owned !== false ? '<div class="ev-roll miss"><span class="ev-k">Needs another copy</span>' + r.missing.map(n => '<span class="pk miss">' + esc(n) + '</span>').join('') + '</div>' : '') + '</div>';
+        (r.missing.length && opts.owned !== false ? '<div class="ev-roll miss"><span class="ev-k">Needs another copy</span>' + r.missing.map(n => '<span class="pk miss">' + esc(n) + '</span>').join('') + '</div>' : '') +
+        ((r.upgrade || []).length && opts.owned !== false ? '<div class="ev-roll up"><span class="ev-k">Optional upgrade</span>' + r.upgrade.map(n => '<span class="pk miss">' + esc(n) + '</span>').join('') + '<small>best possible roll, another copy; this one already has a complete recommended roll</small></div>' : '') + '</div>';
     }
     const m = r.meta;
     h += '<div class="ev-f"><span><b>Weapon standing</b> (not this roll): ' + (m.aegis ? 'Aegis ' + esc(m.aegis) + ' · ' : '') + m.pveCurators + ' PvE and ' + m.pvpCurators + ' PvP curators cover it' + (m.itemTier ? ' · item Tier ' + m.itemTier : '') + '</span>' +

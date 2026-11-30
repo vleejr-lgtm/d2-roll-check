@@ -33,6 +33,7 @@ add("ED1",15,5,{W:30,S:25,H:20},[900]); add("ED2",16,4,{W:30,S:25,H:20},[900]); 
 for k in ["SF1","SF2","SF3"]: add(k,18,0,{W:24,H:8,C:2,G:12,S:10,M:9},[])
 add("OR2",12,0,{W:24,H:8,C:2,G:12,S:10,M:9},[])
 prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{"c1":{"characterId":"c1","classType":0,"light":550,"dateLastPlayed":"2026-11-25T00:00:00Z"}}},
+ "characterLoadouts":{"data":{"c1":{"loadouts":[]}}},  # saved loadouts read, none hold these items (Task 03D: junk needs this)
  "characterInventories":{"data":{"c1":{"items":[]}}},"characterEquipment":{"data":{"c1":{"items":[]}}},
  "itemComponents":{"instances":{"data":inst},"stats":{"data":st},"sockets":{"data":sk}}}
 ok=lambda r:{"ErrorCode":1,"Response":r}

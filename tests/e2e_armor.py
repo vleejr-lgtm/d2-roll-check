@@ -24,6 +24,7 @@ add("E",3,0,{W:20,H:18,C:15,G:12,S:10,M:15},[])         # legacy
 add("X1",4,5,{W:30,G:25,S:20},[900]); add("X2",4,3,{W:25,G:22,S:18},[900])  # exotic dupes
 add("CI",5,5,{H:30,C:25,W:20},[901])
 prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{"c1":{"characterId":"c1","classType":0,"light":550,"dateLastPlayed":"2026-11-25T00:00:00Z"}}},
+ "characterLoadouts":{"data":{"c1":{"loadouts":[]}}},  # saved loadouts read, none hold these items (Task 03D: junk needs this)
  "characterInventories":{"data":{"c1":{"items":[]}}},"characterEquipment":{"data":{"c1":{"items":[]}}},
  "itemComponents":{"instances":{"data":inst},"stats":{"data":st},"sockets":{"data":sk}}}
 ok=lambda r:{"ErrorCode":1,"Response":r}

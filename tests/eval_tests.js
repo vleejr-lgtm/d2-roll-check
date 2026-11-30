@@ -211,5 +211,34 @@ const t4 = W.evaluate(it(Object.assign({ copies: 3, loadout: false, id: t3.id },
 ok(t4.verdict === 'trash' && t4.pve.score === t3.pve.score && t4.protection.status === 'protected' && t4.cleanup === 'review', 'your protection changes protection and cleanup only, never the verdict or score', [t4.verdict, t4.cleanup]);
 W.setPref('protect', t3.id, null);
 
+console.log('14. Task 03D: one activity for the verdict and its rolls (the Riptide contradiction)');
+// 906: PvE Outlaw + Kill Clip (2 curators), PvE Feeding Frenzy + Kill Clip (3 curators, add clear), PvP Opening Shot + Eye of the Storm (2)
+const WL3 = parse(
+  cart(906, [1], [3], 10, 20, 'pandapaxxy (PvE): Outlaw + Kill Clip |tags:pve') +
+  cart(906, [1], [3], 10, 20, 'YeezyGT (PvE): same |tags:pve') +
+  cart(906, [1], [3], 12, 20, 'pandapaxxy (PvE): Frenzy pick |tags:pve') +
+  cart(906, [1], [3], 12, 20, 'Inspired by @PodvsEnemies (PvE): same |tags:pve') +
+  cart(906, [1], [3], 12, 20, 'AyyItsChevy (PvE): same |tags:pve') +
+  cart(906, [1], [3], 23, 24, 'pandapaxxy (PvP): duel |tags:pvp') +
+  cart(906, [1], [3], 23, 24, 'warlockmaggie (PvP): duel |tags:pvp'));
+const rip = o => it(Object.assign({ hash: 906, name: 'Riptide', type: 'Fusion Rifle', gearTier: 5 }, roll('Arrowhead Brake', 'Accurized Rounds', 'Outlaw', 'Kill Clip'), o));
+for (const pa of [[], ['pvp.3v3']]){
+  W.setPref('activities', null, pa);
+  const r = W.evaluate(rip(), C({ wl: WL3 }));
+  ok(r.verdict === 'god' && r.god === 'selected', 'God Roll (selected) ' + (pa.length ? 'with PvP preferred' : 'by default'), [r.verdict, r.god]);
+  ok(r.missing.length === 0, 'a God Roll never says another copy is needed' + (pa.length ? ' (PvP preferred)' : ''), r.missing);
+  ok(r.achievable && r.selected && r.theoretical && r.achievable.activity === r.selected.activity && r.selected.activity === r.theoretical.activity && r.theoretical.activity === r.bestFor,
+    'selected, best selectable and best possible describe the verdict activity', [r.bestFor, r.selected && r.selected.activity, r.achievable && r.achievable.activity, r.theoretical && r.theoretical.activity]);
+  ok(r.upgrade.includes('Feeding Frenzy') && !r.upgrade.includes('Opening Shot'), 'the better roll of the same activity is an optional upgrade, other activities never leak in', r.upgrade);
+  const h = W.whyHtml(r);
+  ok(/Optional upgrade/.test(h) && !/Needs another copy/.test(h), 'Why this roll: "Optional upgrade", no "Needs another copy"');
+  const c = W.compact(r); ok(c.ms.length === 0 && c.up.length >= 1 && c.h === 906 && c.mt[1] === 5, 'saved copy: no missing, the upgrade, the item hash and the item tier', c);
+}
+W.setPref('activities', null, []);
+const ripT = W.evaluate(rip({ gearTier: 5 }), C({ wl: WL3 }));
+ok(ripT.protection.why.includes('Tier 5 (harder to get again)') && !ripT.protection.why.some(w => /Tier 4/.test(w)) && ripT.meta.itemTier === 5, 'the evaluation names the tier it was given (Tier 5), nothing else', ripT.protection.why);
+const near = W.evaluate(rip(roll('Arrowhead Brake', 'Accurized Rounds', 'Frenzy', 'Kill Clip')), C({ wl: WL3, profiles: ['pve'] }));
+ok(near.verdict !== 'god' && (near.missing.length >= 1 || near.changes.length >= 1) && near.upgrade.length === 0, 'without a complete roll the missing traits stay "needs another copy" (or select)', [near.verdict, near.missing, near.changes.map(x => x.perk)]);
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -30,6 +30,7 @@ add("L1",13,5,{S:30,M:25,G:20},[]); add("L2",13,5,{W:30,G:25,S:20},[900])   # sa
 add("MW",14,5,{W:30,S:25,H:20,C:5,G:5,M:5},[])                       # masterworked Powerhouse, shows 90
 add("NM",14,5,{W:30,S:25,H:20},[])
 prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{"c1":{"characterId":"c1","classType":0,"light":550,"dateLastPlayed":"2026-11-25T00:00:00Z"}}},
+ "characterLoadouts":{"data":{"c1":{"loadouts":[]}}},  # saved loadouts read, none hold these items (Task 03D: junk needs this)
  "characterInventories":{"data":{"c1":{"items":[]}}},"characterEquipment":{"data":{"c1":{"items":[]}}},
  "itemComponents":{"instances":{"data":inst},"stats":{"data":st},"sockets":{"data":sk}}}
 ok=lambda r:{"ErrorCode":1,"Response":r}

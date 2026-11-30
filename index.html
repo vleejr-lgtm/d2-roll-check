@@ -197,6 +197,7 @@
 <script src="rollengine.js?v=__BUILD__"></script>
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
+<script src="armorview.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
@@ -1181,9 +1182,12 @@ function buildItems(p){
         have.add(normName(n));
         if (pl.canInsert !== false) plugAt[normName(n)] = { socketIndex: +k, plugItemHash: pl.plugItemHash };
       }
-      let gearTier = 0;
-      for (const s of sk){ const tm = /^Tier (\d)/i.exec(nameOf(s.plugHash)); if (tm) gearTier = +tm[1]; }
+      // gear tier: Bungie's own instance value (component 300), the same number every other page and the roll card show.
+      // A socket plug named "Tier N" is only a fallback for an answer without it (Task 03D: the two sources disagreed on a Riptide,
+      // Tier 5 in the header and Tier 4 in its evaluation and protection reasons)
       const inst = instances[it.itemInstanceId] || {};
+      let gearTier = +inst.gearTier || 0;
+      if (!gearTier) for (const s of sk){ const tm = /^Tier (\d)/i.exec(nameOf(s.plugHash)); if (tm){ gearTier = +tm[1]; break; } }
       const power = inst.primaryStat ? inst.primaryStat.value : (inst.itemLevel || 0);
       const cur = {}, owned = {};   // socketIndex -> current plug; socketIndex -> plugs this copy can switch to
       sk.forEach((s, idx) => { if (s.plugHash) cur[idx] = s.plugHash; });
@@ -1230,6 +1234,9 @@ function v2item(it, extra){
     equipped: it.equipped, stats: it.stats || null, plugAt: it.plugAt || null, loadout: it.loadout, element: it.element || '', enh: !!it.enh,
     adept: /\((adept|timelost|harrowed)\)/i.test(it.name || ''), mine: !!(it.r && it.r.isMine), tags: t, copies: it.copies }, extra || {});
 }
+// cleanup eligibility without a unified evaluation (legacy engine): never protected, not equipped, and this read's
+// saved loadouts (component 206) show it in none. Unknown loadouts never make a copy safe (Task 03D).
+const cleanOk = i => i.ev ? i.ev.cleanup === 'candidate' : (!isProtected(i) && !i.equipped && i.loadout === false);
 const isProtected = i => !!(i.locked || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
 
 // one weapon: legacy match, your own god roll, v2 evaluation, splits and swaps (the same steps for every copy)
@@ -1355,7 +1362,7 @@ function finishRate(quiet){
     for (const it of state.items) if (it.id) vm[it.id] = window.WeaponEval ? WeaponEval.entry(it.ev || null, { verdict: it.r.verdict, reason: it.r.reason || '', rank: it.dupCount > 1 ? it.dupRank + '/' + it.dupCount : '',
       old: it.tier !== 6 && !it.gearTier, split: it.split || null, role: it.dupRole || null })
       : [it.r.verdict, (it.r.reason || '').slice(0, 110), it.dupCount > 1 ? it.dupRank + '/' + it.dupCount : '', it.tier !== 6 && !it.gearTier ? 1 : 0, it.split || null, null];
-    ls.set('verdicts:weapons', JSON.stringify({ at: Date.now(), m: vm })); if (window.WeaponEval) WeaponEval.forgetSaved();
+    ls.set('verdicts:weapons', JSON.stringify({ at: Date.now(), owner: ls.get('acctOwner') || '', m: vm })); if (window.WeaponEval) WeaponEval.forgetSaved();
   } catch {}
   const c = {}; state.items.forEach(i => c[i.r.verdict] = (c[i.r.verdict] || 0) + 1);
   try { ls.set('weaponSummary', JSON.stringify({ at: Date.now(), total: state.items.length, c })); } catch {}   // for the Home view
@@ -2080,8 +2087,9 @@ function tagFor(i){
   const s = tagStore();
   if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); }
   // junk only for cleanup candidates: a protected or low confidence Trash weapon is never suggested for dismantling
-  const map = { god: $('tagGod').value, keep: $('tagKeep') ? $('tagKeep').value : 'keep', close: $('tagClose').value, trash: !i.ev || i.ev.cleanup === 'candidate' ? $('tagTrash').value : '' };
-  const weakerDupe = i.dupCount > 1 && (i.dupRole ? i.dupRole.redundant : i.dupRank > 1) && i.r.verdict !== 'trash' && !isProtected(i);
+  const map = { god: $('tagGod').value, keep: $('tagKeep') ? $('tagKeep').value : 'keep', close: $('tagClose').value, trash: cleanOk(i) ? $('tagTrash').value : '' };
+  // a weaker duplicate gets the duplicate tag only when it is not protected; junk there needs the same loadout check as Trash
+  const weakerDupe = i.dupCount > 1 && (i.dupRole ? i.dupRole.redundant : i.dupRank > 1) && i.r.verdict !== 'trash' && !isProtected(i) && ($('tagDupe').value !== 'junk' || (!i.equipped && i.loadout === false));
   const t = (weakerDupe && $('tagDupe').value) || map[i.r.verdict] || '';
   return t ? [t] : [];
 }
@@ -2184,7 +2192,7 @@ function renderDim(){
 
 function copyVerdict(v, what){
   // trash: only cleanup candidates (unprotected, high confidence, loadout use known); protected Trash stays out
-  const list = state.items.filter(i => i.r.verdict === v && (v !== 'trash' || (i.ev ? i.ev.cleanup === 'candidate' : !isProtected(i))));
+  const list = state.items.filter(i => i.r.verdict === v && (v !== 'trash' || cleanOk(i)));
   if (!list.length){ toast(v === 'trash' ? 'No cleanup candidates (protected, low confidence and unknown loadout Trash is left out)' : 'No ' + LABEL[v].toLowerCase() + ' weapons'); return; }
   copyText(dimSearch(list), 'Copied ' + list.length + ' ' + (v === 'trash' ? 'cleanup candidates (Trash you still review by hand)' : LABEL[v].toLowerCase() + ' weapons') + '. Paste into DIM, select all, then ' + what + '.');
 }

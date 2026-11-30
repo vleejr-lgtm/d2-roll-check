@@ -1,6 +1,6 @@
 # Unified weapon evaluation (Task 02B)
 
-`weaponeval.js` (`window.WeaponEval`, `eval-1.0.0`) gives one authoritative result per owned weapon instance. It sits on
+`weaponeval.js` (`window.WeaponEval`, `eval-1.1.0`) gives one authoritative result per owned weapon instance. It sits on
 top of Roll engine v2 (`rollengine.js`, see `docs/roll-engine-v2.md`), which still provides curator consensus,
 activity profiles, mechanics tags, synergy rules and perk pool validation. The legacy engine (`rollEngine = legacy`)
 is unchanged and stays the fallback.

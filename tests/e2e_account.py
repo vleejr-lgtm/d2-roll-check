@@ -145,6 +145,8 @@ async def main():
         check('alpha note' not in txt and 'Alpha' not in await pg.inner_text('#acctChip'), 'no account A note or name on B\'s screen')
         vb = await pg.evaluate("Object.keys((JSON.parse(localStorage.getItem('verdicts:armor')||'{}').m)||{})")
         check(vb and all(x.startswith('B') for x in vb), 'saved armor verdicts belong to B only %s' % vb)
+        own = await pg.evaluate("(() => { const m = JSON.parse(localStorage.getItem('verdicts:armor')||'{}'); return [m.owner, localStorage.getItem('acctOwner'), Object.values(m.m||{}).every(e => e[4] && e[4].h > 0 && 't' in e[4])]; })()")
+        check(own[0] and own[0] == own[1] and own[2], 'Armor Triage stamps its saved map with the owner and saves the facts per instance (hash, tier) %s' % own)
         st = await pg.evaluate("cacheGet('acctStash:9001:42').then(x => x && x.keep && Object.keys(JSON.parse(x.keep['verdicts:armor']).m))")
         check(st and all(x.startswith('A') for x in st), 'account A results put away, not deleted %s' % st)
         await other.close()
