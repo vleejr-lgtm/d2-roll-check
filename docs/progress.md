@@ -416,8 +416,15 @@ Design, capability matrix, ordering, safety, recovery, limits: `docs/apply-loado
 - [ ] Owner: controlled production validation (docs/apply-loadouts.md section 5) after deploy approval; no live mutation was made
 - Not done by design: in-game slots (05G), subclass plug, tuning and masterwork changes (manual), artifact, cosmetics (05H), cloud (05I)
 
-## Task 05F: Integration QA, production fixes and release report (`feature/integration-qa-release`, from main 02128f8) — fixtures complete, draft PR C
-Release report, root causes, capability matrix, performance, rollback and owner checklist: `docs/release-pr5.md`. Draft PR only; no merge, no deploy, no 05G.
+## Task 05F: Integration QA, production fixes and release report (`feature/integration-qa-release`, from main 02128f8) — milestone complete, merged and deployed
+Release report, root causes, capability matrix, performance, rollback and owner checklist: `docs/release-pr5.md`.
+Merged Nov 30 2026 as PR #68 (squash `ca17737`, head `0120429`, owner approved after CI); GitHub Pages deployed build
+`ca177379` (CI on `0120429`: secret scan 0 findings, 78 page tests, 0 failed).
+- [x] Production smoke test, signed out (Nov 30, build `ca177379`): every page reference stamped `ca177379`; Armor
+  Optimizer, Loadouts and Weapon Lookup load with no console errors; Clear all / Reset defaults / Auto optimize code
+  served (`BuildOpt.clearAll`, `resetDefaults`, `autoRun` default on); Weapon Lookup Reset to default works on New Land
+  Beyond (the production case) and Action Item; `applyLoadouts` and `applyPerks` unset for a new user (Settings boxes
+  unchecked; Apply loadouts cannot be turned on signed out). No signed-in check and no Bungie write were made
 - [x] One click Optimize on a saved build or template searches once on its own; Auto optimize (default on, manual mode, 400 ms debounce, superseded searches cancelled); class and account switch never adopt an old result
 - [x] Original build card (icons, exact copy resolution, own stats from its own copies, mods and fragments), copy picker for ambiguous copies (never chosen for you), template optimization labelled, Compare original / equipped / results
 - [x] Mod count reconciled (kept, duplicates, automatic stat mods, unreadable, not armor mods); duplicates kept; limit 15; unusable mods kept when saving
@@ -468,6 +475,11 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
 
 **Mobile compatibility is required in every milestone from 05D to 05I**: each must work on a phone (iPhone Safari and Android Chrome widths, 390 px and up), with page tests at phone width and no sideways scrolling, before it is considered done. 05J then handles what remains across the whole app.
 - **05G — In-Game Loadout Management** (not started): writing in-game loadout slots (snapshot to an explicitly selected spare slot, never overwrite an important one). Nothing in 05A to 05F writes a slot.
+  - Follow-up from the 05F review (known limitation, display only): switching to another character of the **same class**
+    while the Armor Optimizer searches is not part of the result signature, so the result can be drawn with the other
+    character's equipped comparison and fragments. Apply already re-checks the totals with the current fragments and
+    refuses a mismatch, so there is no write risk. Fix in 05G: add the selected character to the result signature (or
+    cancel the search on a character change) and mark such results out of date.
 - **05H — Loadout Studio, Artifacts, Fashion, Visual Pickers and Impeccable design integration** (not started; Impeccable design integration recorded Nov 30 2026 as a future requirement, not started). Includes, from 05D: exotic class item perk selection (the engine already accepts `requirePerks`; the page has no picker), subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing
 - **05I — Cloud Build Storage and Cross-Device Synchronization** (not started). The saved build model (`d2rc.loadout` v 1: stable `id`, `rev`, `createdAt` / `updatedAt`, `archivedAt`, account scoped owner, inert `ext`) and the private backup format (`d2rc.backup` v 1) are the starting point; nothing in 05A to 05C stores builds outside this browser.
   - Cloudflare prework done by the owner: Workers Free account active, MFA on, account owned deployment token created, GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, token expires **February 27, 2027**. Credentials **not yet validated**. Planned deployment through GitHub Actions and Wrangler. **No Cloudflare infrastructure provisioned yet.** Not touched during 05C.
