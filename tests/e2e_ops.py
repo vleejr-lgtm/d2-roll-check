@@ -93,7 +93,11 @@ async def main():
     if SECRET_ID in rep or '"p95"' not in rep: errs.append('report not sanitized or missing percentiles: ' + rep[:200])
 
     # throttling is respected: a throttled refusal waits at least what Bungie asked for; a long wait is not retried
-    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({ token: 'tok', exp: Date.now() + 3600e3 }))")
+    # 05H readonly enforcement: every action needs Allow In-Game Changes on for the signed-in account (one fixture owner)
+    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({ token: 'tok', exp: Date.now() + 3600e3 })); localStorage.setItem('acctOwner', 'OPS:1'); setGameChanges('OPS:1', true, 'user')")
+    mode.update(calls=0)
+    gate = await pg.evaluate("(async () => { setGameChanges('OPS:1', false, 'user'); const m = await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: true }).then(() => 'sent', e => e.readonly ? 'readonly' : e.message); setGameChanges('OPS:1', true, 'user'); return m; })()")
+    if gate != 'readonly' or mode['calls'] != 0: errs.append('an action was not refused while in-game changes are off: %s, %d calls' % (gate, mode['calls']))
     mode.update(throttle=True, wait=30, retryAfter='', calls=0)
     msg = await pg.evaluate("bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: true }).then(() => 'ok', e => e.message)")
     if mode['calls'] != 1 or 'Too many' not in msg: errs.append('a 30 s throttle was retried or swallowed: %d calls, %s' % (mode['calls'], msg))
