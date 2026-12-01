@@ -884,3 +884,75 @@ Zero Trust API, confirmed in section 16):
 Once both exist, the next action is a read-only check that an unauthenticated, browser-shaped request to `/` and
 to `/admin` is turned away by Access (not Cloudflare's bot management, not the placeholder's own 200) &mdash;
 exactly the owner's instruction to verify this before the diagnostic route is added. Not yet done.
+
+## 20. Focused Access validation (Dec 1 2026, eighth round, in progress)
+
+Owner-reported configuration (not independently re-verified by Claude where it needed the dashboard): Zero Trust
+and Workers both Free; whole-site application "D2 Command Center - Staging" / policy "D2CC-Staging-Owner";
+admin application "D2 Command Center - Staging Admin" / policy "D2CC-Admin-Owner-MFA"; both restricted to
+`vmflee@gmail.com`; admin destinations `/admin` and `/api/admin`; session durations 24h (whole-site) / 1h
+(admin); Cloudflare's own identity provider; Independent MFA with **Authenticator application (TOTP) only**
+(Google Authenticator enrolled, visually confirmed by the owner); "Use identity provider MFA" off; global MFA
+enforcement by default off; no WebAuthn, biometrics, or external identity provider.
+
+### 20.1 Item 1 and item 3: verified read-only, no authentication needed
+
+Every path tried, with a browser user agent, from outside: `/`, `/admin`, `/admin/`, `/admin/foo`, `/api/admin`,
+`/api/admin/`, `/api/admin/bar`, `/other` &mdash; **every one of them answers 302 to
+`https://d2commandcenter.cloudflareaccess.com/cdn-cgi/access/login/...`, never the placeholder's 200.**
+Unauthenticated access is blocked (item 1).
+
+Cloudflare's redirect carries a `meta` token (its own pre-login routing token, not the final Access assertion;
+safe to decode before any sign-in exists). Decoding its `aud` field, with no authentication at all, shows which
+application each path resolves to:
+
+| Path(s) | Application audience (first 8 hex chars) |
+|---|---|
+| `/`, `/other` | `e234d71d...` |
+| `/admin`, `/admin/`, `/admin/foo`, `/api/admin`, `/api/admin/`, `/api/admin/bar` | `85fc403d...` |
+
+**This answers item 3 directly, without needing a login:** every admin path and every subpath tried resolves to
+one single, distinct application &mdash; not the whole-site one. The two are genuinely separate applications,
+not a path exception inside one policy.
+
+### 20.2 Item 9: the App Launcher investigated
+
+Cloudflare's own documentation on the App Launcher toggle: "This toggle does not impact the user's ability to
+reach the application. Allowed users can always reach the application via a direct link, regardless of whether
+the toggle is enabled."
+[App Launcher guide](https://developers.cloudflare.com/learning-paths/clientless-access/customize-ux/app-launcher/).
+**Finding: an empty App Launcher is a display setting, not an access control, and is not evidence that either
+application is misconfigured.** Section 20.1 already shows both applications are live and enforcing. The stale
+team-domain label most likely reflects the browser's own cached view of the Launcher page from before the team
+domain was finalized; a hard refresh or a fresh sign-in at `d2commandcenter.cloudflareaccess.com` should clear
+it. **Nothing was changed or weakened to investigate this**, as instructed.
+
+### 20.3 The sanitized diagnostic: deployed
+
+Extended the placeholder (section 19) with one extra path, `/admin/_mfa_check`; every other path is byte-identical
+to the static-only version. The diagnostic:
+
+- Extracts only the `amr` array from the token's payload (nothing else read from it).
+- Runs `verifyAccess()`, a **verbatim copy of `worker/app/src/access.js`'s own function** (same RS256 signature
+  check against the team's published keys, same issuer/audience/expiry/freshness checks, same email allowlist,
+  same `amr` check for `mfa`/`hwk`/`swk`) &mdash; not a new or different check, so the result says what the
+  existing, reviewed, fail-closed verifier actually does with a real token (items 6, 7, 8).
+- Configured with the real values: team `d2commandcenter.cloudflareaccess.com`, the admin application's audience
+  tag read from section 20.1 (no dashboard lookup needed), owner email `vmflee@gmail.com`.
+- Returns only `{"amr": [...], "verified": true|false}`. No raw JWT, no headers, no cookies, nothing logged or
+  persisted anywhere; confirmed still behind Access (a plain unauthenticated request to it still gets the same
+  302, not the diagnostic's JSON).
+
+### 20.4 What is confirmed so far, and what still needs the owner
+
+| # | Item | Status |
+|---|---|---|
+| 1 | Unauthenticated access blocked | **Confirmed**, read only, section 20.1 |
+| 2 | Owner-only policy enforced | Structurally true by Access's own Include rule (only the listed email can complete sign-in at all; there is no second account to attempt a negative test with, and creating one is out of scope) |
+| 3 | Admin paths and subpaths need the dedicated policy | **Confirmed**, read only, no login, section 20.1 |
+| 4 | A whole-site session without admin MFA cannot reach `/admin` | Not yet checked: needs the owner to complete only the whole-site login, then visit `/admin` in the same browser and report whether a fresh challenge appears |
+| 5, 6, 7, 8 | TOTP MFA produces valid, server-verifiable evidence; sanitized diagnostic; signature/iss/aud/exp validated; existing verifier stays fail-closed | Diagnostic deployed (20.3); **needs the owner to sign in to the admin application (email OTP, then the Google Authenticator code) and visit `https://d2rc-app-staging.d2commandcenter.workers.dev/admin/_mfa_check`**, then report the exact JSON shown (it is already sanitized: safe to paste back) |
+| 9 | App Launcher investigation | **Done**, section 20.2, nothing weakened |
+
+Not yet removed: the diagnostic stays until item 5 to 8 is captured, then section 19's static-only version is
+redeployed, exactly as instructed.
