@@ -5,6 +5,28 @@
    renewal (autoRenew). They use each page's own globals at call time: $, ls, auth, state, sleep, selChar, CLASS,
    PAGE. A page must NOT declare a function or top-level const/let with these names again. */
 const entMem = new Map();
+/* App styled confirmation (Task 05H hotfix), instead of the browser's confirm(): uiConfirm({ title, body, ok, cancel,
+   danger }) -> Promise<boolean>. Text only (no HTML from data), Escape or the backdrop = cancel, focus returns to where it
+   was, one at a time. Used for previews and confirmations; it never sends anything itself. */
+function uiConfirm(o){
+  o = o || {};
+  return new Promise(resolve => {
+    const prev = document.querySelector('.uic'); if (prev) prev.remove();
+    const back = document.activeElement, w = document.createElement('div');
+    w.className = 'uic'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'uicTitle');
+    w.innerHTML = '<div class="uic-box"><h3 id="uicTitle"></h3><div class="uic-body" id="uicBody"></div><div class="uic-foot"><button type="button" class="ghost" id="uicNo"></button><button type="button" class="primary" id="uicOk"></button></div></div>';
+    w.querySelector('#uicTitle').textContent = o.title || 'Confirm';
+    w.querySelector('#uicBody').textContent = o.body || '';
+    w.querySelector('#uicNo').textContent = o.cancel || 'Cancel';
+    const ok = w.querySelector('#uicOk'); ok.textContent = o.ok || 'OK'; if (o.danger) ok.classList.add('danger');
+    const done = v => { w.remove(); document.removeEventListener('keydown', key, true); if (back && back.isConnected && back.focus) back.focus({ preventScroll: true }); resolve(v); };
+    const key = e => { if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Tab'){ const f = [w.querySelector('#uicNo'), ok]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? 1 : 1)) % 2].focus(); } };
+    w.addEventListener('click', e => { if (e.target === w) done(false); else if (e.target.id === 'uicOk') done(true); else if (e.target.id === 'uicNo') done(false); });
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(w);
+    (o.danger ? w.querySelector('#uicNo') : ok).focus();
+  });
+}
 function setStatus(msg, err){ const s = $('status'); s.textContent = msg; s.className = err ? 'err' : ''; }
 function toast(msg){
   let t = document.querySelector('.toast');

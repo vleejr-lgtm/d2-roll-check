@@ -426,6 +426,9 @@
   :root .ls-prm{display:flex; flex-wrap:wrap; gap:4px; min-width:0}
   :root .ls-pre{font-size:12px; font-weight:700; white-space:nowrap} :root .ls-pre.bad{color:var(--trash)}
   :root .ls-prx{grid-column:1 / -1; font-size:12px; color:var(--v-review)}
+  :root .lo-held{display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 12px; margin:8px 0; border:1px solid var(--accent-line); border-radius:var(--radius-sm); background:var(--accent-soft); font-size:13px}
+  :root .op-grp{display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; padding:2px 6px 2px 8px; border:1px solid var(--line); border-radius:var(--radius-sm)}
+  :root .op-grpl{font-size:11px; color:var(--faint); text-transform:none}
   :root .ls-fgrid{display:flex; flex-direction:column; gap:6px}
   :root .ls-art{width:52px; height:52px; flex:none; border-radius:var(--radius-xs); background:var(--panel3); overflow:hidden} :root .ls-art img{width:100%; height:100%}
   :root .ls-note{margin-top:8px; padding:8px 10px; border:1px solid var(--line2); border-radius:var(--radius-sm); font-size:12.5px; color:var(--dim)} :root .ls-note b{color:var(--text)}
@@ -727,6 +730,14 @@ async function loadBuilds(t){
     state.builds = list; state.owner = owner; state.buildsErr = '';
   } catch (e){ if (seq === state.buildsSeq){ state.builds = null; state.buildsErr = e.message; } }
 }
+// a Studio draft waiting while the optimizer is open: one line on Loadouts with the way back
+function heldNote(){
+  let n = $('loStudioHeld'); const D = state.draft, on = !!(D && D.held && view() !== 'share');
+  if (!on){ if (n) n.remove(); return; }
+  if (!n){ n = document.createElement('div'); n.id = 'loStudioHeld'; n.className = 'lo-held'; n.setAttribute('role', 'status'); $('loView').before(n); }
+  n.innerHTML = '<span>Your Studio draft <b>' + esc(D.lo.name || 'Untitled') + '</b> is open' + (JSON.stringify(D.lo) !== D.saved ? ' with unsaved changes' : '') + '.</span><button class="ghost" type="button" id="loStudioBack">Back to Studio</button>';
+}
+document.addEventListener('click', e => { if (e.target && e.target.id === 'loStudioBack') resumeStudio(''); });
 // another tab saved, changed or deleted a build: read the list again (protection is already live through the mirror)
 addEventListener('d2rc:loadouts', async () => { if (!auth.valid() || !state.snap) return; await loadBuilds(acctTicket()); render(); });
 // sign out or another account: nothing of the previous account stays on screen or in memory
@@ -1004,6 +1015,7 @@ function render(){
   $('loTitle').textContent = v === 'share' ? 'Shared build' : v === 'optimizer' ? 'Armor Optimizer' : 'Loadouts';
   if (v === 'share'){ $('loView').classList.add('hidden'); $('loOptimizer').classList.add('hidden'); $('loGate').classList.add('hidden'); document.title = 'D2 Roll Check · Shared build'; loadShare(); renderShare(); return; }
   $('loView').classList.toggle('hidden', opt); $('loOptimizer').classList.toggle('hidden', !opt);
+  heldNote();
   document.title = 'D2 Roll Check · ' + (opt ? 'Armor Optimizer' : 'Loadouts');
   if (opt){ renderOptimizer(); $('loGate').classList.add('hidden'); return; }
   const ok = auth.valid();
@@ -1586,10 +1598,20 @@ function openEditor(lo, base){
   $('loEditor').classList.remove('hidden'); document.documentElement.classList.add('lo-studio-open'); $('loEditor').scrollTop = 0; drawEditor();
   const n = $('leName'); if (n) n.focus();
 }
+// the Studio draft stays in memory (state.draft) while hidden; the Loadouts view shows a way back (#loStudioHeld)
+function suspendStudio(){ const D = state.draft; if (!D) return; D.held = true; try { Picker.close('optimizer'); } catch {} $('loEditor').classList.add('hidden'); document.documentElement.classList.remove('lo-studio-open'); heldNote(); }
+function resumeStudio(msg){
+  const D = state.draft; if (!D) return;
+  D.held = false;
+  if (location.hash !== '#loadouts') location.hash = '#loadouts';
+  $('loEditor').classList.remove('hidden'); document.documentElement.classList.add('lo-studio-open'); drawEditor(); heldNote();
+  if (msg) toast(msg);
+  const a = $('ls-arm'); if (a) a.scrollIntoView({ block: 'start' });
+}
 function closeEditor(force){
   const D = state.draft; if (!D){ $('loEditor').classList.add('hidden'); return true; }
   if (!force && JSON.stringify(D.lo) !== D.saved && !confirm('Discard the changes to this draft?')) return false;
-  state.draft = null; $('loEditor').classList.add('hidden'); $('loEditBox').innerHTML = ''; document.documentElement.classList.remove('lo-studio-open'); try { Picker.close('editor closed'); } catch {} return true;
+  state.draft = null; $('loEditor').classList.add('hidden'); $('loEditBox').innerHTML = ''; document.documentElement.classList.remove('lo-studio-open'); try { Picker.close('editor closed'); } catch {} heldNote(); return true;
 }
 function edit(fn){ const D = state.draft; D.err = ''; D.hist.push(JSON.stringify(D.lo)); if (D.hist.length > 50) D.hist.shift(); D.fut = []; fn(D.lo); drawEditor(); }
 const recOf = id => id && state.snap ? state.snap.items[id] || null : null;
@@ -1649,7 +1671,9 @@ $('loEditor').addEventListener('click', async e => {
   const ch = t.closest('[data-lechoose]'); if (ch){ const r = recOf(ch.dataset.lechoose); if (r && D.pick) chooseCopy(D.pick, r); return; }
   if (t.id === 'leUndo'){ const prev = D.hist.pop(); if (prev){ (D.fut = D.fut || []).push(JSON.stringify(D.lo)); D.lo = JSON.parse(prev); drawEditor(); } return; }
   if (t.id === 'leRedo'){ const next = (D.fut || []).pop(); if (next){ D.hist.push(JSON.stringify(D.lo)); D.lo = JSON.parse(next); drawEditor(); } return; }
-  if (t.id === 'leOpt'){ const lo = L.normalize(D.lo); if (JSON.stringify(D.lo) !== D.saved && !confirm('Open this draft in the optimizer? The draft is closed without saving (its goals go with it).')) return; closeEditor(true); state.wantStats = true; OptView.fromBuildOpen(D.base ? Object.assign(lo, { id: D.base.id, rev: D.base.rev, name: D.base.name }) : lo); return; }
+  // 05H hotfix: the draft is kept (unsaved changes included) while the optimizer searches with it; Use This Armor or
+  // Back to Studio returns to it. Nothing is saved or discarded on the way.
+  if (t.id === 'leOpt'){ const lo = L.normalize(D.lo); suspendStudio(); state.wantStats = true; OptView.fromBuildOpen(D.base ? Object.assign(lo, { id: D.base.id, rev: D.base.rev, name: D.base.name }) : lo, { studio: true, draft: D }); return; }
   if (t.id === 'leCancel'){ closeEditor(false); return; }
   if (t.id === 'leSaveNew' || t.id === 'leUpdate'){
     if (D.saving) return;   // one save per click: a second click while the first is writing creates nothing

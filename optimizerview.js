@@ -427,7 +427,7 @@
       (O.from ? '<div class="dim-lbl op-resetnote" id="opResetNote">Clear all and Reset defaults change the search settings only. ' + esc(O.from.name) + ' stays attached and unchanged; Detach stops using it.</div>' : '') +
       classPick(s) +
       '<div class="op-row2">' + (c ? '<span class="dim-lbl">Compared with ' + esc(c.name) + '\'s equipped armor</span>' : '<span class="dim-lbl">No character of this class</span>') + '</div>' +
-      (O.from ? '<div class="op-from">From ' + esc((KIND_W[O.from.kind] || 'build').toLowerCase()) + ' <b>' + esc(O.from.name) + '</b>' + (O.from.form === 'template' ? ' (optimized with your own gear; Update Template is not offered: a template holds item definitions, not your copies, so use Save as My Build)' : '') + ' <button class="ghost" type="button" id="opFromClear">Detach</button>' + ((O.from.notes || []).length ? '<ul class="li-list warn">' + O.from.notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>' : '') +
+      (O.from ? '<div class="op-from">From ' + esc((KIND_W[O.from.kind] || 'build').toLowerCase()) + ' <b>' + esc(O.from.name) + '</b>' + (O.from.form === 'template' ? ' (optimized with your own gear; Update Template is not offered: a template holds item definitions, not your copies, so use Save as My Build)' : '') + ' ' + (O.from.kind === 'studio' ? '<button class="ghost" type="button" id="opBackStudio" title="Back to the open Studio draft, unchanged">Back to Studio</button> ' : '') + '<button class="ghost" type="button" id="opFromClear">Detach</button>' + ((O.from.notes || []).length ? '<ul class="li-list warn">' + O.from.notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>' : '') +
       secOpen('stats', true) + '<summary>Stats and priority</summary>' +
         '<div class="op-f2"><label class="op-f">Activity preset ' + sel('opPreset', [['', 'Custom']].concat(B().PRESETS.map(p => [p.id, p.name])), s.preset || '', 'Activity preset') + '</label>' +
         '<label class="op-f">Rank by ' + sel('opObj', [['priority', 'Priority order'], ['total', 'Highest total (up to your maximums)'], ['balanced', 'Most balanced (lowest stat first)']], s.objective, 'Ranking') + '</label></div>' +
@@ -518,7 +518,7 @@
       '<span class="dim-lbl">Calculated with the optimizer rules from this read (armor, plugged mods, fragments). Bungie\'s own character stats may differ by effects not modelled.</span></div>';
   }
   // what kind of source the optimizer was opened from (decides Update Current Build, Save as New / Save as My Build)
-  const KIND_W = { private: 'Private build', template: 'Imported template', draft: 'Unsaved draft' };
+  const KIND_W = { private: 'Private build', template: 'Imported template', draft: 'Unsaved draft', studio: 'Studio draft' };
   const armorUnres = f => f ? f.base.unresolved.filter(u => ASLOTS.includes(u.slot)) : [];
   const avgOf = ids => { const p = ids.map(id => (rec(id) || {}).power || 0).filter(Boolean); return p.length ? Math.round(p.reduce((a, b) => a + b, 0) / p.length) : null; };
   const minOf = ids => { const p = ids.map(id => (rec(id) || {}).power || 0).filter(Boolean); return p.length ? Math.min(...p) : null; };
@@ -611,15 +611,21 @@
   function checkOf(set){ const k = O.itemsAt + '|' + O.resultGen + '|' + sig(settings()) + '|' + charKey(settings().cls); const m = chkMemo.get(set); if (m && m.k === k) return m.v; const v = resultCheck(set); chkMemo.set(set, { k, v }); return v; }
   // per result: Compare original / equipped, Update Current Build (private builds), Save as New (or Save as My Build
   // for a template), Apply (only when it can really be applied; otherwise Review plan), Export
+  /* Result actions, grouped: saving the plan (Use This Armor for an open Studio draft, Update Current Build for a private
+     build, Save as New, Save as My Build for a template) never needs the in-game changes setting and changes nothing in
+     Destiny; Apply / Review plan is the separate, reviewed in-game step. */
   function actsHtml(set){
     const f = O.from, be = baseOk(), chk = checkOf(set), aun = armorUnres(f);
-    return (f ? '<button class="ghost" type="button" data-opcmpb="' + set.rank + '"' + (be ? ' title="Compare with ' + esc(f.name) + '"' : ' disabled title="The original build\'s stats are not calculated: resolve its gear first"') + '>Compare original</button>' : '') +
-      '<button class="ghost" type="button" data-opcmpe="' + set.rank + '" title="Compare with what is equipped now">Compare equipped</button>' +
+    const cmp = (f ? '<button class="ghost" type="button" data-opcmpb="' + set.rank + '"' + (be ? ' title="Compare with ' + esc(f.name) + '"' : ' disabled title="The original build\'s stats are not calculated: resolve its gear first"') + '>Compare original</button>' : '') +
+      '<button class="ghost" type="button" data-opcmpe="' + set.rank + '" title="Compare with what is equipped now">Compare equipped</button>';
+    const plan = (f && f.kind === 'studio' ? '<button class="ghost op-use" type="button" data-opuse="' + set.rank + '" title="Put this armor and exotic into your open Studio draft, after a preview. The draft stays unsaved; nothing changes in game.">Use This Armor</button>' : '') +
       (f && f.kind === 'private' ? '<button class="ghost" type="button" data-opupd="' + set.rank + '"' + (aun.length ? ' disabled title="Resolve ' + esc(aun.map(u => u.label).join(', ')) + ' first"' : ' title="Put this armor into ' + esc(f.name) + ' (revision ' + f.rev + '), after a preview. Nothing changes in game."') + '>Update Current Build</button>' : '') +
-      '<button class="ghost" type="button" data-opsave="' + set.rank + '" title="' + (f && f.kind === 'template' ? 'A new private build with this armor; the template stays as it is' : 'A new build; the source stays as it is') + '">' + (f && f.kind === 'template' ? 'Save as My Build' : 'Save as New') + '</button>' +
-      '<button class="ghost" type="button" data-opapply="' + set.rank + '" data-opok="' + (chk.ok ? 1 : 0) + '" title="' + esc(chk.ok ? 'Review the moves, equips and mods, then confirm (nothing is sent before that)' : chk.why + '. Review only: nothing can be sent for it') + '">' + (chk.ok ? 'Apply' : 'Review plan') + '</button>' +
+      '<button class="ghost" type="button" data-opsave="' + set.rank + '" title="' + (f && f.kind === 'template' ? 'A new private build: this armor with the template\'s weapons, subclass, mods, artifact, fashion and notes; the template stays as it is' : f ? 'A copy of ' + esc(f.name) + ' with this armor; the source stays as it is' : 'A new build with this armor') + '">' + (f && f.kind === 'template' ? 'Save as My Build' : 'Save as New') + '</button>' +
       '<button class="ghost" type="button" data-opexp="' + set.rank + '">Export</button>';
+    const game = '<button class="ghost" type="button" data-opapply="' + set.rank + '" data-opok="' + (chk.ok ? 1 : 0) + '" title="' + esc(chk.ok ? 'Review the moves, equips and mods, then confirm (nothing is sent before that)' : chk.why + '. Review only: nothing can be sent for it') + '">' + (chk.ok ? 'Apply' : 'Review plan') + '</button>';
+    return cmp + '<span class="op-grp" role="group" aria-label="Save the plan (nothing changes in game)"><span class="op-grpl">Save plan</span>' + plan + '</span><span class="op-grp" role="group" aria-label="Change your gear in Destiny (reviewed)"><span class="op-grpl">In game</span>' + game + '</span>';
   }
+
   function setRow(set, s, eqS, o){
     o = o || {};
     const k = o.key || 'r' + set.rank, open = !!O.open[k];
@@ -726,8 +732,21 @@
     const set = setByRank(rank); if (!set) return;
     const s = settings(), c = charOf(s.cls), f = O.from;
     const ctx = { manifest: state.manVer, account: state.acct ? { membershipType: state.acct.membershipType, membershipId: String(state.acct.membershipId) } : null, sockets: state.snap.sockets, readAt: O.itemsAt };
-    if (f && !O.withGear) Object.assign(ctx, keepFrom(f), { name: (f.name + ' - Optimized').slice(0, 80), keepMods: modReport(f).keep });
-    else if (O.withGear && c){
+    if (f && !O.withGear){
+      // 05H hotfix: a copy of the whole source (weapons and perks, subclass, artifact, fashion, notes, tags kept), armor replaced
+      const k = keepFrom(f), src = JSON.parse(JSON.stringify(f.build));
+      if (f.form === 'template'){   // your own build from a template: owned form, your account, copies resolved as you picked them
+        src.form = L.FORM.OWNED; src.account = ctx.account;
+        src.items = (src.items || []).filter(x => ASLOTS.includes(x.slot) && x.equip !== false).concat(k.extra.map(x => L.itemRef(Object.assign({ equip: true }, x), L.FORM.OWNED)));
+        src.subclass = k.subclass;
+      }
+      const lo = L.clone(L.normalize(B().mergeResult(src, set, s, { sockets: state.snap.sockets, keepMods: modReport(f).keep })));
+      lo.name = (f.name + (f.form === 'template' ? '' : ' - Optimized')).slice(0, 80);
+      lo.provenance = Object.assign({}, lo.provenance, { source: 'optimizer', readAt: O.itemsAt || null });
+      openEditor(lo, null);
+      return;
+    }
+    if (O.withGear && c){
       const eq = state.snap.equipped[c.id] || {};
       ctx.extra = L.WEAPON_SLOTS.filter(sl => eq[sl]).map(sl => { const r = rec(eq[sl]); return { slot: sl, hash: r.hash, id: r.id, sockets: state.snap.sockets[r.id] || null }; });
       if (eq.subclass){ const r = rec(eq.subclass); if (r) ctx.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], h => catOf(h) || (state.plugDefs[h] || {}).c || ''); }
@@ -759,13 +778,34 @@
     const ids = Object.values(B().armorIds(b)), pw = avgOf(ids);
     const mr = O.from ? modReport(O.from) : { keep: [] };
     const tune = set.items.filter(x => x.tuningChange), asm = set.items.flatMap(x => x.assumes || []);
-    return 'Update "' + b.name + '" (revision ' + b.rev + ') with result #' + set.rank + '?\n\nArmor:\n' + lines.join('\n') +
+    const exoOld = (b.items.find(x => ASLOTS.includes(x.slot) && x.equip !== false && ((state.defs || {})[x.hash] || {}).tier === 6) || {}).hash, exoNew = (set.items.find(x => x.exotic) || {});
+    const over = energyOver(set);
+    return 'Update "' + b.name + '" (revision ' + b.rev + ') with result #' + set.rank + '?\n\nExotic: ' + (exoOld ? ((state.defs || {})[exoOld] || {}).n || 'exotic ' + exoOld : 'none') + ' → ' + (exoNew.name || (exoNew.hash ? 'exotic ' + exoNew.hash : 'none')) + '\n\nArmor:\n' + lines.join('\n') +
       '\n\nStats: ' + st + '\nAverage armor power: ' + (pw || '–') + ' → ' + B().avgPower(set) +
       '\nMods: ' + (set.autoMods || []).length + ' stat mods placed per piece, ' + s.requiredMods.length + ' required mods' + (mr.keep.length ? ', ' + mr.keep.length + ' other mods of the build the search does not use (unreadable, not armor mods, over the limit, not required now) kept as they are' : '') +
       '\nStat goals and optimizer choices: the current settings' +
       (tune.length ? '\nTuning to change in game yourself: ' + tune.map(x => x.name || SLOTW[x.slot]).join(', ') : '') +
       (set.status === 'theoretical' ? '\nTheoretical: ' + ((set.why || [])[0] || 'assumes upgrades') + (asm.length ? ' (' + [...new Set(asm)].join(', ') + ')' : '') + '. Saved as a plan only.' : '') +
-      '\n\nWeapons, subclass, name and notes stay as they are, and every other field. Nothing changes in game.';
+      (asm.length ? '\nUpgrades this plan assumes (do them in game): ' + [...new Set(asm)].join(', ') : '') +
+      (over.length ? '\nBefore it can be applied in game: ' + over.map(x => x.label + ': ' + x.why).join('; ') : '') +
+      '\n\nWeapons and their perks, subclass and fragments, artifact, fashion, name, notes and tags stay as they are, and every other field. This saves the plan only: nothing changes in Destiny until you choose Apply in game and confirm its review.';
+  }
+  /* Use This Armor (05H hotfix): the result's armor, exotic, mods and goals into the open Studio draft, as one undoable
+     edit, after a preview; then back to the Studio. The draft keeps every unsaved change; nothing is saved or sent. */
+  async function useResult(rank){
+    const set = setByRank(rank), f = O.from; if (!set || !f || f.kind !== 'studio') return;
+    const D = state.draft;
+    if (!D || D !== f.studioDraft || D.owner !== owner() || owner() !== state.owner){ setStatus('The Studio draft this search came from is closed (or the account changed). Use Save as New instead.', true); return; }
+    const c = checkOf(set);
+    if (c.stale){ setStatus(c.why + '. Nothing was changed.', true); return; }
+    const txt = updatePreview(Object.assign({}, D.lo, { name: D.lo.name || 'Studio draft', rev: D.base ? D.base.rev : 0 }), set)
+      .replace(/^Update "([^"]*)" \(revision [^)]*\) with result/, 'Put result').replace('?\n\n', ' into the Studio draft "$1"?\n\n'.replace('$1', D.lo.name || 'draft'))
+      .replace('This saves the plan only', 'The draft stays unsaved until you choose Save; nothing is saved now');
+    if (!(await uiConfirm({ title: 'Use result #' + set.rank + ' in the Studio draft', body: txt, ok: 'Use This Armor' }))) return;
+    if (state.draft !== D || O.from !== f) return;
+    const s = settings();
+    edit(lo => { const m = B().mergeResult(lo, set, s, { sockets: state.snap.sockets || {}, keepMods: modReport(f).keep }); for (const k of Object.keys(m)) lo[k] = m[k]; });
+    resumeStudio('Result #' + set.rank + ' is in the draft (armor, exotic, mods and goals). Not saved yet: Undo takes it back.');
   }
   // Update Current Build: this result's armor goes into the private source build (same id, next revision) after the
   // preview and your confirmation. The account, the build and its revision are checked again in storage right before
@@ -786,10 +826,7 @@
       const cur = (await L.store().list(own0)).find(x => x.id === f.id);
       if (!cur) throw new Error('That build is gone. Nothing was saved. Use Save as New.');
       if (cur.rev !== f.rev) throw Object.assign(new Error('"' + cur.name + '" changed since you opened it (now revision ' + cur.rev + '). Nothing was saved. Open it again from Loadouts, or use Save as New.'), { stale: true });
-      const s = settings(), nb = L.normalize(cur), sock = state.snap.sockets || {};
-      nb.items = nb.items.filter(x => !(ASLOTS.includes(x.slot) && x.equip !== false)).concat(set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: s.cls, plugs: B().placedPlugs(set, x.slot) }, L.FORM.OWNED)));
-      nb.mods = (set.autoMods || []).map(m => m.hash).concat(s.requiredMods.slice(), modReport(f).keep);
-      Object.assign(nb, B().buildFields(s));
+      const s = settings(), nb = L.normalize(B().mergeResult(L.normalize(cur), set, s, { sockets: state.snap.sockets || {}, keepMods: modReport(f).keep }));
       if (owner() !== own0) throw new Error('The signed-in account changed. Nothing was saved.');
       const saved = await L.store().save(own0, nb, { mode: 'update', baseRev: f.rev });
       if (O.from === f){ f.rev = saved.rev; f.build = JSON.parse(JSON.stringify(saved)); f.picks = {}; }
@@ -921,7 +958,8 @@
     B().saveSettings(store(), owner(), O.s); draw();
     maybeAuto();
   }
-  function fromBuildOpen(b){
+  function fromBuildOpen(b, opts){
+    opts = opts || {};
     stopRun('new source build');
     O.s = B().fromBuild(b, settings()); O.result = null; O.cmp = []; O.cmpWith = null; O.page = PAGE; O.saved = null; O.resolving = null; O.resQ = '';
     let frags = null;
@@ -930,8 +968,9 @@
     const notes = B().fromBuildNotes(b);
     // the build's own exotic armor piece when it never stored one (older builds)
     if (O.s.exotic.mode !== 'hash'){ const ex = b.items.find(x => ASLOTS.includes(x.slot) && x.equip !== false && ((state.defs || {})[x.hash] || {}).tier === 6); if (ex) O.s.exotic = { mode: 'hash', hash: ex.hash }; }
-    const kind = b.form === 'template' ? 'template' : (state.builds || []).some(x => x.id === b.id && x.rev === b.rev) ? 'private' : 'draft';
-    const f = O.from = { id: b.id, rev: b.rev, name: b.name, form: b.form, kind, cls: b.cls, source: (b.provenance || {}).source || '', build: JSON.parse(JSON.stringify(b)), frags, notes, picks: {},
+    // a search from an open Studio draft returns to it (Use This Armor); a saved private build or a template otherwise
+    const kind = opts.studio ? 'studio' : b.form === 'template' ? 'template' : (state.builds || []).some(x => x.id === b.id && x.rev === b.rev) ? 'private' : 'draft';
+    const f = O.from = { id: b.id, rev: b.rev, name: b.name, form: b.form, kind, studioDraft: opts.studio ? opts.draft || null : null, cls: b.cls, source: (b.provenance || {}).source || '', build: JSON.parse(JSON.stringify(b)), frags, notes, picks: {},
       modsPending: !(b.optimizer && Array.isArray(b.optimizer.requiredMods)) && Array.isArray(b.mods) && b.mods.length > 0,
       _b: null, get base(){ const k = JSON.stringify(this.picks) + '|' + this.rev; if (!this._b || this._b.snap !== state.snap || this._b.k !== k) this._b = Object.assign(baseline(this.build, this.picks), { snap: state.snap, k }); return this._b; } };
     // the build's fragment definitions, for its own stats (read once; the search setting stays yours)
@@ -997,6 +1036,8 @@
     if (q('#opMore')){ O.page += PAGE; draw(); return; }
     if ((x = q('[data-opsave]'))){ saveResult(x.dataset.opsave); return; }
     if ((x = q('[data-opupd]'))){ updateFromResult(x.dataset.opupd); return; }
+    if ((x = q('[data-opuse]'))){ useResult(x.dataset.opuse); return; }
+    if (q('#opBackStudio')){ resumeStudio(''); return; }
     if ((x = q('[data-opapply]'))){ applyResult(x.dataset.opapply); return; }
     if ((x = q('[data-opcmpb]'))){ const r = +x.dataset.opcmpb; O.cmp = O.cmp.length === 1 && O.cmp[0] === r && O.cmpWith === 'base' ? [] : [r]; O.cmpWith = 'base'; draw(); const c = document.getElementById('opCmp'); if (c) c.scrollIntoView({ block: 'nearest' }); return; }
     if ((x = q('[data-opexp]'))){ exportResult(x.dataset.opexp); return; }

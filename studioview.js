@@ -24,6 +24,7 @@
     return { hash: h, displayProperties: { name: d.n, icon: d.i }, itemTypeDisplayName: t, plug: { plugCategoryIdentifier: /shader/i.test(t) ? 'shader' : /ornament/i.test(t) ? 'armor_skins' : '' } }; };
   const defsProxy = () => new Proxy({}, { get: (o, h) => pseudo(+h) || undefined });
   const MAX_MODS = 40;
+  const dpOf = d => (d && d.displayProperties) || {};   // a definition without display properties never breaks a redraw
   const live = D => state.draft === D && (ls.get('acctOwner') || '') === D.owner;
   // plug category: the full definitions the Studio loaded first, then the page's own (plugs from the read)
   const catFn = h => (C.full[h] && C.full[h].plug && C.full[h].plug.plugCategoryIdentifier) || plugCat(h);
@@ -283,7 +284,7 @@
     const chk = S().checkArtifact(a, m);
     const perks = a && a.unlocked ? a.unlocked : [];
     const cap = m && m.capacity != null ? m.capacity : null;
-    return '<div class="ls-row"><span class="ls-art">' + (def && def.displayProperties && def.displayProperties.icon ? '<img src="' + img(def.displayProperties.icon) + '" alt="">' : '') + '</span><div class="ls-i"><b>' + esc(def ? def.displayProperties.name : a ? (a.hash ? 'Artifact ' + a.hash : 'Artifact perks') : 'No artifact planned') + '</b>' +
+    return '<div class="ls-row"><span class="ls-art">' + (dpOf(def).icon ? '<img src="' + img(dpOf(def).icon) + '" alt="">' : '') + '</span><div class="ls-i"><b>' + esc(def ? dpOf(def).name || 'Artifact ' + (def.hash || '') : a ? (a.hash ? 'Artifact ' + a.hash : 'Artifact perks') : 'No artifact planned') + '</b>' +
         '<span class="dim-lbl">' + esc(a ? perks.length + ' perk' + (perks.length === 1 ? '' : 's') + ' planned' + (cap != null ? ' of ' + cap + ' points earned' : '') + (a.season ? ' · season ' + a.season : '') + (a.hash && lv && lv.artifactHash && lv.artifactHash !== a.hash ? ' · not the current artifact' : '') : 'Not specified') + '</span></div>' +
         '<button class="ghost" type="button" id="lsArtCur">Use current artifact</button><button class="ghost" type="button" id="lsArtPick">' + (a ? 'Change artifact' : 'Choose artifact') + '</button>' + (h ? '<button class="ghost" type="button" id="lsArtEdit">Edit perks</button>' : '') + (a ? '<button class="ghost" type="button" id="lsArtReset">Reset</button>' : '') + '</div>' +
       (perks.length ? '<div class="ls-mods">' + perks.map(x => { const act = m && m.active ? m.active.includes(x) : null; return '<span class="ls-mod" title="' + esc(nameOf(x) + (descOf(x) ? ': ' + descOf(x) : '')) + '">' + (iconOf(x) ? '<img src="' + iconOf(x) + '" alt="" loading="lazy">' : '') + '<span>' + esc(nameOf(x) || 'Perk ' + x) + '</span><i>' + (act === true ? 'active now' : act === false ? 'planned' : '') + '</i></span>'; }).join('') + '</div>' : '') +
