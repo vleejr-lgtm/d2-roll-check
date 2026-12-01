@@ -423,9 +423,23 @@ checkout, which made every page test that opens a page directly fail with `ERR_F
 browser tests (which use a local server, not `file://`) were unaffected and had already passed. Recreating the
 missing junction fixed the whole suite; no test or application file was changed for this.
 
-GitHub Actions CI on the exact head pushed from this round: recorded once the push completes and CI reports (see
-the pull request). This round is docs plus code, so CI covers CodeQL, dependency review (still passing since Dec 1,
-section 12), the lockfile audit, and the full page-tests workflow, in addition to the local runs above.
+GitHub Actions CI on the exact head pushed from this round, `ba06cce058ad055f481064d6f2b4a1c5b3b8ea2a` (run
+46737722782 and related): CodeQL (all three languages) pass, Dependency review passes, the dry-run intel-sync and
+ops-monitor jobs pass. `page-tests` and CodeQL (javascript-typescript) were still running when this was last
+checked and are not recorded here; see the pull request for their result on this exact head.
+
+**New finding, found by this CI run, not part of the original checklist: the Lockfile vulnerability audit now
+fails.** `npm audit --audit-level=high --package-lock-only` in `worker/app` reports a high severity advisory in
+`ws` (GHSA-37g9-w4hg-h9qr, memory exhaustion from unbounded pong responses), reached through the pinned `wrangler`
+4.169.1 &rarr; `miniflare` dependency chain. Nothing in `worker/app/package.json` or `package-lock.json` changed in
+this round; the advisory was published after the checkpoint 4/5 CI runs recorded it passing. `npm`'s suggested fix
+(`npm audit fix --force`) would **downgrade** `miniflare` to `3.20250129.0`, a breaking change to the pinned dev
+tooling this project's tests run against (never shipped: `worker/app/package.json` already says "local development
+and tests only"). That downgrade is outside this round's approval and is not applied. Classification: **Medium**
+for release impact (a dev-only, local-emulator dependency, not deployed anywhere), but it blocks this CI check
+until the owner decides: wait for a non-breaking fix upstream, accept the advisory for now (`docs/runbooks.md`
+already has a place for CI security check decisions), or approve the breaking downgrade as its own change. Added
+to decisions for the owner below.
 
 ### 14.5 Precondition P6: owner-confirmed complete
 
@@ -459,7 +473,13 @@ D1, the Confidential Bungie application, secrets), then a separate explicit appr
 --env staging`. H2 (Free plan CPU) and every item under Staging Validation Required (section 3) still need a real
 deployment to settle; none of this round's changes measure them differently.
 
-### 14.7 Still not done
+### 14.7 Decision for the owner, added this round
+
+6. The new Lockfile vulnerability audit failure (section 14.4): wait, accept for now, or approve a breaking
+   `miniflare` downgrade as its own change. This CI check fails on `ba06cce` until one of those is decided; nothing
+   else in this round depends on it.
+
+### 14.8 Still not done
 
 - Sanitized screenshots (still deferred, as in section 11).
 - Independent review.
