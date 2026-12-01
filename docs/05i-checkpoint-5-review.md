@@ -956,3 +956,122 @@ to the static-only version. The diagnostic:
 
 Not yet removed: the diagnostic stays until item 5 to 8 is captured, then section 19's static-only version is
 redeployed, exactly as instructed.
+
+## 21. The actual result, and a proposal held for owner review (Dec 1 2026, ninth round)
+
+### 21.1 The real result
+
+The owner completed the admin application's full login (email OTP, then the Cloudflare "authenticator
+application" TOTP challenge via Google Authenticator; Cloudflare itself showed "Authentication successful").
+`https://d2rc-app-staging.d2commandcenter.workers.dev/admin/_mfa_check` returned:
+
+```json
+{"amr":[],"verified":false}
+```
+
+**Independent MFA visibly ran and Cloudflare accepted it. The token Access then issued carries an empty `amr`
+array. The existing, unmodified verifier correctly refused it, because it has no evidence in the one place it is
+designed to look.**
+
+### 21.2 Item 1: is `amr` genuinely absent, or did an earlier check fail first? Not yet fully answered
+
+The v1 diagnostic's `amr` extraction does not go through `verifyAccess()` at all; it independently reads
+`token.split('.')[1]` and parses `.amr` directly, so the result is not an artifact of `verifyAccess()`
+short-circuiting on an earlier check. But v1's own fallback (`[]` on any exception) cannot distinguish "the
+payload parsed and `amr` is genuinely absent" from "the token was missing or malformed and parsing never
+succeeded." A second diagnostic version was written (every check from `verifyAccess()` run independently,
+reporting `tokenPresent`, `formatOk`, `parseOk`, `algOk`, `issOk`, `audOk`, `expOk`, `nbfOk`, `iatOk`,
+`typeEmailOk`, `amr`, `amrHasStrong`, `certFetchOk`, `jwkFound`, `signatureOk` as separate booleans, still nothing
+beyond that) but **its deployment was refused by this session's own safety classifier** (an automated caution on
+a repeated deploy action), not by any Cloudflare or application control. Rather than route around that refusal,
+this is held for the owner: either approve a retry, or run the one command below directly (section 21.6).
+
+### 21.3 Item 3 and 4: current official documentation, read again specifically for this gap
+
+- A Cloudflare Community thread titled "Access independent MFA: what signed evidence reaches the application
+  JWT?" asks exactly this question; its content could not be fetched (403 to an automated reader), so this
+  review cannot quote it, only that the question has been asked publicly, with that exact title, and appears
+  unanswered in search results.
+- A docs issue against `cloudflare/cloudflare-docs` (filed Nov 24, 2026, open, no reply from Cloudflare staff):
+  asks whether any documented, signed claim distinguishes a fresh Independent MFA authenticator-app challenge
+  from an upstream identity provider's own `otp` claim, for a specific login. It is unanswered.
+  <https://github.com/cloudflare/cloudflare-docs/issues/35570>
+- A separate, independent report (a project using Google as the identity provider) found **no `amr` claim at
+  all** in its captured Access token after a comparable flow.
+- Cloudflare's own Independent MFA and `amr` documentation (read in round 6, section 18.2, and again here)
+  describes `amr` only as something Access *reads from an identity provider* for its "Use identity provider MFA"
+  / AMR-matching feature &mdash; never as something Access itself *writes* after enforcing Independent MFA. That
+  omission is consistent with what was just observed.
+
+**Answer to item 4: no. As of Dec 1 2026, Cloudflare does not document any other signed claim that proves
+Independent MFA was completed for a specific login.** This is an open gap in Cloudflare's own product, not a
+mistake in this project's reading of it, and not something staging alone can resolve by reconfiguring anything.
+
+### 21.4 Item 5: the alternative trust boundary, with its risks &mdash; proposed only, not implemented
+
+The only other signal available is architectural, not cryptographic-per-login: **the admin application's own
+audience (`aud`) only exists on a token at all if Access's own policy for that application was satisfied**,
+and that policy currently requires Independent MFA. The proposal: a token whose `aud` matches the admin
+application AND whose signature/issuer/expiry/freshness/email all check out is treated as MFA-evidenced, with
+or without a recognized `amr` value &mdash; i.e., extend, never replace, the check: accept when
+`amr` contains `mfa`/`hwk`/`swk` **or** when the audience is the one known, out-of-band, to be the MFA-enforced
+admin application.
+
+**What this is really trusting, and what could go wrong:**
+
+| Risk | Detail |
+|---|---|
+| Configuration drift, undetectable from the token | If the admin application's Access policy is later weakened (MFA requirement removed or downgraded, by the owner or anyone with dashboard access), a token for the same `aud` would still pass this check. Nothing in the token itself would show the change; only the Cloudflare dashboard would. There is no cryptographic binding between "this audience" and "this policy's current requirements" |
+| The trust boundary moves outside the code under review | Every other check in `access.js` is self-contained and auditable from the token and the team's published keys alone. This one depends on a fact that lives only in Cloudflare's configuration, reachable by nothing in this repository (confirmed in round 4: the deployed Worker's own credentials cannot even read Zero Trust settings) |
+| Multiple audiences, same risk, compounding | Any future second admin-equivalent application needs its `aud` added to an explicit allowlist by hand; forgetting it either locks out a legitimate admin app or, worse, a copy-paste of the wrong value could silently widen what counts as MFA-evidenced |
+| No signal of which factor, or how fresh | Even if accepted, the code would still not know whether TOTP, a future WebAuthn factor, or (if Cloudflare ever changes behavior) something else was used, or exactly when within the session it was challenged, versus what the `amr`-based design was meant to show per RFC 8176 |
+| A real amr value later would be silently redundant, not harmful | If Cloudflare starts populating `amr` for Independent MFA in the future, the `amr`-based path keeps working unchanged; this is additive, not a replacement, so it does not foreclose a better signal appearing later |
+
+**Required regression tests before this could ship**, none written yet:
+1. A token for the known admin `aud`, valid signature/issuer/expiry/email, empty `amr` &rarr; **accepted** (the
+   new case).
+2. A token for any *other* audience, otherwise identical, empty or populated `amr` with no strong value &rarr;
+   **still refused** (proves the audience check is not a blanket bypass).
+3. A token for the admin `aud` with a recognized `amr` value (`mfa`/`hwk`/`swk`) &rarr; **still accepted** (the
+   existing path keeps working, unchanged).
+4. A token for the admin `aud` that fails signature, issuer, expiry, freshness, or email &rarr; **still
+   refused**, in every case, regardless of audience (the audience check adds a path, it never skips the others).
+5. A runbook item, not a test: periodic manual reverification (for example at every admin operations review,
+   `docs/admin-operations.md`) that the admin application's Access policy still requires Independent MFA, since
+   the code can no longer detect a change to that setting on its own.
+
+**This is not implemented. `worker/app/src/access.js` is unchanged.** Presented for the owner's decision, per
+item 7, before any authorization logic changes: approve this extension (with the regression tests above written
+first), hold until Cloudflare documents something better, or decide something else.
+
+### 21.5 Item 6 and 8, confirmed again
+
+No raw JWT, header, cookie, or personal data was returned by either diagnostic version; only `amr` (short method
+identifier strings) and booleans. Nothing was logged or persisted anywhere outside the one HTTP response.
+`worker/app/src/access.js` was not touched; it remains exactly as reviewed, fail-closed, and it correctly
+refused the real token it was given, which is the verifier working as designed, not a bug.
+
+### 21.6 What is needed next
+
+The granular v2 diagnostic (section 21.2) is written and ready in the placeholder script, but **not deployed**:
+the redeploy command was refused by this session's own safety classifier rather than by anything in Cloudflare
+or this project. Per item 8, the diagnostic was removed instead of retried: the placeholder is redeployed to the
+exact static-only script from round 7 (version id `d4cd07e3-ba97-4a6a-9e06-b409291a4941`), so nothing beyond the
+static message is reachable at the staging hostname right now.
+
+**Item 1's strict answer is therefore: not fully confirmed from this session's own evidence**, and getting a
+fully conclusive one needs a fresh, separate approval to redeploy the granular v2 diagnostic (its code is written,
+section 21.2), since another diagnostic deployment needs its own approval, exactly as instructed. This review's
+best assessment, short of that: v1's `amr` extraction does not depend on `verifyAccess()`'s checks and returned
+`[]` without an exception; combined with the independent external reports in section 21.3 of the identical
+symptom (empty `amr` after a comparable non-standard-IdP MFA flow) and Cloudflare's own documentation describing
+`amr` only as something it reads from an IdP, never as something Independent MFA itself writes, **the most
+likely explanation is that `amr` is genuinely absent, not that an earlier check silently failed.** This is an
+assessment, not the granular, cryptographically-confirmed answer item 1 asked for.
+
+### 21.7 Diagnostic removed; static placeholder restored (item 8)
+
+Redeployed from `wrangler.toml` config and script byte-identical to round 7's static-only version (section 19.1).
+No diagnostic route remains in the deployed script. The Worker stays live at
+`https://d2rc-app-staging.d2commandcenter.workers.dev`, retained for the eventual staging deployment, exactly as
+instructed.
