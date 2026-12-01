@@ -24,6 +24,8 @@
     return { hash: h, displayProperties: { name: d.n, icon: d.i }, itemTypeDisplayName: t, plug: { plugCategoryIdentifier: /shader/i.test(t) ? 'shader' : /ornament/i.test(t) ? 'armor_skins' : '' } }; };
   const defsProxy = () => new Proxy({}, { get: (o, h) => pseudo(+h) || undefined });
   const MAX_MODS = 40;
+  // the app's confirmation; the change runs only if the same draft is still open when you answer
+  const ask = (title, body, ok, fn) => { const D0 = state.draft; uiConfirm({ title, body, ok }).then(yes => { if (yes && state.draft === D0) fn(); }); };
   const dpOf = d => (d && d.displayProperties) || {};   // a definition without display properties never breaks a redraw
   const live = D => state.draft === D && (ls.get('acctOwner') || '') === D.owner;
   // plug category: the full definitions the Studio loaded first, then the page's own (plugs from the read)
@@ -198,8 +200,8 @@
   function useEquippedSub(D){
     const c = state.snap.chars.find(x => x.id === state.sel && x.cls === D.lo.cls) || state.snap.chars.find(x => x.cls === D.lo.cls), id = c && (state.snap.equipped[c.id] || {}).subclass, r = id && recOf(id);
     if (!r){ D.err = 'No equipped subclass for this class in the read.'; drawEditor(); return; }
-    if (D.lo.subclass && D.lo.subclass.hash && !confirm('Replace the subclass choices of this draft with what ' + c.name + ' has equipped? (Undo brings them back.)')) return;
-    edit(lo => { lo.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], plugCat); lo.known.subclass = state.snap.sockets[r.id] ? 'read' : 'partial'; });
+    const go = () => edit(lo => { lo.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], plugCat); lo.known.subclass = state.snap.sockets[r.id] ? 'read' : 'partial'; });
+    if (D.lo.subclass && D.lo.subclass.hash) ask('Use the equipped subclass?', 'Replace the subclass choices of this draft with what ' + c.name + ' has equipped? Undo brings them back.', 'Use equipped', go); else go();
   }
 
   /* The planned stats of a draft count the draft's own fragments (through ModRules, the optimizer's rules), never the
@@ -383,8 +385,8 @@
       .sort((a, b) => (a.group === 'Current' ? -1 : 0) - (b.group === 'Current' ? -1 : 0));
     P().open({ id: 'lsArtPickSheet', qId: 'lsArtPickQ', title: 'Choose an artifact', sub: 'From the current game definitions. Perks for another artifact are kept but not checked.', items: opts, returnFocus: back, selected: cur ? [String(cur)] : [],
       onPick(o){ if (!live(D)) return; const h = +o.key;
-        if (D.lo.artifact && D.lo.artifact.unlocked && D.lo.artifact.unlocked.length && D.lo.artifact.hash !== h && !confirm('Plan a different artifact? The perks planned for the current one are cleared from this draft (Undo brings them back).')) return;
-        edit(lo => { lo.artifact = D.lo.artifact && D.lo.artifact.hash === h ? lo.artifact : { hash: h, unlocked: [] }; lo.known.artifact = 'manual'; }); loadArt(h).then(() => { if (live(D)) drawEditor(); }); } });
+        const go = () => { edit(lo => { lo.artifact = D.lo.artifact && D.lo.artifact.hash === h ? lo.artifact : { hash: h, unlocked: [] }; lo.known.artifact = 'manual'; }); loadArt(h).then(() => { if (live(D)) drawEditor(); }); };
+        if (D.lo.artifact && D.lo.artifact.unlocked && D.lo.artifact.unlocked.length && D.lo.artifact.hash !== h) ask('Plan a different artifact?', 'The perks planned for the current one are cleared from this draft. Undo brings them back.', 'Change artifact', go); else go(); } });
   }
 
   /* ---------------- summary, sections, issues ---------------- */
@@ -458,11 +460,11 @@
     if (t.id === 'leFillEq'){ fillEquipped(D); return true; }
     if (t.id === 'lsSubEq'){ useEquippedSub(D); return true; }
     if (t.id === 'lsSubOrig'){ const o = D.orig && D.orig.subclass; if (o) edit(lo => { lo.subclass = JSON.parse(JSON.stringify(o)); }); return true; }
-    if (t.id === 'lsSubReset'){ const o = D.orig ? D.orig.subclass : null; if (JSON.stringify(o) === JSON.stringify(D.lo.subclass)) return true; if (!confirm('Reset the subclass section to how the draft started? Your changes in it are discarded (Undo brings them back).')) return true; edit(lo => { lo.subclass = o ? JSON.parse(JSON.stringify(o)) : null; }); return true; }
+    if (t.id === 'lsSubReset'){ const o = D.orig ? D.orig.subclass : null; if (JSON.stringify(o) === JSON.stringify(D.lo.subclass)) return true; ask('Reset the subclass section?', 'Back to how the draft started. Your changes in it are discarded; Undo brings them back.', 'Reset section', () => edit(lo => { lo.subclass = o ? JSON.parse(JSON.stringify(o)) : null; })); return true; }
     if ((x = q('[data-lsopt]'))){ const b = document.getElementById('leOpt'); if (b) b.click(); return true; }
     if (t.id === 'lsModAdd'){ openMods(D, t); return true; }
     if ((x = q('[data-lsmoddel]'))){ const i = +x.dataset.lsmoddel; edit(lo => { lo.mods = (lo.mods || []).filter((h, k) => k !== i); lo.known.mods = 'manual'; }); return true; }
-    if (t.id === 'lsModClr'){ if (!confirm('Clear every planned mod from this draft? (an explicit "no mods" plan; Undo brings them back)')) return true; edit(lo => { lo.mods = []; lo.known.mods = 'manual'; }); return true; }
+    if (t.id === 'lsModClr'){ ask('Clear every planned mod?', 'An explicit "no mods" plan for this draft. Undo brings them back.', 'Clear mods', () => edit(lo => { lo.mods = []; lo.known.mods = 'manual'; })); return true; }
     if (t.id === 'lsPlaceTog'){ D.place = !D.place; drawEditor(); const b = document.getElementById('lsPlaceTog'); if (b) b.focus(); return true; }
     if ((x = q('[data-lsfash]'))){ const [sl, k] = x.dataset.lsfash.split(':'); openFash(D, sl, k, x); return true; }
     if (t.id === 'lsFashEq'){ fashionFromEquipped(D); return true; }
@@ -473,7 +475,7 @@
       if (ok.length) edit(lo => { let b = (lo.cosmetics && lo.cosmetics.bySlot) || {}; for (const s of ok) b = S().setFashion(b, s, 'shader', sh, defsProxy()); lo.cosmetics = { bySlot: b }; lo.known.cosmetics = 'manual'; });
       if (skip.length){ D.err = nameOf(sh) + ' not copied to: ' + skip.join(', ') + '.'; drawEditor(); } else toast('Shader copied to ' + ok.length + ' piece' + (ok.length === 1 ? '' : 's'));
       return true; }
-    if (t.id === 'lsFashClr'){ if (!confirm('Clear the planned fashion of this draft? This changes the plan only, never your gear (Undo brings it back).')) return true; edit(lo => { lo.cosmetics = null; lo.known.cosmetics = 'unsupported'; }); return true; }
+    if (t.id === 'lsFashClr'){ ask('Clear the planned fashion?', 'This changes the plan only, never your gear. Undo brings it back.', 'Clear fashion', () => edit(lo => { lo.cosmetics = null; lo.known.cosmetics = 'unsupported'; })); return true; }
     if (t.id === 'lsArtCur'){ t.disabled = true; t.textContent = 'Reading...';
       readLiveArt(D).then(lv => { if (!live(D)) return; D.artLive = lv; if (!lv){ D.err = 'Bungie sent no artifact progress for this account.'; drawEditor(); return; }
         const cur = (lv.tiers || []).flatMap(t2 => (t2.items || []).filter(i => i.isActive).map(i => i.itemHash));
@@ -482,7 +484,7 @@
         .catch(err => { D.err = 'Could not read the artifact: ' + err.message; if (live(D)) drawEditor(); }); return true; }
     if (t.id === 'lsArtPick'){ openArtPick(D, t); return true; }
     if (t.id === 'lsArtEdit'){ const h = (D.lo.artifact && D.lo.artifact.hash) || (D.artLive && D.artLive.artifactHash); if (!h) return true; loadArt(h).then(() => { if (live(D)) openArtPerks(D, t); }); return true; }
-    if (t.id === 'lsArtReset'){ const o = D.orig ? D.orig.artifact : null; if (!confirm('Reset the artifact plan to how the draft started? (Undo brings your changes back)')) return true; edit(lo => { lo.artifact = o ? JSON.parse(JSON.stringify(o)) : null; if (!o) lo.known.artifact = 'unsupported'; }); return true; }
+    if (t.id === 'lsArtReset'){ const o = D.orig ? D.orig.artifact : null; ask('Reset the artifact plan?', 'Back to how the draft started. Undo brings your changes back.', 'Reset', () => edit(lo => { lo.artifact = o ? JSON.parse(JSON.stringify(o)) : null; if (!o) lo.known.artifact = 'unsupported'; })); return true; }
     return false;
   }
   window.StudioView = { html, draw, onClick, loadSub, openGear, cache: C, perf: () => { const D = state.draft; return D && D.perf ? D.perf.slice() : []; } };

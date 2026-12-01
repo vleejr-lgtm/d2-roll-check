@@ -173,10 +173,9 @@ async def main():
         await pg.click('#ls-sub [data-lsunplug="3"]'); await pg.wait_for_timeout(150)
         check(await dr(pg, "lo.subclass.fragments.length") == nf - 1 and await dr(pg, "lo.subclass.plugs.some(p => p.socket === 3)") is False, 'the fragment remove button takes that one fragment out of the draft')
         await pg.click('#leUndo'); await pg.wait_for_timeout(100)
-        DLG['seen'].clear(); DLG['answer'] = False
-        await pg.click('#lsSubReset'); await pg.wait_for_timeout(100)
-        check(len(DLG['seen']) == 1 and await dr(pg, "lo.subclass.super") == 5004, 'Reset section asks first; cancelled = nothing changes')
-        DLG['answer'] = True; await pg.click('#lsSubReset'); await pg.wait_for_timeout(150)
+        await pg.click('#lsSubReset'); await pg.wait_for_selector('.uic'); asked = await pg.inner_text('.uic-box'); await pg.click('#uicNo'); await pg.wait_for_timeout(100)
+        check('Reset the subclass section' in asked and await dr(pg, "lo.subclass.super") == 5004, 'Reset section asks first (app dialog); cancelled = nothing changes')
+        await pg.click('#lsSubReset'); await pg.wait_for_selector('.uic'); await pg.click('#uicOk'); await pg.wait_for_timeout(150)
         check(await dr(pg, "[lo.subclass.super, lo.subclass.fragments.length]") == [5001, 1], 'Reset section confirmed: back to how the draft started')
         await pg.click('#leUndo'); await pg.wait_for_timeout(100)
         check(await dr(pg, "lo.subclass.super") == 5004, 'and Undo brings the edits back')
@@ -218,7 +217,7 @@ async def main():
         check(pl[0] == 5 and 'energy' in pl[1], 'mod placement: one row per armor piece with energy used / capacity %s' % pl[0])
         await pg.click('#ls-mods [data-lsmoddel="1"]'); await pg.wait_for_timeout(100)
         check(await dr(pg, "lo.mods") == [9120, 9101], 'one copy removed, the rest kept')
-        await pg.click('#lsModClr'); await pg.wait_for_timeout(100)
+        await pg.click('#lsModClr'); await pg.wait_for_selector('.uic'); await pg.click('#uicOk'); await pg.wait_for_timeout(100)
         check(await dr(pg, "[lo.mods, lo.known.mods]") == [[], 'manual'] and 'Explicitly no mods' in await pg.inner_text('#ls-mods'), 'Clear mods is an explicit empty plan, not "not specified"')
         await pg.click('#leUndo')
 
@@ -244,7 +243,7 @@ async def main():
         fi = await pg.inner_text('#ls-fash')
         check('does not fit' in fi or 'Not checked' in fi, 'changing gear re-reads its sockets; the old plan is checked against the new piece (kept, flagged)')
         await pg.click('#leUndo'); await pg.wait_for_timeout(200)
-        DLG['answer'] = True; await pg.click('#lsFashClr'); await pg.wait_for_timeout(100)
+        await pg.click('#lsFashClr'); await pg.wait_for_selector('.uic'); await pg.click('#uicOk'); await pg.wait_for_timeout(100)
         check(await dr(pg, "lo.cosmetics") is None and not writes, 'Clear planned fashion: a plan change only, nothing sent')
         await pg.click('#leUndo'); await pg.wait_for_timeout(100)
 
