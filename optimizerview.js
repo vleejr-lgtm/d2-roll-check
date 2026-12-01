@@ -304,7 +304,7 @@
     if (s.results !== 10) f.push(s.results + ' results');
     return { up, filters: f };
   }
-  const plugName = h => { const d = O.full[h] || {}; return (d.displayProperties || {}).name || (state.plugDefs[h] || {}).n || 'Perk ' + h; };
+  const plugName = h => { const d = O.full[h] || {}; return (d.displayProperties || {}).name || (state.plugDefs[h] || {}).n || ((state.defs || {})[h] || {}).n || 'Perk ' + h; };
   const plugDesc = h => ((O.full[h] || {}).displayProperties || {}).description || '';
   function exoName(h){ const it = (O.items || []).find(x => x.hash === h); return it ? it.name : ((state.defs || {})[h] || {}).n || 'Exotic ' + h; }
   function iconOf(it){ const r = rec(it.id), d = (state.defs || {})[it.hash] || {}; return r && r.icon ? img(r.icon) : d.i ? img(d.i) : ''; }
@@ -346,6 +346,8 @@
           desc: STATS.map(x => x.slice(0, 3) + ' ' + c.base[x]).join(' · '), meta: [c.power + ' power', c.tier ? 'Tier ' + c.tier : 'No tier', c.arch || '', c.loc === 'vault' ? 'Vault' : c.loc === 'pm' ? 'Postmaster' : c.equipped ? 'Equipped' : 'On a character', c.statsKnown ? '' : 'stats not fully read'].filter(Boolean).join(' · '), right: c.power })));
     };
     const cur = s.exotic.mode === 'hash' ? ['h:' + s.exotic.hash] : [];
+    // 05H hotfix: intrinsic perk names (never raw hashes): definitions not read yet load once, then the sheet redraws
+    const need = [...new Set(fams.flatMap(f => f.copies.flatMap(c => c.perks || [])))].filter(p => !O.full[p]);
     const h = Picker.open({ id: 'opExoSheet', qId: 'opExoQ', title: 'Choose an exotic', sub: CLS[s.cls] + ' · ' + fams.length + ' exotic' + (fams.length === 1 ? '' : 's') + ' in this read', items: famOpts, selected: cur, returnFocus: back,
       filters: [{ key: '', label: 'All' }].concat(ASLOTS.filter(sl => fams.some(f => f.slot === sl)).map(sl => ({ key: sl, label: SLOTW[sl], test: o => o.group === SLOTW[sl] }))),
       empty: 'No exotic armor for ' + CLS[s.cls] + ' in this read.', foot: () => 'Choosing edits the search settings only.',
@@ -359,6 +361,7 @@
         if (k.startsWith('perks:')){ const [, hh, pp] = k.split(':'); pickExotic(+hh, pp.split(',').map(Number), null); return; }
         if (k.startsWith('copy:')){ const c = itemOf(k.slice(5)); if (c) pickExotic(c.hash, null, c.id); }
       } });
+    if (need.length) fullDefs(need, '').then(() => { if (h.isOpen && h.isOpen()) h.update({ items: famOpts }); }).catch(() => {});
     O.perf.exoOpen = performance.now() - t0;
   }
   // a specific exotic: by definition (every copy searched), by perk pair (exotic class items) or one exact copy (pinned)

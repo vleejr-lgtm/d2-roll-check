@@ -128,9 +128,12 @@
     const list = game.chars[str(cid)];
     if (!list) return { known: false, slots: [], why: 'This character is not in Bungie\'s loadout answer' };
     const slots = list.map(g => Object.assign(slotView(g, Object.assign({}, ctx, { cid })), { g }));
-    const max = C && C.known && C.count != null ? C.count : null;
-    if (max != null) for (let i = slots.length; i < max; i++) slots.push({ index: i, state: 'locked' });
-    return { known: true, slots, unlocked: list.length, max };
+    // 05H hotfix: Bungie's answer wins when it lists more slots than the manifest constant (an older constant once gave
+    // "20 unlocked of 10"); locked slots are drawn only up to the manifest count and never past what Bungie sent
+    const manifestMax = C && C.known && C.count != null ? C.count : null;
+    const max = manifestMax != null ? Math.max(manifestMax, list.length) : null;
+    if (manifestMax != null) for (let i = slots.length; i < manifestMax; i++) slots.push({ index: i, state: 'locked' });
+    return { known: true, slots, unlocked: list.length, max, manifestMax, overManifest: manifestMax != null && list.length > manifestMax };
   }
 
   /* ===================== review =====================

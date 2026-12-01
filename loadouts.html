@@ -426,6 +426,8 @@
   :root .ls-prm{display:flex; flex-wrap:wrap; gap:4px; min-width:0}
   :root .ls-pre{font-size:12px; font-weight:700; white-space:nowrap} :root .ls-pre.bad{color:var(--trash)}
   :root .ls-prx{grid-column:1 / -1; font-size:12px; color:var(--v-review)}
+  :root .ls-plugw{display:flex; gap:4px; align-items:stretch} :root .ls-plugw .ls-plug{flex:1; min-width:0} :root .ls-unplug{width:36px; padding:0; flex:none}
+  :root .ls-applied{display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:8px 0} :root .ls-artwhy{margin-top:6px}
   :root .lo-held{display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 12px; margin:8px 0; border:1px solid var(--accent-line); border-radius:var(--radius-sm); background:var(--accent-soft); font-size:13px}
   :root .op-grp{display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; padding:2px 6px 2px 8px; border:1px solid var(--line); border-radius:var(--radius-sm)}
   :root .op-grpl{font-size:11px; color:var(--faint); text-transform:none}
@@ -807,7 +809,7 @@ function factsHtml(lo){
   const mods = lo.mods ? lo.mods.length : null;
   out.push('<span class="lo-chip' + (mods == null ? ' src' : '') + '" title="Armor mods read from the sockets of the referenced copies">' + (mods == null ? 'Mods: ' + (KNOWN_WORD[lo.known.mods] || 'not read') : mods + ' armor mod' + (mods === 1 ? '' : 's')) + '</span>');
   if (lo.setBonuses && lo.setBonuses.length) for (const s of lo.setBonuses) out.push('<span class="lo-chip" title="Pieces of this set in the build (from the manifest). Set bonus rules are not evaluated here.">' + esc(s.name) + ' ' + s.count + '/5</span>');
-  out.push('<span class="lo-chip src" title="Seasonal artifact perks are not part of this read">Artifact: ' + KNOWN_WORD[lo.known.artifact] + '</span>');
+  out.push('<span class="lo-chip src" title="Artifact perks are a plan: choose them in game">Artifact: ' + (lo.artifact && lo.artifact.unlocked ? lo.artifact.unlocked.length + ' perk' + (lo.artifact.unlocked.length === 1 ? '' : 's') + ' planned' : 'none planned') + '</span>');   // 05H hotfix: no "not supported yet"
   if (lo.subclass && lo.known.subclass === 'partial') out.push('<span class="lo-chip src" title="Plugs kept as Bungie sent them; their kind (aspect, fragment...) is not known yet">Subclass plugs: partly read</span>');
   return '<div class="lo-chips">' + out.join('') + '</div>';
 }
@@ -864,7 +866,8 @@ function renderGame(){
       (menuAt === g.index ? glMenuHtml(c, g, s) : '') + '</div>';
   });
   for (const s of S.slots) if (s.state === 'locked') tiles.push('<div class="glock" title="Not unlocked yet on this character (more loadout slots unlock with Guardian Rank)"><span class="gs-n">' + (s.index + 1) + '</span><span>Locked</span></div>');
-  const foot = '<div class="dim-lbl gl-foot">' + slots.length + ' slot' + (slots.length === 1 ? '' : 's') + ' unlocked' + (S.max != null ? ' of ' + S.max : '') +
+  const foot = '<div class="dim-lbl gl-foot">' + (S.overManifest ? slots.length + ' slots in Bungie\'s answer (the manifest lists ' + S.manifestMax + ' per character; Bungie\'s answer is used)'
+      : slots.length + ' slot' + (slots.length === 1 ? '' : 's') + ' unlocked' + (S.max != null ? ' of ' + S.max : '')) +
     (S.max == null ? ' (the total could not be read from the manifest, so locked slots are not shown)' : '') + '. Equipped status compares this read with each slot' + (snap.socketsKnown ? ', perks and mods included' : '') + '.</div>';
   el.innerHTML = head + '<div class="gslots">' + tiles.join('') + '</div>' + foot + (open >= 0 && slots[open] ? gameDetail(c, slots[open]) : '');
 }

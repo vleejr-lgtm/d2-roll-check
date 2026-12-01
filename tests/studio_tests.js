@@ -86,6 +86,13 @@ const edited = S.setPlug(placed, 2, H.SUPER_B, cat, L);
 ok(edited.other.includes(777777) && edited.note === 'kept' && edited.super === H.SUPER_B, 'editing one socket keeps unresolved plugs and unknown fields');
 ok(JSON.stringify(S.chosenOf(null)) === '[]' && S.chosenOf(noIdx).length === 6, 'chosenOf lists every named plug');
 
+// 05H hotfix: Prismatic shows "Empty Fragment Socket" in each free socket: never chosen, never a duplicate
+defs[9990] = plug(9990, 'Empty Fragment Socket', 'shared.prism.fragments'); defs[9991] = plug(9991, 'Empty Aspect Socket', 'shared.prism.aspects');
+const pr = { hash: H.SUB, super: H.SUPER_A, abilities: {}, aspects: [H.ASP2, 9991], fragments: [H.FR1, 9990, 9990, 9990], plugs: [] };
+const pc = S.checkSubclass(pr, null, defs);
+ok(pc.ok && pc.chosen === 1 && pc.used === 1 && pc.capacity === 2 && !pc.issues.some(i => /twice/.test(i.text)), 'empty fragment and aspect sockets: not chosen, not duplicates, not counted (1 of 2)', pc);
+ok(S.isEmptyPlug(9990, defs) && S.isEmptyPlug(0, defs) && !S.isEmptyPlug(H.FR1, defs), 'isEmptyPlug: empty sockets and the unset hash');
+
 console.log('3. stat effects through ModRules (the optimizer\'s rules)');
 const fx = S.statEffects([H.FR1, H.FR2, H.FR_COND, 424242], defs, MR);
 ok(fx.perm.Class === -10 && fx.perm.Grenade === 10 && !('Super' in fx.perm), 'permanent bonuses and penalties', fx.perm);
@@ -115,6 +122,10 @@ const old = S.checkArtifact({ hash: 6001, season: 25, unlocked: [501, 502] }, AM
 ok(old.ok && old.issues.some(i => /another artifact/.test(i.text)), 'a build saved for last season\'s artifact is kept as it is (no substitution, no clearing)');
 ok(S.checkArtifact({ hash: 7001, unlocked: [801, 999] }, AM).issues.some(i => /not on this artifact/.test(i.text)), 'an unknown perk is kept and flagged');
 ok(S.checkArtifact(null, AM).ok, 'no artifact plan is fine');
+const zero = JSON.parse(JSON.stringify(live)); zero.pointsAcquired = 0;
+ok(S.artifactModel(ART, apd, zero).capacity === null, '0 points earned with perks active is not a capacity (unknown, never "0 earned")');
+const lvl = JSON.parse(JSON.stringify(live)); delete lvl.pointsAcquired; lvl.pointProgression = { level: 9 };
+ok(S.artifactModel(ART, apd, lvl).capacity === 9, 'points from the point progression level when pointsAcquired is missing');
 const live2 = JSON.parse(JSON.stringify(live)); live2.tiers[1].items.push({ itemHash: 812, isActive: false, isVisible: false });
 const AM2 = S.artifactModel(ART, apd, live2);
 ok(S.checkArtifact({ hash: 7001, unlocked: [801, 802, 812] }, AM2).issues.some(i => /not shown by Bungie/.test(i.text)), 'a perk Bungie hides for this character is flagged (kept)');

@@ -1092,7 +1092,8 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .pk-list{flex:1; overflow:auto; overscroll-behavior:contain; padding:4px 16px 16px; display:flex; flex-direction:column; gap:4px; scrollbar-color:var(--raise) transparent}
 .pk-list.pk-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); align-content:start}
 .pk-g{grid-column:1/-1; font-size:var(--fs-xs); font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--dim); padding:10px 2px 2px}
-.pk-o{display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; text-align:left; color:var(--text); background:var(--panel2);
+.pk-list > *{min-width:0}
+.pk-o{min-width:0; display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; text-align:left; color:var(--text); background:var(--panel2);
   border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; font:inherit; transition:background var(--t), border-color var(--t)}
 .pk-o:hover{background:var(--panel3); border-color:var(--line2)}
 .pk-o:focus-visible{outline:2px solid var(--accent); outline-offset:1px}

@@ -299,6 +299,12 @@ async function rev(Wd, op){ const f = await Wd.read(); const r = G.review(Object
     const sum = JSON.stringify(G.summary(rep, { cls: 2 }));
     ok(!/900000000000000|2305843009|bn1|4611686/.test(sum) && /In-game slot 1: Clear slot/.test(sum), 'summary: no instance, character or membership ids', sum.slice(0, 200)); }
 
+  // 05H hotfix: more slots in Bungie's answer than the manifest constant: never "20 of 10"
+  { const g = { known: true, chars: { C1: Array.from({ length: 20 }, (_, k) => ({ index: k, nameHash: 0, colorHash: 0, iconHash: 0, items: [], empty: true })) } };
+    const st = G.strip(g, 'C1', { known: true, count: 10 }, {});
+    ok(st.max === 20 && st.manifestMax === 10 && st.overManifest && st.slots.length === 20 && !st.slots.some(x => x.state === 'locked'), 'more slots than the manifest count: Bungie\'s 20 are used, none drawn locked', { max: st.max, n: st.slots.length });
+    const st2 = G.strip({ known: true, chars: { C1: g.chars.C1.slice(0, 4) } }, 'C1', { known: true, count: 10 }, {});
+    ok(st2.max === 10 && !st2.overManifest && st2.slots.filter(x => x.state === 'locked').length === 6, 'fewer slots than the manifest: the rest drawn locked as before'); }
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
