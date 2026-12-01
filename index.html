@@ -733,7 +733,7 @@ async function renderIntelDash(force){
   const prov = doc ? Object.entries(doc.w).filter(([, e]) => e.st === 'provisional').slice(0, 12) : [];
   html += '<div><h4>Engine estimates <span class="estb">not community picks</span></h4>' + (prov.length ? '<ul class="ilist">' + prov.map(([h, e]) => { const p = e.prov.p.pve || e.prov.p.pvp || []; return '<li><b>' + esc(e.n) + '</b> <span class="dim-lbl">' + esc(e.t) + '</span><div>' + (p[0] ? esc(p[0].an) + ' + ' + esc(p[0].bn) : '') + '</div></li>'; }).join('') + '</ul>' + (cnt.provisional > prov.length ? '<p class="dim-lbl">' + (cnt.provisional - prov.length) + ' more.</p>' : '') : '<p class="dim-lbl">Every indexed weapon has curator picks.</p>') + '</div></div>';
   // sandbox review
-  const open = R.open || [], notes = (R.notes || []).slice(0, 6);
+  const open = R.open || [], notes = (R.notes || []).filter(n => n.status !== 'excluded' && n.status !== 'quarantined').slice(0, 6);
   html += '<h4>Needs a human</h4>' + (open.length || notes.length ? '<ul class="ilist">' +
     open.map(x => '<li><b>' + esc(x.n) + '</b> <span class="dim-lbl">' + esc(x.kind) + ' · ' + x.weapons + ' weapons · ' + iAgo(x.at) + '</span><div class="dim-lbl">' + esc(x.why) + '</div></li>').join('') +
     notes.map(x => '<li>Patch notes: ' + (x.link ? '<a href="' + esc(x.link) + '" target="_blank" rel="noopener">' + esc(x.title) + '</a>' : esc(x.title)) + ' <span class="dim-lbl">' + esc(x.status) + '</span></li>').join('') + '</ul>' +
