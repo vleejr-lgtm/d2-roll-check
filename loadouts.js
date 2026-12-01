@@ -393,7 +393,7 @@
       if (ex.filter(x => ARMOR_SLOTS.includes(x.slot)).length > 1) out.push({ level: 'error', text: 'Only one exotic armor piece can be equipped' });
       if (ex.filter(x => WEAPON_SLOTS.includes(x.slot)).length > 1) out.push({ level: 'error', text: 'Only one exotic weapon can be equipped' });
     }
-    return { ok: !out.some(i => i.level === 'error'), issues: out, note: 'Basic checks only. Stat and mod feasibility needs the Armor Optimizer (not built yet).' };
+    return { ok: !out.some(i => i.level === 'error'), issues: out, note: 'Basic checks only (slots, class, copies). Stats and mod fit come from the Armor Optimizer rules: see the planned stats and mod placement.' };
   }
 
   /* ===================== store (account scoped) ===================== */

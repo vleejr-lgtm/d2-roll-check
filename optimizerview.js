@@ -350,6 +350,7 @@
       filters: [{ key: '', label: 'All' }].concat(ASLOTS.filter(sl => fams.some(f => f.slot === sl)).map(sl => ({ key: sl, label: SLOTW[sl], test: o => o.group === SLOTW[sl] }))),
       empty: 'No exotic armor for ' + CLS[s.cls] + ' in this read.', foot: () => 'Choosing edits the search settings only.',
       onPick(o){
+        if (settings().cls !== s.cls){ h.close('class changed'); return; }   // the class changed while the sheet was open: nothing is set
         const k = String(o.key);
         if (k.startsWith('h:')){ const f = fams.find(x => 'h:' + x.hash === k); if (!f) return;
           if (f.copies.length === 1 && f.slot !== 'class'){ pickExotic(f.hash, null, null); return; }
@@ -399,10 +400,10 @@
     const opts = () => O.mods.filter(m => m.cost != null).map(m => { const d = O.full[m.hash] || {}, dp = d.displayProperties || {}, n = settings().requiredMods.filter(x => x === m.hash).length;
       return { key: m.hash, icon: dp.icon ? img(dp.icon) : '', name: m.name, desc: dp.description || (m.stats || []).map(x => (x.value > 0 ? '+' : '') + x.value + ' ' + x.stat).join(', '), group: m.kind === 'slot' ? SLOTW[m.slot] : 'General',
         meta: [m.cost + ' energy', m.unlocked ? 'Unlocked' : 'Not unlocked', n ? n + ' selected' : ''].filter(Boolean).join(' · '), right: m.cost, state: m.unlocked ? '' : 'locked', why: m.unlocked ? '' : 'Bungie does not list this mod as unlocked for you; a result using it is not ready' }; });
-    Picker.open({ id: 'opModSheet', qId: 'opModQ', title: 'Required mod', sub: 'Repeats allowed: pick a mod again to require another copy. 15 at most.', items: opts, layout: 'grid', returnFocus: back, multi: true, selected: s.requiredMods.map(String),
+    const hm = Picker.open({ id: 'opModSheet', qId: 'opModQ', title: 'Required mod', sub: 'Repeats allowed: pick a mod again to require another copy. 15 at most.', items: opts, layout: 'grid', returnFocus: back, multi: true, selected: s.requiredMods.map(String),
       filters: [{ key: '', label: 'All' }, { key: 'g', label: 'General', test: o => o.group === 'General' }].concat(ASLOTS.map(sl => ({ key: sl, label: SLOTW[sl], test: o => o.group === SLOTW[sl] }))),
       foot: () => settings().requiredMods.length + ' required',
-      onPick(o){ const m = $('opModAdd'); if (!m) return true; if (settings().requiredMods.length >= 15){ setStatus('15 required mods at most.', true); return true; } m.value = String(o.key); m.dispatchEvent(new Event('change', { bubbles: true })); Picker.update({ selected: settings().requiredMods.map(String), items: opts }); return true; } });
+      onPick(o){ const m = $('opModAdd'); if (!m) return true; if (settings().requiredMods.length >= 15){ setStatus('15 required mods at most.', true); return true; } m.value = String(o.key); m.dispatchEvent(new Event('change', { bubbles: true })); hm.update({ selected: settings().requiredMods.map(String), items: opts }); return true; } });
   }
   function controlsHtml(s){
     const c = charOf(s.cls);

@@ -18,7 +18,7 @@ Branch `feature/loadout-studio`, from main `6a33330f` (PRs #72 and #73). Design 
 
 | File | Role |
 |---|---|
-| `picker.js` (`window.Picker`) | The selection sheet. No requests, no storage. Full list search (every word must match), chunked rendering (60 options per chunk, IntersectionObserver), filters, single and multi pick, keyboard (search focused on open; arrows, Home, End, Enter; Escape closes; Tab stays inside), focus returns to the opener, `refresh` keeps search, filter, scroll and focus, `perf()` timings |
+| `picker.js` (`window.Picker`) | The selection sheet. No requests, no storage. Full list search (every word must match), chunked rendering (60 options per chunk, IntersectionObserver, at most 600 options in the DOM, End included; search or filters reach the rest), handles bound to their own sheet (an old handle cannot change or close a newer one), a pending search cleared on close, filters, single and multi pick, keyboard (search focused on open; arrows, Home, End, Enter; Escape closes; Tab stays inside), focus returns to the opener, `refresh` keeps search, filter, scroll and focus, `perf()` timings |
 | `studio.js` (`window.Studio`, tested in node) | Pure data layer: `subclassModel` (sockets by category from the subclass definition and its plug sets; unlock evidence), `fragmentCapacity` / `fragmentCost`, `setPlug` (keeps socket indexes), `checkSubclass`, `statEffects` (through `ModRules.modFromDef`), `artifactModel` / `fromLive` / `checkArtifact`, `fashionSockets` / `fashionOptions` / `checkFashion` / `setFashion` |
 | `studioview.js` (`window.StudioView`) | The workspace: draws `#loEditBox`, opens the sheet, loads definitions on demand (`entMany`, cached in IndexedDB `ent:<Type>/<hash>`; plug sets and artifact definitions in memory), every change through the page's `edit()` (one undo step) |
 | `optimizerview.js` | Compact rows (`statRows`), toolbar, segmented controls (`seg`), mirrors (`.op-mirrors`), `exoticFamilies`, `openExoticPicker`, `pickExotic`, `openSetPicker` (bonus text from the shared `armorSetInfo` cache), `openModPicker`, `basicChips` / `advChips`, dual track pointer handling |
@@ -100,28 +100,44 @@ Harness: `python tests/perf_studio.py 30` (writes `tests/out/perf_studio.json`);
 
 | Measure | Before (05G editor) | After (05H) | Target |
 |---|---|---|---|
-| Gear chooser warm open, 96 helmets, p50 / p95 | 6.1 / 9.3 ms | 3.5 / 4.5 ms (cold 8 ms) | p95 ≤ 100 ms |
-| Search to visible result, p50 / p95 | 4.2 / 5.8 ms | 0.6 / 1.3 ms | p95 ≤ 150 ms |
-| Pick to updated summary, p50 / p95 | 1.8 / 2.3 ms (old editor, no summary) | 5.0 / 5.5 ms (full workspace and summary) | p95 ≤ 100 ms |
-| 1,200 cosmetics: open p50 / p95 (15 samples) | n/a | 2.2 / 2.7 ms | p95 ≤ 100 ms |
-| 1,200 cosmetics: search to visible p50 / p95 | n/a | 88.6 / 90.7 ms (includes the 80 ms debounce for lists over 400) | p95 ≤ 150 ms |
-| First render DOM size, 1,200 options | n/a | 60 options (chunked); grows only as you scroll, to the match count | bounded |
-| Studio open, p50 / p95 | n/a | 2.6 / 3.7 ms | |
-| Build list render, 60 builds | | 7.6 / 10.3 ms | |
+| Gear chooser warm open, 96 helmets, p50 / p95 | 6.1 / 9.3 ms | 4.0 / 5.1 ms (cold 7.8 ms) | p95 ≤ 100 ms |
+| Search to visible result, p50 / p95 | 4.2 / 5.8 ms | 0.7 / 1.3 ms | p95 ≤ 150 ms |
+| Pick to updated summary, p50 / p95 | 1.8 / 2.3 ms (old editor, no summary) | 5.6 / 7.2 ms (full workspace, summary with the draft's fragments) | p95 ≤ 100 ms |
+| 1,200 cosmetics: open p50 / p95 (15 samples) | n/a | 2.1 / 3.0 ms | p95 ≤ 100 ms |
+| 1,200 cosmetics: search to visible p50 / p95 | n/a | 88.5 / 91.1 ms (includes the 80 ms debounce for lists over 400) | p95 ≤ 150 ms |
+| DOM size, 1,200 options | n/a | 60 at first; 600 at most after scrolling to the end or pressing End | bounded |
+| Studio open, p50 / p95 | n/a | 2.8 / 4.5 ms | |
+| Build list render, 60 builds | | 8.4 / 9.6 ms | |
 | Profile, item or action requests from selections | | 0 | 0 |
 
 All five targets met. The harness reports, it does not fail on wall clock time (CI machines vary). Heap is reported but not compared (garbage collection timing makes before / after values noisy).
+
+## 8a. Engine parity with main (pre-merge review, Dec 1 2026)
+
+Same fixture read, six settings sets (defaults; minimums with Require an Exotic; assumed masterwork with tuning optimized and highest total; strict maximums with No Exotic and automatic stat mods; a specific exotic with no fragments, conditional bonuses and Tier 3+; a reordered priority, balanced ranking and an any set 2 piece goal) through `OptView.request` and `ArmorOptimizer.solve` on main `6a33330f` and on this branch: normalized settings, the full engine request (items included) and the top 10 results (piece ids, totals, status, mod placements) are **identical** in all six. The redesigned controls are checked to produce the same request as the old selects (`e2e_opt_compact.py`).
 
 ## 9. Tests
 
 | Test | What |
 |---|---|
-| `tests/studio_tests.js` (51 checks, `e2e_studio_unit.py`) | subclass sections and unlock evidence, capacity transitions, setPlug, checks, stat effects, artifact model / live / prerequisites / capacity / season changes, fashion sockets / options / compatibility, private / template / DIM round trips |
+| `tests/studio_tests.js` (60 checks, `e2e_studio_unit.py`) | subclass sections and unlock evidence, capacity transitions, setPlug, checks, stat effects, artifact model / live / prerequisites / capacity / season changes, fashion sockets / options / compatibility, private / template / DIM round trips |
 | `tests/e2e_studio.py` | workspace and sections, summary and action bar stay in view, Needs review and Resolve, sheet keyboard / Escape / focus, Fill from equipped and undo, subclass edits and capacity, reset with confirmation, mods and placement, fashion, artifact read and perks, save, account change, phone |
 | `tests/e2e_opt_compact.py` | 100 marker and legend, icons from a real fixture image, dual track pointer (nearer thumb, push, coincident, cancel), one search per change, keyboard (no snapping), segmented controls equal to the selects (same request), exotic picker, set and mod pickers, toolbar, constraint chips, no requests from selections, phone and touch |
 | `tests/shots_studio.py` (by hand) | before / after screenshots at 1920 to 375 px (`tests/out/shots/<label>/`) |
 | `tests/perf_studio.py` (by hand) | section 8 |
 | Updated | `e2e_opt_layout.py` (the two thumbs of one track are one control; short window 400 px since the compact rows fit 560 px), `e2e_build_creator.py` (Advanced opens by itself while it holds goals) |
+
+## 9a. Pre-merge review corrections (Dec 1 2026)
+
+- Selection sheet: handles bound to their own sheet; pending search timer cleared on close; IntersectionObserver reset on every redraw; at most 600 options in the DOM (End included) with a note; focus returns to the opener even when the editor redrew it (found again by id or data attribute).
+- Fashion: Copy a shader to every piece only copies to pieces whose own shader plug set (read from Bungie) lists it; pieces not read or that do not take it are skipped and named. Shaders are now checked like ornaments (a shader outside the piece's plug set is an error; unread sockets are a warning "Not checked", never a confirmation). The sockets are read again when the armor in a slot changes (keyed by the armor hashes), and the old plan is checked against the new piece.
+- Subclass: a draft that names Super, aspects and fragments without socket indexes (older or imported) is placed on the sockets before an edit, so nothing is dropped; plugs that fit no socket stay as unresolved; unknown subclass fields are kept through edits.
+- Mods: adding to a plan that already holds 40 mods is refused with the reason (it used to cut the list to 40, which could have dropped imported mods).
+- Planned stats count the draft's own fragments through ModRules (labelled "fragments of this draft"), never the equipped character's; a fragment whose definition is not read leaves fragments out, labelled; conditional bonuses are not counted.
+- Artifact: perks Bungie hides for the character are not offered and are flagged when planned; perk chips say active now (live) or planned.
+- Optimizer exotic picker: a pick made after the class changed is ignored.
+- Phone action bar keeps Open in optimizer (two rows); the bar is opaque.
+- The validation note no longer says the optimizer is "not built yet".
 
 ## 10. Capability matrix
 

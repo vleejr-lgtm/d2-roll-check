@@ -78,6 +78,25 @@
     for (let i = 0; i <= max; i++) arr.push(by[i] || 0);
     const next = L.subclassFrom(sc.hash, sc.id, arr, plugCategoryOf);
     next.plugs = Object.entries(by).map(([s, h]) => ({ socket: +s, hash: h })).sort((a, b) => a.socket - b.socket);
+    // plugs kept without a socket (unresolved) and any field this version does not edit stay as they were
+    const placed = Object.values(by), extra = (sc.other || []).filter(h => !placed.includes(h));
+    if (extra.length) next.other = [...new Set((next.other || []).concat(extra))];
+    for (const k of Object.keys(sc)) if (!(k in next)) next[k] = sc[k];
+    return next;
+  }
+  // every plug a subclass draft names, by category or socket
+  function chosenOf(sc){ return sc ? [sc.super, ...Object.values(sc.abilities || {}), ...(sc.aspects || []), ...(sc.fragments || []), ...(sc.other || [])].filter(Boolean) : []; }
+  // a draft with categories but no socket indexes, placed on the model's sockets (first free socket whose options list
+  // it); what fits nowhere is kept in "other" (unresolved, never dropped)
+  function placeOnSockets(sc, model, plugCategoryOf, L){
+    const by = {}, left = [];
+    for (const h of chosenOf(sc)){
+      const s = model.sockets.find(k => by[k.index] == null && k.options.some(o => o.hash === h));
+      if (s) by[s.index] = h; else left.push(h);
+    }
+    let next = Object.assign({}, sc, { plugs: [], other: [] });
+    for (const [i, h] of Object.entries(by)) next = setPlug(next, +i, h, plugCategoryOf, L);
+    next.other = [...new Set((next.other || []).concat(left))];
     return next;
   }
   // problems with a subclass draft: errors keep it from being called ready; nothing is removed for you
@@ -143,6 +162,8 @@
       const foreign = sel.unlocked.filter(h => model && model.tiers.length && !where.has(h));
       if (foreign.length) issues.push({ level: 'warn', text: foreign.length + ' perk' + (foreign.length === 1 ? ' is' : 's are') + ' not on this artifact (kept, unresolved)' });
       if (model && model.capacity != null && sel.unlocked.length > model.capacity) issues.push({ level: 'error', text: sel.unlocked.length + ' perks chosen, ' + model.capacity + ' points earned on this account' });
+      const hidden = model ? sel.unlocked.filter(h => { const t = where.get(h), p = t && t.perks.find(x => x.hash === h); return p && p.visible === false; }) : [];
+      if (hidden.length) issues.push({ level: 'warn', text: hidden.length + ' perk' + (hidden.length === 1 ? ' is' : 's are') + ' not shown by Bungie for this character (kept)' });
       for (const h of sel.unlocked){ const t = where.get(h); if (!t || t.req == null || !t.req) continue;
         const before = sel.unlocked.filter(x => { const u = where.get(x); return u && u.index < t.index; }).length;
         if (before < t.req){ issues.push({ level: 'error', text: 'Tier ' + (t.index + 1) + ' needs ' + t.req + ' perks in earlier tiers (' + before + ' chosen)' }); break; } }
@@ -178,7 +199,9 @@
       const socks = sockOf ? sockOf(slot) : null;
       for (const h of list || []){ const c = catOf((defs || {})[h]), k = /shader/.test(c) ? 'shader' : /skins|ornament|transmog/.test(c) ? 'ornament' : null;
         if (!k && (defs || {})[h]) issues.push({ level: 'warn', slot, text: 'Not a shader or ornament (kept)' });
-        if (k === 'ornament' && socks && !socks.ornamentHashes.has(h)) issues.push({ level: 'error', slot, text: 'This ornament does not fit the chosen piece' }); }
+        const fit = socks && (k === 'ornament' ? socks.ornamentHashes : k === 'shader' ? socks.shaderHashes : undefined);
+        if (k && fit && !fit.has(h)) issues.push({ level: 'error', slot, text: 'This ' + k + ' does not fit the chosen piece (kept until you change it)' });
+        else if (k && !fit) issues.push({ level: 'warn', slot, text: 'Not checked: which ' + k + 's this piece takes was not read' }); }
     }
     return { ok: !issues.some(i => i.level === 'error'), issues };
   }
@@ -191,6 +214,6 @@
   }
 
   root.Studio = { VERSION, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
-    artifactModel, fromLive, checkArtifact, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf };
+    artifactModel, fromLive, checkArtifact, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Studio;
 })(typeof window !== 'undefined' ? window : globalThis);

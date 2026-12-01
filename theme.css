@@ -1095,6 +1095,7 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .pk-r{flex:none; font-weight:700; font-size:var(--fs-sm); color:var(--dim); white-space:nowrap}
 .pk-chk{flex:none; color:var(--accent); font-weight:700}
 .pk-more{grid-column:1/-1; text-align:center; color:var(--faint); font-size:var(--fs-xs); padding:8px}
+.pk-cap{grid-column:1/-1; text-align:center; color:var(--dim); font-size:var(--fs-sm); padding:10px; border:1px dashed var(--line3); border-radius:var(--radius-sm)}
 .pk-empty{color:var(--dim); padding:16px 4px}
 .pk-foot{display:flex; align-items:center; gap:10px; padding:10px 16px; border-top:1px solid var(--line); background:var(--panel)}
 .pk-foot-x{flex:1; min-width:0; color:var(--dim); font-size:var(--fs-sm)}

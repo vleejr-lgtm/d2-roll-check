@@ -17,6 +17,7 @@ from playwright.async_api import async_playwright
 OWNER = 'B1:42'
 ARM = {'helmet': '3101000000', 'arms': '3200000000', 'chest': '3300000000', 'legs': '3400000000', 'class': '3501000000'}
 HELM_H = find(ARM['helmet'])[1][1]
+ARMS_H = find(ARM['arms'])[1][1]   # its shader plug set lacks the fixture shader 9501 (Copy a shader to every piece must skip it)
 BUILD = {"name": "Studio fixture", "cls": 2, "form": "owned", "account": {"membershipType": 3, "membershipId": "42"}, "notes": "notes stay notes",
          "items": [{"slot": s, "hash": find(i)[1][1], "id": i, "res": "exact", "equip": True} for s, i in ARM.items()] + [{"slot": "kinetic", "hash": 2001, "id": "K1", "res": "exact", "equip": True},
                   {"slot": "energy", "hash": 2002, "res": "definition", "equip": True}],
@@ -37,7 +38,7 @@ EXTRA = {
     5007: pd(5007, 'Ember of Searing', 'shared.solar.fragments'),
     9501: pd(9501, 'Gilded Fixture Shader', 'shader'), 9601: pd(9601, 'Fixture Helm Ornament', 'armor_skins_warlock_head'), 9600: pd(9600, 'Default Ornament', 'armor_skins_empty'),
     801: pd(801, 'Anti-Barrier Rifle', 'artifact.perk'), 802: pd(802, 'Overload Bow', 'artifact.perk'), 811: pd(811, 'Radiant Shrapnel', 'artifact.perk'), 812: pd(812, 'Elemental Overdrive', 'artifact.perk'), 821: pd(821, 'Tier Three Perk', 'artifact.perk')}
-PLUGSETS = {9101: [5001, 5004], 9102: [5002, 5005], 9103: [5003, 5006, 5007], 9700: [9500, 9501], 9701: [9600, 9601]}
+PLUGSETS = {9101: [5001, 5004], 9102: [5002, 5005], 9103: [5003, 5006, 5007], 9700: [9500, 9501], 9701: [9600, 9601], 9702: [9500]}
 ART = {"hash": 7001, "displayProperties": {"name": "Tablet of Ruin", "icon": "/iart.png"}, "tiers": [{"tierHash": 1, "minimumUnlockPointsUsedRequirement": 0, "items": [{"itemHash": 801}, {"itemHash": 802}]},
        {"tierHash": 2, "minimumUnlockPointsUsedRequirement": 2, "items": [{"itemHash": 811}, {"itemHash": 812}]}, {"tierHash": 3, "minimumUnlockPointsUsedRequirement": 4, "items": [{"itemHash": 821}]}]}
 ARTREAD = {"profileProgression": {"data": {"seasonalArtifact": {"artifactHash": 7001, "pointsAcquired": 4}}},
@@ -65,10 +66,10 @@ async def main():
                 if '/Manifest/DestinyInventoryItemDefinition/' in u:
                     h = int(u.rstrip('/').split('/')[-1])
                     if h in EXTRA: return await rt.fulfill(body=json.dumps(ok_(EXTRA[h])), headers=HDR)
-                    if h == HELM_H:
-                        d = copy.deepcopy(DEFS.get(h) or {"hash": h, "displayProperties": {"name": "Helm"}})
+                    if h in (HELM_H, ARMS_H):
+                        d = copy.deepcopy(DEFS.get(h) or {"hash": h, "displayProperties": {"name": "Armor"}})
                         d.setdefault('sockets', {}).setdefault('socketEntries', [])
-                        d['sockets']['socketEntries'] = [e for e in d['sockets']['socketEntries'] if e.get('singleInitialItemHash') != 9500] + [{"singleInitialItemHash": 9500, "reusablePlugSetHash": 9700}, {"singleInitialItemHash": 9600, "reusablePlugSetHash": 9701}]
+                        d['sockets']['socketEntries'] = [e for e in d['sockets']['socketEntries'] if e.get('singleInitialItemHash') != 9500] + ([{"singleInitialItemHash": 9500, "reusablePlugSetHash": 9700}, {"singleInitialItemHash": 9600, "reusablePlugSetHash": 9701}] if h == HELM_H else [{"singleInitialItemHash": 9500, "reusablePlugSetHash": 9702}])
                         return await rt.fulfill(body=json.dumps(ok_(d)), headers=HDR)
                 if '/Manifest/DestinyPlugSetDefinition/' in u:
                     h = int(u.rstrip('/').split('/')[-1]); return await rt.fulfill(body=json.dumps(ok_({"hash": h, "reusablePlugItems": [{"plugItemHash": x} for x in PLUGSETS.get(h, [])]})), headers=HDR)
@@ -102,6 +103,21 @@ async def main():
         check(stay == [True, True], 'scrolled down: the summary and the Save / Cancel bar stay in view %s' % stay)
         await pg.evaluate("document.getElementById('loEditor').scrollTop = 0")
 
+        # ---- selection sheet safety (pre-merge review) ----
+        sh = await pg.evaluate('''(() => { const a = Picker.open({ id: 'tA', title: 'A', items: [{ key: 1, name: 'one' }] }); const b = Picker.open({ id: 'tB', title: 'B', items: [{ key: 2, name: 'two' }] });
+          a.close('stale'); a.update({ title: 'hijack' }); const r = [!!document.getElementById('tB'), document.getElementById('pkTitle').textContent, a.isOpen(), b.isOpen()]; b.close('x'); return r; })()''')
+        check(sh == [True, 'B', False, True], 'an old sheet handle can neither close nor change a newer sheet %s' % sh)
+        big = await pg.evaluate('''(() => { const items = Array.from({ length: 1500 }, (_, i) => ({ key: i, name: 'Item ' + i })); Picker.open({ id: 'tBig', title: 'Big', items });
+          document.querySelector('#tBig .pk-o').focus(); return Picker.MAXDOM; })()''')
+        await pg.keyboard.press('End'); await pg.wait_for_timeout(100)
+        endn = await pg.evaluate("[document.querySelectorAll('#tBig .pk-o').length, !!document.querySelector('#tBig .pk-cap'), document.activeElement && document.activeElement.dataset.pk]")
+        await pg.fill('#tBig .pk-q input', 'Item 1499'); await pg.wait_for_timeout(250)
+        found = await pg.evaluate("[...document.querySelectorAll('#tBig .pk-o')].map(o => o.dataset.pk)")
+        check(endn[0] <= big and endn[1] and found == ['1499'], 'End on 1,500 options stops at %d in the DOM with a note; search still reaches the last one %s %s' % (big, endn, found))
+        await pg.fill('#tBig .pk-q input', 'Item 3'); await pg.evaluate("Picker.close('x'); Picker.open({ id: 'tSmall', title: 'Small', items: [{ key: 'a', name: 'alpha' }, { key: 'b', name: 'beta' }] })"); await pg.wait_for_timeout(200)
+        check(await pg.locator('#tSmall .pk-o').count() == 2, 'a search still waiting from a closed sheet never redraws the next one')
+        await pg.evaluate("Picker.close('x')")
+
         # ---- gear: definition reference, resolve, sheet behavior ----
         rv = await pg.evaluate("(() => { const s = document.querySelector('#ls-weap .ls-rev'); return s ? [s.textContent, !!s.querySelector('img'), !s.querySelector('.q')] : null })()")
         check(rv and 'Needs review' in rv[0] and rv[1] and rv[2], 'a reference with no exact copy shows its definition icon with Needs review (no question mark) %s' % rv)
@@ -118,6 +134,11 @@ async def main():
         n = await pg.locator('#lePick .pk-o').count(); await pg.fill('#lePickQ', 'vault'); await pg.wait_for_timeout(80)
         m = await pg.locator('#lePick .pk-o').count()
         check(n == 2 and m == 1, 'kinetic: every copy (equipped and vault); search by location narrows it (%d, %d)' % (n, m))
+        # a background redraw (a read finishing, the editor redrawn) keeps the sheet, its search, scroll and focus
+        await pg.fill('#lePickQ', 'Fatebringer'); await pg.keyboard.press('ArrowDown')
+        await pg.evaluate("drawEditor(); render()"); await pg.wait_for_timeout(100)
+        bg = await pg.evaluate("[!!document.getElementById('lePick'), document.getElementById('lePickQ').value, !!(document.activeElement && document.activeElement.closest('#lePick .pk-list'))]")
+        check(bg == [True, 'Fatebringer', True], 'background redraw: the sheet stays open with its search and focused option %s' % bg)
         await pg.click('#lePick [data-pkclose="button"]')
         await pg.click('#ls-weap [data-leclear="power"]') if await pg.locator('#ls-weap [data-leclear="power"]').count() else None
         await pg.click('#leFillEq'); await pg.wait_for_timeout(150)
@@ -135,6 +156,7 @@ async def main():
         opts = await pg.evaluate("[...document.querySelectorAll('#lsPlugSheet .pk-o')].map(o => [o.dataset.pk, o.className.includes('st-unknown')])")
         check(['5004', True] in opts and ['5001', False] in opts, 'Super options: the plugged one unlocked; one the read gives no evidence for is "unlock unknown" %s' % opts)
         await pg.click('#lsPlugSheet [data-pk="5004"]'); await pg.wait_for_timeout(150)
+        check(await pg.evaluate("document.activeElement && document.activeElement.dataset.lsplug") == '0', 'after a pick redraws the editor, focus is on the (redrawn) control that opened the sheet')
         sc = await dr(pg, "[lo.subclass.super, lo.subclass.plugs.find(p => p.socket === 0).hash, lo.subclass.aspects, lo.subclass.fragments, lo.known.subclass]")
         check(sc == [5004, 5004, [5002], [5003], 'manual'], 'Super changed in the draft only; aspects and fragments untouched; socket order kept %s' % sc)
         for sock, h in ((4, 5006), (2, 5005)):
@@ -154,6 +176,13 @@ async def main():
         await pg.click('#leUndo'); await pg.wait_for_timeout(100)
         check(await dr(pg, "lo.subclass.super") == 5004, 'and Undo brings the edits back')
 
+        await pg.evaluate("edit(lo => { lo.subclass.plugs = []; })"); await pg.wait_for_timeout(150)
+        before = await dr(pg, "[lo.subclass.super, lo.subclass.aspects.slice(), lo.subclass.fragments.slice()]")
+        await pg.click('#ls-sub [data-lsplug="0"]'); await pg.wait_for_selector('#lsPlugSheet .pk-o'); await pg.click('#lsPlugSheet [data-pk="5001"]'); await pg.wait_for_timeout(150)
+        after = await dr(pg, "[lo.subclass.super, lo.subclass.aspects.slice(), lo.subclass.fragments.slice(), lo.subclass.plugs.length]")
+        check(after[0] == 5001 and sorted(after[1]) == sorted(before[1]) and sorted(after[2]) == sorted(before[2]) and after[3] >= 1 + len(before[1]) + len(before[2]), 'a subclass without socket indexes is placed on the sockets before an edit: aspects and fragments kept %s -> %s' % (before, after))
+        await pg.click('#leUndo'); await pg.click('#leUndo'); await pg.wait_for_timeout(100)
+
         # ---- mods ----
         await pg.click('#ls-mods #leReadStats'); await pg.wait_for_function("OptView.opt().items && OptView.opt().mods.length", timeout=40000); await pg.wait_for_timeout(300)
         await pg.click('#lsModAdd'); await pg.wait_for_selector('#lsModSheet .pk-o')
@@ -161,6 +190,13 @@ async def main():
         await pg.keyboard.press('Escape')
         mods = await dr(pg, "lo.mods")
         check(mods == [9120, 9120, 9101], 'mods added in the draft, repeats kept %s' % mods)
+        sm = await pg.inner_text('#lsSum .ls-sumsrc')
+        check('fragments of this draft' in sm, 'planned stats count the draft\'s own fragments, labelled (%s)' % sm[:120])
+        await pg.evaluate("edit(lo => { lo.mods = Array(40).fill(9120); })"); await pg.click('#lsModAdd'); await pg.wait_for_selector('#lsModSheet .pk-o')
+        await pg.click('#lsModSheet [data-pk="9101"]'); await pg.wait_for_timeout(150); await pg.keyboard.press('Escape')
+        cap = await dr(pg, "[lo.mods.length, lo.mods.includes(9101)]")
+        check(cap == [40, False] and 'remove one' in await pg.inner_text('#leErr'), 'a full mod plan is never shortened: adding is refused with the reason %s' % cap)
+        await pg.click('#leUndo'); await pg.wait_for_timeout(100)
         await pg.click('#lsPlaceTog'); await pg.wait_for_selector('.ls-place')
         pl = await pg.evaluate("[document.querySelectorAll('.ls-place .ls-pr').length, document.querySelector('.ls-place').textContent]")
         check(pl[0] == 5 and 'energy' in pl[1], 'mod placement: one row per armor piece with energy used / capacity %s' % pl[0])
@@ -181,6 +217,16 @@ async def main():
         await pg.wait_for_timeout(300); await pg.click('#lsFashAll'); await pg.wait_for_timeout(150)
         by = await dr(pg, "lo.cosmetics.bySlot")
         check(9501 in by.get('helmet', []) and by['helmet'].count(9601) == 1, 'copy a shader to every piece keeps the ornament %s' % by)
+        err = await pg.inner_text('#leErr') if await pg.locator('#leErr').count() else ''
+        check(9501 not in by.get('arms', []) and 'chest' not in by and 'Arms (does not take it)' in err and 'Chest (not read)' in err, 'copy skips a piece whose own shader plug set does not list it, and says so (%s)' % err)
+        # another helmet with other sockets: the sockets are read again and the planned ornament is checked against the new piece
+        sig0 = await pg.evaluate("state.draft.fashSig")
+        alt = await pg.evaluate("(() => { const cur = state.draft.lo.items.find(x => x.slot === 'helmet'); const r = candidates('helmet', 2).find(r => r.hash !== cur.hash); return r && r.id; })()")
+        await pg.evaluate("id => chooseCopy('helmet', recOf(id))", alt)
+        await pg.wait_for_function("state.draft.fashSig && state.draft.fashSig !== %s" % json.dumps(sig0), timeout=15000); await pg.wait_for_timeout(200)
+        fi = await pg.inner_text('#ls-fash')
+        check('does not fit' in fi or 'Not checked' in fi, 'changing gear re-reads its sockets; the old plan is checked against the new piece (kept, flagged)')
+        await pg.click('#leUndo'); await pg.wait_for_timeout(200)
         DLG['answer'] = True; await pg.click('#lsFashClr'); await pg.wait_for_timeout(100)
         check(await dr(pg, "lo.cosmetics") is None and not writes, 'Clear planned fashion: a plan change only, nothing sent')
         await pg.click('#leUndo'); await pg.wait_for_timeout(100)
@@ -202,11 +248,14 @@ async def main():
         await pg.keyboard.press('Escape')
         check(await dr(pg, "lo.artifact.unlocked") == [801, 802, 811] and 'Needs changes' not in await pg.inner_text('#ls-art'), 'three perks, prerequisites met')
 
+        optins = await pg.evaluate("['applyPerks', 'applyLoadouts', 'gameLoadouts'].map(k => localStorage.getItem(k))")
+        check(optins == [None, None, None], 'all three write opt-ins stay off by default after the whole Studio session %s' % optins)
+
         # ---- save, reopen ----
         await pg.fill('#leName', 'Studio saved'); await pg.click('#leSaveNew'); await pg.wait_for_function("!state.draft", timeout=15000)
         rec = await pg.evaluate("Loadouts.store().list('%s').then(l => JSON.stringify(l.find(b => b.name === 'Studio saved')))" % OWNER)
         r = json.loads(rec)
-        check(r['subclass']['super'] == 5004 and r['artifact']['unlocked'] == [801, 802, 811] and r['artifact']['hash'] == 7001 and sorted(r['cosmetics']['bySlot']['helmet']) == [9501, 9601] and r['cosmetics']['bySlot']['arms'] == [9501] and r['mods'] == [9120, 9101] and r['notes'] == 'notes stay notes', 'Save as new keeps subclass, artifact, fashion, mods and notes %s' % json.dumps({k: r.get(k) for k in ('subclass', 'artifact', 'cosmetics', 'mods')})[:600])
+        check(r['subclass']['super'] == 5004 and r['artifact']['unlocked'] == [801, 802, 811] and r['artifact']['hash'] == 7001 and sorted(r['cosmetics']['bySlot']['helmet']) == [9501, 9601] and list(r['cosmetics']['bySlot']) == ['helmet'] and r['mods'] == [9120, 9101] and r['notes'] == 'notes stay notes', 'Save as new keeps subclass, artifact, fashion, mods and notes %s' % json.dumps({k: r.get(k) for k in ('subclass', 'artifact', 'cosmetics', 'mods')})[:600])
         check(not writes, 'no Bungie write at any point while editing and saving %s' % writes[:2])
 
         # ---- account change ----
@@ -226,6 +275,9 @@ async def main():
         await pg.click('#ls-weap [data-lepick="kinetic"]'); await pg.wait_for_selector('#lePick .pk-sheet')
         w = await pg.evaluate("Math.round(document.querySelector('#lePick .pk-sheet').getBoundingClientRect().width)")
         check(w == 390, 'phone: the sheet is full width (%d)' % w)
+        await pg.click('#lePick [data-pkclose="button"]')
+        ob = await pg.evaluate("(() => { const b = document.getElementById('leOpt'), r = b.getBoundingClientRect(); return [getComputedStyle(b).display !== 'none', r.bottom <= innerHeight + 1, r.width > 40]; })()")
+        check(ob == [True, True, True], 'phone: Open in optimizer stays in the action bar %s' % ob)
         await ctx.close()
         await b.close()
     srv.shutdown()

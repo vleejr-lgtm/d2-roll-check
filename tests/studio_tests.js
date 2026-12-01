@@ -77,6 +77,15 @@ ok(lc.ok && lc.issues.some(i => i.key === 'locked'), 'a locked choice is kept an
 const foreignSc = S.setPlug(sc, 7, 999999, cat, L);
 ok(S.checkSubclass(foreignSc, M, defs).issues.some(i => i.key === 'foreign'), 'a plug from another subclass is kept as unresolved');
 
+// pre-merge review: nothing dropped when a draft has no socket indexes, unknown fields kept
+const noIdx = { hash: H.SUB, id: 'S9', super: H.SUPER_A, abilities: { classAbility: H.CA, movement: null, melee: null, grenade: null }, aspects: [H.ASP2], fragments: [H.FR1, H.FR2], other: [777777], note: 'kept' };
+const placed = S.placeOnSockets(noIdx, M, cat, L);
+ok(placed.super === H.SUPER_A && placed.abilities.classAbility === H.CA && JSON.stringify(placed.aspects) === JSON.stringify([H.ASP2]) && JSON.stringify(placed.fragments) === JSON.stringify([H.FR1, H.FR2]), 'a draft with categories but no socket indexes is placed on the sockets with nothing lost', placed);
+ok(placed.other.includes(777777) && placed.note === 'kept' && placed.plugs.length === 5, 'a plug that fits no socket stays (unresolved); unknown fields kept', placed.other);
+const edited = S.setPlug(placed, 2, H.SUPER_B, cat, L);
+ok(edited.other.includes(777777) && edited.note === 'kept' && edited.super === H.SUPER_B, 'editing one socket keeps unresolved plugs and unknown fields');
+ok(JSON.stringify(S.chosenOf(null)) === '[]' && S.chosenOf(noIdx).length === 6, 'chosenOf lists every named plug');
+
 console.log('3. stat effects through ModRules (the optimizer\'s rules)');
 const fx = S.statEffects([H.FR1, H.FR2, H.FR_COND, 424242], defs, MR);
 ok(fx.perm.Class === -10 && fx.perm.Grenade === 10 && !('Super' in fx.perm), 'permanent bonuses and penalties', fx.perm);
@@ -106,6 +115,10 @@ const old = S.checkArtifact({ hash: 6001, season: 25, unlocked: [501, 502] }, AM
 ok(old.ok && old.issues.some(i => /another artifact/.test(i.text)), 'a build saved for last season\'s artifact is kept as it is (no substitution, no clearing)');
 ok(S.checkArtifact({ hash: 7001, unlocked: [801, 999] }, AM).issues.some(i => /not on this artifact/.test(i.text)), 'an unknown perk is kept and flagged');
 ok(S.checkArtifact(null, AM).ok, 'no artifact plan is fine');
+const live2 = JSON.parse(JSON.stringify(live)); live2.tiers[1].items.push({ itemHash: 812, isActive: false, isVisible: false });
+const AM2 = S.artifactModel(ART, apd, live2);
+ok(S.checkArtifact({ hash: 7001, unlocked: [801, 802, 812] }, AM2).issues.some(i => /not shown by Bungie/.test(i.text)), 'a perk Bungie hides for this character is flagged (kept)');
+ok(AM2.tiers[1].perks.find(p => p.hash === 811).active === true && AM2.tiers[1].perks.find(p => p.hash === 812).active === false, 'active (live) and planned perks stay apart');
 
 console.log('5. fashion: shader and ornament sockets, ownership, compatibility');
 Object.assign(defs, { 9500: plug(9500, 'Default Shader', 'shader'), 9501: plug(9501, 'Gilded Shader', 'shader'), 9600: plug(9600, 'Default Ornament', 'armor_skins_empty'), 9601: plug(9601, 'Fancy Helm Ornament', 'armor_skins_warlock_head'), 9602: plug(9602, 'Other Helm Ornament', 'armor_skins_warlock_head') });
@@ -126,6 +139,10 @@ ok(by.helmet.length === 2 && by.helmet.includes(9500) && !by.helmet.includes(950
 ok(S.checkFashion(by, s => s === 'helmet' ? { ornamentHashes: orn } : null, defs).ok, 'an ornament from the piece\'s own set fits');
 ok(!S.checkFashion({ helmet: [9601, 424243] }, () => ({ ornamentHashes: new Set([9602]) }), Object.assign({}, defs, { 424243: plug(424243, 'Hunter Ornament', 'armor_skins_hunter_head') })).ok, 'an ornament for other gear is refused');
 ok(S.setFashion(by, 'helmet', 'shader', null, defs).helmet.length === 1, 'clearing the planned shader is a draft change only');
+const fitH = { shaderHashes: new Set([9500]), ornamentHashes: orn };
+ok(!S.checkFashion({ helmet: [9501] }, () => fitH, defs).ok, 'a shader the piece\'s own plug set does not list is refused');
+const unk = S.checkFashion({ helmet: [9501, 9601] }, () => null, defs);
+ok(unk.ok && unk.issues.filter(i => i.level === 'warn' && /Not checked/.test(i.text)).length === 2, 'sockets not read: compatibility unknown (a warning), never confirmed', unk.issues);
 
 console.log('6. model and interoperability: private, portable template, DIM');
 const lo = L.normalize(Object.assign(L.blank({ cls: 2, account: { membershipType: 3, membershipId: '42' } }), { name: 'Studio', subclass: sc, items: [{ slot: 'helmet', hash: 42001, id: '3101000000', res: 'exact', equip: true }],
@@ -142,6 +159,8 @@ const back = IO.parseText(JSON.stringify(dim.loadout || dim), { defs: {}, accoun
 const e = back.entries[0], ra = (e.tpl || e.native || {}).artifact;
 ok(ra && JSON.stringify(ra.unlocked) === JSON.stringify([801, 802, 811]) && ra.season === 26, 'DIM round trip: perks and season back', ra);
 ok(ra && ra.hash == null, 'DIM has no artifact definition field: the loss is the artifact hash only (documented)');
+const pf = IO.portable(lo, {});
+ok(IO.privacyFindings(pf).length === 0 && !JSON.stringify(pf).includes('3101000000') && !JSON.stringify(pf).includes('"42"') && !JSON.stringify(pf).includes('S1'), 'portable export of a Studio build: no account, character or instance id', IO.privacyFindings(pf));
 const noSeason = L.normalize(Object.assign({}, lo, { artifact: { hash: 7001, unlocked: [801] } }));
 const d2 = IO.toDim(noSeason, {});
 ok(!((d2.loadout || d2).parameters || {}).artifactUnlocks, 'no season: not exported to DIM (DIM needs it) and reported as a loss');

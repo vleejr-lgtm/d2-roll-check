@@ -442,7 +442,7 @@
   :root .ls-sg, :root .ls-se{font-size:11px; color:var(--faint)}
   :root .ls-gear{display:flex; flex-wrap:wrap; gap:6px}
   :root .ls-gear .lt{width:46px} :root .ls-gear .lt .lt-i{width:42px; height:42px} :root .ls-gear .lt-s{font-size:9.5px}
-  :root .le-foot.ls-bar{position:sticky; bottom:0; z-index:3; margin:0 calc(-1 * var(--gutter)); padding:10px var(--gutter); background:rgba(10,11,13,.96); border-top:1px solid var(--line2)}
+  :root .le-foot.ls-bar{position:sticky; bottom:0; z-index:3; margin:0 calc(-1 * var(--gutter)); padding:10px var(--gutter); background:var(--bg); border-top:1px solid var(--line2); box-shadow:0 -8px 16px rgba(0,0,0,.35)}
   :root .ls-dirty{white-space:nowrap}
   :root #loEditor.lo-studio .le-err{margin:0 0 8px}
   @container studio (max-width: 940px){
@@ -451,7 +451,7 @@
   @container studio (max-width: 640px){
     :root .ls-stats{grid-template-columns:repeat(3, minmax(0, 1fr))} :root .le-grid.ls-id{grid-template-columns:1fr} :root .ls-pr{grid-template-columns:60px minmax(0, 1fr)} :root .ls-pr .ls-pri{display:none}
     :root .ls-frow{grid-template-columns:1fr 1fr} :root .ls-frow .ls-prs{grid-column:1 / -1}
-    :root .le-foot.ls-bar{flex-wrap:wrap; gap:6px; padding-top:8px; padding-bottom:8px} :root .le-foot.ls-bar .spacer, :root .le-foot.ls-bar .ls-dirty, :root .le-foot.ls-bar #leOpt{display:none}
+    :root .le-foot.ls-bar{flex-wrap:wrap; gap:6px; padding-top:8px; padding-bottom:8px} :root .le-foot.ls-bar .spacer, :root .le-foot.ls-bar .ls-dirty{display:none}
     :root .le-foot.ls-bar button{flex:1 1 28%; padding:0 8px; min-width:0} :root .le-foot.ls-bar #leUpdate, :root .le-foot.ls-bar #leSaveNew{flex:1 1 45%}
     :root .ls-sum .ls-gear, :root .ls-sumsrc{display:none}
     :root .ls-sec{padding:12px}
