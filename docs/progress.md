@@ -448,9 +448,17 @@ Merged Nov 30 2026 as PR #68 (squash `ca17737`, head `0120429`, owner approved a
     sizes. Browser zoom was tested as the CSS viewport and pixel ratio it gives, not with the browser's own zoom
 - Not done by design: Update Template for portable templates, saved copy picks, exotic class item perk picker (05H), in-game slot writes (05G)
 
-## Task 05G: In-Game Loadout Management (`feature/ingame-loadout-management`, from main 7016361) — milestone complete (fixtures and mocks), draft PR
+## Task 05G: In-Game Loadout Management (`feature/ingame-loadout-management`, from main 7016361) — milestone complete, merged and deployed
 Design, API contract, safeguards, protection, limits and the owner checklist: `docs/in-game-loadout-management.md`.
-Draft PR only; no merge, no deploy, no 05H. No live Bungie write was made.
+Merged Dec 1 2026 as PR #72 (squash `50f2f4a`, head `d9976ea`, owner approved after CI: `page-tests` passed on
+`d9976ea`); GitHub Pages deployed build `50f2f4a9` (Deploy site run succeeded). No live Bungie write was made.
+- [x] Production smoke test, signed out (Dec 1, build `50f2f4a9`): every page reference stamped `50f2f4a9`; the served
+  code has `gameloadouts.js` (`gamelo-1.0.0`), `bungieAction` `once` (`ACTION_RETRY`), the slot dialog `#loGameAct`,
+  the Settings opt-in `#gameLoOn` and the optimizer character fix (`OptView.charChanged`, `checkOf`); Loadouts (sign in
+  prompt, no slots, no slot menu), Armor Optimizer, Settings and Weapon Lookup load with no console errors; no sideways
+  scroll at 375 px; `applyPerks`, `applyLoadouts` and `gameLoadouts` unset for a new user (Settings boxes unchecked; the
+  two per account ones disabled signed out); signed out, `bungieAction` refuses, the slot dialog and Apply do not open,
+  the opt-in cannot be set, and no Bungie action request was made. No signed-in check was made
 - [x] API audit against Bungie's OpenAPI spec v2.21.9: component 206 (CharacterLoadouts, slot order = loadoutIndex, only unlocked slots), UpdateLoadoutIdentifiers, SnapshotLoadout (equipped gear only), EquipLoadout (orbit, social space, offline), ClearLoadout; all MoveEquipDestinyItems (no new scope); DestinyLoadoutConstantsDefinition for the slot count and allowed names, icons, colors. Undocumented points listed, not assumed
 - [x] `gameloadouts.js`: per account opt-in (`gameLoadouts`, off by default, separate from applyPerks / applyLoadouts), slot states (populated, empty, partial, missing, locked from the manifest count, unknown), equipped match (equipped, plugs differ, needs transfer), review bound to owner, membership type, character, slot index, slot fingerprint and equipped set, request bodies (string ids), read back per operation, executor (fresh preflight, one write, never resent), Prepare equip targets, protection hold, sanitized summary
 - [x] Loadouts page: slot strip with Bungie names, icons, colors, numbers and status; per slot menu (details, equip, prepare equip, edit name / icon / color, save as build, share / DIM export, save current gear / overwrite, clear) with disabled reasons; identifier editor with live preview; review dialog; overwrite and clear with their own confirmation and a private backup; Prepare equip through the 05E Apply (transfers only); Save to an in-game slot after a complete Apply
@@ -460,10 +468,10 @@ Draft PR only; no merge, no deploy, no 05H. No live Bungie write was made.
 - [x] 05F follow-up fixed: optimizer results record the character; a same class switch cancels the search and makes results out of date (`#opStaleChar`, resultCheck refuses)
 - [x] Pre-existing flake fixed: `loadout_tests.js` template privacy check matched a random build id containing "123"
 - [x] Tests: `gamelo_tests.js` (106 checks, via `e2e_gamelo_unit.py`), `e2e_game_loadouts.py` (77 checks). Screenshots `docs/screenshots/05g/`
-- [ ] Owner: signed-in production validation (docs/in-game-loadout-management.md section 12), starting with an empty or disposable slot and a metadata-only change
+- [ ] Owner: signed-in production validation (docs/in-game-loadout-management.md section 12), starting with an empty or disposable slot and a metadata-only change. Do not claim DIM or in-game parity before it passes
 - Not done by design: arbitrary gear editing of a slot (Bungie only snapshots what is equipped), artifact, cosmetics editing, forwarding the slot counts through the worker report
 - [x] Pre-merge review (Nov 30): Loadouts writes (05E Apply incl. Prepare equip, and slot operations) use `bungieAction` `once` (no resend after a lost connection or answer, retries only explicit throttle codes, unreadable answers read back as Unconfirmed); optimizer cached result check keyed by character; flaky privacy check strengthened; export privacy checked on the DIM and share links. docs/in-game-loadout-management.md section 13
-- Follow-up (not 05G): Apply god perks panel and page Pull / Vault / Lock still use the older bungieAction resend behavior
+- Required safety follow-up for milestone 06 (recorded Dec 1 2026): Apply God Perks (perkpanel.js), Pull, Vault and Lock (core.js `transfer` / `pullTo` / `setLock`, the Postmaster and Characters actions) still call `bungieAction` without `once`, so a failed connection resends the write once with a plain body and any error whose message says "try again" is retried. Switch each to `once` (explicit throttle codes only, never a resend after a timeout, failed connection or lost answer) with an authoritative read back that decides the result, and stop for a fresh review when it cannot be verified. See the Prompt 06 roadmap entry
 
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
 Proposed by the owner. Order: after Prompt 06, before Prompt 08. Each part gets its own brief.
@@ -502,13 +510,13 @@ the links; the app does not claim rewards for you.
 Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** → **05I** → **05J** → **05K** → **Prompt 06** → Phase 07 (proposed, 07A to 07H) → Prompt 08 (proposed) → Phase 09 (proposed, 09A to 09E).
 
 **Mobile compatibility is required in every milestone from 05D to 05I**: each must work on a phone (iPhone Safari and Android Chrome widths, 390 px and up), with page tests at phone width and no sideways scrolling, before it is considered done. 05J then handles what remains across the whole app.
-- **05G — In-Game Loadout Management** (done on `feature/ingame-loadout-management`, draft PR, not merged): see the Task 05G section above. The same class optimizer follow-up below is fixed there.
+- **05G — In-Game Loadout Management** (merged as PR #72 and deployed, build `50f2f4a9`): see the Task 05G section above. The same class optimizer follow-up below is fixed there.
   - Follow-up from the 05F review (known limitation, display only): switching to another character of the **same class**
     while the Armor Optimizer searches is not part of the result signature, so the result can be drawn with the other
     character's equipped comparison and fragments. Apply already re-checks the totals with the current fragments and
     refuses a mismatch, so there is no write risk. Fix in 05G: add the selected character to the result signature (or
     cancel the search on a character change) and mark such results out of date.
-- **05H — Loadout Studio, Artifacts, Fashion, Visual Pickers and Impeccable design integration** (not started; Impeccable design integration recorded Nov 30 2026 as a future requirement, not started). Includes, from 05D: exotic class item perk selection (the engine already accepts `requirePerks`; the page has no picker), subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing
+- **05H — Loadout Studio, Artifacts, Fashion, Visual Pickers and Impeccable design integration** (not started; Impeccable design integration recorded Nov 30 2026 as a future requirement, not started). Optimizer redesign reserved for 05H (owner, Nov 30 2026): the Impeccable design system, compact dual-handle stat sliders (min and max on one control), visual selection menus (exotics, mods, sets) and simplified optimizer controls and menus. Includes, from 05D: exotic class item perk selection (the engine already accepts `requirePerks`; the page has no picker), subclass ability / aspect / fragment picking from manifest eligibility, weapon perk and artifact editing
 - **05I — Cloud Build Storage and Cross-Device Synchronization** (not started). The saved build model (`d2rc.loadout` v 1: stable `id`, `rev`, `createdAt` / `updatedAt`, `archivedAt`, account scoped owner, inert `ext`) and the private backup format (`d2rc.backup` v 1) are the starting point; nothing in 05A to 05C stores builds outside this browser.
   - Cloudflare prework done by the owner: Workers Free account active, MFA on, account owned deployment token created, GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, token expires **February 27, 2027**. Credentials **not yet validated**. Planned deployment through GitHub Actions and Wrangler. **No Cloudflare infrastructure provisioned yet.** Not touched during 05C.
 - **05J — Universal Mobile UI and Responsive Performance Optimization** (not started; after 05I, before 05K). Scope: a full mobile pass over every page, touch targets, layout and performance on phones.
@@ -525,6 +533,7 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
   - Responsive testing across every page of the app, on iOS Safari and Android Chrome, while keeping desktop behavior. Each issue above gets a page test at phone width.
 - **05K — Global Manifest Infrastructure, Edge Caching and Application Performance** (recorded Nov 30 2026 as a future requirement, not started; after 05J, before Prompt 06). Scope to be briefed: a shared manifest pipeline instead of per browser downloads, edge caching, application load performance. Nothing of it is implemented in 05F.
 - **Prompt 06 — Universal Weapon and Armor Mod Management and Performance**: scheduled after 05K (05J follows 05I, 05K follows 05J). Builds on `modrules.js` (plug kinds incl. weapon mods, energy and socket fitting, conditional plug rules), which 05D, 05E and 05H also use.
+  - **Required safety item (from the 05G review)**: move the remaining legacy mutation retries to single dispatch: Apply God Perks, Pull, Vault and Lock (and the Postmaster and Characters actions that share them) use `bungieAction` without `once`. Retry only explicit throttle refusal codes, never resend after a timeout, failed connection or lost answer, decide from the read back, and require a fresh review when the outcome is unknown. Add regression tests per path.
 
 ## Known test flakes
 - `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.
