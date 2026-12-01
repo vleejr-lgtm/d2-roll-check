@@ -191,7 +191,7 @@ imported mods, Original build comparison, safe save) is unchanged.
   section 13). Callers outside Loadouts (the Apply god perks panel, page Pull / Vault / Lock, the Postmaster) keep the
   older `bungieAction` behavior (one plain body resend after a failed connection, retries on "try again" messages).
   They are not part of 05G; a follow-up can switch them to `once` where a read back follows.
-- The slot change counts are not forwarded by the sign-in worker (section 8).
+- The operations monitor does not read the slot change counts from the report (section 8).
 - Identifier choices come from the manifest; if Bungie ever restricts some choices per account, the app would only learn
   it from the read back.
 

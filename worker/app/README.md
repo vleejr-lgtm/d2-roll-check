@@ -28,9 +28,26 @@ The tests run the real worker against a local D1 inside workerd (Miniflare) with
 Cloudflare account and make no request to Bungie or Cloudflare. `node tests/cloud/cpu_bench.mjs` measures local CPU
 time (by hand; not a pass or fail test).
 
-Use Miniflare through the tests rather than `wrangler`. If you do run `wrangler`, set `WRANGLER_SEND_METRICS=false`:
-`send_metrics = false` in `wrangler.toml` covers the project, and wrangler keeps its own per user setting
-(`npx wrangler telemetry disable`).
+Use Miniflare through the tests rather than `wrangler`. Wrangler usage telemetry is kept off three ways: `send_metrics =
+false` in both `wrangler.toml` files, `WRANGLER_SEND_METRICS: 'false'` for the CI workflow, and the per user setting
+(`npx wrangler telemetry disable`, run once on each computer). Before any `wrangler` command:
+
+```powershell
+$env:WRANGLER_SEND_METRICS = 'false'
+```
+
+## Allow In-Game Changes on this worker: off by default
+
+Approved security default (owner, Dec 1 2026). It differs from the website on purpose.
+
+- The worker keeps its own setting per account (`bnetId:membershipId`). **No record means off.**
+- It is turned on only by an explicit, signed-in, same origin request with the CSRF token
+  (`POST /api/settings/game-changes`). Signing in, syncing, importing or the website's setting never turn it on, and it
+  is not a synced record.
+- Deleting the account's data removes it, so it is off again afterwards.
+- Even when on, nothing is sent while `WRITES_ENABLED` is not `"true"`, which it is nowhere.
+- No screen for it exists yet (checkpoint 3). The website at GitHub Pages keeps its own 05H setting and default,
+  unchanged.
 
 ## Layout
 

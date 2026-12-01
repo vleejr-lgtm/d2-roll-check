@@ -148,6 +148,14 @@ Dev dependency: `wrangler` (and its Miniflare) as a pinned devDependency in `wor
 
 Owner actions only the owner can do (never in chat): create the Confidential Bungie app(s) and enter their secrets with `wrangler secret put`; confirm the current scopes of the production Public app; confirm the Cloudflare token's permissions and expiry in the dashboard.
 
+### Recorded decisions
+
+- Nov 30 2026: topology B and items 2 to 5 (new origin for cloud features with Pages unchanged, `wrangler` as a pinned
+  dev dependency, removal of the tokenProxy path, session limits) approved for local implementation only. Access MFA
+  and retention stay proposals for checkpoint 3.
+- Dec 1 2026: checkpoint 2 push and one draft PR approved. The server's Allow In-Game Changes default of **off** is
+  approved. No merge, deployment, provisioning, secret or Worker removal.
+
 ## 11. Open items carried forward (not done by 05I)
 - 05H signed-in production validation (Loadout Studio section 12, hotfix 11a, readonly enforcement 11b) and real iOS Safari / Android Chrome: still open. The 12/11 energy refusal for retained mods is correct behaviour, not a failure.
 - 05L (deferred by the owner): update a private build from optimizer results, DIM templates to editable private builds, keep weapons / subclass / notes / artifact / fashion when armor changes, mod replacement and energy resolution, clear save vs apply separation.

@@ -193,7 +193,7 @@ function opsReport(){
     w.runs++; if (r.thr) w.throttled++; if (r.confirm === 'differs') w.differs++; if (r.bad) w.failed++; if (r.at > w.last) w.last = r.at;
   }
   const perks = {}; for (const k of ['runs', 'applied', 'failed', 'partial', 'unverified', 'mismatch', 'throttled', 'confirmed', 'differs']) perks[k] = P[k] || 0;
-  // in-game loadout slot changes (05G): local only; the sign-in worker forwards the fixed perk fields and drops this one
+  // in-game loadout slot changes (05G): in the copied report; the operations monitor reads the fixed perk fields and drops this one
   const gamelo = {}; for (const k of ['loRuns', 'loVerified', 'loFailed', 'loPartial', 'loUnconfirmed', 'loOther']) gamelo[k] = P[k] || 0;
   return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, gamelo, watch: Object.values(watch) };
 }

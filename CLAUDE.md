@@ -447,9 +447,10 @@ Every other known set (Pantheos Resplendent, Bushido, Techsec, Ferropotent, Lumi
 - Nothing is provisioned or deployed. Staging and production each need the owner's approval (docs/05i-preflight.md 10). Never use real Cloudflare or Bungie credentials in development; tests use Miniflare and a fake Bungie.
 - Browser never holds a Bungie token: opaque `__Host-d2rc_s` cookie (hash stored), CSRF header on every API call, exact origin on writes, no CORS.
 - Refresh invariant (`grants.js`): a refresh token is sent at most once. Unknown outcome = `reauth_required`, never a replay or fallback. All coordination is conditional D1 writes, no in memory locks.
-- Live changes (`actions.js`): `WRITES_ENABLED` must be `"true"` (off everywhere), server side Allow In-Game Changes (no row = off), request `owner` = session account, fresh character and copy check, re-check before sending, one send, never retried.
+- Live changes (`actions.js`): `WRITES_ENABLED` must be `"true"` (off everywhere), server side Allow In-Game Changes (no row = off: approved security default, Dec 1 2026; never turned on by sign-in, sync or the website setting), request `owner` = session account, fresh character and copy check, re-check before sending, one send, never retried.
 - Sync (`sync.js`, `cloud/cloudsync.js`): owner from the session only; revisions and a per push guard in one batch; deleted ids never come back (tombstone, `retired` hash, `floor`, `epoch`). Never weaken protection: `loadouts.js` `applySynced` adds protection before writing; conflicts hold items (`loCloudHold`).
 - Admin routes pass `admin.js` before any handler; no second factor verifier exists, so all are refused.
 - Retention (`TOMBSTONE_DAYS`, `OPS_DAYS`, `AUDIT_DAYS`) is unset = keep until the owner decides.
 - New localStorage key `loCloudHold` `{v: 1, owners: {owner: [ids]}}`; IndexedDB `cloudSync:<owner>` (used by no page yet).
-- Tests: `tests/cloud/*.mjs` (via `e2e_cloud_unit.py`), `tests/e2e_cloud.py` (real cookies, Chromium), `tests/e2e_signin_public.py`. They need `npm ci` in `worker/app`.
+- Tests: `tests/cloud/*.mjs` (via `e2e_cloud_unit.py` and `e2e_cloud_refresh.py`), `tests/e2e_cloud.py` (real cookies, Chromium), `tests/e2e_signin_public.py`. They need `npm ci` in `worker/app`. `tests/ci_guard_tests.js` (`e2e_ci_guard.py`) keeps Cloudflare credentials, wrangler commands and telemetry out of CI and live changes off.
+- Wrangler telemetry stays off: `send_metrics = false`, `WRANGLER_SEND_METRICS=false`.

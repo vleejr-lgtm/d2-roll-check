@@ -509,7 +509,7 @@ section 11b.
 - [x] Owner decision (gate them): transfers, Postmaster pulls, Make room, equips outside Apply and locks follow Allow In-Game Changes; one dispatch guard in core.js `bungie()` for every `/Destiny2/Actions/` path, handler checks, `html.gc-ro` (audit table in 11b)
 - [ ] Owner: review, merge and signed-in validation
 
-## Task 05I: secure persistent sign-in, cloud sync, DIM migration, private administration (`feature/cloud-auth-sync-dim-migration`, from main f4c39c84) — checkpoint 2 awaiting independent review
+## Task 05I: secure persistent sign-in, cloud sync, DIM migration, private administration (`feature/cloud-auth-sync-dim-migration`, from main f4c39c84) — checkpoint 2 in draft PR, awaiting independent review
 Started by the owner before the 05H signed-in acceptance is complete (explicit override, Nov 30 2026). Those 05H items
 stay **open**: signed-in production validation (docs/loadout-studio.md 11a, 11b, 12) and real iOS Safari / Android
 Chrome. The 12/11 energy refusal for retained mods is correct behaviour, not a failure.
@@ -517,7 +517,9 @@ Deferred to **05L** (owner): update a private build from optimizer results; DIM 
 with clear later updates; keep weapons, subclass, notes, artifact and fashion when armor changes; better mod
 replacement and energy resolution; clear separation of saving a build and applying it in game.
 - [x] Checkpoint 1: preflight and architecture record (`docs/05i-preflight.md`). Approved: topology B, items 2 to 5, local only
-- [x] Checkpoint 2 (local, not pushed): `docs/05i-checkpoint-2.md` (design, evidence, CPU, limits, open decisions)
+- [x] Checkpoint 2: `docs/05i-checkpoint-2.md` (design, evidence, CPU, limits). Pushed as one draft PR for review (owner approval Dec 1 2026); not merged, nothing deployed or provisioned
+- [x] Owner approved (Dec 1 2026): the app worker's Allow In-Game Changes is **off** by default
+- [ ] **Open concern:** Workers Free feasibility is unresolved for sync pushes, sign-in callback and live changes (about 8 to 17 ms CPU locally against a 10 ms limit; docs/05i-checkpoint-2.md section 6). Needs measurement in an approved staging deployment
 - [ ] Independent review of checkpoint 2
 - [ ] Checkpoint 3: pages wired to the cloud origin with UI, tag / note / setting sync adapters, page security headers, DIM migration center, admin dashboard and Settings separation, patch note filter, live change parity, security and performance validation
 - [ ] Checkpoints 4 and 5: documentation set, evidence, draft PR. Staging and production only with separate approvals
@@ -587,5 +589,6 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
   - **Required safety item (from the 05G review)**: move the remaining legacy mutation retries to single dispatch: Apply God Perks, Pull, Vault and Lock (and the Postmaster and Characters actions that share them) use `bungieAction` without `once`. Retry only explicit throttle refusal codes, never resend after a timeout, failed connection or lost answer, decide from the read back, and require a fresh review when the outcome is unknown. Add regression tests per path.
 
 ## Known test flakes
+- `loadout_tests.js` (`e2e_loadout_unit.py`), check "no account or instance ids anywhere in the template": it fails when the clock value contains the text `123` (the test's private item id), because the template's `createdAt`, `updatedAt` and `provenance.at` are searched too. Present on `main` at `f4c39c84` (reproduced against that `loadouts.js` with a fixed clock; seen once locally Dec 1 2026, then 70 passes). The template carries no private id in those cases. Test left unchanged; `run_all.py` retries a failed test file once and reports "passed on retry". A fix, when approved: a longer private id the clock cannot contain, which keeps every value checked.
 - `e2e_block`, `e2e_vault_inv` occasionally time out under `-j 4`; they pass on the automatic retry.
 - Headless Chromium can refuse one element screenshot; `visual()` in e2e_tower.py retries once.

@@ -156,6 +156,7 @@ console.log('5. request checks');
     if (res.status !== 503) ok(false, 'missing ' + missing + ' fails closed', res.status);
   }
   ok((await c.raw('GET', '/api/session', { env: Object.assign({}, W.env, { APP_ORIGIN: 'http://app.test' }) })).status === 503, 'missing or insecure configuration fails closed (503)');
+  W.advance(60e3 - (W.now() % 60e3) + 50);   // start of a rate limit window, so the 40 requests stay inside one
   let last = 0; for (let i = 0; i < 40; i++) last = (await W.browser().login({})).status;
   ok(last === 429, 'sign-in is rate limited per address');
   const far = W.browser(); far.ip = '198.51.100.9';

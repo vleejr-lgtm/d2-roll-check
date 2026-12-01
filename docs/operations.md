@@ -1,7 +1,7 @@
 # Autonomous operations (PR 4)
 
-D2 Roll Check watches itself on free infrastructure: GitHub Actions, GitHub Pages, the existing (optional) Cloudflare
-sign-in worker and the clan Discord. It fixes what is safe to fix, keeps the last good data when it can't, and tells the
+D2 Roll Check watches itself on free infrastructure: GitHub Actions, GitHub Pages, the optional Cloudflare keepalive
+worker and the clan Discord. It fixes what is safe to fix, keeps the last good data when it can't, and tells the
 administrator only when a person is needed. What to do for each alert: [operations-runbook.md](operations-runbook.md).
 
 ## 1. Operational architecture

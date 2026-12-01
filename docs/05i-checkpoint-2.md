@@ -1,7 +1,7 @@
 # 05I checkpoint 2: app worker, sessions, sync (local only), for independent review
 
-Branch `feature/cloud-auth-sync-dim-migration` from `f4c39c84`. Not pushed, not merged, not deployed. No Cloudflare
-resource, credential, secret or account was used. No Bungie request was made: every Bungie answer in the tests is a
+Branch `feature/cloud-auth-sync-dim-migration` from `f4c39c84`, in one draft pull request for independent review
+(approved Dec 1 2026). Not merged, not deployed. No Cloudflare resource, credential, secret or account was used. No Bungie request was made: every Bungie answer in the tests is a
 fake. Owner approval for this checkpoint: topology B and preflight items 2 to 5, local implementation only
 (Nov 30 2026), with nine added requirements (section 1).
 
@@ -94,7 +94,30 @@ hold (`loCloudHold`) so the items of a version waiting in a conflict stay protec
 - Live changes through the worker are implemented but off (`WRITES_ENABLED = "false"`), and nothing calls them.
 - DIM migration center, admin dashboard, Settings separation, patch note filter, documentation set: checkpoint 3 / 4.
 
+### Remaining requirements
+
+Checkpoint 3 (not started):
+
+- The worker serves the site, with page security headers (CSP and the rest) verified on real responses.
+- Screens: sign-in and reconnect, trusted device, device list and revoke, sign out everywhere, disconnect, export and
+  delete, sync status, Sync now, conflict review, local only mode, the server's Allow In-Game Changes.
+- `core.js` reads through the worker on the cloud origin; moving local data from the old origin by backup and import.
+- Browser sync adapters for tags, notes, preferences, optimizer settings and opted in searches; sync triggers.
+- DIM Import and Migration Center (JSON and CSV, preview, per category, recoverable commit, large and hostile files),
+  native backup additions.
+- Admin dashboard with an approved second factor, Settings separation, the patch note watcher fix (Marathon articles).
+- Live change parity through the worker; it stays off until proven and approved.
+- Security and performance validation: ASVS Level 2 matrix, threat model, CodeQL, dependency review and secret
+  scanning in CI where available, local or staging ZAP scan, browser benchmarks, quota tests, Firefox, Edge, Safari and
+  phones.
+
+Checkpoints 4 and 5: the documentation set of spec section 10.4, the privacy notice, SOC 2 readiness gaps, screenshots,
+diagram, cost estimates, rollback plan and the owner's live validation checklist. Staging, then production, each with
+its own approval.
+
 ## 6. Worker CPU (local measurement, no plan change proposed)
+
+**Open concern: whether the Workers Free plan is enough is unresolved.**
 
 Ryzen 7 7800X3D, workerd 2026-11-27, local D1, fake Bungie. "Isolate" = V8 profiler busy time of the worker's own
 isolate per request. This is **not** Cloudflare's billed CPU time; the profiler and local D1 binding add overhead and
@@ -119,28 +142,41 @@ Final code, Dec 1 2026. Between runs the same request moves by about 2 ms (live 
 - **Pushes, the sign-in callback and live changes sit at or near 10 ms here, so Free feasibility for them is not
   proven.** A push costs about 7 to 9 ms before the first record: fixed overhead, mostly D1 calls and JSON.
 - Done now: the browser sends small batches (25 records or 32 kB, about 10 builds).
+- Not measured: the retention cron, export, account deletion, and behaviour under the real limit (Error 1102).
 - Next, still free: measure real CPU time in an approved staging deployment; merge the session, rate limit and account
   queries into fewer D1 round trips; move rate limits to the binding. Only if staging still exceeds the limit would
   options be brought to the owner.
 
-## 6a. Test results (local, Windows, final tree)
+## 6a. Test results (local, Windows, Chromium, Dec 1 2026, final tree)
 
 | Suite | Result |
 |---|---|
-| Page tests (`run_all.py -j 4`) | 91 of 91, no retries (88 baseline + `e2e_cloud`, `e2e_cloud_unit`, `e2e_signin_public`) |
-| `tests/cloud` auth / refresh / api / sync / client | 83 / 48 / 89 / 60 / 62, 0 failed |
-| Existing node suites (15) | all passing; same counts as the baseline except `worker_tests.mjs`, 28 to 27 |
-| Secret scan | 344 tracked files, 0 findings |
+| Page tests (`run_all.py -j 4`) | 93 of 93, no retries: 88 baseline + `e2e_cloud`, `e2e_cloud_unit`, `e2e_cloud_refresh`, `e2e_signin_public`, `e2e_ci_guard` |
+| `tests/cloud` auth / refresh / api / sync / client | 83 / 48 / 89 / 60 / 62 = 342, 0 failed |
+| Existing node suites (15) | 1,310, 0 failed. Baseline 1,311: `worker_tests.mjs` went from 28 to 27, all others unchanged |
+| `ci_guard_tests.js` | 19, 0 failed |
+| Secret scan | 0 findings |
+
+CI results are on the pull request (Linux, Node 22); they are not copied here.
+
+Changes to tests:
 
 - `worker_tests.mjs` was rewritten because its subject was removed: the checks for `/token`, `/refresh`, `/sync` and
   `/ops/report` became checks that those routes answer 404 and call nothing. The cron checks are kept.
 - `ops_tests.js`: the "sign-in worker is optional" check became "there is no sign-in worker component".
-- One run of `loadout_tests.js` failed a single check and 70 repeats passed. The cause is in the test on `main`: it
-  looks for the text "123" anywhere in a template, and a clock value can contain it (reproduced against
-  `origin/main`'s `loadouts.js`). Not changed here.
-- CI has not run: the branch is not pushed. The workflow change (`npm ci` in `worker/app`) is untested on Linux.
-- No speed benchmark of the website was run. Shipped changes: `core.js` (smaller), `loadouts.js` (one method and one
-  protection lookup), `sw.js` (one early return).
+- New cloud tests only: the refresh suite has its own page test (own time limit); the rate limit check starts on a
+  window boundary so it cannot straddle two; one check's description was corrected. No assertion was weakened.
+
+**Intermittent test on `main`, left as it is.** `loadout_tests.js`, check "no account or instance ids anywhere in the
+template": it searches every template value for the text `123` (the test's private item id), including the timestamps
+`createdAt`, `updatedAt` and `provenance.at`, so it fails when the clock value contains `123`. Seen once in an earlier
+local run (then 70 passes; the final run passed 65 of 65), and reproduced against `origin/main`'s `loadouts.js` with a
+fixed clock. The test and its coverage are unchanged and nothing was added to hide it. `run_all.py` already retries a
+failed test file once and prints "passed on retry". Proposed fix, not applied: a longer private id that a clock cannot
+contain.
+
+No speed benchmark of the website was run. Shipped changes: `core.js` (smaller), `loadouts.js` (one method and one
+protection lookup), `sw.js` (one early return).
 
 ## 7. Known limitations and risks
 
@@ -151,6 +187,9 @@ Final code, Dec 1 2026. Between runs the same request moves by about 2 ms (live 
 - Required OAuth scopes cannot be checked by the server (Bungie does not report them); Bungie refuses what is missing.
 - Reads are rate limited only when a `READ_LIMITER` binding is configured. Sensitive routes use D1 counters.
 - A push that creates records counts the account's live rows (D1 rows read); at thousands of records revisit it.
+- Many pushes for one account at the same moment: about one applies per attempt round (4 rounds); the rest answer 503
+  and are retried by the next sync. One device serializes its own pushes.
+- The cloud origin has no page security headers yet (CSP and the rest for static pages).
 - A cloud record this app version cannot read (saved by a newer version) stops that device's pull with an error.
 - Browser evidence is Chromium on Windows only. Firefox, Edge, Safari, iOS and Android are not tested.
 - 90 days is enforced by simulated time, never observed.
@@ -158,24 +197,48 @@ Final code, Dec 1 2026. Between runs the same request moves by about 2 ms (live 
 - Live changes: the server checks the account, setting and copy; it does not re-implement the browser's plan, review,
   energy or socket rules. Bungie remains the authority on what is allowed.
 
-## 8. Decisions the owner still has to make
+## 8. Decisions
 
-1. **Server default for Allow In-Game Changes is off.** The website defaults it on for new accounts (05H); the server
-   boundary fails closed, so each account turns it on once for the cloud origin. Confirm or change.
-2. Before checkpoint 3: admin second factor (Cloudflare Access) or a read only dashboard; retention periods.
-3. Staging (separate approval) is needed for CPU time, real Bungie behaviour and device tests.
+**Approved (owner, Dec 1 2026): Allow In-Game Changes is off by default on the new server.** The worker keeps its own
+per account record; no record means off. Only an explicit signed-in request with the CSRF token turns it on. Sign-in,
+sync, import and the website's setting never do, it is not a synced record, and deleting the account's data removes it.
+`WRITES_ENABLED` is `"false"` besides, so nothing can be sent today either way. The website keeps its 05H setting and
+default, unchanged. Tests: `api_tests.mjs` sections 2, 3 and 9.
+
+Still to decide:
+
+1. Before checkpoint 3: admin second factor (Cloudflare Access) or a read only dashboard; retention periods.
+2. Staging (separate approval) is needed for CPU time, real Bungie behaviour and device tests.
+3. Whether to keep the Cloudflare repository secrets in a protected environment (section 8a).
+
+## 8a. CI isolation (checked Dec 1 2026, read only)
+
+| Check | Result |
+|---|---|
+| Workflows that read a Cloudflare secret, use a Cloudflare action or run `wrangler` | none |
+| Workflows a pull request from this branch starts | `tests.yml` (no secrets, read token) and the `ops-monitor.yml` dry run (read tokens; the existing Bungie API key; no Discord, issue, dispatch or branch writes) |
+| Site deploy | `pages.yml`: push to `main` or by hand, refuses other branches; the `github-pages` environment allows only `main` and `gh-pages` |
+| Default workflow token | read only; cannot approve pull requests |
+| Other automation seen | no webhooks or deploy keys; recent commits carry checks from GitHub Actions only and deployments are `github-pages` only, so no Cloudflare git integration was seen. Installed GitHub Apps cannot be fully listed from here |
+| Kept by | `tests/ci_guard_tests.js` |
+
+**Limit of this guarantee:** `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are repository level secrets. GitHub
+gives such secrets to any workflow on a branch of this repository that asks for them (not to forks). Nothing here asks,
+and review would show a change that did. Enforcing it needs the owner to move them into an environment limited to
+`main` with required approval. Not changed: no secret or setting was touched.
 
 ## 9. Tooling used and one disclosure
 
 - Installed with the approval of item 3: `wrangler 4.169.1` and `miniflare 5.20261127.1-beta` (the version wrangler
   depends on) in `worker/app`, with a lock file; `npm audit` reported 0 vulnerabilities. About 224 MB of
-  `node_modules`, inside the OneDrive folder, ignored by git. The tests also use `esbuild`, which comes with wrangler.
-- `tests.yml` now installs them (`npm ci`) before the page tests.
-- **Disclosure:** one local `wrangler deploy --dry-run` (bundling only, nothing uploaded) created wrangler's per user
-  file `%APPDATA%\xdg.config\.wrangler\metrics.json` with usage telemetry enabled, and may have sent an anonymous usage
-  event despite `send_metrics = false` in the project. Early emulator runs also fetched Cloudflare's public
-  `cf.json` sample. Neither used an account or credential. The tests now run without wrangler and with that fetch off.
-  To turn wrangler telemetry off for this user: `npx wrangler telemetry disable`.
+  `node_modules`, ignored by git. The tests also use `esbuild`, which comes with wrangler.
+- `tests.yml` installs them (`npm ci`) before the page tests, with telemetry off and no stored git credential.
+- **Disclosure:** during checkpoint 2, one local `wrangler deploy --dry-run` (bundling only, nothing uploaded) created
+  wrangler's per user settings file with usage telemetry enabled, and may have sent an anonymous usage event despite
+  `send_metrics = false` in the project. Early emulator runs also fetched Cloudflare's public `cf.json` sample. Neither
+  used an account or credential.
+- **Since Dec 1 2026:** telemetry is disabled for the user (`wrangler telemetry disable`, confirmed "Disabled"), in
+  both `wrangler.toml` files and for the CI workflow; the tests run without wrangler and with the `cf.json` fetch off.
 
 ## 10. Where to review first
 

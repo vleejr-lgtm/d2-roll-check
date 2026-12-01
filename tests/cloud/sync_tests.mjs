@@ -75,7 +75,7 @@ console.log('4. concurrency');
   const busy = rs.filter(r => r.status === 503).length;
   const all = await pullAll(a);
   ok(applied.length === all.records.length && applied.length + busy * 2 === 24 && new Set(all.records.map(r => r.seq)).size === all.records.length && all.head === all.records.length, '12 pushes at once: every applied change exactly once, unique numbers, no lost update', [applied.length, busy, all.head]);
-  ok(applied.length >= 8, 'most apply without a retry from the client', [applied.length, busy]);
+  ok(applied.length >= 8, 'at least four of the twelve apply (one per attempt round); the others are told to retry', [applied.length, busy]);
   await push(a, await state(a), [note(1, 'v1')]); const t = await state(a);
   const same = await Promise.all(Array.from({ length: 8 }, (_, i) => push(a, t, [note(1, 'writer ' + i, 1)])));
   const res = same.map(r => r.status === 503 ? 'busy' : r.json.results[0].status);
