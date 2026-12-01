@@ -489,7 +489,8 @@ Merged Dec 1 2026 as PR #74 (squash `02d10534`, head `f1e1ae3d`, owner approved 
 - [ ] Owner: signed-in production validation and real iOS Safari / Android Chrome (docs/loadout-studio.md section 12)
 - Not done by design: artifact or fashion apply (Bungie has no artifact endpoint; 05E sends no cosmetics), artifact cost discounts in planning (no verified data), 05J adaptive workers, 05I sync, Prompt 06 mod management
 
-## Task 05H production hotfix (`fix/05h-optimizer-roundtrip`, from main 16ba8438) — draft PR, signed-in validation pending
+## Task 05H production hotfix (`fix/05h-optimizer-roundtrip`, from main 16ba8438) — merged and deployed, signed-in validation pending
+Merged Dec 1 2026 as PR #76 (squash `0a5e45b1`, head `1be8c073`, owner approved after CI: `page-tests` run 46582035213 passed on `1be8c073`, 87 page tests, no retries); GitHub Pages deployed build `0a5e45b1` (Deploy site run 46583146100 succeeded). Production check: every Loadouts page reference stamped `0a5e45b1` and the served core.js has Allow In-Game Changes. No signed-in check and no live Bungie write was made.
 Owner reports from signed-in production (five briefs, Dec 1 2026). Details and the status of every reported item: `docs/loadout-studio.md` section 11a.
 - [x] Studio to Optimizer to Studio round trip (Use This Armor, Back to Studio), one result merge for Update Current Build / Save as New / Save as My Build, before / after preview, save vs apply grouping
 - [x] Allow In-Game Changes: one per account setting, default on, explicit read only kept and enforced, migration; single dispatch perk and mod writes; one click slot identity Save
