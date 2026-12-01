@@ -35,6 +35,8 @@ LAYOUT_JS = r"""() => {
   const inter = ctrls.filter(e => e.matches('button, input, select, a'));
   for (let i = 0; i < inter.length; i++) for (let j = i + 1; j < inter.length; j++){
     const a = inter[i], b = inter[j]; if (a.contains(b) || b.contains(a)) continue;
+    // 05H: the minimum and maximum thumbs of one dual track share that track on purpose (one control)
+    if (a.closest('.op-dual') && a.closest('.op-dual') === b.closest('.op-dual')) continue;
     const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
     const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left), h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
     if (w > 2 && h > 2 && !!a.closest('#opBar') === !!b.closest('#opBar')) out.overlap.push(name(a) + ' x ' + name(b));
@@ -125,16 +127,17 @@ async def main():
         check(during[0] == o0 and during[1] == n2 and during[2], 'handle drag: a drop target is shown, nothing changes until release %s' % during[1:])
         check(o1.split(',').index('Weapons') == o0.split(',').index('Weapons') + 2 and await runs(pg) == n2 + 1, 'handle drag: Weapons dropped two rows down, one reorder on release, one search (%s)' % o1)
         await idle(pg)
-        await pg.set_viewport_size({'width': 1440, 'height': 560}); await pg.wait_for_timeout(300)
+        # 05H: the compact stat rows fit a 560 px window, so the window is shorter to keep the last row out of view
+        await pg.set_viewport_size({'width': 1440, 'height': 400}); await pg.wait_for_timeout(300)
         await pg.evaluate("(() => { const c = document.getElementById('opCtl'); c.scrollTop = 0; window.scrollTo(0, 0); })()")
         await pg.locator('[data-opgrip="Weapons"]').scroll_into_view_if_needed(); await pg.wait_for_timeout(100)
         lastk = o1.split(',')[-1]
         hidden = await pg.evaluate("k => { const r = document.querySelector('[data-opstat=\"' + k + '\"]').getBoundingClientRect(), c = document.getElementById('opCtl').getBoundingClientRect(); return r.top > Math.min(c.bottom, innerHeight); }", lastk)
         g2 = await pg.locator('[data-opgrip="Weapons"]').bounding_box(); n3 = await runs(pg)
         await pg.mouse.move(g2['x'] + g2['width'] / 2, g2['y'] + g2['height'] / 2); await pg.mouse.down()
-        await pg.mouse.move(g2['x'] + g2['width'] / 2, 545, steps=6)
+        await pg.mouse.move(g2['x'] + g2['width'] / 2, 385, steps=6)
         for i in range(80):   # hold near the bottom edge, small moves (the scroll follows the pointer's moves)
-            await pg.mouse.move(g2['x'] + g2['width'] / 2 + (i % 2), 545); await pg.wait_for_timeout(15)
+            await pg.mouse.move(g2['x'] + g2['width'] / 2 + (i % 2), 385); await pg.wait_for_timeout(15)
             if await pg.evaluate("k => !!document.querySelector('[data-opstat=\"' + k + '\"].op-drop')", lastk): break
         await pg.mouse.up(); await idle(pg)
         o1b = await order(pg)

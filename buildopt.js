@@ -70,6 +70,10 @@
     const ex = isObj(s.exotic) ? s.exotic : {};
     d.exotic = { mode: EXO.includes(ex.mode) ? ex.mode : 'optional', hash: Number.isInteger(+ex.hash) && +ex.hash > 0 ? +ex.hash : null };
     if (d.exotic.mode === 'hash' && !d.exotic.hash) d.exotic.mode = 'optional';
+    // 05H: an exotic class item's perk pair (intrinsic plug hashes). Only with a specific exotic, and only when set, so
+    // settings saved before 05H normalize (and reach the engine) exactly as they did
+    const pk = d.exotic.mode === 'hash' && Array.isArray(ex.perks) ? [...new Set(ex.perks.map(Number).filter(h => Number.isInteger(h) && h > 0))].slice(0, 2) : [];
+    if (pk.length) d.exotic.perks = pk;
     const ids = a => Array.isArray(a) ? [...new Set(a.map(strId).filter(Boolean))].slice(0, 50) : [];
     d.pinned = ids(s.pinned); d.excluded = ids(s.excluded).filter(x => !d.pinned.includes(x));
     d.sets = {}; if (isObj(s.sets)) for (const k of Object.keys(s.sets).slice(0, 3)){ const n = +s.sets[k]; if ((n === 2 || n === 4) && k.length <= 80) d.sets[k] = n; }
@@ -158,11 +162,12 @@
     const locs = n.locations.length === LOCS.length ? null : [].concat(n.locations.includes('vault') ? ['vault'] : [], n.locations.includes('pm') ? ['pm'] : [],
       n.locations.includes('char') ? [...new Set(items.filter(it => it.loc === 'char' && it.charId).map(it => 'char:' + it.charId))] : []);
     const mods = (n.requiredMods || []).map(h => (ctx.modDefs || {})[h]).filter(Boolean).map(m => ({ hash: m.hash, name: m.name, kind: m.kind, slot: m.slot, tag: m.tag, cost: m.cost, stats: m.stats, unlocked: m.unlocked }));
-    return { v: 1, cls: n.cls, items, stats, order: n.order, objective: n.objective, exotic: n.exotic, sets: Object.assign({}, n.sets),
+    const exPerks = n.exotic.perks && n.exotic.perks.length ? { requirePerks: n.exotic.perks.slice() } : {};
+    return Object.assign({ v: 1, cls: n.cls, items, stats, order: n.order, objective: n.objective, exotic: { mode: n.exotic.mode, hash: n.exotic.hash }, sets: Object.assign({}, n.sets),
       pinned: n.pinned, excluded: n.excluded, onlyIds: searchIds(items, n.search), locations: locs, minTier: n.minTier, minPower: n.minPower,
       archetypes: n.archetypes.length ? n.archetypes : null, includeLegacy: n.includeLegacy, upgrades: n.upgrades, autoMods: n.autoMods,
       modTable: ctx.modTable || null, requiredMods: mods, modifiers: n.subclass === 'none' ? [] : (ctx.modifiers || []), includeConditional: n.includeConditional,
-      prefer: n.prefer, limit: { results: n.results, ms: ctx.ms || 60000 }, snapshot: ctx.snapshot || null };
+      prefer: n.prefer, limit: { results: n.results, ms: ctx.ms || 60000 }, snapshot: ctx.snapshot || null }, exPerks);
   }
   // what the request leaves out that you may not expect: shown above the Optimize button, never applied silently
   function requestNotes(s, ctx){
@@ -201,7 +206,7 @@
     const exHash = b.exotic && b.exotic.armor, dim = isObj(b.ext) && isObj(b.ext.dim) ? b.ext.dim : {};
     // DIM's "no exotic" (-1) and "any exotic" (-2) are kept with an imported build (05B) and mean the same here
     const dimExo = dim.exoticArmorHash === -1 ? 'none' : dim.exoticArmorHash === -2 ? 'any' : null;
-    o.exotic = exHash ? { mode: 'hash', hash: exHash } : { mode: EXO.includes(opt.exoticMode) && opt.exoticMode !== 'hash' ? opt.exoticMode : dimExo || 'optional', hash: null };
+    o.exotic = exHash ? Object.assign({ mode: 'hash', hash: exHash }, Array.isArray(opt.exoticPerks) && opt.exoticPerks.length ? { perks: opt.exoticPerks.slice(0, 2) } : {}) : { mode: EXO.includes(opt.exoticMode) && opt.exoticMode !== 'hash' ? opt.exoticMode : dimExo || 'optional', hash: null };
     o.sets = {}; for (const sb of (b.setBonuses || [])) if (sb && sb.name && (sb.count === 2 || sb.count === 4) && b.form === 'template') o.sets[sb.name] = sb.count;
     if (isObj(opt.sets)) for (const k of Object.keys(opt.sets)) if (opt.sets[k] === 2 || opt.sets[k] === 4) o.sets[k] = opt.sets[k];
     if (b.form !== 'template'){ o.pinned = (b.pinned || []).map(strId).filter(Boolean); o.excluded = (b.excluded || []).map(strId).filter(Boolean).filter(x => !o.pinned.includes(x)); }
@@ -244,9 +249,9 @@
       optimizer: optimizerField(n) };
   }
   function optimizerField(n){
-    return { v: 1, objective: n.objective, order: n.order.slice(), ignore: STATS.filter(x => n.stats[x].ignore), strict: n.strict, exoticMode: n.exotic.mode,
+    return Object.assign({ v: 1, objective: n.objective, order: n.order.slice(), ignore: STATS.filter(x => n.stats[x].ignore), strict: n.strict, exoticMode: n.exotic.mode,
       masterwork: n.upgrades.masterwork, tuning: n.upgrades.tuning, autoMods: n.autoMods, conditional: n.includeConditional, minPower: n.minPower,
-      includeLegacy: n.includeLegacy, archetypes: n.archetypes.slice(), sets: Object.assign({}, n.sets), requiredMods: n.requiredMods.slice() };
+      includeLegacy: n.includeLegacy, archetypes: n.archetypes.slice(), sets: Object.assign({}, n.sets), requiredMods: n.requiredMods.slice() }, n.exotic.perks ? { exoticPerks: n.exotic.perks.slice() } : {});
   }
 
   /* ---------- a result to a new build (never an update of an existing one) ----------

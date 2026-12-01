@@ -248,7 +248,7 @@
   :root #loImport, :root #loExport{overflow-x:hidden}
   /* Armor Optimizer and Build Creator (Task 05D) */
   :root #loOptimizer{container:opt / inline-size}
-  :root .op-layout{display:grid; grid-template-columns:minmax(300px, 380px) minmax(0, 1fr); gap:18px; align-items:start}
+  :root .op-layout{display:grid; grid-template-columns:minmax(320px, 420px) minmax(0, 1fr); gap:18px; align-items:start}
   :root .op-ctl{position:sticky; top:calc(var(--hdr) + 8px); max-height:calc(100vh - var(--hdr) - 16px); overflow:auto; background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); padding:12px; min-width:0}
   :root .op-res{min-width:0; display:flex; flex-direction:column}
   :root .op-cls{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px} :root .op-cls .lotab{height:32px}
@@ -272,9 +272,51 @@
   :root .op-grip:hover{background:var(--raise); color:var(--text)} :root .op-st.op-dragging .op-grip{cursor:grabbing}
   :root .op-mv{width:26px; height:26px; padding:0; font-size:11px}
   :root .op-ign{font-size:11.5px; color:var(--dim); display:inline-flex; gap:4px; align-items:center}
-  :root .op-st-r{display:grid; grid-template-columns:64px minmax(0,1fr) 64px; gap:6px; align-items:end; margin-top:4px}
-  :root .op-st-r label{display:flex; flex-direction:column; font-size:11px; color:var(--faint)} :root .op-st-r input[type=number]{width:100%; height:28px}
-  :root .op-range{display:flex; flex-direction:column; gap:0; min-width:0} :root .op-range input{width:100%; height:16px; accent-color:var(--accent)}
+  /* 05H compact stat row: minimum, one track with two thumbs, maximum (DESIGN.md "Dual-range stat row") */
+  :root .op-st-r{display:grid; grid-template-columns:52px minmax(0,1fr) 52px; gap:8px; align-items:center; margin-top:2px}
+  :root .op-st-r input[type=number]{width:100%; height:28px; padding:0 6px; text-align:center}
+  :root .op-pri{display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; border-radius:var(--radius-xs); background:var(--raise); color:var(--dim); font-size:11px; font-weight:700; margin-right:2px}
+  :root .op-now{font-size:11.5px; color:var(--dim); white-space:nowrap}
+  :root .op-guide{display:block; font-size:11.5px; color:var(--v-review); margin-top:2px}
+  :root .op-range.op-dual{position:relative; height:28px; min-width:0}
+  :root .op-dual::before{content:""; position:absolute; left:8px; right:8px; top:12px; height:4px; border-radius:2px; background:var(--raise)}
+  :root .op-dual::after{content:""; position:absolute; top:12px; height:4px; border-radius:2px; background:var(--accent); left:calc(8px + (100% - 16px) * var(--lo) / 100); right:calc(8px + (100% - 16px) * (100 - var(--hi)) / 100)}
+  :root .op-range.op-dual{cursor:pointer; touch-action:pan-y; user-select:none; -webkit-user-select:none}
+  :root .op-dual input[type=range]{position:absolute; inset:0; width:100%; height:28px; margin:0; background:transparent; pointer-events:none; -webkit-appearance:none; appearance:none; z-index:1}
+  :root .op-dual input[type=range].top{z-index:2}
+  :root .op-dual input[type=range]::-webkit-slider-runnable-track{background:transparent; height:28px}
+  :root .op-dual input[type=range]::-moz-range-track{background:transparent}
+  :root .op-dual input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:16px; height:16px; margin-top:6px; border-radius:50%; background:var(--text); border:3px solid var(--accent); cursor:grab; box-shadow:0 1px 3px rgba(0,0,0,.5)}
+  :root .op-dual input[type=range]::-moz-range-thumb{width:12px; height:12px; border-radius:50%; background:var(--text); border:3px solid var(--accent); cursor:grab}
+  :root .op-dual input[type=range]:focus-visible{outline:none}
+  :root .op-dual input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent)}
+  :root .op-dual input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 3px var(--accent-soft)}
+  @media (pointer:coarse){ :root .op-dual input[type=range]::-webkit-slider-thumb{width:24px; height:24px; margin-top:2px} :root .op-st-r input[type=number]{height:36px} }
+  :root .op-range{min-width:0}
+  /* 05H: fixed marker at 100 (the Armor 3.0 breakpoint between primary and enhanced stat benefits), drawn under the
+     thumbs, never interactive; one legend (#opMidNote) explains it for all six rows */
+  :root .op-range.op-dual{height:34px}
+  :root .op-mid{position:absolute; left:calc(8px + (100% - 16px) / 2); top:8px; width:0; height:12px; border-left:2px solid var(--line3); transform:translateX(-1px); pointer-events:none; z-index:0;
+    font-size:9.5px; line-height:1; color:var(--faint); font-weight:600}
+  :root .op-mid::after{content:"100"; position:absolute; top:15px; left:0; transform:translateX(-50%)}
+  :root .op-mid{text-indent:-9999px; overflow:visible}
+  :root .op-midnote{display:flex; gap:6px; align-items:baseline}
+  :root .op-midkey{flex:none; font-size:9.5px; font-weight:600; color:var(--faint); border-left:2px solid var(--line3); padding-left:4px}
+  /* settings toolbar, labels, segmented controls, pickers (05H) */
+  :root .op-tools{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:-2px 0 10px; padding-bottom:10px; border-bottom:1px solid var(--line)}
+  :root .op-tools-h{font-size:13.5px} :root .op-tools .spacer{flex:1}
+  :root .op-mirrors{position:relative; height:0; overflow:visible}
+  :root .op-lbl{font-size:12px; color:var(--dim); font-weight:600}
+  :root .op-f2{display:grid; grid-template-columns:1fr 1fr; gap:8px} :root .op-f2 .op-f{margin:4px 0}
+  :root .op-hint{margin:4px 0}
+  :root .op-segf .seg{width:100%}
+  :root .op-sumchips{display:inline-flex; flex-wrap:wrap; gap:4px; margin-left:8px; vertical-align:middle; font-weight:400}
+  :root .op-sumchips .lo-chip{font-size:11px; padding:1px 6px}
+  :root .op-exsel{display:flex; align-items:center; gap:10px; padding:8px; margin:2px 0 6px; border:1px solid var(--accent-line); border-radius:var(--radius-sm); background:var(--accent-soft)}
+  :root .op-exic{width:40px; height:40px; flex:none; border-radius:var(--radius-xs); background:var(--panel3); overflow:hidden} :root .op-exic img{width:100%; height:100%; display:block}
+  :root .op-exn{flex:1; min-width:0; display:flex; flex-direction:column; font-size:12.5px} :root .op-exn b{overflow-wrap:anywhere} :root .op-exn .dim-lbl{font-size:11.5px; overflow-wrap:anywhere}
+  :root .op-x2{width:32px; padding:0}
+  :root .op-pickbtn{align-self:flex-start}
   :root .op-grid2{display:grid; grid-template-columns:1fr 1fr; gap:8px}
   :root .op-locs, :root .op-arch{display:flex; flex-wrap:wrap; gap:6px 10px; margin:6px 0} :root .op-arch .chip{height:24px; font-size:11.5px}
   :root .op-x{background:none; border:0; color:inherit; padding:0 0 0 6px; height:auto; cursor:pointer; font-size:11px}
@@ -357,6 +399,7 @@
 <script src="modrules.js?v=__BUILD__"></script>
 <script src="armoroptimizer.js?v=__BUILD__"></script>
 <script src="buildopt.js?v=__BUILD__"></script>
+<script src="picker.js?v=__BUILD__"></script>
 <script src="optimizerview.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>

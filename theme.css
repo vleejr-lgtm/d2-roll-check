@@ -1057,3 +1057,60 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .rp-busy .rp-alt{pointer-events:none;opacity:.55} .rp-busy .rp-alt.busy{opacity:1;outline:2px solid var(--accent);outline-offset:1px}
 .rp-apline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .rp-full{color:var(--dim);font-size:var(--fs-xs);margin-left:auto} .rp-full:hover{color:var(--accent)}
+
+/* ---------- selection sheet (picker.js, Task 05H; DESIGN.md "Selection sheet") ----------
+   One chooser for gear, exotics, subclass, mods, fashion and artifact perks. A right-side sheet on desktop, full screen
+   under 640px. Sits above the header (z 70) and below notices (1000) and the account picker (1200). */
+.pk-root{position:fixed; inset:0; z-index:70; display:flex; justify-content:flex-end}
+.pk-scrim{position:absolute; inset:0; background:rgba(5,7,10,.55)}
+.pk-sheet{position:relative; display:flex; flex-direction:column; width:min(720px, 100vw); height:100%; background:var(--panel); border-left:1px solid var(--line2);
+  box-shadow:0 12px 32px rgba(0,0,0,.45); animation:pk-in .18s var(--ease)}
+@keyframes pk-in{from{transform:translateX(24px); opacity:.6} to{transform:none; opacity:1}}
+@media (prefers-reduced-motion:reduce){ .pk-sheet{animation:none} }
+.pk-head{display:flex; align-items:flex-start; gap:12px; padding:16px 16px 8px}
+.pk-ti{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px} .pk-ti b{font-size:var(--fs-lg); font-weight:650; overflow-wrap:anywhere}
+.pk-sub{color:var(--dim); font-size:var(--fs-sm)}
+.pk-x{width:32px; padding:0; flex:none}
+.pk-q{display:flex; align-items:center; gap:10px; padding:0 16px 8px} .pk-q input{flex:1; min-width:0}
+.pk-count{white-space:nowrap}
+.pk-fil{display:flex; flex-wrap:wrap; gap:6px; padding:0 16px 8px} .pk-fil[hidden]{display:none}
+.pk-note{padding:0 16px 8px}
+.pk-list{flex:1; overflow:auto; overscroll-behavior:contain; padding:4px 16px 16px; display:flex; flex-direction:column; gap:4px; scrollbar-color:var(--raise) transparent}
+.pk-list.pk-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); align-content:start}
+.pk-g{grid-column:1/-1; font-size:var(--fs-xs); font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--dim); padding:10px 2px 2px}
+.pk-o{display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; text-align:left; color:var(--text); background:var(--panel2);
+  border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; font:inherit; transition:background var(--t), border-color var(--t)}
+.pk-o:hover{background:var(--panel3); border-color:var(--line2)}
+.pk-o:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+.pk-o.on{border-color:var(--accent-line); background:var(--accent-soft)}
+.pk-o.st-locked,.pk-o.st-unavail{opacity:.55} .pk-o.st-unavail{cursor:not-allowed}
+.pk-o.st-unknown .pk-m::after{content:" · Unlock unknown"; color:var(--faint)}
+.pk-ic{width:40px; height:40px; flex:none; border-radius:var(--radius-xs); background:var(--panel3); object-fit:cover}
+.pk-ic.pk-noimg{border:1px dashed var(--line3); background:transparent}
+.pk-t{flex:1; min-width:0; display:flex; flex-direction:column; gap:1px}
+.pk-t b{font-size:var(--fs-md); font-weight:600; overflow-wrap:anywhere}
+.pk-d{color:var(--dim); font-size:var(--fs-sm); line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.pk-o:focus-visible .pk-d,.pk-o.on .pk-d{-webkit-line-clamp:unset; display:block}
+.pk-m{color:var(--faint); font-size:var(--fs-xs)}
+.pk-r{flex:none; font-weight:700; font-size:var(--fs-sm); color:var(--dim); white-space:nowrap}
+.pk-chk{flex:none; color:var(--accent); font-weight:700}
+.pk-more{grid-column:1/-1; text-align:center; color:var(--faint); font-size:var(--fs-xs); padding:8px}
+.pk-empty{color:var(--dim); padding:16px 4px}
+.pk-foot{display:flex; align-items:center; gap:10px; padding:10px 16px; border-top:1px solid var(--line); background:var(--panel)}
+.pk-foot-x{flex:1; min-width:0; color:var(--dim); font-size:var(--fs-sm)}
+@media (max-width:640px){
+  .pk-sheet{width:100vw; border-left:0}
+  .pk-list.pk-grid{grid-template-columns:1fr}
+  .pk-head{padding:12px 12px 6px} .pk-q,.pk-fil,.pk-note{padding-left:12px; padding-right:12px} .pk-list{padding:4px 12px 12px}
+}
+@media (pointer:coarse){ .pk-x{width:40px; height:40px} .pk-foot button{min-height:40px} }
+
+/* ---------- segmented control (Task 05H; DESIGN.md "Segmented control") ---------- */
+.seg{display:inline-flex; flex-wrap:wrap; gap:2px; padding:2px; background:var(--panel3); border:1px solid var(--line); border-radius:var(--radius-sm); max-width:100%}
+.seg button{flex:1 1 auto; min-height:28px; padding:4px 10px; border:1px solid transparent; border-radius:var(--radius-xs); background:transparent; color:var(--dim);
+  font:inherit; font-size:var(--fs-sm); cursor:pointer; white-space:normal; text-align:center; transition:background var(--t), color var(--t)}
+.seg button:hover{color:var(--text)}
+.seg button[aria-checked="true"]{background:var(--raise); color:var(--text); border-color:var(--accent-line)}
+@media (pointer:coarse){ .seg button{min-height:40px} }
+/* a native control kept only as a script and test hook while a visual control replaces it on screen */
+.vh-mirror{position:absolute!important; width:1px!important; height:1px!important; overflow:hidden!important; clip-path:inset(50%)!important; white-space:nowrap!important; margin:0!important; padding:0!important; border:0!important; opacity:0}
