@@ -114,7 +114,7 @@ async def main():
         check(set(eq) >= {'K1', 'E1', 'P1', 'WH', 'WA', 'WC', 'WL', 'WB'}, 'equipped now: weapons and armor by exact instance %s' % eq)
         st = await pg.inner_text('#loEquipped')
         check('Weapons 120' in st.replace('\n', ' ') and 'From Bungie, equipped now' in st, 'equipped stats are Bungie\'s own, labelled')
-        check('Artifact: not supported yet' in st, 'artifact labelled not supported, not empty')
+        check('Artifact: none planned' in st and 'not supported' not in st, 'artifact labelled as a plan (none planned), never the outdated not supported (05H hotfix)')
         await pg.wait_for_timeout(500)
         check('1 armor mod' in await pg.inner_text('#loEquipped'), 'armor mods counted from sockets once plug kinds load (shader not counted)')
         gs = await pg.eval_on_selector_all('#loGame .gslot', 'e=>e.map(x=>x.innerText.replace(/\\n/g," "))')
