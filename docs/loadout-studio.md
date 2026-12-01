@@ -224,6 +224,16 @@ resolution, a change of the setting, another tab or an account change) dims the 
 reaches its handler, which says why and sends nothing. Reads, optimizing, planning, tags, notes and private build saves
 are unchanged.
 
+Account binding (review of this PR): every write is bound to the account that started it. `gameChangesOn()` also needs
+the token's Bungie id to be `acctOwner`'s (`historyVisible`), so the previous account's setting never authorizes a new
+token before this tab resolves it. `bungieAction` takes `actBind()` (`acctTicket` + `acctOwner`) at its start, or the
+caller's `opts.bind`, and checks it (`actLive`) before every attempt, so a throttle retry or a plain body resend is never
+sent after a sign out or for another account (a renewal of the same account continues). Multi-step runs take one
+binding at their start and check it before each step: `transfer` (Make room, then the move), `pullFromPostmaster`,
+`pullTo` (up to three moves), `bulkRun`, `bulkLock` (taken before its confirmation), `pmPull`, Armor Triage mods and
+the roll card mod change (bound to the ticket taken at the click). Apply loadouts and in-game slots keep their own
+ticket checks before every step (loadouts.html `apContext`, the slot review) and now also get the per attempt check.
+
 Tests: `tests/e2e_readonly_enforce.py` (Loadouts and Optimizer cards with the setting on and off, stale buttons, the
 shared editor allowed with exactly one write and blocked when off, a list open when the setting changes here or in
 another tab, the setting turned off during the material cost confirmation, two accounts, a migrated read only account,

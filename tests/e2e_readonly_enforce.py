@@ -214,6 +214,44 @@ async def main():
         await pg.reload(); await pg.wait_for_selector('#vList [data-roll]', timeout=30000); await pg.wait_for_timeout(500)
         check(await pg.evaluate("[localStorage.getItem('acctOwner'), gameChangesOn(), document.documentElement.classList.contains('gc-ro')]") == [OWNER, True, False], 'back on account A: its own setting (on) is kept')
         await ctx.close()
+        # ================= every write is bound to the account that started it =================
+        B_ON = "localStorage.setItem('gameChanges', JSON.stringify({v: 1, legacy: {perks: null, set: 1}, owners: {'%s': {on: true, src: 'user', at: 1}, 'B2:77': {on: true, src: 'user', at: 1}}}));" % OWNER
+        TO_B = "localStorage.setItem('auth', JSON.stringify({token:'TB2', exp:Date.now()+3600e3, bnetId:'B2'})); localStorage.setItem('acctOwner', 'B2:77'); accountReset('switch');"
+        THROTTLE = (36, 'Too many requests. Please try again in a moment.')
+        async def retry_case(switch_js, label, want):
+            ctx, pg = await fresh('vault.html', '#vList [data-roll="%s"]' % INV2, B_ON)
+            n = len(W['actions']); W['fail'] = {n + 1: THROTTLE}
+            r = await pg.evaluate("""async ([id, sw]) => { const i = state.items.find(x => x.id === id);
+              const p = setLock(i, true).then(() => 'sent', e => e.stale ? 'stale' : e.readonly ? 'readonly' : e.message);
+              await new Promise(r => setTimeout(r, 120)); eval(sw); return p; }""", [INV2, switch_js])
+            sent = W['actions'][n:]; W['fail'] = {}
+            check(r in want and len(sent) == (1 if 'sent' not in want else 2), 'throttle retry, %s: %s, %d request(s) sent %s' % (label, r, len(sent), [x[0] for x in sent]))
+            await ctx.close()
+        await retry_case(TO_B, 'another account (its setting on) signs in during the wait: the retry is not sent with its token', ('stale',))
+        await retry_case("localStorage.removeItem('auth'); accountReset('signout');", 'sign out during the wait: the retry is not sent', ('stale', 'Sign in with Bungie first (top right).'))
+        await retry_case("localStorage.setItem('auth', JSON.stringify({token:'TA2', exp:Date.now()+3600e3, bnetId:'B1'}));", 'same account renews its token during the wait: the retry goes through', ('sent',))
+        # the token's Bungie id and acctOwner disagree (another account's token, this tab not resolved yet): no write
+        ctx, pg = await fresh('vault.html', '#vList [data-roll="%s"]' % INV2, B_ON)
+        n = len(W['actions']); s5 = SENT()
+        r = await pg.evaluate("""async id => { const i = state.items.find(x => x.id === id);
+          localStorage.setItem('auth', JSON.stringify({token:'TB2', exp:Date.now()+3600e3, bnetId:'B2'}));   // acctOwner still names account A (on)
+          const a = await setLock(i, true).then(() => 'sent', e => e.readonly ? 'readonly' : e.message);
+          const b = await bungie('/Destiny2/Actions/Items/SetLockState/', { itemId: id }).then(() => 'sent', e => e.readonly ? 'readonly' : e.message);
+          return [gameChangesOn(), historyVisible(), a, b]; }""", INV2)
+        check(r == [False, False, 'readonly', 'readonly'] and len(W['actions']) == n and SENT() == s5, 'token of account B while acctOwner is still A (A on): not authorized, nothing sent %s' % r)
+        await ctx.close()
+        # another account signs in while the material cost confirmation is open: the mod is not sent
+        ctx, pg = await fresh('vault.html', '#vList [data-roll="%s"]' % ARM, B_ON)
+        await open_card(pg, '#vList [data-roll="%s"]' % ARM)
+        await jclick(pg, '#rollPop [data-modpick]'); await pg.wait_for_selector('#rollPop [data-modset*="|9116|"]', timeout=15000)
+        await pg.evaluate("window.confirm = () => { %s return true; }; 0" % TO_B)
+        n = len(W['actions'])
+        await jclick(pg, '#rollPop [data-modset*="|9116|"]'); await pg.wait_for_timeout(1500)
+        st = await pg.evaluate("(document.querySelector('#rollPop .rp-modlist .rp-st') || {}).textContent || ''")
+        # the copy is read again after the confirmation (no longer readable for the reset account) or the ticket stops it
+        check(len(W['actions']) == n and ('account changed' in st or 'Failed' in st), 'another account signs in during the confirmation: refused, nothing sent (%s)' % st)
+        await ctx.close()
+
         # Characters page: equip and moves refuse while off (dispatch and handler)
         ctx, pg = await fresh('character.html', '.ctile', '')
         await pg.evaluate(OFF_JS)
@@ -259,11 +297,23 @@ async def main():
             for a in ARMOR:
                 if a[0] == iid: a[4] = 'inv'
         await pg.evaluate("""() => { ['3104000000', '3204000000'].forEach(id => { const i = byId(id); if (i){ i.charId = 'w1'; i.equipped = false; } });
-          const orig = window.bungie; window.bungie = async (...a) => { const r = await orig(...a); if (String(a[0]).includes('/Actions/')) setGameChanges('%s', false, 'user'); return r; }; }""" % OWNER)
+          const orig = window.__origBungie = window.bungie; window.bungie = async (...a) => { const r = await orig(...a); if (String(a[0]).includes('/Actions/')) setGameChanges('%s', false, 'user'); return r; }; }""" % OWNER)
         a5 = len(W['actions'])
         await pg.evaluate("document.getElementById('bulkVault').click()"); await pg.wait_for_function("/Stopped: in-game changes are off/.test(document.getElementById('status').textContent)", timeout=15000)
         sent5 = [x[1]['itemId'] for x in W['actions'][a5:]]
         check(sent5 == ['3104000000'], 'Armor bulk To vault: turned off after the first write, the run stops; exactly one sent %s' % sent5)
+        # the same run, another account (its setting on) signs in after the first write: the run stops there
+        for iid in ('3104000000', '3204000000'):
+            for a in ARMOR:
+                if a[0] == iid: a[4] = 'inv'
+        await pg.evaluate("""() => { window.bungie = window.__origBungie || window.bungie; setGameChanges('%s', true, 'user');
+          const g = JSON.parse(localStorage.getItem('gameChanges')); g.owners['B2:77'] = { on: true, src: 'user', at: 1 }; localStorage.setItem('gameChanges', JSON.stringify(g));
+          state.picked = new Set(['3104000000', '3204000000']); ['3104000000', '3204000000'].forEach(id => { const i = byId(id); if (i){ i.charId = 'w1'; i.equipped = false; } });
+          const orig = window.__origBungie; window.bungie = async (...a) => { const r = await orig(...a); if (String(a[0]).includes('/Actions/')){ %s } return r; }; }""" % (OWNER, TO_B.replace("accountReset('switch');", "accountReset('switch'); state.acct = { membershipType: 3, membershipId: '77' };")))
+        a6 = len(W['actions'])
+        await pg.evaluate("document.getElementById('bulkVault').click()"); await pg.wait_for_function("/Stopped: in-game changes are off or the signed-in account changed/.test(document.getElementById('status').textContent)", timeout=15000)
+        sent6 = [x[1]['itemId'] for x in W['actions'][a6:]]
+        check(sent6 == ['3104000000'], 'Armor bulk To vault: another account signs in after the first write, the run stops; exactly one sent %s' % sent6)
         await ctx.close()
         await b.close()
     srv.shutdown()

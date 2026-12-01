@@ -2030,15 +2030,16 @@ function updateBulkBar(){
 async function bulkRun(label, fn){
   const list = state.items.filter(i => state.picked.has(i.id));
   let done = 0, failed = 0, skipped = 0, gone = 0, stop = false;
+  const bind = actBind();   // the account that started the run
   state.busy = true;
   try {
   for (const i of list){
-    if (!gameChangesOn()){ stop = true; break; }   // turned off (or another account) during the run: nothing more is sent
+    if (!gameChangesOn() || !actOk(bind)){ stop = true; break; }   // turned off, signed out or another account during the run: nothing more is sent
     setStatus(label + ': ' + (done + failed + skipped + 1) + ' of ' + list.length + ' (' + i.name + ')...');
     try { const r = await fn(i); if (r === 'skip') skipped++; else done++; } catch (e){ if (isGoneError(e)){ gone++; state.items = state.items.filter(x => x.id !== i.id); state.picked.delete(i.id); } else { failed++; console.warn(label, i.name, e.message); } }
   }
   } finally { state.busy = false; }
-  setStatus((stop ? 'Stopped: in-game changes are off for this account. Nothing more was sent. ' : '') + label + ': ' + done + ' done' + (skipped ? ', ' + skipped + ' skipped' : '') + (gone ? ', ' + gone + ' already dismantled (removed from list)' : '') + (failed ? ', ' + failed + ' failed (F12 console has details)' : '') + '.', !!failed);
+  setStatus((stop ? 'Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent. ' : '') + label + ': ' + done + ' done' + (skipped ? ', ' + skipped + ' skipped' : '') + (gone ? ', ' + gone + ' already dismantled (removed from list)' : '') + (failed ? ', ' + failed + ' failed (F12 console has details)' : '') + '.', !!failed);
   render();
 }
 function wireBulkBar(){
@@ -2169,15 +2170,16 @@ async function bulkLock(filterFn, label){
   const list = state.items.filter(i => filterFn(i) && !i.locked);
   if (!list.length){ toast('Nothing to lock'); return; }
   if (!gameChangesOn()){ setStatus(GC_OFF, true); return; }
+  const bind = actBind();   // taken before the confirmation: a sign out or another account while it is open sends nothing
   if (!confirm('Lock ' + list.length + ' ' + label + ' in game? Nothing is unlocked.')) return;
   let done = 0, failed = 0, stop = false;
   for (const i of list){
-    if (!gameChangesOn()){ stop = true; break; }   // also after the confirmation: the setting may have changed meanwhile
+    if (!gameChangesOn() || !actOk(bind)){ stop = true; break; }   // also after the confirmation: the setting or the account may have changed meanwhile
     setStatus('Locking ' + label + ': ' + (done + failed + 1) + ' of ' + list.length + ' (' + i.name + ')...');
     try { await setLock(i, true); done++; } catch (e){ failed++; console.warn(i.name, e); }
     await sleep(250);
   }
-  setStatus((stop ? 'Stopped: in-game changes are off for this account. Nothing more was sent. ' : '') + 'Locked ' + done + ' ' + label + (failed ? ', ' + failed + ' failed (see F12 console)' : '') + '.', !!failed || stop);
+  setStatus((stop ? 'Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent. ' : '') + 'Locked ' + done + ' ' + label + (failed ? ', ' + failed + ' failed (see F12 console)' : '') + '.', !!failed || stop);
   render();
 }
 

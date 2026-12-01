@@ -203,6 +203,7 @@ function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0;
 const ACTION_RETRY = new Set([31, 35, 36, 37, 38, 51, 54, 56, 57, 1672]);
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
+  const bind = (opts && opts.bind) || actBind();   // the initiating account (a caller may pass the one its run started with)
   // Bungie throttles item moves when they come too fast: wait a moment and try again instead of failing
   // (lets multi-step moves run back to back with no fixed pauses). A timeout is never retried: the write may have landed.
   // opts.once (reviewed runs: Apply loadouts, in-game loadout slots): the write is sent once. A failed connection or a
@@ -210,12 +211,14 @@ async function bungieAction(path, body, opts){
   // carrying one of the ACTION_RETRY codes is tried again.
   const once = !!(opts && opts.once);
   for (let n = 0; ; n++){
+    actLive(bind);   // before every attempt: a retry is never sent for another account (or after a sign out)
     try { return await bungie(path, body, false, opts); }
     catch (e){
+      if (e.readonly || e.stale) throw e;
       if (/timed out/.test(e.message)){ e.ambiguous = true; throw e; }
       if (/Could not download/.test(e.message)){
         if (once){ e.ambiguous = true; throw e; }
-        try { return await bungie(path, body, true, opts); } catch (e2){ e = e2; }
+        try { actLive(bind); return await bungie(path, body, true, opts); } catch (e2){ if (e2.stale) throw e2; e = e2; }
       }
       if (once){
         if (n < 3 && ACTION_RETRY.has(e.code) && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
@@ -266,7 +269,8 @@ function fillCharSel(p){
 async function setLock(i, v){ gcAssert(); await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }); i.locked = v; }
 async function transfer(i, toVault, charId){
   gcAssert();   // before Make room too: nothing moves while in-game changes are off
-  const go = () => bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType });
+  const bind = actBind();   // Make room, then the move: both for the account that started it
+  const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
   if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); return; }
   // to a character: when that slot is full, stream.js first moves the lowest rarity, lowest power unlocked item there to the vault
   const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force);
@@ -278,8 +282,9 @@ async function transfer(i, toVault, charId){
 }
 async function pullFromPostmaster(i){
   gcAssert();
+  const bind = actBind();
   // stream.js (Postmaster panel) frees a slot first by moving an unlocked item to the vault when the slot is full
-  const go = () => bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType });
+  const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind }); };
   const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(i.charId, i.hash, !!i.id && i.id !== '0', force);
     if (r.err) throw new Error(i.name + ' stayed in the postmaster: ' + r.err + '.'); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
   await room(false);
@@ -290,7 +295,8 @@ async function pullFromPostmaster(i){
 }
 async function pullTo(i, target){
   gcAssert();
-  if (i.postmaster){ await pullFromPostmaster(i); }
+  const bind = actBind();   // up to three moves: each one only for the account that started the pull
+  if (i.postmaster){ await pullFromPostmaster(i); actLive(bind); }
   if (i.charId === target) return;
   if (i.equipped) throw new Error(i.name + ' is equipped. Unequip it in game first.');
   if (i.charId){
@@ -298,6 +304,7 @@ async function pullTo(i, target){
     const pre = typeof pmEnsureRoom === 'function' && ls.get('pmMakeRoom') !== '0' ? pmEnsureRoom(target, i.hash, true, false).then(r => { if (r && r.moved) toast('Moved ' + r.moved + ' to the vault to make room'); }).catch(() => {}) : null;
     await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault';
     if (pre) await pre;
+    actLive(bind);
   }
   await transfer(i, false, target); i.charId = target; i.loc = (state.chars.find(c => c.id === target) || {}).name || 'Character';
 }
@@ -378,7 +385,17 @@ function gameChanges(owner){ owner = owner || acctOwnerNow(); if (!owner) return
    every /Destiny2/Actions/ path), so an old control or a new path cannot send a change. Mods have no switch of their own
    (modChangesOn is the same check). */
 const GC_OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Nothing was sent.';
-function gameChangesOn(owner){ return !!(typeof auth === 'object' && auth.valid()) && gameChanges(owner) === true; }
+// the token's Bungie id must be acctOwner's (historyVisible): right after another account signs in (another tab) and
+// before this tab resolves it, acctOwner still names the previous account and its setting never authorizes the new token
+function gameChangesOn(owner){ const cur = acctOwnerNow(); if (owner && owner !== cur) return false;
+  return !!(typeof auth === 'object' && auth.valid()) && historyVisible() && gameChanges(cur) === true; }
+/* Every write is bound to the account that started it (acctTicket: account generation + Bungie id, plus acctOwner).
+   bungieAction checks it before every attempt (the first, each throttle retry, the plain body resend); a multi-step run
+   takes one binding at its start (actBind) and checks it before each step (actLive). A sign out or another account in
+   between = nothing more is sent (e.stale: the page reads the current account again). */
+function actBind(){ return { t: acctTicket(), owner: acctOwnerNow() }; }
+function actOk(b){ try { actLive(b); return true; } catch { return false; } }
+function actLive(b){ if (!b || !ticketLive(b.t) || acctOwnerNow() !== b.owner){ const e = new Error('The signed-in account changed. Nothing more was sent.'); e.stale = true; throw e; } }
 function modChangesOn(owner){ return gameChangesOn(owner); }
 function gcAssert(owner){ if (!gameChangesOn(owner)){ const e = new Error(GC_OFF); e.readonly = true; throw e; } }
 // html.gc-ro while signed in with the setting off: write controls are dimmed (theme.css); a click still reaches its

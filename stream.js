@@ -449,6 +449,7 @@
     if (pmBusy) return;
     if (!state.acct || !auth.valid()){ setStatus('Sign in with Bungie (top right) to pull from the postmaster.', true); return; }
     if (!gameChangesOn()){ setStatus(GC_OFF, true); return; }   // 05H readonly enforcement
+    const bind = actBind();   // the account that started the run
     const ch = pm.chars.find(c => c.id === cid); if (!ch) return;
     const items = pick ? pick.map(f => f(ch)).filter(Boolean) : ch.items.slice();
     pmBusy = true; btn.disabled = true; btn.textContent = '…';
@@ -457,7 +458,7 @@
     let stopped = false;
     for (const it of items){
       // the setting (or the account) can change during a long run: checked again before every item; nothing more is sent
-      if (!gameChangesOn()){ stopped = true; break; }
+      if (!gameChangesOn() || !actOk(bind)){ stopped = true; break; }
       try {
         const bucket = await destBucket(it.hash);
         if (toVault && NO_VAULT.has(bucket)) throw new Error('NoRoom: ' + (bucket === 375726501 ? 'engrams' : 'this') + ' can\'t go to the vault (use Pull instead)');
@@ -495,7 +496,7 @@
       await new Promise(r => setTimeout(r, 250));
     }
     pmBusy = false; pmButton(); pmRender();
-    if (stopped) setStatus('Stopped: ' + GC_OFF.replace(' Nothing was sent.', '') + ' Nothing more was sent' + (ok ? ' (' + ok + ' done before that)' : '') + '.', true);
+    if (stopped) setStatus('Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent' + (ok ? ' (' + ok + ' done before that)' : '') + '.', true);
     if (toVault && vaulted) toast('Sent ' + vaulted + ' item' + (vaulted > 1 ? 's' : '') + ' from the postmaster to the vault');
     else if (ok && !toVault) toast('Pulled ' + ok + ' item' + (ok > 1 ? 's' : '') + ' to your ' + ch.name + (moved.length ? ', moved ' + moved.length + ' to the vault to make room' : ''));
     if (fails.length) setStatus((moved.length ? 'Moved to the vault to make room: ' + moved.join(', ') + '\n' : '') + 'Some items stayed in the postmaster:\n' + fails.slice(0, 6).join('\n') + (fails.length > 6 ? '\n+' + (fails.length - 6) + ' more' : ''), true);
@@ -803,7 +804,7 @@
     if (cardsReadOnly()){ say('bad', CARDS_RO_NOTE + ' Nothing was sent.'); return; }
     if (!modChangesOn()){ say('bad', auth.valid() ? OFF : 'Sign in first. Nothing was sent.'); return; }
     if (!(auth.valid() && state.acct && state.gear && state.gear.get(id) && (typeof historyVisible !== 'function' || historyVisible()))){ say('bad', 'Sign in and read your own inventory first. Nothing was sent.'); return; }
-    const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = acctOwnerNow();
+    const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = acctOwnerNow(), bind = { t: ticket, owner };
     modBusy.add(id); b.classList.add('busy'); say('go', 'Validating…');
     try {
       const d = await ent('DestinyInventoryItemDefinition', +plug).catch(() => null), pl = (d && d.plug) || {};
@@ -815,7 +816,7 @@
       if (!modChangesOn(owner)){ b.classList.remove('busy'); say('bad', OFF); return; }
       say('go', 'Applying…');
       let ans = null, err = null;
-      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000, once: true }); } catch (e2){ err = e2; }   // single dispatch; an unclear answer is read back below
+      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000, once: true, bind }); } catch (e2){ err = e2; }   // single dispatch; an unclear answer is read back below
       say('go', 'Verifying with Bungie…');
       const A = window.ApplyPlan;
       // Bungie's answer counts only when it names this exact copy itself (instance id and hash) with its sockets; else read it
