@@ -225,8 +225,10 @@ reaches its handler, which says why and sends nothing. Reads, optimizing, planni
 are unchanged.
 
 Account binding (review of this PR): every write is bound to the account that started it. `gameChangesOn()` also needs
-the token's Bungie id to be `acctOwner`'s (`historyVisible`), so the previous account's setting never authorizes a new
-token before this tab resolves it. `bungieAction` takes `actBind()` (`acctTicket` + `acctOwner`) at its start, or the
+the token to carry a nonempty Bungie id equal to `acctOwner`'s (`mutIdentity`, fail closed: `auth.valid()` checks only
+the token and its expiry, and the read side `historyVisible` / `ticketLive` stay tolerant of a missing id), so the
+previous account's setting never authorizes a new token, or a token with no id, before this tab resolves it; the
+binding (`actBind`) carries that id and `actLive` requires it unchanged. `bungieAction` takes `actBind()` (`acctTicket` + `acctOwner`) at its start, or the
 caller's `opts.bind`, and checks it (`actLive`) before every attempt, so a throttle retry or a plain body resend is never
 sent after a sign out or for another account (a renewal of the same account continues). Multi-step runs take one
 binding at their start and check it before each step: `transfer` (Make room, then the move), `pullFromPostmaster`,

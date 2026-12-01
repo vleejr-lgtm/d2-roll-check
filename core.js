@@ -385,19 +385,22 @@ function gameChanges(owner){ owner = owner || acctOwnerNow(); if (!owner) return
    every /Destiny2/Actions/ path), so an old control or a new path cannot send a change. Mods have no switch of their own
    (modChangesOn is the same check). */
 const GC_OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Nothing was sent.';
-// the token's Bungie id must be acctOwner's (historyVisible): right after another account signs in (another tab) and
-// before this tab resolves it, acctOwner still names the previous account and its setting never authorizes the new token
+/* Mutation identity (fail closed): the token must carry a nonempty Bungie id and it must be acctOwner's Bungie id.
+   auth.valid() checks only the token and its expiry, and historyVisible() / ticketLive() tolerate a missing id for reads;
+   a write never does. Right after another account signs in (another tab) and before this tab resolves it, acctOwner
+   still names the previous account: the ids differ and nothing is authorized. Reads are not affected. */
+function mutIdentity(){ try { const b = String(((auth.get() || {}).bnetId) || ''), o = acctOwnerNow(); return b && o && o.split(':')[0] === b ? b : ''; } catch { return ''; } }
 function gameChangesOn(owner){ const cur = acctOwnerNow(); if (owner && owner !== cur) return false;
-  return !!(typeof auth === 'object' && auth.valid()) && historyVisible() && gameChanges(cur) === true; }
+  return !!(typeof auth === 'object' && auth.valid()) && !!mutIdentity() && gameChanges(cur) === true; }
 /* Every write is bound to the account that started it (acctTicket: account generation + Bungie id, plus acctOwner).
    bungieAction checks it before every attempt (the first, each throttle retry, the plain body resend); a multi-step run
    takes one binding at its start (actBind) and checks it before each step (actLive). A sign out or another account in
    between = nothing more is sent (e.stale: the page reads the current account again). */
-function actBind(){ return { t: acctTicket(), owner: acctOwnerNow() }; }
+function actBind(){ return { t: acctTicket(), owner: acctOwnerNow(), bnet: mutIdentity() }; }
 function actOk(b){ try { actLive(b); return true; } catch { return false; } }
-function actLive(b){ if (!b || !ticketLive(b.t) || acctOwnerNow() !== b.owner){ const e = new Error('The signed-in account changed. Nothing more was sent.'); e.stale = true; throw e; } }
+function actLive(b){ if (!b || !b.bnet || !ticketLive(b.t) || acctOwnerNow() !== b.owner || mutIdentity() !== b.bnet){ const e = new Error('The signed-in account changed. Nothing more was sent.'); e.stale = true; throw e; } }
 function modChangesOn(owner){ return gameChangesOn(owner); }
-function gcAssert(owner){ if (!gameChangesOn(owner)){ const e = new Error(GC_OFF); e.readonly = true; throw e; } }
+function gcAssert(owner){ if (!gameChangesOn(owner)){ const e = new Error(typeof auth === 'object' && auth.valid() && !mutIdentity() ? 'Sign in again to make changes: this sign-in does not name a Bungie account matching the loaded one. Nothing was sent.' : GC_OFF); e.readonly = true; throw e; } }
 // html.gc-ro while signed in with the setting off: write controls are dimmed (theme.css); a click still reaches its
 // handler, which refuses with GC_OFF
 function syncGcClass(){ try { document.documentElement.classList.toggle('gc-ro', !!(typeof auth === 'object' && auth.valid()) && !gameChangesOn()); } catch {} }

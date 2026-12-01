@@ -240,6 +240,21 @@ async def main():
           return [gameChangesOn(), historyVisible(), a, b]; }""", INV2)
         check(r == [False, False, 'readonly', 'readonly'] and len(W['actions']) == n and SENT() == s5, 'token of account B while acctOwner is still A (A on): not authorized, nothing sent %s' % r)
         await ctx.close()
+        # a sign-in without a Bungie id (or an empty one): reads keep working, no write is authorized
+        for label, tok in (('missing', "{token:'TX', exp:Date.now()+3600e3}"), ('empty', "{token:'TX', exp:Date.now()+3600e3, bnetId:''}")):
+            ctx, pg = await fresh('vault.html', '#vList [data-roll="%s"]' % INV2, B_ON)
+            n = len(W['actions']); s6 = SENT()
+            r = await pg.evaluate("""async ([id, tok]) => { const i = state.items.find(x => x.id === id);
+              localStorage.setItem('auth', JSON.stringify(eval('(' + tok + ')')));   // acctOwner still names account A (on)
+              const a = await setLock(i, true).then(() => 'sent', e => e.readonly ? 'readonly: ' + e.message : e.message);
+              const b = await bungie('/Destiny2/Actions/Items/SetLockState/', { itemId: id }).then(() => 'sent', e => e.readonly ? 'readonly' : e.message);
+              const c = await bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemId: id }).then(() => 'sent', e => e.readonly || e.stale ? 'refused' : e.message);   // the binding (needs the id) refuses first
+              const read = await bungie('/Destiny2/3/Profile/42/?components=100').then(r => !!r, e => e.message);
+              return [auth.valid(), historyVisible(), gameChangesOn(), a, b, c, read]; }""", [INV2, tok])
+            check(r[0] is True and r[1] is True and r[2] is False and r[3].startswith('readonly: Sign in again') and r[4] == 'readonly' and r[5] == 'refused' and r[6] is True,
+                  'sign-in with a %s Bungie id: reads still work (history visible, profile read), every write refused %s' % (label, r))
+            check(len(W['actions']) == n and SENT() == s6, 'sign-in with a %s Bungie id: zero mutation requests left the page' % label)
+            await ctx.close()
         # another account signs in while the material cost confirmation is open: the mod is not sent
         ctx, pg = await fresh('vault.html', '#vList [data-roll="%s"]' % ARM, B_ON)
         await open_card(pg, '#vList [data-roll="%s"]' % ARM)

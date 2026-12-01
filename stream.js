@@ -804,7 +804,7 @@
     if (cardsReadOnly()){ say('bad', CARDS_RO_NOTE + ' Nothing was sent.'); return; }
     if (!modChangesOn()){ say('bad', auth.valid() ? OFF : 'Sign in first. Nothing was sent.'); return; }
     if (!(auth.valid() && state.acct && state.gear && state.gear.get(id) && (typeof historyVisible !== 'function' || historyVisible()))){ say('bad', 'Sign in and read your own inventory first. Nothing was sent.'); return; }
-    const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = acctOwnerNow(), bind = { t: ticket, owner };
+    const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = acctOwnerNow(), bind = { t: ticket, owner, bnet: mutIdentity() };
     modBusy.add(id); b.classList.add('busy'); say('go', 'Validating…');
     try {
       const d = await ent('DestinyInventoryItemDefinition', +plug).catch(() => null), pl = (d && d.plug) || {};

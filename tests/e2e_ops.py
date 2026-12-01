@@ -94,7 +94,7 @@ async def main():
 
     # throttling is respected: a throttled refusal waits at least what Bungie asked for; a long wait is not retried
     # 05H readonly enforcement: every action needs Allow In-Game Changes on for the signed-in account (one fixture owner)
-    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({ token: 'tok', exp: Date.now() + 3600e3 })); localStorage.setItem('acctOwner', 'OPS:1'); setGameChanges('OPS:1', true, 'user')")
+    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({ token: 'tok', exp: Date.now() + 3600e3, bnetId: 'OPS' })); localStorage.setItem('acctOwner', 'OPS:1'); setGameChanges('OPS:1', true, 'user')")
     mode.update(calls=0)
     gate = await pg.evaluate("(async () => { setGameChanges('OPS:1', false, 'user'); const m = await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: true }).then(() => 'sent', e => e.readonly ? 'readonly' : e.message); setGameChanges('OPS:1', true, 'user'); return m; })()")
     if gate != 'readonly' or mode['calls'] != 0: errs.append('an action was not refused while in-game changes are off: %s, %d calls' % (gate, mode['calls']))
