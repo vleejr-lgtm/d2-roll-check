@@ -8,19 +8,21 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fakeBungie, key, applySchema, Miniflare, convertV4MiniflareOptions } from './harness.mjs';
 import { bundle } from './server.mjs';
+import { accessTeam, accessEnv, TEAM } from './access.mjs';
 const require = createRequire(new URL('../../worker/app/package.json', import.meta.url));
 const { Response: MfResponse } = require('miniflare');
 const L = createRequire(import.meta.url)('../../loadouts.js');
 
-const B = fakeBungie(), ORIGIN = 'https://app.test';
+const B = fakeBungie(), ORIGIN = 'https://app.test', T = await accessTeam();
 B.user('100');
 let profileBytes = 3 * 1024 * 1024;
 const bigProfile = () => JSON.stringify({ ErrorCode: 1, Response: { characters: { data: B.users['100'].characters }, filler: 'x'.repeat(profileBytes) } });
 let cached = bigProfile();
 const freePort = 9400 + Math.floor(Math.random() * 400);
 const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, name: 'app', modules: true, script: await bundle(), compatibilityDate: '2026-11-01', inspectorPort: freePort, d1Databases: { DB: 'cpu' },
-  bindings: { APP_ORIGIN: ORIGIN, BUNGIE_CLIENT_ID: '4242', BUNGIE_CLIENT_SECRET: 'fake', BUNGIE_API_KEY: 'fake', TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key(), WRITES_ENABLED: 'true' },
+  bindings: { ...accessEnv, ADMIN_BNET_IDS: '100', TOMBSTONE_DAYS: '180', AUDIT_DAYS: '90', APP_ORIGIN: ORIGIN, BUNGIE_CLIENT_ID: '4242', BUNGIE_CLIENT_SECRET: 'fake', BUNGIE_API_KEY: 'fake', TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key(), WRITES_ENABLED: 'true' },
   outboundService: async req => {
+    if (new URL(req.url).hostname === TEAM){ const c = T.certs(); return new MfResponse(await c.text(), { headers: { 'Content-Type': 'application/json' } }); }
     if (/\/Profile\/\d+\/$/.test(new URL(req.url).pathname) && new URL(req.url).searchParams.get('components') !== '200') return new MfResponse(cached, { headers: { 'Content-Type': 'application/json' } });
     const r = await B.fetch(req.url, { method: req.method, headers: Object.fromEntries(req.headers), body: req.method === 'POST' ? await req.text() : undefined });
     return new MfResponse(await r.text(), { status: r.status, headers: Object.fromEntries(r.headers) });
@@ -122,6 +124,20 @@ rows.push(await measure('sync push, 50 builds (' + Math.round(50 * size(0) / 102
 rows.push(await measure('sync push, 50 builds with long notes (' + Math.round(50 * size(4000) / 1024) + ' kB)', 15, () => pushBuilds(50, 4000)));
 const s = await state();
 rows.push(await measure('sync pull, page of 50 builds', 20, () => call('GET', '/api/sync/pull?owner=' + owner + '&epoch=' + s.epoch + '&cursor=0&base=' + s.floor)));
+rows.push(await measure('account export, first page', 20, () => call('GET', '/api/account/export?owner=' + owner)));
+// the owner dashboard: every request verifies the Access token (RS256) and reads the key set
+await signIn();
+const token = await T.token(Date.now()), adm = { 'Cf-Access-Jwt-Assertion': token };
+const must = async p => { const r = await p; if (r.status !== 200) throw new Error('admin ' + r.status + ' ' + r.text.slice(0, 200)); };
+await db.batch(Array.from({ length: 100 }, (_, i) => db.prepare('INSERT INTO events (at, type, actor, outcome) VALUES (?1, ?2, ?3, ?4)').bind(Date.now() - i, 'signin', 'x'.repeat(16), 'ok')));
+rows.push(await measure('admin overview (second factor verified)', 20, () => must(call('GET', '/api/admin/overview', undefined, adm))));
+rows.push(await measure('admin events, 100 rows', 20, () => must(call('GET', '/api/admin/events', undefined, adm))));
+let rv = 0;
+rows.push(await measure('admin mark handled', 20, () => must(call('POST', '/api/admin/review', JSON.stringify({ id: 'news:' + (++rv), state: 'acknowledged' }), adm))));
+const worker = await mf.getWorker();
+const old = Date.now() - 400 * 864e5;
+rows.push(await measure('daily cleanup, 2,000 expired events', 10, () => worker.scheduled({ cron: '17 4 * * *' }),
+  async () => { for (let k = 0; k < 20; k++) await db.batch(Array.from({ length: 100 }, (_, i) => db.prepare('INSERT INTO events (at, type, actor, outcome) VALUES (?1, ?2, ?3, ?4)').bind(old - i, 'signin', 'x'.repeat(16), 'ok'))); }));
 console.table(rows);
 console.log(JSON.stringify({ at: new Date().toISOString(), node: process.version, platform: process.platform, rows }));
 ws.close(); await mf.dispose(); process.exit(0);

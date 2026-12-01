@@ -16,6 +16,8 @@ const bad = re => flows.filter(w => re.test(w.t)).map(w => w.f);
 
 console.log('workflows');
 ok(flows.length >= 5, 'every workflow is checked', flows.map(w => w.f));
+const unpinned = flows.flatMap(w => [...w.t.matchAll(/uses:\s*([^\s#]+)/g)].map(m => m[1]).filter(u => !/^\.\/|@[0-9a-f]{40}$/.test(u)).map(u => w.f + ' ' + u));
+ok(!unpinned.length, 'every action is pinned to a commit', unpinned);
 ok(!bad(/CLOUDFLARE|CF_API|cloudflare\/wrangler-action/i).length, 'no workflow reads a Cloudflare credential or uses a Cloudflare action', bad(/CLOUDFLARE|CF_API|cloudflare\//i));
 ok(!bad(/secrets\s*\[|toJSON\(\s*secrets|secrets:\s*inherit/i).length, 'no workflow reads secrets wholesale or passes them all on');
 ok(!bad(/\bwrangler\s+(deploy|publish|versions|d1|secret|kv|r2|login|pages|delete|rollback|tail|dev)\b/i).length, 'no workflow runs a wrangler command', bad(/\bwrangler\s+[a-z]/i));
@@ -31,6 +33,10 @@ const on = pages.slice(pages.indexOf('\non:'), pages.indexOf('\npermissions:'));
 ok(/push:\n\s+branches: \[main\]/.test(on) && !/pull_request|workflow_run|schedule/.test(on), 'the site deploys only from main (or by hand), never from a pull request');
 ok(/refs\/heads\/main/.test(pages), 'and the job itself refuses any other branch');
 ok(/cp \*\.html \*\.css \*\.js manifest\.webmanifest \.nojekyll _site\/\n\s+cp -r icons assets _site\//.test(pages) && !/\b(cloud|worker|tests)\//.test(pages.slice(pages.indexOf('mkdir -p _site'))), 'worker, cloud and test files are not copied to the site');
+
+const sec = (flows.find(w => w.f === 'security.yml') || {}).t || '';
+ok(/codeql-action\/analyze@/.test(sec) && /dependency-review-action@/.test(sec) && /npm audit --audit-level=high --package-lock-only/.test(sec), 'CodeQL, dependency review and a lockfile audit run in CI');
+ok(!/secrets\./.test(sec) && /^permissions: \{\}$/m.test(sec) && !/contents: write|id-token/.test(sec), 'the security workflow reads no secret and can write nothing but scan results');
 
 console.log('worker configuration');
 const app = code(read('worker/app/wrangler.toml')), keep = code(read('worker/wrangler.toml'));
