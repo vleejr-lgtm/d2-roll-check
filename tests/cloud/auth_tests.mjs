@@ -206,9 +206,10 @@ console.log('7. housekeeping');
   ok((await b.load()).provider === 'reauth_required' && (await b.profile()).json.error === 'reauth_required', 'an authorization that can no longer be renewed says so');
 }
 
-console.log('8. invitation-only sign-in: SIGNIN_ALLOW_BNET_IDS, defense in depth behind Cloudflare Access (checkpoint 5, H1)');
+console.log('8. invitation-only sign-in: SIGNIN_ALLOW_BNET_IDS, defense in depth behind Cloudflare Access, fails closed on staging (checkpoint 5, H1)');
 {
   const allow = ids => Object.assign({}, W.env, { SIGNIN_ALLOW_BNET_IDS: ids });
+  const allowClosed = ids => Object.assign(allow(ids), { SIGNIN_ALLOWLIST_FAIL_CLOSED: 'true' });
 
   await W.reset();
   // unset or empty: every Bungie account signs in, exactly as local and today's production do
@@ -243,6 +244,44 @@ console.log('8. invitation-only sign-in: SIGNIN_ALLOW_BNET_IDS, defense in depth
     const state = new URL(l.location).searchParams.get('state');
     const r = await a.raw('GET', '/auth/callback?code=' + B.code('100') + '&state=' + state, { env: allow('100,200') });
     ok(r.status === 303 && !!(await W.grant('100')) && (await W.count('sessions', "bnet_id = '100'")) === 1, 'a listed id signs in normally', r.location);
+  }
+
+  await W.reset();
+  // SIGNIN_ALLOWLIST_FAIL_CLOSED = "true" (staging): an unset list refuses everyone, not just everyone outside it
+  {
+    const a = W.browser(); B.user('100');
+    const l = await a.login({});
+    const state = new URL(l.location).searchParams.get('state');
+    const r = await a.raw('GET', '/auth/callback?code=' + B.code('100') + '&state=' + state, { env: allowClosed('') });
+    ok(/reason=not_allowed/.test(r.location) && !(await W.grant('100')) && (await W.count('sessions')) === 0, 'fail closed: an empty list with the flag set refuses an otherwise valid account', r.location);
+  }
+
+  await W.reset();
+  // the same flag, with no SIGNIN_ALLOW_BNET_IDS variable present at all (not merely an empty string): still closed
+  {
+    const a = W.browser(); B.user('100');
+    const closedNoKey = Object.assign({}, W.env, { SIGNIN_ALLOWLIST_FAIL_CLOSED: 'true' });
+    delete closedNoKey.SIGNIN_ALLOW_BNET_IDS;
+    const l = await a.login({});
+    const state = new URL(l.location).searchParams.get('state');
+    const r = await a.raw('GET', '/auth/callback?code=' + B.code('100') + '&state=' + state, { env: closedNoKey });
+    ok(/reason=not_allowed/.test(r.location) && !(await W.grant('100')), 'fail closed: a missing variable (not just an empty one) also refuses everyone', r.location);
+  }
+
+  await W.reset();
+  // the fail closed flag never weakens a populated allowlist: a listed id still signs in, an unlisted one is still refused
+  {
+    const ok1 = W.browser(); B.user('100');
+    const l1 = await ok1.login({});
+    const s1 = new URL(l1.location).searchParams.get('state');
+    const r1 = await ok1.raw('GET', '/auth/callback?code=' + B.code('100') + '&state=' + s1, { env: allowClosed('100,200') });
+    ok(r1.status === 303 && !!(await W.grant('100')), 'fail closed: a listed id still signs in when the allowlist is populated', r1.location);
+
+    const bad = W.browser(); B.user('777');
+    const l2 = await bad.login({});
+    const s2 = new URL(l2.location).searchParams.get('state');
+    const r2 = await bad.raw('GET', '/auth/callback?code=' + B.code('777') + '&state=' + s2, { env: allowClosed('100,200') });
+    ok(/reason=not_allowed/.test(r2.location) && !(await W.grant('777')), 'fail closed: an unlisted id is still refused the same way when the allowlist is populated', r2.location);
   }
 }
 

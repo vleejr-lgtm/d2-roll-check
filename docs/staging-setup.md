@@ -129,8 +129,12 @@ npx wrangler secret put SIGNIN_ALLOW_BNET_IDS --env staging
 Enter the invited players' **bungienet membership ids** (the numeric id from their Bungie.net profile, not their
 display name), comma separated, no spaces, for example `4611686018400000001,4611686018400000002`. This is a second,
 independent check inside `worker/app/src/auth.js` behind the Access application in step 2: if Access is ever
-misconfigured, this still refuses an uninvited Bungie account. Leaving it unset allows any Bungie account to sign
-in (the default everywhere else); staging must not go live without it set.
+misconfigured, this still refuses an uninvited Bungie account.
+
+The prepared `[env.staging.vars]` section already sets `SIGNIN_ALLOWLIST_FAIL_CLOSED = "true"`, so unlike local
+development and today's production, **leaving this secret unset or empty on staging refuses every sign-in**
+instead of allowing any Bungie account (verified in `tests/cloud/auth_tests.mjs` section 8). This secret must still
+be set for the invited players to actually sign in; the fail-closed default only changes what forgetting it does.
 
 ## 7. What is still not covered here
 

@@ -2,16 +2,18 @@
 
 Status: **held at the staging configuration approval gate.** Nothing merged, deployed, provisioned, or changed in
 any external service; no real Cloudflare or Bungie credential was accessed. The initial review (sections 1 to 13)
-found no Critical and two High findings; the owner then approved a focused round of staging preparation, recorded
-in section 14, which fixed three Low findings in code, added defense in depth for the first High finding, and wrote
-the staging configuration and runbook. **This round did change application code** (the worker and the browser
-cloud scripts); section 14 has the exact-head test and CI evidence.
+found no Critical and two High findings; the owner then approved a focused round of staging preparation (section
+14), which fixed three Low findings in code, added defense in depth for the first High finding, and wrote the
+staging configuration and runbook; that round's CI run surfaced one new, unrelated dependency finding, resolved
+with a non-breaking fix in a third round (section 15), which also hardened the new allowlist to fail closed on
+staging. **Both rounds changed application code**; sections 14 and 15 have the exact-head test and CI evidence.
 
 | Item | Value |
 |---|---|
 | Pull request | vleejr-lgtm/d2-roll-check#79, draft, branch `feature/cloud-auth-sync-dim-migration` |
 | Initial review's head | `7e7efd14be5da08dc0cb4a14bea2c6d9f09cdd77` (sections 1 to 13 below) |
-| This round's head | see section 14 for the exact commit |
+| Round 2 (staging prep) head | see section 14 |
+| Round 3 (dependency fix) head | see section 15 |
 | Production baseline | `f4c39c84` (GitHub Pages, unchanged) |
 | Specification | 05I v2 recovered copy, 165 of 165 lines read (`docs/05i-traceability.md` records its hash) |
 | Date | Dec 1 2026 |
@@ -429,7 +431,8 @@ ops-monitor jobs pass. `page-tests` and CodeQL (javascript-typescript) were stil
 checked and are not recorded here; see the pull request for their result on this exact head.
 
 **New finding, found by this CI run, not part of the original checklist: the Lockfile vulnerability audit now
-fails.** `npm audit --audit-level=high --package-lock-only` in `worker/app` reports a high severity advisory in
+fails. Resolved with a non-breaking fix, section 15.** `npm audit --audit-level=high --package-lock-only` in
+`worker/app` reports a high severity advisory in
 `ws` (GHSA-37g9-w4hg-h9qr, memory exhaustion from unbounded pong responses), reached through the pinned `wrangler`
 4.169.1 &rarr; `miniflare` dependency chain. Nothing in `worker/app/package.json` or `package-lock.json` changed in
 this round; the advisory was published after the checkpoint 4/5 CI runs recorded it passing. `npm`'s suggested fix
@@ -475,9 +478,8 @@ deployment to settle; none of this round's changes measure them differently.
 
 ### 14.7 Decision for the owner, added this round
 
-6. The new Lockfile vulnerability audit failure (section 14.4): wait, accept for now, or approve a breaking
-   `miniflare` downgrade as its own change. This CI check fails on `ba06cce` until one of those is decided; nothing
-   else in this round depends on it.
+6. ~~The new Lockfile vulnerability audit failure (section 14.4): wait, accept for now, or approve a breaking
+   `miniflare` downgrade as its own change.~~ **Resolved without a breaking change, section 15.**
 
 ### 14.8 Still not done
 
@@ -487,3 +489,124 @@ deployment to settle; none of this round's changes measure them differently.
   this round's approval.
 - The Cloudflare Access application itself, the D1 database, the Confidential Bungie application, and every
   secret: all owner actions, none performed.
+
+## 15. Dependency remediation: the `ws` advisory, and the allowlist fail-closed check (Dec 1 2026, third round)
+
+**Scope held to exactly what the owner approved: investigate the advisory, apply a fix only if it is non-breaking,
+and verify the staging allowlist's unset behaviour.** No broad audit, no `npm audit fix --force`, no `miniflare`
+downgrade, no weakened or suppressed check, no provisioning, deployment, real credential, merge, or start of
+05J/05K/05L/06.
+
+### 15.1 The advisory, exactly
+
+| Item | Value |
+|---|---|
+| Advisory | [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr), "ws: Memory exhaustion DoS via unbounded automatic pong responses" |
+| CWE | CWE-400 (uncontrolled resource consumption), CWE-770 (missing resource limit) |
+| CVSS | 7.5, `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H` (network reachable, no privileges, availability only) |
+| Affected range | `>=8.0.0 <8.23.0` |
+| Patched version | `8.23.0` (latest at the time, `8.23.1`) |
+| Installed version (before this round) | `8.21.0` — inside the affected range |
+
+### 15.2 The dependency chain, exactly
+
+```
+d2rc-app (devDependencies)
+ +-- miniflare@5.20261127.1-beta --declares--> "ws": "8.21.0" (an exact pin, not a range)
+ `-- wrangler@4.169.1 --depends on--> miniflare@5.20261127.1-beta (deduped: the SAME node, confirmed with
+                                       `npm ls miniflare --all`; there is exactly one copy of `ws` in the tree)
+```
+
+`npm ls ws --all` showed one path (`miniflare` &rarr; `ws`); `npm ls miniflare --all` confirmed `wrangler`'s own
+`miniflare` dependency resolves to the identical, deduplicated node, so a single fix for that one `ws` reaches both
+paths.
+
+### 15.3 Not in any deployed Worker bundle
+
+`worker/app/src/*.js` (every module `app.js` transitively imports) was re-checked file by file: every `import`
+resolves to another file in `worker/app/src`, never to `ws`, `miniflare`, `wrangler`, or any other `node_modules`
+package. The bundle step that produces what would actually run on Cloudflare
+(`esbuild.build({ entryPoints: ['worker/app/src/index.js'], bundle: true, platform: 'neutral', ... })`, in
+`tests/cloud/server.mjs` and `tests/cloud/cpu_bench.mjs`) was run again after this fix
+(`node tests/cloud/server.mjs --bundle`): **133,927 bytes, unchanged from before this fix**, confirming `ws` was
+never bundled in. `ws` is miniflare's own WebSocket server for its local dev proxy and inspector port, used only
+by `wrangler dev` / the Miniflare test harness, on this machine, never shipped anywhere.
+
+**Conclusion: this advisory never reached a deployed artifact. It was real exposure in local development and CI
+tooling (a denial-of-service against whoever is running `wrangler dev` or the test suite locally, from whatever can
+reach that process's WebSocket port), not in the application.**
+
+### 15.4 The fix: a narrowly scoped `npm` override, no downgrade
+
+`miniflare`'s own `package.json` pins `"ws": "8.21.0"` exactly, so a plain `npm update` could never move it.
+`worker/app/package.json` now carries:
+
+```json
+"overrides": {
+  "miniflare": { "ws": "^8.23.0" }
+}
+```
+
+This forces only the `ws` that `miniflare` depends on to the patched `8.23.x` line; `miniflare` and `wrangler`
+themselves are untouched (same exact pinned versions as before). After `npm install` (not `audit fix`, not
+`--force`): `ws` resolves to `8.23.1`, `npm audit --audit-level=high --package-lock-only` reports **0
+vulnerabilities**, and the `package-lock.json` diff is two lines (`ws`'s version, resolved URL and integrity hash).
+This is removable the moment `miniflare` itself declares a patched `ws`.
+
+### 15.5 Staging allowlist: verified, and hardened to fail closed
+
+Verifying `SIGNIN_ALLOW_BNET_IDS`'s unset behaviour (checkpoint 5, H1) found that the round 2 implementation failed
+**open**, not closed: an unset or empty list meant every Bungie account could sign in, by design, so that local
+development and today's production (which would use this same code unchanged) kept working. For a defense-in-depth
+control on an invitation-only staging deployment, failing open if the control is itself left unconfigured defeats
+its purpose: if the owner forgot to run `wrangler secret put SIGNIN_ALLOW_BNET_IDS`, staging would rely on
+Cloudflare Access alone with no second layer behind it, silently.
+
+Fixed with a second, narrowly scoped flag, `SIGNIN_ALLOWLIST_FAIL_CLOSED`, read only in `worker/app/src/auth.js`:
+
+```js
+export function signinAllowed(env, bnetId){
+  const allow = signinAllowList(env);
+  if (allow.length) return allow.includes(bnetId);
+  return env.SIGNIN_ALLOWLIST_FAIL_CLOSED !== 'true';
+}
+```
+
+- Unset (local development, every existing test, and today's production if this code were ever reused there):
+  unchanged, an empty list is open. Not a single existing test needed to change.
+- `worker/app/wrangler.toml`'s `[env.staging.vars]` now sets `SIGNIN_ALLOWLIST_FAIL_CLOSED = "true"`: on staging,
+  and only on staging, an unset or empty `SIGNIN_ALLOW_BNET_IDS` refuses **every** sign-in instead of allowing
+  every account. A populated list behaves identically either way (the flag only changes what an *empty* list means).
+- `docs/staging-setup.md` step 6 updated to state this plainly.
+
+### 15.6 Targeted tests added
+
+`tests/cloud/auth_tests.mjs` section 8, four new checks:
+- an empty list with the flag set refuses an otherwise valid, correctly identified account;
+- a *missing* `SIGNIN_ALLOW_BNET_IDS` variable (not merely an empty string) is refused the same way;
+- the flag never weakens a populated allowlist: a listed id still signs in with the flag set;
+- and an unlisted id is still refused the same way with the flag set (confirming the flag only changes the empty
+  case, nothing else).
+
+### 15.7 Test evidence, this round's exact head
+
+| Suite | Result |
+|---|---|
+| `tests/cloud/auth_tests.mjs` | 94 passed, 0 failed (90 before this round, +4 new) |
+| App worker suites, all 10 files | 466 passed, 0 failed (462 before this round) |
+| `tests/ci_guard_tests.js` | 26 passed, 0 failed (the new `wrangler.toml` line and the `package.json` override were checked against every existing guard) |
+| `node tests/cloud/server.mjs --bundle` | 133,927 bytes, byte-identical to before this fix |
+| `npm audit --audit-level=high --package-lock-only` (`worker/app`) | **0 vulnerabilities** (was 3 high findings for the one `ws` advisory) |
+| Node suites (16 files, unaffected) | 1,436 passed, 0 failed |
+| Page tests (`run_all.py -j 4`, 98 files) | 98 of 98 passed, 0 failed (full regression, run again because this round changed the test toolchain itself) |
+
+GitHub Actions CI on the exact head pushed from this round: recorded once the push completes and CI reports (see
+the pull request); the Lockfile vulnerability audit is expected to pass for the first time since checkpoint 5's
+second round.
+
+### 15.8 Still not done
+
+- The advisory is fixed for local development and CI only, which is also the only place it was ever reachable
+  (section 15.3); there is nothing to fix in a deployment, since nothing is deployed.
+- Everything listed as not done in sections 11 and 14.8 is still not done.
+- This override should be revisited (and likely removed) once `miniflare` itself bumps its declared `ws` version.

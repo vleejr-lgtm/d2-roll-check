@@ -63,14 +63,18 @@ APP_ORIGIN = "https://d2rc-app-staging.REPLACE-WITH-ACCOUNT-SUBDOMAIN.workers.de
 WRITES_ENABLED = "false"   # live Bungie changes stay off; enabling this on staging needs its own approval (05i-checkpoint-5-review.md M2)
 TOMBSTONE_DAYS = "180"     # same retention as approved for local (deletion records; ids stay in `retired` after that)
 AUDIT_DAYS = "90"          # security events
+# Fail closed, not open, if the allowlist secret below is ever left unset on staging (checkpoint 5, verified in
+# tests/cloud/auth_tests.mjs section 8; worker/app/src/auth.js). Never set on local or production: it only changes
+# what an EMPTY list means, so a populated list behaves identically everywhere.
+SIGNIN_ALLOWLIST_FAIL_CLOSED = "true"
 # Every secret below is entered only by the owner with `wrangler secret put <name> --env staging`, never written
 # here or in any file (docs/staging-setup.md): BUNGIE_CLIENT_ID, BUNGIE_CLIENT_SECRET, BUNGIE_API_KEY (the staging
 # Confidential Bungie app), TOKEN_KEY_CURRENT, TOKEN_KEY_V1, HASH_KEY (fresh values, never copied from local or
 # production), ACCESS_TEAM_DOMAIN, ACCESS_AUD, ADMIN_BNET_IDS, ADMIN_ACCESS_EMAILS (the admin dashboard's Cloudflare
 # Access application; closed while unset). SIGNIN_ALLOW_BNET_IDS (checkpoint 5 finding H1, worker/app/src/auth.js):
 # a comma separated list of the invited players' bungienet membership ids, as a second, independent layer behind
-# the Cloudflare Access application that is approved to front the whole staging host. Unset or empty allows every
-# Bungie account to sign in, exactly as local and production do today; staging must not go live without it set.
+# the Cloudflare Access application that is approved to front the whole staging host. With SIGNIN_ALLOWLIST_FAIL_CLOSED
+# set above, leaving this secret unset or empty refuses every sign-in instead of allowing every Bungie account.
 
 [env.staging.triggers]
 crons = ["17 4 * * *"]

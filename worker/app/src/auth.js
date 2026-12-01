@@ -17,13 +17,21 @@ export const safeReturn = v => typeof v === 'string' && RETURN.test(v) ? v : '/'
 const ipKey = async (env, req, what) => what + '|' + (await hmac(env.HASH_KEY, 'ip|' + (req.headers.get('CF-Connecting-IP') || 'unknown'))).slice(0, 24);
 /* Defense in depth for an invitation-only deployment (checkpoint 5, finding H1). The primary control is Cloudflare
    Access in front of the whole host, approved for staging: an unapproved browser never reaches this far. This is a
-   second, independent layer in case Access is ever missing or misconfigured. Unset or empty (the default: local
-   development, and production if this code path is ever reused there) allows every Bungie account, exactly as
-   before. A staging deployment sets it to the invited players' bungienet membership ids. */
+   second, independent layer in case Access is ever missing or misconfigured.
+
+   An empty or unset list is open (every Bungie account) exactly as before, UNLESS SIGNIN_ALLOWLIST_FAIL_CLOSED is
+   the literal string "true" (set only in [env.staging.vars]), in which case an empty or unset list means nobody
+   signs in: a defense in depth control that is itself left unconfigured must never fail open. Nothing here changes
+   local development or today's production (neither sets that flag), and a populated list behaves identically
+   either way. Verified in tests/cloud/auth_tests.mjs section 8. */
 function signinAllowList(env){
   return String(env.SIGNIN_ALLOW_BNET_IDS || '').split(',').map(x => x.trim()).filter(x => /^\d+$/.test(x));
 }
-export const signinAllowed = (env, bnetId) => { const allow = signinAllowList(env); return !allow.length || allow.includes(bnetId); };
+export function signinAllowed(env, bnetId){
+  const allow = signinAllowList(env);
+  if (allow.length) return allow.includes(bnetId);
+  return env.SIGNIN_ALLOWLIST_FAIL_CLOSED !== 'true';
+}
 
 export async function login(deps, env, req){
   await limit(deps, env, await ipKey(env, req, 'login'), 30, 60);
