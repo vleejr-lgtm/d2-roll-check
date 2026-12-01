@@ -15,6 +15,9 @@ migrations_dir = "migrations"
 
 [vars]
 WRITES_ENABLED = "false"   # live Bungie changes through this worker stay off
+# Retention approved by the owner (Dec 1 2026). Unset or not a whole number = keep.
+TOMBSTONE_DAYS = "180"     # deletion records; their id hashes stay until the account's data is deleted
+AUDIT_DAYS = "90"          # security events
 
 [triggers]
 crons = ["17 4 * * *"]     # expired rows; records only when a retention period is set

@@ -36,6 +36,7 @@ console.log('worker configuration');
 const app = code(read('worker/app/wrangler.toml')), keep = code(read('worker/wrangler.toml'));
 ok(/^send_metrics = false/m.test(app) && /^send_metrics = false/m.test(keep), 'wrangler telemetry is off in both worker projects');
 ok(/^WRITES_ENABLED = "false"/m.test(app), 'live changes through the app worker are off');
+ok(/^TOMBSTONE_DAYS = "180"/m.test(app) && /^AUDIT_DAYS = "90"/m.test(app), 'retention is the approved 180 days for deletion records and 90 days for events');
 ok(/database_id = "0{8}-0{4}-0{4}-0{4}-0{12}"/.test(app) && !/^\s*(account_id|route|routes|zone_id|zone_name)\s*=/m.test(app) && /^workers_dev = false/m.test(app) && /^preview_urls = false/m.test(app),
   'the app worker names no real account, database or address: it cannot be deployed as it stands');
 ok(!/CLIENT_SECRET\s*=|TOKEN_KEY_V\d\s*=\s*"|HASH_KEY\s*=\s*"/.test(app), 'no secret in the configuration');

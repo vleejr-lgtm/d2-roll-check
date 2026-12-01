@@ -156,6 +156,32 @@ console.log('5. purge and resurrection');
   ok((await W.count('records', "id = '1' AND deleted = 0")) === 0, 'a purge landing during a push cannot let the deleted id back', r.json);
 }
 
+console.log('5a. the approved retention (the values in wrangler.toml)');
+{
+  const toml = (await import('node:fs')).readFileSync(new URL('../../worker/app/wrangler.toml', import.meta.url), 'utf8');
+  const v = k => (toml.match(new RegExp('^' + k + ' = "([0-9]+)"', 'm')) || [])[1];
+  ok(v('TOMBSTONE_DAYS') === '180' && v('AUDIT_DAYS') === '90', 'configured: 180 and 90 days');
+  const a = await fresh(); const s = await state(a);
+  await push(a, s, [note(1, 'x'), note(2, 'y')]); await push(a, await state(a), [del(1, 1)]);
+  const env = Object.assign({}, W.env, { TOMBSTONE_DAYS: v('TOMBSTONE_DAYS'), AUDIT_DAYS: v('AUDIT_DAYS') });
+  W.advance(89 * DAY); await W.app.scheduled({}, env);
+  ok((await W.count('events')) > 0, '89 days: events kept');
+  W.advance(2 * DAY); await W.app.scheduled({}, env);
+  ok((await W.count('events', 'at < ' + (W.now() - 90 * DAY))) === 0 && (await W.count('events')) === 0, '91 days: older events removed');
+  W.advance(88 * DAY); await W.app.scheduled({}, env);
+  ok((await W.count('records', 'deleted = 1')) === 1 && (await W.count('retired')) === 0, '179 days: the deletion record is kept');
+  W.advance(2 * DAY); await W.app.scheduled({}, env);
+  ok((await W.count('records', 'deleted = 1')) === 0 && (await W.count('retired')) === 1, '181 days: removed, its id retired');
+  W.advance(3650 * DAY); await W.app.scheduled({}, env);
+  await a.signIn('100');
+  ok((await W.count('retired')) === 1 && (await push(a, await state(a), [note(1, 'back')])).json.results[0].status === 'gone', 'ten years later the id still cannot come back');
+  await push(a, await state(a), [del(2, 1)]); W.advance(400 * DAY);
+  for (const bad of ['0', '-1', '1.5', 'forever', '']) await W.app.scheduled({}, Object.assign({}, W.env, { TOMBSTONE_DAYS: bad }));
+  ok((await W.count('records', 'deleted = 1')) === 1, 'a value that is not a whole number of days purges nothing');
+  await a.signIn('100'); await a.post('/api/account/delete', { confirm: 'DELETE' });
+  ok((await W.count('retired')) === 0 && (await W.count('records')) === 0, 'deleting the account\'s data removes the retired ids too');
+}
+
 console.log('6. deleting the account\'s data');
 {
   const a = await fresh(); let s = await state(a);
