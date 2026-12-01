@@ -338,7 +338,8 @@ async def main():
         bl = await pg.evaluate("(state.builds || []).map(b => [b.name, b.rev, b.stats.targets.Weapons && b.stats.targets.Weapons.min, b.items.length])")
         check(bl == [['Grenade build', 2, 50, 8]] and any('revision 1' in m for m in dialogs['seen']), 'explicit revision update after a confirmation, gear kept %s' % bl)
         orig = await pg.evaluate("JSON.stringify(state.builds[0])")
-        await pg.click('[data-opsec="up"] > summary')
+        # 05H: the Advanced section opens by itself while it holds set or mod goals; open it only when it is closed
+        if not await pg.evaluate("document.querySelector('[data-opsec=up]').open"): await pg.click('[data-opsec="up"] > summary')
         await pg.select_option('#opMw', 'assume')
         check(await pg.evaluate("document.querySelector('[data-opsec=up]').open"), 'an opened settings section stays open after a change redraws the panel')
         await run_opt()

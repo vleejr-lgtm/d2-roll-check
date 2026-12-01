@@ -169,6 +169,8 @@
     if (Number.isInteger(o.minPower) && o.minPower >= 0 && o.minPower < 10000) r.minPower = o.minPower;
     // the mods the player required (05E: kept apart from the automatic stat mods, so a build reopened in the optimizer keeps them)
     if (Array.isArray(o.requiredMods)) r.requiredMods = o.requiredMods.map(hashNum).filter(Boolean).slice(0, 15);
+    // 05H: an exotic class item's perk pair (definition hashes, portable)
+    if (Array.isArray(o.exoticPerks)){ const pk = o.exoticPerks.map(hashNum).filter(Boolean).slice(0, 2); if (pk.length) r.exoticPerks = pk; }
     r.archetypes = Array.isArray(o.archetypes) ? o.archetypes.filter(a => typeof a === 'string' && /^[A-Za-z]{3,20}$/.test(a)).slice(0, 12) : [];
     r.sets = {};
     if (o.sets && typeof o.sets === 'object') for (const k of Object.keys(o.sets).slice(0, 3)) if ((o.sets[k] === 2 || o.sets[k] === 4) && clean(k) && k.length <= 80) r.sets[clean(k)] = o.sets[k];
@@ -207,7 +209,8 @@
     const hashesOf = v => Array.isArray(v) ? v.map(hashNum).filter(Boolean) : [];
     t.cosmetics = t.cosmetics && t.cosmetics.bySlot && typeof t.cosmetics.bySlot === 'object'
       ? { bySlot: Object.fromEntries(Object.entries(t.cosmetics.bySlot).filter(([k]) => BUCKET_OF[k]).map(([k, v]) => [k, hashesOf(v)])) } : null;
-    t.artifact = t.artifact && Array.isArray(t.artifact.unlocked) ? Object.assign({ unlocked: hashesOf(t.artifact.unlocked) }, Number.isInteger(t.artifact.season) && t.artifact.season > 0 && t.artifact.season < 1000 ? { season: t.artifact.season } : {}) : null;
+    t.artifact = t.artifact && Array.isArray(t.artifact.unlocked) ? Object.assign({ unlocked: hashesOf(t.artifact.unlocked) }, Number.isInteger(t.artifact.season) && t.artifact.season > 0 && t.artifact.season < 1000 ? { season: t.artifact.season } : {},
+      hashNum(t.artifact.hash) ? { hash: hashNum(t.artifact.hash) } : {}) : null   // 05H: the artifact definition (portable);
     return t;
   }
   // exact instance ids an owned build references (the only thing that protects a copy)
@@ -390,7 +393,7 @@
       if (ex.filter(x => ARMOR_SLOTS.includes(x.slot)).length > 1) out.push({ level: 'error', text: 'Only one exotic armor piece can be equipped' });
       if (ex.filter(x => WEAPON_SLOTS.includes(x.slot)).length > 1) out.push({ level: 'error', text: 'Only one exotic weapon can be equipped' });
     }
-    return { ok: !out.some(i => i.level === 'error'), issues: out, note: 'Basic checks only. Stat and mod feasibility needs the Armor Optimizer (not built yet).' };
+    return { ok: !out.some(i => i.level === 'error'), issues: out, note: 'Basic checks only (slots, class, copies). Stats and mod fit come from the Armor Optimizer rules: see the planned stats and mod placement.' };
   }
 
   /* ===================== store (account scoped) ===================== */

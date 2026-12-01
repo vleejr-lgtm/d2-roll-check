@@ -15,7 +15,7 @@
   const PAGE = 10;
   const O = { sec: {}, s: null, owner: '', items: null, itemsAt: 0, read: null, full: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {},
     loading: '', loadErr: '', run: null, result: null, resultSig: '', resultAt: 0, resultGen: 0, page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', withGear: false, drag: null, sugg: [],
-    autoOnce: false, resolving: null, resQ: '', saved: null, saving: false };
+    autoOnce: false, resolving: null, resQ: '', saved: null, saving: false, perf: {}, setInfo: null };
   const opt = () => O;
   const owner = () => (typeof ls === 'object' && ls.get('acctOwner')) || '';
   const store = () => { try { return localStorage; } catch { return null; } };
@@ -242,15 +242,21 @@
   function statRows(s){
     const att = O.result && O.result.bestAttainable && O.resultReq && O.resultReq.cls === s.cls ? O.result.bestAttainable : null;
     const eq = (() => { const c = charOf(s.cls), e = c && O.equippedSets[c.id]; return e && e.ok ? e.stats : null; })();
+    /* 05H compact row: handle, icon and name, now / reachable, Ignore, ▲ ▼ on one line; minimum field, one track with two
+       thumbs (minimum and maximum, each its own native range input, so keyboard and screen readers work as before), maximum
+       field on the next. Only the handle reorders. The track fill follows the thumbs locally while dragging (no redraw);
+       the value is committed on release (change), as before. */
     return '<ol class="op-stats" id="opStats">' + s.order.map((x, i) => {
-      const c = s.stats[x];
+      const c = s.stats[x], reach = att && att[x] ? att[x].withMods : null;
+      const guide = !c.ignore && reach != null && c.min > reach ? '<span class="op-guide" role="note">' + esc(x) + ' ' + c.min + ' is above the ' + reach + ' this stat reaches on its own with your filters</span>' : '';
       return '<li class="op-st' + (c.ignore ? ' off' : '') + '" data-opstat="' + x + '" tabindex="0" aria-label="' + esc(x + ', priority ' + (i + 1) + (c.ignore ? ', ignored' : ', minimum ' + c.min + ', maximum ' + c.max)) + '">' +
-        '<div class="op-st-h"><span class="op-grip" data-opgrip="' + x + '" title="Drag to change the priority (or use ▲ ▼, or Alt + arrow keys)" aria-hidden="true">⋮⋮</span><b class="op-stn">' + (i + 1) + '. ' + SL(x) + '</b>' + (eq ? '<span class="dim-lbl" title="Equipped now (calculated with the same rules)">now ' + eq[x].total + '</span>' : '') + (att && att[x] ? '<span class="dim-lbl" title="Best this stat can reach on its own under your filters (not together with the others)">max ' + att[x].withMods + '</span>' : '') +
-        '<span class="spacer"></span><button class="ghost op-mv" type="button" data-opmv="' + x + ':-1"' + (i ? '' : ' disabled') + ' aria-label="Move ' + x + ' up">▲</button><button class="ghost op-mv" type="button" data-opmv="' + x + ':1"' + (i < 5 ? '' : ' disabled') + ' aria-label="Move ' + x + ' down">▼</button>' +
-        '<label class="op-ign" title="Ignore this stat: it is not scored and has no minimum"><input type="checkbox" data-opign="' + x + '"' + (c.ignore ? ' checked' : '') + '> Ignore</label></div>' +
-        (c.ignore ? '' : '<div class="op-st-r"><label>Min <input type="number" min="0" max="200" step="5" inputmode="numeric" data-opmin="' + x + '" id="opMin' + x + '" value="' + c.min + '"></label>' +
-          '<span class="op-range"><input type="range" min="0" max="200" step="5" data-oprmin="' + x + '" value="' + c.min + '" aria-label="' + x + ' minimum"><input type="range" min="0" max="200" step="5" data-oprmax="' + x + '" value="' + c.max + '" aria-label="' + x + ' maximum"></span>' +
-          '<label>Max <input type="number" min="0" max="200" step="5" inputmode="numeric" data-opmax="' + x + '" id="opMax' + x + '" value="' + c.max + '"></label></div>') + '</li>';
+        '<div class="op-st-h"><span class="op-grip" data-opgrip="' + x + '" title="Drag to change the priority (or use ▲ ▼, or Alt + arrow keys)" aria-hidden="true">⋮⋮</span><b class="op-stn"><span class="op-pri">' + (i + 1) + '</span>' + SL(x) + '</b>' +
+        (eq ? '<span class="op-now" title="Equipped now (calculated with the same rules)">now ' + eq[x].total + '</span>' : '') + (reach != null ? '<span class="op-now" title="Best this stat can reach on its own under your filters (not together with the others)">max ' + reach + '</span>' : '') +
+        '<span class="spacer"></span><label class="op-ign" title="Ignore this stat: it is not scored and has no minimum"><input type="checkbox" data-opign="' + x + '"' + (c.ignore ? ' checked' : '') + '> Ignore</label>' +
+        '<button class="ghost op-mv" type="button" data-opmv="' + x + ':-1"' + (i ? '' : ' disabled') + ' aria-label="Move ' + x + ' up">▲</button><button class="ghost op-mv" type="button" data-opmv="' + x + ':1"' + (i < 5 ? '' : ' disabled') + ' aria-label="Move ' + x + ' down">▼</button></div>' +
+        (c.ignore ? '' : '<div class="op-st-r"><input type="number" min="0" max="200" step="5" inputmode="numeric" data-opmin="' + x + '" id="opMin' + x + '" value="' + c.min + '" aria-label="' + x + ' minimum value" title="Minimum">' +
+          '<span class="op-range op-dual" data-opdual="' + x + '" style="--lo:' + (c.min / 2) + ';--hi:' + (c.max / 2) + '"><input type="range" min="0" max="200" step="5" id="opRMin' + x + '" data-oprmin="' + x + '" value="' + c.min + '" aria-label="' + x + ' minimum"' + (c.min >= 195 ? ' class="top"' : '') + '><input type="range" min="0" max="200" step="5" id="opRMax' + x + '" data-oprmax="' + x + '" value="' + c.max + '" aria-label="' + x + ' maximum"><span class="op-mid" aria-hidden="true">100</span></span>' +
+          '<input type="number" min="0" max="200" step="5" inputmode="numeric" data-opmax="' + x + '" id="opMax' + x + '" value="' + c.max + '" aria-label="' + x + ' maximum value" title="Maximum"></div>' + guide) + '</li>';
     }).join('') + '</ol>';
   }
   function exoticOpts(s){
@@ -263,6 +269,142 @@
     const c = {}; for (const it of O.items) if (it.cls === s.cls && it.set) c[it.set] = (c[it.set] || 0) + 1;
     return [['', 'Add a set bonus goal...'], ['-1:2', 'Any set, 2 pieces'], ['-1:4', 'Any set, 4 pieces']].concat(Object.entries(c).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).flatMap(([n, k]) => [[n + ':2', n + ' 2 pieces (you own ' + k + ')']].concat(k >= 4 ? [[n + ':4', n + ' 4 pieces']] : [])));
   }
+  /* ---------- 05H visual controls ----------
+     A segmented control is a radio group of buttons; clicking one sets the mirror select (the old native control, kept as
+     the hook) and fires its change, so every setting still flows through onChange and commit exactly as before. */
+  function seg(id, label, opts, val){
+    return '<div class="op-f op-segf"><span class="op-lbl" id="' + id + 'L">' + esc(label) + '</span><div class="seg" role="radiogroup" aria-labelledby="' + id + 'L">' +
+      opts.map(([v, t, why]) => '<button type="button" role="radio" id="sg_' + id + '_' + String(v).replace(/[^a-z0-9]/gi, '') + '" aria-checked="' + (String(v) === String(val)) + '" tabindex="' + (String(v) === String(val) ? 0 : -1) + '" data-opseg="' + id + ':' + esc(v) + '"' + (why ? ' title="' + esc(why) + '"' : '') + '>' + esc(t) + '</button>').join('') + '</div></div>';
+  }
+  const chipsOf = l => l.length ? '<span class="op-sumchips">' + l.map(t => '<span class="lo-chip">' + esc(t) + '</span>').join('') + '</span>' : '';
+  // the active constraints, shown on the section headers even when they are folded
+  function basicChips(s){
+    const out = [{ optional: 'Best Available', any: 'Require an Exotic', none: 'No Exotic' }[s.exotic.mode] || exoName(s.exotic.hash)];
+    if (s.exotic.perks && s.exotic.perks.length) out.push(s.exotic.perks.map(plugName).join(' + '));
+    if (s.upgrades.masterwork !== 'current') out.push(s.upgrades.masterwork === 'assume' ? 'All masterworked' : 'Legendaries masterworked');
+    if (s.upgrades.tuning !== 'current') out.push(s.upgrades.tuning === 'optimize' ? 'Optimize tuning' : 'No tuning');
+    return out;
+  }
+  function advChips(s){
+    const up = [], f = [];
+    for (const [k, n] of Object.entries(s.sets)) up.push((k === '-1' ? 'Any set' : k) + ' ' + n + 'pc');
+    if (s.requiredMods.length) up.push(s.requiredMods.length + ' required mod' + (s.requiredMods.length === 1 ? '' : 's'));
+    if (s.autoMods) up.push('Auto stat mods');
+    if (s.subclass !== 'equipped') up.push(s.subclass === 'none' ? 'No fragments' : 'Build fragments');
+    if (s.includeConditional) up.push('Conditional bonuses');
+    if (s.strict) up.push('Strict maximums');
+    if (s.search) f.push('Search: ' + s.search);
+    if (s.minTier) f.push('Tier ' + s.minTier + '+');
+    if (s.minPower) f.push('Power ' + s.minPower + '+');
+    if (s.archetypes.length) f.push(s.archetypes.length + ' archetype' + (s.archetypes.length === 1 ? '' : 's'));
+    if (s.locations.length < 3) f.push('Some locations');
+    if (s.includeLegacy) f.push('Legacy armor');
+    if (s.pinned.length) f.push(s.pinned.length + ' pinned');
+    if (s.excluded.length) f.push(s.excluded.length + ' excluded');
+    if (s.results !== 10) f.push(s.results + ' results');
+    return { up, filters: f };
+  }
+  const plugName = h => { const d = O.full[h] || {}; return (d.displayProperties || {}).name || (state.plugDefs[h] || {}).n || 'Perk ' + h; };
+  const plugDesc = h => ((O.full[h] || {}).displayProperties || {}).description || '';
+  function exoName(h){ const it = (O.items || []).find(x => x.hash === h); return it ? it.name : ((state.defs || {})[h] || {}).n || 'Exotic ' + h; }
+  function iconOf(it){ const r = rec(it.id), d = (state.defs || {})[it.hash] || {}; return r && r.icon ? img(r.icon) : d.i ? img(d.i) : ''; }
+  // one entry per exotic definition (hash) for the class. Two definitions with the same name (an exotic reissued, like
+  // the two Getaway Artist entries) are never merged by name: each keeps its own entry, labelled by what differs
+  function exoticFamilies(cls){
+    const by = new Map();
+    for (const it of O.items || []) if (it.exotic && it.cls === cls){ const f = by.get(it.hash) || { hash: it.hash, name: it.name, slot: it.slot, copies: [] }; f.copies.push(it); by.set(it.hash, f); }
+    const fams = [...by.values()], names = {};
+    for (const f of fams) (names[f.name] = names[f.name] || []).push(f);
+    for (const n in names){ const l = names[n]; if (l.length < 2) continue;
+      for (const f of l){ const own = new Set(f.copies.flatMap(c => c.perks || [])), other = new Set(l.filter(g => g !== f).flatMap(g => g.copies.flatMap(c => c.perks || [])));
+        const diff = [...own].filter(p => !other.has(p)).map(plugName); f.version = diff.length ? 'Version with ' + diff.slice(0, 2).join(', ') : 'Another version (item ' + f.hash + ')'; } }
+    return fams.sort((a, b) => ASLOTS.indexOf(a.slot) - ASLOTS.indexOf(b.slot) || a.name.localeCompare(b.name));
+  }
+  function exoticBlock(s){
+    const mode = s.exotic.mode, fam = mode === 'hash' ? exoticFamilies(s.cls).find(f => f.hash === s.exotic.hash) : null;
+    const pin = fam && s.pinned.find(id => fam.copies.some(c => c.id === id)), pc = pin && itemOf(pin);
+    const card = mode === 'hash' ? '<div class="op-exsel"><span class="op-exic">' + (fam ? '<img src="' + iconOf(fam.copies[0]) + '" alt="" decoding="async" onerror="this.hidden=true">' : '') + '</span><span class="op-exn"><b>' + esc(exoName(s.exotic.hash)) + '</b><span class="dim-lbl">' +
+        esc(fam ? [SLOTW[fam.slot], fam.version || '', pc ? 'This copy: ' + pc.power + ' power, ' + (pc.loc === 'vault' ? 'vault' : pc.loc === 'pm' ? 'Postmaster' : 'on a character') : fam.copies.length + ' cop' + (fam.copies.length === 1 ? 'y' : 'ies') + ' searched'].filter(Boolean).join(' · ') : 'Not in this read: no copy of it can be found') +
+        (s.exotic.perks && s.exotic.perks.length ? ' · ' + s.exotic.perks.map(plugName).join(' + ') : '') + '</span></span>' +
+        '<button class="ghost" type="button" data-opexpick="1">Change</button><button class="ghost op-x2" type="button" data-opexm="optional" aria-label="Clear the specific exotic">✕</button></div>' : '';
+    return seg('opExoMode', 'Exotic', [['none', 'No Exotic', 'Legendary armor only'], ['any', 'Require an Exotic', 'Any eligible exotic must be in the set'], ['optional', 'Best Available', 'An exotic is optional: the best sets with or without one'], ['hash', 'Specific Exotic...', 'Choose one exotic (and a copy) from your collection']], mode)
+      .replace(/data-opseg="opExoMode:/g, 'data-opexm="').replace(/data-opexm="hash"/, 'data-opexpick="1"') + card;
+  }
+  function openExoticPicker(back){
+    const s = settings(), fams = exoticFamilies(s.cls);
+    const t0 = performance.now();
+    const famOpts = () => fams.map(f => { const p = [...new Set(f.copies.flatMap(c => c.perks || []))];
+      return { key: 'h:' + f.hash, icon: iconOf(f.copies[0]), name: f.name, group: SLOTW[f.slot], desc: p.length ? p.slice(0, 3).map(plugName).join(' · ') + (p.length === 1 && plugDesc(p[0]) ? ': ' + plugDesc(p[0]) : '') : 'Intrinsic perk not read',
+        meta: [f.version, f.copies.length + ' cop' + (f.copies.length === 1 ? 'y' : 'ies') + ' owned', 'power ' + Math.min(...f.copies.map(c => c.power)) + (f.copies.length > 1 ? ' to ' + Math.max(...f.copies.map(c => c.power)) : '')].filter(Boolean).join(' · '),
+        right: f.copies.length > 1 ? '×' + f.copies.length : '', hay: f.slot + ' ' + p.map(plugName).join(' ') }; });
+    const copyOpts = f => {
+      const cls = f.slot === 'class', pairs = {};
+      if (cls) for (const c of f.copies){ const k = (c.perks || []).slice().sort((a, b) => a - b).join(','); if (k) (pairs[k] = pairs[k] || []).push(c); }
+      return [{ key: 'any:' + f.hash, icon: iconOf(f.copies[0]), name: 'Any copy of ' + f.name, desc: 'Search every eligible copy you own (' + f.copies.length + ')', group: 'Exotic' }]
+        .concat(Object.entries(pairs).filter(() => cls).map(([k, l]) => ({ key: 'perks:' + f.hash + ':' + k, icon: iconOf(l[0]), name: k.split(',').map(Number).map(plugName).join(' + '), desc: 'Any copy with this perk pair (' + l.length + ')', group: 'Perk pair (exotic class item)', hay: 'perk pair' })))
+        .concat(f.copies.slice().sort((a, b) => b.power - a.power).map(c => ({ key: 'copy:' + c.id, icon: iconOf(c), name: c.name + (cls && (c.perks || []).length ? ': ' + c.perks.map(plugName).join(' + ') : ''), group: 'This exact copy (pinned)',
+          desc: STATS.map(x => x.slice(0, 3) + ' ' + c.base[x]).join(' · '), meta: [c.power + ' power', c.tier ? 'Tier ' + c.tier : 'No tier', c.arch || '', c.loc === 'vault' ? 'Vault' : c.loc === 'pm' ? 'Postmaster' : c.equipped ? 'Equipped' : 'On a character', c.statsKnown ? '' : 'stats not fully read'].filter(Boolean).join(' · '), right: c.power })));
+    };
+    const cur = s.exotic.mode === 'hash' ? ['h:' + s.exotic.hash] : [];
+    const h = Picker.open({ id: 'opExoSheet', qId: 'opExoQ', title: 'Choose an exotic', sub: CLS[s.cls] + ' · ' + fams.length + ' exotic' + (fams.length === 1 ? '' : 's') + ' in this read', items: famOpts, selected: cur, returnFocus: back,
+      filters: [{ key: '', label: 'All' }].concat(ASLOTS.filter(sl => fams.some(f => f.slot === sl)).map(sl => ({ key: sl, label: SLOTW[sl], test: o => o.group === SLOTW[sl] }))),
+      empty: 'No exotic armor for ' + CLS[s.cls] + ' in this read.', foot: () => 'Choosing edits the search settings only.',
+      onPick(o){
+        if (settings().cls !== s.cls){ h.close('class changed'); return; }   // the class changed while the sheet was open: nothing is set
+        const k = String(o.key);
+        if (k.startsWith('h:')){ const f = fams.find(x => 'h:' + x.hash === k); if (!f) return;
+          if (f.copies.length === 1 && f.slot !== 'class'){ pickExotic(f.hash, null, null); return; }
+          h.update({ title: f.name, sub: 'Any copy, a perk pair or one exact copy', items: copyOpts(f), filters: [], selected: [] }); return true; }
+        if (k.startsWith('any:')){ pickExotic(+k.slice(4), null, null); return; }
+        if (k.startsWith('perks:')){ const [, hh, pp] = k.split(':'); pickExotic(+hh, pp.split(',').map(Number), null); return; }
+        if (k.startsWith('copy:')){ const c = itemOf(k.slice(5)); if (c) pickExotic(c.hash, null, c.id); }
+      } });
+    O.perf.exoOpen = performance.now() - t0;
+  }
+  // a specific exotic: by definition (every copy searched), by perk pair (exotic class items) or one exact copy (pinned)
+  function pickExotic(hash, perks, copyId){
+    const s = settings(), fam = (O.items || []).filter(it => it.hash === hash).map(it => it.id);
+    const o = Object.assign({}, s, { exotic: Object.assign({ mode: 'hash', hash }, perks && perks.length ? { perks } : {}) });
+    o.pinned = s.pinned.filter(id => !fam.includes(id));
+    if (copyId){ const it = itemOf(copyId); o.pinned = o.pinned.filter(p => { const x = itemOf(p); return !(x && it && x.slot === it.slot); }).concat(copyId); o.excluded = s.excluded.filter(p => p !== copyId); }
+    commit(o);
+  }
+  async function setInfo(){
+    if (O.setInfo) return O.setInfo;
+    try {
+      const c = await cacheGet('armorSetInfo');
+      if (c && c.version === state.manVer && c.info) return (O.setInfo = c.info);
+      const path = (state.manPaths || {}).DestinyEquipableItemSetDefinition; if (!path) return null;
+      const sraw = await (await net('https://www.bungie.net' + path, 'armor set definitions')).json(), byName = {}, hashes = [];
+      for (const h in sraw){ const sd = sraw[h], n = (sd.displayProperties || {}).name; if (!n || byName[n]) continue; byName[n] = (sd.setPerks || []).map(p => ({ c: p.requiredSetCount, h: p.sandboxPerkHash })).sort((a, b) => a.c - b.c); byName[n].forEach(p => hashes.push(p.h)); }
+      const perks = await entMany('DestinySandboxPerkDefinition', hashes), info = {};
+      for (const n in byName) info[n] = byName[n].map(p => { const dp = ((perks[p.h] || {}).displayProperties) || {}; return { c: p.c, n: dp.name || '', d: dp.description || '' }; });
+      O.setInfo = info;
+      if (Object.values(info).some(a => a.some(p => p.d))) await cacheSet('armorSetInfo', { version: state.manVer, info });   // the same cache Armor triage keeps
+      return info;
+    } catch (e){ console.warn('Set bonus text unavailable', e.message); return null; }
+  }
+  function openSetPicker(back){
+    const s = settings(), c = {};
+    for (const it of O.items) if (it.cls === s.cls && it.set) c[it.set] = (c[it.set] || 0) + 1;
+    const opts = info => [{ key: '-1:2', name: 'Any set, 2 pieces', desc: 'Any two pieces from one set', group: 'Any set' }, { key: '-1:4', name: 'Any set, 4 pieces', desc: 'Any four pieces from one set', group: 'Any set' }]
+      .concat(Object.entries(c).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).flatMap(([n, k]) => [2, 4].filter(p => k >= p).map(p => { const b = info && info[n] ? info[n].find(x => x.c === p) : null;
+        return { key: n + ':' + p, name: n + ', ' + p + ' pieces', desc: b ? (b.n ? b.n + ': ' : '') + b.d : info ? 'No bonus text in the definition' : 'Bonus text loading...', meta: 'You own ' + k + ' ' + CLS[s.cls] + ' piece' + (k === 1 ? '' : 's'), right: p + 'pc', group: n }; })));
+    const h = Picker.open({ id: 'opSetSheet', qId: 'opSetQ', title: 'Set bonus goal', sub: 'Sets you own at least two pieces of. Goals add up to five pieces at most.', items: opts(O.setInfo), returnFocus: back,
+      selected: Object.entries(s.sets).map(([k, n]) => k + ':' + n), empty: 'No set with two or more ' + CLS[s.cls] + ' pieces in this read.',
+      onPick(o){ const m = $('opSet'); if (!m) return; m.value = o.key; m.dispatchEvent(new Event('change', { bubbles: true })); } });
+    if (!O.setInfo) setInfo().then(info => { if (info && Picker.isOpen() && Picker.current().id === 'opSetSheet') h.update({ items: opts(info) }); });
+  }
+  function openModPicker(back){
+    const s = settings();
+    const opts = () => O.mods.filter(m => m.cost != null).map(m => { const d = O.full[m.hash] || {}, dp = d.displayProperties || {}, n = settings().requiredMods.filter(x => x === m.hash).length;
+      return { key: m.hash, icon: dp.icon ? img(dp.icon) : '', name: m.name, desc: dp.description || (m.stats || []).map(x => (x.value > 0 ? '+' : '') + x.value + ' ' + x.stat).join(', '), group: m.kind === 'slot' ? SLOTW[m.slot] : 'General',
+        meta: [m.cost + ' energy', m.unlocked ? 'Unlocked' : 'Not unlocked', n ? n + ' selected' : ''].filter(Boolean).join(' · '), right: m.cost, state: m.unlocked ? '' : 'locked', why: m.unlocked ? '' : 'Bungie does not list this mod as unlocked for you; a result using it is not ready' }; });
+    const hm = Picker.open({ id: 'opModSheet', qId: 'opModQ', title: 'Required mod', sub: 'Repeats allowed: pick a mod again to require another copy. 15 at most.', items: opts, layout: 'grid', returnFocus: back, multi: true, selected: s.requiredMods.map(String),
+      filters: [{ key: '', label: 'All' }, { key: 'g', label: 'General', test: o => o.group === 'General' }].concat(ASLOTS.map(sl => ({ key: sl, label: SLOTW[sl], test: o => o.group === SLOTW[sl] }))),
+      foot: () => settings().requiredMods.length + ' required',
+      onPick(o){ const m = $('opModAdd'); if (!m) return true; if (settings().requiredMods.length >= 15){ setStatus('15 required mods at most.', true); return true; } m.value = String(o.key); m.dispatchEvent(new Event('change', { bubbles: true })); hm.update({ selected: settings().requiredMods.map(String), items: opts }); return true; } });
+  }
   function controlsHtml(s){
     const c = charOf(s.cls);
     const pre = B().presetOf(s.preset);
@@ -272,26 +414,39 @@
     const req = s.requiredMods.map(h => { const m = O.modDefs[h]; return '<span class="lo-chip">' + esc((m ? m.name : 'Mod ' + h) + (m && m.cost != null ? ' · ' + m.cost : '')) + '<button type="button" class="op-x" data-opmoddel="' + h + '" aria-label="Remove mod">✕</button></span>'; }).join('');
     const arch = Object.keys(AO().ARCH);
     const modOpts = [['', O.mods.length ? 'Add a required mod...' : 'No mod list read']].concat(O.mods.filter(m => m.cost != null).map(m => [m.hash, (m.kind === 'slot' ? SLOTW[m.slot] + ': ' : 'General: ') + m.name + ' · ' + m.cost + ' energy' + (m.unlocked ? '' : ' (not unlocked)')]));
-    return classPick(s) +
+    const subOpts = [['equipped', 'Use Equipped Subclass'], ['none', 'Armor and Mods Only']].concat(O.from && O.from.frags ? [['build', 'Use the Build\'s Fragments']] : []);
+    const adv = advChips(s);
+    // the native selects these visual controls replaced stay as script and test hooks (one place, always rendered)
+    const mirrors = '<div class="op-mirrors" aria-hidden="true">' + [sel('opExo', exoticOpts(s), s.exotic.mode === 'hash' ? 'h:' + s.exotic.hash : s.exotic.mode, 'Exotic'), sel('opSet', setOpts(s), '', 'Set bonus'), sel('opModAdd', modOpts, '', 'Required mod'),
+      sel('opMw', [['current', 'Current Masterwork'], ['assume', 'Assume All Masterworked'], ['assume-legendary', 'Assume Legendaries Masterworked']], s.upgrades.masterwork, 'Masterwork'),
+      sel('opTune', [['current', 'Keep Current Tuning'], ['optimize', 'Automatically Optimize Tuning'], ['off', 'Do Not Use Tuning']], s.upgrades.tuning, 'Tuning'), sel('opSub', subOpts, s.subclass, 'Subclass fragments')]
+      .map(h => h.replace('<select ', '<select class="vh-mirror" tabindex="-1" ')).join('') + '</div>';
+    return mirrors + '<div class="op-tools" id="opTools" role="toolbar" aria-label="Settings actions"><b class="op-tools-h">Search settings</b><span class="spacer"></span>' +
+        '<button class="ghost" type="button" id="opClearAll" title="All six stats back to 0 to 200; no exotic, set, mod, pin, exclusion, search, tier, archetype or power requirement. Order and upgrades stay">Clear all</button>' +
+        '<button class="ghost" type="button" id="opReset" title="Every search setting back to the app defaults for this class (asks first)">Reset defaults</button></div>' +
+      (O.from ? '<div class="dim-lbl op-resetnote" id="opResetNote">Clear all and Reset defaults change the search settings only. ' + esc(O.from.name) + ' stays attached and unchanged; Detach stops using it.</div>' : '') +
+      classPick(s) +
       '<div class="op-row2">' + (c ? '<span class="dim-lbl">Compared with ' + esc(c.name) + '\'s equipped armor</span>' : '<span class="dim-lbl">No character of this class</span>') + '</div>' +
       (O.from ? '<div class="op-from">From ' + esc((KIND_W[O.from.kind] || 'build').toLowerCase()) + ' <b>' + esc(O.from.name) + '</b>' + (O.from.form === 'template' ? ' (optimized with your own gear; Update Template is not offered: a template holds item definitions, not your copies, so use Save as My Build)' : '') + ' <button class="ghost" type="button" id="opFromClear">Detach</button>' + ((O.from.notes || []).length ? '<ul class="li-list warn">' + O.from.notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>' : '') +
       secOpen('stats', true) + '<summary>Stats and priority</summary>' +
-        '<label class="op-f">Preset ' + sel('opPreset', [['', 'Custom']].concat(B().PRESETS.map(p => [p.id, p.name])), s.preset || '', 'Activity preset') + '</label>' +
+        '<div class="op-f2"><label class="op-f">Activity preset ' + sel('opPreset', [['', 'Custom']].concat(B().PRESETS.map(p => [p.id, p.name])), s.preset || '', 'Activity preset') + '</label>' +
+        '<label class="op-f">Rank by ' + sel('opObj', [['priority', 'Priority order'], ['total', 'Highest total (up to your maximums)'], ['balanced', 'Most balanced (lowest stat first)']], s.objective, 'Ranking') + '</label></div>' +
         (pre ? '<div class="dim-lbl op-why">' + esc(pre.why) + ' A starting point, not a meta: every value stays editable.</div>' : '') +
-        '<div class="dim-lbl">Drag a stat, or use ▲ ▼ (Alt + arrow keys on a row), to set its priority.</div>' + statRows(s) +
-        '<label class="op-f">Rank by ' + sel('opObj', [['priority', 'Priority order'], ['total', 'Highest total (up to your maximums)'], ['balanced', 'Most balanced (lowest stat first)']], s.objective, 'Ranking') + '</label>' +
-        '<label class="op-f op-chk"><input type="checkbox" id="opStrict"' + (s.strict ? ' checked' : '') + '> Strict maximums (leave out sets above a maximum; off = points above it only count as wasted)</label></details>' +
-      secOpen('exo', true) + '<summary>Exotic, sets and mods</summary>' +
-        '<label class="op-f">' + sel('opExo', exoticOpts(s), s.exotic.mode === 'hash' ? 'h:' + s.exotic.hash : s.exotic.mode, 'Exotic') + '</label>' +
-        '<label class="op-f">' + sel('opSet', setOpts(s), '', 'Set bonus') + '</label>' + (sets ? '<div class="lo-chips">' + sets + '</div>' : '') +
-        '<label class="op-f op-chk"><input type="checkbox" id="opAuto"' + (s.autoMods ? ' checked' : '') + '> Add stat mods to reach minimums (least energy)</label><div class="dim-lbl">' + esc(O.modNote) + '</div>' +
-        '<label class="op-f">' + sel('opModAdd', modOpts, '', 'Required mod') + '</label>' + (req ? '<div class="lo-chips">' + req + '</div>' : '') + '</details>' +
-      secOpen('up', false) + '<summary>Upgrades and subclass</summary>' +
-        '<label class="op-f">Masterwork ' + sel('opMw', [['current', 'As they are now'], ['assume', 'Assume every piece masterworked'], ['assume-legendary', 'Assume legendaries masterworked']], s.upgrades.masterwork, 'Masterwork') + '</label>' +
-        '<label class="op-f">Tuning (Tier 5) ' + sel('opTune', [['current', 'As plugged now'], ['optimize', 'Try every tuning the piece can take'], ['off', 'Ignore tuning']], s.upgrades.tuning, 'Tuning') + '</label>' +
-        '<label class="op-f">Subclass ' + sel('opSub', [['equipped', 'Count fragments equipped on ' + (c ? c.name : 'this class')], ['none', 'Armor and mods only']].concat(O.from && O.from.frags ? [['build', 'Fragments of the build']] : []), s.subclass, 'Subclass fragments') + '</label>' +
-        '<label class="op-f op-chk"><input type="checkbox" id="opCond"' + (s.includeConditional ? ' checked' : '') + '> Count runtime (conditional) fragment bonuses (marked theoretical)</label></details>' +
-      secOpen('filters', !!(s.search || s.minTier || s.minPower || s.archetypes.length || s.locations.length < 3 || s.includeLegacy || s.pinned.length || s.excluded.length)) + '<summary>Armor filters, pins and exclusions</summary>' +
+        '<div class="dim-lbl op-hint">Drag ⋮⋮ (or ▲ ▼, or Alt + arrow keys on a row) to set the priority. Each stat: minimum, range 0 to 200, maximum.</div>' +
+        '<div class="dim-lbl op-hint op-midnote" id="opMidNote"><span class="op-midkey" aria-hidden="true">100</span>The mark at 100 is the Armor 3.0 breakpoint: up to 100 a stat gives its primary benefit, above 100 its enhanced benefit. A guide only; values do not snap to it.</div>' + statRows(s) + '</details>' +
+      secOpen('exo', true) + '<summary>Exotic and upgrades' + chipsOf(basicChips(s)) + '</summary>' +
+        exoticBlock(s) +
+        seg('opMw', 'Masterwork', [['current', 'Current Masterwork', 'Use each piece\'s existing upgrade state'], ['assume', 'Assume All Masterworked', 'Hypothetical: every piece at full masterwork (legacy Artifice pieces keep their Artifice rules)'], ['assume-legendary', 'Assume Legendaries Masterworked', 'Hypothetical: legendary pieces at full masterwork, exotics as they are']], s.upgrades.masterwork) +
+        seg('opTune', 'Tuning (Tier 5)', [['current', 'Keep Current Tuning', 'Use the tuning each piece has plugged now'], ['optimize', 'Automatically Optimize Tuning', 'Try every tuning option each piece can take'], ['off', 'Do Not Use Tuning', 'Leave tuning out of the stats']], s.upgrades.tuning) +
+        '<div class="dim-lbl op-hint">Hypothetical upgrades are labelled on every result; real energy capacity is shown on each piece.</div></details>' +
+      secOpen('up', !!(Object.keys(s.sets).length || s.requiredMods.length)) + '<summary>Advanced: sets, mods and subclass' + chipsOf(adv.up) + '</summary>' +
+        '<div class="op-f"><span class="op-lbl">Set bonuses</span><button class="ghost op-pickbtn" type="button" id="opSetPick">Choose a set bonus...</button></div>' + (sets ? '<div class="lo-chips">' + sets + '</div>' : '') +
+        '<div class="op-f"><span class="op-lbl">Required mods</span><button class="ghost op-pickbtn" type="button" id="opModPick"' + (O.mods.length ? '' : ' disabled title="No mod list read"') + '>Choose a mod...</button></div>' + (req ? '<div class="lo-chips">' + req + '</div>' : '') +
+        '<label class="op-f op-chk"><input type="checkbox" id="opAuto"' + (s.autoMods ? ' checked' : '') + '> Automatically Add Stat Mods <span class="dim-lbl">(reach minimums with the least energy)</span></label><div class="dim-lbl">' + esc(O.modNote) + '</div>' +
+        seg('opSub', 'Subclass fragments' + (c ? ' (' + c.name + ')' : ''), subOpts.map(([v, t]) => [v, t, v === 'equipped' ? 'Count the fragments equipped on ' + (c ? c.name : 'this class') : v === 'none' ? 'Armor and mods only' : 'The fragments saved with the build']), s.subclass) +
+        '<label class="op-f op-chk"><input type="checkbox" id="opCond"' + (s.includeConditional ? ' checked' : '') + '> Include Conditional Stat Bonuses <span class="dim-lbl">(theoretical, not guaranteed: results are marked)</span></label>' +
+        '<label class="op-f op-chk"><input type="checkbox" id="opStrict"' + (s.strict ? ' checked' : '') + '> Enforce Maximum Stat Limits <span class="dim-lbl">(leave out sets above a maximum; off = points above it count as wasted)</span></label></details>' +
+      secOpen('filters', !!(s.search || s.minTier || s.minPower || s.archetypes.length || s.locations.length < 3 || s.includeLegacy || s.pinned.length || s.excluded.length)) + '<summary>Advanced: filters, Pinned and Excluded Armor' + chipsOf(adv.filters) + '</summary>' +
         '<label class="op-f">Search <input type="search" id="opSearch" placeholder="name, archetype, set, tier 5..." value="' + esc(s.search) + '" autocomplete="off"></label>' +
         '<div class="op-grid2"><label class="op-f">Tier ' + sel('opTier', [[0, 'Any tier'], [3, 'Tier 3+'], [4, 'Tier 4+'], [5, 'Tier 5']], s.minTier, 'Minimum tier') + '</label>' +
         '<label class="op-f">Min power <input type="number" id="opPower" min="0" max="9999" value="' + (s.minPower || '') + '" placeholder="any"></label></div>' + powHtml(s) +
@@ -299,12 +454,9 @@
           '<label class="dim-lbl"><input type="checkbox" id="opLegacy"' + (s.includeLegacy ? ' checked' : '') + '> Legacy armor</label></div>' +
         '<div class="op-arch">' + arch.map(a => '<button type="button" class="chip' + (s.archetypes.includes(a) ? ' on' : '') + '" data-oparch="' + a + '" aria-pressed="' + s.archetypes.includes(a) + '">' + a + '</button>').join('') + '</div>' +
         (pins || exs ? '<div class="lo-chips">' + pins + exs + '</div>' : '') +
-        '<button class="ghost" type="button" id="opPickBtn">' + (O.pick ? 'Close item picker' : 'Pin or exclude a piece...') + '</button>' + (O.pick ? pickerHtml(s) : '') + '</details>' +
-      '<div class="op-foot"><label class="op-f">Results ' + sel('opN', [[10, '10'], [20, '20'], [50, '50']], s.results, 'Number of results') + '</label>' +
-        '<button class="ghost" type="button" id="opClearF" title="Armor filters only: goals, pins and mods stay">Clear filters</button>' +
-        '<button class="ghost" type="button" id="opClearAll" title="All six stats back to 0 to 200; no exotic, set, mod, pin, exclusion, search, tier, archetype or power requirement. Order and upgrades stay">Clear all</button>' +
-        '<button class="ghost" type="button" id="opReset" title="Every search setting back to the app defaults for this class (asks first)">Reset defaults</button></div>' +
-        (O.from ? '<div class="dim-lbl op-resetnote" id="opResetNote">Clear all and Reset defaults change the search settings only. ' + esc(O.from.name) + ' stays attached and unchanged; Detach stops using it.</div>' : '') +
+        '<div class="op-f"><span class="op-lbl">Pinned Armor / Excluded Armor <span class="dim-lbl">(always include / never include these exact copies)</span></span><button class="ghost" type="button" id="opPickBtn">' + (O.pick ? 'Close item picker' : 'Pin or exclude a piece...') + '</button></div>' + (O.pick ? pickerHtml(s) : '') +
+        '<div class="op-foot"><label class="op-f">Results ' + sel('opN', [[10, '10'], [20, '20'], [50, '50']], s.results, 'Number of results') + '</label>' +
+        '<button class="ghost" type="button" id="opClearF" title="Armor filters only: goals, pins and mods stay">Clear filters</button></div></details>' +
       '<div class="op-foot"><button class="ghost" type="button" id="opSaveSet" title="A new build holding these goals and choices (no gear)">Save settings as new build</button>' + (O.from && O.from.kind === 'private' ? '<button class="ghost" type="button" id="opUpdBuild" title="Write these goals and choices into revision ' + O.from.rev + ' of the build">Update "' + esc(O.from.name) + '"</button>' : '') + '</div>';
   }
   // a section you opened or closed stays that way across redraws (every setting change redraws the panel)
@@ -792,6 +944,12 @@
     const t = e.target, q = sel => t.closest(sel);
     let x;
     if ((x = q('[data-opcls]'))){ setCls(+x.dataset.opcls); return; }
+    // 05H visual controls: a segment sets its mirror select and fires its change (onChange commits, as before)
+    if ((x = q('[data-opseg]'))){ const v = x.dataset.opseg, i = v.indexOf(':'), m = $(v.slice(0, i)); if (m && m.value !== v.slice(i + 1)){ m.value = v.slice(i + 1); m.dispatchEvent(new Event('change', { bubbles: true })); } focusSeg(v); return; }
+    if ((x = q('[data-opexm]'))){ const s = settings(), mode = x.dataset.opexm; if (s.exotic.mode !== mode) commit(Object.assign({}, s, { exotic: { mode, hash: null } })); focusSeg('opExoMode:' + mode); return; }
+    if ((x = q('[data-opexpick]'))){ openExoticPicker(x); return; }
+    if ((x = q('#opSetPick'))){ openSetPicker(x); return; }
+    if ((x = q('#opModPick'))){ openModPicker(x); return; }
     if ((x = q('[data-opmv]'))){ const [st, d] = x.dataset.opmv.split(':'); commit(B().moveStat(settings(), st, +d)); const b = document.querySelector('[data-opmv="' + st + ':' + d + '"]'); if (b && !b.disabled) b.focus(); return; }
     if (q('#opGo')){ go(); return; }
     if ((x = q('[data-opresolve]'))){ O.resolving = +x.dataset.opresolve; O.resQ = ''; draw(); const r = document.getElementById('opResolver'); if (r) r.scrollIntoView({ block: 'nearest' }); return; }
@@ -864,10 +1022,25 @@
     if (t.id === 'opSearch'){ O.s = B().normalizeSettings(Object.assign({}, settings(), { search: t.value })); clearTimeout(saveT); saveT = setTimeout(() => { B().saveSettings(store(), owner(), O.s); const b = $('opBar'), m = $('opBarMeta'); if (m) m.remove(); if (b){ b.outerHTML = barHtml(O.s); watchBar(); } autoSchedule(); }, 300); return; }
     if (t.id === 'opPickQ'){ O.pickQ = t.value; draw(); return; }
     if (t.id === 'opResQ'){ O.resQ = t.value; draw(); return; }
-    if (t.dataset.oprmin || t.dataset.oprmax){ const k = t.dataset.oprmin || t.dataset.oprmax, n = $(t.dataset.oprmin ? 'opMin' + k : 'opMax' + k); if (n) n.value = t.value; }
+    if (t.dataset.oprmin || t.dataset.oprmax){
+      const k = t.dataset.oprmin || t.dataset.oprmax, n = $(t.dataset.oprmin ? 'opMin' + k : 'opMax' + k), box = t.closest('.op-dual');
+      // one track, two thumbs: the minimum never passes the maximum (the other thumb is pushed, as the committed change does)
+      if (box){ const lo = box.querySelector('[data-oprmin]'), hi = box.querySelector('[data-oprmax]');
+        if (+lo.value > +hi.value){ if (t === lo) hi.value = lo.value; else lo.value = hi.value; const o = $(t === lo ? 'opMax' + k : 'opMin' + k); if (o) o.value = t === lo ? hi.value : lo.value; }
+        lo.classList.toggle('top', t === lo); box.style.setProperty('--lo', +lo.value / 2); box.style.setProperty('--hi', +hi.value / 2); }
+      if (n) n.value = t.value;
+    }
   }
+  // after a redraw the clicked segment is a new node: focus goes to its replacement
+  function focusSeg(v){ const i = v.indexOf(':'), id = v.slice(0, i), val = v.slice(i + 1); const b = id === 'opExoMode' ? document.querySelector('[data-opexm="' + CSS.escape(val) + '"]') : document.querySelector('[data-opseg="' + CSS.escape(v) + '"]'); if (b) b.focus(); }
   function onKey(e){
     if (view() !== 'optimizer') return;
+    // segmented controls are radio groups: arrow keys move the choice
+    const sg = e.target.closest && e.target.closest('.seg [role="radio"]');
+    if (sg && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)){
+      const l = [...sg.parentElement.querySelectorAll('[role="radio"]')], i = l.indexOf(sg), n = l[(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? l.length - 1 : 1)) % l.length];
+      e.preventDefault(); if (n && !n.dataset.opexpick) n.click(); else if (n) n.focus(); return;
+    }
     const row = e.target.closest && e.target.closest('[data-opstat]');
     if (row && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target === row){ e.preventDefault(); const k = row.dataset.opstat; commit(B().moveStat(settings(), k, e.key === 'ArrowUp' ? -1 : 1)); const r = document.querySelector('[data-opstat="' + k + '"]'); if (r) r.focus(); }
     if (e.key === 'Enter' && e.target.closest && e.target.closest('#opCtl') && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox'){ e.target.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -888,9 +1061,25 @@
       try { g.setPointerCapture(e.pointerId); } catch {}
       hold(true); return;
     }
+    // 05H dual track: the press grabs the nearer thumb (the minimum when left of both, the maximum when right of both);
+    // the value follows the pointer through the native input (its input event), the change is committed on release
+    const dual = e.target.closest('#opCtl .op-dual');
+    if (dual && (e.button === 0 || e.pointerType === 'touch')){
+      const lo = dual.querySelector('[data-oprmin]'), hi = dual.querySelector('[data-oprmax]'), r = dual.getBoundingClientRect();
+      const val = x => Math.max(0, Math.min(200, Math.round((x - r.left - 8) / Math.max(1, r.width - 16) * 40) * 5));
+      const v = val(e.clientX), dl = Math.abs(v - +lo.value), dh = Math.abs(v - +hi.value);
+      const t = dl < dh ? lo : dh < dl ? hi : (v <= +lo.value ? lo : hi);
+      e.preventDefault();
+      dd = { el: t, id: e.pointerId, val, start: t.value };
+      try { dual.setPointerCapture(e.pointerId); } catch {}
+      hold(true); t.focus({ preventScroll: true }); setDual(t, v); return;
+    }
     if (e.target.closest('#opCtl input, #opCtl select')) hold(true);
   }
+  let dd = null;
+  function setDual(t, v){ if (+t.value === v) return; t.value = v; t.dispatchEvent(new Event('input', { bubbles: true })); }
   function onPointerMove(e){
+    if (dd && e.pointerId === dd.id){ e.preventDefault(); setDual(dd.el, dd.val(e.clientX)); return; }
     if (!pd || e.pointerId !== pd.id) return;
     if (!pd.on){ if (Math.hypot(e.clientX - pd.x, e.clientY - pd.y) < DRAG_MIN) return; pd.on = true; const r = document.querySelector('[data-opstat="' + pd.k + '"]'); if (r) r.classList.add('op-dragging'); }
     e.preventDefault();
@@ -911,6 +1100,13 @@
     if (own) ctl.scrollTop += d; else window.scrollBy(0, d);
   }
   function onPointerEnd(e){
+    if (dd && (!e || e.pointerId === dd.id || e.type === 'blur')){
+      const x = dd; dd = null; O.hold = false;
+      // one change on release (cancelled or released, the value shown is the value kept)
+      if (x.el.isConnected && x.el.value !== x.start) x.el.dispatchEvent(new Event('change', { bubbles: true }));
+      if (O.hold) hold(false); else if (O.drawPending){ O.drawPending = false; draw(); }
+      return;
+    }
     const d = pd;
     if (d && (!e || e.pointerId === d.id || e.type === 'blur')){
       pd = null;
