@@ -461,7 +461,9 @@ Draft PR only; no merge, no deploy, no 05H. No live Bungie write was made.
 - [x] Pre-existing flake fixed: `loadout_tests.js` template privacy check matched a random build id containing "123"
 - [x] Tests: `gamelo_tests.js` (106 checks, via `e2e_gamelo_unit.py`), `e2e_game_loadouts.py` (77 checks). Screenshots `docs/screenshots/05g/`
 - [ ] Owner: signed-in production validation (docs/in-game-loadout-management.md section 12), starting with an empty or disposable slot and a metadata-only change
-- Not done by design: arbitrary gear editing of a slot (Bungie only snapshots what is equipped), artifact, cosmetics editing, forwarding the slot counts through the worker report, the 05E plain body resend on network failure (documented follow-up)
+- Not done by design: arbitrary gear editing of a slot (Bungie only snapshots what is equipped), artifact, cosmetics editing, forwarding the slot counts through the worker report
+- [x] Pre-merge review (Nov 30): Loadouts writes (05E Apply incl. Prepare equip, and slot operations) use `bungieAction` `once` (no resend after a lost connection or answer, retries only explicit throttle codes, unreadable answers read back as Unconfirmed); optimizer cached result check keyed by character; flaky privacy check strengthened; export privacy checked on the DIM and share links. docs/in-game-loadout-management.md section 13
+- Follow-up (not 05G): Apply god perks panel and page Pull / Vault / Lock still use the older bungieAction resend behavior
 
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
 Proposed by the owner. Order: after Prompt 06, before Prompt 08. Each part gets its own brief.

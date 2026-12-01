@@ -199,6 +199,14 @@ async def main():
         await menu(1, 'share'); await pg.wait_for_selector('#loExport:not(.hidden)'); await pg.wait_for_timeout(300)
         xt = await pg.evaluate("Array.from(document.querySelectorAll('#lxBox textarea, #lxBox pre, #lxBox code')).map(x => x.value || x.textContent).join(' ') + ' ' + document.querySelector('#lxBox').innerText")
         check('69175290000' not in xt and '2305843009' not in xt and 'B1:42' not in xt, 'Share / DIM export: no instance, character or account ids in the portable output')
+        # the DIM link and the share link themselves (review: not only the visible text)
+        dimh = await pg.evaluate("decodeURIComponent(document.querySelector('#lxDimOpen').getAttribute('href') || '')")
+        await pg.click('#lxShareMake'); await pg.wait_for_selector('#lxShareUrl', timeout=10000)
+        shr = await pg.evaluate("(async () => { const u = document.querySelector('#lxShareUrl').value; const d = await LoadoutIO.decodeShare(u.split('#share=')[1]); return JSON.stringify(d); })()")
+        priv = await pg.evaluate("JSON.stringify(LoadoutIO.privacyFindings(LoadoutIO.exportBuild(state.exp.b, state.exp)))")
+        check('loadout=' in dimh and not any(x in dimh for x in ('69175290000', '2305843009', 'B1:42')), 'DIM link from a slot: no instance, character or account ids')
+        check(len(shr) > 50 and not any(x in shr for x in ('69175290000', '2305843009', 'B1:42', '"42"')), 'share link from a slot decodes without private ids')
+        check(priv in ('[]', '{}', 'null') or ('69175290000' not in priv and 'instance' not in priv.lower()), 'privacyFindings on the portable export: nothing private %s' % priv[:120])
         await pg.evaluate("closeExport()")
         check(not [a for a in W['reqs'] if '/Actions/' in a], 'editing off: no action request at all')
 
@@ -368,11 +376,38 @@ async def main():
         check('Equip loadout' in await pg.inner_text('#lgTitle'), 'opens the reviewed Equip for that slot')
         await pg.evaluate("closeGl(true)")
 
+        # ---- review fix: Prepare equip (05E path) never resends a transfer after a lost connection ----
+        reset(); await fresh(); W['actions'].clear(); W['fail'] = {1: 'abort'}
+        await menu(1, 'prepare'); await pg.wait_for_selector('#loApply:not(.hidden) #laPrep')
+        await pg.click('#laReview'); await pg.wait_for_selector('#laOk', timeout=10000)
+        await pg.check('#laOk'); await pg.click('#laGo'); await pg.wait_for_selector('#laReport', timeout=30000); await pg.wait_for_timeout(200)
+        lr = await pg.inner_text('#laBox')
+        check(acts() == ['TransferItem'] and 'Unconfirmed' in lr and 'nothing is resent' in lr.lower(), 'prepare: lost connection, sent once, unconfirmed %s' % acts())
+        check(await pg.locator('#laEquipGl').count() == 0, 'unverified prepare: no Equip offered')
+        await pg.click('#laRetry'); await pg.wait_for_selector('#laOk', timeout=10000)
+        check(acts() == ['TransferItem'] and not await pg.is_checked('#laOk'), 'Review the rest: a fresh plan that needs a new confirmation, nothing resent')
+        W['fail'] = {}; await pg.evaluate("closeApply(true)")
+        # core.js bungieAction once: only explicit throttle codes are tried again; a lost answer is never resent
+        BA = "bungieAction('/Destiny2/Actions/Items/TransferItem/', {itemReferenceHash: 2005, stackSize: 1, transferToVault: false, itemId: '%s', characterId: '%s', membershipType: 3}, {timeout: 20000%s}).then(() => 'ok', e => [e.ambiguous === true, e.code || 0])"
+        reset(); W['fail'] = {1: 'abort'}
+        r1 = await pg.evaluate(BA % (iid(151), W1, ', once: true'))
+        check(len(W['actions']) == 1 and r1 == [True, 0], 'once: a lost connection is not resent, flagged ambiguous %s %s' % (r1, acts()))
+        reset(); W['fail'] = {1: (36, 'Throttled', 0)}
+        r2 = await pg.evaluate(BA % (iid(151), W1, ', once: true'))
+        check(r2 == 'ok' and len(W['actions']) == 2 and W['items'][iid(151)]['where'] == W1, 'once: an explicit throttle code (36) is tried again')
+        reset(); W['fail'] = {1: (1600, 'Something went wrong, please try again', 0)}
+        r3 = await pg.evaluate(BA % (iid(151), W1, ', once: true'))
+        check(len(W['actions']) == 1 and r3 == [False, 1600], 'once: "try again" in a message without a throttle code is not retried %s' % r3)
+        reset(); W['fail'] = {1: 'abort'}
+        r4 = await pg.evaluate(BA % (iid(151), W1, ''))
+        check(len(W['actions']) == 2, 'other callers unchanged: the old plain body fallback still runs without once (%d requests)' % len(W['actions']))
+        reset(); await fresh(); W['actions'].clear()
+
         # ---- the 05F follow-up: a same class character switch makes optimizer results out of date ----
         chk = await pg.evaluate("""(() => { const O = OptView.opt(); O.result = { status: 'optimal', sets: [] }; O.resultGen = 99; O.resultChar = '%s'; O.items = O.items || []; O.itemsAt = O.itemsAt || 1; O.resultAt = O.itemsAt; O.resultSig = OptView.sig(OptView.settings());
           const set = { gen: 99, status: 'ready', items: [], stats: {} };
-          const a = OptView.resultCheck(set).why || 'ok'; state.sel = '%s'; OptView.charChanged(); const b = OptView.resultCheck(set); state.sel = '%s'; O.result = null; O.resultGen = 0; return [a, b.stale, b.why]; })()""" % (W1, W2, W1))
-        check(chk[0] != '' and 'Another character' not in chk[0] and chk[1] is True and 'Another character' in chk[2], 'optimizer: a result for one Warlock is out of date on the other %s' % chk)
+          const a = OptView.resultCheck(set).why || 'ok'; const m0 = OptView.checkOf(set).why || 'ok'; state.sel = '%s'; OptView.charChanged(); const b = OptView.resultCheck(set), m1 = OptView.checkOf(set); state.sel = '%s'; O.result = null; O.resultGen = 0; return [a, b.stale, b.why, m0, !!m1.stale]; })()""" % (W1, W2, W1))
+        check(chk[0] != '' and 'Another character' not in chk[0] and chk[1] is True and 'Another character' in chk[2] and 'Another character' not in chk[3] and chk[4] is True, 'optimizer: a result for one Warlock is out of date on the other, also through the cached check the result rows use %s' % chk)
 
         # ---- phone ----
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)

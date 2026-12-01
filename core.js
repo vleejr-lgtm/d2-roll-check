@@ -34,7 +34,8 @@ async function bungie(path, body, plainBody, opts){
   try { r = await net('https://www.bungie.net/Platform' + path, 'Bungie API (' + path.split('/').slice(0, 3).join('/') + ')', { method: body ? 'POST' : 'GET', headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined }); }
   catch (e){ const to = !!(ctl && ctl.signal.aborted); opsNote(cls, Date.now() - t0, to ? 'timeout' : 'network'); if (to) throw new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s'); throw e; }
   finally { clearTimeout(tm); }
-  let j; try { j = await r.json(); } catch { opsNote(cls, Date.now() - t0, 'http'); throw new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); }
+  // no readable answer (a gateway error page, a cut connection): for a write the outcome is unknown (e.ambiguous)
+  let j; try { j = await r.json(); } catch { opsNote(cls, Date.now() - t0, 'http'); const e = new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); e.ambiguous = true; e.http = r.status; throw e; }
   // how long Bungie asked us to wait: ThrottleSeconds in the answer, or a Retry-After header (seconds) when sent
   const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
   opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '') ? 'throttled' : 'error', wait);
@@ -156,15 +157,29 @@ function opsReport(){
   return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, gamelo, watch: Object.values(watch) };
 }
 function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0; } try { localStorage.removeItem(OPS_KEY); } catch {} }
+// Bungie error codes that are an explicit throttle refusal (the action was not run): ThrottleLimitExceeded and its
+// Minutes / Momentarily / Seconds forms, PerEndpoint, PerApplication, PerApplicationAuthenticated, PerUser, ThrottledByGameServer
+const ACTION_RETRY = new Set([31, 35, 36, 37, 38, 51, 54, 56, 57, 1672]);
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
   // Bungie throttles item moves when they come too fast: wait a moment and try again instead of failing
   // (lets multi-step moves run back to back with no fixed pauses). A timeout is never retried: the write may have landed.
+  // opts.once (reviewed runs: Apply loadouts, in-game loadout slots): the write is sent once. A failed connection or a
+  // lost answer is never resent (it may have reached Bungie: e.ambiguous, the caller reads back); only an answer
+  // carrying one of the ACTION_RETRY codes is tried again.
+  const once = !!(opts && opts.once);
   for (let n = 0; ; n++){
     try { return await bungie(path, body, false, opts); }
     catch (e){
-      if (/timed out/.test(e.message)) throw e;
-      if (/Could not download/.test(e.message)){ try { return await bungie(path, body, true, opts); } catch (e2){ e = e2; } }
+      if (/timed out/.test(e.message)){ e.ambiguous = true; throw e; }
+      if (/Could not download/.test(e.message)){
+        if (once){ e.ambiguous = true; throw e; }
+        try { return await bungie(path, body, true, opts); } catch (e2){ e = e2; }
+      }
+      if (once){
+        if (n < 3 && ACTION_RETRY.has(e.code) && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
+        throw e;
+      }
       // a throttled refusal (Bungie did not apply it) is retried at most 3 times, waiting at least what Bungie asked for;
       // when Bungie asks for more than 10 s the error goes back to the player instead of a long silent wait
       if (n < 3 && /thrott|too many|too quickly|try again/i.test(e.message || '') && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }

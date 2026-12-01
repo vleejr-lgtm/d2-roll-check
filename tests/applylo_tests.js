@@ -70,7 +70,7 @@ function world(o){
   // one write, applied like Bungie would (or failing as scripted)
   W.write = async (pathName, body) => {
     W.calls.push([pathName, body]);
-    const f = W.fail[W.calls.length]; if (f){ if (f.applyFirst) apply(pathName, body); throw Object.assign(new Error(f.msg), { code: f.code }); }
+    const f = W.fail[W.calls.length]; if (f){ if (f.applyFirst) apply(pathName, body); throw Object.assign(new Error(f.msg), { code: f.code, ambiguous: f.ambiguous, http: f.http }); }
     if (W.noop && W.noop[W.calls.length]) return 0;
     apply(pathName, body); return 0;
   };
@@ -269,6 +269,14 @@ const T = (slot, id, hash, x) => Object.assign({ slot, id, hash, equip: true, pl
   W = world(); pl = planFor(W, wantA); W.fail[2] = { msg: 'Bungie request timed out after 20 s', applyFirst: true };
   rep = await X.execute(pl, io(W, { want: wantA }));
   ok(rep.code === 'done' && rep.rows.find(r => r.kind === 'equip').result === 'applied' && W.calls.length === 4, 'timeout but the read back shows it: applied, continues');
+  // 05G review: a lost or unreadable answer (core.js e.ambiguous: a cut connection, a gateway page) is read back, never failed outright, never resent
+  W = world(); pl = planFor(W, wantA); W.fail[2] = { msg: 'Bungie API returned HTTP 502. Check that your API key Origin Header matches x', ambiguous: true, http: 502 };
+  rep = await X.execute(pl, io(W, { want: wantA }));
+  ok(rep.code === 'unconfirmed' && W.calls.length === 2 && rep.rows.find(r => r.kind === 'equip').result === 'unconfirmed' && /lost or unreadable/.test(rep.rows.find(r => r.kind === 'equip').why), 'lost answer, item unchanged: unconfirmed, never resent', rep.rows.map(r => [r.kind, r.result, r.why]));
+  W = world(); pl = planFor(W, wantA); W.fail[2] = { msg: 'Could not download Bungie API (/Destiny2/Actions).', ambiguous: true, applyFirst: true };
+  rep = await X.execute(pl, io(W, { want: wantA }));
+  ok(rep.code === 'done' && rep.rows.find(r => r.kind === 'equip').result === 'applied' && W.calls.length === 4, 'connection lost after Bungie applied it: the read back shows it, applied, never resent');
+  ok(X.classify(Object.assign(new Error('Bungie API returned HTTP 504'), { ambiguous: true })).code === 'network' && X.classify(new Error('Bungie request timed out after 20 s')).code === 'timeout', 'classify: lost answer is network (read back), timeout stays timeout');
   W = world(); pl = planFor(W, wantA); W.fail[3] = { msg: 'You are not in orbit (DestinyItemActionForbidden)' };
   rep = await X.execute(pl, io(W, { want: wantA }));
   ok(rep.code === 'partial' && rep.rows.filter(r => r.result === 'applied').length === 2 && rep.rows.find(r => r.result === 'failed') && rep.rows.filter(r => r.result === 'nottried').length === 1, 'partial error: what landed stays, the rest not tried', rep.rows.map(r => r.result));

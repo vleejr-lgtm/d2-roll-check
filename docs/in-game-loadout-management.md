@@ -112,9 +112,11 @@ Discrepancies and open points (not documented by Bungie, so the app does not ass
 - Fresh preflight: right before the write the slot and character are read again and the review rebuilt; any
   difference (signature) sends nothing and shows the new review for a new confirmation. A review over 5 minutes old is
   refused. The context is checked twice (opt-in, sign-in with at least 5 minutes left, account ticket and owner).
-- One write per confirmed operation (`glWrite`): sent once, 20 s bound. Unlike `bungieAction`, it never resends after
-  a network failure or a timeout. Only an explicit throttle refusal is tried again (at most 3 times, never when Bungie
-  asks for more than 10 s; a longer wait is reported).
+- One write per confirmed operation: `bungieAction(path, body, {timeout: 20000, once: true})` (`glWrite`). Sent once, 20 s
+  bound. In `once` mode a timeout, a failed connection or an unreadable answer is never resent (the error carries
+  `e.ambiguous` and the caller reads back); only an answer with an explicit throttle code (31, 35, 36, 37, 38, 51, 54,
+  56, 57, 1672) is tried again, at most 3 times and never when Bungie asks for more than 10 s. A message that only says
+  "try again" without such a code is not retried.
 - Read back decides: up to three reads (0, 1.5 s, 3 s). Verified only when the slot shows what was asked (and, for
   identifiers, the gear unchanged; for equip, every still owned copy equipped with the saved plugs) and no other slot of
   the character changed. Partly done, Failed, Unconfirmed are reported separately. Never resent, never retried on its
@@ -186,9 +188,10 @@ imported mods, Original build comparison, safe save) is unchanged.
 - Not validated against a live account. Fixture behavior follows the documented contract; the undocumented points in
   section 2 need the live checklist below.
 - EquipLoadout behavior with copies in the vault or Postmaster is the game's; the app reports what the read back shows.
-- Prepare equip (05E executor) still uses `bungieAction`, whose plain body fallback can resend a transfer after a
-  network failure. Transfers are idempotent in effect (the item is re-read before each step), but the 05E path was not
-  changed here; a follow-up could route it through a single dispatch wrapper like `glWrite`.
+- Pre-merge review (Nov 30): the 05E Apply path, Prepare equip included, now sends its writes with `once` too (see
+  section 13). Callers outside Loadouts (the Apply god perks panel, page Pull / Vault / Lock, the Postmaster) keep the
+  older `bungieAction` behavior (one plain body resend after a failed connection, retries on "try again" messages).
+  They are not part of 05G; a follow-up can switch them to `once` where a read back follows.
 - The slot change counts are not forwarded by the sign-in worker (section 8).
 - Identifier choices come from the manifest; if Bungie ever restricts some choices per account, the app would only learn
   it from the read back.
@@ -207,3 +210,23 @@ imported mods, Original build comparison, safe save) is unchanged.
 7. Try Equip during an activity: expect Failed with the orbit explanation and nothing resent.
 8. Turn the setting off again. Report any Unconfirmed, Partly done or mismatch with the sanitized summary.
 Do not claim DIM or in-game parity until these pass.
+
+## 13. Pre-merge review (Nov 30)
+
+Found and corrected, each with regression checks:
+- Shared retry behavior (`core.js bungieAction`): after a failed connection it resent the same write once with a plain
+  body, and it retried any error whose message said "try again". For a write that may have reached Bungie, that is an
+  automatic replay. Correction: an opt-in `once` mode (no plain body resend, retries only for explicit throttle codes,
+  `e.ambiguous` on a timeout, failed connection or unreadable answer). Used by every Loadouts write: the 05E Apply
+  executor (transfers, equips, perks, mods, Prepare equip) and the in-game slot operations. Other pages are unchanged.
+- An unreadable answer (gateway page, HTTP status without JSON) was classified as a refusal. Now `e.ambiguous`: both
+  executors read back fully and report Unconfirmed (never Failed, never resent) unless the read back shows the change.
+  A run that cannot be verified stops; Review the rest is a fresh plan and a new confirmation.
+- Optimizer: the cached result check (`checkOf`, used for the Apply / Review plan button on each result) did not include
+  the character, so after a same class switch a cached ok could survive. The key now includes it.
+- The flaky template privacy check now walks every value at any depth (stronger than the original substring check),
+  exempting only the template's own random id.
+- Export privacy is now also checked on the DIM link itself and on the decoded share link of a slot.
+
+Tests: `applylo_tests.js` (81), `gamelo_tests.js` (109), `e2e_game_loadouts.py` (see its docstring). Page tests run on
+Chromium (Playwright 1.63, `.github/workflows/tests.yml`).

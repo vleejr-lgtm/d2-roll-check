@@ -1057,7 +1057,7 @@ async function apGo(){
   const io = { key: A.owner, cancelled: () => A.cancel || state.ap !== A, context: s => apContext(A, s),
     rebuild: async () => { const r = await apPlan(A); A.read = r.read; A.defs = r.defs; A.fresh = r.plan; return r.plan; },
     readItem: async id => AL.itemFrom(await bungie('/Destiny2/' + mt + '/Profile/' + mid + '/Item/' + id + '/?components=300,305,307,310', null, false, { timeout: 15000 }), id),
-    write: s => { if (!alOn()) throw new Error('Applying loadouts is off'); const [path, body] = AL.request(s, A.plan.target, mt); return bungieAction(path, body, { timeout: 20000 }); },
+    write: s => { if (!alOn()) throw new Error('Applying loadouts is off'); const [path, body] = AL.request(s, A.plan.target, mt); return bungieAction(path, body, { timeout: 20000, once: true }); },   // sent once: a lost answer is read back, never resent
     stage: (s, x) => { if (state.ap !== A || !s) return; A.live[s.n] = x.phase === 'applying' ? 'Applying' : 'Verifying with Bungie…'; const el = document.querySelector('[data-lastep="' + s.n + '"] .la-st'); if (el) el.textContent = A.live[s.n]; } };
   const run = async () => { window.d2rcApplying = true; try { return await AL.execute(A.plan, io); } finally { window.d2rcApplying = false; } };
   let rep;
@@ -1276,20 +1276,9 @@ async function glGo(){
   if (rep.code === 'stale' && rep.fresh){ X.rv = rep.fresh; X.rv.at = Date.now(); X.phase = 'review'; X.err = rep.why; drawGl(); return; }
   X.rep = rep; X.phase = 'report'; drawGl();
 }
-/* The one write, sent once. Unlike bungieAction it never resends after a network failure (its plain body fallback) or
-   a timeout: either may have reached Bungie. Only an explicit throttle refusal (Bungie did not apply it) is tried again,
-   at most 3 times and never when Bungie asks for more than 10 s. */
-async function glWrite(path, body){
-  if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
-  for (let n = 0; ; n++){
-    try { return await bungie(path, body, false, { timeout: 20000 }); }
-    catch (e){
-      const thr = OPS_THROTTLE.has(e.code) || /thrott|too many|too quickly/i.test(e.message || '');
-      if (n < 3 && thr && !/timed out|Could not download/.test(e.message || '') && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
-      throw e;
-    }
-  }
-}
+/* The one write: core.js bungieAction with once (sent once; never resent after a failed connection, a lost answer or a
+   timeout, which may have reached Bungie; only an explicit throttle refusal code is tried again, never past 10 s). */
+const glWrite = (path, body) => bungieAction(path, body, { timeout: 20000, once: true });
 // after a run: sanitized summary and counts, protection kept on an unconfirmed overwrite or clear, one read
 function glAfter(rep, X){
   rep.kind = rep.kind || X.op.kind;

@@ -290,6 +290,11 @@ async function rev(Wd, op){ const f = await Wd.read(); const r = G.review(Object
   ok(G.classify(Object.assign(new Error('x'), { code: 1634 })).code === 'context', 'not in orbit / tower');
   ok(G.classify(Object.assign(new Error('x'), { code: 1672 })).code === 'rate', 'throttled by the game server');
   ok(G.classify(Object.assign(new Error('Unauthorized'), { code: 99 })).code === 'auth', 'auth');
+  ok(G.classify(Object.assign(new Error('Bungie API returned HTTP 502'), { ambiguous: true, http: 502 })).code === 'network', 'an unreadable answer (gateway page) is ambiguous, not a refusal');
+  { Wd = world(); r = await rev(Wd, { kind: 'clear', cid: W1, index: 0 }); const IO = io(Wd); IO.write = async (p, b) => { Wd.calls.push([p, b]); throw Object.assign(new Error('Bungie API returned HTTP 502'), { ambiguous: true, http: 502 }); };
+    rep = await G.execute(r, IO); ok(rep.code === 'unconfirmed' && Wd.calls.length === 1 && rep.reads === 4, 'lost answer, slot unchanged: unconfirmed after the full read back, never resent', [rep.code, rep.reads]); }
+  { Wd = world(); r = await rev(Wd, { kind: 'clear', cid: W1, index: 0 }); const IO = io(Wd); IO.write = async (p, b) => { await Wd.write(p, b); throw Object.assign(new Error('Bungie API returned HTTP 502'), { ambiguous: true }); };
+    rep = await G.execute(r, IO); ok(rep.code === 'verified' && Wd.calls.length === 1, 'lost answer after Bungie applied it: verified by the read back'); }
   { Wd = world(); r = await rev(Wd, { kind: 'clear', cid: W1, index: 0 }); rep = await G.execute(r, io(Wd));
     const sum = JSON.stringify(G.summary(rep, { cls: 2 }));
     ok(!/900000000000000|2305843009|bn1|4611686/.test(sum) && /In-game slot 1: Clear slot/.test(sum), 'summary: no instance, character or membership ids', sum.slice(0, 200)); }

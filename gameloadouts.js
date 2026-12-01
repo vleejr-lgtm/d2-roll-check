@@ -276,6 +276,7 @@
     const m = String((e && e.message) || e || ''), c = e && e.code;
     if (/timed out/i.test(m)) return { code: 'timeout', why: 'Bungie did not answer in time' };
     if (/Could not download|Failed to fetch|NetworkError/i.test(m)) return { code: 'network', why: 'The connection failed before Bungie answered' };
+    if (e && e.ambiguous) return { code: 'network', why: 'The answer from Bungie was lost or unreadable' + (e.http ? ' (HTTP ' + e.http + ')' : '') };
     if (c === 1671 || c === 1634 || /CannotPerformActionAtThisLocation|at this location|in orbit|social space/i.test(m)) return { code: 'context', why: 'Bungie refused: this only works in orbit, a social space or offline' };
     if (c === 1635) return { code: 'context', why: 'Bungie refused: that character is logged in on another device or not available' };
     if ([31, 35, 36, 37, 51, 54, 56, 57, 1672].includes(c) || /thrott|too many|too quickly/i.test(m)) return { code: 'rate', why: 'Bungie is rate limiting: wait a moment, then review again' + (e && e.wait ? ' (asked to wait ' + e.wait + ' s)' : '') };

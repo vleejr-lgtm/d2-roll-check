@@ -455,7 +455,8 @@
     return (dn.length ? (up.length ? 'Trade-off' : 'Lower') : 'Improved') + ' vs original: ' + d.map(([x, v]) => (v > 0 ? '+' : '−') + Math.abs(v) + ' ' + x).join(', ');
   }
   const chkMemo = new WeakMap();
-  function checkOf(set){ const k = O.itemsAt + '|' + O.resultGen + '|' + sig(settings()); const m = chkMemo.get(set); if (m && m.k === k) return m.v; const v = resultCheck(set); chkMemo.set(set, { k, v }); return v; }
+  // the memo key includes the selected character (05G: a same class switch must not reuse an older ok)
+  function checkOf(set){ const k = O.itemsAt + '|' + O.resultGen + '|' + sig(settings()) + '|' + charKey(settings().cls); const m = chkMemo.get(set); if (m && m.k === k) return m.v; const v = resultCheck(set); chkMemo.set(set, { k, v }); return v; }
   // per result: Compare original / equipped, Update Current Build (private builds), Save as New (or Save as My Build
   // for a template), Apply (only when it can really be applied; otherwise Review plan), Export
   function actsHtml(set){
@@ -1029,5 +1030,5 @@
       '<div class="dim-lbl">Stats calculated with the optimizer rules from this read. Diffs are the second minus the first.</div></div>';
   }
 
-  window.OptView = { opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, charChanged, baseline, improved, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
+  window.OptView = { opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, checkOf, charChanged, baseline, improved, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
 })();

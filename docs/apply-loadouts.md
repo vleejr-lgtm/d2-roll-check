@@ -179,3 +179,7 @@ In-game loadout slots are now their own reviewed operations (`gameloadouts.js`, 
 never a side effect of Apply. Two additions use this dialog: Prepare equip (targets with `equip: false`, so only vault
 and move steps are planned; `#laPrep`, then `#laEquipGl`) and Save to an in-game slot after a complete apply (`#laSnap`).
 The apply engine (`applylo-1.0.0`) is unchanged.
+
+05G pre-merge review: the executor's writes are sent with `bungieAction(..., { once: true })`, so a failed connection or
+an unreadable answer is never resent and reads back as Unconfirmed unless Bungie shows the change; `classify` treats
+`e.ambiguous` as network. Only explicit throttle codes are retried.
