@@ -1,0 +1,37 @@
+# The owner dashboard's page and script (worker/app/src/adminpage.js) drawn on a made up origin with mocked answers, so
+# page tests can check what it shows for published files without the app worker or npm packages. Access control is not
+# tested here: tests/cloud/admin_tests.mjs and e2e_cloud_admin.py do that against the real worker.
+import json, subprocess, os
+HERE = os.path.dirname(os.path.abspath(__file__))
+ORIGIN = 'https://admin.test'
+EMPTY = {"sessions": {"n": 0, "accounts": 0}, "grants": [], "records": [], "retiredIds": 0, "changes": [], "events": {"week": [], "kept": 0}, "config": {"writes": "off"}, "unavailable": []}
+
+def sources():
+    js = "const u=require('url');import(u.pathToFileURL(process.argv[1]).href).then(m=>process.stdout.write(JSON.stringify({page:m.page,script:m.script,style:m.style})))"
+    r = subprocess.run(['node', '-e', js, os.path.realpath(os.path.join(HERE, '..', 'worker', 'app', 'src', 'adminpage.js'))], capture_output=True, text=True, encoding='utf-8')
+    if r.returncode: raise RuntimeError(r.stderr[-800:])
+    return json.loads(r.stdout)
+
+# published: {'intel-data/intel/state.json': {...}, 'ops-data/ops/status.json': {...}}. Returns the drawn page.
+async def open_admin(browser, published, errs):
+    src = sources()
+    ctx = await browser.new_context(viewport={'width': 1400, 'height': 1000})
+    async def route(rt):
+        u = rt.request.url.split('?')[0]
+        if u.startswith(ORIGIN):
+            path = u[len(ORIGIN):]
+            if path == '/admin/': return await rt.fulfill(body=src['page'], content_type='text/html')
+            if path == '/admin/app.js': return await rt.fulfill(body=src['script'], content_type='text/javascript')
+            if path == '/admin/app.css': return await rt.fulfill(body=src['style'], content_type='text/css')
+            answers = {'/api/session': {"signedIn": True, "csrf": "x"}, '/api/admin/overview': EMPTY, '/api/admin/events': {"events": []}, '/api/admin/review': {"reviews": []}}
+            if path in answers: return await rt.fulfill(body=json.dumps(answers[path]), content_type='application/json')
+        key = u.split('raw.githubusercontent.com/vleejr-lgtm/d2-roll-check/')[-1]
+        if key in published: return await rt.fulfill(body=json.dumps(published[key]), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+        return await rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"})
+    await ctx.route('**/*', route)
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: errs.append('dashboard pageerror ' + str(e)))
+    await pg.goto(ORIGIN + '/admin/')
+    await pg.wait_for_function("document.querySelectorAll('main details').length === 7 && !document.getElementById('notice').textContent", timeout=15000)
+    await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+    return pg

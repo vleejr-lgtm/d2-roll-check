@@ -256,7 +256,7 @@
   </div>
   <section class="settings" id="settings" aria-labelledby="setTitle">
     <div class="sethead"><h2 id="setTitle">Settings</h2>
-      <nav class="setjump" aria-label="Settings sections"><a href="#settings-general">General</a><a href="#settings-intel">Roll Intelligence</a><a href="#settings-admin">Administration</a></nav></div>
+      <nav class="setjump" aria-label="Settings sections"><a href="#settings-general">General</a><a href="#settings-intel">Roll Intelligence</a><a href="#settings-admin">Diagnostics</a></nav></div>
     <div class="setgroup" id="setGeneral" data-setgroup="general">
       <h3>General</h3>
       <div class="setacct" id="setAcct"></div>
@@ -294,22 +294,22 @@
     <label for="evActivity">Activity to show first</label>
     <select id="evActivity" title="Which activity's roll each weapon shows first. Saved for this Destiny account. It never changes a score or verdict."><option value="">Each weapon's best activity (default)</option></select>
     <details class="drawer v2src"><summary>Data sources <span class="dim-lbl">what the v2 engine uses, and what it doesn't</span></summary><div class="drawer-body" id="v2Sources"></div></details>
-    <details class="drawer intelbox" id="intelBox"><summary>Sync status <span class="dim-lbl">automatic god roll data: sync health, sources, what changed</span></summary><div class="drawer-body" id="intelDash"><p class="dim-lbl">Open to load.</p></div></details>
+    <details class="drawer intelbox" id="intelBox"><summary>Sync status <span class="dim-lbl">automatic god roll data: sync health and sources</span></summary><div class="drawer-body" id="intelDash"><p class="dim-lbl">Open to load.</p></div></details>
     <label for="wlCustom">Extra wishlist URLs, one per line (DIM format, optional)</label>
     <textarea id="wlCustom" rows="2" placeholder="https://raw.githubusercontent.com/..."></textarea>
       <div class="bar" style="margin-top:12px"><button class="ghost" id="btnRefresh">Re-download wishlist and manifest</button></div>
     </div>
     <div class="setgroup" id="setAdmin" data-setgroup="admin">
-      <h3>Administration</h3>
-      <p class="dim-lbl">Tools for whoever runs this site. Players don't need them.</p>
-      <label class="setcheck"><input type="checkbox" id="adminMode"> Show developer tools on this browser</label>
-      <p class="dim-lbl">This is a display setting for your own browser, not a lock. Anything here works only on your own data. Privileged actions are not available here: start the sync on GitHub.</p>
+      <h3>Developer diagnostics</h3>
+      <p class="dim-lbl">Checks for this browser. Players don't need them.</p>
+      <label class="setcheck"><input type="checkbox" id="adminMode"> Show developer diagnostics on this browser</label>
+      <p class="dim-lbl">This is a display setting for your own browser, not a lock. These tools read only your own data and change nothing on a server.</p>
       <div class="admincards" id="adminCards">
         <a class="navcard" href="tower.html?v=__BUILD__#admin"><b>Tower Configuration</b><span>Map screenshot, default map, move pins, reset positions, coordinates, preview.</span></a>
         <a class="navcard" href="tower.html?v=__BUILD__#admin"><b>Vendor Diagnostics</b><span>What Bungie sent, decoded flags, reasoning, hashes, sub-vendor mapping, currencies, calibration, copy reports.</span></a>
-        <a class="navcard" href="#settings-admin" id="opsOpen"><b>Operations Dashboard</b><span>System health, incidents, maintenance queue, recovery history, Bungie rate limits and perk change results in this browser.</span></a>
+        <a class="navcard" href="#settings-admin" id="opsOpen"><b>Browser Diagnostics</b><span>Bungie answers, rate limits and perk change results measured in this browser.</span></a>
       </div>
-      <details class="drawer intelbox opsbox hidden" id="opsBox"><summary>Operations <span class="dim-lbl">health checks every 6 hours, alerts to #d2-system-health, what needs you</span></summary><div class="drawer-body" id="opsDash"><p class="dim-lbl">Open to load.</p></div></details>
+      <details class="drawer intelbox opsbox hidden" id="opsBox"><summary>This browser <span class="dim-lbl">measured here only; nothing is sent anywhere</span></summary><div class="drawer-body" id="opsDash"><p class="dim-lbl">Open to load.</p></div></details>
     </div>
     <div class="bar setsave"><button class="primary" id="btnSave">Save</button></div>
   </section>
@@ -667,7 +667,6 @@ $('rollEngine').onchange = () => { ls.set('rollEngine', $('rollEngine').value); 
    Status files come from the intel-data branch on GitHub first (fresh every six hours), then this site's own copy.
    Snapshots are immutable, so this site's copy is tried first for those. Nothing about the user is sent anywhere. */
 /* INTEL_REPO, intelGet, applyIntel, loadIntel: core.js */
-const INTEL_WF = 'https://github.com/' + INTEL_REPO + '/actions/workflows/roll-intelligence-sync.yml';
 const iAgo = t => { if (!t) return 'never'; const s = (Date.now() - Date.parse(t)) / 1000; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
 const iWhen = t => t ? '<span title="' + esc(new Date(t).toLocaleString()) + '">' + iAgo(t) + '</span>' : 'never';
 // next run of the workflow cron (minute 17 of every sixth hour, UTC)
@@ -678,18 +677,17 @@ function nextSync(st){
 }
 async function renderIntelDash(force){
   const box = $('intelDash'); box.innerHTML = '<p class="dim-lbl">Loading roll intelligence…</p>';
-  const [c, st, hist, chg, rev] = await Promise.all([loadIntel(force), intelGet('state.json'), intelGet('history.json'), intelGet('changes.json'), intelGet('review.json')]);
-  const doc = c && c.doc, S = st || {}, H = Array.isArray(hist) ? hist : [], C = chg || { changes: [], fresh: [] }, R = rev || { open: [], notes: [] };
+  const [c, st] = await Promise.all([loadIntel(force), intelGet('state.json')]);
+  const doc = c && c.doc, S = st || {};
   if (!doc && !st){
-    box.innerHTML = '<p>No roll intelligence published yet. The sync runs on GitHub every six hours once <code>roll-intelligence-sync.yml</code> is on the main branch.</p>' +
-      '<p><a href="' + INTEL_WF + '" target="_blank" rel="noopener">Open the workflow on GitHub</a></p>' + intelAdminHtml();
-    wireIntelAdmin(); return;
+    box.innerHTML = '<p>No roll intelligence published yet. It is built every six hours.</p>' + intelReloadHtml();
+    wireIntelReload(); return;
   }
   const n = nextSync(S), lateH = S.lastSuccess ? (Date.now() - Date.parse(S.lastSuccess)) / 3600e3 : 999;
   const warn = [];
-  if (lateH > 72) warn.push('No good sync for ' + Math.round(lateH / 24) + ' days. GitHub pauses scheduled workflows after 60 days without repo activity: open the workflow on GitHub and click Enable workflow, or set up the worker keepalive (worker/README.md).');
-  else if (lateH > 18) warn.push('The last good sync was ' + iAgo(S.lastSuccess) + '. GitHub sometimes starts scheduled runs late; the data stays usable meanwhile.');
-  if (S.pin) warn.push('Pinned to snapshot ' + esc(S.pin) + ' after a rollback. Run the workflow with unpin to publish new data again.');
+  if (lateH > 72) warn.push('No good sync for ' + Math.round(lateH / 24) + ' days. The last good data stays in use.');
+  else if (lateH > 18) warn.push('The last good sync was ' + iAgo(S.lastSuccess) + '. Scheduled runs can start late; the data stays usable meanwhile.');
+  if (S.pin) warn.push('The data is held at snapshot ' + esc(S.pin) + ' after a rollback.');
   if ((S.stale || []).length) warn.push('Stale sources (no good sync for 3 days): ' + S.stale.map(esc).join(', ') + '.');
   if (c && c.suspicious) warn.push('The newest published data looked wrong (' + esc(c.suspicious) + '), so this browser keeps the last good data.');
   (state.wlInfo || []).filter(l => l.lastGood).forEach(l => warn.push('Wishlist ' + esc(l.name) + ': ' + esc(l.lastGood) + '.'));
@@ -725,46 +723,18 @@ async function renderIntelDash(force){
         '<td><span class="ist ' + health(id, x)[0] + '">' + health(id, x)[1] + '</span> <span class="ist ' + cls + '" title="' + esc(x.note || x.validation || '') + '">' + esc(x.status || '') + (x.usingLastGood ? ' (last good copy)' : '') + '</span>' + (x.note ? '<div class="dim-lbl">' + esc(x.note) + '</div>' : '') + '</td>' +
         '<td>' + iWhen(x.lastSuccess) + (stale ? ' <b class="ist bad">stale</b>' : '') + '</td><td>' + iWhen(x.lastAttempt) + '</td><td><code>' + esc((x.version || '').slice(0, 12)) + '</code></td><td>' + (x.lines ? x.lines.toLocaleString() : '') + '</td>' +
         '<td>' + (x.trust ?? '') + '</td><td>' + esc((x.activities || []).join(', ')) + '</td><td title="' + esc((x.license || {}).requires || '') + '">' + ((x.license || {}).ok ? 'ok' : '<b>needs permission</b>') + '<div class="dim-lbl">' + esc((x.license || {}).name || '') + '</div></td></tr>'; }).join('') + '</table></div>';
-  // new weapons, changed picks, estimates
-  const fresh = (C.fresh || []).slice(0, 12);
-  html += '<div class="icols"><div><h4>New weapons</h4>' + (fresh.length ? '<ul class="ilist">' + fresh.map(f => '<li><b>' + esc(f.n) + '</b> <span class="dim-lbl">' + esc(f.t || '') + ' · ' + iAgo(f.at) + '</span><div>' + (f.st === 'curated' ? 'Curator pick: ' : f.st === 'provisional' ? '<span class="estb">engine estimate</span> ' : 'No picks yet') + esc((f.top || '').replace(/ \(engine estimate\)$/, '')) + '</div></li>').join('') + '</ul>' : '<p class="dim-lbl">None since tracking started.</p>') + '</div>';
-  const ch = (C.changes || []).slice(0, 12);
-  html += '<div><h4>Updated god roll picks</h4>' + (ch.length ? '<ul class="ilist">' + ch.map(x => '<li><b>' + esc(x.n) + '</b> <span class="dim-lbl">' + iAgo(x.at) + '</span><div>' + esc(x.after || 'no pick') + '</div><div class="dim-lbl">' + esc(x.why) + (x.before ? '. Before: ' + esc(x.before) : '') + '</div></li>').join('') + '</ul>' : '<p class="dim-lbl">No changes yet.</p>') + '</div>';
-  const prov = doc ? Object.entries(doc.w).filter(([, e]) => e.st === 'provisional').slice(0, 12) : [];
-  html += '<div><h4>Engine estimates <span class="estb">not community picks</span></h4>' + (prov.length ? '<ul class="ilist">' + prov.map(([h, e]) => { const p = e.prov.p.pve || e.prov.p.pvp || []; return '<li><b>' + esc(e.n) + '</b> <span class="dim-lbl">' + esc(e.t) + '</span><div>' + (p[0] ? esc(p[0].an) + ' + ' + esc(p[0].bn) : '') + '</div></li>'; }).join('') + '</ul>' + (cnt.provisional > prov.length ? '<p class="dim-lbl">' + (cnt.provisional - prov.length) + ' more.</p>' : '') : '<p class="dim-lbl">Every indexed weapon has curator picks.</p>') + '</div></div>';
-  // sandbox review
-  const open = R.open || [], notes = (R.notes || []).filter(n => n.status !== 'excluded' && n.status !== 'quarantined').slice(0, 6);
-  html += '<h4>Needs a human</h4>' + (open.length || notes.length ? '<ul class="ilist">' +
-    open.map(x => '<li><b>' + esc(x.n) + '</b> <span class="dim-lbl">' + esc(x.kind) + ' · ' + x.weapons + ' weapons · ' + iAgo(x.at) + '</span><div class="dim-lbl">' + esc(x.why) + '</div></li>').join('') +
-    notes.map(x => '<li>Patch notes: ' + (x.link ? '<a href="' + esc(x.link) + '" target="_blank" rel="noopener">' + esc(x.title) + '</a>' : esc(x.title)) + ' <span class="dim-lbl">' + esc(x.status) + '</span></li>').join('') + '</ul>' +
-    '<p class="dim-lbl">Perk text changes never change scores by themselves. Update the mechanics tags in rollengine.js and bump MECH_VERSION once checked.</p>' : '<p class="dim-lbl">Nothing waiting.</p>');
-  // history
-  html += '<h4>Recent syncs</h4><div class="iscroll"><table class="itab"><tr><th>When</th><th>Result</th><th>Published</th><th>Picks</th><th>New</th><th>Changed</th><th>Note</th></tr>' +
-    H.slice(0, 10).map(x => '<tr><td>' + iWhen(x.at) + '</td><td><span class="ist ' + (x.ok ? 'good' : 'bad') + '">' + (x.ok ? 'ok' : 'failed') + '</span></td><td>' + (x.published ? 'yes' : 'no') + '</td><td>' + (x.recs ?? '') + '</td><td>' + (x.newWeapons ?? '') + '</td><td>' + (x.changed ?? '') + '</td><td>' + esc(x.note || '') + '</td></tr>').join('') + '</table></div>';
-  box.innerHTML = html + intelAdminHtml();
-  wireIntelAdmin();
+  box.innerHTML = html + intelReloadHtml();
+  wireIntelReload();
 }
-function intelAdminHtml(){
-  return '<div class="iadmin"><b>Admin</b> <button class="ghost" id="intelReload">Reload data</button> ' +
-    '<a href="' + INTEL_WF + '" target="_blank" rel="noopener">Run it on GitHub</a> <span class="dim-lbl">(needs write access to the repo)</span>' +
-    (auth.valid() ? ' <span class="dim-lbl" id="intelMe"></span>' : '') + '</div>';
-}
-function wireIntelAdmin(){
-  const rl = $('intelReload'); if (rl) rl.onclick = () => renderIntelDash(true);
-  const me = $('intelMe');
-  if (me) bungie('/User/GetMembershipsForCurrentUser/').then(r => { const id = ((r || {}).bungieNetUser || {}).membershipId; if (id) me.textContent = 'Your Bungie.net id: ' + id; }).catch(() => {});
-}
+// a player's cache refresh: it reads the published files again, nothing more
+function intelReloadHtml(){ return '<div class="iadmin"><button class="ghost" id="intelReload">Reload data</button></div>'; }
+function wireIntelReload(){ const rl = $('intelReload'); if (rl) rl.onclick = () => renderIntelDash(true); }
 $('intelBox').addEventListener('toggle', () => { if ($('intelBox').open) renderIntelDash(false); });
 
-/* ---- Operations dashboard (Settings, Administration; PR 4, docs/operations.md) ----
-   The monitor's public status file from the ops-data branch (written by .github/workflows/ops-monitor.yml), plus what
-   Bungie answered in this browser (core.js opsTelemetry: counts and latencies per endpoint class, perk change results).
-   Shown only with developer tools on. Nothing here sends anything: the report is copied to the clipboard. Webhook URLs
-   never reach the browser. */
-const OPS_RAW = 'https://raw.githubusercontent.com/' + INTEL_REPO + '/ops-data/ops/';
-const OPS_WF = 'https://github.com/' + INTEL_REPO + '/actions/workflows/ops-monitor.yml';
-const OPS_CLS = { operational: 'good', degraded: 'warn', stale: 'warn', unavailable: 'bad', maintenance: 'bad' };
-async function opsGet(name){ try { const r = await fetch(OPS_RAW + name, { cache: 'no-cache' }); if (r.ok) return await r.json(); } catch {} return null; }
+/* ---- This browser's diagnostics (Settings, Developer diagnostics; docs/operations.md) ----
+   What Bungie answered in this browser (core.js opsTelemetry: counts and latencies per endpoint class, perk change
+   results). Local only: nothing is read from or sent to a server, and the report is copied to the clipboard when asked.
+   The monitor's status, incidents and the roll data review queue are on the owner's dashboard (worker/app, /admin/). */
 function opsLocalHtml(){
   const t = typeof opsReport === 'function' ? opsReport() : null;
   if (!t) return '';
@@ -788,53 +758,11 @@ function opsLocalHtml(){
     ' <span class="dim-lbl">Counts and timings only: no account ids, tokens or inventory.</span></div>';
   return h;
 }
-async function renderOpsDash(){
-  const box = $('opsDash'); box.innerHTML = '<p class="dim-lbl">Loading operations status…</p>';
-  const S = await opsGet('status.json');
-  let h = '';
-  if (!S) h += '<div class="iwarn"><p>No operations data yet: the monitor has not run, or GitHub could not be reached. It runs every 6 hours once <code>ops-monitor.yml</code> is on main. <a href="' + OPS_WF + '" target="_blank" rel="noopener">Open the workflow</a>.</p></div>';
-  else {
-    const V = S.versions || {}, Y = S.sync || {}, N = S.next || {};
-    const tile = (k, v, t) => '<div class="it"' + (t ? ' title="' + esc(t) + '"' : '') + '><span>' + k + '</span><b>' + v + '</b></div>';
-    const late = S.at && Date.now() - Date.parse(S.at) > 9 * 3600e3;
-    if (late) h += '<div class="iwarn"><p>The last health check was ' + iAgo(S.at) + '. GitHub may have skipped scheduled runs; the next one or the worker keepalive restarts them.</p></div>';
-    h += '<div class="itiles">' +
-      tile('Overall', '<span class="ist ' + (OPS_CLS[S.overall] || 'off') + '">' + esc(S.label || S.overall) + '</span>', 'Worst component status. Operational, Degraded, Stale, Unavailable, Maintenance required.') +
-      tile('Checked', iWhen(S.at), 'Mode: ' + (S.mode || '')) +
-      tile('Application', '<code>' + esc(V.app || '?') + '</code>', 'Build on the site' + (V.main && V.main !== V.app ? '; main is at ' + V.main : '')) +
-      tile('Roll engine', esc(V.engine || (window.RollEngine && RollEngine.VERSION) || '?'), 'Rules ' + (V.rules || '')) +
-      tile('Sandbox (mechanics)', '<code>' + esc(V.mechanics || '') + '</code>') +
-      tile('Bungie manifest', '<code>' + esc((V.manifest || '').split('-')[0] || '?') + '</code>', 'Data built from ' + (V.manifest || '') + (V.bungieManifest && V.bungieManifest !== V.manifest ? '; Bungie now has ' + V.bungieManifest : '')) +
-      tile('Last good sync', iWhen(Y.lastSuccess)) +
-      tile('Next sync', N.sync ? '<span title="' + esc(new Date(N.sync).toLocaleString()) + '">' + new Date(N.sync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : '?', 'Scheduled ' + (Y.schedule || '') + ' UTC; GitHub can start scheduled runs late or skip them, the monitor starts a catch-up run') +
-      tile('Regression', S.regression && S.regression.suites ? (Object.values(S.regression.suites).every(Boolean) ? '<span class="ist good">Passing</span>' : '<span class="ist bad">Failing</span>') : S.regression && S.regression.pageTests ? esc(S.regression.pageTests.conclusion || '?') : 'Daily', 'Unit suites in the daily integrity run; page tests weekly on main and on every pull request') +
-      tile('Active incidents', String((S.incidents || []).length)) +
-    '</div>';
-    h += '<h4>Components</h4><div class="iscroll"><table class="itab"><tr><th>Component</th><th>Status</th><th>Origin</th><th>Details</th></tr>' + (S.components || []).map(c =>
-      '<tr><td><b>' + esc(c.name) + '</b></td><td><span class="ist ' + (OPS_CLS[c.status] || 'off') + '">' + esc(c.label) + '</span></td><td>' + (c.status === 'operational' ? '' : c.origin === 'external' ? 'Outside service' : c.origin === 'config' ? 'Configuration' : c.origin === 'upstream' ? 'Bungie change' : 'This app') + '</td><td>' + esc(c.summary) + (c.checkedAt && c.checkedAt !== S.at ? ' <span class="dim-lbl">(checked ' + iAgo(c.checkedAt) + ')</span>' : '') + '</td></tr>').join('') + '</table></div>';
-    const M = S.maintenance || [];
-    h += '<h4>Maintenance queue</h4>' + (M.length ? '<ul class="ilist">' + M.map((m, i) => '<li><b>' + esc(m.affected) + '</b> <span class="ist ' + (m.severity === 'critical' || m.severity === 'error' ? 'bad' : 'warn') + '">' + esc(m.severity) + '</span> <span class="dim-lbl">detected ' + iAgo(m.detected) + ' · ' + m.recovery + ' recovery attempt' + (m.recovery === 1 ? '' : 's') + (m.issue ? ' · <a href="https://github.com/' + INTEL_REPO + '/issues/' + (+m.issue) + '" target="_blank" rel="noopener">issue #' + (+m.issue) + '</a>' : '') + '</span>' +
-      '<div>' + esc(m.problem) + '</div><div class="dim-lbl">Recommended: ' + esc(m.action) + '</div><div class="bar"><button class="ghost" data-opsprompt="' + i + '">Copy Claude Code prompt</button> <button class="ghost" data-opsreport="' + i + '">Copy report</button></div></li>').join('') + '</ul>' : '<p class="dim-lbl">Nothing needs you.</p>');
-    const I = (S.incidents || []).filter(x => !M.some(m => m.id === x.id));
-    if (I.length) h += '<h4>Active incidents</h4><ul class="ilist">' + I.map(x => '<li><b>' + esc(x.component) + '</b> <span class="ist ' + (OPS_CLS[x.status] || 'warn') + '">' + esc(x.label) + '</span> <span class="dim-lbl">' + esc(x.severity) + ' · since ' + iAgo(x.firstSeen) + ' · ' + x.count + ' check' + (x.count === 1 ? '' : 's') + (x.issue ? ' · <a href="https://github.com/' + INTEL_REPO + '/issues/' + x.issue + '" target="_blank" rel="noopener">issue #' + x.issue + '</a>' : '') + '</span><div>' + esc(x.summary) + '</div><div class="dim-lbl">' + (x.certain ? 'Cause: ' : 'Probable cause (uncertain): ') + esc(x.cause) + '</div></li>').join('') + '</ul>';
-    const R = S.resolved || [];
-    h += '<div class="icols"><div><h4>Resolved incidents</h4>' + (R.length ? '<ul class="ilist">' + R.slice(0, 8).map(x => '<li><b>' + esc(x.component) + '</b> <span class="dim-lbl">resolved ' + iAgo(x.resolvedAt) + '</span><div class="dim-lbl">' + esc(x.summary) + '</div></li>').join('') + '</ul>' : '<p class="dim-lbl">None yet.</p>') + '</div>';
-    const RH = S.recovery || [];
-    h += '<div><h4>Automated recovery</h4>' + (RH.length ? '<ul class="ilist">' + RH.slice(0, 8).map(x => '<li>' + esc(x.what) + ' <span class="ist ' + (x.ok ? 'good' : 'bad') + '">' + (x.ok ? 'done' : 'failed') + '</span> <span class="dim-lbl">' + iAgo(x.at) + '</span></li>').join('') + '</ul>' : '<p class="dim-lbl">Nothing needed.</p>') + '</div>';
-    const C = S.changes || {};
-    h += '<div><h4>Destiny 2 changes</h4><ul class="ilist">' + [['review', 'Needs your review', 'bad'], ['validation', 'Needs validation', 'warn'], ['supported', 'Handled automatically', 'good']].map(([k, l, c]) => '<li><span class="ist ' + c + '">' + l + '</span> ' + ((C[k] || []).length) + (C[k] && C[k].length ? '<div class="dim-lbl">' + C[k].slice(0, 4).map(x => esc(x.what)).join(' · ') + '</div>' : '') + '</li>').join('') + '</ul></div></div>';
-    const A = S.actions || {};
-    if (A.sync && A.sync.last) h += '<h4>GitHub Actions</h4><div class="iscroll"><table class="itab"><tr><th>Workflow</th><th>Started</th><th>Trigger</th><th>Result</th></tr>' +
-      [...A.sync.last.map(r => ['Roll intelligence sync', r]), ...(A.pages || []).map(r => ['Deploy site', r])].map(([w, r]) => '<tr><td>' + w + '</td><td>' + iWhen(r.created) + '</td><td>' + esc(r.event) + '</td><td><span class="ist ' + (r.conclusion === 'success' ? 'good' : r.conclusion ? 'bad' : 'warn') + '">' + esc(r.conclusion || r.status) + '</span></td></tr>').join('') + '</table></div>';
-    const NT = (S.notifications || {});
-    h += '<p class="dim-lbl">Alerts go to #d2-system-health only when something needs attention (after 2 checks in a row for most problems, repeated at most once a day, with a recovery notice). New weapons and the weekly summary go to #d2-roll-check. ' + ((NT.recent || []).length ? 'Last alert ' + iAgo(NT.recent[0].at) + '.' : 'No alerts sent yet.') + ' <a href="' + OPS_WF + '" target="_blank" rel="noopener">Run diagnostics on GitHub</a></p>';
-  }
-  h += opsLocalHtml();
-  box.innerHTML = h + '<div class="iadmin"><button class="ghost" id="opsReload">Reload</button></div>';
+function renderOpsDash(){
+  const box = $('opsDash');
+  box.innerHTML = opsLocalHtml() + '<div class="iadmin"><button class="ghost" id="opsReload">Reload</button></div>';
   $('opsReload').onclick = () => renderOpsDash();
-  box.querySelectorAll('[data-opsprompt]').forEach(b => b.onclick = () => copyText(((S.maintenance || [])[+b.dataset.opsprompt] || {}).prompt || '', 'Claude Code prompt copied'));
-  box.querySelectorAll('[data-opsreport]').forEach(b => b.onclick = () => copyText(((S.maintenance || [])[+b.dataset.opsreport] || {}).report || '', 'Report copied'));
-  const cp = $('opsCopy'); if (cp) cp.onclick = () => copyText(JSON.stringify(opsReport(), null, 1), 'Browser report copied (numbers only)');
+  const cp = $('opsCopy'); if (cp) cp.onclick = () => { copyText(JSON.stringify(opsReport(), null, 1), 'Browser report copied (numbers only)'); };
   const cl = $('opsClear'); if (cl) cl.onclick = () => { opsClear(); renderOpsDash(); };
 }
 $('opsBox').addEventListener('toggle', () => { if ($('opsBox').open) renderOpsDash(); });
@@ -2513,7 +2441,7 @@ function renderWeaponsGate(){
 }
 $('wGateSignin').onclick = () => $('btnAuth').click();
 
-// Settings: General (account), Roll Intelligence (lists, engine, data), Administration (developer tools)
+// Settings: General (account), Roll Intelligence (lists, engine, data), Developer diagnostics (this browser only)
 function renderSettings(){
   try { syncApplyLo(); } catch {} try { syncGameChangesBox(); } catch {}
   try { syncGameLo(); } catch {}

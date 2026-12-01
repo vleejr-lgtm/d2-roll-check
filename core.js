@@ -87,7 +87,7 @@ async function bungie(path, body, plainBody, opts){
    localStorage opsTelemetry = { v: 1, days: { 'YYYY-MM-DD': { <class>: { n, err, thr, to, rt, ts, ms: [last 40] } } },
    perks: { runs, applied, failed, partial, unverified, mismatch, throttled, confirmed, differs, recent: [...] } }.
    Endpoint classes only (read:profile, action:InsertSocketPlugFree...): never a path, an id, a token or a payload.
-   Kept 7 days, written at most every 2 s, merged across tabs. Shown in Settings, Administration, Operations. */
+   Kept 7 days, written at most every 2 s, merged across tabs. Shown in Settings, Developer diagnostics, This browser. */
 const OPS_KEY = 'opsTelemetry', OPS_DAYS = 7;
 // Bungie throttle error codes: ThrottleLimitExceeded*, PerEndpointRequestThrottleExceeded, DestinyThrottledByGameServer
 const OPS_THROTTLE = new Set([36, 37, 38, 51, 1672]);

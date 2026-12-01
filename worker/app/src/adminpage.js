@@ -80,7 +80,7 @@ function client(){
       (aside.length ? '<h3>Set aside by the watcher (' + aside.length + ')</h3>' + table(['Article', 'Status', 'Reason'], aside.slice(0, 60).map(n => [esc(n.title), tag(n.status), esc(n.reason || '')])) : '');
   }
   const sev = x => ['critical', 'error', 'maintenance', 'unavailable'].includes(x) ? 'bad' : x === 'operational' ? 'good' : 'warn';
-  const issue = n => +n ? ' · <a href="' + REPO + '/issues/' + (+n) + '" target="_blank" rel="noopener">issue ' + (+n) + '</a>' : '';
+  const issue = n => +n ? ' · <a href="' + REPO + '/issues/' + (+n) + '" target="_blank" rel="noopener">issue #' + (+n) + '</a>' : '';
   const ORIGIN = { external: 'Outside service', config: 'Configuration', upstream: 'Bungie change' };
   function opsHtml(d){
     const S = d.ops;
