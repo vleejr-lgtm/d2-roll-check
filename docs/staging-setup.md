@@ -1,17 +1,13 @@
 # Staging setup: the owner's exact steps (05I checkpoint 5)
 
-**Step 1 is done; nothing past it has been run.** The owner-initiated `wrangler login` in step 1 was completed
-(Dec 1 2026, `docs/05i-checkpoint-5-review.md` section 16): Claude ran the command in the owner's own Terminal
-panel, the owner's own browser completed the Cloudflare sign-in, and Claude never saw a password, a code, or the
-stored OAuth token. That login was then used only for the read-only checks recorded in section 16 (account, plan,
-existing resources). Every step from 2 onward is still only instructions for the owner to run, after the owner's
-separate approval to actually provision (`docs/05i-checkpoint-5-review.md` section 8.1 and 16.7). Claude has not
-created, changed, or deployed anything, and does not have the Bungie credentials this document describes.
+**Steps 1 and 2 are done. Step 3 (Access) is in progress, with one open item before it can be trusted.**
+Step 4's Bungie application is reported done by the owner. `docs/05i-checkpoint-5-review.md` sections 16 to 18
+have the full record. Nothing here was deployed: no Worker exists at the real hostname, and no secret has been
+entered (step 5). Claude does not have the Bungie credentials step 4 describes.
 
 Scope: one staging deployment, invitation-only, with live Bungie writes left off (`WRITES_ENABLED = "false"`).
-`worker/app/wrangler.toml` already has a prepared `[env.staging]` section with placeholder identifiers; this
-runbook fills in the real ones as they are created, in the owner's own `.dev.vars`-style notes or directly in a
-private copy, never committed.
+`worker/app/wrangler.toml`'s `[env.staging]` section now carries the real D1 database id and `APP_ORIGIN`
+(step 2); every secret name is still a name only, entered by the owner, never written to any file here.
 
 ## 0. Before starting
 
@@ -93,28 +89,37 @@ so an uninvited browser never reaches the Worker at all.
 3. Application domain: `d2rc-app-staging.d2commandcenter.workers.dev`, no path (covers everything).
 4. Session duration: short (for example 24 hours) &mdash; separate from, and in addition to, the app's own
    session cookie limits (`docs/authentication.md`).
-5. Policy: **Allow**. Include: Emails &mdash; **to start, the owner's own email only** (confirm which address: the
-   Cloudflare account's own `vmflee@gmail.com`, or another address the owner prefers to authenticate with here).
-   Identity provider: Email OTP (Cloudflare's built-in one-time PIN) is enough for this application; multi-factor
-   is not required here (the admin application below does require it). Invited players are added to this same
-   policy later, once staging is otherwise verified; this is intentionally narrower than that for now.
+5. Policy: **Allow**. Include: Emails &mdash; `vmflee@gmail.com`, owner only, to start. Identity provider: Email
+   OTP (Cloudflare's built-in one-time PIN) is enough for this application; multi-factor is not required here
+   (the admin application below does require it). Invited players are added to this same policy later, once
+   staging is otherwise verified; this is intentionally narrower than that for now.
 
 ### 3b. The admin dashboard application (separate, MFA required)
 
-Exactly as `docs/admin-operations.md` already specifies, now with the real hostname:
+Exactly as `docs/admin-operations.md` already specifies, now with the real hostname, and using Cloudflare's own
+**Independent MFA** instead of connecting an external identity provider (investigated `docs/05i-checkpoint-5-review.md`
+section 18; no GitHub OAuth app, Okta, or Entra ID needed):
 
-1. Add a second, separate self-hosted application: `D2 Roll Check Staging Admin`.
-2. Public hostnames: the same domain, `d2rc-app-staging.d2commandcenter.workers.dev`, with **two** paths added to
+1. Zero Trust &rarr; Access controls &rarr; Access settings &rarr; **"Allow multi-factor authentication (MFA)"**:
+   turn it on, allow Security key and Biometrics. Turn **off** "Use identity provider MFA" (so the token's `amr`
+   reflects only what Access itself enforces, not whatever the primary login method reports or omits).
+2. Enroll one authenticator: sign in at `d2commandcenter.cloudflareaccess.com`, then Account &rarr; MFA devices
+   &rarr; Add an MFA device. Windows Hello (already on this machine) works as a WebAuthn platform authenticator;
+   no new hardware is needed.
+3. Add a second, separate self-hosted application: `D2 Roll Check Staging Admin`.
+4. Public hostnames: the same domain, `d2rc-app-staging.d2commandcenter.workers.dev`, with **two** paths added to
    this one application: `/admin` and `/api/admin` (both needed; `worker/app/src/admin.js` guards both).
-3. Policy: **Allow**, Include: Emails &mdash; the owner's email only (same question as 3a: confirm the address).
-4. **Require an identity provider with multi-factor authentication** (`docs/admin-operations.md`: GitHub with 2FA,
-   Okta, or Entra ID; Email OTP alone does not produce the `amr` claim `worker/app/src/access.js` requires, so it
-   is not enough for this application). If no MFA-capable identity provider is connected to this Zero Trust
-   organization yet, connecting one (for example GitHub OAuth) is its own setup step with its own credential
-   (a GitHub OAuth app's client id and secret) and needs its own go-ahead before being done.
-5. Note the team domain (`<team>.cloudflareaccess.com`) and this application's **Application Audience (AUD) tag**
-   (shown on the application's Overview tab after saving): these become the `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`
-   secrets in step 5.
+5. Policy: **Allow**, Include: Emails &mdash; `vmflee@gmail.com`, owner only, to start.
+6. This application's **MFA tab**: set to require MFA (respecting the organization setting from step 1 is enough,
+   since it is already on; "Custom" can also explicitly require Security key or Biometrics only).
+7. Note the team domain (`d2commandcenter.cloudflareaccess.com`) and this application's **Application Audience
+   (AUD) tag** (shown on the application's Overview tab after saving): these become the `ACCESS_TEAM_DOMAIN` and
+   `ACCESS_AUD` secrets in step 5.
+8. **Before relying on this for anything:** the exact `amr` value Access writes after an Independent MFA
+   challenge is not documented by Cloudflare and has never been inspected against a real token in this project.
+   `docs/05i-checkpoint-5-review.md` section 18.2 has the plan for checking it (a non-sensitive placeholder
+   deployment, its own narrow approval) and must be followed before this application is treated as actually
+   enforcing what `worker/app/src/access.js` expects.
 
 ## 4. Confidential Bungie OAuth application
 

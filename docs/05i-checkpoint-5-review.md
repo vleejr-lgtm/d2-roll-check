@@ -1,14 +1,15 @@
 # 05I checkpoint 5: final security and release readiness review
 
-Status: **held at the staging provisioning approval gate.** Nothing merged, deployed, provisioned, or changed in
-any external service; no GitHub secret or repository-level credential was used. The initial review (sections 1 to
-13) found no Critical and two High findings; the owner then approved a focused round of staging preparation
-(section 14), which fixed three Low findings in code, added defense in depth for the first High finding, and
-wrote the staging configuration and runbook; that round's CI run surfaced one new, unrelated dependency finding,
-resolved with a non-breaking fix in a third round (section 15), which also hardened the new allowlist to fail
-closed on staging; a fourth round (section 16) used the owner's own, owner-initiated Cloudflare sign-in to verify
-the account, Free plan, and resource name availability, read-only. **Rounds 2 and 3 changed application code;
-round 4 changed nothing, only verified.** Sections 14 to 16 have the exact-head test, CI, and verification evidence.
+Status: **held at the Access verification and deployment approval gate.** No Worker is deployed; production and
+`WRITES_ENABLED` are unchanged; no GitHub secret or repository-level credential has been used anywhere in this
+review. The initial review (sections 1 to 13) found no Critical and two High findings; round 2 (section 14) fixed
+three Low findings and wrote the staging configuration; round 3 (section 15) fixed a CI-surfaced dependency
+finding and hardened the allowlist; round 4 (section 16) verified the owner's Cloudflare account, Free plan, and
+resource name availability, read-only; round 5 (section 17) created the real D1 database and confirmed the real
+workers.dev subdomain; round 6 (section 18) records Zero Trust activation and investigates Independent MFA for
+the admin application, and **stops to ask for a specific, narrow placeholder-deployment approval** before that
+application's MFA requirement can be called verified. **Rounds 2, 3 and 5 changed application code or real
+infrastructure; rounds 4 and 6 verified or investigated without creating anything (round 6 asks to, next).**
 
 | Item | Value |
 |---|---|
@@ -17,6 +18,8 @@ round 4 changed nothing, only verified.** Sections 14 to 16 have the exact-head 
 | Round 2 (staging prep) head | see section 14 |
 | Round 3 (dependency fix) head | see section 15 |
 | Round 4 (staging preflight) | see section 16; no code change, no new head |
+| Round 5 (D1 + subdomain) head | see section 17 |
+| Round 6 (Zero Trust, Independent MFA) | see section 18; no code change, no new head |
 | Production baseline | `f4c39c84` (GitHub Pages, unchanged) |
 | Specification | 05I v2 recovered copy, 165 of 165 lines read (`docs/05i-traceability.md` records its hash) |
 | Date | Dec 1 2026 |
@@ -747,17 +750,85 @@ placeholders for either); pushed to this pull request for review, per the reques
 or a real `APP_ORIGIN` in `[env.staging]`, only an `account_id`/`route`/`routes`/`zone_id`/`zone_name` field
 (absent) and the top-level local configuration staying inert (unchanged).
 
-### 17.3 Migrations: applied only after the binding above, status recorded
+### 17.3 Migrations: applied against the binding above, verified
 
 `npx wrangler d1 migrations apply d2rc-staging --env staging --remote` was run against the exact binding in
-17.2. [Record the result here once confirmed: migration names applied, and the read-only schema check
-(`SELECT name FROM sqlite_master WHERE type='table'`) against the real staging database.]
+17.2; the owner confirmed the interactive prompt in their own Terminal panel. Verified independently, read-only:
 
-### 17.4 Still not done, this round
+- `npx wrangler d1 migrations list d2rc-staging --env staging --remote` &rarr; `No migrations to apply!`
+- `SELECT name FROM sqlite_master WHERE type='table' ORDER BY name` against the real staging database returned
+  (Cloudflare/SQLite system tables excluded from this count): `action_ops`, `admin_reviews`, `events`,
+  `game_changes`, `grants`, `limits`, `oauth_states`, `records`, `retired`, `sessions`, `sync_guard`, `sync_ops`,
+  `sync_owners` — **13 tables, exactly the 12 from `0001_init.sql` plus the 1 from `0002_admin_reviews.sql`, no
+  more and no fewer.** (`_cf_KV`, `d1_migrations`, `sqlite_sequence` are Cloudflare's and SQLite's own.)
 
-- Cloudflare Access: not yet configured (section 18, this same round, in progress).
-- The Confidential Bungie application: not created (owner action; exact redirect/Origin values are in 17.1).
+### 17.4 Still not done, as of this entry
+
+- Cloudflare Access applications: the owner is configuring these through the dashboard now (section 18).
 - No Worker secret has been entered.
 - `wrangler deploy --env staging` has not been run and will not be, until Access is configured and verified
   (owner's explicit instruction). If verifying Access requires something live at the exact hostname, that needs
   its own, separate approval for a non-sensitive placeholder deployment, exactly as the owner pre-authorized.
+
+## 18. Zero Trust activated; Independent MFA investigated (Dec 1 2026, sixth round)
+
+**Still owner-initiated, read-only where Claude touched anything at all.** The owner activated Cloudflare Zero
+Trust (Free) and is configuring both Access applications through the dashboard directly; Claude did not and
+cannot drive that dashboard (the `wrangler login` session's scopes do not reach the Zero Trust API, confirmed in
+section 16). No Worker deployed.
+
+### 18.1 Owner-reported, not independently re-verified by Claude
+
+- Zero Trust team domain: `d2commandcenter.cloudflareaccess.com`.
+- The Confidential Bungie application (staging) is configured and saved at bungie.net, using the exact values
+  from section 17.1.
+- Owner-only Access email: `vmflee@gmail.com` (the Cloudflare account email already verified in section 16).
+
+### 18.2 Independent MFA: investigated, and it changes the admin application's plan
+
+Asked to investigate whether the admin application's required second factor can come from Cloudflare itself
+rather than from an external identity provider (which would need its own new credential, for example a GitHub
+OAuth application). Fetched Cloudflare's current documentation directly (Dec 1 2026):
+[Independent MFA](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/independent-mfa/) ·
+[MFA requirements](https://developers.cloudflare.com/cloudflare-one/policies/access/mfa-requirements/) ·
+[changelog, amr/AAGUID](https://developers.cloudflare.com/changelog/post/2026-04-23-independent-mfa-aaguid-amr/) ·
+[hard key blog post](https://blog.cloudflare.com/require-hard-key-auth-with-cloudflare-access/) (2020, updated 2026).
+
+**Finding: Cloudflare's own "Independent MFA" is exactly this.** It "allows you to enforce MFA requirements
+directly in Access without relying on your identity provider." A user logs in with the primary method (the docs
+say this can be an identity provider or Cloudflare's own one-time PIN), then Access itself prompts for a second
+factor: an authenticator app (TOTP), a WebAuthn security key, or device biometrics (Touch ID, Face ID, Windows
+Hello). Enrollment happens entirely inside Cloudflare's own App Launcher (`<team>.cloudflareaccess.com` &rarr;
+Account &rarr; MFA devices), never at a third party. **No GitHub OAuth app, Okta, or Entra ID is needed.** Turned
+on organization-wide first (Access settings &rarr; "Allow multi-factor authentication (MFA)"), then per
+application or per policy (MFA tab: respect the organization setting, custom, or disabled).
+
+**The open question this review cannot close from documentation alone, and must not guess at: what the resulting
+Access JWT's `amr` claim actually contains after an Independent MFA challenge.** `worker/app/src/access.js`
+refuses any token without `amr` containing `mfa`, `hwk`, or `swk` (RFC 8176), by design, closed by default. The
+four pages fetched name `hwk`, `swk`, `otp`, `fpt` and others only as values Access matches *from an identity
+provider's own* `amr` (a separate, older mechanism called IdP `amr` matching, which does need an MFA-capable
+IdP). None of the pages states what Access itself writes into `amr` after enforcing Independent MFA on its own.
+This was already flagged as unverified before any of this provisioning started (checkpoint 4's "Unverified, and
+kept closed" and checkpoint 5's S1): a real token has still never been inspected. Independent MFA does not resolve
+that; it only gives a path to a real token worth inspecting, without first setting up an external IdP.
+
+**Recommendation, not yet acted on:**
+1. Dashboard: turn Independent MFA on organization-wide, allow Security key and Biometrics, and turn **off**
+   "Use identity provider MFA" so the resulting `amr` reflects only what Access itself asserts, not whatever (if
+   anything) the primary login method reports.
+2. The owner enrolls one authenticator (Windows Hello, already available on this machine, is a WebAuthn platform
+   authenticator and needs no new hardware).
+3. Set both Access applications' MFA tab to require it.
+4. **Inspect a real resulting token.** This needs an actual request to reach something behind Access at the real
+   hostname, which needs something deployed there. This is exactly the case the owner's own instruction
+   anticipated ("If an initial Worker is required to configure Access, stop and request approval for a
+   non-sensitive placeholder deployment"): **Claude is stopping here and asking for that specific, narrow
+   approval** &mdash; not the real application, no secret, for example a worker that only echoes back the
+   `Cf-Access-Jwt-Assertion` header's decoded payload (never written anywhere, shown once, then the placeholder
+   torn down) so the exact `amr` value can be read and the check in `access.js` confirmed or corrected against a
+   real token, before the admin application is relied on for anything.
+
+Until that is approved and done, the admin application's MFA requirement is configured (steps 1 to 3) but
+**unverified end to end**, exactly as every prior round's S1 already said. The whole-site application (no MFA
+required) is not affected by any of this.
