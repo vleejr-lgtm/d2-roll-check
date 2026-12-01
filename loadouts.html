@@ -451,7 +451,9 @@
   @container studio (max-width: 640px){
     :root .ls-stats{grid-template-columns:repeat(3, minmax(0, 1fr))} :root .le-grid.ls-id{grid-template-columns:1fr} :root .ls-pr{grid-template-columns:60px minmax(0, 1fr)} :root .ls-pr .ls-pri{display:none}
     :root .ls-frow{grid-template-columns:1fr 1fr} :root .ls-frow .ls-prs{grid-column:1 / -1}
-    :root .le-foot.ls-bar{flex-wrap:wrap} :root .le-foot.ls-bar .spacer{display:none} :root .le-foot.ls-bar button{flex:1 1 auto}
+    :root .le-foot.ls-bar{flex-wrap:wrap; gap:6px; padding-top:8px; padding-bottom:8px} :root .le-foot.ls-bar .spacer, :root .le-foot.ls-bar .ls-dirty, :root .le-foot.ls-bar #leOpt{display:none}
+    :root .le-foot.ls-bar button{flex:1 1 28%; padding:0 8px; min-width:0} :root .le-foot.ls-bar #leUpdate, :root .le-foot.ls-bar #leSaveNew{flex:1 1 45%}
+    :root .ls-sum .ls-gear, :root .ls-sumsrc{display:none}
     :root .ls-sec{padding:12px}
   }
   @media (pointer:coarse){ :root .ls-plug, :root .ls-fash{min-height:48px} }
@@ -913,8 +915,9 @@ function detailsHtml(lo, o){
   if (tg.length) rows.push(['Stat goals', esc(tg.map(([n, v]) => n + (v.min != null ? ' ' + v.min + '+' : '') + (v.max != null ? ' (max ' + v.max + ')' : '') + (v.legacy && v.legacy.minTier ? ' tier ' + v.legacy.minTier + ' (old tiers)' : '') + (v.priority ? ' #' + v.priority : '')).join(', '))]);
   if (lo.stats && lo.stats.snapshot && lo.stats.snapshot.values) rows.push(['Bungie stats', esc(Object.entries(lo.stats.snapshot.values).map(([k, v]) => k + ' ' + v).join(', ') + ' (snapshot ' + new Date(lo.stats.snapshot.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ')')]);
   if (lo.mods && lo.mods.length){ const c = {}; for (const h of lo.mods) c[h] = (c[h] || 0) + 1; rows.push(['Armor mods', esc(Object.entries(c).map(([h, n]) => (n > 1 ? n + '× ' : '') + nm(+h)).join(', '))]); }
-  if (lo.cosmetics && lo.cosmetics.bySlot){ const n = Object.values(lo.cosmetics.bySlot).reduce((a, l) => a + (l || []).length, 0); if (n) rows.push(['Fashion', n + ' shader and ornament plug' + (n === 1 ? '' : 's')]); }
-  if (lo.artifact && lo.artifact.unlocked) rows.push(['Artifact', esc((lo.artifact.season ? 'Season ' + lo.artifact.season + ': ' : '') + lo.artifact.unlocked.map(nm).join(', '))]);
+  if (lo.cosmetics && lo.cosmetics.bySlot){ const f = Object.entries(lo.cosmetics.bySlot).filter(([, l]) => (l || []).length); if (f.length) rows.push(['Fashion', esc(f.map(([sl, l]) => (L.SLOT_LABEL[sl] || sl) + ': ' + l.map(nm).join(' + ')).join(' · '))]); }
+  // 05H: the artifact plan (definition, perks), always for planning: no app can change artifact perks
+  if (lo.artifact && lo.artifact.unlocked) rows.push(['Artifact', esc((lo.artifact.hash ? (nameOf(lo.artifact.hash) || 'Artifact ' + lo.artifact.hash) + ', ' : '') + (lo.artifact.season ? 'season ' + lo.artifact.season + ', ' : '') + lo.artifact.unlocked.length + ' perk' + (lo.artifact.unlocked.length === 1 ? '' : 's') + ': ' + lo.artifact.unlocked.map(nm).join(', ') + ' (for planning; choose them in game)')]);
   if (lo.setBonuses && lo.setBonuses.length) rows.push(['Armor sets', esc(lo.setBonuses.map(x => (x.name || 'Set ' + x.hash) + ' ' + x.count + (lo.form === L.FORM.TEMPLATE ? ' (goal)' : '/5')).join(', '))]);
   if (lo.upgrades && (lo.upgrades.masterworkArmor != null || lo.upgrades.tierAssumption != null)) rows.push(['Assumptions', esc([lo.upgrades.masterworkArmor != null ? 'masterworked armor: ' + (lo.upgrades.masterworkArmor ? 'yes' : 'no') : '', lo.upgrades.tierAssumption != null ? 'tier ' + lo.upgrades.tierAssumption : ''].filter(Boolean).join(', '))]);
   const pv = lo.provenance || {};

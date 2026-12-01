@@ -149,3 +149,10 @@ in templates, up to 80 item references. The design notes below were written befo
 - `tests/e2e_loadout_protect.py`: build protection on Armor Triage (cards, junk, CSV, trash search, bulk unlock), Vault,
   Characters, My Weapons rules; unreadable list; reconcile; delete restores candidacy; account reset.
 - Existing sweeps include the page: `e2e_shell.py`, `e2e_pin_layout.py`, `e2e_account.py` (route sweep).
+
+## Task 05H additions (additive in v 1)
+
+- `artifact.hash` (the `DestinyArtifactDefinition` hash) next to `season` and `unlocked`; templates keep it (definition hashes only). An artifact plan is for planning: Bungie has no endpoint to change artifact perks.
+- `cosmetics.bySlot` is edited by the Loadout Studio (one shader and one ornament per armor slot, kind by definition).
+- `optimizer.exoticPerks`: an exotic class item perk pair (two intrinsic plug hashes) used with a specific exotic.
+- Subclass edits keep `plugs [{socket, hash}]` in Bungie's socket order (DIM socket overrides, Apply).

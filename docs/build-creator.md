@@ -190,3 +190,6 @@ overlapped and clipped when the window was resized.
   150 % zoom as their CSS viewport and pixel ratio, icons and no extra definition request). Against the deployed code the
   slider, card text, handle and icon checks fail. Engine, Bungie writes and saved build data unchanged.
 
+## Task 05H redesign
+
+The controls were redesigned without changing the settings model or the engine request (old settings normalize the same): compact dual handle rows with a marker at 100, toolbar Clear all / Reset defaults, segmented controls over hidden mirror selects, visual exotic / set / mod pickers, the 05H labels and an optional exotic class item perk pair. Details, label table and tests: `docs/loadout-studio.md` section 4.

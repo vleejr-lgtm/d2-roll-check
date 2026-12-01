@@ -171,3 +171,8 @@ sessionStorage `loPendingShare` and opens the preview after sign in. Download JS
 
 Import preview with mapping ![import](screenshots/05b_import.png) · Export dialog ![export](screenshots/05b_export.png) ·
 Shared build viewer signed out ![share](screenshots/05b_share_view.png) · Phone: ![share phone](screenshots/05b_share_mobile.png) ![import phone](screenshots/05b_import_mobile.png)
+
+## Task 05H additions
+
+- DIM export: planned fashion goes to `parameters.modsByBucket` by armor bucket; the artifact plan to `parameters.artifactUnlocks { unlockedItemHashes, seasonNumber }` (only with a season; otherwise listed as a loss). DIM has no artifact definition field, so `artifact.hash` does not survive a DIM round trip (perks and season do). The optimizer's exotic class item perk pair (`optimizer.exoticPerks`) has no DIM field (kept in D2 Roll Check files only).
+- Checked against `dim-api` `api/shapes/loadouts.ts` (master `8510ede5`, Nov 30 2026). Tests: `tests/studio_tests.js` section 6.
