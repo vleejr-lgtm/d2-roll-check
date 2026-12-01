@@ -50,7 +50,7 @@ Branch `fix/05h-optimizer-roundtrip` from main `16ba8438`. One PR. No merge, dep
 - [ ] Record 05J (universal inventory design system) and 06 (universal perk, mod, tuning, cosmetic management) in docs/progress.md
 
 ## E. Sticky headers and scrolling (brief 5)
-- [ ] Vault: cards never show above or behind the sticky filter panel (positioning, stacking, opaque background, header offset)
-- [ ] Navigation, toolbar and content never overlap; search and primary filters stay compact; advanced filters collapse
-- [ ] Popovers inside the viewport with their own scroll; background does not scroll behind a picker or modal
-- [ ] Same audit on My Weapons, Armor triage, Characters, Postmaster, Loadouts, Armor Optimizer (sidebar expanded / collapsed, resize, 100 / 125 / 150 % zoom, desktop and phone)
+- [x] Vault: cards never show above or behind the sticky filter panel (positioning, stacking, opaque background, header offset)
+- [x] Navigation, toolbar and content never overlap; search and primary filters stay compact; advanced filters collapse
+- [x] Popovers inside the viewport with their own scroll; background does not scroll behind a picker or modal
+- [x] Same audit on My Weapons, Armor triage, Characters, Postmaster, Loadouts, Armor Optimizer (sidebar expanded / collapsed, resize, 100 / 125 / 150 % zoom, desktop and phone)

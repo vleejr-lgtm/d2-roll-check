@@ -112,7 +112,7 @@
     if (s.phase === 'pick') s.plan = want ? A().build(A().fromScan(it), want, optsOf(host)) : null;
     return A().panelHtml({ targets, act: s.act, roll: s.roll, phase: s.phase, plan: s.plan, rep: s.rep, weapon: it.name, where: host.where, signedIn: typeof auth === 'object' && auth.valid(),
       custom: s.custom, restore: s.restore, note: s.note, noteErr: s.noteErr, canRetry: s.canRetry, canRestore: s.canRestore, stage: s.stage, busy: s.busy,
-      explain: explain(host, s, s.phase === 'report' ? null : s.plan, targets), possible: host.possible || '', move: !it.charId || it.postmaster ? host.move || '' : '', ids: host.ids, itemId: it.id });
+      explain: explain(host, s, s.phase === 'report' ? null : s.plan, targets), possible: host.possible || '', move: !it.charId || it.postmaster ? host.move || (typeof window.rollMoveBar === 'function' ? window.rollMoveBar(it.id) : '') : ''   /* 05H hotfix: the Move buttons (one click each, nothing moves on its own), then review */, ids: host.ids, itemId: it.id });
   }
   // every mounted panel for this copy (the detail view and a popup can both show it)
   const mounts = id => [...document.querySelectorAll('[data-apmount="' + (window.CSS && CSS.escape ? CSS.escape(String(id)) : id) + '"]')].filter(el => el.__host);
