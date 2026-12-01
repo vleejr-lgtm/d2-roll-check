@@ -36,7 +36,7 @@ async def main():
         pg.on('dialog', on_dialog)
         builds = lambda: pg.evaluate("(state.builds || []).map(b => ({ id: b.id, name: b.name, rev: b.rev, form: b.form, items: b.items.map(x => [x.slot, x.id, x.res]), sub: b.subclass && b.subclass.id, notes: b.notes }))")
 
-        await pg.goto(URL); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
+        await pg.goto(URL); await pg.evaluate("localStorage.clear(); localStorage.setItem('applyPerks','0'); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
         await pg.goto(URL + '#loadouts'); await pg.reload(); await pg.wait_for_selector('#loEquipped .lt', timeout=20000)
         await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(BUILD)))
         await pg.wait_for_selector('#loMine [data-bact="opt"]')
@@ -86,7 +86,7 @@ async def main():
         res_ids = await pg.evaluate("OptView.opt().result.sets.find(x => x.rank === 1).items.map(x => [x.slot, x.id])")
         await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(700)
         bl = await builds(); bd = bl[0]
-        check('revision 1' in dialogs['seen'][-1] and 'Weapons, subclass, name and notes stay' in dialogs['seen'][-1] and 'Armor:' in dialogs['seen'][-1] and 'Stats:' in dialogs['seen'][-1] and 'Average armor power' in dialogs['seen'][-1], 'confirmation previews old and new armor, stats and power, names the revision and what stays')
+        check('revision 1' in dialogs['seen'][-1] and 'subclass and fragments, artifact, fashion, name, notes and tags stay' in dialogs['seen'][-1] and 'Exotic: ' in dialogs['seen'][-1] and 'nothing changes in Destiny' in dialogs['seen'][-1] and 'Armor:' in dialogs['seen'][-1] and 'Stats:' in dialogs['seen'][-1] and 'Average armor power' in dialogs['seen'][-1], 'confirmation previews old and new armor, stats and power, names the revision and what stays')
         arm = {x[0]: x[1] for x in bd['items'] if x[0] in ARM}
         check(bd['rev'] == 2 and arm == dict(res_ids), 'updated to revision 2 with the result armor %s' % bd['items'])
         check([x[1] for x in bd['items'] if x[0] in ('kinetic', 'energy', 'power')] == ['K1', 'E1', 'P1'] and bd['sub'] == 'SUBW' and bd['name'] == 'Base Warlock' and bd['notes'] == BUILD['notes'], 'weapons, subclass, name and notes kept')

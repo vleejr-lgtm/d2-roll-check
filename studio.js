@@ -30,6 +30,8 @@
   ];
   const ORDER = KEYS.map(k => k[0]).concat('other');
   const EMPTY = 2166136261;   // the unset plug Bungie uses in loadout slots
+  // an empty socket plug ("Empty Fragment Socket", "Empty Aspect Socket", Bungie's unset hash): never a choice
+  function isEmptyPlug(h, defs){ if (!h || h === EMPTY) return true; const n = dp((defs || {})[h]).name || ''; return /^(empty|default)\b/i.test(n) || /\.empty|_empty|empty_/i.test(catOf((defs || {})[h])); }
   function keyOfCat(c){ for (const [k, , re] of KEYS) if (re.test(c)) return k; return /shader|ornament|totem|empty|skins/.test(c) ? null : 'other'; }
 
   /* ---------------- subclass ---------------- */
@@ -62,12 +64,12 @@
   // fragment slots the chosen aspects give; null when one of them has no energyCapacity in its definition
   function fragmentCapacity(aspects, defs){
     let n = 0;
-    for (const h of aspects || []){ const c = ((((defs || {})[h] || {}).plug || {}).energyCapacity || {}).capacityValue; if (!Number.isInteger(c)) return null; n += c; }
+    for (const h of (aspects || []).filter(h => !isEmptyPlug(h, defs))){ const c = ((((defs || {})[h] || {}).plug || {}).energyCapacity || {}).capacityValue; if (!Number.isInteger(c)) return null; n += c; }
     return n;
   }
   function fragmentCost(fragments, defs){
     let n = 0;
-    for (const h of fragments || []){ const d = (defs || {})[h]; if (!d || !d.plug) return null; const c = (d.plug.energyCost || {}).energyCost; n += Number.isInteger(c) ? c : 1; }
+    for (const h of (fragments || []).filter(h => !isEmptyPlug(h, defs))){ const d = (defs || {})[h]; if (!d || !d.plug) return null; const c = (d.plug.energyCost || {}).energyCost; n += Number.isInteger(c) ? c : 1; }
     return n;
   }
   // the socket order the draft keeps: plugs [{socket, hash}] as Bungie lists them
@@ -104,11 +106,14 @@
     const issues = [];
     if (!sc || !sc.hash) return { ok: true, issues, capacity: null, used: 0 };
     const cap = fragmentCapacity(sc.aspects, defs), used = fragmentCost(sc.fragments, defs);
+    const chosenN = (sc.fragments || []).filter(h => !isEmptyPlug(h, defs)).length;
     if (!sc.super) issues.push({ level: 'warn', key: 'super', text: 'No Super chosen' });
-    const dupA = (sc.aspects || []).filter((h, i, l) => l.indexOf(h) !== i), dupF = (sc.fragments || []).filter((h, i, l) => l.indexOf(h) !== i);
+    // 05H hotfix: empty sockets (Prismatic shows "Empty Fragment Socket" in each free one) are neither chosen nor duplicates
+    const realA = (sc.aspects || []).filter(h => !isEmptyPlug(h, defs)), realF = (sc.fragments || []).filter(h => !isEmptyPlug(h, defs));
+    const dupA = realA.filter((h, i, l) => l.indexOf(h) !== i), dupF = realF.filter((h, i, l) => l.indexOf(h) !== i);
     if (dupA.length) issues.push({ level: 'error', key: 'aspects', text: 'The same aspect is chosen twice' });
     if (dupF.length) issues.push({ level: 'error', key: 'fragments', text: 'The same fragment is chosen twice' });
-    if (cap == null && (sc.aspects || []).length) issues.push({ level: 'warn', key: 'fragments', text: 'Fragment slots unknown: an aspect\'s definition has no slot count' });
+    if (cap == null && (sc.aspects || []).some(h => !isEmptyPlug(h, defs))) issues.push({ level: 'warn', key: 'fragments', text: 'Fragment slots unknown: an aspect\'s definition has no slot count' });
     else if (cap != null && used != null && used > cap) issues.push({ level: 'error', key: 'fragments', text: used + ' fragments chosen for ' + cap + ' slots: remove ' + (used - cap) + ' or choose aspects with more slots (kept until you choose)' });
     if (model && model.sockets.length){
       const all = new Map(model.sockets.flatMap(s => s.options.map(o => [o.hash, o])));
@@ -117,7 +122,7 @@
       if (locked.length) issues.push({ level: 'warn', key: 'locked', text: locked.length + ' choice' + (locked.length === 1 ? ' is' : 's are') + ' not unlocked on this account' });
       if (foreign.length) issues.push({ level: 'warn', key: 'foreign', text: foreign.length + ' choice' + (foreign.length === 1 ? ' does' : 's do') + ' not belong to this subclass (kept, unresolved)' });
     }
-    return { ok: !issues.some(i => i.level === 'error'), issues, capacity: cap, used };
+    return { ok: !issues.some(i => i.level === 'error'), issues, capacity: cap, used, chosen: chosenN };
   }
   // the stat changes these plugs make, through the optimizer's own rules (ModRules.modFromDef): permanent and conditional
   // apart; a plug whose definition is missing is listed as unknown, never as zero
@@ -140,7 +145,11 @@
     const tiers = (((def || {}).tiers) || []).map((t, i) => ({ index: i, hash: t.tierHash, req: Number.isInteger(t.minimumUnlockPointsUsedRequirement) ? t.minimumUnlockPointsUsedRequirement : null,
       perks: (t.items || []).map(x => { const d = (perkDefs || {})[x.itemHash]; const lt = live && (live.tiers || [])[i], li = lt && (lt.items || []).find(y => y.itemHash === x.itemHash);
         return { hash: x.itemHash, name: dp(d).name || '', icon: dp(d).icon || '', desc: dp(d).description || '', known: !!d, active: li ? !!li.isActive : null, visible: li ? li.isVisible !== false : null }; }) }));
-    const cap = live && Number.isInteger(live.pointsAcquired) ? live.pointsAcquired : null;
+    // 05H hotfix: pointsAcquired, else the point progression's level; a value below the perks already active is not the
+    // real capacity (Bungie answered 0 with 12 active perks): unknown instead of "0 earned"
+    const activeN = live ? (live.tiers || []).reduce((a, t) => a + (t.items || []).filter(x => x.isActive).length, 0) : 0;
+    let cap = live && Number.isInteger(live.pointsAcquired) && live.pointsAcquired > 0 ? live.pointsAcquired : live && live.pointProgression && Number.isInteger(live.pointProgression.level) && live.pointProgression.level > 0 ? live.pointProgression.level : null;
+    if (cap != null && cap < activeN) cap = null;
     return { hash: num(def && def.hash), name: dp(def).name || '', icon: dp(def).icon || '', tiers, capacity: cap, used: live && Number.isInteger(live.pointsUsed) ? live.pointsUsed : null,
       active: live ? tiers.flatMap(t => t.perks.filter(p => p.active).map(p => p.hash)) : null, source: live ? 'live' : 'definition' };
   }
@@ -200,8 +209,8 @@
       for (const h of list || []){ const c = catOf((defs || {})[h]), k = /shader/.test(c) ? 'shader' : /skins|ornament|transmog/.test(c) ? 'ornament' : null;
         if (!k && (defs || {})[h]) issues.push({ level: 'warn', slot, text: 'Not a shader or ornament (kept)' });
         const fit = socks && (k === 'ornament' ? socks.ornamentHashes : k === 'shader' ? socks.shaderHashes : undefined);
-        if (k && fit && !fit.has(h)) issues.push({ level: 'error', slot, text: 'This ' + k + ' does not fit the chosen piece (kept until you change it)' });
-        else if (k && !fit) issues.push({ level: 'warn', slot, text: 'Not checked: which ' + k + 's this piece takes was not read' }); }
+        if (k && fit && !fit.partial && !fit.has(h)) issues.push({ level: 'error', slot, text: 'This ' + k + ' does not fit the chosen piece (kept until you change it)' });
+        else if (k && (!fit || (fit.partial && !fit.has(h)))) issues.push({ level: 'warn', slot, text: 'Not checked: which ' + k + 's this piece takes was not read' }); }
     }
     return { ok: !issues.some(i => i.level === 'error'), issues };
   }
@@ -214,6 +223,6 @@
   }
 
   root.Studio = { VERSION, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
-    artifactModel, fromLive, checkArtifact, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets };
+    artifactModel, fromLive, checkArtifact, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Studio;
 })(typeof window !== 'undefined' ? window : globalThis);

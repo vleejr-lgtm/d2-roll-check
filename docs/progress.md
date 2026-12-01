@@ -489,6 +489,15 @@ Merged Dec 1 2026 as PR #74 (squash `02d10534`, head `f1e1ae3d`, owner approved 
 - [ ] Owner: signed-in production validation and real iOS Safari / Android Chrome (docs/loadout-studio.md section 12)
 - Not done by design: artifact or fashion apply (Bungie has no artifact endpoint; 05E sends no cosmetics), artifact cost discounts in planning (no verified data), 05J adaptive workers, 05I sync, Prompt 06 mod management
 
+## Task 05H production hotfix (`fix/05h-optimizer-roundtrip`, from main 16ba8438) — draft PR, signed-in validation pending
+Owner reports from signed-in production (five briefs, Dec 1 2026). Details and the status of every reported item: `docs/loadout-studio.md` section 11a.
+- [x] Studio to Optimizer to Studio round trip (Use This Armor, Back to Studio), one result merge for Update Current Build / Save as New / Save as My Build, before / after preview, save vs apply grouping
+- [x] Allow In-Game Changes: one per account setting, default on, explicit read only kept and enforced, migration; single dispatch perk and mod writes; one click slot identity Save
+- [x] One mod energy projection for Apply, optimizer and Studio (retained, replaced and repeated mods; never removed for you)
+- [x] Studio fixes (socket editor for draft perks and mods, Prismatic empty sockets, fragment remove, artifact points, fashion evidence, applied fashion, exotic perk names, dialogs) and inventory UI fixes (pinned roll card, armor tuning read only, honest perk line, vault move buttons, Vault sticky panel and filter fold, location vs class, scroll lock, slot count)
+- [ ] Owner: signed-in validation of the above, including the Iron Battalion Robes energy case and the artifact points
+- Not done here: a full DIM inventory count comparison (signed in), the universal card system (05J) and universal socket management (06)
+
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
 Proposed by the owner. Order: after Prompt 06, before Prompt 08. Each part gets its own brief.
 - 07A — Guardian Analytics and Lifetime Statistics
@@ -536,6 +545,7 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
 - **05I — Cloud Build Storage and Cross-Device Synchronization** (not started). The saved build model (`d2rc.loadout` v 1: stable `id`, `rev`, `createdAt` / `updatedAt`, `archivedAt`, account scoped owner, inert `ext`) and the private backup format (`d2rc.backup` v 1) are the starting point; nothing in 05A to 05C stores builds outside this browser.
   - Cloudflare prework done by the owner: Workers Free account active, MFA on, account owned deployment token created, GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, token expires **February 27, 2027**. Credentials **not yet validated**. Planned deployment through GitHub Actions and Wrangler. **No Cloudflare infrastructure provisioned yet.** Not touched during 05C.
 - **05J — Universal Mobile UI and Responsive Performance Optimization** (not started; after 05I, before 05K). Scope: a full mobile pass over every page, touch targets, layout and performance on phones.
+  - Recorded Dec 1 2026 (owner): a universal inventory design system with Impeccable instruction-only guidance: shared weapon and armor card components across inventory pages; Detailed, Compact and DIM style Grid modes; consistent icons, tier, power, lock, protection, loadout membership and verdicts; persistent display preferences; character and equipment slot grouping; responsive layouts and efficient rendering past 1,000 items; search, filters and selection kept; no duplicated UI per page. Includes the DIM style inventory grid and the larger visual redesign the 05H hotfix left out.
   - Outstanding iPhone Safari production issues (observed by the owner):
     - Home dashboard content exceeds the mobile viewport.
     - Armor item descriptions extend beyond the right edge of the screen.
@@ -549,6 +559,7 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
   - Responsive testing across every page of the app, on iOS Safari and Android Chrome, while keeping desktop behavior. Each issue above gets a page test at phone width.
 - **05K — Global Manifest Infrastructure, Edge Caching and Application Performance** (recorded Nov 30 2026 as a future requirement, not started; after 05J, before Prompt 06). Scope to be briefed: a shared manifest pipeline instead of per browser downloads, edge caching, application load performance. Nothing of it is implemented in 05F.
 - **Prompt 06 — Universal Weapon and Armor Mod Management and Performance**: scheduled after 05K (05J follows 05I, 05K follows 05J). Builds on `modrules.js` (plug kinds incl. weapon mods, energy and socket fitting, conditional plug rules), which 05D, 05E and 05H also use.
+  - Recorded Dec 1 2026 (owner): complete universal weapon and armor perk, mod, tuning and cosmetic management where Bungie's API supports it, through one shared capability aware interaction system (exact instance validation, socket compatibility, actual energy capacity via `ApplyLoadout.modProjection`, verified read back, safe single dispatch writes); a reviewed transfer and change flow for vault copies; a signed-in inventory completeness audit against DIM.
   - **Required safety item (from the 05G review)**: move the remaining legacy mutation retries to single dispatch: Apply God Perks, Pull, Vault and Lock (and the Postmaster and Characters actions that share them) use `bungieAction` without `once`. Retry only explicit throttle refusal codes, never resend after a timeout, failed connection or lost answer, decide from the read back, and require a fresh review when the outcome is unknown. Add regression tests per path.
 
 ## Known test flakes

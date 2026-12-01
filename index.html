@@ -270,6 +270,10 @@
     <small id="keyHelp">The key, client_id and sign-in token are stored only in this browser. Your Bungie app's Origin Header must be <code id="setOrigin">this site's origin</code> and its Redirect URL must be <code id="setRedirect">this site's address</code>. Use a separate Bungie app for each address you run from (for example localhost and the hosted site).</small>
       <label>This browser</label>
       <div class="bar"><button class="ghost" id="setClearAcct" title="Removes saved verdicts, drops and character picks for the signed-in account. Tags and notes stay.">Clear my cached account data</button></div>
+      <label>Allow In-Game Changes</label>
+      <label class="setcheck"><input type="checkbox" id="gameChangesOn"> Let this browser make changes to my gear in Destiny (this Destiny account only)</label>
+      <p class="dim-lbl" id="gameChangesHelp">On by default for a newly signed in account; turn it off for read only use. While on, the app can apply your builds (moves, equips, free perk and mod changes), change weapon perks and mods, and equip, save, rename and clear your in-game loadout slots. Every change is reviewed and confirmed by you (renaming or recoloring a slot is saved with one click), read again right before it is sent, sent once and checked with Bungie afterwards. Nothing is ever sent on sign in, on page load, by the optimizer, or while you edit or save a build: building, editing and saving builds never need this. While off, everything is read only. Signed out, nothing can be changed.</p>
+      <div class="hidden" aria-hidden="true">
       <label>Apply god perks (preview)</label>
       <label class="setcheck"><input type="checkbox" id="applyPerksOn"> Let this browser change perks on my weapons</label>
       <label>Apply loadouts (preview)</label>
@@ -278,7 +282,8 @@
       <label>In-game loadout editing (preview)</label>
       <label class="setcheck"><input type="checkbox" id="gameLoOn"> Let this browser equip, save, rename and clear my Destiny in-game loadout slots (this Destiny account only)</label>
       <p class="dim-lbl" id="gameLoHelp">Off by default, for every account, and separate from Apply loadouts and Apply god perks. While off, the Loadouts page shows your in-game slots read only. While on, each change is for one slot of one character, reviewed, confirmed by you, read again right before it is sent, sent once (never retried on its own) and checked against Bungie afterwards. Overwriting or clearing a slot needs its own confirmation and offers a private backup first. Nothing is dismantled, locked, bought or moved out of the way. Prepare equip moves gear with Apply loadouts.</p>
-      <p class="dim-lbl" id="applyPerksHelp">Off by default. While off, My Weapons offers no Apply perks button, review or perk change, and sends none. While on, each change is for one weapon, shown first, confirmed by you, limited to free and reversible perks, and checked against Bungie after it is made. Saved in this browser only. The roll popup's single perk buttons are a separate, older feature and are not affected.</p>
+      </div>
+      <p class="dim-lbl hidden" id="applyPerksHelp">Off by default. While off, My Weapons offers no Apply perks button, review or perk change, and sends none. While on, each change is for one weapon, shown first, confirmed by you, limited to free and reversible perks, and checked against Bungie after it is made. Saved in this browser only. The roll popup's single perk buttons are a separate, older feature and are not affected.</p>
     </div>
     <div class="setgroup" id="setIntel" data-setgroup="intel">
       <h3>Roll Intelligence</h3>
@@ -2526,7 +2531,7 @@ $('wGateSignin').onclick = () => $('btnAuth').click();
 
 // Settings: General (account), Roll Intelligence (lists, engine, data), Administration (developer tools)
 function renderSettings(){
-  try { syncApplyLo(); } catch {}
+  try { syncApplyLo(); } catch {} try { syncGameChangesBox(); } catch {}
   try { syncGameLo(); } catch {}
   const signed = auth.valid(), m = state.me, hc = homeRead('homeChars');
   const name = (m && m.name) || (hc && hc.name) || '';
@@ -2575,7 +2580,17 @@ $('applyLoOn').onchange = () => {
   ApplyLoadout.setEnabled(localStorage, o, on);
   toast(on ? 'Apply loadouts is on for this account in this browser' : 'Apply loadouts is off: nothing is sent');
 };
-window.addEventListener('d2rc:account', () => { try { syncApplyLo(); } catch {} try { syncGameLo(); } catch {} });
+window.addEventListener('d2rc:account', () => { try { syncApplyLo(); } catch {} try { syncGameLo(); } catch {} try { syncGameChangesBox(); } catch {} });
+// Allow In-Game Changes (05H hotfix): the one setting; the three boxes above stay as hidden hooks and follow it
+function syncGameChangesBox(){ const o = ls.get('acctOwner') || '', el = $('gameChangesOn'), on = gameChanges(o); el.disabled = !o || !auth.valid(); el.checked = !!o && auth.valid() && on !== false && (on === true || ApplyLoadout.enabled(localStorage, o)); try { syncApplyLo(); syncGameLo(); $('applyPerksOn').checked = apOn(); } catch {} }
+$('gameChangesOn').onchange = () => {
+  const o = ls.get('acctOwner') || '', on = $('gameChangesOn').checked;
+  if (!o || !auth.valid()){ $('gameChangesOn').checked = false; return; }
+  setGameChanges(o, on, 'user'); syncGameChangesBox();
+  toast(on ? 'In-game changes are allowed for this account: each one is reviewed and confirmed first' : 'Read only: no change is offered or sent for this account');
+  render(); if (D.item && D.data) renderDetail();
+};
+window.addEventListener('d2rc:gamechanges', () => { try { syncGameChangesBox(); } catch {} });
 // In-game loadout editing opt in (Task 05G): per Destiny account, gameloadouts.js owns the stored shape. Never turned on by
 // an older setting, by Apply loadouts or by Apply god perks
 function syncGameLo(){ const o = ls.get('acctOwner') || '', el = $('gameLoOn'); el.disabled = !o || !auth.valid(); el.checked = !!o && GameLoadouts.enabled(localStorage, o); }

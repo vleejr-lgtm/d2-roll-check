@@ -662,6 +662,12 @@
   function rollHtml(x){
     const frame = x.rows.filter(r => r.kind === 'frame'), perks = x.rows.filter(r => r.kind === 'perk'), mods = x.rows.filter(r => r.kind === 'mod');
     const swap = (r, o) => esc(x.id + '|' + r.ix + '|' + o.h + '|' + x.hash);
+    // 05H hotfix: armor sockets with several options (tuning and the like) are shown, never offered as a perk switch: the
+    // app changes weapon perks only (armor mods have their own editor below)
+    const isArmor = !!(state.defs && state.defs[x.hash] && state.defs[x.hash].it === 2);
+    const alt = (r, o) => isArmor
+      ? '<span class="rp-alt ro" title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + '\nChange it in game: the app does not change armor ' + ((r.act.t || 'tuning').toLowerCase())) + '">' + pic(o) + '</span>'
+      : '<button class="rp-alt' + (o.enh ? ' enh' : '') + '"' + (o.can && perksOn() ? ' data-swap="' + swap(r, o) + '"' : ' disabled') + ' title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? (perksOn() ? '\nClick to switch to this perk' : '\nIn-game changes are off: Settings, General') : '\nNot selectable on this copy')) + '">' + pic(o) + '</button>';
     return '<div class="rp" data-rollbox="' + esc(x.id) + '" data-rh="' + esc(x.hash) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
       moveBar(x.id) +
       evalSummary(x) +
@@ -670,7 +676,7 @@
       (x.stats.length ? '<div class="rp-stats">' + x.stats.map(s => '<div class="rp-stat"><span>' + esc(s.n) + '</span>' + (NOBAR.has(s.h) || s.v > 100 ? '<i class="nobar"></i>' : '<i><em style="width:' + Math.max(0, Math.min(100, s.v)) + '%"></em></i>') + '<b>' + s.v + '</b></div>').join('') + '</div>' : '') +
       frame.map(r => '<div class="rp-frame" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>').join('') +
       (perks.length ? '<div class="rp-cols">' + perks.map(r => '<div class="rp-col"><div class="rp-cur' + (r.act.enh ? ' enh' : '') + '" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>' +
-          '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => '<button class="rp-alt' + (o.enh ? ' enh' : '') + '"' + (o.can && perksOn() ? ' data-swap="' + swap(r, o) + '"' : ' disabled') + ' title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? (perksOn() ? '\nClick to switch to this perk' : '\nPerk changes are off: Settings, General') : '')) + '">' + pic(o) + '</button>').join('') + '</div></div>').join('') + '</div>' : '') +
+          '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => alt(r, o)).join('') + (isArmor ? '<small class="rp-ro">Change in game</small>' : '') + '</div></div>').join('') + '</div>' : '') +
       (mods.length ? '<div class="rp-mods">' + mods.map(r => r.set
           ? '<button class="rp-mod edit' + (r.empty ? ' empty' : '') + '" data-modpick="' + esc(x.id + '|' + r.ix + '|' + r.set + '|' + x.hash) + '" title="' + esc((r.empty ? 'Empty mod slot' : r.act.n + (r.act.desc ? ': ' + r.act.desc : '')) + '\nClick to change') + '">' + (r.empty ? '<span class="rp-plus">+</span>' : pic(r.act)) + '</button>'
           : '<span class="rp-mod" title="' + esc(r.act.n + (r.act.t ? ' (' + r.act.t + ')' : '') + (r.act.desc ? ': ' + r.act.desc : '')) + '">' + pic(r.act) + '</span>').join('') + '</div><div class="rp-modlist hidden"></div>' : '') +
@@ -786,7 +792,7 @@
       if ((ticket && !ticketLive(ticket)) || !state.acct || String(state.acct.membershipId) !== mid) throw new Error('The signed-in account changed. Nothing was sent.');
       say('go', 'Applying…');
       let ans = null, err = null;
-      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000 }); } catch (e2){ err = e2; }
+      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000, once: true }); } catch (e2){ err = e2; }   // single dispatch; an unclear answer is read back below
       say('go', 'Verifying with Bungie…');
       const A = window.ApplyPlan;
       // Bungie's answer counts only when it names this exact copy itself (instance id and hash) with its sockets; else read it
@@ -809,7 +815,15 @@
   }, true);
 
 
-  let rollFor = null, hoverT = null;
+  /* 05H hotfix: the shared weapon and armor card (every page). Pinned once you use it (a click, a key, the wheel or focus
+     inside it, or opened by a click): then it stays open until you close it (✕, Escape or a click outside); the page
+     scrolling moves it with its item instead of closing it. Its height is the viewport's and it scrolls on its own; the
+     page behind does not scroll while you scroll inside it. */
+  let rollFor = null, hoverT = null, pinned = false;
+  const pin = () => { if (rollFor) pinned = true; };
+  rpop.addEventListener('pointerdown', pin); rpop.addEventListener('focusin', pin); rpop.addEventListener('wheel', pin, { passive: true }); rpop.addEventListener('keydown', pin);
+  rpop.addEventListener('click', e => { if (e.target.closest('[data-rpclose]')){ e.preventDefault(); hideRoll(); } });
+  const closeBtn = '<button type="button" class="rp-x" data-rpclose aria-label="Close">✕</button>';
   function placeRoll(anchor){
     const r = anchor.getBoundingClientRect(), w = rpop.offsetWidth || 320, h = rpop.offsetHeight || 200;
     const right = window.innerWidth - (parseInt(getComputedStyle(document.body).getPropertyValue('--pinw')) || 0);   // keep clear of the pinned Activity panel
@@ -821,11 +835,11 @@
   async function showRoll(el){
     const id = el.dataset.roll, hash = +el.dataset.rh; if (!id) return;
     rollFor = el;
-    rpop.innerHTML = '<div class="dim-lbl">Reading roll…</div>'; rpop.classList.remove('hidden'); placeRoll(el);
-    try { const x = await readRoll(id, hash); if (rollFor !== el) return; rpop.innerHTML = rollHtml(x); placeRoll(el); }
-    catch (e){ if (rollFor === el){ rpop.innerHTML = '<div class="dim-lbl">' + esc(e.message || 'Could not read this roll.') + '</div>'; placeRoll(el); } }
+    rpop.innerHTML = closeBtn + '<div class="dim-lbl">Reading roll…</div>'; rpop.classList.remove('hidden'); placeRoll(el);
+    try { const x = await readRoll(id, hash); if (rollFor !== el) return; rpop.innerHTML = closeBtn + rollHtml(x); placeRoll(el); }
+    catch (e){ if (rollFor === el){ rpop.innerHTML = closeBtn + '<div class="dim-lbl">' + esc(e.message || 'Could not read this roll.') + '</div>'; placeRoll(el); } }
   }
-  function hideRoll(){ rollFor = null; rpop.classList.add('hidden'); }
+  function hideRoll(){ rollFor = null; pinned = false; rpop.classList.add('hidden'); }
   // ---- tap to move (phones and anyone): "Move to" buttons in the roll popup on every page ----
   function moveBar(id){
     if (typeof auth === 'undefined' || !auth.valid() || !state.acct || !state.gear) return '';
@@ -868,21 +882,26 @@
     // a short grace period so the pointer can travel from the item into the card (to click a perk)
     let hideT = null;
     document.addEventListener('mouseout', e => { const el = e.target.closest('[data-roll]'); if (!el || (e.relatedTarget && el.contains(e.relatedTarget))) return; clearTimeout(hoverT);
-      if (rollFor === el){ clearTimeout(hideT); hideT = setTimeout(() => { if (rollFor === el && !rpop.matches(':hover')) hideRoll(); }, 300); } });
+      if (rollFor === el){ clearTimeout(hideT); hideT = setTimeout(() => { if (rollFor === el && !pinned && !rpop.matches(':hover')) hideRoll(); }, 300); } });
     rpop.addEventListener('mouseenter', () => clearTimeout(hideT));
-    rpop.addEventListener('mouseleave', () => { clearTimeout(hideT); hideT = setTimeout(() => { if (!rpop.matches(':hover') && !(rollFor && rollFor.matches(':hover'))) hideRoll(); }, 300); });
+    rpop.addEventListener('mouseleave', () => { clearTimeout(hideT); hideT = setTimeout(() => { if (!pinned && !rpop.matches(':hover') && !(rollFor && rollFor.matches(':hover'))) hideRoll(); }, 300); });
   }
   // tap or click (phones, or to pin it): toggles; clicks on buttons inside the row keep doing their own thing
   document.addEventListener('click', e => {
     if (e.target.closest('#rollPop')) return;
     const el = e.target.closest('[data-roll]');
-    if (el && !e.target.closest('button, a')){ if (rollFor === el && !fineHover) hideRoll(); else showRoll(el); return; }
+    // a click on the item whose card is showing closes it (a deliberate dismissal); otherwise it opens pinned
+    if (el && !e.target.closest('button, a')){ const shown = rollFor === el && !rpop.classList.contains('hidden'); if (shown && (!fineHover || pinned)) hideRoll(); else { showRoll(el); pinned = true; } return; }
     if (rollFor) hideRoll();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && rollFor) hideRoll(); });
   // the page scrolled: the card would float away from its item, so it closes. Scrolling inside the card (a long card with
   // the Apply god perks panel) keeps it open.
-  window.addEventListener('scroll', e => { if (rollFor && !(e.target && e.target.nodeType === 1 && rpop.contains(e.target))) hideRoll(); }, { passive: true, capture: true });
+  window.addEventListener('scroll', e => {
+    if (!rollFor || (e.target && e.target.nodeType === 1 && rpop.contains(e.target))) return;
+    if (pinned || rpop.matches(':hover')){ if (rollFor.isConnected) placeRoll(rollFor); else hideRoll(); return; }   // pinned: it follows its item
+    hideRoll();
+  }, { passive: true, capture: true });
 
   pmButton();
   // the "Signed in until" text is hidden to save header room: show it on the Sign out button instead

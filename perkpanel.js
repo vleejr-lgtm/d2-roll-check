@@ -112,7 +112,7 @@
     if (s.phase === 'pick') s.plan = want ? A().build(A().fromScan(it), want, optsOf(host)) : null;
     return A().panelHtml({ targets, act: s.act, roll: s.roll, phase: s.phase, plan: s.plan, rep: s.rep, weapon: it.name, where: host.where, signedIn: typeof auth === 'object' && auth.valid(),
       custom: s.custom, restore: s.restore, note: s.note, noteErr: s.noteErr, canRetry: s.canRetry, canRestore: s.canRestore, stage: s.stage, busy: s.busy,
-      explain: explain(host, s, s.phase === 'report' ? null : s.plan, targets), possible: host.possible || '', move: !it.charId || it.postmaster ? host.move || '' : '', ids: host.ids, itemId: it.id });
+      explain: explain(host, s, s.phase === 'report' ? null : s.plan, targets), possible: host.possible || '', move: !it.charId || it.postmaster ? host.move || (typeof window.rollMoveBar === 'function' ? window.rollMoveBar(it.id) : '') : ''   /* 05H hotfix: the Move buttons (one click each, nothing moves on its own), then review */, ids: host.ids, itemId: it.id });
   }
   // every mounted panel for this copy (the detail view and a popup can both show it)
   const mounts = id => [...document.querySelectorAll('[data-apmount="' + (window.CSS && CSS.escape ? CSS.escape(String(id)) : id) + '"]')].filter(el => el.__host);
@@ -147,7 +147,7 @@
     return {
       read: async () => A().liveFrom(await bungie('/Destiny2/' + conf.mt + '/Profile/' + conf.mid + '/Item/' + it.id + '/?components=300,304,305,307,310', null, false, { timeout: TIMEOUT.read }), it.id),
       insert: (step, plan) => !on() ? Promise.reject(new Error('Apply god perks was turned off. Nothing more was sent.'))
-        : bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: step.socketIndex, socketArrayType: 0, plugItemHash: step.to.h }, itemId: it.id, characterId: plan.charId, membershipType: conf.mt }, { timeout: TIMEOUT.write }),
+        : bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: step.socketIndex, socketArrayType: 0, plugItemHash: step.to.h }, itemId: it.id, characterId: plan.charId, membershipType: conf.mt }, { timeout: TIMEOUT.write, once: true }),   // single dispatch (05H hotfix): never resent; an unclear answer is read back
       context: live => A().checkContext(live, { id: it.id, hash: it.hash, signedIn: auth.valid(), enabled: on(),
         accountOk: (!conf.ticket || ticketLive(conf.ticket)) && !!state.acct && String(state.acct.membershipId) === conf.mid && ((typeof ls === 'object' ? ls.get('acctOwner') : '') || '') === conf.owner && host.own(),
         tokenLeft: ((auth.get() || {}).exp || 0) - Date.now() }),
@@ -330,9 +330,12 @@
     if (!g || g.kind !== 'weapons') return '';
     const btn = (label, cls) => '<button class="ghost apopen ' + (cls || '') + '" data-apopen="' + esc(id + '|' + hash) + '">' + label + '</button>';
     let line = '';
-    if (!on()) line = '<span class="dim-lbl">Apply god perks is off. Turn it on in Settings, General.</span>';
+    if (!on()) line = '<span class="dim-lbl">In-game changes are off for this account (Settings, General, Allow In-Game Changes).</span>';
     else if (sv && sv.ex) line = '<span class="dim-lbl">Exotic: perks are fixed, nothing to apply.</span>';
     else if (sv && sv.ch && sv.ch.length) line = btn('Review recommended perks (' + sv.ch.length + ')', 'apply') + (sv.adv === 0 ? '<span class="dim-lbl">Optional: your selected perks score as well on mechanics and stats.</span>' : '');
+    // 05H hotfix: "already selected" only when the recommended roll is complete on this copy; traits this copy cannot
+    // select are named instead (switching never offers a perk the copy does not have)
+    else if (sv && sv.v && (sv.ms || []).length) line = '<span class="dim-lbl">Best selectable perks already chosen. Not on this copy: ' + esc(sv.ms.join(', ')) + '.</span> ' + btn('Activities and alternatives');
     else if (sv && sv.v) line = '<span class="dim-lbl">Recommended perks already selected.</span> ' + btn('Activities and alternatives');
     else line = '<span class="dim-lbl">Stale or incomplete data: not rated yet.</span> ' + btn('Check recommended perks');
     // the full detail view (perk grid, stats, rolls, the same panel) is one click away from every roll card

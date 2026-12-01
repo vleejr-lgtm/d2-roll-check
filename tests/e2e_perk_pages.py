@@ -84,7 +84,7 @@ async def main():
     pg=await ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
     base='file:///home/claude/godroll-checker/'
     await pg.goto(base+'index.html')
-    await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'99'}))")
+    await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'99'})); localStorage.setItem('applyPerks','0')")   # 05H hotfix: read only chosen first
     # My Weapons scan: rates every copy and saves the recommendations other pages use (wlSlim)
     await pg.goto(base+'index.html#weapons'); await pg.reload(); await pg.wait_for_selector('.card', timeout=60000); await pg.wait_for_timeout(1500)
     check(await pg.evaluate("(async()=>!!(await cacheGet('wlSlim')))()"), 'My Weapons saved the recommendations for other pages')
@@ -105,14 +105,14 @@ async def main():
       await pg.click('[data-roll="%s"]' % i); await pg.wait_for_selector('#rollPop [data-rollbox="%s"]' % i, timeout=20000); await pg.wait_for_timeout(200)
     await open_roll('b')
     card = await pg.inner_text('#rollPop')
-    check('Apply god perks is off' in card, 'off: the roll card says how to turn it on')
+    check('In-game changes are off' in card and 'Settings' in card, 'off: the roll card says how to turn it on (05H hotfix: Allow In-Game Changes)')
     check(await pg.locator('#rollPop [data-swap]').count() == 0 and await pg.locator('#rollPop .rp-alt[disabled]').count() > 0, 'off: perk buttons are not clickable')
     n0 = len(calls)
     await pg.evaluate("document.querySelector('#rollPop .rp-alt').click()"); await pg.wait_for_timeout(300)
     check(len(calls) == n0, 'off: clicking a perk sends nothing')
 
     # ---- turn it on (Settings, General), back to the Vault ----
-    await pg.evaluate("localStorage.setItem('applyPerks','1')")
+    await pg.evaluate("setGameChanges(localStorage.getItem('acctOwner'), true, 'user')")   # 05H hotfix: the one Allow In-Game Changes setting
     await pg.goto(base+'vault.html'); await pg.wait_for_selector('[data-roll="b"]', timeout=60000); await pg.wait_for_timeout(800)
     await open_roll('b')
     btn = pg.locator('#rollPop [data-apopen]')

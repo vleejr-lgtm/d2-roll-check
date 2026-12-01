@@ -465,6 +465,12 @@ body.streampinned .pmpanel{right:390px}
 .rp-head{display:flex; gap:10px; align-items:center; margin-bottom:10px} .rp-head img{width:44px; height:44px; border-radius:4px} .rp-head b{display:block; font-size:14px} .rp-head span{color:var(--dim); font-size:11.5px}
 .rp-perks{display:grid; gap:5px; margin-bottom:10px}
 .rollpop{width:380px}
+/* 05H hotfix: inside the viewport, its own scroll, the page does not scroll behind it; a close button for a pinned card */
+.rollpop{max-height:calc(100vh - 16px); max-width:calc(100vw - 16px); overscroll-behavior:contain}
+.rollpop .rp-x{position:sticky; top:-4px; float:right; z-index:2; width:28px; height:28px; margin:-6px -6px 0 6px; padding:0; border:1px solid var(--line2); border-radius:var(--radius-xs); background:var(--panel2); color:var(--dim); cursor:pointer; font:inherit}
+.rollpop .rp-x:hover{color:var(--text); border-color:var(--line3)}
+.rollpop .rp-alt.ro{opacity:.7; cursor:default} .rollpop .rp-ro{display:block; width:100%; color:var(--faint); font-size:var(--fs-xs)}
+@media (pointer:coarse){ .rollpop .rp-x{width:40px; height:40px} }
 .rp-stats{margin-bottom:8px}
 .rp-frame{display:flex; gap:8px; align-items:center; padding:8px; margin:6px 0; background:rgba(255,255,255,.04); border-radius:6px} .rp-frame img,.rp-frame .rp-noimg{width:30px; height:30px; border-radius:4px}
 .rp-frame b{display:block} .rp-frame small{color:var(--dim); font-size:10.5px}
@@ -821,8 +827,17 @@ button.ghost,a.ghost,a.navbtn{height:32px; padding:0 12px; font-size:13px; borde
 .wcard .ctitle .name{white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.3}
 /* filter bars stay under the header while the list scrolls (desktop) */
 @media (min-width:1024px){
-  #vTools,#shTools{position:sticky; top:calc(var(--hdr) + 8px); z-index:25; box-shadow:0 8px 24px rgba(0,0,0,.35)}
+  /* 05H hotfix: flush under the header (the old 8 px gap let list items show above the panel), opaque, an opaque strip
+     behind its top edge so nothing scrolls through between the header and the panel */
+  #vTools,#shTools{position:sticky; top:var(--hdr); z-index:25; box-shadow:0 8px 24px rgba(0,0,0,.35); background:var(--panel)}
+  #vTools::before,#shTools::before{content:""; position:absolute; left:-1px; right:-1px; top:-17px; height:16px; background:var(--bg); pointer-events:none}
 }
+/* the advanced filter bars fold (Vault); search, sort and the primary chips stay */
+.vtools.vt-folded .wfbar{display:none!important}
+.vt-ftog{margin-left:auto}
+/* a picker sheet or a confirmation open: the page behind does not scroll (core.js pageLock). The width the scrollbar took
+   is given back as padding, so with classic (space taking) scrollbars the page neither reflows nor shifts when it starts */
+html.page-lock{overflow:hidden; padding-right:var(--sbw, 0px)}
 .sum b{font-size:20px}
 .sectionhead{margin-bottom:10px}
 /* tables read as one family */
@@ -1062,6 +1077,14 @@ img.imgfail{background:var(--panel3); object-fit:contain}
    One chooser for gear, exotics, subclass, mods, fashion and artifact perks. A right-side sheet on desktop, full screen
    under 640px. Sits above the header (z 70) and below notices (1000) and the account picker (1200). */
 .pk-root{position:fixed; inset:0; z-index:70; display:flex; justify-content:flex-end}
+/* app styled confirmation (core.js uiConfirm, Task 05H hotfix): above the sheet and dialogs, below notices */
+.uic{position:fixed; inset:0; z-index:90; background:rgba(5,7,10,.7); display:flex; align-items:center; justify-content:center; padding:16px}
+.uic-box{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); width:min(620px, 100%); max-height:calc(100vh - 32px); display:flex; flex-direction:column; box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.uic-box h3{margin:0; padding:16px 18px 8px; font-size:var(--fs-lg)}
+.uic-body{padding:0 18px 12px; overflow:auto; overscroll-behavior:contain; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--dim); font-size:var(--fs-md); line-height:1.5}
+.uic-foot{display:flex; justify-content:flex-end; gap:8px; padding:12px 18px; border-top:1px solid var(--line)}
+.uic-foot button.primary.danger{background:var(--trash); color:#fff}
+@media (pointer:coarse){ .uic-foot button{min-height:40px} }
 .pk-scrim{position:absolute; inset:0; background:rgba(5,7,10,.55)}
 .pk-sheet{position:relative; display:flex; flex-direction:column; width:min(720px, 100vw); height:100%; background:var(--panel); border-left:1px solid var(--line2);
   box-shadow:0 12px 32px rgba(0,0,0,.45); animation:pk-in .18s var(--ease)}
@@ -1078,7 +1101,8 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .pk-list{flex:1; overflow:auto; overscroll-behavior:contain; padding:4px 16px 16px; display:flex; flex-direction:column; gap:4px; scrollbar-color:var(--raise) transparent}
 .pk-list.pk-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); align-content:start}
 .pk-g{grid-column:1/-1; font-size:var(--fs-xs); font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--dim); padding:10px 2px 2px}
-.pk-o{display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; text-align:left; color:var(--text); background:var(--panel2);
+.pk-list > *{min-width:0}
+.pk-o{min-width:0; display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; text-align:left; color:var(--text); background:var(--panel2);
   border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; font:inherit; transition:background var(--t), border-color var(--t)}
 .pk-o:hover{background:var(--panel3); border-color:var(--line2)}
 .pk-o:focus-visible{outline:2px solid var(--accent); outline-offset:1px}

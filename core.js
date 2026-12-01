@@ -5,6 +5,44 @@
    renewal (autoRenew). They use each page's own globals at call time: $, ls, auth, state, sleep, selChar, CLASS,
    PAGE. A page must NOT declare a function or top-level const/let with these names again. */
 const entMem = new Map();
+/* App styled confirmation (Task 05H hotfix), instead of the browser's confirm(): uiConfirm({ title, body, ok, cancel,
+   danger }) -> Promise<boolean>. Text only (no HTML from data), Escape or the backdrop = cancel, focus returns to where it
+   was, one at a time. Used for previews and confirmations; it never sends anything itself. */
+// the page behind a sheet or dialog stops scrolling; nested locks count; the scrollbar's width is kept as padding (05H hotfix)
+let pageLocks = 0;
+function pageLock(on){
+  const h = document.documentElement;
+  if (on){ if (pageLocks++ === 0){ h.style.setProperty('--sbw', Math.max(0, innerWidth - h.clientWidth) + 'px'); h.classList.add('page-lock'); } }
+  else if (pageLocks > 0 && --pageLocks === 0){ h.classList.remove('page-lock'); h.style.removeProperty('--sbw'); }
+}
+// one confirmation at a time: opening another cancels the open one through its own cleanup (it resolves false, its key
+// listener goes, its page lock is released, focus is not restored to a stale element) before the new one appears
+let uicOpen = null;
+function uiConfirm(o){
+  o = o || {};
+  if (uicOpen) uicOpen(false, true);
+  return new Promise(resolve => {
+    const back = document.activeElement, w = document.createElement('div');
+    w.className = 'uic'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'uicTitle');
+    w.innerHTML = '<div class="uic-box"><h3 id="uicTitle"></h3><div class="uic-body" id="uicBody"></div><div class="uic-foot"><button type="button" class="ghost" id="uicNo"></button><button type="button" class="primary" id="uicOk"></button></div></div>';
+    w.querySelector('#uicTitle').textContent = o.title || 'Confirm';
+    w.querySelector('#uicBody').textContent = o.body || '';
+    w.querySelector('#uicNo').textContent = o.cancel || 'Cancel';
+    const ok = w.querySelector('#uicOk'); ok.textContent = o.ok || 'OK'; if (o.danger) ok.classList.add('danger');
+    let closed = false;
+    const done = (v, replaced) => { if (closed) return; closed = true; if (uicOpen === done) uicOpen = null;
+      w.remove(); document.removeEventListener('keydown', key, true); pageLock(false); if (!uicOpen) document.documentElement.classList.remove('uic-open');
+      if (!replaced && back && back.isConnected && back.focus) back.focus({ preventScroll: true }); resolve(v); };
+    uicOpen = done;
+    const key = e => { if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Tab'){ const f = [w.querySelector('#uicNo'), ok]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? 1 : 1)) % 2].focus(); } };
+    w.addEventListener('click', e => { if (e.target === w) done(false); else if (e.target.id === 'uicOk') done(true); else if (e.target.id === 'uicNo') done(false); });
+    const hold = e => { if (!e.target.closest('.uic-body')) e.preventDefault(); };   // the page behind never scrolls from here
+    w.addEventListener('wheel', hold, { passive: false }); w.addEventListener('touchmove', hold, { passive: false });
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(w); document.documentElement.classList.add('uic-open'); pageLock(true);
+    (o.danger ? w.querySelector('#uicNo') : ok).focus();
+  });
+}
 function setStatus(msg, err){ const s = $('status'); s.textContent = msg; s.className = err ? 'err' : ''; }
 function toast(msg){
   let t = document.querySelector('.toast');
@@ -311,6 +349,59 @@ function clearAccountData(all){
   for (const k of ACCOUNT_KEYS){ try { localStorage.removeItem(k); } catch {} }
   try { for (const k of Object.keys(sessionStorage)) if ((all && k === 'acctMe') || /^(pmWarn_|relabelAt:)/.test(k)) sessionStorage.removeItem(k); } catch {}
 }
+/* Allow In-Game Changes (05H hotfix, owner decision Dec 1 2026): one per account setting instead of the three separate
+   opt ins. localStorage gameChanges = {v: 1, owners: {"<bnetId>:<membershipId>": {on, src, at}}}. It drives the three
+   switches every write path already checks (applyPerks, applyLoadouts per owner, gameLoadouts per owner), so each
+   path keeps its own check, review, confirmation, preflight, single dispatch and read back.
+   First sign in of an account with no record: an explicit read only choice (applyPerks = '0') stays off; any feature
+   already on, or no choice at all, = on (the new default). Signed out nothing is changed and no write can be sent
+   (every write needs a valid sign in). Saving, editing and optimizing builds never depend on it. */
+const GC_KEY = 'gameChanges';
+// the signed-in owner straight from storage: these run before a page's own ls helper exists (a storage event from another tab)
+const acctOwnerNow = () => { try { return localStorage.getItem('acctOwner') || ''; } catch { return ''; } };
+function gcRead(){ try { const v = JSON.parse(localStorage.getItem(GC_KEY) || 'null'); if (v && v.v === 1 && v.owners && typeof v.owners === 'object') return v; } catch {} return { v: 1, owners: {} }; }
+function ownerFlag(key, owner){ try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return !!(v && v.v === 1 && v.owners && v.owners[owner] === 1); } catch { return false; } }
+function setOwnerFlag(key, owner, on){ let v; try { v = JSON.parse(localStorage.getItem(key) || 'null'); } catch { v = null; } if (!v || v.v !== 1 || !v.owners || typeof v.owners !== 'object') v = { v: 1, owners: {} }; if (on) v.owners[owner] = 1; else delete v.owners[owner]; localStorage.setItem(key, JSON.stringify(v)); }
+function applyGameChanges(owner, on){ try { localStorage.setItem('applyPerks', on ? '1' : '0'); setOwnerFlag('applyLoadouts', owner, on); setOwnerFlag('gameLoadouts', owner, on); } catch {} }
+// the setting for an account: true / false, or null when it has no record yet (signed out: null)
+function gameChanges(owner){ owner = owner || acctOwnerNow(); if (!owner) return null; const r = gcRead().owners[owner]; return r ? !!r.on : null; }
+function setGameChanges(owner, on, src){
+  if (!owner) throw new Error('Sign in first');
+  const v = gcRead(); v.owners[owner] = { on: !!on, src: src || 'user', at: Date.now() };
+  localStorage.setItem(GC_KEY, JSON.stringify(v)); applyGameChanges(owner, !!on);
+  try { dispatchEvent(new CustomEvent('d2rc:gamechanges', { detail: { owner, on: !!on } })); } catch {}
+}
+/* Migration (pre-merge review): applyPerks was one browser wide switch before this setting existed, and afterwards it is
+   written for whichever account is signed in, so another account's value is never read as this account's choice. The
+   value it had before the first migration is kept once (v.legacy.perks) and that is the only browser wide evidence used.
+   An account with any earlier state keeps exactly the switches it had (src legacy: applyPerks from the snapshot, its own
+   applyLoadouts / gameLoadouts untouched): nothing it had off is turned on. Only an account with no earlier state at all
+   gets the new default (all on). An explicit choice in Settings (src user) sets all three. */
+function gcApply(owner, r){
+  if (r.src === 'legacy' || r.src === 'kept-read-only') { try { localStorage.setItem('applyPerks', r.perks ? '1' : '0'); } catch {} }
+  else applyGameChanges(owner, !!r.on);
+}
+// after an account is resolved (myAccount): record the account's setting once (migration), and make the switches follow it
+// then and whenever the signed-in account changes (switched); a read only account is enforced on every read
+function syncGameChanges(switched){
+  const owner = acctOwnerNow(); if (!owner || !(typeof auth === 'object' && auth.valid())) return null;
+  const v = gcRead(); let r = v.owners[owner];
+  if (!v.legacy){ v.legacy = { perks: Object.keys(v.owners).length ? null : localStorage.getItem('applyPerks') }; }   // once, before any account migrates
+  if (!r){
+    const lp = v.legacy.perks, al = ownerFlag('applyLoadouts', owner), gl = ownerFlag('gameLoadouts', owner);
+    if (lp == null && !al && !gl) r = { on: true, src: 'default' };
+    else { const on = lp === '1' || al || gl; r = { on, src: on ? 'legacy' : 'kept-read-only', perks: lp === '1' }; }
+    r.at = Date.now(); v.owners[owner] = r; localStorage.setItem(GC_KEY, JSON.stringify(v));
+    if (r.src === 'default' && typeof toast === 'function') toast('In-game changes are allowed for this account: every change is still reviewed and confirmed first. Turn it off in Settings, General.');
+    gcApply(owner, r);
+  } else {
+    if (!v.legacy.set){ v.legacy.set = 1; localStorage.setItem(GC_KEY, JSON.stringify(v)); }
+    if (switched || !r.on) gcApply(owner, r);
+    if (!r.on) applyGameChanges(owner, false);   // read only: all three off on every read, whatever drifted
+  }
+  return r;
+}
+addEventListener('storage', e => { if (e.key === GC_KEY){ const o = acctOwnerNow(), r = o ? gcRead().owners[o] : null; if (r && typeof auth === 'object' && auth.valid()) gcApply(o, r); } });
 async function switchOwner(owner){
   owner = String(owner || ''); if (!owner) return false;
   const was = ls.get('acctOwner') || '';
@@ -418,11 +509,13 @@ async function resolveAccount(t){
   const m = p.acct || await chooseAccount(p.ask);
   if (!ticketLive(t)) throw staleAccount();
   const bnet = String(u.membershipId || a0.bnetId || '');
-  if (await switchOwner(bnet + ':' + m.membershipId)){
+  const switched = await switchOwner(bnet + ':' + m.membershipId);
+  if (switched){
     // a different account than the one this page last showed: nothing drawn for the previous one may stay
     acctGen++; t.gen = acctGen;
     if (typeof toast === 'function') toast('Different account than last time: its own saved results are loaded, the previous account\'s are put away.');
   }
+  try { syncGameChanges(switched); } catch {}   // this account's Allow In-Game Changes (05H hotfix)
   const name = u.cachedBungieGlobalDisplayName ? u.cachedBungieGlobalDisplayName + (u.cachedBungieGlobalDisplayNameCode != null ? '#' + String(u.cachedBungieGlobalDisplayNameCode).padStart(4, '0') : '') : (u.uniqueName || m.bungieGlobalDisplayName || m.displayName || '');
   if (!ticketLive(t)) throw staleAccount();
   if (typeof state === 'object' && state) state.me = { name, bnetId: bnet, platform: PLATFORM[m.membershipType] || '', why: p.why || 'chosen', count: (me.destinyMemberships || []).length };

@@ -280,6 +280,22 @@
     lo.provenance = Object.assign(lo.provenance, { source: 'optimizer', engine: (A() || {}).VERSION, rules: (R() || {}).RULES ? R().RULES.version : '', readAt: ctx.readAt || null });
     return L.normalize(lo);
   }
+  /* 05H hotfix: a result onto a full copy of its source build. Only the equipped armor, the exotic, the mods and the search
+     goals change; weapons (with their perks), subclass and fragments, artifact, cosmetics, notes, tags, name, id, revision
+     and unknown fields stay as they were. o.keepMods: the source's mods the search does not use (kept, never dropped). */
+  function mergeResult(base, set, s, o){
+    o = o || {};
+    const L = root.Loadouts, n = normalizeSettings(s), sock = o.sockets || {};
+    const nb = JSON.parse(JSON.stringify(base));
+    nb.items = (nb.items || []).filter(x => !(SLOTS.includes(x.slot) && x.equip !== false))
+      .concat(set.items.map(x => L.itemRef({ slot: x.slot, hash: x.hash, id: x.id, equip: true, sockets: sock[x.id] || null, cls: n.cls, plugs: placedPlugs(set, x.slot) }, L.FORM.OWNED)));
+    nb.mods = (set.autoMods || []).map(m => m.hash).concat(n.requiredMods.slice(), (o.keepMods || []).map(h => +h).filter(h => Number.isInteger(h) && h > 0));
+    Object.assign(nb, buildFields(n));
+    const exo = set.items.find(x => x.exotic);
+    nb.exotic = Object.assign({}, nb.exotic || {}, { armor: exo ? exo.hash : null });
+    nb.known = Object.assign({}, nb.known || {}, { armor: 'manual', mods: 'manual' });
+    return nb;
+  }
   // the mods the result places on one piece, as desired plugs without a socket index (05E Apply picks the socket of
   // that mod's category); null when the result places none there (then nothing is asked for that piece)
   function placedPlugs(set, slot){ const m = (set.placement || []).filter(p => p.slot === slot).map(p => ({ socket: null, hash: p.hash })); return m.length ? m : null; }
@@ -411,7 +427,7 @@
     return normalizeSettings(o);
   }
 
-  root.BuildOpt = { VERSION, SV, STATS, SLOTS, PRESETS, SORTS, LOCS, presetOf, defaults, normalizeSettings, applyPreset, moveStat, clearFilters, clearAll, resetDefaults,
+  root.BuildOpt = { VERSION, SV, STATS, SLOTS, PRESETS, SORTS, LOCS, mergeResult, presetOf, defaults, normalizeSettings, applyPreset, moveStat, clearFilters, clearAll, resetDefaults,
     KEY, loadSettings, saveSettings, toRequest, requestNotes, searchIds, fromBuild, fromBuildNotes, buildFields, optimizerField, resultToBuild, placedPlugs, nameFor,
     evaluatePieces, armorIds, isEmptyMod, compare, changesFrom, avgPower, sortSets, energyLeft, modsFromDefs, modTableFrom, suggestions, applySuggestion };
   if (typeof module === 'object' && module.exports) module.exports = root.BuildOpt;

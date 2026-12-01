@@ -24,6 +24,9 @@
     return { hash: h, displayProperties: { name: d.n, icon: d.i }, itemTypeDisplayName: t, plug: { plugCategoryIdentifier: /shader/i.test(t) ? 'shader' : /ornament/i.test(t) ? 'armor_skins' : '' } }; };
   const defsProxy = () => new Proxy({}, { get: (o, h) => pseudo(+h) || undefined });
   const MAX_MODS = 40;
+  // the app's confirmation; the change runs only if the same draft is still open when you answer
+  const ask = (title, body, ok, fn) => { const D0 = state.draft; uiConfirm({ title, body, ok }).then(yes => { if (yes && state.draft === D0) fn(); }); };
+  const dpOf = d => (d && d.displayProperties) || {};   // a definition without display properties never breaks a redraw
   const live = D => state.draft === D && (ls.get('acctOwner') || '') === D.owner;
   // plug category: the full definitions the Studio loaded first, then the page's own (plugs from the read)
   const catFn = h => (C.full[h] && C.full[h].plug && C.full[h].plug.plugCategoryIdentifier) || plugCat(h);
@@ -75,8 +78,11 @@
     const fxs = STATS.filter(x => fx.perm[x]).map(x => (fx.perm[x] > 0 ? '+' : '') + fx.perm[x] + ' ' + x).concat(STATS.filter(x => fx.cond[x]).map(x => (fx.cond[x] > 0 ? '+' : '') + fx.cond[x] + ' ' + x + ' (conditional)'));
     const secs = S().sectionsOf(m).map(sec => {
       const cnt = sec.key === 'fragments' ? '<span class="ls-cnt' + (chk.capacity != null && chk.used > chk.capacity ? ' bad' : '') + '">' + (chk.used == null ? '?' : chk.used) + ' / ' + (chk.capacity == null ? '?' : chk.capacity) + ' slots</span>' : '';
-      const socks = sec.key === 'fragments' && chk.capacity != null ? sec.sockets.filter((s, i) => i < Math.max(chk.capacity, sec.sockets.filter(x => by[x.index]).length)) : sec.sockets;
-      return '<div class="ls-sub-sec"><div class="ls-sub-h">' + esc(sec.label) + cnt + '</div><div class="ls-plugs">' + socks.map((s, i) => plugBtn(s, by[s.index], sec.label + (sec.sockets.length > 1 ? ' ' + (i + 1) : ''))).join('') + '</div></div>';
+      const filled = s => by[s.index] && !S().isEmptyPlug(by[s.index], C.full);
+      const socks = sec.key === 'fragments' && chk.capacity != null ? sec.sockets.filter((s, i) => i < Math.max(chk.capacity, sec.sockets.filter(filled).length)) : sec.sockets;
+      // 05H hotfix: an empty socket shows as empty (never a chosen plug); a filled aspect or fragment has its own remove button
+      return '<div class="ls-sub-sec"><div class="ls-sub-h">' + esc(sec.label) + cnt + '</div><div class="ls-plugs">' + socks.map((s, i) => { const lbl = sec.label + (sec.sockets.length > 1 ? ' ' + (i + 1) : ''), cur = filled(s) ? by[s.index] : 0;
+        return '<div class="ls-plugw">' + plugBtn(s, cur, lbl) + ((sec.key === 'fragments' || sec.key === 'aspects') && cur ? '<button type="button" class="ghost ls-unplug" data-lsunplug="' + s.index + '" aria-label="' + esc('Remove ' + (nameOf(cur) || 'this') + ' from ' + lbl) + '" title="Remove">✕</button>' : '') + '</div>'; }).join('') + '</div></div>';
     }).join('');
     return head + '<div class="ls-subgrid">' + secs + '</div>' +
       '<div class="dim-lbl ls-fx">Stat effects (optimizer rules): ' + esc(fxs.join(', ') || 'none') + (fx.unknown.length ? ' · ' + fx.unknown.length + ' unknown' : '') + '</div>' + issuesHtml(chk.issues) +
@@ -103,7 +109,52 @@
 
   /* ---------------- gear ---------------- */
   function gearHtml(D, slots){
-    return '<div class="le-slots">' + slots.map(s => slotLine2(D.lo, s)).join('') + '</div>';
+    return '<div class="le-slots">' + slots.map(s => withSockets(D, s, slotLine2(D.lo, s))).join('') + '</div>';
+  }
+  // 05H hotfix: draft only perk (weapons) and mod (armor) choices for the exact copy in a slot
+  function withSockets(D, slot, html){
+    const x = D.lo.items.find(i => i.slot === slot && i.equip !== false), r = x && recOf(x.id); if (!r) return html;
+    const n = (x.plugs || []).filter(p => p.socket != null).length, w = WSLOTS.includes(slot);
+    const b = '<button class="ghost" type="button" data-lssock="' + slot + '" title="' + (w ? 'Plan perks this copy can select (draft only)' : 'Plan mods for this piece (draft only)') + '">' + (w ? 'Perks' : 'Mods') + (n ? ' (' + n + ' planned)' : '') + '</button>';
+    const i = html.lastIndexOf('</div>'); return html.slice(0, i) + b + html.slice(i);
+  }
+  async function openSockets(D, slot, back){
+    const x = D.lo.items.find(i => i.slot === slot && i.equip !== false), r = x && recOf(x.id); if (!r) return;
+    const lv = state.alRead && state.alRead.items[x.id];
+    if (!lv || !lv.sockets){ D.err = 'This copy\'s sockets are not in the read yet. Use Read armor stats (Mods section), then try again.'; drawEditor(); return; }
+    const w = WSLOTS.includes(slot);
+    try { await full([x.hash]); } catch {}
+    const hs = lv.sockets.map(s => s.h).concat(...Object.values(lv.reusable || {}).map(l => l.map(p => p.h)));
+    try { await full(hs.filter(Boolean)); } catch {}
+    if (!lv.reusable || !Object.keys(lv.reusable).length){ D.err = 'Bungie did not send the selectable options for this copy (component 310). Use Read armor stats, then try again.'; drawEditor(); return; }
+    const plan = {}; for (const p of x.plugs || []) if (p.socket != null) plan[p.socket] = p.hash;
+    let cols;
+    if (w){ cols = (window.ApplyPlan ? ApplyPlan.columns(C.full[x.hash], C.full, lv) : []).map(c => ({ i: c.socketIndex, label: c.label })); }
+    else {
+      const M = window.ModRules, catOf = h => (((C.full[h] || {}).plug || {}).plugCategoryIdentifier || '');
+      cols = lv.sockets.map((s, i) => ({ i, k: M.plugKind(catOf(s.h)), cat: catOf(s.h) })).filter(c => ['general', 'slot', 'activity'].includes(c.k)).map((c, n) => ({ i: c.i, cat: c.cat, label: (c.k === 'general' ? 'General mod' : c.k === 'activity' ? 'Activity mod' : 'Slot mod') + ' ' + (n + 1) }));
+    }
+    const optsFor = c => {
+      const cur = (lv.sockets[c.i] || {}).h, list = w ? (lv.reusable[c.i] || []).map(p => ({ h: p.h, can: p.canInsert && p.enabled }))
+        : (OV().opt().mods || []).filter(m => (((C.full[m.hash] || OV().opt().full[m.hash] || {}).plug || {}).plugCategoryIdentifier || '') === c.cat).map(m => ({ h: m.hash, can: !!m.unlocked, cost: m.cost }));
+      const seen = new Set(), out = [];
+      for (const o of [{ h: cur, can: true }].concat(list)) if (o.h && !seen.has(o.h)){ seen.add(o.h); out.push(o); }
+      return out.map(o => ({ key: c.i + ':' + o.h, icon: iconOf(o.h), name: nameOf(o.h) || 'Plug ' + o.h, desc: descOf(o.h), group: c.label, right: o.cost != null ? o.cost : '',
+        meta: [o.h === cur ? 'On the copy now' : '', plan[c.i] === o.h ? 'Planned' : '', o.can ? (w ? 'Selectable on this copy' : 'Owned') : (w ? 'Not selectable on this copy' : 'Not unlocked')].filter(Boolean).join(' · '),
+        state: o.can || o.h === cur ? '' : 'unavail', why: o.can || o.h === cur ? '' : (w ? 'This copy cannot select it (never offered as a switch)' : 'Not unlocked on this account') }));
+    };
+    const sel = () => cols.map(c => c.i + ':' + (plan[c.i] || (lv.sockets[c.i] || {}).h)).filter(Boolean);
+    const foot = () => { if (w) return Object.keys(plan).length + ' planned (draft only; Apply changes them in game after review)';
+      const want = Object.entries(plan).map(([s, h]) => ({ socket: +s, hash: h })), P = want.length && window.ApplyLoadout ? ApplyLoadout.modProjection(lv, want, Object.assign({}, OV().opt().full, C.full), { owned: state.alRead.owned }) : null;
+      return P ? 'Energy with this plan and the mods already plugged: ' + P.total + ' / ' + (P.cap == null ? '?' : P.cap) + (P.over ? ' · ' + P.bad : '') : 'No mod planned for this piece'; };
+    const h = P().open({ id: 'lsSockSheet', qId: 'lsSockQ', title: (w ? 'Perks: ' : 'Mods: ') + r.name, sub: w ? 'Only perks this exact copy can select. Choosing one plans it; nothing changes until Apply.' : 'Mods you own for each socket of this piece. Choosing one plans it; existing mods are never removed for you.', items: () => cols.flatMap(optsFor), selected: sel(), returnFocus: back, foot,
+      empty: w ? 'Bungie lists no selectable perk columns for this copy.' : 'This piece has no armor mod sockets in the read.',
+      onPick(o){ if (!live(D)) return true; const [si, hh] = String(o.key).split(':').map(Number);
+        edit(lo => { const it = lo.items.find(i => i.slot === slot && i.equip !== false); if (!it) return; const cur = (lv.sockets[si] || {}).h;
+          it.plugs = (it.plugs || []).filter(p => p.socket !== si).concat(hh === cur ? [] : [{ socket: si, hash: hh }]); if (!it.plugs.length) delete it.plugs;
+          if (w) lo.known.perks = 'manual'; else lo.known.mods = 'manual'; });
+        if (hh === (lv.sockets[si] || {}).h) delete plan[si]; else plan[si] = hh;
+        h.update({ selected: sel(), items: () => cols.flatMap(optsFor) }); return true; } });
   }
   // one slot: the exact copy, or the definition with a Needs review mark when no exact copy is chosen (never a "?" when the
   // definition is known), or empty
@@ -149,8 +200,8 @@
   function useEquippedSub(D){
     const c = state.snap.chars.find(x => x.id === state.sel && x.cls === D.lo.cls) || state.snap.chars.find(x => x.cls === D.lo.cls), id = c && (state.snap.equipped[c.id] || {}).subclass, r = id && recOf(id);
     if (!r){ D.err = 'No equipped subclass for this class in the read.'; drawEditor(); return; }
-    if (D.lo.subclass && D.lo.subclass.hash && !confirm('Replace the subclass choices of this draft with what ' + c.name + ' has equipped? (Undo brings them back.)')) return;
-    edit(lo => { lo.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], plugCat); lo.known.subclass = state.snap.sockets[r.id] ? 'read' : 'partial'; });
+    const go = () => edit(lo => { lo.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], plugCat); lo.known.subclass = state.snap.sockets[r.id] ? 'read' : 'partial'; });
+    if (D.lo.subclass && D.lo.subclass.hash) ask('Use the equipped subclass?', 'Replace the subclass choices of this draft with what ' + c.name + ' has equipped? Undo brings them back.', 'Use equipped', go); else go();
   }
 
   /* The planned stats of a draft count the draft's own fragments (through ModRules, the optimizer's rules), never the
@@ -183,9 +234,13 @@
     if (!r.ok) return '<div class="ls-place"><div class="le-issues"><div class="warn">! Not placed: ' + esc(r.reason) + '. The mods stay in the plan.</div></div></div>';
     const ids = window.BuildOpt.armorIds(D.lo), pl = r.set.placement || [];
     return '<div class="ls-place" role="table" aria-label="Mod placement">' + ASLOTS.map(sl => { const it = recOf(ids[sl]), e = (r.energy || []).find(x => x.slot === sl) || {}, here = pl.filter(p => p.slot === sl);
-      return '<div class="ls-pr" role="row"><span role="cell" class="ls-prs">' + esc(L.SLOT_LABEL[sl]) + '</span><span role="cell" class="ls-pri">' + (it ? tile(it, sl) : '<span class="dim-lbl">no piece</span>') + '</span>' +
+      // the same projection Apply uses: mods already plugged in sockets the plan does not fill stay, and count
+      const R = state.alRead, rr = R && R.items[ids[sl]], AL = window.ApplyLoadout;
+      const P = rr && rr.sockets && here.length && AL && AL.modProjection ? AL.modProjection(rr, here.map(p => ({ hash: p.hash })), O.full, { owned: R.owned }) : null;
+      return '<div class="ls-pr" role="row"' + (P && P.over ? ' data-lsover="1"' : '') + '><span role="cell" class="ls-prs">' + esc(L.SLOT_LABEL[sl]) + '</span><span role="cell" class="ls-pri">' + (it ? tile(it, sl) : '<span class="dim-lbl">no piece</span>') + '</span>' +
         '<span role="cell" class="ls-prm">' + (here.length ? here.map(p => { const m = O.modDefs[p.hash] || {}; return '<span class="lo-chip">' + esc(m.name || nameOf(p.hash) || 'Mod ' + p.hash) + (m.cost != null ? ' · ' + m.cost : '') + '</span>'; }).join('') : '<span class="dim-lbl">no mods</span>') + '</span>' +
-        '<span role="cell" class="ls-pre' + (e.cap != null && e.used > e.cap ? ' bad' : '') + '">' + (e.cap == null ? 'energy ?' : e.used + ' / ' + e.cap + ' energy') + '</span></div>'; }).join('') +
+        '<span role="cell" class="ls-pre' + ((e.cap != null && e.used > e.cap) || (P && P.over) ? ' bad' : '') + '">' + (e.cap == null ? 'energy ?' : e.used + ' / ' + e.cap + ' energy') + (P && P.total !== e.used ? '<br><span title="With the mods already plugged that this plan keeps">' + P.total + ' / ' + P.cap + ' with plugged mods</span>' : '') + '</span>' +
+        (P && P.over ? '<span role="cell" class="ls-prx">' + esc(P.bad) + '</span>' : '') + '</div>'; }).join('') +
       '<div class="dim-lbl">Placement and energy from the optimizer rules with the current upgrade state (real capacity, no assumed upgrades). ' + esc((r.why || []).join('; ')) + '</div></div>';
   }
   function openMods(D, back){
@@ -213,7 +268,16 @@
   // what one piece can take: the shader and ornament plug sets of its own sockets (null = not read: compatibility unknown)
   function fitOf(lo, slot){
     const socks = fashSocks(lo, slot); if (!socks) return null;
-    const of = k => { const s = socks.find(x => x.kind === k); if (!s) return new Set(); const ps = C.sets[s.plugSet]; return ps ? new Set((ps.reusablePlugItems || []).map(p => p.plugItemHash)) : null; };
+    // 05H hotfix: what fits = the socket's plug set, plus what this exact copy has in that socket now and the options
+    // Bungie lists for it (component 310: universal ornaments come that way); unknown when none of these were read
+    const x = lo.items.find(i => i.slot === slot && i.equip !== false), lv = x && state.alRead && state.alRead.items[x.id];
+    const of = k => { const s = socks.find(y => y.kind === k); if (!s) return new Set(); const ps = C.sets[s.plugSet];
+      const set = new Set(ps ? (ps.reusablePlugItems || []).map(p => p.plugItemHash) : []), opts = (lv && lv.reusable && lv.reusable[s.index]) || [];
+      for (const p of opts) set.add(p.h);
+      const cur = lv && lv.sockets && lv.sockets[s.index] ? lv.sockets[s.index].h : 0;
+      if (cur) set.add(cur);
+      // only the plug set or the copy's own option list say what fits; the plug in it now proves only itself (partial)
+      return ps || opts.length ? set : cur ? Object.assign(set, { partial: true }) : null; };
     return { shaderHashes: of('shader'), ornamentHashes: of('ornament') };
   }
   function fashSocks(lo, slot){ const x = lo.items.find(i => i.slot === slot && i.equip !== false); return x && C.full[x.hash] ? S().fashionSockets(C.full[x.hash], defsProxy()) : null; }
@@ -229,8 +293,15 @@
     const chk = S().checkFashion(by, sl => fitOf(lo, sl), defsProxy());
     return '<div class="ls-acts"><button class="ghost" type="button" id="lsFashEq">Use equipped fashion</button><button class="ghost" type="button" id="lsFashAll"' + (ASLOTS.some(s => (by[s] || []).some(h => kind(h) === 'shader')) ? '' : ' disabled') + '>Copy a shader to every piece</button><button class="ghost" type="button" id="lsFashClr"' + (Object.keys(by).length ? '' : ' disabled') + '>Clear planned fashion</button></div>' +
       '<div class="ls-fgrid" role="table" aria-label="Fashion per armor piece">' + ASLOTS.map(sl => '<div class="ls-frow" role="row"><span class="ls-prs" role="rowheader">' + esc(L.SLOT_LABEL[sl]) + '</span>' + cell(sl, 'shader') + cell(sl, 'ornament') + '</div>').join('') + '</div>' +
-      (D.fashLoading && D.fashSig !== D.fashLoading ? '<div class="dim-lbl">Reading which shaders and ornaments each piece takes...</div>' : D.fashErr ? '<div class="dim-lbl">Could not read the sockets: ' + esc(D.fashErr) + '</div>' : '') + issuesHtml(chk.issues) +
+      appliedHtml(lo) + (D.fashLoading && D.fashSig !== D.fashLoading ? '<div class="dim-lbl">Reading which shaders and ornaments each piece takes...</div>' : D.fashErr ? '<div class="dim-lbl">Could not read the sockets: ' + esc(D.fashErr) + '</div>' : '') + issuesHtml(chk.issues) +
       '<div class="dim-lbl">Planned fashion is saved with the build. Clearing it changes only the plan, never your gear. ' + (owned() ? '' : 'Which ones you own was not read, so availability shows as unknown.') + '</div>';
+  }
+  // what each piece wears now (the copy's own sockets in this read): weapons and armor, shader and ornament
+  function appliedHtml(lo){
+    const rows = WSLOTS.concat(ASLOTS).map(sl => { const x = lo.items.find(i => i.slot === sl && i.equip !== false), so = x && x.id && state.snap.sockets[x.id]; if (!so) return null;
+      const f = k => { const h = so.find(p => p && S().kindOf(p, defsProxy()) === k); return h ? (S().isEmptyPlug(h, defsProxy()) ? 'default' : nameOf(h) || 'plug ' + h) : 'none read'; };
+      return '<span class="lo-chip">' + esc(L.SLOT_LABEL[sl] + ': ' + f('shader') + ' · ' + f('ornament')) + '</span>'; }).filter(Boolean);
+    return rows.length ? '<div class="ls-applied"><span class="dim-lbl">Applied now (shader · ornament):</span> ' + rows.join('') + '</div>' : '';
   }
   function openFash(D, slot, k, back){
     const socks = fashSocks(D.lo, slot), sock = socks && socks.find(s => s.kind === k);
@@ -248,7 +319,7 @@
   function fashionFromEquipped(D){
     const by = {}; let n = 0;
     for (const sl of ASLOTS){ const x = D.lo.items.find(i => i.slot === sl && i.equip !== false), id = x && x.id; if (!id || !state.snap.sockets[id]) continue;
-      const l = state.snap.sockets[id].filter(h => h && S().kindOf(h, defsProxy())); if (l.length){ by[sl] = l; n++; } }
+      const l = state.snap.sockets[id].filter(h => h && S().kindOf(h, defsProxy()) && !S().isEmptyPlug(h, defsProxy())); if (l.length){ by[sl] = l; n++; } }   // defaults are not a plan
     if (!n){ D.err = 'None of the build\'s pieces are in this read with their sockets.'; drawEditor(); return; }
     edit(lo => { lo.cosmetics = { bySlot: by }; lo.known.cosmetics = 'read'; });
   }
@@ -279,11 +350,12 @@
     const chk = S().checkArtifact(a, m);
     const perks = a && a.unlocked ? a.unlocked : [];
     const cap = m && m.capacity != null ? m.capacity : null;
-    return '<div class="ls-row"><span class="ls-art">' + (def && def.displayProperties && def.displayProperties.icon ? '<img src="' + img(def.displayProperties.icon) + '" alt="">' : '') + '</span><div class="ls-i"><b>' + esc(def ? def.displayProperties.name : a ? (a.hash ? 'Artifact ' + a.hash : 'Artifact perks') : 'No artifact planned') + '</b>' +
+    return '<div class="ls-row"><span class="ls-art">' + (dpOf(def).icon ? '<img src="' + img(dpOf(def).icon) + '" alt="">' : '') + '</span><div class="ls-i"><b>' + esc(def ? dpOf(def).name || 'Artifact ' + (def.hash || '') : a ? (a.hash ? 'Artifact ' + a.hash : 'Artifact perks') : 'No artifact planned') + '</b>' +
         '<span class="dim-lbl">' + esc(a ? perks.length + ' perk' + (perks.length === 1 ? '' : 's') + ' planned' + (cap != null ? ' of ' + cap + ' points earned' : '') + (a.season ? ' · season ' + a.season : '') + (a.hash && lv && lv.artifactHash && lv.artifactHash !== a.hash ? ' · not the current artifact' : '') : 'Not specified') + '</span></div>' +
         '<button class="ghost" type="button" id="lsArtCur">Use current artifact</button><button class="ghost" type="button" id="lsArtPick">' + (a ? 'Change artifact' : 'Choose artifact') + '</button>' + (h ? '<button class="ghost" type="button" id="lsArtEdit">Edit perks</button>' : '') + (a ? '<button class="ghost" type="button" id="lsArtReset">Reset</button>' : '') + '</div>' +
       (perks.length ? '<div class="ls-mods">' + perks.map(x => { const act = m && m.active ? m.active.includes(x) : null; return '<span class="ls-mod" title="' + esc(nameOf(x) + (descOf(x) ? ': ' + descOf(x) : '')) + '">' + (iconOf(x) ? '<img src="' + iconOf(x) + '" alt="" loading="lazy">' : '') + '<span>' + esc(nameOf(x) || 'Perk ' + x) + '</span><i>' + (act === true ? 'active now' : act === false ? 'planned' : '') + '</i></span>'; }).join('') + '</div>' : '') +
       (D.artLoading ? '<div class="dim-lbl">Reading the artifact definition...</div>' : D.artErr ? '<div class="dim-lbl">' + esc(D.artErr) + '</div>' : '') + issuesHtml(chk.issues) +
+      '<div class="dim-lbl ls-artwhy">Bungie sends progress only for the current artifact. Choose artifact lists every artifact in the game definitions; one that is not current is kept for planning and is not checked.</div>' +
       '<div class="ls-note"><b>Saved for planning.</b> Bungie\'s API has no way for an app to change artifact perks, so choose them in game (Director, Seasonal Artifact). ' + (lv ? 'Live: ' + (lv.pointsAcquired != null ? lv.pointsAcquired + ' points earned' : 'points not read') + ', from the ' + (lv.source === 'character' ? 'selected character' : 'account') + ' read.' : 'Current perks not read yet.') + '</div>';
   }
   function openArtPerks(D, back){
@@ -313,8 +385,8 @@
       .sort((a, b) => (a.group === 'Current' ? -1 : 0) - (b.group === 'Current' ? -1 : 0));
     P().open({ id: 'lsArtPickSheet', qId: 'lsArtPickQ', title: 'Choose an artifact', sub: 'From the current game definitions. Perks for another artifact are kept but not checked.', items: opts, returnFocus: back, selected: cur ? [String(cur)] : [],
       onPick(o){ if (!live(D)) return; const h = +o.key;
-        if (D.lo.artifact && D.lo.artifact.unlocked && D.lo.artifact.unlocked.length && D.lo.artifact.hash !== h && !confirm('Plan a different artifact? The perks planned for the current one are cleared from this draft (Undo brings them back).')) return;
-        edit(lo => { lo.artifact = D.lo.artifact && D.lo.artifact.hash === h ? lo.artifact : { hash: h, unlocked: [] }; lo.known.artifact = 'manual'; }); loadArt(h).then(() => { if (live(D)) drawEditor(); }); } });
+        const go = () => { edit(lo => { lo.artifact = D.lo.artifact && D.lo.artifact.hash === h ? lo.artifact : { hash: h, unlocked: [] }; lo.known.artifact = 'manual'; }); loadArt(h).then(() => { if (live(D)) drawEditor(); }); };
+        if (D.lo.artifact && D.lo.artifact.unlocked && D.lo.artifact.unlocked.length && D.lo.artifact.hash !== h) ask('Plan a different artifact?', 'The perks planned for the current one are cleared from this draft. Undo brings them back.', 'Change artifact', go); else go(); } });
   }
 
   /* ---------------- summary, sections, issues ---------------- */
@@ -382,26 +454,28 @@
     let x;
     if ((x = q('[data-lepick]'))){ e.preventDefault(); openGear(D, x.dataset.lepick, x); return true; }
     if ((x = q('[data-lsplug]'))){ openPlug(D, +x.dataset.lsplug, x); return true; }
+    if ((x = q('[data-lsunplug]'))){ const i = +x.dataset.lsunplug; edit(lo => { lo.subclass = S().setPlug(lo.subclass, i, 0, catFn, L); lo.known.subclass = 'manual'; }); return true; }
+    if ((x = q('[data-lssock]'))){ openSockets(D, x.dataset.lssock, x); return true; }
     if ((x = q('[data-lsgo]'))){ e.preventDefault(); const s = document.getElementById('ls-' + x.dataset.lsgo); if (s){ s.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); const h = s.querySelector('h4'); if (h){ h.tabIndex = -1; h.focus({ preventScroll: true }); } } return true; }
     if (t.id === 'leFillEq'){ fillEquipped(D); return true; }
     if (t.id === 'lsSubEq'){ useEquippedSub(D); return true; }
     if (t.id === 'lsSubOrig'){ const o = D.orig && D.orig.subclass; if (o) edit(lo => { lo.subclass = JSON.parse(JSON.stringify(o)); }); return true; }
-    if (t.id === 'lsSubReset'){ const o = D.orig ? D.orig.subclass : null; if (JSON.stringify(o) === JSON.stringify(D.lo.subclass)) return true; if (!confirm('Reset the subclass section to how the draft started? Your changes in it are discarded (Undo brings them back).')) return true; edit(lo => { lo.subclass = o ? JSON.parse(JSON.stringify(o)) : null; }); return true; }
+    if (t.id === 'lsSubReset'){ const o = D.orig ? D.orig.subclass : null; if (JSON.stringify(o) === JSON.stringify(D.lo.subclass)) return true; ask('Reset the subclass section?', 'Back to how the draft started. Your changes in it are discarded; Undo brings them back.', 'Reset section', () => edit(lo => { lo.subclass = o ? JSON.parse(JSON.stringify(o)) : null; })); return true; }
     if ((x = q('[data-lsopt]'))){ const b = document.getElementById('leOpt'); if (b) b.click(); return true; }
     if (t.id === 'lsModAdd'){ openMods(D, t); return true; }
     if ((x = q('[data-lsmoddel]'))){ const i = +x.dataset.lsmoddel; edit(lo => { lo.mods = (lo.mods || []).filter((h, k) => k !== i); lo.known.mods = 'manual'; }); return true; }
-    if (t.id === 'lsModClr'){ if (!confirm('Clear every planned mod from this draft? (an explicit "no mods" plan; Undo brings them back)')) return true; edit(lo => { lo.mods = []; lo.known.mods = 'manual'; }); return true; }
+    if (t.id === 'lsModClr'){ ask('Clear every planned mod?', 'An explicit "no mods" plan for this draft. Undo brings them back.', 'Clear mods', () => edit(lo => { lo.mods = []; lo.known.mods = 'manual'; })); return true; }
     if (t.id === 'lsPlaceTog'){ D.place = !D.place; drawEditor(); const b = document.getElementById('lsPlaceTog'); if (b) b.focus(); return true; }
     if ((x = q('[data-lsfash]'))){ const [sl, k] = x.dataset.lsfash.split(':'); openFash(D, sl, k, x); return true; }
     if (t.id === 'lsFashEq'){ fashionFromEquipped(D); return true; }
     if (t.id === 'lsFashAll'){ const by = (D.lo.cosmetics && D.lo.cosmetics.bySlot) || {}, sh = ASLOTS.map(s => (by[s] || []).find(h => S().kindOf(h, defsProxy()) === 'shader')).find(Boolean); if (!sh) return true;
       // only to pieces whose own shader plug set (read from Bungie) lists it; unknown or no socket = skipped and named
       const ok = [], skip = [];
-      for (const s of ASLOTS){ if (!D.lo.items.some(i => i.slot === s && i.equip !== false)) continue; const f = fitOf(D.lo, s); if (f && f.shaderHashes && f.shaderHashes.has(sh)) ok.push(s); else skip.push(L.SLOT_LABEL[s] + (f && f.shaderHashes ? ' (does not take it)' : ' (not read)')); }
+      for (const s of ASLOTS){ if (!D.lo.items.some(i => i.slot === s && i.equip !== false)) continue; const f = fitOf(D.lo, s), fs = f && f.shaderHashes; if (fs && fs.has(sh)) ok.push(s); else skip.push(L.SLOT_LABEL[s] + (fs && !fs.partial ? ' (does not take it)' : ' (not read)')); }
       if (ok.length) edit(lo => { let b = (lo.cosmetics && lo.cosmetics.bySlot) || {}; for (const s of ok) b = S().setFashion(b, s, 'shader', sh, defsProxy()); lo.cosmetics = { bySlot: b }; lo.known.cosmetics = 'manual'; });
       if (skip.length){ D.err = nameOf(sh) + ' not copied to: ' + skip.join(', ') + '.'; drawEditor(); } else toast('Shader copied to ' + ok.length + ' piece' + (ok.length === 1 ? '' : 's'));
       return true; }
-    if (t.id === 'lsFashClr'){ if (!confirm('Clear the planned fashion of this draft? This changes the plan only, never your gear (Undo brings it back).')) return true; edit(lo => { lo.cosmetics = null; lo.known.cosmetics = 'unsupported'; }); return true; }
+    if (t.id === 'lsFashClr'){ ask('Clear the planned fashion?', 'This changes the plan only, never your gear. Undo brings it back.', 'Clear fashion', () => edit(lo => { lo.cosmetics = null; lo.known.cosmetics = 'unsupported'; })); return true; }
     if (t.id === 'lsArtCur'){ t.disabled = true; t.textContent = 'Reading...';
       readLiveArt(D).then(lv => { if (!live(D)) return; D.artLive = lv; if (!lv){ D.err = 'Bungie sent no artifact progress for this account.'; drawEditor(); return; }
         const cur = (lv.tiers || []).flatMap(t2 => (t2.items || []).filter(i => i.isActive).map(i => i.itemHash));
@@ -410,7 +484,7 @@
         .catch(err => { D.err = 'Could not read the artifact: ' + err.message; if (live(D)) drawEditor(); }); return true; }
     if (t.id === 'lsArtPick'){ openArtPick(D, t); return true; }
     if (t.id === 'lsArtEdit'){ const h = (D.lo.artifact && D.lo.artifact.hash) || (D.artLive && D.artLive.artifactHash); if (!h) return true; loadArt(h).then(() => { if (live(D)) openArtPerks(D, t); }); return true; }
-    if (t.id === 'lsArtReset'){ const o = D.orig ? D.orig.artifact : null; if (!confirm('Reset the artifact plan to how the draft started? (Undo brings your changes back)')) return true; edit(lo => { lo.artifact = o ? JSON.parse(JSON.stringify(o)) : null; if (!o) lo.known.artifact = 'unsupported'; }); return true; }
+    if (t.id === 'lsArtReset'){ const o = D.orig ? D.orig.artifact : null; ask('Reset the artifact plan?', 'Back to how the draft started. Undo brings your changes back.', 'Reset', () => edit(lo => { lo.artifact = o ? JSON.parse(JSON.stringify(o)) : null; if (!o) lo.known.artifact = 'unsupported'; })); return true; }
     return false;
   }
   window.StudioView = { html, draw, onClick, loadSub, openGear, cache: C, perf: () => { const D = state.draft; return D && D.perf ? D.perf.slice() : []; } };
