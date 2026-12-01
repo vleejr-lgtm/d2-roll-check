@@ -330,9 +330,12 @@
     if (!g || g.kind !== 'weapons') return '';
     const btn = (label, cls) => '<button class="ghost apopen ' + (cls || '') + '" data-apopen="' + esc(id + '|' + hash) + '">' + label + '</button>';
     let line = '';
-    if (!on()) line = '<span class="dim-lbl">Apply god perks is off. Turn it on in Settings, General.</span>';
+    if (!on()) line = '<span class="dim-lbl">In-game changes are off for this account (Settings, General, Allow In-Game Changes).</span>';
     else if (sv && sv.ex) line = '<span class="dim-lbl">Exotic: perks are fixed, nothing to apply.</span>';
     else if (sv && sv.ch && sv.ch.length) line = btn('Review recommended perks (' + sv.ch.length + ')', 'apply') + (sv.adv === 0 ? '<span class="dim-lbl">Optional: your selected perks score as well on mechanics and stats.</span>' : '');
+    // 05H hotfix: "already selected" only when the recommended roll is complete on this copy; traits this copy cannot
+    // select are named instead (switching never offers a perk the copy does not have)
+    else if (sv && sv.v && (sv.ms || []).length) line = '<span class="dim-lbl">Best selectable perks already chosen. Not on this copy: ' + esc(sv.ms.join(', ')) + '.</span> ' + btn('Activities and alternatives');
     else if (sv && sv.v) line = '<span class="dim-lbl">Recommended perks already selected.</span> ' + btn('Activities and alternatives');
     else line = '<span class="dim-lbl">Stale or incomplete data: not rated yet.</span> ' + btn('Check recommended perks');
     // the full detail view (perk grid, stats, rolls, the same panel) is one click away from every roll card

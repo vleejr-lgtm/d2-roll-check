@@ -137,10 +137,11 @@ async def main():
     check('Reconstruction + One for All' in opt[0] and ('%d with the curated perks, %d with yours' % (ev['v2'], ev['v2sel'])) in opt[0], 'names the selected perks and the curator match measure from the table')
     check('instead of farming' not in why and 'Curator match: how closely' in await pg.inner_text('#dbody'), 'no contradicting advice; the table says which measure it shows')
     await pg.click('#dClose')
-    # turn it on in Settings, General (asks first)
-    await pg.goto(url + '#settings-general'); await pg.wait_for_selector('#applyPerksOn', state='attached')
-    await pg.evaluate("(()=>{const c=document.getElementById('applyPerksOn'); c.checked=true; c.dispatchEvent(new Event('change'));})()"); await pg.wait_for_timeout(200)
-    check(await pg.evaluate("localStorage.getItem('applyPerks')") == '1', 'Settings: turned on after the confirmation')
+    # turn it on in Settings, General (05H hotfix: the one Allow In-Game Changes box)
+    await pg.goto(url + '#settings-general'); await pg.wait_for_selector('#gameChangesOn', state='attached')
+    await pg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
+    await pg.evaluate("(()=>{const c=document.getElementById('gameChangesOn'); c.checked=true; c.dispatchEvent(new Event('change'));})()"); await pg.wait_for_timeout(200)
+    check(await pg.evaluate("localStorage.getItem('applyPerks')") == '1', 'Settings: turned on with Allow In-Game Changes')
     await pg.goto(url + '#weapons'); await pg.wait_for_selector('.card[data-open="b"]', timeout=60000); await pg.wait_for_timeout(300)
     act = pg.locator('.card[data-open="b"] [data-act="apply"]')
     check(await act.count() == 1, 'card shows Apply perks for the copy with changes to make')
@@ -219,10 +220,10 @@ async def main():
 
     # ---- turned off between Review and Apply: nothing sent ----
     await rescan_open('b'); await pg.click('#apReview'); await pg.wait_for_selector('#apGo')
-    c_off = len(calls); await pg.evaluate("localStorage.setItem('applyPerks','0')")
+    c_off = len(calls); await pg.evaluate("setGameChanges(localStorage.getItem('acctOwner'), false, 'user')")
     await pg.evaluate("document.getElementById('apGo').click()"); await pg.wait_for_timeout(800)
     check(len(calls) == c_off, 'turned off after Review: Apply sends nothing')
-    await pg.evaluate("localStorage.setItem('applyPerks','1')")
+    await pg.evaluate("setGameChanges(localStorage.getItem('acctOwner'), true, 'user')")
     # ---- another account signed in between Review and Apply ----
     await rescan_open('b')
     await pg.click('#apReview'); await pg.wait_for_selector('#apGo')
