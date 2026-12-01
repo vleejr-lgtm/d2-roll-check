@@ -1878,7 +1878,7 @@ function drawImport(){
   $('liBox').innerHTML = '<h3 id="liTitle">Import builds</h3><div class="dim-lbl">Nothing is saved until you review it and press Save. Nothing changes in game or in DIM. Existing builds are only replaced when you pick one and confirm.</div>' +
     '<div class="li-in"><textarea id="liText" spellcheck="false" placeholder="Paste a D2 Roll Check build or backup, a DIM loadout JSON, a DIM loadout link (app.destinyitemmanager.com/loadouts?loadout=...), a D2ArmorPicker DIM link, a dim.gg link, or a D2 Roll Check share link">' + esc(I.text) + '</textarea>' +
     '<div class="li-row"><button class="ghost" type="button" id="liRead"' + (I.busy ? ' disabled' : '') + '>' + (I.busy ? 'Reading...' : 'Read') + '</button><input type="file" id="liFile" accept=".json,application/json" multiple aria-label="Pick build or backup files">' +
-    '<span class="dim-lbl">A dim.gg link is read from DIM\'s public share server when you press Read (no sign-in, nothing of yours is sent). In-game loadouts: In-game loadouts section, Save a copy as build.</span></div></div>' +
+    '<span class="dim-lbl">A dim.gg link is read from DIM\'s public share server when you press Read (no sign-in, nothing of yours is sent). In-game loadouts: In-game loadouts section, Save a copy as build. A whole DIM backup with tags and notes, or DIM spreadsheets: <a href="migrate.html?v=__BUILD__">Import &amp; migration</a>.</span></div></div>' +
     (I.note ? '<div class="dim-lbl" role="status">' + esc(I.note) + '</div>' : '') +
     (I.err ? '<div class="le-err" id="liErr" role="alert">' + esc(I.err) + '</div>' : '') +
     (I.ignored.length ? '<ul class="li-list">' + I.ignored.map(g => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '') +

@@ -16,7 +16,7 @@ PROFILE = {"characters": {"data": {"100501": {"characterId": "100501", "classTyp
   "characterInventories": {"data": {"100501": {"items": [{"itemHash": 222, "itemInstanceId": ITEMS[1], "bucketHash": 3448274439}]}}},
   "characterEquipment": {"data": {"100501": {"items": []}}}}
 CSP_WATCH = "window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI + ' ' + (e.sample || '').slice(0, 80)));"
-PAGES = ['index.html', 'index.html#weapons', 'index.html#lookup', 'index.html#settings', 'armor.html', 'vault.html', 'character.html', 'vendors.html', 'today.html', 'tower.html', 'shaders.html', 'loadouts.html']
+PAGES = ['index.html', 'index.html#weapons', 'index.html#lookup', 'index.html#settings', 'armor.html', 'vault.html', 'character.html', 'vendors.html', 'today.html', 'tower.html', 'shaders.html', 'loadouts.html', 'migrate.html']
 
 # wait_for_function evaluates strings with eval, which the policy refuses; this polls with evaluate instead
 async def until(pg, expr, timeout=20):
@@ -146,6 +146,24 @@ async def main():
                 if rows: break
                 await asyncio.sleep(0.25)
             check([r['id'] for r in rows] == [ITEMS[0]], 'the tag of an owned copy is synced, a copy that is not yours is not', rows)
+
+            # the import center works through the app server too, under the same policy
+            dimf = os.path.join(tmp, 'dim-data.json')
+            with open(dimf, 'w', encoding='utf-8') as f:
+                f.write(json.dumps({"loadouts": [], "tags": [{"platformMembershipId": "100001", "destinyVersion": 2, "annotation": {"id": ITEMS[1], "tag": "infuse"}}]}))
+            await pg.goto(app + '/migrate.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.engine && !state.scanning')
+            await pg.set_input_files('#mgFiles', dimf); await until(pg, '!!I.plan && !I.busy', 30)
+            got = await pg.evaluate("({ signed: I.plan.signed, n: I.plan.writes.length, status: document.getElementById('status').textContent })")
+            check(got['signed'] and got['n'] == 1, 'the preview matches the copy in your inventory, read through the app server', got)
+            await pg.click('#mgImport'); await pg.wait_for_selector('#uicOk'); await pg.click('#uicOk'); await until(pg, '!!I.result && !I.busy', 30)
+            check(await pg.evaluate("JSON.parse(localStorage.getItem('tags'))['%s'].join()" % ITEMS[1]) == 'infuse', 'imported')
+            for _ in range(60):
+                rows = ask("sql SELECT id FROM records WHERE kind = 'tag' ORDER BY id")
+                if len(rows) == 2: break
+                await asyncio.sleep(0.25)
+            check([r['id'] for r in rows] == ITEMS, 'the imported tag syncs like any other change; the file is never uploaded', rows)
+            v = await violations(pg)
+            check(not v, 'no policy violation while importing', v)
 
             # a phone
             phone, pp = await device({'width': 390, 'height': 844})
