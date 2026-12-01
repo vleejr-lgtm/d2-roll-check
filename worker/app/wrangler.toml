@@ -34,10 +34,11 @@ AUDIT_DAYS = "90"          # security events
 crons = ["17 4 * * *"]     # expired rows; records only when a retention period is set
 
 # ============================================================================================================
-# Staging (checkpoint 5 approval, Dec 1 2026): PREPARED, NOT PROVISIONED. Every identifier below is a placeholder.
-# No resource named here exists; nothing is created or deployed by this file. docs/staging-setup.md is the exact
-# owner runbook (Cloudflare Access, wrangler login, D1, the Confidential Bungie app, secret entry). Deploying this
-# environment needs its own, separate approval after the resources exist and the secrets are entered.
+# Staging (checkpoint 5 approval, Dec 1 2026): phase 1 infrastructure preparation only. The D1 database and the
+# account's workers.dev subdomain now exist (owner-initiated, docs/05i-checkpoint-5-review.md section 17); the
+# Worker itself is NOT deployed, no Cloudflare Access application exists yet, and no secret has been entered.
+# Deploying this environment needs its own, separate approval, after Access protection is configured and
+# verified. docs/staging-setup.md is the exact owner runbook.
 # ============================================================================================================
 [env.staging]
 name = "d2rc-app-staging"
@@ -47,7 +48,7 @@ preview_urls = false
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "d2rc-staging"
-database_id = "REPLACE-AFTER-WRANGLER-D1-CREATE"   # placeholder: `wrangler d1 create d2rc-staging` gives the real id
+database_id = "1fd19b51-8654-44a4-bfb1-6d6c55b14f03"   # created Dec 1 2026, region WNAM (`wrangler d1 create`)
 migrations_dir = "migrations"
 
 [env.staging.assets]
@@ -58,8 +59,8 @@ not_found_handling = "none"
 run_worker_first = ["/", "/api/*", "/auth/*", "/admin", "/admin/*"]
 
 [env.staging.vars]
-# placeholder host: the real one depends on the account's workers.dev subdomain, read in the Cloudflare dashboard
-APP_ORIGIN = "https://d2rc-app-staging.REPLACE-WITH-ACCOUNT-SUBDOMAIN.workers.dev"
+# confirmed Dec 1 2026 against the account's real workers.dev subdomain (docs/05i-checkpoint-5-review.md section 17)
+APP_ORIGIN = "https://d2rc-app-staging.d2commandcenter.workers.dev"
 WRITES_ENABLED = "false"   # live Bungie changes stay off; enabling this on staging needs its own approval (05i-checkpoint-5-review.md M2)
 TOMBSTONE_DAYS = "180"     # same retention as approved for local (deletion records; ids stay in `retired` after that)
 AUDIT_DAYS = "90"          # security events

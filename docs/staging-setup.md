@@ -40,55 +40,81 @@ into GitHub. Confirmed with `npx wrangler whoami`:
   no Workers Paid, no other paid add-on.
 - No D1 database of any name exists yet; `d2rc-staging` is available.
 - No Worker named `d2rc-app-staging` exists yet; the name is available.
-- **This account has no `workers.dev` subdomain yet.** Cloudflare creates one automatically the first time the
-  Workers & Pages dashboard is opened. The exact `APP_ORIGIN` placeholder in `[env.staging.vars]`
-  (`REPLACE-WITH-ACCOUNT-SUBDOMAIN`) cannot be filled in until that happens; it was not triggered as part of this
-  check, since it was not asked for and this preflight stopped at verification.
+- **Done Dec 1 2026: the owner opened the Workers & Pages dashboard and set the account's subdomain to
+  `d2commandcenter`.** Verified read-only. The exact values this gives the whole rest of this document:
+  - `APP_ORIGIN`: `https://d2rc-app-staging.d2commandcenter.workers.dev`
+  - Bungie OAuth Redirect URL (step 4): `https://d2rc-app-staging.d2commandcenter.workers.dev/auth/callback`
+  - Bungie OAuth Origin header (step 4): `https://d2rc-app-staging.d2commandcenter.workers.dev`
 - The `wrangler login` session's scopes do not reach the Zero Trust/Access API (`GET
   /accounts/{id}/access/organizations` answered 403), so whether Access already has a team domain set up still
   needs a look at <https://one.dash.cloudflare.com/> by the owner; it could not be checked from here.
 
-Full record: `docs/05i-checkpoint-5-review.md` section 16.
+Full record: `docs/05i-checkpoint-5-review.md` sections 16 and 17.
 
-## 2. Cloudflare Access: the whole staging host (checkpoint 5, H1)
-
-This is a **new, separate** Access application from the admin one in `docs/admin-operations.md`: it fronts every
-path on the staging host, including `/auth/callback`, so an uninvited browser never reaches the Worker at all (an
-Access cookie is first party on that host).
-
-1. In Cloudflare Zero Trust &rarr; Access &rarr; Applications, add a **Self-hosted** application:
-   - Application domain: the staging host once step 3 gives it a name (`d2rc-app-staging.<account-subdomain>.workers.dev`).
-   - Path: leave as the whole application (no path restriction) so it covers `/`, `/auth/*`, `/api/*` and `/admin*`.
-   - Session duration: short (for example 24 hours); this is separate from, and in addition to, the app's own
-     session cookie limits (`docs/authentication.md`).
-2. Policy: **Allow**, rule = the invited players' e-mail addresses (an explicit list, not a domain match).
-   Identity provider: whichever the invited players can use; multi-factor is not required for this player-facing
-   application (the admin application, covered separately, does require it).
-3. Do **not** reuse the admin application for this. The admin application (`/admin*`, `/api/admin*`, MFA required,
-   owner only) stays exactly as `docs/admin-operations.md` describes and is unaffected by this one.
-4. Note the team domain (`<team>.cloudflareaccess.com`) for reference; it is not needed by the app worker's own
-   configuration unless the admin application (already covered) is also being set up in the same pass.
-
-## 3. D1 database
+## 2. D1 database — created Dec 1 2026
 
 ```powershell
 cd worker/app
 npx wrangler d1 create d2rc-staging
 ```
 
-Copy the `database_id` the command prints into `worker/app/wrangler.toml`, replacing the placeholder
-`REPLACE-AFTER-WRANGLER-D1-CREATE` under `[[env.staging.d1_databases]]`, in a change pushed to this draft pull
-request for review (precondition P3) &mdash; do not deploy from an unreviewed edit.
+Result: `database_id = "1fd19b51-8654-44a4-bfb1-6d6c55b14f03"`, region WNAM. `worker/app/wrangler.toml`'s
+`[env.staging.d1_databases]` section now carries this exact id (no more placeholder), pushed to this pull request
+for review before the next step ran.
 
-Apply the schema:
+Migrations (`0001_init.sql`, `0002_admin_reviews.sql`, the same files already tested locally,
+`tests/cloud/schema_tests.mjs`):
 
 ```powershell
 npx wrangler d1 migrations apply d2rc-staging --env staging --remote
 ```
 
-This runs `migrations/0001_init.sql` and `0002_admin_reviews.sql` (the same files already tested locally,
-`tests/cloud/schema_tests.mjs`) against the new, empty staging database. Never run a destructive reset; this command
-only applies forward migrations.
+Never run a destructive reset; this command only applies forward migrations. Status recorded in
+`docs/05i-checkpoint-5-review.md` section 17.3.
+
+## 3. Cloudflare Access: two separate applications, owner only to start (checkpoint 5, H1)
+
+Neither application exists yet. **Configuring these does not need the Worker to be deployed first**: a
+self-hosted Access application's domain is just a hostname string Cloudflare checks at its edge before any
+request reaches an origin, and current Cloudflare documentation describes exactly this pattern (protecting a
+`workers.dev` hostname by entering it directly as the application domain) without requiring that hostname to
+already answer. If the dashboard behaves otherwise when this is actually attempted, stop and say so rather than
+deploying anything to work around it.
+
+If Zero Trust has no team domain yet, creating one (Zero Trust dashboard, first visit) is part of this step.
+
+### 3a. The whole-site staging application
+
+This is separate from the admin one below: it fronts every path on the staging host, including `/auth/callback`,
+so an uninvited browser never reaches the Worker at all.
+
+1. Zero Trust &rarr; Access &rarr; Applications &rarr; Add an application &rarr; **Self-hosted**.
+2. Application name: `D2 Roll Check Staging`.
+3. Application domain: `d2rc-app-staging.d2commandcenter.workers.dev`, no path (covers everything).
+4. Session duration: short (for example 24 hours) &mdash; separate from, and in addition to, the app's own
+   session cookie limits (`docs/authentication.md`).
+5. Policy: **Allow**. Include: Emails &mdash; **to start, the owner's own email only** (confirm which address: the
+   Cloudflare account's own `vmflee@gmail.com`, or another address the owner prefers to authenticate with here).
+   Identity provider: Email OTP (Cloudflare's built-in one-time PIN) is enough for this application; multi-factor
+   is not required here (the admin application below does require it). Invited players are added to this same
+   policy later, once staging is otherwise verified; this is intentionally narrower than that for now.
+
+### 3b. The admin dashboard application (separate, MFA required)
+
+Exactly as `docs/admin-operations.md` already specifies, now with the real hostname:
+
+1. Add a second, separate self-hosted application: `D2 Roll Check Staging Admin`.
+2. Public hostnames: the same domain, `d2rc-app-staging.d2commandcenter.workers.dev`, with **two** paths added to
+   this one application: `/admin` and `/api/admin` (both needed; `worker/app/src/admin.js` guards both).
+3. Policy: **Allow**, Include: Emails &mdash; the owner's email only (same question as 3a: confirm the address).
+4. **Require an identity provider with multi-factor authentication** (`docs/admin-operations.md`: GitHub with 2FA,
+   Okta, or Entra ID; Email OTP alone does not produce the `amr` claim `worker/app/src/access.js` requires, so it
+   is not enough for this application). If no MFA-capable identity provider is connected to this Zero Trust
+   organization yet, connecting one (for example GitHub OAuth) is its own setup step with its own credential
+   (a GitHub OAuth app's client id and secret) and needs its own go-ahead before being done.
+5. Note the team domain (`<team>.cloudflareaccess.com`) and this application's **Application Audience (AUD) tag**
+   (shown on the application's Overview tab after saving): these become the `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`
+   secrets in step 5.
 
 ## 4. Confidential Bungie OAuth application
 
@@ -97,9 +123,10 @@ At <https://www.bungie.net/en/Application>:
 1. Create a new application, for example "D2 Roll Check Staging".
 2. **OAuth Client Type: Confidential** (not Public &mdash; this is what lets the server, not the browser, hold the
    refresh token; `docs/authentication.md`).
-3. Redirect URL: the exact staging host plus `/auth/callback` (for example
-   `https://d2rc-app-staging.<account-subdomain>.workers.dev/auth/callback`). One value, no trailing variation.
-4. Origin header: the exact staging host, no wildcard (`docs/05i-preflight.md` section 3).
+3. **Redirect URL, exactly:** `https://d2rc-app-staging.d2commandcenter.workers.dev/auth/callback`. One value, no
+   trailing variation.
+4. **Origin header, exactly:** `https://d2rc-app-staging.d2commandcenter.workers.dev`, no wildcard
+   (`docs/05i-preflight.md` section 3).
 5. Scopes: the same ones the production Public application already uses (read inventory, move/equip) and no more.
 6. Save, then copy the **OAuth client_id** and **OAuth client_secret**. The client secret is shown once; if missed,
    it must be regenerated.

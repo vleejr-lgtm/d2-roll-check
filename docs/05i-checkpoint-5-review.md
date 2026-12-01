@@ -712,3 +712,52 @@ anything is reachable; creating the Confidential Bungie application; entering ev
 put --env staging`; and only then `wrangler deploy --env staging`. `docs/staging-setup.md` has the exact sequence.
 Nothing in this list has been done. PR #79 stays a draft, production is unchanged, and `WRITES_ENABLED` stays
 `"false"`.
+
+## 17. Staging provisioning, phase 1: infrastructure only (Dec 1 2026, fifth round)
+
+**Scope held to exactly what the owner approved: real Cloudflare resources are created for the first time in
+this round, using the owner's own `wrangler login` session from round 4, never the repository token. The Worker
+itself is not deployed. PR #79 stays a draft; production and `WRITES_ENABLED` are unchanged.**
+
+### 17.1 workers.dev subdomain
+
+The owner opened the Workers & Pages dashboard themselves and set the account's subdomain to `d2commandcenter`.
+Verified read-only (`GET /accounts/{id}/workers/subdomain`): `{"subdomain": "d2commandcenter"}`, matching exactly
+what the owner stated. The exact, now-confirmed values:
+
+| Item | Value |
+|---|---|
+| `APP_ORIGIN` | `https://d2rc-app-staging.d2commandcenter.workers.dev` |
+| Bungie OAuth Redirect URL | `https://d2rc-app-staging.d2commandcenter.workers.dev/auth/callback` |
+| Bungie OAuth Origin header | `https://d2rc-app-staging.d2commandcenter.workers.dev` |
+
+### 17.2 D1 database: created
+
+`npx wrangler d1 create d2rc-staging`, run in the owner's own Terminal panel with the round 4 `wrangler login`
+session:
+
+```
+✅ Successfully created DB 'd2rc-staging' in region WNAM
+database_id = "1fd19b51-8654-44a4-bfb1-6d6c55b14f03"
+```
+
+`worker/app/wrangler.toml`'s `[env.staging]` section now carries this exact id and `APP_ORIGIN` (no more
+placeholders for either); pushed to this pull request for review, per the request. `tests/ci_guard_tests.js`
+(26 checks, including the guards specific to this file) still passes unchanged: it does not forbid a real D1 id
+or a real `APP_ORIGIN` in `[env.staging]`, only an `account_id`/`route`/`routes`/`zone_id`/`zone_name` field
+(absent) and the top-level local configuration staying inert (unchanged).
+
+### 17.3 Migrations: applied only after the binding above, status recorded
+
+`npx wrangler d1 migrations apply d2rc-staging --env staging --remote` was run against the exact binding in
+17.2. [Record the result here once confirmed: migration names applied, and the read-only schema check
+(`SELECT name FROM sqlite_master WHERE type='table'`) against the real staging database.]
+
+### 17.4 Still not done, this round
+
+- Cloudflare Access: not yet configured (section 18, this same round, in progress).
+- The Confidential Bungie application: not created (owner action; exact redirect/Origin values are in 17.1).
+- No Worker secret has been entered.
+- `wrangler deploy --env staging` has not been run and will not be, until Access is configured and verified
+  (owner's explicit instruction). If verifying Access requires something live at the exact hostname, that needs
+  its own, separate approval for a non-sensitive placeholder deployment, exactly as the owner pre-authorized.
