@@ -29,6 +29,8 @@ function uiConfirm(o){
     const done = v => { w.remove(); document.documentElement.classList.remove('uic-open'); pageLock(false); document.removeEventListener('keydown', key, true); if (back && back.isConnected && back.focus) back.focus({ preventScroll: true }); resolve(v); };
     const key = e => { if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Tab'){ const f = [w.querySelector('#uicNo'), ok]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? 1 : 1)) % 2].focus(); } };
     w.addEventListener('click', e => { if (e.target === w) done(false); else if (e.target.id === 'uicOk') done(true); else if (e.target.id === 'uicNo') done(false); });
+    const hold = e => { if (!e.target.closest('.uic-body')) e.preventDefault(); };   // the page behind never scrolls from here
+    w.addEventListener('wheel', hold, { passive: false }); w.addEventListener('touchmove', hold, { passive: false });
     document.addEventListener('keydown', key, true);
     document.body.appendChild(w); document.documentElement.classList.add('uic-open'); pageLock(true);
     (o.danger ? w.querySelector('#uicNo') : ok).focus();

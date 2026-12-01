@@ -1081,7 +1081,7 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .uic{position:fixed; inset:0; z-index:90; background:rgba(5,7,10,.7); display:flex; align-items:center; justify-content:center; padding:16px}
 .uic-box{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); width:min(620px, 100%); max-height:calc(100vh - 32px); display:flex; flex-direction:column; box-shadow:0 12px 32px rgba(0,0,0,.45)}
 .uic-box h3{margin:0; padding:16px 18px 8px; font-size:var(--fs-lg)}
-.uic-body{padding:0 18px 12px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--dim); font-size:var(--fs-md); line-height:1.5}
+.uic-body{padding:0 18px 12px; overflow:auto; overscroll-behavior:contain; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--dim); font-size:var(--fs-md); line-height:1.5}
 .uic-foot{display:flex; justify-content:flex-end; gap:8px; padding:12px 18px; border-top:1px solid var(--line)}
 .uic-foot button.primary.danger{background:var(--trash); color:#fff}
 @media (pointer:coarse){ .uic-foot button{min-height:40px} }

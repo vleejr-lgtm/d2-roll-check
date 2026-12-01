@@ -98,6 +98,10 @@
     const box = el.querySelector('.pk-list');
     if ('IntersectionObserver' in root) P.io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && P) appendChunk(); }, { root: box, rootMargin: '200px' });
     el.addEventListener('click', onClick); el.addEventListener('input', onInput); el.addEventListener('keydown', onKey);
+    // a wheel or swipe over the backdrop or the sheet's frame never scrolls the page behind (some platforms scroll a locked
+    // root from a fixed overlay); inside the option list it scrolls the list, which contains its own overscroll
+    const hold = e => { if (!e.target.closest('.pk-list')) e.preventDefault(); };
+    el.addEventListener('wheel', hold, { passive: false }); el.addEventListener('touchmove', hold, { passive: false });
     drawFilters(); drawList(false); drawFoot();
     const q = el.querySelector('.pk-q input'); if (q) q.focus({ preventScroll: true });
     keep('open', now() - t0);
