@@ -499,6 +499,16 @@ Owner reports from signed-in production (five briefs, Dec 1 2026). Details and t
 - [ ] Owner: signed-in validation of the above, including the Iron Battalion Robes energy case and the artifact points
 - Not done here: a full DIM inventory count comparison (signed in), the universal card system (05J) and universal socket management (06)
 
+## 05H acceptance hotfix: read only enforcement (`fix/05h-readonly-enforcement`, from main ed9f4274) — draft PR, awaiting review
+Signed-in acceptance failure #01 (armor mod on the Armor Optimizer card: "Sign in and read your own inventory first") and
+finding #02 (mod writes did not follow Allow In-Game Changes). Details and the write path audit: `docs/loadout-studio.md`
+section 11b.
+- [x] Loadouts, Studio and Armor Optimizer inventory cards read only by page capability (`data-cards`), with the reason shown; perks, mods, tuning and stats still shown
+- [x] Roll card and Armor Triage mod writes follow Allow In-Game Changes at draw, click and right before each write; open cards follow a change at once
+- [x] Test `e2e_readonly_enforce.py`
+- [ ] Owner decision: transfers, Postmaster pulls, Make room, equips outside Apply and locks do not check Allow In-Game Changes (audit table in 11b)
+- [ ] Owner: review, merge and signed-in validation
+
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
 Proposed by the owner. Order: after Prompt 06, before Prompt 08. Each part gets its own brief.
 - 07A — Guardian Analytics and Lifetime Statistics

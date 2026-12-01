@@ -309,7 +309,8 @@ const confirm = (want, cur, reusable) => { const lv = live({ cur, reusable }); r
   ok((sj.match(/InsertSocketPlugFree/g) || []).length === 1 && sj.indexOf('InsertSocketPlugFree') > sj.indexOf('/* Mod changes'), 'stream.js writes a socket only in the mod list (its own safeguards)');
   ok(/String\(ad\.itemInstanceId \|\| ''\) === String\(id\) && \+ad\.itemHash === \+hash/.test(sj), 'mod list: Bungie\'s answer counts only when it names this exact copy (instance id and hash), else the copy is read');
   ok(/role: null/.test(pp) && !/prev\.dr/.test(pp), 'a change off My Weapons never carries the last scan\'s duplicate role over');
-  ok(/perksOn\(\) \? ' data-swap=/.test(sj), 'perk buttons are only clickable while perk changes are turned on');
+  // 05H readonly enforcement: the switch is perkEdit = not a read only page and perksOn()
+  ok(/perkEdit = !ro && perksOn\(\)/.test(sj) && /perkEdit \? ' data-swap=/.test(sj) && !/[^.]perksOn\(\) \? ' data-swap=/.test(sj.replace(/perkEdit \? ' data-swap=/, '')), 'perk buttons are only clickable while perk changes are turned on (and never on a read only page)');
   const ap = idx.slice(idx.indexOf('async function applyPerks(i){'), idx.indexOf('async function runAction'));
   ok(!/pullTo|bungieAction|transfer\(/.test(ap), 'card and bulk Apply perks only open the review (no pull, no write)');
 

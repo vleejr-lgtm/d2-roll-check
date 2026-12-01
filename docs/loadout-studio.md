@@ -178,6 +178,52 @@ Owner reports from signed-in production (five briefs), fixed on one hotfix branc
 - Tests: `e2e_hotfix_roundtrip.py`, `e2e_gamechanges.py`, `e2e_hotfix_ui.py`, additions to `e2e_studio.py`, `studio_tests.js`, `gamelo_tests.js`, updated read only setups in the opt-in tests.
 - Not in this hotfix (recorded for 05J and 06 in docs/progress.md): the universal inventory card design system and DIM style grid; universal perk, mod, tuning and cosmetic management; a full DIM inventory count comparison (needs a signed-in session).
 
+## 11b. Read only enforcement (acceptance failure #01 and finding #02, branch `fix/05h-readonly-enforcement`)
+
+Signed-in production acceptance, Armor Optimizer, imported template, Warlock: picking an armor mod on the item card showed
+"Sign in and read your own inventory first. Nothing was sent." Nothing was sent; the safety check was right.
+
+- **Root cause (#01).** The shared roll card (stream.js `rollHtml`) drew the mod editor for any socket that takes mods and
+  never asked whether the page allows changes. Loadouts (with the Studio and the Armor Optimizer) is read only by design
+  since 05A and never fills `state.gear`, so the write handler refused every click with a message that named the wrong
+  cause. Weapon perk buttons on the same cards hit the same refusal. Present since 05A; 05F and 05H added many more
+  tiles that open the card, and the 05H hotfix pinned card made it easier to reach.
+- **Fix (#01).** A page capability in markup, `<html data-cards="readonly">` on loadouts.html, read by `cardsReadOnly()`
+  (core.js), not by what `state.gear` happens to hold. On such a page the card shows perks, mods (`.rp-mod.ro`), tuning,
+  stats and details, draws no `[data-modpick]` / `[data-modset]` / `[data-swap]`, and says where live changes are made
+  (`CARDS_RO_NOTE`). The perk and mod click handlers refuse on their own as well (a card drawn earlier sends nothing).
+  `state.gear` is still never filled on Loadouts; the Studio's draft perk and mod plans, mod placement, optimizer
+  calculations, private saves and the reviewed 05E Apply are unchanged.
+- **Finding #02.** The Settings text says Allow In-Game Changes controls every change, but the two mod write paths (roll
+  card `[data-modset]`, Armor Triage `#mApply`) did not check it. Owner decision: the setting controls all live Bungie
+  changes. Fix: `modChangesOn(owner)` (signed in and the account's record says on; no record = off) when the editor is
+  drawn, at the click and right before each write (after the material cost confirmation and the fresh read in the roll
+  card; before the vault pull and before every socket write in Armor Triage), with the account checked again. An open
+  roll card or Armor Triage piece follows a change of the setting at once (`d2rc:gamechanges` here, `storage` from
+  another tab): an open mod list closes, staged Armor Triage changes are dropped, nothing can be sent. Migration and the
+  per account records are unchanged; writes stay single dispatch and an ambiguous write is never retried.
+
+Write path audit (source at `ed9f4274` plus this branch):
+
+| Bungie mutation | Where | Gated by Allow In-Game Changes |
+|---|---|---|
+| Weapon perks (panel, `#dApply`, card, bulk, roll card `[data-swap]`) | perkpanel.js, applyplan.js, stream.js | Yes: `applyPerks`, driven by the setting, checked at the click, in the plan and in the write call; read only cards refuse |
+| Weapon and armor mods, roll card | stream.js `[data-modset]` | Yes (this branch): `modChangesOn` at draw, click and right before the write |
+| Armor Triage mods | armor.html `#mApply` | Yes (this branch): at the click, before the vault pull and before every write |
+| Loadout apply (TransferItem, EquipItem, InsertSocketPlugFree), Prepare equip | applyloadout.js via loadouts.html | Yes: `applyLoadouts` per account, driven by the setting |
+| In-game slots: equip, save (snapshot), name / icon / color, clear | gameloadouts.js via loadouts.html | Yes: `gameLoadouts` per account, driven by the setting |
+| Item transfers (Pull, To vault, Move to, drag and drop, Activity stream Pull) | core.js `transfer` / `pullTo`, stream.js `moveBar`, vault.html, character.html, index.html, armor.html | **No**: sign in only |
+| Postmaster pulls, to vault, Make room | core.js `pullFromPostmaster`, stream.js `pmPull` / `makeRoom` | **No**: sign in only |
+| Equip outside Apply (Characters equip and drop on equipped, Unequip swap on Weapons and Armor) | character.html, index.html, armor.html | **No**: sign in only |
+| Lock and unlock (cards, bulk lock / unlock, `tagLockSync`) | core.js `setLock` and callers | **No**: sign in only (bulk actions ask first) |
+
+The four **No** rows are reported for an owner decision; they are not changed on this branch.
+
+Tests: `tests/e2e_readonly_enforce.py` (Loadouts and Optimizer cards with the setting on and off, stale buttons, the
+shared editor allowed with exactly one write and blocked when off, a list open when the setting changes here or in
+another tab, the setting turned off during the material cost confirmation, two accounts, a migrated read only account,
+Armor Triage allowed, blocked and turned off after Apply was drawn, a private build saved with the setting off).
+
 ## 12. Owner live validation checklist (pending)
 
 1. Sign in on the hosted site; open Loadouts, edit a private build: sections draw, no console errors, Save as new creates a copy.

@@ -665,9 +665,18 @@
     // 05H hotfix: armor sockets with several options (tuning and the like) are shown, never offered as a perk switch: the
     // app changes weapon perks only (armor mods have their own editor below)
     const isArmor = !!(state.defs && state.defs[x.hash] && state.defs[x.hash].it === 2);
+    // 05H readonly enforcement: a read only page (Loadouts, Studio, Armor Optimizer) never offers a live editor; elsewhere
+    // perks follow Apply god perks and mods follow Allow In-Game Changes (each checked again at the click and the write)
+    const ro = cardsReadOnly(), perkEdit = !ro && perksOn(), modEdit = !ro && modChangesOn();
+    const perkWhy = ro ? '\nRead only here: change perks in game or from My Weapons, Vault or Characters' : '\nIn-game changes are off: Settings, General';
+    const modWhy = ro ? 'Read only here: change mods in game or from Vault, Characters or Armor Triage' : !auth.valid() ? 'Sign in to change mods' : 'In-game changes are off for this account: Settings, General, Allow In-Game Changes';
     const alt = (r, o) => isArmor
       ? '<span class="rp-alt ro" title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + '\nChange it in game: the app does not change armor ' + ((r.act.t || 'tuning').toLowerCase())) + '">' + pic(o) + '</span>'
-      : '<button class="rp-alt' + (o.enh ? ' enh' : '') + '"' + (o.can && perksOn() ? ' data-swap="' + swap(r, o) + '"' : ' disabled') + ' title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? (perksOn() ? '\nClick to switch to this perk' : '\nIn-game changes are off: Settings, General') : '\nNot selectable on this copy')) + '">' + pic(o) + '</button>';
+      : '<button class="rp-alt' + (o.enh ? ' enh' : '') + '"' + (o.can && perkEdit ? ' data-swap="' + swap(r, o) + '"' : ' disabled') + ' title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? (perkEdit ? '\nClick to switch to this perk' : perkWhy) : '\nNot selectable on this copy')) + '">' + pic(o) + '</button>';
+    const anyPerk = !isArmor && perks.some(r => r.opts.length > 1), anyMod = mods.some(r => r.set);
+    const hint = ro ? CARDS_RO_NOTE + ' '
+      : (anyPerk ? (perkEdit ? 'Click a perk on the right to switch to it. ' : 'Perk changes are off (Settings, General). ') : '') +
+        (anyMod ? (modEdit ? 'Click a mod to change it. ' : 'Mod changes are off (Settings, General). ') : '') + ((anyPerk && perkEdit) || (anyMod && modEdit) ? 'Works in orbit, a social space, or offline.' : '');
     return '<div class="rp" data-rollbox="' + esc(x.id) + '" data-rh="' + esc(x.hash) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
       moveBar(x.id) +
       evalSummary(x) +
@@ -677,10 +686,10 @@
       frame.map(r => '<div class="rp-frame" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>').join('') +
       (perks.length ? '<div class="rp-cols">' + perks.map(r => '<div class="rp-col"><div class="rp-cur' + (r.act.enh ? ' enh' : '') + '" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>' +
           '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => alt(r, o)).join('') + (isArmor ? '<small class="rp-ro">Change in game</small>' : '') + '</div></div>').join('') + '</div>' : '') +
-      (mods.length ? '<div class="rp-mods">' + mods.map(r => r.set
+      (mods.length ? '<div class="rp-mods">' + mods.map(r => r.set && modEdit
           ? '<button class="rp-mod edit' + (r.empty ? ' empty' : '') + '" data-modpick="' + esc(x.id + '|' + r.ix + '|' + r.set + '|' + x.hash) + '" title="' + esc((r.empty ? 'Empty mod slot' : r.act.n + (r.act.desc ? ': ' + r.act.desc : '')) + '\nClick to change') + '">' + (r.empty ? '<span class="rp-plus">+</span>' : pic(r.act)) + '</button>'
-          : '<span class="rp-mod" title="' + esc(r.act.n + (r.act.t ? ' (' + r.act.t + ')' : '') + (r.act.desc ? ': ' + r.act.desc : '')) + '">' + pic(r.act) + '</span>').join('') + '</div><div class="rp-modlist hidden"></div>' : '') +
-      (!x.vendor && (perks.some(r => r.opts.length > 1) || mods.some(r => r.set)) ? '<div class="rp-hint">' + (perks.length ? (perksOn() ? 'Click a perk on the right to switch to it. ' : 'Perk changes are off (Settings, General). ') : '') + (mods.some(r => r.set) ? 'Click a mod to change it. ' : '') + 'Works in orbit, a social space, or offline.</div>' : x.vendor && perks.some(r => r.opts.length > 1) ? '<div class="rp-hint">Vendor roll: the other perks in each column are what this copy can switch to after you get it.</div>' : '') + '</div>';
+          : '<span class="rp-mod' + (r.set ? ' ro' : '') + '" title="' + esc((r.set && r.empty ? 'Empty mod slot' : r.act.n + (r.act.t ? ' (' + r.act.t + ')' : '') + (r.act.desc ? ': ' + r.act.desc : '')) + (r.set ? '\n' + modWhy : '')) + '">' + (r.set && r.empty ? '<span class="rp-plus">+</span>' : pic(r.act)) + '</span>').join('') + '</div>' + (anyMod && modEdit ? '<div class="rp-modlist hidden"></div>' : '') : '') +
+      (!x.vendor && (anyPerk || anyMod || (ro && perks.length)) ? '<div class="rp-hint' + (ro ? ' rp-ro-note' : '') + '">' + esc(hint.trim()) + '</div>' : x.vendor && perks.some(r => r.opts.length > 1) ? '<div class="rp-hint">Vendor roll: the other perks in each column are what this copy can switch to after you get it.</div>' : '') + '</div>';
   }
   /* One perk click: the shared checked path (perkpanel.js PerkPanel.single, applyplan.js): only with perk changes turned on,
      only your own copy on a character, only a free, selectable, reversible weapon perk, confirmed by Bungie. The click is
@@ -698,6 +707,7 @@
     e.stopPropagation();
     const [id, ix, plug, hash] = b.dataset.swap.split('|'), box = b.closest('[data-rollbox]');
     if (box && box.classList.contains('rp-busy')) return;   // a change for this copy is already running
+    if (cardsReadOnly()){ colStatus(b, 'bad', CARDS_RO_NOTE + ' Nothing was sent.'); return; }   // 05H readonly enforcement
     if (!window.PerkPanel){ setStatus('Perk changes are not available on this page.', true); return; }
     const colIx = box ? [...box.querySelectorAll('.rp-cols .rp-col')].indexOf(b.closest('.rp-col')) : -1;
     if (box) box.classList.add('rp-busy'); b.classList.add('busy'); b.setAttribute('aria-busy', 'true');
@@ -749,6 +759,8 @@
     e.stopPropagation();
     const box = b.closest('[data-rollbox]'), list = box && box.querySelector('.rp-modlist'); if (!list) return;
     if (list.dataset.for === b.dataset.modpick && !list.classList.contains('hidden')){ list.classList.add('hidden'); return; }
+    // a card drawn before the setting changed: nothing opens (the card is redrawn without editors on the next change)
+    if (cardsReadOnly() || !modChangesOn()){ list.classList.remove('hidden'); list.innerHTML = '<div class="rp-st bad" role="status">' + esc(cardsReadOnly() ? CARDS_RO_NOTE : 'In-game changes are off for this account (Settings, General, Allow In-Game Changes).') + '</div>'; return; }
     const [id, ix, set, hash] = b.dataset.modpick.split('|');
     list.dataset.for = b.dataset.modpick; list.classList.remove('hidden'); list.innerHTML = '<div class="dim-lbl">Loading your mods…</div>';
     box.querySelectorAll('.rp-mod.edit').forEach(x => x.classList.toggle('on', x === b));
@@ -781,15 +793,21 @@
     const [id, ix, plug, hash] = b.dataset.modset.split('|'), box = b.closest('[data-rollbox]');
     if (modBusy.has(id)) return;
     const say = (cls, t) => { const l = box && box.querySelector('.rp-modlist'); if (!l) return; let el = l.querySelector('.rp-st'); if (!el){ el = document.createElement('div'); el.className = 'rp-st'; el.setAttribute('role', 'status'); l.prepend(el); } el.className = 'rp-st ' + cls; el.textContent = t; };
+    // 05H readonly enforcement: a read only page and Allow In-Game Changes come first (checked again right before the write)
+    const OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Nothing was sent.';
+    if (cardsReadOnly()){ say('bad', CARDS_RO_NOTE + ' Nothing was sent.'); return; }
+    if (!modChangesOn()){ say('bad', auth.valid() ? OFF : 'Sign in first. Nothing was sent.'); return; }
     if (!(auth.valid() && state.acct && state.gear && state.gear.get(id) && (typeof historyVisible !== 'function' || historyVisible()))){ say('bad', 'Sign in and read your own inventory first. Nothing was sent.'); return; }
-    const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId);
+    const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = acctOwnerNow();
     modBusy.add(id); b.classList.add('busy'); say('go', 'Validating…');
     try {
       const d = await ent('DestinyInventoryItemDefinition', +plug).catch(() => null), pl = (d && d.plug) || {};
       if ((pl.insertionMaterialRequirementHash || pl.enabledMaterialRequirementHash) && !confirm('Inserting ' + ((d.displayProperties || {}).name || 'this mod') + ' may cost materials in game. Insert it?')){ say('', 'Cancelled. Nothing was sent.'); return; }
       const x = await readRoll(id, +hash);
       const cid = x.charId || (typeof selChar === 'function' && selChar()) || ((state.chars || [])[0] || {}).id;
-      if ((ticket && !ticketLive(ticket)) || !state.acct || String(state.acct.membershipId) !== mid) throw new Error('The signed-in account changed. Nothing was sent.');
+      if ((ticket && !ticketLive(ticket)) || !state.acct || String(state.acct.membershipId) !== mid || acctOwnerNow() !== owner) throw new Error('The signed-in account changed. Nothing was sent.');
+      // the setting may have changed while the confirmation or the read was open: checked last, right before the write
+      if (!modChangesOn(owner)){ b.classList.remove('busy'); say('bad', OFF); return; }
       say('go', 'Applying…');
       let ans = null, err = null;
       try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000, once: true }); } catch (e2){ err = e2; }   // single dispatch; an unclear answer is read back below
@@ -813,6 +831,15 @@
     } catch (err){ b.classList.remove('busy'); say('bad', 'Failed: ' + err.message); setStatus('Mod change failed: ' + err.message + (/energy/i.test(err.message) ? '' : '\nMods change only in orbit, a social space, or offline, and the armor needs enough energy.'), true); }
     finally { modBusy.delete(id); }
   }, true);
+  /* Allow In-Game Changes (or the perk switch it drives) changed here, in Settings or in another tab:
+     every open roll card is drawn again, so an open mod list closes and editors follow the new setting. A change
+     already past its last check is not sent if the setting went off (checked right before the write). */
+  function redrawCards(){
+    document.querySelectorAll('[data-rollbox]').forEach(bx => { const id = bx.dataset.rollbox, h = +bx.dataset.rh; if (!id || !h || modBusy.has(id)) return;   // a change in flight keeps its status line
+      readRoll(id, h).then(nx => { if (bx.isConnected && !(modChangesOn() && !cardsReadOnly() && bx.querySelector('.rp-modlist:not(.hidden)'))) replaceBox(bx, rollHtml(nx)); }).catch(() => {}); });   // a list you opened stays while mods are still allowed
+  }
+  addEventListener('d2rc:gamechanges', redrawCards);
+  addEventListener('storage', e => { if (e.key === 'gameChanges' || e.key === 'applyPerks') redrawCards(); });
 
 
   /* 05H hotfix: the shared weapon and armor card (every page). Pinned once you use it (a click, a key, the wheel or focus

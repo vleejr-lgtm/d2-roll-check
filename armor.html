@@ -1389,7 +1389,7 @@ function renderArmor(i, shot){
       '<button class="ghost dclose" id="dClose">✕</button></div>' +
     '<div class="dgrid"><div><h4>Stats <small>raw roll · blue = mods and masterwork</small></h4>' + statHtml + '</div>' +
       '<div><div class="verdictbox"><b>' + VLABEL[i.v] + ':</b> ' + esc(i.why) + '</div>' +
-        '<h4>Mods <small>click a slot to change it</small></h4><div id="dMods"><div class="dim-lbl">Loading mods...</div></div>' +
+        '<h4>Mods <small>' + (modChangesOn() ? 'click a slot to change it' : 'read only') + '</small></h4><div id="dMods"><div class="dim-lbl">Loading mods...</div></div>' +
         '<h4 style="margin-top:16px">Compared with</h4>' + cmp + '</div>' +
       '<div class="dside"><div class="dim-lbl">DIM tag</div>' + tagBoxes(i.id, tagFor(i)) +
         '<div class="dim-lbl">My notes</div><textarea id="dNote" maxlength="1000" placeholder="e.g. keep for Prismatic Hunter build">' + esc(note) + '</textarea><button class="tagapply" id="dNoteSave" disabled>Save note</button>' +
@@ -1449,12 +1449,19 @@ function statText(d){
     const n = ((state.statDefsById || {})[x.statTypeHash]) || ''; return (x.value > 0 ? '+' : '') + x.value + (n ? ' ' + n : '');
   }).join(', ');
 }
+// 05H readonly enforcement: the open piece, so a change of Allow In-Game Changes redraws its mods at once
+let modsOpen = null;
 async function renderMods(i, shot){
   const box = $('dMods'); if (!box) return;
+  modsOpen = { i, shot };
   let M;
   try { M = await loadMods(i); } catch (e){ box.innerHTML = '<div class="dim-lbl">Could not load mods: ' + esc(e.message) + '</div>'; return; }
   if (!$('dMods')) return;
   if (!M.slots.length){ box.innerHTML = '<div class="dim-lbl">No mod slots found on this piece.</div>'; return; }
+  // Allow In-Game Changes off (or signed out): the mods are shown, nothing can be staged or applied
+  const live = modChangesOn();
+  if (!live){ M.pend = {}; M.open = null; }
+  const hs = box.previousElementSibling && box.previousElementSibling.querySelector('small'); if (hs) hs.textContent = live ? 'click a slot to change it' : 'read only';
   const plugOf = sl => M.pend[sl.k] || sl.cur;
   const cap = i.energyCap || (i.tier >= 4 ? 11 : 10);
   const used = M.slots.reduce((a, sl) => a + modCost(M.defs[plugOf(sl)]), 0);
@@ -1466,9 +1473,10 @@ async function renderMods(i, shot){
   let html = '<div class="energy"><span>Energy ' + used + '/' + cap + '</span><div class="ebar">' + Array.from({ length: cap }, (_, n) => '<i class="' + (n < used ? 'on' : '') + '"></i>').join('') + '</div></div>' +
     '<div class="modslots">' + M.slots.map(sl => {
       const d = M.defs[plugOf(sl)] || {}, dp = d.displayProperties || {}, isNew = M.pend[sl.k] && M.pend[sl.k] !== sl.cur;
-      return '<button class="modslot' + (M.open === sl.k ? ' open' : '') + (isNew ? ' new' : '') + '" data-slot="' + sl.k + '" title="' + esc(sl.label) + '">' +
+      return '<button class="modslot' + (M.open === sl.k ? ' open' : '') + (isNew ? ' new' : '') + '" data-slot="' + sl.k + '"' + (live ? '' : ' disabled') + ' title="' + esc(sl.label + (live ? '' : '\nRead only: ' + (auth.valid() ? 'in-game changes are off for this account (Settings, General)' : 'sign in to change mods'))) + '">' +
         (dp.icon ? '<img decoding="async" src="https://www.bungie.net' + esc(dp.icon) + '" alt="">' : '') + '<span>' + esc(dp.name || 'Empty') + '<small>' + (modCost(d) ? modCost(d) + ' energy' : esc(sl.label)) + '</small></span></button>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' +
+    (live ? '' : '<div class="dim-lbl" id="mOff" role="status">' + (auth.valid() ? 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Mods are shown read only.' : 'Sign in to change mods.') + '</div>');
   if (changed.length) html += '<div class="modchanges">' + changed.length + ' change' + (changed.length > 1 ? 's' : '') + ' staged' + (deltaTxt ? ' · ' + esc(deltaTxt) : '') +
     (used > cap ? ' · <b style="color:var(--trash)">over energy by ' + (used - cap) + '</b>' : '') + '</div>' +
     '<div class="bar" style="margin:6px 0 0"><button class="primary needauth" id="mApply"' + (used > cap ? ' disabled' : '') + '>Apply mods in game</button><button class="ghost" id="mReset">Undo changes</button>' +
@@ -1493,14 +1501,20 @@ async function renderMods(i, shot){
   if ($('mReset')) $('mReset').onclick = () => { M.pend = {}; renderMods(i, shot); };
   if ($('mApply')) $('mApply').onclick = async () => {
     if (!auth.valid()){ setStatus('Sign in with Bungie first (top right).', true); return; }
+    const OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes).', owner = acctOwnerNow();
+    if (!modChangesOn(owner)){ setStatus(OFF + ' Nothing was sent.', true); renderMods(i, shot); return; }
+    // checked again right before every write: the setting or the account may change while the run is going
+    const still = () => { if (acctOwnerNow() !== owner) throw new Error('The signed-in account changed. Nothing more was sent.'); if (!modChangesOn(owner)) throw new Error(OFF + ' Nothing more was sent.'); };
     $('mApply').disabled = true; state.busy = true;
     try {
+      still();
       if (!i.charId){ setStatus('Pulling ' + i.name + ' to your character first...'); await pullTo(i, selChar()); await sleep(300); }
       // free energy first: apply the changes that lower cost before the ones that raise it
       const order = changed.slice().sort((a, b) => (modCost(M.defs[M.pend[a.k]]) - modCost(M.defs[a.cur])) - (modCost(M.defs[M.pend[b.k]]) - modCost(M.defs[b.cur])));
       let n = 0;
       for (const sl of order){
         setStatus('Applying mods to ' + i.name + ': ' + (++n) + ' of ' + order.length + '...');
+        still();
         await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: sl.k, socketArrayType: 0, plugItemHash: M.pend[sl.k] }, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { timeout: 20000, once: true });   // single dispatch (05H hotfix)
         sl.cur = M.pend[sl.k]; if (i.sockets[sl.k]) i.sockets[sl.k].plugHash = sl.cur; delete M.pend[sl.k];
         await sleep(600);   // Bungie allows about 2 socket changes per second
@@ -1514,6 +1528,11 @@ async function renderMods(i, shot){
     const fresh = byId(id); if (fresh && !$('detail').classList.contains('hidden')) openArmor(fresh);
   };
 }
+
+// Allow In-Game Changes changed (here, in Settings or another tab): the open piece's mods follow it at once
+function modsFollow(){ if (modsOpen && $('dMods') && !$('detail').classList.contains('hidden')) renderMods(modsOpen.i, modsOpen.shot); }
+addEventListener('d2rc:gamechanges', modsFollow);
+addEventListener('storage', e => { if (e.key === 'gameChanges') modsFollow(); });
 
 /* ===================== footer ===================== */
 function updateFooter(){

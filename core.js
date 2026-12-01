@@ -365,6 +365,15 @@ function setOwnerFlag(key, owner, on){ let v; try { v = JSON.parse(localStorage.
 function applyGameChanges(owner, on){ try { localStorage.setItem('applyPerks', on ? '1' : '0'); setOwnerFlag('applyLoadouts', owner, on); setOwnerFlag('gameLoadouts', owner, on); } catch {} }
 // the setting for an account: true / false, or null when it has no record yet (signed out: null)
 function gameChanges(owner){ owner = owner || acctOwnerNow(); if (!owner) return null; const r = gcRead().owners[owner]; return r ? !!r.on : null; }
+/* Mod changes (05H readonly enforcement): Allow In-Game Changes controls every live change, mods included. Mods have no
+   switch of their own: they are allowed only while signed in and the signed-in account's record says on. No record yet,
+   signed out or read only = off. Checked when the editor is drawn, at the click and again right before the write. */
+function modChangesOn(owner){ return !!(typeof auth === 'object' && auth.valid()) && gameChanges(owner) === true; }
+/* A page whose inventory cards are for reading only says so in its markup: <html data-cards="readonly"> (Loadouts,
+   Studio, Armor Optimizer). The shared roll card then shows perks, mods, tuning and stats with no live editor, whatever
+   the page's state holds. */
+function cardsReadOnly(){ try { return document.documentElement.getAttribute('data-cards') === 'readonly'; } catch { return false; } }
+const CARDS_RO_NOTE = 'Read only here. Change perks and mods in game, or from My Weapons, Vault, Characters or Armor Triage. Your build plan and the reviewed Apply stay on this page.';
 function setGameChanges(owner, on, src){
   if (!owner) throw new Error('Sign in first');
   const v = gcRead(); v.owners[owner] = { on: !!on, src: src || 'user', at: Date.now() };
