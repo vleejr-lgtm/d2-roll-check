@@ -31,7 +31,7 @@ Risk = likelihood and impact after controls: **High**, **Medium**, **Low**. No H
 | T14 | Spreadsheet formula injection in exports | exports prefix formula characters | none known | Low |
 | T15 | Server side request forgery | fixed hosts, redirects refused | none known | Low |
 | T16 | SQL injection | bound parameters | none known | Low |
-| T17 | Compromised dependency or CI action | no runtime dependencies on the site; pinned actions; lockfile audit; CodeQL; read only tokens | **dependency review is not working** (repository dependency graph off); secret scanning and push protection are off in repository settings | Medium |
+| T17 | Compromised dependency or CI action | no runtime dependencies on the site; pinned actions; lockfile audit; CodeQL; read only tokens | dependency review works since Dec 1 2026 (it failed while the dependency graph was off); secret scanning and push protection are off in repository settings | Medium |
 | T18 | Merge to `main` publishes hostile code to players | branch protection with a pull request | no required review or required status checks verified; one maintainer | Medium |
 | T19 | Secrets in the repository, logs or build | secret scan on pull requests and history, fixed log fields, public values only in the build | Cloudflare CI secrets are repository level: a same repository branch workflow could read them | Medium |
 | T20 | Stale device resurrects deleted data | tombstones, retired id hashes, floor, epoch | see T8 for restores | Low |
@@ -44,7 +44,7 @@ Risk = likelihood and impact after controls: **High**, **Medium**, **Low**. No H
 ## Open items before any release
 
 1. T12: decide on a sign-in allow list or a global storage guard.
-2. T17: owner enables the dependency graph; consider secret scanning, push protection, Dependabot alerts.
+2. T17: dependency graph enabled (Dec 1 2026); still consider secret scanning and push protection.
 3. T18, T19: owner reviews branch protection and moves Cloudflare secrets to a protected environment.
 4. T9: decide on a separate dashboard hostname.
 5. T8: script the re-application of deletions after a restore.

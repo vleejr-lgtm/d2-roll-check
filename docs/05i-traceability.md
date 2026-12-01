@@ -47,7 +47,7 @@ setting). "Done" never means deployed or verified in production.
 | 6 | Threat model | Done | `threat-model.md`, not independently reviewed |
 | 6 | Encryption and key management | Done in code | none created; platform at rest encryption not verified |
 | 6 | Headers, CSRF, validation, rate limits | Partial | gaps: open sign-in, read limit needs a binding, push limit order, styles allow inline |
-| 6 | CodeQL, dependency review, secret scan | Partial | **dependency review blocked by a repository setting**; Gitleaks replaced by the project scanner |
+| 6 | CodeQL, dependency review, secret scan | Partial | dependency review passes since Dec 1 2026 (it was blocked by a repository setting); Gitleaks replaced by the project scanner |
 | 6 | ZAP or equivalent | **Not done** | plan in `staging-validation-plan.md` |
 | 6 | Security events, alerting | Partial | refusals not logged; no app worker alerts |
 | 6 | Privacy notice, export, deletion, procedures | Partial | drafts; not approved; exercises not held |

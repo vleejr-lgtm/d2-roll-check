@@ -10,7 +10,7 @@ approval, not by merging.
 ## A. Before staging
 
 - [ ] Owner approves the exact resources, names, region, permissions, quotas, cost exposure and rollback
-- [ ] Dependency graph enabled; dependency review passes
+- [x] Dependency graph enabled; dependency review passes (`7e7efd1`, Security checks run 46713402232)
 - [ ] All CI checks pass on the exact commit, including the combined CodeQL check
 - [ ] Decide: who may sign in (T12); dashboard hostname (T9); retention of operation ids
 - [ ] Cloudflare secrets moved to a protected environment, token scope reduced

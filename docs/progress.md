@@ -525,9 +525,11 @@ replacement and energy resolution; clear separation of saving a build and applyi
 - [x] Live Bungie changes through the app worker: left disabled by instruction (no parity work enables them)
 - [x] Owner decision (Dec 1 2026): keep the Settings separation; PR #79 stays a draft until the private dashboard is deployed and validated in an approved rollout; production unchanged until then
 - [x] Checkpoint 4 (`docs/05i-checkpoint-4.md`): documentation set, ASVS 5.0.0 L2 self assessment, SOC 2 gaps, post-restore safety script and test, security workflow split, CodeQL test findings fixed, specification preserved and traced (`docs/05i-traceability.md`)
-- [ ] **Owner action:** enable the repository's dependency graph (dependency review fails until then)
+- [x] **Owner action:** enable the repository's dependency graph (done; dependency review passed on `7e7efd1`, run 46713402232)
 - [ ] **Owner decisions:** who may sign in, separate dashboard hostname, retention of operation ids, privacy contact
 - [ ] Independent review of checkpoint 4
+- [x] Checkpoint 5 (`docs/05i-checkpoint-5-review.md`, Dec 1 2026): final security and release readiness self review at `7e7efd1`. No Critical; High H1 (open sign-in) and H2 (Free plan CPU unproven); recommendation GO for an invitation-only staging after preconditions P1 to P6, HOLD for production and server writes
+- [ ] Owner decision on the checkpoint 5 staging GO and its preconditions; independent review
 - [ ] Not done: ZAP, other browsers and phones, real DIM files, staging evidence, before and after screenshots, restore on a real database. Staging and production only with separate approvals
 - [ ] Deferred to 05L or a follow up: the My Weapons gear tier plug name fallback never matches (`index.html` `buildItems`); present on `main`, not changed
 

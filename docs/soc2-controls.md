@@ -19,7 +19,7 @@ cited and the grouping is the author's. An auditor would map these to the criter
 | Strong authentication for administrators | Cloudflare Access (designed) | `admin_tests.mjs` (mocked) | Gap | not configured; MFA claim unverified; GitHub, Cloudflare, Bungie account MFA owner reported only | quarterly |
 | Encryption in transit and at rest | https; AES-GCM tokens | code, tests | Partial | platform at rest encryption and deployed TLS not verified | at staging |
 | Change management | pull requests, branch protection, tests | CI history | Partial | single maintainer approves own changes; required checks not verified | per change |
-| Vulnerability management | CodeQL, secret scan, lockfile audit | `security.yml` | Partial | dependency review blocked by a repository setting; no scan of a running system; no penetration test | weekly |
+| Vulnerability management | CodeQL, secret scan, lockfile audit | `security.yml` | Partial | dependency review passes since Dec 1 2026 (was blocked by a repository setting); no scan of a running system; no penetration test | weekly |
 | Logging and monitoring | security events; website operations monitor | `events`, `operations.md` | Partial | refusals not logged; no app worker alerting; no separate log store | monthly |
 | Incident response | `incident-response.md` | document | Partial | never exercised | twice a year |
 | Vendor management | Bungie, Cloudflare, GitHub listed | `privacy.md` | Gap | no vendor review records | yearly |

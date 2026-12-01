@@ -22,6 +22,8 @@ repository setting was created or changed; no live Bungie request; server side w
 re-run the `Dependency review` job. Recommended at the same time, all free for public repositories and currently off:
 Dependabot alerts, secret scanning, push protection, private vulnerability reporting.
 
+> Update Dec 1 2026 (checkpoint 5): the dependency graph is enabled; `Dependency review` passed on `7e7efd1` (Security checks run 46713402232). The rows above are kept as the record of the checkpoint 4 run.
+
 ## Documents
 
 | Requested | Document |
