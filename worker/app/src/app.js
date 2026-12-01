@@ -9,6 +9,8 @@ import * as sync from './sync.js';
 import { read } from './bff.js';
 import { act } from './actions.js';
 import { isAdminPath, requireAdmin } from './admin.js';
+import { adminRoute } from './adminapi.js';
+import { verifyAccess } from './access.js';
 
 export function createApp(overrides){
   const deps = Object.assign({
@@ -16,8 +18,9 @@ export function createApp(overrides){
     now: () => Date.now(),
     sleep: ms => new Promise(r => setTimeout(r, ms)),
     hook: async () => {},                    // test seam between the steps of a refresh, a push and a dispatch
-    verifyMfa: async () => false             // no second factor provider is approved: admin stays closed
+    verifyMfa: null                          // default: the Cloudflare Access token (closed unless configured)
   }, overrides);
+  if (!deps.verifyMfa) deps.verifyMfa = (req, env) => verifyAccess(deps, env, req);
 
   const sameOrigin = (req, env, needOrigin) => {
     const site = req.headers.get('Sec-Fetch-Site');
@@ -65,9 +68,9 @@ export function createApp(overrides){
     if (url.origin !== env.APP_ORIGIN) throw new HttpError(421, 'wrong_host');
     if (req.method !== 'GET' && req.method !== 'POST') throw new HttpError(405, 'method_not_allowed');
     if (isAdminPath(path)){
-      if (req.method === 'POST') sameOrigin(req, env, true);
-      await requireAdmin(deps, env, req);
-      throw new HttpError(404, 'not_found');   // no admin handler exists yet
+      sameOrigin(req, env, req.method === 'POST');
+      const s = await requireAdmin(deps, env, req);
+      return adminRoute(deps, env, req, url, path, s);
     }
     // the site's own files are served by the asset binding; the bare address goes to the home page
     if (path === '/' && req.method === 'GET') return redirect('/index.html' + url.search);
