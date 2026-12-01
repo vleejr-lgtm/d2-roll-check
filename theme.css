@@ -1139,3 +1139,8 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 @media (pointer:coarse){ .seg button{min-height:40px} }
 /* a native control kept only as a script and test hook while a visual control replaces it on screen */
 .vh-mirror{position:absolute!important; width:1px!important; height:1px!important; overflow:hidden!important; clip-path:inset(50%)!important; white-space:nowrap!important; margin:0!important; padding:0!important; border:0!important; opacity:0}
+/* 05H readonly enforcement: signed in with Allow In-Game Changes off (core.js syncGcClass). Controls that would change
+   your gear in game are dimmed; a click still reaches its handler, which says why and sends nothing. Reading, planning,
+   optimizing, tags and notes are untouched. */
+html.gc-ro :is(.needauth:not(#btnReload):not(#btnPM), #vList [data-act], #cPop [data-a], #cPop [data-to], #cPop [data-lock], #cPmPull, #cPmVault, #cPickList [data-pick], .pmall, .pmone, [data-rmove], #mApply){opacity:.45; cursor:not-allowed}
+html.gc-ro .ctile[draggable="true"]{cursor:default}

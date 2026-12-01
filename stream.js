@@ -448,12 +448,16 @@
   async function pmPull(cid, pick, btn, toVault){
     if (pmBusy) return;
     if (!state.acct || !auth.valid()){ setStatus('Sign in with Bungie (top right) to pull from the postmaster.', true); return; }
+    if (!gameChangesOn()){ setStatus(GC_OFF, true); return; }   // 05H readonly enforcement
     const ch = pm.chars.find(c => c.id === cid); if (!ch) return;
     const items = pick ? pick.map(f => f(ch)).filter(Boolean) : ch.items.slice();
     pmBusy = true; btn.disabled = true; btn.textContent = '…';
     let ok = 0, vaulted = 0; const fails = [], moved = [];
     const pull = it => bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: it.hash, stackSize: it.qty, itemId: it.id, characterId: cid, membershipType: state.acct.membershipType });
+    let stopped = false;
     for (const it of items){
+      // the setting (or the account) can change during a long run: checked again before every item; nothing more is sent
+      if (!gameChangesOn()){ stopped = true; break; }
       try {
         const bucket = await destBucket(it.hash);
         if (toVault && NO_VAULT.has(bucket)) throw new Error('NoRoom: ' + (bucket === 375726501 ? 'engrams' : 'this') + ' can\'t go to the vault (use Pull instead)');
@@ -491,6 +495,7 @@
       await new Promise(r => setTimeout(r, 250));
     }
     pmBusy = false; pmButton(); pmRender();
+    if (stopped) setStatus('Stopped: ' + GC_OFF.replace(' Nothing was sent.', '') + ' Nothing more was sent' + (ok ? ' (' + ok + ' done before that)' : '') + '.', true);
     if (toVault && vaulted) toast('Sent ' + vaulted + ' item' + (vaulted > 1 ? 's' : '') + ' from the postmaster to the vault');
     else if (ok && !toVault) toast('Pulled ' + ok + ' item' + (ok > 1 ? 's' : '') + ' to your ' + ch.name + (moved.length ? ', moved ' + moved.length + ' to the vault to make room' : ''));
     if (fails.length) setStatus((moved.length ? 'Moved to the vault to make room: ' + moved.join(', ') + '\n' : '') + 'Some items stayed in the postmaster:\n' + fails.slice(0, 6).join('\n') + (fails.length > 6 ? '\n+' + (fails.length - 6) + ' more' : ''), true);
@@ -870,6 +875,7 @@
   // ---- tap to move (phones and anyone): "Move to" buttons in the roll popup on every page ----
   function moveBar(id){
     if (typeof auth === 'undefined' || !auth.valid() || !state.acct || !state.gear) return '';
+    if (!gameChangesOn()) return '';   // 05H readonly enforcement: no Move buttons while in-game changes are off
     const g = state.gear.get(id); if (!g) return '';
     const cls = state.defs && state.defs[g.hash] ? state.defs[g.hash].c : undefined;
     const chars = (state.chars || []).filter(c => g.postmaster || c.id !== g.charId).filter(c => g.kind !== 'armor' || cls === undefined || cls === null || cls > 2 || c.name === CLS[cls]);

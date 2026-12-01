@@ -212,17 +212,24 @@ Write path audit (source at `ed9f4274` plus this branch):
 | Armor Triage mods | armor.html `#mApply` | Yes (this branch): at the click, before the vault pull and before every write |
 | Loadout apply (TransferItem, EquipItem, InsertSocketPlugFree), Prepare equip | applyloadout.js via loadouts.html | Yes: `applyLoadouts` per account, driven by the setting |
 | In-game slots: equip, save (snapshot), name / icon / color, clear | gameloadouts.js via loadouts.html | Yes: `gameLoadouts` per account, driven by the setting |
-| Item transfers (Pull, To vault, Move to, drag and drop, Activity stream Pull) | core.js `transfer` / `pullTo`, stream.js `moveBar`, vault.html, character.html, index.html, armor.html | **No**: sign in only |
-| Postmaster pulls, to vault, Make room | core.js `pullFromPostmaster`, stream.js `pmPull` / `makeRoom` | **No**: sign in only |
-| Equip outside Apply (Characters equip and drop on equipped, Unequip swap on Weapons and Armor) | character.html, index.html, armor.html | **No**: sign in only |
-| Lock and unlock (cards, bulk lock / unlock, `tagLockSync`) | core.js `setLock` and callers | **No**: sign in only (bulk actions ask first) |
+| Item transfers (Pull, To vault, Move to, drag and drop, Activity stream Pull, bulk Pull / To vault, Pull trash) | core.js `transfer` / `pullTo`, stream.js `moveBar` / `actOther`, vault.html, character.html, index.html, armor.html | Yes (this branch): `gcAssert` in `transfer` / `pullTo` before anything (Make room included), `needAuth` and every step of `bulkRun`, no Move bar while off, dispatch guard |
+| Postmaster pulls, to vault, Make room | core.js `pullFromPostmaster`, stream.js `pmPull` / `makeRoom` / `pmToVault` | Yes (this branch): `gcAssert`, `pmPull` checks before every item and stops, dispatch guard |
+| Equip outside Apply (Characters equip and drop on equipped, Unequip swap on Weapons and Armor) | character.html, index.html, armor.html | Yes (this branch): the moves inside go through `pullTo` / `transfer`; the EquipItem call is refused at dispatch |
+| Lock and unlock (cards, bulk lock / unlock, `tagLockSync`) | core.js `setLock` and callers | Yes (this branch): `gcAssert` in `setLock`, `needAuth`, `bulkLock` checks after its confirmation and before every item, tag lock sync saves the tag and leaves the lock |
 
-The four **No** rows are reported for an owner decision; they are not changed on this branch.
+One guard for every path: core.js `bungie()` refuses any `/Destiny2/Actions/` request while `gameChangesOn()` is false
+(`e.readonly`, message `GC_OFF`), whichever page, control, retry or future path asks; the handler checks above give the
+reason before anything starts and stop multi-step runs. `html.gc-ro` (core.js `syncGcClass`, after every account
+resolution, a change of the setting, another tab or an account change) dims the write controls (theme.css); a click still
+reaches its handler, which says why and sends nothing. Reads, optimizing, planning, tags, notes and private build saves
+are unchanged.
 
 Tests: `tests/e2e_readonly_enforce.py` (Loadouts and Optimizer cards with the setting on and off, stale buttons, the
 shared editor allowed with exactly one write and blocked when off, a list open when the setting changes here or in
 another tab, the setting turned off during the material cost confirmation, two accounts, a migrated read only account,
-Armor Triage allowed, blocked and turned off after Apply was drawn, a private build saved with the setting off).
+Armor Triage allowed, blocked and turned off after Apply was drawn, a private build saved with the setting off;
+transfers, locks, Postmaster pulls, Make room and equips refused with zero requests leaving the page, allowed with exactly
+one request when on, cross tab changes, stale controls, two accounts, a bulk run stopped when the setting goes off).
 
 ## 12. Owner live validation checklist (pending)
 

@@ -506,7 +506,7 @@ section 11b.
 - [x] Loadouts, Studio and Armor Optimizer inventory cards read only by page capability (`data-cards`), with the reason shown; perks, mods, tuning and stats still shown
 - [x] Roll card and Armor Triage mod writes follow Allow In-Game Changes at draw, click and right before each write; open cards follow a change at once
 - [x] Test `e2e_readonly_enforce.py`
-- [ ] Owner decision: transfers, Postmaster pulls, Make room, equips outside Apply and locks do not check Allow In-Game Changes (audit table in 11b)
+- [x] Owner decision (gate them): transfers, Postmaster pulls, Make room, equips outside Apply and locks follow Allow In-Game Changes; one dispatch guard in core.js `bungie()` for every `/Destiny2/Actions/` path, handler checks, `html.gc-ro` (audit table in 11b)
 - [ ] Owner: review, merge and signed-in validation
 
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)

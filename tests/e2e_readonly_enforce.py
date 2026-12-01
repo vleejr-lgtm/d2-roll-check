@@ -9,6 +9,12 @@ Covers:
   off while the material cost confirmation is open stops the write; another account's read only setting holds.
 - Armor Triage mods: one write with the setting on; read only with it off; turned off after the Apply button was drawn,
   the click sends nothing.
+- Transfers, Postmaster pulls, Make room, equips and locks: with the setting off the page is html.gc-ro (controls dimmed),
+  Vault buttons, transfer, pullTo, setLock, pullFromPostmaster, Make room, EquipItem and a raw bungie() action call all
+  refuse with zero requests leaving the page; on, exactly one TransferItem and one SetLockState; a tab turning it on or off
+  is followed; a control drawn while on and clicked after it went off sends nothing; account A on and B read only in one
+  browser; Characters equip refused at dispatch; an Armor bulk To vault refused when off and stopped after the first write
+  when the setting goes off during the run.
 - With the setting off a private build is still saved from the Studio and nothing is sent."""
 import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -149,6 +155,73 @@ async def main():
         check(r['src'] == 'kept-read-only' and r['on'] is False and c['pick'] == 0 and c['ro'] >= 1, 'migrated read only account: mods read only too %s %s' % (r, c))
         await ctx.close()
 
+        # ================= transfers, Postmaster pulls, Make room, equips and locks (the four other groups) =================
+        SENT = lambda: sum('/Actions/' in u for u in STATE['reqs'])   # every request that left the page for an action path
+        INV, INV2 = '3104000000', '3204000000'   # Warlock helmet and gauntlets in the character inventory (not equipped)
+        ctx, pg = await fresh('vault.html', '#vList [data-roll="%s"]' % INV)
+        row = lambda a, iid: '#vList [data-act="%s"][data-id="%s"]' % (a, iid)
+        await pg.evaluate(OFF_JS); await pg.wait_for_timeout(300)
+        dim = await pg.evaluate("s => [document.documentElement.classList.contains('gc-ro'), getComputedStyle(document.querySelector(s)).opacity]", row('vault', INV))
+        check(dim[0] and float(dim[1]) < 0.6, 'setting off: html.gc-ro and the Vault buttons are dimmed %s' % dim)
+        s0, a0 = SENT(), len(W['actions'])
+        for a in ('vault', 'lock'):
+            await pg.evaluate("s => document.querySelector(s).click()", row(a, INV)); await pg.wait_for_timeout(500)
+            msg = await pg.evaluate("(document.getElementById('status') || {}).textContent || ''")
+            check('In-game changes are off' in msg, 'setting off: Vault %s refused with the reason (%s)' % (a, msg.strip()[:80]))
+        await open_card(pg, '#vList [data-roll="%s"]' % INV)
+        check(await pg.locator('#rollPop .rp-move').count() == 0, 'setting off: the roll card has no Move buttons')
+        # every shared path refuses on its own (handler) and the dispatch refuses too (raw bungie / bungieAction calls)
+        direct = await pg.evaluate("""async ([inv, cid]) => { const i = state.items.find(x => x.id === inv), out = [];
+          const t = async (n, f) => { try { await f(); out.push(n + ': sent'); } catch (e){ out.push(n + ': ' + (e.readonly ? 'readonly' : e.message)); } };
+          await t('transfer', () => transfer(i, true, cid)); await t('pullTo', () => pullTo(Object.assign({}, i, { charId: null }), cid));
+          await t('setLock', () => setLock(i, true)); await t('postmaster', () => pullFromPostmaster({ id: '0', hash: 9101, qty: 1, charId: cid, name: 'x' }));
+          await t('makeRoom', () => pmEnsureRoom(cid, i.hash, true, true).then(r => { if (r && r.err) throw Object.assign(new Error(r.err), { readonly: /in-game changes are off/i.test(r.err) }); }));
+          await t('equip', () => bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: inv, characterId: cid, membershipType: 3 }));
+          await t('raw', () => bungie('/Destiny2/Actions/Items/TransferItem/', { itemId: inv }));
+          return out; }""", [INV, 'w1'])
+        check(all(x.endswith('readonly') or 'makeRoom' in x for x in direct), 'setting off: transfer, pullTo, lock, Postmaster pull, equip and a raw dispatch all refuse %s' % direct)
+        check(SENT() == s0 and len(W['actions']) == a0, 'setting off: zero mutation requests left the page (%d)' % (SENT() - s0))
+        # cross tab: another tab turns it on, this tab follows (class gone); then on: exactly one transfer and one lock
+        pg2 = await ctx.new_page(); await pg2.goto(BASE + 'manifest.webmanifest')
+        await pg2.evaluate("o => { const v = JSON.parse(localStorage.getItem('gameChanges')); v.owners[o].on = true; localStorage.setItem('gameChanges', JSON.stringify(v)); }", OWNER)
+        await pg.wait_for_timeout(500)
+        check(not await pg.evaluate("document.documentElement.classList.contains('gc-ro')"), 'turned on in another tab: this tab is no longer read only')
+        a1 = len(W['actions'])
+        await pg.evaluate("s => document.querySelector(s).click()", row('vault', INV)); await pg.wait_for_function("/Sent .* to the vault/.test(document.body.innerText)", timeout=15000)
+        tr = [x for x in W['actions'][a1:] if 'TransferItem' in x[0]]
+        check(len(tr) == 1 and where(INV) == 'vault', 'setting on: To vault sends exactly one TransferItem %s' % [x[0] for x in W['actions'][a1:]])
+        a2 = len(W['actions'])
+        await pg.wait_for_selector(row('lock', INV2), state='attached')
+        await pg.evaluate("s => document.querySelector(s).click()", row('lock', INV2)); await pg.wait_for_timeout(800)
+        check([x[0] for x in W['actions'][a2:]] == ['/Destiny2/Actions/Items/SetLockState/'], 'setting on: Lock sends exactly one SetLockState %s' % [x[0] for x in W['actions'][a2:]])
+        # stale control: drawn while on, the setting goes off in this tab without an event; the click sends nothing
+        await pg.evaluate("o => { const v = JSON.parse(localStorage.getItem('gameChanges')); v.owners[o].on = false; localStorage.setItem('gameChanges', JSON.stringify(v)); }", OWNER)
+        s1, a3 = SENT(), len(W['actions'])
+        await pg.evaluate("s => document.querySelector(s).click()", row('lock', INV2)); await pg.wait_for_timeout(600)
+        check(SENT() == s1 and len(W['actions']) == a3, 'stale Lock button after the setting went off: nothing sent')
+        await pg2.close(); await ctx.close()
+        # account switching: B read only, A on, in one browser; the guard follows the signed-in account
+        ctx, pg = await fresh('vault.html', '#vList [data-roll="%s"]' % INV2, "localStorage.setItem('gameChanges', JSON.stringify({v: 1, legacy: {perks: null, set: 1}, owners: {'B2:77': {on: false, src: 'user', at: 1}}}));")
+        check(await pg.evaluate("[gameChangesOn(), document.documentElement.classList.contains('gc-ro')]") == [True, False], 'account A: on, not read only')
+        W['acct'] = 'B'
+        await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TB2', exp:Date.now()+3600e3, bnetId:'B2'})); sessionStorage.clear()")
+        await pg.reload(); await pg.wait_for_selector('#vList [data-roll]', timeout=30000); await pg.wait_for_timeout(500)
+        s2 = SENT()
+        r = await pg.evaluate("id => { const i = state.items.find(x => x.id === id); return setLock(i, true).then(() => 'sent', e => e.readonly ? 'readonly' : e.message); }", INV2)
+        check(await pg.evaluate("[localStorage.getItem('acctOwner'), document.documentElement.classList.contains('gc-ro')]") == ['B2:77', True] and r == 'readonly' and SENT() == s2, 'account B (read only): read only class, a lock refused, nothing sent (%s)' % r)
+        W['acct'] = 'A'
+        await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TA1', exp:Date.now()+3600e3, bnetId:'B1'})); sessionStorage.clear()")
+        await pg.reload(); await pg.wait_for_selector('#vList [data-roll]', timeout=30000); await pg.wait_for_timeout(500)
+        check(await pg.evaluate("[localStorage.getItem('acctOwner'), gameChangesOn(), document.documentElement.classList.contains('gc-ro')]") == [OWNER, True, False], 'back on account A: its own setting (on) is kept')
+        await ctx.close()
+        # Characters page: equip and moves refuse while off (dispatch and handler)
+        ctx, pg = await fresh('character.html', '.ctile', '')
+        await pg.evaluate(OFF_JS)
+        s3 = SENT()
+        r = await pg.evaluate("bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: '%s', characterId: 'w1', membershipType: 3 }).then(() => 'sent', e => e.readonly ? 'readonly' : e.message)" % INV2)
+        check(r == 'readonly' and SENT() == s3 and await pg.evaluate("document.documentElement.classList.contains('gc-ro')"), 'Characters, setting off: equip refused at dispatch, nothing sent (%s)' % r)
+        await ctx.close()
+
         # ================= Armor Triage mods =================
         ctx, pg = await fresh('armor.html', '.acard', '')
         await pg.wait_for_function("typeof byId === 'function' && !!byId('%s')" % ARM, timeout=30000)
@@ -176,6 +249,21 @@ async def main():
         await pg.evaluate(OFF_JS); await pg.wait_for_timeout(500)
         ro = await pg.evaluate("[document.querySelector('#dMods [data-slot=\"3\"]').disabled, !!document.getElementById('mOff'), !!document.getElementById('mApply'), document.querySelector('#dMods').previousElementSibling.querySelector('small').textContent]")
         check(ro[0] and ro[1] and not ro[2] and ro[3] == 'read only', 'Armor Triage, setting off: the open piece turns read only at once %s' % ro)
+        # bulk run with the setting off: refused before anything; on, then turned off after the first write: stops there
+        await pg.evaluate("closeArmor(); state.picked = new Set(['3104000000', '3204000000'])")
+        s4 = SENT()
+        await pg.evaluate("document.getElementById('bulkVault').click()"); await pg.wait_for_timeout(500)
+        check(SENT() == s4 and 'In-game changes are off' in await pg.evaluate("document.getElementById('status').textContent"), 'Armor bulk To vault, setting off: refused, nothing sent')
+        await pg.evaluate(ON_JS)
+        for iid in ('3104000000', '3204000000'):
+            for a in ARMOR:
+                if a[0] == iid: a[4] = 'inv'
+        await pg.evaluate("""() => { ['3104000000', '3204000000'].forEach(id => { const i = byId(id); if (i){ i.charId = 'w1'; i.equipped = false; } });
+          const orig = window.bungie; window.bungie = async (...a) => { const r = await orig(...a); if (String(a[0]).includes('/Actions/')) setGameChanges('%s', false, 'user'); return r; }; }""" % OWNER)
+        a5 = len(W['actions'])
+        await pg.evaluate("document.getElementById('bulkVault').click()"); await pg.wait_for_function("/Stopped: in-game changes are off/.test(document.getElementById('status').textContent)", timeout=15000)
+        sent5 = [x[1]['itemId'] for x in W['actions'][a5:]]
+        check(sent5 == ['3104000000'], 'Armor bulk To vault: turned off after the first write, the run stops; exactly one sent %s' % sent5)
         await ctx.close()
         await b.close()
     srv.shutdown()

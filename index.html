@@ -1998,7 +1998,9 @@ async function applyTags(i, arr){
   if ($('tagLockSync').checked && auth.valid() && state.acct){
     // locking only: a tag never unlocks anything (junk, trash or a cleanup suggestion must not change the lock state)
     const want = (arr.includes('favorite') || arr.includes('keep')) ? true : null;
-    if (want !== null && i.locked !== want){ await setLock(i, want); extra = want ? ' and locked' : ' and unlocked'; }
+    // 05H readonly enforcement: with in-game changes off the tag is saved and the lock is left alone
+    if (want !== null && i.locked !== want && !gameChangesOn()) extra = ' (not locked: in-game changes are off)';
+    else if (want !== null && i.locked !== want){ await setLock(i, want); extra = want ? ' and locked' : ' and unlocked'; }
   }
   return extra;
 }
@@ -2027,15 +2029,16 @@ function updateBulkBar(){
 }
 async function bulkRun(label, fn){
   const list = state.items.filter(i => state.picked.has(i.id));
-  let done = 0, failed = 0, skipped = 0, gone = 0;
+  let done = 0, failed = 0, skipped = 0, gone = 0, stop = false;
   state.busy = true;
   try {
   for (const i of list){
+    if (!gameChangesOn()){ stop = true; break; }   // turned off (or another account) during the run: nothing more is sent
     setStatus(label + ': ' + (done + failed + skipped + 1) + ' of ' + list.length + ' (' + i.name + ')...');
     try { const r = await fn(i); if (r === 'skip') skipped++; else done++; } catch (e){ if (isGoneError(e)){ gone++; state.items = state.items.filter(x => x.id !== i.id); state.picked.delete(i.id); } else { failed++; console.warn(label, i.name, e.message); } }
   }
   } finally { state.busy = false; }
-  setStatus(label + ': ' + done + ' done' + (skipped ? ', ' + skipped + ' skipped' : '') + (gone ? ', ' + gone + ' already dismantled (removed from list)' : '') + (failed ? ', ' + failed + ' failed (F12 console has details)' : '') + '.', !!failed);
+  setStatus((stop ? 'Stopped: in-game changes are off for this account. Nothing more was sent. ' : '') + label + ': ' + done + ' done' + (skipped ? ', ' + skipped + ' skipped' : '') + (gone ? ', ' + gone + ' already dismantled (removed from list)' : '') + (failed ? ', ' + failed + ' failed (F12 console has details)' : '') + '.', !!failed);
   render();
 }
 function wireBulkBar(){
@@ -2046,7 +2049,7 @@ function wireBulkBar(){
     const arr = [...$('bulkTags').querySelectorAll('input:checked')].map(c => c.value);
     await bulkRun(arr.length ? 'Tagging ' + arr.join(' + ') : 'Clearing tags', async i => { await applyTags(i, arr); await sleep($('tagLockSync').checked && auth.valid() ? 250 : 0); });
   };
-  const needAuth = fn => async () => { if (!auth.valid()){ setStatus('Sign in with Bungie first (top right). Sign-in lasts about an hour.', true); return; } await fn(); };
+  const needAuth = fn => async () => { if (!auth.valid()){ setStatus('Sign in with Bungie first (top right). Sign-in lasts about an hour.', true); return; } if (!gameChangesOn()){ setStatus(GC_OFF, true); return; } await fn(); };
   $('bulkLock').onclick = needAuth(() => bulkRun('Locking', async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
   // unlocking is only ever this explicit click, confirmed, and never touches favorites, equipped copies, copies in a saved
   // loadout or copies you protected (they are skipped and counted)
@@ -2165,14 +2168,16 @@ async function bulkLock(filterFn, label){
   if (!auth.valid()){ setStatus('Sign in with Bungie first (top right).', true); return; }
   const list = state.items.filter(i => filterFn(i) && !i.locked);
   if (!list.length){ toast('Nothing to lock'); return; }
+  if (!gameChangesOn()){ setStatus(GC_OFF, true); return; }
   if (!confirm('Lock ' + list.length + ' ' + label + ' in game? Nothing is unlocked.')) return;
-  let done = 0, failed = 0;
+  let done = 0, failed = 0, stop = false;
   for (const i of list){
+    if (!gameChangesOn()){ stop = true; break; }   // also after the confirmation: the setting may have changed meanwhile
     setStatus('Locking ' + label + ': ' + (done + failed + 1) + ' of ' + list.length + ' (' + i.name + ')...');
     try { await setLock(i, true); done++; } catch (e){ failed++; console.warn(i.name, e); }
     await sleep(250);
   }
-  setStatus('Locked ' + done + ' ' + label + (failed ? ', ' + failed + ' failed (see F12 console)' : '') + '.', !!failed);
+  setStatus((stop ? 'Stopped: in-game changes are off for this account. Nothing more was sent. ' : '') + 'Locked ' + done + ' ' + label + (failed ? ', ' + failed + ' failed (see F12 console)' : '') + '.', !!failed || stop);
   render();
 }
 
