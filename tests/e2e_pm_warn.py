@@ -38,7 +38,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     url='file:///home/claude/godroll-checker/character.html'
-    await pg.goto(url); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3}))")
+    await pg.goto(url); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
     await pg.goto(url); await pg.wait_for_selector('.ctile', timeout=15000); await pg.wait_for_timeout(400)
     print('tabs:', (await pg.inner_text('#cTabs')).replace('\n',' | '))
     print('hero:', (await pg.inner_text('.chero')).replace('\n',' | '), '| info:', (await pg.inner_text('.cinfo')).replace('\n',' | '))

@@ -63,7 +63,7 @@ async def main():
     for c in await pg.query_selector_all('.card'):
       t=(await c.inner_text()).split('\n'); print('--', ' | '.join(t[:7])[:230])
     print('footer:', (await pg.inner_text('#sitefoot'))[:160])
-    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3}))")
+    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
     await pg.reload(); await pg.wait_for_selector('.card', timeout=30000)
     calls.clear()
     await pg.click('.card[data-open="RD1"] .name'); await pg.wait_for_selector('.modslot')
