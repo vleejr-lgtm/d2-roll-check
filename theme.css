@@ -835,8 +835,9 @@ button.ghost,a.ghost,a.navbtn{height:32px; padding:0 12px; font-size:13px; borde
 /* the advanced filter bars fold (Vault); search, sort and the primary chips stay */
 .vtools.vt-folded .wfbar{display:none!important}
 .vt-ftog{margin-left:auto}
-/* a picker sheet or a confirmation open: the page behind does not scroll */
-html.pk-open, html.uic-open{overflow:hidden}
+/* a picker sheet or a confirmation open: the page behind does not scroll (core.js pageLock). The width the scrollbar took
+   is given back as padding, so with classic (space taking) scrollbars the page neither reflows nor shifts when it starts */
+html.page-lock{overflow:hidden; padding-right:var(--sbw, 0px)}
 .sum b{font-size:20px}
 .sectionhead{margin-bottom:10px}
 /* tables read as one family */

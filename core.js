@@ -8,6 +8,13 @@ const entMem = new Map();
 /* App styled confirmation (Task 05H hotfix), instead of the browser's confirm(): uiConfirm({ title, body, ok, cancel,
    danger }) -> Promise<boolean>. Text only (no HTML from data), Escape or the backdrop = cancel, focus returns to where it
    was, one at a time. Used for previews and confirmations; it never sends anything itself. */
+// the page behind a sheet or dialog stops scrolling; nested locks count; the scrollbar's width is kept as padding (05H hotfix)
+let pageLocks = 0;
+function pageLock(on){
+  const h = document.documentElement;
+  if (on){ if (pageLocks++ === 0){ h.style.setProperty('--sbw', Math.max(0, innerWidth - h.clientWidth) + 'px'); h.classList.add('page-lock'); } }
+  else if (pageLocks > 0 && --pageLocks === 0){ h.classList.remove('page-lock'); h.style.removeProperty('--sbw'); }
+}
 function uiConfirm(o){
   o = o || {};
   return new Promise(resolve => {
@@ -19,11 +26,11 @@ function uiConfirm(o){
     w.querySelector('#uicBody').textContent = o.body || '';
     w.querySelector('#uicNo').textContent = o.cancel || 'Cancel';
     const ok = w.querySelector('#uicOk'); ok.textContent = o.ok || 'OK'; if (o.danger) ok.classList.add('danger');
-    const done = v => { w.remove(); document.documentElement.classList.remove('uic-open'); document.removeEventListener('keydown', key, true); if (back && back.isConnected && back.focus) back.focus({ preventScroll: true }); resolve(v); };
+    const done = v => { w.remove(); document.documentElement.classList.remove('uic-open'); pageLock(false); document.removeEventListener('keydown', key, true); if (back && back.isConnected && back.focus) back.focus({ preventScroll: true }); resolve(v); };
     const key = e => { if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Tab'){ const f = [w.querySelector('#uicNo'), ok]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? 1 : 1)) % 2].focus(); } };
     w.addEventListener('click', e => { if (e.target === w) done(false); else if (e.target.id === 'uicOk') done(true); else if (e.target.id === 'uicNo') done(false); });
     document.addEventListener('keydown', key, true);
-    document.body.appendChild(w); document.documentElement.classList.add('uic-open');
+    document.body.appendChild(w); document.documentElement.classList.add('uic-open'); pageLock(true);
     (o.danger ? w.querySelector('#uicNo') : ok).focus();
   });
 }

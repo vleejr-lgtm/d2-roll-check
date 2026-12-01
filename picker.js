@@ -94,6 +94,7 @@
     el.innerHTML = shell();
     document.body.appendChild(el);
     document.documentElement.classList.add('pk-open');
+    if (typeof root.pageLock === 'function') root.pageLock(true);   // the page behind stops scrolling (core.js)
     const box = el.querySelector('.pk-list');
     if ('IntersectionObserver' in root) P.io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && P) appendChunk(); }, { root: box, rootMargin: '200px' });
     el.addEventListener('click', onClick); el.addEventListener('input', onInput); el.addEventListener('keydown', onKey);
@@ -129,6 +130,7 @@
     try { if (p.io) p.io.disconnect(); } catch {}
     p.el.remove();
     if (!document.querySelector('.pk-root')) document.documentElement.classList.remove('pk-open');
+    if (typeof root.pageLock === 'function') root.pageLock(false);
     if (!silent && p.cfg.onClose) try { p.cfg.onClose(reason || 'close'); } catch {}
     if (!silent && p.back && p.back.isConnected && p.back.focus) p.back.focus({ preventScroll: true });
     else if (!silent && p.backSel){ const b = document.querySelector(p.backSel); if (b && b.focus) b.focus({ preventScroll: true }); }

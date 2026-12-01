@@ -22,8 +22,10 @@ async def main():
     writes = []
     async with async_playwright() as pw:
         b = await pw.chromium.launch(args=['--disable-web-security'])
-        async def page_for(w, h=760, collapsed=False):
-            ctx = await b.new_context(viewport={'width': w, 'height': h})
+        # real (space taking) scrollbars, as Linux CI draws them: the scroll lock must not reflow or move the page
+        b2 = await pw.chromium.launch(args=['--disable-web-security'], ignore_default_args=['--hide-scrollbars'])
+        async def page_for(w, h=760, collapsed=False, br=None):
+            ctx = await (br or b).new_context(viewport={'width': w, 'height': h})
             base = make_route(STATE)
             async def route(rt):
                 if '/Actions/' in rt.request.url: writes.append(rt.request.url); return await rt.abort()
@@ -74,14 +76,17 @@ async def main():
             await pg.keyboard.press('Escape')
         await ctx.close()
 
-        # ---- scroll lock behind a sheet and a confirmation ----
-        ctx, pg = await page_for(1440)
+        # ---- scroll lock behind a sheet and a confirmation (real scrollbars) ----
+        ctx, pg = await page_for(1440, br=b2)
         await pg.goto(BASE + 'loadouts.html#loadouts'); await pg.wait_for_selector('#loEquipped .lt', timeout=30000); await pg.evaluate("document.body.style.minHeight = '3000px'")
         await pg.evaluate("window.scrollTo(0, 400)"); y0 = await pg.evaluate("scrollY")
+        w0 = await pg.evaluate("document.body.getBoundingClientRect().width")
         await pg.evaluate("Picker.open({ id: 'tLock', title: 'Lock', items: Array.from({ length: 300 }, (_, i) => ({ key: i, name: 'Option ' + i })) })")
+        y1, w1 = await pg.evaluate("scrollY"), await pg.evaluate("document.body.getBoundingClientRect().width")
+        check(abs(y1 - y0) < 1 and w1 == w0, 'locking the page neither moves it nor reflows it (scroll %s -> %s, width %s -> %s)' % (y0, y1, w0, w1))
         await pg.mouse.move(700, 400); await pg.mouse.wheel(0, 600); await pg.wait_for_timeout(200)
         lk = await pg.evaluate("[getComputedStyle(document.documentElement).overflowY, scrollY]")
-        check(lk[0] == 'hidden' and lk[1] == y0, 'the page does not scroll behind an open selection sheet %s' % lk)
+        check(lk[0] == 'hidden' and abs(lk[1] - y0) < 1, 'the page does not scroll behind an open selection sheet %s' % lk)
         await pg.evaluate("Picker.close('x')")
         check(await pg.evaluate("getComputedStyle(document.documentElement).overflowY") != 'hidden', 'and scrolls again once it closes')
         await pg.evaluate("() => { window.__c = uiConfirm({ title: 'T', body: 'B' }); }"); await pg.wait_for_selector('.uic')
@@ -89,7 +94,7 @@ async def main():
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(100)
         check(await pg.evaluate("window.__c") is not None and not await pg.evaluate("!!document.querySelector('.uic')"), 'Escape cancels the confirmation')
         await ctx.close()
-        await b.close()
+        await b.close(); await b2.close()
     srv.shutdown()
     check(not writes, 'no Bungie write %s' % writes[:2])
     print('errors', errors)
