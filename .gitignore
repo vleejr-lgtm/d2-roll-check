@@ -4,6 +4,9 @@
 *.log
 Thumbs.db
 config.js
+# the one exception: the app worker's configuration check is source code (no values). Every other config.js, the root
+# one with the local keys included, stays ignored
+!worker/app/src/config.js
 tests/out/
 __pycache__/
 tests/*.png
