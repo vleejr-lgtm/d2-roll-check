@@ -255,7 +255,7 @@
         '<span class="spacer"></span><label class="op-ign" title="Ignore this stat: it is not scored and has no minimum"><input type="checkbox" data-opign="' + x + '"' + (c.ignore ? ' checked' : '') + '> Ignore</label>' +
         '<button class="ghost op-mv" type="button" data-opmv="' + x + ':-1"' + (i ? '' : ' disabled') + ' aria-label="Move ' + x + ' up">▲</button><button class="ghost op-mv" type="button" data-opmv="' + x + ':1"' + (i < 5 ? '' : ' disabled') + ' aria-label="Move ' + x + ' down">▼</button></div>' +
         (c.ignore ? '' : '<div class="op-st-r"><input type="number" min="0" max="200" step="5" inputmode="numeric" data-opmin="' + x + '" id="opMin' + x + '" value="' + c.min + '" aria-label="' + x + ' minimum value" title="Minimum">' +
-          '<span class="op-range op-dual" data-opdual="' + x + '" style="--lo:' + (c.min / 2) + ';--hi:' + (c.max / 2) + '"><input type="range" min="0" max="200" step="5" data-oprmin="' + x + '" value="' + c.min + '" aria-label="' + x + ' minimum"' + (c.min >= 195 ? ' class="top"' : '') + '><input type="range" min="0" max="200" step="5" data-oprmax="' + x + '" value="' + c.max + '" aria-label="' + x + ' maximum"><span class="op-mid" aria-hidden="true">100</span></span>' +
+          '<span class="op-range op-dual" data-opdual="' + x + '" style="--lo:' + (c.min / 2) + ';--hi:' + (c.max / 2) + '"><input type="range" min="0" max="200" step="5" id="opRMin' + x + '" data-oprmin="' + x + '" value="' + c.min + '" aria-label="' + x + ' minimum"' + (c.min >= 195 ? ' class="top"' : '') + '><input type="range" min="0" max="200" step="5" id="opRMax' + x + '" data-oprmax="' + x + '" value="' + c.max + '" aria-label="' + x + ' maximum"><span class="op-mid" aria-hidden="true">100</span></span>' +
           '<input type="number" min="0" max="200" step="5" inputmode="numeric" data-opmax="' + x + '" id="opMax' + x + '" value="' + c.max + '" aria-label="' + x + ' maximum value" title="Maximum"></div>' + guide) + '</li>';
     }).join('') + '</ol>';
   }
@@ -274,7 +274,7 @@
      the hook) and fires its change, so every setting still flows through onChange and commit exactly as before. */
   function seg(id, label, opts, val){
     return '<div class="op-f op-segf"><span class="op-lbl" id="' + id + 'L">' + esc(label) + '</span><div class="seg" role="radiogroup" aria-labelledby="' + id + 'L">' +
-      opts.map(([v, t, why]) => '<button type="button" role="radio" aria-checked="' + (String(v) === String(val)) + '" tabindex="' + (String(v) === String(val) ? 0 : -1) + '" data-opseg="' + id + ':' + esc(v) + '"' + (why ? ' title="' + esc(why) + '"' : '') + '>' + esc(t) + '</button>').join('') + '</div></div>';
+      opts.map(([v, t, why]) => '<button type="button" role="radio" id="sg_' + id + '_' + String(v).replace(/[^a-z0-9]/gi, '') + '" aria-checked="' + (String(v) === String(val)) + '" tabindex="' + (String(v) === String(val) ? 0 : -1) + '" data-opseg="' + id + ':' + esc(v) + '"' + (why ? ' title="' + esc(why) + '"' : '') + '>' + esc(t) + '</button>').join('') + '</div></div>';
   }
   const chipsOf = l => l.length ? '<span class="op-sumchips">' + l.map(t => '<span class="lo-chip">' + esc(t) + '</span>').join('') + '</span>' : '';
   // the active constraints, shown on the section headers even when they are folded
