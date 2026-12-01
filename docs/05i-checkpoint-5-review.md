@@ -832,3 +832,55 @@ that; it only gives a path to a real token worth inspecting, without first setti
 Until that is approved and done, the admin application's MFA requirement is configured (steps 1 to 3) but
 **unverified end to end**, exactly as every prior round's S1 already said. The whole-site application (no MFA
 required) is not affected by any of this.
+
+## 19. The placeholder deployment (Dec 1 2026, seventh round, in progress)
+
+**Approved: a narrow, non-sensitive placeholder deployment to validate Access and Independent MFA. Not the
+application. Still held at the deployment-of-the-real-app gate; still no merge, no production change, no live
+write.**
+
+### 19.1 What was deployed
+
+A worker named `d2rc-app-staging`, from an isolated, untracked config outside the repository (nothing here is
+committed, per "no actual application code"): `main = "index.js"`, `compatibility_date = "2026-11-01"`,
+`workers_dev = true`, `preview_urls = false`. No `d1_databases`, no `[vars]`, no secret, no binding of any kind.
+The script, in full:
+
+```js
+export default {
+  async fetch(request) {
+    return new Response(
+      'D2 Roll Check: staging placeholder. Not configured yet; no application data lives here.\n',
+      { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } }
+    );
+  }
+};
+```
+
+Deployed with `npx wrangler deploy --config <path>`, using the owner's existing `wrangler login` session (round
+4), from the Terminal panel. Result: `https://d2rc-app-staging.d2commandcenter.workers.dev`, version id
+`9b6b5285-daa4-4eb6-b2fe-241f828982d3`.
+
+### 19.2 Reachability confirmed, before Access exists (expected)
+
+A request with a browser user agent got `200 D2 Roll Check: staging placeholder...` &mdash; expected and correct,
+since no Access application protects this hostname yet. **Note for later checks:** a bare `curl` with no user
+agent got Cloudflare's own `error code: 1042` (its bot-management layer refusing the request before it reaches
+any Worker at all). That is unrelated to Access and must not be mistaken for it blocking something; every
+unauthenticated check in this round uses a browser-shaped user agent so a 1042 and an Access block are never
+confused with each other.
+
+### 19.3 Next: both Access applications, exactly as `docs/staging-setup.md` section 3 now reads
+
+Waiting on the owner to configure these through the dashboard (Claude's `wrangler login` session cannot reach the
+Zero Trust API, confirmed in section 16):
+
+1. **Whole-site application** (`docs/staging-setup.md` 3a): domain `d2rc-app-staging.d2commandcenter.workers.dev`,
+   no path, policy Allow + `vmflee@gmail.com` only, Email OTP, no MFA required.
+2. **Admin application** (`docs/staging-setup.md` 3b): same domain, paths `/admin` and `/api/admin`, policy
+   Allow + `vmflee@gmail.com` only, **Independent MFA required** (organization setting on, "Use identity provider
+   MFA" off, one authenticator enrolled).
+
+Once both exist, the next action is a read-only check that an unauthenticated, browser-shaped request to `/` and
+to `/admin` is turned away by Access (not Cloudflare's bot management, not the placeholder's own 200) &mdash;
+exactly the owner's instruction to verify this before the diagnostic route is added. Not yet done.
