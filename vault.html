@@ -153,7 +153,7 @@
       <button class="ghost" id="btnScan" title="Re-read your items from Bungie">↻ Refresh</button>
     </div>
     <div class="vrow"><span class="flbl">Where</span><div class="chips" id="vWhere"></div></div>
-    <div class="vrow"><span class="flbl">What</span><div class="chips" id="vKind"></div><span class="dim-lbl vcount" id="vCount"></span></div>
+    <div class="vrow"><span class="flbl">What</span><div class="chips" id="vKind"></div><span class="dim-lbl vcount" id="vCount"></span><button class="ghost vt-ftog" type="button" id="vFiltTog" aria-controls="vWf vAf" aria-expanded="true">Hide filters</button></div>
     <div id="vWf" class="wfbar" title="Weapon verdict and inventory filters. They show weapons only."></div>
     <div id="vAf" class="wfbar hidden" title="Armor Triage classification and inventory filters. They show armor only."></div>
     <div class="dim-lbl vhint" id="vHint"></div>
@@ -509,6 +509,9 @@ function render(){
   const authed = auth.valid();
   $('vSignin').classList.toggle('hidden', authed);
   $('vTools').classList.toggle('hidden', !state.items.length);
+  // 05H hotfix: the advanced filter bars fold (sessionStorage vFilt, this tab only); the button says how many are active
+  { const fold = sessionStorage.getItem('vFilt') === '0', act = document.querySelectorAll('#vWf .chip.on, #vAf .chip.on').length, b = $('vFiltTog');
+    $('vTools').classList.toggle('vt-folded', fold); if (b){ b.textContent = fold ? 'Filters' + (act ? ' (' + act + ' on)' : '') : 'Hide filters'; b.setAttribute('aria-expanded', String(!fold)); } }
   if (!state.items.length){ $('vSum').innerHTML = ''; $('vSpace').innerHTML = ''; $('vList').innerHTML = ''; $('vMoreWrap').classList.add('hidden'); $('vCount').textContent = ''; curList = []; return; }
   const n = w => state.items.filter(i => i.where === w).length;
   const vaultGear = state.items.filter(i => i.where === 'vault' && (i.kind === 'weapons' || i.kind === 'armor')).length;
@@ -614,6 +617,7 @@ render();
 if (!ls.get('apiKey')) setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
 else afterLoad(() => scan());
 </script>
+<script>document.addEventListener('click', e => { if (e.target && e.target.id === 'vFiltTog'){ sessionStorage.setItem('vFilt', sessionStorage.getItem('vFilt') === '0' ? '1' : '0'); render(); } });</script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>
 </html>

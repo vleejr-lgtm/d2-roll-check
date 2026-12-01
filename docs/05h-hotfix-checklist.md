@@ -15,37 +15,37 @@ Branch `fix/05h-optimizer-roundtrip` from main `16ba8438`. One PR. No merge, dep
 ## B. Allow In-Game Changes (brief 2; supersedes the three default-off opt-ins)
 - [x] One setting, per account (new key), on by default for a newly authorized account; explicit read-only choices kept; migration from applyPerks / applyLoadouts / gameLoadouts
 - [x] The three enforcement points stay (every write path still checks), driven by the one setting
-- [ ] Local build work never depends on it; signed out never writes; no OAuth scope change
-- [ ] In-game loadout name / icon / color: one Save, no extra confirmation (preflight, single dispatch, read back kept)
-- [ ] Apply, perks, mods, overwrite, clear keep review and confirmation (and backups)
+- [x] Local build work never depends on it; signed out never writes; no OAuth scope change
+- [x] In-game loadout name / icon / color: one Save, no extra confirmation (preflight, single dispatch, read back kept)
+- [x] Apply, perks, mods, overwrite, clear keep review and confirmation (and backups)
 - [ ] App styled dialogs instead of native confirm where practical
 - [ ] Settings text, CLAUDE.md, docs; tests for defaults and migration
 - [x] Energy: one projection (`ApplyLoadout.modProjection`) for Apply, optimizer result check and Studio placement; plugged mods the plan keeps count and are named; result shows "Needs changes in game" instead of Apply
 
 ## C. Signed-in production defects (brief 3)
-- [ ] Draft-only weapon perk editing in the Studio
-- [ ] Draft-only armor mod editing without false sign-in errors
-- [ ] Detect applied weapon ornaments, armor ornaments and shaders
-- [ ] No false cosmetic compatibility errors with Use equipped fashion
-- [ ] Weapon and armor popovers stay open while scrolling inside them
-- [ ] Prismatic fragments: empty sockets never count as chosen or duplicates
-- [ ] Remove one fragment (obvious control)
-- [ ] Artifact: 12 active perks with 0 points earned
-- [ ] Change artifact availability explained (current only when that is all Bungie gives)
-- [ ] Artifact picker: no horizontal overflow, no clipped names
-- [ ] In-game loadout count 20 of 10
-- [ ] Exotic perk names instead of raw hashes
-- [ ] Remove "Artifact: not supported yet"
+- [x] Draft-only weapon perk editing in the Studio
+- [x] Draft-only armor mod editing without false sign-in errors
+- [x] Detect applied weapon ornaments, armor ornaments and shaders
+- [x] No false cosmetic compatibility errors with Use equipped fashion
+- [x] Weapon and armor popovers stay open while scrolling inside them
+- [x] Prismatic fragments: empty sockets never count as chosen or duplicates
+- [x] Remove one fragment (obvious control)
+- [x] Artifact: 12 active perks with 0 points earned
+- [x] Change artifact availability explained (current only when that is all Bungie gives)
+- [x] Artifact picker: no horizontal overflow, no clipped names
+- [x] In-game loadout count 20 of 10
+- [x] Exotic perk names instead of raw hashes
+- [x] Remove "Artifact: not supported yet"
 - [ ] Item power consistent across the Studio
-- [ ] Energy with retained, replaced and duplicate mods and real socket capacity; never remove mods silently
+- [x] Energy with retained, replaced and duplicate mods and real socket capacity; never remove mods silently
 
 ## D. Signed-in production findings (brief 4)
-- [ ] Permission safety: perk writes single dispatch (`once`) before default-on; no older unsafe path enabled by the new setting
-- [ ] Shared popovers: stay open while scrolling or moving into them, dismissed deliberately, inside the viewport, internal scroll, no overlap (all pages via stream.js)
+- [x] Permission safety: perk writes single dispatch (`once`) before default-on; no older unsafe path enabled by the new setting
+- [x] Shared popovers: stay open while scrolling or moving into them, dismissed deliberately, inside the viewport, internal scroll, no overlap (all pages via stream.js)
 - [ ] Exact owned weapon perks: installed and genuinely selectable perks from instance sockets / reusable plugs; definition pool, crafting, recommended, mods, ornaments separated; unavailable never switchable
-- [ ] "Recommended perks already selected" only when the recommended combination is actually selected
+- [x] "Recommended perks already selected" only when the recommended combination is actually selected
 - [ ] Vaulted weapon perk change: reviewed transfer-and-change instead of a dead end (nothing automatic)
-- [ ] Armor sockets: mods, tuning, shaders, ornaments distinguished; tuning no longer "Not a perk column"; unsupported live actions not offered
+- [x] Armor sockets: mods, tuning, shaders, ornaments distinguished; tuning no longer "Not a perk column"; unsupported live actions not offered
 - [ ] Inventory audit: profile components, unique instance counts (vault, characters, equipped, postmaster), filters, counts, pagination, Show all, location vs class
 - [ ] Record 05J (universal inventory design system) and 06 (universal perk, mod, tuning, cosmetic management) in docs/progress.md
 
