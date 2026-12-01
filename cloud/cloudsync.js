@@ -6,7 +6,8 @@
      kv        { get(key), set(key, value), update(key, fn) }: update is one atomic read and write (idbKv below).
                State is kept at 'cloudSync:<owner>', the fallback tab lease at 'cloudSync:<owner>:lease'
      adapters  per kind: { list(), get(id), put(id, body, expectRev), remove(id, expectRev), copy(id, newId), newId(),
-               content(body), hold(bodies, addOnly), gone(id) } (buildAdapter below is the saved build adapter)
+               content(body), hold(bodies, addOnly), gone(id) } (buildAdapter below is the saved build adapter).
+               Records with natural ids (adapters.js) add empty() and merge(a, b): they are emptied, never deleted
      alive     () => false once the page's signed-in account is no longer this owner: the run stops
 
    Rules:
@@ -152,7 +153,8 @@
         return;
       }
       // a record this device no longer lists is only "deleted here" when the adapter says it was removed (not merely unread)
-      const changedHere = local ? !k || mine !== k.hash : !!k && (!A.gone || await A.gone(rec.id));
+      const changedHere = A.empty ? mine !== (k ? k.hash : await hashOf(rec.kind, A.empty()))
+        : local ? !k || mine !== k.hash : !!k && (!A.gone || await A.gone(rec.id));
       if (!changedHere && !st.conflicts[key]){
         if (rec.deleted){ await removeLocal(st, rec.kind, rec.id, local); delete st.known[key]; }
         else { await guard(); await A.put(rec.id, rec.body, local ? local.rev : null); const after = await A.get(rec.id); st.known[key] = { rev: rec.rev, hash: await hashOf(rec.kind, after.body) }; }
@@ -233,9 +235,15 @@
       for (const [key, k] of Object.entries(st.known)){
         const [kind, id] = split(key);
         // an absence is a deletion only when the adapter says the record was removed, never when it could not be read
-        if (adapters[kind] && !seen.has(key) && !st.conflicts[key] && (!adapters[kind].gone || await adapters[kind].gone(id))) want(key, kind, id, null, null, k.rev);
+        const A = adapters[kind];
+        if (!A || seen.has(key) || st.conflicts[key] || st.localOnly[key] || (A.gone && !await A.gone(id))) continue;
+        if (!A.empty){ want(key, kind, id, null, null, k.rev); continue; }
+        // emptied here: send the empty value (these ids are never deleted)
+        const none = await hashOf(kind, A.empty());
+        if (k.hash !== none) want(key, kind, id, A.empty(), none, k.rev);
       }
       for (const [key, op] of Object.entries(st.outbox)) if (!seen.has(key) && !st.known[key] && !op.sent) delete st.outbox[key];   // made and removed before it ever left
+      // (an emptied natural record is in known, so its pending empty value stays)
       for (const key of Object.keys(st.localOnly)) if (!seen.has(key)) delete st.localOnly[key];
       await save(st);
     }
@@ -339,11 +347,17 @@
         const there = new Map(all.records.filter(r => adapters[r.kind]).map(r => [keyOf(r.kind, r.id), r]));
         for (const kind of Object.keys(adapters)) for (const item of await adapters[kind].list()){
           const key = keyOf(kind, item.id), r = there.get(key); there.delete(key);
-          if (!r) out.upload.push({ key, body: item.body });
+          if (!r || (adapters[kind].empty && !r.deleted && await hashOf(kind, r.body) === await hashOf(kind, adapters[kind].empty()))) out.upload.push({ key, body: item.body });
           else if (!r.deleted && await hashOf(kind, r.body) === await hashOf(kind, item.body)) out.same.push({ key });
           else out.conflicts.push({ key, reason: r.deleted ? 'deleted' : 'changed', body: item.body, remote: r });
         }
-        for (const [key, r] of there) if (!r.deleted) out.download.push({ key, body: r.body });
+        for (const [key, r] of there){
+          const A = adapters[split(key)[0]];
+          if (r.deleted || (A.empty && await hashOf(split(key)[0], r.body) === await hashOf(split(key)[0], A.empty()))) continue;
+          const local = A.empty ? await A.get(split(key)[1]) : null;
+          if (local && !local.absent){ if (await hashOf(split(key)[0], local.body) !== await hashOf(split(key)[0], r.body)) out.conflicts.push({ key, reason: 'changed', body: local.body, remote: r }); }
+          else out.download.push({ key, body: r.body });
+        }
         return out;
       }),
       /* Turn sync on. `upload` lists the keys of this device's own records to send; every other record the cloud does
@@ -384,6 +398,10 @@
         } else if (choice === 'keepRemote' || (choice === 'keepBoth' && !local)){
           if (local){ st.removed = [{ kind, id, body: local.body, at: now() }, ...st.removed].slice(0, KEEP_REMOVED); await save(st); }
           await takeRemote();
+        } else if (choice === 'keepBoth' && A.merge){
+          const merged = A.merge(local.body, r.body);
+          await guard(); await A.put(id, merged, local.rev);
+          st.known[key] = { rev: r.rev, hash: await hashOf(kind, r.body) };   // the merged value goes up from the cloud revision
         } else if (choice === 'keepBoth'){
           return journal('takeRemote', r);
         } else {

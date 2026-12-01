@@ -6,7 +6,7 @@ errs = []
 if not os.path.isdir(os.path.join(HERE, '..', 'worker', 'app', 'node_modules', 'miniflare')):
     errs.append('worker/app dependencies are not installed: run npm ci in worker/app')
 else:
-    for name in ['schema', 'auth', 'api', 'sync', 'client']:      # refresh: e2e_cloud_refresh.py
+    for name in ['schema', 'auth', 'api', 'sync', 'client', 'adapter']:      # refresh: e2e_cloud_refresh.py
         r = subprocess.run(['node', os.path.join(HERE, 'cloud', name + '_tests.mjs')], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=380)
         out = (r.stdout or '').strip().splitlines()
         print(name.ljust(10) + (out[-1] if out else '(no output)'))
