@@ -155,7 +155,7 @@ async def main():
             await pg.check('#lgOk'); await pg.click('#lgGo'); await pg.wait_for_selector('#lgReport', timeout=20000); await pg.wait_for_timeout(300)
         async def fresh():
             await pg.evaluate("scan({force: true, silent: true})"); await pg.wait_for_function("!state.scanning", timeout=10000); await pg.wait_for_timeout(200)
-        ON = "localStorage.setItem('gameChanges', JSON.stringify({v: 1, owners: {'B1:42': {on: true, src: 'user'}}})); localStorage.setItem('gameLoadouts', JSON.stringify({v: 1, owners: {'B1:42': 1}}))"   # 05H hotfix: the account's own setting turned on"
+        ON = "localStorage.setItem('gameChanges', JSON.stringify({v: 1, legacy: {perks: '0'}, owners: {'B1:42': {on: true, src: 'legacy', perks: false}}})); localStorage.setItem('gameLoadouts', JSON.stringify({v: 1, owners: {'B1:42': 1}}))"   # 05H hotfix: an account migrated with slot editing on and Apply loadouts off (its earlier switches are kept exactly; no other tab can widen them)
 
         # ---- signed out: nothing personal, no strip, no menu ----
         # 05H hotfix: Allow In-Game Changes is on by default; this test starts from an account that chose read only

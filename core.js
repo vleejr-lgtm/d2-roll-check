@@ -15,10 +15,13 @@ function pageLock(on){
   if (on){ if (pageLocks++ === 0){ h.style.setProperty('--sbw', Math.max(0, innerWidth - h.clientWidth) + 'px'); h.classList.add('page-lock'); } }
   else if (pageLocks > 0 && --pageLocks === 0){ h.classList.remove('page-lock'); h.style.removeProperty('--sbw'); }
 }
+// one confirmation at a time: opening another cancels the open one through its own cleanup (it resolves false, its key
+// listener goes, its page lock is released, focus is not restored to a stale element) before the new one appears
+let uicOpen = null;
 function uiConfirm(o){
   o = o || {};
+  if (uicOpen) uicOpen(false, true);
   return new Promise(resolve => {
-    const prev = document.querySelector('.uic'); if (prev) prev.remove();
     const back = document.activeElement, w = document.createElement('div');
     w.className = 'uic'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'uicTitle');
     w.innerHTML = '<div class="uic-box"><h3 id="uicTitle"></h3><div class="uic-body" id="uicBody"></div><div class="uic-foot"><button type="button" class="ghost" id="uicNo"></button><button type="button" class="primary" id="uicOk"></button></div></div>';
@@ -26,7 +29,11 @@ function uiConfirm(o){
     w.querySelector('#uicBody').textContent = o.body || '';
     w.querySelector('#uicNo').textContent = o.cancel || 'Cancel';
     const ok = w.querySelector('#uicOk'); ok.textContent = o.ok || 'OK'; if (o.danger) ok.classList.add('danger');
-    const done = v => { w.remove(); document.documentElement.classList.remove('uic-open'); pageLock(false); document.removeEventListener('keydown', key, true); if (back && back.isConnected && back.focus) back.focus({ preventScroll: true }); resolve(v); };
+    let closed = false;
+    const done = (v, replaced) => { if (closed) return; closed = true; if (uicOpen === done) uicOpen = null;
+      w.remove(); document.removeEventListener('keydown', key, true); pageLock(false); if (!uicOpen) document.documentElement.classList.remove('uic-open');
+      if (!replaced && back && back.isConnected && back.focus) back.focus({ preventScroll: true }); resolve(v); };
+    uicOpen = done;
     const key = e => { if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Tab'){ const f = [w.querySelector('#uicNo'), ok]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? 1 : 1)) % 2].focus(); } };
     w.addEventListener('click', e => { if (e.target === w) done(false); else if (e.target.id === 'uicOk') done(true); else if (e.target.id === 'uicNo') done(false); });
     const hold = e => { if (!e.target.closest('.uic-body')) e.preventDefault(); };   // the page behind never scrolls from here
@@ -362,21 +369,37 @@ function setGameChanges(owner, on, src){
   localStorage.setItem(GC_KEY, JSON.stringify(v)); applyGameChanges(owner, !!on);
   try { dispatchEvent(new CustomEvent('d2rc:gamechanges', { detail: { owner, on: !!on } })); } catch {}
 }
-// after an account is resolved (myAccount): record the account's setting once (migration), and make the three switches
-// follow it then and whenever the signed-in account changes (switched). A plain reload leaves them as they are.
+/* Migration (pre-merge review): applyPerks was one browser wide switch before this setting existed, and afterwards it is
+   written for whichever account is signed in, so another account's value is never read as this account's choice. The
+   value it had before the first migration is kept once (v.legacy.perks) and that is the only browser wide evidence used.
+   An account with any earlier state keeps exactly the switches it had (src legacy: applyPerks from the snapshot, its own
+   applyLoadouts / gameLoadouts untouched): nothing it had off is turned on. Only an account with no earlier state at all
+   gets the new default (all on). An explicit choice in Settings (src user) sets all three. */
+function gcApply(owner, r){
+  if (r.src === 'legacy' || r.src === 'kept-read-only') { try { localStorage.setItem('applyPerks', r.perks ? '1' : '0'); } catch {} }
+  else applyGameChanges(owner, !!r.on);
+}
+// after an account is resolved (myAccount): record the account's setting once (migration), and make the switches follow it
+// then and whenever the signed-in account changes (switched); a read only account is enforced on every read
 function syncGameChanges(switched){
   const owner = ls.get('acctOwner') || ''; if (!owner || !(typeof auth === 'object' && auth.valid())) return null;
   const v = gcRead(); let r = v.owners[owner];
+  if (!v.legacy){ v.legacy = { perks: Object.keys(v.owners).length ? null : localStorage.getItem('applyPerks') }; }   // once, before any account migrates
   if (!r){
-    const p = localStorage.getItem('applyPerks'), any = p === '1' || ownerFlag('applyLoadouts', owner) || ownerFlag('gameLoadouts', owner);
-    r = p === '0' ? { on: false, src: 'kept-read-only' } : { on: true, src: any ? 'migrated' : 'default' };
+    const lp = v.legacy.perks, al = ownerFlag('applyLoadouts', owner), gl = ownerFlag('gameLoadouts', owner);
+    if (lp == null && !al && !gl) r = { on: true, src: 'default' };
+    else { const on = lp === '1' || al || gl; r = { on, src: on ? 'legacy' : 'kept-read-only', perks: lp === '1' }; }
     r.at = Date.now(); v.owners[owner] = r; localStorage.setItem(GC_KEY, JSON.stringify(v));
     if (r.src === 'default' && typeof toast === 'function') toast('In-game changes are allowed for this account: every change is still reviewed and confirmed first. Turn it off in Settings, General.');
-    applyGameChanges(owner, !!r.on);
-  } else if (switched || !r.on) applyGameChanges(owner, !!r.on);   // read only is enforced on every read: nothing can drift it back on
+    gcApply(owner, r);
+  } else {
+    if (!v.legacy.set){ v.legacy.set = 1; localStorage.setItem(GC_KEY, JSON.stringify(v)); }
+    if (switched || !r.on) gcApply(owner, r);
+    if (!r.on) applyGameChanges(owner, false);   // read only: all three off on every read, whatever drifted
+  }
   return r;
 }
-addEventListener('storage', e => { if (e.key === GC_KEY){ const o = ls.get('acctOwner') || '', on = gameChanges(o); if (o && on != null) applyGameChanges(o, on); } });
+addEventListener('storage', e => { if (e.key === GC_KEY){ const o = ls.get('acctOwner') || '', r = o ? gcRead().owners[o] : null; if (r && typeof auth === 'object' && auth.valid()) gcApply(o, r); } });
 async function switchOwner(owner){
   owner = String(owner || ''); if (!owner) return false;
   const was = ls.get('acctOwner') || '';

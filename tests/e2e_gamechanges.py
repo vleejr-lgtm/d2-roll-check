@@ -64,7 +64,53 @@ async def main():
 
         ctx, pg = await fresh("localStorage.setItem('applyLoadouts', JSON.stringify({v: 1, owners: {'%s': 1}}));" % OWNER)
         s = await st(pg); r = s['gc']['owners'][OWNER]
-        check(r['on'] is True and r['src'] == 'migrated' and s['p'] == '1' and s['gl'], 'a feature already on carries over as on %s' % s)
+        check(r['on'] is True and r['src'] == 'legacy' and s['al'] and s['p'] == '0' and not s['gl'], 'mixed earlier switches are kept exactly: Apply loadouts stays on, perks and slot editing stay off (nothing expanded) %s' % s)
+        await ctx.close()
+        ctx, pg = await fresh("localStorage.setItem('applyPerks','1');")
+        s = await st(pg); r = s['gc']['owners'][OWNER]
+        check(r['src'] == 'legacy' and s['p'] == '1' and not s['al'] and not s['gl'], 'an earlier browser wide perks choice carries over; the account switches it never had stay off %s' % s)
+        await ctx.close()
+
+        # ---- two accounts in one browser: another account's value is never this account's choice ----
+        async def switch_to(pg, acct, bnet):
+            W['acct'] = acct
+            await pg.evaluate("b => { localStorage.setItem('auth', JSON.stringify({token:'T' + b, exp:Date.now()+3600e3, bnetId:b})); sessionStorage.clear(); }", bnet)
+            await pg.reload(); await pg.wait_for_selector('#loEquipped .lt', timeout=30000); await pg.wait_for_timeout(300)
+        rec = lambda pg, o: pg.evaluate("o => (JSON.parse(localStorage.getItem('gameChanges') || '{}').owners || {})[o] || null", o)
+        ctx, pg = await fresh("localStorage.setItem('applyPerks','0');")   # read only chosen for the whole browser before the change
+        await switch_to(pg, 'B', 'B2')
+        rb = await rec(pg, 'B2:77')
+        check(rb and rb['on'] is False and rb['src'] == 'kept-read-only' and await pg.evaluate("localStorage.getItem('applyPerks')") == '0', 'a browser wide read only choice made before the change also holds for a second account %s' % rb)
+        W['acct'] = 'A'; await ctx.close()
+        ctx, pg = await fresh('')   # account A gets the new default (applyPerks becomes '1' for A)
+        await switch_to(pg, 'B', 'B2')
+        rb = await rec(pg, 'B2:77')
+        check(rb and rb['src'] == 'default', 'account A\'s on value is never read as account B\'s earlier choice (B: %s)' % rb)
+        await pg.evaluate("setGameChanges('B2:77', false, 'user')")
+        await switch_to(pg, 'A', 'B1')
+        sa = await pg.evaluate(STATE_JS)
+        check(sa['p'] == '1' and sa['al'] and sa['gl'], 'back on account A: its own setting (on), not B\'s read only %s' % sa)
+        await switch_to(pg, 'B', 'B2')
+        check(await pg.evaluate("localStorage.getItem('applyPerks')") == '0', 'back on account B: read only again')
+        W['acct'] = 'A'; await ctx.close()
+
+        # ---- the app confirmation: one at a time, fully cleaned up ----
+        ctx, pg = await fresh('')
+        await pg.evaluate("() => { window.__r = []; uiConfirm({ title: 'First', body: 'a' }).then(v => window.__r.push(['first', v])); }")
+        await pg.wait_for_selector('.uic')
+        await pg.evaluate("() => { uiConfirm({ title: 'Second', body: 'b' }).then(v => window.__r.push(['second', v])); }")
+        await pg.wait_for_timeout(100)
+        ov = await pg.evaluate("[window.__r, document.querySelectorAll('.uic').length, document.getElementById('uicTitle').textContent, pageLocks, document.documentElement.classList.contains('page-lock')]")
+        check(ov[0] == [['first', False]] and ov[1] == 1 and ov[2] == 'Second' and ov[3] == 1 and ov[4], 'a second confirmation cancels the first (resolved false), one dialog, one page lock %s' % ov)
+        await pg.keyboard.press('Escape'); await pg.wait_for_timeout(100)
+        cl = await pg.evaluate("[window.__r, document.querySelectorAll('.uic').length, pageLocks, document.documentElement.classList.contains('page-lock'), document.documentElement.classList.contains('uic-open')]")
+        check(cl[0] == [['first', False], ['second', False]] and cl[1] == 0 and cl[2] == 0 and not cl[3] and not cl[4], 'Escape closes the second: both resolved, no dialog, no page lock left %s' % cl)
+        await pg.evaluate("() => { window.__k = 0; document.addEventListener('keydown', () => window.__k++); }")
+        await pg.keyboard.press('Escape')
+        check(await pg.evaluate("[window.__r.length, window.__k]") == [2, 1], 'no stale key handler left behind (Escape reaches the page, nothing resolves twice)')
+        await pg.evaluate("() => { window.__r = []; uiConfirm({ title: 'Third' }).then(v => window.__r.push(v)); }"); await pg.wait_for_selector('.uic')
+        await pg.click('#uicOk'); await pg.wait_for_timeout(100)
+        check(await pg.evaluate("[window.__r, pageLocks]") == [[True], 0], 'OK still confirms and releases the lock')
         await ctx.close()
 
         ctx, pg = await fresh('', signed=False)

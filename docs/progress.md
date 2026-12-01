@@ -490,7 +490,7 @@ Merged Dec 1 2026 as PR #74 (squash `02d10534`, head `f1e1ae3d`, owner approved 
 - Not done by design: artifact or fashion apply (Bungie has no artifact endpoint; 05E sends no cosmetics), artifact cost discounts in planning (no verified data), 05J adaptive workers, 05I sync, Prompt 06 mod management
 
 ## Task 05H production hotfix (`fix/05h-optimizer-roundtrip`, from main 16ba8438) — draft PR, signed-in validation pending
-Owner reports from signed-in production (five briefs, Dec 1 2026). Details: `docs/loadout-studio.md` section 11a; working list `docs/05h-hotfix-checklist.md`.
+Owner reports from signed-in production (five briefs, Dec 1 2026). Details and the status of every reported item: `docs/loadout-studio.md` section 11a.
 - [x] Studio to Optimizer to Studio round trip (Use This Armor, Back to Studio), one result merge for Update Current Build / Save as New / Save as My Build, before / after preview, save vs apply grouping
 - [x] Allow In-Game Changes: one per account setting, default on, explicit read only kept and enforced, migration; single dispatch perk and mod writes; one click slot identity Save
 - [x] One mod energy projection for Apply, optimizer and Studio (retained, replaced and repeated mods; never removed for you)
