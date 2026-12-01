@@ -111,6 +111,44 @@
   :root .gslot.on{border-color:var(--accent)}
   :root .gslot.warn .gs-t span{color:var(--v-review)}
   :root .gdetail{margin-top:10px}
+  /* Task 05G: in-game slot strip, slot menu, name / icon / color editor, review dialog */
+  :root .gslotw{position:relative; display:flex; min-width:0}
+  :root .gslotw > .gslot{flex:1; min-width:0; padding-right:36px}
+  :root .gslotw > .gslot .gs-t{flex:1; overflow:hidden} :root .gslotw > .gslot .gs-t > span:not(.gs-b){white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  :root #loGameAct .lo-ed-foot{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:14px}
+  :root .gslot .gs-ic{position:relative; width:36px; height:36px; flex:none; border-radius:4px; background:#0A0C0F center/cover no-repeat; overflow:hidden}
+  :root .gslot .gs-ic img{width:100%; height:100%; background:transparent}
+  :root .gslot .gs-n{position:absolute; right:4px; bottom:2px; font-size:10px; color:var(--faint)}
+  :root .gs-b{display:inline-block; margin-top:2px; padding:0 6px; border-radius:9px; font-size:10.5px; line-height:16px; border:1px solid var(--line2); color:var(--dim); white-space:nowrap; width:max-content}
+  :root .gs-b.ok{color:var(--keep); border-color:rgba(63,179,127,.5)} :root .gs-b.mv{color:var(--v-close); border-color:rgba(91,168,230,.45)} :root .gs-b.warn{color:var(--v-review); border-color:rgba(224,162,58,.5)}
+  :root .gmenu{position:absolute; right:3px; top:50%; transform:translateY(-50%); width:28px; min-width:28px; height:28px; padding:0; border-radius:var(--radius-xs); font-size:16px; line-height:1}
+  :root .glock{display:flex; gap:8px; align-items:center; padding:6px 8px; min-height:52px; border-radius:var(--radius-sm); border:1px dashed var(--line); color:var(--faint); font-size:12px}
+  :root .glock .gs-n{width:36px; height:36px; display:flex; align-items:center; justify-content:center; border-radius:4px; background:rgba(255,255,255,.03); font-size:12px}
+  :root .gl-foot{margin-top:6px}
+  :root .gmenu-pop{position:absolute; z-index:40; right:0; top:calc(100% + 4px); width:300px; max-width:calc(100vw - 24px); background:var(--panel2); border:1px solid var(--line3); border-radius:var(--radius-sm); box-shadow:0 10px 30px rgba(0,0,0,.5); padding:4px}
+  :root .gmenu-pop .gm-i{display:flex; flex-direction:column; align-items:flex-start; width:100%; height:auto; min-height:32px; padding:6px 10px; text-align:left; border:0; background:transparent; white-space:normal}
+  :root .gmenu-pop .gm-i:hover:not([aria-disabled="true"]), :root .gmenu-pop .gm-i:focus-visible{background:var(--raise)}
+  :root .gmenu-pop .gm-i[aria-disabled="true"]{color:var(--faint); cursor:not-allowed}
+  :root .gmenu-pop .gm-w{font-size:11px; color:var(--faint); white-space:normal}
+  :root .gmenu-pop .gm-i.danger:not([aria-disabled="true"]){color:#f08a84}
+  :root .gmenu-pop hr{border:0; border-top:1px solid var(--line); margin:4px 0}
+  :root #loGameAct .lo-box{background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); width:min(860px, 100%); padding:18px 20px; margin:auto 0}
+  :root #loGameAct h3{margin:0 0 4px}
+  :root .lg-pre{display:flex; gap:12px; align-items:center; padding:10px; margin:10px 0; border-radius:var(--radius-sm); border:1px solid var(--line2); background:var(--panel)}
+  :root .lg-pre .gs-ic{width:52px; height:52px; border-radius:6px; background:#0A0C0F center/cover no-repeat; overflow:hidden; flex:none} :root .lg-pre .gs-ic img{width:100%; height:100%}
+  :root .lg-pre b{font-size:15px}
+  :root .lg-sec{margin:10px 0} :root .lg-sec > .lbl{display:block; font-size:12px; color:var(--dim); margin-bottom:4px}
+  :root .lg-names{display:flex; flex-wrap:wrap; gap:6px}
+  :root .lg-names button{height:auto; min-height:30px; padding:4px 10px}
+  :root .lg-grid{display:grid; grid-template-columns:repeat(auto-fill, 44px); gap:6px}
+  :root .lg-grid button{width:44px; min-width:44px; height:44px; padding:2px; border-radius:6px; overflow:hidden}
+  :root .lg-grid button img{width:100%; height:100%; display:block}
+  :root .lg-grid button[aria-pressed="true"], :root .lg-names button[aria-pressed="true"]{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; color:var(--accent)}
+  :root .lg-grid button .cur, :root .lg-names button .cur{font-size:10px; color:var(--dim)}
+  :root .lg-rows{display:flex; flex-direction:column; gap:4px; margin:8px 0}
+  :root .lg-row{display:flex; gap:8px; align-items:center; font-size:12.5px} :root .lg-row .st{flex:none}
+  :root .lg-cmp{display:grid; grid-template-columns:1fr 1fr; gap:12px} :root .lg-cmp > div{min-width:0}
+  :root .lg-stage{font-size:13px; margin:10px 0}
   :root .lo-empty{padding:16px; border:1px dashed var(--line3); border-radius:var(--radius); color:var(--dim); font-size:13px}
   :root .lo-why{font-size:12px; color:var(--faint); margin-top:6px}
   :root .lo-opt{padding:20px}
@@ -298,6 +336,7 @@
   @media (max-width:640px){ :root .op-bar{position:fixed; left:0; right:0; bottom:0; top:auto; border-radius:0; margin:0; z-index:40; padding:8px 12px; box-shadow:0 -6px 18px #0008} :root .op-res{padding-bottom:calc(var(--opbar, 96px) + 16px)} :root .op-barx{margin-top:0} :root .op-meta, :root .op-notes{display:none} :root .op-st-r{grid-template-columns:56px minmax(0,1fr) 56px} :root .op-set-h .lo-acts button{height:28px} }
   @media (max-width:900px){ :root .lo-body{grid-template-columns:1fr} :root .le-grid{grid-template-columns:1fr} :root .le-stats{grid-template-columns:repeat(3, 1fr)} }
   @media (max-width:640px){ :root .li-r{grid-template-columns:1fr; gap:2px} :root .li-r.hd{display:none} :root #loImport, :root #loExport{padding:8px} :root #loImport .lo-box, :root #loExport .lo-box{padding:14px} }
+  @media (max-width:640px){ :root .gmenu-pop{position:fixed; left:8px; right:8px; top:auto; bottom:8px; width:auto; max-height:70vh; overflow:auto} :root .lg-cmp{grid-template-columns:1fr} :root #loGameAct{padding:8px} :root #loGameAct .lo-box{padding:14px} :root .gslots{grid-template-columns:repeat(auto-fill, minmax(150px, 1fr))} }
   @media (max-width:640px){ :root .lt{width:46px} :root .lt .lt-i{width:44px; height:44px} :root .lo-gear{gap:10px} :root .lorow{padding:12px} :root .lo-grp > .tiles{flex-wrap:wrap} :root #loEditor{padding:8px} :root #loEditor .lo-box{padding:14px} }
 </style>
 <link rel="stylesheet" href="theme.css?v=__BUILD__">
@@ -322,6 +361,7 @@
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="applyloadout.js?v=__BUILD__"></script>
+<script src="gameloadouts.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -374,6 +414,7 @@
 <div class="modal hidden" id="loImport" role="dialog" aria-modal="true" aria-labelledby="liTitle"><div class="lo-box" id="liBox"></div></div>
 <div class="modal hidden" id="loExport" role="dialog" aria-modal="true" aria-labelledby="lxTitle"><div class="lo-box" id="lxBox"></div></div>
 <div class="modal hidden" id="loApply" role="dialog" aria-modal="true" aria-labelledby="laTitle"><div class="lo-box" id="laBox"></div></div>
+<div class="modal hidden" id="loGameAct" role="dialog" aria-modal="true" aria-labelledby="lgTitle"><div class="lo-box" id="lgBox"></div></div>
 <footer class="sitefoot" id="sitefoot">Data: Bungie.net API</footer>
 <script>
 /* ===================== shared helpers (same storage as every page) ===================== */
@@ -426,7 +467,8 @@ const components = () => COMPONENTS + (needStats() ? ',304,310' : '');
 const L = window.Loadouts;
 const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, me: null, items: [], scanning: false, lastScan: 0, scanErr: '',
   snap: null, loadouts: null, plugDefs: {}, statDefs: {}, gameDefs: { name: {}, color: {}, icon: {} },
-  builds: null, buildsErr: '', buildsSeq: 0, owner: '', sel: ls.get('loChar') || '', allCls: ls.get('loAllCls') === '1', q: '', sort: ls.get('loSort') || 'recent', showArch: false, openSlot: null, draft: null };
+  builds: null, buildsErr: '', buildsSeq: 0, owner: '', sel: ls.get('loChar') || '', allCls: ls.get('loAllCls') === '1', q: '', sort: ls.get('loSort') || 'recent', showArch: false, openSlot: null, draft: null,
+  game: null, alRead: null, glC: null, glVer: '', gl: null, gmenu: null, glHoldSkip: false, manPaths: null };
 const CLASS = ['Titan', 'Hunter', 'Warlock'];
 /* Which cards are open (localStorage loOpen: {v: 1, ids: {key: 1}}; keys 'b:<build id>' and 'g:<character>:<slot>').
    A display choice only: build ids are random and hold nothing of the account. Collapsed is the default. */
@@ -456,7 +498,7 @@ addEventListener('hashchange', () => render());
 async function loadDefs(){
   if (state.defs) return;
   const man = await bungie('/Destiny2/Manifest/');
-  state.manVer = man.version; updateFooter();
+  state.manVer = man.version; state.manPaths = (man.jsonWorldComponentContentPaths || {}).en || {}; updateFooter();
   const cached = await cacheGet('manifestArmor');
   if (cached && cached.version === man.version){ state.defs = cached.data; state.sets = cached.sets || {}; return; }
   const paths = man.jsonWorldComponentContentPaths.en;
@@ -514,10 +556,15 @@ async function scan(opts = {}){
     await defsP;
     if (!ticketLive(t)) throw staleAccount();
     const snap = L.snapshot(p, { defs: state.defs, sets: state.sets, manifest: state.manVer });
-    await Promise.all([loadGameDefs(snap), loadStatDefs(snap)]);   // small: slot names, colors, icons, stat names
+    await Promise.all([loadGameDefs(snap), loadStatDefs(snap), loadGameManifest()]);   // small: slot names, colors, icons, stat names, allowed loadout identifiers
     if (!ticketLive(t)) throw staleAccount();
     // one snapshot for every section: drawn together, never mixed with an older read
     state.snap = snap; state.lastScan = Date.now(); state.scanErr = '';
+    // in-game slots (05G): component 206 by slot index and the item index the reviews use, from this same read. A complete
+    // read of a slot settles a protection hold left by an unconfirmed overwrite or clear (never the read right after it)
+    state.game = GL.readGame(p); state.alRead = AL.index(p);
+    if (state.game.known && !state.glHoldSkip) try { GL.settle(localStorage, ls.get('acctOwner') || '', state.game); } catch {}
+    state.glHoldSkip = false;
     state.loadouts = WeaponEval.loadoutIds(p);   // the shared resolver: in-game loadouts (206) plus your saved builds
     state.chars = snap.chars.map(c => ({ id: c.id, name: c.name, light: c.light, cls: c.cls }));
     state.items = Object.values(snap.items);
@@ -551,7 +598,7 @@ addEventListener('d2rc:loadouts', async () => { if (!auth.valid() || !state.snap
 // sign out or another account: nothing of the previous account stays on screen or in memory
 function clearPersonal(){
   state.snap = null; state.items = []; state.chars = []; state.loadouts = null; state.builds = null; state.owner = ''; state.buildsSeq++;
-  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; state.cmp = []; state.statsAsked = false; OptView.clear(); closeEditor(true); closeImport(true); closeExport(); closeApply(true); render();
+  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; state.cmp = []; state.statsAsked = false; state.game = null; state.alRead = null; state.gmenu = null; OptView.clear(); closeEditor(true); closeImport(true); closeExport(); closeApply(true); closeGl(true); render();
 }
 
 /* ===================== drawing ===================== */
@@ -639,24 +686,70 @@ function renderEquipped(){
     '<div class="lo-acts" style="margin-top:10px"><button class="primary" id="loSaveEq" type="button">Save as build</button><span class="dim-lbl">Saves a private copy in this browser. Nothing changes in game.</span></div></div>';
 }
 function gameName(g){ const n = state.gameDefs.name[g.nameHash]; return (n && n.name) || (n && n.displayProperties && n.displayProperties.name) || 'Loadout ' + (g.index + 1); }
+/* In-game loadout slots (Task 05G, gameloadouts.js): Bungie's own slots for the selected character, numbered as in
+   game, with their name, icon and color, the state of what they hold against this read, and a menu per slot. Locked
+   slots are drawn only up to the manifest's loadoutCountPerCharacter (never a guessed count). */
+const GL = window.GameLoadouts;
+const glOn = () => { try { return GL.enabled(localStorage, ls.get('acctOwner') || ''); } catch { return false; } };
+const GL_MATCH = { equipped: ['ok', 'Equipped'], equippedNoPlugs: ['ok', 'Equipped'], plugs: ['warn', 'Equipped, other plugs'], transfer: ['mv', 'Needs transfer'], differs: ['', 'Not equipped'] };
+function glStrip(cid){ return state.game ? GL.strip(state.game, cid, state.glC, { read: state.alRead, bucketOf: h => ((state.defs || {})[h] || {}).b }) : { known: false, slots: [] }; }
 function renderGame(){
   const c = selChar0(), el = $('loGame');
   if (!c){ el.innerHTML = ''; return; }
-  const snap = state.snap;
-  const head = '<h3>In-game loadouts <span class="dim-lbl">read only, from Bungie (saved loadout slots). Never changed here.</span></h3>';
+  const snap = state.snap, on = glOn();
+  const head = '<h3>In-game loadouts <span class="dim-lbl">' + (on ? 'your Destiny loadout slots. Every change is reviewed, confirmed by you, then checked with Bungie' : 'read only, from Bungie (saved loadout slots). Editing them is off: Settings, General') + '</span></h3>';
   if (!snap.gameKnown){ el.innerHTML = head + '<div class="lo-empty">Bungie did not share your in-game loadouts on this read (privacy setting or a partial answer). Gear in them is treated as unknown, never as safe to clean up.</div>'; return; }
   const slots = snap.game[c.id] || [];
   if (!slots.length){ el.innerHTML = head + '<div class="lo-empty">No in-game loadout slots for this character in Bungie\'s answer. Slots you have not unlocked yet are not sent.</div>'; return; }
   const open = state.openSlot && state.openSlot.cid === c.id ? state.openSlot.i : -1;
-  el.innerHTML = head + '<div class="gslots">' + slots.map(g => {
-    const col = state.gameDefs.color[g.colorHash], ic = state.gameDefs.icon[g.iconHash];
+  const S = glStrip(c.id), byIdx = {}; for (const s of S.slots) byIdx[s.index] = s;
+  const menuAt = state.gmenu && state.gmenu.cid === c.id ? state.gmenu.i : -1;
+  const tiles = slots.map(g => {
+    const col = state.gameDefs.color[g.colorHash], ic = state.gameDefs.icon[g.iconHash], s = byIdx[g.index] || {};
     const used = g.items.filter(x => x.res !== 'empty').length;
     const sub = g.empty ? 'Empty slot' : used + ' item' + (used === 1 ? '' : 's') + (g.missing ? ' · ' + g.missing + ' not found' : '');
-    return '<button type="button" class="gslot' + (g.empty ? ' empty' : '') + (g.missing ? ' warn' : '') + (open === g.index ? ' on' : '') + '" data-gslot="' + g.index + '"' + (g.empty ? ' disabled' : '') + ' aria-expanded="' + (open === g.index) + '">' +
+    const m = !g.empty && GL_MATCH[s.match];
+    const nm = g.empty ? 'Slot ' + (g.index + 1) : gameName(g);
+    return '<div class="gslotw" data-gidx="' + g.index + '"><button type="button" class="gslot' + (g.empty ? ' empty' : '') + (g.missing ? ' warn' : '') + (open === g.index ? ' on' : '') + '" data-gslot="' + g.index + '"' + (g.empty ? ' disabled' : '') + ' title="' + esc(nm + ' · ' + sub) + '" aria-expanded="' + (open === g.index) + '" aria-label="' + esc('Slot ' + (g.index + 1) + ': ' + nm + ', ' + sub + (m ? ', ' + m[1] : '')) + '">' +
       '<span class="sw"' + (col && col.colorImagePath ? ' style="background:center/cover url(' + img(col.colorImagePath) + ')"' : '') + '></span>' +
-      (ic && ic.iconImagePath ? '<img src="' + img(ic.iconImagePath) + '" alt="">' : '<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">') +
-      '<span class="gs-t"><b>' + esc(g.empty ? 'Slot ' + (g.index + 1) : gameName(g)) + '</b><span>' + esc(sub) + '</span></span></button>';
-  }).join('') + '</div>' + (open >= 0 && slots[open] ? gameDetail(c, slots[open]) : '');
+      '<span class="gs-ic"' + (col && col.colorImagePath ? ' style="background-image:url(' + img(col.colorImagePath) + ')"' : '') + '>' + (ic && ic.iconImagePath ? '<img src="' + img(ic.iconImagePath) + '" alt="">' : '') + '</span>' +
+      '<span class="gs-t"><b>' + esc(nm) + '</b><span>' + esc(sub) + '</span>' + (m && m[1] ? '<span class="gs-b ' + m[0] + '" title="' + esc(glMatchTip(s)) + '">' + esc(m[1]) + '</span>' : '') + '</span><span class="gs-n" aria-hidden="true">' + (g.index + 1) + '</span></button>' +
+      '<button type="button" class="ghost gmenu" data-gmenu="' + g.index + '" aria-haspopup="menu" aria-expanded="' + (menuAt === g.index) + '" aria-label="' + esc('Actions for slot ' + (g.index + 1) + ', ' + nm) + '" title="Actions">⋯</button>' +
+      (menuAt === g.index ? glMenuHtml(c, g, s) : '') + '</div>';
+  });
+  for (const s of S.slots) if (s.state === 'locked') tiles.push('<div class="glock" title="Not unlocked yet on this character (more loadout slots unlock with Guardian Rank)"><span class="gs-n">' + (s.index + 1) + '</span><span>Locked</span></div>');
+  const foot = '<div class="dim-lbl gl-foot">' + slots.length + ' slot' + (slots.length === 1 ? '' : 's') + ' unlocked' + (S.max != null ? ' of ' + S.max : '') +
+    (S.max == null ? ' (the total could not be read from the manifest, so locked slots are not shown)' : '') + '. Equipped status compares this read with each slot' + (snap.socketsKnown ? ', perks and mods included' : '') + '.</div>';
+  el.innerHTML = head + '<div class="gslots">' + tiles.join('') + '</div>' + foot + (open >= 0 && slots[open] ? gameDetail(c, slots[open]) : '');
+}
+function glMatchTip(s){
+  const n = k => (s.items || []).filter(x => x.where === k).length;
+  return { equipped: 'Everything in this slot is equipped on this character as saved', equippedNoPlugs: 'Everything is equipped (perks and mods not compared: not in this read)', plugs: 'Equipped, but some perks, mods or subclass plugs differ from what the slot saved',
+    transfer: [n('vault') ? n('vault') + ' in the vault' : '', n('other') ? n('other') + ' on another character' : '', n('postmaster') ? n('postmaster') + ' in the Postmaster' : ''].filter(Boolean).join(', '),
+    differs: 'Some of this slot\'s gear is not equipped on this character' }[s.match] || '';
+}
+// one slot's actions: only the supported ones are active, each disabled one says why
+function glMenuItems(c, g, s){
+  const on = glOn(), C = state.glC || { known: false }, pop = !g.empty, signed = auth.valid() && !!state.acct;
+  const off = 'Turn on In-game loadout editing in Settings, General (off by default)';
+  const moveN = (s.items || []).filter(x => x.where === 'vault' || x.where === 'other').length;
+  const ident = !C.known ? 'Bungie\'s list of loadout names, icons and colors could not be read' : '';
+  return [
+    ['details', 'Loadout details', pop ? '' : 'This slot is empty'],
+    ['equip', 'Equip', !pop ? 'This slot is empty' : !signed ? 'Sign in first' : !on ? off : ''],
+    ['prepare', 'Prepare equip (move gear only)', !pop ? 'This slot is empty' : !moveN ? 'Nothing to move: everything still owned is on this character' : !signed ? 'Sign in first' : !alOn() ? 'Moves gear with Apply loadouts: turn it on in Settings, General' : ''],
+    ['ident', 'Edit name, icon and color', !signed ? 'Sign in first' : !on ? off : ident],
+    'hr',
+    ['build', 'Save as D2 Roll Check build', pop ? '' : 'This slot is empty'],
+    ['share', 'Share / DIM export', pop ? '' : 'This slot is empty'],
+    'hr',
+    ['snapshot', pop ? 'Overwrite with current gear' : 'Save current gear to slot', !signed ? 'Sign in first' : !on ? off : ident],
+    ['clear', 'Clear slot', !pop ? 'Already empty' : !signed ? 'Sign in first' : !on ? off : '', 'danger']
+  ];
+}
+function glMenuHtml(c, g, s){
+  return '<div class="gmenu-pop" id="loGameMenu" role="menu" aria-label="' + esc('Slot ' + (g.index + 1)) + '">' + glMenuItems(c, g, s).map(x => x === 'hr' ? '<hr>' :
+    '<button type="button" class="gm-i' + (x[3] ? ' ' + x[3] : '') + '" role="menuitem" data-gact="' + x[0] + '" data-gi="' + g.index + '"' + (x[2] ? ' aria-disabled="true"' : '') + '>' + esc(x[1]) + (x[2] ? '<span class="gm-w">' + esc(x[2]) + '</span>' : '') + '</button>').join('') + '</div>';
 }
 function gameDetail(c, g){
   let lo; try { lo = L.fromGameSlot(state.snap, c.id, g.index, { plugCategoryOf: plugCat, account: state.acct }); } catch (e){ return '<div class="lo-empty gdetail">' + esc(e.message) + '</div>'; }
@@ -790,7 +883,7 @@ function render(){
 /* ===================== actions (all local, nothing sent to Bungie; Apply is the reviewed exception below) ===================== */
 document.addEventListener('click', async e => {
   const t = e.target;
-  const tab = t.closest('[data-loc]'); if (tab){ state.sel = tab.dataset.loc; ls.set('loChar', state.sel); state.openSlot = null; render(); return; }
+  const tab = t.closest('[data-loc]'); if (tab){ const was = state.sel; state.sel = tab.dataset.loc; ls.set('loChar', state.sel); state.openSlot = null; state.gmenu = null; if (was !== state.sel) try { OptView.charChanged(); } catch {} render(); return; }
   const gs = t.closest('[data-gslot]'); if (gs){ const i = +gs.dataset.gslot; state.openSlot = state.openSlot && state.openSlot.i === i && state.openSlot.cid === state.sel ? null : { cid: state.sel, i }; renderGame(); return; }
   if (t.closest('#loSaveEq')){ const c = selChar0(); openEditor(L.fromEquipped(state.snap, c.id, { plugCategoryOf: plugCat, statName, account: state.acct }), null); return; }
   const gsave = t.closest('[data-gsave]'); if (gsave){ const c = selChar0(); try { openEditor(L.fromGameSlot(state.snap, c.id, +gsave.dataset.gsave, { plugCategoryOf: plugCat, account: state.acct, name: gameName(state.snap.game[c.id][+gsave.dataset.gsave]) }), null); } catch (err){ setStatus(err.message, true); } return; }
@@ -849,8 +942,9 @@ const alOn = () => { try { return AL.enabled(localStorage, alOwner()); } catch {
 window.applyOpen = src => {
   if (!auth.valid() || !state.snap || !state.acct){ setStatus('Sign in and let the page read your characters first.', true); return; }
   if (state.ap && state.ap.phase === 'run'){ setStatus('An apply is running. Stop it first.', true); return; }
-  const cls = src.kind === 'result' ? src.cls : src.b.cls;
-  const chars = state.snap.chars.filter(c => cls === 3 || c.cls === cls);
+  const cls = src.kind === 'result' || src.kind === 'prepare' ? src.cls : src.b.cls;
+  // Prepare equip (05G) moves gear to the slot's own character only
+  const chars = state.snap.chars.filter(c => src.kind === 'prepare' ? c.id === src.cid : cls === 3 || c.cls === cls);
   const sel = chars.find(c => c.id === (src.target || state.sel)) || chars[0];
   const A = state.ap = { src, owner: alOwner(), ticket: acctTicket(), chars, target: sel ? sel.id : '', choices: {}, map: null, phase: 'setup', plan: null, rep: null, err: '', note: '', cancel: false, live: {} };
   if (src.kind === 'build' && src.b.form === L.FORM.TEMPLATE) apResolve(A);
@@ -872,6 +966,36 @@ function apTargets(A){
   if (s.b.form === L.FORM.TEMPLATE) for (const w of t.want){ const r = state.snap && state.snap.items[w.id]; if (r && r.hash !== w.hash) w.hash = r.hash; }
   return t;
 }
+/* Task 05G: Prepare equip (transfer only) and Save to an in-game slot after a complete apply */
+// the slot's own copies from this fresh read; the slot must be the one the player opened (same fingerprint)
+function apPrepTargets(A, p, read){
+  const g = GL.readGame(p), s = g.known ? (g.chars[A.src.cid] || [])[A.src.index] : null;
+  if (!s) return { want: [], left: [{ slot: 'unplaced', hash: 0, why: 'Bungie did not send this in-game slot on this read' }] };
+  if (GL.fingerprint(s) !== A.src.fp) return { want: [], left: [{ slot: 'unplaced', hash: 0, why: 'The in-game slot changed since you opened Prepare equip: close it and open it again from the slot' }] };
+  const t = GL.prepareTargets(GL.slotView(s, { read, cid: A.src.cid, bucketOf: h => ((state.defs || {})[h] || {}).b }));
+  t.gone = t.left.filter(x => !x.hash).length; t.left = t.left.filter(x => x.hash);
+  return t;
+}
+// a snapshot only follows an apply that finished everything it was asked (nothing failed, unconfirmed, blocked or manual)
+function apSnapBlock(A){
+  if (!A || !A.rep || !A.plan || A.restoreFrom || A.src.kind === 'prepare') return 'Nothing to save';
+  const bad = (A.rep.rows || []).filter(r => ['failed', 'unconfirmed', 'blocked', 'manual', 'nottried', 'cancelled'].includes(r.result) || (r.result === 'skip' && /earlier step/.test(r.why || ''))).length;
+  if (A.rep.code !== 'done' || bad) return 'The apply did not finish everything (' + bad + ' step' + (bad === 1 ? '' : 's') + ' not done). Save to an in-game slot only after a complete apply, or use the slot menu to save whatever is equipped.';
+  return '';
+}
+// what the apply equipped (and what was already equipped): the snapshot review checks each is still equipped
+function apExpect(A){
+  const out = {};
+  for (const r of (A.rep.rows || [])) if (r.kind === 'equip' && (r.result === 'applied' || r.result === 'unchanged') && r.id) out[r.slot] = r.id;
+  return out;
+}
+function apNextHtml(A, R){
+  if (A.src.kind === 'prepare') return R.code === 'done' && (state.snap.game[A.src.cid] || [])[A.src.index] ? '<button class="ghost" type="button" id="laEquipGl" title="Reviews the in-game Equip for this slot (needs In-game loadout editing)">Review Equip loadout</button>' : '';
+  if (A.restoreFrom) return '';
+  const why = apSnapBlock(A);
+  return '<button class="ghost" type="button" id="laSnap"' + (why ? ' aria-disabled="true"' : '') + ' title="' + esc(why || 'Checks the gear is still equipped, then reviews a snapshot to a slot you pick (needs In-game loadout editing)') + '">Save to an in-game slot</button>';
+}
+
 function closeApply(force){
   const A = state.ap;
   if (A && A.phase === 'run' && !force){ setStatus('Stop the apply first (Stop after this step).', true); return; }
@@ -884,7 +1008,7 @@ async function apPlan(A){
   const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + AP_READ, null, false, { timeout: 15000 });
   if (!ticketLive(A.ticket) || alOwner() !== A.owner) throw staleAccount();
   const read = AL.index(p);
-  const t = A.restoreFrom ? { want: [], left: [] } : apTargets(A);
+  const t = A.restoreFrom ? { want: [], left: [] } : A.src.kind === 'prepare' ? apPrepTargets(A, p, read) : apTargets(A);
   const hs = new Set();
   const addSock = r => { if (!r) return; for (const s of r.sockets || []) if (s.h) hs.add(s.h); for (const k in r.reusable || {}) for (const x of r.reusable[k]) hs.add(x.h); };
   for (const w of t.want){ hs.add(w.hash); addSock(read.items[w.id]); for (const x of w.plugs || []) hs.add(x.hash); for (const h of w.sockets || []) if (h) hs.add(h);
@@ -897,10 +1021,11 @@ async function apPlan(A){
   const vaultCap = caps[138197802] || null; delete caps[138197802];
   const perksOn = ls.get('applyPerks') === '1';
   if (A.restoreFrom) return { plan: AL.restorePlan(A.restoreFrom, read, defs, { perksOn, vaultCap, caps }), read, defs };
-  const s = A.src, cls = s.kind === 'result' ? s.cls : s.b.cls;
+  const s = A.src, cls = s.kind === 'result' || s.kind === 'prepare' ? s.cls : s.b.cls;
   const statCheck = s.kind === 'result' ? OptView.resultCheck(s.set) : null;
   const theoretical = s.kind === 'build' && s.b.form === L.FORM.TEMPLATE && A.map && A.map.rows.some(r => r.status === 'missing') ? 'The template lists gear you do not own' : '';
   const plan = AL.plan({ target: A.target, cls, want: t.want, left: t.left, read, defs, caps, vaultCap, perksOn, statCheck, theoretical, owner: A.owner });
+  if (s.kind === 'prepare' && t.gone) plan.issues.push(t.gone + ' item' + (t.gone === 1 ? ' of this slot is' : 's of this slot are') + ' no longer in your inventory; nothing is moved in ' + (t.gone === 1 ? 'its' : 'their') + ' place');
   if (s.kind === 'result' && s.keptOut) plan.issues.push(s.keptOut + ' weapon or other slot of the source template is not one of your exact copies and is left out');
   return { plan, read, defs };
 }
@@ -946,7 +1071,7 @@ async function apGo(){
 }
 // after a run: a sanitized summary, verdicts and optimizer results from the old inventory marked out of date, one read
 function apAfter(rep, A){
-  const name = A.src.kind === 'result' ? A.src.name : A.src.b.name;
+  const name = A.src.name || (A.src.b && A.src.b.name) || '';
   try { AL.logAdd(localStorage, A.owner, AL.summary(rep, { name, cls: A.plan && A.plan.cls, restore: !!A.restoreFrom })); } catch {}
   const done = (rep.rows || []).filter(r => r.result === 'applied' || r.result === 'unconfirmed');
   if (!done.length || alOwner() !== A.owner) return;   // another account signed in meanwhile: its data is not touched
@@ -966,9 +1091,10 @@ function apStepRow(s, res){
 }
 function drawApply(){
   const A = state.ap, el = $('laBox'); if (!A){ el.innerHTML = ''; return; }
-  const name = A.src.kind === 'result' ? A.src.name : A.src.b.name, c = A.chars.find(x => x.id === A.target);
+  const name = A.src.name || (A.src.b && A.src.b.name) || '', c = A.chars.find(x => x.id === A.target);
   const on = alOn();
-  let h = '<h3 id="laTitle">Apply ' + esc(name) + '</h3><div class="dim-lbl">Moves, equips and free changes on your own gear, shown first and confirmed by you. Nothing is sent before you confirm, and nothing costs materials, is dismantled, bought, upgraded or moved out of the way. In-game loadout slots are not touched.</div>';
+  let h = A.src.kind === 'prepare' ? '<h3 id="laTitle">Prepare equip: ' + esc(name) + '</h3><div class="dim-lbl" id="laPrep">Moves this in-game loadout\'s own copies from the vault or your other characters to this character, so Equip finds them. Nothing is equipped, no perk or mod changes, nothing comes out of the Postmaster and nothing is moved out of the way. Uses Apply loadouts, shown first and confirmed by you.</div>'
+    : '<h3 id="laTitle">Apply ' + esc(name) + '</h3><div class="dim-lbl">Moves, equips and free changes on your own gear, shown first and confirmed by you. Nothing is sent before you confirm, and nothing costs materials, is dismantled, bought, upgraded or moved out of the way. In-game loadout slots are not touched.</div>';
   if (!on) h += '<div class="la-off" id="laOff"><b>Applying loadouts is off for this Destiny account.</b> You can review the plan; to apply it, turn it on in <a href="index.html?v=__BUILD__#settings-general">Settings, General</a>.</div>';
   if (A.err) h += '<div class="la-err" role="alert">' + esc(A.err) + '</div>';
   const busy = A.phase === 'run' || A.phase === 'reading';
@@ -997,8 +1123,8 @@ function drawApply(){
     const order = P.run.map(n => P.steps[n]), rest = P.steps.filter(s => s.status !== 'apply');
     h += '<div class="la-steps" id="laSteps">' + (order.length ? '<div class="la-h">In this order</div>' + order.map(s => apStepRow(s)).join('') : '') + (rest.length ? '<div class="la-h">Not sent</div>' + rest.map(s => apStepRow(s)).join('') : '') + '</div>';
     if (im.length) h += '<div class="la-imp"><b>Also affects</b><ul class="li-list">' + im.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
-    const st = A.src.kind === 'result' ? OptView.resultCheck(A.src.set) : (OptView.opt().items ? OptView.evalBuild(A.src.b) : null);
-    h += '<div class="la-imp" id="laStats"><b>Expected armor stats</b> ' + (st && st.ok ? STATS_L.map(x => x + ' ' + st.stats[x].total).join(' · ') + ' <span class="dim-lbl">(optimizer rules from your last armor read; Bungie\'s own numbers after the change may differ by effects not modelled)</span>' : '<span class="dim-lbl">Not calculated' + (st && st.why ? ': ' + esc(Array.isArray(st.why) ? st.why[0] || '' : st.why) : st && st.reason ? ': ' + esc(st.reason) : ' (read armor stats on this page first)') + '</span>') + '</div>';
+    const st = A.src.kind === 'prepare' ? null : A.src.kind === 'result' ? OptView.resultCheck(A.src.set) : (OptView.opt().items ? OptView.evalBuild(A.src.b) : null);
+    if (A.src.kind !== 'prepare') h += '<div class="la-imp" id="laStats"><b>Expected armor stats</b> ' + (st && st.ok ? STATS_L.map(x => x + ' ' + st.stats[x].total).join(' · ') + ' <span class="dim-lbl">(optimizer rules from your last armor read; Bungie\'s own numbers after the change may differ by effects not modelled)</span>' : '<span class="dim-lbl">Not calculated' + (st && st.why ? ': ' + esc(Array.isArray(st.why) ? st.why[0] || '' : st.why) : st && st.reason ? ': ' + esc(st.reason) : ' (read armor stats on this page first)') + '</span>') + '</div>';
     const can = P.canRun && on;
     h += '<label class="setcheck la-ok"><input type="checkbox" id="laOk"' + (can ? '' : ' disabled') + '> Send these ' + P.counts.apply + ' change' + (P.counts.apply === 1 ? '' : 's') + ' to my ' + esc(c ? c.name : A.restoreFrom ? L.CLASS[P.cls] || 'character' : 'character') + ', in this order</label>' +
       '<div class="lo-ed-foot"><button class="primary" type="button" id="laGo" disabled>Apply ' + P.counts.apply + ' change' + (P.counts.apply === 1 ? '' : 's') + '</button><button class="ghost" type="button" id="laReview">Read again</button><button class="ghost" type="button" id="laClose">Close</button>' +
@@ -1021,7 +1147,7 @@ function drawApply(){
     const undo = !A.restoreFrom && (R.rows || []).some(r => r.result === 'applied');
     h += '<div class="lo-ed-foot">' + (left ? '<button class="ghost" type="button" id="laRetry" title="Reads again and shows a new plan for what is left">Review the rest</button>' : '') +
       (undo ? '<button class="ghost" type="button" id="laRestore" title="A new plan that puts back what this run changed, where nothing changed since. Not a full rollback.">Review a restore</button>' : '') +
-      '<button class="primary" type="button" id="laClose">Done</button><span class="dim-lbl">Only what Bungie showed after each change counts as applied. Retry and restore are new plans you confirm again.</span></div>';
+      apNextHtml(A, R) + '<button class="primary" type="button" id="laClose">Done</button><span class="dim-lbl">Only what Bungie showed after each change counts as applied. Retry and restore are new plans you confirm again.</span></div>';
     $('laBox').innerHTML = h; return;
   }
   $('laBox').innerHTML = h;
@@ -1036,6 +1162,8 @@ document.addEventListener('click', e => {
   if (t.closest('#laCancel')){ if (state.ap){ state.ap.cancel = true; drawApply(); } return; }
   if (t.closest('#laRetry')){ const A = state.ap; A.rep = null; A.plan = null; A.restoreFrom = null; A.phase = 'setup'; apReview(); return; }
   if (t.closest('#laRestore')){ apRestore(); return; }
+  if (t.closest('#laEquipGl')){ const A = state.ap; closeApply(); glOpen({ kind: 'equip', cid: A.src.cid, index: A.src.index }); return; }
+  if (t.closest('#laSnap')){ const A = state.ap, why = apSnapBlock(A); if (why){ setStatus(why, true); return; } const exp = apExpect(A); closeApply(); glOpen({ kind: 'snapshot', cid: A.plan.target, index: null, pickSlot: true, expect: exp }); return; }
   if (t.closest('#laClose')){ closeApply(); return; }
 });
 document.addEventListener('change', e => {
@@ -1043,6 +1171,286 @@ document.addEventListener('change', e => {
   if (t.id === 'laChar'){ A.target = t.value; A.plan = null; A.phase = 'setup'; if (A.map) apResolve(A); drawApply(); return; }
   if (t.dataset.lapick != null){ if (t.value) A.choices[t.dataset.lapick] = t.value; else delete A.choices[t.dataset.lapick]; A.plan = null; A.phase = 'setup'; drawApply(); return; }
   if (t.id === 'laOk'){ const g = $('laGo'); if (g) g.disabled = !(t.checked && A.plan && A.plan.canRun && alOn()); }
+});
+
+/* ===================== In-game loadout slot changes (Task 05G, gameloadouts.js, docs/in-game-loadout-management.md) =====================
+   Equip, Save current gear (snapshot), Edit name / icon / color and Clear on one exact slot of one character. Off by
+   default per Destiny account (localStorage gameLoadouts, Settings, General). Each one: a review from a fresh read,
+   your confirmation naming the character and slot, the same review rebuilt from another fresh read right before the
+   one write (nothing sent when anything differs), one write (20 s bound), then the read back decides. Never resent,
+   never retried on its own, serialized with Apply across tabs (Web Lock d2rc-apply:<owner>). */
+const GL_READ = '100,102,200,201,205,206,300,305';
+const GL_TITLE = { equip: 'Equip loadout', ident: 'Edit name, icon and color', snapshot: 'Save current gear to slot', clear: 'Clear slot' };
+const GL_GO = { equip: 'Equip', ident: 'Update loadout', snapshot: 'Save to slot', clear: 'Clear slot' };
+const GL_ST = { verified: 'ok', partial: 'warn', failed: 'bad', unconfirmed: 'warn', stale: 'warn', refused: 'skip', blocked: 'skip', busy: 'skip', read: 'skip' };
+// Bungie's loadout names, icons, colors and slot count: three small manifest tables plus the constants, cached per
+// manifest version in IndexedDB loGameMan. Without them the choices are unknown and nothing is editable.
+async function loadGameManifest(){
+  if (state.glC && state.glC.known && state.glVer === state.manVer) return;
+  const P = state.manPaths || {};
+  if (!P.DestinyLoadoutConstantsDefinition){ state.glC = GL.constants(null); return; }
+  try {
+    let c = await cacheGet('loGameMan');
+    if (!c || c.version !== state.manVer){
+      const get = async k => P[k] ? await (await net('https://www.bungie.net' + P[k], 'loadout definitions')).json() : {};
+      const [k0, n, i, co] = await Promise.all(['DestinyLoadoutConstantsDefinition', 'DestinyLoadoutNameDefinition', 'DestinyLoadoutIconDefinition', 'DestinyLoadoutColorDefinition'].map(get));
+      c = { version: state.manVer, constants: k0, name: n, icon: i, color: co };
+      try { await cacheSet('loGameMan', c); } catch {}
+    }
+    state.glC = GL.constants(c.constants); state.glVer = c.version;
+    Object.assign(state.gameDefs.name, c.name || {}); Object.assign(state.gameDefs.icon, c.icon || {}); Object.assign(state.gameDefs.color, c.color || {});
+  } catch (e){ console.warn('loadout definitions', e.message); state.glC = GL.constants(null); }
+}
+const glNameOf = h => { const n = state.gameDefs.name[h]; return (n && (n.name || (n.displayProperties || {}).name)) || ''; };
+function glSlotName(cid, i){ const g = state.snap && (state.snap.game[cid] || [])[i]; return g ? (g.empty ? 'Slot ' + (i + 1) : gameName(g)) : 'Slot ' + (i + 1); }
+function glOpen(op){
+  if (!auth.valid() || !state.snap || !state.acct){ setStatus('Sign in and let the page read your characters first.', true); return; }
+  if (state.gl && state.gl.phase === 'run'){ setStatus('An in-game loadout change is running.', true); return; }
+  const g = (state.snap.game[op.cid] || [])[op.index];
+  if (!g && !op.pickSlot){ setStatus('That slot is not in this read.', true); return; }
+  const cur = g ? { nameHash: g.nameHash, iconHash: g.iconHash, colorHash: g.colorHash } : {};
+  const C = state.glC || { known: false };
+  const pick = (h, list) => list.includes(h) ? h : list[0] || 0;
+  state.gl = { op: Object.assign({}, op), owner: alOwner(), ticket: acctTicket(), phase: 'setup', ident: C.known ? { nameHash: pick(cur.nameHash, C.names), iconHash: pick(cur.iconHash, C.icons), colorHash: pick(cur.colorHash, C.colors) } : cur,
+    cur, overwrite: false, rv: null, rep: null, err: '', backup: null, stage: '' };
+  state.gmenu = null; renderGame();
+  $('loGameAct').classList.remove('hidden'); drawGl();
+}
+function closeGl(force){
+  const X = state.gl;
+  if (X && X.phase === 'run' && !force){ setStatus('Wait for the change to be checked with Bungie.', true); return; }
+  state.gl = null; $('loGameAct').classList.add('hidden'); $('lgBox').innerHTML = '';
+}
+function glOpFor(X){
+  const o = X.op;
+  return { kind: o.kind, cid: o.cid, index: o.index, owner: X.owner, membershipType: state.acct.membershipType,
+    ident: o.kind === 'ident' || o.kind === 'snapshot' ? Object.assign({}, X.ident) : undefined, overwrite: o.kind === 'snapshot' ? !!X.overwrite : undefined, expect: o.expect || undefined };
+}
+// one profile read for the review and for the check right before the write
+async function glFresh(X){
+  const acct = state.acct;
+  const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + GL_READ, null, false, { timeout: 15000 });
+  if (!ticketLive(X.ticket) || alOwner() !== X.owner) throw staleAccount();
+  return { read: AL.index(p), game: GL.readGame(p), C: state.glC || GL.constants(null), p };
+}
+function glContext(X){
+  const no = (code, why) => ({ ok: false, code, why });
+  if (!auth.valid()) return no('signin', 'Your Bungie sign-in ended. Sign in again.');
+  if (!ticketLive(X.ticket) || alOwner() !== X.owner) return no('account', 'The signed-in account changed.');
+  if (!glOn()) return no('off', 'In-game loadout editing is off for this account (Settings, General).');
+  if (((auth.get() || {}).exp || 0) - Date.now() < GL.TOKEN_START) return no('token', 'Your sign-in ends in under 5 minutes. Sign in again, then review again.');
+  if (window.d2rcApplying && state.gl !== X) return no('busy', 'Another change is running in this tab.');
+  return { ok: true };
+}
+async function glReview(){
+  const X = state.gl; if (!X || X.phase === 'run') return;
+  if (X.op.kind === 'snapshot' && X.op.pickSlot && X.op.index == null){ X.err = 'Pick a slot first.'; drawGl(); return; }
+  X.phase = 'reading'; X.err = ''; drawGl();
+  try {
+    const f = await glFresh(X); if (state.gl !== X) return;
+    X.rv = GL.review(glOpFor(X), f); X.rv.at = Date.now(); X.phase = 'review';
+  } catch (e){
+    if (state.gl !== X) return;
+    if (e.stale){ closeGl(true); setStatus('The signed-in account changed. Nothing was read or sent.', true); return; }
+    X.phase = 'setup'; X.err = 'Could not read your characters: ' + e.message;
+  }
+  drawGl();
+}
+async function glGo(){
+  const X = state.gl; if (!X || !X.rv || X.phase !== 'review') return;
+  if (!$('lgOk') || !$('lgOk').checked){ setStatus('Tick the confirmation first.', true); return; }
+  const c = glContext(X); if (!c.ok){ X.err = c.why + ' Nothing was sent.'; drawGl(); return; }
+  X.phase = 'run'; X.stage = 'Checking with Bungie…'; X.err = ''; drawGl();
+  const io = { key: X.owner, membershipType: state.acct.membershipType, context: () => glContext(X),
+    fresh: () => glFresh(X),
+    write: (path, body) => { if (!glOn()) throw new Error('In-game loadout editing is off'); return glWrite(path, body); },
+    stage: x => { if (state.gl !== X) return; X.stage = { checking: 'Checking that nothing changed…', sending: 'Sending to Bungie…', verifying: 'Verifying with Bungie…' }[x] || X.stage; const el = $('lgStage'); if (el) el.textContent = X.stage; } };
+  const run = async () => { window.d2rcApplying = true; try { return await GL.execute(X.rv, io); } finally { window.d2rcApplying = false; } };
+  let rep;
+  try {
+    // one change per account across this browser's tabs, shared with Apply loadouts so the two never interleave
+    rep = navigator.locks ? await navigator.locks.request('d2rc-apply:' + X.owner, { ifAvailable: true }, lock => lock ? run() : { code: 'busy', why: 'Another tab is changing loadouts or applying a build for this account. Nothing was sent.', rows: [], calls: 0 }) : await run();
+  } catch (e){ rep = { code: 'error', why: e.message, rows: [], calls: 0 }; }
+  glAfter(rep, X);
+  if (state.gl !== X) return;
+  if (rep.code === 'stale' && rep.fresh){ X.rv = rep.fresh; X.rv.at = Date.now(); X.phase = 'review'; X.err = rep.why; drawGl(); return; }
+  X.rep = rep; X.phase = 'report'; drawGl();
+}
+/* The one write, sent once. Unlike bungieAction it never resends after a network failure (its plain body fallback) or
+   a timeout: either may have reached Bungie. Only an explicit throttle refusal (Bungie did not apply it) is tried again,
+   at most 3 times and never when Bungie asks for more than 10 s. */
+async function glWrite(path, body){
+  if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
+  for (let n = 0; ; n++){
+    try { return await bungie(path, body, false, { timeout: 20000 }); }
+    catch (e){
+      const thr = OPS_THROTTLE.has(e.code) || /thrott|too many|too quickly/i.test(e.message || '');
+      if (n < 3 && thr && !/timed out|Could not download/.test(e.message || '') && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
+      throw e;
+    }
+  }
+}
+// after a run: sanitized summary and counts, protection kept on an unconfirmed overwrite or clear, one read
+function glAfter(rep, X){
+  rep.kind = rep.kind || X.op.kind;
+  const cls = ((state.snap && state.snap.chars.find(c => c.id === X.op.cid)) || {}).cls;
+  try { AL.logAdd(localStorage, X.owner, GL.summary(rep, { cls, index: X.op.index })); } catch {}
+  try { if (typeof opsGameLo === 'function') opsGameLo(rep); } catch {}
+  if (!rep.calls) return;
+  const rv = rep.review || X.rv;
+  if (rep.code !== 'verified' && rv && rv.slot && !rv.slot.empty && (rv.kind === 'clear' || rv.kind === 'snapshot'))
+    try { GL.hold(localStorage, X.owner, { cid: rv.cid, index: rv.index, fp: rv.fp, ids: rv.slot.items.filter(x => x.id).map(x => x.id) }); } catch {}
+  if (alOwner() !== X.owner) return;
+  if (rv && rv.kind === 'equip') try { OptView.invalidate(); } catch {}
+  state.glHoldSkip = rep.code !== 'verified';   // the read right after an unconfirmed change keeps the hold
+  scan({ force: true, silent: true });
+}
+// a private backup of the slot as it is now (a new D2 Roll Check build: protects its exact copies; never overwrites one)
+async function glBackup(){
+  const X = state.gl; if (!X || X.backup === 'saving') return;
+  const c = state.snap.chars.find(x => x.id === X.op.cid), g = (state.snap.game[X.op.cid] || [])[X.op.index];
+  if (!g || g.empty){ setStatus('Nothing to back up: the slot is empty.', true); return; }
+  const owner = state.owner;
+  if (!owner || owner !== alOwner()){ setStatus('The signed-in account changed.', true); return; }
+  X.backup = 'saving'; drawGl();
+  try {
+    const lo = L.fromGameSlot(state.snap, X.op.cid, X.op.index, { plugCategoryOf: plugCat, account: state.acct, name: 'Backup: ' + gameName(g) + ' (' + (c ? c.name : 'character') + ', slot ' + (X.op.index + 1) + ', ' + new Date().toLocaleDateString() + ')' });
+    lo.tags = ['In-game backup'];
+    const saved = await L.store().save(owner, lo, { mode: 'new' });
+    X.backup = { name: (saved && saved.name) || lo.name };
+    await loadBuilds(acctTicket()); render();
+  } catch (e){ X.backup = null; setStatus('Backup not saved: ' + e.message, true); }
+  if (state.gl === X) drawGl();
+}
+function glPreviewHtml(id){
+  const col = state.gameDefs.color[id.colorHash], ic = state.gameDefs.icon[id.iconHash];
+  return '<div class="lg-pre" id="lgPreview"><span class="gs-ic"' + (col && col.colorImagePath ? ' style="background-image:url(' + img(col.colorImagePath) + ')"' : '') + '>' + (ic && ic.iconImagePath ? '<img src="' + img(ic.iconImagePath) + '" alt="">' : '') + '</span>' +
+    '<span><b>' + esc(glNameOf(id.nameHash) || 'Name ' + id.nameHash) + '</b><br><span class="dim-lbl">Preview of the slot in game</span></span></div>';
+}
+function glPickerHtml(X, busy){
+  const C = state.glC || { known: false }, id = X.ident, cur = X.cur || {};
+  if (!C.known) return '<div class="la-err">Bungie\'s list of loadout names, icons and colors could not be read from the manifest, so nothing can be chosen.</div>';
+  const dis = busy ? ' disabled' : '';
+  const mark = (h, k) => h === cur[k] ? ' <span class="cur">(current)</span>' : '';
+  return glPreviewHtml(id) +
+    '<div class="lg-sec"><span class="lbl" id="lgNameL">Name <span class="dim-lbl">(Bungie\'s names only; free names are for your private builds)</span></span><div class="lg-names" role="radiogroup" aria-labelledby="lgNameL">' +
+      C.names.map(h => '<button type="button" class="ghost" role="radio" data-lgname="' + h + '" aria-pressed="' + (h === id.nameHash) + '" aria-checked="' + (h === id.nameHash) + '"' + dis + '>' + esc(glNameOf(h) || 'Name ' + h) + mark(h, 'nameHash') + '</button>').join('') + '</div></div>' +
+    '<div class="lg-sec"><span class="lbl" id="lgIconL">Icon</span><div class="lg-grid" role="radiogroup" aria-labelledby="lgIconL">' +
+      C.icons.map(h => { const d = state.gameDefs.icon[h]; return '<button type="button" class="ghost" role="radio" data-lgicon="' + h + '" aria-pressed="' + (h === id.iconHash) + '" aria-checked="' + (h === id.iconHash) + '" aria-label="Icon ' + h + (h === cur.iconHash ? ' (current)' : '') + '" title="' + (h === cur.iconHash ? 'Current icon' : 'Icon') + '"' + dis + '>' + (d && d.iconImagePath ? '<img src="' + img(d.iconImagePath) + '" alt="">' : h) + '</button>'; }).join('') + '</div></div>' +
+    '<div class="lg-sec"><span class="lbl" id="lgColorL">Color</span><div class="lg-grid" role="radiogroup" aria-labelledby="lgColorL">' +
+      C.colors.map(h => { const d = state.gameDefs.color[h]; return '<button type="button" class="ghost" role="radio" data-lgcolor="' + h + '" aria-pressed="' + (h === id.colorHash) + '" aria-checked="' + (h === id.colorHash) + '" aria-label="Color ' + h + (h === cur.colorHash ? ' (current)' : '') + '" title="' + (h === cur.colorHash ? 'Current color' : 'Color') + '"' + dis + '>' + (d && d.colorImagePath ? '<img src="' + img(d.colorImagePath) + '" alt="">' : h) + '</button>'; }).join('') + '</div></div>';
+}
+// what the slot holds now next to what the character has equipped (snapshot overwrite)
+function glCompareHtml(X){
+  const g = (state.snap.game[X.op.cid] || [])[X.op.index];
+  if (!g || g.empty) return '';
+  let saved = ''; try { saved = gearHtml(L.fromGameSlot(state.snap, X.op.cid, X.op.index, { plugCategoryOf: plugCat })); } catch (e){ saved = '<div class="lo-empty">' + esc(e.message) + '</div>'; }
+  const eq = gearHtml(L.fromEquipped(state.snap, X.op.cid, { plugCategoryOf: plugCat, statName }));
+  return '<div class="lg-cmp" id="lgCmp"><div><b>Saved in slot ' + (X.op.index + 1) + ' now</b>' + saved + '</div><div><b>Equipped now (what will be saved)</b>' + eq + '</div></div>';
+}
+function glRowsHtml(rows){
+  return '<div class="lg-rows">' + (rows || []).map(r => '<div class="lg-row"><span class="st st-' + (r.ok ? 'ok' : r.ok === false ? 'bad' : 'skip') + '">' + (r.ok ? 'Yes' : r.ok === false ? 'No' : 'n/a') + '</span><span>' + esc(r.what) + (r.why ? ' <span class="dim-lbl">' + esc(r.why) + '</span>' : '') + '</span></div>').join('') + '</div>';
+}
+function glEquipRows(rv){
+  const W = { equipped: 'Equipped already', inventory: 'On this character', vault: 'In the vault', other: 'On another character', postmaster: 'In the Postmaster', missing: 'Not in your inventory any more', unknown: 'Unknown' };
+  const tone = { equipped: 'ok', inventory: 'ok', vault: 'warn', other: 'warn', postmaster: 'bad', missing: 'bad', unknown: 'skip' };
+  return '<div class="lg-rows" id="lgItems">' + ((rv.view && rv.view.items) || []).map(x => '<div class="lg-row"><span class="st st-' + tone[x.where] + '">' + esc(W[x.where] || x.where) + '</span><span>' + esc(x.hash ? nameOf(x.hash) || 'Item' : 'Item') + ' <span class="dim-lbl">' + esc(GL.LABEL[x.slot] || '') + (x.plugs === 'differs' ? ' · perks or mods differ from the slot' : '') + '</span></span></div>').join('') + '</div>';
+}
+function drawGl(){
+  const X = state.gl, el = $('lgBox'); if (!X){ el.innerHTML = ''; return; }
+  const o = X.op, on = glOn(), c = state.snap.chars.find(x => x.id === o.cid);
+  const g = o.index != null ? (state.snap.game[o.cid] || [])[o.index] : null;
+  const busy = X.phase === 'run' || X.phase === 'reading';
+  const where = (c ? c.name : 'Character') + (o.index != null ? ' · slot ' + (o.index + 1) + (g ? ' · ' + (g.empty ? 'empty' : gameName(g)) : '') : '');
+  let h = '<h3 id="lgTitle">' + esc(GL_TITLE[o.kind]) + '</h3><div class="dim-lbl" id="lgWhere">' + esc(where) + '. ' + esc({ equip: 'The game equips what this slot saved. Nothing else changes.', ident: 'Only the slot\'s name, icon and color change; its gear stays as it is.', snapshot: 'The slot saves what this character has equipped right now, with the name, icon and color below.', clear: 'Removes this slot\'s name, icon, color and saved gear. Your items stay in your inventory.' }[o.kind]) + '</div>';
+  if (!on) h += '<div class="la-off" id="lgOff"><b>In-game loadout editing is off for this Destiny account.</b> You can review it; to send it, turn it on in <a href="index.html?v=__BUILD__#settings-general">Settings, General</a>.</div>';
+  if (X.err) h += '<div class="la-err" role="alert">' + esc(X.err) + '</div>';
+  if (X.phase === 'setup' || X.phase === 'reading'){
+    if (o.kind === 'snapshot' && o.pickSlot){
+      const list = state.snap.game[o.cid] || [];
+      h += '<div class="li-row"><label class="op-f">Slot <select id="lgSlot"' + (busy ? ' disabled' : '') + '><option value="">Pick a slot</option>' + list.map(x => '<option value="' + x.index + '"' + (x.index === o.index ? ' selected' : '') + '>Slot ' + (x.index + 1) + ' · ' + esc(x.empty ? 'empty' : gameName(x)) + '</option>').join('') + '</select></label><span class="dim-lbl">Saves the gear the apply just equipped, after checking it is all still equipped.</span></div>';
+    }
+    if (o.kind === 'ident' || o.kind === 'snapshot') h += glPickerHtml(X, busy);
+    if (o.kind === 'snapshot' && g && !g.empty){
+      h += glCompareHtml(X) + '<label class="setcheck"><input type="checkbox" id="lgOver"' + (X.overwrite ? ' checked' : '') + (busy ? ' disabled' : '') + '> Overwrite slot ' + (o.index + 1) + ' (' + esc(gameName(g)) + '). What it holds now is replaced and cannot be brought back in game</label>';
+    }
+    if ((o.kind === 'snapshot' && g && !g.empty) || o.kind === 'clear')
+      h += '<div class="li-row"><button class="ghost" type="button" id="lgBackup"' + (X.backup || busy ? ' disabled' : '') + '>' + (X.backup === 'saving' ? 'Saving backup…' : X.backup ? 'Backed up' : 'Back up this slot first (private build)') + '</button><span class="dim-lbl" id="lgBackupNote">' + (X.backup && X.backup.name ? 'Saved as "' + esc(X.backup.name) + '" in My builds. It protects its exact copies. Bringing the slot back means equipping that gear and saving it again; anything you no longer own cannot come back.' : 'Recommended. Saves what the slot holds now as a private D2 Roll Check build in this browser. Not an in-game rollback.') + '</span></div>';
+    h += '<div class="lo-ed-foot"><button class="primary" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Reading from Bungie…' : 'Review') + '</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">Review reads your characters once. It sends nothing.</span></div>';
+    el.innerHTML = h; return;
+  }
+  const R = X.rv;
+  if (X.phase === 'review' && R){
+    h += '<div class="la-sum"><span class="st st-' + (R.canRun ? 'exact' : 'missing') + '" id="lgReady">' + (R.canRun ? 'Ready to send' : 'Cannot be sent') + '</span><span>' + esc(GL.ENDPOINT[R.kind]) + ' · ' + esc(where) + '</span></div>';
+    if (R.issues.length) h += '<ul class="li-list warn" id="lgIssues">' + R.issues.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
+    if (R.kind === 'ident' && R.want) h += '<div class="lg-cmp"><div><b>Now</b><div class="dim-lbl">' + esc(glNameOf(R.before.nameHash) || 'No name') + '</div></div><div><b>After</b>' + glPreviewHtml(R.want) + '</div></div>';
+    if (R.kind === 'snapshot' && R.want) h += glPreviewHtml(R.want) + glCompareHtml(X);
+    if (R.kind === 'equip') h += glEquipRows(R);
+    if (R.notes.length) h += '<ul class="li-list" id="lgNotes">' + R.notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
+    const can = R.canRun && on;
+    const what = { equip: 'Equip slot ' + (R.index + 1) + ' on my ' + (c ? c.name : 'character'), ident: 'Change the name, icon and color of slot ' + (R.index + 1) + ' on my ' + (c ? c.name : 'character'), snapshot: (R.slot && !R.slot.empty ? 'Overwrite' : 'Save my equipped gear to') + ' slot ' + (R.index + 1) + ' on my ' + (c ? c.name : 'character'), clear: 'Clear slot ' + (R.index + 1) + ' on my ' + (c ? c.name : 'character') + '. I understand this cannot be undone in game' }[R.kind];
+    h += '<label class="setcheck la-ok"><input type="checkbox" id="lgOk"' + (can ? '' : ' disabled') + '> ' + esc(what) + '</label>' +
+      '<div class="lo-ed-foot"><button class="primary" type="button" id="lgGo" disabled>' + esc(GL_GO[R.kind] + (R.kind === 'snapshot' || R.kind === 'clear' ? ' ' + (R.index + 1) : '')) + '</button><button class="ghost" type="button" id="lgBack">Back</button><button class="ghost" type="button" id="lgCancel">Cancel</button>' +
+      '<span class="dim-lbl">' + (!on ? 'Turned off for this account.' : !R.canRun ? 'Fix what is listed first.' : 'Read again right before sending; if anything differs, nothing is sent and you confirm again.') + '</span></div>';
+    el.innerHTML = h; return;
+  }
+  if (X.phase === 'run'){
+    h += '<div class="lg-stage" id="lgStage" role="status">' + esc(X.stage) + '</div><div class="dim-lbl">One request, then the slot is read back. Keep the game in orbit, a social space or offline. Nothing is retried on its own.</div>';
+    el.innerHTML = h; return;
+  }
+  if (X.phase === 'report' && X.rep){
+    const P = X.rep;
+    h += '<div class="la-sum" id="lgReport"><span class="st st-' + (GL_ST[P.code] || 'warn') + '">' + esc(GL.STATUS[P.code] || P.code) + '</span><span>' + esc(P.why) + '</span></div>' + glRowsHtml(P.rows);
+    if (P.code !== 'verified' && P.calls && (X.rv.kind === 'clear' || X.rv.kind === 'snapshot') && X.rv.slot && !X.rv.slot.empty) h += '<div class="dim-lbl" id="lgHold">The gear this slot held stays protected from cleanup and bulk unlock until a later read of the slot shows what happened.</div>';
+    h += '<div class="lo-ed-foot">' + (P.code !== 'verified' ? '<button class="ghost" type="button" id="lgAgain" title="Reads again and shows a new review. Nothing is resent on its own.">Review again</button>' : '') + '<button class="primary" type="button" id="lgDone">Done</button><span class="dim-lbl">Only what Bungie shows after the change counts.</span></div>';
+    el.innerHTML = h; return;
+  }
+  el.innerHTML = h;
+}
+document.addEventListener('click', e => {
+  const t = e.target, X = state.gl;
+  if (!t.closest('#loGameAct') || !X) return;
+  const pickIdent = (k, v) => { if (X.phase !== 'setup') return; X.ident[k] = +v; drawGl(); };
+  const nb = t.closest('[data-lgname]'); if (nb){ pickIdent('nameHash', nb.dataset.lgname); return; }
+  const ib = t.closest('[data-lgicon]'); if (ib){ pickIdent('iconHash', ib.dataset.lgicon); return; }
+  const cb = t.closest('[data-lgcolor]'); if (cb){ pickIdent('colorHash', cb.dataset.lgcolor); return; }
+  if (t.closest('#lgReview')){ glReview(); return; }
+  if (t.closest('#lgGo')){ glGo(); return; }
+  if (t.closest('#lgBackup')){ glBackup(); return; }
+  if (t.closest('#lgBack') || t.closest('#lgAgain')){ X.rv = null; X.rep = null; X.phase = 'setup'; X.err = ''; if (t.closest('#lgAgain')) glReview(); else drawGl(); return; }
+  if (t.closest('#lgCancel') || t.closest('#lgDone')){ closeGl(); return; }
+});
+document.addEventListener('change', e => {
+  const t = e.target, X = state.gl; if (!X || !t.closest('#loGameAct')) return;
+  if (t.id === 'lgOver'){ X.overwrite = t.checked; return; }
+  if (t.id === 'lgSlot'){ X.op.index = t.value === '' ? null : +t.value; const g = X.op.index != null ? (state.snap.game[X.op.cid] || [])[X.op.index] : null; X.cur = g ? { nameHash: g.nameHash, iconHash: g.iconHash, colorHash: g.colorHash } : {}; X.overwrite = false; X.backup = null; drawGl(); return; }
+  if (t.id === 'lgOk'){ const b = $('lgGo'); if (b) b.disabled = !(t.checked && X.rv && X.rv.canRun && glOn()); }
+});
+// the slot menu (one open at a time; Esc or a click elsewhere closes it)
+function glAction(a, i){
+  const c = selChar0(); if (!c || !state.snap) return;
+  const g = (state.snap.game[c.id] || [])[i], s = (glStrip(c.id).slots || []).find(x => x.index === i) || {};
+  const item = glMenuItems(c, g, s).find(x => x !== 'hr' && x[0] === a);
+  if (!g || !item){ return; }
+  if (item[2]){ setStatus(item[2], true); return; }
+  state.gmenu = null;
+  if (a === 'details'){ state.openSlot = { cid: c.id, i }; renderGame(); const d = $('loGameDetail'); if (d) d.scrollIntoView({ block: 'nearest' }); return; }
+  if (a === 'build'){ try { openEditor(L.fromGameSlot(state.snap, c.id, i, { plugCategoryOf: plugCat, account: state.acct, name: gameName(g) }), null); } catch (err){ setStatus(err.message, true); } renderGame(); return; }
+  if (a === 'share'){ try { const b = L.fromGameSlot(state.snap, c.id, i, { plugCategoryOf: plugCat, account: state.acct, name: gameName(g) }); openExport(b); } catch (err){ setStatus(err.message, true); } renderGame(); return; }
+  if (a === 'prepare'){ renderGame(); window.applyOpen({ kind: 'prepare', cid: c.id, index: i, cls: c.cls, fp: GL.fingerprint(state.game.chars[c.id][i]), name: gameName(g) + ' (slot ' + (i + 1) + ')', target: c.id }); return; }
+  glOpen({ kind: a, cid: c.id, index: i });
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  const mb = t.closest('[data-gmenu]');
+  if (mb){ const i = +mb.dataset.gmenu, c = selChar0(); state.gmenu = state.gmenu && state.gmenu.i === i && state.gmenu.cid === (c && c.id) ? null : { cid: c && c.id, i }; renderGame(); const f = document.querySelector('#loGameMenu .gm-i:not([aria-disabled="true"])'); if (f) f.focus(); return; }
+  const ga = t.closest('[data-gact]'); if (ga){ glAction(ga.dataset.gact, +ga.dataset.gi); return; }
+  if (state.gmenu && !t.closest('#loGameMenu')){ state.gmenu = null; renderGame(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.gmenu){ const i = state.gmenu.i; state.gmenu = null; renderGame(); const b = document.querySelector('[data-gmenu="' + i + '"]'); if (b) b.focus(); return; }
+  if (e.key === 'Escape' && state.gl && state.gl.phase !== 'run'){ closeGl(); return; }
+  if (state.gmenu && (e.key === 'ArrowDown' || e.key === 'ArrowUp')){ const l = [...document.querySelectorAll('#loGameMenu .gm-i')], k = l.indexOf(document.activeElement); if (l.length){ e.preventDefault(); l[(k + (e.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length].focus(); } }
 });
 
 /* ===================== editor (a draft: Save as new by default, Update only the revision you opened) ===================== */
@@ -1528,7 +1936,7 @@ function updateFooter(){
     '<b>Names and icons:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'), 'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 90;
-function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && !state.ap && !OptView.busy() && Date.now() - (state.lastScan || 0) > minAge; }
+function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && !state.ap && !state.gl && !OptView.busy() && Date.now() - (state.lastScan || 0) > minAge; }
 window.addEventListener('focus', () => { if (autoRefreshOk(30e3)) scan({ silent: true }); });
 function tickRefresh(){
   const el = $('lastScan'); if (!el) return;

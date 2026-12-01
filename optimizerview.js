@@ -142,7 +142,7 @@
     const s = settings();
     clearTimeout(autoT);
     if (!O.items){ if (!(o && o.auto)) setStatus('Armor stats are not read yet.', true); return; }
-    const req = request(s), mine = { started: Date.now(), frac: 0, nodes: 0, workers: 0, auto: !!(o && o.auto) }, own = owner(), cls = s.cls, sg = sig(s), at = O.itemsAt, fp = itemsFp();
+    const req = request(s), mine = { started: Date.now(), frac: 0, nodes: 0, workers: 0, auto: !!(o && o.auto) }, own = owner(), cls = s.cls, sg = sig(s), at = O.itemsAt, fp = itemsFp(), ch = charKey(cls);
     O.run = mine; O.autoWait = false; O.result = null; O.cmp = []; O.open = {}; O.page = PAGE; O.sugg = []; O.saved = null; draw();
     clearInterval(timer); timer = setInterval(drawProgress, 100);
     let r;
@@ -151,7 +151,8 @@
     if (O.run !== mine) return;   // replaced by a newer run or cancelled: dropped (the newer run owns the timer)
     clearInterval(timer); O.run = null;
     if (own !== owner() || settings().cls !== cls){ draw(); return; }   // another account or class: dropped
-    O.result = r; O.resultSig = sg; O.resultAt = at; O.resultFp = fp; O.resultReq = { cls }; O.resultGen = ++gen;
+    if (charKey(cls) !== ch){ draw(); autoSchedule(); return; }        // another character of the same class (05G): dropped
+    O.result = r; O.resultSig = sg; O.resultAt = at; O.resultFp = fp; O.resultReq = { cls }; O.resultChar = ch; O.resultGen = ++gen;
     for (const x of r.sets || []) x.gen = O.resultGen;   // resultCheck refuses a set from an older search
     O.sugg = r.status === 'infeasible' || r.status === 'incomplete' ? B().suggestions(r, s, { hasModTable: !!O.modTable }) : [];
     O.resultMs = Date.now() - mine.started;
@@ -176,7 +177,9 @@
   const busy = () => !!O.run;
   // ready = the armor read, mod definitions and the source build's required mods are all in: a search can start
   const ready = () => !!(O.items && !O.loading && typeof auth === 'object' && auth.valid() && view() === 'optimizer' && !(O.from && O.from.modsPending));
-  const fresh = () => !!(O.result && O.result.status !== 'cancelled' && O.resultSig === sig(settings()) && O.resultAt === O.itemsAt);
+  const fresh = () => !!(O.result && O.result.status !== 'cancelled' && O.resultSig === sig(settings()) && O.resultAt === O.itemsAt && O.resultChar === charKey(settings().cls));
+  // the character whose equipped gear and fragments a search used (05G: a same class switch makes results out of date)
+  function charKey(cls){ const c = charOf(cls); return c ? c.id : ''; }
   // Auto optimize: a settings change starts one search after DEBOUNCE ms (a newer change restarts the wait; a newer
   // search cancels the older one in the engine). Nothing runs in manual mode, or when the results already match.
   function autoSchedule(){
@@ -338,6 +341,7 @@
       (r ? '<div class="op-prog"><progress id="opProg" max="100" value="' + Math.round(r.frac * 100) + '" aria-label="Search progress"></progress><span id="opTime">0.0 s</span><span class="dim-lbl" id="opWork">starting</span></div>' : '') +
       // only the action row and progress stay sticky; the read details and notes scroll with the page (05F hotfix)
       '</div><div class="op-barx" id="opBarMeta"><div class="dim-lbl op-meta">' + n + ' ' + CLS[s.cls] + ' armor pieces in the read of ' + new Date(O.itemsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (O.loading ? ' · <span id="opLoad">' + esc(O.loading) + '</span>' : '') + (stale && !r ? ' · <b class="op-warn">Settings changed since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize to update them') + '. They cannot be applied until then</b>' : '') +
+        (O.result && O.resultGen && O.resultChar !== charKey(s.cls) && !r ? ' · <b class="op-warn" id="opStaleChar">Another character is selected since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize') + '. They cannot be applied until then</b>' : '') +
         (O.result && O.resultAt && O.itemsAt !== O.resultAt && !r ? ' · <b class="op-warn" id="opStaleInv">Inventory read again since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize') + '. They cannot be applied until then</b>' : '') + '</div>' +
       (notes.length ? '<ul class="li-list op-notes">' + notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>';
   }
@@ -654,6 +658,7 @@
     if (set.gen != null && set.gen !== O.resultGen) return { ok: false, stale: true, why: 'A newer search replaced this result: optimize again' };
     if (set.gen != null && O.resultAt !== O.itemsAt) return { ok: false, stale: true, why: 'Your inventory was read again since this result: optimize again' };
     if (set.gen != null && O.resultSig !== sig(settings())) return { ok: false, stale: true, why: 'Settings changed since this result: optimize again' };
+    if (set.gen != null && O.resultChar !== charKey(settings().cls)) return { ok: false, stale: true, why: 'Another character is selected since this result (its equipped gear and fragments differ): optimize again' };
     // theoretical = assumes upgrades, unread stats or energy, unconfirmed mod ownership, an old read: never applied.
     // actionable is fine when its only changes are mods (Apply inserts them); a tuning change is manual in 05E.
     if (set.status === 'theoretical') return { ok: false, why: 'This result is theoretical (' + ((set.why || [])[0] || 'assumptions') + '): it cannot be applied' };
@@ -939,11 +944,14 @@
   window.addEventListener('d2rc:account', () => clear());
 
   // after an applied loadout: results and stat breakdowns came from the old inventory; the next read rebuilds them
+  // the selected character changed (Loadouts tabs, 05G): a search in flight was for the old character and is cancelled;
+  // results stay drawn but are out of date (resultCheck refuses them) until a new search, started now when Auto optimize is on
+  function charChanged(){ const was = !!O.run; if (was) stopRun('character changed'); if (was || (O.result && O.resultGen)) autoSchedule(); if (view() === 'optimizer') draw(); }
   function invalidate(){ clearTimeout(autoT); if (O.run){ try { AO().cancel('inventory changed'); } catch {} O.run = null; } O.result = null; O.cmp = []; O.items = null; O.itemsAt = 0; }
   function clear(){
     if (O.run){ try { AO().cancel('account changed'); } catch {} }
     clearInterval(timer); clearTimeout(autoT);
-    Object.assign(O, { s: null, owner: '', items: null, itemsAt: 0, read: null, plugged: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {}, loading: '', loadErr: '', run: null, result: null, resultSig: '', page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', sugg: [], autoOnce: false, autoWait: false, resolving: null, resQ: '', saved: null, saving: false, resultGen: 0 });
+    Object.assign(O, { s: null, owner: '', items: null, itemsAt: 0, read: null, plugged: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {}, loading: '', loadErr: '', run: null, result: null, resultSig: '', resultChar: '', page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', sugg: [], autoOnce: false, autoWait: false, resolving: null, resQ: '', saved: null, saving: false, resultGen: 0 });
   }
 
   /* ---------- Build Creator: a build's stats through the same engine ----------
@@ -1021,5 +1029,5 @@
       '<div class="dim-lbl">Stats calculated with the optimizer rules from this read. Diffs are the second minus the first.</div></div>';
   }
 
-  window.OptView = { opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, baseline, improved, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
+  window.OptView = { opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, charChanged, baseline, improved, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
 })();

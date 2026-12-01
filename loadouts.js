@@ -512,8 +512,22 @@
     const s = storageOf(); if (!s) return { known: false, ids: new Set(), by: {}, owner };
     const st = makeStore({ get: async () => null, set: async () => {} }, s);
     const m = st.readMirror(owner);
-    if (!m) return { known: false, ids: new Set(), by: {}, owner };
-    return { known: true, ids: new Set(Object.keys(m.ids)), by: m.ids, owner };
+    const hold = heldIds(s, owner);
+    if (!m) return { known: false, ids: new Set(Object.keys(hold)), by: hold, owner };
+    if (!Object.keys(hold).length) return { known: true, ids: new Set(Object.keys(m.ids)), by: m.ids, owner };
+    const by = Object.assign({}, hold, m.ids);
+    return { known: true, ids: new Set(Object.keys(by)), by, owner };
+  }
+  /* Task 05G: copies an in-game slot held before an overwrite or clear that Bungie did not confirm stay protected until a
+     later read of that slot settles it (gameloadouts.js hold / settle, localStorage gameLoHold, at most 7 days). Read
+     here so every page's protection includes them without loading gameloadouts.js. */
+  function heldIds(s, owner){
+    const out = {};
+    try {
+      const v = JSON.parse(s.getItem('gameLoHold') || 'null'), mine = v && v.v === 1 && v.owners && v.owners[owner];
+      for (const h of (mine && mine.holds) || []) if (Date.now() - h.at < 7 * 864e5) for (const id of h.ids || []) out[String(id)] = ['In-game slot change not confirmed yet'];
+    } catch {}
+    return out;
   }
   const has = id => !!id && protectedSet().ids.has(String(id));
   const namesFor = id => (protectedSet().by[String(id)] || []).slice(0, 3);

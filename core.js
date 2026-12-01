@@ -52,6 +52,7 @@ const OPS_THROTTLE = new Set([36, 37, 38, 51, 1672]);
 function opsClass(path){
   const p = String(path || '');
   let m = p.match(/\/Actions\/Items\/([A-Za-z]+)\//); if (m) return 'action:' + m[1];
+  if ((m = p.match(/\/Actions\/Loadouts\/([A-Za-z]+)\//))) return 'action:' + m[1];   // EquipLoadout, SnapshotLoadout... (05G)
   if ((m = p.match(/\/Actions\/([A-Za-z]+)\//))) return 'action:' + m[1];
   if (/\/Item\/\d+/.test(p)) return 'read:item';
   if (/\/Vendors\/\d+/.test(p)) return 'read:vendor';
@@ -98,6 +99,16 @@ function opsNote(cls, ms, outcome, throttleSec){
     if (throttleSec > 0){ x.ts += throttleSec; if (outcome !== 'throttled'){ x.thr++; opsThr++; } }
   } catch { /* never breaks a request */ }
 }
+// one in-game loadout slot change (05G, gameloadouts.js): outcome counts per operation kind, numbers only
+function opsGameLo(rep){
+  try {
+    if (!rep || !rep.calls) return;
+    const P = opsPending().perks;
+    const k = ({ verified: 'loVerified', failed: 'loFailed', partial: 'loPartial', unconfirmed: 'loUnconfirmed' })[rep.code] || 'loOther';
+    P.loRuns = (P.loRuns || 0) + 1; P[k] = (P[k] || 0) + 1;
+    opsFlush();
+  } catch { /* telemetry only */ }
+}
 function opsRetry(cls){ try { const d = opsPending(); (d.api[cls] = d.api[cls] || opsBucket()).rt++; } catch {} }
 // throttled answers this page has seen so far (perkpanel.js compares the count before and after a perk change)
 function opsThrottles(){ return opsThr; }
@@ -140,7 +151,9 @@ function opsReport(){
     w.runs++; if (r.thr) w.throttled++; if (r.confirm === 'differs') w.differs++; if (r.bad) w.failed++; if (r.at > w.last) w.last = r.at;
   }
   const perks = {}; for (const k of ['runs', 'applied', 'failed', 'partial', 'unverified', 'mismatch', 'throttled', 'confirmed', 'differs']) perks[k] = P[k] || 0;
-  return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, watch: Object.values(watch) };
+  // in-game loadout slot changes (05G): local only; the sign-in worker forwards the fixed perk fields and drops this one
+  const gamelo = {}; for (const k of ['loRuns', 'loVerified', 'loFailed', 'loPartial', 'loUnconfirmed', 'loOther']) gamelo[k] = P[k] || 0;
+  return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, gamelo, watch: Object.values(watch) };
 }
 function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0; } try { localStorage.removeItem(OPS_KEY); } catch {} }
 async function bungieAction(path, body, opts){

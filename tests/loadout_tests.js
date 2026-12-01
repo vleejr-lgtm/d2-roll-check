@@ -40,7 +40,8 @@ const OWNER = '111:4611686018467000001', OTHER = '222:4611686018467000002';
   ok(t.form === 'template' && t.account === null && t.pinned.length === 0 && t.id !== own.id, 'template drops account, pins and the private id');
   ok(!('id' in t.items[0]) && t.items[0].hash === 2001 && t.items[0].plugs.map(p => p.hash).join() === '8001,8002', 'template keeps hash and desired plugs, no instance');
   ok(L.exactIds(t).length === 0, 'a template protects nothing');
-  ok(!JSON.stringify(t).includes('"9"') && !JSON.stringify(t).includes('123'), 'no account or instance ids anywhere in the template');
+  // the instance id as a JSON value (a random build id like lo_..._x123y may contain the digits by chance: not a leak)
+  ok(!JSON.stringify(t).includes('"9"') && !JSON.stringify(t).includes('"123"'), 'no account or instance ids anywhere in the template');
   // private data hidden in fields the model keeps opaque or does not know (ext, cosmetics, artifact, provenance, subclass)
   const SECRET = ['4611686018467999999', '6917529999999999999', 'Bearer-abc-token', 'refresh-xyz', '31415926'];
   const poisoned = L.normalize({ name: 'P', cls: 2, account: { membershipType: 3, membershipId: SECRET[0] }, subclass: { hash: 10, id: SECRET[1] },

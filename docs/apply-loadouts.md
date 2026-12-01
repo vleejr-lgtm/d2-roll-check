@@ -172,3 +172,10 @@ No change to the apply engine (`applylo-1.0.0`). The optimizer's gate in front o
 also refuses a result from an older search, an older inventory read or other settings, and such results say Review
 plan instead of Apply. Copies you pick in the optimizer's copy picker flow into Apply as exact targets. See
 `docs/release-pr5.md`.
+
+## 10. Task 05G
+
+In-game loadout slots are now their own reviewed operations (`gameloadouts.js`, `docs/in-game-loadout-management.md`),
+never a side effect of Apply. Two additions use this dialog: Prepare equip (targets with `equip: false`, so only vault
+and move steps are planned; `#laPrep`, then `#laEquipGl`) and Save to an in-game slot after a complete apply (`#laSnap`).
+The apply engine (`applylo-1.0.0`) is unchanged.
