@@ -1,5 +1,12 @@
 import json, asyncio, datetime
 from playwright.async_api import async_playwright
+# The page decides whether Xûr is here from the clock alone (Friday 17:00 UTC to Tuesday 17:00 UTC), so every time in
+# this test is pinned: it never depends on the day it runs. The main flow runs on a Saturday, with Xûr here; the end of
+# the file checks both reset boundaries, a day he is away, and a page left open across each boundary.
+UTC = datetime.timezone.utc
+def at(day, hour=12, minute=0, second=0): return datetime.datetime(2026, 12, day, hour, minute, second, tzinfo=UTC)
+NOW = at(5)                       # Saturday Dec 5 2026, 12:00 UTC
+ms = lambda t: int(t.timestamp() * 1000)
 W, XW, A, AR, CIPH, GLIM, ENG = 1001, 1002, 2001, 2002, 3001, 3002, 6001
 GUN, P1, P2, P3, P4 = 4001, 5001, 5002, 5003, 5004
 SW, SG, SS = 11, 12, 13   # stat hashes: Weapons, Grenade, Super
@@ -20,7 +27,7 @@ lite = {
 }
 wl = "title:test\n//notes:great pve roll|tags:pve,god\ndimwishlist:item=%d&perks=%d,%d,%d,%d\ndimwishlist:item=%d&perks=%d,%d,%d,%d\n" % (W, P3, P4, P1, P2, 1003, P3, P4, P1, P2)
 S = lambda hs: {"sockets": [{"plugHash": h, "isVisible": True} for h in hs]}
-future = (datetime.datetime.utcnow() + datetime.timedelta(days=4)).strftime('%Y-%m-%dT17:00:00Z')
+future = (NOW + datetime.timedelta(days=4)).strftime('%Y-%m-%dT17:00:00Z')
 XUR = 2190858386
 ZAV, SHX, FOCUS, ZW = 69482069, 3603221665, 7001, 1003
 WK, HID = 5550, 5560
@@ -98,6 +105,7 @@ async def main():
     await pg.route('**/*', route)
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     url = 'file:///home/claude/godroll-checker/vendors.html'
+    await pg.clock.install(time=NOW); await pg.clock.resume()   # the page's clock starts on the pinned Saturday and runs
     await pg.goto(url)
     await pg.evaluate("""() => { localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','1');
       localStorage.setItem('auth', JSON.stringify({token:'T', exp: Date.now() + 3600e3}));
@@ -167,5 +175,60 @@ async def main():
     print('detail:', (await pg.inner_text('#dbody')).replace('\n',' | ')[:120])
     ev = await pg.evaluate("JSON.parse(localStorage.getItem('stream')).filter(e => e.id === 'a9').map(e => e.label + ' / ' + e.extra)")
     print('stream event now:', ev)
+    await xur_boundaries(b, route, errs, url)
     print('errors', errs); await b.close()
+# Xûr present and absent, exactly at the resets. (day of December 2026: 4 and 11 are Fridays, 8 a Tuesday, 2 a Wednesday)
+XUR_CASES = [
+  ('Saturday, mid visit', at(5), True, at(8, 17)),
+  ('Wednesday, away', at(2), False, at(4, 17)),
+  ('Friday one second before the reset', at(4, 16, 59, 59), False, at(4, 17)),
+  ('Friday at the reset', at(4, 17), True, at(8, 17)),
+  ('Tuesday one second before the reset', at(8, 16, 59, 59), True, at(8, 17)),
+  ('Tuesday at the reset', at(8, 17), False, at(11, 17)),
+]
+async def xur_state(pg):
+  return await pg.evaluate("""() => ({ box: !!document.getElementById('vg-xur'), panel: document.getElementById('xurPanel').textContent,
+    top: document.querySelectorAll('#topinfo .sum')[1].textContent, until: +document.querySelectorAll('#topinfo .sum')[1].querySelector('[data-cd]').dataset.cd,
+    nav: [...document.querySelectorAll('#vNav [data-jump]')].map(a => a.dataset.jump), groups: document.querySelectorAll('.vgroup').length,
+    shop: [...document.querySelectorAll('#xurPanel > details.xshop')].map(d => d.open) })""")
+def xur_expect(errs, label, s, here, until):
+  want = {
+    'section': s['box'] == here,
+    'panel text': ('Xûr is here' in s['panel']) == here and ('Xûr isn\'t here yet' in s['panel']) == (not here),
+    # here: his weekend stock, with the cipher item hidden and counted. Away: only the shop that is open all week, folded
+    'weekend stock only while here': ('Exotic Engram' in s['panel']) and ('Exotic Cipher' in s['panel'] and 'hidden. Untick' in s['panel']) == here,
+    'all week shop folded while away': ('open all week: 2 items' in s['panel']) == (not here) and s['shop'] == ([] if here else [False]),
+    'countdown label': ('Xûr leaves in' if here else 'Xûr arrives in') in s['top'],
+    'countdown target': s['until'] == ms(until),
+    'jump link': ('vg-xur' if here else 'xurPanel') in s['nav'],
+    'other vendors still shown': s['groups'] > 0,
+  }
+  bad = [k for k, v in want.items() if not v]
+  print('xur %-40s here=%-5s %s' % (label, here, 'ok' if not bad else 'FAIL ' + ', '.join(bad)))
+  if bad: errs.append('Xur ' + label + ': ' + ', '.join(bad) + ' ' + json.dumps(s, ensure_ascii=True)[:400])
+async def open_vendors(b, route, errs, url):
+  ctx = await b.new_context(viewport={'width': 1400, 'height': 1100}); pg = await ctx.new_page()
+  await ctx.route('**/*', route); pg.on('pageerror', lambda e: errs.append(str(e)))
+  async def load():
+    await pg.goto(url)
+    await pg.evaluate("""() => { localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','1');
+      localStorage.setItem('auth', JSON.stringify({token:'T', exp: Date.now() + 3600e3}));
+      localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); }""")
+    await pg.goto(url); await pg.wait_for_selector('.vgroup', timeout=8000); await pg.wait_for_timeout(300)
+  return ctx, pg, load
+async def xur_boundaries(b, route, errs, url):
+  for label, when, here, until in XUR_CASES:
+    ctx, pg, load = await open_vendors(b, route, errs, url)
+    await pg.clock.set_fixed_time(when); await load()
+    xur_expect(errs, label, await xur_state(pg), here, until)
+    await ctx.close()
+  # a page left open: the panel flips on its own when the reset passes
+  for label, reset, before, until_before, until_after in [('open page, he arrives', at(4, 17), False, at(4, 17), at(8, 17)), ('open page, he leaves', at(8, 17), True, at(8, 17), at(11, 17))]:
+    ctx, pg, load = await open_vendors(b, route, errs, url)
+    await pg.clock.install(time=reset - datetime.timedelta(minutes=10)); await load()
+    await pg.clock.pause_at(reset - datetime.timedelta(seconds=5))
+    xur_expect(errs, label + ', before', await xur_state(pg), before, until_before)
+    await pg.clock.run_for(70000); await pg.wait_for_timeout(300)
+    xur_expect(errs, label + ', after', await xur_state(pg), not before, until_after)
+    await ctx.close()
 asyncio.run(main())

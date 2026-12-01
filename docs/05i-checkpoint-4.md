@@ -74,6 +74,14 @@ Everything that needs staging or approval: ZAP, other browsers and phones, real 
 behaviour, CPU on Cloudflare, quota and burst tests, restore on a real database, independent review and penetration test.
 Before and after screenshots are not committed. 05J, 05K, 05L and Prompt 06 are not started.
 
+## After review: two test reliability fixes (approved Dec 1 2026)
+
+CI on `2718b40` failed on `e2e_vendors.py`, which depended on the day it ran, and the clock dependent
+`loadout_tests.js` check was still open. Both are fixed in the tests only (`docs/progress.md`, Known test flakes);
+`vendors.html`, `loadouts.js` and every other shipped file are unchanged, and no existing assertion was removed or
+changed. Deliberately broken copies of the pages are still caught: six ways of breaking Xûr's window or redraw, and a
+template that keeps an instance id.
+
 ## Test results
 
 Recorded in the pull request for the exact head commit.
