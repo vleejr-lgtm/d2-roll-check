@@ -1,0 +1,103 @@
+// Router and the checks every request passes. Same origin only: there is no CORS grant anywhere.
+// createApp(overrides) exists for tests (clock, Bungie, hooks); the deployed Worker uses the defaults (index.js).
+import { HttpError, json, same } from './util.js';
+import { requireConfig, retentionDays } from './config.js';
+import { login, callback } from './auth.js';
+import { readSession, csrfFor, clearSessionCookie } from './sessions.js';
+import * as account from './account.js';
+import * as sync from './sync.js';
+import { read } from './bff.js';
+import { act } from './actions.js';
+import { isAdminPath, requireAdmin } from './admin.js';
+
+export function createApp(overrides){
+  const deps = Object.assign({
+    fetch: (url, init) => fetch(url, init),
+    now: () => Date.now(),
+    sleep: ms => new Promise(r => setTimeout(r, ms)),
+    hook: async () => {},                    // test seam between the steps of a refresh, a push and a dispatch
+    verifyMfa: async () => false             // no second factor provider is approved: admin stays closed
+  }, overrides);
+
+  const sameOrigin = (req, env, needOrigin) => {
+    const site = req.headers.get('Sec-Fetch-Site');
+    if (site && site !== 'same-origin' && !(site === 'none' && !needOrigin)) throw new HttpError(403, 'cross_site');
+    const origin = req.headers.get('Origin');
+    if ((needOrigin || origin) && origin !== env.APP_ORIGIN) throw new HttpError(403, 'origin_not_allowed');
+  };
+
+  async function api(req, env, ctx, url, path){
+    const post = req.method === 'POST';
+    sameOrigin(req, env, post);
+    const s = await readSession(deps, env, req);
+    if (path === '/api/session' && !post){
+      if (!s) return json({ signedIn: false }, 200, req.headers.get('Cookie') && /__Host-d2rc_s=/.test(req.headers.get('Cookie')) ? { 'Set-Cookie': clearSessionCookie() } : undefined);
+      return json(Object.assign(await account.sessionInfo(deps, env, s), { csrf: await csrfFor(s.token) }));
+    }
+    if (!s) throw new HttpError(401, 'signin_required');
+    if (!same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(s.token))) throw new HttpError(403, 'csrf');
+    let m;
+    if (!post){
+      if ((m = path.match(/^\/api\/bungie\/([a-z]+)$/))) return read(deps, env, ctx, s, req, url, m[1]);
+      if (path === '/api/sessions') return account.devices(deps, env, s);
+      if (path === '/api/settings/game-changes') return account.gameChangesRead(env, s);
+      if (path === '/api/account/export') return account.exportData(deps, env, s, url);
+      if (path === '/api/sync/state') return sync.state(deps, env, s);
+      if (path === '/api/sync/pull') return sync.pull(deps, env, s, url);
+    } else {
+      if ((m = path.match(/^\/api\/actions\/([A-Za-z]+)$/))) return act(deps, env, ctx, s, req, m[1]);
+      if (path === '/api/sync/push') return sync.push(deps, env, s, req);
+      if (path === '/api/settings/game-changes') return account.gameChangesWrite(deps, env, s, req);
+      if (path === '/api/account/select') return account.selectAccount(env, s, req);
+      if (path === '/api/sessions/revoke') return account.revokeDevice(deps, env, s, req);
+      if (path === '/api/auth/logout') return account.logout(deps, env, s);
+      if (path === '/api/auth/logout-all') return account.logoutAll(deps, env, s);
+      if (path === '/api/account/disconnect') return account.disconnect(deps, env, s);
+      if (path === '/api/account/delete') return account.deleteAccount(deps, env, s, req);
+    }
+    throw new HttpError(404, 'not_found');
+  }
+
+  async function route(req, env, ctx){
+    requireConfig(env);
+    const url = new URL(req.url), path = url.pathname;
+    // one exact origin: a preview address or another host name never reaches private data
+    if (url.origin !== env.APP_ORIGIN) throw new HttpError(421, 'wrong_host');
+    if (req.method !== 'GET' && req.method !== 'POST') throw new HttpError(405, 'method_not_allowed');
+    if (isAdminPath(path)){
+      if (req.method === 'POST') sameOrigin(req, env, true);
+      await requireAdmin(deps, env, req);
+      throw new HttpError(404, 'not_found');   // no admin handler exists yet
+    }
+    if (path === '/auth/login' && req.method === 'POST'){ sameOrigin(req, env, true); return login(deps, env, req); }
+    if (path === '/auth/callback' && req.method === 'GET') return callback(deps, env, req, url);
+    if (path.startsWith('/api/')) return api(req, env, ctx, url, path);
+    throw new HttpError(404, 'not_found');
+  }
+
+  return {
+    deps,
+    async fetch(req, env, ctx){
+      try { return await route(req, env, ctx); }
+      catch (e){
+        if (e instanceof HttpError) return json(Object.assign({ error: e.code }, e.extra), e.status, e.extra && e.extra.retryAfter ? { 'Retry-After': String(e.extra.retryAfter) } : undefined);
+        console.error('request failed:', e && e.name);   // never the message: it could carry request data
+        return json({ error: 'internal' }, 500);
+      }
+    },
+    // expired temporary rows always; records and events only when the owner set a retention period
+    async scheduled(event, env){
+      if (!env.DB) return;
+      const db = env.DB, now = deps.now();
+      await db.batch([
+        db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?1').bind(now),
+        db.prepare('DELETE FROM sessions WHERE expires_at <= ?1 OR ?1 - last_seen >= idle_ms').bind(now),
+        db.prepare('DELETE FROM limits WHERE expires_at <= ?1').bind(now)
+      ]);
+      const t = retentionDays(env.TOMBSTONE_DAYS), a = retentionDays(env.AUDIT_DAYS), o = retentionDays(env.OPS_DAYS);
+      if (t) await sync.purgeDeletions(deps, env, t);
+      if (a) await db.prepare('DELETE FROM events WHERE at < ?1').bind(now - a * 864e5).run();
+      if (o) await db.batch([db.prepare('DELETE FROM sync_ops WHERE at < ?1').bind(now - o * 864e5), db.prepare('DELETE FROM action_ops WHERE at < ?1').bind(now - o * 864e5)]);
+    }
+  };
+}

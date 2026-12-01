@@ -16,7 +16,6 @@ administrator only when a person is needed. What to do for each alert: [operatio
                                      │                          └─► starts a missed sync / deploy, re-enables a paused schedule
                                      ▼
                           GitHub Pages site ──► browsers: core.js telemetry (Bungie throttles, latency, perk runs)
-                                                     └─(admin click)─► worker /ops/report ─► ops-monitor.yml (report mode)
  Cloudflare worker cron (twice a day): re-enables both workflows when GitHub pauses them; starts a sync if none for 12 h
 ```
 
@@ -33,7 +32,7 @@ webhooks); this PR adds one workflow, one branch of status files and a few hundr
 | Browser telemetry | `core.js` (`opsNote`, `opsPerk`, `opsReport`) | localStorage `opsTelemetry`, aggregated, 7 days |
 | Perk monitoring | `perkpanel.js` (`track`, `confirmAfterThrottle`), `stream.js` | Perk run outcomes, KI-03A-1 recheck |
 | Dashboard | `index.html` (`renderOpsDash`, `#opsBox`, `#opsDash`) | Settings, Administration, Operations |
-| Worker | `worker/token-worker.js` (`/ops/report`, cron) | Admin checked browser report, keepalive for both workflows |
+| Worker | `worker/keepalive-worker.js` (cron only) | Keepalive for both workflows |
 
 ## 2. Monitoring architecture
 
@@ -45,10 +44,10 @@ webhooks); this PR adds one workflow, one branch of status files and a few hundr
   (`read:profile`, `read:item`, `action:InsertSocketPlugFree`, ...): count, latency samples, errors, timeouts, throttled
   answers (ErrorCode 36, 37, 38, 51, 1672 or a throttle message), the `ThrottleSeconds` Bungie asked for, and retries by
   `bungieAction`. Never a path, an id, a token or a payload. Perk runs are counted by outcome. Kept 7 days.
-- **Joining them**: the admin opens Settings, Administration, Operations and clicks *Send to #d2-system-health*. The
-  worker checks the Bungie sign-in against `ADMIN_BUNGIE_IDS`, re-encodes only whitelisted numbers, and starts
-  `ops-monitor.yml` in report mode. The runner sanitizes it again and evaluates it with the rest. The webhook never
-  leaves GitHub secrets.
+- **Joining them**: Settings, Administration, Operations has *Copy report*. To have the monitor evaluate it, run
+  *Operations monitor* on GitHub in report mode and paste it as the browser report. The runner sanitizes it and
+  evaluates it with the rest. (05I removed the browser button and the worker route that did this: they had no second
+  factor.)
 
 ## 3. Health check definitions
 
@@ -61,7 +60,6 @@ unless the evidence is direct.
 |---|---|---|---|
 | Bungie API | 6 h | slower than 4 s, or `ThrottleSeconds` > 0 | no answer, 5xx, SystemDisabled or a maintenance alert (external); API key refused (configuration) |
 | Bungie sign-in | 6 h | | sign-in page 5xx or no answer (external). Token exchange needs a real sign-in: not tested |
-| Sign-in worker (optional) | 6 h | CORS preflight fails | Not configured = Operational (optional) |
 | Each source (wishlists, news, Clarity) | 6 h, from the sync state | rejected or failed with a last good copy; paused | Stale: no good download for 3 days. Clarity off by design = Operational |
 | Bungie manifest | 6 h | | Stale: Bungie has a newer version for 12 h and the data is not rebuilt |
 | Community recommendations | 6 h | Stale: no successful sync for 24 h | Maintenance: none for 72 h, or no state at all |
@@ -173,8 +171,7 @@ when the last health check itself is over 9 h old.
 | `BUNGIE_CLIENT_ID` | pages.yml (monitor checks presence only) | yes |
 | `DISCORD_HEALTH_WEBHOOK_URL` | monitor | for alerts |
 | `DISCORD_UPDATES_WEBHOOK_URL` | monitor | for clan posts |
-| `BUNGIE_TOKEN_PROXY` | pages.yml, monitor (preflight) | optional |
-| Worker: `GITHUB_TOKEN` (fine-grained, this repo, Actions read and write), `ADMIN_BUNGIE_IDS` | worker `/sync`, `/ops/report`, cron | optional |
+| Worker: `GITHUB_TOKEN` (fine-grained, this repo, Actions read and write) | keepalive cron | optional |
 
 `GITHUB_TOKEN` in workflows is the automatic token, scoped by each workflow's `permissions`. No new secret is needed.
 
@@ -186,23 +183,20 @@ be reset by deleting the `ops-data` branch (the next run recreates it; open issu
 
 ## 10. Security considerations
 
-- Nothing personal leaves a browser except, on an admin's click, numbers per endpoint class. The worker and the runner
-  each re-encode reports from a whitelist; ids (16 to 20 digit numbers), tokens, keys, emails and webhook URLs are
+- Nothing leaves a browser on its own. A report an admin copies holds numbers per endpoint class only. The runner
+  re-encodes it from a whitelist; ids (16 to 20 digit numbers), tokens, keys, emails and webhook URLs are
   stripped from every text that is posted, stored or logged (`sanitize`).
 - `ops-data` and `intel-data` are public branches of a public repository: they hold component health, versions and
   counts, never secrets or player data. The dashboard is shown only with developer tools on; that is a display choice,
-  the one privileged action is checked server side by the worker.
+  no privileged action is available from the browser (05I).
 - Workflow inputs and external data reach scripts through environment variables, never interpolated into shell;
   `mode`, `rollback` and `expected_sha` are checked against strict patterns; the browser report is parsed as JSON and
   rebuilt from a whitelist. Webhook URLs are format-checked before use and only ever sent to Discord.
 - Pull requests: separate jobs with read only tokens; the monitor's dry run gets no Discord secrets (only "is it set"
   flags) and runs with `--dry-run --no-notify` (no Discord, no issues, no dispatch, no workflow settings, no ops-data
   push); the sync's dry run pushes nothing. Fork PRs get no secrets at all (GitHub default; no `pull_request_target`).
-- Worker `/ops/report` and `/sync`: origin check, then a token shape check, then Bungie is asked who the token belongs
-  to. Missing, malformed, expired or revoked tokens (Bungie 401, or 200 with ErrorCode 99) answer 401; a valid account
-  not in `ADMIN_BUNGIE_IDS` answers 403; bodies over 8 kB 413 (checked from Content-Length before reading); a report
-  less than 10 minutes after the last one 429; a run already queued 409. The dashboard being visible is never the
-  authorization: it only reads public files and this browser's own numbers.
+- No browser request can start a workflow (05I removed the worker's `/sync` and `/ops/report` routes). The dashboard
+  only reads public files and this browser's own numbers.
 - Bungie throttling: a throttled refusal is retried at most 3 times waiting at least `ThrottleSeconds` / `Retry-After`;
   when Bungie asks for more than 10 s the error goes back to the player. A timed out write is never retried (unchanged).
   The KI-03A-1 recheck is one read, after at least 2.5 s and what Bungie asked for (at most 10 s), never a write.
@@ -221,8 +215,8 @@ be reset by deleting the `ops-data` branch (the next run recreates it; open issu
 
 `tests/ops_tests.js` (node, 95 checks: classification, sanitizing, lifecycle, dedupe, cooldown, recovery notices,
 recovery plan, Discord limits, clan noise rules, weekly summary, reports, prompt, issues, change classes, sync
-self-healing, the runner end to end with every service faked, secret scan), `tests/worker_tests.mjs` (+16 for
-`/ops/report`), `tests/e2e_ops.py` (dashboard for admins only, telemetry without ids, perk monitoring and the KI-03A-1
+self-healing, the runner end to end with every service faked, secret scan), `tests/worker_tests.mjs` (the keepalive
+cron, and no web routes), `tests/e2e_ops.py` (dashboard for admins only, telemetry without ids, perk monitoring and the KI-03A-1
 recheck, mobile). Results: docs/progress.md.
 
 ## 13. Known limitations
@@ -230,7 +224,7 @@ recheck, mobile). Results: docs/progress.md.
 - Scheduled workflows are best effort on GitHub; detection and catch-up are bounded by the monitor's own schedule and
   the worker cron (if deployed).
 - Bungie sign-in is checked for availability only; a full token exchange needs a person.
-- Browser telemetry reaches the monitor only when an admin sends it; players' browsers are not collected from.
+- Browser telemetry reaches the monitor only when an admin pastes it into a monitor run; nothing is collected.
 - KI-03A-1 is monitored and the display self-corrects after a recheck, but the root cause is not confirmed (no live
   reproduction).
 - Weekly summary availability is computed from the monitor's own history (120 runs, about 30 days).
@@ -258,15 +252,13 @@ Nothing here is deployed until the owner merges. Sequence:
 5. **Scheduled workflow verification** (next day): Actions shows Operations monitor runs at xx:41 every 6 h and one at
    03:53; Roll intelligence sync runs (scheduled or catch-up) with success at least every 9 h; the dashboard's
    "Checked" is under 6 h old.
-6. **Worker (optional, Cloudflare)**: only if the sign-in worker is in use. From `worker/`: `wrangler deploy`. No new
-   secret: it reuses `GITHUB_TOKEN` (fine-grained, this repo, Actions read and write) and `ADMIN_BUNGIE_IDS`. Gives
-   `/ops/report` (dashboard "Send to #d2-system-health"), the 401 / 413 / 429 checks and the keepalive for
-   ops-monitor.yml. Check: the dashboard button answers "Sent" for the admin, and a non admin account gets 403.
+6. **Worker (optional, Cloudflare)**: only the keepalive cron remains (`worker/README.md`, which also says how to
+   remove an earlier sign-in worker).
 7. **Optional repository settings** (owner): Settings, Code security: secret scanning, push protection, Dependabot
    alerts (free for public repositories, currently off).
 
 Required existing secrets: `BUNGIE_API_KEY`, `BUNGIE_CLIENT_ID`, `DISCORD_HEALTH_WEBHOOK_URL`,
-`DISCORD_UPDATES_WEBHOOK_URL` (optional `BUNGIE_TOKEN_PROXY`). Required permissions: Actions enabled with
+`DISCORD_UPDATES_WEBHOOK_URL`. Required permissions: Actions enabled with
 "Read and write" allowed per workflow (each job declares its own); Pages source = GitHub Actions; issues enabled.
 
 Costs: GitHub Actions on a public repository are free (about 2 hours a month for the monitor, Playwright included);
@@ -276,6 +268,6 @@ Cloudflare Workers free plan (two cron triggers a day, a handful of requests); D
 
 - Monitor: disable *Operations monitor* in the Actions tab (nothing else depends on it), or revert the PR. Open
   `automation` issues can be closed by hand; deleting the `ops-data` branch resets the monitor's memory.
-- Worker: `wrangler rollback` in `worker/` (or redeploy the previous `token-worker.js`).
+- Worker: `wrangler rollback` in `worker/` (or delete the worker).
 - Data: Roll intelligence sync, Run workflow, rollback `<version>` (see the runbook).
 - Code: revert PR on main; Pages redeploys.

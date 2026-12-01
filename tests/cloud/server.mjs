@@ -1,0 +1,55 @@
+// The real bundled app worker running inside workerd (Miniflare) over HTTPS on localhost, with a local D1 and a fake
+// Bungie in front of every outbound call. Used by e2e_cloud.py (real browser cookies) and by hand. A second local
+// worker stands in for bungie.net's sign-in page. Nothing leaves this machine. Prints one JSON line when ready and
+// stops when stdin closes.
+//   node tests/cloud/server.mjs            serve
+//   node tests/cloud/server.mjs --bundle   bundle only (checks the worker builds for workerd)
+import { createRequire } from 'node:module';
+import net from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { fakeBungie, key, applySchema, Miniflare, convertV4MiniflareOptions } from './harness.mjs';
+
+const require = createRequire(new URL('../../worker/app/package.json', import.meta.url));
+const esbuild = require('esbuild');
+export async function bundle(){
+  const r = await esbuild.build({ entryPoints: [fileURLToPath(new URL('../../worker/app/src/index.js', import.meta.url))], bundle: true, format: 'esm', platform: 'neutral', target: 'es2022', write: false, logLevel: 'silent' });
+  return r.outputFiles[0].text;
+}
+const freePort = () => new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+
+export async function start(extra){
+  const { Response: MfResponse } = require('miniflare');
+  const B = fakeBungie(), port = await freePort(), origin = 'https://localhost:' + port;
+  B.user('100');
+  const bindings = Object.assign({ APP_ORIGIN: origin, BUNGIE_CLIENT_ID: '4242', BUNGIE_CLIENT_SECRET: 'not-a-real-key', BUNGIE_API_KEY: 'fake-api-key',
+    TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key(), WRITES_ENABLED: 'false' }, extra);
+  const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: await bundle(), compatibilityDate: '2026-11-01', port, host: '127.0.0.1', https: true,
+    d1Databases: { DB: 'e2e' }, bindings,
+    outboundService: async req => {
+      const u = new URL(req.url), body = req.method === 'POST' ? await req.text() : undefined;
+      // the fake Bungie issues a code the first time it sees it, as if its sign-in page had
+      if (u.pathname === '/Platform/App/OAuth/Token/'){ const c = new URLSearchParams(body).get('code'); if (c && c.startsWith('web-')) B.codes.set(c, c.split('-')[1]); }
+      const r = await B.fetch(req.url, { method: req.method, headers: Object.fromEntries(req.headers), body });
+      return new MfResponse(await r.text(), { status: r.status, headers: Object.fromEntries(r.headers) });
+    } }));
+  await mf.ready;
+  await applySchema(await mf.getD1Database('DB'));
+  // stands in for www.bungie.net/en/OAuth/Authorize: approves at once and sends the browser back with a code
+  const bungiePort = await freePort();
+  const site = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, port: bungiePort, host: '127.0.0.1', https: true, compatibilityDate: '2026-11-01',
+    script: `export default { fetch(req){ const u = new URL(req.url);
+      if (u.pathname !== '/en/OAuth/Authorize') return new Response('<!doctype html><title>other site</title>', { headers: { 'Content-Type': 'text/html' } });
+      const back = '${origin}/auth/callback?code=web-100-' + crypto.randomUUID() + '&state=' + encodeURIComponent(u.searchParams.get('state') || '');
+      return new Response(null, { status: 302, headers: { Location: back } }); } }` }));
+  await site.ready;
+  return { origin, bungiePort, B, mf, site, async stop(){ await mf.dispose(); await site.dispose(); } };
+}
+
+if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
+  if (process.argv.includes('--bundle')){ console.log('bundle ok: ' + (await bundle()).length + ' bytes'); process.exit(0); }
+  const s = await start();
+  console.log(JSON.stringify({ origin: s.origin, bungiePort: s.bungiePort }));
+  process.stdin.resume();
+  process.stdin.on('data', d => { if (String(d).trim() === 'tokens') console.log(JSON.stringify({ issued: s.B.issued, writes: s.B.writes.length, tokenCalls: s.B.tokenCalls() })); });
+  process.stdin.on('end', async () => { await s.stop(); process.exit(0); });
+}

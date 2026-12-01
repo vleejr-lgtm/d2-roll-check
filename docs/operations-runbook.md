@@ -35,10 +35,6 @@ Yeartide Apex issue). The app already redrew the card from Bungie's later answer
 ## Bungie sign-in: Unavailable
 Outside service. Players stay signed in until their token ends. Nothing to do.
 
-## Sign-in worker: Degraded
-Players fall back to the redirect sign-in renewal. Open the Cloudflare dashboard, check the `d2rc-signin` worker is
-deployed and `ALLOWED_ORIGIN` is `https://vleejr-lgtm.github.io`. Redeploy with `wrangler deploy` in `worker/`.
-
 ## A source: Degraded / Stale (wishlists, patch notes)
 Degraded with "last good copy": nothing to do. Paused: the sync tries again after 24 h on its own.
 Stale for 3 days, or "Download rejected" repeating: open the source URL from intel/sources.json. If it moved, update the

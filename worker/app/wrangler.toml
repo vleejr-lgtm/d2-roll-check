@@ -1,0 +1,20 @@
+# D2 Roll Check app worker (05I): LOCAL DEVELOPMENT ONLY. Nothing here is provisioned or deployed.
+# A staging or production configuration needs its own approval, its own database id and its own secrets.
+name = "d2rc-app-local"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+send_metrics = false      # no wrangler usage telemetry
+workers_dev = false
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "d2rc-local"
+database_id = "00000000-0000-0000-0000-000000000000"   # placeholder: the local emulator only
+migrations_dir = "migrations"
+
+[vars]
+WRITES_ENABLED = "false"   # live Bungie changes through this worker stay off
+
+[triggers]
+crons = ["17 4 * * *"]     # expired rows; records only when a retention period is set

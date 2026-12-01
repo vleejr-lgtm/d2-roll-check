@@ -158,8 +158,7 @@ setup and cosmetics may not come back exactly. Nothing is restored or retried on
 `action:EquipLoadout`, `action:ClearLoadout`), so latency, errors, timeouts, throttles and retries show per endpoint in
 Settings, Administration, Operations. `opsGameLo` counts slot changes sent, verified, failed, partly done and
 unconfirmed (numbers only, `#opsGameLo`). The sanitized run summary goes to `loApplyLog` (slot number, operation,
-outcome; no account, character or item ids, no loadout content). The sign-in worker's `/ops/report` forwards only its
-fixed fields, so the slot change counts stay local until the worker is changed (needs approval, not done).
+outcome; no account, character or item ids, no loadout content). The slot change counts are in the browser report (Copy report).
 
 ## 9. 05F follow-up: same class character switch (optimizer)
 

@@ -509,6 +509,19 @@ section 11b.
 - [x] Owner decision (gate them): transfers, Postmaster pulls, Make room, equips outside Apply and locks follow Allow In-Game Changes; one dispatch guard in core.js `bungie()` for every `/Destiny2/Actions/` path, handler checks, `html.gc-ro` (audit table in 11b)
 - [ ] Owner: review, merge and signed-in validation
 
+## Task 05I: secure persistent sign-in, cloud sync, DIM migration, private administration (`feature/cloud-auth-sync-dim-migration`, from main f4c39c84) — checkpoint 2 awaiting independent review
+Started by the owner before the 05H signed-in acceptance is complete (explicit override, Nov 30 2026). Those 05H items
+stay **open**: signed-in production validation (docs/loadout-studio.md 11a, 11b, 12) and real iOS Safari / Android
+Chrome. The 12/11 energy refusal for retained mods is correct behaviour, not a failure.
+Deferred to **05L** (owner): update a private build from optimizer results; DIM templates to editable private builds
+with clear later updates; keep weapons, subclass, notes, artifact and fashion when armor changes; better mod
+replacement and energy resolution; clear separation of saving a build and applying it in game.
+- [x] Checkpoint 1: preflight and architecture record (`docs/05i-preflight.md`). Approved: topology B, items 2 to 5, local only
+- [x] Checkpoint 2 (local, not pushed): `docs/05i-checkpoint-2.md` (design, evidence, CPU, limits, open decisions)
+- [ ] Independent review of checkpoint 2
+- [ ] Checkpoint 3: pages wired to the cloud origin with UI, tag / note / setting sync adapters, page security headers, DIM migration center, admin dashboard and Settings separation, patch note filter, live change parity, security and performance validation
+- [ ] Checkpoints 4 and 5: documentation set, evidence, draft PR. Staging and production only with separate approvals
+
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
 Proposed by the owner. Order: after Prompt 06, before Prompt 08. Each part gets its own brief.
 - 07A — Guardian Analytics and Lifetime Statistics

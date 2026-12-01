@@ -303,7 +303,7 @@
       <h3>Administration</h3>
       <p class="dim-lbl">Tools for whoever runs this site. Players don't need them.</p>
       <label class="setcheck"><input type="checkbox" id="adminMode"> Show developer tools on this browser</label>
-      <p class="dim-lbl">This is a display setting for your own browser, not a lock. Anything here works only on your own data. The one privileged action, Run sync now, is checked by the sign-in worker against its admin list.</p>
+      <p class="dim-lbl">This is a display setting for your own browser, not a lock. Anything here works only on your own data. Privileged actions are not available here: start the sync on GitHub.</p>
       <div class="admincards" id="adminCards">
         <a class="navcard" href="tower.html?v=__BUILD__#admin"><b>Tower Configuration</b><span>Map screenshot, default map, move pins, reset positions, coordinates, preview.</span></a>
         <a class="navcard" href="tower.html?v=__BUILD__#admin"><b>Vendor Diagnostics</b><span>What Bungie sent, decoded flags, reasoning, hashes, sub-vendor mapping, currencies, calibration, copy reports.</span></a>
@@ -745,35 +745,22 @@ async function renderIntelDash(force){
   wireIntelAdmin();
 }
 function intelAdminHtml(){
-  const px = typeof tokenProxy === 'function' ? tokenProxy() : '';
   return '<div class="iadmin"><b>Admin</b> <button class="ghost" id="intelReload">Reload data</button> ' +
-    (px && auth.valid() ? '<button class="ghost" id="intelSync">Run sync now</button> ' : '') +
-    '<a href="' + INTEL_WF + '" target="_blank" rel="noopener">Run it on GitHub</a> <span class="dim-lbl">(needs write access to the repo' + (px ? '' : '; the button here needs the optional worker, see worker/README.md') + ')</span>' +
+    '<a href="' + INTEL_WF + '" target="_blank" rel="noopener">Run it on GitHub</a> <span class="dim-lbl">(needs write access to the repo)</span>' +
     (auth.valid() ? ' <span class="dim-lbl" id="intelMe"></span>' : '') + '</div>';
 }
 function wireIntelAdmin(){
   const rl = $('intelReload'); if (rl) rl.onclick = () => renderIntelDash(true);
   const me = $('intelMe');
   if (me) bungie('/User/GetMembershipsForCurrentUser/').then(r => { const id = ((r || {}).bungieNetUser || {}).membershipId; if (id) me.textContent = 'Your Bungie.net id: ' + id; }).catch(() => {});
-  const b = $('intelSync'); if (!b) return;
-  b.onclick = async () => {
-    b.disabled = true; b.textContent = 'Starting…';
-    try {
-      const r = await fetch(tokenProxy() + '/sync', { method: 'POST', headers: { 'Authorization': 'Bearer ' + auth.get().token, 'Content-Type': 'application/json' }, body: '{}' });
-      const j = await r.json().catch(() => ({}));
-      const msg = { 202: 'Sync started. It takes a few minutes; reload this panel after.', 403: 'Your Bungie account is not on the admin list (ADMIN_BUNGIE_IDS).', 409: 'A sync is already running.', 501: 'The worker has no GitHub token set up (worker/README.md).', 401: 'Sign in first.' }[r.status];
-      setStatus(msg || ('Sync request failed: ' + (j.error || r.status)), r.status !== 202);
-    } catch (e){ setStatus('Could not reach the sign-in worker: ' + e.message, true); }
-    b.disabled = false; b.textContent = 'Run sync now';
-  };
 }
 $('intelBox').addEventListener('toggle', () => { if ($('intelBox').open) renderIntelDash(false); });
 
 /* ---- Operations dashboard (Settings, Administration; PR 4, docs/operations.md) ----
    The monitor's public status file from the ops-data branch (written by .github/workflows/ops-monitor.yml), plus what
    Bungie answered in this browser (core.js opsTelemetry: counts and latencies per endpoint class, perk change results).
-   Shown only with developer tools on; the one privileged action (send this browser's numbers to #d2-system-health)
-   goes through the sign-in worker, which checks the admin list. Webhook URLs never reach the browser. */
+   Shown only with developer tools on. Nothing here sends anything: the report is copied to the clipboard. Webhook URLs
+   never reach the browser. */
 const OPS_RAW = 'https://raw.githubusercontent.com/' + INTEL_REPO + '/ops-data/ops/';
 const OPS_WF = 'https://github.com/' + INTEL_REPO + '/actions/workflows/ops-monitor.yml';
 const OPS_CLS = { operational: 'good', degraded: 'warn', stale: 'warn', unavailable: 'bad', maintenance: 'bad' };
@@ -797,9 +784,8 @@ function opsLocalHtml(){
   h += '<p class="dim-lbl">Known issue watch KI-03A-1 (Yeartide Apex, perk icons after a throttled change): ' + (ki ? ki.runs + ' run' + (ki.runs === 1 ? '' : 's') + ', ' + ki.throttled + ' throttled, ' + ki.differs + ' differed on recheck, last ' + iAgo(ki.last) : 'no Yeartide Apex perk changes recorded') + '.</p>';
   if (recent.length) h += '<ul class="ilist">' + recent.map(r => '<li><b>' + esc(r.n || ('#' + r.h)) + '</b> <span class="dim-lbl">' + iAgo(r.at) + ' · ' + esc(r.via) + '</span> <span class="ist ' + (r.bad ? 'bad' : r.confirm === 'differs' ? 'warn' : 'good') + '">' + esc(r.code) + '</span>' +
     (r.thr ? ' <span class="ist warn">rate limited ×' + r.thr + '</span>' : '') + (r.confirm ? ' <span class="dim-lbl">recheck: ' + esc(r.confirm) + '</span>' : '') + (r.ver ? ' <span class="dim-lbl">confirmed by ' + esc(r.ver) + '</span>' : '') + (r.watch ? ' <span class="estb">' + esc(r.watch) + '</span>' : '') + '</li>').join('') + '</ul>';
-  const px = typeof tokenProxy === 'function' ? tokenProxy() : '';
-  h += '<div class="iadmin"><b>This browser</b> ' + (px && auth.valid() ? '<button class="ghost" id="opsSend">Send to #d2-system-health</button> ' : '') + '<button class="ghost" id="opsCopy">Copy report</button> <button class="ghost" id="opsClear">Clear</button>' +
-    ' <span class="dim-lbl">Counts and timings only: no account ids, tokens or inventory.' + (px ? '' : ' Sending needs the optional sign-in worker (worker/README.md).') + '</span></div>';
+  h += '<div class="iadmin"><b>This browser</b> <button class="ghost" id="opsCopy">Copy report</button> <button class="ghost" id="opsClear">Clear</button>' +
+    ' <span class="dim-lbl">Counts and timings only: no account ids, tokens or inventory.</span></div>';
   return h;
 }
 async function renderOpsDash(){
@@ -850,15 +836,6 @@ async function renderOpsDash(){
   box.querySelectorAll('[data-opsreport]').forEach(b => b.onclick = () => copyText(((S.maintenance || [])[+b.dataset.opsreport] || {}).report || '', 'Report copied'));
   const cp = $('opsCopy'); if (cp) cp.onclick = () => copyText(JSON.stringify(opsReport(), null, 1), 'Browser report copied (numbers only)');
   const cl = $('opsClear'); if (cl) cl.onclick = () => { opsClear(); renderOpsDash(); };
-  const sd = $('opsSend'); if (sd) sd.onclick = async () => {
-    sd.disabled = true; sd.textContent = 'Sending…';
-    try {
-      const r = await fetch(tokenProxy() + '/ops/report', { method: 'POST', headers: { 'Authorization': 'Bearer ' + auth.get().token, 'Content-Type': 'application/json' }, body: JSON.stringify({ report: opsReport() }) });
-      const msg = { 202: 'Sent. The operations monitor checks it in a minute and alerts #d2-system-health only if something needs attention.', 403: 'Your Bungie account is not on the admin list (ADMIN_BUNGIE_IDS).', 409: 'A monitor run is already in progress. Try again in a few minutes.', 501: 'The worker has no GitHub token set up (worker/README.md).', 401: 'Your Bungie sign-in is missing or expired. Sign in again.', 400: 'The report was not in the expected format.', 413: 'The report is too large.', 429: 'A report was sent less than 10 minutes ago. Try again later.' }[r.status];
-      setStatus(msg || ('Sending failed: HTTP ' + r.status), r.status !== 202);
-    } catch (e){ setStatus('Could not reach the sign-in worker: ' + e.message, true); }
-    sd.disabled = false; sd.textContent = 'Send to #d2-system-health';
-  };
 }
 $('opsBox').addEventListener('toggle', () => { if ($('opsBox').open) renderOpsDash(); });
 $('opsOpen').onclick = e => { e.preventDefault(); const b = $('opsBox'); b.open = true; b.scrollIntoView({ block: 'start', behavior: 'smooth' }); };

@@ -578,46 +578,30 @@ async function getAccount(){
 /* Start a page's first read once the page has finished parsing: stream.js (trackDrops, the Activity stream) loads
    after each page's own script, and a read answered from warm caches could otherwise finish before it exists. */
 function afterLoad(fn){ if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => fn(), { once: true }); else fn(); }
-/* Optional sign-in worker (worker/token-worker.js). When config.js has tokenProxy, sign-in codes are exchanged
-   through it and the page keeps Bungie's refresh token (90 days), so renewal is a quiet background call instead of a
-   trip through bungie.net every hour. Without tokenProxy everything works as before. */
-const tokenProxy = () => ((window.D2RC_CONFIG || {}).tokenProxy || '').replace(/\/+$/, '');
+/* The Public client sign-in (about one hour, no refresh token). This browser never holds a refresh token or a client
+   secret (05I): persistent sign-in is a server side session on the cloud origin (worker/app), not browser storage. */
 function saveTokens(j){
   const old = auth.get() || {};
-  auth.set({ token: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, bnetId: j.membership_id || old.bnetId,
-    refresh: j.refresh_token || old.refresh || null, rexp: j.refresh_token ? Date.now() + (j.refresh_expires_in || 7776000) * 1000 : (old.rexp || 0) });
+  auth.set({ token: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, bnetId: j.membership_id || old.bnetId });
 }
+/* Legacy cleanup (05I): the removed optional sign-in worker kept Bungie's refresh token in localStorage auth. Any
+   leftover is deleted on every page load; the access token and the account id are kept, so a current sign-in goes on. */
+(function dropLegacyRefresh(){
+  try {
+    const a = JSON.parse(localStorage.getItem('auth') || 'null');
+    if (a && typeof a === 'object' && ('refresh' in a || 'rexp' in a)){ delete a.refresh; delete a.rexp; localStorage.setItem('auth', JSON.stringify(a)); }
+  } catch { /* unreadable storage: nothing to clean */ }
+})();
 async function exchangeCode(code){
-  const px = tokenProxy();
-  const r = px
-    ? await net(px + '/token', 'the sign-in worker', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })
-    : await net('https://www.bungie.net/Platform/App/OAuth/Token/', 'Bungie sign-in token', { method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-API-Key': ls.get('apiKey') || '' },
-        body: 'grant_type=authorization_code&code=' + encodeURIComponent(code) + '&client_id=' + encodeURIComponent(ls.get('clientId') || '') });
+  const r = await net('https://www.bungie.net/Platform/App/OAuth/Token/', 'Bungie sign-in token', { method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-API-Key': ls.get('apiKey') || '' },
+    body: 'grant_type=authorization_code&code=' + encodeURIComponent(code) + '&client_id=' + encodeURIComponent(ls.get('clientId') || '') });
   const j = await r.json().catch(() => ({}));
   if (!j.access_token) throw new Error('Bungie sign-in failed: ' + (j.error_description || j.error || ('HTTP ' + r.status)));
   saveTokens(j);
   return j;
 }
-let refreshing = null;
-function refreshQuietly(){
-  if (refreshing) return refreshing;
-  const px = tokenProxy(), a = auth.get();
-  if (!px || !a || !a.refresh || !(a.rexp > Date.now() + 60e3)) return Promise.resolve(false);
-  refreshing = (async () => {
-    try {
-      const r = await fetch(px + '/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: a.refresh }) });
-      const j = await r.json().catch(() => ({}));
-      if (!j.access_token){ const b = auth.get(); if (b){ b.refresh = null; auth.set(b); } return false; }   // fall back to the normal renewal next time
-      saveTokens(j); if (typeof updateAuthUi === 'function') updateAuthUi();
-      return true;
-    } catch { return false; } finally { refreshing = null; }
-  })();
-  return refreshing;
-}
 function autoRenew(){
-  { const a = auth.get();   // with the sign-in worker: renew quietly a few minutes early, no page change
-    if (a && a.refresh && tokenProxy() && a.exp - Date.now() < 5 * 60e3 && !refreshing){ refreshQuietly(); return false; } }
   if (ls.get('authAuto') !== '1' || location.protocol !== 'https:' || document.hidden) return false;
   if (/[?&]code=/.test(location.search)) return false;           // finishing a sign-in right now
   const a = auth.get(); if (!a || !a.token) return false;

@@ -1,0 +1,163 @@
+// Shared harness for the app worker tests (05I): the real worker modules, a real local D1 (Miniflare / workerd),
+// a fake Bungie and fake keys. No network, no real credential, no live Bungie call. Needs: npm ci in worker/app.
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { createApp } from '../../worker/app/src/app.js';
+
+const require = createRequire(new URL('../../worker/app/package.json', import.meta.url));
+export const { Miniflare, convertV4MiniflareOptions } = require('miniflare');
+export const ORIGIN = 'https://app.test';
+export const key = () => randomBytes(32).toString('base64');
+
+export const migrationStatements = () => fs.readFileSync(new URL('../../worker/app/migrations/0001_init.sql', import.meta.url), 'utf8')
+  .split('\n').map(l => l.replace(/--.*$/, '')).join('\n').split(';').map(s => s.trim()).filter(Boolean);
+export async function applySchema(db){ for (const s of migrationStatements()) await db.prepare(s).run(); }
+
+let mfSeq = 0;
+export async function makeD1(){
+  const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: 'export default { fetch(){ return new Response("") } }', compatibilityDate: '2026-11-01', d1Databases: { DB: 'test-' + (++mfSeq) } }));
+  const db = await mf.getD1Database('DB');
+  await applySchema(db);
+  return { mf, db };
+}
+
+/* A fake Bungie: users with memberships, characters and items; authorization codes; rotating refresh tokens (each one
+   works once). `next` queues a behavior for the next call of a kind: 'timeout' | 'network' | 'http500' | 'html' |
+   'invalid_grant' | 'invalid_client' | 'norefresh' | a function. */
+export function fakeBungie(){
+  const B = {
+    users: {}, codes: new Map(), access: new Map(), refresh: new Map(), calls: [], sentRefresh: [], writes: [], issued: [],
+    next: {}, expiresIn: 3600, refreshExpiresIn: 7776000, delay: 0, onPreflight: null, writeAnswer: null,
+    user(bnet, o){ this.users[bnet] = Object.assign({ memberships: [{ membershipId: bnet + '001', membershipType: 3 }], primary: null,
+      characters: { [bnet + '501']: {} }, items: { [bnet + '9001']: { itemHash: 111, characterId: bnet + '501' }, [bnet + '9002']: { itemHash: 222 } } }, o); return this.users[bnet]; },
+    code(bnet){ const c = 'code-' + randomBytes(9).toString('hex'); this.codes.set(c, bnet); return c; },
+    issue(bnet, o){
+      const t = { access_token: 'AT-' + randomBytes(24).toString('hex'), token_type: 'Bearer', expires_in: this.expiresIn, membership_id: bnet };
+      this.access.set(t.access_token, bnet); this.issued.push(t.access_token);
+      if (!(o && o.norefresh)){ t.refresh_token = 'RT-' + randomBytes(24).toString('hex'); t.refresh_expires_in = this.refreshExpiresIn; this.refresh.set(t.refresh_token, bnet); this.issued.push(t.refresh_token); }
+      return t;
+    },
+    take(kind){ const q = this.next[kind]; return q && q.length ? q.shift() : null; },
+    queue(kind, ...b){ (this.next[kind] = this.next[kind] || []).push(...b); },
+    tokenCalls(){ return this.calls.filter(c => c.kind === 'refresh').length; }
+  };
+  const J = (o, s, h) => new Response(JSON.stringify(o), { status: s || 200, headers: Object.assign({ 'Content-Type': 'application/json' }, h) });
+  const misbehave = how => {
+    if (how === 'timeout') throw new DOMException('timed out', 'TimeoutError');
+    if (how === 'network') throw new TypeError('network connection lost');
+    if (how === 'http500') return J({ error: 'server_error' }, 500);
+    if (how === 'html') return new Response('<html>Bad gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } });
+    if (how === 'invalid_grant') return J({ error: 'invalid_grant' }, 400);
+    if (how === 'invalid_client') return J({ error: 'invalid_client' }, 401);
+    return null;
+  };
+  B.fetch = async (url, init) => {
+    const u = new URL(url), h = new Headers(init.headers);
+    if (u.origin !== 'https://www.bungie.net') throw new Error('outbound call to another host: ' + u.origin);
+    if (B.delay) await new Promise(r => setTimeout(r, B.delay));
+    if (u.pathname === '/Platform/App/OAuth/Token/'){
+      const form = new URLSearchParams(init.body), kind = form.get('grant_type') === 'refresh_token' ? 'refresh' : 'exchange';
+      B.calls.push({ kind, headers: h, method: init.method });
+      if (kind === 'refresh') B.sentRefresh.push(form.get('refresh_token'));
+      const how = B.take(kind);
+      if (typeof how === 'function') await how();
+      else if (how && how !== 'norefresh'){ if (kind === 'refresh' && /timeout|network|http500|html/.test(how)) B.refresh.delete(form.get('refresh_token')); return misbehave(how); }
+      if (!/^Basic /.test(h.get('Authorization') || '')) return J({ error: 'invalid_client' }, 401);
+      if (kind === 'exchange'){
+        const bnet = B.codes.get(form.get('code')); B.codes.delete(form.get('code'));
+        return bnet ? J(B.issue(bnet)) : J({ error: 'invalid_grant' }, 400);
+      }
+      const old = form.get('refresh_token'), bnet = B.refresh.get(old); B.refresh.delete(old);
+      return bnet ? J(B.issue(bnet, { norefresh: how === 'norefresh' })) : J({ error: 'invalid_grant' }, 400);
+    }
+    const bnet = B.access.get((h.get('Authorization') || '').replace(/^Bearer /, ''));
+    const kind = u.pathname.includes('/Actions/') ? 'write' : u.pathname.includes('/Item/') ? 'item' : /\/Profile\/\d+\/$/.test(u.pathname) ? 'profile' : u.pathname.includes('Memberships') ? 'memberships' : 'other';
+    B.calls.push({ kind, path: u.pathname, search: u.search, headers: h, method: init.method, bnet, body: init.body });
+    const how = B.take(kind);
+    if (typeof how === 'function'){ const r = await how(); if (r) return r; }
+    else if (how){ const r = misbehave(how); if (r) return r; }
+    if (!bnet) return J({ ErrorCode: 99, ErrorStatus: 'WebAuthRequired', Message: 'no' }, 401);
+    const user = B.users[bnet];
+    if (kind === 'memberships') return J({ ErrorCode: 1, Response: { bungieNetUser: { membershipId: bnet }, destinyMemberships: user.memberships, primaryMembershipId: user.primary } });
+    const m = u.pathname.match(/\/Destiny2\/\d+\/Profile\/(\d+)\//);
+    if (m && !user.memberships.some(x => x.membershipId === m[1])) return J({ ErrorCode: 1601, ErrorStatus: 'DestinyAccountNotFound' }, 500);
+    if (kind === 'write'){ B.writes.push({ path: u.pathname, body: JSON.parse(init.body), bnet }); return J(B.writeAnswer || { ErrorCode: 1, ErrorStatus: 'Success', Response: 0 }); }
+    if (kind === 'item'){
+      const it = user.items[u.pathname.match(/\/Item\/(\d+)\//)[1]];
+      if (!it) return J({ ErrorCode: 1623, ErrorStatus: 'DestinyItemNotFound', Message: 'The item requested was not found.' }, 500);
+      return J({ ErrorCode: 1, Response: Object.assign({ item: { data: { itemHash: it.itemHash } } }, it.characterId ? { characterId: it.characterId } : {}) });
+    }
+    if (kind === 'profile') return J({ ErrorCode: 1, Response: { characters: { data: user.characters } } });
+    return J({ ErrorCode: 1, Response: { echo: u.pathname + u.search } });
+  };
+  return B;
+}
+
+/* One test world: app + D1 + fake Bungie + a controllable clock, and "browsers" with their own cookie jars. */
+export async function world(o){
+  o = o || {};
+  const d1 = o.d1 || await makeD1();
+  const B = fakeBungie();
+  const W = { B, mf: d1.mf, db: d1.db, offset: 0, hooks: {}, mfa: false, seen: [], waits: [] };
+  W.now = () => Date.now() + W.offset;
+  W.advance = ms => { W.offset += ms; };
+  W.env = Object.assign({ DB: d1.db, APP_ORIGIN: ORIGIN, BUNGIE_CLIENT_ID: '4242', BUNGIE_CLIENT_SECRET: 'not-a-real-key', BUNGIE_API_KEY: 'fake-api-key',
+    TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key() }, o.env);
+  W.app = createApp(Object.assign({ fetch: (u, i) => B.fetch(u, i), now: W.now,
+    hook: async (name, info) => { const f = W.hooks[name] && W.hooks[name].shift(); if (f) await f(info); } }, o.deps));
+  W.ctx = { waitUntil: p => W.waits.push(p) };
+  W.reset = async () => { for (const t of ['grants', 'sessions', 'oauth_states', 'game_changes', 'action_ops', 'sync_owners', 'records', 'retired', 'sync_ops', 'limits', 'events']) await W.db.prepare('DELETE FROM ' + t).run(); };
+  W.browser = () => browser(W);
+  W.signIn = async (bnet, opts) => { const b = browser(W); await b.signIn(bnet, opts); return b; };
+  W.grant = bnet => W.db.prepare('SELECT * FROM grants WHERE bnet_id = ?1').bind(bnet).first();
+  W.count = async (t, where) => (await W.db.prepare('SELECT COUNT(*) AS n FROM ' + t + (where ? ' WHERE ' + where : '')).first()).n;
+  return W;
+}
+function browser(W){
+  const jar = {};
+  const b = {
+    jar, csrf: '', owner: null, bnet: '', ip: '203.0.113.7',
+    async raw(method, path, o){
+      o = o || {};
+      const h = new Headers(o.headers || {});
+      if (o.cookies !== false && Object.keys(jar).length && !h.has('Cookie')) h.set('Cookie', Object.entries(jar).map(([k, v]) => k + '=' + v).join('; '));
+      if (method === 'POST' && o.origin !== null) h.set('Origin', o.origin || ORIGIN);
+      h.set('CF-Connecting-IP', this.ip);
+      const res = await W.app.fetch(new Request((o.base || ORIGIN) + path, { method, headers: h, body: o.body }), o.env || W.env, W.ctx);
+      const text = await res.text(), set = res.headers.getSetCookie();
+      for (const c of set){ const [kv, ...attrs] = c.split('; '); const i = kv.indexOf('='); if (attrs.some(a => a === 'Max-Age=0')) delete jar[kv.slice(0, i)]; else jar[kv.slice(0, i)] = kv.slice(i + 1); }
+      let json = null; try { json = JSON.parse(text); } catch { /* not json */ }
+      const out = { status: res.status, headers: res.headers, cookies: set, text, json, location: res.headers.get('Location') || '' };
+      W.seen.push(text + '\n' + [...res.headers].map(x => x.join(': ')).join('\n'));
+      return out;
+    },
+    get(path, o){ o = o || {}; return this.raw('GET', path, Object.assign({}, o, { headers: Object.assign({ 'X-D2RC-CSRF': this.csrf, 'X-D2RC-Owner': this.owner || '' }, o.headers) })); },
+    post(path, body, o){ o = o || {}; return this.raw('POST', path, Object.assign({}, o, { headers: Object.assign({ 'X-D2RC-CSRF': this.csrf, 'Content-Type': 'application/json' }, o.headers), body: typeof body === 'string' ? body : JSON.stringify(body || {}) })); },
+    login(fields, o){ return this.raw('POST', '/auth/login', Object.assign({ headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields || {}).toString() }, o)); },
+    async signIn(bnet, opts){
+      opts = opts || {};
+      if (!W.B.users[bnet]) W.B.user(bnet);
+      const l = await this.login(Object.assign(opts.trusted ? { trusted: '1' } : {}, opts.return ? { return: opts.return } : {}));
+      const state = new URL(l.location).searchParams.get('state');
+      const r = await this.raw('GET', '/auth/callback?code=' + W.B.code(bnet) + '&state=' + state);
+      await this.load(); this.bnet = bnet;
+      return r;
+    },
+    async load(){ const r = await this.get('/api/session'); this.csrf = (r.json || {}).csrf || ''; this.owner = (r.json || {}).owner || null; return r.json; },
+    profile(){ return this.get('/api/bungie/profile?components=200'); }
+  };
+  return b;
+}
+
+export function suite(){
+  let pass = 0, fail = 0;
+  const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); } };
+  const done = () => { console.log('\n' + pass + ' passed, ' + fail + ' failed'); return fail; };
+  return { ok, done };
+}
+// a gate a test can hold open: wait() blocks the code under test, reached resolves when it got there
+export function gate(){
+  let open, hit; const p = new Promise(r => open = r), reached = new Promise(r => hit = r);
+  return { wait: async () => { hit(); await p; }, open, reached };
+}

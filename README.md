@@ -185,5 +185,4 @@ Gear tier shows as diamonds down the left of every icon, like DIM.
 - **Move from any roll popup**: tap an item on any page and use Move to. Works on phones.
 - **Weekly rewards**: Zavala's and Shaxx's boxes on Vendors rate the weekly reward track gear when Bungie sends it.
 - **Install it**: in Chrome or Edge use Install app, on a phone use Add to Home Screen.
-- **Stay signed in**: optional, see `worker/README.md`.
 - **Tests**: `python tests/run_all.py`. They also run on every pull request.

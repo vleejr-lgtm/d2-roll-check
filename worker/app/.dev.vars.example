@@ -1,0 +1,10 @@
+# Copy to .dev.vars (ignored by git) for local runs. Fake values only: never a real credential.
+# Keys are 32 random bytes in base64. Generate your own, for example:
+#   node -e "console.log(require(\"crypto\").randomBytes(32).toString(\"base64\"))"
+APP_ORIGIN=https://localhost:8787
+BUNGIE_CLIENT_ID=00000
+BUNGIE_CLIENT_SECRET=local-fake
+BUNGIE_API_KEY=local-fake
+TOKEN_KEY_CURRENT=1
+TOKEN_KEY_V1=
+HASH_KEY=

@@ -1,0 +1,69 @@
+# App worker (05I): local development only
+
+Server side Bungie sign-in, account scoped cloud sync and a gated Bungie proxy. **Nothing here is provisioned or
+deployed.** `wrangler.toml` holds a placeholder database id and no secrets. Creating any Cloudflare resource, entering
+any secret or deploying needs the owner's approval (`docs/05i-preflight.md` section 10).
+
+Design, security decisions and test evidence: `docs/05i-checkpoint-2.md`.
+
+## Run the tests
+
+```powershell
+cd worker/app
+```
+
+```powershell
+npm ci
+```
+
+```powershell
+cd ../..
+```
+
+```powershell
+python tests/run_all.py cloud
+```
+
+The tests run the real worker against a local D1 inside workerd (Miniflare) with a fake Bungie. They need no
+Cloudflare account and make no request to Bungie or Cloudflare. `node tests/cloud/cpu_bench.mjs` measures local CPU
+time (by hand; not a pass or fail test).
+
+Use Miniflare through the tests rather than `wrangler`. If you do run `wrangler`, set `WRANGLER_SEND_METRICS=false`:
+`send_metrics = false` in `wrangler.toml` covers the project, and wrangler keeps its own per user setting
+(`npx wrangler telemetry disable`).
+
+## Layout
+
+| File | Role |
+|---|---|
+| `src/app.js` | Router, origin, host and CSRF checks, error answers, the daily cron |
+| `src/auth.js` | `POST /auth/login`, `GET /auth/callback` |
+| `src/sessions.js` | Opaque `__Host-` session cookie, idle and absolute limits |
+| `src/grants.js` | Bungie tokens and the one coordinated refresh |
+| `src/vault.js` | AES-GCM with account, grant, version and field as authenticated data |
+| `src/bff.js` | Allow listed Bungie reads, streamed |
+| `src/actions.js` | Live change boundary (off unless `WRITES_ENABLED` is `"true"`) |
+| `src/sync.js`, `src/kinds.js` | Revisioned sync, deletion safety, record validation |
+| `src/account.js` | Account pick, devices, server side Allow In-Game Changes, export, disconnect, delete |
+| `src/admin.js` | Admin gate: closed, no second factor provider is configured |
+| `migrations/` | D1 schema |
+
+## Variables
+
+| Name | Kind | Meaning |
+|---|---|---|
+| `APP_ORIGIN` | variable | The one exact https origin served. Anything else is refused |
+| `BUNGIE_CLIENT_ID`, `BUNGIE_CLIENT_SECRET`, `BUNGIE_API_KEY` | secret | A **Confidential** Bungie app made for this worker. Never the public site's app |
+| `TOKEN_KEY_V1` (V2...), `TOKEN_KEY_CURRENT` | secret, variable | 32 byte base64 keys and which one seals new values |
+| `HASH_KEY` | secret | 32 byte base64 key for hashing addresses and account ids in limits and events |
+| `WRITES_ENABLED` | variable | Only `"true"` enables live changes. Leave `"false"` |
+| `ADMIN_BNET_IDS` | secret | Bungie.net ids allowed past the first admin check (admin is still closed) |
+| `TOMBSTONE_DAYS`, `OPS_DAYS`, `AUDIT_DAYS` | variable | Retention. **Unset = keep.** Proposed values await the owner's decision |
+
+Any required value missing: every request answers 503.
+
+## Key rotation
+
+Add `TOKEN_KEY_V2`, set `TOKEN_KEY_CURRENT = "2"`, keep V1. Rows are rewritten on their next refresh or sign-in.
+Remove V1 once no `grants` row starts with `1.`. If a key leaked, remove it at once: affected accounts get an error
+until they sign in again, and removing their `grants` rows forces that cleanly.

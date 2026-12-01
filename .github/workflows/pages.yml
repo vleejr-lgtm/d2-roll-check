@@ -50,7 +50,6 @@ jobs:
         env:
           BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
           BUNGIE_CLIENT_ID: ${{ secrets.BUNGIE_CLIENT_ID }}
-          BUNGIE_TOKEN_PROXY: ${{ secrets.BUNGIE_TOKEN_PROXY }}
         run: |
           set -euo pipefail
           if [[ ! "$BUNGIE_API_KEY" =~ ^[A-Za-z0-9]{16,64}$ ]]; then echo "BUNGIE_API_KEY secret missing or malformed"; exit 1; fi
@@ -62,12 +61,6 @@ jobs:
           # cache busting: every deploy gets its own ?v= so browsers and the Pages CDN never mix old and new files
           BUILD="${GITHUB_SHA::8}"
           sed -i "s/__BUILD__/${BUILD}/g" _site/*.html _site/*.js
-          # optional sign-in worker (worker/token-worker.js): only used when the secret is set
-          PROXY=""
-          if [[ -n "${BUNGIE_TOKEN_PROXY:-}" ]]; then
-            if [[ ! "$BUNGIE_TOKEN_PROXY" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?$ ]]; then echo "BUNGIE_TOKEN_PROXY must be an https URL"; exit 1; fi
-            PROXY="$BUNGIE_TOKEN_PROXY"
-          fi
           # roll intelligence: the latest published snapshot from the intel-data branch (roll-intelligence-sync.yml).
           # Only the current snapshot and the small status files are copied; a missing branch just means no data yet.
           if git fetch -q --depth 1 origin intel-data 2>/dev/null; then
@@ -82,7 +75,7 @@ jobs:
               fi
             fi
           fi
-          printf 'window.D2RC_CONFIG = { apiKey: "%s", clientId: "%s", tokenProxy: "%s" };\n' "$BUNGIE_API_KEY" "$BUNGIE_CLIENT_ID" "$PROXY" > _site/config.js
+          printf 'window.D2RC_CONFIG = { apiKey: "%s", clientId: "%s" };\n' "$BUNGIE_API_KEY" "$BUNGIE_CLIENT_ID" > _site/config.js
           ls -la _site
 
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

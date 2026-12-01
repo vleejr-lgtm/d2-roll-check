@@ -1,7 +1,8 @@
 /* Service worker: makes the site installable and quick to open.
    - Pages (navigations, .html): network first, cached copy only when offline, so a deploy shows at once.
    - Versioned files (?v=<build>): cache first; a new deploy has a new ?v so it never serves an old script.
-   - Never touches bungie.net, the god roll lists or anything on another site, and never caches config.js. */
+   - Never touches bungie.net, the god roll lists or anything on another site, never caches config.js, and never handles
+     /api, /auth or /admin (the cloud origin's private routes). */
 const CACHE = 'd2rc-__BUILD__';
 // Local copy (start-server-https.ps1): the placeholder is never stamped, so ?v= never changes between edits. Versioned
 // files then go network first too, or a browser that ran an older local copy keeps old scripts with a new page.
@@ -15,6 +16,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin || /config\.js$/.test(url.pathname)) return;
+  if (/^\/(api|auth|admin)(\/|$)/i.test(url.pathname)) return;   // cloud origin (05I): private answers are never cached
   const page = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/') || (LOCAL && url.searchParams.has('v'));
   if (page){
     e.respondWith((async () => {

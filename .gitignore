@@ -10,3 +10,9 @@ tests/*.png
 tests/bench/data/
 .intel-cache/
 intel-data/
+
+# app worker (05I): installed packages, local emulator state, local-only variables
+worker/app/node_modules/
+worker/app/.wrangler/
+worker/app/.dev.vars
+.wrangler/

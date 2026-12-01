@@ -464,6 +464,25 @@
           return normalize(back.builds[b.id]);
         });
       },
+      /* A version of a build from another of your devices (05I cloud sync): same id, and only over the exact local
+         revision the sync looked at (expectRev null = this device has no such build). The local revision always moves
+         forward, so an editor opened on the old version cannot overwrite it. Same protection order as save. */
+      async applySynced(owner, lo, o){
+        if (!okOwner(owner)) throw new Error('Sign in to save builds');
+        const b = normalize(lo);
+        if (b.id !== (lo && lo.id)) throw new Error('This build has no usable id');
+        if (b.form === FORM.OWNED && b.account && b.account.membershipId && owner.split(':')[1] !== b.account.membershipId) throw new Error('This build belongs to another Destiny account');
+        return withLock(owner, async () => {
+          const rec = await read(owner), cur = rec.builds[b.id], want = o ? o.expectRev : null;
+          if (want == null ? !!cur : !cur || cur.rev !== want) throw new Error('That build changed on this device while syncing');
+          if (cur) b.rev = Math.max(b.rev, cur.rev + 1);
+          if (!addToMirror(owner, b)) throw new Error('Your browser could not record which items this build protects (storage full or blocked). Nothing was saved.');
+          rec.builds[b.id] = b;
+          const back = await write(owner, rec);
+          setMirror(owner, back);
+          return normalize(back.builds[b.id]);
+        });
+      },
       async archive(owner, id, on, baseRev){
         return withLock(owner, async () => {
           const rec = await read(owner), cur = rec.builds[id];
@@ -515,7 +534,7 @@
     const s = storageOf(); if (!s) return { known: false, ids: new Set(), by: {}, owner };
     const st = makeStore({ get: async () => null, set: async () => {} }, s);
     const m = st.readMirror(owner);
-    const hold = heldIds(s, owner);
+    const hold = Object.assign(heldIds(s, owner), cloudHeld(s, owner));
     if (!m) return { known: false, ids: new Set(Object.keys(hold)), by: hold, owner };
     if (!Object.keys(hold).length) return { known: true, ids: new Set(Object.keys(m.ids)), by: m.ids, owner };
     const by = Object.assign({}, hold, m.ids);
@@ -529,6 +548,16 @@
     try {
       const v = JSON.parse(s.getItem('gameLoHold') || 'null'), mine = v && v.v === 1 && v.owners && v.owners[owner];
       for (const h of (mine && mine.holds) || []) if (Date.now() - h.at < 7 * 864e5) for (const id of h.ids || []) out[String(id)] = ['In-game slot change not confirmed yet'];
+    } catch {}
+    return out;
+  }
+  /* 05I: copies named by a version of a build that is waiting for your choice (a sync conflict) stay protected until
+     it is resolved (cloud/cloudsync.js writes localStorage loCloudHold {v: 1, owners: {owner: [ids]}}). */
+  function cloudHeld(s, owner){
+    const out = {};
+    try {
+      const v = JSON.parse(s.getItem('loCloudHold') || 'null'), ids = v && v.v === 1 && v.owners && v.owners[owner];
+      for (const id of Array.isArray(ids) ? ids : []) out[String(id)] = ['In a build waiting for a sync choice'];
     } catch {}
     return out;
   }
