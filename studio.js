@@ -43,8 +43,10 @@
       const fromSet = (sets[e.reusablePlugSetHash] || sets[e.randomizedPlugSetHash] || {}).reusablePlugItems || [];
       const live = ctx.reusable && ctx.reusable[i] ? ctx.reusable[i] : null;
       const hashes = [...new Set([].concat(fromSet.map(p => p.plugItemHash), (e.reusablePlugItems || []).map(p => p.plugItemHash), live ? live.map(p => p.plugItemHash) : [], e.singleInitialItemHash ? [e.singleInitialItemHash] : []).map(num).filter(h => h && h !== EMPTY))];
+      // owned plug sets are proof only for a plug set the read actually lists (ctx.ownedSets); a plug in the copy now is unlocked
+      const ps = e.reusablePlugSetHash || e.randomizedPlugSetHash, own = ctx.owned && (!ctx.ownedSets || ctx.ownedSets.has(ps)) ? ctx.owned : null;
       const opts = hashes.map(h => { const d = defs[h];
-        const unlocked = live ? live.some(p => p.plugItemHash === h && p.canInsert !== false && p.enabled !== false) || (ctx.owned ? ctx.owned.has(h) : false) : ctx.owned ? ctx.owned.has(h) : null;
+        const unlocked = ctx.plugged && ctx.plugged.has(h) ? true : live ? live.some(p => p.plugItemHash === h && p.canInsert !== false && p.enabled !== false) || (own ? own.has(h) : false) : own ? own.has(h) : null;
         return { hash: h, name: dp(d).name || '', icon: dp(d).icon || '', desc: dp(d).description || '', type: (d && d.itemTypeDisplayName) || '', cat: catOf(d), known: !!d, unlocked }; });
       // a socket's key is the key most of its options share (an empty "None" plug must not decide it)
       const votes = {}; for (const o of opts){ const k = keyOfCat(o.cat); if (k) votes[k] = (votes[k] || 0) + 1; }
@@ -161,8 +163,9 @@
   }
   // owned: Set of plug hashes from profile / character plug sets (null = not read: unknown). Unavailable ones are listed
   // only when `all` is set, and never marked usable
-  function fashionOptions(sock, plugSets, defs, owned){
+  function fashionOptions(sock, plugSets, defs, owned, ownedSets){
     const list = ((plugSets || {})[sock.plugSet] || {}).reusablePlugItems || [];
+    if (owned && ownedSets && !ownedSets.has(sock.plugSet)) owned = null;   // that plug set is not in the read: unknown
     const hashes = [...new Set(list.map(p => num(p.plugItemHash)).filter(Boolean))];
     return hashes.map(h => { const d = (defs || {})[h];
       return { hash: h, name: dp(d).name || '', icon: dp(d).icon || '', desc: dp(d).description || '', known: !!d, owned: owned ? owned.has(h) : null, isDefault: h === sock.initial }; })

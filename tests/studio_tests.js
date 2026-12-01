@@ -47,6 +47,9 @@ const M2 = S.subclassModel(subDef, { defs, plugSets: sets, owned: null });
 ok(M2.sockets[0].options.every(o => o.unlocked === null), 'no plug set read: unlock unknown, never assumed (a definition is not proof of an unlock)');
 const M3 = S.subclassModel(subDef, { defs, plugSets: sets, owned: null, reusable: { 2: [{ plugItemHash: H.SUPER_B, canInsert: true }] } });
 ok(M3.sockets.find(s => s.key === 'super').options.find(o => o.hash === H.SUPER_B).unlocked === true, 'live socket options (component 310) count as unlock evidence');
+const M4 = S.subclassModel(subDef, { defs, plugSets: sets, owned: new Set([H.CA]), ownedSets: new Set([9002]), plugged: new Set([H.SUPER_B]) });
+ok(M4.sockets.find(s => s.key === 'grenade').options[0].unlocked === null, 'a plug set the read does not list: unlock unknown, not locked');
+ok(M4.sockets.find(s => s.key === 'super').options.find(o => o.hash === H.SUPER_B).unlocked === true && M4.sockets.find(s => s.key === 'classAbility').options[0].unlocked === true, 'a plug in the copy now, or in a listed plug set, is unlocked');
 ok(S.subclassModel({ hash: 1 }, {}).sockets.length === 0 && S.subclassModel({ hash: 1 }, {}).known === false, 'missing definition: no sections, marked unknown');
 
 console.log('2. aspects and fragments: capacity follows the aspects, nothing removed for you');
@@ -113,6 +116,7 @@ ok(socks.length === 2 && socks.find(s => s.kind === 'shader').index === 2 && soc
 const sh = S.fashionOptions(socks.find(s => s.kind === 'shader'), fsets, defs, new Set([9500]));
 ok(sh.length === 2 && sh.find(o => o.hash === 9501).owned === false && sh.find(o => o.hash === 9500).isDefault, 'options with owned / not owned and the default marked');
 ok(S.fashionOptions(socks[0], fsets, defs, null).every(o => o.owned === null), 'no collections read: ownership unknown');
+ok(S.fashionOptions(socks.find(s => s.kind === 'shader'), fsets, defs, new Set([9500]), new Set([1234])).every(o => o.owned === null), 'the shader plug set is not in the read: ownership unknown, never "not owned"');
 const orn = new Set(S.fashionOptions(socks.find(s => s.kind === 'ornament'), fsets, defs, null).map(o => o.hash));
 let by = S.setFashion({}, 'helmet', 'shader', 9501, defs);
 by = S.setFashion(by, 'helmet', 'ornament', 9601, defs);

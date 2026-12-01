@@ -707,8 +707,9 @@ async function scan(opts = {}){
 // plugs the account owns (profile and character plug sets, component 305), for unlock and ownership labels in the Studio;
 // null when the read had none (then everything is "unknown", never "owned")
 function ownedPlugs(p){
-  const out = new Set(), add = o => { for (const k in (o || {})) for (const x of o[k] || []) if (x && x.plugItemHash && x.canInsert !== false && x.enabled !== false) out.add(x.plugItemHash); };
+  const out = new Set(), seen = new Set(), add = o => { for (const k in (o || {})){ seen.add(+k); for (const x of o[k] || []) if (x && x.plugItemHash && x.canInsert !== false && x.enabled !== false) out.add(x.plugItemHash); } };
   const pp = (p.profilePlugSets || {}).data, cp = (p.characterPlugSets || {}).data;
+  state.plugSetsSeen = pp || cp ? seen : null;
   if (!pp && !cp) return null;
   if (pp) add(pp.plugs); if (cp) for (const c in cp) add(cp[c].plugs);
   return out;
@@ -728,7 +729,7 @@ addEventListener('d2rc:loadouts', async () => { if (!auth.valid() || !state.snap
 // sign out or another account: nothing of the previous account stays on screen or in memory
 function clearPersonal(){
   state.snap = null; state.items = []; state.chars = []; state.loadouts = null; state.builds = null; state.owner = ''; state.buildsSeq++;
-  state.plugOwned = null; state.reusable = null;
+  state.plugOwned = null; state.reusable = null; state.plugSetsSeen = null;
   state.lastScan = 0; state.scanErr = ''; state.openSlot = null; state.cmp = []; state.statsAsked = false; state.game = null; state.alRead = null; state.gmenu = null; OptView.clear(); closeEditor(true); closeImport(true); closeExport(); closeApply(true); closeGl(true); render();
 }
 

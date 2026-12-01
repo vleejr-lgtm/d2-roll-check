@@ -15,7 +15,7 @@
   const KNOWN_W = { read: 'read from Bungie', manual: 'set by you', partial: 'partly read', empty: 'empty', unavailable: 'not read', unsupported: 'not set', unknown: 'unknown' };
   // memory caches for the page's life (definitions themselves are cached by entMany in IndexedDB)
   const C = { full: {}, sets: {}, sub: {}, artDef: {}, artAll: null, art: {}, loading: {} };
-  const lite = h => ((window.state && state.defs) || {})[h] || null;
+  const lite = h => ((typeof state !== 'undefined' && state.defs) || {})[h] || null;   // the page's lite manifest (a top level const, not a window property)
   const nameOf = h => (C.full[h] && (C.full[h].displayProperties || {}).name) || (lite(h) || {}).n || (state.plugDefs[h] || {}).n || '';
   const iconOf = h => { const p = (C.full[h] && (C.full[h].displayProperties || {}).icon) || (lite(h) || {}).i || (state.plugDefs[h] || {}).i; return p ? img(p) : ''; };
   const descOf = h => (C.full[h] && (C.full[h].displayProperties || {}).description) || '';
@@ -24,6 +24,8 @@
     return { hash: h, displayProperties: { name: d.n, icon: d.i }, itemTypeDisplayName: t, plug: { plugCategoryIdentifier: /shader/i.test(t) ? 'shader' : /ornament/i.test(t) ? 'armor_skins' : '' } }; };
   const defsProxy = () => new Proxy({}, { get: (o, h) => pseudo(+h) || undefined });
   const live = D => state.draft === D && (ls.get('acctOwner') || '') === D.owner;
+  // plug category: the full definitions the Studio loaded first, then the page's own (plugs from the read)
+  const catFn = h => (C.full[h] && C.full[h].plug && C.full[h].plug.plugCategoryIdentifier) || plugCat(h);
 
   async function full(hashes, type){
     type = type || 'DestinyInventoryItemDefinition';
@@ -48,7 +50,7 @@
       const reusable = id && state.reusable && state.reusable[id] ? state.reusable[id].plugs || null : null;
       if (reusable) for (const i in reusable) for (const p of reusable[i]) hs.push(p.plugItemHash);
       await full(hs.filter(Boolean));
-      const m = S().subclassModel(def, { defs: C.full, plugSets: C.sets, reusable, owned: owned() });
+      const m = S().subclassModel(def, { defs: C.full, plugSets: C.sets, reusable, owned: owned(), ownedSets: state.plugSetsSeen || null, plugged: new Set(id && state.snap.sockets[id] ? state.snap.sockets[id].filter(Boolean) : []) });
       C.sub[k] = m; delete C.loading[k]; return m;
     })().catch(e => { delete C.loading[k]; throw e; }));
   }
@@ -90,7 +92,7 @@
     P().open({ id: 'lsPlugSheet', qId: 'lsPlugQ', title: sock.label, sub: (nameOf(sc.hash) || 'Subclass') + ' · socket ' + (idx + 1), items: opts, selected: [String(by[idx] || 0)], returnFocus: back, layout: 'list',
       filters: [{ key: '', label: 'All' }, { key: 'u', label: 'Unlocked', test: o => o.state !== 'locked' }],
       onPick(o){ if (!live(D)) return; const h = +o.key || 0; if ((by[idx] || 0) === h) return;
-        edit(lo => { lo.subclass = S().setPlug(lo.subclass, idx, h, plugCat, L); lo.known.subclass = 'manual'; }); } });
+        edit(lo => { lo.subclass = S().setPlug(lo.subclass, idx, h, catFn, L); lo.known.subclass = 'manual'; }); } });
   }
 
   /* ---------------- gear ---------------- */
@@ -206,7 +208,7 @@
   function openFash(D, slot, k, back){
     const socks = fashSocks(D.lo, slot), sock = socks && socks.find(s => s.kind === k);
     if (!sock){ D.err = 'The sockets of this piece are not read yet, or it has no ' + k + ' socket.'; drawEditor(); return; }
-    const own = owned(), raw = S().fashionOptions(sock, C.sets, defsProxy(), own);
+    const own = owned(), raw = S().fashionOptions(sock, C.sets, defsProxy(), own, state.plugSetsSeen || null);
     const by = (D.lo.cosmetics && D.lo.cosmetics.bySlot) || {}, cur = (by[slot] || []).find(h => S().kindOf(h, defsProxy()) === k);
     const opts = [{ key: 0, name: 'No planned ' + k, desc: 'Keep whatever the piece has', group: '' }].concat(raw.map(o => ({ key: o.hash, icon: o.icon ? img(o.icon) : '', name: o.name, desc: o.isDefault ? 'Default' : '', meta: o.owned === true ? 'Unlocked' : o.owned === false ? 'Not unlocked' : '',
       state: o.owned === false ? 'locked' : o.owned == null ? 'unknown' : '', why: o.owned === false ? 'Not unlocked: shown for browsing, not usable' : '', own: o.owned })));
