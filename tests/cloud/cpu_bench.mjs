@@ -36,7 +36,7 @@ const target = targets.find(t => /core:user:app$/.test(t.id) || /user:app/.test(
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
 let msgId = 0; const waiting = new Map();
-ws.onmessage = e => { const m = JSON.parse(e.data); const w = waiting.get(m.id); if (w){ waiting.delete(m.id); w(m.result); } };
+ws.onmessage = e => { const m = JSON.parse(e.data); const w = typeof m.id === 'number' ? waiting.get(m.id) : undefined; if (typeof w === 'function'){ waiting.delete(m.id); w(m.result); } };
 const cdp = (method, params) => new Promise(res => { const id = ++msgId; waiting.set(id, res); ws.send(JSON.stringify({ id, method, params })); });
 await cdp('Profiler.enable'); await cdp('Profiler.setSamplingInterval', { interval: 50 });
 

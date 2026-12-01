@@ -4,8 +4,9 @@ Server side Bungie sign-in, account scoped cloud sync and a gated Bungie proxy. 
 deployed.** `wrangler.toml` holds a placeholder database id and no secrets. Creating any Cloudflare resource, entering
 any secret or deploying needs the owner's approval (`docs/05i-preflight.md` section 10).
 
-Design, security decisions and test evidence: `docs/05i-checkpoint-2.md` and `docs/05i-checkpoint-3.md`. Owner dashboard:
-`docs/admin-operations.md`.
+Design, security decisions and test evidence: `docs/05i-checkpoint-2.md`, `docs/05i-checkpoint-3.md` and
+`docs/05i-checkpoint-4.md`. Owner dashboard: `docs/admin-operations.md`. **After any database restore, run
+`ops/post-restore.sql` before serving traffic** (`docs/disaster-recovery.md`).
 
 ## Run the tests
 

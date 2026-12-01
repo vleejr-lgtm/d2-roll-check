@@ -63,7 +63,9 @@ console.log('3. the pages');
 {
   await W.reset(); const owner = await W.signIn('100'); const t = await T.token(W.now());
   const page = await with_(owner, '/admin/', t);
-  ok(page.status === 200 && /Command operations/.test(page.text) && !/<script>|style="|onclick=/.test(page.text), 'the dashboard page, with no inline script or style');
+  // every script tag in the page names a file, and no tag carries an inline style or handler
+  const low = page.text.toLowerCase(), scripts = low.split('<script').slice(1);
+  ok(page.status === 200 && /Command operations/.test(page.text) && scripts.length === 1 && scripts.every(x => x.startsWith(' src="/admin/app.js"></script')) && !/\s(style|on[a-z]+)\s*=/.test(low), 'the dashboard page, with no inline script or style', page.text);
   const csp = page.headers.get('Content-Security-Policy');
   ok(/script-src 'self';/.test(csp) && !/unsafe/.test(csp) && /frame-ancestors 'none'/.test(csp) && page.headers.get('Cache-Control') === 'no-store' && /noindex/.test(page.headers.get('X-Robots-Tag')), 'strict policy, never cached, not indexed', csp);
   ok((await with_(owner, '/admin/app.js', t)).headers.get('Content-Type').startsWith('text/javascript') && (await with_(owner, '/admin/app.css', t)).status === 200, 'its script and styles are behind the same gate');

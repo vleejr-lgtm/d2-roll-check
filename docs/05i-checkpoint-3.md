@@ -47,8 +47,8 @@ a credential. Pages are served with a content security policy without `unsafe-in
 **The claim that proves it is not named in Cloudflare's documentation and must be verified in staging.** Player
 Settings keeps source health and cache refresh; the owner lists and the operations status moved to the dashboard.
 
-**Consequence to decide before merge:** the website loses those owner views at merge, and the dashboard is not
-deployed. Until it is, the owner reads the same data on GitHub.
+**Decided (owner, Dec 1 2026):** keep it as built. The pull request stays a draft until the dashboard is deployed and
+validated in an approved rollout, so production keeps its current views until then.
 
 ## 5. Migration center
 

@@ -35,10 +35,9 @@ Settings keeps the roll data status tiles, the read only source table (with attr
 **Reload data** and **Re-download wishlist and manifest**. Developer diagnostics (off by default) holds Tower
 configuration, vendor diagnostics and this browser's own request report.
 
-**Before merging:** Settings no longer shows the new weapon list, changed picks, engine estimates, the review queue,
-sync history, workflow links or the operations status. Until the app worker is deployed, the owner reads those on GitHub
-(the `intel-data` and `ops-data` branches, the workflow runs, Discord alerts and `intel-sync` issues). If that is not
-acceptable, hold the merge or ask for the move to be limited to the app worker build.
+**Owner decision (Dec 1 2026): keep this separation; do not restore the old owner views.** The pull request stays a
+draft until the private dashboard is deployed and validated in an approved rollout (`acceptance-checklists.md`), and
+the GitHub Pages site does not change until then. So nothing is lost in production meanwhile.
 
 ## Who gets in
 

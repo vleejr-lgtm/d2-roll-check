@@ -36,6 +36,12 @@ ok(/cp \*\.html \*\.css \*\.js manifest\.webmanifest \.nojekyll _site\/\n\s+cp -
 
 const sec = (flows.find(w => w.f === 'security.yml') || {}).t || '';
 ok(/codeql-action\/analyze@/.test(sec) && /dependency-review-action@/.test(sec) && /npm audit --audit-level=high --package-lock-only/.test(sec), 'CodeQL, dependency review and a lockfile audit run in CI');
+// one job per check: the audit cannot be skipped by a dependency review that fails or is unavailable
+const job = name => { const m = sec.slice(sec.indexOf('\njobs:')).split(/\n(?=  [a-z][a-z-]*:\n)/).find(b => b.startsWith('  ' + name + ':\n')); return m || ''; };
+const audit = job('audit'), review = job('dependency-review');
+ok(/npm audit/.test(audit) && !/dependency-review-action/.test(audit) && !/^\s+(needs|if):/m.test(audit), 'the lockfile audit is its own job, with no condition and nothing it waits for', audit);
+ok(/dependency-review-action@/.test(review) && !/npm audit/.test(review), 'dependency review is its own job', review);
+ok(!/continue-on-error|\|\|\s*true|warn-only|--audit-level=(critical|none)/.test(sec) && /fail-on-severity: high/.test(sec), 'no security job ignores its own failure, and the severity bar is high');
 ok(!/secrets\./.test(sec) && /^permissions: \{\}$/m.test(sec) && !/contents: write|id-token/.test(sec), 'the security workflow reads no secret and can write nothing but scan results');
 
 console.log('worker configuration');

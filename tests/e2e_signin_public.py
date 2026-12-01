@@ -4,6 +4,7 @@
 import json, asyncio, time
 from playwright.async_api import async_playwright
 import sys, os
+from urllib.parse import urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 errs = []
@@ -27,7 +28,7 @@ async def main():
             if rt.request.method == 'OPTIONS': return await rt.fulfill(status=204, headers=cors)
             if '/App/OAuth/Token/' in u: return await rt.fulfill(body=json.dumps({"access_token": "PUBLIC-TOKEN", "expires_in": 3600, "membership_id": "42", "refresh_token": "SHOULD-NOT-BE-KEPT"}), headers=cors)
             if 'GetMembershipsForCurrentUser' in u: body = ok({'bungieNetUser': {'membershipId': '42'}, 'destinyMemberships': [{'membershipType': 3, 'membershipId': '420'}], 'primaryMembershipId': '420'})
-            elif 'bungie.net' in u: body = {"ErrorCode": 5, "Message": "maintenance"}
+            elif urlparse(u).hostname == 'www.bungie.net': body = {"ErrorCode": 5, "Message": "maintenance"}
             else: return await rt.abort()
             await rt.fulfill(body=json.dumps(body), headers=cors)
         await ctx.route('**/*', route)

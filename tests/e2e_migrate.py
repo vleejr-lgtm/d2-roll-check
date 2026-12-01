@@ -5,6 +5,7 @@ before writing, imported builds on the Loadouts page, a second import changing n
 private backup and restore in a clean browser, account switch, cancel with a late answer, phone width, keyboard, and
 that no request leaves the browser with anything from the files and no item action is ever sent."""
 import json, asyncio, os, sys, subprocess, tempfile
+from urllib.parse import urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from playwright.async_api import async_playwright
@@ -69,7 +70,7 @@ async def main():
                 if STATE['delay']: await asyncio.sleep(STATE['delay'])
                 body = ok(profile())
             elif u.endswith(('.png', '.jpg')): return await rt.fulfill(body=b'')
-            elif 'bungie.net' in u: body = ok({})
+            elif urlparse(u).hostname == 'www.bungie.net': body = ok({})
             else: return await rt.abort()
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         async def browser(viewport={'width': 1440, 'height': 1000}):
