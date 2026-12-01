@@ -49,7 +49,7 @@
     const webLocks = o.lock === null ? null : o.lock || (root.navigator && root.navigator.locks ? fn => root.navigator.locks.request('d2rc-cloud:' + owner, fn) : null);
     const sleep = o.sleep || (ms => new Promise(r => setTimeout(r, ms)));
     const me = randomOpId();
-    let gen = 0, leased = false;
+    let gen = 0, leased = false, applied = 0;   // applied: records this run changed on this device
     // the fallback: a lease another tab can only take once it has expired
     async function withLease(fn){
       const take = () => o.kv.update(LEASE(owner), cur => !cur || cur.holder === me || cur.until <= now() ? { holder: me, until: now() + LEASE_TTL } : cur);
@@ -130,7 +130,7 @@
       st.removed = [{ kind, id, body: local.body, at: now() }, ...st.removed.filter(x => !(x.kind === kind && x.id === id))].slice(0, KEEP_REMOVED);
       await save(st);                                      // kept before it is removed
       await guard();
-      await adapters[kind].remove(id, local.rev);
+      await adapters[kind].remove(id, local.rev); applied++;
     }
     async function applyRemote(st, rec){
       const A = adapters[rec.kind]; if (!A) return;
@@ -157,7 +157,7 @@
         : local ? !k || mine !== k.hash : !!k && (!A.gone || await A.gone(rec.id));
       if (!changedHere && !st.conflicts[key]){
         if (rec.deleted){ await removeLocal(st, rec.kind, rec.id, local); delete st.known[key]; }
-        else { await guard(); await A.put(rec.id, rec.body, local ? local.rev : null); const after = await A.get(rec.id); st.known[key] = { rev: rec.rev, hash: await hashOf(rec.kind, after.body) }; }
+        else { await guard(); await A.put(rec.id, rec.body, local ? local.rev : null); applied++; const after = await A.get(rec.id); st.known[key] = { rev: rec.rev, hash: await hashOf(rec.kind, after.body) }; }
         delete st.outbox[key];
         return;
       }
@@ -286,7 +286,7 @@
       for (const kind of Object.keys(adapters)) for (const item of await adapters[kind].list()) st.localOnly[keyOf(kind, item.id)] = 'account_reset';
       Object.assign(st, { enabled: false, epoch: null, cursor: 0, floor: 0, known: {}, outbox: {}, conflicts: {}, status: 'reset', error: null });
     }
-    const summary = st => ({ enabled: st.enabled, status: st.status, pending: Object.keys(st.outbox).length,
+    const summary = st => ({ applied, enabled: st.enabled, status: st.status, pending: Object.keys(st.outbox).length,
       conflicts: Object.entries(st.conflicts).map(([key, c]) => ({ key, reason: c.reason, remote: c.remote })),
       localOnly: Object.entries(st.localOnly).map(([key, reason]) => ({ key, reason })), removed: st.removed, lastSync: st.lastSync, error: st.error });
 
@@ -311,6 +311,7 @@
       await save(st);
     }
     async function runSync(){
+      applied = 0;
       const st = await load();
       if (!st.enabled) return summary(st);
       st.status = 'syncing'; st.error = null; await save(st);

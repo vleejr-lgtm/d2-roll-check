@@ -1,6 +1,6 @@
 // Router and the checks every request passes. Same origin only: there is no CORS grant anywhere.
 // createApp(overrides) exists for tests (clock, Bungie, hooks); the deployed Worker uses the defaults (index.js).
-import { HttpError, json, same } from './util.js';
+import { HttpError, json, same, redirect } from './util.js';
 import { requireConfig, retentionDays } from './config.js';
 import { login, callback } from './auth.js';
 import { readSession, csrfFor, clearSessionCookie } from './sessions.js';
@@ -69,6 +69,8 @@ export function createApp(overrides){
       await requireAdmin(deps, env, req);
       throw new HttpError(404, 'not_found');   // no admin handler exists yet
     }
+    // the site's own files are served by the asset binding; the bare address goes to the home page
+    if (path === '/' && req.method === 'GET') return redirect('/index.html' + url.search);
     if (path === '/auth/login' && req.method === 'POST'){ sameOrigin(req, env, true); return login(deps, env, req); }
     if (path === '/auth/callback' && req.method === 'GET') return callback(deps, env, req, url);
     if (path.startsWith('/api/')) return api(req, env, ctx, url, path);

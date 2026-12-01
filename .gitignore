@@ -19,3 +19,4 @@ worker/app/node_modules/
 worker/app/.wrangler/
 worker/app/.dev.vars
 .wrangler/
+worker/app/.site/

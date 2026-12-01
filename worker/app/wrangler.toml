@@ -13,6 +13,14 @@ database_name = "d2rc-local"
 database_id = "00000000-0000-0000-0000-000000000000"   # placeholder: the local emulator only
 migrations_dir = "migrations"
 
+# the site files (node build-site.mjs). The worker runs first only for its own routes; page files cost no request.
+[assets]
+directory = ".site"
+binding = "ASSETS"
+html_handling = "none"
+not_found_handling = "none"
+run_worker_first = ["/", "/api/*", "/auth/*", "/admin", "/admin/*"]
+
 [vars]
 WRITES_ENABLED = "false"   # live Bungie changes through this worker stay off
 # Retention approved by the owner (Dec 1 2026). Unset or not a whole number = keep.

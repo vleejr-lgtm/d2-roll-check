@@ -1,0 +1,75 @@
+// Builds the files the app worker serves (worker/app/.site, ignored by git): the same pages as GitHub Pages, plus the
+// cloud scripts after core.js, a cloud config.js (the public API key only) and a _headers file with the security
+// headers. Nothing is deployed by this. pages.yml and the GitHub Pages site are untouched.
+//   node worker/app/build-site.mjs [--api-key <public api key>] [--build <id>] [--out <dir>]
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, '..', '..');
+export const CLOUD_SCRIPTS = ['cloudapi.js', 'cloudsync.js', 'adapters.js', 'cloudmode.js', 'cloudui.js'];
+// admin and public routes only the worker answers: never written to the site folder
+const sha = s => "'sha256-" + createHash('sha256').update(s, 'utf8').digest('base64') + "'";
+
+/* The content security policy of the pages. Scripts: this origin, the exact inline blocks of this build, and the few
+   fixed inline handlers the pages use; no unsafe-inline and no eval for scripts. Styles keep unsafe-inline (the pages
+   set style attributes). Connections: this origin and https (Bungie, community lists you add, DIM share links). */
+export function policy(scriptHashes, handlerHashes){
+  return ["default-src 'none'", "script-src 'self' " + [...scriptHashes, ...(handlerHashes.length ? ["'unsafe-hashes'", ...handlerHashes] : [])].join(' '),
+    "style-src 'self' 'unsafe-inline'", "img-src 'self' https://www.bungie.net data: blob:", "font-src 'self'", "connect-src 'self' https:",
+    "worker-src 'self'", "manifest-src 'self'", "frame-src 'self'", "frame-ancestors 'self'", "base-uri 'none'", "form-action 'self' https://www.bungie.net", "object-src 'none'"].join('; ');
+}
+export function inlineScripts(html){
+  const out = [];
+  for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) out.push(m[1].replace(/\r\n?/g, '\n'));
+  return out;
+}
+// inline event handlers in markup, in HTML and in the strings scripts build (attribute text, quotes unescaped)
+export function handlers(text){
+  const out = new Set();
+  for (const m of text.matchAll(/[\s"'`](on[a-z]+)="([^"<>]*)"/g)) out.add(m[2].replace(/\\'/g, "'").replace(/&quot;/g, '"').replace(/&#39;/g, "'"));
+  return [...out];
+}
+
+export function build(o = {}){
+  const out = path.resolve(o.out || path.join(HERE, '.site')), id = o.build || 'cloud';
+  const apiKey = o.apiKey || 'local-development-key';
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(apiKey)) throw new Error('The API key has an unexpected shape');
+  fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(path.join(out, 'cloud'), { recursive: true });
+  const text = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n?/g, '\n').split('__BUILD__').join(id);
+  const root = fs.readdirSync(ROOT).filter(f => /\.(html|css|js)$/.test(f) && f !== 'config.js').concat('manifest.webmanifest');
+  const scriptHashes = new Set(), handlerHashes = new Set();
+  for (const f of root){
+    let t = text(f);
+    if (f.endsWith('.html')){
+      const tag = '<script src="core.js?v=' + id + '"></script>';
+      if (!t.includes(tag)) throw new Error(f + ' does not load core.js as expected');
+      t = t.replace(tag, [tag, ...CLOUD_SCRIPTS.map(s => '<script src="cloud/' + s + '?v=' + id + '"></script>')].join('\n'));
+      // the cloud styles apply after the theme
+      const theme = '<link rel="stylesheet" href="theme.css?v=' + id + '">';
+      if (!t.includes(theme)) throw new Error(f + ' does not load theme.css as expected');
+      t = t.replace(theme, theme + '\n<link rel="stylesheet" href="cloud/cloud.css?v=' + id + '">');
+      for (const s of inlineScripts(t)) scriptHashes.add(sha(s));
+    }
+    if (/\.(html|js)$/.test(f)) for (const h of handlers(t)) handlerHashes.add(sha(h));
+    fs.writeFileSync(path.join(out, f), t);
+  }
+  for (const f of fs.readdirSync(path.join(ROOT, 'cloud'))){ const t = text('cloud/' + f); for (const h of handlers(t)) handlerHashes.add(sha(h)); fs.writeFileSync(path.join(out, 'cloud', f), t); }
+  for (const dir of ['icons', 'assets']) fs.cpSync(path.join(ROOT, dir), path.join(out, dir), { recursive: true });
+  // public values only: no client secret, token or key material is ever written here
+  fs.writeFileSync(path.join(out, 'config.js'), 'window.D2RC_CONFIG = { apiKey: "' + apiKey + '", clientId: "cloud", cloud: true };\n');
+  const csp = policy([...scriptHashes].sort(), [...handlerHashes].sort());
+  const headers = ['/*', '  Content-Security-Policy: ' + csp, '  X-Content-Type-Options: nosniff', '  Referrer-Policy: strict-origin-when-cross-origin', '  Strict-Transport-Security: max-age=31536000',
+    '  X-Frame-Options: SAMEORIGIN', '  Cross-Origin-Opener-Policy: same-origin', '  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()', ''];
+  const long = headers.find(l => l.length > 2000);
+  if (long) throw new Error('A header line is over Cloudflare\'s 2000 character limit (' + long.length + ')');
+  fs.writeFileSync(path.join(out, '_headers'), headers.join('\n'));
+  return { out, scripts: scriptHashes.size, handlers: handlerHashes.size, csp, files: root.length };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)){
+  const arg = n => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : undefined; };
+  const r = build({ apiKey: arg('api-key'), build: arg('build'), out: arg('out') });
+  console.log('site built: ' + r.files + ' files, ' + r.scripts + ' inline scripts and ' + r.handlers + ' handlers allowed, in ' + r.out);
+}

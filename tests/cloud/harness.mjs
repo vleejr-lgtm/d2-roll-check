@@ -115,7 +115,7 @@ export function fakeBungie(){
       if (!it) return J({ ErrorCode: 1623, ErrorStatus: 'DestinyItemNotFound', Message: 'The item requested was not found.' }, 500);
       return J({ ErrorCode: 1, Response: Object.assign({ item: { data: { itemHash: it.itemHash } } }, it.characterId ? { characterId: it.characterId } : {}) });
     }
-    if (kind === 'profile') return J({ ErrorCode: 1, Response: { characters: { data: user.characters } } });
+    if (kind === 'profile') return J({ ErrorCode: 1, Response: user.profile || { characters: { data: user.characters } } });
     return J({ ErrorCode: 1, Response: { echo: u.pathname + u.search } });
   };
   return B;

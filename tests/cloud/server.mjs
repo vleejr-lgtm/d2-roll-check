@@ -6,6 +6,9 @@
 //   node tests/cloud/server.mjs --bundle   bundle only (checks the worker builds for workerd)
 import { createRequire } from 'node:module';
 import net from 'node:net';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeBungie, key, applySchema, Miniflare, convertV4MiniflareOptions } from './harness.mjs';
 
@@ -17,14 +20,22 @@ export async function bundle(){
 }
 const freePort = () => new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 
-export async function start(extra){
+export async function start(extra, opts = {}){
   const { Response: MfResponse } = require('miniflare');
   const B = fakeBungie(), port = await freePort(), origin = 'https://localhost:' + port;
   B.user('100');
   const bindings = Object.assign({ APP_ORIGIN: origin, BUNGIE_CLIENT_ID: '4242', BUNGIE_CLIENT_SECRET: 'not-a-real-key', BUNGIE_API_KEY: 'fake-api-key',
     TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key(), WRITES_ENABLED: 'false' }, extra);
+  // --site: the real site files too, built as the worker would serve them (with their security headers)
+  let assets;
+  if (opts.site){
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2rc-site-'));
+    const { build } = await import('../../worker/app/build-site.mjs');
+    build({ out: dir, build: 'e2e' });
+    assets = { directory: dir, binding: 'ASSETS', run_worker_first: ['/', '/api/*', '/auth/*', '/admin', '/admin/*'], routerConfig: { has_user_worker: true }, assetConfig: { html_handling: 'none', not_found_handling: 'none' } };
+  }
   const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: await bundle(), compatibilityDate: '2026-11-01', port, host: '127.0.0.1', https: true,
-    d1Databases: { DB: 'e2e' }, bindings,
+    d1Databases: { DB: 'e2e' }, bindings, ...(assets ? { assets } : {}),
     outboundService: async req => {
       const u = new URL(req.url), body = req.method === 'POST' ? await req.text() : undefined;
       // the fake Bungie issues a code the first time it sees it, as if its sign-in page had
@@ -42,14 +53,20 @@ export async function start(extra){
       const back = '${origin}/auth/callback?code=web-100-' + crypto.randomUUID() + '&state=' + encodeURIComponent(u.searchParams.get('state') || '');
       return new Response(null, { status: 302, headers: { Location: back } }); } }` }));
   await site.ready;
-  return { origin, bungiePort, B, mf, site, async stop(){ await mf.dispose(); await site.dispose(); } };
+  return { origin, bungiePort, B, mf, site, async stop(){ await mf.dispose(); await site.dispose(); if (assets) fs.rmSync(assets.directory, { recursive: true, force: true }); } };
 }
 
 if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
   if (process.argv.includes('--bundle')){ console.log('bundle ok: ' + (await bundle()).length + ' bytes'); process.exit(0); }
-  const s = await start();
+  const s = await start({}, { site: process.argv.includes('--site') });
   console.log(JSON.stringify({ origin: s.origin, bungiePort: s.bungiePort }));
   process.stdin.resume();
-  process.stdin.on('data', d => { if (String(d).trim() === 'tokens') console.log(JSON.stringify({ issued: s.B.issued, writes: s.B.writes.length, tokenCalls: s.B.tokenCalls() })); });
+  process.stdin.on('data', async d => {
+    for (const line of String(d).split('\n').map(x => x.trim()).filter(Boolean)){
+      if (line === 'tokens') console.log(JSON.stringify({ issued: s.B.issued, writes: s.B.writes.length, tokenCalls: s.B.tokenCalls() }));
+      else if (line.startsWith('profile ')){ s.B.users['100'].profile = JSON.parse(line.slice(8)); console.log('{"ok":true}'); }
+      else if (line.startsWith('sql ')){ const db = await s.mf.getD1Database('DB'); console.log(JSON.stringify((await db.prepare(line.slice(4)).all()).results)); }
+    }
+  });
   process.stdin.on('end', async () => { await s.stop(); process.exit(0); });
 }

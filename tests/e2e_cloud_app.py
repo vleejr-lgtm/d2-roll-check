@@ -1,0 +1,216 @@
+# The app served by the app worker (05I checkpoint 3), in a real browser: the built site with its security headers,
+# the bundled worker in workerd, a local D1 and a fake Bungie. Every page loads under the content security policy;
+# sign-in, the Cloud and devices panel, sync between a desktop and a phone, no live change possible, devices, revoke
+# and delete. Every host but localhost and the Bungie stand in is unresolvable or mocked. Needs npm ci in worker/app.
+import json, asyncio, subprocess, os, shutil, tempfile
+from playwright.async_api import async_playwright
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+errs = []
+def check(c, m, x=None):
+    print(('  ok   ' if c else '  FAIL ') + m + ('' if c or x is None else '  ' + str(x)[:500]))
+    if not c: errs.append(m)
+ITEMS = ['6917529000000000701', '6917529000000000702']
+PROFILE = {"characters": {"data": {"100501": {"characterId": "100501", "classType": 1, "light": 2000, "dateLastPlayed": "2026-11-30T00:00:00Z", "raceHash": 1, "emblemPath": "/e.png"}}},
+  "profileInventory": {"data": {"items": [{"itemHash": 111, "itemInstanceId": ITEMS[0], "bucketHash": 138197802, "location": 2}]}},
+  "characterInventories": {"data": {"100501": {"items": [{"itemHash": 222, "itemInstanceId": ITEMS[1], "bucketHash": 3448274439}]}}},
+  "characterEquipment": {"data": {"100501": {"items": []}}}}
+CSP_WATCH = "window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI + ' ' + (e.sample || '').slice(0, 80)));"
+PAGES = ['index.html', 'index.html#weapons', 'index.html#lookup', 'index.html#settings', 'armor.html', 'vault.html', 'character.html', 'vendors.html', 'today.html', 'tower.html', 'shaders.html', 'loadouts.html']
+
+# wait_for_function evaluates strings with eval, which the policy refuses; this polls with evaluate instead
+async def until(pg, expr, timeout=20):
+    for _ in range(int(timeout * 10)):
+        try:
+            if await pg.evaluate(expr): return True
+        except Exception: pass
+        await asyncio.sleep(0.1)
+    raise AssertionError('timed out waiting for ' + expr)
+async def main():
+    srv = subprocess.Popen(['node', os.path.join(HERE, 'cloud', 'server.mjs'), '--site'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=REPO)
+    def ask(cmd):
+        srv.stdin.write(cmd + '\n'); srv.stdin.flush(); return json.loads(srv.stdout.readline())
+    tmp = tempfile.mkdtemp(prefix='d2rc-app-')
+    try:
+        line = srv.stdout.readline()
+        if not line.startswith('{'):
+            check(False, 'the local worker did not start (npm ci in worker/app?)', line); return
+        info = json.loads(line); app = info['origin']
+        ask('profile ' + json.dumps(PROFILE))
+        args = ['--host-resolver-rules=MAP www.bungie.net 127.0.0.1:%d, MAP * ~NOTFOUND, EXCLUDE localhost' % info['bungiePort']]
+        async with async_playwright() as p:
+            b = await p.chromium.launch(args=args)
+            seen, csp, pageerrors, writes_seen = [], [], [], []
+            async def device(viewport):
+                ctx = await b.new_context(ignore_https_errors=True, viewport=viewport)
+                await ctx.add_init_script(CSP_WATCH)
+                async def bungie(rt):
+                    u = rt.request.url; hdr = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json"}
+                    if rt.request.headers.get('authorization'): writes_seen.append('authorization header to Bungie from the browser: ' + u)
+                    if '/Actions/' in u: writes_seen.append(u)
+                    if '/Manifest/' in u and u.rstrip('/').endswith('Manifest'):
+                        return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {"version": "v-test", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json", "DestinyEquipableItemSetDefinition": "/common/sets.json"}}}}), headers=hdr)
+                    if '/common/' in u: return await rt.fulfill(body='{}', headers=hdr)
+                    if u.endswith(('.png', '.jpg')): return await rt.fulfill(body=b'')
+                    return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)
+                await ctx.route('https://www.bungie.net/Platform/**', bungie)
+                await ctx.route('https://www.bungie.net/common/**', bungie)
+                await ctx.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"}))
+                pg = await ctx.new_page()
+                pg.on('pageerror', lambda e: pageerrors.append(str(e)))
+                pg.on('console', lambda m: csp.append(m.text) if 'Content Security Policy' in m.text else None)
+                async def keep(r):
+                    try:
+                        if r.url.startswith(app): seen.append(await r.text())
+                    except Exception: pass
+                ctx.on('response', lambda r: asyncio.ensure_future(keep(r)))
+                return ctx, pg
+            async def violations(pg):
+                return await pg.evaluate('window.__csp || []')
+            async def sign_in(pg, trusted):
+                await pg.goto(app + '/index.html')
+                await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
+                await pg.evaluate("document.getElementById('btnAuth').click()")
+                await pg.wait_for_selector('#clTrusted')
+                if trusted: await pg.check('#clTrusted')
+                async with pg.expect_navigation(url=lambda u: u.startswith(app + '/index.html'), timeout=20000):
+                    await pg.click('[data-cldlg="go"]')
+                await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn')
+                await until(pg, "localStorage.getItem('acctOwner') === '100:100001'")
+            async def settings(pg):
+                await pg.goto(app + '/index.html#settings-general')
+                await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn && D2RC_CLOUD.engine')
+                await pg.wait_for_selector('#cloudPanel')
+
+            desk, pg = await device({'width': 1440, 'height': 1000})
+            r = await pg.goto(app + '/')
+            h = await r.all_headers()
+            check(pg.url.startswith(app + '/index.html'), 'the bare address opens the home page', pg.url)
+            policy = h.get('content-security-policy', '')
+            check("script-src 'self' 'sha256-" in policy and "'unsafe-inline'" not in policy.split('script-src')[1].split(';')[0] and 'unsafe-eval' not in policy and "frame-ancestors 'self'" in policy and h.get('x-content-type-options') == 'nosniff' and 'max-age' in h.get('strict-transport-security', ''),
+                  'pages carry the security headers; scripts need no unsafe-inline or eval', policy[:300])
+            broken = []
+            for name in PAGES:
+                await pg.goto(app + '/' + name); await pg.wait_for_timeout(500)
+                v = await violations(pg)
+                if v: broken.append((name, v[:3]))
+            check(not broken, 'every page runs under the policy with no violation (signed out)', broken)
+            check(await pg.evaluate("(() => { document.body.insertAdjacentHTML('beforeend', '<img id=\"probe\" src=\"/nope.png\" onerror=\"this.remove()\">'); return new Promise(r => setTimeout(() => r(!document.getElementById('probe')), 600)); })()"),
+                  "the pages' own fixed handlers still run")
+            check(await pg.evaluate("(() => { window.__x = 0; document.body.insertAdjacentHTML('beforeend', '<img src=\"/nope2.png\" onerror=\"window.__x = 1\">'); return new Promise(r => setTimeout(() => r(window.__x === 0), 600)); })()"),
+                  'an injected handler or script does not run')
+            await pg.evaluate("window.__csp.length = 0"); csp.clear()
+
+            await sign_in(pg, True)
+            st = await pg.evaluate("({ auth: JSON.parse(localStorage.getItem('auth')), cookie: document.cookie })")
+            check(st['auth']['token'] == 'cloud-session' and st['auth']['cloud'] == 1 and st['auth']['bnetId'] == '100' and set(st['auth']) == {'token', 'exp', 'bnetId', 'cloud'} and st['cookie'] == '', 'signed in: the page holds a marker, no credential', st)
+            cookies = {c['name']: c for c in await desk.cookies()}
+            check('__Host-d2rc_s' in cookies and cookies['__Host-d2rc_s']['httpOnly'], 'the session is an HttpOnly cookie')
+            broken = []
+            for name in PAGES:
+                await pg.goto(app + '/' + name); await pg.wait_for_timeout(900)
+                v = await violations(pg)
+                if v: broken.append((name, v[:3]))
+            check(not broken, 'every page runs under the policy signed in', broken)
+            check(await pg.evaluate("document.querySelector('#clMenu') && document.querySelector('#clMenu').textContent.includes('Local only')"), 'the account menu shows the sync state')
+
+            # live changes are impossible here
+            await pg.goto(app + '/vault.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
+            w = await pg.evaluate("(async () => { const out = []; for (const f of [() => bungie('/Destiny2/Actions/Items/EquipItem/', { itemId: '1' }), () => bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: true }), () => { gcAssert(); return 1; }]) { try { await f(); out.push('sent'); } catch (e) { out.push(e.message.slice(0, 40)); } } return { out, on: gameChangesOn(), ro: document.documentElement.classList.contains('gc-ro') }; })()")
+            check('sent' not in w['out'] and w['on'] is False and w['ro'], 'no in-game change can be sent; write controls are dimmed', w)
+
+            # sync from the desktop
+            await pg.goto(app + '/loadouts.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.engine')
+            await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'); await Loadouts.store().save(o, Object.assign(Loadouts.blank({ cls: 1, name: 'Desktop raid', account: { membershipType: 3, membershipId: '100001' } }), { items: [{ slot: 'helmet', hash: 222, id: '%s', res: 'exact' }] })); })()" % ITEMS[1])
+            await settings(pg)
+            await pg.wait_for_selector('[data-cl="preview"]')
+            sw = await pg.evaluate("({ hidden: !document.getElementById('gameChangesOn').offsetParent && !document.getElementById('gameChangesHelp').offsetParent, who: document.getElementById('authStatus').textContent })")
+            check(sw['hidden'] and sw['who'] == 'Signed in', "the website's in-game change switch is not shown here, and no token end time is claimed", sw)
+            check('Local only' in await pg.inner_text('#cloudPanel'), 'sync is off until you turn it on')
+            check(ask('sql SELECT COUNT(*) AS n FROM records')[0]['n'] == 0, 'nothing sent before that')
+            await pg.click('[data-cl="preview"]'); await pg.wait_for_selector('[data-cldlg="go"]')
+            body = await pg.inner_text('.cl-body')
+            check('Only on this device' in body and 'Desktop raid' in body and 'never deletes' in body and await pg.is_checked('.cl-pick input'), 'the preview shows what goes each way', body)
+            await pg.click('[data-cldlg="go"]')
+            await until(pg, "D2RC_CLOUD.sync && D2RC_CLOUD.sync.status === 'synced'")
+            check(ask("sql SELECT COUNT(*) AS n FROM records WHERE kind = 'build' AND deleted = 0")[0]['n'] == 1, 'the build is in the cloud')
+            await until(pg, "document.querySelector('#cloudPanel .cl-state').textContent === 'Synced'")
+            await pg.screenshot(path=os.path.join(HERE, 'out', 'cloud_settings_desktop.png'), full_page=False)
+
+            # a tag on an owned copy follows after the player's own change
+            await pg.goto(app + '/vault.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.engine')
+            await pg.evaluate("bungie('/Destiny2/3/Profile/100001/?components=102,201,205')")
+            await pg.evaluate("(() => { localStorage.setItem('tags', JSON.stringify({ '%s': ['keep'], '6917529000000009999': ['junk'] })); document.body.click(); })()" % ITEMS[0])
+            for _ in range(60):
+                rows = ask("sql SELECT id FROM records WHERE kind = 'tag'")
+                if rows: break
+                await asyncio.sleep(0.25)
+            check([r['id'] for r in rows] == [ITEMS[0]], 'the tag of an owned copy is synced, a copy that is not yours is not', rows)
+
+            # a phone
+            phone, pp = await device({'width': 390, 'height': 844})
+            await sign_in(pp, False)
+            await settings(pp)
+            await pp.click('[data-cl="preview"]'); await pp.wait_for_selector('[data-cldlg="go"]')
+            check(await pp.evaluate("document.scrollingElement.scrollWidth <= window.innerWidth + 1"), 'phone: the preview fits')
+            await pp.click('[data-cldlg="go"]')
+            await until(pp, "D2RC_CLOUD.sync && D2RC_CLOUD.sync.status === 'synced'")
+            names = await pp.evaluate("(async () => (await Loadouts.store().list('100:100001')).map(b => b.name))()")
+            prot = await pp.evaluate("Loadouts.protectedSet().ids.has('%s')" % ITEMS[1])
+            check(names == ['Desktop raid'] and prot, 'the phone receives the build and protects its copy', [names, prot])
+            check(await pp.evaluate("JSON.parse(localStorage.getItem('tags'))['%s'].join()" % ITEMS[0]) == 'keep', 'and the tag')
+            await pp.wait_for_timeout(300)
+            check(await pp.evaluate("document.scrollingElement.scrollWidth <= window.innerWidth + 1"), 'phone: no sideways scrolling on Settings')
+            await pp.evaluate("document.querySelector('#cloudPanel').scrollIntoView()")
+            await pp.screenshot(path=os.path.join(HERE, 'out', 'cloud_settings_phone.png'))
+
+            # devices: revoke the phone from the desktop
+            await settings(pg)
+            await pg.click('[data-cl="devices"]'); await pg.wait_for_selector('#clDevices')
+            rows = await pg.eval_on_selector_all('#clDevices tr', 'r => r.slice(1).map(x => x.textContent)')
+            check(len(rows) >= 2 and sum('this device' in r for r in rows) == 1, 'the device list marks this device', rows)
+            others = await pg.evaluate("(async () => (await D2RC_CLOUD.api.get('/api/sessions')).data.sessions.filter(s => !s.current).map(s => s.sid))()")
+            for sid in others:
+                await pg.click('[data-clrevoke="%s"]' % sid); await pg.click('#uicOk'); await pg.wait_for_timeout(500)
+            await pp.reload(); await until(pp, 'window.D2RC_CLOUD && D2RC_CLOUD.session'); await pp.wait_for_timeout(500)
+            check(await pp.evaluate("D2RC_CLOUD.session.signedIn === false && !localStorage.getItem('auth')"), 'a revoked device is signed out')
+            kept = await pp.evaluate("(async () => ({ shown: Loadouts.protectedSet().ids.size, saved: (await Loadouts.store().list('100:100001')).length }))()")
+            check(kept['saved'] == 1, 'and keeps its saved builds', kept)
+
+            # delete cloud data: typed confirmation
+            await settings(pg)
+            await pg.click('[data-cl="delete"]'); await pg.wait_for_selector('#clDeleteWord'); await pg.fill('#clDeleteWord', 'delete'); await pg.click('[data-cldlg="go"]'); await pg.wait_for_timeout(600)
+            check(ask('sql SELECT COUNT(*) AS n FROM records')[0]['n'] > 0, 'a wrong confirmation deletes nothing')
+            await settings(pg)
+            await pg.click('[data-cl="delete"]'); await pg.wait_for_selector('#clDeleteWord'); await pg.fill('#clDeleteWord', 'DELETE')
+            async with pg.expect_navigation(timeout=20000):
+                await pg.click('[data-cldlg="go"]')
+            check(ask('sql SELECT COUNT(*) AS n FROM records')[0]['n'] == 0 and ask('sql SELECT COUNT(*) AS n FROM sessions')[0]['n'] == 0, 'delete removes the cloud data and every sign-in')
+            await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
+            check(await pg.evaluate("D2RC_CLOUD.session.signedIn === false"), 'signed out afterwards')
+            check(await pg.evaluate("(async () => (await Loadouts.store().list('100:100001')).length)()") == 1, 'this browser keeps its builds')
+
+            # the account menu's own button signs out when signed in (it never opens the sign-in dialog then)
+            await sign_in(pg, False)
+            async with pg.expect_navigation(timeout=20000):
+                await pg.evaluate("document.getElementById('btnAuth').click()")
+            await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn === false')
+            await pg.wait_for_timeout(300)
+            check(ask('sql SELECT COUNT(*) AS n FROM sessions')[0]['n'] == 0 and not await pg.query_selector('#clTrusted'), 'the sign out button ends the server session')
+
+            t = ask('tokens')
+            dump = await pg.evaluate("JSON.stringify([{...localStorage}, {...sessionStorage}, document.cookie, location.href])")
+            await asyncio.sleep(0.5)
+            check(len(t['issued']) >= 4 and not any(x in dump for x in t['issued']) and not any(x in s for x in t['issued'] for s in seen) and not any('not-a-real-key' in s for s in seen), 'no Bungie token or client secret reached the browser (%d responses)' % len(seen))
+            check(t['writes'] == 0 and not writes_seen, 'no live change and no browser token ever went to Bungie', writes_seen[:3])
+            allv = await violations(pg) + await violations(pp)
+            check(not allv and not csp, 'no content security policy violation in the signed-in flows', allv[:3] + csp[:3])
+            check(not pageerrors, 'no page errors', pageerrors[:5])
+            await b.close()
+    finally:
+        try: srv.stdin.close(); srv.wait(timeout=20)
+        except Exception: srv.kill()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+asyncio.run(main())
+print('errors', errs)
