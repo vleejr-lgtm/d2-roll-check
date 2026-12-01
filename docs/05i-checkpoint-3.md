@@ -117,7 +117,25 @@ first. Cloud API latency against a real network was not measured.
 
 ## 8. Test results
 
-RESULTS
+Local, Windows 11, Chromium, Node 26, fake Bungie, local D1, Dec 1 2026. Code at `76b726d`; later commits change
+documentation only. CI results are recorded in the pull request.
+
+| Run | Clean LF checkout | Clean CRLF checkout |
+|---|---|---|
+| Page tests (`run_all.py -j 4`) | 98 of 98, no retries | 98 of 98, no retries |
+| Node suites (17) | 1,430 passed, 1 failed (clock flake below; 65 of 65 on rerun) | 1,431 passed, 0 failed |
+| App worker suites (9): adapter, admin, api, auth, client, refresh, robust, schema, sync | 441, 0 failed | 441, 0 failed |
+| Worker bundle and site build | build | build |
+| Secret scan | 378 tracked files, 0 findings | 378, 0 findings |
+
+An earlier full run in the working tree gave 96 of 98: `e2e_cloud.py` still expected the old landing address (the app
+worker now sends the bare address to `/index.html`, and the test expects that), and `e2e_loadout_unit.py` met the known
+flake, which fails while a timestamp contains `123`. Neither the flaky check nor its coverage was changed.
+
+Test changes in this checkpoint: assertions moved with the owner content (`e2e_intel.py`, `e2e_ops.py` now check that
+Settings does not show it and the dashboard does); one `intel_tests.js` count changed because TWID articles are kept,
+as the specification requires; the cookie test's landing address; new suites for schema, admin, robust sync, adapters,
+migration and their browser tests; more CI guard checks.
 
 ## 9. Not done, and known limits
 
