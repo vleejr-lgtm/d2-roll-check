@@ -1075,3 +1075,186 @@ Redeployed from `wrangler.toml` config and script byte-identical to round 7's st
 No diagnostic route remains in the deployed script. The Worker stays live at
 `https://d2rc-app-staging.d2commandcenter.workers.dev`, retained for the eventual staging deployment, exactly as
 instructed.
+
+## 22. Design proposal: the audience as an explicit, attested trust boundary (Dec 1 2026, tenth round)
+
+**Design document only. No file under `worker/app/src` is changed. Nothing deployed beyond the static
+placeholder (section 21.7, unchanged). Approved scope: evaluate this design; do not implement it yet.**
+
+### 22.1 The core distinction this proposal is built on
+
+Two different things have been conflated in ordinary language and must not be conflated in code or in review:
+
+- **Cloudflare-enforced MFA**: Cloudflare's own edge genuinely challenged for a second factor and the owner
+  genuinely completed it (observed directly, section 21.1: the TOTP prompt, "Authentication successful"). This
+  is real, but it is an *event that happened*, not a *fact stated in the token*.
+- **Independently verified JWT MFA evidence**: a claim inside the signed token itself that a verifier can check
+  without trusting anything outside that token and the team's published signing keys. This is what
+  `worker/app/src/access.js` was designed to check (`amr` containing `mfa`/`hwk`/`swk`), and it is what section
+  21 found does not exist for Independent MFA today.
+
+This proposal does **not** manufacture the second kind from the first. It proposes trusting a *third, different*
+fact instead: **that Access will only ever mint a token for this one specific audience if that audience's policy
+requirements, as configured right now, were satisfied** &mdash; which still depends on the policy continuing to
+say what it says today. That dependency is the whole risk this design exists to manage, not to hide.
+
+### 22.2 The exact logic (not a generic empty-`amr` bypass)
+
+Today: `verifyAccess` returns true only if every structural check passes **and** `amr` contains a strong value.
+**This proposal changes nothing about the structural checks** (signature, issuer, expiry, freshness, `type`,
+email allowlist, exact audience match &mdash; section 22.3 restates these are preserved verbatim). It adds a
+second, independent way to satisfy the MFA requirement specifically, gated behind its own explicit configuration
+so the trust is a deliberate, documented decision and not an automatic consequence of `amr` merely being absent
+anywhere:
+
+```
+mfaEvidenced =
+     (amr contains "mfa", "hwk", or "swk")                         // unchanged, existing path
+  OR (ADMIN_AUD_ATTESTED_MFA === "true"                             // a new, explicit opt-in, set only after
+      AND token audience === the one configured admin audience)    // out-of-band confirmation of this exact
+                                                                     // application's current policy (22.6)
+```
+
+`ADMIN_AUD_ATTESTED_MFA` is a plain Worker **variable** (not secret; it carries no value worth protecting, only
+an intent), unset by default. Its presence is itself an auditable statement in `wrangler.toml`: "the owner has
+confirmed, out of band, that the audience named `ACCESS_AUD` currently has a policy requiring Independent MFA."
+**This directly answers "do not treat an empty `amr` claim as generic proof of MFA":** the code never reasons
+from "amr is empty" to "MFA happened" anywhere, for any audience. It reasons from "this exact, explicitly
+attested audience" to "MFA happened," and an empty `amr` on any *other* audience, or on this one without the
+flag set, still refuses exactly as it does today.
+
+### 22.3 What is preserved, explicitly, item by item
+
+| Requirement | How it is preserved |
+|---|---|
+| Strict signature, issuer, expiry, exact audience | Unchanged: every structural check in today's `verifyAccess` runs first and still fails the request on its own if any one of them fails, regardless of the new path |
+| The dedicated admin audience, never the whole-site one | `ACCESS_AUD` is already, by this project's own design, the admin application's audience only (`docs/admin-operations.md`); the whole-site application has no code path that ever reads `ACCESS_AUD` or reaches `verifyAccess` at all. `ADMIN_AUD_ATTESTED_MFA` only ever modifies the outcome for a token that already matched `ACCESS_AUD` exactly |
+| Owner identity allowlist and existing authorization checks | `ADMIN_BNET_IDS`, the fresh-sign-in requirement, and `admin.js`'s gate order (401 signed out, 403 not admin, 403 not fresh, 403 MFA) are all untouched; this proposal only changes what counts as passing the last of those four |
+| Staging and production audiences isolated | `ACCESS_AUD` and `ADMIN_AUD_ATTESTED_MFA` are both environment-scoped (`wrangler.toml` `[env.staging.vars]` / a future `[env.production.vars]`), exactly like every other staging-only value in this file. Nothing hardcodes a specific audience value in shared code; a value is never read from anywhere but that environment's own binding. There is no fallback or default audience |
+| Reject missing configuration, invalid tokens, unexpected audiences, unauthorized identities | `accessConfig()` already returns `null` (closed) if `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, or `ADMIN_ACCESS_EMAILS` is missing or malformed; `ADMIN_AUD_ATTESTED_MFA` unset or any value other than the literal string `"true"` takes the new path out of consideration entirely, falling back to exactly today's behavior (closed, since `amr` is empty) |
+| Free plan, TOTP, Independent MFA all retained | Nothing in this proposal touches Cloudflare configuration, billing, or the authenticator method in use |
+
+### 22.4 Read-only configuration drift detection (investigated; narrow scope, not a broad credential)
+
+Investigated against Cloudflare's current API documentation (Dec 1 2026; large, partially machine-summarized
+pages, so the exact field path should be confirmed against one real, read-only call before this is built, not
+only against the docs):
+
+- **Minimal permission**: a Cloudflare API token scoped to exactly **"Access: Apps and Policies Read"** covers
+  both reading the admin application (`GET /accounts/{account_id}/access/apps/{app_id}`) and its policies
+  (`GET /accounts/{account_id}/access/apps/{app_id}/policies`). This permission is described by Cloudflare as
+  granting "read access to Cloudflare Access applications and policies" &mdash; no write, no edit, no revoke.
+  This is **not** the broad, multi-scope OAuth session this project already declined to reuse for provisioning
+  (`docs/05i-checkpoint-5-review.md` M1); it would be a second, new, purpose-built, read-only token, its own
+  Worker secret (`ACCESS_POLICY_CHECK_TOKEN`), entered the same way every other secret is (`wrangler secret put`,
+  never committed).
+- **What it can read**: a policy's own `mfa_config` object (fields seen: `allowed_authenticators`,
+  `mfa_disabled`, `session_duration`); if `mfa_disabled` is `true`, or the admin policy's `allowed_authenticators`
+  is emptied, that is drift. The organization-level setting (`GET /accounts/{id}/access/organizations`,
+  permission "Access: Organizations Read", its own, even narrower token if used alone) exposes the same
+  `mfa_config` shape at the organization level, plus `amr_matching_enabled`: if that is ever turned on, the
+  "Use identity provider MFA" path reopens (round 6), which this design must also treat as drift, since it could
+  let an upstream IdP's own `amr` substitute for Independent MFA unexpectedly.
+- **Design**: on each admin request, consult a short-lived, in-isolate (memory only, nothing persisted) cached
+  result of the last successful drift check, re-running it when older than a few minutes. **Any doubt fails
+  closed**: an API error, an unexpected response shape, a timeout, `mfa_disabled: true`, an empty
+  `allowed_authenticators`, or `amr_matching_enabled: true` all deny admin access the same way a bad token does,
+  never merely a warning.
+- **If `ACCESS_POLICY_CHECK_TOKEN` is not configured**: this check is skipped and the design falls back to the
+  manual runbook reverification already in `docs/admin-operations.md`. This keeps the audience-trust extension
+  usable without forcing a second new credential's setup in the same change; the drift check is a strongly
+  recommended addition, evaluated here, not a hard prerequisite for 22.2 by itself.
+- **Not yet confirmed**: the exact JSON shape returned for a `SelfHostedApplication`'s own policies (the
+  fetched documentation was large enough that parts were machine-summarized, not read verbatim). Before building
+  this, one real `GET` call against the actual admin application, with a token scoped to read only, should be
+  made and its exact shape recorded &mdash; itself a narrow, reversible, read-only action worth its own small
+  approval when the time comes.
+
+### 22.5 Application-level MFA enforcement as additional defense in depth
+
+Independent of Cloudflare's own enforcement, two application-level measures are proposed, neither requiring new
+Cloudflare configuration:
+
+1. **Tie the drift check to freshness, not just presence.** The existing `fresh_signin_required` (sign-in
+   within 15 minutes) already exists for privileged operations; extend the same freshness window to the drift
+   check's cache, so a change to the Access policy is never trusted for longer than a fresh sign-in would be.
+2. **A second, explicit confirmation for the one privileged write.** `adminapi.js`'s one state-changing route
+   (`/api/admin/review`) already requires CSRF, origin, and rate limiting; add a short, human-readable
+   confirmation step in the dashboard UI itself (reusing `uiConfirm`, the pattern every other destructive action
+   in this project already uses) that names the audience-trust path explicitly when it, rather than a verified
+   `amr`, is why the session was accepted &mdash; so the owner is never left thinking a cryptographic MFA proof
+   was checked when the trust actually rested on the audience binding.
+
+### 22.6 Emergency admin disablement and session revocation
+
+Two independent layers, deliberately redundant:
+
+| Layer | Action | Effect | Speed |
+|---|---|---|---|
+| Cloudflare edge | Zero Trust &rarr; Access &rarr; Applications &rarr; the admin application &rarr; disable it, or change its policy to **Block** | No request reaches the Worker at all for `/admin*`, `/api/admin*` | Immediate, before any application code runs |
+| Cloudflare edge | Zero Trust &rarr; Access &rarr; Logs (or the application's own session list) &rarr; revoke active sessions | Any already-authenticated browser must sign in and re-pass MFA again | Immediate for new requests; an in-flight request already past Access is unaffected, same as today |
+| Application | Clear `ADMIN_BNET_IDS` (`wrangler secret put ADMIN_BNET_IDS` with an empty value, or remove the id) | Even a valid, MFA-evidenced Access token is refused by `admin.js`'s own allowlist check | Immediate on the next request (Worker secrets are read fresh, no redeploy needed) |
+| Application | Unset `ADMIN_AUD_ATTESTED_MFA` (or set it to anything but `"true"`) | The audience-trust path (22.2) stops applying; only a real `amr` evidence would pass, which Independent MFA alone does not currently produce, so this alone would make the admin app unreachable until re-attested | Immediate, same as above |
+
+**Recommended order in an actual incident**: disable the Cloudflare Access application first (stops everything
+at the edge, including any request already past the application-level checks), then revoke sessions, then
+decide whether to also clear `ADMIN_BNET_IDS` or `ADMIN_AUD_ATTESTED_MFA` depending on whether the cause was a
+compromised identity (clear the allowlist) or a policy change (clear the attestation and re-verify before
+re-enabling). This is a procedure to add to `docs/admin-operations.md` and `docs/incident-response.md`, not yet
+written there.
+
+### 22.7 Regression test plan (not yet written)
+
+Every case below needs a passing test in `tests/cloud/admin_tests.mjs` before this could ship, using the fake
+Access tokens that suite already builds:
+
+1. Real `amr` containing `mfa`/`hwk`/`swk`, any audience configuration &rarr; accepted, unchanged from today
+   (regression guard: the existing path must keep working exactly as it does now).
+2. Empty or missing `amr`, token audience equals `ACCESS_AUD`, `ADMIN_AUD_ATTESTED_MFA` unset or not `"true"`
+   &rarr; refused (today's behavior, must not regress).
+3. Empty `amr`, token audience equals `ACCESS_AUD`, `ADMIN_AUD_ATTESTED_MFA = "true"` &rarr; **accepted** (the
+   new case this proposal exists for).
+4. Empty `amr`, `ADMIN_AUD_ATTESTED_MFA = "true"`, but token audience is **any other value**, including the
+   whole-site application's audience or a syntactically plausible but wrong one &rarr; refused. (Wrong audience.)
+5. A structurally well-formed token with an invalid or mismatched signature &rarr; refused, regardless of audience
+   or the new flag. (Forged token.)
+6. An expired token (`exp` in the past), or one issued in the future, or one older than `MAX_AGE` &rarr; refused,
+   regardless of audience or the new flag. (Expired / stale token.)
+7. A valid, fresh, correctly audienced and signed token whose `email` is not in `ADMIN_ACCESS_EMAILS` &rarr;
+   refused by the existing check, before the new path is even reached. (Unauthorized user.)
+8. `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, or `ADMIN_ACCESS_EMAILS` missing or malformed &rarr; `accessConfig()`
+   already returns closed; confirm the new flag cannot substitute for any of these. (Missing configuration.)
+9. The drift check (22.4), when its token is configured: a mocked API response with `mfa_disabled: true`, or an
+   empty `allowed_authenticators`, or `amr_matching_enabled: true`, or a non-200 status, or a timeout &rarr;
+   refused, even with an otherwise perfect token and `ADMIN_AUD_ATTESTED_MFA = "true"`. (Policy drift, each
+   variant its own test.)
+10. The drift check's token is unconfigured &rarr; the audience-trust path still works as in case 3, and this is
+    asserted explicitly so "drift detection absent" is a documented, tested state, not an accidental one.
+11. `tests/e2e_cloud_admin.py` (browser): confirm the dashboard UI shows the audience-trust confirmation text
+    (22.5.2) only when that path, not a verified `amr`, is why access was granted.
+
+### 22.8 Residual risks, even if all of this is built exactly as proposed
+
+- Between a policy change at Cloudflare and the drift check's own short cache expiring, there is a real, bounded
+  window where a now-incorrect attestation is still trusted. The cache window should be as short as Cloudflare's
+  rate limits reasonably allow; it will never be zero.
+- If the drift-check token itself is ever over-permissioned by mistake (for example, "Access: Apps and Policies
+  Write" entered instead of "Read" during setup), that credential becomes a second thing worth protecting beyond
+  what this review already covers; its own least-privilege check belongs in `docs/runbooks.md` alongside the
+  other secrets.
+- This whole design is specific to Cloudflare's *current*, *undocumented* behavior (section 21.3). If Cloudflare
+  changes what Independent MFA writes into `amr` in the future, the existing path (case 1 above) would simply
+  start working again and the attested path would become unnecessary, but nothing here would break; this is a
+  forward-compatible bridge, not a permanent replacement for a real signed claim, and should be revisited if
+  Cloudflare's open documentation issue (`cloudflare/cloudflare-docs#35570`) is ever answered.
+- "Attested" is only as good as the human practice behind it: if the owner sets `ADMIN_AUD_ATTESTED_MFA = "true"`
+  once and never revisits it, and the drift check is not configured, this degrades to trusting the audience
+  binding indefinitely with no automatic check at all. The drift check (22.4) exists specifically to bound this;
+  without it, a documented, calendared manual reverification is the only mitigation.
+
+### 22.9 Not implemented
+
+No file under `worker/app/src`, `worker/app/wrangler.toml`, or any test file was changed in this round. This is
+the proposal for review, exactly as asked; the next decision is the owner's: approve 22.2 and 22.3 as the
+authorization change, decide whether 22.4's drift check is built now or deferred, and decide whether 22.5's two
+application-level measures are both wanted before any of this is written as code.
