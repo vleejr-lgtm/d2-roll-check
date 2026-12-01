@@ -206,5 +206,45 @@ console.log('7. housekeeping');
   ok((await b.load()).provider === 'reauth_required' && (await b.profile()).json.error === 'reauth_required', 'an authorization that can no longer be renewed says so');
 }
 
+console.log('8. invitation-only sign-in: SIGNIN_ALLOW_BNET_IDS, defense in depth behind Cloudflare Access (checkpoint 5, H1)');
+{
+  const allow = ids => Object.assign({}, W.env, { SIGNIN_ALLOW_BNET_IDS: ids });
+
+  await W.reset();
+  // unset or empty: every Bungie account signs in, exactly as local and today's production do
+  {
+    const a = W.browser(); B.user('100');
+    const l = await a.login({});
+    const state = new URL(l.location).searchParams.get('state');
+    const r = await a.raw('GET', '/auth/callback?code=' + B.code('100') + '&state=' + state, { env: allow('') });
+    ok(r.status === 303 && r.location === '/' && !!(await W.grant('100')), 'an empty allowlist signs in any account', r.location);
+  }
+
+  await W.reset();
+  // set: an id outside the list is refused before any session or grant exists, and never from anything the browser sent
+  {
+    const a = W.browser(); B.user('999');
+    const l = await a.login({});
+    const state = new URL(l.location).searchParams.get('state');
+    const r = await a.raw('GET', '/auth/callback?code=' + B.code('999') + '&state=' + state, { env: allow('100,200,300') });
+    ok(/reason=not_allowed/.test(r.location), 'a bnet id outside the list is refused', r.location);
+    ok(!(await W.grant('999')) && (await W.count('sessions')) === 0, 'no grant and no session are ever created for it');
+    ok(!r.cookies.some(c => /^__Host-d2rc_s=/.test(c) && !/Max-Age=0/.test(c)), 'no live session cookie is set');
+    ok((await W.count('events', "type = 'signin' AND outcome = 'not_allowed'")) === 1, 'the refusal is audited');
+    const replay = await a.raw('GET', '/auth/callback?code=' + B.code('999') + '&state=' + state, { env: allow('100,200,300') });
+    ok(/reason=state/.test(replay.location), 'the consumed state cannot be replayed to try again');
+  }
+
+  await W.reset();
+  // set: a listed id signs in exactly as before; an allowlist never changes session or grant behaviour
+  {
+    const a = W.browser(); B.user('100');
+    const l = await a.login({});
+    const state = new URL(l.location).searchParams.get('state');
+    const r = await a.raw('GET', '/auth/callback?code=' + B.code('100') + '&state=' + state, { env: allow('100,200') });
+    ok(r.status === 303 && !!(await W.grant('100')) && (await W.count('sessions', "bnet_id = '100'")) === 1, 'a listed id signs in normally', r.location);
+  }
+}
+
 await W.mf.dispose();
 process.exit(done() ? 1 : 0);

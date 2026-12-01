@@ -209,25 +209,25 @@
       const act = b.dataset.cl;
       if (act === 'signin') await M.askSignIn();
       else if (act === 'devices'){ const r = await M.api.get('/api/sessions'); if (r.status !== 200) throw new Error((r.data || {}).error); devices = r.data.sessions; }
-      else if (act === 'out'){ root.signOut(); root.location.reload(); }
-      else if (act === 'outall'){ if (await ask({ title: 'Sign out everywhere', body: 'Every device and browser signed in with your account is signed out, this one too. Your builds stay on each device.', ok: 'Sign out everywhere', danger: true })){ if (await call('/api/auth/logout-all')){ root.signOut(); root.location.reload(); } } }
+      else if (act === 'out'){ if (await root.signOut()) root.location.reload(); else throw new Error('Could not confirm sign-out with the server. Try again.'); }
+      else if (act === 'outall'){ if (await ask({ title: 'Sign out everywhere', body: 'Every device and browser signed in with your account is signed out, this one too. Your builds stay on each device.', ok: 'Sign out everywhere', danger: true })){ if (await call('/api/auth/logout-all')){ M.localSignOut(); root.location.reload(); } } }
       else if (act === 'preview') await preview();
       else if (act === 'now') await M.run();
       else if (act === 'off'){ if (await ask({ title: 'Turn off sync', body: 'This device stops sending and receiving. Nothing is deleted here or in the cloud.', ok: 'Turn off' })) M.sync = await M.engine.disable(); }
       else if (act === 'export') await exportData();
-      else if (act === 'disconnect'){ if (await ask({ title: 'Disconnect Bungie', body: 'The server forgets your Bungie sign-in and signs out every device. Synced data is kept. To also remove the app at Bungie, use bungie.net, Settings, Accounts and Linking.', ok: 'Disconnect', danger: true })){ if (await call('/api/account/disconnect')){ root.signOut(); root.location.reload(); } } }
+      else if (act === 'disconnect'){ if (await ask({ title: 'Disconnect Bungie', body: 'The server forgets your Bungie sign-in and signs out every device. Synced data is kept. To also remove the app at Bungie, use bungie.net, Settings, Accounts and Linking.', ok: 'Disconnect', danger: true })){ if (await call('/api/account/disconnect')){ M.localSignOut(); root.location.reload(); } } }
       else if (act === 'delete'){
         const r = await dialog('Delete cloud data', '<p>Everything the server holds for your Bungie account is deleted and every device is signed out. What is saved in this browser stays here.</p><p class="dim-lbl">Backups the host keeps age out on their own within 7 days.</p><label>Type DELETE to confirm <input type="text" id="clDeleteWord" autocomplete="off"></label>',
           [{ id: 'no', label: 'Cancel' }, { id: 'go', label: 'Delete', primary: true, danger: true }]);
         if (r && r.id === 'go'){
           if (r.root.querySelector('#clDeleteWord').value !== 'DELETE') say('Nothing was deleted: type DELETE exactly.', true);
-          else if (await call('/api/account/delete', { confirm: 'DELETE' })){ say('Cloud data deleted.'); root.signOut(); root.location.reload(); }
+          else if (await call('/api/account/delete', { confirm: 'DELETE' })){ say('Cloud data deleted.'); M.localSignOut(); root.location.reload(); }
         }
       }
       else if (b.dataset.clrevoke){
         const own = devices.find(d => d.sid === b.dataset.clrevoke);
         if (await ask({ title: own && own.current ? 'Sign out this device' : 'Revoke this device', body: 'That sign-in stops working at once.', ok: 'Revoke', danger: true }) && await call('/api/sessions/revoke', { sid: b.dataset.clrevoke })){
-          if (own && own.current){ root.signOut(); root.location.reload(); } else devices = devices.filter(d => d.sid !== b.dataset.clrevoke);
+          if (own && own.current){ M.localSignOut(); root.location.reload(); } else devices = devices.filter(d => d.sid !== b.dataset.clrevoke);
         }
       }
       else if (b.dataset.clres){ M.sync = await M.engine.resolve(b.closest('[data-clconf]').dataset.clconf, b.dataset.clres); root.dispatchEvent(new CustomEvent('d2rc:loadouts', { detail: { why: 'sync' } })); await M.run(); }

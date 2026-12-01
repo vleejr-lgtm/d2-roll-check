@@ -236,5 +236,15 @@ console.log('7. validation, limits, failures');
   ok((await push(a, s, [note(1, 'a')])).json.results[0].status === 'ok', 'and the client can retry');
 }
 
+console.log('8. push is rate limited before its body is read (checkpoint 5, L3)');
+{
+  const a = await fresh(); const s = await state(a);
+  for (let i = 0; i < 60; i++) await push(a, s, []);   // each fails validation (empty ops) after the limit already counted it
+  // the 61st request's body is garbage, far over the size limit: if the limit still ran only after reading it (as
+  // before this fix), this would answer 413 instead, and an oversized flood would never reach the rate limit
+  const r = await a.post('/api/sync/push', 'x'.repeat(600 * 1024));
+  ok(r.status === 429 && r.json.error === 'rate_limited', 'the 61st push in the window is refused before its oversized body is ever read', r.json);
+}
+
 await W.mf.dispose();
 process.exit(done() ? 1 : 0);

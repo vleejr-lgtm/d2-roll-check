@@ -47,6 +47,14 @@ console.log('1. reads: named operations only');
   delete W.env.READ_LIMITER;
 }
 
+console.log('1b. Bungie reads are bounded even without the platform rate limiting binding (checkpoint 5, L2)');
+{
+  const a = await fresh();
+  let last;
+  for (let i = 0; i < 301; i++) last = await a.get('/api/bungie/profile?components=200');
+  ok(last.status === 429 && last.json.error === 'rate_limited', 'the 301st read in a 60 second window is refused without READ_LIMITER configured', last.json);
+}
+
 console.log('2. live changes: off by default');
 {
   const a = await fresh();

@@ -208,8 +208,24 @@ async def main():
             check(await pg.evaluate("D2RC_CLOUD.session.signedIn === false"), 'signed out afterwards')
             check(await pg.evaluate("(async () => (await Loadouts.store().list('100:100001')).length)()") == 1, 'this browser keeps its builds')
 
-            # the account menu's own button signs out when signed in (it never opens the sign-in dialog then)
+            # sign-out: confirm server revocation before clearing local state; a failed server call reports the
+            # failure and keeps the session, never a silent reload as signed out (checkpoint 5, L1)
             await sign_in(pg, False)
+            async def fail_logout(rt):
+                await rt.fulfill(status=500, body='{"error":"boom"}', headers={"content-type": "application/json"})
+            await pg.route(app + '/api/auth/logout', fail_logout)
+            await pg.evaluate("window.__noReloadMark = 1")
+            await pg.evaluate("document.getElementById('btnAuth').click()")
+            await pg.wait_for_timeout(500)
+            no_reload = await pg.evaluate("window.__noReloadMark") == 1
+            still_in = await pg.evaluate("D2RC_CLOUD.session.signedIn") is True
+            status_txt = (await pg.evaluate("document.getElementById('status').textContent")) or ''
+            status_err = await pg.evaluate("document.getElementById('status').className")
+            check(no_reload and still_in and 'sign-out' in status_txt.lower() and status_err == 'err',
+                  'a failed server sign-out reports the failure and keeps the session, never reloading as signed out', (no_reload, still_in, status_txt, status_err))
+            await pg.unroute(app + '/api/auth/logout', fail_logout)
+
+            # the account menu's own button signs out when signed in (it never opens the sign-in dialog then)
             async with pg.expect_navigation(timeout=20000):
                 await pg.evaluate("document.getElementById('btnAuth').click()")
             await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn === false')

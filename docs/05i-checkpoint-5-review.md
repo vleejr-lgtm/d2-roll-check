@@ -1,12 +1,17 @@
 # 05I checkpoint 5: final security and release readiness review
 
-Status: **review gate. Nothing merged, deployed, provisioned or changed in any external service.** No application code
-changed in this checkpoint; the only edits are this report and corrections of stale CI notes in other documents.
+Status: **held at the staging configuration approval gate.** Nothing merged, deployed, provisioned, or changed in
+any external service; no real Cloudflare or Bungie credential was accessed. The initial review (sections 1 to 13)
+found no Critical and two High findings; the owner then approved a focused round of staging preparation, recorded
+in section 14, which fixed three Low findings in code, added defense in depth for the first High finding, and wrote
+the staging configuration and runbook. **This round did change application code** (the worker and the browser
+cloud scripts); section 14 has the exact-head test and CI evidence.
 
 | Item | Value |
 |---|---|
 | Pull request | vleejr-lgtm/d2-roll-check#79, draft, branch `feature/cloud-auth-sync-dim-migration` |
-| Reviewed head | `7e7efd14be5da08dc0cb4a14bea2c6d9f09cdd77` (approved head; equal to `origin`, clean) |
+| Initial review's head | `7e7efd14be5da08dc0cb4a14bea2c6d9f09cdd77` (sections 1 to 13 below) |
+| This round's head | see section 14 for the exact commit |
 | Production baseline | `f4c39c84` (GitHub Pages, unchanged) |
 | Specification | 05I v2 recovered copy, 165 of 165 lines read (`docs/05i-traceability.md` records its hash) |
 | Date | Dec 1 2026 |
@@ -14,6 +19,8 @@ changed in this checkpoint; the only edits are this report and corrections of st
 
 05H signed-in acceptance items stay open and deferred to 05L by the owner. They are not marked complete here.
 05J, 05K, 05L and Prompt 06 were not started.
+
+Sections 1 to 13 are the initial review, unchanged below except where section 14 explicitly updates a status.
 
 ## 1. Evidence used, and what kind it is
 
@@ -342,3 +349,121 @@ happens when the dependency graph is off.
 3. M1: deploys from the owner's machine, or a new staging-only token in a protected Environment.
 4. M4: accept the restore limitation for staging; decide the fix before production.
 5. Whether to approve the small fixes L1 to L5 as one reviewed change before staging.
+
+## 14. Owner-approved staging preparation (Dec 1 2026, second round)
+
+**Scope held to exactly what the owner approved.** No provisioning, deployment, real credential, GitHub secret,
+OAuth setting, live Bungie write, merge, or start of 05J/05K/05L/06. This round stops again at the staging
+configuration approval gate; it did not perform another broad audit.
+
+### 14.1 Owner decisions recorded
+
+1. H1: Cloudflare Access across the whole staging site (owner to configure; runbook below) **and** a server-side
+   Bungie identity allowlist as a second, independent layer, implemented in code and wired into the staging
+   configuration.
+2. M1: staging deploys from the owner's own machine with `wrangler login`; the repository-level
+   `D2-Roll-Check-CI-CD` token is not used for this.
+3. The `[env.staging]` section of `worker/app/wrangler.toml` is prepared with the exact names given (worker
+   `d2rc-app-staging`, D1 `d2rc-staging`, preview URLs disabled, `WRITES_ENABLED = "false"`, `TOMBSTONE_DAYS = "180"`,
+   `AUDIT_DAYS = "90"`), every resource identifier a placeholder until the owner provisions it.
+4. L1 fixed: sign-out now requires server confirmation; a failed one reports the failure and keeps the session
+   instead of silently reloading as signed out.
+5. L2 fixed: Bungie reads are now bounded by a D1 fixed-window counter on every request, independent of the
+   optional platform rate limiting binding.
+6. L3 fixed: the push rate limit now runs before the request body is read, so an oversized or hostile body cannot
+   be processed past the limit.
+7. M3 accepted for restricted staging only (unchanged; no code change needed for an invitation-only deployment).
+8. M4 accepted for synthetic staging data only (unchanged); deleted-data reconciliation after a restore remains a
+   production blocker.
+9. Admin MFA verification (`worker/app/src/access.js`, `admin.js`) is unchanged: still fail-closed, still refuses
+   without a verified `amr` claim, still closed while Access is unconfigured.
+10. The exact owner runbook is `docs/staging-setup.md`: Cloudflare Access (the new whole-site application and the
+    existing admin one), `wrangler login`, D1 creation and migration, the Confidential Bungie application, and
+    secret entry with `wrangler secret put`.
+
+### 14.2 Code changes
+
+| Finding | File | Change |
+|---|---|---|
+| H1 | `worker/app/src/auth.js` | `signinAllowed()` checks the resolved Bungie id against `SIGNIN_ALLOW_BNET_IDS` (comma separated, optional; unset allows every account, unchanged default) right after identity is confirmed and before any grant or session is created. Refusal reason `not_allowed`, audited, same single-use state consumption as every other refusal |
+| L1 | `cloud/cloudmode.js` | `root.signOut()` is now async: it awaits `/api/auth/logout`, clears local state only on a confirmed 200, and reports `false` otherwise. `localSignOut()` is a separate, local-only helper for the four flows that already got their own server confirmation (sign out everywhere, disconnect, delete, revoking the current device) |
+| L1 | `cloud/cloudapi.js` | `logout()` clears the in-memory CSRF token only on a confirmed 200 (found while testing the L1 fix: the old unconditional clear meant a failed sign-out broke every later authenticated call on the page, including a retry, with an unrelated CSRF mismatch) |
+| L1 | `cloud/cloudui.js` | the plain "sign out this device" action awaits the same confirmation; the four already-confirmed flows call `localSignOut()` instead of re-asking the server |
+| L2 | `worker/app/src/limits.js`, `bff.js` | `readLimit()` always applies a 300 requests / 60 second D1 counter per session, in addition to the optional `READ_LIMITER` binding when configured |
+| L3 | `worker/app/src/sync.js` | the push rate limit check moved to the first line of `push()`, before `readJson()` |
+| H1 config | `worker/app/wrangler.toml` | `[env.staging]` section added (placeholders only) |
+| — | `docs/staging-setup.md` | new: the owner's exact setup steps |
+
+### 14.3 Targeted tests added
+
+- `tests/cloud/auth_tests.mjs` section 8 (7 checks): empty allowlist signs in anyone; a listed id outside the
+  allowlist is refused before any grant or session exists, with no live cookie and an audited refusal; the consumed
+  state cannot be replayed; a listed id signs in normally.
+- `tests/cloud/api_tests.mjs` section 1b (1 check): the 301st Bungie read in a 60 second window is refused even
+  with no `READ_LIMITER` binding configured.
+- `tests/cloud/sync_tests.mjs` section 8 (1 check): the 61st push in a 60 second window is refused before its
+  oversized, invalid body is ever read (proves the reordering, not just the limit).
+- `tests/e2e_cloud_app.py` (1 check, browser): a server error on `/api/auth/logout` leaves the page's own global
+  state untouched (no reload), the session marked signed in, and an error status shown; this is the check that
+  caught the CSRF-clearing bug above, by then failing on the very next, successful sign-out attempt.
+
+### 14.4 Test evidence, this round's exact head
+
+| Suite | Result |
+|---|---|
+| Node suites (16 files, unaffected by this round) | 1,436 passed, 0 failed (rerun to confirm no regression) |
+| App worker suites (10 files) | 462 passed, 0 failed (453 before this round, +9 new: 7 auth, 1 api, 1 sync) |
+| `tests/ci_guard_tests.js` | 26 passed, 0 failed (the new `[env.staging]` section was checked against every existing guard: no real account, route or zone name; no secret value; `workers_dev = false` and the all-zero database id still present for local; nothing turns writes on) |
+| Page tests (`run_all.py -j 4`, 98 files) | **98 of 98 passed, 0 failed** (full regression, run because this round changed code; a Chromium `file://` resolution junction had to be repaired first, see below) |
+
+Local environment note, not a code finding: `tests/run_all.py` runs each test with its working directory set to
+`tests/out`; on Windows, Chromium resolves a bare `file:///home/...` URL against that working directory. The
+junction chain documented in `CLAUDE.md` was missing one link (`tests/out/home` pointing back at `C:\home`) in this
+checkout, which made every page test that opens a page directly fail with `ERR_FILE_NOT_FOUND`; the targeted
+browser tests (which use a local server, not `file://`) were unaffected and had already passed. Recreating the
+missing junction fixed the whole suite; no test or application file was changed for this.
+
+GitHub Actions CI on the exact head pushed from this round: recorded once the push completes and CI reports (see
+the pull request). This round is docs plus code, so CI covers CodeQL, dependency review (still passing since Dec 1,
+section 12), the lockfile audit, and the full page-tests workflow, in addition to the local runs above.
+
+### 14.5 Precondition P6: owner-confirmed complete
+
+Checked read-only through the GitHub API on Dec 1 2026, after the owner's second message:
+
+| Setting | State |
+|---|---|
+| `secret_scanning` | enabled |
+| `secret_scanning_push_protection` | enabled |
+| `dependabot_security_updates` | enabled |
+| Dependabot alerts (`vulnerability-alerts`) | enabled, 0 open |
+| Private vulnerability reporting | enabled |
+| Secret scanning alerts | **0** (`GET /secret-scanning/alerts` returned an empty list) |
+
+**P6 is complete.** There are no resulting secret scanning alerts to review. `secret_scanning_non_provider_patterns`
+and `secret_scanning_validity_checks` remain off; neither was asked for and neither blocks staging.
+
+### 14.6 Updated release readiness
+
+| # | Precondition (section 8.1) | State after this round |
+|---|---|---|
+| P1 | Invitation-only access | Code ready (`SIGNIN_ALLOW_BNET_IDS`); the Cloudflare Access application itself is an owner action, not yet done (`docs/staging-setup.md` step 2) |
+| P2 | Staging credential plan without the account-wide token | Decided: `wrangler login` on the owner's machine (`docs/staging-setup.md` step 1); not yet run |
+| P3 | Approve the staging wrangler configuration section | **Done**, this change: `worker/app/wrangler.toml` `[env.staging]`, for review in this pull request |
+| P4 | `WRITES_ENABLED = "false"` confirmed in the deployed configuration | Set in the prepared configuration; confirm again at actual deploy time |
+| P5 | Accept or fix L1 to L3 | **Done**: all three fixed in code and tested |
+| P6 | Secret scanning and push protection on | **Done** (section 14.5) |
+
+Remaining before an actual staging deploy: the owner runs `docs/staging-setup.md` steps 1 to 6 (Cloudflare Access,
+D1, the Confidential Bungie application, secrets), then a separate explicit approval to run `wrangler deploy
+--env staging`. H2 (Free plan CPU) and every item under Staging Validation Required (section 3) still need a real
+deployment to settle; none of this round's changes measure them differently.
+
+### 14.7 Still not done
+
+- Sanitized screenshots (still deferred, as in section 11).
+- Independent review.
+- Any fix for M1 to M4, L4 to L11, or the Staging Validation Required items beyond H1's defense in depth: not in
+  this round's approval.
+- The Cloudflare Access application itself, the D1 database, the Confidential Bungie application, and every
+  secret: all owner actions, none performed.

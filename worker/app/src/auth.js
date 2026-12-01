@@ -15,6 +15,15 @@ export const STATE_TTL = 10 * 60e3;
 const RETURN = /^\/(?:[a-z]+\.html)?(?:#[a-z0-9=-]{1,40})?$/;
 export const safeReturn = v => typeof v === 'string' && RETURN.test(v) ? v : '/';
 const ipKey = async (env, req, what) => what + '|' + (await hmac(env.HASH_KEY, 'ip|' + (req.headers.get('CF-Connecting-IP') || 'unknown'))).slice(0, 24);
+/* Defense in depth for an invitation-only deployment (checkpoint 5, finding H1). The primary control is Cloudflare
+   Access in front of the whole host, approved for staging: an unapproved browser never reaches this far. This is a
+   second, independent layer in case Access is ever missing or misconfigured. Unset or empty (the default: local
+   development, and production if this code path is ever reused there) allows every Bungie account, exactly as
+   before. A staging deployment sets it to the invited players' bungienet membership ids. */
+function signinAllowList(env){
+  return String(env.SIGNIN_ALLOW_BNET_IDS || '').split(',').map(x => x.trim()).filter(x => /^\d+$/.test(x));
+}
+export const signinAllowed = (env, bnetId) => { const allow = signinAllowList(env); return !allow.length || allow.includes(bnetId); };
 
 export async function login(deps, env, req){
   await limit(deps, env, await ipKey(env, req, 'login'), 30, 60);
@@ -50,6 +59,7 @@ export async function callback(deps, env, req, url){
   const me = await platformOk(deps, env, '/User/GetMembershipsForCurrentUser/', t.access);
   const bnet = String(((me || {}).bungieNetUser || {}).membershipId || '');
   if (!me || bnet !== t.membershipId) return done('identity');
+  if (!signinAllowed(env, bnet)) return done('not_allowed', bnet);
   const memberships = membershipsOf(me);
   if (!memberships.length) return done('no_destiny', bnet);
   const previous = await readSession(deps, env, req);

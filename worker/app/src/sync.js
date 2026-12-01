@@ -91,12 +91,14 @@ function parseOps(b){
 }
 
 export async function push(deps, env, s, req){
+  // bounded before the body (up to 512 KB) is read and hashed (L3): a flood of oversized pushes is refused by the
+  // counter at the same cost as a tiny one, instead of paying the read each time past the limit
+  await limit(deps, env, 'push|' + s.sid, 60, 60);
   const b = await readJson(req, MAX_PUSH);
   onlyKeys(b, ['owner', 'epoch', 'cursor', 'ops']);
   requireOwner(s, b.owner);
   if (!Number.isInteger(b.cursor) || b.cursor < 0 || typeof b.epoch !== 'string') throw new HttpError(400, 'bad_request');
   const ops = parseOps(b);
-  await limit(deps, env, 'push|' + s.sid, 60, 60);
   const db = env.DB, owner = s.owner;
   for (const x of ops){
     x.hash = await sha256(JSON.stringify([x.kind, x.id, x.baseRev, x.deleted, x.body]));

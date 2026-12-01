@@ -34,7 +34,7 @@ export async function read(deps, env, ctx, s, req, url, name){
     base = '/Destiny2/' + s.membership_type + '/Profile/' + s.membership_id;
   }
   const path = READS[name](url, base);   // validated before any token or upstream work
-  await readLimit(env, 'read|' + s.sid);
+  await readLimit(deps, env, 'read|' + s.sid);
   const token = await tokenFor(deps, env, ctx, s.bnet_id);
   let r;
   try { r = await platformGet(deps, env, path, token); }

@@ -108,12 +108,22 @@
   };
 
   /* ---------- sign-in, sign-out, no renewal, no live changes ---------- */
-  root.signOut = function(){
-    api.logout().catch(() => {});
+  // local only cleanup: for a sign-out already confirmed by its own server call (logout-all, disconnect, delete,
+  // revoking the current device). root.signOut below is for the plain "sign out this device" action, which has
+  // made no server call yet: it must await the server's answer and never clear local state on a failed one (L1),
+  // so a player is never told they are signed out while the server still holds a live session.
+  function localSignOut(){
     if (M.engine) M.engine = null;
     M.session = { signedIn: false }; ready = null;
     if (orig.signOut) orig.signOut();
     emit();
+  }
+  M.localSignOut = localSignOut;
+  root.signOut = async function(){
+    let ok = false;
+    try { const r = await api.logout(); ok = !!(r && r.status === 200); } catch { ok = false; }
+    if (ok) localSignOut();
+    return ok;
   };
   root.autoRenew = () => false;
   root.gameChangesOn = () => false;
@@ -123,7 +133,13 @@
     const b = e.target && e.target.closest && e.target.closest('#btnAuth');
     if (!b) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (signedIn()){ root.signOut(); root.location.reload(); return; }
+    if (signedIn()){
+      root.signOut().then(ok => {
+        if (ok) root.location.reload();
+        else if (root.setStatus) root.setStatus('Could not confirm sign-out with the server. Your sign-in may still be active; try again.', true);
+      });
+      return;
+    }
     emit(); if (M.askSignIn) M.askSignIn(); else M.signIn(false);
   }, true);
   M.signIn = trusted => {
@@ -205,7 +221,8 @@
   // saved builds: sync after a confirmed local change
   // a sign-in the server refused comes back with a reason: say it once, and clean the address
   const FAILED = { denied: 'Bungie did not approve the sign-in.', state: 'That sign-in did not match this browser or took too long. Try again.', exchange: 'Bungie did not complete the sign-in. Try again.',
-    identity: 'The two answers Bungie gave about your account did not agree. Nothing was signed in.', no_destiny: 'No Destiny account was found on that Bungie account.', code: 'The answer from Bungie could not be read. Try again.' };
+    identity: 'The two answers Bungie gave about your account did not agree. Nothing was signed in.', no_destiny: 'No Destiny account was found on that Bungie account.', code: 'The answer from Bungie could not be read. Try again.',
+    not_allowed: 'This Bungie account is not invited to this version of the app.' };
   root.addEventListener('load', () => {
     const q = new URLSearchParams(root.location.search);
     if (q.get('signin') === 'failed'){ if (root.setStatus) root.setStatus(FAILED[q.get('reason')] || 'Sign-in failed. Try again.', true); root.history.replaceState(null, '', root.location.pathname + root.location.hash); }

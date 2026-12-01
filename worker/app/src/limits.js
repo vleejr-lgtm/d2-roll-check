@@ -1,5 +1,5 @@
 // Fixed window counters in D1 for the low volume, sensitive routes (strict across isolates, unlike per location rate
-// limiting). Reads use Cloudflare's rate limit binding when one is configured (approximate, per location).
+// limiting).
 import { HttpError } from './util.js';
 
 export async function limit(deps, env, key, max, windowSec){
@@ -10,8 +10,16 @@ export async function limit(deps, env, key, max, windowSec){
     'RETURNING count').bind(key, win, (win + 1) * windowSec * 1000).first();
   if (row.count > max) throw new HttpError(429, 'rate_limited', { retryAfter: windowSec });
 }
-export async function readLimit(env, key){
-  if (!env.READ_LIMITER) return;
-  const r = await env.READ_LIMITER.limit({ key });
-  if (!r.success) throw new HttpError(429, 'rate_limited', { retryAfter: 60 });
+/* Bungie reads, per session. Bounded here on every request, on every isolate, with the D1 counter above: this never
+   depended on the platform's rate limiting binding (that binding is approximate and per location, and its Free plan
+   availability was never confirmed, docs/05i-checkpoint-5-review.md L2). The limit itself (5 requests a second) is
+   well above a real page's own use (docs/worker-cpu.md); it bounds a runaway loop or a hostile client, not normal
+   reading. The platform binding, when configured, is checked first as a cheaper additional filter. */
+export const READ_MAX = 300, READ_WINDOW = 60;
+export async function readLimit(deps, env, key){
+  if (env.READ_LIMITER){
+    const r = await env.READ_LIMITER.limit({ key });
+    if (!r.success) throw new HttpError(429, 'rate_limited', { retryAfter: 60 });
+  }
+  await limit(deps, env, key, READ_MAX, READ_WINDOW);
 }

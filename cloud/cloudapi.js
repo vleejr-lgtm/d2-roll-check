@@ -29,7 +29,10 @@
       push: body => call('POST', '/api/sync/push', body),
       get: path => call('GET', path),
       post: (path, body) => call('POST', path, body === undefined ? {} : body),
-      async logout(){ const r = await call('POST', '/api/auth/logout', {}); csrf = ''; owner = ''; return r; }
+      // clear the in-memory CSRF token only once the server actually confirms the session is gone (checkpoint 5,
+      // L1): on a failure the page keeps working and a retry still carries a token the live session accepts,
+      // instead of every further call failing on a mismatch this page can no longer explain
+      async logout(){ const r = await call('POST', '/api/auth/logout', {}); if (r.status === 200){ csrf = ''; owner = ''; } return r; }
     };
   }
   root.CloudApi = { createApi };
