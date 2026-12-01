@@ -10,15 +10,42 @@ export const { Miniflare, convertV4MiniflareOptions } = require('miniflare');
 export const ORIGIN = 'https://app.test';
 export const key = () => randomBytes(32).toString('base64');
 
-export const migrationStatements = () => fs.readFileSync(new URL('../../worker/app/migrations/0001_init.sql', import.meta.url), 'utf8')
-  .split('\n').map(l => l.replace(/--.*$/, '')).join('\n').split(';').map(s => s.trim()).filter(Boolean);
-export async function applySchema(db){ for (const s of migrationStatements()) await db.prepare(s).run(); }
+/* SQL text to statements: comments removed and statements split on ';' outside quoted text, whatever the line endings
+   (a Windows checkout may hold CRLF). The migrations use no triggers (BEGIN ... END). */
+export function splitSql(text){
+  const out = []; let cur = '', i = 0; const n = text.length;
+  const push = () => { if (cur.trim()) out.push(cur.trim()); cur = ''; };
+  while (i < n){
+    const c = text[i];
+    if (c === '-' && text[i + 1] === '-'){ while (i < n && text[i] !== '\n' && text[i] !== '\r') i++; continue; }
+    if (c === '/' && text[i + 1] === '*'){ const e = text.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; cur += ' '; continue; }
+    if (c === "'" || c === '"'){
+      let j = i + 1;
+      while (j < n){ if (text[j] === c){ if (text[j + 1] === c){ j += 2; continue; } break; } j++; }
+      cur += text.slice(i, j + 1); i = j + 1; continue;
+    }
+    if (c === ';'){ push(); i++; continue; }
+    if (c === '\r'){ if (text[i + 1] !== '\n') cur += '\n'; i++; continue; }
+    cur += c; i++;
+  }
+  push();
+  return out;
+}
+export const MIGRATIONS = new URL('../../worker/app/migrations/', import.meta.url);
+export const migrationFiles = () => fs.readdirSync(MIGRATIONS).filter(f => /^\d{4}_[a-z0-9_]+\.sql$/.test(f)).sort();
+// eol: rewrite the files' line endings first (tests); without it they are read as checked out
+export const migrationStatements = eol => migrationFiles().flatMap(f => {
+  let t = fs.readFileSync(new URL(f, MIGRATIONS), 'utf8');
+  if (eol) t = t.replace(/\r\n?/g, '\n').replace(/\n/g, eol);
+  return splitSql(t);
+});
+export async function applySchema(db, eol){ for (const s of migrationStatements(eol)) await db.prepare(s).run(); }
 
 let mfSeq = 0;
-export async function makeD1(){
+export async function makeD1(o){
   const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: 'export default { fetch(){ return new Response("") } }', compatibilityDate: '2026-11-01', d1Databases: { DB: 'test-' + (++mfSeq) } }));
   const db = await mf.getD1Database('DB');
-  await applySchema(db);
+  if (!(o && o.empty)) await applySchema(db);
   return { mf, db };
 }
 

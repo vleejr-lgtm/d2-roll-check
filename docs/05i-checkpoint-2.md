@@ -147,17 +147,31 @@ Final code, Dec 1 2026. Between runs the same request moves by about 2 ms (live 
   queries into fewer D1 round trips; move rate limits to the binding. Only if staging still exceeds the limit would
   options be brought to the owner.
 
-## 6a. Test results (local, Windows, Chromium, Dec 1 2026, final tree)
+## 6a. Test results
 
-| Suite | Result |
+### Corrected results for the accepted head `f38dedf`
+
+The head first pushed for review (`097aa13`) was incomplete: the root `.gitignore` rule `config.js` kept
+`worker/app/src/config.js` out of the commit, so the app worker did not load and CI failed (page tests 46606707038:
+93 files, 89 passed, 1 passed on retry, 3 failed with `ERR_MODULE_NOT_FOUND`). The local results first written here came
+from a working tree that held the file and did not describe that commit. Commit `f38dedf` added the file and one
+`.gitignore` exception.
+
+| Run on `f38dedf` | Result |
 |---|---|
-| Page tests (`run_all.py -j 4`) | 93 of 93, no retries: 88 baseline + `e2e_cloud`, `e2e_cloud_unit`, `e2e_cloud_refresh`, `e2e_signin_public`, `e2e_ci_guard` |
-| `tests/cloud` auth / refresh / api / sync / client | 83 / 48 / 89 / 60 / 62 = 342, 0 failed |
-| Existing node suites (15) | 1,310, 0 failed. Baseline 1,311: `worker_tests.mjs` went from 28 to 27, all others unchanged |
-| `ci_guard_tests.js` | 19, 0 failed |
-| Secret scan | 0 findings |
+| GitHub page tests (46608973751, Linux, Node 22.23.5) | 93 of 93, no failures, no retries |
+| GitHub operations monitor dry run (46608973694) | success |
+| Fresh local clone (LF), page tests | 93 of 93, no retries |
+| Fresh local clone, `tests/cloud` auth / refresh / api / sync / client | 83 / 48 / 89 / 60 / 62 = 342, 0 failed |
+| Fresh local clone, 15 existing Node suites / CI guard | 1,310 / 19, 0 failed (baseline 1,311: `worker_tests.mjs` 28 to 27) |
+| Secret scan | 348 tracked files, 0 findings |
 
-CI results are on the pull request (Linux, Node 22); they are not copied here.
+A fresh Windows clone with `core.autocrlf=true` failed the cloud test setup (`D1_ERROR: incomplete input`): the test
+harness stripped SQL comments with a pattern that missed lines ending in CRLF. Fixed in checkpoint 3
+(`tests/cloud/harness.mjs` `splitSql`, regression `tests/cloud/schema_tests.mjs`: LF, CRLF and CR give the same
+statements and the same database). Worker code was not affected.
+
+Checkpoint 2 was accepted by independent review as a development foundation, not a production release (Dec 1 2026).
 
 Changes to tests:
 
