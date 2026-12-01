@@ -1,10 +1,12 @@
 # Staging setup: the owner's exact steps (05I checkpoint 5)
 
-**Instructions only. Nothing here has been run.** Every command below is for the owner to run, on the owner's own
-machine, after the owner approves provisioning staging. This document does not provision, deploy, or touch any
-credential; Claude has not run any step in it and does not have the Cloudflare or Bungie credentials it describes.
-Stop after reading: the next gate is the owner's separate approval to actually provision (`docs/05i-checkpoint-5-review.md`
-section 8.1, preconditions P1 to P6).
+**Step 1 is done; nothing past it has been run.** The owner-initiated `wrangler login` in step 1 was completed
+(Dec 1 2026, `docs/05i-checkpoint-5-review.md` section 16): Claude ran the command in the owner's own Terminal
+panel, the owner's own browser completed the Cloudflare sign-in, and Claude never saw a password, a code, or the
+stored OAuth token. That login was then used only for the read-only checks recorded in section 16 (account, plan,
+existing resources). Every step from 2 onward is still only instructions for the owner to run, after the owner's
+separate approval to actually provision (`docs/05i-checkpoint-5-review.md` section 8.1 and 16.7). Claude has not
+created, changed, or deployed anything, and does not have the Bungie credentials this document describes.
 
 Scope: one staging deployment, invitation-only, with live Bungie writes left off (`WRITES_ENABLED = "false"`).
 `worker/app/wrangler.toml` already has a prepared `[env.staging]` section with placeholder identifiers; this
@@ -21,7 +23,7 @@ private copy, never committed.
 - Have ready: a Cloudflare account (Workers Free), the GitHub-reported MFA already on it, and a Bungie.net developer
   account that can register applications at <https://www.bungie.net/en/Application>.
 
-## 1. Wrangler authentication (owner's machine, no CI token)
+## 1. Wrangler authentication (owner's machine, no CI token) — done Dec 1 2026
 
 ```powershell
 cd worker/app
@@ -30,12 +32,23 @@ npx wrangler login
 ```
 
 This opens a browser OAuth flow against the owner's own Cloudflare account (the same MFA-protected sign-in already
-in place) and stores a local OAuth token for `wrangler`, scoped to what the CLI needs. No API token is created or
-copied into this repository or into GitHub. Confirm with:
+in place) and stores a local OAuth token for `wrangler`. No API token is created or copied into this repository or
+into GitHub. Confirmed with `npx wrangler whoami`:
 
-```powershell
-npx wrangler whoami
-```
+- Logged in as `vmflee@gmail.com`, account "Vmflee@gmail.com's Account", id `b7b5adde7dba378b5a2df06858b14006`.
+- `GET /accounts/{id}/subscriptions` (read-only): zero active subscriptions — **the account is confirmed Free**,
+  no Workers Paid, no other paid add-on.
+- No D1 database of any name exists yet; `d2rc-staging` is available.
+- No Worker named `d2rc-app-staging` exists yet; the name is available.
+- **This account has no `workers.dev` subdomain yet.** Cloudflare creates one automatically the first time the
+  Workers & Pages dashboard is opened. The exact `APP_ORIGIN` placeholder in `[env.staging.vars]`
+  (`REPLACE-WITH-ACCOUNT-SUBDOMAIN`) cannot be filled in until that happens; it was not triggered as part of this
+  check, since it was not asked for and this preflight stopped at verification.
+- The `wrangler login` session's scopes do not reach the Zero Trust/Access API (`GET
+  /accounts/{id}/access/organizations` answered 403), so whether Access already has a team domain set up still
+  needs a look at <https://one.dash.cloudflare.com/> by the owner; it could not be checked from here.
+
+Full record: `docs/05i-checkpoint-5-review.md` section 16.
 
 ## 2. Cloudflare Access: the whole staging host (checkpoint 5, H1)
 

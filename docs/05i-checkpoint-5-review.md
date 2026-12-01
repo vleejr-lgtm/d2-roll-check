@@ -1,12 +1,14 @@
 # 05I checkpoint 5: final security and release readiness review
 
-Status: **held at the staging configuration approval gate.** Nothing merged, deployed, provisioned, or changed in
-any external service; no real Cloudflare or Bungie credential was accessed. The initial review (sections 1 to 13)
-found no Critical and two High findings; the owner then approved a focused round of staging preparation (section
-14), which fixed three Low findings in code, added defense in depth for the first High finding, and wrote the
-staging configuration and runbook; that round's CI run surfaced one new, unrelated dependency finding, resolved
-with a non-breaking fix in a third round (section 15), which also hardened the new allowlist to fail closed on
-staging. **Both rounds changed application code**; sections 14 and 15 have the exact-head test and CI evidence.
+Status: **held at the staging provisioning approval gate.** Nothing merged, deployed, provisioned, or changed in
+any external service; no GitHub secret or repository-level credential was used. The initial review (sections 1 to
+13) found no Critical and two High findings; the owner then approved a focused round of staging preparation
+(section 14), which fixed three Low findings in code, added defense in depth for the first High finding, and
+wrote the staging configuration and runbook; that round's CI run surfaced one new, unrelated dependency finding,
+resolved with a non-breaking fix in a third round (section 15), which also hardened the new allowlist to fail
+closed on staging; a fourth round (section 16) used the owner's own, owner-initiated Cloudflare sign-in to verify
+the account, Free plan, and resource name availability, read-only. **Rounds 2 and 3 changed application code;
+round 4 changed nothing, only verified.** Sections 14 to 16 have the exact-head test, CI, and verification evidence.
 
 | Item | Value |
 |---|---|
@@ -14,6 +16,7 @@ staging. **Both rounds changed application code**; sections 14 and 15 have the e
 | Initial review's head | `7e7efd14be5da08dc0cb4a14bea2c6d9f09cdd77` (sections 1 to 13 below) |
 | Round 2 (staging prep) head | see section 14 |
 | Round 3 (dependency fix) head | see section 15 |
+| Round 4 (staging preflight) | see section 16; no code change, no new head |
 | Production baseline | `f4c39c84` (GitHub Pages, unchanged) |
 | Specification | 05I v2 recovered copy, 165 of 165 lines read (`docs/05i-traceability.md` records its hash) |
 | Date | Dec 1 2026 |
@@ -610,3 +613,102 @@ second round.
   (section 15.3); there is nothing to fix in a deployment, since nothing is deployed.
 - Everything listed as not done in sections 11 and 14.8 is still not done.
 - This override should be revisited (and likely removed) once `miniflare` itself bumps its declared `ws` version.
+
+## 16. Staging setup preflight (Dec 1 2026, fourth round)
+
+**Scope held to exactly what the owner approved: owner-initiated authentication and read-only verification.
+Nothing was created, changed, deployed, or exposed.** No GitHub secret or repository-level credential was used;
+the existing `D2-Roll-Check-CI-CD` token was not touched.
+
+### 16.1 Owner-initiated Wrangler login
+
+Run in the user's own Terminal panel, in `worker/app` (not by Claude in any sandboxed shell): `npx wrangler login`.
+This is the OAuth browser flow `docs/staging-setup.md` step 1 already described: `wrangler` opened the Cloudflare
+authorize URL in the owner's own default browser; the owner's existing Cloudflare session completed it without a
+password being entered anywhere I could see. Claude never saw a password, a one-time code, or the OAuth token's
+value (the token is stored by `wrangler` itself at
+`C:\Users\vmfle\AppData\Roaming\xdg.config\.wrangler\config\default.toml`; a short script read it to make the two
+authenticated API calls below and printed only their JSON results, never the token).
+
+`npx wrangler whoami` confirmed:
+
+| Item | Value |
+|---|---|
+| Logged in as | `vmflee@gmail.com` (the owner's own Cloudflare account) |
+| Account name | Vmflee@gmail.com's Account |
+| Account ID | `b7b5adde7dba378b5a2df06858b14006` |
+| Token permissions | `wrangler`'s standard default OAuth scope set (broader than this project needs: it includes, among others, `billing:write`, `zone:read`, `email_routing:write`). None of those scopes were exercised beyond the read-only calls below. If the owner later provisions staging with a narrower, purpose-made token instead (`docs/05i-checkpoint-5-review.md` M1/P2), this broad session is not required for that |
+
+### 16.2 Free plan: confirmed
+
+`GET /accounts/{id}/subscriptions` (read-only): **`result: []`, zero active subscriptions on this account.** No
+Workers Paid, no other paid add-on. This directly confirms the Free plan assumption every capacity estimate in
+this review set (`docs/capacity-and-cost.md`, `docs/worker-cpu.md`) was already built on.
+
+A current web check (Dec 1 2026) of Cloudflare's own pricing and changelog pages confirms the Free-plan numbers
+those documents use are still current — 100,000 requests/day, 10 ms CPU time per invocation (time waiting on
+`fetch`, KV, or D1 does not count against it), 128 MB memory, 50 subrequests per request — and surfaces one change
+worth recording: **D1 Free-tier daily row read/write limits have been enforced since September 1, 2026** (a
+changelog entry, not merely announced), so today's measurements must respect the live limit, not an
+aspirational one. The exact current row read/write numbers were not in the search results; `docs/capacity-and-cost.md`'s
+figures should be re-read against [D1 limits](https://developers.cloudflare.com/d1/platform/limits) at
+provisioning time, not assumed unchanged.
+[Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) ·
+[Workers resource limits](https://developers.cloudflare.com/workers/writing-workers/resource-limits/) ·
+[D1 Free-tier enforcement changelog](https://developers.cloudflare.com/changelog/post/2026-09-01-d1-free-tier-limit-enforcement/)
+
+### 16.3 Existing resources: none, confirmed read-only
+
+| Check | Result |
+|---|---|
+| `wrangler d1 list` | Empty: **no D1 database of any name exists on this account.** `d2rc-staging` is available |
+| `GET /accounts/{id}/workers/services/d2rc-app-staging` | 404: **no Worker named `d2rc-app-staging` exists.** The name is available |
+| `GET /accounts/{id}/workers/subdomain` | **This account has no `workers.dev` subdomain yet.** Cloudflare's own answer: "Opening the Workers & Pages landing page for the first time will create a workers.dev subdomain automatically." Nothing was deployed to trigger this |
+
+### 16.4 Cloudflare Access and the proposed `workers.dev` hostname
+
+Current Cloudflare documentation (Dec 1 2026) confirms protecting a `workers.dev` hostname with Access is
+supported and enforced before a request reaches the Worker's own code, regardless of entry point: a self-hosted
+Access application's domain can be set directly to a `*.workers.dev` hostname (the same pattern Cloudflare's own
+tutorial for a self-hosted MCP server uses), there is a one-click "Enable Cloudflare Access" option for a
+`workers.dev` URL from the Workers dashboard itself, and a "Protect all Workers" option exists for covering every
+deployment at once.
+[Cloudflare Access for Workers](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) ·
+[Self-hosted applications](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-apps) ·
+[Choosing an application type](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/choose-application-type/)
+
+**Not verified, and not verifiable with this credential:** whether Zero Trust/Access is already enabled on this
+specific account, and whether a team domain already exists. `GET /accounts/{id}/access/organizations` with the
+`wrangler login` OAuth session answered 403 `Authentication error`: that session's scopes do not reach the Zero
+Trust API. The owner can see this directly at <https://one.dash.cloudflare.com/> (if no team domain is set up yet,
+Cloudflare prompts to create one on first visit).
+
+### 16.5 Exact resource names and configuration, confirmed available
+
+Everything named in `worker/app/wrangler.toml`'s `[env.staging]` section and `docs/staging-setup.md` is still
+exactly right, and now confirmed collision-free: Worker `d2rc-app-staging` (free), D1 `d2rc-staging` (free). The
+one placeholder that cannot be filled in yet is `APP_ORIGIN`
+(`https://d2rc-app-staging.REPLACE-WITH-ACCOUNT-SUBDOMAIN.workers.dev`): the account subdomain segment does not
+exist until the owner opens the Workers & Pages dashboard once (section 16.3). That one visit is the account's own
+one-time setup, not provisioning of this project's resources; it was not done as part of this preflight, held to
+exactly what was asked.
+
+### 16.6 What this preflight does not establish
+
+- Whether Zero Trust/Access already has a team domain (16.4): owner to check.
+- The exact `workers.dev` subdomain segment, hence the exact `APP_ORIGIN` (16.5): depends on the step above.
+- The current exact D1 Free-tier row read/write numbers (16.2): re-read at provisioning time.
+- Everything in section 3 (Staging Validation Required) and every precondition in section 8.1 not already marked
+  done: unchanged by this preflight.
+
+### 16.7 Request for explicit provisioning approval
+
+This preflight stops here, as asked. To actually provision staging, the next explicit approval needs to cover, at
+minimum: creating the `d2rc-staging` D1 database and applying its migrations; triggering the account's
+`workers.dev` subdomain (by visiting the dashboard once, or as a side effect of the first deploy); creating the two
+Cloudflare Access applications (the whole-site one and, separately, the admin one from
+`docs/admin-operations.md`) **before** the Worker is deployed, so the invitation-only control is live before
+anything is reachable; creating the Confidential Bungie application; entering every secret with `wrangler secret
+put --env staging`; and only then `wrangler deploy --env staging`. `docs/staging-setup.md` has the exact sequence.
+Nothing in this list has been done. PR #79 stays a draft, production is unchanged, and `WRITES_ENABLED` stays
+`"false"`.
