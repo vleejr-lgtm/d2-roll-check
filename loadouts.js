@@ -410,8 +410,12 @@
       return r;
     }
     async function write(owner, rec){
-      rec.rev = (rec.rev || 0) + 1; rec.at = now();
-      await kv.set(KEY(owner), rec);
+      const was = rec.rev || 0;
+      rec.rev = was + 1; rec.at = now();
+      // one transaction that writes only over the revision that was read: without a Web Lock (05I), two tabs can't
+      // silently replace each other's change
+      if (kv.cas){ if (!await kv.cas(KEY(owner), was, rec)) throw new Error('Your saved builds changed in another tab. Try again. Nothing was changed.'); }
+      else await kv.set(KEY(owner), rec);
       const back = await kv.get(KEY(owner));   // read back: only a confirmed write counts
       if (!back || back.rev !== rec.rev) throw new Error('Your browser did not keep the change (storage full or blocked). Nothing was changed.');
       return back;
@@ -579,7 +583,13 @@
       const t = db.transaction('kv', mode), q = fn(t.objectStore('kv'));
       t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error || new Error('Browser storage error')); t.onabort = () => rej(t.error || new Error('Browser storage write was aborted'));
     }));
-    const kv = { get: k => req('readonly', o => o.get(k)), set: (k, v) => req('readwrite', o => o.put(v, k)) };
+    const cas = (k, rev, v) => root.idb().then(db => new Promise((res, rej) => {
+      let done = false;
+      const t = db.transaction('kv', 'readwrite'), o = t.objectStore('kv'), q = o.get(k);
+      q.onsuccess = () => { if (((q.result && q.result.rev) || 0) === rev){ o.put(v, k); done = true; } };
+      t.oncomplete = () => res(done); t.onerror = () => rej(t.error || new Error('Browser storage error')); t.onabort = () => rej(t.error || new Error('Browser storage write was aborted'));
+    }));
+    const kv = { get: k => req('readonly', o => o.get(k)), set: (k, v) => req('readwrite', o => o.put(v, k)), cas };
     const lock = root.navigator && root.navigator.locks ? (name, fn) => root.navigator.locks.request(name, fn) : null;
     pageStore = makeStore(kv, storageOf(), lock);
     return pageStore;

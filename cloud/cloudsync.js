@@ -1,11 +1,13 @@
 /* Local first cloud sync (window.CloudSync, 05I). The browser's own storage stays the working copy; this moves changes
    between it and the app worker. No page loads it yet and nothing here runs by itself: every sync is a call.
 
-   createSync({ owner, api, kv, adapters, newOpId, now, lock })
+   createSync({ owner, api, kv, adapters, newOpId, now, lock, alive })
      api       cloudapi.js: session(), state(), pull(q), push(body)
-     kv        { get(key), set(key, value) }, state kept at 'cloudSync:<owner>'
-     adapters  per kind: { list(), get(id), put(id, body, expectRev), remove(id, expectRev), copy(id), content(body), hold(list) }
-               (buildAdapter below is the saved build adapter)
+     kv        { get(key), set(key, value), update(key, fn) }: update is one atomic read and write (idbKv below).
+               State is kept at 'cloudSync:<owner>', the fallback tab lease at 'cloudSync:<owner>:lease'
+     adapters  per kind: { list(), get(id), put(id, body, expectRev), remove(id, expectRev), copy(id, newId), newId(),
+               content(body), hold(bodies, addOnly), gone(id) } (buildAdapter below is the saved build adapter)
+     alive     () => false once the page's signed-in account is no longer this owner: the run stops
 
    Rules:
    - Off until you enable it, per account. Enabling never deletes anything and uploads only what you choose.
@@ -14,14 +16,20 @@
    - An operation is stored as sent before it leaves. After an interruption it is repeated with the same id (the server
      applies it once). If the server asks for a full read, or the account's cloud data was reset, nothing that may
      already have reached it is sent again on its own.
+   - One tab at a time: a Web Lock, or where the browser has none, a timed lease in the same database. Every state
+     write also carries the run's number, so a run that was overtaken writes nothing more.
+   - An interrupted run is safe to repeat. Changes of more than one step are journaled and finished first. Protection
+     is added before the state that needs it is written and released only afterwards.
    - A record deleted on another device is removed here only when this device has not changed it since; the removed
      version is kept in `removed`. A record missing after a purge is treated the same way and is never uploaded again. */
 (function(root){
   'use strict';
   // small pushes: Worker CPU grows with the bytes and records in one request (docs/05i-checkpoint-2.md, CPU)
   const BATCH = 25, BATCH_BYTES = 32 * 1024, KEEP_REMOVED = 50;
+  const LEASE_TTL = 30000, LEASE_STEP = 250, LEASE_WAIT = 10000;
   const KV = owner => 'cloudSync:' + owner;
-  const blank = owner => ({ v: 1, owner, enabled: false, epoch: null, cursor: 0, floor: 0, kinds: '', known: {}, outbox: {}, conflicts: {}, localOnly: {}, removed: [], status: 'local', lastSync: null, error: null });
+  const LEASE = owner => KV(owner) + ':lease';
+  const blank = owner => ({ v: 1, owner, gen: 0, journal: null, enabled: false, epoch: null, cursor: 0, floor: 0, kinds: '', known: {}, outbox: {}, conflicts: {}, localOnly: {}, removed: [], status: 'local', lastSync: null, error: null });
   // stable text of a value (sorted keys), so two devices compare content, not property order
   const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
   async function digest(text){
@@ -37,9 +45,46 @@
   function createSync(o){
     const owner = o.owner, api = o.api, adapters = o.adapters, now = o.now || (() => Date.now()), newOpId = o.newOpId || randomOpId;
     if (!/^[A-Za-z0-9_-]+:[A-Za-z0-9_-]+$/.test(owner || '')) throw new Error('Sign in first');
-    const lock = o.lock || (root.navigator && root.navigator.locks ? fn => root.navigator.locks.request('d2rc-cloud:' + owner, fn) : null);
+    const webLocks = o.lock === null ? null : o.lock || (root.navigator && root.navigator.locks ? fn => root.navigator.locks.request('d2rc-cloud:' + owner, fn) : null);
+    const sleep = o.sleep || (ms => new Promise(r => setTimeout(r, ms)));
+    const me = randomOpId();
+    let gen = 0, leased = false;
+    // the fallback: a lease another tab can only take once it has expired
+    async function withLease(fn){
+      const take = () => o.kv.update(LEASE(owner), cur => !cur || cur.holder === me || cur.until <= now() ? { holder: me, until: now() + LEASE_TTL } : cur);
+      const from = now();
+      for (let n = 0; ; n++){
+        if ((await take()).holder === me) break;
+        if (n * LEASE_STEP >= LEASE_WAIT || now() - from > LEASE_WAIT) throw new Stop('busy', 'Another tab is syncing');
+        await sleep(LEASE_STEP);
+      }
+      leased = true;
+      try { return await fn(); }
+      finally { leased = false; await o.kv.update(LEASE(owner), cur => cur && cur.holder === me ? null : cur); }
+    }
+    // number this run: only the newest run may write the state
+    async function fenced(fn){
+      gen = (await o.kv.update(KV(owner), cur => Object.assign({}, cur || blank(owner), { gen: ((cur && cur.gen) || 0) + 1 }))).gen;
+      const st = await load();
+      if (st.journal){ await runJournal(st); }   // finish what an interrupted run started
+      return fn();
+    }
     let chain = Promise.resolve();
-    const locked = fn => { const run = chain.then(() => lock ? lock(fn) : fn()); chain = run.catch(() => {}); return run; };
+    const locked = fn => {
+      const run = chain.then(() => {
+        if (typeof o.kv.update !== 'function') throw new Stop('error', 'This browser storage cannot coordinate tabs safely');
+        return webLocks ? webLocks(() => fenced(fn)) : withLease(() => fenced(fn));
+      });
+      chain = run.catch(() => {}); return run;
+    };
+    // called before anything is changed or sent: still the same account, and still this tab's turn
+    async function guard(){
+      if (o.alive && !o.alive()) throw new Stop('reconnect', 'The signed-in account changed');
+      if (leased){
+        const l = await o.kv.update(LEASE(owner), cur => cur && cur.holder === me ? { holder: me, until: now() + LEASE_TTL } : cur);
+        if (!l || l.holder !== me) throw new Stop('busy', 'Another tab took over');
+      }
+    }
     const keyOf = (kind, id) => kind + '/' + id;
     const split = key => { const i = key.indexOf('/'); return [key.slice(0, i), key.slice(i + 1)]; };
     const kindsNow = () => Object.keys(adapters).sort().join();
@@ -51,10 +96,17 @@
       if (s.owner !== owner || s.v !== 1) throw new Error('This sync state belongs to another account');
       return s;
     }
+    const held = (st, kind) => [...Object.entries(st.conflicts).filter(([k, c]) => split(k)[0] === kind && c.remote && c.remote.body).map(([, c]) => c.remote.body),
+      ...(st.journal && st.journal.kind === kind && st.journal.remote && st.journal.remote.body ? [st.journal.remote.body] : [])];
+    async function writeState(st){
+      const stored = await o.kv.update(KV(owner), cur => cur && cur.gen !== gen ? cur : Object.assign({}, st, { gen }));
+      if (!stored || stored.gen !== gen) throw new Stop('busy', 'Another tab took over');
+    }
+    // protect first, then record, then release what is no longer needed: an interruption leaves more protection, never less
     async function save(st){
-      await o.kv.set(KV(owner), st);
-      for (const kind of Object.keys(adapters)) if (adapters[kind].hold)
-        await adapters[kind].hold(Object.entries(st.conflicts).filter(([k, c]) => split(k)[0] === kind && c.remote && c.remote.body).map(([, c]) => c.remote.body));
+      for (const kind of Object.keys(adapters)) if (adapters[kind].hold) await adapters[kind].hold(held(st, kind), true);
+      await writeState(st);
+      for (const kind of Object.keys(adapters)) if (adapters[kind].hold) await adapters[kind].hold(held(st, kind), false);
     }
     async function checkSession(){
       const s = await api.session();
@@ -74,8 +126,9 @@
     const serverState = async () => { const s = expect(await api.state()); if (s.owner !== owner) throw new Stop('reconnect'); return s; };
 
     async function removeLocal(st, kind, id, local){
-      st.removed = [{ kind, id, body: local.body, at: now() }, ...st.removed].slice(0, KEEP_REMOVED);
-      await o.kv.set(KV(owner), st);                       // kept before it is removed
+      st.removed = [{ kind, id, body: local.body, at: now() }, ...st.removed.filter(x => !(x.kind === kind && x.id === id))].slice(0, KEEP_REMOVED);
+      await save(st);                                      // kept before it is removed
+      await guard();
       await adapters[kind].remove(id, local.rev);
     }
     async function applyRemote(st, rec){
@@ -98,10 +151,11 @@
         delete st.outbox[key]; delete st.conflicts[key]; delete st.localOnly[key];
         return;
       }
-      const changedHere = local ? !k || mine !== k.hash : !!k;
+      // a record this device no longer lists is only "deleted here" when the adapter says it was removed (not merely unread)
+      const changedHere = local ? !k || mine !== k.hash : !!k && (!A.gone || await A.gone(rec.id));
       if (!changedHere && !st.conflicts[key]){
         if (rec.deleted){ await removeLocal(st, rec.kind, rec.id, local); delete st.known[key]; }
-        else { await A.put(rec.id, rec.body, local ? local.rev : null); const after = await A.get(rec.id); st.known[key] = { rev: rec.rev, hash: await hashOf(rec.kind, after.body) }; }
+        else { await guard(); await A.put(rec.id, rec.body, local ? local.rev : null); const after = await A.get(rec.id); st.known[key] = { rev: rec.rev, hash: await hashOf(rec.kind, after.body) }; }
         delete st.outbox[key];
         return;
       }
@@ -114,6 +168,7 @@
         let cursor = 0, base = null; const records = [];
         try {
           for (;;){
+            await guard();
             const p = expect(await api.pull({ owner, epoch, cursor, base: base || 0 }));
             if (base === null) base = p.floor;
             records.push(...p.records); cursor = p.cursor;
@@ -150,6 +205,7 @@
       if (st.cursor === 0) return fullRead(st);
       for (;;){
         let p;
+        await guard();
         try { p = expect(await api.pull({ owner, epoch: st.epoch, cursor: st.cursor, base: st.floor })); }
         catch (e){ if (e.status === 'resync') return fullRead(st); throw e; }
         for (const r of p.records) await applyRemote(st, r);
@@ -176,7 +232,8 @@
       }
       for (const [key, k] of Object.entries(st.known)){
         const [kind, id] = split(key);
-        if (adapters[kind] && !seen.has(key) && !st.conflicts[key]) want(key, kind, id, null, null, k.rev);
+        // an absence is a deletion only when the adapter says the record was removed, never when it could not be read
+        if (adapters[kind] && !seen.has(key) && !st.conflicts[key] && (!adapters[kind].gone || await adapters[kind].gone(id))) want(key, kind, id, null, null, k.rev);
       }
       for (const [key, op] of Object.entries(st.outbox)) if (!seen.has(key) && !st.known[key] && !op.sent) delete st.outbox[key];   // made and removed before it ever left
       for (const key of Object.keys(st.localOnly)) if (!seen.has(key)) delete st.localOnly[key];
@@ -195,6 +252,7 @@
         for (const op of batch) op.sent = true;
         await save(st);                                    // recorded as sent before it leaves
         let r;
+        await guard();
         try { r = expect(await api.push({ owner, epoch: st.epoch, cursor: st.cursor, ops: batch.map(x => ({ opId: x.opId, kind: x.kind, id: x.id, baseRev: x.baseRev, deleted: x.deleted, body: x.body })) })); }
         catch (e){
           // the whole request was refused for needing a full read: this attempt applied nothing
@@ -224,6 +282,26 @@
       conflicts: Object.entries(st.conflicts).map(([key, c]) => ({ key, reason: c.reason, remote: c.remote })),
       localOnly: Object.entries(st.localOnly).map(([key, reason]) => ({ key, reason })), removed: st.removed, lastSync: st.lastSync, error: st.error });
 
+    /* Steps that must not be left half done (keeping your version as a copy): written down first, each step safe to
+       repeat, finished before anything else runs. */
+    async function runJournal(st){
+      const j = st.journal, A = adapters[j.kind]; if (!A) return;
+      const key = keyOf(j.kind, j.id);
+      await guard();
+      if (!(await A.get(j.newId)) && await A.get(j.id)) await A.copy(j.id, j.newId);
+      if (j.then === 'takeRemote'){
+        const local = await A.get(j.id);
+        if (!local || await hashOf(j.kind, local.body) !== await hashOf(j.kind, j.remote.body)){ await guard(); await A.put(j.id, j.remote.body, local ? local.rev : null); }
+        const after = await A.get(j.id); st.known[key] = { rev: j.remote.rev, hash: await hashOf(j.kind, after.body) };
+      } else {
+        const old = await A.get(j.id);
+        if (old){ await guard(); await A.remove(j.id, old.rev); }
+        delete st.known[key];
+      }
+      delete st.conflicts[key]; delete st.outbox[key]; delete st.localOnly[key];
+      st.journal = null;
+      await save(st);
+    }
     async function runSync(){
       const st = await load();
       if (!st.enabled) return summary(st);
@@ -239,6 +317,7 @@
         st.status = Object.keys(st.conflicts).length ? 'conflict' : Object.keys(st.outbox).length ? 'pending' : 'synced';
         st.lastSync = now();
       } catch (e){
+        if (e.status === 'busy') return Object.assign(summary(await load()), { status: 'busy', error: e.message });
         if (e.status === 'epoch'){ await reset(st); }
         else {
           st.status = e.status === 'reconnect' ? 'reconnect' : e.offline ? 'offline' : e.status === 'retry' || e.status === 'resync' ? 'pending' : 'error';
@@ -251,7 +330,8 @@
 
     return {
       status: async () => summary(await load()),
-      sync: () => locked(runSync),
+      // never rejects: what stopped it is the status
+      sync: () => locked(runSync).catch(async e => Object.assign(summary(await load()), { status: e.offline ? 'offline' : e instanceof Stop ? (e.status === 'retry' || e.status === 'resync' ? 'pending' : e.status) : 'error', error: String(e.message || e).slice(0, 200) })),
       /* What enabling would do. Reads only. */
       preview: () => locked(async () => {
         await checkSession();
@@ -272,7 +352,7 @@
         await checkSession();
         const s = await serverState(), st = await load(), all = await readAll(s.epoch);
         const there = new Set(all.records.map(r => keyOf(r.kind, r.id))), chosen = new Set((choice && choice.upload) || []);
-        Object.assign(st, { enabled: true, epoch: s.epoch, cursor: 0, floor: s.floor, kinds: kindsNow(), known: {}, outbox: {}, conflicts: {}, localOnly: {}, status: 'pending', error: null });
+        Object.assign(st, { enabled: true, epoch: s.epoch, cursor: 0, floor: s.floor, kinds: kindsNow(), known: {}, outbox: {}, conflicts: {}, localOnly: {}, journal: null, status: 'pending', error: null });
         for (const kind of Object.keys(adapters)) for (const item of await adapters[kind].list()){
           const key = keyOf(kind, item.id);
           if (!there.has(key) && !chosen.has(key)) st.localOnly[key] = 'not_chosen';
@@ -289,21 +369,23 @@
         if (!c) throw new Error('That conflict is already settled');
         const [kind, id] = split(key), A = adapters[kind], local = await A.get(id), r = c.remote;
         const takeRemote = async () => {
+          await guard();
           await A.put(id, r.body, local ? local.rev : null);
           const after = await A.get(id); st.known[key] = { rev: r.rev, hash: await hashOf(kind, after.body) };
         };
         if (!['keepLocal', 'keepRemote', 'keepBoth'].includes(choice)) throw new Error('Choose keepLocal, keepRemote or keepBoth');
+        const journal = async (then, remote) => { st.journal = { kind, id, newId: A.newId(), then, remote: remote || null }; await save(st); await runJournal(st); return summary(st); };
         if (r.deleted){
           if (local){
-            if (choice === 'keepRemote') await removeLocal(st, kind, id, local);
-            else { await A.copy(id); const again = await A.get(id); await A.remove(id, again.rev); }   // a new id: a deleted one never comes back
+            if (choice !== 'keepRemote') return journal('forget');   // a new id: a deleted one never comes back
+            await removeLocal(st, kind, id, local);
           }
           delete st.known[key];
         } else if (choice === 'keepRemote' || (choice === 'keepBoth' && !local)){
-          if (local) st.removed = [{ kind, id, body: local.body, at: now() }, ...st.removed].slice(0, KEEP_REMOVED);
-          await o.kv.set(KV(owner), st); await takeRemote();
+          if (local){ st.removed = [{ kind, id, body: local.body, at: now() }, ...st.removed].slice(0, KEEP_REMOVED); await save(st); }
+          await takeRemote();
         } else if (choice === 'keepBoth'){
-          await A.copy(id); await takeRemote();
+          return journal('takeRemote', r);
         } else {
           st.known[key] = { rev: r.rev, hash: await hashOf(kind, r.body) };   // your version (or your deletion) goes up from this revision
         }
@@ -316,9 +398,8 @@
         const st = await load(), why = st.localOnly[key];
         if (!why) return summary(st);
         const [kind, id] = split(key), A = adapters[kind];
-        delete st.localOnly[key];
-        if (why === 'unconfirmed_upload'){ await A.copy(id); const old = await A.get(id); await A.remove(id, old.rev); }
-        await save(st);
+        if (why === 'unconfirmed_upload'){ st.journal = { kind, id, newId: A.newId(), then: 'forget', remote: null }; await save(st); await runJournal(st); }
+        else { delete st.localOnly[key]; await save(st); }
         return summary(st);
       })
     };
@@ -330,28 +411,49 @@
     const L = o.loadouts, store = o.store, owner = o.owner, storage = o.storage;
     const get = async id => { const b = await store.get(owner, id); return b ? { id, body: b, rev: b.rev } : null; };
     return {
+      newId: () => L.newId(),
+      gone: async id => !(await store.get(owner, id)),
       list: async () => (await store.list(owner)).map(b => ({ id: b.id, body: b, rev: b.rev })),
       get,
       put: (id, body, expectRev) => store.applySynced(owner, body, { expectRev }),
       remove: (id, rev) => store.remove(owner, id, rev),
-      copy: async id => {
+      // safe to repeat with the same new id
+      copy: async (id, newId) => {
+        if (newId && await get(newId)) return newId;
         const cur = await get(id); if (!cur) return null;
         const c = L.clone(cur.body, { name: (cur.body.name + ' (this device)').slice(0, 80) });
         c.archivedAt = cur.body.archivedAt;
+        if (newId) c.id = newId;
         return (await store.save(owner, c)).id;
       },
       content: body => { const b = L.normalize(body); delete b.rev; delete b.updatedAt; return b; },
       // exact copies named by versions waiting in a conflict stay protected (read by Loadouts.protectedSet)
-      hold: async bodies => {
-        const ids = [...new Set(bodies.flatMap(b => { try { return L.exactIds(L.normalize(b)); } catch { return []; } }))];
+      // addOnly: add to what is held (before a state write); otherwise hold exactly these (after it)
+      hold: async (bodies, addOnly) => {
+        let ids = [...new Set(bodies.flatMap(b => { try { return L.exactIds(L.normalize(b)); } catch { return []; } }))];
         let v; try { v = JSON.parse(storage.getItem('loCloudHold') || 'null'); } catch { v = null; }
         if (!v || v.v !== 1 || !v.owners) v = { v: 1, owners: {} };
-        if (ids.length) v.owners[owner] = ids; else delete v.owners[owner];
+        if (addOnly){ if (!ids.length) return; ids = [...new Set([...(v.owners[owner] || []), ...ids])]; }
+        if (ids.length) v.owners[owner] = ids; else if (!v.owners[owner]) return; else delete v.owners[owner];
         storage.setItem('loCloudHold', JSON.stringify(v));
       }
     };
   }
 
-  root.CloudSync = { createSync, buildAdapter, canon, KV };
+  /* The state store: IndexedDB with an atomic update (one transaction reads and writes). */
+  function idbKv(openDb){
+    const run = (mode, fn) => openDb().then(db => new Promise((res, rej) => {
+      const t = db.transaction('kv', mode), out = { v: undefined };
+      fn(t.objectStore('kv'), out);
+      t.oncomplete = () => res(out.v); t.onerror = () => rej(t.error || new Error('Browser storage error')); t.onabort = () => rej(t.error || new Error('Browser storage write was aborted'));
+    }));
+    return {
+      get: k => run('readonly', (s, out) => { const q = s.get(k); q.onsuccess = () => out.v = q.result; }),
+      set: (k, v) => run('readwrite', s => { s.put(v, k); }),
+      update: (k, fn) => run('readwrite', (s, out) => { const q = s.get(k); q.onsuccess = () => { const cur = q.result === undefined ? null : q.result, next = fn(cur); out.v = next; if (next === null){ if (cur !== null) s.delete(k); } else if (next !== cur) s.put(next, k); }; })
+    };
+  }
+
+  root.CloudSync = { createSync, buildAdapter, idbKv, canon, KV, LEASE_TTL };
   if (typeof module === 'object' && module.exports) module.exports = root.CloudSync;
 })(typeof window !== 'undefined' ? window : globalThis);

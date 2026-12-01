@@ -16,9 +16,9 @@ PAGE = '''<!doctype html><meta charset="utf-8"><title>cloud test</title>
 <form id="f" method="post" action="/auth/login"><input type="checkbox" name="trusted" value="1" id="trusted"><button id="go">Sign in</button></form>
 <script src="/t/loadouts.js"></script><script src="/t/cloudapi.js"></script><script src="/t/cloudsync.js"></script>
 <script>
-window.kv = (() => { const db = new Promise((res, rej) => { const q = indexedDB.open('t', 1); q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+window.kv = null; const makeKv = () => { const db = new Promise((res, rej) => { const q = indexedDB.open('t', 1); q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
   const run = async (mode, fn) => { const d = await db; return new Promise((res, rej) => { const t = d.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error); }); };
-  return { get: k => run('readonly', o => o.get(k)), set: (k, v) => run('readwrite', o => o.put(v, k)), all: () => run('readonly', o => o.getAll()) }; })();
+  return Object.assign(CloudSync.idbKv(() => db), { all: () => run('readonly', o => o.getAll()) }); }; window.kv = makeKv();
 window.setup = async () => {
   window.api = CloudApi.createApi(); const s = await api.session(); if (!s.signedIn) return s;
   localStorage.setItem('acctOwner', s.owner);
@@ -112,6 +112,17 @@ async def main():
             await pg2.evaluate('setup()')
             r = await pg2.evaluate("(async () => { await sync.enable({ upload: [] }); return { names: (await store.list('100:100001')).map(b => b.name), prot: Loadouts.protectedSet().ids.has('6917529000000000001') }; })()")
             check(r['names'] == ['Desktop build'] and r['prot'], 'the second device receives the build and protects its item', r)
+
+            # two tabs of one browser, with the Web Lock and with the IndexedDB lease fallback (05I checkpoint 3)
+            tab = await ctx.new_page(); await tab.goto(app + '/test.html'); await tab.evaluate('setup()')
+            for label, opts in [('Web Locks', '{}'), ('no Web Locks', '{ lock: null }')]:
+                for i in range(4): await pg.evaluate("addBuild('%s %d', '69175290000000%d%d')" % (label, i, 1 if opts == '{}' else 2, i))
+                make = "(async () => { const o = localStorage.getItem('acctOwner'); return CloudSync.createSync(Object.assign({ owner: o, api, kv, adapters: { build: CloudSync.buildAdapter({ loadouts: Loadouts, store, owner: o, storage: localStorage }) } }, %s)).sync(); })()" % opts
+                rs = await asyncio.gather(pg.evaluate(make), tab.evaluate(make))
+                names = await pg.evaluate("(async () => (await sync.status(), (await store.list('100:100001')).map(b => b.name)))()")
+                left = await pg.evaluate("kv.get('cloudSync:100:100001:lease')")
+                check(all(r['status'] == 'synced' and not r['conflicts'] for r in rs) and len(names) == len(set(names)) and left is None, label + ': two tabs syncing at once both finish, nothing duplicated, no lease left', [rs, names, left])
+            await tab.close()
 
             # nothing readable holds a token
             srv.stdin.write('tokens\n'); srv.stdin.flush(); t = json.loads(srv.stdout.readline())

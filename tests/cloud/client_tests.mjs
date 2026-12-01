@@ -18,7 +18,8 @@ async function device(bnet = '100', opts = {}){
   const kvMap = new Map(), ls = {};
   const storage = { getItem: k => k in ls ? ls[k] : null, setItem: (k, v) => { ls[k] = String(v); }, removeItem: k => { delete ls[k]; } };
   storage.setItem('acctOwner', owner);
-  const kv = { get: async k => copy(kvMap.get(k)), set: async (k, v) => { if (D.failStore && k.startsWith('loadouts:')) throw new Error('quota'); kvMap.set(k, copy(v)); } };
+  const kv = { get: async k => copy(kvMap.get(k)), set: async (k, v) => { if (D.failStore && k.startsWith('loadouts:')) throw new Error('quota'); kvMap.set(k, copy(v)); },
+    update: async (k, fn) => { const cur = kvMap.has(k) ? copy(kvMap.get(k)) : null, next = fn(cur); if (next === null) kvMap.delete(k); else if (next !== cur) kvMap.set(k, copy(next)); return next === null ? null : copy(next); } };
   const store = L.makeStore(kv, storage);
   const D = { br, owner, kv, kvMap, storage, store, offline: false, drop: 0, pushes: [], failStore: false };
   // the browser's fetch: cookies and Origin added as a browser would, with switches for going offline and losing answers
