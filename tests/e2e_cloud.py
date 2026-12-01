@@ -52,7 +52,7 @@ async def sign_in(pg, app, trusted):
     async with pg.expect_navigation(wait_until='load'):
         await pg.click('#go')
     for _ in range(100):
-        if pg.url.rstrip('/') == app: break
+        if pg.url == app + '/index.html': break
         await asyncio.sleep(0.1)
     landed = pg.url
     await pg.goto(app + '/test.html')
@@ -71,7 +71,7 @@ async def main():
             seen = []
             d1 = os.path.join(tmp, 'desktop'); ctx, pg = await open_context(p, d1, args, seen)
             landed = await sign_in(pg, app, True)
-            check(landed.rstrip('/') == app, 'sign-in goes to the Bungie stand in and back to the app', landed)
+            check(landed == app + '/index.html', 'sign-in goes to the Bungie stand in and back to the app (the bare address opens the home page)', landed)
             ck = {c['name']: c for c in await ctx.cookies()}
             s = ck.get('__Host-d2rc_s')
             check(bool(s) and s['httpOnly'] and s['secure'] and s['sameSite'] == 'Lax' and s['path'] == '/' and s['domain'] == 'localhost', 'the browser stored a __Host- session cookie: HttpOnly, Secure, SameSite=Lax', s)

@@ -509,7 +509,7 @@ section 11b.
 - [x] Owner decision (gate them): transfers, Postmaster pulls, Make room, equips outside Apply and locks follow Allow In-Game Changes; one dispatch guard in core.js `bungie()` for every `/Destiny2/Actions/` path, handler checks, `html.gc-ro` (audit table in 11b)
 - [ ] Owner: review, merge and signed-in validation
 
-## Task 05I: secure persistent sign-in, cloud sync, DIM migration, private administration (`feature/cloud-auth-sync-dim-migration`, from main f4c39c84) — checkpoint 2 in draft PR, awaiting independent review
+## Task 05I: secure persistent sign-in, cloud sync, DIM migration, private administration (`feature/cloud-auth-sync-dim-migration`, from main f4c39c84) — checkpoint 3 in draft PR, awaiting independent review
 Started by the owner before the 05H signed-in acceptance is complete (explicit override, Nov 30 2026). Those 05H items
 stay **open**: signed-in production validation (docs/loadout-studio.md 11a, 11b, 12) and real iOS Safari / Android
 Chrome. The 12/11 energy refusal for retained mods is correct behaviour, not a failure.
@@ -520,9 +520,12 @@ replacement and energy resolution; clear separation of saving a build and applyi
 - [x] Checkpoint 2: `docs/05i-checkpoint-2.md` (design, evidence, CPU, limits). Pushed as one draft PR for review (owner approval Dec 1 2026); not merged, nothing deployed or provisioned
 - [x] Owner approved (Dec 1 2026): the app worker's Allow In-Game Changes is **off** by default
 - [ ] **Open concern:** Workers Free feasibility is unresolved for sync pushes, sign-in callback and live changes (about 8 to 17 ms CPU locally against a 10 ms limit; docs/05i-checkpoint-2.md section 6). Needs measurement in an approved staging deployment
-- [ ] Independent review of checkpoint 2
-- [ ] Checkpoint 3: pages wired to the cloud origin with UI, tag / note / setting sync adapters, page security headers, DIM migration center, admin dashboard and Settings separation, patch note filter, live change parity, security and performance validation
-- [ ] Checkpoints 4 and 5: documentation set, evidence, draft PR. Staging and production only with separate approvals
+- [x] Independent review of checkpoint 2: accepted as a development foundation, not a production release (Dec 1 2026)
+- [x] Checkpoint 3 (`docs/05i-checkpoint-3.md`): cloud sign-in, device and sync screens on the app worker, sync adapters and crash safety, page security headers, DIM migration center (`docs/dim-migration.md`), owner dashboard behind mocked Cloudflare Access and Settings separation (`docs/admin-operations.md`), patch note filter, retention 180 / 90 days, CI security checks, CRLF test fix
+- [x] Live Bungie changes through the app worker: left disabled by instruction (no parity work enables them)
+- [ ] **Owner check before merge:** the website's Settings no longer shows the owner lists and operations status, and the dashboard is not deployed
+- [ ] Independent review of checkpoint 3
+- [ ] Checkpoints 4 and 5: spec 10.4 documentation set (security, threat model, SOC 2 gaps, privacy, incident, retention, recovery, deployment), ASVS matrix, ZAP scan, other browsers and phones, evidence. Staging and production only with separate approvals
 
 ## Proposed: Phase 07 — Crucible Intelligence and Meta Analytics (recorded Nov 30 2026, not started; not part of 05D)
 Proposed by the owner. Order: after Prompt 06, before Prompt 08. Each part gets its own brief.

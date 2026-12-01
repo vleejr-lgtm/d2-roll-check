@@ -8,7 +8,7 @@ administrator only when a person is needed. What to do for each alert: [operatio
 
 ```
                  every 6 h (xx:17)                         every 6 h (xx:41), daily 03:53, Tue 17:30 UTC
- roll-intelligence-sync.yml ──► intel-data branch ◄──read── ops-monitor.yml ──► ops-data branch ──► Settings, Operations
+ roll-intelligence-sync.yml ──► intel-data branch ◄──read── ops-monitor.yml ──► ops-data branch ──► owner dashboard
    engine checks gate publish        (snapshots)               │   │   │            (status.json)        (admin only)
    self-healing sources              │                          │   │   └─► GitHub issues (label automation)
    validation gate before publish    ▼                          │   └─────► Discord #d2-system-health (alerts)
@@ -22,6 +22,9 @@ administrator only when a person is needed. What to do for each alert: [operatio
 No new service, server, database or paid API. Every piece already existed (Actions, Pages, the worker, the two Discord
 webhooks); this PR adds one workflow, one branch of status files and a few hundred lines of plain Node.
 
+> Since 05I the monitor's status is no longer shown in the website's Settings. Until the owner dashboard is deployed, read
+> `ops/status.json` on the `ops-data` branch, the workflow runs, Discord and the `automation` issues.
+
 | Piece | File | Role |
 |---|---|---|
 | Ops engine | `tools/ops/ops.js` | Pure functions: health classification, incident lifecycle, dedupe and cooldown, Discord bodies, maintenance reports, Claude Code prompt, change classes, sanitizing |
@@ -31,7 +34,8 @@ webhooks); this PR adds one workflow, one branch of status files and a few hundr
 | Workflow | `.github/workflows/ops-monitor.yml` | Schedules, modes, saves the `ops-data` branch |
 | Browser telemetry | `core.js` (`opsNote`, `opsPerk`, `opsReport`) | localStorage `opsTelemetry`, aggregated, 7 days |
 | Perk monitoring | `perkpanel.js` (`track`, `confirmAfterThrottle`), `stream.js` | Perk run outcomes, KI-03A-1 recheck |
-| Dashboard | `index.html` (`renderOpsDash`, `#opsBox`, `#opsDash`) | Settings, Administration, Operations |
+| Dashboard | `worker/app/src/adminpage.js` (owner only, `docs/admin-operations.md`) | The monitor's status, incidents and recovery. Not deployed yet |
+| Browser diagnostics | `index.html` (`renderOpsDash`, `#opsBox`, `#opsDash`) | Settings, Developer diagnostics, This browser |
 | Worker | `worker/keepalive-worker.js` (cron only) | Keepalive for both workflows |
 
 ## 2. Monitoring architecture
@@ -44,7 +48,7 @@ webhooks); this PR adds one workflow, one branch of status files and a few hundr
   (`read:profile`, `read:item`, `action:InsertSocketPlugFree`, ...): count, latency samples, errors, timeouts, throttled
   answers (ErrorCode 36, 37, 38, 51, 1672 or a throttle message), the `ThrottleSeconds` Bungie asked for, and retries by
   `bungieAction`. Never a path, an id, a token or a payload. Perk runs are counted by outcome. Kept 7 days.
-- **Joining them**: Settings, Administration, Operations has *Copy report*. To have the monitor evaluate it, run
+- **Joining them**: Settings, Developer diagnostics, This browser has *Copy report*. To have the monitor evaluate it, run
   *Operations monitor* on GitHub in report mode and paste it as the browser report. The runner sanitizes it and
   evaluates it with the rest. (05I removed the browser button and the worker route that did this: they had no second
   factor.)

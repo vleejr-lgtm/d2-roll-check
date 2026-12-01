@@ -72,6 +72,10 @@ Sign-in lasts about an hour (Bungie gives this kind of app no refresh token). Cl
 
 DIM keeps tags on its own servers and doesn't let outside apps write them. Tags you set here are saved in this browser. Click **Export DIM tags (CSV)**, then in DIM: Settings, Spreadsheets, **Import tags/notes from CSV**.
 
+## Import & migration (migrate.html)
+
+Bring your data over from DIM: choose your DIM data backup (loadouts, tags, notes, optimizer settings, saved searches) and its weapon, armor or Ghost spreadsheets. You see every change first, pick what to keep where yours differ, and can undo the import. Files are read in your browser and never uploaded, and nothing changes in game. The same page makes a private backup file of your builds, tags and notes to move them to another browser. Details and limits: `docs/dim-migration.md`.
+
 ## God roll lists (Settings)
 
 | List | Updated | Notes |

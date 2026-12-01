@@ -1,5 +1,6 @@
 /* Local first cloud sync (window.CloudSync, 05I). The browser's own storage stays the working copy; this moves changes
-   between it and the app worker. No page loads it yet and nothing here runs by itself: every sync is a call.
+   between it and the app worker. Loaded only on the app worker's pages (cloudmode.js decides when to call it);
+   nothing here runs by itself: every sync is a call.
 
    createSync({ owner, api, kv, adapters, newOpId, now, lock, alive })
      api       cloudapi.js: session(), state(), pull(q), push(body)

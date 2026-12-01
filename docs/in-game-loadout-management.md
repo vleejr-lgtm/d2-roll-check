@@ -156,7 +156,7 @@ setup and cosmetics may not come back exactly. Nothing is restored or retried on
 
 `core.js opsClass` names each endpoint (`action:UpdateLoadoutIdentifiers`, `action:SnapshotLoadout`,
 `action:EquipLoadout`, `action:ClearLoadout`), so latency, errors, timeouts, throttles and retries show per endpoint in
-Settings, Administration, Operations. `opsGameLo` counts slot changes sent, verified, failed, partly done and
+Settings, Developer diagnostics, This browser. `opsGameLo` counts slot changes sent, verified, failed, partly done and
 unconfirmed (numbers only, `#opsGameLo`). The sanitized run summary goes to `loApplyLog` (slot number, operation,
 outcome; no account, character or item ids, no loadout content). The slot change counts are in the browser report (Copy report).
 

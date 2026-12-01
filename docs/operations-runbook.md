@@ -4,7 +4,7 @@ What to do when `#d2-system-health` or an issue labelled `automation` asks for y
 monitor already retried, kept the last good data and will post "Recovered". Act when the alert says
 **Maintenance required**, when a "Still open" reminder arrives, or when an issue opens.
 
-Every maintenance item in Settings, Administration, Operations has **Copy Claude Code prompt**: paste it into Claude
+Every maintenance item on the owner dashboard (and in `ops/status.json` on the `ops-data` branch, field `prompt`) has **Copy Claude Code prompt**: paste it into Claude
 Code in the repository for a guided fix (it already names the files, tests and guardrails).
 
 General rules: never push to main, never edit the `intel-data` or `ops-data` branches by hand, never paste a token or

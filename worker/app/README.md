@@ -4,7 +4,8 @@ Server side Bungie sign-in, account scoped cloud sync and a gated Bungie proxy. 
 deployed.** `wrangler.toml` holds a placeholder database id and no secrets. Creating any Cloudflare resource, entering
 any secret or deploying needs the owner's approval (`docs/05i-preflight.md` section 10).
 
-Design, security decisions and test evidence: `docs/05i-checkpoint-2.md`.
+Design, security decisions and test evidence: `docs/05i-checkpoint-2.md` and `docs/05i-checkpoint-3.md`. Owner dashboard:
+`docs/admin-operations.md`.
 
 ## Run the tests
 
@@ -22,6 +23,12 @@ cd ../..
 
 ```powershell
 python tests/run_all.py cloud
+```
+
+To build the files the worker serves (into the ignored folder `.site`; this deploys nothing):
+
+```powershell
+node worker/app/build-site.mjs
 ```
 
 The tests run the real worker against a local D1 inside workerd (Miniflare) with a fake Bungie. They need no
@@ -46,14 +53,14 @@ Approved security default (owner, Dec 1 2026). It differs from the website on pu
   is not a synced record.
 - Deleting the account's data removes it, so it is off again afterwards.
 - Even when on, nothing is sent while `WRITES_ENABLED` is not `"true"`, which it is nowhere.
-- No screen for it exists yet (checkpoint 3). The website at GitHub Pages keeps its own 05H setting and default,
-  unchanged.
+- No screen turns it on: the pages this worker serves hide the website's switch and refuse every in-game change.
+  The website at GitHub Pages keeps its own 05H setting and default, unchanged.
 
 ## Layout
 
 | File | Role |
 |---|---|
-| `src/app.js` | Router, origin, host and CSRF checks, error answers, the daily cron |
+| `src/app.js` | Router, origin, host and CSRF checks, error answers, the daily cron, the site files |
 | `src/auth.js` | `POST /auth/login`, `GET /auth/callback` |
 | `src/sessions.js` | Opaque `__Host-` session cookie, idle and absolute limits |
 | `src/grants.js` | Bungie tokens and the one coordinated refresh |
@@ -62,7 +69,9 @@ Approved security default (owner, Dec 1 2026). It differs from the website on pu
 | `src/actions.js` | Live change boundary (off unless `WRITES_ENABLED` is `"true"`) |
 | `src/sync.js`, `src/kinds.js` | Revisioned sync, deletion safety, record validation |
 | `src/account.js` | Account pick, devices, server side Allow In-Game Changes, export, disconnect, delete |
-| `src/admin.js` | Admin gate: closed, no second factor provider is configured |
+| `src/admin.js`, `src/access.js` | Admin gate; Cloudflare Access token check. Closed unless Access is configured |
+| `src/adminapi.js`, `src/adminpage.js` | Owner dashboard data, the one action, and its page |
+| `build-site.mjs` | The pages plus `cloud/` scripts and the security headers, into `.site` |
 | `migrations/` | D1 schema |
 
 ## Variables
@@ -74,8 +83,10 @@ Approved security default (owner, Dec 1 2026). It differs from the website on pu
 | `TOKEN_KEY_V1` (V2...), `TOKEN_KEY_CURRENT` | secret, variable | 32 byte base64 keys and which one seals new values |
 | `HASH_KEY` | secret | 32 byte base64 key for hashing addresses and account ids in limits and events |
 | `WRITES_ENABLED` | variable | Only `"true"` enables live changes. Leave `"false"` |
-| `ADMIN_BNET_IDS` | secret | Bungie.net ids allowed past the first admin check (admin is still closed) |
-| `TOMBSTONE_DAYS`, `OPS_DAYS`, `AUDIT_DAYS` | variable | Retention. **Unset = keep.** Proposed values await the owner's decision |
+| `ADMIN_BNET_IDS` | secret | Bungie.net ids allowed past the first admin check |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ADMIN_ACCESS_EMAILS` | secret | Cloudflare Access team, application audience and owner e-mail. Missing = dashboard closed |
+| `TOMBSTONE_DAYS`, `AUDIT_DAYS` | variable | Approved: 180 and 90. Unset or invalid = keep |
+| `OPS_DAYS` | variable | Retention of applied operation ids. Unset = keep (not decided) |
 
 Any required value missing: every request answers 503.
 
