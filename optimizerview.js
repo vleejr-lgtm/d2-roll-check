@@ -645,9 +645,11 @@
       (o.noActs ? '' : '<label class="dim-lbl op-cmpl"><input type="checkbox" data-opcmp="' + set.rank + '"' + (O.cmp.includes(set.rank) && !O.cmpWith ? ' checked' : '') + '> Compare results</label>' + actsHtml(set)) + '</div></div>' +
       '<div class="op-gear">' + tiles + '</div><div class="lo-chips">' + facts.map(f => '<span class="lo-chip">' + esc(f) + '</span>').join('') + (set.why.length ? '<span class="lo-chip warn" title="' + esc(set.why.join('; ')) + '">' + esc(set.why[0]) + '</span>' : '') +
         (be && !o.noActs ? '<span class="lo-chip op-trade" title="Stats you did not ignore, against the original build. A higher total alone is not an improvement.">' + esc(tradeNote(set, be, s)) + '</span>' : '') +
-        (pw ? '<span class="lo-chip warn op-pw" title="Average armor power of this result. Set Min power in Armor filters to leave out low power pieces.">' + esc(pw) + '</span>' : '') + '</div>' +
+        (o.noActs ? '' : needsChip(set)) + (pw ? '<span class="lo-chip warn op-pw" title="Average armor power of this result. Set Min power in Armor filters to leave out low power pieces.">' + esc(pw) + '</span>' : '') + '</div>' +
       (open ? breakdownHtml(set, en) : '') + '</article>';
   }
+  // ready to apply as is, or only after changes in game (energy with the mods already plugged), apart from theoretical
+  function needsChip(set){ const c = checkOf(set); return c.energy ? '<span class="lo-chip warn op-needs" title="' + esc(c.why) + '">Needs changes in game: ' + esc(c.over.map(x => SLOTW[x.slot] + ' ' + x.total + '/' + x.cap + ' energy').join(', ')) + '</span>' : ''; }
   function breakdownHtml(set, en){
     const row = (x, st) => '<tr><th scope="row">' + SL(x) + '</th><td>' + st.armor + '</td><td>' + (st.requiredMods || '') + '</td><td>' + (st.modifiers || '') + '</td><td>' + (st.conditional ? st.conditional + (st.ignored ? '' : '') : '') + '</td><td>' + (st.autoMods ? '+' + st.autoMods : '') + '</td><td><b>' + st.total + '</b></td><td>' + (st.wasted || '') + '</td><td>' + (st.ignored ? 'ignored' : (st.min || 0) + ' to ' + st.max) + '</td></tr>';
     const mods = set.placement.map(p => { const m = O.modDefs[p.hash] || (set.autoMods.find(a => a.hash === p.hash) || {}); const nm = (O.modDefs[p.hash] && O.modDefs[p.hash].name) || (m.stat ? '+' + m.value + ' ' + m.stat : 'Mod ' + p.hash); return SLOTW[p.slot] + ': ' + nm; });
@@ -824,7 +826,24 @@
     if (!r.ok) return { ok: false, why: 'Checked again, these pieces do not form this result: ' + r.reason };
     const off = STATS.filter(x => r.stats[x].total !== set.stats[x].total);
     if (off.length) return { ok: false, why: 'Checked again, the stats differ (' + off.map(x => x + ' ' + r.stats[x].total + ' instead of ' + set.stats[x].total).join(', ') + '): optimize again' };
+    // 05H hotfix: the same energy projection Apply uses (ApplyLoadout.modProjection): the engine counts a piece's whole
+    // capacity, but mods already plugged in sockets this result does not fill stay plugged (the app never removes them)
+    const over = energyOver(set);
+    if (over.length) return { ok: false, needs: true, energy: true, over, why: 'Needs changes in game first: ' + over.map(x => x.label + ': ' + x.why).join('; ') };
     return { ok: true, stats: r.stats, total: r.total };
+  }
+  // per piece of a result: the Apply energy projection with what is plugged now (empty when every piece fits or the read
+  // has no sockets; Apply checks again anyway)
+  function energyOver(set){
+    const R = state.alRead, AL = window.ApplyLoadout; if (!R || !R.socketsKnown || !AL || !AL.modProjection) return [];
+    const out = [];
+    for (const x of set.items){
+      const r = R.items[x.id], want = (set.placement || []).filter(p => p.slot === x.slot).map(p => ({ hash: p.hash }));
+      if (!r || !r.sockets || !want.length) continue;
+      const P = AL.modProjection(r, want, O.full, { owned: R.owned });
+      if (P.over) out.push({ slot: x.slot, label: SLOTW[x.slot] + ' (' + (x.name || 'piece') + ')', why: P.bad, total: P.total, cap: P.cap, kept: P.kept });
+    }
+    return out;
   }
   function exportResult(rank){ const set = setByRank(rank); if (!set) return; const s = settings(); openExport(B().resultToBuild(set, s, { manifest: state.manVer, account: null, sockets: state.snap.sockets })); }
   /* The source build resolved against your read (the Original build baseline). An owned build: its exact references

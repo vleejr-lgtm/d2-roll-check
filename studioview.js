@@ -183,9 +183,13 @@
     if (!r.ok) return '<div class="ls-place"><div class="le-issues"><div class="warn">! Not placed: ' + esc(r.reason) + '. The mods stay in the plan.</div></div></div>';
     const ids = window.BuildOpt.armorIds(D.lo), pl = r.set.placement || [];
     return '<div class="ls-place" role="table" aria-label="Mod placement">' + ASLOTS.map(sl => { const it = recOf(ids[sl]), e = (r.energy || []).find(x => x.slot === sl) || {}, here = pl.filter(p => p.slot === sl);
-      return '<div class="ls-pr" role="row"><span role="cell" class="ls-prs">' + esc(L.SLOT_LABEL[sl]) + '</span><span role="cell" class="ls-pri">' + (it ? tile(it, sl) : '<span class="dim-lbl">no piece</span>') + '</span>' +
+      // the same projection Apply uses: mods already plugged in sockets the plan does not fill stay, and count
+      const R = state.alRead, rr = R && R.items[ids[sl]], AL = window.ApplyLoadout;
+      const P = rr && rr.sockets && here.length && AL && AL.modProjection ? AL.modProjection(rr, here.map(p => ({ hash: p.hash })), O.full, { owned: R.owned }) : null;
+      return '<div class="ls-pr" role="row"' + (P && P.over ? ' data-lsover="1"' : '') + '><span role="cell" class="ls-prs">' + esc(L.SLOT_LABEL[sl]) + '</span><span role="cell" class="ls-pri">' + (it ? tile(it, sl) : '<span class="dim-lbl">no piece</span>') + '</span>' +
         '<span role="cell" class="ls-prm">' + (here.length ? here.map(p => { const m = O.modDefs[p.hash] || {}; return '<span class="lo-chip">' + esc(m.name || nameOf(p.hash) || 'Mod ' + p.hash) + (m.cost != null ? ' · ' + m.cost : '') + '</span>'; }).join('') : '<span class="dim-lbl">no mods</span>') + '</span>' +
-        '<span role="cell" class="ls-pre' + (e.cap != null && e.used > e.cap ? ' bad' : '') + '">' + (e.cap == null ? 'energy ?' : e.used + ' / ' + e.cap + ' energy') + '</span></div>'; }).join('') +
+        '<span role="cell" class="ls-pre' + ((e.cap != null && e.used > e.cap) || (P && P.over) ? ' bad' : '') + '">' + (e.cap == null ? 'energy ?' : e.used + ' / ' + e.cap + ' energy') + (P && P.total !== e.used ? '<br><span title="With the mods already plugged that this plan keeps">' + P.total + ' / ' + P.cap + ' with plugged mods</span>' : '') + '</span>' +
+        (P && P.over ? '<span role="cell" class="ls-prx">' + esc(P.bad) + '</span>' : '') + '</div>'; }).join('') +
       '<div class="dim-lbl">Placement and energy from the optimizer rules with the current upgrade state (real capacity, no assumed upgrades). ' + esc((r.why || []).join('; ')) + '</div></div>';
   }
   function openMods(D, back){

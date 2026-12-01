@@ -222,56 +222,14 @@
       }
     }
     function modSteps(t, r, base, deps){
-      const M = MR();
       const wantPlugs = t.plugs ? t.plugs.slice() : t.sockets ? t.sockets.map((h, i) => ({ socket: i, hash: h })).filter(p => p.hash) : [];
       if (!wantPlugs.length) return;
       if (!r.sockets){ add(Object.assign({}, base, { kind: 'mod', status: 'manual', why: 'Bungie did not send this piece\'s sockets' })); return; }
-      const catOf = h => (((defs[h] || {}).plug || {}).plugCategoryIdentifier || '');
-      const kindOf = h => M.plugKind(catOf(h));
-      const costOf = h => { const m = M.modFromDef(defs[h]); return m ? m.cost : null; };
-      const changes = [];
-      const usedSockets = new Set();
-      for (const w of wantPlugs){
-        const wk = kindOf(w.hash);
-        let i = w.socket;
-        // no socket index (optimizer placement): a socket of the same kind (general, slot, activity), the same mod or an
-        // empty one first, else the first free one of that kind (its mod is then shown as replaced)
-        if (i == null){
-          const same = (s, k) => !usedSockets.has(k) && catOf(s.h) && catOf(s.h) === catOf(w.hash);
-          i = r.sockets.findIndex((s, k) => same(s, k) && s.h === +w.hash);
-          if (i < 0) i = r.sockets.findIndex((s, k) => same(s, k) && isEmptyPlug(s.h, defs));
-          if (i < 0) i = r.sockets.findIndex(same);
-        }
-        if (i == null || i < 0 || !r.sockets[i]){ add(Object.assign({}, base, { kind: 'mod', status: 'manual', toH: w.hash, toN: nm(w.hash), why: (nm(w.hash) || 'A mod') + ': no matching socket on this piece' })); continue; }
-        usedSockets.add(i);
-        const cur = r.sockets[i].h, ck = kindOf(cur);
-        if (cur === +w.hash){ if (wk !== 'cosmetic' && !isEmptyPlug(w.hash, defs)) add(Object.assign({}, base, { kind: 'mod', status: 'unchanged', socket: i, toH: w.hash, toN: nm(w.hash), why: 'Already plugged' })); continue; }
-        if (wk === 'cosmetic'){ add(Object.assign({}, base, { kind: 'mod', status: 'skip', socket: i, toH: w.hash, toN: nm(w.hash), why: 'Shaders and ornaments are not applied (cosmetics come later)' })); continue; }
-        if (isEmptyPlug(w.hash, defs)){ add(Object.assign({}, base, { kind: 'mod', status: 'skip', socket: i, fromH: cur, fromN: nm(cur), why: 'The build has this socket empty; the app never removes a mod you have plugged' })); continue; }
-        if (['tuning', 'masterwork', 'artifice', 'stats', 'intrinsic', 'weapon', 'subclass', 'unknown'].includes(wk)){ add(Object.assign({}, base, { kind: 'mod', status: 'manual', socket: i, fromH: cur, fromN: nm(cur), toH: w.hash, toN: nm(w.hash), why: (wk === 'tuning' ? 'Tuning' : wk === 'masterwork' ? 'Masterwork' : 'This socket') + ': set ' + (nm(w.hash) || 'it') + ' in game' })); continue; }
-        const def = defs[w.hash], pl = (def && def.plug) || {};
-        const why = !def ? 'Mod details could not be loaded' : !['general', 'slot', 'activity'].includes(wk) ? 'Not an armor mod' : pl.insertionMaterialRequirementHash || pl.enabledMaterialRequirementHash ? 'Costs materials in game, so the app does not do it' :
-          costOf(w.hash) == null ? 'Unknown energy cost' : !['general', 'slot', 'activity', 'empty'].includes(ck) && !isEmptyPlug(cur, defs) ? 'The socket holds something that is not an armor mod' :
-          catOf(cur) !== catOf(w.hash) ? 'This socket takes ' + (ck === 'slot' ? 'another slot\'s mods' : 'another kind of mod') + ', not ' + (nm(w.hash) || 'this mod') :
-          !r.sockets[i].enabled ? 'This socket is disabled' : !ownedPlug(w.hash, r, i) ? 'You do not own this mod (or Bungie says it cannot be inserted here)' : '';
-        if (why){ add(Object.assign({}, base, { kind: 'mod', status: 'manual', socket: i, fromH: cur, fromN: nm(cur), toH: w.hash, toN: nm(w.hash), code: 'mod', why: (nm(w.hash) || 'Mod') + ': ' + why })); continue; }
-        changes.push({ socket: i, from: cur, to: +w.hash, delta: costOf(w.hash) - (isEmptyPlug(cur, defs) ? 0 : (costOf(cur) || 0)), curUnknown: !isEmptyPlug(cur, defs) && costOf(cur) == null });
-      }
-      if (!changes.length) return;
-      const cap = r.energyCap;
-      const used = r.sockets.reduce((a, s) => a + (['general', 'slot', 'activity'].includes(kindOf(s.h)) && !isEmptyPlug(s.h, defs) ? (costOf(s.h) || 0) : 0), 0);
-      const unknownNow = r.sockets.some(s => ['general', 'slot', 'activity'].includes(kindOf(s.h)) && !isEmptyPlug(s.h, defs) && costOf(s.h) == null);
-      const total = used + changes.reduce((a, c) => a + c.delta, 0);
-      const bad = cap == null ? 'Energy capacity not read' : r.energyUsed != null && r.energyUsed !== used ? 'Bungie reports ' + r.energyUsed + ' energy used, the plugged mods add up to ' + used + ': not sent' : unknownNow || changes.some(c => c.curUnknown) ? 'A plugged mod has an unknown energy cost' : total > cap ? 'Needs ' + total + ' energy, the piece has ' + cap : '';
-      // ascending energy change: every step in between stays within capacity (prefix sums of a sorted list peak at an end)
-      changes.sort((a, b) => a.delta - b.delta || a.socket - b.socket);
-      for (const c of changes) add(Object.assign({}, base, { kind: 'mod', status: bad ? 'manual' : 'apply', code: bad ? 'energy' : '', socket: c.socket, fromH: c.from, fromN: nm(c.from) || 'Empty', toH: c.to, toN: nm(c.to), deps: deps.slice(),
-        why: bad ? bad : (nm(c.from) && !isEmptyPlug(c.from, defs) ? nm(c.from) + ' to ' : 'Insert ') + nm(c.to) + ' (energy ' + (used) + ' to ' + total + ' of ' + cap + ')' }));
-    }
-    function ownedPlug(h, r, i){
-      const list = r.reusable && r.reusable[i];
-      if (list && list.length){ const x = list.find(p => p.h === +h); if (x) return x.canInsert && x.enabled; }
-      return !!(R.owned && R.owned.has(+h));
+      // one projection for Apply, the optimizer's result check and the Studio's placement view (Task 05H hotfix)
+      const P = modProjection(r, wantPlugs, defs, { nm, owned: R.owned });
+      for (const d of P.decisions) add(Object.assign({}, base, d));
+      for (const c of P.changes) add(Object.assign({}, base, { kind: 'mod', status: P.bad ? 'manual' : 'apply', code: P.bad ? 'energy' : '', socket: c.socket, fromH: c.from, fromN: nm(c.from) || 'Empty', toH: c.to, toN: nm(c.to), deps: deps.slice(),
+        why: P.bad ? P.bad : (nm(c.from) && !isEmptyPlug(c.from, defs) ? nm(c.from) + ' to ' : 'Insert ') + nm(c.to) + ' (energy ' + (P.used) + ' to ' + P.total + ' of ' + P.cap + ')' }));
     }
     function finish(o){
       const st = o.steps;
@@ -287,6 +245,57 @@
       return { v: VERSION, target, cls: ch ? ch.cls : null, owner: inp.owner || '', steps: st, run: run.map(s => s.n), counts, issues: o.issues || [], readiness, unsupported: o.unsupported || '', theoretical: theo,
         canRun: !o.unsupported && !o.statBlock && run.length > 0, sig };
     }
+  }
+  /* The armor mods a plan wants on one piece, against what is plugged there now (Task 05H hotfix: shared by Apply, the
+     Armor Optimizer's result check and the Studio's mod placement, so the three never disagree about energy).
+     r: one item of index() (sockets [{h, enabled}], reusable, energyCap, energyUsed). want: [{hash, socket?}] (no socket =
+     a socket of the same category: the same mod, an empty one, else the first free one, whose mod is then replaced).
+     Mods already plugged in sockets the plan does not touch STAY (the app never removes a mod you plugged) and their
+     energy counts. Returns { decisions (steps that are not changes), changes (ascending energy delta), used, total, cap,
+     kept [{socket, hash, name, cost}], bad (why it cannot be sent, or ''), over (total > cap) }. */
+  function modProjection(r, want, defs, o){
+    o = o || {};
+    const M = MR(), nm = o.nm || (h => ((((defs[h] || {}).displayProperties) || {}).name) || '');
+    const catOf = h => (((defs[h] || {}).plug || {}).plugCategoryIdentifier || '');
+    const kindOf = h => M.plugKind(catOf(h));
+    const costOf = h => { const m = M.modFromDef(defs[h]); return m ? m.cost : null; };
+    const ownedPlug = (h, i) => { const list = r.reusable && r.reusable[i]; if (list && list.length){ const x = list.find(p => p.h === +h); if (x) return x.canInsert && x.enabled; } return !!(o.owned && o.owned.has(+h)); };
+    const decisions = [], changes = [], usedSockets = new Set();
+    const isMod = h => ['general', 'slot', 'activity'].includes(kindOf(h)) && !isEmptyPlug(h, defs);
+    for (const w of want){
+      const wk = kindOf(w.hash);
+      let i = w.socket;
+      if (i == null){
+        const same = (s, k) => !usedSockets.has(k) && catOf(s.h) && catOf(s.h) === catOf(w.hash);
+        i = r.sockets.findIndex((s, k) => same(s, k) && s.h === +w.hash);
+        if (i < 0) i = r.sockets.findIndex((s, k) => same(s, k) && isEmptyPlug(s.h, defs));
+        if (i < 0) i = r.sockets.findIndex(same);
+      }
+      if (i == null || i < 0 || !r.sockets[i]){ decisions.push({ kind: 'mod', status: 'manual', toH: w.hash, toN: nm(w.hash), why: (nm(w.hash) || 'A mod') + ': no matching socket on this piece' }); continue; }
+      usedSockets.add(i);
+      const cur = r.sockets[i].h, ck = kindOf(cur);
+      if (cur === +w.hash){ if (wk !== 'cosmetic' && !isEmptyPlug(w.hash, defs)) decisions.push({ kind: 'mod', status: 'unchanged', socket: i, toH: w.hash, toN: nm(w.hash), why: 'Already plugged' }); continue; }
+      if (wk === 'cosmetic'){ decisions.push({ kind: 'mod', status: 'skip', socket: i, toH: w.hash, toN: nm(w.hash), why: 'Shaders and ornaments are not applied (cosmetics come later)' }); continue; }
+      if (isEmptyPlug(w.hash, defs)){ decisions.push({ kind: 'mod', status: 'skip', socket: i, fromH: cur, fromN: nm(cur), why: 'The build has this socket empty; the app never removes a mod you have plugged' }); continue; }
+      if (['tuning', 'masterwork', 'artifice', 'stats', 'intrinsic', 'weapon', 'subclass', 'unknown'].includes(wk)){ decisions.push({ kind: 'mod', status: 'manual', socket: i, fromH: cur, fromN: nm(cur), toH: w.hash, toN: nm(w.hash), why: (wk === 'tuning' ? 'Tuning' : wk === 'masterwork' ? 'Masterwork' : 'This socket') + ': set ' + (nm(w.hash) || 'it') + ' in game' }); continue; }
+      const def = defs[w.hash], pl = (def && def.plug) || {};
+      const why = !def ? 'Mod details could not be loaded' : !['general', 'slot', 'activity'].includes(wk) ? 'Not an armor mod' : pl.insertionMaterialRequirementHash || pl.enabledMaterialRequirementHash ? 'Costs materials in game, so the app does not do it' :
+        costOf(w.hash) == null ? 'Unknown energy cost' : !['general', 'slot', 'activity', 'empty'].includes(ck) && !isEmptyPlug(cur, defs) ? 'The socket holds something that is not an armor mod' :
+        catOf(cur) !== catOf(w.hash) ? 'This socket takes ' + (ck === 'slot' ? 'another slot\'s mods' : 'another kind of mod') + ', not ' + (nm(w.hash) || 'this mod') :
+        !r.sockets[i].enabled ? 'This socket is disabled' : !ownedPlug(w.hash, i) ? 'You do not own this mod (or Bungie says it cannot be inserted here)' : '';
+      if (why){ decisions.push({ kind: 'mod', status: 'manual', socket: i, fromH: cur, fromN: nm(cur), toH: w.hash, toN: nm(w.hash), code: 'mod', why: (nm(w.hash) || 'Mod') + ': ' + why }); continue; }
+      changes.push({ socket: i, from: cur, to: +w.hash, delta: costOf(w.hash) - (isEmptyPlug(cur, defs) ? 0 : (costOf(cur) || 0)), curUnknown: !isEmptyPlug(cur, defs) && costOf(cur) == null });
+    }
+    const cap = r.energyCap;
+    const used = r.sockets.reduce((a, s) => a + (isMod(s.h) ? (costOf(s.h) || 0) : 0), 0);
+    const unknownNow = r.sockets.some(s => isMod(s.h) && costOf(s.h) == null);
+    const total = used + changes.reduce((a, c) => a + c.delta, 0);
+    const kept = r.sockets.map((s, k) => ({ socket: k, hash: s.h })).filter(x => !usedSockets.has(x.socket) && isMod(x.hash)).map(x => Object.assign(x, { name: nm(x.hash), cost: costOf(x.hash) }));
+    const keptW = kept.length ? ': ' + kept.map(x => (x.name || 'a mod') + ' (' + (x.cost == null ? '?' : x.cost) + ')').join(', ') + (kept.length === 1 ? ' stays' : ' stay') + ' plugged (the app never removes a mod you plugged). Remove ' + (kept.length === 1 ? 'it' : 'them') + ' in game first, or plan replacements' : '';
+    const bad = !changes.length ? '' : cap == null ? 'Energy capacity not read' : r.energyUsed != null && r.energyUsed !== used ? 'Bungie reports ' + r.energyUsed + ' energy used, the plugged mods add up to ' + used + ': not sent' : unknownNow || changes.some(c => c.curUnknown) ? 'A plugged mod has an unknown energy cost' : total > cap ? 'Needs ' + total + ' energy, the piece has ' + cap + keptW : '';
+    // ascending energy change: every step in between stays within capacity (prefix sums of a sorted list peak at an end)
+    changes.sort((a, b) => a.delta - b.delta || a.socket - b.socket);
+    return { decisions, changes, used, total, cap, kept, bad, over: cap != null && total > cap };
   }
   const isExotic = (r, defs) => !!(r && ((defs[r.hash] || {}).inventory || {}).tierType === 6);
   // an empty socket: no plug, Bungie's null hash, or a plug named Empty ... / Default ...
@@ -497,7 +506,7 @@
   }
   function logGet(storage, owner){ try { const v = JSON.parse(storage.getItem(LOG) || 'null'); return (v && v.v === 1 && v.owners && v.owners[owner]) || []; } catch { return []; } }
 
-  const api = { VERSION, KEY, LOG, MIN_SPACING, READBACK_WAITS, TOKEN_START, TOKEN_STEP, STATUS, READY, LABEL, CLASS, enabled, setEnabled, index, itemFrom, targets, plan, impact, execute, busy,
+  const api = { VERSION, KEY, LOG, MIN_SPACING, READBACK_WAITS, TOKEN_START, TOKEN_STEP, STATUS, READY, LABEL, CLASS, enabled, setEnabled, index, itemFrom, targets, plan, modProjection, impact, execute, busy,
     restoreSteps, restorePlan, request, summary, logAdd, logGet, classify, slotOfBucket };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ApplyLoadout = api;
 })(typeof window !== 'undefined' ? window : globalThis);
