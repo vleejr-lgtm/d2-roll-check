@@ -61,6 +61,9 @@ async function net(url, what, opts){
 // opts.timeout (ms): give up waiting after that long ("Bungie request timed out"), so nothing spins forever. A timed out
 // write may still land at Bungie: callers re-read the item before deciding anything (applyplan.js does).
 async function bungie(path, body, plainBody, opts){
+  // the one dispatch point: no live change (any /Destiny2/Actions/ call) leaves the browser while Allow In-Game Changes
+  // is off for the signed-in account, whichever page, button, retry or old control asked for it (05H readonly enforcement)
+  if (/\/Destiny2\/Actions\//.test(path)) gcAssert();
   const key = ls.get('apiKey');
   if (!key) throw new Error('Add your Bungie API key in Settings on the Weapons page first.');
   const headers = { 'X-API-Key': key };
@@ -200,6 +203,7 @@ function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0;
 const ACTION_RETRY = new Set([31, 35, 36, 37, 38, 51, 54, 56, 57, 1672]);
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
+  const bind = (opts && opts.bind) || actBind();   // the initiating account (a caller may pass the one its run started with)
   // Bungie throttles item moves when they come too fast: wait a moment and try again instead of failing
   // (lets multi-step moves run back to back with no fixed pauses). A timeout is never retried: the write may have landed.
   // opts.once (reviewed runs: Apply loadouts, in-game loadout slots): the write is sent once. A failed connection or a
@@ -207,12 +211,14 @@ async function bungieAction(path, body, opts){
   // carrying one of the ACTION_RETRY codes is tried again.
   const once = !!(opts && opts.once);
   for (let n = 0; ; n++){
+    actLive(bind);   // before every attempt: a retry is never sent for another account (or after a sign out)
     try { return await bungie(path, body, false, opts); }
     catch (e){
+      if (e.readonly || e.stale) throw e;
       if (/timed out/.test(e.message)){ e.ambiguous = true; throw e; }
       if (/Could not download/.test(e.message)){
         if (once){ e.ambiguous = true; throw e; }
-        try { return await bungie(path, body, true, opts); } catch (e2){ e = e2; }
+        try { actLive(bind); return await bungie(path, body, true, opts); } catch (e2){ if (e2.stale) throw e2; e = e2; }
       }
       if (once){
         if (n < 3 && ACTION_RETRY.has(e.code) && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
@@ -260,9 +266,11 @@ function fillCharSel(p){
     state.chars.map(c => '<option value="' + esc(c.id) + '">Pull to: ' + esc(c.name) + (c.light ? ' ' + c.light : '') + '</option>').join('');
   $('charSel').value = (saved !== 'auto' && state.chars.some(c => c.id === saved)) ? saved : 'auto';
 }
-async function setLock(i, v){ await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }); i.locked = v; }
+async function setLock(i, v){ gcAssert(); await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }); i.locked = v; }
 async function transfer(i, toVault, charId){
-  const go = () => bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType });
+  gcAssert();   // before Make room too: nothing moves while in-game changes are off
+  const bind = actBind();   // Make room, then the move: both for the account that started it
+  const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
   if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); return; }
   // to a character: when that slot is full, stream.js first moves the lowest rarity, lowest power unlocked item there to the vault
   const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force);
@@ -273,8 +281,10 @@ async function transfer(i, toVault, charId){
   if (typeof pmLanded === 'function') pmLanded(charId, { id: i.id, hash: i.hash, qty: 1 });
 }
 async function pullFromPostmaster(i){
+  gcAssert();
+  const bind = actBind();
   // stream.js (Postmaster panel) frees a slot first by moving an unlocked item to the vault when the slot is full
-  const go = () => bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType });
+  const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind }); };
   const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(i.charId, i.hash, !!i.id && i.id !== '0', force);
     if (r.err) throw new Error(i.name + ' stayed in the postmaster: ' + r.err + '.'); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
   await room(false);
@@ -284,7 +294,9 @@ async function pullFromPostmaster(i){
   i.postmaster = false; i.loc = (state.chars.find(c => c.id === i.charId) || {}).name || 'Character';
 }
 async function pullTo(i, target){
-  if (i.postmaster){ await pullFromPostmaster(i); }
+  gcAssert();
+  const bind = actBind();   // up to three moves: each one only for the account that started the pull
+  if (i.postmaster){ await pullFromPostmaster(i); actLive(bind); }
   if (i.charId === target) return;
   if (i.equipped) throw new Error(i.name + ' is equipped. Unequip it in game first.');
   if (i.charId){
@@ -292,6 +304,7 @@ async function pullTo(i, target){
     const pre = typeof pmEnsureRoom === 'function' && ls.get('pmMakeRoom') !== '0' ? pmEnsureRoom(target, i.hash, true, false).then(r => { if (r && r.moved) toast('Moved ' + r.moved + ' to the vault to make room'); }).catch(() => {}) : null;
     await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault';
     if (pre) await pre;
+    actLive(bind);
   }
   await transfer(i, false, target); i.charId = target; i.loc = (state.chars.find(c => c.id === target) || {}).name || 'Character';
 }
@@ -365,10 +378,41 @@ function setOwnerFlag(key, owner, on){ let v; try { v = JSON.parse(localStorage.
 function applyGameChanges(owner, on){ try { localStorage.setItem('applyPerks', on ? '1' : '0'); setOwnerFlag('applyLoadouts', owner, on); setOwnerFlag('gameLoadouts', owner, on); } catch {} }
 // the setting for an account: true / false, or null when it has no record yet (signed out: null)
 function gameChanges(owner){ owner = owner || acctOwnerNow(); if (!owner) return null; const r = gcRead().owners[owner]; return r ? !!r.on : null; }
+/* 05H readonly enforcement: Allow In-Game Changes controls every live Bungie change (perks, mods, transfers, Postmaster
+   pulls, Make room, equips, locks, Apply, in-game slots). gameChangesOn: signed in and the signed-in account's record
+   says on; no record yet, signed out or read only = off. Checked where a control is drawn (html.gc-ro), in each action
+   handler (gcAssert at the start and before every step of a multi-step run) and at the one dispatch point (bungie(),
+   every /Destiny2/Actions/ path), so an old control or a new path cannot send a change. Mods have no switch of their own
+   (modChangesOn is the same check). */
+const GC_OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Nothing was sent.';
+/* Mutation identity (fail closed): the token must carry a nonempty Bungie id and it must be acctOwner's Bungie id.
+   auth.valid() checks only the token and its expiry, and historyVisible() / ticketLive() tolerate a missing id for reads;
+   a write never does. Right after another account signs in (another tab) and before this tab resolves it, acctOwner
+   still names the previous account: the ids differ and nothing is authorized. Reads are not affected. */
+function mutIdentity(){ try { const b = String(((auth.get() || {}).bnetId) || ''), o = acctOwnerNow(); return b && o && o.split(':')[0] === b ? b : ''; } catch { return ''; } }
+function gameChangesOn(owner){ const cur = acctOwnerNow(); if (owner && owner !== cur) return false;
+  return !!(typeof auth === 'object' && auth.valid()) && !!mutIdentity() && gameChanges(cur) === true; }
+/* Every write is bound to the account that started it (acctTicket: account generation + Bungie id, plus acctOwner).
+   bungieAction checks it before every attempt (the first, each throttle retry, the plain body resend); a multi-step run
+   takes one binding at its start (actBind) and checks it before each step (actLive). A sign out or another account in
+   between = nothing more is sent (e.stale: the page reads the current account again). */
+function actBind(){ return { t: acctTicket(), owner: acctOwnerNow(), bnet: mutIdentity() }; }
+function actOk(b){ try { actLive(b); return true; } catch { return false; } }
+function actLive(b){ if (!b || !b.bnet || !ticketLive(b.t) || acctOwnerNow() !== b.owner || mutIdentity() !== b.bnet){ const e = new Error('The signed-in account changed. Nothing more was sent.'); e.stale = true; throw e; } }
+function modChangesOn(owner){ return gameChangesOn(owner); }
+function gcAssert(owner){ if (!gameChangesOn(owner)){ const e = new Error(typeof auth === 'object' && auth.valid() && !mutIdentity() ? 'Sign in again to make changes: this sign-in does not name a Bungie account matching the loaded one. Nothing was sent.' : GC_OFF); e.readonly = true; throw e; } }
+// html.gc-ro while signed in with the setting off: write controls are dimmed (theme.css); a click still reaches its
+// handler, which refuses with GC_OFF
+function syncGcClass(){ try { document.documentElement.classList.toggle('gc-ro', !!(typeof auth === 'object' && auth.valid()) && !gameChangesOn()); } catch {} }
+/* A page whose inventory cards are for reading only says so in its markup: <html data-cards="readonly"> (Loadouts,
+   Studio, Armor Optimizer). The shared roll card then shows perks, mods, tuning and stats with no live editor, whatever
+   the page's state holds. */
+function cardsReadOnly(){ try { return document.documentElement.getAttribute('data-cards') === 'readonly'; } catch { return false; } }
+const CARDS_RO_NOTE = 'Read only here. Change perks and mods in game, or from My Weapons, Vault, Characters or Armor Triage. Your build plan and the reviewed Apply stay on this page.';
 function setGameChanges(owner, on, src){
   if (!owner) throw new Error('Sign in first');
   const v = gcRead(); v.owners[owner] = { on: !!on, src: src || 'user', at: Date.now() };
-  localStorage.setItem(GC_KEY, JSON.stringify(v)); applyGameChanges(owner, !!on);
+  localStorage.setItem(GC_KEY, JSON.stringify(v)); applyGameChanges(owner, !!on); syncGcClass();
   try { dispatchEvent(new CustomEvent('d2rc:gamechanges', { detail: { owner, on: !!on } })); } catch {}
 }
 /* Migration (pre-merge review): applyPerks was one browser wide switch before this setting existed, and afterwards it is
@@ -399,9 +443,12 @@ function syncGameChanges(switched){
     if (switched || !r.on) gcApply(owner, r);
     if (!r.on) applyGameChanges(owner, false);   // read only: all three off on every read, whatever drifted
   }
+  syncGcClass();
   return r;
 }
-addEventListener('storage', e => { if (e.key === GC_KEY){ const o = acctOwnerNow(), r = o ? gcRead().owners[o] : null; if (r && typeof auth === 'object' && auth.valid()) gcApply(o, r); } });
+addEventListener('storage', e => { if (e.key === GC_KEY){ const o = acctOwnerNow(), r = o ? gcRead().owners[o] : null; if (r && typeof auth === 'object' && auth.valid()) gcApply(o, r); } if (e.key === GC_KEY || e.key === 'auth' || e.key === 'acctOwner') syncGcClass(); });
+addEventListener('d2rc:account', syncGcClass);
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncGcClass); else syncGcClass();
 async function switchOwner(owner){
   owner = String(owner || ''); if (!owner) return false;
   const was = ls.get('acctOwner') || '';

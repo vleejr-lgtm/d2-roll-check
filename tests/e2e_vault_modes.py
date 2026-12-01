@@ -61,7 +61,7 @@ async def main():
     await pg.goto(url); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','1')")
     await pg.goto(url); await pg.wait_for_timeout(800)
     print('OUT:', await pg.is_visible('#vSignin'), await pg.inner_text('#status'))
-    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3}))")
+    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
     await pg.evaluate("localStorage.setItem('verdicts:weapons', JSON.stringify({at:Date.now(), m:{V1:['god','x','',0,{pve:[92,100,100,2,0],pvp:[38,50,50,0,0],aegis:'A'}]}}))")
     await pg.goto(url); await pg.wait_for_selector('.vit', timeout=15000); await pg.wait_for_timeout(300)
     print('status:', await pg.inner_text('#status'))

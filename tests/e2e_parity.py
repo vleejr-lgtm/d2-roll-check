@@ -71,7 +71,7 @@ async def main():
     TAG = {'god':'GOD','keep':'KEEP','close':'CLOSE','review':'REVIEW','trash':'TRASH','notrated':'N/R'}
     # ---- My Weapons: the authoritative result ----
     await pg.goto(url)
-    await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3}))")
+    await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
     await pg.goto(url + '#weapons'); await pg.reload(); await pg.wait_for_selector('.card', timeout=60000); await pg.wait_for_timeout(400)
     saved = await pg.evaluate("(()=>{const v=JSON.parse(localStorage.getItem('verdicts:weapons')).m; return {a: v.a[5], b: v.b[5]}})()")
     for k in ('a', 'b'):
