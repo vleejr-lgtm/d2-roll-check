@@ -209,7 +209,8 @@
     const hashesOf = v => Array.isArray(v) ? v.map(hashNum).filter(Boolean) : [];
     t.cosmetics = t.cosmetics && t.cosmetics.bySlot && typeof t.cosmetics.bySlot === 'object'
       ? { bySlot: Object.fromEntries(Object.entries(t.cosmetics.bySlot).filter(([k]) => BUCKET_OF[k]).map(([k, v]) => [k, hashesOf(v)])) } : null;
-    t.artifact = t.artifact && Array.isArray(t.artifact.unlocked) ? Object.assign({ unlocked: hashesOf(t.artifact.unlocked) }, Number.isInteger(t.artifact.season) && t.artifact.season > 0 && t.artifact.season < 1000 ? { season: t.artifact.season } : {}) : null;
+    t.artifact = t.artifact && Array.isArray(t.artifact.unlocked) ? Object.assign({ unlocked: hashesOf(t.artifact.unlocked) }, Number.isInteger(t.artifact.season) && t.artifact.season > 0 && t.artifact.season < 1000 ? { season: t.artifact.season } : {},
+      hashNum(t.artifact.hash) ? { hash: hashNum(t.artifact.hash) } : {}) : null   // 05H: the artifact definition (portable);
     return t;
   }
   // exact instance ids an owned build references (the only thing that protects a copy)

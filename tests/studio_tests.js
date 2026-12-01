@@ -1,0 +1,146 @@
+// Loadout Studio data layer (studio.js, Task 05H): subclass sections, aspect and fragment capacity, unlock evidence,
+// stat effects through ModRules, artifact tiers / prerequisites / capacity / season changes, fashion sockets and options,
+// and the model round trips (private, portable template, DIM). Run: node tests/studio_tests.js (CI: e2e_studio_unit.py).
+// Synthetic definitions only.
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const root = path.join(__dirname, '..');
+const mk = s => ({ getItem: k => (k in s ? s[k] : null), setItem: (k, v) => { s[k] = String(v); }, removeItem: k => { delete s[k]; } });
+const ctx = { window: {}, localStorage: mk({}), sessionStorage: mk({}), console, addEventListener: () => {}, crypto: require('crypto').webcrypto, Date, JSON, Math, URL, TextEncoder, TextDecoder, setTimeout, clearTimeout, atob, btoa };
+ctx.window = ctx; vm.createContext(ctx);
+for (const f of ['rating.js', 'rollengine.js', 'weaponeval.js', 'weaponview.js', 'armorview.js', 'loadouts.js', 'loadoutio.js', 'modrules.js', 'studio.js']) vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx);
+const L = ctx.Loadouts, IO = ctx.LoadoutIO, S = ctx.Studio, MR = ctx.ModRules;
+let pass = 0, fail = 0;
+const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x) : ''); } };
+const plug = (h, name, cat, extra) => Object.assign({ hash: h, displayProperties: { name, icon: '/i/' + h + '.png', description: name + ' description' }, itemTypeDisplayName: cat.split('.').pop(), plug: { plugCategoryIdentifier: cat } }, extra || {});
+const H = { SUB: 3001, SUPER_A: 100, SUPER_B: 101, CA: 110, MOV: 120, MEL: 130, GRE: 140, ASP2: 150, ASP3: 151, ASP_X: 152, FR1: 160, FR2: 161, FR3: 162, FR4: 163, FR5: 164, FR6: 165, FR_COND: 166, PRISM: 170 };
+const STAT = MR.RULES.statHash;
+const defs = {
+  [H.SUPER_A]: plug(H.SUPER_A, 'Nova Bomb', 'warlock.void.supers'), [H.SUPER_B]: plug(H.SUPER_B, 'Nova Warp', 'warlock.void.supers'),
+  [H.CA]: plug(H.CA, 'Healing Rift', 'warlock.void.class_abilities'), [H.MOV]: plug(H.MOV, 'Burst Glide', 'warlock.void.movement'),
+  [H.MEL]: plug(H.MEL, 'Pocket Singularity', 'warlock.void.melee'), [H.GRE]: plug(H.GRE, 'Vortex Grenade', 'shared.void.grenades'),
+  [H.ASP2]: plug(H.ASP2, 'Feed the Void', 'warlock.void.aspects', { plug: { plugCategoryIdentifier: 'warlock.void.aspects', energyCapacity: { capacityValue: 2 } } }),
+  [H.ASP3]: plug(H.ASP3, 'Chaos Accelerant', 'warlock.void.aspects', { plug: { plugCategoryIdentifier: 'warlock.void.aspects', energyCapacity: { capacityValue: 3 } } }),
+  [H.ASP_X]: plug(H.ASP_X, 'Child of the Old Gods', 'warlock.void.aspects'),   // no slot count in its definition
+  [H.FR1]: plug(H.FR1, 'Echo of Expulsion', 'shared.void.fragments', { investmentStats: [{ statTypeHash: STAT.Class, value: -10 }] }),
+  [H.FR2]: plug(H.FR2, 'Echo of Provision', 'shared.void.fragments', { investmentStats: [{ statTypeHash: STAT.Grenade, value: 10 }] }),
+  [H.FR3]: plug(H.FR3, 'Echo of Leeching', 'shared.void.fragments'), [H.FR4]: plug(H.FR4, 'Echo of Remnants', 'shared.void.fragments'),
+  [H.FR5]: plug(H.FR5, 'Echo of Persistence', 'shared.void.fragments'), [H.FR6]: plug(H.FR6, 'Echo of Starvation', 'shared.void.fragments'),
+  [H.FR_COND]: plug(H.FR_COND, 'Echo of Undermining', 'shared.void.fragments', { investmentStats: [{ statTypeHash: STAT.Super, value: 10, isConditionallyActive: true }] }),
+  [H.PRISM]: plug(H.PRISM, 'Transcendent Pulse', 'shared.prism.transcendence')
+};
+const sets = { 9001: { reusablePlugItems: [{ plugItemHash: H.SUPER_A }, { plugItemHash: H.SUPER_B }] }, 9002: { reusablePlugItems: [{ plugItemHash: H.CA }] }, 9003: { reusablePlugItems: [{ plugItemHash: H.MOV }] },
+  9004: { reusablePlugItems: [{ plugItemHash: H.MEL }] }, 9005: { reusablePlugItems: [{ plugItemHash: H.GRE }] }, 9006: { reusablePlugItems: [H.ASP2, H.ASP3, H.ASP_X].map(h => ({ plugItemHash: h })) },
+  9007: { reusablePlugItems: [H.FR1, H.FR2, H.FR3, H.FR4, H.FR5, H.FR6, H.FR_COND].map(h => ({ plugItemHash: h })) }, 9008: { reusablePlugItems: [{ plugItemHash: H.PRISM }] } };
+const subDef = { hash: H.SUB, displayProperties: { name: 'Voidwalker', icon: '/i/sub.png' }, sockets: { socketEntries: [9002, 9003, 9001, 9004, 9005, 9006, 9006, 9007, 9007, 9007, 9007, 9007, 9008].map((ps, i) => ({ reusablePlugSetHash: ps, singleInitialItemHash: i === 2 ? H.SUPER_A : 0 })) } };
+const cat = h => ((defs[h] || {}).plug || {}).plugCategoryIdentifier || '';
+
+console.log('1. subclass sections from the definition, in the game order, unlock evidence');
+const owned = new Set([H.SUPER_A, H.CA, H.MOV, H.MEL, H.GRE, H.ASP2, H.ASP3, H.FR1, H.FR2, H.FR3]);
+const M = S.subclassModel(subDef, { defs, plugSets: sets, owned });
+const keys = S.sectionsOf(M).map(s => s.key);
+ok(JSON.stringify(keys) === JSON.stringify(['super', 'classAbility', 'movement', 'melee', 'grenade', 'aspects', 'fragments', 'other']), 'every category, Super first, Prismatic style extras as "other" with Bungie\'s type name', keys);
+ok(M.sockets.find(s => s.key === 'other').label === 'transcendence', 'an extra socket is labelled by Bungie\'s own type name');
+ok(M.sockets.filter(s => s.key === 'aspects').length === 2 && M.sockets.filter(s => s.key === 'fragments').length === 5, 'two aspect sockets, five fragment sockets, as the definition lists them');
+const sup = M.sockets.find(s => s.key === 'super').options;
+ok(sup.find(o => o.hash === H.SUPER_A).unlocked === true && sup.find(o => o.hash === H.SUPER_B).unlocked === false, 'unlocked from the account\'s plug sets; one it does not own is locked');
+const M2 = S.subclassModel(subDef, { defs, plugSets: sets, owned: null });
+ok(M2.sockets[0].options.every(o => o.unlocked === null), 'no plug set read: unlock unknown, never assumed (a definition is not proof of an unlock)');
+const M3 = S.subclassModel(subDef, { defs, plugSets: sets, owned: null, reusable: { 2: [{ plugItemHash: H.SUPER_B, canInsert: true }] } });
+ok(M3.sockets.find(s => s.key === 'super').options.find(o => o.hash === H.SUPER_B).unlocked === true, 'live socket options (component 310) count as unlock evidence');
+ok(S.subclassModel({ hash: 1 }, {}).sockets.length === 0 && S.subclassModel({ hash: 1 }, {}).known === false, 'missing definition: no sections, marked unknown');
+
+console.log('2. aspects and fragments: capacity follows the aspects, nothing removed for you');
+ok(S.fragmentCapacity([H.ASP2, H.ASP3], defs) === 5 && S.fragmentCapacity([H.ASP2], defs) === 2, 'capacity = sum of the aspects\' slot counts (from the definitions)');
+ok(S.fragmentCapacity([H.ASP2, H.ASP_X], defs) === null, 'an aspect with no slot count: capacity unknown, not guessed');
+let sc = L.subclassFrom(H.SUB, 'S1', [H.CA, H.MOV, H.SUPER_A, H.MEL, H.GRE, H.ASP2, H.ASP3, H.FR1, H.FR2, H.FR3, H.FR4, H.FR5], cat);
+let c = S.checkSubclass(sc, M, defs);
+ok(c.ok && c.capacity === 5 && c.used === 5, 'five fragments in five slots is ready', c);
+sc = S.setPlug(sc, 6, H.ASP_X, cat, L);
+c = S.checkSubclass(sc, M, defs);
+ok(sc.fragments.length === 5 && c.capacity === null && c.issues.some(i => /unknown/.test(i.text)), 'changing an aspect keeps every fragment; unknown capacity is said', c.issues);
+sc = S.setPlug(sc, 6, 0, cat, L);   // one aspect left: 2 slots
+c = S.checkSubclass(sc, M, defs);
+ok(!c.ok && sc.fragments.length === 5 && c.issues.some(i => /5 fragments chosen for 2 slots: remove 3/.test(i.text)), 'fewer slots: the draft is not ready and says what to change; fragments kept', c.issues);
+ok(sc.super === H.SUPER_A, 'changing an aspect never switches the Super');
+ok(!S.checkSubclass(S.setPlug(sc, 6, H.ASP2, cat, L), M, defs).ok, 'the same aspect twice is an error');
+for (const k of [9, 10, 11]) sc = S.setPlug(sc, k, 0, cat, L);
+c = S.checkSubclass(sc, M, defs);
+ok(c.ok && sc.fragments.length === 2, 'removing fragments down to the slots makes it ready again', c.issues);
+ok(sc.plugs.find(p => p.socket === 2).hash === H.SUPER_A && !sc.plugs.some(p => p.socket === 11), 'socket indexes kept for DIM socket overrides and Apply');
+const dup = S.setPlug(sc, 10, H.FR1, cat, L);
+ok(!S.checkSubclass(dup, M, defs).ok, 'the same fragment twice is an error');
+const lockedSc = S.setPlug(sc, 2, H.SUPER_B, cat, L), lc = S.checkSubclass(lockedSc, M, defs);
+ok(lc.ok && lc.issues.some(i => i.key === 'locked'), 'a locked choice is kept and flagged (warning), never dropped');
+const foreignSc = S.setPlug(sc, 7, 999999, cat, L);
+ok(S.checkSubclass(foreignSc, M, defs).issues.some(i => i.key === 'foreign'), 'a plug from another subclass is kept as unresolved');
+
+console.log('3. stat effects through ModRules (the optimizer\'s rules)');
+const fx = S.statEffects([H.FR1, H.FR2, H.FR_COND, 424242], defs, MR);
+ok(fx.perm.Class === -10 && fx.perm.Grenade === 10 && !('Super' in fx.perm), 'permanent bonuses and penalties', fx.perm);
+ok(fx.cond.Super === 10, 'a conditional bonus stays apart (never a permanent total)', fx.cond);
+ok(fx.unknown.length === 1 && fx.unknown[0] === 424242, 'a missing definition is unknown, not zero');
+
+console.log('4. artifact: tiers, capacity, prerequisites, season changes, live vs planned');
+const ART = { hash: 7001, displayProperties: { name: 'Tablet of Ruin', icon: '/i/art.png' }, tiers: [
+  { tierHash: 1, minimumUnlockPointsUsedRequirement: 0, items: [801, 802, 803, 804, 805].map(h => ({ itemHash: h })) },
+  { tierHash: 2, minimumUnlockPointsUsedRequirement: 2, items: [811, 812, 813, 814, 815].map(h => ({ itemHash: h })) },
+  { tierHash: 3, minimumUnlockPointsUsedRequirement: 4, items: [821, 822, 823, 824, 825].map(h => ({ itemHash: h })) }] };
+const apd = {}; for (const t of ART.tiers) for (const x of t.items) apd[x.itemHash] = plug(x.itemHash, 'Perk ' + x.itemHash, 'artifact.perk');
+const profile = { profileProgression: { data: { seasonalArtifact: { artifactHash: 7001, pointsAcquired: 7, powerBonus: 20 } } },
+  characterProgressions: { data: { C1: { seasonalArtifact: { artifactHash: 7001, pointsUsed: 3, tiers: [{ tierHash: 1, isUnlocked: true, items: [{ itemHash: 801, isActive: true }, { itemHash: 802, isActive: true }] }, { tierHash: 2, items: [{ itemHash: 811, isActive: true }] }] } } } } };
+const live = S.fromLive(profile, 'C1');
+ok(live.artifactHash === 7001 && live.pointsAcquired === 7 && live.pointsUsed === 3 && live.source === 'character', 'live artifact from the character (202) and profile (104) progressions', live);
+ok(S.fromLive({}, 'C1') === null, 'no progression read: nothing, never a guess');
+const AM = S.artifactModel(ART, apd, live);
+ok(AM.capacity === 7 && AM.tiers.length === 3 && JSON.stringify(AM.active) === JSON.stringify([801, 802, 811]), 'capacity from points earned, active perks from the live read', AM.active);
+ok(S.artifactModel(ART, apd, null).capacity === null && S.artifactModel(ART, apd, null).active === null, 'definition only: capacity and active perks unknown (no universal seven perk cap)');
+ok(S.checkArtifact({ hash: 7001, unlocked: [801, 802, 811] }, AM).ok, 'three perks with the tier 2 prerequisite met');
+const pre = S.checkArtifact({ hash: 7001, unlocked: [801, 811] }, AM);
+ok(!pre.ok && /Tier 2 needs 2 perks in earlier tiers \(1 chosen\)/.test(pre.issues[0].text), 'a prerequisite not met is explained', pre.issues);
+const over = S.checkArtifact({ hash: 7001, unlocked: [801, 802, 803, 804, 811, 812, 821, 822] }, AM);
+ok(!over.ok && over.issues.some(i => /8 perks chosen, 7 points/.test(i.text)), 'more perks than points earned is an error', over.issues);
+const old = S.checkArtifact({ hash: 6001, season: 25, unlocked: [501, 502] }, AM);
+ok(old.ok && old.issues.some(i => /another artifact/.test(i.text)), 'a build saved for last season\'s artifact is kept as it is (no substitution, no clearing)');
+ok(S.checkArtifact({ hash: 7001, unlocked: [801, 999] }, AM).issues.some(i => /not on this artifact/.test(i.text)), 'an unknown perk is kept and flagged');
+ok(S.checkArtifact(null, AM).ok, 'no artifact plan is fine');
+
+console.log('5. fashion: shader and ornament sockets, ownership, compatibility');
+Object.assign(defs, { 9500: plug(9500, 'Default Shader', 'shader'), 9501: plug(9501, 'Gilded Shader', 'shader'), 9600: plug(9600, 'Default Ornament', 'armor_skins_empty'), 9601: plug(9601, 'Fancy Helm Ornament', 'armor_skins_warlock_head'), 9602: plug(9602, 'Other Helm Ornament', 'armor_skins_warlock_head') });
+const helm = { hash: 42001, sockets: { socketEntries: [{ singleInitialItemHash: 61000 }, { singleInitialItemHash: 9600, reusablePlugSetHash: 9701 }, { singleInitialItemHash: 9500, reusablePlugSetHash: 9700 }] } };
+const fsets = { 9700: { reusablePlugItems: [{ plugItemHash: 9500 }, { plugItemHash: 9501 }] }, 9701: { reusablePlugItems: [{ plugItemHash: 9600 }, { plugItemHash: 9601 }, { plugItemHash: 9602 }] } };
+const socks = S.fashionSockets(helm, defs);
+ok(socks.length === 2 && socks.find(s => s.kind === 'shader').index === 2 && socks.find(s => s.kind === 'ornament').index === 1, 'shader and ornament sockets found by the plug in them', socks);
+const sh = S.fashionOptions(socks.find(s => s.kind === 'shader'), fsets, defs, new Set([9500]));
+ok(sh.length === 2 && sh.find(o => o.hash === 9501).owned === false && sh.find(o => o.hash === 9500).isDefault, 'options with owned / not owned and the default marked');
+ok(S.fashionOptions(socks[0], fsets, defs, null).every(o => o.owned === null), 'no collections read: ownership unknown');
+const orn = new Set(S.fashionOptions(socks.find(s => s.kind === 'ornament'), fsets, defs, null).map(o => o.hash));
+let by = S.setFashion({}, 'helmet', 'shader', 9501, defs);
+by = S.setFashion(by, 'helmet', 'ornament', 9601, defs);
+ok(JSON.stringify(by.helmet) === JSON.stringify([9501, 9601]), 'one shader and one ornament per slot');
+by = S.setFashion(by, 'helmet', 'shader', 9500, defs);
+ok(by.helmet.length === 2 && by.helmet.includes(9500) && !by.helmet.includes(9501), 'choosing another shader replaces only the shader');
+ok(S.checkFashion(by, s => s === 'helmet' ? { ornamentHashes: orn } : null, defs).ok, 'an ornament from the piece\'s own set fits');
+ok(!S.checkFashion({ helmet: [9601, 424243] }, () => ({ ornamentHashes: new Set([9602]) }), Object.assign({}, defs, { 424243: plug(424243, 'Hunter Ornament', 'armor_skins_hunter_head') })).ok, 'an ornament for other gear is refused');
+ok(S.setFashion(by, 'helmet', 'shader', null, defs).helmet.length === 1, 'clearing the planned shader is a draft change only');
+
+console.log('6. model and interoperability: private, portable template, DIM');
+const lo = L.normalize(Object.assign(L.blank({ cls: 2, account: { membershipType: 3, membershipId: '42' } }), { name: 'Studio', subclass: sc, items: [{ slot: 'helmet', hash: 42001, id: '3101000000', res: 'exact', equip: true }],
+  cosmetics: { bySlot: { helmet: [9501, 9601] } }, artifact: { hash: 7001, season: 26, unlocked: [801, 802, 811] }, known: { artifact: 'manual', cosmetics: 'manual' } }));
+ok(lo.artifact.hash === 7001 && lo.artifact.unlocked.length === 3 && lo.known.artifact === 'manual', 'private build keeps the artifact plan', lo.artifact);
+const t = L.toTemplate(lo);
+ok(t.artifact.hash === 7001 && t.artifact.season === 26 && JSON.stringify(t.artifact.unlocked) === JSON.stringify([801, 802, 811]) && !JSON.stringify(t).includes('3101000000'), 'portable template: artifact definition, season and perks; no instance id');
+ok(JSON.stringify(t.cosmetics.bySlot.helmet) === JSON.stringify([9501, 9601]), 'portable template keeps fashion hashes');
+const dim = IO.toDim(lo, {});
+const p = (dim.loadout || dim).parameters || {};
+ok(p.artifactUnlocks && p.artifactUnlocks.seasonNumber === 26 && p.artifactUnlocks.unlockedItemHashes.length === 3, 'DIM export: artifactUnlocks with season', p.artifactUnlocks);
+ok(p.modsByBucket && JSON.stringify(Object.values(p.modsByBucket)[0]) === JSON.stringify([9501, 9601]), 'DIM export: fashion in modsByBucket', p.modsByBucket);
+const back = IO.parseText(JSON.stringify(dim.loadout || dim), { defs: {}, account: null });
+const e = back.entries[0], ra = (e.tpl || e.native || {}).artifact;
+ok(ra && JSON.stringify(ra.unlocked) === JSON.stringify([801, 802, 811]) && ra.season === 26, 'DIM round trip: perks and season back', ra);
+ok(ra && ra.hash == null, 'DIM has no artifact definition field: the loss is the artifact hash only (documented)');
+const noSeason = L.normalize(Object.assign({}, lo, { artifact: { hash: 7001, unlocked: [801] } }));
+const d2 = IO.toDim(noSeason, {});
+ok(!((d2.loadout || d2).parameters || {}).artifactUnlocks, 'no season: not exported to DIM (DIM needs it) and reported as a loss');
+
+console.log(pass + ' passed, ' + fail + ' failed');
+process.exit(fail ? 1 : 0);
