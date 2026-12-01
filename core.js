@@ -357,12 +357,14 @@ function clearAccountData(all){
    already on, or no choice at all, = on (the new default). Signed out nothing is changed and no write can be sent
    (every write needs a valid sign in). Saving, editing and optimizing builds never depend on it. */
 const GC_KEY = 'gameChanges';
+// the signed-in owner straight from storage: these run before a page's own ls helper exists (a storage event from another tab)
+const acctOwnerNow = () => { try { return localStorage.getItem('acctOwner') || ''; } catch { return ''; } };
 function gcRead(){ try { const v = JSON.parse(localStorage.getItem(GC_KEY) || 'null'); if (v && v.v === 1 && v.owners && typeof v.owners === 'object') return v; } catch {} return { v: 1, owners: {} }; }
 function ownerFlag(key, owner){ try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return !!(v && v.v === 1 && v.owners && v.owners[owner] === 1); } catch { return false; } }
 function setOwnerFlag(key, owner, on){ let v; try { v = JSON.parse(localStorage.getItem(key) || 'null'); } catch { v = null; } if (!v || v.v !== 1 || !v.owners || typeof v.owners !== 'object') v = { v: 1, owners: {} }; if (on) v.owners[owner] = 1; else delete v.owners[owner]; localStorage.setItem(key, JSON.stringify(v)); }
 function applyGameChanges(owner, on){ try { localStorage.setItem('applyPerks', on ? '1' : '0'); setOwnerFlag('applyLoadouts', owner, on); setOwnerFlag('gameLoadouts', owner, on); } catch {} }
 // the setting for an account: true / false, or null when it has no record yet (signed out: null)
-function gameChanges(owner){ owner = owner || ls.get('acctOwner') || ''; if (!owner) return null; const r = gcRead().owners[owner]; return r ? !!r.on : null; }
+function gameChanges(owner){ owner = owner || acctOwnerNow(); if (!owner) return null; const r = gcRead().owners[owner]; return r ? !!r.on : null; }
 function setGameChanges(owner, on, src){
   if (!owner) throw new Error('Sign in first');
   const v = gcRead(); v.owners[owner] = { on: !!on, src: src || 'user', at: Date.now() };
@@ -382,7 +384,7 @@ function gcApply(owner, r){
 // after an account is resolved (myAccount): record the account's setting once (migration), and make the switches follow it
 // then and whenever the signed-in account changes (switched); a read only account is enforced on every read
 function syncGameChanges(switched){
-  const owner = ls.get('acctOwner') || ''; if (!owner || !(typeof auth === 'object' && auth.valid())) return null;
+  const owner = acctOwnerNow(); if (!owner || !(typeof auth === 'object' && auth.valid())) return null;
   const v = gcRead(); let r = v.owners[owner];
   if (!v.legacy){ v.legacy = { perks: Object.keys(v.owners).length ? null : localStorage.getItem('applyPerks') }; }   // once, before any account migrates
   if (!r){
@@ -399,7 +401,7 @@ function syncGameChanges(switched){
   }
   return r;
 }
-addEventListener('storage', e => { if (e.key === GC_KEY){ const o = ls.get('acctOwner') || '', r = o ? gcRead().owners[o] : null; if (r && typeof auth === 'object' && auth.valid()) gcApply(o, r); } });
+addEventListener('storage', e => { if (e.key === GC_KEY){ const o = acctOwnerNow(), r = o ? gcRead().owners[o] : null; if (r && typeof auth === 'object' && auth.valid()) gcApply(o, r); } });
 async function switchOwner(owner){
   owner = String(owner || ''); if (!owner) return false;
   const was = ls.get('acctOwner') || '';
