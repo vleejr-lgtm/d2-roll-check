@@ -403,6 +403,8 @@
     return a.charId !== b.charId || a.vault !== b.vault || a.equipped !== b.equipped;
   }
   function classify(e){
+    // a lost or unreadable answer (core.js e.ambiguous): the change may have landed, so it is read back and never failed outright
+    if (e && e.ambiguous && !/timed out/i.test(String(e.message || ''))) return { code: 'network', why: 'The answer from Bungie was lost or unreadable. It may have landed: nothing is resent.' };
     const A = AP();
     const c = A ? A.classify(e) : { code: 'bungie', why: String((e && e.message) || e) };
     if (c.code === 'context') c.why = 'Bungie refused: equipping and socket changes only work in orbit, a social space, or offline.';

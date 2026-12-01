@@ -40,7 +40,10 @@ const OWNER = '111:4611686018467000001', OTHER = '222:4611686018467000002';
   ok(t.form === 'template' && t.account === null && t.pinned.length === 0 && t.id !== own.id, 'template drops account, pins and the private id');
   ok(!('id' in t.items[0]) && t.items[0].hash === 2001 && t.items[0].plugs.map(p => p.hash).join() === '8001,8002', 'template keeps hash and desired plugs, no instance');
   ok(L.exactIds(t).length === 0, 'a template protects nothing');
-  ok(!JSON.stringify(t).includes('"9"') && !JSON.stringify(t).includes('123'), 'no account or instance ids anywhere in the template');
+  // every value in the template, at any depth: no membership id "9" and no value containing 123 (as text or a number).
+  // Only the template's own random id (lo_<time>_<random>) is exempt: it can contain the digits by chance (was a flake)
+  const leaves = []; (function walk(o, k){ if (o && typeof o === 'object') for (const [kk, v] of Object.entries(o)) walk(v, kk); else leaves.push([k, o]); })(t, '');
+  ok(!JSON.stringify(t).includes('"9"') && !leaves.some(([k, v]) => String(v).includes('123') && !(k === 'id' && v === t.id)), 'no account or instance ids anywhere in the template');
   // private data hidden in fields the model keeps opaque or does not know (ext, cosmetics, artifact, provenance, subclass)
   const SECRET = ['4611686018467999999', '6917529999999999999', 'Bearer-abc-token', 'refresh-xyz', '31415926'];
   const poisoned = L.normalize({ name: 'P', cls: 2, account: { membershipType: 3, membershipId: SECRET[0] }, subclass: { hash: 10, id: SECRET[1] },

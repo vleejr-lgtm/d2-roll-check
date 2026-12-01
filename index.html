@@ -202,6 +202,7 @@
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="applyloadout.js?v=__BUILD__"></script>
+<script src="gameloadouts.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -274,6 +275,9 @@
       <label>Apply loadouts (preview)</label>
       <label class="setcheck"><input type="checkbox" id="applyLoOn"> Let this browser apply my saved builds to my characters (this Destiny account only)</label>
       <p class="dim-lbl" id="applyLoHelp">Off by default, for every account. While off, the Apply button on Loadouts only reviews a plan and sends nothing. While on, every apply is reviewed, confirmed by you, read again before the first change, sent one change at a time (moves, equips, free perk and mod changes; never materials, dismantles, purchases or in-game loadout slots) and checked against Bungie after each one. Weapon perk changes also need Apply god perks below.</p>
+      <label>In-game loadout editing (preview)</label>
+      <label class="setcheck"><input type="checkbox" id="gameLoOn"> Let this browser equip, save, rename and clear my Destiny in-game loadout slots (this Destiny account only)</label>
+      <p class="dim-lbl" id="gameLoHelp">Off by default, for every account, and separate from Apply loadouts and Apply god perks. While off, the Loadouts page shows your in-game slots read only. While on, each change is for one slot of one character, reviewed, confirmed by you, read again right before it is sent, sent once (never retried on its own) and checked against Bungie afterwards. Overwriting or clearing a slot needs its own confirmation and offers a private backup first. Nothing is dismantled, locked, bought or moved out of the way. Prepare equip moves gear with Apply loadouts.</p>
       <p class="dim-lbl" id="applyPerksHelp">Off by default. While off, My Weapons offers no Apply perks button, review or perk change, and sends none. While on, each change is for one weapon, shown first, confirmed by you, limited to free and reversible perks, and checked against Bungie after it is made. Saved in this browser only. The roll popup's single perk buttons are a separate, older feature and are not affected.</p>
     </div>
     <div class="setgroup" id="setIntel" data-setgroup="intel">
@@ -780,6 +784,9 @@ function opsLocalHtml(){
     rows.map(([k, x]) => '<tr><td><code>' + esc(k) + '</code></td><td>' + x.n + '</td><td>' + x.p50 + ' ms</td><td>' + x.p95 + ' ms</td><td>' + (x.thr ? '<span class="ist warn">' + x.thr + '</span>' + (x.ts ? ' <span class="dim-lbl">' + x.ts + ' s asked</span>' : '') : '0') + '</td><td>' + x.rt + '</td><td>' + (x.err ? '<span class="ist bad">' + x.err + '</span>' : '0') + '</td><td>' + x.to + '</td></tr>').join('') + '</table></div>'
     : '<p class="dim-lbl">No Bungie requests recorded in this browser yet.</p>';
   h += '<h4>This browser: perk changes</h4><div class="itiles">' + [['Runs', P.runs], ['Applied', P.applied], ['Failed', P.failed], ['Partial', P.partial], ['Unconfirmed', P.unverified], ['Read back mismatch', P.mismatch], ['Hit a rate limit', P.throttled], ['Rechecked, same', P.confirmed], ['Rechecked, differs', P.differs]]
+    .map(([k, v]) => '<div class="it"><span>' + k + '</span><b>' + (v || 0) + '</b></div>').join('') + '</div>';
+  const GLo = t.gamelo || {};
+  h += '<h4>This browser: in-game loadout slot changes</h4><div class="itiles" id="opsGameLo">' + [['Changes sent', GLo.loRuns], ['Verified', GLo.loVerified], ['Failed', GLo.loFailed], ['Partly done', GLo.loPartial], ['Unconfirmed', GLo.loUnconfirmed]]
     .map(([k, v]) => '<div class="it"><span>' + k + '</span><b>' + (v || 0) + '</b></div>').join('') + '</div>';
   const ki = (t.watch || []).find(w => w.id === 'KI-03A-1');
   h += '<p class="dim-lbl">Known issue watch KI-03A-1 (Yeartide Apex, perk icons after a throttled change): ' + (ki ? ki.runs + ' run' + (ki.runs === 1 ? '' : 's') + ', ' + ki.throttled + ' throttled, ' + ki.differs + ' differed on recheck, last ' + iAgo(ki.last) : 'no Yeartide Apex perk changes recorded') + '.</p>';
@@ -2520,6 +2527,7 @@ $('wGateSignin').onclick = () => $('btnAuth').click();
 // Settings: General (account), Roll Intelligence (lists, engine, data), Administration (developer tools)
 function renderSettings(){
   try { syncApplyLo(); } catch {}
+  try { syncGameLo(); } catch {}
   const signed = auth.valid(), m = state.me, hc = homeRead('homeChars');
   const name = (m && m.name) || (hc && hc.name) || '';
   $('setAcct').innerHTML = '<label>Bungie account</label><div class="setacct-row">' +
@@ -2567,7 +2575,17 @@ $('applyLoOn').onchange = () => {
   ApplyLoadout.setEnabled(localStorage, o, on);
   toast(on ? 'Apply loadouts is on for this account in this browser' : 'Apply loadouts is off: nothing is sent');
 };
-window.addEventListener('d2rc:account', () => { try { syncApplyLo(); } catch {} });
+window.addEventListener('d2rc:account', () => { try { syncApplyLo(); } catch {} try { syncGameLo(); } catch {} });
+// In-game loadout editing opt in (Task 05G): per Destiny account, gameloadouts.js owns the stored shape. Never turned on by
+// an older setting, by Apply loadouts or by Apply god perks
+function syncGameLo(){ const o = ls.get('acctOwner') || '', el = $('gameLoOn'); el.disabled = !o || !auth.valid(); el.checked = !!o && GameLoadouts.enabled(localStorage, o); }
+$('gameLoOn').onchange = () => {
+  const o = ls.get('acctOwner') || '', on = $('gameLoOn').checked;
+  if (!o){ $('gameLoOn').checked = false; return; }
+  if (on && !confirm('Turn on In-game loadout editing for this Destiny account in this browser? Equipping, saving, renaming and clearing your in-game loadout slots changes them in game. Every change is shown and confirmed first, and overwriting or clearing a slot cannot be undone in game.')){ $('gameLoOn').checked = false; return; }
+  GameLoadouts.setEnabled(localStorage, o, on);
+  toast(on ? 'In-game loadout editing is on for this account in this browser' : 'In-game loadout editing is off: in-game slots are read only');
+};
 $('adminMode').onchange = () => { ls.set('adminMode', $('adminMode').checked ? '1' : '0'); renderSettings(); };
 $('setClearAcct').onclick = () => { clearAccountData(); state.items = []; render(); setStatus('Cleared the cached results for this account on this browser. Tags and notes stay.'); };
 

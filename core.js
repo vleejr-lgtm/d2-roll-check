@@ -34,7 +34,8 @@ async function bungie(path, body, plainBody, opts){
   try { r = await net('https://www.bungie.net/Platform' + path, 'Bungie API (' + path.split('/').slice(0, 3).join('/') + ')', { method: body ? 'POST' : 'GET', headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined }); }
   catch (e){ const to = !!(ctl && ctl.signal.aborted); opsNote(cls, Date.now() - t0, to ? 'timeout' : 'network'); if (to) throw new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s'); throw e; }
   finally { clearTimeout(tm); }
-  let j; try { j = await r.json(); } catch { opsNote(cls, Date.now() - t0, 'http'); throw new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); }
+  // no readable answer (a gateway error page, a cut connection): for a write the outcome is unknown (e.ambiguous)
+  let j; try { j = await r.json(); } catch { opsNote(cls, Date.now() - t0, 'http'); const e = new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); e.ambiguous = true; e.http = r.status; throw e; }
   // how long Bungie asked us to wait: ThrottleSeconds in the answer, or a Retry-After header (seconds) when sent
   const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
   opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '') ? 'throttled' : 'error', wait);
@@ -52,6 +53,7 @@ const OPS_THROTTLE = new Set([36, 37, 38, 51, 1672]);
 function opsClass(path){
   const p = String(path || '');
   let m = p.match(/\/Actions\/Items\/([A-Za-z]+)\//); if (m) return 'action:' + m[1];
+  if ((m = p.match(/\/Actions\/Loadouts\/([A-Za-z]+)\//))) return 'action:' + m[1];   // EquipLoadout, SnapshotLoadout... (05G)
   if ((m = p.match(/\/Actions\/([A-Za-z]+)\//))) return 'action:' + m[1];
   if (/\/Item\/\d+/.test(p)) return 'read:item';
   if (/\/Vendors\/\d+/.test(p)) return 'read:vendor';
@@ -98,6 +100,16 @@ function opsNote(cls, ms, outcome, throttleSec){
     if (throttleSec > 0){ x.ts += throttleSec; if (outcome !== 'throttled'){ x.thr++; opsThr++; } }
   } catch { /* never breaks a request */ }
 }
+// one in-game loadout slot change (05G, gameloadouts.js): outcome counts per operation kind, numbers only
+function opsGameLo(rep){
+  try {
+    if (!rep || !rep.calls) return;
+    const P = opsPending().perks;
+    const k = ({ verified: 'loVerified', failed: 'loFailed', partial: 'loPartial', unconfirmed: 'loUnconfirmed' })[rep.code] || 'loOther';
+    P.loRuns = (P.loRuns || 0) + 1; P[k] = (P[k] || 0) + 1;
+    opsFlush();
+  } catch { /* telemetry only */ }
+}
 function opsRetry(cls){ try { const d = opsPending(); (d.api[cls] = d.api[cls] || opsBucket()).rt++; } catch {} }
 // throttled answers this page has seen so far (perkpanel.js compares the count before and after a perk change)
 function opsThrottles(){ return opsThr; }
@@ -140,18 +152,34 @@ function opsReport(){
     w.runs++; if (r.thr) w.throttled++; if (r.confirm === 'differs') w.differs++; if (r.bad) w.failed++; if (r.at > w.last) w.last = r.at;
   }
   const perks = {}; for (const k of ['runs', 'applied', 'failed', 'partial', 'unverified', 'mismatch', 'throttled', 'confirmed', 'differs']) perks[k] = P[k] || 0;
-  return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, watch: Object.values(watch) };
+  // in-game loadout slot changes (05G): local only; the sign-in worker forwards the fixed perk fields and drops this one
+  const gamelo = {}; for (const k of ['loRuns', 'loVerified', 'loFailed', 'loPartial', 'loUnconfirmed', 'loOther']) gamelo[k] = P[k] || 0;
+  return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, gamelo, watch: Object.values(watch) };
 }
 function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0; } try { localStorage.removeItem(OPS_KEY); } catch {} }
+// Bungie error codes that are an explicit throttle refusal (the action was not run): ThrottleLimitExceeded and its
+// Minutes / Momentarily / Seconds forms, PerEndpoint, PerApplication, PerApplicationAuthenticated, PerUser, ThrottledByGameServer
+const ACTION_RETRY = new Set([31, 35, 36, 37, 38, 51, 54, 56, 57, 1672]);
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
   // Bungie throttles item moves when they come too fast: wait a moment and try again instead of failing
   // (lets multi-step moves run back to back with no fixed pauses). A timeout is never retried: the write may have landed.
+  // opts.once (reviewed runs: Apply loadouts, in-game loadout slots): the write is sent once. A failed connection or a
+  // lost answer is never resent (it may have reached Bungie: e.ambiguous, the caller reads back); only an answer
+  // carrying one of the ACTION_RETRY codes is tried again.
+  const once = !!(opts && opts.once);
   for (let n = 0; ; n++){
     try { return await bungie(path, body, false, opts); }
     catch (e){
-      if (/timed out/.test(e.message)) throw e;
-      if (/Could not download/.test(e.message)){ try { return await bungie(path, body, true, opts); } catch (e2){ e = e2; } }
+      if (/timed out/.test(e.message)){ e.ambiguous = true; throw e; }
+      if (/Could not download/.test(e.message)){
+        if (once){ e.ambiguous = true; throw e; }
+        try { return await bungie(path, body, true, opts); } catch (e2){ e = e2; }
+      }
+      if (once){
+        if (n < 3 && ACTION_RETRY.has(e.code) && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
+        throw e;
+      }
       // a throttled refusal (Bungie did not apply it) is retried at most 3 times, waiting at least what Bungie asked for;
       // when Bungie asks for more than 10 s the error goes back to the player instead of a long silent wait
       if (n < 3 && /thrott|too many|too quickly|try again/i.test(e.message || '') && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }

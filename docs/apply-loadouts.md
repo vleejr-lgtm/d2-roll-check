@@ -172,3 +172,14 @@ No change to the apply engine (`applylo-1.0.0`). The optimizer's gate in front o
 also refuses a result from an older search, an older inventory read or other settings, and such results say Review
 plan instead of Apply. Copies you pick in the optimizer's copy picker flow into Apply as exact targets. See
 `docs/release-pr5.md`.
+
+## 10. Task 05G
+
+In-game loadout slots are now their own reviewed operations (`gameloadouts.js`, `docs/in-game-loadout-management.md`),
+never a side effect of Apply. Two additions use this dialog: Prepare equip (targets with `equip: false`, so only vault
+and move steps are planned; `#laPrep`, then `#laEquipGl`) and Save to an in-game slot after a complete apply (`#laSnap`).
+The apply engine (`applylo-1.0.0`) is unchanged.
+
+05G pre-merge review: the executor's writes are sent with `bungieAction(..., { once: true })`, so a failed connection or
+an unreadable answer is never resent and reads back as Unconfirmed unless Bungie shows the change; `classify` treats
+`e.ambiguous` as network. Only explicit throttle codes are retried.
