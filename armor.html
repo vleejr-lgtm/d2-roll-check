@@ -1501,7 +1501,7 @@ async function renderMods(i, shot){
       let n = 0;
       for (const sl of order){
         setStatus('Applying mods to ' + i.name + ': ' + (++n) + ' of ' + order.length + '...');
-        await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: sl.k, socketArrayType: 0, plugItemHash: M.pend[sl.k] }, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType });
+        await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: sl.k, socketArrayType: 0, plugItemHash: M.pend[sl.k] }, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { timeout: 20000, once: true });   // single dispatch (05H hotfix)
         sl.cur = M.pend[sl.k]; if (i.sockets[sl.k]) i.sockets[sl.k].plugHash = sl.cur; delete M.pend[sl.k];
         await sleep(600);   // Bungie allows about 2 socket changes per second
       }

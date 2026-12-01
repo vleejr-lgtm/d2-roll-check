@@ -333,6 +333,41 @@ function clearAccountData(all){
   for (const k of ACCOUNT_KEYS){ try { localStorage.removeItem(k); } catch {} }
   try { for (const k of Object.keys(sessionStorage)) if ((all && k === 'acctMe') || /^(pmWarn_|relabelAt:)/.test(k)) sessionStorage.removeItem(k); } catch {}
 }
+/* Allow In-Game Changes (05H hotfix, owner decision Dec 1 2026): one per account setting instead of the three separate
+   opt ins. localStorage gameChanges = {v: 1, owners: {"<bnetId>:<membershipId>": {on, src, at}}}. It drives the three
+   switches every write path already checks (applyPerks, applyLoadouts per owner, gameLoadouts per owner), so each
+   path keeps its own check, review, confirmation, preflight, single dispatch and read back.
+   First sign in of an account with no record: an explicit read only choice (applyPerks = '0') stays off; any feature
+   already on, or no choice at all, = on (the new default). Signed out nothing is changed and no write can be sent
+   (every write needs a valid sign in). Saving, editing and optimizing builds never depend on it. */
+const GC_KEY = 'gameChanges';
+function gcRead(){ try { const v = JSON.parse(localStorage.getItem(GC_KEY) || 'null'); if (v && v.v === 1 && v.owners && typeof v.owners === 'object') return v; } catch {} return { v: 1, owners: {} }; }
+function ownerFlag(key, owner){ try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return !!(v && v.v === 1 && v.owners && v.owners[owner] === 1); } catch { return false; } }
+function setOwnerFlag(key, owner, on){ let v; try { v = JSON.parse(localStorage.getItem(key) || 'null'); } catch { v = null; } if (!v || v.v !== 1 || !v.owners || typeof v.owners !== 'object') v = { v: 1, owners: {} }; if (on) v.owners[owner] = 1; else delete v.owners[owner]; localStorage.setItem(key, JSON.stringify(v)); }
+function applyGameChanges(owner, on){ try { localStorage.setItem('applyPerks', on ? '1' : '0'); setOwnerFlag('applyLoadouts', owner, on); setOwnerFlag('gameLoadouts', owner, on); } catch {} }
+// the setting for an account: true / false, or null when it has no record yet (signed out: null)
+function gameChanges(owner){ owner = owner || ls.get('acctOwner') || ''; if (!owner) return null; const r = gcRead().owners[owner]; return r ? !!r.on : null; }
+function setGameChanges(owner, on, src){
+  if (!owner) throw new Error('Sign in first');
+  const v = gcRead(); v.owners[owner] = { on: !!on, src: src || 'user', at: Date.now() };
+  localStorage.setItem(GC_KEY, JSON.stringify(v)); applyGameChanges(owner, !!on);
+  try { dispatchEvent(new CustomEvent('d2rc:gamechanges', { detail: { owner, on: !!on } })); } catch {}
+}
+// after an account is resolved (myAccount): record the account's setting once (migration), and make the three switches
+// follow it then and whenever the signed-in account changes (switched). A plain reload leaves them as they are.
+function syncGameChanges(switched){
+  const owner = ls.get('acctOwner') || ''; if (!owner || !(typeof auth === 'object' && auth.valid())) return null;
+  const v = gcRead(); let r = v.owners[owner];
+  if (!r){
+    const p = localStorage.getItem('applyPerks'), any = p === '1' || ownerFlag('applyLoadouts', owner) || ownerFlag('gameLoadouts', owner);
+    r = p === '0' ? { on: false, src: 'kept-read-only' } : { on: true, src: any ? 'migrated' : 'default' };
+    r.at = Date.now(); v.owners[owner] = r; localStorage.setItem(GC_KEY, JSON.stringify(v));
+    if (r.src === 'default' && typeof toast === 'function') toast('In-game changes are allowed for this account: every change is still reviewed and confirmed first. Turn it off in Settings, General.');
+    applyGameChanges(owner, !!r.on);
+  } else if (switched || !r.on) applyGameChanges(owner, !!r.on);   // read only is enforced on every read: nothing can drift it back on
+  return r;
+}
+addEventListener('storage', e => { if (e.key === GC_KEY){ const o = ls.get('acctOwner') || '', on = gameChanges(o); if (o && on != null) applyGameChanges(o, on); } });
 async function switchOwner(owner){
   owner = String(owner || ''); if (!owner) return false;
   const was = ls.get('acctOwner') || '';
@@ -440,11 +475,13 @@ async function resolveAccount(t){
   const m = p.acct || await chooseAccount(p.ask);
   if (!ticketLive(t)) throw staleAccount();
   const bnet = String(u.membershipId || a0.bnetId || '');
-  if (await switchOwner(bnet + ':' + m.membershipId)){
+  const switched = await switchOwner(bnet + ':' + m.membershipId);
+  if (switched){
     // a different account than the one this page last showed: nothing drawn for the previous one may stay
     acctGen++; t.gen = acctGen;
     if (typeof toast === 'function') toast('Different account than last time: its own saved results are loaded, the previous account\'s are put away.');
   }
+  try { syncGameChanges(switched); } catch {}   // this account's Allow In-Game Changes (05H hotfix)
   const name = u.cachedBungieGlobalDisplayName ? u.cachedBungieGlobalDisplayName + (u.cachedBungieGlobalDisplayNameCode != null ? '#' + String(u.cachedBungieGlobalDisplayNameCode).padStart(4, '0') : '') : (u.uniqueName || m.bungieGlobalDisplayName || m.displayName || '');
   if (!ticketLive(t)) throw staleAccount();
   if (typeof state === 'object' && state) state.me = { name, bnetId: bnet, platform: PLATFORM[m.membershipType] || '', why: p.why || 'chosen', count: (me.destinyMemberships || []).length };

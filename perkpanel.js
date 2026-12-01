@@ -147,7 +147,7 @@
     return {
       read: async () => A().liveFrom(await bungie('/Destiny2/' + conf.mt + '/Profile/' + conf.mid + '/Item/' + it.id + '/?components=300,304,305,307,310', null, false, { timeout: TIMEOUT.read }), it.id),
       insert: (step, plan) => !on() ? Promise.reject(new Error('Apply god perks was turned off. Nothing more was sent.'))
-        : bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: step.socketIndex, socketArrayType: 0, plugItemHash: step.to.h }, itemId: it.id, characterId: plan.charId, membershipType: conf.mt }, { timeout: TIMEOUT.write }),
+        : bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: step.socketIndex, socketArrayType: 0, plugItemHash: step.to.h }, itemId: it.id, characterId: plan.charId, membershipType: conf.mt }, { timeout: TIMEOUT.write, once: true }),   // single dispatch (05H hotfix): never resent; an unclear answer is read back
       context: live => A().checkContext(live, { id: it.id, hash: it.hash, signedIn: auth.valid(), enabled: on(),
         accountOk: (!conf.ticket || ticketLive(conf.ticket)) && !!state.acct && String(state.acct.membershipId) === conf.mid && ((typeof ls === 'object' ? ls.get('acctOwner') : '') || '') === conf.owner && host.own(),
         tokenLeft: ((auth.get() || {}).exp || 0) - Date.now() }),

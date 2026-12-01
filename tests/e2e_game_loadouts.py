@@ -155,16 +155,17 @@ async def main():
             await pg.check('#lgOk'); await pg.click('#lgGo'); await pg.wait_for_selector('#lgReport', timeout=20000); await pg.wait_for_timeout(300)
         async def fresh():
             await pg.evaluate("scan({force: true, silent: true})"); await pg.wait_for_function("!state.scanning", timeout=10000); await pg.wait_for_timeout(200)
-        ON = "localStorage.setItem('gameLoadouts', JSON.stringify({v: 1, owners: {'B1:42': 1}}))"
+        ON = "localStorage.setItem('gameChanges', JSON.stringify({v: 1, owners: {'B1:42': {on: true, src: 'user'}}})); localStorage.setItem('gameLoadouts', JSON.stringify({v: 1, owners: {'B1:42': 1}}))"   # 05H hotfix: the account's own setting turned on"
 
         # ---- signed out: nothing personal, no strip, no menu ----
-        await pg.goto(URL); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k')"); await pg.goto(URL); await pg.wait_for_timeout(500)
+        # 05H hotfix: Allow In-Game Changes is on by default; this test starts from an account that chose read only
+        await pg.goto(URL); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','0')"); await pg.goto(URL); await pg.wait_for_timeout(500)
         check(await pg.is_visible('#loGate') and await pg.locator('#loGame .gslot, #loGame [data-gmenu]').count() == 0, 'signed out: sign in prompt, no slots and no slot menu')
 
         # ---- signed in, editing off (default) ----
         await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
         await pg.goto(URL); await pg.wait_for_selector('#loGame .gslot', timeout=20000); await pg.wait_for_timeout(700)
-        check(await pg.evaluate("GameLoadouts.enabled(localStorage, 'B1:42')") is False, 'editing is off by default for the account')
+        check(await pg.evaluate("GameLoadouts.enabled(localStorage, 'B1:42')") is False, 'read only chosen: editing is off for the account')
         tiles = await pg.eval_on_selector_all('#loGame .gslot', 'e=>e.map(x=>x.innerText.replace(/\\n/g," "))')
         check(len(tiles) == 4 and 'Raid DPS' in tiles[0] and 'Equipped' in tiles[0] and 'Crucible' in tiles[1] and '1 not found' in tiles[1] and 'Needs transfer' in tiles[1] and 'Empty slot' in tiles[2], 'strip: names, equipped, partial with a transfer, empty %s' % tiles)
         check(await pg.locator('#loGame .glock').count() == 2 and '4 slots unlocked of 6' in await pg.inner_text('#loGame'), 'locked slots from the manifest count (4 of 6), never assumed')
@@ -238,6 +239,15 @@ async def main():
         check('Gambit' in (await pg.eval_on_selector_all('#loGame .gslot', 'e=>e.map(x=>x.innerText)'))[0], 'strip shows the new name after the re-read')
         log = await pg.evaluate("localStorage.getItem('loApplyLog')")
         check('In-game slot 1' in log and '69175290000' not in log and '2305843009' not in log, 'sanitized log entry (no ids)')
+
+        # ---- 05H hotfix: Save on a name / icon / color change: one click, no confirmation step, still read back ----
+        W['actions'].clear()
+        await menu(0, 'ident'); await pg.wait_for_selector('#lgPreview'); await pg.click('[data-lgname="94"]')
+        check(await pg.locator('#lgSave').count() == 1 and 'Review first' in await pg.inner_text('#lgReview'), 'identity edit: Save is the main action, Review first stays available')
+        await pg.click('#lgSave'); await pg.wait_for_selector('#lgReport', timeout=20000)
+        check(acts() == ['UpdateLoadoutIdentifiers'] and W['actions'][0][1]['nameHash'] == 94 and 'Verified' in await pg.inner_text('#lgReport'), 'Save: one request, no confirmation tick, verified by the read back %s' % acts())
+        await pg.click('#lgDone'); await pg.wait_for_function("!state.scanning"); await pg.wait_for_timeout(300)
+        W['actions'].clear()
 
         # ---- stale review, account switch, short sign-in ----
         W['actions'].clear()

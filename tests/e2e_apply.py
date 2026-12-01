@@ -107,10 +107,11 @@ async def main():
     check(not [c for c in calls], 'public Lookup: no item action sent')
 
     # ---- signed in ----
-    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'99'}))")
+    await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'99'})); localStorage.setItem('applyPerks','0')")   # 05H hotfix: read only chosen first
     await pg.goto(url + '#weapons'); await pg.reload(); await pg.wait_for_selector('.card[data-open="b"]', timeout=60000); await pg.wait_for_timeout(300)
-    # ---- the opt-in setting is off by default: nothing offered, nothing sent ----
-    check(await pg.evaluate("localStorage.getItem('applyPerks')") is None and not await pg.evaluate("apOn()"), 'Apply god perks is off by default')
+    # ---- an account that chose read only (05H hotfix: Allow In-Game Changes is on by default otherwise): nothing offered, nothing sent ----
+    await pg.evaluate("localStorage.setItem('applyPerks','0')")
+    check(await pg.evaluate("localStorage.getItem('applyPerks')") == '0' and not await pg.evaluate("apOn()"), 'read only chosen: Apply god perks is off')
     check(await pg.locator('[data-act="apply"]').count() == 0, 'off: no Apply perks button on any card')
     n_off = len(reads)
     await pg.evaluate("state.picked = new Set(['b']); document.getElementById('bulkApply').click()"); await pg.wait_for_timeout(300)

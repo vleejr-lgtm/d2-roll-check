@@ -786,7 +786,7 @@
       if ((ticket && !ticketLive(ticket)) || !state.acct || String(state.acct.membershipId) !== mid) throw new Error('The signed-in account changed. Nothing was sent.');
       say('go', 'Applying…');
       let ans = null, err = null;
-      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000 }); } catch (e2){ err = e2; }
+      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000, once: true }); } catch (e2){ err = e2; }   // single dispatch; an unclear answer is read back below
       say('go', 'Verifying with Bungie…');
       const A = window.ApplyPlan;
       // Bungie's answer counts only when it names this exact copy itself (instance id and hash) with its sockets; else read it

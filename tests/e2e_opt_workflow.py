@@ -36,7 +36,7 @@ async def main():
         pg.on('dialog', on_dialog)
         builds = lambda: pg.evaluate("(state.builds || []).map(b => ({ id: b.id, name: b.name, rev: b.rev, form: b.form, items: b.items.map(x => [x.slot, x.id, x.res]), sub: b.subclass && b.subclass.id, notes: b.notes }))")
 
-        await pg.goto(URL); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
+        await pg.goto(URL); await pg.evaluate("localStorage.clear(); localStorage.setItem('applyPerks','0'); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
         await pg.goto(URL + '#loadouts'); await pg.reload(); await pg.wait_for_selector('#loEquipped .lt', timeout=20000)
         await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(BUILD)))
         await pg.wait_for_selector('#loMine [data-bact="opt"]')

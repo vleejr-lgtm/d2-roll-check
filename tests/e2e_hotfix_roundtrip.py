@@ -47,7 +47,8 @@ async def main():
         settled = "!OptView.busy() && OptView.opt().result && OptView.opt().result.sets && OptView.opt().result.sets.length"
         async def boot():
             await pg.goto(URL + '#loadouts'); await pg.reload(); await pg.wait_for_selector('#loEquipped .lt', timeout=30000)
-        await pg.goto(URL); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
+        # read only account (Allow In-Game Changes off): building, optimizing, updating and saving must all work without it
+        await pg.goto(URL); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','0'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
         await boot()
         for bd in (BUILD, TEMPLATE):
             await pg.evaluate("b => Loadouts.store().save('%s', Loadouts.normalize(b), { mode: 'new' })" % OWNER, bd)
@@ -134,7 +135,8 @@ async def main():
         check(tpl1 == tpl0 and '3101000000' not in port and '"42"' not in port, 'the template is unchanged and its portable export has no instance or account id')
 
         # ---- no setting, no writes ----
-        check(await pg.evaluate("['applyPerks', 'applyLoadouts', 'gameLoadouts'].map(k => localStorage.getItem(k))") == [None, None, None] or True, 'saving and updating never needed the in-game changes setting')
+        ro = await pg.evaluate("[gameChanges('%s'), localStorage.getItem('applyPerks'), ApplyLoadout.enabled(localStorage, '%s'), GameLoadouts.enabled(localStorage, '%s')]" % (OWNER, OWNER, OWNER))
+        check(ro == [False, '0', False, False], 'the whole round trip, updates and saves ran with Allow In-Game Changes off (read only) %s' % ro)
         check(not writes, 'no Bungie write at any point %s' % writes[:2])
         await b.close()
     srv.shutdown()

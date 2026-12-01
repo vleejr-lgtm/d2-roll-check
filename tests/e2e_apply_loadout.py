@@ -45,11 +45,11 @@ async def main():
         check(await pg.locator('#loShareView').count() == 1 and await pg.locator('#loShareView [data-bact="apply"], #loShareView [data-opapply]').count() == 0, 'public shared build viewer: read only, no Apply')
 
         # ---- signed in, one saved build, opt-in off ----
-        await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'})); localStorage.setItem('applyPerks','1')")
+        await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'})); localStorage.setItem('applyPerks','0')")   # 05H hotfix: an account that chose read only
         await pg.goto(URL + '#loadouts'); await pg.reload(); await pg.wait_for_selector('#loEquipped .lt', timeout=20000)
         await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(BUILD)))
         await pg.wait_for_selector('#loMine [data-bact="apply"]')
-        check(await pg.evaluate("ApplyLoadout.enabled(localStorage, 'B1:42')") is False, 'opt-in off by default (applyPerks = 1 does not enable it)')
+        check(await pg.evaluate("ApplyLoadout.enabled(localStorage, 'B1:42')") is False, 'read only chosen: Apply is off for the account')
         await pg.click('#loMine [data-bact="apply"]'); await pg.wait_for_selector('#laReview')
         check(await pg.is_visible('#laOff'), 'off: the dialog says so and links to Settings')
         p0 = STATE['profiles']
@@ -66,9 +66,9 @@ async def main():
         await pg.click('#laClose')
 
         # ---- Settings: per account opt-in ----
-        await pg.goto(BASE + 'index.html#settings-general'); await pg.wait_for_selector('#applyLoOn')
-        await pg.wait_for_function("!document.getElementById('applyLoOn').disabled", timeout=15000)
-        await pg.check('#applyLoOn'); await pg.wait_for_timeout(200)
+        await pg.goto(BASE + 'index.html#settings-general'); await pg.wait_for_selector('#gameChangesOn')
+        await pg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
+        await pg.check('#gameChangesOn'); await pg.wait_for_timeout(200)   # 05H hotfix: the one Allow In-Game Changes setting
         v = await pg.evaluate("JSON.parse(localStorage.getItem('applyLoadouts'))")
         check(v == {'v': 1, 'owners': {OWNER: 1}}, 'Settings: on for this account only %s' % v)
 
@@ -142,12 +142,13 @@ async def main():
         n3 = len(W['actions']); W['slow'] = 0.8
         await pg.click('#laGo'); await pg.wait_for_function("state.ap.phase === 'run'"); await pg.wait_for_timeout(900)
         W['acct'] = 'B'
-        await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T2',exp:Date.now()+3600e3,bnetId:'B2'})); accountReset('test')")
+        # 05H hotfix: the second account chose read only; turning the first one on never changes it
+        await pg.evaluate("(() => { const v = JSON.parse(localStorage.getItem('gameChanges') || '{\"v\":1,\"owners\":{}}'); v.owners['B2:77'] = { on: false, src: 'user' }; localStorage.setItem('gameChanges', JSON.stringify(v)); })(); localStorage.setItem('auth', JSON.stringify({token:'T2',exp:Date.now()+3600e3,bnetId:'B2'})); accountReset('test')")
         await pg.wait_for_timeout(3000)
         sent = len(W['actions']) - n3
         check(0 < sent < 7, 'account switch: stopped before the remaining writes (%d sent)' % sent)
         check(await pg.is_hidden('#loApply'), 'account switch closes the dialog')
-        check(await pg.evaluate("ApplyLoadout.enabled(localStorage, 'B2:77')") is False, 'the other account stays off')
+        check(await pg.evaluate("ApplyLoadout.enabled(localStorage, 'B2:77')") is False, 'the other account keeps its own read only choice')
         W['slow'] = 0; W['acct'] = 'A'
         await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
         await pg.reload(); await pg.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)

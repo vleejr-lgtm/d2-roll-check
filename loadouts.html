@@ -1397,6 +1397,9 @@ async function glReview(){
   try {
     const f = await glFresh(X); if (state.gl !== X) return;
     X.rv = GL.review(glOpFor(X), f); X.rv.at = Date.now(); X.phase = 'review';
+    // 05H hotfix: Save on a name / icon / color change sends it right after this review read when it is ready (the run
+    // still reads again first, sends once and reads back). Anything the review flags stops here, shown as before.
+    if (X.direct && X.op.kind === 'ident'){ X.direct = false; if (X.rv.canRun && glOn()){ drawGl(); return glGo(true); } }
   } catch (e){
     if (state.gl !== X) return;
     if (e.stale){ closeGl(true); setStatus('The signed-in account changed. Nothing was read or sent.', true); return; }
@@ -1404,9 +1407,10 @@ async function glReview(){
   }
   drawGl();
 }
-async function glGo(){
+async function glGo(direct){
   const X = state.gl; if (!X || !X.rv || X.phase !== 'review') return;
-  if (!$('lgOk') || !$('lgOk').checked){ setStatus('Tick the confirmation first.', true); return; }
+  // the confirmation tick is skipped only for Save on a name / icon / color change (one deliberate click on Save)
+  if (!(direct === true && X.rv.kind === 'ident') && (!$('lgOk') || !$('lgOk').checked)){ setStatus('Tick the confirmation first.', true); return; }
   const c = glContext(X); if (!c.ok){ X.err = c.why + ' Nothing was sent.'; drawGl(); return; }
   X.phase = 'run'; X.stage = 'Checking with Bungie…'; X.err = ''; drawGl();
   const io = { key: X.owner, membershipType: state.acct.membershipType, context: () => glContext(X),
@@ -1513,7 +1517,9 @@ function drawGl(){
     }
     if ((o.kind === 'snapshot' && g && !g.empty) || o.kind === 'clear')
       h += '<div class="li-row"><button class="ghost" type="button" id="lgBackup"' + (X.backup || busy ? ' disabled' : '') + '>' + (X.backup === 'saving' ? 'Saving backup…' : X.backup ? 'Backed up' : 'Back up this slot first (private build)') + '</button><span class="dim-lbl" id="lgBackupNote">' + (X.backup && X.backup.name ? 'Saved as "' + esc(X.backup.name) + '" in My builds. It protects its exact copies. Bringing the slot back means equipping that gear and saving it again; anything you no longer own cannot come back.' : 'Recommended. Saves what the slot holds now as a private D2 Roll Check build in this browser. Not an in-game rollback.') + '</span></div>';
-    h += '<div class="lo-ed-foot"><button class="primary" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Reading from Bungie…' : 'Review') + '</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">Review reads your characters once. It sends nothing.</span></div>';
+    h += o.kind === 'ident'
+      ? '<div class="lo-ed-foot"><button class="primary" type="button" id="lgSave"' + (busy || !glOn() ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Saving…' : 'Save') + '</button><button class="ghost" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>Review first</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">' + (glOn() ? 'Save reads the slot once, sends this one change to Bungie and checks it. Only the name, icon and color change.' : 'In-game changes are off for this account (Settings, General).') + '</span></div>'
+      : '<div class="lo-ed-foot"><button class="primary" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Reading from Bungie…' : 'Review') + '</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">Review reads your characters once. It sends nothing.</span></div>';
     el.innerHTML = h; return;
   }
   const R = X.rv;
@@ -1551,7 +1557,8 @@ document.addEventListener('click', e => {
   const nb = t.closest('[data-lgname]'); if (nb){ pickIdent('nameHash', nb.dataset.lgname); return; }
   const ib = t.closest('[data-lgicon]'); if (ib){ pickIdent('iconHash', ib.dataset.lgicon); return; }
   const cb = t.closest('[data-lgcolor]'); if (cb){ pickIdent('colorHash', cb.dataset.lgcolor); return; }
-  if (t.closest('#lgReview')){ glReview(); return; }
+  if (t.closest('#lgSave')){ X.direct = true; glReview(); return; }
+  if (t.closest('#lgReview')){ X.direct = false; glReview(); return; }
   if (t.closest('#lgGo')){ glGo(); return; }
   if (t.closest('#lgBackup')){ glBackup(); return; }
   if (t.closest('#lgBack') || t.closest('#lgAgain')){ X.rv = null; X.rep = null; X.phase = 'setup'; X.err = ''; if (t.closest('#lgAgain')) glReview(); else drawGl(); return; }
