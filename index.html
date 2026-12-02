@@ -256,7 +256,7 @@
   </div>
   <section class="settings" id="settings" aria-labelledby="setTitle">
     <div class="sethead"><h2 id="setTitle">Settings</h2>
-      <nav class="setjump" aria-label="Settings sections"><a href="#settings-general">General</a><a href="#settings-intel">Roll Intelligence</a><a href="#settings-admin">Diagnostics</a></nav></div>
+      <nav class="setjump" aria-label="Settings sections"><a href="#settings-general">General</a><a href="#settings-intel">Roll Intelligence</a><a href="#settings-admin" id="setAdminLink" class="hidden">Diagnostics</a></nav></div>
     <div class="setgroup" id="setGeneral" data-setgroup="general">
       <h3>General</h3>
       <div class="setacct" id="setAcct"></div>
@@ -299,7 +299,7 @@
     <textarea id="wlCustom" rows="2" placeholder="https://raw.githubusercontent.com/..."></textarea>
       <div class="bar" style="margin-top:12px"><button class="ghost" id="btnRefresh">Re-download wishlist and manifest</button></div>
     </div>
-    <div class="setgroup" id="setAdmin" data-setgroup="admin">
+    <div class="setgroup hidden" id="setAdmin" data-setgroup="admin">
       <h3>Developer diagnostics</h3>
       <p class="dim-lbl">Checks for this browser. Players don't need them.</p>
       <label class="setcheck"><input type="checkbox" id="adminMode"> Show developer diagnostics on this browser</label>
@@ -689,11 +689,7 @@ async function renderIntelDash(force){
   const n = nextSync(S), lateH = S.lastSuccess ? (Date.now() - Date.parse(S.lastSuccess)) / 3600e3 : 999;
   const warn = [];
   if (lateH > 72) warn.push('No good sync for ' + Math.round(lateH / 24) + ' days. The last good data stays in use.');
-  else if (lateH > 18) warn.push('The last good sync was ' + iAgo(S.lastSuccess) + '. Scheduled runs can start late; the data stays usable meanwhile.');
-  if (S.pin) warn.push('The data is held at snapshot ' + esc(S.pin) + ' after a rollback.');
-  if ((S.stale || []).length) warn.push('Stale sources (no good sync for 3 days): ' + S.stale.map(esc).join(', ') + '.');
-  if (c && c.suspicious) warn.push('The newest published data looked wrong (' + esc(c.suspicious) + '), so this browser keeps the last good data.');
-  (state.wlInfo || []).filter(l => l.lastGood).forEach(l => warn.push('Wishlist ' + esc(l.name) + ': ' + esc(l.lastGood) + '.'));
+  else if (lateH > 18) warn.push('The last good sync was ' + iAgo(S.lastSuccess) + '. The data stays usable meanwhile.');
   const srcs = Object.entries(S.sources || {});
   const usable = srcs.filter(([, x]) => x.enabled && (x.license || {}).ok && x.status !== 'skipped').length;
   const cnt = (doc && doc.counts) || {};
@@ -710,22 +706,12 @@ async function renderIntelDash(force){
   let html = (warn.length ? '<div class="iwarn">' + warn.map(w => '<p>' + w + '</p>').join('') + '</div>' : '') +
     '<div class="itiles">' +
       tile('Status', '<span class="ist ' + overall[0] + '">' + overall[1] + '</span>', 'Healthy: every enabled source synced. Stale: no good sync for a while, the last good data is in use. Failed: a source failed its last try.') +
-      tile('Engine', esc(RollEngine.VERSION), 'Mechanics ' + RollEngine.MECH_VERSION + ', rules ' + RollEngine.RULES_VERSION + (doc ? '. Data built with engine ' + doc.engine.v : '')) +
       tile('Last good sync', iWhen(S.lastSuccess)) +
-      tile('Next expected', n ? '<span title="' + esc(n.toLocaleString()) + '">' + n.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : 'unknown', 'Every ' + (S.everyHours || 6) + ' hours at minute 17 UTC. GitHub can start scheduled runs late.') +
-      tile('Weapons indexed', (cnt.weapons || 0).toLocaleString(), 'Legendary weapons in the Bungie manifest (exotics have fixed perks)') +
-      tile('Validated picks', (cnt.recs || 0).toLocaleString(), (cnt.invalid || 0).toLocaleString() + ' picks dropped because the perks cannot roll on that weapon; ' + (cnt.dupes || 0).toLocaleString() + ' duplicate lines merged') +
+      tile('Next expected', n ? '<span title="' + esc(n.toLocaleString()) + '">' + n.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : 'unknown', 'Roughly every ' + (S.everyHours || 6) + ' hours. GitHub can start scheduled runs late.') +
       tile('Sources', usable + ' of ' + srcs.length, 'Enabled, licensed and readable, out of every source in the registry') +
-      tile('Engine estimates', (cnt.provisional || 0).toLocaleString(), 'Weapons no curator has rated yet. Ranked by perk mechanics only, never shown as community picks') +
-      tile('Data version', doc ? '<code>' + esc(doc.version) + '</code>' : 'none', doc ? 'Manifest ' + doc.manifest + ', published ' + new Date(doc.at).toLocaleString() : '') +
     '</div>';
-  // sources
-  html += '<h4>Sources</h4><div class="iscroll"><table class="itab"><tr><th>Source</th><th>Status</th><th>Last good sync</th><th>Last try</th><th>Version</th><th>Lines</th><th>Trust</th><th>Activities</th><th>Licence</th></tr>' +
-    srcs.map(([id, x]) => { const stale = (S.stale || []).includes(id), cls = x.status === 'skipped' ? 'off' : x.validation === 'passed' && !x.usingLastGood ? 'good' : x.usingLastGood ? 'warn' : 'bad';
-      return '<tr' + (stale ? ' class="stale"' : '') + '><td><b>' + esc(x.name || id) + '</b><div class="dim-lbl">' + esc(x.type || '') + (x.curator ? ' · ' + esc(x.curator) : '') + '</div></td>' +
-        '<td><span class="ist ' + health(id, x)[0] + '">' + health(id, x)[1] + '</span> <span class="ist ' + cls + '" title="' + esc(x.note || x.validation || '') + '">' + esc(x.status || '') + (x.usingLastGood ? ' (last good copy)' : '') + '</span>' + (x.note ? '<div class="dim-lbl">' + esc(x.note) + '</div>' : '') + '</td>' +
-        '<td>' + iWhen(x.lastSuccess) + (stale ? ' <b class="ist bad">stale</b>' : '') + '</td><td>' + iWhen(x.lastAttempt) + '</td><td><code>' + esc((x.version || '').slice(0, 12)) + '</code></td><td>' + (x.lines ? x.lines.toLocaleString() : '') + '</td>' +
-        '<td>' + (x.trust ?? '') + '</td><td>' + esc((x.activities || []).join(', ')) + '</td><td title="' + esc((x.license || {}).requires || '') + '">' + ((x.license || {}).ok ? 'ok' : '<b>needs permission</b>') + '<div class="dim-lbl">' + esc((x.license || {}).name || '') + '</div></td></tr>'; }).join('') + '</table></div>';
+  // one line per source: its name and one status word (versions, line counts, trust and licences are in Command Operations)
+  html += '<h4>Sources</h4><ul class="isrc">' + srcs.map(([id, x]) => '<li><b>' + esc(x.name || id) + '</b> <span class="ist ' + health(id, x)[0] + '">' + health(id, x)[1] + '</span> <span class="dim-lbl">last good ' + iWhen(x.lastSuccess) + '</span></li>').join('') + '</ul>';
   box.innerHTML = html + intelReloadHtml();
   wireIntelReload();
 }
@@ -858,7 +844,7 @@ async function handleOAuthRedirect(){
 
 async function loadDefs(){
   if (state.defs) return state.defs;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version;
   updateFooter();
@@ -2323,7 +2309,7 @@ function showRolls(h){
 // ---- footer: which data this page is using ----
 function updateFooter(){
   const f = $('sitefoot'); if (!f) return;
-  const parts = ['<b>Weapon data:</b> Bungie.net manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first scan)')];
+  const parts = ['<b>Weapon data:</b> Bungie.net game data'];
   if (state.wlInfo && state.wlInfo.length){
     parts.push('<b>God roll lists:</b> ' + state.wlInfo.map(L => '<a href="' + esc(L.url) + '" target="_blank" rel="noopener">' + esc(L.name) + '</a> (' +
       (L.rolls || 0).toLocaleString() + ' rolls, downloaded ' + new Date(L.at).toLocaleDateString() + ')').join(' · '));
@@ -2472,6 +2458,10 @@ function renderSettings(){
   };
   let dev = false; try { dev = localStorage.getItem('adminMode') === '1'; } catch {}
   $('adminMode').checked = dev;
+  // 05J: technical diagnostics are not part of the player's Settings: shown only when asked for by address (#settings-admin) or already turned on;
+  // the owner's diagnostics live in Command Operations
+  const showDev = dev || /^#settings-admin/.test(location.hash);
+  $('setAdmin').classList.toggle('hidden', !showDev); $('setAdminLink').classList.toggle('hidden', !showDev);
   $('adminCards').classList.toggle('hidden', !dev);
   $('opsBox').classList.toggle('hidden', !dev);
   if (!dev) $('opsBox').open = false;

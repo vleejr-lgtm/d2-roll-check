@@ -558,7 +558,7 @@ const nameOf = h => (state.defs[h] && state.defs[h].n) || '';
 
 async function loadDefs(){
   if (state.defs) return;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const cached = await cacheGet('manifestArmor');
@@ -1546,7 +1546,7 @@ addEventListener('storage', e => { if (e.key === 'gameChanges') modsFollow(); })
 
 /* ===================== footer ===================== */
 function updateFooter(){
-  $('sitefoot').innerHTML = ['<b>Armor data:</b> Bungie.net manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first scan)') + ' · stats, archetypes and tiers read from your items through the Bungie.net API',
+  $('sitefoot').innerHTML = ['<b>Armor data:</b> Bungie.net game data' + ' · stats, archetypes and tiers read from your items through the Bungie.net API',
     '<b>Rules:</b> Armor 3.0 pieces have an archetype and a tier; anything without them is old armor (marked Get newer). Archetype sets the primary and secondary stat, the tertiary is random, Tier 5 rolls 30/25/20. Duplicates are grouped by class, slot, set, archetype and tertiary, and the best is kept.',
     '<b>Builds:</b> <a href="https://d2armorpicker.com/" target="_blank" rel="noopener">D2ArmorPicker</a> (separate site, signs in with its own Bungie login)',
     'Not affiliated with Bungie, DIM or D2ArmorPicker'].join('<br>');

@@ -312,7 +312,7 @@
     if (s.results !== 10) f.push(s.results + ' results');
     return { up, filters: f };
   }
-  const plugName = h => { const d = O.full[h] || {}; return (d.displayProperties || {}).name || (state.plugDefs[h] || {}).n || ((state.defs || {})[h] || {}).n || 'Perk ' + h; };
+  const plugName = h => { const d = O.full[h] || {}; return (d.displayProperties || {}).name || (state.plugDefs[h] || {}).n || ((state.defs || {})[h] || {}).n || 'Unknown perk'; };
   const plugDesc = h => ((O.full[h] || {}).displayProperties || {}).description || '';
   function exoName(h){ const it = (O.items || []).find(x => x.hash === h); return it ? it.name : ((state.defs || {})[h] || {}).n || 'Exotic ' + h; }
   function iconOf(it){ const r = rec(it.id), d = (state.defs || {})[it.hash] || {}; return r && r.icon ? img(r.icon) : d.i ? img(d.i) : ''; }
@@ -422,7 +422,7 @@
     const pins = s.pinned.map(id => { const it = itemOf(id); return '<span class="lo-chip prot">📌 ' + esc(it ? it.name : id) + '<button type="button" class="op-x" data-opunpin="' + esc(id) + '" aria-label="Unpin ' + esc(it ? it.name : id) + '">✕</button></span>'; }).join('');
     const exs = s.excluded.map(id => { const it = itemOf(id); return '<span class="lo-chip warn">⦸ ' + esc(it ? it.name : id) + '<button type="button" class="op-x" data-opunex="' + esc(id) + '" aria-label="Allow ' + esc(it ? it.name : id) + ' again">✕</button></span>'; }).join('');
     const sets = Object.entries(s.sets).map(([k, n]) => '<span class="lo-chip">' + esc((k === '-1' ? 'Any set' : k) + ' ' + n + 'pc') + '<button type="button" class="op-x" data-opsetdel="' + esc(k) + '" aria-label="Remove set goal">✕</button></span>').join('');
-    const req = s.requiredMods.map(h => { const m = O.modDefs[h]; return '<span class="lo-chip">' + esc((m ? m.name : 'Mod ' + h) + (m && m.cost != null ? ' · ' + m.cost : '')) + '<button type="button" class="op-x" data-opmoddel="' + h + '" aria-label="Remove mod">✕</button></span>'; }).join('');
+    const req = s.requiredMods.map(h => { const m = O.modDefs[h]; return '<span class="lo-chip">' + esc((m ? m.name : 'Unknown mod') + (m && m.cost != null ? ' · ' + m.cost : '')) + '<button type="button" class="op-x" data-opmoddel="' + h + '" aria-label="Remove mod">✕</button></span>'; }).join('');
     const arch = Object.keys(AO().ARCH);
     const modOpts = [['', O.mods.length ? 'Add a required mod...' : 'No mod list read']].concat(O.mods.filter(m => m.cost != null).map(m => [m.hash, (m.kind === 'slot' ? SLOTW[m.slot] + ': ' : 'General: ') + m.name + ' · ' + m.cost + ' energy' + (m.unlocked ? '' : ' (not unlocked)')]));
     const subOpts = [['equipped', 'Use Equipped Subclass'], ['none', 'Armor and Mods Only']].concat(O.from && O.from.frags ? [['build', 'Use the Build\'s Fragments']] : []);
@@ -544,7 +544,7 @@
     const left = s.requiredMods.slice(), rows = [];
     for (const h of list){
       const m = O.modDefs[h] || (O.full[h] ? MR().modFromDef(O.full[h]) : null);
-      const nm = (m && m.name) || ((O.full[h] || {}).displayProperties || {}).name || 'Mod ' + h;
+      const nm = (m && m.name) || ((O.full[h] || {}).displayProperties || {}).name || 'Unknown mod';
       let k, why;
       if (!m){ k = 'unread'; why = O.items ? 'its definition could not be read' : 'read with your armor'; }
       else if (!['general', 'slot', 'activity'].includes(m.kind)){ k = 'unsupported'; why = 'not an armor mod the optimizer places (' + (m.kind || 'unknown kind') + ')'; }
@@ -669,7 +669,7 @@
   function needsChip(set){ const c = checkOf(set); return c.energy ? '<span class="lo-chip warn op-needs" title="' + esc(c.why) + '">Needs changes in game: ' + esc(c.over.map(x => SLOTW[x.slot] + ' ' + x.total + '/' + x.cap + ' energy').join(', ')) + '</span>' : ''; }
   function breakdownHtml(set, en){
     const row = (x, st) => '<tr><th scope="row">' + SL(x) + '</th><td>' + st.armor + '</td><td>' + (st.requiredMods || '') + '</td><td>' + (st.modifiers || '') + '</td><td>' + (st.conditional ? st.conditional + (st.ignored ? '' : '') : '') + '</td><td>' + (st.autoMods ? '+' + st.autoMods : '') + '</td><td><b>' + st.total + '</b></td><td>' + (st.wasted || '') + '</td><td>' + (st.ignored ? 'ignored' : (st.min || 0) + ' to ' + st.max) + '</td></tr>';
-    const mods = set.placement.map(p => { const m = O.modDefs[p.hash] || (set.autoMods.find(a => a.hash === p.hash) || {}); const nm = (O.modDefs[p.hash] && O.modDefs[p.hash].name) || (m.stat ? '+' + m.value + ' ' + m.stat : 'Mod ' + p.hash); return SLOTW[p.slot] + ': ' + nm; });
+    const mods = set.placement.map(p => { const m = O.modDefs[p.hash] || (set.autoMods.find(a => a.hash === p.hash) || {}); const nm = (O.modDefs[p.hash] && O.modDefs[p.hash].name) || (m.stat ? '+' + m.value + ' ' + m.stat : 'Unknown mod'); return SLOTW[p.slot] + ': ' + nm; });
     return '<div class="op-bd"><div class="op-tw"><table class="op-tbl"><caption class="dim-lbl">Stat breakdown (Armor 3.0 rules ' + esc(MR().RULES.version) + ', engine ' + esc(AO().VERSION) + ')</caption><thead><tr><th>Stat</th><th>Armor</th><th>Mods asked</th><th>Subclass</th><th>Conditional</th><th>Stat mods</th><th>Final</th><th>Wasted</th><th>Your range</th></tr></thead><tbody>' +
       STATS.map(x => row(x, set.stats[x])).join('') + '</tbody></table></div>' +
       '<div class="op-tw"><table class="op-tbl"><thead><tr><th>Piece</th><th>Tier</th><th>Power</th><th>Energy used / cap</th><th>Tuning</th><th>Assumes</th></tr></thead><tbody>' +
@@ -1287,7 +1287,7 @@
     const cell = (r, x) => r && r.ok ? r.stats[x].total : '–';
     const d = ea && ea.ok && eb && eb.ok ? B().compare(ea, eb) : null;
     const items = sl => { const x = a.items.find(i => i.slot === sl && i.equip !== false), y = b ? b.items.find(i => i.slot === sl && i.equip !== false) : null;
-      const nm = z => z ? ((z.id && rec(z.id)) || {}).name || nameOf(z.hash) || 'Item ' + z.hash : '–';
+      const nm = z => z ? ((z.id && rec(z.id)) || {}).name || nameOf(z.hash) || 'Unknown item' : '–';
       const yn = b ? nm(y) : (c && state.snap.equipped[c.id] && state.snap.equipped[c.id][sl] ? (rec(state.snap.equipped[c.id][sl]) || {}).name : '–');
       return '<tr><th scope="row">' + esc(L.SLOT_LABEL[sl]) + '</th><td>' + esc(nm(x)) + '</td><td>' + esc(yn || '–') + '</td><td>' + ((x && y && x.id === y.id && x.hash === y.hash) || (!b && x && c && state.snap.equipped[c.id] && state.snap.equipped[c.id][sl] === x.id) ? 'same' : 'differs') + '</td></tr>'; };
     return head + '<div class="lorow"><div class="op-tw"><table class="op-tbl"><thead><tr><th></th>' + STATS.concat('Total').map(x => '<th>' + (STATS.includes(x) ? SL(x) : x) + '</th>').join('') + '</tr></thead><tbody>' +

@@ -367,7 +367,7 @@ body.streampinned #noticeStack{right:410px}
 }
 #noticeStack .toast.show{opacity:1; transform:none}
 #noticeStack .statusbox{
-  position:relative; display:flex; align-items:flex-start; gap:4px; background:var(--panel2); border:1px solid var(--line2);
+  position:relative; display:flex; flex-wrap:wrap; align-items:flex-start; gap:4px; background:var(--panel2); border:1px solid var(--line2);
   border-radius:var(--radius); box-shadow:0 10px 30px rgba(0,0,0,.45);
   opacity:0; transform:translateY(8px); transition:opacity .2s, transform .2s; pointer-events:none;
 }
@@ -1250,3 +1250,8 @@ input,select,textarea{max-width:100%; min-width:0}
 .op-wk{display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-right:auto}
 .op-wk .seg button{min-height:32px}
 @media (pointer:coarse){ .op-wk .seg button{min-height:44px} }
+
+#noticeStack .stmore{flex:1 1 100%; margin:0; padding:8px 12px 10px; border-top:1px solid var(--line); color:var(--dim); font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:40vh; overflow:auto}
+#noticeStack .stmore[hidden]{display:none}
+
+.isrc{list-style:none; margin:0; padding:0} .isrc li{display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding:8px 0; border-bottom:1px solid var(--line)}

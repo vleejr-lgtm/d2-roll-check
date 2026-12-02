@@ -145,7 +145,12 @@ async def main():
     panel = await pg.inner_text('#twPanel'); print('PANEL zavala:', panel.replace('\n', ' | ')[:420])
     check('Rank 9' in panel and '300 / 1,000' in panel, 'rank and progress bar')
     ptxt = await pg.eval_on_selector('#twPanel', 'e => e.textContent')
-    check('sale augments: Free' in panel and 'Includes: Weekly: Vanguard Arms Rewards' in ptxt and 'Details from Bungie' in panel, 'reasons show their signal; the folded sub screen is under Details from Bungie')
+    check('sale augments: Free' in panel and 'Details from Bungie' not in panel and 'Vendor hash' not in ptxt, '05J: players see the reasons, not the raw vendor details panel')
+    # the raw panel (confidence, hash, folded sub screens) is a developer view: shown only when developer diagnostics are on
+    await pg.evaluate("localStorage.setItem('adminMode', '1')"); await pg.click('#twClose'); await pg.click('#twList .twrowv[data-vh="%d"]' % ZAV); await pg.wait_for_timeout(300)
+    panel = await pg.inner_text('#twPanel'); ptxt = await pg.eval_on_selector('#twPanel', 'e => e.textContent')
+    check('Includes: Weekly: Vanguard Arms Rewards' in ptxt and 'Details from Bungie' in panel, 'with developer diagnostics on: the folded sub screen is under Details from Bungie')
+    await pg.evaluate("localStorage.removeItem('adminMode')")
     check(await pg.eval_on_selector('.twpin[data-vh="%d"]' % ZAV, "e => e.classList.contains('on')"), 'selecting a row highlights its pin')
     await pg.keyboard.press('Escape')
     await pg.hover('.twpin[data-vh="%d"]' % BAN); await pg.wait_for_timeout(800)

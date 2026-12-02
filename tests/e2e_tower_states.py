@@ -41,6 +41,7 @@ async def main():
         b = await p.chromium.launch()
         async def page(w, h, motion='no-preference'):
             pg = await b.new_page(viewport={'width': w, 'height': h}, reduced_motion=motion)
+            await pg.add_init_script("localStorage.setItem('adminMode','1')")   # 05J: the raw vendor details panel is developer only
             await pg.route('**/*', lambda rt: rt.abort() if 'bungie.net' in rt.request.url or 'githubusercontent' in rt.request.url else rt.continue_())
             errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
             await pg.goto('file:///home/claude/godroll-checker/tower.html'); await pg.wait_for_timeout(400)

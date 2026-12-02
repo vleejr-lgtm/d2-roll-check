@@ -7,7 +7,7 @@ errors = []
 def check(c, m):
     print('OK ' if c else 'BAD', m)
     if not c: errors.append(m)
-MSG = 'Could not download Bungie API (/User/GetMembershipsForCurrentUser).\nURL: https://www.bungie.net/Platform/User/GetMembershipsForCurrentUser/\nThe browser reported: TypeError: Failed to fetch. The browser console (F12) has more.'
+MSG = 'Could not download Bungie API. Check your connection, then try Refresh again.\nRequest: Bungie API (/User/GetMembershipsForCurrentUser)\nURL: https://www.bungie.net/Platform/User/GetMembershipsForCurrentUser/\nThe browser reported: TypeError: Failed to fetch. The browser console (F12) has more.'
 with sync_playwright() as pw:
     b = pw.chromium.launch(args=['--disable-web-security'])
     for w in (375, 1280):
@@ -15,18 +15,21 @@ with sync_playwright() as pw:
         p.on('pageerror', lambda e: errs.append(str(e)))
         p.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_())
         p.goto('file:///' + root + '/vault.html'); p.wait_for_timeout(500)
-        p.evaluate("m => setStatus(m, true)", MSG); p.wait_for_timeout(400)
+        # the message and its technical lines the way net() produces them (core.js: err.message, lastNet)
+        p.evaluate("([a, b]) => { lastNet = { msg: a, more: b }; setStatus(a, true); }", MSG.split(chr(10), 1) if False else [MSG.split(chr(10))[0], chr(10).join(MSG.split(chr(10))[1:])]); p.wait_for_timeout(400)
         box = p.locator('#noticeStack .statusbox')
         h = p.evaluate("() => Math.round(document.querySelector('#noticeStack .statusbox').getBoundingClientRect().height)")
         check(box.get_attribute('class').count('live') == 1 and h <= 72, '%d: error notice is compact (%dpx)' % (w, h))
         check(p.locator('.stdet').first.is_visible() and p.locator('.stcopy').is_visible(), '%d: Details and Copy offered' % w)
-        txt = p.inner_text('#status'); full = p.evaluate("() => document.getElementById('status').textContent")
-        check('GetMembershipsForCurrentUser' in txt, '%d: summary names the real failing call' % w)
-        check('ad blocker' not in full and 'firewall' not in full, '%d: no guessed cause' % w)
-        check(full.strip() == MSG, '%d: whole message kept in #status (nothing hidden from assistive tech)' % w)
+        txt = p.inner_text('#status'); vis = p.evaluate("() => document.querySelector('#noticeStack .statusbox').innerText")
+        check('Could not download Bungie API' in txt and 'Refresh' in txt, '%d: plain summary with a next step' % w)
+        check('http' not in vis and 'Platform' not in vis and 'GetMembershipsForCurrentUser' not in vis and 'TypeError' not in vis, '%d: no URL, endpoint or technical line on screen by default' % w)
+        check('ad blocker' not in vis and 'firewall' not in vis, '%d: no guessed cause' % w)
+        check(p.evaluate("() => document.getElementById('status').dataset.more") == MSG.split(chr(10), 1)[1], '%d: the technical lines are kept, not dropped' % w)
         check(p.get_attribute('#status', 'role') == 'alert', '%d: errors are announced as alert' % w)
         p.locator('.stdet').first.click(); p.wait_for_timeout(150)
-        check(p.get_attribute('.stdet', 'aria-expanded') == 'true' and 'https://www.bungie.net/Platform/User' in p.inner_text('#status'), '%d: Details shows the URL and technical line' % w)
+        mt = p.inner_text('.stmore')
+        check(p.get_attribute('.stdet', 'aria-expanded') == 'true' and 'https://www.bungie.net/Platform/User' in mt and 'GetMembershipsForCurrentUser' in mt and 'TypeError' in mt, '%d: Details shows the request, URL and what the browser reported' % w)
         r = p.evaluate("() => { const r = document.querySelector('#noticeStack .statusbox').getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom, innerWidth, innerHeight]; }")
         check(r[0] >= 0 and r[1] <= r[4] + 0.5 and r[2] >= 0 and r[3] <= r[5], '%d: expanded notice stays inside the viewport' % w)
         p.locator('.stclose').click(); p.wait_for_timeout(300)

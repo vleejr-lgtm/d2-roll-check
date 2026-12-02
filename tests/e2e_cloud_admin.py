@@ -5,6 +5,9 @@
 # Sanitized fixtures; every host but localhost and the Bungie stand in is unresolvable or mocked.
 import json, asyncio, subprocess, os, datetime
 from playwright.async_api import async_playwright
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from admin_view import all_text, view, VIEWS
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 OUT = os.path.join(HERE, 'out')
@@ -114,15 +117,13 @@ async def main():
             rows = ask("sql SELECT nickname, alg, backup_eligible, revoked_at FROM admin_wa_credentials")
             check(len(rows) == 1 and rows[0]['nickname'] == 'YubiKey' and rows[0]['alg'] == -7 and rows[0]['revoked_at'] is None, 'one ES256 security key stored, verified inside workerd', rows)
             await pg.click('#waGo')
-            await until(pg, "document.querySelectorAll('main details').length === 9 && /Old list/.test(document.getElementById('s-sync').textContent) && !document.getElementById('notice').textContent")
-            await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
-            text = await pg.evaluate("document.getElementById('main').innerText")
+            await until(pg, "!!document.querySelector('main .view') && !document.getElementById('notice').textContent")
+            text, links = await all_text(pg)
             for want in ['Community list', 'Permission required', 'No good sync', 'Stale sources', 'Test Cannon', 'not community picks', 'Sample Bow', 'Maintenance required', 'Roll data', 'Outside service', 'The sync is overdue', 'Active incidents', 'Webhook slow', 'Resolved incidents', 'Started a sync', 'A perk changed', 'GitHub Actions', 'Recent syncs', 'Active sign-ins', 'Worker request and CPU metrics', 'Unavailable', 'Reworked Perk', 'Set aside by the watcher', 'Marathon article', 'Bungie has a newer one', 'Security events']:
                 if want.lower() not in text.lower(): check(False, 'shows ' + want)
             check(True, 'sources, review list, intelligence, operations, server totals and security events are shown')
-            check(await pg.evaluate("!window.__pwned && document.querySelectorAll('main img').length === 0 && /onerror/.test(document.getElementById('main').innerText)"), 'published text with markup is shown as text')
-            # 05J: same-page section jump links (data-goto, fragment only) are navigation inside the page, not outbound links
-            links = await pg.evaluate("[...document.querySelectorAll('a:not([data-goto])')].map(a => a.href)")
+            check(await pg.evaluate("!window.__pwned && document.querySelectorAll('main img').length === 0") and 'onerror' in text, 'published text with markup is shown as text')
+            # 05J: links collected from every view's main area (#/view navigation links are not outbound links)
             # 05J: plus the fixed provider management pages in the Credentials section (static, no query or fragment); published data still cannot add a link
             OK_LINKS = ('https://www.bungie.net/', 'https://github.com/vleejr-lgtm/d2-roll-check', 'https://dash.cloudflare.com/', 'https://github.com/settings/tokens', 'https://discord.com/developers/applications')
             check(all(l.startswith(OK_LINKS) for l in links) and all('?' not in l and '#' not in l for l in links if not l.startswith('https://github.com/vleejr-lgtm/d2-roll-check')), 'links go only to bungie.net, the repository and the fixed provider pages', links)
@@ -132,20 +133,22 @@ async def main():
 
             print('3. the one action')
             row = '.item[data-id="news:blt1"]'
-            before = await pg.evaluate("document.querySelector('#s-review h3').textContent")
+            await view(pg, 'attention')
+            before = await pg.evaluate("document.querySelector('#v-attention h3').textContent")
             await pg.click(row + ' button')
-            await until(pg, "/Waiting \\(2\\)/.test(document.getElementById('s-review').textContent) && /Handled \\(1\\)/.test(document.getElementById('s-review').textContent)")
+            await until(pg, "/Waiting \\(2\\)/.test(document.getElementById('v-attention').textContent) && /Handled \\(1\\)/.test(document.getElementById('v-attention').textContent)")
             check('Waiting (3)' in before, 'three items waited', before)
             rows = ask("sql SELECT item_id, state, actor FROM admin_reviews")
             check(len(rows) == 1 and rows[0]['item_id'] == 'news:blt1' and rows[0]['state'] == 'acknowledged' and rows[0]['actor'] != '100', 'kept in the database with a keyed actor', rows)
             await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': ask('access')['token']})
             await pg.reload()
-            await until(pg, "/Handled \\(1\\)/.test((document.getElementById('s-review') || {}).textContent || '')")
+            await until(pg, "/Handled \\(1\\)/.test((document.getElementById('v-attention') || {}).textContent || '')")
             await pg.click(row + ' button')
-            await until(pg, "/Waiting \\(3\\)/.test(document.getElementById('s-review').textContent)")
+            await until(pg, "/Waiting \\(3\\)/.test(document.getElementById('v-attention').textContent)")
             check(ask("sql SELECT state FROM admin_reviews") == [{'state': 'open'}], 'reopened')
-            await pg.evaluate("document.getElementById('s-ops').open = true")
+            await view(pg, 'incidents')
             await pg.click('[data-copy="prompt:0"]')
+            await view(pg, 'attention')
             await until(pg, "document.getElementById('notice').textContent === 'Copied'")
             check(await pg.evaluate('navigator.clipboard.readText()') == 'PROMPT-TEXT', 'the maintenance prompt is copied')
 
@@ -158,34 +161,37 @@ async def main():
             published['on'] = False
             await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': ask('access')['token']})
             await pg.reload()
-            await until(pg, "document.querySelectorAll('main details').length === 9 && !document.getElementById('notice').textContent")
-            await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
-            text = await pg.evaluate("document.getElementById('main').innerText")
+            await until(pg, "!!document.querySelector('main .view') && !document.getElementById('notice').textContent")
+            text, _l = await all_text(pg)
             check('could not be read' in text and 'published no status' in text and 'Active sign-ins' in text, 'missing data is labelled unavailable; server totals still show')
 
             print('4b. the passkey list, and ending the step-up')
-            await pg.evaluate("document.getElementById('s-passkeys').open = true")
-            ptext = await pg.evaluate("document.getElementById('s-passkeys').innerText")
+            await view(pg, 'passkeys')
+            ptext = await pg.evaluate("document.getElementById('v-passkeys').innerText")
             check('YubiKey' in ptext and 'Device bound' in ptext and 'Add a second one' in ptext and await pg.evaluate("document.querySelector('[data-waremove]').disabled"), 'the passkey list: kind shown, removing the only one is not offered, a second one is suggested', ptext[:300])
             pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
             await pg.click('#waEnd')
             await until(pg, "!!document.getElementById('waGo')")
             check(ask("sql SELECT COUNT(*) AS n FROM sessions WHERE wa_at IS NOT NULL") == [{'n': 0}], 'End passkey sessions: no session keeps a step-up')
             await pg.click('#waGo')
-            await until(pg, "document.querySelectorAll('main details').length === 9 && !document.getElementById('notice').textContent")
+            await until(pg, "!!document.querySelector('main .view') && !document.getElementById('notice').textContent")
 
             print('5. mobile and keyboard')
             published['on'] = True
             await pg.set_viewport_size({'width': 390, 'height': 800})
             await pg.reload()
-            await until(pg, "/Old list/.test((document.getElementById('s-sync') || {}).textContent || '') && !document.getElementById('notice').textContent")
-            await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
-            over = await pg.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
-            check(over <= 0, 'no sideways page scroll on a phone', over)
+            await until(pg, "!!document.querySelector('main .view') && !document.getElementById('notice').textContent")
+            over = 0
+            for n in VIEWS:
+                await view(pg, n)
+                over = max(over, await pg.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"))
+            check(over <= 0, 'no sideways page scroll on a phone in any view', over)
+            await view(pg, 'home')
             await pg.screenshot(path=os.path.join(OUT, 'cloud_admin_mobile.png'), full_page=True)
-            await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = false)")
-            await pg.focus('#s-sync summary'); await pg.keyboard.press('Enter')
-            check(await pg.evaluate("document.getElementById('s-sync').open"), 'sections open from the keyboard')
+            await pg.focus('#burger'); await pg.keyboard.press('Enter')
+            check(await pg.evaluate("document.body.classList.contains('nav-open') && !!document.activeElement.closest('#navlist')"), 'the navigation drawer opens from the keyboard and takes focus')
+            await pg.keyboard.press('Escape')
+            check(await pg.evaluate("!document.body.classList.contains('nav-open') && document.activeElement.id === 'burger'"), 'Escape closes it and returns focus to the menu button')
             got = await pg.evaluate('window.__csp || []')
             check(not got and not csp, 'no content security policy violation', [got, csp])
             check(not pageerrors, 'no script error', pageerrors)

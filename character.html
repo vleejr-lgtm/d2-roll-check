@@ -299,7 +299,7 @@ $('charSel').onchange = () => ls.set('pullChar2', $('charSel').value);
 /* ===================== item names (shared manifestArmor cache with Armor, Vendors, Today, Shaders) ===================== */
 async function loadDefs(){
   if (state.defs) return;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const cached = await cacheGet('manifestArmor');
@@ -848,7 +848,7 @@ function openPicker(b, anchor, c){
 /* ===================== footer, refresh ===================== */
 function updateFooter(){
   $('sitefoot').innerHTML = ['<b>Your characters:</b> Bungie.net API (equipped gear, inventories, stats, signed in)',
-    '<b>Names and icons:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'),
+    '<b>Names and icons:</b> Bungie.net game data',
     'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 60;

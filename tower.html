@@ -431,7 +431,7 @@ $('charSel').onchange = () => { ls.set('pullChar2', $('charSel').value); closePa
 /* ===================== manifest: item names (shared manifestArmor cache) ===================== */
 async function loadDefs(){
   if (state.defs) return;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const cached = await cacheGet('manifestArmor');
@@ -892,7 +892,7 @@ function drawPanel(){
     (loading ? '<div class="dim-lbl" style="margin-bottom:6px">Reading perks and stats...</div>' : a.items.some(i => isGearDef(i.d)) ? '<div class="dim-lbl" style="margin-bottom:6px">Hover or tap a weapon or armor name for its perks and stats. Full PvE and PvP grades are on the <a href="vendors.html?v=__BUILD__">Vendors page</a>.</div>' : '') +
     (a.items.length ? [...groups].map(([k, l]) => { const closed = (v.services || []).some(x => x.status === 'closed' && (x.name === k || x.name.endsWith(' · ' + k) || k.startsWith(x.name)));
       const body = '<div class="twitems">' + l.map(it => itemHtml(v, it)).join('') + '</div>';
-      return closed ? '<details class="twclosed"><summary class="twcat">' + esc(k) + ' · ' + l.length + ' you can\'t get yet</summary>' + body + '</details>' : '<div class="twcat">' + esc(k) + '</div>' + body; }).join('') : '<div class="dim-lbl">Bungie lists nothing for sale here right now.</div>') + more;
+      return closed ? '<details class="twclosed"><summary class="twcat">' + esc(k) + ' · ' + l.length + ' you can\'t get yet</summary>' + body + '</details>' : '<div class="twcat">' + esc(k) + '</div>' + body; }).join('') : '<div class="dim-lbl">Bungie lists nothing for sale here right now.</div>') + (localStorage.getItem('adminMode') === '1' ? more : '');   // 05J: raw vendor diagnostics (hash, confidence, ignored signals) are not on the player's page
   pn.classList.remove('hidden');
   $('twClose').onclick = closePanel;
   placePanel();
@@ -1098,7 +1098,7 @@ $('twSigninBtn').onclick = () => $('btnAuth').click();
 /* ===================== footer, refresh ===================== */
 function updateFooter(){
   $('sitefoot').innerHTML = ['<b>Vendors, stock and why they need attention:</b> Bungie.net API (GetVendors components 400, 401, 402, 600; your profile currencies and inventories) ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : ''),
-    '<b>Glow:</b> rebuilt from Bungie\'s vendor data, not read from the game. Use Vendor Intelligence Diagnostics to compare with the in-game map.',
+    '<b>Glow:</b> rebuilt from Bungie\'s vendor data, not read from the game. ' + (localStorage.getItem('adminMode') === '1' ? ' Use Vendor Intelligence Diagnostics to compare with the in-game map.' : ''),
     '<b>Map:</b> a drawing of the Tower traced from the in-game map. Use Move pins or your own screenshot to match your screen.',
     'Not affiliated with Bungie'].join('<br>');
 }

@@ -281,8 +281,8 @@
     if (d && d.n) return { n: d.n, i: d.i };
     if (pmNames[h]) return pmNames[h];
     pmNames[h] = { n: 'Loading…', i: '' };
-    ent('DestinyInventoryItemDefinition', h).then(x => { const dp = (x && x.displayProperties) || {}; pmNames[h] = { n: dp.name || 'Item ' + h, i: dp.icon || '' }; if (!$('pmPanel').classList.contains('hidden')) pmRender(); })
-      .catch(() => { pmNames[h] = { n: 'Item ' + h, i: '' }; });
+    ent('DestinyInventoryItemDefinition', h).then(x => { const dp = (x && x.displayProperties) || {}; pmNames[h] = { n: dp.name || 'Unknown item', i: dp.icon || '' }; if (!$('pmPanel').classList.contains('hidden')) pmRender(); })
+      .catch(() => { pmNames[h] = { n: 'Unknown item', i: '' }; });
     return pmNames[h];
   }
   // header button, next to Activity
@@ -954,14 +954,16 @@
     stack.appendChild(t);            // toast() finds this one and reuses it
     const box = document.createElement('div'); box.className = 'statusbox';
     const x = document.createElement('button'); x.className = 'stclose'; x.type = 'button'; x.title = 'Dismiss'; x.setAttribute('aria-label', 'Dismiss notification'); x.textContent = '×';
-    // 05J: a notice is one compact line; the rest (URLs, technical lines) opens under Details. Nothing is dropped: the whole
-    // message stays in #status (read by screen readers and tests), only the view is clamped until Details is pressed.
+    // 05J: a notice is one compact line. Technical lines (the request, URL, what the browser reported) are kept apart in
+    // #status's data-more (core.js setStatus) and only drawn, as text, after Details is pressed: nothing is dropped,
+    // nothing technical sits on the player's screen by default.
+    const more = document.createElement('div'); more.className = 'stmore'; more.hidden = true; more.setAttribute('aria-label', 'Technical details');
     const det = document.createElement('button'); det.className = 'stdet'; det.type = 'button'; det.textContent = 'Details'; det.hidden = true;
     det.setAttribute('aria-expanded', 'false'); det.setAttribute('aria-controls', 'status');
     const cp = document.createElement('button'); cp.className = 'stdet stcopy'; cp.type = 'button'; cp.textContent = 'Copy'; cp.hidden = true; cp.title = 'Copy the full message';
     const bar = document.createElement('div'); bar.className = 'stbar'; bar.appendChild(det); bar.appendChild(cp); bar.appendChild(x);
     box.appendChild(st);             // same #status element and setStatus(); the × sits beside it so the text stays clean
-    box.appendChild(bar);
+    box.appendChild(bar); box.appendChild(more);
     stack.appendChild(box);
     let timer = 0;
     const show = () => {
@@ -970,15 +972,16 @@
       box.classList.toggle('live', has);
       box.classList.toggle('err', st.classList.contains('err'));
       st.setAttribute('role', st.classList.contains('err') ? 'alert' : 'status');
-      const long = has && (st.textContent.trim().indexOf(String.fromCharCode(10)) >= 0 || st.textContent.trim().length > 110);
-      det.hidden = !long; cp.hidden = !(long && st.classList.contains('err'));
-      if (!long || det.dataset.msg !== st.textContent){ box.classList.remove('open'); det.setAttribute('aria-expanded', 'false'); det.textContent = 'Details'; }
-      det.dataset.msg = st.textContent;
+      const extra = st.dataset.more || '', long = has && (!!extra || st.textContent.trim().length > 110);
+      det.hidden = !long; cp.hidden = !(has && extra && st.classList.contains('err'));
+      if (!long || det.dataset.msg !== st.textContent + extra){ box.classList.remove('open'); more.hidden = true; det.setAttribute('aria-expanded', 'false'); det.textContent = 'Details'; }
+      det.dataset.msg = st.textContent + extra; more.textContent = '';
       if (has && !st.classList.contains('err')) timer = setTimeout(() => box.classList.remove('live'), 6000);   // errors stay until dismissed
     };
-    x.onclick = () => { clearTimeout(timer); box.classList.remove('live', 'open'); };
-    det.onclick = () => { clearTimeout(timer); const o = box.classList.toggle('open'); det.setAttribute('aria-expanded', String(o)); det.textContent = o ? 'Hide details' : 'Details'; };
-    cp.onclick = () => { if (typeof copyText === 'function') copyText(st.textContent.trim(), 'Message copied'); };
+    x.onclick = () => { clearTimeout(timer); box.classList.remove('live', 'open'); more.hidden = true; more.textContent = ''; };
+    det.onclick = () => { clearTimeout(timer); const o = box.classList.toggle('open'); det.setAttribute('aria-expanded', String(o)); det.textContent = o ? 'Hide details' : 'Details';
+      more.hidden = !o || !(st.dataset.more); more.textContent = o ? (st.dataset.more || '') : ''; };
+    cp.onclick = () => { if (typeof copyText === 'function') copyText((st.textContent.trim() + '\n' + (st.dataset.more || '')).trim(), 'Message copied'); };
     // an info notice never stays on top of what you reach for: it hides on the next tap or click elsewhere (errors stay)
     document.addEventListener('pointerdown', e => {
       if (stack.contains(e.target)) return;

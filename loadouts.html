@@ -783,7 +783,7 @@ function gearHtml(lo){
   const by = {}; for (const x of lo.items) if (x.equip !== false && x.slot !== 'unplaced') by[x.slot] = x;
   const recOf = x => x && x.id && state.snap ? state.snap.items[x.id] || null : null;
   const t = slot => { const x = by[slot]; if (!x) return tile(null, slot); const r = recOf(x); if (r) return tile(r, slot);
-    if (lo.form === L.FORM.TEMPLATE || x.res === 'definition'){ const d = (state.defs || {})[x.hash] || {}; return tile({ id: '', hash: x.hash, name: d.n || 'Item ' + x.hash, icon: d.i, rar: d.tier, type: d.t, loc: 'Any copy (definition only)' }, slot); }
+    if (lo.form === L.FORM.TEMPLATE || x.res === 'definition'){ const d = (state.defs || {})[x.hash] || {}; return tile({ id: '', hash: x.hash, name: d.n || 'Unknown item', icon: d.i, rar: d.tier, type: d.t, loc: 'Any copy (definition only)' }, slot); }
     return tile(null, slot, { miss: true, title: (L.SLOT_LABEL[slot] || '') + ': this copy is not in the current read (' + (x.res === 'exact' ? 'not found' : x.res) + ')' }); };
   const unplaced = lo.items.filter(x => x.slot === 'unplaced');
   return '<div class="lo-gear"><div class="lo-grp"><span class="lbl">Subclass</span><div class="tiles">' + subTile(lo.subclass, plugList(lo.subclass)) + '</div></div>' +
@@ -913,7 +913,7 @@ function gameDetail(c, g){
 // everything a card keeps out of its compact view: full notes, subclass setup, every piece, stat goals, mods, artifact
 function detailsHtml(lo, o){
   o = o || {};
-  const nm = h => h ? (state.plugDefs[h] || {}).n || nameOf(h) || 'Plug ' + h : '';
+  const nm = h => h ? (state.plugDefs[h] || {}).n || nameOf(h) || 'Unknown plug' : '';
   const rows = [];
   const sc = lo.subclass;
   if (sc && sc.hash){
@@ -944,7 +944,7 @@ function detailsHtml(lo, o){
     const r = x.id && state.snap ? state.snap.items[x.id] : null, d = (state.defs || {})[x.hash] || {};
     const facts = r ? [r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', r.loc, r.locked ? 'locked' : ''] : [x.res === 'exact' ? 'not in this read' : x.res === 'definition' || lo.form === L.FORM.TEMPLATE ? 'any copy' : x.res];
     const want = (x.plugs || []).filter(p => p.hash).map(p => nm(p.hash));
-    return '<li><b>' + esc(L.SLOT_LABEL[x.slot] || x.slot) + '</b> ' + esc((r && r.name) || d.n || 'Item ' + x.hash) + (x.equip === false ? ' <span class="m">(carried, not equipped)</span>' : '') +
+    return '<li><b>' + esc(L.SLOT_LABEL[x.slot] || x.slot) + '</b> ' + esc((r && r.name) || d.n || 'Unknown item') + (x.equip === false ? ' <span class="m">(carried, not equipped)</span>' : '') +
       ' <span class="m">' + esc(facts.filter(Boolean).join(' · ')) + (want.length ? ' · wanted: ' + esc(want.slice(0, 8).join(', ')) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span></li>';
   });
   return '<dl class="lo-dl">' + rows.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + v + '</dd>').join('') + '</dl>' + (items.length ? '<ul class="lo-items">' + items.join('') + '</ul>' : '') +
@@ -977,14 +977,14 @@ function buildRow(b){
   return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + (isOpen(k) ? ' open' : '') + '" data-build="' + esc(b.id) + '" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, b.name) + '<span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
     '<div class="lo-acts"><button class="ghost" type="button" data-bact="apply" title="Review the moves, equips and free changes for one of your characters, then confirm (nothing is sent before that)">Apply</button><button class="ghost" type="button" data-bact="opt" title="Open in the Armor Optimizer with its goals (your gear is searched; the build is not changed)">Optimize</button><button class="ghost" type="button" data-bact="cmp" aria-pressed="' + (state.cmp || []).includes(b.id) + '" title="Compare with another build, or with what is equipped">' + ((state.cmp || []).includes(b.id) ? 'Comparing' : 'Compare') + '</button><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
     '<div class="lo-body"><div>' + gearHtml(b) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
-    '<div class="lo-more" id="' + esc(panelId(k)) + '" role="region" aria-label="' + esc('Details of ' + b.name) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · revision ' + b.rev + ' · updated ' + fmtDate(b.updatedAt) + (b.game && b.game.manifest ? ' · manifest ' + esc(b.game.manifest) : '') + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
+    '<div class="lo-more" id="' + esc(panelId(k)) + '" role="region" aria-label="' + esc('Details of ' + b.name) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · updated ' + fmtDate(b.updatedAt) + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
 }
 /* 05J: what the page says about where builds live follows the real mode, never a fixed claim.
    GitHub Pages / local: this browser only. App worker build (D2RC_CLOUD, 05I): synced, saving, offline or error, local only when
    the account opted out, conflicts named. An unsent local edit is never called synced. */
 function syncWords(){
   const cfg = window.D2RC_CONFIG || {}, M = window.D2RC_CLOUD;
-  if (!cfg.cloud || !M) return { k: 'browser', head: 'private, saved in this browser for this Destiny account only (no cloud sync)', foot: 'this browser only (IndexedDB), per Destiny account. Not synchronized anywhere.' };
+  if (!cfg.cloud || !M) return { k: 'browser', head: 'private, saved in this browser for this Destiny account only (no cloud sync)', foot: 'this browser only, per Destiny account. Not synchronized anywhere.' };
   const y = M.sync, off = typeof navigator !== 'undefined' && navigator.onLine === false;
   if (!y) return { k: 'checking', head: 'private; checking cloud sync status', foot: 'checking sync status' };
   const when = y.lastSync ? ' Last sync ' + new Date(y.lastSync).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';
@@ -1652,7 +1652,7 @@ function slotLine(lo, slot){
   }
   const x = lo.items.find(i => i.slot === slot && i.equip !== false), r = x && recOf(x.id);
   const d = x && !r && x.hash ? (state.defs || {})[x.hash] || {} : null;
-  const name = r ? r.name : d ? (d.n || 'Item ' + x.hash) + (x.res === 'exact' ? ' (not in this read)' : '') : 'Empty';
+  const name = r ? r.name : d ? (d.n || 'Unknown item') + (x.res === 'exact' ? ' (not in this read)' : '') : 'Empty';
   const meta = r ? [r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : ''].filter(Boolean).join(' · ') : x ? (x.res === 'exact' ? 'Copy not found' : x.res === 'definition' ? 'Any copy' : 'Needs review') : 'Nothing chosen';
   return '<div class="le-slot">' + (r ? tile(r, slot) : tile(null, slot, x ? { miss: true } : null)) + '<div class="le-i"><b title="' + esc(name) + '">' + esc(name) + '</b><span>' + esc(meta) + '</span>' + (r ? '<span title="' + esc(r.loc) + '">' + esc(r.loc) + '</span>' : '') + '</div>' +
     '<button class="ghost" type="button" data-lepick="' + slot + '">' + (x ? 'Change' : 'Choose') + '</button>' + (x ? '<button class="ghost" type="button" data-leclear="' + slot + '" aria-label="Clear ' + esc(L.SLOT_LABEL[slot]) + '">✕</button>' : '') + '</div>';
@@ -1852,7 +1852,7 @@ async function importFiles(files){
 }
 function mapRowHtml(e, r){
   const t = e.tpl, x = t.items[r.i];
-  const nm = itemName(x.hash) || 'Item ' + x.hash;
+  const nm = itemName(x.hash) || 'Unknown item';
   const want = r.want.length ? r.want.map(h => plugName(h) || String(h)).join(', ') : 'any roll';
   let gear = '<span class="st st-' + r.status + '">' + esc(IO.STATUS_WORD[r.status]) + '</span>';
   if (r.status === 'exact') gear += ' <span class="dim-lbl">' + esc(r.cands[0] ? r.cands[0].loc : '') + '</span>';
@@ -2093,7 +2093,7 @@ function resumePendingShare(){
 
 function updateFooter(){
   $('sitefoot').innerHTML = ['<b>Your gear and in-game loadouts:</b> Bungie.net API (read only, signed in)', '<b>Saved builds:</b> ' + esc(syncWords().foot),
-    '<b>Names and icons:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'), 'Not affiliated with Bungie'].join('<br>');
+    '<b>Names and icons:</b> Bungie.net game data', 'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 90;
 function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && !state.ap && !state.gl && !OptView.busy() && Date.now() - (state.lastScan || 0) > minAge; }

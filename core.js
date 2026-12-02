@@ -43,7 +43,9 @@ function uiConfirm(o){
     (o.danger ? w.querySelector('#uicNo') : ok).focus();
   });
 }
-function setStatus(msg, err){ const s = $('status'); s.textContent = msg; s.className = err ? 'err' : ''; }
+// 05J: an error with technical lines ('Request:' / 'URL:' ...) shows its first line; the rest is kept in data-more and opens under Details
+function setStatus(msg, err){ const s = $('status'), m = String(msg == null ? '' : msg), i = err ? m.indexOf('\nRequest: ') : -1;
+  s.textContent = i < 0 ? m : m.slice(0, i); if (i >= 0) s.dataset.more = m.slice(i + 1); else if (err && lastNet && m.indexOf(lastNet.msg) === 0) s.dataset.more = lastNet.more; else delete s.dataset.more; s.className = err ? 'err' : ''; }
 function toast(msg){
   let t = document.querySelector('.toast');
   if (!t){ t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
@@ -54,9 +56,18 @@ let idbConn = null;
 function idb(){ if (idbConn) return idbConn; idbConn = new Promise((res, rej) => { const r = indexedDB.open('d2rollcheck', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { const db = r.result; db.onversionchange = () => { db.close(); idbConn = null; }; db.onclose = () => { idbConn = null; }; res(db); }; r.onerror = () => { idbConn = null; rej(r.error); }; }); return idbConn; }
 async function cacheGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } }
 async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch {} }
+let lastNet = null;
 async function net(url, what, opts){
   try { return await fetch(url, opts); }
-  catch (e){ console.error('Fetch failed for', what, url, e); throw new Error('Could not download ' + what + '.\nURL: ' + url + '\nThe browser reported: ' + (e && e.name ? e.name + ': ' : '') + ((e && e.message) || 'no response') + '. The browser console (F12) has more.'); }
+  catch (e){
+    console.error('Fetch failed for', what, url, e);
+    // 05J: the error message is a plain sentence with a next step; the technical lines travel on e.details and in lastNet so the
+    // notification can offer them under Details (setStatus). Gates and inline messages that print e.message never show a URL.
+    const err = new Error('Could not download ' + String(what).replace(/\s*\(\/[^)]*\)/, '') + '. Check your connection, then try Refresh again.');
+    err.details = ['Request: ' + what, 'URL: ' + url, 'The browser reported: ' + (e && e.name ? e.name + ': ' : '') + ((e && e.message) || 'no response') + '. The browser console (F12) has more.'].join('\n');
+    lastNet = { msg: err.message, more: err.details };
+    throw err;
+  }
 }
 // opts.timeout (ms): give up waiting after that long ("Bungie request timed out"), so nothing spins forever. A timed out
 // write may still land at Bungie: callers re-read the item before deciding anything (applyplan.js does).

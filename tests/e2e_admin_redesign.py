@@ -1,67 +1,133 @@
-# 05J: Command Operations redesign (presentation only). Drawn on a made up origin with mocked answers (admin_view.py), so it
-# checks what the page shows, not access control (tests/cloud/admin_tests.mjs and e2e_cloud_admin.py do that).
+# 05J: Command Operations console. Dedicated navigation, one view at a time, honest unknowns, no new capability.
+# Drawn on a made up origin with mocked answers (admin_view.py), so it checks what the page shows and which requests it makes,
+# not access control (tests/cloud/admin_tests.mjs and e2e_cloud_admin.py do that against the real worker).
 import json, asyncio, sys, os
 from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from admin_view import open_admin, ORIGIN
+from admin_view import open_admin, view, all_text, VIEWS, ORIGIN
 errors = []
 def check(c, m):
     print('OK ' if c else 'BAD', m)
     if not c: errors.append(m)
 NOW = '2026-11-29T18:41:00.000Z'
-OPS = {"schema": 1, "ops": "1.0.0", "at": NOW, "overall": "maintenance", "label": "Maintenance required", "versions": {"app": "abc12345", "main": "def67890"},
-       "components": [{"name": "Sync schedule", "status": "degraded", "label": "Degraded", "origin": "internal", "summary": "Sync missed its schedule"}],
-       "incidents": [{"id": "i1", "component": "Sync schedule", "status": "degraded", "label": "Degraded", "severity": "warning", "firstSeen": NOW, "count": 3, "summary": "missed", "cause": "x"}], "maintenance": [], "resolved": [], "recovery": []}
+OPS = {"schema": 1, "ops": "1.0.0", "at": NOW, "overall": "maintenance", "label": "Maintenance required", "versions": {"app": "abc12345", "main": "def67890", "manifest": "245114-x", "bungieManifest": "245115-y"},
+       "components": [{"name": "Sync schedule", "status": "degraded", "label": "Degraded", "origin": "internal", "summary": "Sync missed its schedule"}, {"name": "Bungie API", "status": "operational", "label": "Operational", "summary": "ok"},
+                      {"name": "Required configuration", "status": "degraded", "label": "Degraded", "origin": "config", "summary": "Notifications off for #d2-command-center posts (webhook secret not set)"}],
+       "incidents": [{"id": "i1", "component": "Sync schedule", "status": "degraded", "label": "Degraded", "severity": "warning", "firstSeen": NOW, "count": 3, "summary": "missed", "cause": "x"}], "maintenance": [], "resolved": [], "recovery": [], "notifications": {"recent": []}}
 STATE = {"lastSuccess": "2026-11-27T01:00:00.000Z", "sources": {}, "everyHours": 6}
+GROUPS = {'Overview': ['Command Operations Home', 'System Health', 'Needs Attention'],
+          'Security': ['Authentication and Access', 'Passkey Management', 'Security Events', 'Credential Lifecycle'],
+          'Infrastructure': ['Cloudflare Workers', 'D1 Database', 'Cloud Sync', 'Performance and Quotas'],
+          'Game Data': ['Manifest Health', 'Definition Lookup and Hash Diagnostics', 'Roll Intelligence', 'Source Health'],
+          'Operations': ['Discord Integrations', 'Scheduled Workflows', 'Incidents', 'Audit Logs', 'Browser Diagnostics']}
+KNOWN_API = {'/api/session', '/api/admin/wa/status', '/api/admin/overview', '/api/admin/events', '/api/admin/review', '/api/admin/wa/credentials'}
 async def main():
-    errs = []
+    errs, reqs = [], []
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
-        pg = await open_admin(b, {'ops-data/ops/status.json': OPS, 'intel-data/intel/state.json': STATE}, errs)
-        await pg.wait_for_timeout(400)
-        t = await pg.inner_text('main')
-        check(await pg.locator('main details').count() == 9, 'nine sections (credentials added)')
-        check(await pg.locator('a.ov').count() == 7, 'overview strip: seven status tiles')
-        check('Needs a person' in t and 'Operations' in t and 'Maintenance required' in t, 'overview names the real operations status')
-        check(await pg.locator('#secnav a').count() == 9 and await pg.evaluate("() => !document.getElementById('secnav').hidden"), 'section navigation')
-        # overview before the sections, needs-a-person and operations first
-        order = await pg.evaluate("() => [...document.querySelectorAll('main > details')].map(d => d.id).slice(0, 3)")
-        check(order == ['s-review', 's-ops', 's-sync'], 'sections in priority order %s' % order)
-        # unknown is never healthy; no invented dates
-        creds = await pg.inner_text('#s-creds')
-        check('Not tracked yet' in creds and creds.count('Unknown: needs verification') == 7, 'credentials: every row is Unknown, none healthy')
-        check(await pg.evaluate("() => !document.querySelector('#s-creds .tag.good')") and not any(y in creds for y in ('2026-', '2027-', 'days left')), 'credentials: no healthy tag, no fabricated date')
-        links = await pg.evaluate("() => [...document.querySelectorAll('#s-creds a')].map(a => a.href)")
-        check(all(l.startswith('https://') and '?' not in l and '#' not in l for l in links) and len(links) == 4, 'provider links are plain official https URLs %s' % links)
-        check('webhooks/' not in creds and 'discord.com/api' not in creds, 'no webhook URL anywhere')
-        src = await pg.inner_text('h2.srch + .scroll')
-        check('Not connected' in src and 'CPU' in src, 'worker CPU / D1 / quota shown as not connected, not invented')
-        check('Published snapshot' in src and 'read now' in src, 'sources and freshness table')
-        await pg.evaluate("() => document.querySelectorAll('details').forEach(d => d.open = true)")
-        # jump link opens a closed section and moves focus there
-        await pg.evaluate("() => document.getElementById('s-browser').open = false")
-        await pg.click('#secnav a[data-goto="s-browser"]')
-        check(await pg.evaluate("() => document.getElementById('s-browser').open && document.activeElement.closest('details').id === 's-browser'"), 'jump link opens the section and focuses its summary')
-        # notice: compact and dismissible
-        await pg.evaluate("() => document.getElementById('reload').click()")
+        pg = await open_admin(b, {'ops-data/ops/status.json': OPS, 'intel-data/intel/state.json': STATE}, errs, requests=reqs)
+        await pg.wait_for_timeout(300)
+        # ---- navigation: five groups, twenty views, names as specified
+        nav = await pg.evaluate("() => [...document.querySelectorAll('#navlist .ng')].map(g => [g.querySelector('.ngh').textContent, [...g.querySelectorAll('a')].map(a => a.textContent)])")
+        check(dict((g, i) for g, i in nav) == GROUPS, 'sidebar groups and sections match the owner list')
+        check(await pg.evaluate("() => document.querySelector('#navlist a[aria-current=page]').textContent") == 'Command Operations Home', 'current view is marked')
+        check(await pg.evaluate("() => document.getElementById('side').getAttribute('aria-label')") == 'Command Operations navigation', 'navigation is labelled')
+        # ---- admin home content
+        home = await pg.inner_text('main')
+        for want in ['D2 Command Center', 'Admin operations', 'System health', 'Needs attention', 'Upcoming credential expirations', 'Recent operational events', 'Provider links', 'Operations overview']:
+            check(want.lower() in home.lower(), 'home shows ' + want)
+        check(await pg.locator('.sc').count() == 19, 'nineteen clickable section cards (every view but Home itself)')
+        hrefs = await pg.evaluate("() => [...document.querySelectorAll('.sc')].map(a => a.getAttribute('href').slice(2))")
+        check(sorted(hrefs) == sorted(v for v in VIEWS if v != 'home'), 'every card opens its own view')
+        check('Maintenance required' in home and 'Degraded' in home, 'health summary shows the real status and components')
+        check('No verified expirations are tracked' in home, 'upcoming expirations: none verified, none invented')
+        check(await pg.locator('#env').count() == 1 and 'Environment not declared' in await pg.inner_text('#env') and 'admin.test' in await pg.inner_text('#env'), 'environment label (undeclared host says so)')
+        check(await pg.evaluate("() => !document.getElementById('endSession').hidden && /Passkey session/.test(document.getElementById('pk').textContent) || document.getElementById('pk').textContent === ''"), 'end session control present when a passkey session exists')
+        check(not any(x in home for x in ['99.9', 'Uptime', 'uptime', 'All Systems Operational', 'User role updated', 'Users & Accounts', 'Manage users']), 'no fictional metrics or user management')
+        check(await pg.evaluate("() => !/destiny.*logo|bungie.*logo/i.test(document.body.innerHTML)"), 'no official logos')
+        # ---- each view alone, by hash; home content is not on the other pages
+        for n in VIEWS:
+            await view(pg, n)
+            cnt = await pg.evaluate("() => document.querySelectorAll('main .view').length")
+            check(cnt == 1, '%s: renders only its own view' % n) if n in ('health', 'incidents', 'audit') else None
+        await view(pg, 'health')
+        check('Maintenance queue' not in await pg.inner_text('main') and 'Provider links' not in await pg.inner_text('main'), 'System Health is not an everything page')
+        await view(pg, 'incidents')
+        check('Maintenance queue' in await pg.inner_text('main') and 'Sources and freshness' not in await pg.inner_text('main'), 'Incidents shows incidents only')
+        check(await pg.evaluate("() => document.querySelector('#navlist a[aria-current=page]').textContent") == 'Incidents' and 'Incidents' in await pg.title(), 'navigation and title follow the view')
+        await pg.go_back(); await pg.wait_for_function("() => !!document.getElementById('v-audit') || !!document.getElementById('v-manifest') || !!document.getElementById('v-health') || !!document.getElementById('v-workflows')")
+        check(await pg.evaluate("() => location.hash") != '#/incidents', 'the browser Back button moves between views')
+        # ---- honest unknowns
+        await view(pg, 'credentials')
+        c = await pg.inner_text('main')
+        check('Not tracked yet' in c and c.count('Unknown: needs verification') == 7 and not await pg.evaluate("() => !!document.querySelector('main .tag.good')"), 'credentials: unknown, never healthy')
+        check(not any(y in c for y in ('2026-', '2027-', 'days left')), 'credentials: no fabricated date')
+        await view(pg, 'quotas')
+        q = await pg.inner_text('main')
+        check('Worker request and CPU metrics' in q and q.count('Unavailable') >= 3 and 'No monitoring credential' in q, 'quotas: unavailable, not zero')
+        await view(pg, 'hashes')
+        check('Not connected' in await pg.inner_text('main') and 'does not invent' in await pg.inner_text('main'), 'hash diagnostics: honest, no lookup invented')
+        await view(pg, 'manifest')
+        mt = await pg.inner_text('main')
+        check('245114-x' in mt and '245115-y' in mt and 'Newer exists' in mt, 'manifest: ours versus Bungie\'s')
+        await view(pg, 'discord')
+        d = await pg.inner_text('main')
+        check('#d2-system-health' in d and '#d2-command-center' in d and 'never shown here' in d and 'webhooks/' not in d, 'discord: channels named, no webhook address')
+        await view(pg, 'access')
+        check('Cloudflare Access' in await pg.inner_text('main') or 'Unavailable' in await pg.inner_text('main'), 'access view states how the session was verified')
+        # ---- jump search
+        await view(pg, 'home')
+        await pg.keyboard.press('Control+k')
+        check(await pg.evaluate("() => document.activeElement.id") == 'jump', 'Ctrl K focuses the section search')
+        await pg.fill('#jump', 'passkey')
+        check(await pg.locator('.sc:not([hidden])').count() == 1, 'search narrows the cards')
+        await pg.fill('#jump', 'zzzz')
+        check(await pg.locator('.sc:not([hidden])').count() == 0, 'no match, no cards')
+        await pg.fill('#jump', '')
+        # ---- links and requests
+        links = await pg.evaluate("() => [...document.querySelectorAll('main a')].filter(a => !a.getAttribute('href').startsWith('#/')).map(a => a.href)")
+        alltext, alllinks = await all_text(pg)
+        OK = ('https://www.bungie.net/en/Application', 'https://dash.cloudflare.com/', 'https://github.com/vleejr-lgtm/d2-roll-check', 'https://github.com/settings/tokens', 'https://discord.com/developers/applications')
+        check(all(l.startswith(OK) for l in alllinks + links) and all('?' not in l for l in alllinks + links), 'only the fixed official provider and repository links')
+        api = {u[len(ORIGIN):] for m, u in reqs if u.startswith(ORIGIN + '/api/')}
+        check(api <= KNOWN_API, 'no new API route is used: %s' % sorted(api - KNOWN_API))
+        check(all(m == 'GET' for m, u in reqs if u.startswith(ORIGIN + '/api/')), 'viewing makes no write request')
+        check('webhooks/' not in alltext and 'Bearer' not in alltext, 'no secret-shaped text in any view')
+        # ---- phones and tablets: drawer and no overflow, every view
         for w in (320, 375, 768, 1280):
-            await pg.set_viewport_size({'width': w, 'height': 800}); await pg.wait_for_timeout(150)
-            o = await pg.evaluate("""() => { const vw = document.documentElement.clientWidth, out = [];
-              for (const e of document.querySelectorAll('main *, header *, #secnav')) { const r = e.getBoundingClientRect(); if (!r.width || r.right <= vw + 1) continue;
-                let q = e.parentElement, sc = false; while (q) { const x = getComputedStyle(q).overflowX; if (x === 'auto' || x === 'scroll') { sc = true; break; } q = q.parentElement; }
-                if (!sc) out.push((e.id || e.tagName) + ' ' + Math.round(r.right)); }
-              return { doc: document.documentElement.scrollWidth - vw, out: out.slice(0, 4) }; }""")
-            check(o['doc'] <= 1 and not o['out'], '%d: no overflow %s' % (w, o))
-        await pg.set_viewport_size({'width': 375, 'height': 800}); await pg.wait_for_timeout(150)
-        cells = await pg.evaluate("() => [...document.querySelectorAll('#s-ops td')].filter(td => td.dataset.label).length")
-        disp = await pg.evaluate("() => getComputedStyle(document.querySelector('#s-ops td')).display")
-        check(cells > 0 and disp == 'flex', 'phone: table cells are labelled rows (display %s)' % disp)
-        small = await pg.evaluate("() => [...document.querySelectorAll('#secnav a, summary, button')].filter(e => e.offsetParent && e.getBoundingClientRect().height < 31).length")
-        check(small == 0, 'targets at least 32px tall (44px on touch)')
+            await pg.set_viewport_size({'width': w, 'height': 800}); await pg.wait_for_timeout(100)
+            worst = 0
+            for n in VIEWS:
+                await view(pg, n)
+                worst = max(worst, await pg.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"))
+            check(worst <= 1, '%d: no sideways page scroll in any view (%d)' % (w, worst))
+        await pg.set_viewport_size({'width': 375, 'height': 800}); await view(pg, 'home'); await pg.wait_for_timeout(400)
+        check(await pg.is_visible('#burger') and not await pg.evaluate("() => { const r = document.getElementById('side').getBoundingClientRect(); return r.right > 1; }"), 'phone: menu button, navigation hidden off screen')
+        await pg.click('#burger'); await pg.wait_for_timeout(250)
+        check(await pg.evaluate("() => document.body.classList.contains('nav-open') && document.getElementById('main').hasAttribute('inert') && !!document.activeElement.closest('#navlist')"), 'drawer open: page behind inert, focus inside')
+        ok = True
+        for _ in range(60):
+            await pg.keyboard.press('Tab')
+            if not await pg.evaluate("() => !!document.activeElement.closest('#navlist') || document.activeElement.id === 'burger'"): ok = False; break
+        check(ok, 'Tab never leaves the drawer')
+        await pg.keyboard.press('Escape'); await pg.wait_for_timeout(100)
+        check(await pg.evaluate("() => !document.body.classList.contains('nav-open') && !document.getElementById('main').hasAttribute('inert') && document.activeElement.id === 'burger'"), 'Escape closes it and returns focus')
+        await pg.click('#burger'); await pg.click('#navlist a[href="#/sources"]'); await pg.wait_for_timeout(250)
+        check(await pg.evaluate("() => !document.body.classList.contains('nav-open') && !!document.getElementById('v-sources')"), 'choosing a section closes the drawer and opens it')
+        small = await pg.evaluate("() => [...document.querySelectorAll('#burger, #endSession, #reload, #navlist a')].filter(e => e.offsetParent !== null || e.id === 'burger').filter(e => e.getBoundingClientRect().height && e.getBoundingClientRect().height < 31).length")
+        check(small == 0, 'targets are at least 32px (44px for the menu button and touch)')
         await pg.evaluate("() => { const n = document.getElementById('notice'); n.textContent = 'Test message'; document.getElementById('noticeWrap').hidden = false; }")
         await pg.click('#noticeX')
         check(await pg.evaluate("() => document.getElementById('noticeWrap').hidden"), 'notice dismisses')
         check(not errs, 'no page errors %s' % errs[:2])
+        await pg.context.close()
+        # ---- environment label from the address
+        for host, want in (('d2rc-app-staging.example.workers.dev', 'Staging'), ('localhost', 'Local development'), ('d2cc-production.example.com', 'Production')):
+            e2 = []
+            pg2 = await open_admin(b, {}, e2, script_patch=('const h = location.hostname;', "const h = '%s';" % host))
+            t = await pg2.inner_text('#env')
+            check(t.startswith(want), '%s is labelled %s' % (host, want))
+            await pg2.context.close()
         await b.close()
 asyncio.run(main())
 print('errors', errors); sys.exit(1 if errors else 0)

@@ -405,7 +405,7 @@ const CLASS = ['Titan', 'Hunter', 'Warlock'];
 const SLOT = { 3448274439: 'Helmet', 3551918588: 'Arms', 14239492: 'Chest', 20886954: 'Legs', 1585787867: 'Class item' };
 async function loadDefs(){
   if (state.defs) return;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const cached = await cacheGet('manifestArmor');   // same cache as the Armor page
@@ -907,7 +907,7 @@ $('tSearch').oninput = () => { clearTimeout(searchT); searchT = setTimeout(() =>
 /* ===================== footer, refresh, countdowns ===================== */
 function updateFooter(){
   $('sitefoot').innerHTML = ['<b>Rotations:</b> Bungie.net API (public milestones) · <b>Your activities:</b> Bungie.net API (character activities, signed in)',
-    '<b>Names, images, modifiers:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'),
+    '<b>Names, images, modifiers:</b> Bungie.net game data',
     'Not affiliated with Bungie'].join('<br>');
 }
 $('autoRefresh').checked = ls.get('autoRefresh') !== '0';

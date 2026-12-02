@@ -18,10 +18,14 @@
 import { credStatus } from './credstatus.js';
 
 export const page = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-  '<meta name="robots" content="noindex, nofollow"><title>Command operations</title><link rel="stylesheet" href="/admin/app.css"></head><body>' +
-  '<header><h1>Command operations</h1><p id="who" class="dim">Checking access</p><button type="button" id="reload">Reload</button></header>' +
-  '<nav id="secnav" aria-label="Sections" hidden></nav>' +
-  '<main id="main" aria-busy="true"><div class="skel" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="dim">Loading</p></main>' +
+  '<meta name="robots" content="noindex, nofollow"><title>Command Operations</title><link rel="stylesheet" href="/admin/app.css"></head><body class="gate">' +
+  '<a class="skip" href="#main">Skip to content</a>' +
+  '<aside id="side" aria-label="Command Operations navigation"><div class="brand"><b>D2 Command Center</b><span>Admin operations</span></div><nav id="navlist" aria-label="Sections"></nav><a class="back" href="/">Return to app</a></aside>' +
+  '<div id="scrim" hidden></div>' +
+  '<div id="col"><header id="top"><button type="button" id="burger" aria-expanded="false" aria-controls="side" aria-label="Open navigation">Menu</button>' +
+  '<div class="grow"><p id="who" class="dim">Checking access</p></div><span id="env"></span><span id="pk" class="dim"></span>' +
+  '<button type="button" id="endSession" hidden title="Every browser signed in to this console must verify with a passkey again">End session</button><button type="button" id="reload">Reload</button></header>' +
+  '<main id="main" tabindex="-1" aria-busy="true"><div class="skel" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="dim">Loading</p></main></div>' +
   '<div id="noticeWrap" hidden><div id="notice" role="status" aria-live="polite"></div><button type="button" id="noticeX" aria-label="Dismiss message">&times;</button></div><script src="/admin/app.js"></script></body></html>';
 
 function client(){
@@ -85,7 +89,7 @@ function client(){
         : '<p class="dim">Needs a new one-time enrollment code (<code>wrangler secret put ADMIN_WA_ENROLL_CODE</code>), then reload.</p>') +
       '<h3>End every passkey session</h3><p class="dim">Every browser signed in to this dashboard must verify with a passkey again.</p><button type="button" id="waEnd">End passkey sessions</button>';
   }
-  async function stepUpScreen(st){ $('who').textContent = 'Passkey needed'; $('main').innerHTML = gateHtml(st); say(''); }
+  async function stepUpScreen(st){ document.body.classList.add('gate'); $('who').textContent = 'Passkey needed'; $('main').innerHTML = gateHtml(st); $('main').removeAttribute('aria-busy'); say(''); }
 
   async function api(path, body){
     const r = await fetch(path, { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', headers: Object.assign({ 'X-D2RC-CSRF': csrf }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
@@ -147,44 +151,6 @@ function client(){
   const sev = x => ['critical', 'error', 'maintenance', 'unavailable'].includes(x) ? 'bad' : x === 'operational' ? 'good' : 'warn';
   const issue = n => +n ? ' · <a href="' + REPO + '/issues/' + (+n) + '" target="_blank" rel="noopener">issue #' + (+n) + '</a>' : '';
   const ORIGIN = { external: 'Outside service', config: 'Configuration', upstream: 'Bungie change' };
-  function opsHtml(d){
-    const S = d.ops;
-    if (!S) return '<p>' + NA + ': the monitor has published no status.</p>';
-    const V = S.versions || {}, Y = S.sync || {}, N = S.next || {}, G = S.regression || {}, M = S.maintenance || [];
-    const late = S.at && Date.now() - Date.parse(S.at) > 9 * 36e5;
-    const rest = (S.incidents || []).filter(x => !M.some(m => m.id === x.id)), C = S.changes || {}, A = S.actions || {}, NT = (S.notifications || {}).recent || [];
-    const regression = G.suites ? (Object.values(G.suites).every(Boolean) ? tag('Passing', 'good') : tag('Failing', 'bad')) : G.pageTests ? esc(G.pageTests.conclusion || '?') : 'Daily';
-    const runs = [...(((A.sync || {}).last) || []).map(r => ['Roll intelligence sync', r]), ...(A.pages || []).map(r => ['Deploy site', r])];
-    return (late ? '<p class="warnline">The last health check is more than 9 hours old. GitHub may have skipped scheduled runs.</p>' : '') +
-      '<div class="tiles">' + tile('Overall', tag(S.label || S.overall, sev(S.overall))) + tile('Checked', when(S.at)) + tile('Application build', '<code>' + esc(V.app || '?') + '</code>') + tile('Main', '<code>' + esc(V.main || '?') + '</code>') +
-      tile('Roll engine', esc(V.engine || '?') + ' <span class="dim">rules ' + esc(V.rules || '?') + '</span>') + tile('Mechanics', '<code>' + esc(V.mechanics || '?') + '</code>') + tile('Bungie manifest', '<code>' + esc(String(V.manifest || '?').split('-')[0]) + '</code>' + (V.bungieManifest && V.bungieManifest !== V.manifest ? ' <span class="dim">Bungie has a newer one</span>' : '')) +
-      tile('Last good sync', when(Y.lastSuccess)) + tile('Next sync', N.sync && !isNaN(Date.parse(N.sync)) ? esc(new Date(N.sync).toLocaleString()) : '?') + tile('Regression tests', regression) + tile('Incidents', esc((S.incidents || []).length)) + '</div>' +
-      table(['Component', 'Status', 'Origin', 'Details'], (S.components || []).map(c => [esc(c.name), tag(c.label, sev(c.status)), c.status === 'operational' ? '' : esc(ORIGIN[c.origin] || 'This app'), esc(c.summary) + (c.checkedAt && c.checkedAt !== S.at ? ' <span class="dim">(checked ' + when(c.checkedAt) + ')</span>' : '')])) +
-      '<h3>Maintenance queue</h3>' + list(M.map((m, i) => '<b>' + esc(m.affected) + '</b> ' + tag(m.severity, sev(m.severity)) + ' <span class="dim">detected ' + when(m.detected) + ' · recovery attempts: ' + esc(m.recovery) + issue(m.issue) + '</span><div>' + esc(m.problem) + '</div><div class="dim">Recommended: ' + esc(m.action) + '</div><button type="button" data-copy="prompt:' + i + '">Copy Claude Code prompt</button> <button type="button" data-copy="report:' + i + '">Copy report</button>')) +
-      (rest.length ? '<h3>Active incidents</h3>' + list(rest.map(x => '<b>' + esc(x.component) + '</b> ' + tag(x.label, sev(x.status)) + ' <span class="dim">' + esc(x.severity) + ' · since ' + when(x.firstSeen) + ' · checks: ' + esc(x.count) + issue(x.issue) + '</span><div>' + esc(x.summary) + '</div><div class="dim">' + (x.certain ? 'Cause: ' : 'Probable cause (uncertain): ') + esc(x.cause) + '</div>')) : '') +
-      '<div class="cols"><div><h3>Resolved incidents</h3>' + list((S.resolved || []).slice(0, 8).map(x => '<b>' + esc(x.component) + '</b> <span class="dim">resolved ' + when(x.resolvedAt) + '</span><div class="dim">' + esc(x.summary) + '</div>')) + '</div>' +
-      '<div><h3>Automated recovery</h3>' + list((S.recovery || []).slice(0, 8).map(x => esc(x.what) + ' ' + tag(x.ok ? 'done' : 'failed', x.ok ? 'good' : 'bad') + ' <span class="dim">' + when(x.at) + '</span>')) + '</div>' +
-      '<div><h3>Destiny 2 changes</h3>' + list([['review', 'Needs your review', 'bad'], ['validation', 'Needs validation', 'warn'], ['supported', 'Handled automatically', 'good']].map(([k, l, c]) => tag(l, c) + ' ' + (C[k] || []).length + '<div class="dim">' + (C[k] || []).slice(0, 4).map(x => esc(x.what)).join(' · ') + '</div>')) + '</div></div>' +
-      (runs.length ? '<h3>GitHub Actions</h3>' + table(['Workflow', 'Started', 'Trigger', 'Result'], runs.map(([w, r]) => [esc(w), when(r.created), esc(r.event), tag(r.conclusion || r.status, r.conclusion === 'success' ? 'good' : r.conclusion ? 'bad' : 'warn')])) : '') +
-      '<p class="dim">' + (NT.length ? 'Last alert ' + when(NT[0].at) + '.' : 'No alerts sent yet.') + ' <a href="' + REPO + '/actions/workflows/ops-monitor.yml" target="_blank" rel="noopener">Run diagnostics on GitHub</a></p>';
-  }
-  function serverHtml(d){
-    const o = d.overview;
-    if (!o) return '<p>' + NA + '</p>';
-    const by = (rows, f) => rows.map(f).join(', ') || 'none';
-    return '<div class="tiles">' + tile('Active sign-ins', esc(o.sessions.n)) + tile('Accounts signed in', esc(o.sessions.accounts)) + tile('Bungie grants', esc(by(o.grants, g => g.n + ' ' + g.status))) + tile('Live changes', esc(o.config.writes)) +
-      tile('Retired ids', esc(o.retiredIds)) + tile('Deletion records kept', o.config.tombstoneDays ? o.config.tombstoneDays + ' days' : 'forever') + tile('Security events kept', o.config.auditDays ? o.config.auditDays + ' days' : 'forever') + '</div>' +
-      table(['Synced records', 'Live or deleted', 'Count'], o.records.map(r => [esc(r.kind), r.deleted ? 'deleted' : 'live', esc(r.n)])) +
-      '<h3>In-game change attempts</h3><p>' + esc(by(o.changes, c => c.n + ' ' + c.outcome)) + '</p>' +
-      '<h3>Not connected</h3>' + list(o.unavailable.map(x => esc(x) + ': ' + NA));
-  }
-  function securityHtml(d){
-    const o = d.overview, e = d.events;
-    if (!o || !e) return '<p>' + NA + '</p>';
-    return '<h3>Last 7 days</h3>' + table(['Event', 'Outcome', 'Count'], o.events.week.map(x => [esc(x.type), esc(x.outcome), esc(x.n)])) +
-      '<h3>Recent</h3>' + table(['When', 'Event', 'Outcome', 'Account (keyed hash)'], e.events.map(x => [when(x.at), esc(x.type), esc(x.outcome), '<code>' + esc(x.actor) + '</code>'])) +
-      '<p class="dim">No account ids, item ids, tokens or request contents are recorded.</p>';
-  }
   function browserHtml(){
     let t = null; try { t = JSON.parse(localStorage.getItem('opsTelemetry') || 'null'); } catch { t = null; }
     if (!t || !t.days) return '<p class="dim">No Bungie requests recorded in this browser.</p>';
@@ -198,22 +164,6 @@ function client(){
   const waitingCount = d => { const R = d.review; if (!R) return null;
     const ids = [...(R.open || []).map(openId), ...(R.notes || []).filter(n => n.status !== 'excluded' && n.status !== 'quarantined').map(noteId)];
     return ids.filter(id => reviews[id] !== 'acknowledged').length; };
-  const ovTile = (id, k, v, sub, cls) => '<a class="ov ' + (cls || '') + '" href="#' + id + '" data-goto="' + id + '"><span>' + esc(k) + '</span><b>' + v + '</b><small>' + sub + '</small></a>';
-  function overviewHtml(d){
-    const S = d.ops, st = d.state, o = d.overview, n = waitingCount(d);
-    const lateSync = st && st.lastSuccess ? (Date.now() - Date.parse(st.lastSuccess)) / 36e5 : null;
-    const sec = o && o.events && o.events.week ? o.events.week.reduce((a, x) => a + (+x.n || 0), 0) : null;
-    return '<div class="ovs">' +
-      ovTile('s-review', 'Needs a person', n == null ? NA : n === 0 ? tag('Nothing waiting', 'good') : tag(n + ' waiting', 'warn'), n == null ? 'review list not readable' : 'patch notes and sandbox changes', n ? 'attn' : '') +
-      ovTile('s-ops', 'Operations', S ? tag(S.label || S.overall, sev(S.overall)) : NA, S ? 'checked ' + when(S.at) + ' · ' + esc((S.incidents || []).length) + ' incidents' : 'no status published', S && sev(S.overall) === 'bad' ? 'attn' : '') +
-      ovTile('s-sync', 'Roll data sync', lateSync == null ? NA : lateSync > 72 ? tag('Stale', 'bad') : lateSync > 18 ? tag('Late', 'warn') : tag('On schedule', 'good'), st && st.lastSuccess ? 'last good ' + when(st.lastSuccess) : 'state not readable', lateSync > 18 ? 'attn' : '') +
-      ovTile('s-server', 'App server', o ? esc(o.sessions.n) + ' <span class="dim">sign-ins</span>' : NA, o ? 'live changes ' + esc(o.config.writes) : 'not readable', '') +
-      ovTile('s-security', 'Security events', sec == null ? NA : esc(sec), sec == null ? 'not readable' : 'in the last 7 days', '') +
-      ovTile('s-passkeys', 'Passkeys', creds.length < 2 ? tag(creds.length + ' registered', 'warn') : tag(creds.length + ' registered', 'good'), creds.length < 2 ? 'add a second one' : 'this session verified', creds.length < 2 ? 'attn' : '') +
-      ovTile('s-creds', 'Credentials and renewals', tag('Not tracked', ''), 'no private metadata store yet', '') + '</div>';
-  }
-  const SECTIONS = [['s-review', 'Needs a person'], ['s-ops', 'Operations'], ['s-sync', 'Sync'], ['s-server', 'App server'], ['s-security', 'Security'], ['s-creds', 'Credentials'], ['s-passkeys', 'Passkeys'], ['s-engine', 'Roll engine'], ['s-browser', 'This browser']];
-  const navHtml = () => SECTIONS.map(([id, t]) => '<a href="#' + id + '" data-goto="' + id + '">' + esc(t) + '</a>').join('');
   function sourcesHtml(d){
     const S = d.ops, st = d.state, now = '<span title="' + esc(new Date().toLocaleString()) + '">read just now</span>';
     return table(['Section', 'Authoritative source', 'Freshness'], [
@@ -233,17 +183,219 @@ function client(){
         return [esc(n), tag(r.label, r.cls), NA, u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">Open</a>' : '<span class="dim">Not applicable</span>']; })) +
       '<p class="dim">Only metadata will ever be tracked (label, environment, provider, purpose, last rotation, verified expiry or review date). Secret values, webhook URLs and codes are never stored or shown. Bands once dates exist: more than 30 days normal, 15 to 30 approaching, 7 to 14 action required, 1 to 6 critical, under a day due soon, expired at the expiry instant.</p>';
   }
-  function draw(){
-    const open = new Set([...document.querySelectorAll('details[open]')].map(x => x.id)), first = !document.querySelector('details');
-    const want = (id, def) => first ? def : open.has(id);
-    const d = data;
-    $('main').innerHTML = overviewHtml(d) + [section('s-review', 'Needs a person', reviewHtml(d), want('s-review', true)), section('s-ops', 'Operations', opsHtml(d), want('s-ops', true)),
-      section('s-sync', 'Sync health and sources', syncHtml(d), want('s-sync', false)), section('s-server', 'App server', serverHtml(d), want('s-server', false)),
-      section('s-security', 'Security events', securityHtml(d), want('s-security', false)), section('s-creds', 'Credentials and renewals', credsHtml(), want('s-creds', false)),
-      section('s-passkeys', 'Passkeys', passkeysHtml(d.wa || {}), want('s-passkeys', false)), section('s-engine', 'Roll engine intelligence', engineHtml(d), want('s-engine', false)),
-      section('s-browser', 'This browser', browserHtml(), want('s-browser', false))].join('') + '<h2 class="srch">Sources and freshness</h2>' + sourcesHtml(d);
-    $('secnav').innerHTML = navHtml(); $('secnav').hidden = false; $('main').removeAttribute('aria-busy');
+
+  /* ================= 05J console: dedicated views and navigation =================
+     Every view maps to data this page already reads (the Worker's own admin API, the published ops and intel snapshots, this
+     browser). Nothing is invented: a metric with no data source says Unavailable / Not connected. No view adds an API route,
+     a permission or a write; the only writes are the ones that already existed (mark handled, passkeys, end sessions). */
+  const ALL_VIEWS = [
+    ['Overview', [['home', 'Command Operations Home', 'Health, what needs you, upcoming expirations, recent events'], ['health', 'System Health', 'Components, versions and where each number comes from'], ['attention', 'Needs Attention', 'Everything waiting for the owner']]],
+    ['Security', [['access', 'Authentication and Access', 'How this session was verified and how long it lasts'], ['passkeys', 'Passkey Management', 'Registered passkeys, adding, removing and ending sessions'], ['events', 'Security Events', 'Seven day summary of recorded security events'], ['credentials', 'Credential Lifecycle', 'Expirations and renewals of keys and tokens']]],
+    ['Infrastructure', [['workers', 'Cloudflare Workers', 'This app server: sign-ins, grants and live change setting'], ['d1', 'D1 Database', 'Retention and what the database holds'], ['sync', 'Cloud Sync', 'Synced records and in-game change attempts'], ['quotas', 'Performance and Quotas', 'CPU, requests, storage and quota: what is and is not connected']]],
+    ['Game Data', [['manifest', 'Manifest Health', 'Bungie manifest version and related checks'], ['hashes', 'Definition Lookup and Hash Diagnostics', 'Raw hashes and definitions for troubleshooting'], ['roll', 'Roll Intelligence', 'Engine versions, new weapons, updated picks, Destiny 2 changes'], ['sources', 'Source Health', 'Every roll data source and recent syncs']]],
+    ['Operations', [['discord', 'Discord Integrations', 'Notification channels and recent alerts'], ['workflows', 'Scheduled Workflows', 'Schedules and recent GitHub Actions runs'], ['incidents', 'Incidents', 'Open and resolved incidents and automated recovery'], ['audit', 'Audit Logs', 'Recent recorded events, newest first'], ['browser', 'Browser Diagnostics', 'Request timings measured by this browser']]]
+  ];
+  const FLAT = ALL_VIEWS.reduce((a, g) => a.concat(g[1]), []);
+  const viewId = () => { const m = /^#\/([a-z0-9-]+)/.exec(location.hash); const id = m && m[1]; return FLAT.some(v => v[0] === id) ? id : 'home'; };
+  const envOf = () => { const h = location.hostname;
+    return /staging/i.test(h) ? ['Staging', 'warn'] : /^(localhost|127\.|\[::1\])|\.localhost$/.test(h) ? ['Local development', ''] : /(^|[.-])prod(uction)?([.-]|$)/i.test(h) ? ['Production', 'good'] : ['Environment not declared', 'na']; };
+  const lateHours = t => t ? (Date.now() - Date.parse(t)) / 36e5 : null;
+
+  /* the owner's attention list: only items the data actually shows */
+  function attention(d){
+    const out = [], S = d.ops, st = d.state, n = waitingCount(d);
+    if (n) out.push(['warn', n + ' patch note or sandbox change' + (n === 1 ? '' : 's') + ' waiting for review', 'attention']);
+    for (const m of (S && S.maintenance) || []) out.push(['bad', esc(m.affected) + ': ' + esc(m.problem), 'incidents']);
+    for (const x of ((S && S.incidents) || []).filter(x => !((S.maintenance) || []).some(m => m.id === x.id))) out.push([sev(x.status), esc(x.component) + ': ' + esc(x.summary), 'incidents']);
+    const ls = st && st.lastSuccess ? lateHours(st.lastSuccess) : null;
+    if (ls != null && ls > 72) out.push(['bad', 'No good roll data sync for ' + Math.round(ls / 24) + ' days', 'sources']);
+    else if (ls != null && ls > 18) out.push(['warn', 'The last good roll data sync is ' + Math.round(ls) + ' hours old', 'sources']);
+    if (S && S.at && lateHours(S.at) > 9) out.push(['warn', 'The last health check is ' + Math.round(lateHours(S.at)) + ' hours old', 'health']);
+    if (creds.length < 2) out.push(['warn', 'Only ' + creds.length + ' passkey' + (creds.length === 1 ? '' : 's') + ' registered: add a second one', 'passkeys']);
+    if (!S) out.push(['warn', 'The monitor has published no status', 'health']);
+    return out;
   }
+  const attnHtml = (items, max) => items.length ? '<ul class="attn">' + items.slice(0, max || 99).map(([s, t, v]) => '<li>' + tag(s === 'bad' ? 'Action' : s === 'warn' ? 'Check' : 'Info', s) + ' <a href="#/' + v + '">' + t + '</a></li>').join('') + '</ul>' : '<p class="okline">' + tag('Clear', 'good') + ' Nothing needs you right now.</p>';
+
+  /* recent events: only what the sources report, newest first */
+  function recent(d, max){
+    const S = d.ops || {}, ev = [];
+    for (const x of S.recovery || []) ev.push([Date.parse(x.at), esc(x.what) + ' ' + tag(x.ok ? 'done' : 'failed', x.ok ? 'good' : 'bad')]);
+    for (const x of S.resolved || []) ev.push([Date.parse(x.resolvedAt), 'Resolved: ' + esc(x.component)]);
+    for (const x of Array.isArray(d.history) ? d.history : []) ev.push([Date.parse(x.at), 'Roll data sync ' + tag(x.ok ? 'ok' : 'failed', x.ok ? 'good' : 'bad')]);
+    for (const x of ((d.events || {}).events) || []) ev.push([+x.at || Date.parse(x.at), 'Security: ' + esc(x.type) + ' ' + esc(x.outcome)]);
+    for (const x of (S.notifications || {}).recent || []) ev.push([Date.parse(x.at), 'Alert sent']);
+    const rows = ev.filter(e => !isNaN(e[0])).sort((a, b) => b[0] - a[0]).slice(0, max || 8);
+    return rows.length ? '<ul class="recent">' + rows.map(([t, h]) => '<li>' + h + ' <span class="dim">' + when(t) + '</span></li>').join('') + '</ul>' : '<p class="dim">No events recorded in the data this console can read.</p>';
+  }
+  const cardStatus = (id, d) => { const S = d.ops, st = d.state, o = d.overview, n = waitingCount(d);
+    const ls = st && st.lastSuccess ? lateHours(st.lastSuccess) : null;
+    switch (id){
+      case 'health': return S ? tag(S.label || S.overall, sev(S.overall)) : NA;
+      case 'attention': { const a = attention(d).length; return a ? tag(a + ' item' + (a === 1 ? '' : 's'), 'warn') : tag('Clear', 'good'); }
+      case 'access': return d.overview && d.overview.secondFactor ? tag('Verified', 'good') : NA;
+      case 'passkeys': return tag(creds.length + ' registered', creds.length < 2 ? 'warn' : 'good');
+      case 'events': return o && o.events ? esc(o.events.week.reduce((a, x) => a + (+x.n || 0), 0)) + ' <span class="dim">this week</span>' : NA;
+      case 'credentials': return tag('Not tracked', '');
+      case 'workers': return o ? esc(o.sessions.n) + ' <span class="dim">sign-ins</span>' : NA;
+      case 'sync': return o ? esc(o.records.filter(r => !r.deleted).reduce((a, r) => a + r.n, 0)) + ' <span class="dim">live records</span>' : NA;
+      case 'quotas': return tag('Not connected', '');
+      case 'manifest': return S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? tag('Newer exists', 'warn') : tag('Current', 'good')) : NA;
+      case 'hashes': return tag('Not connected', '');
+      case 'roll': return d.doc && d.doc.counts ? esc(d.doc.counts.weapons) + ' <span class="dim">weapons</span>' : NA;
+      case 'sources': return ls == null ? NA : ls > 72 ? tag('Stale', 'bad') : ls > 18 ? tag('Late', 'warn') : tag('On schedule', 'good');
+      case 'discord': { const t = S && (S.notifications || {}).recent; return t && t.length ? 'Last alert ' + when(t[0].at) : '<span class="dim">No alerts sent</span>'; }
+      case 'workflows': return S && S.next && S.next.sync && !isNaN(Date.parse(S.next.sync)) ? 'Next sync ' + esc(new Date(S.next.sync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : NA;
+      case 'incidents': return S ? ((S.incidents || []).length ? tag((S.incidents || []).length + ' open', 'warn') : tag('None open', 'good')) : NA;
+      case 'audit': return o && o.events ? esc(o.events.kept) + ' <span class="dim">kept</span>' : NA;
+      default: return ''; } };
+  const cardsHtml = d => ALL_VIEWS.map(([g, items]) => '<h2 class="gh">' + esc(g) + '</h2><div class="sc-grid">' + items.filter(i => i[0] !== 'home').map(([id, t, b]) =>
+    '<a class="sc" href="#/' + id + '" data-find="' + esc((t + ' ' + b + ' ' + g).toLowerCase()) + '"><b>' + esc(t) + '</b><span>' + esc(b) + '</span><em>' + cardStatus(id, d) + '</em></a>').join('') + '</div>').join('');
+  const LINKS = [['Bungie application management', 'https://www.bungie.net/en/Application'], ['Cloudflare dashboard', 'https://dash.cloudflare.com/'], ['GitHub repository', REPO], ['GitHub Actions', REPO + '/actions'], ['Discord developer portal', 'https://discord.com/developers/applications']];
+  const linksHtml = () => '<ul class="links">' + LINKS.map(([t, u]) => '<li><a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + '</a></li>').join('') + '</ul>';
+
+  function homeHtml(d){
+    const S = d.ops, o = d.overview, st = d.state, A = attention(d), [en, ec] = envOf();
+    const comps = S ? (S.components || []).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') : '';
+    return '<section class="hero" aria-labelledby="hh"><div><h1 id="hh">D2 Command Center</h1><p class="eyebrow">Admin operations</p><p class="dim">Access, system health, game data and integrations</p></div></section>' +
+      '<div class="find"><label class="sr" for="jump">Jump to a section</label><input id="jump" type="search" placeholder="Jump to a section (Ctrl K)" autocomplete="off" spellcheck="false"><span class="dim" id="jumpn" aria-live="polite"></span></div>' +
+      '<div class="homegrid">' +
+      '<section class="hg-health panel" aria-labelledby="hs"><h2 id="hs">System health</h2>' + (S ? '<p>' + tag(S.label || S.overall, sev(S.overall)) + ' <span class="dim">checked ' + when(S.at) + '</span></p><ul class="comps">' + comps + '</ul>' : '<p>' + NA + ': the monitor has published no status.</p>') + '<p><a href="#/health">Open System Health</a></p></section>' +
+      '<section class="hg-attn panel" aria-labelledby="na"><h2 id="na">Needs attention</h2>' + attnHtml(A, 5) + (A.length > 5 ? '<p><a href="#/attention">All ' + A.length + ' items</a></p>' : '') + '</section>' +
+      '<section class="hg-cards" aria-label="Sections">' + cardsHtml(d) + '</section>' +
+      '<section class="hg-cred panel" aria-labelledby="ce"><h2 id="ce">Upcoming credential expirations</h2><p class="dim">No verified expirations are tracked. Credential metadata is not stored yet, so no date is shown rather than a guess.</p><p><a href="#/credentials">Credential Lifecycle</a></p></section>' +
+      '<section class="hg-recent panel" aria-labelledby="re"><h2 id="re">Recent operational events</h2>' + recent(d, 6) + '<p><a href="#/audit">Audit Logs</a></p></section>' +
+      '<section class="hg-links panel" aria-labelledby="ql"><h2 id="ql">Provider links</h2>' + linksHtml() + '</section>' +
+      '<section class="hg-strip panel" aria-labelledby="ov"><h2 id="ov">Operations overview</h2><div class="tiles">' + tile('Active sign-ins', o ? esc(o.sessions.n) : NA) + tile('Last good sync', st && st.lastSuccess ? when(st.lastSuccess) : NA) +
+        tile('Manifest', S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? 'Bungie has a newer one' : 'Current') : NA) + tile('Credentials', 'Not tracked') + tile('Environment', tag(en, ec) + ' <span class="dim">' + esc(location.hostname) + '</span>') + '</div></section>' +
+      '</div>';
+  }
+
+  /* ---- views built from the same data ---- */
+  const noOps = '<p>' + NA + ': the monitor has published no status.</p>';
+  function healthViewHtml(d){
+    const S = d.ops; if (!S) return noOps + sourcesHtml(d);
+    const V = S.versions || {}, late = S.at && lateHours(S.at) > 9;
+    return (late ? '<p class="warnline">The last health check is more than 9 hours old. GitHub may have skipped scheduled runs.</p>' : '') +
+      '<div class="tiles">' + tile('Overall', tag(S.label || S.overall, sev(S.overall))) + tile('Checked', when(S.at)) + tile('Application build', '<code>' + esc(V.app || '?') + '</code> <span class="dim">reported by the monitor</span>') + tile('Main', '<code>' + esc(V.main || '?') + '</code> <span class="dim">GitHub snapshot</span>') + tile('Roll engine', esc(V.engine || '?') + ' <span class="dim">rules ' + esc(V.rules || '?') + '</span>') + tile('Mechanics', '<code>' + esc(V.mechanics || '?') + '</code>') + tile('Bungie manifest', '<code>' + esc(String(V.manifest || '?').split('-')[0]) + '</code>' + (V.bungieManifest && V.bungieManifest !== V.manifest ? ' <span class="dim">Bungie has a newer one</span>' : '')) + tile('Incidents', esc((S.incidents || []).length)) + '</div>' +
+      table(['Component', 'Status', 'Origin', 'Details'], (S.components || []).map(c => [esc(c.name), tag(c.label, sev(c.status)), c.status === 'operational' ? '' : esc(ORIGIN[c.origin] || 'This app'), esc(c.summary) + (c.checkedAt && c.checkedAt !== S.at ? ' <span class="dim">(checked ' + when(c.checkedAt) + ')</span>' : '')])) +
+      '<h2 class="gh">Sources and freshness</h2>' + sourcesHtml(d);
+  }
+  function incidentsViewHtml(d){
+    const S = d.ops; if (!S) return noOps;
+    const M = S.maintenance || [], rest = (S.incidents || []).filter(x => !M.some(m => m.id === x.id));
+    return '<h2 class="gh">Maintenance queue</h2>' + list(M.map((m, i) => '<b>' + esc(m.affected) + '</b> ' + tag(m.severity, sev(m.severity)) + ' <span class="dim">detected ' + when(m.detected) + ' · recovery attempts: ' + esc(m.recovery) + issue(m.issue) + '</span><div>' + esc(m.problem) + '</div><div class="dim">Recommended: ' + esc(m.action) + '</div><button type="button" data-copy="prompt:' + i + '">Copy Claude Code prompt</button> <button type="button" data-copy="report:' + i + '">Copy report</button>')) +
+      '<h2 class="gh">Active incidents</h2>' + list(rest.map(x => '<b>' + esc(x.component) + '</b> ' + tag(x.label, sev(x.status)) + ' <span class="dim">' + esc(x.severity) + ' · since ' + when(x.firstSeen) + ' · checks: ' + esc(x.count) + issue(x.issue) + '</span><div>' + esc(x.summary) + '</div><div class="dim">' + (x.certain ? 'Cause: ' : 'Probable cause (uncertain): ') + esc(x.cause) + '</div>')) +
+      '<div class="cols"><div><h2 class="gh">Resolved incidents</h2>' + list((S.resolved || []).slice(0, 8).map(x => '<b>' + esc(x.component) + '</b> <span class="dim">resolved ' + when(x.resolvedAt) + '</span><div class="dim">' + esc(x.summary) + '</div>')) + '</div>' +
+      '<div><h2 class="gh">Automated recovery</h2>' + list((S.recovery || []).slice(0, 8).map(x => esc(x.what) + ' ' + tag(x.ok ? 'done' : 'failed', x.ok ? 'good' : 'bad') + ' <span class="dim">' + when(x.at) + '</span>')) + '</div></div>';
+  }
+  function workflowsViewHtml(d){
+    const S = d.ops; if (!S) return noOps;
+    const Y = S.sync || {}, N = S.next || {}, G = S.regression || {}, A = S.actions || {}, st = d.state || {};
+    const regression = G.suites ? (Object.values(G.suites).every(Boolean) ? tag('Passing', 'good') : tag('Failing', 'bad')) : G.pageTests ? esc(G.pageTests.conclusion || '?') : 'Daily';
+    const runs = [...(((A.sync || {}).last) || []).map(r => ['Roll intelligence sync', r]), ...(A.pages || []).map(r => ['Deploy site', r])];
+    return '<div class="tiles">' + tile('Last good sync', when(Y.lastSuccess || st.lastSuccess)) + tile('Next sync', N.sync && !isNaN(Date.parse(N.sync)) ? esc(new Date(N.sync).toLocaleString()) : NA) + tile('Schedule', st.everyHours ? 'every ' + esc(st.everyHours) + ' hours' : NA) + tile('Regression tests', regression) + '</div>' +
+      (runs.length ? '<h2 class="gh">GitHub Actions</h2>' + table(['Workflow', 'Started', 'Trigger', 'Result'], runs.map(([w, r]) => [esc(w), when(r.created), esc(r.event), tag(r.conclusion || r.status, r.conclusion === 'success' ? 'good' : r.conclusion ? 'bad' : 'warn')])) : '<p class="dim">No run recorded in the published status.</p>') +
+      '<p><a href="' + REPO + '/actions/workflows/roll-intelligence-sync.yml" target="_blank" rel="noopener">Roll intelligence sync workflow</a> · <a href="' + REPO + '/actions/workflows/ops-monitor.yml" target="_blank" rel="noopener">Operations monitor workflow</a> <span class="dim">(starting a run needs write access to the repository; there is no start button here)</span></p>';
+  }
+  function discordViewHtml(d){
+    const S = d.ops || {}, NT = (S.notifications || {}).recent || [], cfg = (S.components || []).filter(c => /configuration|notification/i.test(c.name));
+    return '<p class="dim">Two channels: <b>#d2-system-health</b> (private operations and security alerts) and <b>#d2-command-center</b> (community roll intelligence). Webhook addresses and tokens are never shown here or stored by this console.</p>' +
+      (cfg.length ? table(['Check', 'Status', 'Details'], cfg.map(c => [esc(c.name), tag(c.label, sev(c.status)), esc(c.summary)])) : '<p class="dim">' + NA + ': the monitor has published no configuration check.</p>') +
+      '<h2 class="gh">Recent alerts</h2>' + (NT.length ? table(['When', 'Alert'], NT.slice(0, 15).map(x => [when(x.at), esc(x.what || x.title || x.kind || 'Alert sent')])) : '<p class="dim">No alerts sent yet.</p>') +
+      '<p><a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord developer portal</a></p>';
+  }
+  function accessViewHtml(d){
+    const o = d.overview; if (!o) return '<p>' + NA + '</p>';
+    const f = o.secondFactor || {};
+    return '<div class="tiles">' + tile('Edge protection', esc(f.access || '?')) + tile('Passkey', esc(f.passkey || '?')) + tile('Passkey session until', f.until ? esc(new Date(f.until).toLocaleString()) : NA) + tile('Active sign-ins', esc(o.sessions.n)) + tile('Accounts signed in', esc(o.sessions.accounts)) + tile('Live in-game changes', esc(o.config.writes)) + '</div>' +
+      '<p class="dim">This page needs three things every time: Cloudflare Access vouching for the request, a Bungie sign-in recent enough for this account, and a passkey this app verified itself. Ending passkey sessions (header or Passkey Management) makes every browser verify again.</p>' +
+      '<h2 class="gh">Bungie grants</h2>' + (o.grants.length ? table(['Status', 'Count'], o.grants.map(g => [esc(g.status), esc(g.n)])) : '<p class="dim">None.</p>');
+  }
+  function workersViewHtml(d){
+    const o = d.overview, S = d.ops, V = (S && S.versions) || {}; if (!o) return '<p>' + NA + '</p>';
+    return '<div class="tiles">' + tile('Active sign-ins', esc(o.sessions.n)) + tile('Accounts signed in', esc(o.sessions.accounts)) + tile('Live in-game changes', esc(o.config.writes)) + tile('Application build', S ? '<code>' + esc(V.app || '?') + '</code>' : NA) + '</div>' +
+      '<h2 class="gh">Not connected</h2>' + list(o.unavailable.map(x => esc(x) + ': ' + NA)) + '<p class="dim">The live site build above is what the monitor reports, not necessarily this Worker\'s own version.</p><p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare dashboard</a></p>';
+  }
+  function d1ViewHtml(d){
+    const o = d.overview; if (!o) return '<p>' + NA + '</p>';
+    return '<div class="tiles">' + tile('Retired ids', esc(o.retiredIds)) + tile('Deletion records kept', o.config.tombstoneDays ? o.config.tombstoneDays + ' days' : 'forever') + tile('Security events kept', o.config.auditDays ? o.config.auditDays + ' days' : 'forever') + tile('Security events stored', esc(o.events.kept)) + tile('Oldest event', o.events.oldest ? when(o.events.oldest) : 'none') + '</div>' +
+      '<h2 class="gh">Not connected</h2><p>D1 row usage and storage: ' + NA + '. No monitoring credential is provisioned here and none is requested.</p><p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare dashboard</a></p>';
+  }
+  function syncViewHtml(d){
+    const o = d.overview; if (!o) return '<p>' + NA + '</p>';
+    const by = (rows, f) => rows.map(f).join(', ') || 'none';
+    return table(['Synced records', 'Live or deleted', 'Count'], o.records.map(r => [esc(r.kind), r.deleted ? 'deleted' : 'live', esc(r.n)])) + (o.records.length ? '' : '<p class="dim">No synced records yet.</p>') +
+      '<h2 class="gh">In-game change attempts</h2><p>' + esc(by(o.changes, c => c.n + ' ' + c.outcome)) + '</p><p class="dim">Counts only. No player data, item ids or tokens are shown.</p>';
+  }
+  function quotasViewHtml(d){
+    const o = d.overview;
+    return '<p class="warnline">No monitoring credential is provisioned for this console, so none of these are measured. They are shown as unavailable rather than zero.</p>' +
+      list(((o && o.unavailable && o.unavailable.length) ? o.unavailable : ['Worker request and CPU metrics', 'D1 row usage and storage', 'Cost and quota', 'Error logs']).map(x => esc(x) + ': ' + NA)) +
+      '<p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare dashboard</a> <span class="dim">(the provider console is the authoritative source)</span></p>';
+  }
+  function manifestViewHtml(d){
+    const S = d.ops, V = (S && S.versions) || {}, doc = d.doc;
+    const ours = V.manifest || (doc && doc.manifest), theirs = V.bungieManifest;
+    return '<div class="tiles">' + tile('Manifest in use', ours ? '<code>' + esc(String(ours)) + '</code>' : NA) + tile('Bungie\'s latest', theirs ? '<code>' + esc(String(theirs)) + '</code>' : NA) +
+      tile('Match', ours && theirs ? (ours === theirs ? tag('Current', 'good') : tag('Newer exists', 'warn')) : NA) + '</div>' +
+      table(['Component', 'Status', 'Details'], ((S && S.components) || []).filter(c => /manifest|bungie/i.test(c.name)).map(c => [esc(c.name), tag(c.label, sev(c.status)), esc(c.summary)])) + (S ? '' : '<p>' + NA + ': the monitor has published no status.</p>');
+  }
+  const hashesViewHtml = () => '<p class="warnline">Not connected. This console has no manifest reader, so it cannot look a hash up, and it does not invent one.</p>' +
+    '<p>Player pages no longer show raw stat or item hashes. The data is kept: saved builds and exports still carry the exact hashes, and a name that cannot be resolved shows a neutral word on the player\'s screen. A definition lookup tool needs a manifest read and would be a separate, approved capability.</p>';
+  function eventsViewHtml(d){
+    const o = d.overview; if (!o || !o.events) return '<p>' + NA + '</p>';
+    return '<h2 class="gh">Last 7 days</h2>' + table(['Event', 'Outcome', 'Count'], o.events.week.map(x => [esc(x.type), esc(x.outcome), esc(x.n)])) + '<p class="dim">No account ids, item ids, tokens or request contents are recorded.</p>';
+  }
+  function auditViewHtml(d){
+    const e = d.events; if (!e) return '<p>' + NA + '</p>';
+    return table(['When', 'Event', 'Outcome', 'Account (keyed hash)'], e.events.map(x => [when(x.at), esc(x.type), esc(x.outcome), '<code>' + esc(x.actor) + '</code>'])) + '<p class="dim">The latest ' + esc(e.events.length) + ' recorded events. No account ids, item ids, tokens or request contents are recorded.</p>';
+  }
+  function changesHtml(d){
+    const C = (d.ops && d.ops.changes) || {};
+    if (!d.ops) return '';
+    return '<h2 class="gh">Destiny 2 changes</h2>' + list([['review', 'Needs your review', 'bad'], ['validation', 'Needs validation', 'warn'], ['supported', 'Handled automatically', 'good']].map(([k, l, c]) => tag(l, c) + ' ' + (C[k] || []).length + '<div class="dim">' + (C[k] || []).slice(0, 4).map(x => esc(x.what)).join(' · ') + '</div>'));
+  }
+  function attentionViewHtml(d){ return attnHtml(attention(d)) + '<h2 class="gh">Patch notes and sandbox changes</h2>' + reviewHtml(d); }
+  const R = { home: homeHtml, health: healthViewHtml, attention: attentionViewHtml, access: accessViewHtml, passkeys: d => passkeysHtml(d.wa || {}), events: eventsViewHtml, credentials: () => credsHtml(),
+    workers: workersViewHtml, d1: d1ViewHtml, sync: syncViewHtml, quotas: quotasViewHtml, manifest: manifestViewHtml, hashes: hashesViewHtml, roll: d => engineHtml(d) + changesHtml(d), sources: d => syncHtml(d),
+    discord: discordViewHtml, workflows: workflowsViewHtml, incidents: incidentsViewHtml, audit: auditViewHtml, browser: () => browserHtml() };
+  const SRC = { health: 'ops', incidents: 'ops', workflows: 'ops', manifest: 'ops', discord: 'ops', attention: 'ops', roll: 'intel', sources: 'intel', access: 'live', passkeys: 'live', events: 'live', audit: 'live', workers: 'live', d1: 'live', sync: 'live', browser: 'browser', quotas: 'none', hashes: 'none', credentials: 'none' };
+  function sourceNote(id, d){
+    const k = SRC[id]; if (!k || id === 'home') return '';
+    const t = k === 'ops' ? 'Published operations snapshot (GitHub branch ops-data)' + (d.ops ? ', checked ' + when(d.ops.at) : ', not available') :
+      k === 'intel' ? 'Published roll data snapshot (GitHub branch intel-data)' + (d.state && d.state.lastSuccess ? ', last good sync ' + when(d.state.lastSuccess) : ', not available') :
+      k === 'live' ? 'This Worker\'s database, read when this page loaded' : k === 'browser' ? 'Measured by this browser only' : 'No data source is connected';
+    return '<p class="srcnote">Source: ' + t + '.</p>';
+  }
+  const navHtml = cur => ALL_VIEWS.map(([g, items]) => '<div class="ng"><p class="ngh">' + esc(g) + '</p>' + items.map(([id, t]) => '<a href="#/' + id + '"' + (id === cur ? ' aria-current="page"' : '') + '>' + esc(t) + '</a>').join('') + '</div>').join('');
+  function draw(){
+    const id = viewId(), v = FLAT.find(x => x[0] === id), d = data;
+    $('navlist').innerHTML = navHtml(id);
+    $('main').innerHTML = (id === 'home' ? '' : '<div class="vh"><h1 id="vt">' + esc(v[1]) + '</h1><p class="dim">' + esc(v[2]) + '</p></div>') + '<div id="v-' + id + '" class="view">' + R[id](d) + '</div>' + sourceNote(id, d);
+    $('main').removeAttribute('aria-busy'); document.title = v[1] + ' · Command Operations';
+    document.body.classList.remove('gate');
+    const [en, ec] = envOf(), f = d.overview && d.overview.secondFactor, until = f && f.until;
+    $('env').innerHTML = tag(en, ec) + ' <span class="dim">' + esc(location.hostname) + '</span>';
+    $('pk').innerHTML = until ? 'Passkey session until ' + esc(new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : '';
+    $('endSession').hidden = !until;
+  }
+  /* mobile navigation drawer: page behind inert, focus trapped, Escape and the scrim close it, focus returns to the burger */
+  const drawer = open => { const b = $('burger'); document.body.classList.toggle('nav-open', open); b.setAttribute('aria-expanded', String(open)); $('scrim').hidden = !open;
+    ['top', 'main'].forEach(x => { const e = $(x); if (!e) return; if (open) e.setAttribute('inert', ''); else e.removeAttribute('inert'); });
+    if (open){ const a = $('navlist').querySelector('[aria-current]') || $('navlist').querySelector('a'); if (a) a.focus(); } else b.focus(); };
+  addEventListener('hashchange', () => { if (data && !document.body.classList.contains('gate')){ if (document.body.classList.contains('nav-open')) drawer(false); draw(); window.scrollTo(0, 0); const h = $('vt') || $('hh'); if (h){ h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } } });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.body.classList.contains('nav-open')){ e.preventDefault(); drawer(false); return; }
+    if (e.key === 'Tab' && document.body.classList.contains('nav-open')){ const f = [$('burger'), ...$('navlist').querySelectorAll('a')]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1) + (i < 0 ? 1 : 0)) % f.length].focus(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'){ const j = $('jump'); if (j){ e.preventDefault(); j.focus(); } }
+  });
+  document.addEventListener('input', e => { if (e.target.id !== 'jump') return; const q = e.target.value.trim().toLowerCase(); let n = 0;
+    document.querySelectorAll('.sc').forEach(a => { const hit = !q || a.dataset.find.includes(q); a.hidden = !hit; if (hit) n++; });
+    document.querySelectorAll('.gh').forEach(h => { const g = h.nextElementSibling; if (g && g.classList.contains('sc-grid')) h.hidden = g.hidden = !g.querySelector('.sc:not([hidden])'); });
+    $('jumpn').textContent = q ? n + ' match' + (n === 1 ? '' : 'es') : ''; });
+  document.addEventListener('keydown', e => { if (e.target.id !== 'jump') return; if (e.key === 'Enter'){ const a = document.querySelector('.sc:not([hidden])'); if (a) location.hash = a.getAttribute('href'); } else if (e.key === 'Escape'){ e.target.value = ''; e.target.dispatchEvent(new Event('input', { bubbles: true })); } });
+
   async function load(){
     say('Loading');
     const s = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json());
@@ -272,13 +424,15 @@ function client(){
   const failed = e => {
     if (e && e.message === 'webauthn_required'){ api('/api/admin/wa/status').then(stepUpScreen).catch(failed); return; }
     const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.';
-    $('who').textContent = 'No access'; $('main').innerHTML = '<p>' + esc(why) + '</p><p><button type="button" id="reload2">Try again</button></p>'; say(why, true); };
+    document.body.classList.add('gate'); $('main').removeAttribute('aria-busy'); $('who').textContent = 'No access'; $('main').innerHTML = '<p>' + esc(why) + '</p><p><button type="button" id="reload2">Try again</button></p>'; say(why, true); };
   const soft = e => { const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.'; say(why, true); };
   const take = id => { const n = $(id); const v = n ? n.value : ''; if (n) n.value = ''; return v; };
   document.addEventListener('click', async e => {
-    const g = e.target.closest('[data-goto]'); if (g){ const t = $(g.dataset.goto); if (t){ e.preventDefault(); t.open = true; t.scrollIntoView({ block: 'start' }); const sm = t.querySelector('summary'); if (sm) sm.focus({ preventScroll: true }); } return; }
+    if (e.target.id === 'scrim'){ drawer(false); return; }
+    if (e.target.closest('#navlist a') && document.body.classList.contains('nav-open')) drawer(false);
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'noticeX'){ say(''); return; }
+    if (b.id === 'burger'){ drawer(!document.body.classList.contains('nav-open')); return; }
     if (b.id === 'reload' || b.id === 'reload2'){ load().catch(failed); return; }
     if (b.id === 'waGo'){ b.disabled = true; try { await ceremony('authenticate'); await load(); } catch (x){ b.disabled = false; soft(x); } return; }
     if (b.id === 'waEnroll'){ const code = take('waCode'), nickname = ($('waNick') || {}).value || 'Passkey'; b.disabled = true;
@@ -287,7 +441,7 @@ function client(){
       try { await ceremony('recover', { code, confirm }, { confirm, nickname: 'Recovered passkey' }); say('Recovered: every earlier passkey was removed.'); await load(); } catch (x){ b.disabled = false; soft(x); } return; }
     if (b.dataset.waremove){ const c = creds.find(x => x.id === b.dataset.waremove); if (!c || !window.confirm('Remove the passkey "' + c.nickname + '"? Confirm with a passkey next.')) return; b.disabled = true;
       try { await ceremony('remove', { cred: c.id }); say('Passkey removed.'); await load(); } catch (x){ b.disabled = false; soft(x); } return; }
-    if (b.id === 'waEnd'){ if (!window.confirm('End every passkey session, this one too?')) return;
+    if (b.id === 'waEnd' || b.id === 'endSession'){ if (!window.confirm('End every passkey session, this one too?')) return;
       try { await api('/api/admin/wa/revoke-stepups', {}); await load(); } catch (x){ soft(x); } return; }
     if (b.dataset.copy){ const [what, i] = b.dataset.copy.split(':'); const m = ((data.ops || {}).maintenance || [])[+i] || {}; try { await navigator.clipboard.writeText(m[what] || ''); say('Copied'); } catch { say('Copy was blocked by the browser.', true); } return; }
     if (b.dataset.ack){
@@ -300,55 +454,75 @@ function client(){
 }
 export const script = 'var credStatus = ' + credStatus.toString() + ';\n(' + client.toString() + ')();';
 
-export const style = `:root{color-scheme:dark}
+export const style = `:root{color-scheme:dark;--bg:#0A0B0D;--panel:#121418;--panel2:#171A1F;--raise:#1E2228;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);--line3:rgba(255,255,255,.2);--text:#ECEFF3;--dim:#9AA4B2;--accent:#E2B74B;--side:248px}
 *{box-sizing:border-box}
-body{margin:0;background:#0A0B0D;color:#ECEFF3;font:14px/1.55 Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;padding:16px 20px;border-bottom:1px solid rgba(255,255,255,.07)}
-h1{margin:0;font-size:18px} h2{display:inline;margin:0;font-size:15px} h3{margin:16px 0 6px;font-size:13.5px} p{margin:6px 0}
-header p{flex:1 1 320px;min-width:0}
-main{padding:12px 20px 40px;max-width:1800px}
-details{border-bottom:1px solid rgba(255,255,255,.07);padding:10px 0}
-summary{cursor:pointer;padding:4px 0}
-.body{padding-top:8px;min-width:0}
-.dim{color:#9AA4B2} .na{color:#9AA4B2;border:1px dashed rgba(255,255,255,.2);border-radius:4px;padding:0 6px;font-size:12px}
-a{color:#9CC6EE}
-button{height:32px;padding:0 12px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;font:inherit;cursor:pointer}
-button:hover{background:#1E2228} button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #E2B74B;outline-offset:2px} button:disabled{opacity:.5}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.skip{position:absolute;left:8px;top:-60px;background:var(--accent);color:#1A1405;padding:8px 12px;border-radius:6px;z-index:50} .skip:focus{top:8px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+h1{margin:0;font-size:24px;line-height:1.2;font-weight:700;letter-spacing:-.01em} h2{margin:0 0 8px;font-size:15px;font-weight:650} h3{margin:16px 0 6px;font-size:13.5px} p{margin:6px 0}
+.gh{margin:24px 0 8px;font-size:15px;font-weight:650} .gh:first-child{margin-top:0}
+a{color:#9CC6EE} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dim{color:var(--dim)} .na{color:var(--dim);border:1px dashed var(--line3);border-radius:4px;padding:0 6px;font-size:12px}
+.eyebrow{margin:2px 0 0;color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+/* shell: sidebar on wide screens, drawer under 1024px */
+#side{position:fixed;inset:0 auto 0 0;width:var(--side);background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;z-index:30;display:flex;flex-direction:column}
+.brand{padding:16px 16px 12px;border-bottom:1px solid var(--line)} .brand b{display:block;font-size:13px;letter-spacing:.12em;text-transform:uppercase} .brand span{color:var(--dim);font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+#navlist{padding:8px 8px 16px;flex:1} .ngh{margin:14px 8px 4px;color:var(--dim);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+#navlist a{display:flex;align-items:center;min-height:36px;padding:0 10px;border-radius:6px;color:var(--text);text-decoration:none;font-size:13.5px;border:1px solid transparent}
+#navlist a:hover{background:var(--raise)} #navlist a[aria-current]{background:rgba(226,183,75,.12);border-color:rgba(226,183,75,.45)}
+.back{margin:8px;padding:8px 10px;border:1px solid var(--line2);border-radius:6px;color:var(--text);text-decoration:none;text-align:center;font-size:13px}
+#col{margin-left:var(--side);min-width:0}
+#top{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 20px;background:rgba(10,11,13,.96);border-bottom:1px solid var(--line)}
+#top .grow{flex:1 1 200px;min-width:0} #who{margin:0;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere} #env,#pk{font-size:12.5px}
+#burger{display:none}
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:25} #scrim[hidden]{display:none}
+body.gate #side,body.gate #burger,body.gate #endSession,body.gate #env,body.gate #pk{display:none} body.gate #col{margin-left:0}
+main{padding:16px 20px 56px;max-width:1500px} main:focus{outline:none}
+.vh{margin-bottom:16px} .vh p{margin:4px 0 0}
+.srcnote{margin-top:24px;color:var(--dim);font-size:12.5px;border-top:1px solid var(--line);padding-top:8px}
+button{height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line3);background:transparent;color:inherit;font:inherit;cursor:pointer}
+button:hover{background:var(--raise)} button:disabled{opacity:.5} button.primary{background:var(--accent);color:#1A1405;border-color:var(--accent);font-weight:600}
+input{height:32px;width:100%;max-width:420px;padding:0 10px;border-radius:6px;border:1px solid var(--line3);background:var(--panel);color:inherit;font:inherit}
+/* home */
+.hero{position:relative;display:flex;align-items:flex-end;min-height:132px;padding:20px;margin:-16px -20px 16px;border-bottom:1px solid var(--line);background:linear-gradient(0deg,rgba(10,11,13,.92),rgba(10,11,13,.35)),url(/assets/brand/d2cc-guardians.webp) center 18%/cover no-repeat,var(--panel)}
+.hero h1{font-size:24px;letter-spacing:.04em;text-transform:uppercase}
+.find{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.homegrid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);grid-template-areas:"health" "attn" "cards" "cred" "recent" "links" "strip"}
+.hg-health{grid-area:health}.hg-attn{grid-area:attn}.hg-cards{grid-area:cards}.hg-cred{grid-area:cred}.hg-recent{grid-area:recent}.hg-links{grid-area:links}.hg-strip{grid-area:strip}
+@media (min-width:1100px){.homegrid{grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:"attn health" "cards cred" "cards recent" "cards links" "strip strip"}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;min-width:0}
+.sc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.sc{display:flex;flex-direction:column;gap:4px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:inherit;text-decoration:none;min-width:0;overflow-wrap:anywhere}
+.sc:hover{border-color:var(--line3)} .sc[hidden]{display:none} .sc b{font-size:14px;font-weight:650} .sc span{color:var(--dim);font-size:12.5px} .sc em{font-style:normal;font-size:12.5px;margin-top:auto;padding-top:6px;min-height:28px}
+.attn,.recent,.links,.comps{list-style:none;margin:0;padding:0} .attn li,.recent li,.links li,.comps li{padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere} .attn li:last-child,.recent li:last-child,.links li:last-child,.comps li:last-child{border-bottom:0}
+.links a{display:inline-flex;align-items:center;min-height:32px}
+.okline{margin:0}
+/* shared parts */
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-bottom:12px}
-.tile{background:#121418;border:1px solid rgba(255,255,255,.07);border-radius:8px;padding:10px 12px;overflow-wrap:anywhere}
-.tile>span{display:block;color:#9AA4B2;font-size:12px} .tile b{font-size:15px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-wrap:anywhere} .tile>span{display:block;color:var(--dim);font-size:12px} .tile b{font-size:15px}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px}
 .scroll{overflow-x:auto;max-width:100%}
-table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;padding:6px 10px;border-bottom:1px solid rgba(255,255,255,.07);vertical-align:top} th{color:#9AA4B2;font-weight:600}
-ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid rgba(255,255,255,.07);overflow-wrap:anywhere}
-.tag{display:inline-block;border:1px solid rgba(255,255,255,.2);border-radius:4px;padding:0 6px;font-size:11px;font-weight:700} .tag.good{color:#3FB37F;border-color:currentColor} .tag.warn{color:#E0A23A;border-color:currentColor} .tag.bad{color:#E5534B;border-color:currentColor}
-.item{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.07);overflow-wrap:anywhere} .item.done{opacity:.65}
-.warnline{border-left:3px solid #E0A23A;padding:4px 10px;background:#121418}
-.gate{max-width:640px;padding:12px 0} .gate h2{display:block;margin:8px 0}
-.field{display:block;margin:10px 0} .field span{display:block;color:#9AA4B2;font-size:12px;margin-bottom:4px}
-input{height:32px;width:100%;max-width:420px;padding:0 10px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:#121418;color:inherit;font:inherit}
-input:focus-visible{outline:2px solid #E2B74B;outline-offset:2px}
-button.primary{background:#E2B74B;color:#0A0B0D;border-color:#E2B74B;font-weight:600}
-#noticeWrap{position:fixed;right:12px;bottom:12px;max-width:min(440px,calc(100vw - 24px));display:flex;align-items:flex-start;gap:4px;background:#171A1F;border:1px solid rgba(255,255,255,.2);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.45);z-index:20}
+table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top} th{color:var(--dim);font-weight:600}
+ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.tag{display:inline-block;border:1px solid var(--line3);border-radius:4px;padding:0 6px;font-size:11px;font-weight:700} .tag.good{color:#3FB37F;border-color:currentColor} .tag.warn{color:#E0A23A;border-color:currentColor} .tag.bad{color:#E5534B;border-color:currentColor}
+.item{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere} .item.done{opacity:.65}
+.warnline{border-left:3px solid #E0A23A;padding:4px 10px;background:var(--panel)}
+.gate{max-width:640px;padding:12px 0} .gate h2{display:block;margin:8px 0} details{border-bottom:1px solid var(--line);padding:10px 0} summary{cursor:pointer;min-height:32px;display:flex;align-items:center} .body{padding-top:8px;min-width:0}
+.field{display:block;margin:10px 0} .field span{display:block;color:var(--dim);font-size:12px;margin-bottom:4px}
+#noticeWrap{position:fixed;right:12px;bottom:12px;max-width:min(440px,calc(100vw - 24px));display:flex;align-items:flex-start;gap:4px;background:var(--panel2);border:1px solid var(--line3);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.45);z-index:40}
 #noticeWrap[hidden]{display:none} #noticeWrap.bad{border-color:rgba(229,83,75,.6)}
 #notice{flex:1;min-width:0;padding:8px 4px 8px 12px;overflow-wrap:anywhere;font-size:13px} #notice.bad{color:#FCA5A5}
-#noticeX{flex:none;width:32px;height:32px;margin:2px;padding:0;border:0;font-size:18px;line-height:1;color:#9AA4B2}
-#secnav{position:sticky;top:0;z-index:10;display:flex;gap:4px;overflow-x:auto;padding:6px 20px;background:#0A0B0D;border-bottom:1px solid rgba(255,255,255,.07);scrollbar-width:thin}
-#secnav[hidden]{display:none} #secnav a{flex:none;display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:6px;color:#9AA4B2;text-decoration:none;font-size:13px;white-space:nowrap}
-#secnav a:hover{background:#1E2228;color:#ECEFF3}
-.ovs{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin:12px 0 8px}
-a.ov{display:flex;flex-direction:column;gap:4px;padding:12px;background:#121418;border:1px solid rgba(255,255,255,.07);border-radius:8px;color:inherit;text-decoration:none;min-width:0;overflow-wrap:anywhere}
-a.ov:hover{border-color:rgba(255,255,255,.2)} a.ov.attn{border-color:rgba(224,162,58,.55)}
-a.ov>span{color:#9AA4B2;font-size:12.5px} a.ov>b{font-size:15px;font-weight:650} a.ov>small{color:#9AA4B2;font-size:12.5px}
-a.ov:focus-visible,#secnav a:focus-visible{outline:2px solid #E2B74B;outline-offset:2px}
-.srch{margin:28px 0 8px;font-size:15px}
-summary{min-height:32px;display:flex;align-items:center}
-.skel i{display:block;height:64px;margin:8px 0;border-radius:8px;background:#121418}
-@media (prefers-reduced-motion:no-preference){.skel i{animation:sk 1.4s ease-in-out infinite}@keyframes sk{50%{opacity:.5}}}
-@media (max-width:640px){header,main{padding-left:12px;padding-right:12px} #secnav{padding:6px 12px} .item{flex-direction:column}
+#noticeX{flex:none;width:32px;height:32px;margin:2px;padding:0;border:0;font-size:18px;line-height:1;color:var(--dim)}
+.skel i{display:block;height:64px;margin:8px 0;border-radius:8px;background:var(--panel)}
+@media (prefers-reduced-motion:no-preference){.skel i{animation:sk 1.4s ease-in-out infinite}@keyframes sk{50%{opacity:.5}} #side{transition:transform .18s ease-out}}
+@media (max-width:1023px){
+  #side{transform:translateX(-102%);width:min(300px,86vw);box-shadow:12px 0 32px rgba(0,0,0,.5)} body.nav-open #side{transform:none}
+  #col{margin-left:0} #burger{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;font-size:13px}
+  #navlist a{min-height:44px}
+}
+@media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} .hero{margin:-16px -12px 16px;padding:16px 12px} .item{flex-direction:column}
  .scroll table,.scroll tbody,.scroll tr,.scroll td{display:block;width:100%} .scroll tr:first-child{display:none}
- .scroll tr{padding:8px 0;border-bottom:1px solid rgba(255,255,255,.07)} .scroll td{border:0;padding:2px 0;display:flex;gap:12px;overflow-wrap:anywhere}
- .scroll td::before{content:attr(data-label);flex:0 0 38%;color:#9AA4B2;font-size:12.5px} .scroll td:empty{display:none}
- .ovs{grid-template-columns:repeat(2,minmax(0,1fr))} header p{flex-basis:100%;order:3;font-size:12.5px}}
-@media (pointer:coarse){button{height:44px} #secnav a,summary{min-height:44px} #noticeX{width:44px;height:44px}}
+ .scroll tr{padding:8px 0;border-bottom:1px solid var(--line)} .scroll td{border:0;padding:2px 0;display:flex;gap:12px;overflow-wrap:anywhere}
+ .scroll td::before{content:attr(data-label);flex:0 0 38%;color:var(--dim);font-size:12.5px} .scroll td:empty{display:none}}
+@media (pointer:coarse){button{height:44px} #noticeX{width:44px;height:44px} .links a,summary{min-height:44px}}
 `;

@@ -2,7 +2,7 @@
 # (page), and the owner dashboard's lists, review queue and sync history, which are not shown in Settings.
 import json, asyncio, subprocess, os
 from playwright.async_api import async_playwright
-from admin_view import open_admin
+from admin_view import open_admin, all_text
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
 for f in ['intel_tests.js', 'worker_tests.mjs']:
@@ -49,9 +49,12 @@ async def main():
     await pg.wait_for_selector('#intelDash .itiles', timeout=15000)
     t = await pg.inner_text('#intelDash')
     print(t[:1500].replace('\n', ' | '))
-    for want in ['Weapons indexed', '1,500', '22,102', 'Last good sync', 'Next expected', 'DIM Community (voltron)', 'last good copy', 'stale', 'needs permission',
-                 'Sources', 'Engine estimates', 'MIT', 'Stale sources', 'Reload data']:
+    # 05J: the player's Settings keeps a concise source-health summary; engine, data version, manifest, per source versions, licences and
+    # counts moved to Command Operations (Roll Intelligence, Source Health)
+    for want in ['Last good sync', 'Next expected', 'DIM Community (voltron)', 'Sources', 'Reload data']:
       if want.lower() not in t.lower(): errs.append('dashboard missing: ' + want)
+    for gone in ['Weapons indexed', '22,102', 'Engine estimates', 'Data version', 'Engine', 'Manifest', 'Licence', 'MIT', 'Validated picks', 'Trust', 'Lines', 'Version', 'last good copy']:
+      if gone.lower() in t.lower(): errs.append('technical detail still in the player Settings: ' + gone)
     # the owner's lists, queue, history and controls are not in the player's Settings (05I, spec 8.1)
     whole = await pg.inner_text('#settings')
     for gone in ['Brand New Gun', 'Fatebringer', 'Explosive Payload', 'New weapons', 'Updated god roll picks', 'Needs a human', 'Destiny 2 Update 9.7.1', 'Recent syncs', 'GitHub', 'Bungie.net id']:
@@ -64,7 +67,7 @@ async def main():
     n0 = seen.count('state.json'); await pg.click('#intelReload'); await pg.wait_for_selector('#intelDash .itiles', timeout=15000)
     if seen.count('state.json') <= n0: errs.append('Reload data read nothing')
     adm = await open_admin(b, {'intel-data/intel/' + k: v for k, v in FILES.items()}, errs)
-    a = await adm.inner_text('main')
+    a, _links = await all_text(adm)
     for want in ['DIM Community (voltron)', 'last good copy', 'needs permission', 'Brand New Gun', 'Fatebringer', 'Explosive Payload + Firefly', 'Before: Outlaw + Kill Clip', 'Picks changed in Aegis', 'not community picks',
                  'Destiny 2 Update 9.7.1', 'Bungie changed this perk', 'Recent syncs', 'failed', 'No usable manifest', 'Start a sync on GitHub', 'Stale sources', '22102']:
       if want.lower() not in a.lower(): errs.append('owner dashboard missing: ' + want)

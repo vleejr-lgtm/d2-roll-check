@@ -259,7 +259,7 @@ $('charSel').onchange = () => ls.set('pullChar2', $('charSel').value);
 const SHADER_CAT = 41, SHADER_SUBTYPE = 20;
 async function loadManifest(){
   if (state.shaders.length && state.defs) return;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const [armor, shc] = await Promise.all([cacheGet('manifestArmor'), cacheGet('manifestShaders')]);

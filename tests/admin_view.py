@@ -13,9 +13,10 @@ def sources():
     return json.loads(r.stdout)
 
 # published: {'intel-data/intel/state.json': {...}, 'ops-data/ops/status.json': {...}}. Returns the drawn page.
-async def open_admin(browser, published, errs):
+async def open_admin(browser, published, errs, script_patch=None, requests=None, viewport=None):
     src = sources()
-    ctx = await browser.new_context(viewport={'width': 1400, 'height': 1000})
+    if script_patch: src['script'] = src['script'].replace(script_patch[0], script_patch[1])
+    ctx = await browser.new_context(viewport=viewport or {'width': 1400, 'height': 1000})
     async def route(rt):
         u = rt.request.url.split('?')[0]
         if u.startswith(ORIGIN):
@@ -33,7 +34,21 @@ async def open_admin(browser, published, errs):
     await ctx.route('**/*', route)
     pg = await ctx.new_page()
     pg.on('pageerror', lambda e: errs.append('dashboard pageerror ' + str(e)))
+    if requests is not None: pg.on('request', lambda r: requests.append((r.method, r.url)))
     await pg.goto(ORIGIN + '/admin/')
-    await pg.wait_for_function("document.querySelectorAll('main details').length === 9 && !document.getElementById('notice').textContent", timeout=15000)
-    await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+    await pg.wait_for_function("!!document.getElementById('v-home') && !document.getElementById('notice').textContent", timeout=15000)
     return pg
+
+# 05J: the console is one view at a time (hash routes #/<id>); these helpers walk them
+VIEWS = ['home', 'health', 'attention', 'access', 'passkeys', 'events', 'credentials', 'workers', 'd1', 'sync', 'quotas', 'manifest', 'hashes', 'roll', 'sources', 'discord', 'workflows', 'incidents', 'audit', 'browser']
+async def view(pg, name):
+    await pg.evaluate("n => { location.hash = '#/' + n; }", name)
+    await pg.wait_for_function("n => !!document.getElementById('v-' + n)", arg=name, timeout=15000)
+async def all_text(pg):
+    # the text and the outbound links of every view, one at a time
+    texts, links = [], []
+    for n in VIEWS:
+        await view(pg, n)
+        texts.append(await pg.inner_text('main'))
+        links += await pg.evaluate("[...document.querySelectorAll('main a')].filter(a => !a.getAttribute('href').startsWith('#/')).map(a => a.href)")
+    return '\n'.join(texts), links

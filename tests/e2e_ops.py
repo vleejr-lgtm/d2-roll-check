@@ -5,7 +5,7 @@
 # (Yeartide Apex watch KI-03A-1: a recheck after a throttled change, card redrawn when Bungie shows something else).
 import json, asyncio, subprocess, os
 from playwright.async_api import async_playwright
-from admin_view import open_admin
+from admin_view import open_admin, all_text, view
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
 r = subprocess.run(['node', os.path.join(HERE, 'ops_tests.js')], capture_output=True, text=True)
@@ -71,7 +71,8 @@ async def main():
     if await pg.query_selector('#opsSend'): errs.append('Send button shown')
     # the owner dashboard shows the published status
     adm = await open_admin(b, {'ops-data/ops/status.json': STATUS}, errs)
-    t = await adm.inner_text('#s-ops')
+    t, _links = await all_text(adm)
+    await view(adm, 'incidents')
     print(t[:1200].replace('\n', ' | '))
     for want in ['Maintenance required', 'abcd1234', '2.0.0', 'mech-2026.11.1', '245114', 'Last good sync', 'Next sync', 'Sync schedule (GitHub Actions)', 'Degraded', 'Maintenance queue',
                  'Weapon and perk dataset', 'Roll back', 'Copy Claude Code prompt', 'Active incidents', 'Probable cause (uncertain)', 'Resolved incidents', 'Website (GitHub Pages)', 'Automated recovery',

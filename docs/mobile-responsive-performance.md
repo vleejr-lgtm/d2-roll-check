@@ -28,7 +28,7 @@ Loaded from `~/.claude/skills/impeccable` (v4.12.1; user-invoked skill, read dir
 | Armor Triage signed out | Expired sign in is one compact reconnect strip; no duplicate expired banner and none while a public lookup is open; auth code untouched | `tests/e2e_armor_gate.py` |
 | Navigation drawer | Page behind `inert`, scroll locked, Tab trapped, Escape restores focus to the burger, header controls 44 px on phones. No toolbar overflow menu was needed: nothing clips at 320 px | `tests/e2e_drawer.py` |
 | Sync wording (Loadouts) | `syncWords()` follows the real mode: browser only, checking, cloud off, synced (last sync time), saving, offline, error, conflict; an unsent edit is never called synced. Only mocked sync summaries were tested; Settings, the account menu and the migration page were not reviewed | `tests/e2e_sync_words.py` |
-| Command Operations (`worker/app/src/adminpage.js`) | Presentation only: status overview strip first, sticky section navigation, sections in priority order, labelled rows instead of sideways scrolling on phones, sources and freshness table (published snapshot versus this Worker's live read; Worker CPU, requests, D1 and quota shown as **not connected**), dismissible notice, skeleton loading, new Credentials section showing every credential as **Not tracked** with official provider links (no dates, nothing healthy). API, routes, Access gate, passkey step-up, session revocation and account isolation untouched | `tests/e2e_admin_redesign.py`, `tests/cred_status_tests.mjs` (status bands), `e2e_cloud_admin.py` and the cloud suites |
+| Command Operations (`worker/app/src/adminpage.js`) | Multi-view console with its own navigation, see "Owner requirements of Dec 2" below. Credentials show **Not tracked**; API, routes, Access gate, passkey step-up, session revocation and account isolation untouched | `tests/e2e_admin_redesign.py`, `tests/cred_status_tests.mjs` (status bands), `e2e_cloud_admin.py` and the cloud suites |
 | Worker profiles (`armoroptimizer.js`, `optimizerview.js`) | Eco (1 worker), Balanced (default, up to 2, 1 on a 2 GB device), opt in Turbo (up to 4, the ceiling the previous default shipped; never all cores). A device preference (`localStorage optWorkers`); changing it never starts a search; the cache key and ranking ignore the worker count | `tests/worker_profile_tests.js`, `tests/e2e_worker_profiles_ui.py`, one / two / four workers identical in `e2e_optimizer_worker.py` |
 | Discord display branding | Embed footers "D2 Command Center · ..." and channel `#d2-command-center` in payload builders and the webhook test workflow. Messages carry no `username` or `avatar_url`, so the webhook's own name (D2CC Intelligence / D2CC Operations, set by the owner) shows. Webhook ids, secrets, secret names, workflow ids and endpoints unchanged; no live message sent | `tests/ops_tests.js` footer check |
 | Branding | Display name in titles, header, shell, manifest, README, Home; owner artwork `assets/brand/d2cc-guardians.webp` whole on the signed-out Home and in the README; emblem proof `docs/brand-proofs/d2cc-emblem.svg` (not wired in) | `e2e_overflow` |
@@ -51,6 +51,47 @@ Not changed on purpose: IndexedDB / localStorage keys, schema ids, portable form
 Not measured: INP (needs real input on a device), 1,500+ item Vault scrolling against the pre-05J baseline, 1,000+ definition cosmetic catalogs, optimizer Turbo benchmarking beyond the existing parity test, battery and thermal behavior. Turbo is capped at the previously shipped four workers until benchmarked.
 
 Screenshots: `docs/screenshots/05j/` (Home signed in and signed out, before and after, 390 / 768 / 1280; synthetic fixtures; the offline sandbox's network error notice is removed from them). Before and after for Vault, Characters, Loadouts, Armor Optimizer and Loadout Studio were not captured: they need signed in fixtures with realistic inventories.
+
+
+## Owner requirements of Dec 2 2026 (mandatory) and acceptance
+
+Visual direction for the console: the owner's Command Operations concept image (layout inspiration, not a specification; no fictional metrics, no user management, no official logos). Impeccable (instruction-only) and `DESIGN.md` applied as above.
+
+### 1. Technical clutter removed from player pages
+| Was visible to players | Now |
+|---|---|
+| Manifest version in the footer of every page ("Bungie manifest 245114...") and in saved build details; "Checking Bungie manifest version..." | Footers say "Bungie.net game data"; the status says "Loading game data..."; build details show the update date only |
+| Network errors: the Bungie API path, full URL and the browser's error text in the notification, and on Armor, Home and Loadouts gates | A plain sentence with a next step ("Could not download Bungie API. Check your connection, then try Refresh again."); the request, URL and what the browser reported are kept (`err.details`, `#status[data-more]`) and appear only as text under Details; the console log is unchanged |
+| Settings, Roll Intelligence: engine, mechanics and rules versions, data version, manifest, per source version, line counts, trust, licence, snapshot pins, counts of picks | A concise summary: status, last good sync, next expected, sources usable, one status word per source. The detail is in Command Operations (Roll Intelligence, Source Health, Manifest Health) |
+| Settings "Diagnostics" link and the Developer diagnostics group | Not offered to players. Still reachable at `#settings-admin` (and shown when already turned on) so troubleshooting is preserved; browser request timings are also in Command Operations (Browser Diagnostics) |
+| Tower vendor panel "Details from Bungie" (vendor hash, confidence, ignored signals) and the sentence pointing at a diagnostics tool | Shown only with developer diagnostics on |
+| "Item 123456", "Plug 123", "Mod 123", "Perk 123", "Stat 144602215" fallbacks (Loadouts, Studio, Optimizer, roll card, Apply plan text, Discord text, Tower) | "Unknown item / plug / mod / perk" or the stat name from `ModRules`; the stored hashes, exports and schema ids are unchanged |
+| "(IndexedDB)" in the Loadouts footer | Plain wording that follows the real sync mode |
+
+Kept on purpose: game data, API calls and troubleshooting capability (diagnostics remain, moved behind the developer / owner boundary); human readable freshness ("read 5 min ago"); the local Bungie app setup help (`https://localhost:8443`) in Settings when no shared configuration exists (hidden on the hosted site). Secrets and tokens are not shown anywhere, including the console.
+
+Regression: `tests/e2e_player_clutter.py` (16 player pages, signed out and signed in, offline, searched for hashes, manifest versions, endpoints, build ids, internal wording, diagnostics and URLs; Settings diagnostics hidden but reachable), `tests/e2e_notices.py` (summary only by default, Details, no guessed cause), `tests/e2e_intel.py` (Settings summary has no technical detail), `tests/audit_player_text.py` (by hand). Updated assertions: `e2e_nav.py`, `e2e_tower.py`, `e2e_tower_states.py` (developer panel needs developer diagnostics on).
+
+### 2 and 3. Command Operations: dedicated navigation, one view at a time
+`worker/app/src/adminpage.js` (presentation only): a sidebar (drawer under 1024 px: page behind inert, focus trapped, Escape closes, focus returns to the menu button) with the owner's five groups and twenty views, hash routes (`#/health`), Back button and title follow the view, skip link. Admin Home: system health summary, needs attention, nineteen clickable section cards (each with a live status where a data source exists), upcoming credential expirations (none verified), recent operational events (from the data the sources report), provider links (fixed official https URLs), operations overview, environment label, passkey session status and End session (the existing passkey step-up revocation), section search (Ctrl K).
+
+| Section | View | Data source (nothing invented) |
+|---|---|---|
+| Overview | Home, System Health, Needs Attention | published ops snapshot, review queue, passkey list |
+| Security | Authentication and Access; Passkey Management; Security Events; Credential Lifecycle | `/api/admin/overview`, `/wa/*`, `/events`; credentials: **Not tracked** (proposal only) |
+| Infrastructure | Cloudflare Workers; D1 Database; Cloud Sync; Performance and Quotas | overview counts and config; CPU, requests, D1 usage, quota and error logs shown **Unavailable / Not connected** |
+| Game Data | Manifest Health; Definition Lookup and Hash Diagnostics; Roll Intelligence; Source Health | ops versions and checks; hash lookup **not connected** (no manifest reader here, none invented); intel snapshot |
+| Operations | Discord Integrations; Scheduled Workflows; Incidents; Audit Logs; Browser Diagnostics | ops notifications and configuration check (no webhook addresses); ops actions and schedule; incidents; recorded events; this browser's timings |
+
+Environment label: derived from the page address (staging / local / production by name, otherwise "Environment not declared" with the host). An exact label needs an `ENVIRONMENT` setting on the Worker: a configuration change, not made here.
+
+Security: no new route, query, permission, storage, migration, scheduler, credential or write. The page makes only the requests it already made (asserted in `e2e_admin_redesign.py`); every view is served inside the existing Access + Bungie session + passkey step-up gate; the gate screens hide the console chrome; no administrative data is in the public site files or caches; the admin page and script remain Worker-only. `tests/e2e_cloud_admin.py` (real Worker: signed out 401, Access required, passkey enrollment and step-up, revocation, no tokens or account ids on the page, CSP) was adapted to the multi-view layout and still passes.
+
+Tests: `tests/e2e_admin_redesign.py` (groups and names, 19 cards, hash routing, one view at a time, Back, honest unknowns, search, only the known API routes and only GET while viewing, no secret-shaped text, links allowlist, drawer behavior, no overflow at 320/375/768/1280 in every view, environment labels), `tests/admin_view.py` helpers, `e2e_ops.py`, `e2e_intel.py`, `e2e_cloud_admin.py`. Updated assertions: nine sections became twenty views; link allowlist adds the fixed provider pages and ignores in-page `#/view` navigation.
+
+Screenshots: `docs/screenshots/05j/admin_home_after_1440.png`, `admin_home_after_390.png`, `admin_drawer_after_390.png` (mock data; the hero artwork loads from the Worker's own assets in a real deployment and is not drawn by the test harness).
+
+Not done, by design: user management, system actions menu, uptime percentage or any metric with no source (the concept image's fictional values); an editable credential store, reminders or a manifest definition lookup (separate approvals, see the proposal).
 
 ## Pending, not claimed
 - **Physical iPhone and Android validation: pending (owner).** Checklist: Home at 320 to 430 px, drawer, capacity panel, notifications with Details, Armor Triage reconnect strip, Loadouts stat row, desktop to phone saved build sync, pinch zoom, safe areas, keyboard with a selector open.

@@ -696,7 +696,7 @@
   function mdSafe(s){ return clean(s).replace(/[\\*_~`|>#\[\]]/g, '\\$&').replace(/@/g, '@\u200b').replace(/<(?=[@#:a!&])/g, '<\u200b').replace(/https?:\/\//gi, m => m.replace('//', '/\u200b/')); }
   function discordText(lo, o){
     o = o || {};
-    const L = Lo(), name = h => mdSafe((o.nameOf && o.nameOf(h)) || ('Item ' + h)), plug = h => mdSafe((o.plugName && o.plugName(h)) || ('Plug ' + h));
+    const L = Lo(), name = h => mdSafe((o.nameOf && o.nameOf(h)) || ('Unknown item')), plug = h => mdSafe((o.plugName && o.plugName(h)) || ('Unknown plug'));
     const lines = ['**' + mdSafe(lo.name || 'Build') + '** · ' + (L.CLASS[lo.cls] || 'Any class')];
     if (o.tags && lo.tags && lo.tags.length) lines.push('Activity: ' + lo.tags.map(mdSafe).join(', '));
     const eq = lo.items.filter(x => x.equip !== false);
