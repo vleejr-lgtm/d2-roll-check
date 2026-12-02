@@ -143,7 +143,11 @@ function client(){
     csrf = s.csrf;
     const [overview, events, rv] = await Promise.all([api('/api/admin/overview'), api('/api/admin/events'), api('/api/admin/review')]);
     reviews = Object.fromEntries(rv.reviews.map(x => [x.item_id, x.state]));
-    $('who').textContent = 'Signed in as the owner. Data read ' + new Date().toLocaleTimeString() + '.';
+    // checkpoint 5, section 22.5: say plainly which kind of MFA evidence this session actually has. "amr" is a
+    // signed claim this app checked itself; "attested-audience" is Cloudflare's policy, confirmed read only, not
+    // independent cryptographic proof for this specific login. Never word the second as the first.
+    const ev = overview.mfaEvidence === 'attested-audience' ? 'Cloudflare policy (audience attested, not independently verified for this login)' : 'signed MFA claim (amr)';
+    $('who').textContent = 'Signed in as the owner. MFA evidence: ' + ev + '. Data read ' + new Date().toLocaleTimeString() + '.';
     data = { overview, events }; draw();
     const [state, history, changes, review, latest, ops] = await Promise.all([pub('intel-data/intel/state.json'), pub('intel-data/intel/history.json'), pub('intel-data/intel/changes.json'), pub('intel-data/intel/review.json'), pub('intel-data/intel/latest.json'), pub('ops-data/ops/status.json')]);
     const doc = latest && /^v\/[0-9]{8}-[0-9]{4}-[0-9a-f]{6}\/intel\.json$/.test(latest.file || '') ? await pub('intel-data/intel/' + latest.file) : null;

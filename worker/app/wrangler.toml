@@ -68,6 +68,13 @@ AUDIT_DAYS = "90"          # security events
 # tests/cloud/auth_tests.mjs section 8; worker/app/src/auth.js). Never set on local or production: it only changes
 # what an EMPTY list means, so a populated list behaves identically everywhere.
 SIGNIN_ALLOWLIST_FAIL_CLOSED = "true"
+# ACCESS_ACCOUNT_ID, ACCESS_APP_ID: not secret (identifiers only), but no value is set here until provisioning
+# (checkpoint 5, section 22.4). The admin audience's own policy drift check (worker/app/src/access.js
+# policyMfaConfirmed) is disabled while either is unset: every doubt in that check already fails closed, and an
+# absent identifier is exactly that kind of doubt.
+# ACCESS_ACCOUNT_ID = ""
+# ACCESS_APP_ID = ""
+#
 # Every secret below is entered only by the owner with `wrangler secret put <name> --env staging`, never written
 # here or in any file (docs/staging-setup.md): BUNGIE_CLIENT_ID, BUNGIE_CLIENT_SECRET, BUNGIE_API_KEY (the staging
 # Confidential Bungie app), TOKEN_KEY_CURRENT, TOKEN_KEY_V1, HASH_KEY (fresh values, never copied from local or
@@ -76,6 +83,17 @@ SIGNIN_ALLOWLIST_FAIL_CLOSED = "true"
 # a comma separated list of the invited players' bungienet membership ids, as a second, independent layer behind
 # the Cloudflare Access application that is approved to front the whole staging host. With SIGNIN_ALLOWLIST_FAIL_CLOSED
 # set above, leaving this secret unset or empty refuses every sign-in instead of allowing every Bungie account.
+#
+# ADMIN_AUD_ATTESTED_MFA (checkpoint 5, section 22; worker/app/src/access.js): a secret, not a variable, even
+# though its value is not sensitive, specifically so it can be cleared immediately in an emergency with no
+# redeploy (unlike a [vars] entry, which is baked into the deployed version). Left UNSET here on purpose: the
+# attested audience MFA path stays disabled by default. Setting it to the literal value "true" is the owner's
+# explicit, auditable statement that the admin application's current policy requires Independent MFA; it has no
+# effect by itself unless the mandatory policy check (ACCESS_POLICY_CHECK_TOKEN below) also passes on every
+# request. ACCESS_POLICY_CHECK_TOKEN: a Cloudflare API token scoped to exactly "Access: Apps and Policies Read"
+# (least privilege; never the broad token already declined for provisioning, docs/05i-checkpoint-5-review.md M1).
+# Creating this token is an owner action; its name and exact scope are documented in docs/staging-setup.md, and it
+# is never created or entered by anything but the owner.
 
 [env.staging.triggers]
 crons = ["17 4 * * *"]

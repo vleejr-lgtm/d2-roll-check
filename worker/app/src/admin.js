@@ -5,7 +5,7 @@
 import { HttpError } from './util.js';
 import { readSession } from './sessions.js';
 import { audit } from './audit.js';
-import { accessConfig } from './access.js';
+import { accessConfig, mfaEvidenceLabel } from './access.js';
 
 export const isAdminPath = p => /(^|\/)admin(\/|$|\.)/i.test(decodeSafe(p).replace(/\/{2,}/g, '/'));
 function decodeSafe(p){ try { return decodeURIComponent(p); } catch { return p; } }
@@ -17,7 +17,9 @@ export async function requireAdmin(deps, env, req){
   const deny = async code => { await audit(deps, env, 'admin_denied', s.bnet_id, code); throw new HttpError(403, code); };
   if (!allow.includes(s.bnet_id)) await deny('not_admin');
   if (!s.fresh) await deny('fresh_signin_required');
-  // deps.verifyMfa checks signed evidence (access.js). Anything but true denies.
+  // deps.verifyMfa checks signed evidence (access.js). Anything but true denies. This is the one, unweakened
+  // decision point; mfaEvidenceLabel below is display only, computed after the fact, and never consulted here.
   if (await deps.verifyMfa(req, env, s) !== true) await deny(accessConfig(env) ? 'mfa_required' : 'mfa_unavailable');
+  s.mfaEvidence = mfaEvidenceLabel(req.headers.get('Cf-Access-Jwt-Assertion'));
   return s;
 }

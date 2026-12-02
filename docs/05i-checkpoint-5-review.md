@@ -1,15 +1,12 @@
 # 05I checkpoint 5: final security and release readiness review
 
-Status: **held at the Access verification and deployment approval gate.** No Worker is deployed; production and
-`WRITES_ENABLED` are unchanged; no GitHub secret or repository-level credential has been used anywhere in this
-review. The initial review (sections 1 to 13) found no Critical and two High findings; round 2 (section 14) fixed
-three Low findings and wrote the staging configuration; round 3 (section 15) fixed a CI-surfaced dependency
-finding and hardened the allowlist; round 4 (section 16) verified the owner's Cloudflare account, Free plan, and
-resource name availability, read-only; round 5 (section 17) created the real D1 database and confirmed the real
-workers.dev subdomain; round 6 (section 18) records Zero Trust activation and investigates Independent MFA for
-the admin application, and **stops to ask for a specific, narrow placeholder-deployment approval** before that
-application's MFA requirement can be called verified. **Rounds 2, 3 and 5 changed application code or real
-infrastructure; rounds 4 and 6 verified or investigated without creating anything (round 6 asks to, next).**
+Status: **held at the staging deployment approval gate.** No Worker is deployed beyond the unchanged static
+placeholder; production and `WRITES_ENABLED` are unchanged; no GitHub secret, repository-level credential, or
+new Cloudflare credential has been created or used anywhere in this review. Rounds 1 to 10 are summarized at the
+top of each later section that reuses them; round 11 (section 23) is the latest: the attested audience MFA path,
+its mandatory read only policy drift check, and both application-level safeguards are now implemented and
+tested (44 admin tests, 478 app worker tests, 98 of 98 page tests), with the path left entirely disabled until
+the owner creates one new, narrow, read-only Cloudflare API token and enters two secrets (section 23.7).
 
 | Item | Value |
 |---|---|
@@ -1252,9 +1249,145 @@ Access tokens that suite already builds:
   binding indefinitely with no automatic check at all. The drift check (22.4) exists specifically to bound this;
   without it, a documented, calendared manual reverification is the only mitigation.
 
-### 22.9 Not implemented
+### 22.9 Not implemented in this round; implemented in round 11 (section 23)
 
-No file under `worker/app/src`, `worker/app/wrangler.toml`, or any test file was changed in this round. This is
-the proposal for review, exactly as asked; the next decision is the owner's: approve 22.2 and 22.3 as the
-authorization change, decide whether 22.4's drift check is built now or deferred, and decide whether 22.5's two
-application-level measures are both wanted before any of this is written as code.
+No file under `worker/app/src`, `worker/app/wrangler.toml`, or any test file was changed in this round. The
+owner approved implementation afterward; section 23 is the as-built record.
+
+## 23. Implementation: the attested audience path, mandatory drift detection, both application-level safeguards (Dec 1 2026, eleventh round)
+
+**Sections 22.2, 22.3, 22.4 (now mandatory, not optional), and 22.5 (both measures) implemented exactly as
+designed, with the one tightening the owner asked for: the drift check is no longer "optional, falls back to
+the manual runbook" (22.4's original wording) &mdash; the attested audience path is disabled outright whenever
+the drift check cannot run, with no fallback to trusting the audience alone. No credential was created or
+installed; none was asked for here. No Worker deployed beyond the unchanged static placeholder. No diagnostic
+redeployed.**
+
+### 23.1 Code changes
+
+| File | Change |
+|---|---|
+| `worker/app/src/access.js` | `verifyAccess` now accepts either a recognized `amr` value (unchanged) or, only when `amr` does not have one, the attested audience path: `ADMIN_AUD_ATTESTED_MFA === "true"` **and** `policyMfaConfirmed()` passes. Every structural check (signature, issuer, exact audience, expiry, freshness, email) still runs for both paths; the signature is still verified after either. Added `policyMfaConfirmed()` (the mandatory, read only, cached drift check), `driftConfig()` (fails closed on any missing or malformed credential), `hasStrongAmr()` and `mfaEvidenceLabel()` (the display only helper, never consulted for authorization), and `resetDriftCache()` (test only) |
+| `worker/app/src/admin.js` | After the gate passes, attaches `s.mfaEvidence` (`'amr'` or `'attested-audience'`) to the session for display. The authorization decision itself (`deps.verifyMfa(...) !== true`) is unchanged, still strict boolean (confirmed by the existing test "a verifier must answer exactly true", still passing) |
+| `worker/app/src/adminapi.js` | `/api/admin/overview` now reports `mfaEvidence` alongside the existing totals; nothing private added |
+| `worker/app/src/adminpage.js` | The dashboard's own "Signed in as the owner" line now states plainly which kind of evidence this session has: "signed MFA claim (amr)" or "Cloudflare policy (audience attested, not independently verified for this login)" &mdash; satisfies "clearly distinguish" and "do not misrepresent" directly in the UI, not only in documentation |
+| `worker/app/wrangler.toml` | Documents, but does not set, `ACCESS_ACCOUNT_ID`, `ACCESS_APP_ID` (placeholders, commented out), `ADMIN_AUD_ATTESTED_MFA` and `ACCESS_POLICY_CHECK_TOKEN` (secrets, left entirely unset: **disabled by default**, exactly as required) |
+| `docs/admin-operations.md` | Emergency disablement section corrected and expanded (section 23.4 below) |
+| `docs/staging-setup.md` | Steps 3 and 5 updated with the exact new credential, its minimal permission, and the two new plain identifiers |
+
+### 23.2 The mandatory drift check, as built
+
+`policyMfaConfirmed(deps, env)`:
+1. `driftConfig(env)` validates `ACCESS_POLICY_CHECK_TOKEN` (format only, not emptiness of permission &mdash;
+   Cloudflare does not expose a token's own granted scopes to the token itself; least privilege is enforced by
+   what the owner creates, documented in `docs/staging-setup.md`, not re-checked in code), `ACCESS_ACCOUNT_ID`,
+   `ACCESS_APP_ID`. Any one missing or malformed &rarr; the whole path returns `false` immediately, no network
+   call.
+2. A bounded, in-memory cache (`DRIFT_CACHE_MS`, 5 minutes; module scope, nothing persisted, cleared on every
+   isolate restart): a result less than 5 minutes old is reused without a new Cloudflare call. **Residual drift
+   exposure window: up to 5 minutes** between a real policy change at Cloudflare and this check noticing it;
+   never longer, and an isolate restart (which happens on its own over time) shortens it further, never
+   lengthens it.
+3. Two read only calls, `GET /accounts/{account}/access/organizations` and
+   `GET /accounts/{account}/access/apps/{app}/policies`, each bounded by a 5 second timeout. Refuses on: a
+   non-200 status, a timeout, a network error, a missing or non-object `mfa_config`, an empty or missing
+   `allowed_authenticators` not including `"totp"`, `amr_matching_enabled === true` (identity provider AMR
+   matching reopens exactly the gap this path exists to close), any policy with `decision === "bypass"`, any
+   policy with `mfa_config.mfa_disabled === true`, no policies at all, or an unexpected (non-array, null-entry)
+   shape anywhere. **Confirms organization, application, and policy level settings**, including the two
+   "alternative authentication path" cases named explicitly (bypass policies, AMR matching).
+4. **Previously issued sessions are not grandfathered.** Every admin request re-evaluates `verifyAccess` from
+   scratch (sessions carry no cached MFA decision of their own); a session established while the policy was
+   correct loses admin access on its very next request after drift is detected, bounded by the same cache
+   window as everything else. There is no separate, longer-lived trust for an already-signed-in browser.
+
+### 23.3 Free-tier CPU and request consumption: measured where possible, bounded where not
+
+**Not measured against real Cloudflare billing in this round**: no `ACCESS_POLICY_CHECK_TOKEN` exists yet, and
+one will not be created here (owner action, requested explicitly, not performed). `tests/cloud/cpu_bench.mjs`
+is a manual, by-hand local benchmark (its own header: "Not a pass/fail test... Neither [number] is Cloudflare's
+billed CPU time. Only a staging deployment can measure that") and extending it to mock the two new Cloudflare
+API calls was judged out of proportion for this round's focus, per the owner's own efficiency instruction; this
+is named here rather than silently skipped.
+
+**Bounded estimate, by architecture, not by a fresh benchmark run:** when the cache is cold, the path adds
+exactly two outbound HTTPS calls of the same kind already measured for the existing JWKS certificate fetch
+(`docs/05i-checkpoint-3.md` section 7: "read that refreshes the token" 6.8 ms, "sign-in callback" 8.0 to 11.4 ms,
+both of which already include one such fetch), plus trivial JSON parsing and a handful of property checks. When
+the cache is warm (every request within 5 minutes of the last check), the added cost is a timestamp comparison,
+effectively zero. **Request count**: at most 2 extra Cloudflare API requests per 5 minute window per isolate
+while the admin dashboard is in active use, not per player request (this path is reached only on `/admin*` and
+`/api/admin*`, already a tiny fraction of total traffic, section 7 of the original preflight). A real number
+needs either a staging deployment with the real token, or extending `cpu_bench.mjs` by hand; both are better
+done once the credential exists, not estimated twice.
+
+### 23.4 Emergency disablement: corrected and verified
+
+`docs/admin-operations.md` now states explicitly: never delete the Access application; deny access (Block, or
+remove the Include rule) and revoke sessions at Cloudflare first (immediate, no deployment); then, independently,
+clear `ADMIN_BNET_IDS` or `ADMIN_AUD_ATTESTED_MFA` at the application layer. **Verified, not assumed:** secrets
+(`wrangler secret put`) are read fresh on every request with no redeploy; `[vars]` entries in `wrangler.toml` are
+baked into a deployed version and need a new `wrangler deploy` to change. This is exactly why
+`ADMIN_AUD_ATTESTED_MFA` and `ACCESS_POLICY_CHECK_TOKEN` are secrets rather than variables, even though their
+values are not sensitive by nature: the choice is about emergency response speed, stated plainly rather than
+left implicit.
+
+### 23.5 Test results, exact counts
+
+| Suite | Result |
+|---|---|
+| `tests/cloud/admin_tests.mjs` | **44 passed, 0 failed** (32 before this round, **+12 new**, section 23.6) |
+| App worker suites, all 10 files | **478 passed, 0 failed** (466 before this round, +12) |
+| `tests/ci_guard_tests.js` | 26 passed, 0 failed (the new, commented placeholder lines and the new secret names were checked against every existing guard; none match the forbidden patterns) |
+| Node suites (16 files, unaffected) | 1,436 passed, 0 failed |
+| `tests/e2e_cloud_admin.py` (browser, targeted: the file this round's UI change touches) | 20 of 20 checks passed |
+| Page tests (`run_all.py -j 4`, 98 files, the one complete regression run before this checkpoint) | **98 of 98 passed, 0 failed** |
+
+### 23.6 The 12 new regression cases, exactly
+
+1. Empty `amr`, flag unset &rarr; refused (no regression from before this round).
+2. Empty `amr`, drift credentials present but the flag itself unset &rarr; still refused (the flag, not mere
+   credential presence, gates the path).
+3. Flag set, no drift credentials configured at all &rarr; refused; the path is disabled, not a fallback.
+4. Empty `amr`, attested, policy confirmed &rarr; **accepted**, and `/api/admin/overview` reports
+   `mfaEvidence: "attested-audience"`.
+5. A second request inside the 5 minute cache window makes no further Cloudflare API call (bounded cache,
+   confirmed by counting mocked calls, not merely asserted).
+6. A real `amr` value is still reported as `"amr"`, never relabelled, even with the flag on (evidence reporting
+   never overclaims in either direction).
+7. The wrong (non-admin) audience is refused before any drift check even runs (confirms the audience check still
+   gates first; no wasted Cloudflare call for a token that was never going to pass anyway).
+8. Seven policy drift variants, each its own assertion: Independent MFA disabled at the organization level,
+   identity provider AMR matching re-enabled, an unexpected organization response shape, a disabled policy, a
+   bypass policy, no policies at all, an unexpected policy response shape &mdash; every one refused.
+9. Two transport failure variants: a non-200 Cloudflare API answer, and a timeout &mdash; both refused, never a
+   fallback to trusting the audience alone.
+10. Three malformed-credential variants (token, account id, app id) &mdash; each refused, the same as no
+    configuration at all.
+11. An expired cache entry is re-verified with two fresh Cloudflare calls, not assumed still valid from a stale
+    cache (confirms the cache has a real, enforced expiry, not merely a timestamp nobody checks).
+12. An environment with none of the three drift identifiers configured never inherits another environment's
+    values (staging/production isolation, demonstrated directly rather than only argued from code structure).
+
+### 23.7 Exact remaining owner actions
+
+Nothing beyond this point is done. In order:
+
+1. Create the Cloudflare API token: <https://dash.cloudflare.com/profile/api-tokens>, permission **exactly
+   "Access: Apps and Policies Read"**, this account only, no other permission.
+2. Find `ACCESS_ACCOUNT_ID` (the account id, already seen in this review, section 16) and `ACCESS_APP_ID` (the
+   admin application's own id from its Overview tab; confirm whether it is the same value as the Application
+   Audience tag already used for `ACCESS_AUD`, or a separate field &mdash; this project could not confirm that
+   from Cloudflare's documentation alone).
+3. Add `ACCESS_ACCOUNT_ID` and `ACCESS_APP_ID` to `[env.staging.vars]` in a reviewed change to this pull request
+   (plain variables, not secret).
+4. `npx wrangler secret put ACCESS_POLICY_CHECK_TOKEN --env staging`.
+5. Confirm, in the Zero Trust dashboard, that the admin application's policy currently requires Independent MFA
+   (organization setting on, "Use identity provider MFA" off, the policy's own MFA requirement not disabled).
+6. Only then: `npx wrangler secret put ADMIN_AUD_ATTESTED_MFA --env staging`, value `true`.
+7. Revisit this setup periodically (a calendared check, `docs/admin-operations.md`), since the drift check only
+   catches a change within its 5 minute cache window while the dashboard is in active use, not instantly at the
+   moment of the Cloudflare side change itself.
+
+None of this is required for the rest of staging (the whole-site application, player sign-in, sync, or the
+static placeholder); it only gates the owner's own admin dashboard specifically.

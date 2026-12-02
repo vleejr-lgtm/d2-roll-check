@@ -115,11 +115,24 @@ section 18; no GitHub OAuth app, Okta, or Entra ID needed):
 7. Note the team domain (`d2commandcenter.cloudflareaccess.com`) and this application's **Application Audience
    (AUD) tag** (shown on the application's Overview tab after saving): these become the `ACCESS_TEAM_DOMAIN` and
    `ACCESS_AUD` secrets in step 5.
-8. **Before relying on this for anything:** the exact `amr` value Access writes after an Independent MFA
-   challenge is not documented by Cloudflare and has never been inspected against a real token in this project.
-   `docs/05i-checkpoint-5-review.md` section 18.2 has the plan for checking it (a non-sensitive placeholder
-   deployment, its own narrow approval) and must be followed before this application is treated as actually
-   enforcing what `worker/app/src/access.js` expects.
+8. **Confirmed Dec 1 2026** (`docs/05i-checkpoint-5-review.md` section 21): a real Independent MFA (TOTP) login's
+   Access token carries an empty `amr` array. This is an open, undocumented gap in Cloudflare's own product, not
+   a defect here. `worker/app/src/access.js` therefore also accepts the **attested audience path** (section 22
+   of the same document, implemented): this application's token is accepted without a recognized `amr` value
+   only when `ADMIN_AUD_ATTESTED_MFA` is explicitly set to `"true"` (step 5) **and** a mandatory, read only
+   policy check against Cloudflare's own API passes on every request (step 9). Without both, this application's
+   token is refused exactly as before; there is no fallback that trusts the audience alone.
+9. **The policy drift check's own, separate, narrow credential** (not yet created; owner action):
+   - A Cloudflare API token scoped to **exactly "Access: Apps and Policies Read"**, nothing else &mdash; never
+     the broad `D2-Roll-Check-CI-CD` token, never any write/edit/revoke scope.
+   - Its account id (`ACCESS_ACCOUNT_ID`, from the Cloudflare dashboard) and this admin application's own id
+     (`ACCESS_APP_ID`, shown on the application's Overview tab; confirm in the dashboard whether this is the
+     same string as the Application Audience tag or a separate "Application ID" field before entering it &mdash;
+     this project's own research could not confirm that from documentation alone).
+   - Neither of those two ids is sensitive; both can be entered as plain `[vars]` in `wrangler.toml` once known,
+     reviewed in this pull request like every other configuration value. The token itself is always a secret.
+   - Until this token exists and both ids are entered, the drift check cannot run, so the attested audience path
+     stays refused no matter what `ADMIN_AUD_ATTESTED_MFA` is set to &mdash; by design, never a silent bypass.
 
 ## 4. Confidential Bungie OAuth application
 
@@ -164,6 +177,27 @@ npx wrangler secret put HASH_KEY --env staging
 If the admin dashboard is also being enabled on staging (`docs/admin-operations.md`), also set `ADMIN_BNET_IDS`,
 `ADMIN_ACCESS_EMAILS`, and the `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD` variables for that separate Access application;
 that procedure is unchanged by this document.
+
+**The attested audience MFA path (checkpoint 5, section 22), left disabled until the owner does this:**
+
+```powershell
+npx wrangler secret put ACCESS_POLICY_CHECK_TOKEN --env staging
+npx wrangler secret put ADMIN_AUD_ATTESTED_MFA --env staging
+```
+
+- `ACCESS_POLICY_CHECK_TOKEN`: the narrow, read only token from step 3's item 9. Create it at
+  <https://dash.cloudflare.com/profile/api-tokens>, permission **exactly "Access: Apps and Policies Read"**,
+  this account only.
+- `ADMIN_AUD_ATTESTED_MFA`: enter the literal value `true` only after confirming, in the dashboard, that the
+  admin application's policy currently requires Independent MFA. It is stored as a secret, not a variable, even
+  though its value is not sensitive, specifically so it can be cleared immediately in an emergency with no
+  redeploy (`docs/admin-operations.md`, Emergency disablement).
+- `ACCESS_ACCOUNT_ID` and `ACCESS_APP_ID` (step 3, item 9) are plain variables, not secrets: add them to
+  `[env.staging.vars]` in a reviewed change to this pull request, the same way `APP_ORIGIN` was added once its
+  value was known (section 17), rather than entering them as secrets.
+- **Leave both secrets unset until all four values above are known and reviewed.** Nothing in this path works
+  by halves: `ADMIN_AUD_ATTESTED_MFA` alone does nothing without a working policy check, and the policy check
+  alone does nothing without the attestation.
 
 ## 6. Sign-in allowlist, defense in depth (checkpoint 5, H1)
 

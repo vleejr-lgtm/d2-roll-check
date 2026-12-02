@@ -73,8 +73,40 @@ relying on it, and change the rule only after seeing a real token. Do not weaken
 5. Validate: signed out gets 401; another Bungie account gets 403; the owner without a second factor gets 403; an old
    sign-in is asked to sign in again; the token's claims match the rule above.
 
-To remove access: take the id out of `ADMIN_BNET_IDS` or the e-mail out of `ADMIN_ACCESS_EMAILS`. It applies to the
-next request. Revoke the Access session in Cloudflare as well.
+## Emergency disablement (checkpoint 5, section 22.6, corrected and verified Dec 1 2026)
+
+**Never delete the Access application as a substitute for denying access.** Deleting it would remove the layer
+that keeps `/admin*` and `/api/admin*` from being reached at all; it is the thing being protected *by*, not the
+thing to remove. To deny access in an emergency, in order:
+
+1. **Retain Cloudflare Access protection; explicitly deny instead.** In the admin application's policy, change
+   the decision to **Block** (or remove the owner's e-mail from the Include rule). This is enforced at
+   Cloudflare's edge, before any request reaches the Worker, for every path the application protects. Takes
+   effect immediately; no deployment.
+2. **Revoke existing administrative sessions.** Zero Trust &rarr; Access &rarr; Logs, or the application's own
+   session list &rarr; revoke. Any browser already signed in must authenticate (and pass MFA) again. Immediate;
+   no deployment. An in-flight request already past Access when revoked is unaffected, the same as any session
+   system.
+3. **Application-level denial, independent of Cloudflare:** clear `ADMIN_BNET_IDS` (empty value or remove the
+   id) with `wrangler secret put ADMIN_BNET_IDS --env staging`. Even a request carrying a currently valid,
+   MFA-evidenced Access token is then refused by `admin.js`'s own allow list (`not_admin`), regardless of
+   anything Cloudflare does. **Runtime configuration note, verified:** this and `ADMIN_ACCESS_EMAILS` are Worker
+   **secrets**, read fresh on every request; `wrangler secret put` takes effect on the next request, with no
+   redeploy. (Contrast `[vars]` entries in `wrangler.toml`, which are baked into the deployed version at deploy
+   time and only take effect on the next `wrangler deploy`.)
+4. **If the cause was the attested audience path specifically (section 22), not an identity compromise:** clear
+   `ADMIN_AUD_ATTESTED_MFA` the same way (`wrangler secret put ADMIN_AUD_ATTESTED_MFA` with an empty value, or any
+   value other than the literal string `"true"`). It is also a secret for exactly this reason: immediate effect,
+   no redeploy. This alone makes the admin application unreachable again until Independent MFA is reattested,
+   since Cloudflare's own Independent MFA does not currently populate `amr` (checkpoint 5, section 21) and this
+   path is the only other way the MFA requirement can currently be satisfied.
+
+Recommended order in a real incident: step 1 first (stops everything at the edge, including a request already
+past the application's own checks), then step 2, then decide between step 3 (a compromised identity) and step 4
+(a policy or drift-detection concern) depending on the cause.
+
+To restore ordinary access once resolved: reverse whichever of steps 1, 3, or 4 was used, and confirm the
+read-only drift check (section 22.4) passes again before re-enabling the attested audience path specifically.
 
 ## Retention (approved Dec 1 2026)
 

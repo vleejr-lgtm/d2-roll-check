@@ -13,7 +13,7 @@ const file = (text, type, extra) => new Response(text, { status: 200, headers: h
 const REVIEW_STATES = ['acknowledged', 'open'];
 const reviewId = v => typeof v === 'string' && /^[A-Za-z0-9._:/-]{1,200}$/.test(v);
 
-async function overview(deps, env){
+async function overview(deps, env, sess){
   const db = env.DB, now = deps.now(), week = now - 7 * 864e5;
   const q = [
     db.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT bnet_id) AS accounts FROM sessions WHERE expires_at > ?1 AND ?1 - last_seen < idle_ms').bind(now),
@@ -29,6 +29,10 @@ async function overview(deps, env){
     sessions: s.results[0], grants: g.results, records: r.results, retiredIds: ret.results[0].n, changes: a.results,
     events: { week: ev.results, kept: all.results[0].n, oldest: all.results[0].oldest },
     config: { writes: env.WRITES_ENABLED === 'true' ? 'on' : 'off', tombstoneDays: retentionDays(env.TOMBSTONE_DAYS), auditDays: retentionDays(env.AUDIT_DAYS) },
+    // this session's own MFA evidence (checkpoint 5, section 22.5): "amr" (a signed, independently verified claim)
+    // or "attested-audience" (this audience's policy, confirmed read only, not a cryptographic proof for this
+    // specific login). Never the other way around: this is reporting, not a second authorization decision.
+    mfaEvidence: sess.mfaEvidence === 'attested-audience' ? 'attested-audience' : 'amr',
     // not connected: shown as unavailable, never as zero
     unavailable: ['Worker request and CPU metrics', 'D1 row usage and storage', 'Cost and quota', 'Error logs']
   };
@@ -47,7 +51,7 @@ export async function adminRoute(deps, env, req, url, path, s){
   if (!path.startsWith('/api/admin/')) throw new HttpError(404, 'not_found');
   if (!same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(s.token))) throw new HttpError(403, 'csrf');
   await limit(deps, env, 'admin|' + s.sid, 120, 60);
-  if (get && path === '/api/admin/overview') return json(await overview(deps, env));
+  if (get && path === '/api/admin/overview') return json(await overview(deps, env, s));
   if (get && path === '/api/admin/events') return json(await events(env, url));
   if (get && path === '/api/admin/review'){
     const r = await env.DB.prepare('SELECT item_id, state, updated_at, actor FROM admin_reviews ORDER BY updated_at DESC LIMIT 500').all();
