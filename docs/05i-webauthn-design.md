@@ -259,3 +259,37 @@ code; a second, different authenticator enrolls with a second code after a step-
 expired and a reused code are refused; removing one works with a passkey prompt and the last one cannot be removed;
 a recovery drill with a recovery code replaces both; the dashboard labels synced and device bound correctly; the
 code secret is deleted afterwards; verify CPU p99 under 8 ms in the Cloudflare dashboard (`docs/worker-cpu.md`).
+
+## 15. Before production: enrollment ergonomics (requirement recorded, not implemented)
+
+Staging acceptance (Dec 1 2026) worked exactly as designed — a one-time code the owner sets with `wrangler secret
+put`/`delete`, typed only at Wrangler's own prompt — but confirmed it in practice as the owner's **only** path to
+add or recover a passkey, including every *routine* addition, not only disaster recovery. The owner asked that
+this be improved before production, while keeping every existing security property. Recorded here as a
+requirement for a later round; nothing below is built.
+
+- **A backend-generated, cryptographically secure, short-lived, single-use enrollment authorization that needs no
+  manual secret.** The Worker itself issues the one-time authorization (still short-lived, still single-use, still
+  bound to the owner, the environment, the session and the exact challenge it authorizes — the same properties
+  `ADMIN_WA_ENROLL_CODE` has today), rather than the owner typing a value only a fresh `wrangler secret put` can
+  produce.
+- **Adding a passkey through the admin dashboard itself, after a fresh step-up with an existing passkey.** Once
+  the owner has one passkey and is freshly verified with it, enrolling another should need no terminal at all —
+  only a dashboard action, the same freshness guarantee the current second-passkey rule already enforces
+  (`RECENT_MS`), carried by the backend-issued authorization above instead of a new secret.
+- **No manual PowerShell or `wrangler secret` command for routine enrollment.** The command-line path becomes the
+  exception, not the normal way to add a passkey.
+- **Streamlined initial enrollment and disaster recovery, each with its own, independent owner authorization.**
+  The very first passkey (no existing one to step up with) and full recovery (every passkey gone, or doubted) are
+  the two cases that cannot bootstrap from an existing passkey's step-up; today both share one mechanism
+  (`ADMIN_WA_ENROLL_CODE`, `wa1.e.` vs `wa1.r.`). The requirement is for each to keep a review-grade, owner-only
+  authorization step of its own — not necessarily the same mechanism as each other, and not weaker than today's.
+- **Every existing security property preserved exactly:** the generation check and every other final-write
+  predicate (section 27's design, hardened in review rounds 16–17), the one-time, atomically consumed challenge,
+  the counter compare-and-swap, revocation and recovery semantics, and the full audit trail. This is a change to
+  *how* an authorization is obtained and delivered, never to what it is checked against or how it is spent.
+
+Not yet decided: the exact mechanism for the backend-generated authorization (a signed, time-boxed token issued
+through an already-authenticated dashboard action; a short-lived link; something else), and whether first
+enrollment and recovery end up sharing one bootstrap mechanism or two separate ones. Both are design questions for
+the round that takes this up, not settled here.

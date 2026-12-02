@@ -2095,3 +2095,41 @@ Neither is a defect in this round's change; both are the application behaving ex
 staging database and all 11 configured secrets are untouched by this round (no migration, no secret rotation, no
 `wrangler deploy` run — every verification above used `--dry-run`, which builds but never uploads). Redeployment
 to staging with this fix needs its own, separate approval before the dashboard can actually be used there.
+
+## 32. Staging redeployed with the fix; first passkey live (Dec 1 2026, nineteenth round)
+
+Redeployed with the owner's explicit go-ahead, on the approved commit (`2671c6f`): site assets rebuilt, `wrangler
+deploy --env staging` (version `d44cea73-156d-4381-bf2f-134e96a1740f`). Verified immediately after: all 11
+secrets still bound (names only), Access still gating `/admin`. **Owner confirmed, live: "Passkey needed" and
+"Set up your first passkey" render correctly** (the fix works against the real deployment, not only the dry-run
+bundle). No dashboard data was visible yet at that point, correctly — no passkey existed.
+
+First enrollment code generated and set by the owner (`wa1.e.8559908.d2rc-app-staging.d2commandcenter.workers.dev.…`,
+`wrangler secret put ADMIN_WA_ENROLL_CODE`), used once to enroll. **Owner confirmed: first passkey enrollment and
+step-up succeeded; Command Operations shows live data.**
+
+**Authenticator type, recorded accurately, read-only from D1 (no key material selected):** one active credential,
+`alg -7` (ES256), `backup_eligible: 1`, `backed_up: 1` (labelled "synced" by the dashboard, correctly),
+`transports: ["internal","hybrid"]`, created on the owner's iPhone. WebAuthn's own flags establish only that it
+is syncable and backed up; they do not name a specific credential manager, so this is recorded as a synced
+passkey created on an iPhone, not as being in any specific named app.
+
+**YubiKey / physical security key: the owner does not own one. Deferred, not passed.** `docs/05i-webauthn-design.md`
+section 14's live acceptance item for a second, different authenticator is not yet met; the current staging state
+has exactly one active passkey.
+
+Temporary enrollment secret removed and confirmed gone (`wrangler secret delete ADMIN_WA_ENROLL_CODE --env
+staging`; `wrangler secret list` afterward shows the original 11 only).
+
+**Recorded, not implemented** (owner request, before production): streamline passkey enrollment so routine
+additions need no manual `wrangler secret` command, while keeping every existing security property. Full
+requirement in `docs/05i-webauthn-design.md` section 15.
+
+### 32.1 Remaining staging acceptance (this round, in progress)
+
+1. Passkey session revocation and reauthentication (End passkey sessions, then re-verify).
+2. Cloud synchronization.
+3. DIM migration validation.
+4. Cloudflare Free-tier CPU, billed, where available.
+
+None of these are deployment, migration, credential or production actions; no paid infrastructure.
