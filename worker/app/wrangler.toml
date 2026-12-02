@@ -92,8 +92,9 @@ SIGNIN_ALLOWLIST_FAIL_CLOSED = "true"
 # attested audience MFA path stays disabled by default. Setting it to the literal value "true" is the owner's
 # explicit, auditable statement that the admin application's current policy requires Independent MFA; it has no
 # effect by itself unless the mandatory policy check (ACCESS_POLICY_CHECK_TOKEN below) also passes on every
-# request. ACCESS_POLICY_CHECK_TOKEN: a Cloudflare API token scoped to exactly "Access: Apps and Policies Read"
-# (least privilege; never the broad token already declined for provisioning, docs/05i-checkpoint-5-review.md M1).
+# request. ACCESS_POLICY_CHECK_TOKEN: a Cloudflare API token with exactly two read permissions, "Access: Apps and
+# Policies Read" and "Access: Organizations Read" (the organization read is not covered by the first, section 25.2;
+# least privilege; never the broad token already declined for provisioning, docs/05i-checkpoint-5-review.md M1).
 # Creating this token is an owner action; its name and exact scope are documented in docs/staging-setup.md, and it
 # is never created or entered by anything but the owner.
 

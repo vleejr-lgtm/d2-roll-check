@@ -101,17 +101,27 @@ Exactly as `docs/admin-operations.md` already specifies, now with the real hostn
 section 18; no GitHub OAuth app, Okta, or Entra ID needed):
 
 1. Zero Trust &rarr; Access controls &rarr; Access settings &rarr; **"Allow multi-factor authentication (MFA)"**:
-   turn it on, allow Security key and Biometrics. Turn **off** "Use identity provider MFA" (so the token's `amr`
-   reflects only what Access itself enforces, not whatever the primary login method reports or omits).
+   turn it on, allow the methods in use (TOTP, Security key, Biometrics), set the **authentication duration to
+   1 hour or less**, and select **"Apply global MFA settings by default"** (API `mfa_required_for_all_apps:
+   true`; the attested audience check refuses without it, `docs/05i-checkpoint-5-review.md` section 25). Turn
+   **off** "Use identity provider MFA" (AMR matching: the check refuses while `amr_matching_session_duration` is
+   present at all, since `0m` still matches, on every login). The whole-site application (3a) then needs its own
+   MFA tab set to **Disable MFA** if it should stay Email OTP only.
 2. Enroll one authenticator: sign in at `d2commandcenter.cloudflareaccess.com`, then Account &rarr; MFA devices
    &rarr; Add an MFA device. Windows Hello (already on this machine) works as a WebAuthn platform authenticator;
    no new hardware is needed.
 3. Add a second, separate self-hosted application: `D2 Roll Check Staging Admin`.
 4. Public hostnames: the same domain, `d2rc-app-staging.d2commandcenter.workers.dev`, with **two** paths added to
-   this one application: `/admin` and `/api/admin` (both needed; `worker/app/src/admin.js` guards both).
-5. Policy: **Allow**, Include: Emails &mdash; `vmflee@gmail.com`, owner only, to start.
-6. This application's **MFA tab**: set to require MFA (respecting the organization setting from step 1 is enough,
-   since it is already on; "Custom" can also explicitly require Security key or Biometrics only).
+   this one application: `/admin` and `/api/admin` (both needed; `worker/app/src/admin.js` guards both). Exactly
+   these two, no wildcard, no trailing slash, no path override ("public" overrides bypass Access and are refused),
+   no other destination type. **Session duration: 1 hour** (the default 24 hours is refused). Leave WARP
+   authentication, OPTIONS preflight bypass, cloudflared automatic authentication, the clientless isolation URL,
+   the OAuth (beta) setting and the service token header off.
+5. Policy: **Allow**, Include: Emails &mdash; `vmflee@gmail.com`, owner only, to start. This must be the
+   application's **only** policy of any kind (no Block, Bypass or Service Auth rule beside it), with no session
+   duration longer than 1 hour.
+6. This application's **MFA tab**: "Respect global enforcement" (the default) or "Custom" with an MFA session of
+   1 hour or less; never "Disable MFA", here or on the policy.
 7. Note the team domain (`d2commandcenter.cloudflareaccess.com`) and this application's **Application Audience
    (AUD) tag** (shown on the application's Overview tab after saving): these become the `ACCESS_TEAM_DOMAIN` and
    `ACCESS_AUD` secrets in step 5.
@@ -123,11 +133,13 @@ section 18; no GitHub OAuth app, Okta, or Entra ID needed):
    policy check against Cloudflare's own API passes on every request (step 9). Without both, this application's
    token is refused exactly as before; there is no fallback that trusts the audience alone.
 9. **The policy drift check's own, separate, narrow credential** (not yet created; owner action):
-   - A Cloudflare API token scoped to **exactly "Access: Apps and Policies Read"**, nothing else &mdash; never
-     the broad `D2-Roll-Check-CI-CD` token, never any write/edit/revoke scope. This one permission covers every
-     call the check makes: reading the admin application itself (`GET .../access/apps/{app_id}`, confirmed
-     Dec 1 2026 against the check's corrected implementation, which now reads the application record directly
-     rather than only its policies), its policies, and the organization's own settings.
+   - A Cloudflare API token with **exactly two read permissions, "Access: Apps and Policies Read" and "Access:
+     Organizations Read"**, this account only, nothing else &mdash; never the broad `D2-Roll-Check-CI-CD` token,
+     never "Zero Trust Read" (broader than needed), never any write/edit/revoke scope. **Corrected Dec 1 2026
+     (`docs/05i-checkpoint-5-review.md` section 25.2):** an earlier version of this step said the first permission
+     alone also covered the organization; Cloudflare's published API schema lists only the Organizations groups
+     (or the broad Zero Trust ones) for `GET .../access/organizations`, so with the first permission alone the
+     check would always refuse.
    - Its account id (`ACCESS_ACCOUNT_ID`, from the Cloudflare dashboard) and this admin application's own id
      (`ACCESS_APP_ID`, shown on the application's Overview tab; confirm in the dashboard whether this is the
      same string as the Application Audience tag or a separate "Application ID" field before entering it &mdash;
@@ -139,7 +151,8 @@ section 18; no GitHub OAuth app, Okta, or Entra ID needed):
      reviewed in this pull request like every other configuration value. The token itself is always a secret.
    - Until this token exists and both ids are entered, the drift check cannot run, so the attested audience path
      stays refused no matter what `ADMIN_AUD_ATTESTED_MFA` is set to &mdash; by design, never a silent bypass.
-   - **The check's own narrow, supported shape**: this admin application must have exactly one policy, with
+   - **The check's own narrow, supported shape** (section 25.3 lists every rule): this admin application must
+     have exactly one policy, with
      decision Allow, requiring Independent MFA, and no other policy of any kind (including a Block/Bypass rule)
      attached to it. If the dashboard configuration ever has more than that &mdash; a second Allow policy, a
      Bypass rule, a policy built from a reusable policy reference, or an incomplete policy list for any reason
@@ -198,8 +211,11 @@ npx wrangler secret put ADMIN_AUD_ATTESTED_MFA --env staging
 ```
 
 - `ACCESS_POLICY_CHECK_TOKEN`: the narrow, read only token from step 3's item 9. Create it at
-  <https://dash.cloudflare.com/profile/api-tokens>, permission **exactly "Access: Apps and Policies Read"**,
-  this account only.
+  <https://dash.cloudflare.com/profile/api-tokens>, permissions **exactly "Access: Apps and Policies Read" and
+  "Access: Organizations Read"**, this account only.
+- **After** `ADMIN_AUD_ATTESTED_MFA` is set: on the admin application, **Revoke existing tokens**, then sign in
+  again. The worker already refuses any token issued before the application, its policy or the organization last
+  changed (section 25.4); revoking also clears them at Cloudflare's edge.
 - `ADMIN_AUD_ATTESTED_MFA`: enter the literal value `true` only after confirming, in the dashboard, that the
   admin application's policy currently requires Independent MFA. It is stored as a secret, not a variable, even
   though its value is not sensitive, so clearing it later is one direct `wrangler secret put` command. **That

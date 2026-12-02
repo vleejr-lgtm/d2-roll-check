@@ -1542,3 +1542,185 @@ put ADMIN_AUD_ATTESTED_MFA`), with two additions now that the check is stricter:
 
 None of this is required for the rest of staging (the whole-site application, player sign-in, sync, or the
 static placeholder); it only gates the owner's own admin dashboard specifically.
+
+## 25. Final targeted adversarial review of the attested audience path (Dec 1 2026, thirteenth round)
+
+**Scope: only whether the attested audience mechanism enforces its stated contract, against a second independent
+review of `bd0936e`. No deployment, no credential, no live Cloudflare call, no Bungie call.
+`ADMIN_AUD_ATTESTED_MFA` is still unset everywhere; the path is disabled by default exactly as before.**
+
+The contract, stated precisely so it is not overclaimed: the attested audience path accepts a verified Access
+token with no `amr` evidence only when Cloudflare's own configuration, read live, says that this one application
+cannot mint a token without Independent MFA, within the approved one hour admin session, by no other route, and
+the token was minted after that configuration last changed. **It is configuration evidence. It never proves that
+an individual login completed MFA.** Only the signed `amr` path (unchanged) is evidence about the login itself.
+
+### 25.1 Findings and dispositions
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | Destinations matched by `includes(host)` and `includes('/admin')` | **Confirmed, fixed.** Exactly two destinations, canonical uri (host lowercased, path exact) equal to `<APP_ORIGIN host>/admin` and `<host>/api/admin`; no wildcard, scheme, port, query, fragment, percent encoding, credentials, trailing slash, duplicate or third destination; `domain` must be one of the two. `APP_ORIGIN` must reduce to one https hostname (`adminHost`). The previous code accepted 17 of the 17 substring variants now tested. Coverage: the router serves exactly `/admin`, `/admin/`, `/admin/app.js`, `/admin/app.css` and `/api/admin/{overview,events,review}` (`adminapi.js`), all inside the two families; a public destination uri covers its subpaths (schema text on `overrides`) |
+| 2 | Destination types and overrides not inspected | **Confirmed, fixed.** Only `type: "public"`; private, worker, preview_worker, all_workers, all_preview_workers, via_mcp_server_portal and unknown types refuse. `overrides` (schema: behavior `"public"`, "bypassing Access authentication") must be absent or empty. Any destination property other than `type`, `uri`, `overrides` refuses instead of being dropped. Also refused on the application: WARP authentication (application value, else the organization's, as documented), `options_preflight_bypass`, `skip_interstitial`, `use_clientless_isolation_app_launcher_url`, an `oauth_configuration` not explicitly disabled, `read_service_tokens_from_header` |
+| 3 | MFA validation incomplete | **Confirmed, fixed; one defect worse than reported.** The code checked `amr_matching_enabled`, **a field that does not exist in Cloudflare's schema**: AMR matching was never detected. The real field is `amr_matching_session_duration`; it must be absent (`"0m"` means "check on every login", still on). The requirement is now anchored on documented semantics: the organization's "Apply global MFA settings by default" (`mfa_required_for_all_apps === true`), with at least one browser authenticator and an MFA session duration; `mfa_disabled` must be absent or exactly `false` at the application and the policy (documented: disabling at either skips MFA, and a policy cannot re-enable it); every `allowed_authenticators` list that is set is non-empty and holds only documented methods (`totp`, `biometrics`, `security_key`; the organization may also list the SSH-only `piv_key` / `ssh_fido2_key` beside a browser one). Anything of the wrong type refuses |
+| 4 | Session durations not verified | **Confirmed, fixed.** Token lifetime: the application's `session_duration` is required (its documented default is 24h) and at most 1h; the policy's, if set (it wins), at most 1h. MFA session: **every** `mfa_config.session_duration` that is set, at organization, application or policy level, at most 1h, so the result does not depend on which level Cloudflare applies. Parsers accept only the documented formats (`2h45m`-style for tokens, minutes or hours for MFA) |
+| 5 | Pagination checked only by numeric coercion | **Confirmed, fixed.** The request asks for `?page=1&per_page=50`. `result_info.page === 1`, `count === total_count === result.length` as real numbers (no coercion), `total_pages`, if present, `=== 1`, `per_page`, if present, at least the array length. The application's own embedded `policies` list, if present, must name the same single policy |
+| 6 | Report said one policy of any kind; code allowed extra deny policies | **Confirmed, fixed in favor of the simplest shape.** Exactly one policy of any kind, decision `allow`. Also refused: `policy_resolution_account_id` (cross-account WARP identity) and `connection_rules` (infrastructure only) |
+| 7 | Cache key missing `APP_ORIGIN` | **Confirmed, fixed.** The key is the rules version, account, application, audience, team, canonical admin host and a hash of the credential |
+| 8 | Overlap, pre-existing sessions, identity alternatives, residual risk | **Analyzed (25.4); one real gap fixed:** a token minted before MFA was enforced. The decision now carries `notBefore`, the latest `updated_at` of application, policy and organization, and `verifyAccess` refuses a token whose `iat` is not after it. Missing or malformed `updated_at` refuses |
+| 9 | Endpoint permissions and schemas | **Confirmed defect in the permission claim (25.2).** The organization read is not covered by "Access: Apps and Policies Read". Every field in code and fixtures is now from the published schema; the test fixture was rebuilt to that schema (UUID ids, string `aud`, `updated_at`, embedded `policies`, `total_pages`) |
+| 10 | A simpler, stronger design | **Yes, explained in 25.5, not implemented** (an architectural change needs the owner's approval first) |
+
+### 25.2 Evidence: Cloudflare's published API schema
+
+Source: `cloudflare/api-schemas`, `openapi.json` on `main` (commit `329dea5`, read Dec 1 2026), the schema the API
+reference is generated from. Field descriptions quoted there are Cloudflare's own. Permission groups are each
+operation's `x-api-token-group`:
+
+| Call | Response schema | Narrowest read groups |
+|---|---|---|
+| `GET /accounts/{a}/access/apps/{app_id}` | `access_app_response`, Self Hosted variant: `access_basic_app_response_props` (`id` uuid, `aud` **string**, `created_at`, `updated_at`) + `access_self_hosted_props` + embedded `policies` | "Access: Apps Read", "Access: Apps and Policies Read", "Individual Access App Read" |
+| `GET /accounts/{a}/access/apps/{app_id}/policies` | collection of `access_app_policy_response` (`id`, `decision` enum allow / deny / non_identity / bypass, `mfa_config`, `session_duration`, `precedence`, `updated_at`...); query `page` (default 1), `per_page` (default 200, max 1000); `result_info` `page`, `per_page`, `count`, `total_count`, `total_pages`. "Returns both exclusively scoped and reusable policies used by the application" | "Access: Policies Read", "Access: Apps and Policies Read" |
+| `GET /accounts/{a}/access/organizations` | `access_organizations`: `mfa_config` (`allowed_authenticators`, `amr_matching_session_duration`, `required_aaguids`, `session_duration`), `mfa_required_for_all_apps` (default false), `allow_authenticate_via_warp` (default false), `session_duration`, `updated_at` | "Access: Organizations Read", "Access: Organizations, Identity Providers, and Groups Read" (or the broad "Zero Trust Read") |
+
+So the narrowest single token is **"Access: Apps and Policies Read" + "Access: Organizations Read"**, both read
+only. The documentation now says so (`docs/staging-setup.md` step 3b item 9 and step 5, `worker/app/wrangler.toml`).
+With the old single permission the organization call would have answered 403 and the path would always refuse:
+safe, but not working.
+
+Semantics from Cloudflare's documentation pages (read Dec 1 2026: Independent MFA, MFA requirements, Session
+management): "Policy > Application > Organization" precedence for allowed authenticators and MFA session
+duration, a level that is not set inherits the next higher one, "Disable MFA" at the application or a matching
+policy skips Independent MFA and a policy cannot re-enable it, the MFA session "determines how long a successful
+MFA authentication remains valid", the policy session duration "defaults to the application session duration",
+"MFA session durations are only checked during the login flow and do not affect a user's existing session". Not
+stated anywhere: whether MFA applies to Bypass or Service Auth, how WARP authentication interacts with MFA, how
+"Respect global enforcement" is represented in the API, and whether `updated_at` moves on every MFA change. Each
+of those is treated as refuse, or listed as live evidence (25.7).
+
+### 25.3 The one supported configuration
+
+`worker/app/src/access.js` `runDriftCheck`, in full in its header comment: application (id, string `aud`,
+`self_hosted`, the two exact public destinations, no overrides, `domain`, session at most 1h, no other way in),
+organization (global MFA by default, a browser authenticator, an MFA session at most 1h, AMR matching absent, WARP
+not on unless the application says false), exactly one Allow policy (complete list, no cross-account resolution,
+sessions at most 1h, MFA not disabled), and `notBefore`. Anything else refuses; nothing is resolved further.
+
+### 25.4 Finding 8: what is an authorization bypass and what is edge only
+
+The application's authorization boundary is the Worker's own verification of the token: RS256 signature from the
+team's keys, issuer, `aud === ACCESS_AUD`, `type: app`, an allowed e-mail, issued within the hour. Access tags
+every token with the audience of the application that minted it. That separates the cases:
+
+- **Sibling Access applications on overlapping paths: edge only.** A more specific sibling (say `/admin/x`) with a
+  weaker policy decides who reaches the Worker on that path, but its tokens carry the sibling's audience, which
+  the Worker refuses. Result: a denial of service to the owner, never admin access. The same holds for a public
+  override, a Bypass policy, OPTIONS bypass or a missing application: the request reaches the Worker with no
+  admin-audience token and is refused. Not detected by the check (it reads one application), and it does not
+  need to be for authorization. The destination rules in 25.1 are integrity checks on the admin application
+  itself, not the security boundary.
+- **What the attested path really rests on:** that every token minted *for this audience* required Independent
+  MFA. Only this application's own configuration decides that, so that is what the check reads: its policy, its
+  MFA levels, its token lifetime, and every documented alternative way to obtain a token for it.
+- **Tokens issued before MFA was enforced: was a real gap, now closed at the application layer.** Cloudflare says
+  MFA settings do not affect an existing session, so a token minted for this audience just before enforcement
+  stayed valid until it expired (the Worker's one hour `iat` limit bounded it to an hour). Now any token issued
+  before the latest `updated_at` of the application, its policy or the organization is refused. Residual: this
+  relies on `updated_at` moving when those MFA settings change (a schema field, behavior not documented): a live
+  acceptance item, and the runbook adds Revoke existing tokens after enabling.
+- **Identity provider alternatives.** Independent MFA runs after any identity provider login, so the provider
+  choice (`allowed_idps`, Email OTP) does not weaken it, and the Worker's own e-mail allow list still applies.
+  The documented way an identity provider satisfies it instead, AMR matching, is refused. WARP authentication
+  (undocumented interaction) is refused. Service Auth tokens carry no allowed e-mail and Service Auth policies are
+  refused. Access as an OAuth server (beta, can register clients dynamically) is refused unless explicitly off.
+- **Residual risks of configuration evidence**, even when every check passes: a Cloudflare defect or an
+  undocumented route that mints tokens without MFA would not be visible; a change is noticed only within the 5
+  minute cache window per isolate; the check trusts Cloudflare's API answer (the same trust root as the signing
+  keys); a stolen token stays usable for up to an hour (true of the `amr` path too); the Worker holds a standing
+  read credential for Access configuration.
+
+### 25.5 Finding 10: a simpler design that is stronger
+
+**Proposal, not implemented.** Keep Cloudflare Access in front of `/admin*` and `/api/admin*` as the edge layer,
+and make the second factor the Worker's own: a WebAuthn (passkey) step-up for the admin routes. The owner
+registers one platform authenticator (Windows Hello) or security key once; each admin session needs a fresh
+assertion over a server challenge, verified in the Worker with WebCrypto (ES256), recorded on the session with
+the existing 15 minute freshness rule.
+
+Why it is stronger: it is evidence that **this login** completed a second factor, verified cryptographically in
+our own code, which the attested path can never be. It removes the Cloudflare API token, the configuration
+evaluator, the cache window, the dependence on `updated_at`, and the dependence on Cloudflare's open `amr` gap.
+Cost: a registration ceremony, challenge storage (D1, already present), CBOR / COSE parsing for one key type,
+and a recovery path (a second registered key, or the owner's own redeploy). Free: no new service. The signed
+`amr` path stays as it is. Recommendation: owner decision on whether to replace the attested audience path with
+this before the admin dashboard is enabled on staging; until then the attested path stays disabled.
+
+### 25.6 Tests
+
+`tests/cloud/admin_tests.mjs` section 6 rebuilt on a schema-faithful mock (every body follows 25.2), section 7
+new: one group per finding, every unsafe variant refused, plus safe variants that must still be accepted so a
+refusal cannot come from refusing everything. Each group counted as one check:
+
+| Group | Unsafe variants refused | Safe variants accepted |
+|---|---|---|
+| Binding and earlier drift (rebuilt) | 23 | |
+| F1 destinations | 17 | 3, plus `adminHost` (8 bad origins) |
+| F2 types, overrides, other ways in | 19 | 3 |
+| F3 MFA requirement | 18 | 4 |
+| F4 sessions | 15 | 4, plus both duration parsers |
+| F5 pagination | 14 | 2 |
+| F6 one policy | 4 | |
+| F7 cache key | APP_ORIGIN, team, credential each checked afresh | |
+| F8 older tokens | 6 | a token after the change accepted |
+
+The same suite run against the previous `access.js` (`bd0936e`): **79 of the new unsafe variants were accepted**:
+F1 16 of 17, F2 14 of 19, F3 13 of 18, F4 15 of 15, F5 10 of 14, F6 3 of 4, F8 6 of 6, an array `aud`, and an
+`http:` APP_ORIGIN. The original signed `amr` path is unchanged and tested (accepted with the
+flag off and no Cloudflare call, never relabelled); the flag still needs the literal `"true"`.
+
+Results, one complete run after the final code change (Dec 1 2026):
+
+| Suite | Result |
+|---|---|
+| `tests/cloud/admin_tests.mjs` | **73 passed, 0 failed** (51 before this round; sections 6 and 7) |
+| App worker suites, all 10 files | 506 passed, 1 failed in the full run; the one failure was in `sync_tests.mjs`, which this round does not touch, and it passed **69 of 69** rerun alone (the project's busy-machine retry rule). Net: **507 passed** |
+| Node suites (16 files) | 1,410 passed, 0 failed |
+| `tests/ci_guard_tests.js` | 26 passed, 0 failed |
+| `tools/ops/secretscan.js` | 400 tracked files, 0 findings |
+
+The first run's `sync_tests.mjs` failure is reported, not explained: only its summary line was captured, and the
+rerun passed. Page tests and `tests/e2e_cloud_admin.py` were not rerun (no page, script or UI changed).
+
+### 25.7 Live acceptance prerequisites and the exact read-only evidence needed
+
+Nothing below has been done; each is an owner action, in order, at the staging approval gate:
+
+1. Configure the admin application and organization exactly as `docs/staging-setup.md` step 3b now reads (global
+   MFA by default, MFA sessions and the application session at most 1 hour, AMR matching off, one Allow policy,
+   two exact public destinations, the whole-site application's MFA tab on Disable MFA if it should stay OTP only).
+2. Create the token with exactly "Access: Apps and Policies Read" and "Access: Organizations Read".
+3. **Read-only evidence, before `ADMIN_AUD_ATTESTED_MFA` is ever set:** the three GETs this check makes,
+   `GET /accounts/{a}/access/apps/{id}`, `.../apps/{id}/policies?page=1&per_page=50`,
+   `.../access/organizations`, with that token, their JSON pasted with ids, e-mails and the auth domain
+   redacted. They settle what documentation does not:
+   - the application's `destinations` items (keys, uri case and form for a public hostname with a path), `domain`,
+     `session_duration` format (`1h` or `1h0m0s`, both parse), and `mfa_config` in "Respect global enforcement"
+     (absent, `null`, or an object; the check accepts absent or `null`, an object with `mfa_disabled: false`, and
+     refuses anything else) and in "Custom";
+   - the organization's `mfa_required_for_all_apps`, `mfa_config` keys, and whether `amr_matching_session_duration`
+     is **absent** with "Use identity provider MFA" off (if it is present as `""` or `"0m"`, the check refuses by
+     design and the rule must be revised from that evidence, never guessed);
+   - `result_info` keys and number types; the policy's `mfa_config` and `session_duration` when not customized;
+     `updated_at` on all three.
+   - Then one dashboard edit of an MFA setting on the policy (and reverting it), and the three GETs again, to
+     confirm `updated_at` moves (the basis of 25.4's pre-enforcement rule).
+4. Enter the two plain ids and the token secret; deploy for the real check (a separate approval).
+5. Acceptance, on staging, with the flag set: a fresh TOTP login is accepted with "Cloudflare policy" shown; a
+   token from before setting the flag is refused; turning MFA off on the policy, or the session to 24h, or adding a
+   second policy, is refused within 5 minutes; reverting needs a new login. Then Revoke existing tokens.
+
+### 25.8 Not done, named
+
+- No live Cloudflare evidence (25.7 item 3); the rules are from the published schema and documentation only.
+- The WebAuthn design (25.5) is a proposal awaiting the owner.
+- No independent review of this round yet. Page tests (`run_all.py`) were not rerun: this round changes no page,
+  no browser file and nothing the page tests load; the worker and node suites were.

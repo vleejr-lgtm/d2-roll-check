@@ -85,8 +85,8 @@ thing to remove. To deny access in an emergency, in order:
    Cloudflare's edge, before any request reaches the Worker, for every path the application protects. This is
    purely a Cloudflare Zero Trust dashboard change: it involves no Worker version at all, so there is nothing to
    deploy. Immediate.
-2. **Revoke existing administrative sessions.** Zero Trust &rarr; Access &rarr; Logs, or the application's own
-   session list &rarr; revoke. Any browser already signed in must authenticate (and pass MFA) again. Also a
+2. **Revoke existing administrative sessions.** On the admin application, **Revoke existing tokens** (or Zero
+   Trust &rarr; Users for one person). Any browser already signed in must authenticate (and pass MFA) again. Also a
    dashboard-only action, no Worker version involved. Immediate. An in-flight request already past Access when
    revoked is unaffected, the same as any session system.
 3. **Application-level denial, independent of Cloudflare:** clear `ADMIN_BNET_IDS` (empty value or remove the
@@ -118,6 +118,11 @@ all, the fastest containment and effective even against a request already past t
 then decide between step 3 (a compromised identity) and step 4 (a policy or drift-detection concern) depending on
 the cause. Steps 3 and 4 are each their own small deployment; they remain available to the owner at any time as
 their own account action, independent of this project's separate approval gate for planned feature deployments.
+
+Note for step 1 (`docs/05i-checkpoint-5-review.md` section 25.4): any change to the admin application, its
+policy or the organization moves its `updated_at`, and the attested audience path then refuses every token issued
+before that moment, at the application layer, on the next check (within the 5 minute cache window). A Block
+decision is also outside the one supported shape, so the check refuses outright. Neither replaces steps 1 and 2.
 
 To restore ordinary access once resolved: reverse whichever of steps 1, 3, or 4 was used (each a deployment again,
 for steps 3 and 4), and confirm the read-only drift check (section 22.4) passes again before re-enabling the
