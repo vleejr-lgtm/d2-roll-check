@@ -1,3 +1,4 @@
+import os
 # The owner dashboard's page and script (worker/app/src/adminpage.js) drawn on a made up origin with mocked answers, so
 # page tests can check what it shows for published files without the app worker or npm packages. Access control is not
 # tested here: tests/cloud/admin_tests.mjs and e2e_cloud_admin.py do that against the real worker.
@@ -13,7 +14,7 @@ def sources():
     return json.loads(r.stdout)
 
 # published: {'intel-data/intel/state.json': {...}, 'ops-data/ops/status.json': {...}}. Returns the drawn page.
-async def open_admin(browser, published, errs, script_patch=None, requests=None, viewport=None, init_script=None, overview=None):
+async def open_admin(browser, published, errs, script_patch=None, requests=None, viewport=None, init_script=None, overview=None, admin_url=None):
     src = sources()
     if script_patch: src['script'] = src['script'].replace(script_patch[0], script_patch[1])
     ctx = await browser.new_context(viewport=viewport or {'width': 1400, 'height': 1000})
@@ -21,9 +22,10 @@ async def open_admin(browser, published, errs, script_patch=None, requests=None,
         u = rt.request.url.split('?')[0]
         if u.startswith(ORIGIN):
             path = u[len(ORIGIN):]
-            if path == '/admin/': return await rt.fulfill(body=src['page'], content_type='text/html')
+            if path == '/admin': return await rt.fulfill(body=src['page'], content_type='text/html')
             if path == '/admin/app.js': return await rt.fulfill(body=src['script'], content_type='text/javascript')
             if path == '/admin/app.css': return await rt.fulfill(body=src['style'], content_type='text/css')
+            if path == '/assets/brand/d2cc-guardians.webp': return await rt.fulfill(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'brand', 'd2cc-guardians.webp'), content_type='image/webp')
             # a session that already passed the passkey step-up (the step-up itself: webauthn_tests.mjs, e2e_cloud_admin.py)
             answers = {'/api/session': {"signedIn": True, "csrf": "x"}, '/api/admin/overview': overview or EMPTY, '/api/admin/events': {"events": []}, '/api/admin/review': {"reviews": []},
                        '/api/admin/wa/status': {"stepUp": True, "until": None, "credentials": 2, "enroll": False, "recover": False}, '/api/admin/wa/credentials': {"credentials": []}}
@@ -36,8 +38,8 @@ async def open_admin(browser, published, errs, script_patch=None, requests=None,
     pg = await ctx.new_page()
     pg.on('pageerror', lambda e: errs.append('dashboard pageerror ' + str(e)))
     if requests is not None: pg.on('request', lambda r: requests.append((r.method, r.url)))
-    await pg.goto(ORIGIN + '/admin/')
-    await pg.wait_for_function("!!document.getElementById('v-home') && !document.getElementById('notice').textContent", timeout=15000)
+    await pg.goto(ORIGIN + (admin_url or '/admin'))
+    await pg.wait_for_function("!!document.querySelector('main .view') && !document.getElementById('notice').textContent", timeout=15000)
     return pg
 
 # 05J: the console is one view at a time (hash routes #/<id>); these helpers walk them

@@ -34,7 +34,7 @@ async def main():
         check(await pg.evaluate("() => document.getElementById('side').getAttribute('aria-label')") == 'Command Operations navigation', 'navigation is labelled')
         # ---- admin home content
         home = await pg.inner_text('main')
-        for want in ['D2 Command Center', 'Admin operations', 'System health', 'Needs attention', 'Upcoming credential expirations', 'Recent operational events', 'Provider links', 'Operations overview']:
+        for want in ['D2 Command Center', 'Admin operations', 'System health', 'Needs attention', 'Upcoming credential expirations', 'Recent admin activity', 'Quick links', 'Operations overview']:
             check(want.lower() in home.lower(), 'home shows ' + want)
         check(await pg.locator('.sc').count() == 19, 'nineteen clickable section cards (every view but Home itself)')
         hrefs = await pg.evaluate("() => [...document.querySelectorAll('.sc')].map(a => a.getAttribute('href').slice(2))")
@@ -51,7 +51,7 @@ async def main():
             cnt = await pg.evaluate("() => document.querySelectorAll('main .view').length")
             check(cnt == 1, '%s: renders only its own view' % n) if n in ('health', 'incidents', 'audit') else None
         await view(pg, 'health')
-        check('Maintenance queue' not in await pg.inner_text('main') and 'Provider links' not in await pg.inner_text('main'), 'System Health is not an everything page')
+        check('Maintenance queue' not in await pg.inner_text('main') and 'Quick links' not in await pg.inner_text('main'), 'System Health is not an everything page')
         await view(pg, 'incidents')
         check('Maintenance queue' in await pg.inner_text('main') and 'Sources and freshness' not in await pg.inner_text('main'), 'Incidents shows incidents only')
         check(await pg.evaluate("() => document.querySelector('#navlist a[aria-current=page]').textContent") == 'Incidents' and 'Incidents' in await pg.title(), 'navigation and title follow the view')
@@ -121,6 +121,58 @@ async def main():
         check(await pg.evaluate("() => document.getElementById('noticeWrap').hidden"), 'notice dismisses')
         check(not errs, 'no page errors %s' % errs[:2])
         await pg.context.close()
+        # ---- canonical address and navigation (05J): /admin exactly, Home without a fragment, views as #/view, Back, refresh, bookmarks
+        async def where(pg_): return await pg_.evaluate("() => [location.pathname, location.search, location.hash]")
+        e5 = []
+        pg5 = await open_admin(b, {'ops-data/ops/status.json': OPS, 'intel-data/intel/state.json': STATE}, e5)
+        check(await where(pg5) == ['/admin', '', ''], 'Home is exactly /admin: no trailing slash, no query, no fragment (%s)' % await where(pg5))
+        check(await pg5.evaluate("() => document.querySelector('#navlist a').getAttribute('href')") == '/admin', 'the Home link in the sidebar is /admin')
+        await pg5.click('#navlist a[href="#/health"]'); await pg5.wait_for_selector('#v-health')
+        check(await where(pg5) == ['/admin', '', '#/health'], 'another view is only a fragment: /admin#/health')
+        await pg5.click('#navlist a[href="/admin"]'); await pg5.wait_for_selector('#v-home')
+        check(await where(pg5) == ['/admin', '', ''], 'the Home link returns to exactly /admin without a reload and without #/home')
+        await pg5.go_back(); await pg5.wait_for_selector('#v-health')
+        check(await where(pg5) == ['/admin', '', '#/health'], 'Back returns to the previous view')
+        await pg5.go_forward(); await pg5.wait_for_selector('#v-home')
+        check(await where(pg5) == ['/admin', '', ''], 'Forward works')
+        await pg5.click('#navlist a[href="#/incidents"]'); await pg5.wait_for_selector('#v-incidents'); await pg5.reload(); await pg5.wait_for_selector('#v-incidents')
+        check(await where(pg5) == ['/admin', '', '#/incidents'], 'refresh keeps the view and the address')
+        await pg5.context.close()
+        # direct navigation and bookmarks: /admin#/audit opens that view; tracking and build parameters are removed after load, others stay
+        pg6 = await open_admin(b, {'ops-data/ops/status.json': OPS, 'intel-data/intel/state.json': STATE}, [], admin_url='/admin?utm_source=newsletter&v=abc12345&keep=1#/audit')
+        await pg6.wait_for_selector('#v-audit')
+        w6 = await where(pg6)
+        check(w6 == ['/admin', '?keep=1', '#/audit'], 'a bookmark with tracking and build parameters opens the view and is cleaned, keeping other parameters (%s)' % w6)
+        await pg6.context.close()
+        pg7 = await open_admin(b, {'ops-data/ops/status.json': OPS, 'intel-data/intel/state.json': STATE}, [], admin_url='/admin#/home')
+        await pg7.wait_for_selector('#v-home')
+        check(await where(pg7) == ['/admin', '', ''], '#/home is rewritten to the canonical /admin')
+        await pg7.context.close()
+        # the server redirect rule and the client's cleanup are the same list
+        import re as _re
+        src_s = (open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'worker', 'app', 'src', 'admin.js'), encoding='utf-8').read(), open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'worker', 'app', 'src', 'adminpage.js'), encoding='utf-8').read())
+        rx = [_re.search(r'(?:TRACKING_PARAM|TRACK) = /\^\(([^/]*)\)\$/i', t).group(1) for t in src_s]
+        check(rx[0] == rx[1], 'the client and the server strip exactly the same parameters')
+        # ---- 05J refinement: icons, hero, card order, compact side column (desktop and phone)
+        for vw, vh in ((1440, 900), (390, 844)):
+            pgv = await open_admin(b, {'ops-data/ops/status.json': OPS, 'intel-data/intel/state.json': STATE}, [], viewport={'width': vw, 'height': vh})
+            R = await pgv.evaluate("""() => { const r = s => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return {t: b.top, b: b.bottom, l: b.left, r: b.right, h: b.height}; };
+              const hero = document.querySelector('.hero'); const cs = getComputedStyle(hero);
+              return { icons: document.querySelectorAll('#navlist a svg.ic').length, navs: document.querySelectorAll('#navlist a').length, cardIcons: document.querySelectorAll('.sc .sc-ic svg').length, cards: document.querySelectorAll('.sc').length,
+                hero: r('.hero'), cards0: r('.hg-cards'), attn: r('.hg-attn'), health: r('.hg-health'), recent: r('.hg-recent'), links: r('.hg-links'), cred: r('.hg-cred'), find: r('.hero #jump'),
+                art: cs.backgroundImage.indexOf('d2cc-guardians') >= 0, size: cs.backgroundSize, scrollX: document.documentElement.scrollWidth - innerWidth,
+                healthLink: !!document.querySelector('.hg-health a[href="#/health"]'), noSystemActions: !/System Actions/i.test(document.body.innerText) } }""")
+            tag_ = '%dpx' % vw
+            check(R['icons'] == R['navs'] == 20 and R['cardIcons'] == R['cards'] == 19, 'every sidebar item (20) and section card (19) has an icon (%s)' % tag_)
+            check(R['art'] and 'auto' in R['size'] and 'cover' not in R['size'], 'the hero artwork is shown whole (sized by height, not cropped by cover) (%s: %s)' % (tag_, R['size']))
+            check(R['find'] and R['hero']['t'] <= R['find']['t'] and R['find']['b'] <= R['hero']['b'], 'the search is inside the hero (%s)' % tag_)
+            check(abs(R['cards0']['t'] - R['hero']['b']) < 60 or (vw < 1100 and R['cards0']['t'] < R['hero']['b'] + 60), 'section cards come directly below the hero and search (%s)' % tag_)
+            check(R['healthLink'] and R['noSystemActions'], 'the health summary links to System Health and no invented System Actions exist (%s)' % tag_)
+            check(R['scrollX'] <= 0, 'no horizontal page scroll (%s)' % tag_)
+            if vw >= 1100:
+                check(R['attn']['h'] < 260 and R['health']['b'] <= R['attn']['t'] + 24 and R['recent']['t'] - R['attn']['b'] < 40, 'Needs attention sizes to its contents and the side panels sit close together (attn %dpx)' % R['attn']['h'])
+                check(R['health']['l'] > R['cards0']['r'] - 5 and R['links']['h'] < 300 and R['health']['l'] > R['cards0']['l'], 'side column is right of the cards and compact')
+            await pgv.context.close()
         # ---- environment label from the address
         for host, want in (('d2rc-app-staging.example.workers.dev', 'Staging'), ('localhost', 'Local development'), ('d2cc-production.example.com', 'Production')):
             e2 = []

@@ -84,7 +84,7 @@ async def main():
             pg.on('console', lambda m: csp.append(m.text) if 'Content Security Policy' in m.text else None)
 
             print('1. closed without a session and without the second factor')
-            r = await pg.goto(app + '/admin/')
+            r = await pg.goto(app + '/admin')
             check(r.status == 401 and 'Command operations' not in await r.text(), 'signed out: 401, no page', r.status)
             await pg.goto(app + '/index.html')
             await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
@@ -93,7 +93,7 @@ async def main():
             async with pg.expect_navigation(url=lambda u: u.startswith(app + '/index.html'), timeout=20000):
                 await pg.click('[data-cldlg="go"]')
             await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn')
-            r = await pg.goto(app + '/admin/')
+            r = await pg.goto(app + '/admin')
             check(r.status == 403 and 'access_required' in await r.text() and 'Command operations' not in await r.text(), 'a Bungie sign-in alone: refused', r.status)
 
             print('2. Access, then a passkey')
@@ -101,8 +101,13 @@ async def main():
             cdp = await ctx.new_cdp_session(pg)
             await cdp.send('WebAuthn.enable')
             await cdp.send('WebAuthn.addVirtualAuthenticator', {'options': {'protocol': 'ctap2', 'transport': 'usb', 'hasResidentKey': True, 'hasUserVerification': True, 'isUserVerified': True}})
-            r = await pg.goto(app + '/admin/')
+            r = await pg.goto(app + '/admin')
             check(r.status == 200, 'the dashboard shell loads', r.status)
+            # 05J canonical address: /admin/ and tracking or build parameters land on exactly /admin in the browser (real Worker)
+            for src, want in (('/admin/', '/admin'), ('/admin/?utm_source=newsletter&v=1a2b3c4d', '/admin'), ('/admin?fbclid=1&utm_medium=x', '/admin')):
+                rr = await pg.goto(app + src)
+                check(rr.status == 200 and pg.url == app + want, '%s loads at exactly %s' % (src, want), pg.url)
+            await pg.goto(app + '/admin')
             # 05J staging preparation: the console's hero artwork is a public site asset served by the Worker's own static assets, allowed by the admin CSP (img-src 'self')
             hero = await pg.request.get(app + '/assets/brand/d2cc-guardians.webp')
             check(hero.status == 200 and 'image/webp' in hero.headers.get('content-type', '') and len(await hero.body()) > 50000, 'hero asset is served as image/webp', [hero.status, hero.headers.get('content-type')])

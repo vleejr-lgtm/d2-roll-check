@@ -177,7 +177,7 @@ console.log('8. admin: closed');
   const out = W.browser();
   const check = async (br, status, err, headers) => {
     const bad = [];
-    for (const p of paths) for (const m of ['GET', 'POST']){ const r = await (m === 'GET' ? br.get(p, { headers }) : br.post(p, {}, { headers })); if (r.status !== status || r.json.error !== err) bad.push(m + ' ' + p + ' ' + r.status + ' ' + r.text); }
+    for (const p of paths) for (const m of ['GET', 'POST']){ if (m === 'GET' && p === '/admin/'){ const q = await br.get(p, { headers }); if (q.status !== 308 || q.headers.get('location') !== '/admin' || q.text) bad.push('GET /admin/ is only a bare 308 to /admin: ' + q.status); continue; } const r = await (m === 'GET' ? br.get(p, { headers }) : br.post(p, {}, { headers })); if (r.status !== status || r.json.error !== err) bad.push(m + ' ' + p + ' ' + r.status + ' ' + r.text); }
     return bad;
   };
   await fresh();

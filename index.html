@@ -306,7 +306,8 @@
   <div id="status"></div>
 
   <section id="view-home" class="hidden">
-    <div class="hero">
+    <div class="hero" id="homeHero">
+      <img class="hero-art" src="assets/brand/d2cc-guardians.webp" width="1672" height="941" decoding="async" alt="" aria-hidden="true">
       <div class="hero-id">
         <svg class="hero-emblem" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
           <circle cx="24" cy="24" r="23" fill="#11151B" stroke="rgba(226,183,75,.35)" stroke-width="1"/>
@@ -2470,6 +2471,7 @@ function renderHome(){
   $('homeScan').classList.toggle('hidden', !signed);
   document.querySelectorAll('#homeCards [data-homeact="btnPM"]').forEach(a => a.classList.toggle('hidden', !signed));
   const name = ((state.me && state.me.name) || (hc && hc.name) || '').split('#')[0];
+  $('homeHero').classList.toggle('signed', signed);
   $('homeGreet').textContent = signed ? (name ? 'Welcome back, ' + name : 'Welcome back, Guardian') : 'D2 Command Center';
   const keyOk = !!ls.get('apiKey');
   $('homeConn').innerHTML = !keyOk ? '<span class="dot bad"></span>No Bungie API key yet. <a href="#settings-general">Open Settings</a>'

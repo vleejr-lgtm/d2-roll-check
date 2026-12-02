@@ -10,6 +10,19 @@ import { audit } from './audit.js';
 import { accessConfig } from './access.js';
 import { stepUpValid } from './webauthn.js';
 
+/* The console has exactly one address: /admin (no trailing slash). "/admin/" and the tracking or build parameters people paste or
+   share (utm_*, fbclid, gclid, ..., v, b) redirect permanently to it; every other parameter is kept, so nothing an authentication
+   step needs is dropped (the Access and Bungie callbacks are handled elsewhere before this page is reached). A redirect reveals
+   nothing, so it runs before the gate. The fragment (#/health) never reaches the server. */
+export const TRACKING_PARAM = /^(utm_[a-z0-9_]+|fbclid|gclid|gbraid|wbraid|dclid|msclkid|mc_cid|mc_eid|igshid|yclid|_ga|_gl|ref_src|v|b)$/i;
+export function canonicalAdmin(url){
+  if (url.pathname !== '/admin' && url.pathname !== '/admin/') return null;
+  const keep = new URLSearchParams(); let changed = url.pathname === '/admin/';
+  for (const [k, v] of url.searchParams){ if (TRACKING_PARAM.test(k)) changed = true; else keep.append(k, v); }
+  if (!changed) return null;
+  const q = keep.toString();
+  return '/admin' + (q ? '?' + q : '');
+}
 export const isAdminPath = p => /(^|\/)admin(\/|$|\.)/i.test(decodeSafe(p).replace(/\/{2,}/g, '/'));
 function decodeSafe(p){ try { return decodeURIComponent(p); } catch { return p; } }
 
@@ -17,7 +30,7 @@ function decodeSafe(p){ try { return decodeURIComponent(p); } catch { return p; 
    checks above it (and, for /api/admin/*, the CSRF header and same origin checks in adminapi.js and app.js): the
    static dashboard shell, which carries no data, and the passkey routes that create a step-up or an enrollment. */
 export const STEPUP_EXEMPT = [
-  ['GET', '/admin'], ['GET', '/admin/'], ['GET', '/admin/app.js'], ['GET', '/admin/app.css'],
+  ['GET', '/admin'], ['GET', '/admin/app.js'], ['GET', '/admin/app.css'],
   ['GET', '/api/admin/wa/status'], ['POST', '/api/admin/wa/options'], ['POST', '/api/admin/wa/verify']];
 export const stepUpExempt = (method, path) => STEPUP_EXEMPT.some(([m, p]) => m === method && p === path);
 const identityOk = id => !!id && typeof id === 'object' && typeof id.iss === 'string' && !!id.iss && typeof id.sub === 'string' && !!id.sub && id.sub.length <= 256;

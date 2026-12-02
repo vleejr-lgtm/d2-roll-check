@@ -64,7 +64,7 @@ console.log('1. the gate: no step-up, no admin data or action');
   await fresh(); const b = await admin();
   let bad = []; for (const r of PROTECTED){ const x = await call(b, r); if (x.status !== 403 || err(x) !== 'webauthn_required') bad.push([r, x.status, err(x)]); }
   ok(!bad.length, 'every protected route (' + PROTECTED.length + ', unknown ones too) answers webauthn_required', bad);
-  bad = []; for (const p of ['/admin/', '/admin', '/admin/app.js', '/admin/app.css', '/api/admin/wa/status']){ const x = await b.aget(p); if (x.status !== 200) bad.push([p, x.status]); }
+  bad = []; for (const p of ['/admin', '/admin/app.js', '/admin/app.css', '/api/admin/wa/status']){ const x = await b.aget(p); if (x.status !== 200) bad.push([p, x.status]); }
   ok(!bad.length, 'only the static shell and the passkey status are reachable before a step-up', bad);
   const st = (await b.aget('/api/admin/wa/status')).json;
   ok(st.stepUp === false && st.credentials === 0 && st.enroll === false && !JSON.stringify(st).includes('wa1.'), 'status: no step-up, no passkey, no code, never a code value', st);

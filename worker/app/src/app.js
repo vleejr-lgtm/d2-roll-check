@@ -8,7 +8,7 @@ import * as account from './account.js';
 import * as sync from './sync.js';
 import { read } from './bff.js';
 import { act } from './actions.js';
-import { isAdminPath, requireAdmin } from './admin.js';
+import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
 import { adminRoute } from './adminapi.js';
 import { verifyAccess } from './access.js';
 
@@ -67,6 +67,7 @@ export function createApp(overrides){
     // one exact origin: a preview address or another host name never reaches private data
     if (url.origin !== env.APP_ORIGIN) throw new HttpError(421, 'wrong_host');
     if (req.method !== 'GET' && req.method !== 'POST') throw new HttpError(405, 'method_not_allowed');
+    if (req.method === 'GET'){ const to = canonicalAdmin(url); if (to) return redirect(to, undefined, 308); }
     if (isAdminPath(path)){
       sameOrigin(req, env, req.method === 'POST');
       const s = await requireAdmin(deps, env, req, path);

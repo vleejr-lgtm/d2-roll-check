@@ -92,19 +92,44 @@ console.log('2. a valid token is not enough without the owner\'s session');
 console.log('3. the pages');
 {
   await W.reset(); const owner = await W.signIn('100'); const t = await T.token(W.now());
-  const page = await with_(owner, '/admin/', t);
+  const page = await with_(owner, '/admin', t);
   // every script tag in the page names a file, and no tag carries an inline style or handler
   const low = page.text.toLowerCase(), scripts = low.split('<script').slice(1);
   ok(page.status === 200 && /Command operations/.test(page.text) && scripts.length === 1 && scripts.every(x => x.startsWith(' src="/admin/app.js"></script')) && !/\s(style|on[a-z]+)\s*=/.test(low), 'the dashboard page, with no inline script or style', page.text);
   const csp = page.headers.get('Content-Security-Policy');
   ok(/script-src 'self';/.test(csp) && !/unsafe/.test(csp) && /frame-ancestors 'none'/.test(csp) && page.headers.get('Cache-Control') === 'no-store' && /noindex/.test(page.headers.get('X-Robots-Tag')), 'strict policy, never cached, not indexed', csp);
   ok((await with_(owner, '/admin/app.js', t)).headers.get('Content-Type').startsWith('text/javascript') && (await with_(owner, '/admin/app.css', t)).status === 200, 'its script and styles are behind the same gate');
-  for (const p of ['/admin/', '/admin/app.js', '/admin/app.css']){
+  for (const p of ['/admin', '/admin/app.js', '/admin/app.css']){
     if ((await owner.get(p)).status !== 403 || (await W.browser().get(p)).status !== 401) ok(false, p + ' refused without the Access token or a session');
   }
   ok((await with_(owner, '/admin/secrets', t)).json.error === 'webauthn_required', 'an unknown page before the step-up: refused, not even a 404');
   await stepped(owner);
-  ok((await with_(owner, '/admin/secrets', t)).status === 404 && (await with_(owner, '/admin/', t, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status === 403, 'unknown pages 404; cross site loads refused');
+  ok((await with_(owner, '/admin/secrets', t)).status === 404 && (await with_(owner, '/admin', t, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status === 403, 'unknown pages 404; cross site loads refused');
+}
+
+console.log('3b. one canonical address: /admin');
+{
+  await W.reset(); const owner = await W.signIn('100'); const t = await T.token(W.now());
+  const at = async (path, br = owner, token) => { const r = await br.get(path, token ? { headers: { 'Cf-Access-Jwt-Assertion': token } } : undefined); return { status: r.status, to: r.headers.get('location') }; };
+  // a redirect reveals nothing, so it needs no session and no Access token: signed out, signed in, with or without the step-up
+  for (const [from, to] of [['/admin/', '/admin'], ['/admin/?utm_source=newsletter', '/admin'], ['/admin?utm_source=x&utm_medium=y&utm_campaign=z', '/admin'], ['/admin?fbclid=1&gclid=2', '/admin'],
+    ['/admin?v=1a2b3c4d', '/admin'], ['/admin?b=abc', '/admin'], ['/admin/?utm_source=x&v=1', '/admin'], ['/admin?utm_source=x&code=keepme&state=s1', '/admin?code=keepme&state=s1'], ['/admin?other=1', null]]){
+    for (const [who, br] of [['signed out', W.browser()], ['signed in', owner]]){
+      const r = await at(from, br);
+      ok(to ? r.status === 308 && r.to === to : r.status !== 308 && r.status !== 301 && r.status !== 302, who + ': ' + from + (to ? ' -> ' + to + ' (308)' : ' is not redirected'), r);
+    }
+  }
+  ok((await at('/admin')).status === 403 && (await at('/admin', W.browser())).status === 401, 'the canonical address itself stays behind the gate: no Access token 403, no session 401');
+  ok((await at('/admin/app.js', W.browser())).status === 401 && (await at('/admin/app.css', W.browser())).status === 401 && !(await at('/admin/app.js?utm_source=x', W.browser())).to, 'the console script and styles are not redirected (paths under /admin/ stay)');
+  // other routes are untouched: the app home redirect, an unknown path
+  const home = await at('/', W.browser()); ok(home.status === 303 && home.to === '/index.html', 'the site root still goes to index.html', home);
+  // an allowed page load at the canonical address is still a full page and carries no redirect
+  await stepped(owner); const pg = await with_(owner, '/admin?keep=1', t);
+  ok(pg.status === 200 && !pg.headers.get('location'), 'a parameter that is not tracking is kept and the page loads');
+  // utility: the same rule as a pure function
+  const { canonicalAdmin } = await import('../../worker/app/src/admin.js');
+  const c = x => canonicalAdmin(new URL('https://h' + x));
+  ok(c('/admin') === null && c('/admin/') === '/admin' && c('/admin?utm_x=1') === '/admin' && c('/administrator') === null && c('/admin/app.js?utm_source=a') === null && c('/api/admin/overview?utm_source=a') === null, 'canonicalAdmin touches only /admin and /admin/');
 }
 
 console.log('4. what the owner sees: totals and events, never a player\'s data');

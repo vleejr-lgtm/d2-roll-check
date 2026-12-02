@@ -45,7 +45,7 @@ async function events(env, url){
 
 export async function adminRoute(deps, env, req, url, path, s){
   const get = req.method === 'GET';
-  if (get && (path === '/admin' || path === '/admin/')) return file(page, 'text/html; charset=utf-8', { 'Content-Security-Policy': HTML_POLICY });
+  if (get && path === '/admin') return file(page, 'text/html; charset=utf-8', { 'Content-Security-Policy': HTML_POLICY });
   if (get && path === '/admin/app.js') return file(script, 'text/javascript; charset=utf-8');
   if (get && path === '/admin/app.css') return file(style, 'text/css; charset=utf-8');
   if (!path.startsWith('/api/admin/')) throw new HttpError(404, 'not_found');

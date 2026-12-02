@@ -464,6 +464,7 @@ Every other known set (Pantheos Resplendent, Bushido, Techsec, Ferropotent, Lumi
 
 ## 05J: D2 Command Center UI (draft PR #80, docs/mobile-responsive-performance.md)
 
+- Command Operations lives at exactly `/admin` (`canonicalAdmin`: `/admin/` and tracking or build parameters get a bare 308 before the gate; other parameters kept; views are `#/name`).
 - Display name is D2 Command Center (short D2CC). Ids, storage keys, portable format names, the repository name and the Pages URL are unchanged until the owner approves a cutover (`docs/05j-cutover-and-cleanup.md`).
 - `statview.js` (`window.StatView`) is the one compact six stat row (icon + number, game order from `ModRules.RULES.stats`, total only with all six). It keeps no copy of the hash table: names, hashes and order come from `modrules.js` (load `modrules.js` before it). A raw numeric hash is never shown to a player (`Stat <hash>` keys map through `ModRules`, anything else is "Other stat").
 - `capacity.js` (`window.CapacityPanel`): capacity meters (`[data-capdetail]`, drawn by core.js `spaceHtml`) open a read only detail (bottom sheet on phones, inline region on wider screens). Slots occupied are never mixed with stack quantities; stack limits only when the manifest gives one.

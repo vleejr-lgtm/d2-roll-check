@@ -209,6 +209,30 @@ function client(){
     ['Game Data', [['manifest', 'Manifest Health', 'Bungie manifest version and related checks'], ['hashes', 'Definition Lookup and Hash Diagnostics', 'Raw hashes and definitions for troubleshooting'], ['roll', 'Roll Intelligence', 'Engine versions, new weapons, updated picks, Destiny 2 changes'], ['sources', 'Source Health', 'Every roll data source and recent syncs']]],
     ['Operations', [['discord', 'Discord Integrations', 'Notification channels and recent alerts'], ['workflows', 'Scheduled Workflows', 'Schedules and recent GitHub Actions runs'], ['incidents', 'Incidents', 'Open and resolved incidents and automated recovery'], ['audit', 'Audit Logs', 'Recent recorded events, newest first'], ['browser', 'Browser Diagnostics', 'Request timings measured by this browser']]]
   ];
+  /* one icon set: 24 px, 1.7 stroke, currentColor, authored here (no external assets, no inline style, nothing from Destiny) */
+  const ICO = {
+    home: '<path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>',
+    health: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
+    attention: '<path d="M12 4 3 20h18Z"/><path d="M12 10v4M12 17.5v.1"/>',
+    access: '<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/>',
+    passkeys: '<circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H21M17 12v3M20 12v2"/>',
+    events: '<path d="M5 4h14v16H5Z"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+    credentials: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 10h17M7 15h4"/>',
+    workers: '<path d="M7 17a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6 1.3A3.4 3.4 0 0 1 17 17Z"/>',
+    d1: '<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>',
+    sync: '<path d="M20 8A8 8 0 0 0 5.6 6.5L4 8"/><path d="M4 4v4h4"/><path d="M4 16a8 8 0 0 0 14.4 1.5L20 16"/><path d="M20 20v-4h-4"/>',
+    quotas: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    manifest: '<path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4Z"/><path d="M20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6Z"/>',
+    hashes: '<path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16"/>',
+    roll: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+    sources: '<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8M5 12v6c0 1.5 3.1 2.8 7 2.8"/><path d="m16 16 2 2 4-4"/>',
+    discord: '<path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H11l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><path d="M8 11h8M8 14h5"/>',
+    workflows: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
+    incidents: '<path d="M12 3 4 7v5c0 4.5 3.4 7.5 8 9 4.6-1.5 8-4.5 8-9V7Z"/><path d="M12 9v4M12 16.5v.1"/>',
+    audit: '<path d="M7 3h8l4 4v14H7Z"/><path d="M15 3v4h4M10 12h6M10 16h6"/>',
+    browser: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 7h.1M10 7h.1"/>'
+  };
+  const ico = id => '<svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + (ICO[id] || ICO.events) + '</svg>';
   const FLAT = ALL_VIEWS.reduce((a, g) => a.concat(g[1]), []);
   const viewId = () => { const m = /^#\/([a-z0-9-]+)/.exec(location.hash); const id = m && m[1]; return FLAT.some(v => v[0] === id) ? id : 'home'; };
   // the declared environment (the Worker's ENVIRONMENT variable, via the overview) is authoritative; without it the label comes from the address and says so
@@ -267,22 +291,23 @@ function client(){
       case 'audit': return o && o.events ? esc(o.events.kept) + ' <span class="dim">kept</span>' : NA;
       default: return ''; } };
   const cardsHtml = d => ALL_VIEWS.map(([g, items]) => '<h2 class="gh">' + esc(g) + '</h2><div class="sc-grid">' + items.filter(i => i[0] !== 'home').map(([id, t, b]) =>
-    '<a class="sc" href="#/' + id + '" data-find="' + esc((t + ' ' + b + ' ' + g).toLowerCase()) + '"><b>' + esc(t) + '</b><span>' + esc(b) + '</span><em>' + cardStatus(id, d) + '</em></a>').join('') + '</div>').join('');
+    '<a class="sc" href="#/' + id + '" data-find="' + esc((t + ' ' + b + ' ' + g).toLowerCase()) + '"><span class="sc-ic">' + ico(id) + '</span><b>' + esc(t) + '</b><span class="sc-d">' + esc(b) + '</span><em>' + cardStatus(id, d) + '</em></a>').join('') + '</div>').join('');
   const LINKS = [['Bungie application management', 'https://www.bungie.net/en/Application'], ['Cloudflare dashboard', 'https://dash.cloudflare.com/'], ['GitHub repository', REPO], ['GitHub Actions', REPO + '/actions'], ['Discord developer portal', 'https://discord.com/developers/applications']];
   const linksHtml = () => '<ul class="links">' + LINKS.map(([t, u]) => '<li><a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + '</a></li>').join('') + '</ul>';
 
   function homeHtml(d){
     const S = d.ops, o = d.overview, st = d.state, A = attention(d), [en, ec] = envOf(d);
     const comps = S ? (S.components || []).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') : '';
-    return '<section class="hero" aria-labelledby="hh"><div><h1 id="hh">D2 Command Center</h1><p class="eyebrow">Admin operations</p><p class="dim">Access, system health, game data and integrations</p></div></section>' +
-      '<div class="find"><label class="sr" for="jump">Jump to a section</label><input id="jump" type="search" placeholder="Jump to a section (Ctrl K)" autocomplete="off" spellcheck="false"><span class="dim" id="jumpn" aria-live="polite"></span></div>' +
+    const bad = S ? (S.components || []).filter(c => c.status !== 'operational') : [], tot = S ? (S.components || []).length : 0;
+    return '<section class="hero" aria-labelledby="hh"><div class="hero-in"><p class="eyebrow">Admin operations</p><h1 id="hh">D2 Command Center</h1><p class="hero-sub">Access, system health, game data and integrations</p>' +
+      '<div class="find"><label class="sr" for="jump">Jump to a section</label><input id="jump" type="search" placeholder="Jump to a section (Ctrl K)" autocomplete="off" spellcheck="false"><span class="dim" id="jumpn" aria-live="polite"></span></div></div></section>' +
       '<div class="homegrid">' +
-      '<section class="hg-health panel" aria-labelledby="hs"><h2 id="hs">System health</h2>' + (S ? '<p>' + tag(S.label || S.overall, sev(S.overall)) + ' <span class="dim">checked ' + when(S.at) + '</span></p><ul class="comps">' + comps + '</ul>' : '<p>' + NA + ': the monitor has published no status.</p>') + '<p><a href="#/health">Open System Health</a></p></section>' +
+      '<section class="hg-health panel" aria-labelledby="hs"><h2 id="hs">System health</h2>' + (S ? '<p>' + tag(S.label || S.overall, sev(S.overall)) + ' <span class="dim">checked ' + when(S.at) + '</span></p><p class="dim">' + (tot - bad.length) + ' of ' + tot + ' components operational</p>' + (bad.length ? '<ul class="comps">' + bad.slice(0, 4).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') + '</ul>' : '') : '<p>' + NA + ': the monitor has published no status.</p>') + '<p><a href="#/health">Open System Health</a></p></section>' +
       '<section class="hg-attn panel" aria-labelledby="na"><h2 id="na">Needs attention</h2>' + attnHtml(A, 5) + (A.length > 5 ? '<p><a href="#/attention">All ' + A.length + ' items</a></p>' : '') + '</section>' +
       '<section class="hg-cards" aria-label="Sections">' + cardsHtml(d) + '</section>' +
       '<section class="hg-cred panel" aria-labelledby="ce"><h2 id="ce">Upcoming credential expirations</h2><p class="dim">No verified expirations are tracked. Credential metadata is not stored yet, so no date is shown rather than a guess.</p><p><a href="#/credentials">Credential Lifecycle</a></p></section>' +
-      '<section class="hg-recent panel" aria-labelledby="re"><h2 id="re">Recent operational events</h2>' + recent(d, 6) + '<p><a href="#/audit">Audit Logs</a></p></section>' +
-      '<section class="hg-links panel" aria-labelledby="ql"><h2 id="ql">Provider links</h2>' + linksHtml() + '</section>' +
+      '<section class="hg-recent panel" aria-labelledby="re"><h2 id="re">Recent admin activity</h2>' + recent(d, 6) + '<p><a href="#/audit">Audit Logs</a></p></section>' +
+      '<section class="hg-links panel" aria-labelledby="ql"><h2 id="ql">Quick links</h2>' + linksHtml() + '</section>' +
       '<section class="hg-strip panel" aria-labelledby="ov"><h2 id="ov">Operations overview</h2><div class="tiles">' + tile('Active sign-ins', o ? esc(o.sessions.n) : NA) + tile('Last good sync', st && st.lastSuccess ? when(st.lastSuccess) : NA) +
         tile('Manifest', S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? 'Bungie has a newer one' : 'Current') : NA) + tile('Credentials', 'Not tracked') + tile('Environment', tag(en, ec) + ' <span class="dim">' + esc(location.hostname) + '</span>') + '</div></section>' +
       '</div>';
@@ -385,7 +410,7 @@ function client(){
       k === 'live' ? 'This Worker\'s database, read when this page loaded' : k === 'browser' ? 'Measured by this browser only' : 'No data source is connected';
     return '<p class="srcnote">Source: ' + t + '.</p>';
   }
-  const navHtml = cur => ALL_VIEWS.map(([g, items]) => '<div class="ng"><p class="ngh">' + esc(g) + '</p>' + items.map(([id, t]) => '<a href="#/' + id + '"' + (id === cur ? ' aria-current="page"' : '') + '>' + esc(t) + '</a>').join('') + '</div>').join('');
+  const navHtml = cur => ALL_VIEWS.map(([g, items]) => '<div class="ng"><p class="ngh">' + esc(g) + '</p>' + items.map(([id, t]) => '<a href="' + (id === 'home' ? '/admin' : '#/' + id) + '"' + (id === cur ? ' aria-current="page"' : '') + '>' + ico(id) + '<span>' + esc(t) + '</span></a>').join('') + '</div>').join('');
   function draw(){
     const id = viewId(), v = FLAT.find(x => x[0] === id), d = data;
     $('navlist').innerHTML = navHtml(id);
@@ -401,7 +426,20 @@ function client(){
   const drawer = open => { const b = $('burger'); document.body.classList.toggle('nav-open', open); b.setAttribute('aria-expanded', String(open)); $('scrim').hidden = !open;
     ['top', 'main'].forEach(x => { const e = $(x); if (!e) return; if (open) e.setAttribute('inert', ''); else e.removeAttribute('inert'); });
     if (open){ const a = $('navlist').querySelector('[aria-current]') || $('navlist').querySelector('a'); if (a) a.focus(); } else b.focus(); };
-  if (window.addEventListener) window.addEventListener('hashchange', () => { if (data && !document.body.classList.contains('gate')){ if (document.body.classList.contains('nav-open')) drawer(false); draw(); window.scrollTo(0, 0); const h = $('vt') || $('hh'); if (h){ h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } } });
+  const TRACK = /^(utm_[a-z0-9_]+|fbclid|gclid|gbraid|wbraid|dclid|msclkid|mc_cid|mc_eid|igshid|yclid|_ga|_gl|ref_src|v|b)$/i;
+  // the address bar shows /admin (the canonical address), the view as a fragment only when it is not Home, and none of the tracking or
+  // build parameters; any other parameter stays. Runs after the first load has finished (nothing here is read by authentication).
+  function cleanUrl(){
+    try {
+      const u = new URL(location.href); let ch = false;
+      if (u.pathname === '/admin/'){ u.pathname = '/admin'; ch = true; }
+      for (const k of [...u.searchParams.keys()]) if (TRACK.test(k)){ u.searchParams.delete(k); ch = true; }
+      if (u.hash === '#/home'){ u.hash = ''; ch = true; }
+      if (ch) history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    } catch {}
+  }
+  const onRoute = () => { if (data && !document.body.classList.contains('gate')){ if (document.body.classList.contains('nav-open')) drawer(false); draw(); window.scrollTo(0, 0); const h = $('vt') || $('hh'); if (h){ h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } } };
+  if (window.addEventListener){ window.addEventListener('hashchange', onRoute); window.addEventListener('popstate', onRoute); }
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.body.classList.contains('nav-open')){ e.preventDefault(); drawer(false); return; }
     if (e.key === 'Tab' && document.body.classList.contains('nav-open')){ const f = [$('burger'), ...$('navlist').querySelectorAll('a')]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1) + (i < 0 ? 1 : 0)) % f.length].focus(); return; }
@@ -445,6 +483,8 @@ function client(){
   const soft = e => { const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.'; say(why, true); };
   const take = id => { const n = $(id); const v = n ? n.value : ''; if (n) n.value = ''; return v; };
   document.addEventListener('click', async e => {
+    const home = e.target.closest && e.target.closest('a[href="/admin"]');
+    if (home && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0 && data && !document.body.classList.contains('gate')){ e.preventDefault(); if (viewId() !== 'home' || location.hash){ history.pushState(null, '', '/admin'); } onRoute(); return; }
     if (e.target.id === 'scrim'){ drawer(false); return; }
     if (e.target.closest('#navlist a') && document.body.classList.contains('nav-open')) drawer(false);
     const b = e.target.closest('button'); if (!b) return;
@@ -467,7 +507,7 @@ function client(){
       catch (x){ b.disabled = false; failed(x); }
     }
   });
-  load().catch(failed);
+  load().catch(failed).then(cleanUrl, cleanUrl);
 }
 export const script = 'var credStatus = ' + credStatus.toString() + ';\n(' + client.toString() + ')();';
 
@@ -485,8 +525,8 @@ a{color:#9CC6EE} a:focus-visible,button:focus-visible,input:focus-visible,summar
 #side{position:fixed;inset:0 auto 0 0;width:var(--side);background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;z-index:30;display:flex;flex-direction:column}
 .brand{padding:16px 16px 12px;border-bottom:1px solid var(--line)} .brand b{display:block;font-size:13px;letter-spacing:.12em;text-transform:uppercase} .brand span{color:var(--dim);font-size:11px;letter-spacing:.14em;text-transform:uppercase}
 #navlist{padding:8px 8px 16px;flex:1} .ngh{margin:14px 8px 4px;color:var(--dim);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
-#navlist a{display:flex;align-items:center;min-height:36px;padding:0 10px;border-radius:6px;color:var(--text);text-decoration:none;font-size:13.5px;border:1px solid transparent}
-#navlist a:hover{background:var(--raise)} #navlist a[aria-current]{background:rgba(226,183,75,.12);border-color:rgba(226,183,75,.45)}
+#navlist a{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 10px;border-radius:6px;color:var(--text);text-decoration:none;font-size:13.5px;border:1px solid transparent} #navlist a .ic{flex:none;color:var(--dim)} #navlist a:hover .ic{color:var(--text)}
+#navlist a:hover{background:var(--raise)} #navlist a[aria-current]{background:linear-gradient(90deg,rgba(226,183,75,.22),rgba(226,183,75,.08));border-color:rgba(226,183,75,.5);box-shadow:inset 3px 0 0 var(--accent)} #navlist a[aria-current] .ic{color:var(--accent)}
 .back{margin:8px;padding:8px 10px;border:1px solid var(--line2);border-radius:6px;color:var(--text);text-decoration:none;text-align:center;font-size:13px}
 #col{margin-left:var(--side);min-width:0}
 #top{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 20px;background:rgba(10,11,13,.96);border-bottom:1px solid var(--line)}
@@ -501,16 +541,18 @@ button{height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line3
 button:hover{background:var(--raise)} button:disabled{opacity:.5} button.primary{background:var(--accent);color:#1A1405;border-color:var(--accent);font-weight:600}
 input{height:32px;width:100%;max-width:420px;padding:0 10px;border-radius:6px;border:1px solid var(--line3);background:var(--panel);color:inherit;font:inherit}
 /* home */
-.hero{position:relative;display:flex;align-items:flex-end;min-height:132px;padding:20px;margin:-16px -20px 16px;border-bottom:1px solid var(--line);background:linear-gradient(0deg,rgba(10,11,13,.92),rgba(10,11,13,.35)),url(/assets/brand/d2cc-guardians.webp) center 18%/cover no-repeat,var(--panel)}
-.hero h1{font-size:24px;letter-spacing:.04em;text-transform:uppercase}
-.find{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
-.homegrid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);grid-template-areas:"health" "attn" "cards" "cred" "recent" "links" "strip"}
+.hero{position:relative;display:flex;align-items:flex-end;min-height:280px;padding:24px;margin:-16px -20px 16px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,#0E1013 0,#0E1013 30%,rgba(14,16,19,0) 62%),linear-gradient(0deg,rgba(10,11,13,.45),rgba(10,11,13,0) 40%),url(/assets/brand/d2cc-guardians.webp) right center/auto 100% no-repeat,#0E1013}
+.hero-in{max-width:560px;min-width:0} .hero-sub{margin:4px 0 14px;color:#C9D1DC;font-size:14px}
+.hero h1{font-size:30px;letter-spacing:.05em;text-transform:uppercase;text-shadow:0 1px 12px rgba(0,0,0,.6)} .hero .eyebrow{margin:0 0 4px}
+.find{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .hero .find input{background:rgba(10,11,13,.72);border-color:var(--line3);height:40px;max-width:420px}
+.homegrid{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr);grid-template-areas:"cards" "health" "attn" "recent" "cred" "links" "strip"}
 .hg-health{grid-area:health}.hg-attn{grid-area:attn}.hg-cards{grid-area:cards}.hg-cred{grid-area:cred}.hg-recent{grid-area:recent}.hg-links{grid-area:links}.hg-strip{grid-area:strip}
-@media (min-width:1100px){.homegrid{grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:"attn health" "cards cred" "cards recent" "cards links" "strip strip"}}
+@media (min-width:1100px){.homegrid{grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:auto auto auto auto auto 1fr auto;grid-template-areas:"cards health" "cards attn" "cards recent" "cards cred" "cards links" "cards ." "strip strip"}}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;min-width:0}
-.sc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
-.sc{display:flex;flex-direction:column;gap:4px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:inherit;text-decoration:none;min-width:0;overflow-wrap:anywhere}
-.sc:hover{border-color:var(--line3)} .sc[hidden]{display:none} .sc b{font-size:14px;font-weight:650} .sc span{color:var(--dim);font-size:12.5px} .sc em{font-style:normal;font-size:12.5px;margin-top:auto;padding-top:6px;min-height:28px}
+.sc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.sc{display:grid;grid-template-columns:36px minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:start;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:inherit;text-decoration:none;min-width:0;overflow-wrap:anywhere}
+.sc-ic{grid-row:1/3;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:8px;background:rgba(226,183,75,.1);border:1px solid rgba(226,183,75,.3);color:var(--accent)} .sc .sc-d{grid-column:2;margin:0} .sc em{grid-column:1/3}
+.sc:hover{border-color:var(--line3)} .sc[hidden]{display:none} .sc b{font-size:14px;font-weight:650} .sc .sc-d{color:var(--dim);font-size:12.5px} .sc em{font-style:normal;font-size:12.5px;margin-top:auto;padding-top:6px;min-height:28px}
 .attn,.recent,.links,.comps{list-style:none;margin:0;padding:0} .attn li,.recent li,.links li,.comps li{padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere} .attn li:last-child,.recent li:last-child,.links li:last-child,.comps li:last-child{border-bottom:0}
 .links a{display:inline-flex;align-items:center;min-height:32px}
 .okline{margin:0}
@@ -537,7 +579,7 @@ ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid 
   #col{margin-left:0} #burger{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;font-size:13px}
   #navlist a{min-height:44px}
 }
-@media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} .hero{margin:-16px -12px 16px;padding:16px 12px} .item{flex-direction:column}
+@media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} .hero{margin:-16px -12px 16px;padding:16px 12px;min-height:210px;background:linear-gradient(0deg,rgba(10,11,13,.8),rgba(10,11,13,0) 65%),url(/assets/brand/d2cc-guardians.webp) center top/auto 100% no-repeat,#0E1013} .hero h1{font-size:22px} .item{flex-direction:column}
  .scroll table,.scroll tbody,.scroll tr,.scroll td{display:block;width:100%} .scroll tr:first-child{display:none}
  .scroll tr{padding:8px 0;border-bottom:1px solid var(--line)} .scroll td{border:0;padding:2px 0;display:flex;gap:12px;overflow-wrap:anywhere}
  .scroll td::before{content:attr(data-label);flex:0 0 38%;color:var(--dim);font-size:12.5px} .scroll td:empty{display:none}}

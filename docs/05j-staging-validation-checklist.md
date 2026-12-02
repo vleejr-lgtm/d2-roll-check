@@ -22,12 +22,12 @@
 ### A. Command Operations console and existing passkey authentication
 | # | Check | Expected |
 |---|---|---|
-| A1 | Open `/admin/` signed out | 401 and no page content |
+| A1 | Open `/admin` signed out; also `/admin/` | `/admin`: 401 and no page content. `/admin/` (and any `utm_*`, `fbclid`, `v`, `b` parameter) answers a bare 308 to exactly `/admin` with no body, then the same 401. The address bar ends at `/admin` |
 | A2 | Bungie sign-in without Cloudflare Access | Refused (403 `access_required`) |
 | A3 | Access plus Bungie sign-in, no passkey yet | Only the passkey screen (no console chrome, no data) |
 | A4 | Verify with an existing passkey | Console opens at Command Operations Home |
 | A5 | Header: environment label, passkey session time, **End session**, Reload | See B; End session returns to the passkey screen and every other browser must verify again |
-| A6 | Walk all 20 views from the sidebar (and the phone drawer) | Each shows real data or an honest "Unavailable / Not connected / Not tracked"; one view at a time; Back button works |
+| A6 | Walk all 20 views (address stays `/admin`, a view is only `#/name`; Home is plain `/admin`) from the sidebar (and the phone drawer) | Each shows real data or an honest "Unavailable / Not connected / Not tracked"; one view at a time; Back button works |
 | A7 | Quotas, Workers, D1 views | CPU, requests, D1 usage, quota and error logs say Unavailable (no monitoring credential exists); no invented numbers |
 | A8 | Credential Lifecycle | Every credential "Not tracked", no dates, provider links only; no storage or reminder exists |
 | A9 | Network tab while browsing | Only the known `/api/admin/*` and `/api/session` routes; GET only while viewing; responses `no-store`; no secret, webhook address or token anywhere on screen |
@@ -45,7 +45,7 @@
 ### C. Artwork
 | # | Check | Expected |
 |---|---|---|
-| C1 | Console home hero | The owner's Guardian artwork loads (served from `/assets/brand/d2cc-guardians.webp`), text readable over it, no console error, no CSP violation |
+| C1 | Console home hero | The owner's Guardian artwork loads whole (not cropped), search inside the hero, section cards directly below, compact System Health / Needs attention / Quick links on the right; the artwork loads (served from `/assets/brand/d2cc-guardians.webp`), text readable over it, no console error, no CSP violation |
 | C2 | Signed-out Home on the staging site | Full artwork, title and tagline not cropped, below the sign-in copy (beside it from 1100 px) |
 | C3 | Rights and placement | Owner records: artwork rights verified, final placement approved (or replaced). Emblem and favicon proofs (`docs/brand-proofs/`) approved or rejected; they are not wired in |
 
