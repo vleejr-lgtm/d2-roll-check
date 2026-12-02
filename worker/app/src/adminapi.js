@@ -29,7 +29,7 @@ async function overview(deps, env, sess){
     at: now,
     sessions: s.results[0], grants: g.results, records: r.results, retiredIds: ret.results[0].n, changes: a.results,
     events: { week: ev.results, kept: all.results[0].n, oldest: all.results[0].oldest },
-    config: { writes: env.WRITES_ENABLED === 'true' ? 'on' : 'off', tombstoneDays: retentionDays(env.TOMBSTONE_DAYS), auditDays: retentionDays(env.AUDIT_DAYS) },
+    config: { environment: ['local', 'staging', 'production'].includes(env.ENVIRONMENT) ? env.ENVIRONMENT : null, writes: env.WRITES_ENABLED === 'true' ? 'on' : 'off', tombstoneDays: retentionDays(env.TOMBSTONE_DAYS), auditDays: retentionDays(env.AUDIT_DAYS) },
     // what this session was checked with: Access (Independent MFA at Cloudflare's edge) and a passkey this Worker
     // verified itself, until the step-up ends (webauthn.js). Reporting only: the gate is admin.js.
     secondFactor: { access: 'Cloudflare Access (Independent MFA at the edge)', passkey: 'verified by this app', until: sess.wa_at ? sess.wa_at + wa.STEPUP_MS : null },

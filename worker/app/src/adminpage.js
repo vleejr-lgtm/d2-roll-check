@@ -211,8 +211,11 @@ function client(){
   ];
   const FLAT = ALL_VIEWS.reduce((a, g) => a.concat(g[1]), []);
   const viewId = () => { const m = /^#\/([a-z0-9-]+)/.exec(location.hash); const id = m && m[1]; return FLAT.some(v => v[0] === id) ? id : 'home'; };
-  const envOf = () => { const h = location.hostname;
-    return /staging/i.test(h) ? ['Staging', 'warn'] : /^(localhost|127\.|\[::1\])|\.localhost$/.test(h) ? ['Local development', ''] : /(^|[.-])prod(uction)?([.-]|$)/i.test(h) ? ['Production', 'good'] : ['Environment not declared', 'na']; };
+  // the declared environment (the Worker's ENVIRONMENT variable, via the overview) is authoritative; without it the label comes from the address and says so
+  const envOf = d => { const decl = d && d.overview && d.overview.config && d.overview.config.environment;
+    if (decl) return [decl === 'staging' ? 'Staging' : decl === 'production' ? 'Production' : 'Local development', decl === 'staging' ? 'warn' : decl === 'production' ? 'good' : ''];
+    const h = location.hostname;
+    return /staging/i.test(h) ? ['Staging (by address)', 'warn'] : /^(localhost|127\.|\[::1\])|\.localhost$/.test(h) ? ['Local development (by address)', ''] : /(^|[.-])prod(uction)?([.-]|$)/i.test(h) ? ['Production (by address)', 'good'] : ['Environment not declared', 'na']; };
   const lateHours = t => t ? (Date.now() - Date.parse(t)) / 36e5 : null;
 
   /* the owner's attention list: only items the data actually shows */
@@ -269,7 +272,7 @@ function client(){
   const linksHtml = () => '<ul class="links">' + LINKS.map(([t, u]) => '<li><a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + '</a></li>').join('') + '</ul>';
 
   function homeHtml(d){
-    const S = d.ops, o = d.overview, st = d.state, A = attention(d), [en, ec] = envOf();
+    const S = d.ops, o = d.overview, st = d.state, A = attention(d), [en, ec] = envOf(d);
     const comps = S ? (S.components || []).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') : '';
     return '<section class="hero" aria-labelledby="hh"><div><h1 id="hh">D2 Command Center</h1><p class="eyebrow">Admin operations</p><p class="dim">Access, system health, game data and integrations</p></div></section>' +
       '<div class="find"><label class="sr" for="jump">Jump to a section</label><input id="jump" type="search" placeholder="Jump to a section (Ctrl K)" autocomplete="off" spellcheck="false"><span class="dim" id="jumpn" aria-live="polite"></span></div>' +
@@ -389,7 +392,7 @@ function client(){
     $('main').innerHTML = (id === 'home' ? '' : '<div class="vh"><h1 id="vt">' + esc(v[1]) + '</h1><p class="dim">' + esc(v[2]) + '</p></div>') + '<div id="v-' + id + '" class="view">' + R[id](d) + '</div>' + sourceNote(id, d);
     $('main').removeAttribute('aria-busy'); document.title = v[1] + ' · Command Operations';
     document.body.classList.remove('gate');
-    const [en, ec] = envOf(), f = d.overview && d.overview.secondFactor, until = f && f.until;
+    const [en, ec] = envOf(d), f = d.overview && d.overview.secondFactor, until = f && f.until;
     $('env').innerHTML = tag(en, ec) + ' <span class="dim">' + esc(location.hostname) + '</span>';
     $('pk').innerHTML = until ? 'Passkey session until ' + esc(new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : '';
     $('endSession').hidden = !until;

@@ -13,7 +13,7 @@ JS = """() => { const vw = document.documentElement.clientWidth, out = [];
 SIGNED = "localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','1'); localStorage.setItem('auth', JSON.stringify({token:'t', exp:Date.now()+36e5, bnetId:'1'})); localStorage.setItem('acctOwner','1:2');"
 bad = 0
 with sync_playwright() as pw:
-    b = pw.chromium.launch(args=['--disable-web-security'])
+    b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else [])
     for pg in pages:
         for w, stress in [(w, st) for w in widths for st in (False, True)]:
             c = b.new_context(viewport={'width': w, 'height': 800}); p = c.new_page()

@@ -29,6 +29,7 @@ not_found_handling = "none"
 run_worker_first = ["/", "/api/*", "/auth/*", "/admin", "/admin/*"]
 
 [vars]
+ENVIRONMENT = "local"      # shown in the admin console header (05J). A production environment must declare ENVIRONMENT = "production"
 WRITES_ENABLED = "false"   # live Bungie changes through this worker stay off
 # Retention approved by the owner (Dec 1 2026). Unset or not a whole number = keep.
 TOMBSTONE_DAYS = "180"     # deletion records; their id hashes stay until the account's data is deleted
@@ -66,6 +67,7 @@ not_found_handling = "none"
 run_worker_first = ["/", "/api/*", "/auth/*", "/admin", "/admin/*"]
 
 [env.staging.vars]
+ENVIRONMENT = "staging"    # shown in the admin console header (05J)
 # confirmed Dec 1 2026 against the account's real workers.dev subdomain (docs/05i-checkpoint-5-review.md section 17)
 APP_ORIGIN = "https://d2rc-app-staging.d2commandcenter.workers.dev"
 WRITES_ENABLED = "false"   # live Bungie changes stay off; enabling this on staging needs its own approval (05i-checkpoint-5-review.md M2)

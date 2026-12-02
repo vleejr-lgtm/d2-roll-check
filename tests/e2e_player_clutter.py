@@ -21,7 +21,7 @@ JS = """() => { const o = []; const w = document.createTreeWalker(document.body,
     while (q) { if (q.hidden || getComputedStyle(q).display === 'none' || getComputedStyle(q).visibility === 'hidden') { h = true; break; } q = q.parentElement; } if (!h) o.push(n.textContent.trim()); }
   return o.filter(Boolean).join(' | '); }"""
 with sync_playwright() as pw:
-    b = pw.chromium.launch(args=['--disable-web-security'])
+    b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else [])
     for signed in (False, True):
         for pg in PAGES:
             c = b.new_context(viewport={'width': 1280, 'height': 900}); p = c.new_page(); errs = []

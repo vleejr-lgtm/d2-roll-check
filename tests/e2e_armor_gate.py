@@ -9,7 +9,7 @@ def check(c, m):
     if not c: errors.append(m)
 EXP = "localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','1'); localStorage.setItem('auth', JSON.stringify({token:'t', exp:Date.now()-60000, bnetId:'1'}));"
 with sync_playwright() as pw:
-    b = pw.chromium.launch(args=['--disable-web-security'])
+    b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else [])
     for w in (375, 1280):
         c = b.new_context(viewport={'width': w, 'height': 800}); p = c.new_page(); errs = []
         p.on('pageerror', lambda e: errs.append(str(e)))

@@ -13,7 +13,7 @@ def sources():
     return json.loads(r.stdout)
 
 # published: {'intel-data/intel/state.json': {...}, 'ops-data/ops/status.json': {...}}. Returns the drawn page.
-async def open_admin(browser, published, errs, script_patch=None, requests=None, viewport=None, init_script=None):
+async def open_admin(browser, published, errs, script_patch=None, requests=None, viewport=None, init_script=None, overview=None):
     src = sources()
     if script_patch: src['script'] = src['script'].replace(script_patch[0], script_patch[1])
     ctx = await browser.new_context(viewport=viewport or {'width': 1400, 'height': 1000})
@@ -25,7 +25,7 @@ async def open_admin(browser, published, errs, script_patch=None, requests=None,
             if path == '/admin/app.js': return await rt.fulfill(body=src['script'], content_type='text/javascript')
             if path == '/admin/app.css': return await rt.fulfill(body=src['style'], content_type='text/css')
             # a session that already passed the passkey step-up (the step-up itself: webauthn_tests.mjs, e2e_cloud_admin.py)
-            answers = {'/api/session': {"signedIn": True, "csrf": "x"}, '/api/admin/overview': EMPTY, '/api/admin/events': {"events": []}, '/api/admin/review': {"reviews": []},
+            answers = {'/api/session': {"signedIn": True, "csrf": "x"}, '/api/admin/overview': overview or EMPTY, '/api/admin/events': {"events": []}, '/api/admin/review': {"reviews": []},
                        '/api/admin/wa/status': {"stepUp": True, "until": None, "credentials": 2, "enroll": False, "recover": False}, '/api/admin/wa/credentials': {"credentials": []}}
             if path in answers: return await rt.fulfill(body=json.dumps(answers[path]), content_type='application/json')
         key = u.split('raw.githubusercontent.com/vleejr-lgtm/d2-roll-check/')[-1]

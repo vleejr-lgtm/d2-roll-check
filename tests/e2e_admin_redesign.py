@@ -24,7 +24,7 @@ KNOWN_API = {'/api/session', '/api/admin/wa/status', '/api/admin/overview', '/ap
 async def main():
     errs, reqs = [], []
     async with async_playwright() as p:
-        b = await p.chromium.launch(args=['--disable-web-security'])
+        b = await getattr(p, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else [])
         pg = await open_admin(b, {'ops-data/ops/status.json': OPS, 'intel-data/intel/state.json': STATE}, errs, requests=reqs)
         await pg.wait_for_timeout(300)
         # ---- navigation: five groups, twenty views, names as specified
@@ -128,6 +128,17 @@ async def main():
             t = await pg2.inner_text('#env')
             check(t.startswith(want), '%s is labelled %s' % (host, want))
             await pg2.context.close()
+        # the declared environment (the Worker's ENVIRONMENT variable, reported by the overview) beats the address, and says so
+        from admin_view import EMPTY
+        for decl, want in (('staging', 'Staging'), ('production', 'Production'), ('local', 'Local development')):
+            e3 = []
+            pg3 = await open_admin(b, {}, e3, script_patch=('const h = location.hostname;', "const h = 'looks-like-staging.example';"), overview=dict(EMPTY, config=dict(EMPTY['config'], environment=decl)))
+            t = await pg3.inner_text('#env')
+            check(t.startswith(want) and 'by address' not in t, 'declared %s: labelled %s, not guessed from the address (%s)' % (decl, want, t.split(chr(10))[0]))
+            await pg3.context.close()
+        pg4 = await open_admin(b, {}, [], script_patch=('const h = location.hostname;', "const h = 'looks-like-staging.example';"))
+        t = await pg4.inner_text('#env'); check('Staging (by address)' in t, 'undeclared: the address guess is labelled as a guess (%s)' % t.split(chr(10))[0])
+        await pg4.context.close()
         await b.close()
 asyncio.run(main())
 print('errors', errors); sys.exit(1 if errors else 0)

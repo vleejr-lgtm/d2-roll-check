@@ -20,7 +20,7 @@ JS = """() => { const vw = document.documentElement.clientWidth, out = [];
  return out.slice(0, 8); }"""
 bad = 0
 with sync_playwright() as pw:
-    b = pw.chromium.launch(args=['--disable-web-security'])
+    b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else [])
     for w in [320, 375, 390, 430, 768]:
         c = b.new_context(viewport={'width': w, 'height': 800}); p = c.new_page()
         p.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_())

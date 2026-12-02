@@ -39,6 +39,10 @@ console.log('1. only a complete, valid Access token, then a passkey step-up, ope
   ok((await with_(owner, '/api/admin/overview', good)).json.error === 'webauthn_required', 'owner, fresh sign-in, valid Access token with amr mfa: still needs the passkey step-up');
   await stepped(owner);
   ok((await with_(owner, '/api/admin/overview', good)).status === 200, 'with the step-up: allowed');
+  // 05J: the console header names the environment from a plain variable (never a secret); not declared = null, anything else is ignored
+  const envOf = async v => (await owner.get('/api/admin/overview', { headers: { 'Cf-Access-Jwt-Assertion': good }, env: Object.assign({}, W.env, { ENVIRONMENT: v }) })).json.config.environment;
+  ok(await envOf('staging') === 'staging' && await envOf('production') === 'production' && await envOf('local') === 'local', 'overview reports the declared environment');
+  ok(await envOf(undefined) === null && await envOf('Prod; DROP') === null && await envOf('') === null, 'an undeclared or unknown environment value is null, never echoed');
   // amr is no input any more, in either direction: Independent MFA leaves it empty, and the passkey is the evidence
   let amrBad = [];
   for (const amr of [undefined, [], ['pwd'], ['pwd', 'sms'], ['otp'], 'mfa', ['hwk']]) if ((await with_(owner, '/api/admin/overview', await T.token(W.now(), { amr }))).status !== 200) amrBad.push(amr);

@@ -19,7 +19,7 @@ SETUP = """() => { state.defs = { 11: {n:'Glimmer Credit', i:'/c.png'}, 12: {n:'
   {h:779, name:'Modifications', used:0, cap:50, holds:'', stacks:[]}];
  document.getElementById('vSpace').innerHTML = spaceHtml(); }"""
 with sync_playwright() as pw:
-    b = pw.chromium.launch(args=['--disable-web-security'])
+    b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else [])
     for w in (375, 1280):
         c = b.new_context(viewport={'width': w, 'height': 800}); p = c.new_page(); errs = []
         p.on('pageerror', lambda e: errs.append(str(e)))

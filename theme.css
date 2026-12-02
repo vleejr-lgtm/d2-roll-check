@@ -1267,3 +1267,16 @@ html[data-armor-view="expired"] #aGate #aGateBar{flex:none; margin:0}
 html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-size:12px; line-height:1.35; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden}
 
 .sv-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+
+/* ===== 05J design review (screenshots with a 1,500 item inventory at 390px) ===== */
+/* the header title is not squeezed to one letter by the Pull-to selector and four 44px buttons */
+@media (max-width:480px){
+  .has-shell header select#charSel{max-width:76px; padding:0 6px; text-overflow:ellipsis}
+  .has-shell .hdr-title{min-width:0; flex:1 1 0}
+  .has-shell header{gap:4px}
+}
+/* page heads wrap on phones instead of clipping their controls (the Characters mode switch sat beside a long note) */
+@media (max-width:640px){
+  .sectionhead{flex-wrap:wrap}
+  :root .cmode{margin-left:0; flex:1 1 100%; width:100%}
+}

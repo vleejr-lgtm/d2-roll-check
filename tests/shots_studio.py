@@ -23,13 +23,13 @@ BUILD = {"name": "Outbreak Perfected, long imported build name to check wrapping
                   [{"slot": "kinetic", "hash": 2001, "id": "K1", "res": "exact", "equip": True}],
          "subclass": {"hash": 1001, "id": "SUBW", "super": 5001, "aspects": [5002], "fragments": [5003]},
          "mods": [9101, 9120], "stats": {"targets": {"Grenade": {"min": 40, "priority": 1}}}, "provenance": {"source": "equipped"}}
-WIDTHS = [1920, 1440, 1280, 1024, 768, 430, 390, 375]
+WIDTHS = [int(x) for x in os.environ.get('SHOTS_WIDTHS', '1920,1440,1280,1024,768,430,390,375').split(',')]
 STATE = {'reqs': [], 'comps': [], 'profiles': 0}
 
 async def main():
     label = sys.argv[1] if len(sys.argv) > 1 else 'now'
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out', 'shots', label); os.makedirs(out, exist_ok=True)
-    srv, BASE = localserver.start()
+    srv, BASE = localserver.start(os.environ.get('SHOTS_ROOT', '/home/claude/godroll-checker'))
     base_route = make_route(STATE)
     async def route(rt):
         u = rt.request.url

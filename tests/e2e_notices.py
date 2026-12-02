@@ -9,7 +9,7 @@ def check(c, m):
     if not c: errors.append(m)
 MSG = 'Could not download Bungie API. Check your connection, then try Refresh again.\nYour browser could not reach Bungie, so nothing was read and nothing was changed. Your saved data is untouched. Check your internet connection, then use Refresh.'
 with sync_playwright() as pw:
-    b = pw.chromium.launch(args=['--disable-web-security'])
+    b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else [])
     for w in (375, 1280):
         c = b.new_context(viewport={'width': w, 'height': 800}); p = c.new_page(); errs = []
         p.on('pageerror', lambda e: errs.append(str(e)))

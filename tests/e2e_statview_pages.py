@@ -8,7 +8,7 @@ def check(c, m):
     if not c: errors.append(m)
 OWNER = {'Health': (392767087, 51), 'Melee': (4244567218, 37), 'Grenade': (1735777505, 140), 'Super': (144602215, 72), 'Class': (1943323491, 70), 'Weapons': (2996146975, 136)}
 with sync_playwright() as pw:
-    b = pw.chromium.launch(args=['--disable-web-security'])
+    b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else [])
     for w in (375, 1280):
         c = b.new_context(viewport={'width': w, 'height': 800}); p = c.new_page(); errs = []
         p.on('pageerror', lambda e: errs.append(str(e)))

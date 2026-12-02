@@ -17,7 +17,7 @@ CASES = [
  ('conflict', {'cloud': 1}, {'enabled': True, 'status': 'ok', 'conflicts': [{}]}, 'need a choice'),
 ]
 with sync_playwright() as pw:
-    b = pw.chromium.launch(args=['--disable-web-security']); c = b.new_context(); p = c.new_page(); errs = []
+    b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else []); c = b.new_context(); p = c.new_page(); errs = []
     p.on('pageerror', lambda e: errs.append(str(e)))
     p.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_())
     p.goto('file:///' + root + '/loadouts.html'); p.wait_for_timeout(500)
