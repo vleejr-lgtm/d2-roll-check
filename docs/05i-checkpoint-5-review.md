@@ -1682,13 +1682,13 @@ Results, one complete run after the final code change (Dec 1 2026):
 | Suite | Result |
 |---|---|
 | `tests/cloud/admin_tests.mjs` | **73 passed, 0 failed** (51 before this round; sections 6 and 7) |
-| App worker suites, all 10 files | 506 passed, 1 failed in the full run; the one failure was in `sync_tests.mjs`, which this round does not touch, and it passed **69 of 69** rerun alone (the project's busy-machine retry rule). Net: **507 passed** |
+| App worker suites, all 10 files | **506 passed, 1 failed** in the full run: the failure was in `sync_tests.mjs` (68 passed, 1 failed), which passed 69 of 69 rerun alone. **Unresolved, section 26.1**; the full run is not green |
 | Node suites (16 files) | 1,410 passed, 0 failed |
 | `tests/ci_guard_tests.js` | 26 passed, 0 failed |
 | `tools/ops/secretscan.js` | 400 tracked files, 0 findings |
 
-The first run's `sync_tests.mjs` failure is reported, not explained: only its summary line was captured, and the
-rerun passed. Page tests and `tests/e2e_cloud_admin.py` were not rerun (no page, script or UI changed).
+The `sync_tests.mjs` failure is unresolved and unattributed (section 26.1): only its summary line was captured,
+and a passing rerun is not a diagnosis. Page tests and `tests/e2e_cloud_admin.py` were not rerun (no page, script or UI changed).
 
 ### 25.7 Live acceptance prerequisites and the exact read-only evidence needed
 
@@ -1724,3 +1724,30 @@ Nothing below has been done; each is an owner action, in order, at the staging a
 - The WebAuthn design (25.5) is a proposal awaiting the owner.
 - No independent review of this round yet. Page tests (`run_all.py`) were not rerun: this round changes no page,
   no browser file and nothing the page tests load; the worker and node suites were.
+
+## 26. Open item: intermittent `sync_tests.mjs` failure; WebAuthn proposal (Dec 1 2026, fourteenth round)
+
+### 26.1 Unresolved: one `sync_tests.mjs` failure in the round 13 full run
+
+**The round 13 full local regression run was not completely green.** In the one complete run after the final code
+change (section 25.6), `tests/cloud/sync_tests.mjs` reported **68 passed, 1 failed**. Rerun alone it reported 69
+passed, 0 failed. What is known and what is not:
+
+- Which check failed: **unknown.** The run captured only each suite's summary line, so the failing check's name
+  and message were not recorded.
+- Cause: **unknown.** Round 13 changed only `worker/app/src/access.js`, `tests/cloud/admin_tests.mjs` and
+  documentation; `sync_tests.mjs` does not use the admin gate or `access.js`. That makes the change an unlikely
+  cause, but it does not establish one: timing (the suite ran right after other miniflare suites on a busy
+  machine), shared local state, or a real intermittent defect in sync are all still possible.
+- Status: **open, not dismissed, not attributed.** The rerun passing is the project's retry rule (section
+  "Testing" of `CLAUDE.md`: a failure retried once alone), not a diagnosis. CI on GitHub runs the same suites;
+  its result for `312d723` is the reviewer's, not re-checked here.
+- To diagnose (not done, costs repeated full runs): run `node tests/cloud/sync_tests.mjs` in a loop, alone and
+  after the other cloud suites, capturing complete output (every `FAIL` line), until it fails or a bound such as
+  20 runs passes; then decide from the failing check's own message.
+
+### 26.2 WebAuthn step-up: design proposal
+
+At the owner's request, an implementation-ready design for replacing the attested audience path with a Worker
+verified WebAuthn step-up is in `docs/05i-webauthn-design.md`. Proposal only: no code, migration, credential or
+deployment. `ADMIN_AUD_ATTESTED_MFA` stays unset; PR #79 stays a draft.
