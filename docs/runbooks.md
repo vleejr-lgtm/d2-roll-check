@@ -33,8 +33,9 @@ Update Dec 1 2026 (checkpoint 5): the dependency graph is enabled; `Dependency r
 | 429 `rate_limited` | a limit was hit | wait; investigate repeated hits |
 | Error 1102 | over 10 ms CPU | `worker-cpu.md`; find the route in metrics |
 | Error 1027 | over 100,000 requests a day | wait for midnight UTC; find the source |
-| Dashboard `mfa_unavailable` | Access settings missing | `admin-operations.md` |
-| Dashboard `mfa_required` | token invalid, older than an hour, or **no `amr` claim** | check the token's claims in staging; do not weaken the rule |
+| Dashboard `access_unavailable` | Access settings missing | `admin-operations.md` |
+| Dashboard `access_required` | Access token missing, invalid, older than an hour, or with no subject | open the page again through Access; `admin-operations.md` |
+| Dashboard `webauthn_required` | no passkey step-up on this session (or it ended) | Verify with a passkey; lost every passkey: recovery, `docs/staging-setup.md` section 5 |
 | Dashboard `fresh_signin_required` | sign-in older than 15 minutes | sign in again |
 
 ## Routine

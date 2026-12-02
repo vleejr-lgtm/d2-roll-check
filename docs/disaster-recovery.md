@@ -52,7 +52,10 @@ npx wrangler d1 execute <database> --remote --file=worker/app/ops/post-restore.s
    accounts with a `delete_account` event after the restore point must be deleted again (the statements in
    `account.js deleteAccount`); records that were deleted must be deleted again (a deleted `records` row, or a hash in
    `retired`). Until then they are live again.
-7. Check: no sessions, no active grants, Allow In-Game Changes off, a new epoch per account.
+7. Check: no sessions, no active grants, Allow In-Game Changes off, a new epoch per account, no active admin passkey
+   (`SELECT COUNT(*) FROM admin_wa_credentials WHERE revoked_at IS NULL` is 0) and one new row in `admin_wa_restores`.
+   Delete `ADMIN_WA_ENROLL_CODE` if it is set: a code issued before the restore is refused anyway (its use may have
+   been rolled back), and the owner re-enrolls with a new one (`docs/staging-setup.md` section 5).
 8. Start the API (restore `TOKEN_KEY_CURRENT`), sign in, and verify.
 9. Tell players: sign in again; sync is off on each device until turned on again; their devices kept their data; review
    the sync preview before uploading.

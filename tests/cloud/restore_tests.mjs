@@ -7,7 +7,7 @@ import { accessToken } from '../../worker/app/src/grants.js';
 const { ok, done } = suite();
 const W = await world(), B = W.B;
 const SQL = splitSql(fs.readFileSync(new URL('../../worker/app/ops/post-restore.sql', import.meta.url), 'utf8'));
-const TABLES = ['grants', 'sessions', 'oauth_states', 'game_changes', 'action_ops', 'sync_owners', 'records', 'retired', 'sync_ops', 'limits', 'events', 'admin_reviews'];
+const TABLES = ['grants', 'sessions', 'oauth_states', 'game_changes', 'action_ops', 'sync_owners', 'records', 'retired', 'sync_ops', 'limits', 'events', 'admin_reviews', 'admin_wa_users', 'admin_wa_credentials', 'admin_wa_challenges', 'admin_wa_codes_used', 'admin_wa_restores'];
 const copy = async () => Object.fromEntries(await Promise.all(TABLES.map(async t => [t, (await W.db.prepare('SELECT * FROM ' + t).all()).results])));
 async function restore(shot){
   await W.reset();

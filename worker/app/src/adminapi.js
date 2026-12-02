@@ -7,6 +7,7 @@ import { limit } from './limits.js';
 import { audit, actorOf } from './audit.js';
 import { retentionDays } from './config.js';
 import { page, script, style } from './adminpage.js';
+import * as wa from './webauthn.js';
 
 const HTML_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const file = (text, type, extra) => new Response(text, { status: 200, headers: headers(Object.assign({ 'Content-Type': type, 'X-Robots-Tag': 'noindex, nofollow' }, extra)) });
@@ -29,10 +30,9 @@ async function overview(deps, env, sess){
     sessions: s.results[0], grants: g.results, records: r.results, retiredIds: ret.results[0].n, changes: a.results,
     events: { week: ev.results, kept: all.results[0].n, oldest: all.results[0].oldest },
     config: { writes: env.WRITES_ENABLED === 'true' ? 'on' : 'off', tombstoneDays: retentionDays(env.TOMBSTONE_DAYS), auditDays: retentionDays(env.AUDIT_DAYS) },
-    // this session's own MFA evidence (checkpoint 5, section 22.5): "amr" (a signed, independently verified claim)
-    // or "attested-audience" (this audience's policy, confirmed read only, not a cryptographic proof for this
-    // specific login). Never the other way around: this is reporting, not a second authorization decision.
-    mfaEvidence: sess.mfaEvidence === 'attested-audience' ? 'attested-audience' : 'amr',
+    // what this session was checked with: Access (Independent MFA at Cloudflare's edge) and a passkey this Worker
+    // verified itself, until the step-up ends (webauthn.js). Reporting only: the gate is admin.js.
+    secondFactor: { access: 'Cloudflare Access (Independent MFA at the edge)', passkey: 'verified by this app', until: sess.wa_at ? sess.wa_at + wa.STEPUP_MS : null },
     // not connected: shown as unavailable, never as zero
     unavailable: ['Worker request and CPU metrics', 'D1 row usage and storage', 'Cost and quota', 'Error logs']
   };
@@ -51,6 +51,12 @@ export async function adminRoute(deps, env, req, url, path, s){
   if (!path.startsWith('/api/admin/')) throw new HttpError(404, 'not_found');
   if (!same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(s.token))) throw new HttpError(403, 'csrf');
   await limit(deps, env, 'admin|' + s.sid, 120, 60);
+  // passkeys (webauthn.js); status, options and verify are the only step-up exempt API routes (admin.js STEPUP_EXEMPT)
+  if (get && path === '/api/admin/wa/status') return wa.status(deps, env, s);
+  if (!get && path === '/api/admin/wa/options') return wa.options(deps, env, s, req);
+  if (!get && path === '/api/admin/wa/verify') return wa.verify(deps, env, s, req);
+  if (get && path === '/api/admin/wa/credentials') return wa.credentials(deps, env, s);
+  if (!get && path === '/api/admin/wa/revoke-stepups') return wa.revokeStepUps(deps, env, s);
   if (get && path === '/api/admin/overview') return json(await overview(deps, env, s));
   if (get && path === '/api/admin/events') return json(await events(env, url));
   if (get && path === '/api/admin/review'){

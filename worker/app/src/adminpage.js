@@ -20,7 +20,54 @@ function client(){
   const table = (heads, rows) => '<div class="scroll"><table><tr>' + heads.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';
   const list = items => items.length ? '<ul>' + items.map(i => '<li>' + i + '</li>').join('') + '</ul>' : '<p class="dim">Nothing.</p>';
   const section = (id, title, body, open) => '<details id="' + id + '"' + (open ? ' open' : '') + '><summary><h2>' + esc(title) + '</h2></summary><div class="body">' + body + '</div></details>';
-  let csrf = '', data = null, reviews = {};
+  let csrf = '', data = null, reviews = {}, creds = [];
+
+  /* Passkeys (webauthn.js): the step-up this page needs before any data. The browser makes the passkey; this script
+     only converts between JSON and the browser's binary fields, no cryptography. Native JSON helpers when the browser
+     has them. Enrollment codes are typed once, sent in a POST body and never kept (no URL, no storage). */
+  const enc64 = buf => { let t = ''; for (const c of new Uint8Array(buf)) t += String.fromCharCode(c); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const dec64 = v => Uint8Array.from(atob(String(v).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const ids = l => (l || []).map(x => Object.assign({}, x, { id: dec64(x.id) }));
+  function toCreate(o){ return Object.assign({}, o, { challenge: dec64(o.challenge), user: Object.assign({}, o.user, { id: dec64(o.user.id) }), excludeCredentials: ids(o.excludeCredentials) }); }
+  function toGet(o){ return Object.assign({}, o, { challenge: dec64(o.challenge), allowCredentials: ids(o.allowCredentials) }); }
+  function toJSONOf(c, create){
+    const r = c.response, out = { id: c.id, rawId: enc64(c.rawId), type: c.type, clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {}, authenticatorAttachment: c.authenticatorAttachment || undefined };
+    out.response = create ? { clientDataJSON: enc64(r.clientDataJSON), attestationObject: enc64(r.attestationObject), transports: r.getTransports ? r.getTransports() : [] }
+      : { clientDataJSON: enc64(r.clientDataJSON), authenticatorData: enc64(r.authenticatorData), signature: enc64(r.signature), userHandle: r.userHandle ? enc64(r.userHandle) : undefined };
+    return out;
+  }
+  async function ceremony(purpose, extra, after){
+    const P = window.PublicKeyCredential;
+    if (!P || !navigator.credentials) throw new Error('This browser does not support passkeys.');
+    const o = (await api('/api/admin/wa/options', Object.assign({ purpose }, extra))).options;
+    const create = purpose === 'register' || purpose === 'recover';
+    const publicKey = create ? (P.parseCreationOptionsFromJSON ? P.parseCreationOptionsFromJSON(o) : toCreate(o)) : (P.parseRequestOptionsFromJSON ? P.parseRequestOptionsFromJSON(o) : toGet(o));
+    const c = create ? await navigator.credentials.create({ publicKey }) : await navigator.credentials.get({ publicKey });
+    if (!c) throw new Error('No passkey was used.');
+    const response = typeof c.toJSON === 'function' ? c.toJSON() : toJSONOf(c, create);
+    return api('/api/admin/wa/verify', Object.assign({ purpose, response }, after));
+  }
+  const HOW = '<p class="dim">Use a phone passkey (your browser shows a QR code to scan with the phone), a security key such as a YubiKey (with its PIN), or this computer\'s own passkey if it has one. Each passkey needs your PIN, fingerprint or face.</p>';
+  const codeField = (id, label) => '<label class="field"><span>' + esc(label) + '</span><input id="' + id + '" type="password" autocomplete="off" spellcheck="false" autocapitalize="off"></label>';
+  function gateHtml(st){
+    if (!st.credentials) return '<section class="gate"><h2>Set up your first passkey</h2><p>The dashboard needs a passkey this app checks itself, in addition to Cloudflare Access. Setting one up needs the one-time enrollment code you set with <code>wrangler secret put ADMIN_WA_ENROLL_CODE</code>.</p>' + HOW +
+      (st.enroll ? codeField('waCode', 'Enrollment code') + '<label class="field"><span>Name for this passkey</span><input id="waNick" maxlength="40" value="Phone passkey"></label><button type="button" id="waEnroll" class="primary">Create passkey</button>'
+        : '<p class="warnline">No valid enrollment code is set for this account and address. Set one, then reload.</p>') + '</section>';
+    return '<section class="gate"><h2>Verify with a passkey</h2><p>Signed in and past Cloudflare Access. One more step: a passkey you set up for this dashboard.</p>' + HOW +
+      '<button type="button" id="waGo" class="primary">Verify with a passkey</button>' +
+      '<details id="s-recover"><summary><h3>Lost every passkey?</h3></summary><div class="body"><p>Recovery removes <b>every</b> existing passkey for this dashboard and sets up a new one. It needs a recovery code you set with <code>wrangler secret put ADMIN_WA_ENROLL_CODE</code>.</p>' +
+      (st.recover ? codeField('waRCode', 'Recovery code') + '<label class="field"><span>Type ' + esc('REVOKE ALL PASSKEYS') + ' to confirm</span><input id="waConfirm" autocomplete="off"></label><button type="button" id="waRecover">Recover</button>' : '<p class="dim">No valid recovery code is set.</p>') + '</div></details></section>';
+  }
+  const STATE = { synced: 'Synced passkey (backed up)', 'backup-eligible': 'Can sync, not backed up yet', 'device-bound': 'Device bound' };
+  function passkeysHtml(st){
+    return table(['Name', 'Kind', 'Added', 'Last used', ''], creds.map(c => [esc(c.nickname) + (c.current ? ' ' + tag('this session', 'good') : ''), esc(STATE[c.state] || c.state) + '<div class="dim">' + esc((c.transports || []).join(', ')) + '</div>', when(c.createdAt), when(c.lastUsedAt),
+      '<button type="button" data-waremove="' + esc(c.id) + '"' + (creds.length < 2 ? ' disabled title="Keep at least one passkey"' : '') + '>Remove</button>'])) +
+      (creds.length < 2 ? '<p class="warnline">Only one passkey. Add a second one (another phone, or a security key) so losing one does not lock you out.</p>' : '') +
+      '<h3>Add a passkey</h3>' + (st.enroll ? codeField('waCode', 'Enrollment code') + '<label class="field"><span>Name</span><input id="waNick" maxlength="40" value="Security key"></label><button type="button" id="waEnroll">Add passkey</button>'
+        : '<p class="dim">Needs a new one-time enrollment code (<code>wrangler secret put ADMIN_WA_ENROLL_CODE</code>), then reload.</p>') +
+      '<h3>End every passkey session</h3><p class="dim">Every browser signed in to this dashboard must verify with a passkey again.</p><button type="button" id="waEnd">End passkey sessions</button>';
+  }
+  async function stepUpScreen(st){ $('who').textContent = 'Passkey needed'; $('main').innerHTML = gateHtml(st); say(''); }
 
   async function api(path, body){
     const r = await fetch(path, { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', headers: Object.assign({ 'X-D2RC-CSRF': csrf }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
@@ -134,30 +181,51 @@ function client(){
     $('main').innerHTML = [section('s-sync', 'Sync health and sources', syncHtml(d), want('s-sync', true)), section('s-review', 'Needs a person', reviewHtml(d), want('s-review', true)),
       section('s-engine', 'Roll engine intelligence', engineHtml(d), want('s-engine', false)), section('s-ops', 'Operations', opsHtml(d), want('s-ops', false)),
       section('s-server', 'App server', serverHtml(d), want('s-server', false)), section('s-security', 'Security events', securityHtml(d), want('s-security', false)),
-      section('s-browser', 'This browser', browserHtml(), want('s-browser', false))].join('');
+      section('s-browser', 'This browser', browserHtml(), want('s-browser', false)), section('s-passkeys', 'Passkeys', passkeysHtml(d.wa || {}), want('s-passkeys', false))].join('');
   }
   async function load(){
     say('Loading');
     const s = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json());
     if (!s.signedIn) throw new Error('Sign in on the app first.');
     csrf = s.csrf;
-    const [overview, events, rv] = await Promise.all([api('/api/admin/overview'), api('/api/admin/events'), api('/api/admin/review')]);
+    const st = await api('/api/admin/wa/status');
+    if (!st.stepUp) return stepUpScreen(st);
+    const [overview, events, rv, cl] = await Promise.all([api('/api/admin/overview'), api('/api/admin/events'), api('/api/admin/review'), api('/api/admin/wa/credentials')]);
+    creds = cl.credentials;
     reviews = Object.fromEntries(rv.reviews.map(x => [x.item_id, x.state]));
-    // checkpoint 5, section 22.5: say plainly which kind of MFA evidence this session actually has. "amr" is a
-    // signed claim this app checked itself; "attested-audience" is Cloudflare's policy, confirmed read only, not
-    // independent cryptographic proof for this specific login. Never word the second as the first.
-    const ev = overview.mfaEvidence === 'attested-audience' ? 'Cloudflare policy (audience attested, not independently verified for this login)' : 'signed MFA claim (amr)';
-    $('who').textContent = 'Signed in as the owner. MFA evidence: ' + ev + '. Data read ' + new Date().toLocaleTimeString() + '.';
-    data = { overview, events }; draw();
+    const until = overview.secondFactor && overview.secondFactor.until;
+    $('who').textContent = 'Signed in as the owner. Checked by Cloudflare Access and a passkey verified by this app' + (until ? ' (until ' + new Date(until).toLocaleTimeString() + ')' : '') + '. Data read ' + new Date().toLocaleTimeString() + '.';
+    data = { overview, events, wa: st }; draw();
     const [state, history, changes, review, latest, ops] = await Promise.all([pub('intel-data/intel/state.json'), pub('intel-data/intel/history.json'), pub('intel-data/intel/changes.json'), pub('intel-data/intel/review.json'), pub('intel-data/intel/latest.json'), pub('ops-data/ops/status.json')]);
     const doc = latest && /^v\/[0-9]{8}-[0-9]{4}-[0-9a-f]{6}\/intel\.json$/.test(latest.file || '') ? await pub('intel-data/intel/' + latest.file) : null;
-    data = { overview, events, state, history, changes, review, latest, doc, ops }; draw(); say('');
+    data = { overview, events, state, history, changes, review, latest, doc, ops, wa: st }; draw(); say('');
   }
-  const failed = e => { const why = { signin_required: 'Sign in on the app, then open this page again.', not_admin: 'This account is not the owner.', fresh_signin_required: 'Sign in again on the app (needed within the last 15 minutes).', mfa_unavailable: 'The second factor is not set up, so this dashboard stays closed.', mfa_required: 'The second factor could not be confirmed.' }[e.message] || e.message;
-    $('who').textContent = 'No access'; $('main').innerHTML = '<p>' + esc(why) + '</p>'; say(why, true); };
+  const WHY = { signin_required: 'Sign in on the app, then open this page again.', not_admin: 'This account is not the owner.', fresh_signin_required: 'Sign in again on the app (needed within the last 15 minutes).',
+    access_unavailable: 'Cloudflare Access is not configured for this dashboard.', access_required: 'Cloudflare Access did not vouch for this request. Open the page again through Access.',
+    webauthn_enroll_required: 'No passkey is set up yet.', code_required: 'Type the code.', code_invalid: 'That code is not valid here: wrong, expired, already used, or for another account or address.',
+    challenge_invalid: 'That passkey request expired or was already used. Try again.', verification_failed: 'The passkey could not be verified.', credential_unknown: 'That passkey is not registered for this dashboard.',
+    credential_changed: 'That passkey changed while it was being checked. Try again.', counter_not_increased: 'That passkey looks copied (its use counter went back). Not accepted.',
+    attestation_not_none: 'This browser sent an attestation this app does not accept.', cross_origin: 'A passkey request from inside another page is not accepted.', bad_client_data: 'The passkey answer was not for this site.',
+    last_credential: 'Keep at least one passkey.', confirmation_required: 'Type the confirmation exactly.', too_many_credentials: 'Too many passkeys. Remove one first.', rate_limited: 'Too many tries. Wait a minute.',
+    NotAllowedError: 'The passkey prompt was closed or timed out.', InvalidStateError: 'That passkey is already set up here.' };
+  const failed = e => {
+    if (e && e.message === 'webauthn_required'){ api('/api/admin/wa/status').then(stepUpScreen).catch(failed); return; }
+    const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.';
+    $('who').textContent = 'No access'; $('main').innerHTML = '<p>' + esc(why) + '</p><p><button type="button" id="reload2">Try again</button></p>'; say(why, true); };
+  const soft = e => { const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.'; say(why, true); };
+  const take = id => { const n = $(id); const v = n ? n.value : ''; if (n) n.value = ''; return v; };
   document.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'reload'){ load().catch(failed); return; }
+    if (b.id === 'reload' || b.id === 'reload2'){ load().catch(failed); return; }
+    if (b.id === 'waGo'){ b.disabled = true; try { await ceremony('authenticate'); await load(); } catch (x){ b.disabled = false; soft(x); } return; }
+    if (b.id === 'waEnroll'){ const code = take('waCode'), nickname = ($('waNick') || {}).value || 'Passkey'; b.disabled = true;
+      try { const r = await ceremony('register', { code }, { nickname }); say('Passkey added (' + (STATE[r.state] || r.state) + ').'); await load(); } catch (x){ b.disabled = false; soft(x); } return; }
+    if (b.id === 'waRecover'){ const code = take('waRCode'), confirm = take('waConfirm'); b.disabled = true;
+      try { await ceremony('recover', { code, confirm }, { confirm, nickname: 'Recovered passkey' }); say('Recovered: every earlier passkey was removed.'); await load(); } catch (x){ b.disabled = false; soft(x); } return; }
+    if (b.dataset.waremove){ const c = creds.find(x => x.id === b.dataset.waremove); if (!c || !window.confirm('Remove the passkey "' + c.nickname + '"? Confirm with a passkey next.')) return; b.disabled = true;
+      try { await ceremony('remove', { cred: c.id }); say('Passkey removed.'); await load(); } catch (x){ b.disabled = false; soft(x); } return; }
+    if (b.id === 'waEnd'){ if (!window.confirm('End every passkey session, this one too?')) return;
+      try { await api('/api/admin/wa/revoke-stepups', {}); await load(); } catch (x){ soft(x); } return; }
     if (b.dataset.copy){ const [what, i] = b.dataset.copy.split(':'); const m = ((data.ops || {}).maintenance || [])[+i] || {}; try { await navigator.clipboard.writeText(m[what] || ''); say('Copied'); } catch { say('Copy was blocked by the browser.', true); } return; }
     if (b.dataset.ack){
       const id = b.closest('[data-id]').dataset.id, state = b.dataset.ack; b.disabled = true;
@@ -193,6 +261,11 @@ ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid 
 .tag{display:inline-block;border:1px solid rgba(255,255,255,.2);border-radius:4px;padding:0 6px;font-size:11px;font-weight:700} .tag.good{color:#3FB37F;border-color:currentColor} .tag.warn{color:#E0A23A;border-color:currentColor} .tag.bad{color:#E5534B;border-color:currentColor}
 .item{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.07);overflow-wrap:anywhere} .item.done{opacity:.65}
 .warnline{border-left:3px solid #E0A23A;padding:4px 10px;background:#121418}
+.gate{max-width:640px;padding:12px 0} .gate h2{display:block;margin:8px 0}
+.field{display:block;margin:10px 0} .field span{display:block;color:#9AA4B2;font-size:12px;margin-bottom:4px}
+input{height:32px;width:100%;max-width:420px;padding:0 10px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:#121418;color:inherit;font:inherit}
+input:focus-visible{outline:2px solid #E2B74B;outline-offset:2px}
+button.primary{background:#E2B74B;color:#0A0B0D;border-color:#E2B74B;font-weight:600}
 #notice{position:fixed;right:16px;bottom:16px;max-width:calc(100vw - 32px)} #notice:not(:empty){background:#171A1F;border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:8px 12px} #notice.bad{border-color:#E5534B}
 @media (max-width:640px){header,main{padding-left:12px;padding-right:12px} .item{flex-direction:column}}
 @media (pointer:coarse){button{height:40px}}

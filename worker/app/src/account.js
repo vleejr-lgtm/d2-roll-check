@@ -36,7 +36,8 @@ export async function selectAccount(env, s, req){
   const b = await readJson(req, 500); onlyKeys(b, ['membershipId']);
   const m = JSON.parse(s.memberships).find(x => x.id === b.membershipId);
   if (!m) throw new HttpError(403, 'not_your_account');
-  await env.DB.prepare('UPDATE sessions SET membership_id = ?1, membership_type = ?2 WHERE id_hash = ?3').bind(m.id, m.type, s.id_hash).run();
+  // an account change ends any admin passkey step-up on this session (webauthn.js): the owner verifies again
+  await env.DB.prepare('UPDATE sessions SET membership_id = ?1, membership_type = ?2, wa_at = NULL, wa_cred = NULL, wa_sub = NULL, wa_rp = NULL WHERE id_hash = ?3').bind(m.id, m.type, s.id_hash).run();
   return json({ ok: true, owner: s.bnet_id + ':' + m.id });
 }
 

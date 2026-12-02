@@ -23,7 +23,9 @@ async def open_admin(browser, published, errs):
             if path == '/admin/': return await rt.fulfill(body=src['page'], content_type='text/html')
             if path == '/admin/app.js': return await rt.fulfill(body=src['script'], content_type='text/javascript')
             if path == '/admin/app.css': return await rt.fulfill(body=src['style'], content_type='text/css')
-            answers = {'/api/session': {"signedIn": True, "csrf": "x"}, '/api/admin/overview': EMPTY, '/api/admin/events': {"events": []}, '/api/admin/review': {"reviews": []}}
+            # a session that already passed the passkey step-up (the step-up itself: webauthn_tests.mjs, e2e_cloud_admin.py)
+            answers = {'/api/session': {"signedIn": True, "csrf": "x"}, '/api/admin/overview': EMPTY, '/api/admin/events': {"events": []}, '/api/admin/review': {"reviews": []},
+                       '/api/admin/wa/status': {"stepUp": True, "until": None, "credentials": 2, "enroll": False, "recover": False}, '/api/admin/wa/credentials': {"credentials": []}}
             if path in answers: return await rt.fulfill(body=json.dumps(answers[path]), content_type='application/json')
         key = u.split('raw.githubusercontent.com/vleejr-lgtm/d2-roll-check/')[-1]
         if key in published: return await rt.fulfill(body=json.dumps(published[key]), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
@@ -32,6 +34,6 @@ async def open_admin(browser, published, errs):
     pg = await ctx.new_page()
     pg.on('pageerror', lambda e: errs.append('dashboard pageerror ' + str(e)))
     await pg.goto(ORIGIN + '/admin/')
-    await pg.wait_for_function("document.querySelectorAll('main details').length === 7 && !document.getElementById('notice').textContent", timeout=15000)
+    await pg.wait_for_function("document.querySelectorAll('main details').length === 8 && !document.getElementById('notice').textContent", timeout=15000)
     await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
     return pg

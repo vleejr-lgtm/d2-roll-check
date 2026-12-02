@@ -51,6 +51,7 @@ console.log('1b. Bungie reads are bounded even without the platform rate limitin
 {
   const a = await fresh();
   let last;
+  W.advance(60e3 - (W.now() % 60e3) + 50);   // start of a rate limit window, so the loop stays inside one (a boundary mid-loop restarts the count: section 27 of docs/05i-checkpoint-5-review.md)
   for (let i = 0; i < 301; i++) last = await a.get('/api/bungie/profile?components=200');
   ok(last.status === 429 && last.json.error === 'rate_limited', 'the 301st read in a 60 second window is refused without READ_LIMITER configured', last.json);
 }
@@ -187,18 +188,22 @@ console.log('8. admin: closed');
   const forged = { 'X-Bungie-Id': '100', 'X-D2RC-Admin': '1', 'Cf-Access-Authenticated-User-Email': 'owner@example.com', 'Cf-Access-Jwt-Assertion': 'eyJhbGciOiJub25lIn0.eyJhbXIiOlsibWZhIl19.' };
   bad = await check(player, 403, 'not_admin', forged); ok(!bad.length, 'forged identity and MFA headers change nothing', bad);
   const owner = await W.signIn('100');
-  bad = await check(owner, 403, 'mfa_unavailable', forged); ok(!bad.length, 'the listed owner, freshly signed in: still refused, no verified second factor exists', bad);
+  bad = await check(owner, 403, 'access_unavailable', forged); ok(!bad.length, 'the listed owner, freshly signed in: still refused, no verified Access identity exists', bad);
   W.advance(16 * 60e3);
   bad = await check(owner, 403, 'fresh_signin_required'); ok(!bad.length, 'an older sign-in: fresh sign-in required', bad);
   W.env.ADMIN_BNET_IDS = '';
   await owner.signIn('100'); ok((await owner.get('/api/admin/sync')).json.error === 'not_admin', 'empty allow list: nobody (also after removing an admin)');
   // the order of the gate, with a test only verifier: even fully passed, there is no handler behind it yet
-  const W2 = await world({ d1: { mf: W.mf, db: W.db }, deps: { verifyMfa: async () => 'yes' } });
-  await W2.reset(); W2.env.ADMIN_BNET_IDS = '100'; const o2 = await W2.signIn('100');
-  ok((await o2.get('/api/admin/sync')).json.error === 'mfa_unavailable', 'a verifier must answer exactly true');
-  const W3 = await world({ d1: { mf: W.mf, db: W.db }, deps: { verifyMfa: async () => true } });
+  const bad2 = [];
+  for (const v of ['yes', true, {}, { iss: 'x' }, { iss: 'x', sub: '' }, { iss: '', sub: 'u' }, { iss: 'x', sub: 7 }]){
+    const Wv = await world({ d1: { mf: W.mf, db: W.db }, deps: { verifyAccess: async () => v } });
+    await Wv.reset(); Wv.env.ADMIN_BNET_IDS = '100'; const ov = await Wv.signIn('100');
+    if ((await ov.get('/api/admin/sync')).json.error !== 'access_unavailable') bad2.push(v);
+  }
+  ok(!bad2.length, 'a verifier must answer an identity with a nonempty issuer and subject', bad2);
+  const W3 = await world({ d1: { mf: W.mf, db: W.db }, deps: { verifyAccess: async () => ({ iss: 'https://t.cloudflareaccess.com', sub: 'u-1', email: 'o@x' }) } });
   await W3.reset(); W3.env.ADMIN_BNET_IDS = '100'; const o3 = await W3.signIn('100');
-  ok((await o3.get('/api/admin/sync')).status === 404 && (await o3.post('/api/admin/sync', {}, { origin: 'https://evil.example' })).status === 403, 'past the gate there is no admin handler, and writes still need our Origin');
+  ok((await o3.get('/api/admin/sync')).json.error === 'webauthn_required' && (await o3.post('/api/admin/sync', {}, { origin: 'https://evil.example' })).status === 403, 'past Access the passkey step-up still stands in front of every admin route, and writes still need our Origin');
 }
 
 console.log('9. disconnect, delete, export');

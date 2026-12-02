@@ -18,9 +18,9 @@ export function createApp(overrides){
     now: () => Date.now(),
     sleep: ms => new Promise(r => setTimeout(r, ms)),
     hook: async () => {},                    // test seam between the steps of a refresh, a push and a dispatch
-    verifyMfa: null                          // default: the Cloudflare Access token (closed unless configured)
+    verifyAccess: null                       // default: the Cloudflare Access token's verified identity (closed unless configured)
   }, overrides);
-  if (!deps.verifyMfa) deps.verifyMfa = (req, env) => verifyAccess(deps, env, req);
+  if (!deps.verifyAccess) deps.verifyAccess = (req, env) => verifyAccess(deps, env, req);
 
   const sameOrigin = (req, env, needOrigin) => {
     const site = req.headers.get('Sec-Fetch-Site');
@@ -69,7 +69,7 @@ export function createApp(overrides){
     if (req.method !== 'GET' && req.method !== 'POST') throw new HttpError(405, 'method_not_allowed');
     if (isAdminPath(path)){
       sameOrigin(req, env, req.method === 'POST');
-      const s = await requireAdmin(deps, env, req);
+      const s = await requireAdmin(deps, env, req, path);
       return adminRoute(deps, env, req, url, path, s);
     }
     // the site's own files are served by the asset binding; the bare address goes to the home page
@@ -97,7 +97,8 @@ export function createApp(overrides){
       await db.batch([
         db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?1').bind(now),
         db.prepare('DELETE FROM sessions WHERE expires_at <= ?1 OR ?1 - last_seen >= idle_ms').bind(now),
-        db.prepare('DELETE FROM limits WHERE expires_at <= ?1').bind(now)
+        db.prepare('DELETE FROM limits WHERE expires_at <= ?1').bind(now),
+        db.prepare('DELETE FROM admin_wa_challenges WHERE expires_at <= ?1').bind(now)
       ]);
       const t = retentionDays(env.TOMBSTONE_DAYS), a = retentionDays(env.AUDIT_DAYS), o = retentionDays(env.OPS_DAYS);
       if (t) await sync.purgeDeletions(deps, env, t);

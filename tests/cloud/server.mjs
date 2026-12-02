@@ -13,11 +13,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeBungie, key, applySchema, Miniflare, convertV4MiniflareOptions } from './harness.mjs';
 import { accessTeam, accessEnv, TEAM } from './access.mjs';
+import { makeCode } from './passkey.mjs';
 
 const require = createRequire(new URL('../../worker/app/package.json', import.meta.url));
 const esbuild = require('esbuild');
 export async function bundle(){
-  const r = await esbuild.build({ entryPoints: [fileURLToPath(new URL('../../worker/app/src/index.js', import.meta.url))], bundle: true, format: 'esm', platform: 'neutral', target: 'es2022', write: false, logLevel: 'silent' });
+  const r = await esbuild.build({ entryPoints: [fileURLToPath(new URL('../../worker/app/src/index.js', import.meta.url))], bundle: true, format: 'esm', platform: 'neutral', target: 'es2022', write: false, logLevel: 'silent',
+    // resolve packages the way Wrangler does for Workers (the passkey library's dependencies need it)
+    conditions: ['workerd', 'worker', 'browser'], mainFields: ['browser', 'module', 'main'] });
   return r.outputFiles[0].text;
 }
 const freePort = () => new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
@@ -29,7 +32,8 @@ export async function start(extra, opts = {}){
   const bindings = Object.assign({ APP_ORIGIN: origin, BUNGIE_CLIENT_ID: '4242', BUNGIE_CLIENT_SECRET: 'not-a-real-key', BUNGIE_API_KEY: 'fake-api-key',
     TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key(), WRITES_ENABLED: 'false' }, extra);
   const access = opts.admin ? await accessTeam() : null;
-  if (access) Object.assign(bindings, accessEnv, { ADMIN_BNET_IDS: '100' });
+  // --admin: a first passkey enrollment code for this local origin (localhost), as the owner would set it
+  if (access) Object.assign(bindings, accessEnv, { ADMIN_BNET_IDS: '100', ADMIN_WA_ENROLL_CODE: makeCode('e', '100', 'localhost', Date.now() + 59 * 60e3) });
   // --site: the real site files too, built as the worker would serve them (with their security headers)
   let assets;
   if (opts.site){
@@ -58,13 +62,13 @@ export async function start(extra, opts = {}){
       const back = '${origin}/auth/callback?code=web-100-' + crypto.randomUUID() + '&state=' + encodeURIComponent(u.searchParams.get('state') || '');
       return new Response(null, { status: 302, headers: { Location: back } }); } }` }));
   await site.ready;
-  return { origin, bungiePort, B, mf, site, access, async stop(){ await mf.dispose(); await site.dispose(); if (assets) fs.rmSync(assets.directory, { recursive: true, force: true }); } };
+  return { origin, bungiePort, B, mf, site, access, enrollCode: bindings.ADMIN_WA_ENROLL_CODE || '', async stop(){ await mf.dispose(); await site.dispose(); if (assets) fs.rmSync(assets.directory, { recursive: true, force: true }); } };
 }
 
 if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
   if (process.argv.includes('--bundle')){ console.log('bundle ok: ' + (await bundle()).length + ' bytes'); process.exit(0); }
   const s = await start({}, { site: process.argv.includes('--site'), admin: process.argv.includes('--admin') });
-  console.log(JSON.stringify({ origin: s.origin, bungiePort: s.bungiePort }));
+  console.log(JSON.stringify({ origin: s.origin, bungiePort: s.bungiePort, enrollCode: s.enrollCode }));
   process.stdin.resume();
   process.stdin.on('data', async d => {
     for (const line of String(d).split('\n').map(x => x.trim()).filter(Boolean)){

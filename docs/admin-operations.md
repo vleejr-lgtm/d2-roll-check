@@ -48,18 +48,17 @@ All of these, checked in this order on every request:
 | A signed-in app session | 401 `signin_required` |
 | The session's Bungie.net id is in `ADMIN_BNET_IDS` | 403 `not_admin` |
 | That sign-in is under 15 minutes old | 403 `fresh_signin_required` |
-| A Cloudflare Access application token (`Cf-Access-Jwt-Assertion`) that verifies: RS256 signature by the team's current keys, issuer, audience, expiry, not before, issued within the last hour, type `app`, e-mail in `ADMIN_ACCESS_EMAILS`, and an authentication method claim (`amr`) containing `mfa`, `hwk` or `swk` | 403 `mfa_required`, or `mfa_unavailable` when Access is not configured |
+| A Cloudflare Access application token (`Cf-Access-Jwt-Assertion`) that verifies: RS256 signature by the team's current keys, issuer, audience, expiry, not before, issued within the last hour, type `app`, e-mail in `ADMIN_ACCESS_EMAILS`, a nonempty subject. Access enforces Independent MFA at the edge | 403 `access_required`, or `access_unavailable` when Access is not configured |
+| A passkey step-up this Worker verified itself, within 15 minutes, on this session, from the same Access identity, with an active passkey (`docs/05i-webauthn-design.md`). The static page and the passkey routes are the only exceptions | 403 `webauthn_required` |
 
 Data requests also need the CSRF header; the action needs the exact origin, and is rate limited and audited. Refusals are
 recorded as security events.
 
-### Open item to verify in staging
+### Resolved: the `amr` claim
 
-Cloudflare's documentation does not name the claim that carries the second factor in the application token. It says
-some identity providers share the method and that Access can add it (RFC 8176 values). **If the real token has no `amr`
-with one of those values, the dashboard stays closed.** Verify with the chosen identity provider in staging before
-relying on it, and change the rule only after seeing a real token. Do not weaken it to e-mail alone. Access's own
-"independent MFA" and the Free plan's seat limit were also not confirmed from documentation.
+A real Independent MFA login leaves `amr` empty (`docs/05i-checkpoint-5-review.md` section 21). The Worker no longer
+reads `amr` at all: the second factor it relies on is its own passkey check. Do not reintroduce an `amr` or audience
+based exception.
 
 ## Setup (staging first, each step approved)
 
@@ -68,10 +67,11 @@ relying on it, and change the rule only after seeing a real token. Do not weaken
    authentication (for example GitHub with 2FA, Okta or Entra ID), short session.
 2. Note the team domain (`<team>.cloudflareaccess.com`) and the application's audience tag.
 3. Set `ADMIN_BNET_IDS`, `ADMIN_ACCESS_EMAILS`, `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` as Worker secrets. Never commit
-   them. Apply migration `0002_admin_reviews.sql`.
+   them. Apply migrations `0002_admin_reviews.sql` and `0003_admin_webauthn.sql` (admin passkeys).
 4. Sign in on the app, open `/admin/` and complete the Access prompt.
-5. Validate: signed out gets 401; another Bungie account gets 403; the owner without a second factor gets 403; an old
-   sign-in is asked to sign in again; the token's claims match the rule above.
+5. Enroll two passkeys (`docs/staging-setup.md` section 5, "Admin passkeys"), then delete the code.
+6. Validate: signed out gets 401; another Bungie account gets 403; the owner without Access gets 403; without a passkey
+   step-up, data gets `webauthn_required`; an old sign-in is asked to sign in again.
 
 ## Emergency disablement (checkpoint 5, section 22.6; corrected Dec 1 2026 after an independent review found the
 original "no redeploy" claim for secrets was wrong)
@@ -103,30 +103,22 @@ thing to remove. To deny access in an emergency, in order:
    deployment does, because the owner is the one deciding to run it, for their own account, as their own
    contained, secret-only emergency action &mdash; but it should be understood and described accurately as a
    deployment, not waved away as something lesser.
-4. **If the cause was the attested audience path specifically (section 22), not an identity compromise:** clear
-   `ADMIN_AUD_ATTESTED_MFA` the same way (`wrangler secret put ADMIN_AUD_ATTESTED_MFA` with an empty value, or any
-   value other than the literal string `"true"`). The same correction applies: this creates and deploys a new
-   Worker version, immediately, just like step 3. **This disables only the attested audience path (section 22);
-   it never disables, and never claims to disable, the independent, signed `amr` path, which is unconditional
-   and keeps working on its own.** In today's reality (checkpoint 5, section 21: a real Independent MFA login
-   currently produces an empty `amr`) clearing this flag happens to leave the admin application unreachable by
-   either path until it is reattested, but that is a fact about what Cloudflare currently returns, not something
-   this flag itself turns off.
+4. **Passkeys, application level, no deployment needed while the dashboard still opens:** Passkeys &rarr; **End
+   passkey sessions** (every browser must verify again), or remove a lost passkey (needs a passkey prompt; the last
+   one cannot be removed). If no passkey can be trusted any more, run a recovery with a `wa1.r.` code
+   (`docs/staging-setup.md` section 5): it revokes every passkey at once. Without dashboard access, the database
+   statements are: `UPDATE admin_wa_credentials SET revoked_at = <now ms> WHERE revoked_at IS NULL;` and
+   `UPDATE sessions SET wa_at = NULL, wa_cred = NULL, wa_sub = NULL, wa_rp = NULL;` (`wrangler d1 execute`), after
+   which only a new enrollment code lets anyone in. Also delete any `ADMIN_WA_ENROLL_CODE` that is set.
 
 Recommended order in a real incident: steps 1 and 2 first (Cloudflare's own edge, no Worker version involved at
 all, the fastest containment and effective even against a request already past the application's own checks),
-then decide between step 3 (a compromised identity) and step 4 (a policy or drift-detection concern) depending on
-the cause. Steps 3 and 4 are each their own small deployment; they remain available to the owner at any time as
+then decide between step 3 (a compromised Bungie identity) and step 4 (a lost or doubted passkey) depending on the
+cause. Steps 3 and 4 are each their own small deployment; they remain available to the owner at any time as
 their own account action, independent of this project's separate approval gate for planned feature deployments.
 
-Note for step 1 (`docs/05i-checkpoint-5-review.md` section 25.4): any change to the admin application, its
-policy or the organization moves its `updated_at`, and the attested audience path then refuses every token issued
-before that moment, at the application layer, on the next check (within the 5 minute cache window). A Block
-decision is also outside the one supported shape, so the check refuses outright. Neither replaces steps 1 and 2.
-
-To restore ordinary access once resolved: reverse whichever of steps 1, 3, or 4 was used (each a deployment again,
-for steps 3 and 4), and confirm the read-only drift check (section 22.4) passes again before re-enabling the
-attested audience path specifically.
+To restore ordinary access once resolved: reverse whichever of steps 1 or 3 was used (step 3 is a deployment again);
+after step 4, enroll again with a new code.
 
 ## Retention (approved Dec 1 2026)
 

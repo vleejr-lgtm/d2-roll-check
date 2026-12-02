@@ -239,6 +239,7 @@ console.log('7. validation, limits, failures');
 console.log('8. push is rate limited before its body is read (checkpoint 5, L3)');
 {
   const a = await fresh(); const s = await state(a);
+  W.advance(60e3 - (W.now() % 60e3) + 50);   // start of a rate limit window, so the loop stays inside one (a boundary mid-loop restarts the count: section 27 of docs/05i-checkpoint-5-review.md)
   for (let i = 0; i < 60; i++) await push(a, s, []);   // each fails validation (empty ops) after the limit already counted it
   // the 61st request's body is garbage, far over the size limit: if the limit still ran only after reading it (as
   // before this fix), this would answer 413 instead, and an oversized flood would never reach the rate limit

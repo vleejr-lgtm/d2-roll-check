@@ -9,18 +9,19 @@ import { createRequire } from 'node:module';
 import { fakeBungie, key, applySchema, Miniflare, convertV4MiniflareOptions } from './harness.mjs';
 import { bundle } from './server.mjs';
 import { accessTeam, accessEnv, TEAM } from './access.mjs';
+import { authenticator, makeCode } from './passkey.mjs';
 const require = createRequire(new URL('../../worker/app/package.json', import.meta.url));
 const { Response: MfResponse } = require('miniflare');
 const L = createRequire(import.meta.url)('../../loadouts.js');
 
-const B = fakeBungie(), ORIGIN = 'https://app.test', T = await accessTeam();
+const B = fakeBungie(), ORIGIN = 'https://app.test', T = await accessTeam(), CODE = makeCode('e', '100', 'app.test', Date.now() + 59 * 60e3);
 B.user('100');
 let profileBytes = 3 * 1024 * 1024;
 const bigProfile = () => JSON.stringify({ ErrorCode: 1, Response: { characters: { data: B.users['100'].characters }, filler: 'x'.repeat(profileBytes) } });
 let cached = bigProfile();
 const freePort = 9400 + Math.floor(Math.random() * 400);
 const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, name: 'app', modules: true, script: await bundle(), compatibilityDate: '2026-11-01', inspectorPort: freePort, d1Databases: { DB: 'cpu' },
-  bindings: { ...accessEnv, ADMIN_BNET_IDS: '100', TOMBSTONE_DAYS: '180', AUDIT_DAYS: '90', APP_ORIGIN: ORIGIN, BUNGIE_CLIENT_ID: '4242', BUNGIE_CLIENT_SECRET: 'fake', BUNGIE_API_KEY: 'fake', TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key(), WRITES_ENABLED: 'true' },
+  bindings: { ...accessEnv, ADMIN_BNET_IDS: '100', ADMIN_WA_ENROLL_CODE: CODE, TOMBSTONE_DAYS: '180', AUDIT_DAYS: '90', APP_ORIGIN: ORIGIN, BUNGIE_CLIENT_ID: '4242', BUNGIE_CLIENT_SECRET: 'fake', BUNGIE_API_KEY: 'fake', TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key(), WRITES_ENABLED: 'true' },
   outboundService: async req => {
     if (new URL(req.url).hostname === TEAM){ const c = T.certs(); return new MfResponse(await c.text(), { headers: { 'Content-Type': 'application/json' } }); }
     if (/\/Profile\/\d+\/$/.test(new URL(req.url).pathname) && new URL(req.url).searchParams.get('components') !== '200') return new MfResponse(cached, { headers: { 'Content-Type': 'application/json' } });
@@ -128,9 +129,21 @@ rows.push(await measure('account export, first page', 20, () => call('GET', '/ap
 // the owner dashboard: every request verifies the Access token (RS256) and reads the key set
 await signIn();
 const token = await T.token(Date.now()), adm = { 'Cf-Access-Jwt-Assertion': token };
-const must = async p => { const r = await p; if (r.status !== 200) throw new Error('admin ' + r.status + ' ' + r.text.slice(0, 200)); };
+const must = async p => { const r = await p; if (r.status !== 200) throw new Error('admin ' + r.status + ' ' + r.text.slice(0, 200)); return r; };
+// admin passkeys (05I): enroll an ES256 key with the code, add an RS256 key's public key directly, then measure
+const PK = authenticator(), RK = authenticator({ alg: -257 });
+const waOpts = async purpose => JSON.parse((await must(call('POST', '/api/admin/wa/options', JSON.stringify({ purpose }), adm))).text).options;
+{ const o = JSON.parse((await must(call('POST', '/api/admin/wa/options', JSON.stringify({ purpose: 'register', code: CODE }), adm))).text).options;
+  await must(call('POST', '/api/admin/wa/verify', JSON.stringify({ purpose: 'register', response: PK.create(o, ORIGIN), nickname: 'k' }), adm)); }
+await db.prepare("INSERT INTO admin_wa_credentials (cred_id, bnet_id, rp_id, public_key, alg, counter, transports, backup_eligible, backed_up, nickname, created_at) VALUES (?1, '100', 'app.test', ?2, -257, 0, '[]', 0, 0, 'r', ?3)").bind(RK.id, RK.cose, Date.now()).run();
+let pendingAssert = null;
+rows.push(await measure('passkey options (authenticate)', 20, () => must(call('POST', '/api/admin/wa/options', JSON.stringify({ purpose: 'authenticate' }), adm))));
+rows.push(await measure('passkey step-up verify, ES256', 20, () => must(call('POST', '/api/admin/wa/verify', pendingAssert, adm)),
+  async () => { pendingAssert = JSON.stringify({ purpose: 'authenticate', response: PK.get(await waOpts('authenticate'), ORIGIN) }); }));
+rows.push(await measure('passkey step-up verify, RS256', 20, () => must(call('POST', '/api/admin/wa/verify', pendingAssert, adm)),
+  async () => { pendingAssert = JSON.stringify({ purpose: 'authenticate', response: RK.get(await waOpts('authenticate'), ORIGIN) }); }));
 await db.batch(Array.from({ length: 100 }, (_, i) => db.prepare('INSERT INTO events (at, type, actor, outcome) VALUES (?1, ?2, ?3, ?4)').bind(Date.now() - i, 'signin', 'x'.repeat(16), 'ok')));
-rows.push(await measure('admin overview (second factor verified)', 20, () => must(call('GET', '/api/admin/overview', undefined, adm))));
+rows.push(await measure('admin overview (Access token and passkey step-up checked)', 20, () => must(call('GET', '/api/admin/overview', undefined, adm))));
 rows.push(await measure('admin events, 100 rows', 20, () => must(call('GET', '/api/admin/events', undefined, adm))));
 let rv = 0;
 rows.push(await measure('admin mark handled', 20, () => must(call('POST', '/api/admin/review', JSON.stringify({ id: 'news:' + (++rv), state: 'acknowledged' }), adm))));

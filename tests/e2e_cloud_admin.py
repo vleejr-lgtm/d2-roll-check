@@ -1,5 +1,6 @@
-# The private admin dashboard (05I checkpoint 3) in a real browser against the local worker: closed to signed out
-# people and to a Bungie sign-in alone, open with the mocked Cloudflare Access token, published data shown and
+# The private admin dashboard (05I checkpoint 3) in a real browser against the local worker (bundled, in workerd):
+# closed to signed out people and to a Bungie sign-in alone, then the mocked Cloudflare Access token, then a passkey
+# (Chromium's virtual authenticator as a USB security key: enrolled with the one-time code, then the step-up), published data shown and
 # escaped, unavailable data labelled, one action kept in D1, strict content security policy, desktop and mobile.
 # Sanitized fixtures; every host but localhost and the Bungie stand in is unresolvable or mocked.
 import json, asyncio, subprocess, os, datetime
@@ -90,13 +91,30 @@ async def main():
                 await pg.click('[data-cldlg="go"]')
             await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn')
             r = await pg.goto(app + '/admin/')
-            check(r.status == 403 and 'mfa_required' in await r.text() and 'Command operations' not in await r.text(), 'a Bungie sign-in alone: refused', r.status)
+            check(r.status == 403 and 'access_required' in await r.text() and 'Command operations' not in await r.text(), 'a Bungie sign-in alone: refused', r.status)
 
-            print('2. open with the second factor')
+            print('2. Access, then a passkey')
             await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': ask('access')['token']})
+            cdp = await ctx.new_cdp_session(pg)
+            await cdp.send('WebAuthn.enable')
+            await cdp.send('WebAuthn.addVirtualAuthenticator', {'options': {'protocol': 'ctap2', 'transport': 'usb', 'hasResidentKey': True, 'hasUserVerification': True, 'isUserVerified': True}})
             r = await pg.goto(app + '/admin/')
-            check(r.status == 200, 'the dashboard loads', r.status)
-            await until(pg, "document.querySelectorAll('main details').length === 7 && /Old list/.test(document.getElementById('s-sync').textContent) && !document.getElementById('notice').textContent")
+            check(r.status == 200, 'the dashboard shell loads', r.status)
+            await until(pg, "!!document.getElementById('waEnroll')")
+            check(await pg.evaluate("/Set up your first passkey/.test(document.getElementById('main').innerText) && /phone passkey/.test(document.getElementById('main').innerText) && document.querySelectorAll('main details').length === 0"), 'no data before a passkey: the first passkey setup is shown, phones and security keys first')
+            check(ask("sql SELECT COUNT(*) AS n FROM admin_wa_credentials") == [{'n': 0}], 'nothing enrolled yet')
+            await pg.fill('#waCode', 'wa1.e.100.localhost.' + str(int(datetime.datetime.now().timestamp()) + 1800) + '.' + 'A' * 43)
+            await pg.click('#waEnroll')
+            await until(pg, "/not valid here/.test(document.getElementById('notice').textContent)")
+            check(await pg.evaluate("document.getElementById('waCode').value === ''") and ask("sql SELECT COUNT(*) AS n FROM admin_wa_credentials") == [{'n': 0}], 'a wrong code: refused, nothing stored, the field emptied')
+            await pg.fill('#waCode', info['enrollCode']); await pg.fill('#waNick', 'YubiKey')
+            await pg.click('#waEnroll')
+            await until(pg, "!!document.getElementById('waGo')")
+            check(await pg.evaluate("document.getElementById('waCode') === null && !JSON.stringify(localStorage).includes('wa1.') && !JSON.stringify(sessionStorage).includes('wa1.') && !location.href.includes('wa1.')"), 'enrolled; the code is in no field, storage or URL')
+            rows = ask("sql SELECT nickname, alg, backup_eligible, revoked_at FROM admin_wa_credentials")
+            check(len(rows) == 1 and rows[0]['nickname'] == 'YubiKey' and rows[0]['alg'] == -7 and rows[0]['revoked_at'] is None, 'one ES256 security key stored, verified inside workerd', rows)
+            await pg.click('#waGo')
+            await until(pg, "document.querySelectorAll('main details').length === 8 && /Old list/.test(document.getElementById('s-sync').textContent) && !document.getElementById('notice').textContent")
             await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
             text = await pg.evaluate("document.getElementById('main').innerText")
             for want in ['Community list', 'Permission required', 'No good sync', 'Stale sources', 'Test Cannon', 'not community picks', 'Sample Bow', 'Maintenance required', 'Roll data', 'Outside service', 'The sync is overdue', 'Active incidents', 'Webhook slow', 'Resolved incidents', 'Started a sync', 'A perk changed', 'GitHub Actions', 'Recent syncs', 'Active sign-ins', 'Worker request and CPU metrics', 'Unavailable', 'Reworked Perk', 'Set aside by the watcher', 'Marathon article', 'Bungie has a newer one', 'Security events']:
@@ -132,15 +150,26 @@ async def main():
             await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': 'x.y.z'})
             await pg.click(row + ' button')
             await until(pg, "document.getElementById('who').textContent === 'No access'")
-            check('second factor' in await pg.evaluate("document.getElementById('main').innerText"), 'the page closes and says why')
+            check('Cloudflare Access' in await pg.evaluate("document.getElementById('main').innerText"), 'the page closes and says why')
             check(ask("sql SELECT state FROM admin_reviews") == [{'state': 'open'}], 'the refused action changed nothing')
             published['on'] = False
             await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': ask('access')['token']})
             await pg.reload()
-            await until(pg, "document.querySelectorAll('main details').length === 7 && !document.getElementById('notice').textContent")
+            await until(pg, "document.querySelectorAll('main details').length === 8 && !document.getElementById('notice').textContent")
             await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
             text = await pg.evaluate("document.getElementById('main').innerText")
             check('could not be read' in text and 'published no status' in text and 'Active sign-ins' in text, 'missing data is labelled unavailable; server totals still show')
+
+            print('4b. the passkey list, and ending the step-up')
+            await pg.evaluate("document.getElementById('s-passkeys').open = true")
+            ptext = await pg.evaluate("document.getElementById('s-passkeys').innerText")
+            check('YubiKey' in ptext and 'Device bound' in ptext and 'Add a second one' in ptext and await pg.evaluate("document.querySelector('[data-waremove]').disabled"), 'the passkey list: kind shown, removing the only one is not offered, a second one is suggested', ptext[:300])
+            pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
+            await pg.click('#waEnd')
+            await until(pg, "!!document.getElementById('waGo')")
+            check(ask("sql SELECT COUNT(*) AS n FROM sessions WHERE wa_at IS NOT NULL") == [{'n': 0}], 'End passkey sessions: no session keeps a step-up')
+            await pg.click('#waGo')
+            await until(pg, "document.querySelectorAll('main details').length === 8 && !document.getElementById('notice').textContent")
 
             print('5. mobile and keyboard')
             published['on'] = True

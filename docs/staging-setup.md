@@ -68,6 +68,11 @@ npx wrangler d1 migrations apply d2rc-staging --env staging --remote
 Never run a destructive reset; this command only applies forward migrations. Status recorded in
 `docs/05i-checkpoint-5-review.md` section 17.3.
 
+**Pending, not applied:** `0003_admin_webauthn.sql` (admin passkeys, `docs/05i-webauthn-design.md`) is new in this pull
+request and has been applied only to local test databases. It adds five `admin_wa_*` tables and four nullable columns
+on `sessions`; nothing existing changes. It goes to the staging database with the same command, only as part of the
+separately approved staging deployment.
+
 ## 3. Cloudflare Access: two separate applications, owner only to start (checkpoint 5, H1)
 
 Neither application exists yet. **Configuring these does not need the Worker to be deployed first**: a
@@ -101,63 +106,32 @@ Exactly as `docs/admin-operations.md` already specifies, now with the real hostn
 section 18; no GitHub OAuth app, Okta, or Entra ID needed):
 
 1. Zero Trust &rarr; Access controls &rarr; Access settings &rarr; **"Allow multi-factor authentication (MFA)"**:
-   turn it on, allow the methods in use (TOTP, Security key, Biometrics), set the **authentication duration to
-   1 hour or less**, and select **"Apply global MFA settings by default"** (API `mfa_required_for_all_apps:
-   true`; the attested audience check refuses without it, `docs/05i-checkpoint-5-review.md` section 25). Turn
-   **off** "Use identity provider MFA" (AMR matching: the check refuses while `amr_matching_session_duration` is
-   present at all, since `0m` still matches, on every login). The whole-site application (3a) then needs its own
-   MFA tab set to **Disable MFA** if it should stay Email OTP only.
-2. Enroll one authenticator: sign in at `d2commandcenter.cloudflareaccess.com`, then Account &rarr; MFA devices
-   &rarr; Add an MFA device. Windows Hello (already on this machine) works as a WebAuthn platform authenticator;
-   no new hardware is needed.
+   on, with the Authenticator application (TOTP) method; Google Authenticator is the owner's choice. Turn **off**
+   "Use identity provider MFA". An MFA authentication duration of 1 hour or less is recommended for the admin
+   application (edge hygiene: the Worker no longer reads these settings, it checks its own passkey instead).
+2. Enroll the authenticator: sign in at `d2commandcenter.cloudflareaccess.com`, then Account &rarr; MFA devices
+   &rarr; Add an MFA device (done Dec 1 2026, `docs/05i-checkpoint-5-review.md` section 20).
 3. Add a second, separate self-hosted application: `D2 Roll Check Staging Admin`.
 4. Public hostnames: the same domain, `d2rc-app-staging.d2commandcenter.workers.dev`, with **two** paths added to
    this one application: `/admin` and `/api/admin` (both needed; `worker/app/src/admin.js` guards both). Exactly
    these two, no wildcard, no trailing slash, no path override ("public" overrides bypass Access and are refused),
-   no other destination type. **Session duration: 1 hour** (the default 24 hours is refused). Leave WARP
-   authentication, OPTIONS preflight bypass, cloudflared automatic authentication, the clientless isolation URL,
-   the OAuth (beta) setting and the service token header off.
-5. Policy: **Allow**, Include: Emails &mdash; `vmflee@gmail.com`, owner only, to start. This must be the
-   application's **only** policy of any kind (no Block, Bypass or Service Auth rule beside it), with no session
-   duration longer than 1 hour.
-6. This application's **MFA tab**: "Respect global enforcement" (the default) or "Custom" with an MFA session of
-   1 hour or less; never "Disable MFA", here or on the policy.
+   no other destination type. **Session duration: 1 hour.** Leave WARP authentication, OPTIONS preflight bypass,
+   cloudflared automatic authentication, the clientless isolation URL, the OAuth (beta) setting and the service
+   token header off. (Recommended edge configuration; a mistake here changes who reaches the Worker, never who
+   passes it: the Worker still requires its own passkey.)
+5. Policy: **Allow**, Include: Emails &mdash; `vmflee@gmail.com`, owner only, to start. One policy, no Bypass or
+   Service Auth rule beside it.
+6. This application's **MFA tab**: Independent MFA required ("Respect global enforcement" with MFA on for all
+   applications, or "Custom"); never "Disable MFA", here or on the policy.
 7. Note the team domain (`d2commandcenter.cloudflareaccess.com`) and this application's **Application Audience
    (AUD) tag** (shown on the application's Overview tab after saving): these become the `ACCESS_TEAM_DOMAIN` and
    `ACCESS_AUD` secrets in step 5.
-8. **Confirmed Dec 1 2026** (`docs/05i-checkpoint-5-review.md` section 21): a real Independent MFA (TOTP) login's
-   Access token carries an empty `amr` array. This is an open, undocumented gap in Cloudflare's own product, not
-   a defect here. `worker/app/src/access.js` therefore also accepts the **attested audience path** (section 22
-   of the same document, implemented): this application's token is accepted without a recognized `amr` value
-   only when `ADMIN_AUD_ATTESTED_MFA` is explicitly set to `"true"` (step 5) **and** a mandatory, read only
-   policy check against Cloudflare's own API passes on every request (step 9). Without both, this application's
-   token is refused exactly as before; there is no fallback that trusts the audience alone.
-9. **The policy drift check's own, separate, narrow credential** (not yet created; owner action):
-   - A Cloudflare API token with **exactly two read permissions, "Access: Apps and Policies Read" and "Access:
-     Organizations Read"**, this account only, nothing else &mdash; never the broad `D2-Roll-Check-CI-CD` token,
-     never "Zero Trust Read" (broader than needed), never any write/edit/revoke scope. **Corrected Dec 1 2026
-     (`docs/05i-checkpoint-5-review.md` section 25.2):** an earlier version of this step said the first permission
-     alone also covered the organization; Cloudflare's published API schema lists only the Organizations groups
-     (or the broad Zero Trust ones) for `GET .../access/organizations`, so with the first permission alone the
-     check would always refuse.
-   - Its account id (`ACCESS_ACCOUNT_ID`, from the Cloudflare dashboard) and this admin application's own id
-     (`ACCESS_APP_ID`, shown on the application's Overview tab; confirm in the dashboard whether this is the
-     same string as the Application Audience tag or a separate "Application ID" field before entering it &mdash;
-     this project's own research could not confirm that from documentation alone). **The check now verifies this
-     for itself at run time**: it fetches the application by `ACCESS_APP_ID` and refuses unless that record's own
-     `id` and `aud` fields match `ACCESS_APP_ID` and `ACCESS_AUD` exactly, so entering the wrong value for either
-     is caught (refused) rather than silently trusted.
-   - Neither of those two ids is sensitive; both can be entered as plain `[vars]` in `wrangler.toml` once known,
-     reviewed in this pull request like every other configuration value. The token itself is always a secret.
-   - Until this token exists and both ids are entered, the drift check cannot run, so the attested audience path
-     stays refused no matter what `ADMIN_AUD_ATTESTED_MFA` is set to &mdash; by design, never a silent bypass.
-   - **The check's own narrow, supported shape** (section 25.3 lists every rule): this admin application must
-     have exactly one policy, with
-     decision Allow, requiring Independent MFA, and no other policy of any kind (including a Block/Bypass rule)
-     attached to it. If the dashboard configuration ever has more than that &mdash; a second Allow policy, a
-     Bypass rule, a policy built from a reusable policy reference, or an incomplete policy list for any reason
-     &mdash; the check refuses rather than attempting to interpret it. This is deliberate (an independent review's
-     instruction): a narrow, exactly-verified configuration, not a general purpose Access policy evaluator.
+8. **The Worker's own second factor: an admin passkey** (`docs/05i-webauthn-design.md`). A real Independent MFA
+   login's Access token carries an empty `amr` (`docs/05i-checkpoint-5-review.md` section 21), so the Worker does
+   not read MFA from the token at all. After the Access checks it requires a passkey step-up it verifies itself: a
+   phone passkey (the browser shows a QR code to scan with the phone) or a FIDO2 security key such as a YubiKey
+   (with its PIN). Windows Hello works too but is not needed. Enrollment needs a one-time code, section 5 "Admin
+   passkeys". The attested audience path and its Cloudflare API token are retired: do not create that token.
 
 ## 4. Confidential Bungie OAuth application
 
@@ -203,30 +177,39 @@ If the admin dashboard is also being enabled on staging (`docs/admin-operations.
 `ADMIN_ACCESS_EMAILS`, and the `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD` variables for that separate Access application;
 that procedure is unchanged by this document.
 
-**The attested audience MFA path (checkpoint 5, section 22), left disabled until the owner does this:**
+**Admin passkeys (05I, `docs/05i-webauthn-design.md`), after the Worker is deployed with an approval of its own:**
+
+Every new passkey needs a one-time enrollment code that only you can set. The code holds your Bungie id (the one in
+`ADMIN_BNET_IDS`), this environment's host name and an expiry at most an hour away, so it works once, for you, here.
+
+1. Make a code (PowerShell, your own machine; replace `<BUNGIE_ID>`). It appears only in your terminal: do not paste
+   it into chat, a file or a ticket.
 
 ```powershell
-npx wrangler secret put ACCESS_POLICY_CHECK_TOKEN --env staging
-npx wrangler secret put ADMIN_AUD_ATTESTED_MFA --env staging
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $r = [Convert]::ToBase64String($b).TrimEnd('=').Replace('+','-').Replace('/','_'); $exp = [DateTimeOffset]::UtcNow.AddMinutes(59).ToUnixTimeSeconds(); "wa1.e.<BUNGIE_ID>.d2rc-app-staging.d2commandcenter.workers.dev.$exp.$r"
 ```
 
-- `ACCESS_POLICY_CHECK_TOKEN`: the narrow, read only token from step 3's item 9. Create it at
-  <https://dash.cloudflare.com/profile/api-tokens>, permissions **exactly "Access: Apps and Policies Read" and
-  "Access: Organizations Read"**, this account only.
-- **After** `ADMIN_AUD_ATTESTED_MFA` is set: on the admin application, **Revoke existing tokens**, then sign in
-  again. The worker already refuses any token issued before the application, its policy or the organization last
-  changed (section 25.4); revoking also clears them at Cloudflare's edge.
-- `ADMIN_AUD_ATTESTED_MFA`: enter the literal value `true` only after confirming, in the dashboard, that the
-  admin application's policy currently requires Independent MFA. It is stored as a secret, not a variable, even
-  though its value is not sensitive, so clearing it later is one direct `wrangler secret put` command. **That
-  command, like every secret change, creates and deploys a new Worker version immediately** &mdash; it is not a
-  hot, version-free swap; see `docs/admin-operations.md`, Emergency disablement, for the corrected explanation.
-- `ACCESS_ACCOUNT_ID` and `ACCESS_APP_ID` (step 3, item 9) are plain variables, not secrets: add them to
-  `[env.staging.vars]` in a reviewed change to this pull request, the same way `APP_ORIGIN` was added once its
-  value was known (section 17), rather than entering them as secrets.
-- **Leave both secrets unset until all four values above are known and reviewed.** Nothing in this path works
-  by halves: `ADMIN_AUD_ATTESTED_MFA` alone does nothing without a working policy check, and the policy check
-  alone does nothing without the attestation.
+2. Set it (like every secret change, this deploys a new Worker version):
+
+```powershell
+npx wrangler secret put ADMIN_WA_ENROLL_CODE --env staging
+```
+
+3. Open a fresh browser window with no other tabs of the app, sign in, open `/admin/`, pass Cloudflare Access
+   (Google Authenticator), type the code, name the passkey and choose **Create passkey**. Choose your phone (scan
+   the QR code; the phone needs Bluetooth on for the cross-device check) or insert the YubiKey and enter its PIN.
+4. **Verify with a passkey** once to open the dashboard. Then add a **second, different** authenticator (the
+   YubiKey if you started with the phone, or the reverse): make a new code (step 1), set it (step 2), and use
+   Passkeys &rarr; Add a passkey within 5 minutes of a passkey check.
+5. Delete the code when done (another deployment):
+
+```powershell
+npx wrangler secret delete ADMIN_WA_ENROLL_CODE --env staging
+```
+
+6. Lost every passkey: make a code with `wa1.r.` instead of `wa1.e.`, set it, and use **Lost every passkey? Recover**
+   on the dashboard, typing `REVOKE ALL PASSKEYS`. Recovery removes every old passkey and enrolls the new one; a
+   failed attempt changes nothing. Then enroll a second authenticator again (step 4).
 
 ## 6. Sign-in allowlist, defense in depth (checkpoint 5, H1)
 

@@ -68,12 +68,6 @@ AUDIT_DAYS = "90"          # security events
 # tests/cloud/auth_tests.mjs section 8; worker/app/src/auth.js). Never set on local or production: it only changes
 # what an EMPTY list means, so a populated list behaves identically everywhere.
 SIGNIN_ALLOWLIST_FAIL_CLOSED = "true"
-# ACCESS_ACCOUNT_ID, ACCESS_APP_ID: not secret (identifiers only), but no value is set here until provisioning
-# (checkpoint 5, section 22.4). The admin audience's own policy drift check (worker/app/src/access.js
-# policyMfaConfirmed) is disabled while either is unset: every doubt in that check already fails closed, and an
-# absent identifier is exactly that kind of doubt.
-# ACCESS_ACCOUNT_ID = ""
-# ACCESS_APP_ID = ""
 #
 # Every secret below is entered only by the owner with `wrangler secret put <name> --env staging`, never written
 # here or in any file (docs/staging-setup.md): BUNGIE_CLIENT_ID, BUNGIE_CLIENT_SECRET, BUNGIE_API_KEY (the staging
@@ -84,19 +78,9 @@ SIGNIN_ALLOWLIST_FAIL_CLOSED = "true"
 # the Cloudflare Access application that is approved to front the whole staging host. With SIGNIN_ALLOWLIST_FAIL_CLOSED
 # set above, leaving this secret unset or empty refuses every sign-in instead of allowing every Bungie account.
 #
-# ADMIN_AUD_ATTESTED_MFA (checkpoint 5, section 22; worker/app/src/access.js): a secret, not a variable, even
-# though its value is not sensitive, specifically so it can be cleared with one `wrangler secret put` command
-# (which, like every secret change, creates and deploys a new Worker version immediately — it is not a hot,
-# version-free swap, docs/admin-operations.md Emergency disablement). A [vars] entry would need an equivalent
-# `wrangler deploy` anyway; a secret is simply the more direct single command for this. Left UNSET here on purpose: the
-# attested audience MFA path stays disabled by default. Setting it to the literal value "true" is the owner's
-# explicit, auditable statement that the admin application's current policy requires Independent MFA; it has no
-# effect by itself unless the mandatory policy check (ACCESS_POLICY_CHECK_TOKEN below) also passes on every
-# request. ACCESS_POLICY_CHECK_TOKEN: a Cloudflare API token with exactly two read permissions, "Access: Apps and
-# Policies Read" and "Access: Organizations Read" (the organization read is not covered by the first, section 25.2;
-# least privilege; never the broad token already declined for provisioning, docs/05i-checkpoint-5-review.md M1).
-# Creating this token is an owner action; its name and exact scope are documented in docs/staging-setup.md, and it
-# is never created or entered by anything but the owner.
+# ADMIN_WA_ENROLL_CODE (05I admin passkeys, docs/05i-webauthn-design.md section 7): a one-time passkey enrollment
+# or recovery code, set by the owner only for the minutes it is needed and deleted afterwards (docs/staging-setup.md
+# section 5). Unset = no passkey can be added. Each set or delete creates and deploys a new Worker version.
 
 [env.staging.triggers]
 crons = ["17 4 * * *"]

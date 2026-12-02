@@ -1745,9 +1745,137 @@ passed, 0 failed. What is known and what is not:
 - To diagnose (not done, costs repeated full runs): run `node tests/cloud/sync_tests.mjs` in a loop, alone and
   after the other cloud suites, capturing complete output (every `FAIL` line), until it fails or a bound such as
   20 runs passes; then decide from the failing check's own message.
+- **Diagnosed in section 27.3** (a rate limit window boundary inside a test loop; test timing fixed, no assertion
+  weakened).
 
 ### 26.2 WebAuthn step-up: design proposal
 
 At the owner's request, an implementation-ready design for replacing the attested audience path with a Worker
 verified WebAuthn step-up is in `docs/05i-webauthn-design.md`. Proposal only: no code, migration, credential or
 deployment. `ADMIN_AUD_ATTESTED_MFA` stays unset; PR #79 stays a draft.
+
+## 27. WebAuthn step-up implemented; attested audience path retired (Dec 1 2026, fifteenth round)
+
+**Owner decision (Dec 1 2026), superseding any earlier decision or statement against WebAuthn in the admin path:**
+application-level passkeys in addition to Cloudflare Independent MFA (Google Authenticator at the edge). Phone
+passkeys and FIDO2 security keys such as a YubiKey; Windows Hello compatible but never required. Synced and device
+bound credentials both allowed. At least two authenticators. The attested audience path retired in the same change;
+its Cloudflare API token is not created. Separate-origin administration deferred to future hardening.
+
+**Local implementation and mocked tests only.** No deployment, no real database migration, no enrollment or recovery
+code set, no Cloudflare or Bungie credential provisioned. PR #79 stays a draft. `ADMIN_AUD_ATTESTED_MFA` stays unset
+(and now does nothing). The as-built design is `docs/05i-webauthn-design.md`.
+
+### 27.1 Verified before starting
+
+PR #79 head and this worktree were both `f1fb0eb74bb0291b75d7a315520a2caa44510f6c`, working tree clean.
+
+### 27.2 Requirements and dispositions
+
+| Requirement | Disposition |
+|---|---|
+| Keep Access, Independent MFA, signed token checks, owner allow list, 15 minute freshness | Kept, in that order (`admin.js`); the token check now also requires a nonempty subject |
+| Passkey step-up for protected admin data and actions, no `amr` or attestation bypass | Done: `webauthn_required` on every route but the 7 enumerated exemptions; tested with `amr: mfa/hwk` and `ADMIN_AUD_ATTESTED_MFA=true` |
+| Pinned SimpleWebAuthn after checking dependencies and advisories | 14.1.0 exact; 3 published advisories all fixed before it and all about attestation certificates, which this app never parses (`none` only); `npm audit --omit=dev` 0 |
+| No custom cryptography | None in the Worker; the browser code only converts JSON and binary fields; the test authenticator (tests only) signs with `node:crypto` |
+| UP and UV explicit; RP ID, origin, challenge, ownership, algorithms | Done (design section 3) |
+| Refuse iframe ceremonies, malformed client data, unexpected top origin, without blocking cross-device phone passkeys | Done in our own code before the library (14.1.0 accepts `crossOrigin: true` without `topOrigin`); the hybrid flow keeps `crossOrigin: false` |
+| Short-lived, single-use, atomically consumed challenges bound to owner, session, Access identity, purpose, RP ID | Done; consumed **before** the origin and signature checks (a gap found while testing: a refused wrong-origin response used to leave its challenge usable) |
+| Nonempty Access subject | Done (`access_required`) |
+| Replay, stale responses, unauthorized credentials | One-time challenges, 120 s life, compare-and-swap counter, ownership and RP ID in every credential query |
+| Synced, backup eligible, backed up states | BE and BS stored separately, BS refreshed per use, three labels |
+| Enrollment: out-of-band, single-use, short-lived, bound, atomic | `ADMIN_WA_ENROLL_CODE` (`wa1.<e/r>.<Bungie id>.<RP ID>.<expiry>.<random>`), at most an hour ahead, attached to the challenge, spent in the same batch as the credential |
+| Ordinary session not enough | Tested: player, stolen owner session without a code, stepped-up session without a code: refused |
+| Destructive recovery needs confirmation; failed recovery revokes nothing | Typed `REVOKE ALL PASSKEYS`; verification happens before the one batch that revokes and enrolls; tested |
+| Concurrent removal never removes the last passkey | One conditional statement; tested with two concurrent removals |
+| Codes never in logs, URLs, analytics or browser storage | POST body only, field emptied, never audited; checked in the browser test |
+| Enrollment-time XSS stated honestly | Design section 7: the code limits enrollment to owner-chosen moments and one use; it does not protect an enrollment from script already running in that page |
+| Races between authentication, enrollment, revocation, recovery and counters | Conditional statements with row counts checked (step-up write requires an active credential; tested by revoking at the exact moment between verification and write) |
+| Revoked credential cannot step up | Tested (unknown after removal and after recovery; revocation mid-verification) |
+| Session lifecycle | Step-up on the session row: ends with logout, logout everywhere, device revocation, expiry, a new sign-in, an account switch, a different Access identity; tested |
+| Restore cannot revive revoked passkeys, spent codes or step-ups | `post-restore.sql` revokes all passkeys, clears challenges, records the restore; codes that could predate it are refused; sessions were already deleted; tested; procedure updated (`docs/disaster-recovery.md`) |
+| Route exceptions enumerated, other checks kept | `STEPUP_EXEMPT` (7 exact method and path pairs); CSRF, origin, rate limits unchanged for them |
+| Player functionality unchanged | Player paths untouched; tested (session, profile, no passkey rows); full player suites below |
+| Free tier: measure bundle, CPU, startup, D1; workerd ES256/RS256; dynamic import | Section 27.4 |
+
+### 27.3 The intermittent `sync_tests.mjs` failure (section 26.1): diagnosed
+
+- **Reruns, full output kept** (`docs/evidence/05i-sync-tests-reruns.txt`, unedited): 12 runs alone and 6 runs beside
+  two other miniflare suites, before any fix: **18 of 18 passed, 69 of 69 each.** Not reproduced by repetition.
+- **Cause found by inspection and then reproduced on purpose** (`tests/cloud/sync_window_repro.mjs`): section 8 of the
+  suite sends 61 pushes and expects the 61st to be rate limited. The limit counts in fixed 60 second windows of the
+  clock (`limits.js`), and the test clock follows real time. If a window boundary falls inside the loop, the count
+  restarts and the 61st push answers **413 `too_large`** (its oversized body is read) instead of 429: exactly one
+  failing check, the 68-of-69 signature seen in round 13. Started 0.5 s before a boundary: 413, reproduced. Started just
+  after one: 429.
+- What is not proven: the round 13 run kept only the summary line, so it cannot be shown that this check, and not
+  another, was the one that failed then. It is the only assertion in the suite that depends on where real time falls in
+  a window, and its failure has the observed shape.
+- **Fix: test timing only, no assertion weakened.** The loop now starts at the beginning of a window (the same line
+  `auth_tests.mjs` already used for its sign-in limit). Applied to every loop that counts toward a fixed window:
+  `sync_tests.mjs` section 8, `api_tests.mjs` 1b (301 reads), `admin_tests.mjs` section 5, `webauthn_tests.mjs`
+  section 10. The application's fixed window behavior is intended and unchanged.
+
+### 27.4 Measurements
+
+Summarized; full tables in `docs/05i-webauthn-design.md` section 11. All local, none billed.
+
+- Wrangler bundle: 143.88 KiB (41.62 gzip) before, 1004.57 KiB (187.09 gzip) after; Free limit 3 MB compressed.
+- Dynamic import: does defer evaluation under Wrangler (lazy `__esm` blocks); startup in Node V8 6.2 ms before, 13.6 ms
+  as built, 20.7 ms with a static import.
+- Library alone: 0.16 to 0.21 ms CPU per authentication verify (ES256, RS256).
+- Whole requests in workerd (isolate busy time): passkey options 6.99 ms, step-up verify 14.89 ms (ES256) and 13.04 ms
+  (RS256), admin overview 3.24 ms. Dominated by local D1 binding overhead (9 statements in verify), not WebAuthn.
+  **The 8 ms p99 target is unverified for the verify route until staging** (as for sign-in and sync push, which also
+  measure above 10 ms locally).
+- D1: one extra indexed read per protected admin request; 15 statements per step-up; player paths unchanged.
+- workerd compatibility: ES256 and RS256 registration and authentication verified inside Miniflare.
+
+### 27.5 Tests
+
+Targeted during implementation (final code):
+
+| Suite | Result |
+|---|---|
+| `tests/cloud/webauthn_tests.mjs` (new) | 70 passed, 0 failed |
+| `tests/cloud/webauthn_workerd_tests.mjs` (new, ES256 and RS256 in workerd) | 6 passed, 0 failed |
+| `tests/cloud/admin_tests.mjs` (sections 6 and 7 of round 13 removed with the retired path) | 36 passed, 0 failed |
+| `tests/cloud/api_tests.mjs` | 90 passed, 0 failed |
+| `tests/cloud/sync_tests.mjs` | 69 passed, 0 failed |
+| `tests/cloud/restore_tests.mjs` / `schema_tests.mjs` | 12 / 12 passed, 0 failed |
+| `tests/e2e_cloud_admin.py` (Chromium, bundled worker in workerd, virtual USB security key) | errors [] |
+
+**One complete regression run after the final code change** (`python tests/run_all.py -j 4`, Dec 1 2026, with
+`PYTHONUTF8=1`): **98 of 98 passed, 0 failed, none retried.** It includes every cloud suite above through
+`e2e_cloud_unit.py`, `e2e_cloud_refresh.py`, `e2e_cloud_robust.py`, `e2e_cloud_app.py` (player authentication, cloud
+sync and the DIM migration paths), and all page and node suites. `tests/ci_guard_tests.js` 26 passed;
+`tools/ops/secretscan.js` 409 tracked files, 0 findings.
+
+The run history, stated fully: a first attempt was aborted by the test runner itself (its parent process decoded the
+tests' UTF-8 output with the Windows cp1252 code page; 10 tests had passed, none failed); the second completed with
+**96 of 98**: `e2e_intel.py` and `e2e_ops.py` failed because their shared helper `tests/admin_view.py` still expected
+the pre-passkey dashboard (7 sections, no passkey routes). The helper was updated (a stepped-up status answer and the
+eighth section), both passed alone, and the third, complete run above is the result of record.
+
+### 27.6 Residual risks
+
+- Same-origin script during a live step-up can read the dashboard and mark a review item handled; during an
+  enrollment it can read the typed code or swap the registration. Separate admin origin deferred (owner decision).
+- Synced passkeys extend trust to the phone's cloud account (Apple, Google); allowed by owner decision and labelled.
+- No third-party audit of the WebAuthn library; 25 new packages in the Worker bundle (pinned, audited by `npm audit`
+  and dependency review in CI).
+- Cloudflare-billed CPU not measured; local numbers only (27.4).
+- The browser side relies on `PublicKeyCredential` JSON helpers where present and a plain conversion elsewhere; real
+  phones and a real YubiKey are untested until live acceptance.
+- Recovery and every enrollment depend on the owner's Cloudflare account (`wrangler secret put`); its compromise is
+  out of scope, as before.
+
+### 27.7 Remaining owner actions (none taken here)
+
+1. Independent implementation review of this round.
+2. Staging deployment approval (the Worker with D1 migration `0003_admin_webauthn.sql`, a separate approval).
+3. On staging: Access admin application as `docs/staging-setup.md` step 3b; then "Admin passkeys" in section 5: a
+   code, the first passkey (phone or YubiKey), a step-up, a second authenticator with a second code, delete the code.
+4. Live acceptance: `docs/05i-webauthn-design.md` section 14.
+5. Never create the retired Cloudflare policy API token; confirm `wrangler secret list --env staging` shows neither
+   `ADMIN_AUD_ATTESTED_MFA` nor `ACCESS_POLICY_CHECK_TOKEN`.

@@ -134,7 +134,7 @@ export async function world(o){
   W.app = createApp(Object.assign({ fetch: (u, i) => B.fetch(u, i), now: W.now,
     hook: async (name, info) => { const f = W.hooks[name] && W.hooks[name].shift(); if (f) await f(info); } }, o.deps));
   W.ctx = { waitUntil: p => W.waits.push(p) };
-  W.reset = async () => { for (const t of ['grants', 'sessions', 'oauth_states', 'game_changes', 'action_ops', 'sync_owners', 'records', 'retired', 'sync_ops', 'limits', 'events', 'admin_reviews']) await W.db.prepare('DELETE FROM ' + t).run(); };
+  W.reset = async () => { for (const t of ['grants', 'sessions', 'oauth_states', 'game_changes', 'action_ops', 'sync_owners', 'records', 'retired', 'sync_ops', 'limits', 'events', 'admin_reviews', 'admin_wa_users', 'admin_wa_credentials', 'admin_wa_challenges', 'admin_wa_codes_used', 'admin_wa_restores']) await W.db.prepare('DELETE FROM ' + t).run(); };
   W.browser = () => browser(W);
   W.signIn = async (bnet, opts) => { const b = browser(W); await b.signIn(bnet, opts); return b; };
   W.grant = bnet => W.db.prepare('SELECT * FROM grants WHERE bnet_id = ?1').bind(bnet).first();
