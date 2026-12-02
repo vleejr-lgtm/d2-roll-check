@@ -305,13 +305,12 @@ function client(){
     const comps = S ? (S.components || []).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') : '';
     const bad = S ? (S.components || []).filter(c => c.status !== 'operational') : [], tot = S ? (S.components || []).length : 0;
     const oldSnap = S && S.at && lateHours(S.at) > 9;
-    return '<section class="hero" aria-labelledby="hh"><div class="hero-in"><p class="eyebrow">Admin operations</p><h1 id="hh">D2 Command Center</h1><p class="hero-sub">Access, health, game data and integrations</p>' +
-      '<div class="find"><label class="sr" for="jump">Jump to a section</label><input id="jump" type="search" placeholder="Search all sections (Ctrl K)" autocomplete="off" spellcheck="false"><button type="button" id="reload2">Refresh</button><span class="dim" id="jumpn" aria-live="polite"></span></div></div></section>' +
+    return '<section class="hero" aria-labelledby="hh"><div class="hero-in"><h1 id="hh"><span class="wm-d2">D2</span> <span class="wm-cc">Command Center</span></h1><p class="eyebrow">Admin operations</p><p class="hero-sub">Access · Health · Game data · Integrations</p></div></section>' +
       '<div class="homegrid">' +
-      '<section class="hg-cards" aria-label="Sections">' + primaryHtml(d) +
+      '<section class="hg-cards" aria-label="Sections"><div class="find"><label class="sr" for="jump">Jump to a section</label><input id="jump" type="search" placeholder="Search sections (Ctrl K)" autocomplete="off" spellcheck="false"><button type="button" id="reload2">Refresh</button><span class="dim" id="jumpn" aria-live="polite"></span></div>' + primaryHtml(d) +
         '<details id="allv" class="allv"><summary>All 20 views</summary>' + cardsHtml(d) + '</details></section>' +
       '<aside class="hg-rail" aria-label="Status">' +
-        '<section class="panel" aria-labelledby="hs"><h2 id="hs">System health</h2>' + (S ? '<p>' + tag(S.label || S.overall, sev(S.overall)) + ' <span class="dim">' + (tot - bad.length) + ' of ' + tot + ' ok · checked ' + when(S.at) + '</span></p>' + (oldSnap ? '<p class="warnline">This snapshot is old: the monitor has not run since. It may not show the current state.</p>' : '') + (bad.length ? '<ul class="comps">' + bad.slice(0, 3).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') + '</ul>' : '') : '<p>' + NA + '</p>') + '<p><a href="#/health">Open System Health</a></p></section>' +
+        '<section class="panel" aria-labelledby="hs"><h2 id="hs">System health</h2>' + (S ? '<p>' + tag(S.label || S.overall, sev(S.overall)) + ' <span class="dim">' + (tot - bad.length) + ' of ' + tot + ' ok · checked ' + when(S.at) + '</span></p>' + (oldSnap ? '<p class="warnline">Old snapshot: may not show the current state.</p>' : '') + (bad.length ? '<ul class="comps">' + bad.slice(0, 3).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') + '</ul>' : '') : '<p>' + NA + '</p>') + '<p><a href="#/health">Open System Health</a></p></section>' +
         '<section class="panel" aria-labelledby="na"><h2 id="na">Needs attention</h2>' + attnHtml(A, 3) + (A.length > 3 ? '<p><a href="#/attention">All ' + A.length + '</a></p>' : '') + '</section>' +
         '<section class="panel" aria-labelledby="re"><h2 id="re">Recent admin activity</h2>' + recent(d, 3) + '<p><a href="#/audit">Audit logs</a></p></section>' +
         '<section class="panel" aria-labelledby="ce"><h2 id="ce">Upcoming credential expirations</h2><p class="dim">No verified expirations are tracked yet.</p><p><a href="#/credentials">Token & Credential Watch</a></p></section>' +
@@ -582,10 +581,12 @@ button{height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line3
 button:hover{background:var(--raise)} button:disabled{opacity:.5} button.primary{background:var(--accent);color:#1A1405;border-color:var(--accent);font-weight:600}
 input{height:32px;width:100%;max-width:420px;padding:0 10px;border-radius:6px;border:1px solid var(--line3);background:var(--panel);color:inherit;font:inherit}
 /* home */
-.hero{position:relative;display:flex;align-items:flex-end;min-height:300px;padding:28px 24px;margin:-16px -20px 16px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,rgba(10,11,13,.86) 0,rgba(10,11,13,.55) 34%,rgba(10,11,13,0) 66%),linear-gradient(0deg,rgba(10,11,13,.55),rgba(10,11,13,0) 45%),url(/assets/brand/d2cc-guardians.webp) 62% 36%/cover no-repeat,#0E1013}
-.hero-in{max-width:560px;min-width:0} .hero-sub{margin:4px 0 14px;color:#C9D1DC;font-size:14px}
-.hero h1{font-size:30px;letter-spacing:.05em;text-transform:uppercase;text-shadow:0 1px 12px rgba(0,0,0,.6)} .hero .eyebrow{margin:0 0 4px}
-.find{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .hero .find input{background:rgba(10,11,13,.72);border-color:var(--line3);height:40px;max-width:300px;flex:1 1 220px} .hero .find button{height:40px;background:rgba(10,11,13,.72)}
+.hero{position:relative;display:flex;align-items:center;justify-content:center;text-align:center;min-height:270px;padding:28px 24px;margin:-16px -20px 16px;border-bottom:1px solid var(--line);background:radial-gradient(ellipse 60% 55% at 50% 64%,rgba(10,11,13,.72),rgba(10,11,13,0) 100%),linear-gradient(0deg,rgba(10,11,13,.8),rgba(10,11,13,.1) 60%),url(/assets/brand/d2cc-guardians.webp) center 14%/cover no-repeat,#0E1013}
+.hero-in{max-width:760px;min-width:0;margin-top:56px} .hero-sub{margin:6px 0 0;color:#D5DBE5;font-size:14px;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+.hero h1{margin:0;font-size:clamp(26px,4.4vw,46px);line-height:1.05;font-style:italic;font-weight:800;letter-spacing:.03em;text-transform:uppercase;text-shadow:0 2px 14px rgba(0,0,0,.8)}
+.hero .wm-d2{color:#EDEFF2} .hero .wm-cc{color:var(--accent);background:linear-gradient(180deg,#FFE9A8,#E8B93E);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hero .eyebrow{margin:8px 0 0;letter-spacing:.42em;color:var(--accent);font-size:12px;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+.find{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px} .find input{height:40px;max-width:520px;flex:1 1 240px} .find button{height:40px}
 .homegrid{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr)}
 .hg-cards{min-width:0} .hg-rail{display:grid;gap:12px;min-width:0} .hg-rail h2{font-size:14px;margin:0 0 6px} .hg-rail .panel{padding:12px 14px} .hg-rail p{margin:4px 0} .hg-rail li{padding:4px 0} .hg-strip{grid-column:1/-1}
 .pc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -626,7 +627,7 @@ ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid 
   #col{margin-left:0} #burger{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;font-size:13px}
   #navlist a{min-height:44px}
 }
-@media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} .hero{margin:-16px -12px 16px;padding:16px 12px;min-height:230px;background:linear-gradient(0deg,rgba(10,11,13,.85),rgba(10,11,13,.1) 70%),url(/assets/brand/d2cc-guardians.webp) 60% 30%/cover no-repeat,#0E1013} .hero h1{font-size:22px} .item{flex-direction:column}
+@media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} .hero{margin:-16px -12px 16px;padding:16px 12px;min-height:200px;background:radial-gradient(ellipse 80% 60% at 50% 66%,rgba(10,11,13,.72),rgba(10,11,13,0) 100%),linear-gradient(0deg,rgba(10,11,13,.85),rgba(10,11,13,.1) 70%),url(/assets/brand/d2cc-guardians.webp) 50% 0/150% auto no-repeat,#0E1013} .hero-in{margin-top:36px} .hero .eyebrow{letter-spacing:.3em} .item{flex-direction:column}
  .scroll table,.scroll tbody,.scroll tr,.scroll td{display:block;width:100%} .scroll tr:first-child{display:none}
  .scroll tr{padding:8px 0;border-bottom:1px solid var(--line)} .scroll td{border:0;padding:2px 0;display:flex;gap:12px;overflow-wrap:anywhere}
  .scroll td::before{content:attr(data-label);flex:0 0 38%;color:var(--dim);font-size:12.5px} .scroll td:empty{display:none}}

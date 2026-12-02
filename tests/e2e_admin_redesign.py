@@ -159,7 +159,7 @@ async def main():
             R = await pgv.evaluate("""() => { const r = s => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return {t: b.top, b: b.bottom, l: b.left, r: b.right, h: b.height}; };
               const hero = document.querySelector('.hero'); const cs = getComputedStyle(hero);
               return { icons: document.querySelectorAll('#navlist a svg.ic').length, navs: document.querySelectorAll('#navlist a').length, cardIcons: document.querySelectorAll('.sc .sc-ic svg').length, cards: document.querySelectorAll('.sc').length,
-                hero: r('.hero'), cards0: r('.hg-cards'), rail: r('.hg-rail'), find: r('.hero #jump'), pc: [...document.querySelectorAll('.pc')].map(e => { const b = r_(e); return [Math.round(b.left), Math.round(b.top), e.textContent.trim().slice(0, 40)]; }),
+                hero: r('.hero'), cards0: r('.hg-cards'), rail: r('.hg-rail'), find: r('#jump'), h1: r('.hero h1'), h1clip: (() => { const h = document.querySelector('.hero h1'); return h.scrollWidth > h.clientWidth + 1; })(), h1text: document.querySelector('.hero h1').textContent.trim(), pc: [...document.querySelectorAll('.pc')].map(e => { const b = r_(e); return [Math.round(b.left), Math.round(b.top), e.textContent.trim().slice(0, 40)]; }),
                 railPanels: document.querySelectorAll('.hg-rail .panel').length, allv: !!document.querySelector('details#allv'), allvOpen: document.querySelector('details#allv').open,
                 art: cs.backgroundImage.indexOf('d2cc-guardians') >= 0, size: cs.backgroundSize, scrollX: document.documentElement.scrollWidth - innerWidth,
                 healthLink: !!document.querySelector('.hg-rail a[href="#/health"]'), noSystemActions: !/System Actions/i.test(document.body.innerText) } }""".replace("r_(e)","e.getBoundingClientRect()"))
@@ -172,7 +172,8 @@ async def main():
             if vw >= 1100: check(cols == 4 and rows == 2, 'desktop: the primary cards are a 4 x 2 grid (%d x %d)' % (cols, rows))
             check(R['allv'] and not R['allvOpen'], 'all twenty views stay reachable in a folded list (and the sidebar) (%s)' % tag_)
             check(R['art'], 'the hero shows the artwork, full width (%s: %s)' % (tag_, R['size']))
-            check(R['find'] and R['hero']['t'] <= R['find']['t'] and R['find']['b'] <= R['hero']['b'], 'the search is inside the hero (%s)' % tag_)
+            check(R['find'] and R['find']['t'] >= R['hero']['b'] - 1 and R['find']['t'] < R['hero']['b'] + 40, 'the search and Refresh row sits directly below the hero, as in the approved mockup (%s)' % tag_)
+            check(R['h1text'].lower() == 'd2 command center' and not R['h1clip'] and R['h1']['l'] >= R['hero']['l'] and R['h1']['r'] <= R['hero']['r'] and R['h1']['t'] >= R['hero']['t'] and R['h1']['b'] <= R['hero']['b'], 'the complete wordmark is live text inside the hero, not cropped (%s: %s)' % (tag_, R['h1text']))
             check(R['cards0']['t'] < R['hero']['b'] + 60, 'the primary cards come directly below the hero (%s)' % tag_)
             check(R['healthLink'] and R['noSystemActions'] and R['railPanels'] == 5, 'compact status rail (5 panels) links to System Health; no invented System Actions (%s)' % tag_)
             check(R['scrollX'] <= 0, 'no horizontal page scroll (%s)' % tag_)
