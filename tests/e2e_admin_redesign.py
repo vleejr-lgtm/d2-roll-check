@@ -159,19 +159,24 @@ async def main():
             R = await pgv.evaluate("""() => { const r = s => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return {t: b.top, b: b.bottom, l: b.left, r: b.right, h: b.height}; };
               const hero = document.querySelector('.hero'); const cs = getComputedStyle(hero);
               return { icons: document.querySelectorAll('#navlist a svg.ic').length, navs: document.querySelectorAll('#navlist a').length, cardIcons: document.querySelectorAll('.sc .sc-ic svg').length, cards: document.querySelectorAll('.sc').length,
-                hero: r('.hero'), cards0: r('.hg-cards'), attn: r('.hg-attn'), health: r('.hg-health'), recent: r('.hg-recent'), links: r('.hg-links'), cred: r('.hg-cred'), find: r('.hero #jump'),
+                hero: r('.hero'), cards0: r('.hg-cards'), rail: r('.hg-rail'), find: r('.hero #jump'), pc: [...document.querySelectorAll('.pc')].map(e => { const b = r_(e); return [Math.round(b.left), Math.round(b.top), e.textContent.trim().slice(0, 40)]; }),
+                railPanels: document.querySelectorAll('.hg-rail .panel').length, allv: !!document.querySelector('details#allv'), allvOpen: document.querySelector('details#allv').open,
                 art: cs.backgroundImage.indexOf('d2cc-guardians') >= 0, size: cs.backgroundSize, scrollX: document.documentElement.scrollWidth - innerWidth,
-                healthLink: !!document.querySelector('.hg-health a[href="#/health"]'), noSystemActions: !/System Actions/i.test(document.body.innerText) } }""")
+                healthLink: !!document.querySelector('.hg-rail a[href="#/health"]'), noSystemActions: !/System Actions/i.test(document.body.innerText) } }""".replace("r_(e)","e.getBoundingClientRect()"))
             tag_ = '%dpx' % vw
-            check(R['icons'] == R['navs'] == 20 and R['cardIcons'] == R['cards'] == 19, 'every sidebar item (20) and section card (19) has an icon (%s)' % tag_)
-            check(R['art'] and 'auto' in R['size'] and 'cover' not in R['size'], 'the hero artwork is shown whole (sized by height, not cropped by cover) (%s: %s)' % (tag_, R['size']))
+            check(R['icons'] == R['navs'] == 20 and R['cardIcons'] == R['cards'] == 19, 'every sidebar item (20) and view card (19) has an icon (%s)' % tag_)
+            names = [x[2] for x in R['pc']]
+            want = ['Access & Security', 'Token & Credential Watch', 'Game & Manifest Data', 'Cloud Sync', 'Workers & Database', 'System Health', 'Alerts & Integrations', 'Reports & Audit Logs']
+            check(len(names) == 8 and all(w in n for w, n in zip(want, names)), 'eight primary cards in the owner order (%s)' % tag_)
+            cols = len(set(x[0] for x in R['pc'])); rows = len(set(x[1] for x in R['pc']))
+            if vw >= 1100: check(cols == 4 and rows == 2, 'desktop: the primary cards are a 4 x 2 grid (%d x %d)' % (cols, rows))
+            check(R['allv'] and not R['allvOpen'], 'all twenty views stay reachable in a folded list (and the sidebar) (%s)' % tag_)
+            check(R['art'], 'the hero shows the artwork, full width (%s: %s)' % (tag_, R['size']))
             check(R['find'] and R['hero']['t'] <= R['find']['t'] and R['find']['b'] <= R['hero']['b'], 'the search is inside the hero (%s)' % tag_)
-            check(abs(R['cards0']['t'] - R['hero']['b']) < 60 or (vw < 1100 and R['cards0']['t'] < R['hero']['b'] + 60), 'section cards come directly below the hero and search (%s)' % tag_)
-            check(R['healthLink'] and R['noSystemActions'], 'the health summary links to System Health and no invented System Actions exist (%s)' % tag_)
+            check(R['cards0']['t'] < R['hero']['b'] + 60, 'the primary cards come directly below the hero (%s)' % tag_)
+            check(R['healthLink'] and R['noSystemActions'] and R['railPanels'] == 5, 'compact status rail (5 panels) links to System Health; no invented System Actions (%s)' % tag_)
             check(R['scrollX'] <= 0, 'no horizontal page scroll (%s)' % tag_)
-            if vw >= 1100:
-                check(R['attn']['h'] < 260 and R['health']['b'] <= R['attn']['t'] + 24 and R['recent']['t'] - R['attn']['b'] < 40, 'Needs attention sizes to its contents and the side panels sit close together (attn %dpx)' % R['attn']['h'])
-                check(R['health']['l'] > R['cards0']['r'] - 5 and R['links']['h'] < 300 and R['health']['l'] > R['cards0']['l'], 'side column is right of the cards and compact')
+            if vw >= 1100: check(R['rail']['l'] > R['cards0']['r'] - 5, 'the status rail is right of the cards')
             await pgv.context.close()
         # ---- environment label from the address
         for host, want in (('d2rc-app-staging.example.workers.dev', 'Staging'), ('localhost', 'Local development'), ('d2cc-production.example.com', 'Production')):

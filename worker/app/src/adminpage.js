@@ -42,7 +42,7 @@ function client(){
   const table = (heads, rows) => '<div class="scroll"><table><tr>' + heads.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map((c, i) => '<td data-label="' + esc(heads[i] || '') + '">' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';
   const list = items => items.length ? '<ul>' + items.map(i => '<li>' + i + '</li>').join('') + '</ul>' : '<p class="dim">Nothing.</p>';
   const section = (id, title, body, open) => '<details id="' + id + '"' + (open ? ' open' : '') + '><summary><h2>' + esc(title) + '</h2></summary><div class="body">' + body + '</div></details>';
-  let csrf = '', data = null, reviews = {}, creds = [];
+  let csrf = '', data = null, reviews = Object.create(null), creds = [];
 
   /* Passkeys (webauthn.js): the step-up this page needs before any data. The browser makes the passkey; this script
      only converts between JSON and the browser's binary fields, no cryptography. Native JSON helpers when the browser
@@ -234,7 +234,8 @@ function client(){
   };
   const ico = id => '<svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + (ICO[id] || ICO.events) + '</svg>';
   const FLAT = ALL_VIEWS.reduce((a, g) => a.concat(g[1]), []);
-  const viewId = () => { const m = /^#\/([a-z0-9-]+)/.exec(location.hash); const id = m && m[1]; return FLAT.some(v => v[0] === id) ? id : 'home'; };
+  // the address is only compared with the fixed view list; what is returned is the list's own constant, never text from the address
+  const viewId = () => { const m = /^#\/([a-z0-9-]+)$/.exec(location.hash); const hit = m ? FLAT.find(v => v[0] === m[1]) : null; return hit ? hit[0] : 'home'; };
   // the declared environment (the Worker's ENVIRONMENT variable, via the overview) is authoritative; without it the label comes from the address and says so
   const envOf = d => { const decl = d && d.overview && d.overview.config && d.overview.config.environment;
     if (decl) return [decl === 'staging' ? 'Staging' : decl === 'production' ? 'Production' : 'Local development', decl === 'staging' ? 'warn' : decl === 'production' ? 'good' : ''];
@@ -292,6 +293,10 @@ function client(){
       default: return ''; } };
   const cardsHtml = d => ALL_VIEWS.map(([g, items]) => '<h2 class="gh">' + esc(g) + '</h2><div class="sc-grid">' + items.filter(i => i[0] !== 'home').map(([id, t, b]) =>
     '<a class="sc" href="#/' + id + '" data-find="' + esc((t + ' ' + b + ' ' + g).toLowerCase()) + '"><span class="sc-ic">' + ico(id) + '</span><b>' + esc(t) + '</b><span class="sc-d">' + esc(b) + '</span><em>' + cardStatus(id, d) + '</em></a>').join('') + '</div>').join('');
+  /* the eight primary cards on Home (owner layout); every one opens an existing view, the sidebar still lists all twenty */
+  const PRIMARY = [['access', 'Access & Security', 'access'], ['credentials', 'Token & Credential Watch', 'credentials'], ['manifest', 'Game & Manifest Data', 'manifest'], ['sync', 'Cloud Sync', 'sync'],
+    ['workers', 'Workers & Database', 'workers'], ['health', 'System Health', 'health'], ['discord', 'Alerts & Integrations', 'discord'], ['audit', 'Reports & Audit Logs', 'audit']];
+  const primaryHtml = d => '<div class="pc-grid">' + PRIMARY.map(([id, t, ic]) => '<a class="pc" href="#/' + id + '">' + ico(ic) + '<b>' + esc(t) + '</b><em>' + cardStatus(id === 'access' ? 'passkeys' : id, d) + '</em></a>').join('') + '</div>';
   const LINKS = [['Bungie application management', 'https://www.bungie.net/en/Application'], ['Cloudflare dashboard', 'https://dash.cloudflare.com/'], ['GitHub repository', REPO], ['GitHub Actions', REPO + '/actions'], ['Discord developer portal', 'https://discord.com/developers/applications']];
   const linksHtml = () => '<ul class="links">' + LINKS.map(([t, u]) => '<li><a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + '</a></li>').join('') + '</ul>';
 
@@ -299,17 +304,21 @@ function client(){
     const S = d.ops, o = d.overview, st = d.state, A = attention(d), [en, ec] = envOf(d);
     const comps = S ? (S.components || []).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') : '';
     const bad = S ? (S.components || []).filter(c => c.status !== 'operational') : [], tot = S ? (S.components || []).length : 0;
-    return '<section class="hero" aria-labelledby="hh"><div class="hero-in"><p class="eyebrow">Admin operations</p><h1 id="hh">D2 Command Center</h1><p class="hero-sub">Access, system health, game data and integrations</p>' +
-      '<div class="find"><label class="sr" for="jump">Jump to a section</label><input id="jump" type="search" placeholder="Jump to a section (Ctrl K)" autocomplete="off" spellcheck="false"><span class="dim" id="jumpn" aria-live="polite"></span></div></div></section>' +
+    const oldSnap = S && S.at && lateHours(S.at) > 9;
+    return '<section class="hero" aria-labelledby="hh"><div class="hero-in"><p class="eyebrow">Admin operations</p><h1 id="hh">D2 Command Center</h1><p class="hero-sub">Access, health, game data and integrations</p>' +
+      '<div class="find"><label class="sr" for="jump">Jump to a section</label><input id="jump" type="search" placeholder="Search all sections (Ctrl K)" autocomplete="off" spellcheck="false"><button type="button" id="reload2">Refresh</button><span class="dim" id="jumpn" aria-live="polite"></span></div></div></section>' +
       '<div class="homegrid">' +
-      '<section class="hg-health panel" aria-labelledby="hs"><h2 id="hs">System health</h2>' + (S ? '<p>' + tag(S.label || S.overall, sev(S.overall)) + ' <span class="dim">checked ' + when(S.at) + '</span></p><p class="dim">' + (tot - bad.length) + ' of ' + tot + ' components operational</p>' + (bad.length ? '<ul class="comps">' + bad.slice(0, 4).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') + '</ul>' : '') : '<p>' + NA + ': the monitor has published no status.</p>') + '<p><a href="#/health">Open System Health</a></p></section>' +
-      '<section class="hg-attn panel" aria-labelledby="na"><h2 id="na">Needs attention</h2>' + attnHtml(A, 5) + (A.length > 5 ? '<p><a href="#/attention">All ' + A.length + ' items</a></p>' : '') + '</section>' +
-      '<section class="hg-cards" aria-label="Sections">' + cardsHtml(d) + '</section>' +
-      '<section class="hg-cred panel" aria-labelledby="ce"><h2 id="ce">Upcoming credential expirations</h2><p class="dim">No verified expirations are tracked. Credential metadata is not stored yet, so no date is shown rather than a guess.</p><p><a href="#/credentials">Credential Lifecycle</a></p></section>' +
-      '<section class="hg-recent panel" aria-labelledby="re"><h2 id="re">Recent admin activity</h2>' + recent(d, 6) + '<p><a href="#/audit">Audit Logs</a></p></section>' +
-      '<section class="hg-links panel" aria-labelledby="ql"><h2 id="ql">Quick links</h2>' + linksHtml() + '</section>' +
-      '<section class="hg-strip panel" aria-labelledby="ov"><h2 id="ov">Operations overview</h2><div class="tiles">' + tile('Active sign-ins', o ? esc(o.sessions.n) : NA) + tile('Last good sync', st && st.lastSuccess ? when(st.lastSuccess) : NA) +
-        tile('Manifest', S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? 'Bungie has a newer one' : 'Current') : NA) + tile('Credentials', 'Not tracked') + tile('Environment', tag(en, ec) + ' <span class="dim">' + esc(location.hostname) + '</span>') + '</div></section>' +
+      '<section class="hg-cards" aria-label="Sections">' + primaryHtml(d) +
+        '<details id="allv" class="allv"><summary>All 20 views</summary>' + cardsHtml(d) + '</details></section>' +
+      '<aside class="hg-rail" aria-label="Status">' +
+        '<section class="panel" aria-labelledby="hs"><h2 id="hs">System health</h2>' + (S ? '<p>' + tag(S.label || S.overall, sev(S.overall)) + ' <span class="dim">' + (tot - bad.length) + ' of ' + tot + ' ok · checked ' + when(S.at) + '</span></p>' + (oldSnap ? '<p class="warnline">This snapshot is old: the monitor has not run since. It may not show the current state.</p>' : '') + (bad.length ? '<ul class="comps">' + bad.slice(0, 3).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') + '</ul>' : '') : '<p>' + NA + '</p>') + '<p><a href="#/health">Open System Health</a></p></section>' +
+        '<section class="panel" aria-labelledby="na"><h2 id="na">Needs attention</h2>' + attnHtml(A, 3) + (A.length > 3 ? '<p><a href="#/attention">All ' + A.length + '</a></p>' : '') + '</section>' +
+        '<section class="panel" aria-labelledby="re"><h2 id="re">Recent admin activity</h2>' + recent(d, 3) + '<p><a href="#/audit">Audit logs</a></p></section>' +
+        '<section class="panel" aria-labelledby="ce"><h2 id="ce">Upcoming credential expirations</h2><p class="dim">No verified expirations are tracked yet.</p><p><a href="#/credentials">Token & Credential Watch</a></p></section>' +
+        '<section class="panel" aria-labelledby="ql"><h2 id="ql">Quick links</h2>' + linksHtml() + '</section>' +
+      '</aside>' +
+      '<details class="hg-strip panel"><summary>Operations overview</summary><div class="tiles">' + tile('Active sign-ins', o ? esc(o.sessions.n) : NA) + tile('Last good sync', st && st.lastSuccess ? when(st.lastSuccess) : NA) +
+        tile('Manifest', S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? 'Bungie has a newer one' : 'Current') : NA) + tile('Credentials', 'Not tracked') + tile('Environment', tag(en, ec) + ' <span class="dim">' + esc(location.hostname) + '</span>') + '</div></details>' +
       '</div>';
   }
 
@@ -399,12 +408,43 @@ function client(){
     return '<h2 class="gh">Destiny 2 changes</h2>' + list([['review', 'Needs your review', 'bad'], ['validation', 'Needs validation', 'warn'], ['supported', 'Handled automatically', 'good']].map(([k, l, c]) => tag(l, c) + ' ' + (C[k] || []).length + '<div class="dim">' + (C[k] || []).slice(0, 4).map(x => esc(x.what)).join(' · ') + '</div>'));
   }
   function attentionViewHtml(d){ return attnHtml(attention(d)) + '<h2 class="gh">Patch notes and sandbox changes</h2>' + reviewHtml(d); }
-  const R = { home: homeHtml, health: healthViewHtml, attention: attentionViewHtml, access: accessViewHtml, passkeys: d => passkeysHtml(d.wa || {}), events: eventsViewHtml, credentials: () => credsHtml(),
-    workers: workersViewHtml, d1: d1ViewHtml, sync: syncViewHtml, quotas: quotasViewHtml, manifest: manifestViewHtml, hashes: hashesViewHtml, roll: d => engineHtml(d) + changesHtml(d), sources: d => syncHtml(d),
-    discord: discordViewHtml, workflows: workflowsViewHtml, incidents: incidentsViewHtml, audit: auditViewHtml, browser: () => browserHtml() };
-  const SRC = { health: 'ops', incidents: 'ops', workflows: 'ops', manifest: 'ops', discord: 'ops', attention: 'ops', roll: 'intel', sources: 'intel', access: 'live', passkeys: 'live', events: 'live', audit: 'live', workers: 'live', d1: 'live', sync: 'live', browser: 'browser', quotas: 'none', hashes: 'none', credentials: 'none' };
+  // fixed dispatch: one explicit case per view, no property lookup by name
+  function renderView(id, d){
+    switch (id){
+      case 'health': return healthViewHtml(d);
+      case 'attention': return attentionViewHtml(d);
+      case 'access': return accessViewHtml(d);
+      case 'passkeys': return passkeysHtml(d.wa || {});
+      case 'events': return eventsViewHtml(d);
+      case 'credentials': return credsHtml();
+      case 'workers': return workersViewHtml(d);
+      case 'd1': return d1ViewHtml(d);
+      case 'sync': return syncViewHtml(d);
+      case 'quotas': return quotasViewHtml(d);
+      case 'manifest': return manifestViewHtml(d);
+      case 'hashes': return hashesViewHtml(d);
+      case 'roll': return engineHtml(d) + changesHtml(d);
+      case 'sources': return syncHtml(d);
+      case 'discord': return discordViewHtml(d);
+      case 'workflows': return workflowsViewHtml(d);
+      case 'incidents': return incidentsViewHtml(d);
+      case 'audit': return auditViewHtml(d);
+      case 'browser': return browserHtml();
+      default: return homeHtml(d);
+    }
+  }
+  function sourceKind(id){
+    switch (id){
+      case 'health': case 'incidents': case 'workflows': case 'manifest': case 'discord': case 'attention': return 'ops';
+      case 'roll': case 'sources': return 'intel';
+      case 'access': case 'passkeys': case 'events': case 'audit': case 'workers': case 'd1': case 'sync': return 'live';
+      case 'browser': return 'browser';
+      case 'quotas': case 'hashes': case 'credentials': return 'none';
+      default: return '';
+    }
+  }
   function sourceNote(id, d){
-    const k = SRC[id]; if (!k || id === 'home') return '';
+    const k = sourceKind(id); if (!k || id === 'home') return '';
     const t = k === 'ops' ? 'Published operations snapshot (GitHub branch ops-data)' + (d.ops ? ', checked ' + when(d.ops.at) : ', not available') :
       k === 'intel' ? 'Published roll data snapshot (GitHub branch intel-data)' + (d.state && d.state.lastSuccess ? ', last good sync ' + when(d.state.lastSuccess) : ', not available') :
       k === 'live' ? 'This Worker\'s database, read when this page loaded' : k === 'browser' ? 'Measured by this browser only' : 'No data source is connected';
@@ -414,7 +454,7 @@ function client(){
   function draw(){
     const id = viewId(), v = FLAT.find(x => x[0] === id), d = data;
     $('navlist').innerHTML = navHtml(id);
-    $('main').innerHTML = (id === 'home' ? '' : '<div class="vh"><h1 id="vt">' + esc(v[1]) + '</h1><p class="dim">' + esc(v[2]) + '</p></div>') + '<div id="v-' + id + '" class="view">' + R[id](d) + '</div>' + sourceNote(id, d);
+    $('main').innerHTML = (id === 'home' ? '' : '<div class="vh"><h1 id="vt">' + esc(v[1]) + '</h1><p class="dim">' + esc(v[2]) + '</p></div>') + '<div id="v-' + esc(id) + '" class="view">' + renderView(id, d) + '</div>' + sourceNote(id, d);
     $('main').removeAttribute('aria-busy'); document.title = v[1] + ' · Command Operations';
     document.body.classList.remove('gate');
     const [en, ec] = envOf(d), f = d.overview && d.overview.secondFactor, until = f && f.until;
@@ -446,10 +486,11 @@ function client(){
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'){ const j = $('jump'); if (j){ e.preventDefault(); j.focus(); } }
   });
   document.addEventListener('input', e => { if (e.target.id !== 'jump') return; const q = e.target.value.trim().toLowerCase(); let n = 0;
+    const pg = document.querySelector('.pc-grid'), av = $('allv'); if (pg) pg.hidden = !!q; if (av){ av.open = !!q; }
     document.querySelectorAll('.sc').forEach(a => { const hit = !q || a.dataset.find.includes(q); a.hidden = !hit; if (hit) n++; });
     document.querySelectorAll('.gh').forEach(h => { const g = h.nextElementSibling; if (g && g.classList.contains('sc-grid')) h.hidden = g.hidden = !g.querySelector('.sc:not([hidden])'); });
     $('jumpn').textContent = q ? n + ' match' + (n === 1 ? '' : 'es') : ''; });
-  document.addEventListener('keydown', e => { if (e.target.id !== 'jump') return; if (e.key === 'Enter'){ const a = document.querySelector('.sc:not([hidden])'); if (a) location.hash = a.getAttribute('href'); } else if (e.key === 'Escape'){ e.target.value = ''; e.target.dispatchEvent(new Event('input', { bubbles: true })); } });
+  document.addEventListener('keydown', e => { if (e.target.id !== 'jump') return; if (e.key === 'Enter'){ const a = document.querySelector('.sc:not([hidden])'); if (a){ const hit = FLAT.find(v => '#/' + v[0] === a.getAttribute('href')); if (hit) location.hash = '#/' + hit[0]; } } else if (e.key === 'Escape'){ e.target.value = ''; e.target.dispatchEvent(new Event('input', { bubbles: true })); } });
 
   async function load(){
     say('Loading');
@@ -460,7 +501,7 @@ function client(){
     if (!st.stepUp) return stepUpScreen(st);
     const [overview, events, rv, cl] = await Promise.all([api('/api/admin/overview'), api('/api/admin/events'), api('/api/admin/review'), api('/api/admin/wa/credentials')]);
     creds = cl.credentials;
-    reviews = Object.fromEntries(rv.reviews.map(x => [x.item_id, x.state]));
+    reviews = Object.create(null); for (const x of rv.reviews) reviews[String(x.item_id)] = String(x.state);
     const until = overview.secondFactor && overview.secondFactor.until;
     $('who').textContent = 'Signed in as the owner. Checked by Cloudflare Access and a passkey verified by this app' + (until ? ' (until ' + new Date(until).toLocaleTimeString() + ')' : '') + '. Data read ' + new Date().toLocaleTimeString() + '.';
     data = { overview, events, wa: st }; draw();
@@ -500,9 +541,9 @@ function client(){
       try { await ceremony('remove', { cred: c.id }); say('Passkey removed.'); await load(); } catch (x){ b.disabled = false; soft(x); } return; }
     if (b.id === 'waEnd' || b.id === 'endSession'){ if (!window.confirm('End every passkey session, this one too?')) return;
       try { await api('/api/admin/wa/revoke-stepups', {}); await load(); } catch (x){ soft(x); } return; }
-    if (b.dataset.copy){ const [what, i] = b.dataset.copy.split(':'); const m = ((data.ops || {}).maintenance || [])[+i] || {}; try { await navigator.clipboard.writeText(m[what] || ''); say('Copied'); } catch { say('Copy was blocked by the browser.', true); } return; }
+    if (b.dataset.copy){ const [what, i] = b.dataset.copy.split(':'); const key = what === 'prompt' ? 'prompt' : what === 'report' ? 'report' : ''; if (!key) return; const m = ((data.ops || {}).maintenance || [])[+i] || {}; try { await navigator.clipboard.writeText(key === 'prompt' ? (m.prompt || '') : (m.report || '')); say('Copied'); } catch { say('Copy was blocked by the browser.', true); } return; }
     if (b.dataset.ack){
-      const id = b.closest('[data-id]').dataset.id, state = b.dataset.ack; b.disabled = true;
+      const id = b.closest('[data-id]').dataset.id, state = b.dataset.ack === 'acknowledged' ? 'acknowledged' : b.dataset.ack === 'open' ? 'open' : ''; if (!state || !/^[A-Za-z0-9:_.\/\-]{1,160}$/.test(id) || /^(__proto__|constructor|prototype)$/.test(id)) return; b.disabled = true;
       try { await api('/api/admin/review', { id, state }); reviews[id] = state; draw(); say(state === 'acknowledged' ? 'Marked as handled' : 'Reopened'); }
       catch (x){ b.disabled = false; failed(x); }
     }
@@ -541,13 +582,19 @@ button{height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line3
 button:hover{background:var(--raise)} button:disabled{opacity:.5} button.primary{background:var(--accent);color:#1A1405;border-color:var(--accent);font-weight:600}
 input{height:32px;width:100%;max-width:420px;padding:0 10px;border-radius:6px;border:1px solid var(--line3);background:var(--panel);color:inherit;font:inherit}
 /* home */
-.hero{position:relative;display:flex;align-items:flex-end;min-height:280px;padding:24px;margin:-16px -20px 16px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,#0E1013 0,#0E1013 30%,rgba(14,16,19,0) 62%),linear-gradient(0deg,rgba(10,11,13,.45),rgba(10,11,13,0) 40%),url(/assets/brand/d2cc-guardians.webp) right center/auto 100% no-repeat,#0E1013}
+.hero{position:relative;display:flex;align-items:flex-end;min-height:300px;padding:28px 24px;margin:-16px -20px 16px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,rgba(10,11,13,.86) 0,rgba(10,11,13,.55) 34%,rgba(10,11,13,0) 66%),linear-gradient(0deg,rgba(10,11,13,.55),rgba(10,11,13,0) 45%),url(/assets/brand/d2cc-guardians.webp) 62% 36%/cover no-repeat,#0E1013}
 .hero-in{max-width:560px;min-width:0} .hero-sub{margin:4px 0 14px;color:#C9D1DC;font-size:14px}
 .hero h1{font-size:30px;letter-spacing:.05em;text-transform:uppercase;text-shadow:0 1px 12px rgba(0,0,0,.6)} .hero .eyebrow{margin:0 0 4px}
-.find{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .hero .find input{background:rgba(10,11,13,.72);border-color:var(--line3);height:40px;max-width:420px}
-.homegrid{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr);grid-template-areas:"cards" "health" "attn" "recent" "cred" "links" "strip"}
-.hg-health{grid-area:health}.hg-attn{grid-area:attn}.hg-cards{grid-area:cards}.hg-cred{grid-area:cred}.hg-recent{grid-area:recent}.hg-links{grid-area:links}.hg-strip{grid-area:strip}
-@media (min-width:1100px){.homegrid{grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:auto auto auto auto auto 1fr auto;grid-template-areas:"cards health" "cards attn" "cards recent" "cards cred" "cards links" "cards ." "strip strip"}}
+.find{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .hero .find input{background:rgba(10,11,13,.72);border-color:var(--line3);height:40px;max-width:300px;flex:1 1 220px} .hero .find button{height:40px;background:rgba(10,11,13,.72)}
+.homegrid{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr)}
+.hg-cards{min-width:0} .hg-rail{display:grid;gap:12px;min-width:0} .hg-rail h2{font-size:14px;margin:0 0 6px} .hg-rail .panel{padding:12px 14px} .hg-rail p{margin:4px 0} .hg-rail li{padding:4px 0} .hg-strip{grid-column:1/-1}
+.pc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pc{display:flex;flex-direction:column;gap:6px;min-height:104px;padding:14px;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line2);border-radius:8px;color:inherit;text-decoration:none;min-width:0;overflow-wrap:anywhere} .pc:hover{border-color:rgba(226,183,75,.55)}
+.pc .ic{width:26px;height:26px;color:var(--accent)} .pc b{font-size:14px;font-weight:650;line-height:1.25} .pc em{font-style:normal;font-size:12.5px;margin-top:auto;color:var(--dim)}
+.allv{margin-top:16px;border-top:1px solid var(--line)} .allv>summary{color:var(--dim)} .allv .gh{font-size:13px;color:var(--dim)} .hg-strip>summary{font-weight:650}
+.homegrid .sc-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+@media (min-width:1100px){.homegrid{grid-template-columns:minmax(0,1fr) 320px}.pc-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (min-width:640px) and (max-width:1099px){.pc-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.hg-rail{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;min-width:0}
 .sc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
 .sc{display:grid;grid-template-columns:36px minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:start;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:inherit;text-decoration:none;min-width:0;overflow-wrap:anywhere}
@@ -579,7 +626,7 @@ ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid 
   #col{margin-left:0} #burger{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;font-size:13px}
   #navlist a{min-height:44px}
 }
-@media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} .hero{margin:-16px -12px 16px;padding:16px 12px;min-height:210px;background:linear-gradient(0deg,rgba(10,11,13,.8),rgba(10,11,13,0) 65%),url(/assets/brand/d2cc-guardians.webp) center top/auto 100% no-repeat,#0E1013} .hero h1{font-size:22px} .item{flex-direction:column}
+@media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} .hero{margin:-16px -12px 16px;padding:16px 12px;min-height:230px;background:linear-gradient(0deg,rgba(10,11,13,.85),rgba(10,11,13,.1) 70%),url(/assets/brand/d2cc-guardians.webp) 60% 30%/cover no-repeat,#0E1013} .hero h1{font-size:22px} .item{flex-direction:column}
  .scroll table,.scroll tbody,.scroll tr,.scroll td{display:block;width:100%} .scroll tr:first-child{display:none}
  .scroll tr{padding:8px 0;border-bottom:1px solid var(--line)} .scroll td{border:0;padding:2px 0;display:flex;gap:12px;overflow-wrap:anywhere}
  .scroll td::before{content:attr(data-label);flex:0 0 38%;color:var(--dim);font-size:12.5px} .scroll td:empty{display:none}}
