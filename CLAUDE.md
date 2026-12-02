@@ -461,3 +461,16 @@ Every other known set (Pantheos Resplendent, Bushido, Techsec, Ferropotent, Lumi
 - Tests: `tests/cloud/*.mjs` (via `e2e_cloud_unit.py`, `e2e_cloud_refresh.py`, `e2e_cloud_robust.py`), `tests/e2e_cloud.py` (real cookies, Chromium), `tests/e2e_cloud_app.py` (the built site), `tests/e2e_cloud_admin.py`, `tests/e2e_signin_public.py`. The cloud tests need `npm ci` in `worker/app`. `tests/ci_guard_tests.js` (`e2e_ci_guard.py`) keeps Cloudflare credentials, wrangler commands and telemetry out of CI and live changes off.
 - `.github/workflows/security.yml`: CodeQL, dependency review and, as its own job, `npm audit` of the app worker lockfile; actions pinned to commits (checked by `ci_guard_tests.js`). Dependency review needs the repository's dependency graph; never skip or soften a failing security job. The combined CodeQL check can fail while the language jobs pass.
 - Wrangler telemetry stays off: `send_metrics = false`, `WRANGLER_SEND_METRICS=false`.
+
+## 05J: D2 Command Center UI (draft PR #80, docs/mobile-responsive-performance.md)
+
+- Display name is D2 Command Center (short D2CC). Ids, storage keys, portable format names, the repository name and the Pages URL are unchanged until the owner approves a cutover (`docs/05j-cutover-and-cleanup.md`).
+- `statview.js` (`window.StatView`) is the one compact six stat row (icon + number, game order from `ModRules.RULES.stats`, total only with all six). It keeps no copy of the hash table: names, hashes and order come from `modrules.js` (load `modrules.js` before it). A raw numeric hash is never shown to a player (`Stat <hash>` keys map through `ModRules`, anything else is "Other stat").
+- `capacity.js` (`window.CapacityPanel`): capacity meters (`[data-capdetail]`, drawn by core.js `spaceHtml`) open a read only detail (bottom sheet on phones, inline region on wider screens). Slots occupied are never mixed with stack quantities; stack limits only when the manifest gives one.
+- Notifications (stream.js `notices`): compact, Details / Copy / dismiss; the whole message stays in `#status`. Do not put guesses about a cause in error text.
+- The admin dashboard redesign lives in `worker/app/src/adminpage.js` (presentation only); `credstatus.js` is the pure credential status helper (nothing feeds it yet; credential metadata, reminders and any new storage are proposal only: `docs/05j-credential-lifecycle-proposal.md`).
+- Optimizer worker profiles: `localStorage optWorkers` (`eco` / `balanced` default / `turbo`), `ArmorOptimizer.workerCount`; never part of a request; results never depend on it.
+- Layout rule found in 05J: a grid track with `1fr` has a content minimum; use `minmax(0, 1fr)` and `min-width: 0` on children. `tests/e2e_overflow.py` (and `SIGNED=1`) and `tests/e2e_overflow_home.py` guard it; they count only `auto` / `scroll` ancestors as scroll containers (body's `overflow-x: clip` is not one).
+- Test environment on Windows without touching shared junctions: map a private drive (`subst R: <folder>`) holding `home\claude\{godroll-checker,probe,wl,tests}` junctions, and add `tests/out/home` pointing at `R:\home`.
+- Run `node --check` on every changed `.js` before running page tests: a bad edit in `stream.js` breaks every page.
+

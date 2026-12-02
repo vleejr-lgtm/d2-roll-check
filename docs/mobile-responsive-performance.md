@@ -1,56 +1,61 @@
-# 05J: D2 Command Center rebrand, universal UI and responsive performance (checkpoints 1 to 3, partial)
+# 05J: D2 Command Center rebrand, universal UI and responsive performance
 
-Status: **draft, checkpoint 2 of 5.** Baseline `origin/main` 6194ca0 (05I merged as a staging-validated foundation, no production cutover; automatic cloud sync, automated passkey enrollment and CPU acceptance remain separately tracked pre-launch items). Nothing here is deployed.
+**Status: draft PR #80, owner review gate.** Baseline `origin/main` 6194ca0 (05I merged as a staging-validated foundation; automatic cloud sync defaults, automated passkey enrollment and the CPU release gate remain separately tracked pre-launch items). Nothing is deployed, merged or renamed. No new storage, permission, secret, scheduler, notification, paid infrastructure or live Bungie write was added. 05K, 05L and Prompt 06 are not started.
 
-## Done in this checkpoint
-| Area | Result | Test |
+Plans for later, approval-gated work: [credential lifecycle and Discord reminders proposal](05j-credential-lifecycle-proposal.md), [cutover, rollback and cleanup plan](05j-cutover-and-cleanup.md), brand proofs in `docs/brand-proofs/`.
+
+## Design guidance (Impeccable, instruction-only)
+Loaded from `~/.claude/skills/impeccable` (v4.12.1; user-invoked skill, read directly; the launcher, `detect`, `shot`, live server and engine were **not** run, per the owner's decision): `SKILL.md`, `reference/craft-floor.md`, `critique.md`, `critique-rubric.md`, `mode-operate.md`, `operate.md`, `adapt.md`, `layout.md`, `typeset.md`, and this repository's `DESIGN.md` (no `PRODUCT.md` exists; none was invented). It was applied to the responsive system, notifications, capacity panel, stat row, Home, and the Command Operations dashboard (Operate mode; Persuade for the signed-out Home banner). The review was single-context with rendered Playwright screenshots (no sub-agents, no detector), so no heuristic score was produced.
+
+### Review of checkpoint 1 and 2 (and what was done)
+| Sev | Finding | Resolution |
 |---|---|---|
-| Signed-in Home overflow (iPhone report, Nov 29) | Reproduced at 320 to 768 px: `#view-home .two` used `1.3fr / 1fr` tracks whose automatic minimum is their content; the nowrap feed rows made the track about 770 px wide, so rows ran past the viewport (clipped by `overflow-x: clip`, so the document did not scroll). Fix: `minmax(0, ...)` tracks, `min-width: 0` on grid children, feed metadata wraps under 640 px, smaller countdown and nav cards, footer strings wrap | `tests/e2e_overflow_home.py` (fails on any child outside the viewport that is not in a scroll container) |
-| Signed-out pages, 14 routes x 5 widths | No overflow found | `tests/e2e_overflow.py` |
-| Raw stat hashes (`Stat 144602215 72`) | Root cause: `loadouts.html` `statName` fell back to `'Stat ' + hash` and the name became the stored snapshot key. New `statview.js` (`StatView`) maps stored keys through the authoritative `ModRules` (`RULES.statHash`, `RULES.stats` for the order; no copy of the table), shows icon + number in game order, a total only when all six values exist, 100+ in gold with an accessible label, unknown hashes as "Other stat". Used by Loadouts build cards. Stored data is not changed | `tests/statview_tests.js` (each of the six hashes asserted individually against ModRules, order, total 506). **Open:** only Super (144602215) = 72 is confirmed from the owner's report; the pairing of the other five values (51/140/70/136/37) with hashes in the fixture follows the owner's list order and must be checked against the original screenshot (one table, `FIX` in the test) |
-| Branding | Display name D2 Command Center in titles, header brand, shell, manifest, README, Home greeting; owner artwork `assets/brand/d2cc-guardians.webp` as lazy loaded signed-out Home hero and README banner | e2e_overflow |
+| P1 | Home banner cropped the title and tagline baked into the owner artwork (`object-fit: cover`) and sat above the sign in copy | Copy and sign in lead, artwork whole (aspect kept, two columns from 1100 px). **Rights and final placement pending the owner** |
+| P1 | "Jump to" on phones: eleven same size cards repeating the drawer | Two compact columns, 44 px rows, descriptions kept for screen readers; signed in Home about 22% shorter |
+| P2 | Capacity detail was a modal everywhere for read only information | Bottom sheet on phones, inline non modal region on wider screens |
+| P2 | Stat row: unicode sigma, 10.5 px `--faint` text under 4.5:1, off scale gaps and sizes | Word "Total", `--dim`, DESIGN scale roles, 12 px gaps |
+| P2 | Notifications covered inventory and showed long technical text | See Notifications below |
+| P3 | Feed timestamp on its own line on phones | Inline |
 
-Not changed on purpose: IndexedDB/localStorage keys, schema ids, portable format names, repository name, Pages URL, OAuth, Discord webhooks.
-
-## Checkpoint 2
-| Area | Result | Test |
+## What changed
+| Area | Result | Tests |
 |---|---|---|
-| Overflow probe | The first probe treated `overflow-x: clip` on body as a scroll container and found nothing. Corrected to count only `auto` / `scroll`. It then found, and this checkpoint fixes: Settings roll engine select (446 px), Lookup input (`min-width: 320px` inline), Armor and Loadouts gate text, Today's 7 day table (now a labelled, focusable local scroll region) | `tests/e2e_overflow.py` (signed out and `SIGNED=1`, 14 routes x 5 widths, 0 offenders) |
-| Capacity detail panel | New `capacity.js`: capacity meters on Vault and Characters are keyboard/touch buttons. The sheet says "3 of 3 slots occupied" separately from stack quantities, lists occupants with icons and quantities (currency amounts from the currency read), stack limits from one batched definition read after the click (shown only when read), unknown capacity never shown as full or empty, stale (over 6 h) note, read only statement, bottom sheet on phones, focus trap and restore, Escape, scroll lock, closes on account change. No Bungie action. Home has no capacity meters today; nothing added there | `tests/e2e_capacity.py` (Currency 3/3 fixture) |
-| Armor Triage signed out | Expired sign-in is one compact reconnect strip (explanation collapsed, 44 px button); the duplicate expired banner is gone; no sign-in panel or expired banner while a public lookup is open; lookup field stays; private actions stay hidden. Auth code untouched | `tests/e2e_armor_gate.py` |
-| Navigation drawer | Page behind is `inert`, scroll locked, Tab trapped in the drawer, Escape closes and restores focus to the burger, resize to desktop closes it. Header controls 44 px on phones | `tests/e2e_drawer.py` (320 px, three pages) |
+| Signed in Home overflow (iPhone report, Nov 29) | Root cause: `#view-home .two` used `1.3fr / 1fr` tracks whose automatic minimum is their content; nowrap feed rows made the track about 770 px, so rows ran past the viewport (clipped by `overflow-x: clip`, so the document did not scroll). Fixed with `minmax(0, ...)` tracks, `min-width: 0`, wrapping feed metadata, compact countdown and nav cards, wrapping footer strings, five stat tiles per row at tablet width | `tests/e2e_overflow_home.py` |
+| Overflow probe, 14 routes x 5 widths, signed in and out | The first probe wrongly treated `overflow-x: clip` on body as a scroll container; corrected to count only `auto` / `scroll`. Found and fixed: Settings select, Lookup input, Armor and Loadouts gate text, Today's 7 day table (now a labelled focusable local scroll region) | `tests/e2e_overflow.py` (`SIGNED=1` too) |
+| Shared stat row (`statview.js`) | Maps stored keys through the authoritative `ModRules` (hashes, names, order; no copy of the table), icon + number, game order, "Total" only with all six values (or the caller's own calculated total), 100+ in gold with an accessible label, archetype / tertiary marks, unknown hashes shown as "Other stat". Owner mappings verified against ModRules: Health 392767087 = 51, Melee 4244567218 = 37, Grenade 1735777505 = 140, Super 144602215 = 72, Class 1943323491 = 70, Weapons 2996146975 = 136, total 506. Used on Loadouts build cards and planned stats (`optimizerview.js cardStats`), Armor Triage cards (replacing the oversized bars), and the roll card of armor on Vault, Characters and every page that loads it. Optimizer targets, results and Compare already show Bungie stat icons with names and keep their own tables; Armor Triage's detail panel keeps its base-versus-mod breakdown | `tests/statview_tests.js` (every hash asserted individually, order, total, partial, 0, marks), `tests/e2e_statview_pages.py` |
+| Capacity panel (`capacity.js`) | Click, tap or Enter / Space on a capacity meter. "3 of 3 slots occupied" separate from quantities; occupants with names, quantities (currency amounts from the currency read) and **manifest icons** (the lite table first, else the full definition read after the click); **stack limits only when the manifest gives one**; unknown capacity never shown as full or empty; stale note; read only statement; bottom sheet on phones (focus trap, Escape, scroll lock), inline region on wider screens; closes on account change. No Bungie action | `tests/e2e_capacity.py` |
+| Notifications (`stream.js`, `theme.css`) | One compact notice (two lines at most) with Details, Copy (errors) and a dismiss button; Details shows the URL and technical lines; the whole message always stays in `#status` and is announced (`role="alert"` for errors); errors are never auto-hidden. The old "usually an ad blocker, browser shield or firewall" guess was removed from the network error text: it now states the URL and what the browser reported | `tests/e2e_notices.py` |
+| Armor Triage signed out | Expired sign in is one compact reconnect strip; no duplicate expired banner and none while a public lookup is open; auth code untouched | `tests/e2e_armor_gate.py` |
+| Navigation drawer | Page behind `inert`, scroll locked, Tab trapped, Escape restores focus to the burger, header controls 44 px on phones. No toolbar overflow menu was needed: nothing clips at 320 px | `tests/e2e_drawer.py` |
+| Sync wording (Loadouts) | `syncWords()` follows the real mode: browser only, checking, cloud off, synced (last sync time), saving, offline, error, conflict; an unsent edit is never called synced. Only mocked sync summaries were tested; Settings, the account menu and the migration page were not reviewed | `tests/e2e_sync_words.py` |
+| Command Operations (`worker/app/src/adminpage.js`) | Presentation only: status overview strip first, sticky section navigation, sections in priority order, labelled rows instead of sideways scrolling on phones, sources and freshness table (published snapshot versus this Worker's live read; Worker CPU, requests, D1 and quota shown as **not connected**), dismissible notice, skeleton loading, new Credentials section showing every credential as **Not tracked** with official provider links (no dates, nothing healthy). API, routes, Access gate, passkey step-up, session revocation and account isolation untouched | `tests/e2e_admin_redesign.py`, `tests/cred_status_tests.mjs` (status bands), `e2e_cloud_admin.py` and the cloud suites |
+| Worker profiles (`armoroptimizer.js`, `optimizerview.js`) | Eco (1 worker), Balanced (default, up to 2, 1 on a 2 GB device), opt in Turbo (up to 4, the ceiling the previous default shipped; never all cores). A device preference (`localStorage optWorkers`); changing it never starts a search; the cache key and ranking ignore the worker count | `tests/worker_profile_tests.js`, `tests/e2e_worker_profiles_ui.py`, one / two / four workers identical in `e2e_optimizer_worker.py` |
+| Discord display branding | Embed footers "D2 Command Center · ..." and channel `#d2-command-center` in payload builders and the webhook test workflow. Messages carry no `username` or `avatar_url`, so the webhook's own name (D2CC Intelligence / D2CC Operations, set by the owner) shows. Webhook ids, secrets, secret names, workflow ids and endpoints unchanged; no live message sent | `tests/ops_tests.js` footer check |
+| Branding | Display name in titles, header, shell, manifest, README, Home; owner artwork `assets/brand/d2cc-guardians.webp` whole on the signed-out Home and in the README; emblem proof `docs/brand-proofs/d2cc-emblem.svg` (not wired in) | `e2e_overflow` |
 
-Intentionally updated assertion: `tests/e2e_pin_layout.py` treated any header button taller than about two text lines as wrapped; 44 px touch targets are now excluded (a button over 46 px still counts).
+Intentionally updated assertions (none deleted): `e2e_pin_layout.py` (44 px targets are not wrapped text), `e2e_cloud_admin.py` and `admin_view.py` (nine sections instead of eight; links allowlist now includes the fixed provider management pages and ignores same page section jumps), `ops_tests.js` (message text for the community channel).
 
-## Test environment (resolved without touching another session's setup)
-The legacy suite resolves `/home/claude/...` against drive root. This session maps a private drive with `subst R:` onto a scratchpad folder holding its own junctions (`R:\home\claude\{godroll-checker,probe,wl,tests}` -> this worktree) and `tests/out/home` -> `R:\home`. `C:\home` is not used or changed.
+Not changed on purpose: IndexedDB / localStorage keys, schema ids, portable format names, repository name, Pages URL, OAuth, webhooks.
 
-## Checkpoint 3 (started: sync wording only)
-| Area | Result | Test |
+## Lab measurements (emulation, not a device)
+`tests/perf_05j.py`, desktop Chromium on one machine, Home at 390 px, CDP CPU throttling as a labelled stand-in for a mid range phone:
+
+| | no throttle | 4x CPU |
 |---|---|---|
-| Sync wording in Loadouts | `syncWords()` in `loadouts.html` follows the real mode: browser only (Pages / local), checking, cloud sync off for the account, synced (with last sync time), saving, offline, error (edits kept, retried), conflict (count, nothing overwritten). The fixed "no cloud sync" / "not synchronized anywhere" text appears only in browser only mode. It reads `D2RC_CONFIG.cloud` and `D2RC_CLOUD.sync` set by the 05I worker build and redraws on `D2RC_CLOUD.onChange`. An unsent edit is never called synced. The sync engine and defaults are untouched | `tests/e2e_sync_words.py` |
+| Signed in Home first render (goto to tiles) | 165 ms | 729 ms |
+| Home layout shift (CLS) | 0.058 | 0.054 (target 0.1 or less) |
+| Capacity panel, click to paint (median) | 32 ms | 30 ms (target 100 ms) |
+| Notification to paint (median) | 33 ms | 32 ms |
+| Shared stat row, 1,500 rows built at once | 15 ms | 91 ms (a list renders about 200 at a time, so about 12 ms per chunk) |
 
-Not yet verified: the wording against a real worker-served page (only the page functions with mocked sync summaries were tested), and the owner's desktop-to-iPhone check.
+Not measured: INP (needs real input on a device), 1,500+ item Vault scrolling against the pre-05J baseline, 1,000+ definition cosmetic catalogs, optimizer Turbo benchmarking beyond the existing parity test, battery and thermal behavior. Turbo is capped at the previously shipped four workers until benchmarked.
 
-## Impeccable design review (instruction-only)
-Loaded from `~/.claude/skills/impeccable` (v4.12.1, user-invoked skill, read directly; the launcher, `detect`, `shot`, live server and engine were **not** run, per the owner's instruction-only decision): `SKILL.md`, `reference/craft-floor.md`, `critique.md` and `critique-rubric.md`, `mode-operate.md`, `operate.md`, `adapt.md`, `layout.md`, `typeset.md`, plus this repo's `DESIGN.md` (no `PRODUCT.md` exists; context was not invented). Mode: Operate (Command Operations, Vault, Armor Triage, Loadouts) and Persuade for the signed-out Home banner. Method: single-context review with rendered Playwright screenshots (degraded run: no sub-agents, no detector). Scores were not computed because no deterministic Assessment B ran.
+Screenshots: `docs/screenshots/05j/` (Home signed in and signed out, before and after, 390 / 768 / 1280; synthetic fixtures; the offline sandbox's network error notice is removed from them). Before and after for Vault, Characters, Loadouts, Armor Optimizer and Loadout Studio were not captured: they need signed in fixtures with realistic inventories.
 
-| Sev | Finding (checkpoints 1 and 2) | Resolution |
-|---|---|---|
-| P1 | Home banner was cropped (`object-fit: cover`, 320 px tall on desktop): the title and tagline baked into the owner artwork were cut off, and it sat above the sign in copy, duplicating the header identity and pushing the primary action down | Copy and sign in lead, artwork follows whole (aspect ratio kept, two columns from 1100 px). Rights and final placement are still pending the owner |
-| P1 | "Jump to" on phones: eleven same size icon + heading + text cards took about 40% of Home and repeat the drawer (craft floor: same-size cards as page structure) | Two compact columns, 44 px rows, descriptions kept for screen readers; Home is about 22% shorter |
-| P2 | Capacity detail was a modal on every screen size for read only information (craft floor: modal for a task needing no interruption) | Phones keep a bottom sheet; wider screens use an inline, non modal region under the strip (`aria-expanded`, no scroll lock, no inert) |
-| P2 | Stat row used a unicode sigma as the total marker, 10.5 px `--faint` text under 4.5:1 (DESIGN.md: Ash never for body copy), off scale gaps (10 px) and extra sizes | "Total" word label, `--dim`, 12 / 11 px roles from the DESIGN scale, 12 px gaps; capacity panel title 15 px, `--dim` secondary text, 12 px gaps |
-| P2 | Capacity meters had no 44 px target on touch | `min-height: 44px` on coarse pointers |
-| P3 | Feed timestamp took its own line on phones | Inline at the end of the row |
-
-Design brief carried into the Command Operations dashboard (Operate mode, DESIGN.md as authority): one family, five sizes, restrained color with gold only for the one primary action and key numbers; status always as a word beside its color (Normal, Approaching, Action required, Critical, Due soon, Expired, Unknown); the squint test must show overall status first, then the needs a person queue, then sections; no hero metric template, sparklines or progress rings; tables become labelled rows on phones (`data-label`); collapsed `details` for depth, no modals; skeleton and teaching empty states; unknown data in gray, never healthy; tabular numerals for countdowns; 44 px targets. Raw identifiers stay in deliberate diagnostic detail.
-
-## Open for later checkpoints (not done)
-- Stat component in Optimizer, Studio, Armor Triage, Characters; icon check against the live pinned definitions (icons render only when the page already holds the definitions, otherwise short names).
-- Sync wording outside Loadouts (Settings, account menu, migration page) not reviewed yet.
-- Toolbar overflow menu, Command Operations redesign and credential lifecycle, worker profiles (Eco/Balanced/Turbo), large inventory benchmarks, Discord display names, SVG emblem/favicons, before/after screenshots at all widths, WebKit and physical devices.
-- Artwork rights verification and owner approval of final placement and icon proofs.
-
-## Test status
-Full legacy regression (`tests/run_all.py -j 4`, 103 tests incl. the new ones) on the private R: environment: 95 passed on the first run; the 8 failures were environmental or harness (6 cloud tests needed `npm ci` in `worker/app`, which was then run; my two overflow scripts lacked the `errors []` result line the runner requires). Those 8 were rerun alone and pass (reported as isolated reruns, not as a clean single full run). Node unit suites (statview, loadout, studio, buildopt) pass. Emulated Chromium only: no WebKit, no physical iPhone or Android yet.
+## Pending, not claimed
+- **Physical iPhone and Android validation: pending (owner).** Checklist: Home at 320 to 430 px, drawer, capacity panel, notifications with Details, Armor Triage reconnect strip, Loadouts stat row, desktop to phone saved build sync, pinch zoom, safe areas, keyboard with a selector open.
+- **WebKit (Safari engine) validation: pending.** Only Chromium emulation ran.
+- Artwork rights verification and final placement; emblem and favicon approval before they are wired in.
+- Command Operations on the real staging Worker (only mocked data was drawn); credential lifecycle storage, routes, scheduler, secret and reminders (proposal only).
+- Settings, account menu and migration page sync wording; remaining before and after screenshots; large inventory benchmarks; INP.
+- The 05I items that remain pre-launch requirements are not touched by 05J: automatic sync default, automated passkey enrollment, CPU acceptance, physical key testing.

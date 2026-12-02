@@ -305,7 +305,7 @@ a.qbtn.ghost{color:var(--text); border:1px solid var(--line2); height:40px}
 .dot{display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--faint); margin-right:6px; vertical-align:1px}
 .dot.ok{background:var(--keep)} .dot.bad{background:var(--trash)}
 .sectionhead{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:14px}
-.hstats{display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px}
+.hstats{display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px}
 .hstat{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px 18px; text-decoration:none; color:inherit; display:block}
 a.hstat:hover{border-color:var(--line2)}
 .hstat .k{font-size:12px; color:var(--dim)}
