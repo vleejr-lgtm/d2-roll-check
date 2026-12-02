@@ -1,6 +1,20 @@
 // The admin dashboard's page, script and styles. Served by the worker only, after the admin gate (admin.js): they are
 // never part of the website's files. The script is a real function, sent as its own source, so it is syntax checked
 // with the rest of the worker; it must not use anything outside itself.
+//
+// `client.toString()` ships exactly the function's bundled body text, so anything a build step injects *inside*
+// that body ships too, with no way to patch it from inside the body itself: Wrangler's own esbuild keeps function
+// names through bundling by default, which rewrites every named helper in here into a call to a `__name` function
+// it defines once, outside `client`, elsewhere in the bundle — a reference `client.toString()` can never carry
+// with it (confirmed against the real staging dry-run bundle, 05I staging acceptance: the extracted script threw
+// `__name is not defined` in the browser). Tried and found unreliable: providing a local `__name` from inside
+// this body. Any source text in here that mentions that name at all (even just reading it, even as a property)
+// makes esbuild's own collision avoidance rename something — its own helper, this function's declaration, or
+// both — unpredictably from build to build, never landing on a name this body can rely on. The one fix that
+// removes the hazard rather than chasing it: `keep_names = false` in `worker/app/wrangler.toml` (confirmed:
+// the resulting bundle calls no such helper anywhere). Nothing in this codebase reads a function's `.name` at
+// runtime for anything but display, so turning the preservation off costs nothing. Never remove that setting
+// without re-checking this function against a real `wrangler deploy --dry-run` bundle first.
 export const page = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
   '<meta name="robots" content="noindex, nofollow"><title>Command operations</title><link rel="stylesheet" href="/admin/app.css"></head><body>' +
   '<header><h1>Command operations</h1><p id="who" class="dim">Checking access</p><button type="button" id="reload">Reload</button></header>' +

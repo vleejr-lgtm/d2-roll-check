@@ -17,8 +17,18 @@ import { makeCode } from './passkey.mjs';
 
 const require = createRequire(new URL('../../worker/app/package.json', import.meta.url));
 const esbuild = require('esbuild');
+// read wrangler.toml's own keep_names, never hardcode it here: the point is that this test bundle tracks the real
+// deployment's config, so a future flip of that one line (confirmed Dec 1 2026 to break src/adminpage.js, see its
+// own header) is caught here too, not only by a real `wrangler deploy --dry-run` nobody runs on every change.
+// Wrangler's own default (undocumented in this file, confirmed empirically) is true when the line is absent.
+function wranglerKeepNames(){
+  const text = fs.readFileSync(new URL('../../worker/app/wrangler.toml', import.meta.url), 'utf8');
+  const m = /^\s*keep_names\s*=\s*(true|false)\s*$/m.exec(text);
+  return m ? m[1] === 'true' : true;
+}
 export async function bundle(){
   const r = await esbuild.build({ entryPoints: [fileURLToPath(new URL('../../worker/app/src/index.js', import.meta.url))], bundle: true, format: 'esm', platform: 'neutral', target: 'es2022', write: false, logLevel: 'silent',
+    keepNames: wranglerKeepNames(),
     // resolve packages the way Wrangler does for Workers (the passkey library's dependencies need it)
     conditions: ['workerd', 'worker', 'browser'], mainFields: ['browser', 'module', 'main'] });
   return r.outputFiles[0].text;

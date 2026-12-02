@@ -6,6 +6,13 @@ compatibility_date = "2026-11-01"
 send_metrics = false      # no wrangler usage telemetry
 workers_dev = false
 preview_urls = false
+# Found against the real staging dry-run bundle (05I staging acceptance): Wrangler's esbuild keeps function names
+# through bundling by default, which broke src/adminpage.js (its `client` function is sent to the browser as its
+# own source text via `.toString()`; the preserved-name helper calls it leaves inside that text have no definition
+# once extracted, see that file's own header). Off everywhere (inheritable; nothing else in this codebase reads a
+# function's `.name` at runtime for anything but display), so local, staging and production all behave the same
+# way the test suites' own bundler (tests/cloud/server.mjs, plain esbuild, keepNames false by default) always has.
+keep_names = false
 
 [[d1_databases]]
 binding = "DB"

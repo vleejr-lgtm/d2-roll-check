@@ -1956,3 +1956,142 @@ Targeted: `webauthn_tests.mjs` **92 passed, 0 failed** (87 before, +5), rerun 5 
 
 Cloudflare-billed CPU for the passkey verify request remains an unmeasured staging acceptance item (section 27.4);
 no redesign, no paid infrastructure introduced here.
+
+## 30. Staging deployment and operational acceptance, in progress (Dec 1 2026, approved GO for staging)
+
+Owner approval: "GO for staging only" on the commit all four GitHub workflows passed
+(`1a34bb5f65463e148f8844518b066aff4c86fbfd`). Record of what was actually done, each step read-only or verified
+before the next, every mutating step the owner's own typed secret or an explicit `--dry-run`-free command run
+with that approval in hand:
+
+- **Preflight:** PR head and working tree confirmed clean against the approved commit. Migration history read
+  (`wrangler d1 migrations list --remote`): `0001`/`0002` already applied, `0003_admin_webauthn.sql` pending.
+  Real D1 confirmed empty (0 rows, every table). Rollback point recorded (`wrangler d1 export --remote`, schema
+  only, kept outside the repository). Both real Cloudflare Access applications confirmed still live and gating
+  `/` and `/admin` (read-only redirect check, no credentials entered).
+- **Migration and deployment:** `0003_admin_webauthn.sql` applied to the real `d2rc-staging` database; schema
+  verified after (5 new `admin_wa_*` tables, 4 new `wa_*` columns on `sessions`). Site assets built
+  (`build-site.mjs`) and the worker deployed (`wrangler deploy --env staging`); Access re-verified still gating
+  both paths after the deploy. One doc correction found and fixed along the way: `staging-setup.md` wrongly
+  claimed `TOKEN_KEY_CURRENT` was already a plain variable; it never was, and without it every route fails closed.
+- **Runtime secrets (owner typed every value; never seen in chat):** the 7 core secrets
+  (`BUNGIE_CLIENT_ID`/`_SECRET`, `BUNGIE_API_KEY`, `TOKEN_KEY_CURRENT`, `TOKEN_KEY_V1`, `HASH_KEY`,
+  `SIGNIN_ALLOW_BNET_IDS`), verified by name only (`wrangler secret list`) after each batch, never by value.
+- **Bungie sign-in validated:** the owner signed in through Access (Google Authenticator) and Bungie OAuth in
+  their own browser. Verified read-only in D1, no tokens selected: exactly 1 session and 1 grant (`status:
+  active`), both the same account, matching Bungie id; nothing else in any other table (`sync_owners`,
+  `game_changes`, `records`, `admin_wa_*` all 0); one `signin`/`ok` audit event, actor shown only as a keyed hash.
+- **Incident: `HASH_KEY` exposed in a terminal screenshot.** Checked every use of `HASH_KEY` in the codebase
+  before responding (`audit.js actorOf`, `auth.js ipKey` only — never session hashing, which is unkeyed SHA-256,
+  and never token encryption, which is `TOKEN_KEY_*`, not reported exposed). Blast radius: the admin dashboard's
+  keyed audit-actor hash (a privacy/correlation risk if also combined with dashboard access) and the login/callback
+  rate-limit bucketing; no session or token impact, so the existing session did not need revoking. Owner rotated
+  it (`wrangler secret put HASH_KEY --env staging`, a fresh random value, typed only at Wrangler's own prompt) and
+  was advised to delete the screenshot itself (rotation doesn't erase an already-saved image).
+- **Admin secrets:** `ADMIN_BNET_IDS`, `ADMIN_ACCESS_EMAILS`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` set; all 11 secret
+  names verified present afterward, nothing extra.
+- **Then:** opening `/admin/` after Access surfaced the JavaScript defect recorded next (section 31).
+
+## 31. Staging acceptance: admin dashboard JavaScript runtime failure, found and fixed (Dec 1 2026, eighteenth round)
+
+During staging acceptance (round 30's secrets configured, Access passed), `/admin/` loaded "Command Operations" but
+stayed on "Checking access / Loading" forever. The browser console showed `Uncaught ReferenceError: __name is not
+defined`, at `client (app.js:4:29)`.
+
+### 30.1 Root cause, confirmed against the real deployment artifact
+
+`worker/app/src/adminpage.js` ships `client.toString()` to the browser as `/admin/app.js`'s entire content — the
+file's own header already says this must "not use anything outside itself," since nothing else accompanies it.
+Wrangler's own esbuild bundler keeps function names through bundling **by default** (`keep_names`, undocumented
+in `wrangler.toml` until this round, default `true`): it rewrites every named helper inside `client()`'s body into
+a call to a helper esbuild defines once, *outside* `client`, elsewhere in the bundle. `client.toString()` reflects
+that rewritten body verbatim — the calls, never the outer definition — so the extracted script throws the moment
+it runs standalone in the browser.
+
+Reproduced directly against `npx wrangler deploy --dry-run --env staging`'s real output (never the test suites'
+own, separately-configured esbuild bundle, which had never enabled this): `client()`'s serialized body contained
+44 calls to a helper named `__name`, defined once at the top of the 1 MB bundle, 1093 times in total, with no
+trace of that definition inside the extracted text.
+
+**Tried and found unreliable:** patching `client()` from the inside, by declaring a local `__name`. Confirmed
+against two more real dry-run bundles: naming a local declaration `__name` makes esbuild's own collision
+avoidance rename *that* declaration instead (to `__name2`), leaving the 44 pre-existing calls pointing at the
+still-absent outer helper; and even a bare, non-declaring reference to the name (`globalThis.__name`, `typeof
+__name`) is enough to make esbuild rename its *own* outer helper (again to `__name2`, again absent once
+extracted) throughout the entire bundle. Any source text that so much as mentions the token `__name` perturbs
+esbuild's renamer in a way that cannot be pinned down from inside the same compilation unit — this is not a
+fixable-from-within hazard.
+
+### 30.2 The fix
+
+`worker/app/wrangler.toml`: `keep_names = false` (a real, documented Wrangler config field, confirmed in its own
+source: `config.keep_names ?? true`). Re-verified against a fourth real dry-run bundle: zero `__name` occurrences
+anywhere in the 1 MB output; `client()`'s body is exactly its original, unmodified source text. Nothing in this
+codebase reads a function's `.name` at runtime for anything but display (confirmed: no `__name`-shaped identifier
+appears anywhere in `worker/app/src` except the bundler's own injected calls), so disabling it costs nothing.
+
+`adminpage.js` itself needed no code change: its header now records the hazard and points at the `wrangler.toml`
+setting, so a future edit never reintroduces it without re-checking against a real dry-run bundle first.
+
+### 30.3 Regression coverage against the actual deployment build
+
+`tests/cloud/server.mjs`'s `bundle()` (used by `admin_tests.mjs`, `webauthn_workerd_tests.mjs`,
+`e2e_cloud_admin.py`) now reads `keep_names` from `wrangler.toml` itself and passes it to its own esbuild call,
+rather than relying on esbuild's own, different-from-Wrangler's JS-API default — so this test bundle tracks the
+real deployment's configuration, and a future flip of that one line is caught here too, not only by a real
+`wrangler deploy --dry-run` nobody runs on every change.
+
+New: `tests/cloud/admin_script_isolation_tests.mjs`. Bundles `adminpage.js` alone the same way Wrangler would (same
+`keep_names` source), then actually **runs** the extracted script in a fresh `vm` context with nothing but a
+deliberately minimal set of browser-shaped stubs — no outer scope at all. Two sections: the real configuration
+runs with no error; a second, explicit case forces `keepNames: true` and confirms the *exact* reported failure
+(`ReferenceError`, message containing `__name`) reproduces on demand, proving this is a verified, real bundler
+behavior and that `keep_names = false` is the only thing preventing it going forward, not a guess validated only
+once. Registered in `tests/e2e_cloud_unit.py`'s suite list.
+
+### 30.4 Verification
+
+- `admin_script_isolation_tests.mjs`: 4 passed, 0 failed.
+- `tests/e2e_cloud_admin.py` (real Chromium, the real bundled worker in workerd): passed in full, including the
+  exact screen this bug blocked — "Set up your first passkey" renders and a virtual security key enrolls
+  successfully through it.
+- Targeted: `admin_tests.mjs` 36, `webauthn_tests.mjs` 92, `webauthn_workerd_tests.mjs` 6, `api_tests.mjs` 90,
+  `sync_tests.mjs` 69, `restore_tests.mjs` / `schema_tests.mjs` 12 / 12 — all 0 failed.
+
+| Suite | Result |
+|---|---|
+| `tests/cloud/admin_script_isolation_tests.mjs` (new) | 4 passed, 0 failed |
+| `tests/e2e_cloud_admin.py` (real Chromium, real bundled worker in workerd) | errors [] |
+| `tests/cloud/admin_tests.mjs` | 36 passed, 0 failed |
+| `tests/cloud/webauthn_tests.mjs` | 92 passed, 0 failed |
+| `tests/cloud/webauthn_workerd_tests.mjs` | 6 passed, 0 failed |
+| `tests/cloud/api_tests.mjs` | 90 passed, 0 failed |
+| `tests/cloud/sync_tests.mjs` | 69 passed, 0 failed |
+| `tests/cloud/restore_tests.mjs` / `schema_tests.mjs` | 12 / 12 passed, 0 failed |
+| **Full regression gate** (`python tests/run_all.py -j 4`) | **98 of 98 passed, 0 failed, none retried** |
+| `tests/ci_guard_tests.js` | 26 passed, 0 failed |
+| `tools/ops/secretscan.js` | 411 tracked files, 0 findings |
+
+### 30.5 Separate acceptance observations (not defects)
+
+Two things seen during this round's acceptance before the JavaScript error, recorded as expected behavior, not
+bugs:
+
+- **`fresh_signin_required` on direct navigation to `/admin/`**: the owner's Bungie sign-in was older than the 15
+  minute freshness window `admin.js` requires for every admin route (`requireAdmin`, unchanged since checkpoint
+  3). Resolved exactly as designed: signing in to Bungie again.
+- **A `cross_site` refusal (403)** is `app.js`'s `sameOrigin()` check (`Sec-Fetch-Site` must be `same-origin` or
+  `none` for a GET): it refuses a request whose `Sec-Fetch-Site` header reads `cross-site`, which happens when the
+  browser treats the navigation as coming from a different origin (for example, a link followed from another
+  page or app, rather than a typed address or a bookmark). This is the existing, intentional hardening
+  (`worker/app/src/app.js`); the resolution is simply to open the staging URL directly rather than through a
+  cross-origin link.
+
+Neither is a defect in this round's change; both are the application behaving exactly as designed.
+
+### 30.6 Not done; staging deployment still held
+
+**Nothing has been deployed.** The real staging Worker currently live is the pre-fix version; the owner's
+staging database and all 11 configured secrets are untouched by this round (no migration, no secret rotation, no
+`wrangler deploy` run — every verification above used `--dry-run`, which builds but never uploads). Redeployment
+to staging with this fix needs its own, separate approval before the dashboard can actually be used there.
