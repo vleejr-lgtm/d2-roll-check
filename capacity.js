@@ -35,28 +35,40 @@
       '<p class="cp-note">' + (free !== null && free <= 0 ? 'Using up or deleting one stack in game frees a slot. ' : '') + 'This app only reads this category. It does not spend, move or delete anything, and it does not check what happens to new items when a category is full.</p>' +
       '<p class="cp-src">From your last read, ' + new Date(at || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (stale ? '. Older than 6 hours: it may be out of date, refresh to update.' : '.') + '</p>';
   }
+  let openKey = '';
+  /* Phones: a bottom sheet (modal: it covers the page and keeps focus). Wider screens: an inline region under the capacity
+     strip, not a modal, because reading what fills a category needs no interruption (05J design review). */
   async function show(h, from){
-    close();
+    const same = open && openKey === String(h) && !document.querySelector('.cp');
+    close(); if (same) return;
     const st = (typeof state !== 'undefined') ? state : null, sp = (st && st.space) || [], b = sp.find(x => String(x.h) === String(h));
     if (!st || !b || typeof auth === 'undefined' || !auth.valid()) return;
-    const w = document.createElement('div'); w.className = 'cp'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'cpT');
-    w.innerHTML = '<div class="cp-box"><div class="cp-head"><h3 id="cpT">' + E(b.name) + ' capacity</h3><button type="button" class="ghost cp-x" aria-label="Close">Close</button></div><div class="cp-body"></div></div>';
-    const bodyEl = w.querySelector('.cp-body'), x = w.querySelector('.cp-x'), at = st.spaceAt, owner = localStorage.getItem('acctOwner');
+    const sheet = matchMedia('(max-width:640px)').matches, anchor = from && from.closest && from.closest('#vSpace, .vspace');
+    const w = document.createElement('div'), at = st.spaceAt, owner = localStorage.getItem('acctOwner'), back = from || document.activeElement;
+    if (sheet || !anchor){
+      w.className = 'cp'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'cpT');
+      w.innerHTML = '<div class="cp-box"><div class="cp-head"><h3 id="cpT">' + E(b.name) + ' capacity</h3><button type="button" class="ghost cp-x" aria-label="Close">Close</button></div><div class="cp-body"></div></div>';
+    } else {
+      w.className = 'cp-inline'; w.id = 'cpInline'; w.setAttribute('role', 'region'); w.setAttribute('aria-labelledby', 'cpT'); w.setAttribute('aria-live', 'polite');
+      w.innerHTML = '<div class="cp-head"><h3 id="cpT">' + E(b.name) + ' capacity</h3><button type="button" class="ghost cp-x" aria-label="Close ' + E(b.name) + ' capacity">Close</button></div><div class="cp-body"></div>';
+    }
+    const bodyEl = w.querySelector('.cp-body'), x = w.querySelector('.cp-x'), modal = w.classList.contains('cp');
     bodyEl.innerHTML = body(b, st, null, at);
-    const back = from || document.activeElement;
     const key = e => {
-      if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); done(); }
-      else if (e.key === 'Tab'){ const f = [...w.querySelectorAll('button')]; if (!f.length) return; e.preventDefault(); const i = f.indexOf(document.activeElement); f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus(); }
+      if (e.key === 'Escape'){ if (!modal && !w.contains(document.activeElement) && document.activeElement !== back) return; e.preventDefault(); e.stopPropagation(); done(); }
+      else if (modal && e.key === 'Tab'){ const f = [...w.querySelectorAll('button')]; if (!f.length) return; e.preventDefault(); const i = f.indexOf(document.activeElement); f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus(); }
     };
     const done = () => {
-      if (open !== done) return; open = null; w.remove(); document.removeEventListener('keydown', key, true); removeEventListener('d2rc:account', done);
-      if (typeof pageLock === 'function') pageLock(false);
+      if (open !== done) return; open = null; openKey = ''; w.remove(); document.removeEventListener('keydown', key, true); removeEventListener('d2rc:account', done);
+      if (from && from.isConnected) from.setAttribute('aria-expanded', 'false');
+      if (modal && typeof pageLock === 'function') pageLock(false);
       if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
     };
-    open = done;
+    open = done; openKey = String(h);
     w.addEventListener('click', e => { if (e.target === w || e.target.closest('.cp-x')) done(); });
     document.addEventListener('keydown', key, true); addEventListener('d2rc:account', done);   // another account never sees this one's contents
-    document.body.appendChild(w); if (typeof pageLock === 'function') pageLock(true); x.focus();
+    if (modal){ document.body.appendChild(w); if (typeof pageLock === 'function') pageLock(true); x.focus(); }
+    else { (anchor.id === 'vSpace' ? anchor : anchor.parentNode).after(w); from.setAttribute('aria-expanded', 'true'); from.setAttribute('aria-controls', 'cpInline'); }
     // stack limits: one batched definition read after the click (cached); a failure leaves them unread
     const hs = [...new Set((b.stacks || []).map(s => s.h))].slice(0, 60);
     if (hs.length && typeof entMany === 'function'){

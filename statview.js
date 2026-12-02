@@ -38,7 +38,7 @@
         (ic ? '<img class="sv-i" decoding="async" loading="lazy" src="' + esc(ic) + '" alt="">' : '<span class="sv-n">' + esc(n.slice(0, 3)) + '</span>') + '<b>' + v + '</b></span>';
     }).join('');
     // the total only with all six values: never a sum of partial data
-    const tot = opts.total !== false && have.length === 6 ? '<span class="sv-t" title="Total of the six stats" aria-label="Total ' + have.reduce((a, n) => a + six[n], 0) + '">Σ <b>' + have.reduce((a, n) => a + six[n], 0) + '</b></span>' : '';
+    const tot = opts.total !== false && have.length === 6 ? '<span class="sv-t" title="Total of the six stats" aria-label="Total ' + have.reduce((a, n) => a + six[n], 0) + '">Total <b>' + have.reduce((a, n) => a + six[n], 0) + '</b></span>' : '';
     const rest = other.map(([n, v]) => '<span class="sv-s sv-o" title="' + esc(n) + '"><span class="sv-n">' + esc(n) + '</span><b>' + v + '</b></span>').join('');
     return '<div class="sv-row" role="group" aria-label="' + esc(opts.label || 'Armor stats') + '">' + cells + tot + rest + '</div>';
   }

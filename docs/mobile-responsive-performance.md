@@ -32,6 +32,20 @@ The legacy suite resolves `/home/claude/...` against drive root. This session ma
 
 Not yet verified: the wording against a real worker-served page (only the page functions with mocked sync summaries were tested), and the owner's desktop-to-iPhone check.
 
+## Impeccable design review (instruction-only)
+Loaded from `~/.claude/skills/impeccable` (v4.12.1, user-invoked skill, read directly; the launcher, `detect`, `shot`, live server and engine were **not** run, per the owner's instruction-only decision): `SKILL.md`, `reference/craft-floor.md`, `critique.md` and `critique-rubric.md`, `mode-operate.md`, `operate.md`, `adapt.md`, `layout.md`, `typeset.md`, plus this repo's `DESIGN.md` (no `PRODUCT.md` exists; context was not invented). Mode: Operate (Command Operations, Vault, Armor Triage, Loadouts) and Persuade for the signed-out Home banner. Method: single-context review with rendered Playwright screenshots (degraded run: no sub-agents, no detector). Scores were not computed because no deterministic Assessment B ran.
+
+| Sev | Finding (checkpoints 1 and 2) | Resolution |
+|---|---|---|
+| P1 | Home banner was cropped (`object-fit: cover`, 320 px tall on desktop): the title and tagline baked into the owner artwork were cut off, and it sat above the sign in copy, duplicating the header identity and pushing the primary action down | Copy and sign in lead, artwork follows whole (aspect ratio kept, two columns from 1100 px). Rights and final placement are still pending the owner |
+| P1 | "Jump to" on phones: eleven same size icon + heading + text cards took about 40% of Home and repeat the drawer (craft floor: same-size cards as page structure) | Two compact columns, 44 px rows, descriptions kept for screen readers; Home is about 22% shorter |
+| P2 | Capacity detail was a modal on every screen size for read only information (craft floor: modal for a task needing no interruption) | Phones keep a bottom sheet; wider screens use an inline, non modal region under the strip (`aria-expanded`, no scroll lock, no inert) |
+| P2 | Stat row used a unicode sigma as the total marker, 10.5 px `--faint` text under 4.5:1 (DESIGN.md: Ash never for body copy), off scale gaps (10 px) and extra sizes | "Total" word label, `--dim`, 12 / 11 px roles from the DESIGN scale, 12 px gaps; capacity panel title 15 px, `--dim` secondary text, 12 px gaps |
+| P2 | Capacity meters had no 44 px target on touch | `min-height: 44px` on coarse pointers |
+| P3 | Feed timestamp took its own line on phones | Inline at the end of the row |
+
+Design brief carried into the Command Operations dashboard (Operate mode, DESIGN.md as authority): one family, five sizes, restrained color with gold only for the one primary action and key numbers; status always as a word beside its color (Normal, Approaching, Action required, Critical, Due soon, Expired, Unknown); the squint test must show overall status first, then the needs a person queue, then sections; no hero metric template, sparklines or progress rings; tables become labelled rows on phones (`data-label`); collapsed `details` for depth, no modals; skeleton and teaching empty states; unknown data in gray, never healthy; tabular numerals for countdowns; 44 px targets. Raw identifiers stay in deliberate diagnostic detail.
+
 ## Open for later checkpoints (not done)
 - Stat component in Optimizer, Studio, Armor Triage, Characters; icon check against the live pinned definitions (icons render only when the page already holds the definitions, otherwise short names).
 - Sync wording outside Loadouts (Settings, account menu, migration page) not reviewed yet.

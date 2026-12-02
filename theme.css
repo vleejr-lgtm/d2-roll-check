@@ -1149,13 +1149,13 @@ html.gc-ro .ctile[draggable="true"]{cursor:default}
 .settings a.ghost.btnlike:hover{background:var(--panel3)}
 
 /* ===== 05J: compact stat row (statview.js), DIM-style density: icon + number, total last ===== */
-.sv-row{display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-width:0}
-.sv-s{display:inline-flex; align-items:center; gap:4px; font-size:var(--fs-sm,12px); color:var(--dim); min-height:24px}
+.sv-row{display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; min-width:0}
+.sv-s{display:inline-flex; align-items:center; gap:4px; font-size:12.5px; color:var(--dim); min-height:24px}
 .sv-s b{color:var(--text); font-weight:650}
 .sv-s.sv-hi b{color:var(--accent)}
 .sv-i{width:16px; height:16px; flex:none; filter:grayscale(1) brightness(1.6)}
-.sv-n{font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--faint)}
-.sv-t{margin-left:auto; color:var(--faint); font-size:var(--fs-sm,12px)} .sv-t b{color:var(--text)}
+.sv-n{font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--dim)}
+.sv-t{margin-left:auto; color:var(--dim); font-size:12.5px} .sv-t b{color:var(--text)}
 .sv-s:focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:3px}
 
 /* ===== 05J: shared responsive fixes (root causes found by tests/e2e_overflow_home.py) =====
@@ -1183,8 +1183,6 @@ html.gc-ro .ctile[draggable="true"]{cursor:default}
 .sitefoot{overflow-wrap:anywhere}
 .sitefoot code{overflow-wrap:anywhere; word-break:break-all}
 @media (max-width:640px){ .navcard{padding:12px 14px; gap:3px} .navcard span{font-size:12.5px; line-height:1.4} .navcards{gap:8px} }
-.brand-hero{display:block; width:100%; height:auto; max-height:360px; object-fit:cover; object-position:center 40%; border-radius:var(--radius); border:1px solid var(--line); margin-bottom:20px; aspect-ratio:1672/941}
-@media (min-width:900px){ .brand-hero{aspect-ratio:auto; height:320px} }
 .sn-brand .sn-t{overflow:hidden; text-overflow:ellipsis}
 
 /* ===== 05J: capacity detail panel (capacity.js) ===== */
@@ -1192,14 +1190,14 @@ html.gc-ro .ctile[draggable="true"]{cursor:default}
 .cp{position:fixed; inset:0; z-index:90; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; padding:16px}
 .cp-box{width:min(520px,100%); max-height:min(80vh,80dvh); display:flex; flex-direction:column; background:var(--panel2); border:1px solid var(--line3); border-radius:var(--radius); box-shadow:0 20px 50px rgba(0,0,0,.6)}
 .cp-head{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid var(--line)}
-.cp-head h3{margin:0; font-size:16px; overflow-wrap:anywhere} .cp-x{min-height:44px; min-width:44px}
+.cp-head h3{margin:0; font-size:15px; font-weight:650; overflow-wrap:anywhere} .cp-x{min-height:44px; min-width:44px}
 .cp-body{padding:12px 16px calc(16px + env(safe-area-inset-bottom)); overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:10px}
-.cp-body p{margin:0} .cp-sum{font-size:15px} .cp-note,.cp-src{font-size:12.5px; color:var(--dim)} .cp-src{color:var(--faint)}
+.cp-body p{margin:0} .cp-sum{font-size:15px} .cp-note,.cp-src{font-size:12.5px; color:var(--dim); max-width:72ch}
 .cp-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px}
-.cp-it{display:flex; align-items:center; gap:10px; padding:8px 10px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm); min-width:0}
+.cp-it{display:flex; align-items:center; gap:12px; padding:8px 12px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm); min-width:0}
 .cp-ic{width:32px; height:32px; flex:none; background:var(--bg); border-radius:4px; overflow:hidden} .cp-ic img{width:100%; height:100%; display:block}
-.cp-nm{flex:1; min-width:0; overflow-wrap:anywhere} .cp-nm small{color:var(--faint)}
-.cp-q{display:flex; flex-direction:column; align-items:flex-end; flex:none} .cp-q small{color:var(--faint); font-size:11px}
+.cp-nm{flex:1; min-width:0; overflow-wrap:anywhere} .cp-nm small{color:var(--dim)}
+.cp-q{display:flex; flex-direction:column; align-items:flex-end; flex:none} .cp-q small{color:var(--dim); font-size:11px}
 @media (max-width:640px){ .cp{align-items:flex-end; padding:0} .cp-box{width:100%; max-height:85dvh; border-radius:var(--radius) var(--radius) 0 0} }
 
 /* ===== 05J: Armor Triage reconnect strip: an expired sign-in is one compact row, not a panel ===== */
@@ -1221,4 +1219,22 @@ input,select,textarea{max-width:100%; min-width:0}
 @media (max-width:640px){
   .has-shell header button.ghost, .has-shell header a.navbtn, .has-shell header select#charSel, .has-shell header .acct-btn{min-height:44px; min-width:44px}
   .has-shell header{gap:6px}
+}
+
+/* ===== 05J design review fixes ===== */
+/* Home landing: the copy and the sign in lead; the owner artwork follows, whole (its title and tagline are part of the image, never cropped) */
+.landing-grid{display:grid; gap:20px; grid-template-columns:minmax(0,1fr); align-items:start}
+.brand-hero{display:block; width:100%; height:auto; aspect-ratio:1672/941; border-radius:var(--radius); border:1px solid var(--line); background:var(--panel)}
+@media (min-width:1100px){ .landing-grid{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)} }
+
+/* capacity: inline region on wider screens (not a modal), touch targets on coarse pointers */
+.cp-inline{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); margin:12px 0 0; max-width:640px}
+.cp-inline .cp-head{padding:12px 16px} .cp-inline .cp-body{padding:12px 16px 16px; max-height:none; overflow:visible}
+@media (pointer:coarse){ [data-capdetail]{min-height:44px} }
+/* Home on phones: Jump to repeats the drawer, so it shrinks to a compact two column list; descriptions stay for screen readers */
+@media (max-width:640px){
+  .navcards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .navcard{min-height:44px; justify-content:center}
+  .navcard span{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+  .feed .ev .w{flex-basis:auto; padding-left:0; margin-left:auto}
 }

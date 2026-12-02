@@ -29,27 +29,32 @@ with sync_playwright() as pw:
         m = p.locator('[data-capdetail="777"]')
         check(m.get_attribute('role') == 'button' and m.get_attribute('tabindex') == '0', '%d: meter is a keyboard button' % w)
         m.focus(); p.keyboard.press('Enter'); p.wait_for_timeout(200)
-        d = p.locator('.cp[role=dialog]'); txt = d.inner_text()
+        d = p.locator('.cp[role=dialog]' if w < 641 else '#cpInline'); txt = d.inner_text()
         check(d.count() == 1 and '3 of 3 slots occupied' in txt, '%d: Currency says 3 of 3 slots occupied' % w)
         check('Glimmer Credit' in txt and '48,210' in txt and 'Dark Matter Ingot' in txt and 'Salvage' in txt, '%d: names and current quantities (currency amounts from the currency read)' % w)
         check('250' in txt and 'does not spend' in txt, '%d: stack quantity and read only statement' % w)
         check('stack limit' not in txt, '%d: no stack limit claimed when definitions were not read' % w)
-        check(p.evaluate("() => document.activeElement.classList.contains('cp-x')"), '%d: focus moves into the dialog' % w)
-        check(p.evaluate("() => document.documentElement.classList.contains('page-lock')"), '%d: page scroll locked' % w)
+        if w < 641:
+            check(p.evaluate("() => document.activeElement.classList.contains('cp-x')"), '%d: phone sheet: focus moves into it' % w)
+            check(p.evaluate("() => document.documentElement.classList.contains('page-lock')"), '%d: phone sheet: page scroll locked' % w)
+        else:
+            check(p.locator('.cp[role=dialog]').count() == 0, '%d: wide screen: no modal dialog' % w)
+            check(p.evaluate("() => document.activeElement.getAttribute('data-capdetail')") == '777' and m.get_attribute('aria-expanded') == 'true', '%d: wide screen: focus stays on the meter, aria-expanded true' % w)
+            check(not p.evaluate("() => document.documentElement.classList.contains('page-lock') || document.querySelector('main').hasAttribute('inert')"), '%d: wide screen: page not locked' % w)
         p.keyboard.press('Escape'); p.wait_for_timeout(100)
         check(d.count() == 0 and p.evaluate("() => document.activeElement.getAttribute('data-capdetail')") == '777', '%d: Escape closes and restores focus' % w)
         check(not p.evaluate("() => document.documentElement.classList.contains('page-lock')"), '%d: scroll lock released' % w)
         # unknown capacity is neither empty nor full; two stacks of one item are grouped
         p.locator('[data-capdetail="778"]').click(); p.wait_for_timeout(200)
-        t2 = p.locator('.cp').inner_text()
+        t2 = p.locator('.cp, #cpInline').inner_text()
         check('total slots unknown' in t2 and '(full)' not in t2 and '2 stacks' in t2 and '12' in t2, '%d: unknown capacity not shown as full, stacks grouped' % w)
-        p.locator('.cp-x').click()
+        p.locator('.cp-x').click(); p.wait_for_timeout(100)
         # empty category
         p.locator('[data-capdetail="779"]').click(); p.wait_for_timeout(200)
         check('0</b> of <b>50' in p.locator('.cp-sum').inner_html() and '50 free' in p.locator('.cp-sum').inner_text(), '%d: empty category' % w)
         # account change closes it and shows nothing of the old account afterwards
         p.evaluate("() => window.dispatchEvent(new CustomEvent('d2rc:account', {detail:{why:'switch'}}))"); p.wait_for_timeout(100)
-        check(p.locator('.cp').count() == 0, '%d: account change closes the panel' % w)
+        check(p.locator('.cp, #cpInline').count() == 0, '%d: account change closes the panel' % w)
         if w == 375:
             p.locator('[data-capdetail="777"]').click(); p.wait_for_timeout(200)
             box = p.locator('.cp-box').bounding_box()
