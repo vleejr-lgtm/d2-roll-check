@@ -13,9 +13,13 @@
      (and, for recovery, revokes the old ones): a used code throws, and the whole batch rolls back;
    - every final write re-checks, inside its own statement, what it depends on, never the state read when the
      request began: the session still exists, is within its limits and is fresh; the credential is still active;
-     a recent step-up still holds where one is required; and the owner's generation (admin_wa_users.gen, bumped by
-     End passkey sessions, recovery, an account switch and a restore) is still the one the challenge saw. A
-     statement that matches nothing changes nothing, and its row count is checked (stale_authorization). */
+     a recent step-up still holds where one is required; the owner's generation (admin_wa_users.gen, bumped by
+     End passkey sessions, recovery, an account switch and a restore) is still the one the challenge saw; and, for
+     a registration or recovery, the enrollment code is still inside its own validity window. A statement that
+     matches nothing changes nothing, and its row count is checked (stale_authorization). A removal also re-checks
+     the specific credential that signed the removal's own confirmation, not only the session's current step-up
+     credential (they can differ: the owner may confirm a removal with any active passkey, not only the one that
+     opened the session). */
 import { HttpError, json, readJson, onlyKeys, randomToken, sha256, same, unb64, b64url } from './util.js';
 import { audit } from './audit.js';
 import { limit } from './limits.js';
@@ -87,9 +91,11 @@ async function liveCode(deps, env, s, kind){
   const [used, rs] = await env.DB.batch([env.DB.prepare('SELECT 1 AS u FROM admin_wa_codes_used WHERE code_hash = ?1').bind(hash), env.DB.prepare('SELECT MAX(at) AS at FROM admin_wa_restores')]);
   if (used.results.length) return null;
   const restored = rs.results[0] && rs.results[0].at;
-  return restored && c.exp - CODE_MAX_MS <= restored ? null : { code, hash };
+  return restored && c.exp - CODE_MAX_MS <= restored ? null : { code, hash, exp: c.exp };
 }
 
+// also the one place admin_wa_users rows are created: called before any challenge for this owner is minted, so the
+// owner's generation always exists (never the -1 fallback) by the time a registration or recovery challenge records it
 async function userHandle(env, bnet){
   await env.DB.prepare('INSERT INTO admin_wa_users (bnet_id, user_handle) VALUES (?1, ?2) ON CONFLICT (bnet_id) DO NOTHING').bind(bnet, randomToken(32)).run();
   return (await env.DB.prepare('SELECT user_handle FROM admin_wa_users WHERE bnet_id = ?1').bind(bnet).first()).user_handle;
@@ -182,9 +188,11 @@ export async function options(deps, env, s, req){
     if (creds.length >= MAX_CREDS) throw new HttpError(409, 'too_many_credentials');
     if (!s.stepUp || nowOf(deps) - s.wa_at > RECENT_MS) await refuse(deps, env, s, type, 'webauthn_required');
   }
+  // the owner's generation row first: so a first ever challenge records the real current generation, never -1
+  const userID = await userHandle(env, s.bnet_id);
   const challenge = await newChallenge(deps, env, s, b.purpose, rp, live.hash);
   const o = await generateRegistrationOptions({ rpName: 'D2 Roll Check admin', rpID: rp, userName: 'owner', userDisplayName: 'D2 Roll Check owner',
-    userID: unb64(await userHandle(env, s.bnet_id)), challenge: unb64(challenge), timeout: 60000, attestationType: 'none',
+    userID: unb64(userID), challenge: unb64(challenge), timeout: 60000, attestationType: 'none',
     authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' }, supportedAlgorithmIDs: ALGS,
     excludeCredentials: b.purpose === 'recover' ? [] : creds.map(c => ({ id: c.cred_id, transports: transportsOf(c.transports) })) });
   return json({ purpose: b.purpose, options: o });
@@ -239,13 +247,16 @@ async function register(deps, env, s, b, rp, cd, ch, type){
   await deps.hook('wa_write', { purpose: b.purpose }); // test seam: just before the final write
   const db = env.DB, p = Object.assign(base(deps, s, rp), { cred: cred.id, pk: b64url(cred.publicKey), alg, counter: cred.counter,
     tr: JSON.stringify((b.response.response.transports || []).filter(x => typeof x === 'string').slice(0, 8)),
-    be: info.credentialDeviceType === 'multiDevice' ? 1 : 0, bs: info.credentialBackedUp ? 1 : 0, nick: nickname, code: live.hash, max: MAX_CREDS, within: RECENT_MS });
+    be: info.credentialDeviceType === 'multiDevice' ? 1 : 0, bs: info.credentialBackedUp ? 1 : 0, nick: nickname, code: live.hash, exp: live.exp,
+    max: MAX_CREDS, within: RECENT_MS, gen: ch.gen });
   const NEW = 'EXISTS (SELECT 1 FROM admin_wa_credentials n WHERE n.cred_id = :cred AND n.bnet_id = :bnet AND n.created_at = :now)';
   const ACTIVE = '(SELECT COUNT(*) FROM admin_wa_credentials a WHERE a.bnet_id = :bnet AND a.rp_id = :rp AND a.revoked_at IS NULL)';
-  // 1. the credential, only if, right now: the session is live and fresh, and (enrollment) there is room and either no
-  //    active passkey yet or a step-up from the last 5 minutes still on this session
+  // 1. the credential, only if, right now: the session is live and fresh, the owner's generation is still the one the
+  //    challenge saw (no End passkey sessions, recovery, account switch or restore since), the code is still inside
+  //    its own validity window, and (enrollment) there is room and either no active passkey yet or a step-up from
+  //    the last 5 minutes still on this session
   const insert = 'INSERT INTO admin_wa_credentials (cred_id, bnet_id, rp_id, public_key, alg, counter, transports, backup_eligible, backed_up, nickname, created_at) ' +
-    'SELECT :cred, :bnet, :rp, :pk, :alg, :counter, :tr, :be, :bs, :nick, :now WHERE ' + SESSION_LIVE +
+    'SELECT :cred, :bnet, :rp, :pk, :alg, :counter, :tr, :be, :bs, :nick, :now WHERE ' + SESSION_LIVE + ' AND ' + GEN_SAME + ' AND :now < :exp' +
     (recover ? '' : ' AND ' + ACTIVE + ' < :max AND (' + ACTIVE + ' = 0 OR ' + SESSION_STEPPED + ')');
   const stmts = [named(db, insert, p),
     // 2. the code is spent only together with that credential; a code already spent throws and rolls everything back
@@ -283,7 +294,7 @@ async function assert(deps, env, s, b, rp, cd, ch, type){
     .bind(ai.newCounter, ai.credentialBackedUp ? 1 : 0, now, c.cred_id, s.bnet_id, c.counter).run();
   if (u.meta.changes !== 1) await refuse(deps, env, s, type, 'credential_changed');
   await deps.hook('wa_write', { purpose: b.purpose }); // test seam: just before the final write
-  if (b.purpose === 'remove') return removeWith(deps, env, s, rp, ch, type);
+  if (b.purpose === 'remove') return removeWith(deps, env, s, rp, ch, c.cred_id, type);
   // the step-up, only if, right now: the session still exists, is live and fresh, the credential is still active, and
   // nobody ended the passkey sessions (or recovered, or switched account) since this challenge was made
   const p = Object.assign(base(deps, s, rp), { cred: c.cred_id, gen: ch.gen });
@@ -294,13 +305,19 @@ async function assert(deps, env, s, b, rp, cd, ch, type){
   return json({ ok: true, until: p.now + STEPUP_MS });
 }
 
-async function removeWith(deps, env, s, rp, ch, type){
-  const db = env.DB, p = Object.assign(base(deps, s, rp), { target: ch.bound, gen: ch.gen, within: STEPUP_MS });
-  // one statement: never the last active credential, and only while this session still holds a valid step-up under
-  // the generation the removal's challenge saw, whatever runs at the same time
+async function removeWith(deps, env, s, rp, ch, signer, type){
+  const db = env.DB, p = Object.assign(base(deps, s, rp), { target: ch.bound, gen: ch.gen, within: STEPUP_MS, signer });
+  // the credential that signed this removal's own confirmation assertion, still active right now: it need not be
+  // the session's current step-up credential (any active passkey may confirm a removal), so SESSION_STEPPED alone
+  // (which only re-checks the session's wa_cred) would miss the signer itself being revoked between the signature
+  // check in assert() and this write
+  const SIGNER_ACTIVE = 'EXISTS (SELECT 1 FROM admin_wa_credentials g WHERE g.cred_id = :signer AND g.bnet_id = :bnet AND g.rp_id = :rp AND g.revoked_at IS NULL)';
+  // one statement: never the last active credential, and only while this session still holds a valid step-up, the
+  // signing credential is still active, and the generation the removal's challenge saw still holds, whatever runs
+  // at the same time
   const r = await db.batch([
     named(db, 'UPDATE admin_wa_credentials SET revoked_at = :now WHERE cred_id = :target AND bnet_id = :bnet AND rp_id = :rp AND revoked_at IS NULL AND ' +
-      '(SELECT COUNT(*) FROM admin_wa_credentials c2 WHERE c2.bnet_id = :bnet AND c2.rp_id = :rp AND c2.revoked_at IS NULL) >= 2 AND ' + SESSION_STEPPED + ' AND ' + GEN_SAME, p),
+      '(SELECT COUNT(*) FROM admin_wa_credentials c2 WHERE c2.bnet_id = :bnet AND c2.rp_id = :rp AND c2.revoked_at IS NULL) >= 2 AND ' + SESSION_STEPPED + ' AND ' + SIGNER_ACTIVE + ' AND ' + GEN_SAME, p),
     db.prepare('UPDATE sessions SET wa_at = NULL, wa_cred = NULL, wa_sub = NULL, wa_rp = NULL WHERE wa_cred = ?1 AND ' +
       'EXISTS (SELECT 1 FROM admin_wa_credentials WHERE cred_id = ?1 AND revoked_at IS NOT NULL)').bind(ch.bound)]);
   if (r[0].meta.changes !== 1){

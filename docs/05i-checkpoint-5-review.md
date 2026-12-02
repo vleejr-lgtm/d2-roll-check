@@ -1906,3 +1906,53 @@ all 0 failed; `e2e_cloud_admin.py` errors []. **Final regression gate** (`python
 `PYTHONUTF8=1`): **98 of 98 passed, 0 failed, none retried**; `tests/ci_guard_tests.js` 26 passed;
 `tools/ops/secretscan.js` 410 tracked files, 0 findings. The `sync_tests.mjs` timing correction and its evidence
 (section 27.3, `docs/evidence/05i-sync-tests-reruns.txt`) are unchanged and passed in the gate.
+
+## 29. Authorization predicate closure after a second independent review (Dec 1 2026, seventeenth round)
+
+A second independent review of `1bdd957` found two remaining inconsistencies in `worker/app/src/webauthn.js`, both at
+final writes. Both are corrected; the architecture is unchanged, no new mechanism.
+
+1. **The registration/recovery write checked `SESSION_LIVE` but not the generation.** A stale enrollment or
+   recovery authorization (one invalidated after its challenge was minted by End passkey sessions, a recovery, an
+   account switch or a restore) could still complete, because `SESSION_LIVE` alone says nothing about whether the
+   owner's generation has moved on. **Fixed:** the registration INSERT now also requires `GEN_SAME` and, separately,
+   that the enrollment code is still inside its own validity window at the moment of the write (`:now < :exp`,
+   bound from the code's own expiry, not only the earlier JS-level `liveCode()` check). **First enrollment
+   correctly handled:** `userHandle()` (which creates the owner's `admin_wa_users` row) now runs before the
+   challenge is minted, so a brand new owner's very first challenge records the row's real generation, never the
+   `-1` placeholder that would otherwise never match once the row exists. Recovery, which may run with zero prior
+   passkeys, is unaffected by this change: it has never depended on an existing credential.
+2. **`removeWith` re-checked `SESSION_STEPPED` and `GEN_SAME` but not the specific credential that signed the
+   removal's own confirmation.** Any active passkey, not only the session's current step-up credential, may confirm
+   a removal; `SESSION_STEPPED` only re-reads the session's stored `wa_cred`. If the actual signing credential is
+   revoked between its signature check in `assert()` and the final write, `SESSION_STEPPED` alone would not notice
+   when the session's own step-up credential is a different, untouched passkey. **Fixed:** `assert()` now passes
+   the signing credential's id into `removeWith`, which adds `SIGNER_ACTIVE` (that exact credential, still
+   unrevoked) to the same statement.
+
+### Tests
+
+Five new checks in `webauthn_tests.mjs` section 12 (R9–R12, 92 total, was 87): a brand new owner's first enrollment
+still succeeds; an account switch racing that first enrollment is refused (nothing stored); recovery as the very
+first action still works; a code that expires between the ceremony and the write is refused there and left unspent;
+a removal signed by a third, distinct passkey is refused once that specific signer is revoked, even though the
+session's own step-up credential is untouched.
+
+Run against the previous code (`1bdd957`): the three exploit-shaped checks fail (account-switch race on first
+enrollment, code expiry at the write, the third-signer removal race); the two plain regression checks (first
+enrollment itself, recovery as a first action) already passed, as expected, since the previous code never checked
+the generation at all. Restored and confirmed no diff before continuing.
+
+One pre-existing test ("two concurrent removals of the last two passkeys") depends on real local D1 I/O timing for
+which of two specific guards catches the losing request; its assertion now accepts either `403` or `409` for the
+loser while still requiring exactly one success and exactly one credential remaining — re-run 5 times with no
+failure.
+
+Targeted: `webauthn_tests.mjs` **92 passed, 0 failed** (87 before, +5), rerun 5 times with no failure;
+`webauthn_workerd_tests.mjs` 6, `admin_tests.mjs` 36, `api_tests.mjs` 90, `sync_tests.mjs` 69, `restore_tests.mjs` 12,
+`schema_tests.mjs` 12, all 0 failed; `e2e_cloud_admin.py` errors []. **Final regression gate**
+(`python tests/run_all.py -j 4`, `PYTHONUTF8=1`): **98 of 98 passed, 0 failed, none retried**;
+`tests/ci_guard_tests.js` 26 passed; `tools/ops/secretscan.js` 410 tracked files, 0 findings.
+
+Cloudflare-billed CPU for the passkey verify request remains an unmeasured staging acceptance item (section 27.4);
+no redesign, no paid infrastructure introduced here.

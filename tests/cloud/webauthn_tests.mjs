@@ -233,7 +233,11 @@ console.log('7. removal, revocation and their races');
   // two removals at once, each authorized: only one may succeed
   const oa = await opts(b, 'remove', { cred: A.id }), oy = await opts(b, 'remove', { cred: Y.id });
   const [ra, ry] = await Promise.all([verify(b, 'remove', A.get(oa.json.options, ORIGIN)), verify(b, 'remove', A.get(oy.json.options, ORIGIN))]);
-  ok([ra.status, ry.status].sort().join() === '200,409' && (await active()) === 1, 'two concurrent removals of the last two passkeys: exactly one removed', [ra.json, ry.json]);
+  // the loser can be refused at either guard depending on real I/O timing (removeWith's own count/signer check, or
+  // assert's counter CAS once the other request's removal already revoked the shared signing credential A): either
+  // way nothing but the one winning removal takes effect
+  const oks = [ra, ry].filter(x => x.status === 200).length, losers = [ra, ry].filter(x => x.status !== 200);
+  ok(oks === 1 && losers.every(x => [403, 409].includes(x.status)) && (await active()) === 1, 'two concurrent removals of the last two passkeys: exactly one removed', [ra.json, ry.json]);
   const gone = ra.status === 200 ? A : Y, kept = ra.status === 200 ? Y : A;
   ok(err(await stepUp(b, gone)) === 'credential_unknown' || err(await stepUp(b, gone)) === 'challenge_invalid', 'a removed passkey cannot step up');
   ok((await stepUp(b, kept)).status === 200, 'the remaining one still works');
@@ -374,6 +378,47 @@ console.log('12. races at the final write: every decision is re-checked by the w
   hookOnce('wa_write', async () => { W.advance(16 * 60e3); });
   r = await enroll(lost2, N2, rc2, { purpose: 'recover' });
   ok(err(r) === 'stale_authorization' && (await active()) === 1 && (await W.count('admin_wa_codes_used', "code_hash = '" + await codeUsed(rc2) + "'")) === 0, 'a recovery that goes stale before the write: nothing revoked, nothing added, the code not spent', r.json);
+  // R9: a brand new owner's first ever enrollment must still work now that the registration write checks the
+  // generation (the owner's admin_wa_users row, and its generation, is created before the first challenge is minted)
+  await fresh();
+  {
+    const b2 = await admin(); const first = authenticator();
+    const e1 = await enroll(b2, first, setCode());
+    ok(e1.status === 200 && (await active()) === 1, 'a brand new owner enrolls a first passkey (handles the generation row not existing yet)', e1.json);
+  }
+  // R10: an account switch (it bumps the generation, like End passkey sessions) racing a brand new owner's very
+  // first enrollment is refused exactly like any other invalidation, even though there is no step-up to lose yet
+  await fresh();
+  {
+    const b3 = await admin(); const lostFirst = authenticator();
+    hookOnce('wa_write', async () => { await b3.post('/api/account/select', { membershipId: '100001' }); });
+    const r9 = await enroll(b3, lostFirst, setCode());
+    ok(err(r9) === 'stale_authorization' && (await active()) === 0 && (await W.count('admin_wa_credentials')) === 0, "an account switch racing a brand new owner's first enrollment: refused, nothing stored", r9.json);
+  }
+  // recovery as the very first action (zero prior passkeys) is not blocked by the same generation check
+  await fresh();
+  {
+    const b4 = await admin(); const firstRecover = authenticator();
+    const r10 = await enroll(b4, firstRecover, setCode('r'), { purpose: 'recover' });
+    ok(r10.status === 200 && (await active()) === 1, 'recovery as the very first action for a brand new owner still works', r10.json);
+  }
+  // R11: an enrollment code still live when the ceremony starts but expired by the moment of the final write
+  W.offset = 0; ({ b, A } = await ready()); await stepUp(b, A);
+  const shortCode = setCode('e', { exp: W.now() + 2000 }), S2 = authenticator();
+  hookOnce('wa_write', async () => { W.advance(3000); });
+  r = await enroll(b, S2, shortCode);
+  ok(err(r) === 'stale_authorization' && (await active()) === 1 && (await W.count('admin_wa_codes_used', "code_hash = '" + await codeUsed(shortCode) + "'")) === 0, 'a code that expires between the ceremony and the final write: refused there, not spent', r.json);
+
+  // R12: a removal confirmed by a third passkey, distinct from the session's own step-up credential (any active
+  // passkey may confirm a removal); revoking that specific signer right before the write must still refuse the
+  // removal, even though the session's own step-up credential is untouched (SESSION_STEPPED alone would miss this)
+  ({ b, A } = await ready()); const B3 = authenticator(), C3 = authenticator();
+  await enroll(b, B3, setCode()); await stepUp(b, A);
+  await enroll(b, C3, setCode()); await stepUp(b, A);
+  o = await opts(b, 'remove', { cred: B3.id });
+  hookOnce('wa_write', async () => { await W.db.prepare('UPDATE admin_wa_credentials SET revoked_at = ?1 WHERE cred_id = ?2').bind(W.now(), C3.id).run(); });
+  r = await verify(b, 'remove', C3.get(o.json.options, ORIGIN));
+  ok(err(r) === 'stale_authorization' && (await active()) === 2, "a removal signed by a third passkey (not the session's step-up credential): revoking that signer right before the write refuses the removal", r.json);
   W.hooks = {};
   // the strict URL check the mocked fetch uses (CodeQL js/incomplete-url-substring-sanitization)
   const urls = [['https://test-team.cloudflareaccess.com/cdn-cgi/access/certs', 'certs'], ['https://test-team.cloudflareaccess.com.evil.example/cdn-cgi/access/certs', null],
