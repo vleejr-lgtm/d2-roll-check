@@ -45,14 +45,14 @@ jobs:
           now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           health=$(jq -n --arg run "$RUN_URL" --arg now "$now" '{content: null, allowed_mentions: {parse: []}, embeds: [{
             title: "Test alert: webhook check", color: 5793266,
-            description: "This is a test from D2 Roll Check. No action needed.",
+            description: "This is a test from D2 Command Center. No action needed.",
             fields: [{name: "Severity", value: "Info", inline: true}, {name: "Component", value: "Discord webhook test", inline: true},
                      {name: "Status", value: "Operational", inline: true}, {name: "Run", value: $run}],
-            timestamp: $now, footer: {text: "D2 Roll Check · #d2-system-health"}}]}')
+            timestamp: $now, footer: {text: "D2 Command Center · #d2-system-health"}}]}')
           updates=$(jq -n --arg now "$now" '{content: null, allowed_mentions: {parse: []}, embeds: [{
             title: "Test post: Roll Intelligence updates", color: 14858059,
             description: "This channel will get new weapons, god roll changes and the weekly summary. This message is only a test.",
-            timestamp: $now, footer: {text: "D2 Roll Check · #d2-roll-check"}}]}')
+            timestamp: $now, footer: {text: "D2 Command Center · #d2-command-center"}}]}')
           [[ "$TARGET" == "both" || "$TARGET" == "health" ]] && send "Health (#d2-system-health)" HEALTH_URL "$health"
-          [[ "$TARGET" == "both" || "$TARGET" == "updates" ]] && send "Updates (#d2-roll-check)" UPDATES_URL "$updates"
+          [[ "$TARGET" == "both" || "$TARGET" == "updates" ]] && send "Updates (#d2-command-center)" UPDATES_URL "$updates"
           exit $fail

@@ -673,6 +673,22 @@
   function cancel(why){ jobSeq++; for (const j of live) try { j.stop(why || 'cancelled'); } catch {} live = []; }
   if (root.addEventListener && root.document) root.addEventListener('d2rc:account', () => { cancel('account changed'); cache.clear(); });
   function ownerNow(){ try { return root.localStorage.getItem('acctOwner') || ''; } catch { return ''; } }
+  /* Worker profiles (05J 7.1). A device preference, never part of a request: the search splits the first slot, merges
+     deterministically and the result cache key ignores the worker count, so the ranking is the same for every profile
+     (tests/optimizer_tests.js, tests/e2e_optimizer_worker.py). Changing the profile never starts a search.
+       eco       one worker (battery, thermal, shared machines)
+       balanced  up to two workers, always leaving a core for the page (default); one on a small device (2 GB or less)
+       turbo     opt in: up to four workers, never all cores. Four is the ceiling the previous default shipped and was tested
+                 with; wider parallelism is not offered until it is benchmarked (docs/mobile-responsive-performance.md). */
+  const PROFILES = ['eco', 'balanced', 'turbo'];
+  function workerProfile(){ try { const v = root.localStorage && root.localStorage.getItem('optWorkers'); return PROFILES.includes(v) ? v : 'balanced'; } catch { return 'balanced'; } }
+  function setWorkerProfile(p){ if (!PROFILES.includes(p)) return false; try { root.localStorage.setItem('optWorkers', p); return true; } catch { return false; } }
+  function workerCount(profile, cores, memoryGb){
+    const spare = Math.max(1, (Math.floor(cores) || 1) - 1);
+    if (profile === 'eco') return 1;
+    if (profile === 'turbo') return Math.min(4, spare);
+    return memoryGb && memoryGb <= 2 ? 1 : Math.min(2, spare);
+  }
   function run(input, o){
     o = o || {};
     cancel('replaced');
@@ -682,7 +698,7 @@
     const P = prepare(input);
     if (!P.ok) return Promise.resolve({ v: REQ_V, engine: VERSION, status: 'invalid', errors: P.errors, warnings: P.warnings });
     const cores = (root.navigator && root.navigator.hardwareConcurrency) || 2;
-    const want = o.workers != null ? o.workers : Math.max(1, Math.min(4, cores - 1));
+    const want = o.workers != null ? o.workers : workerCount(workerProfile(), cores, root.navigator && root.navigator.deviceMemory);
     const canWorker = typeof root.Worker === 'function' && root.location && /^https?:$/.test(root.location.protocol) && want > 0;
     return new Promise(resolve => {
       const parts = [], prog = [], started = Date.now();
@@ -733,7 +749,7 @@
     });
   }
 
-  root.ArmorOptimizer = { VERSION, REQ_V, STATS, SLOTS, ARCH, normalize, prepare, createSearch, evaluate, finalize, solve, closest, cacheKey, fromProfile, run, cancel,
+  root.ArmorOptimizer = { PROFILES, workerProfile, setWorkerProfile, workerCount, VERSION, REQ_V, STATS, SLOTS, ARCH, normalize, prepare, createSearch, evaluate, finalize, solve, closest, cacheKey, fromProfile, run, cancel,
     primaryKey, fullKey, cmpKey, variants, dominates, _cache: cache };
   if (typeof module === 'object' && module.exports) module.exports = root.ArmorOptimizer;
 })(typeof window !== 'undefined' ? window : typeof self !== 'undefined' ? self : globalThis);

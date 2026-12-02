@@ -1246,3 +1246,7 @@ input,select,textarea{max-width:100%; min-width:0}
 
 .sv-s.sv-m-a, .sv-s.sv-m-a b{color:var(--text)} .sv-s.sv-m-t{text-decoration:underline dotted var(--line3); text-underline-offset:3px}
 .stats-sv{margin-top:8px}
+
+.op-wk{display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-right:auto}
+.op-wk .seg button{min-height:32px}
+@media (pointer:coarse){ .op-wk .seg button{min-height:44px} }

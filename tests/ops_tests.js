@@ -207,7 +207,8 @@ console.log('Discord bodies');
   // clan channel: batched, once a day, only with news
   const ch = { fresh: [{ h: '1', n: 'Brand New Gun', t: 'Scout Rifle', at: H(-1), st: 'curated', top: 'Rapid Hit + Kill Clip' }], changes: [] };
   const c1 = O.clanUpdate(ch, {}, T0);
-  ok(c1.post && /1 new weapon/.test(c1.post.embeds[0].title) && /Brand New Gun/.test(c1.post.embeds[0].description), 'new weapon posted to #d2-roll-check');
+  ok(c1.post && /1 new weapon/.test(c1.post.embeds[0].title) && /Brand New Gun/.test(c1.post.embeds[0].description), 'new weapon posted to the community channel');
+  ok(/^D2 Command Center · #d2-command-center/.test(c1.post.embeds[0].footer.text) && !/Roll Check/.test(c1.post.embeds[0].footer.text), '05J: community embed footer is D2 Command Center, channel #d2-command-center');
   ok(!O.clanUpdate(ch, c1.clan, H(2)).post, 'not again within 20 h');
   ok(!O.clanUpdate(ch, c1.clan, H(30)).post, 'nothing new after that: no post');
   ok(!O.clanUpdate({ fresh: [], changes: [{ at: H(-1) }, { at: H(-1) }] }, {}, T0).post, 'a couple of pick changes alone: no post (noise)');

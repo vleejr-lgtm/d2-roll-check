@@ -209,6 +209,14 @@
     if (O.autoOnce){ maybeAuto(); return; }
     if (O.autoWait && ready() && !O.run){ O.autoWait = false; if (settings().autoRun && !fresh()) go({ auto: true }); }
   }
+  /* worker profile (05J): a device preference shown as a small radio group; changing it never starts a search */
+  const WP = { eco: ['Eco', 'One worker. Gentlest on battery and heat.'], balanced: ['Balanced', 'Up to two workers, always leaving a core for the page. The default.'], turbo: ['Turbo', 'Up to four workers. Faster on a plugged in desktop, warmer and hungrier on a phone. Never all cores.'] };
+  function workersHtml(){
+    const cur = AO().workerProfile(), n = AO().workerCount(cur, (navigator && navigator.hardwareConcurrency) || 2, navigator && navigator.deviceMemory);
+    return '<div class="op-wk" role="radiogroup" aria-label="Search speed profile"><span class="dim-lbl">Speed</span><span class="seg">' +
+      AO().PROFILES.map(k => '<button type="button" role="radio" aria-checked="' + (cur === k) + '" data-opworkers="' + k + '" title="' + esc(WP[k][1]) + '">' + WP[k][0] + '</button>').join('') +
+      '</span><span class="dim-lbl" id="opWkNote">' + n + ' worker' + (n === 1 ? '' : 's') + ' on this device. The same results at any speed.</span></div>';
+  }
   function draw(){
     const el = $('loOptimizer'); if (!el || view() !== 'optimizer') return;
     if (O.hold){ O.drawPending = true; return; }   // a pointer holds a control: redraw on release
@@ -425,7 +433,7 @@
       sel('opTune', [['current', 'Keep Current Tuning'], ['optimize', 'Automatically Optimize Tuning'], ['off', 'Do Not Use Tuning']], s.upgrades.tuning, 'Tuning'), sel('opSub', subOpts, s.subclass, 'Subclass fragments')]
       .map(h => h.replace('<select ', '<select class="vh-mirror" tabindex="-1" ')).join('') + '</div>';
     return mirrors + '<div class="op-tools" id="opTools" role="toolbar" aria-label="Settings actions"><b class="op-tools-h">Search settings</b><span class="spacer"></span>' +
-        '<button class="ghost" type="button" id="opClearAll" title="All six stats back to 0 to 200; no exotic, set, mod, pin, exclusion, search, tier, archetype or power requirement. Order and upgrades stay">Clear all</button>' +
+        workersHtml() + '<button class="ghost" type="button" id="opClearAll" title="All six stats back to 0 to 200; no exotic, set, mod, pin, exclusion, search, tier, archetype or power requirement. Order and upgrades stay">Clear all</button>' +
         '<button class="ghost" type="button" id="opReset" title="Every search setting back to the app defaults for this class (asks first)">Reset defaults</button></div>' +
       (O.from ? '<div class="dim-lbl op-resetnote" id="opResetNote">Clear all and Reset defaults change the search settings only. ' + esc(O.from.name) + ' stays attached and unchanged; Detach stops using it.</div>' : '') +
       classPick(s) +
@@ -1031,6 +1039,7 @@
     if ((x = q('[data-oparch]'))){ const s = settings(), a = x.dataset.oparch; commit(Object.assign({}, s, { archetypes: s.archetypes.includes(a) ? s.archetypes.filter(y => y !== a) : s.archetypes.concat(a) })); return; }
     if (q('#opPickBtn')){ O.pick = !O.pick; draw(); return; }
     if (q('#opClearF')){ commit(B().clearFilters(settings())); return; }
+    if ((x = q('[data-opworkers]'))){ AO().setWorkerProfile(x.dataset.opworkers); draw(); return; }   // preference only: no search starts
     if (q('#opClearAll')){ resetSettings(B().clearAll(settings())); return; }
     if (q('#opReset')){ if (!confirm('Reset every optimizer search setting for ' + CLS[settings().cls] + ' to the defaults?' + (O.from ? '\n\nOnly the search settings change. "' + O.from.name + '" stays attached and is never changed; use Detach to stop using it.' : '') + '\nNothing changes in game.')) return; resetSettings(B().resetDefaults(settings())); return; }
     if (q('#opFromClear')){ O.from = null; O.autoOnce = false; O.resolving = null; draw(); return; }
@@ -1289,5 +1298,5 @@
       '<div class="dim-lbl">Stats calculated with the optimizer rules from this read. Diffs are the second minus the first.</div></div>';
   }
 
-  window.OptView = { opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, checkOf, charChanged, baseline, improved, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
+  window.OptView = { workersHtml, opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, checkOf, charChanged, baseline, improved, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
 })();
