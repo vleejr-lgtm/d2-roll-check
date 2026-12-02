@@ -517,7 +517,7 @@
   // (state.defs), so the card draws at once; full definitions (descriptions, editable mod sockets) fill in after
   // from the IndexedDB cache or Bungie, and the card redraws in place.
   let profIC = null;
-  const profChar = {}, statNames = {};
+  const profChar = {}, statNames = {}, statDefsS = {};
   window.rollCapture = function(p){
     const ic = (p && p.itemComponents) || {};
     if (!ic.sockets || !ic.sockets.data) return;
@@ -567,7 +567,7 @@
   const RAR_NAME = { 6: 'Exotic', 5: 'Legendary', 4: 'Rare', 3: 'Uncommon', 2: 'Common' };
   async function ensureStatNames(keys){
     const miss = keys.filter(h => !(h in statNames));
-    if (miss.length){ try { const d = await entMany('DestinyStatDefinition', miss); for (const h of miss) statNames[h] = ((d[h] || {}).displayProperties || {}).name || ''; } catch { for (const h of miss) statNames[h] = statNames[h] || ''; } }
+    if (miss.length){ try { const d = await entMany('DestinyStatDefinition', miss); for (const h of miss){ statNames[h] = ((d[h] || {}).displayProperties || {}).name || ''; statDefsS[h] = d[h]; } } catch { for (const h of miss) statNames[h] = statNames[h] || ''; } }
   }
   function buildRoll(id, hash, src, P, entries, head){
     const { sockets, reuse, stats, ins } = src, rows = [];
@@ -688,7 +688,9 @@
       evalSummary(x) +
       (!x.vendor && window.PerkPanel ? PerkPanel.cardLine(x.id, x.hash) : '') +
       (x.split && (x.split.pve || x.split.pvp) && typeof modeGraph === 'function' ? modeGraph(x.split) : typeof savedSplit === 'function' && savedSplit(x.id) ? modeGraph(savedSplit(x.id)) : '') +
-      (x.stats.length ? '<div class="rp-stats">' + x.stats.map(s => '<div class="rp-stat"><span>' + esc(s.n) + '</span>' + (NOBAR.has(s.h) || s.v > 100 ? '<i class="nobar"></i>' : '<i><em style="width:' + Math.max(0, Math.min(100, s.v)) + '%"></em></i>') + '<b>' + s.v + '</b></div>').join('') + '</div>' : '') +
+      (isArmor && x.stats.length && window.StatView && StatView.split(Object.fromEntries(x.stats.map(s => [s.h, s.v]))).other.length < x.stats.length && Object.keys(StatView.split(Object.fromEntries(x.stats.map(s => [s.h, s.v]))).six).length === 6
+        ? '<div class="rp-stats-sv">' + StatView.html(Object.fromEntries(x.stats.map(s => [s.h, s.v])), { defs: statDefsS, src: img, label: 'Armor stats' }) + '</div>'
+        : x.stats.length ? '<div class="rp-stats">' + x.stats.map(s => '<div class="rp-stat"><span>' + esc(s.n) + '</span>' + (NOBAR.has(s.h) || s.v > 100 ? '<i class="nobar"></i>' : '<i><em style="width:' + Math.max(0, Math.min(100, s.v)) + '%"></em></i>') + '<b>' + s.v + '</b></div>').join('') + '</div>' : '') +
       frame.map(r => '<div class="rp-frame" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>').join('') +
       (perks.length ? '<div class="rp-cols">' + perks.map(r => '<div class="rp-col"><div class="rp-cur' + (r.act.enh ? ' enh' : '') + '" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>' +
           '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => alt(r, o)).join('') + (isArmor ? '<small class="rp-ro">Change in game</small>' : '') + '</div></div>').join('') + '</div>' : '') +
@@ -951,9 +953,15 @@
     if (!t){ t = document.createElement('div'); t.className = 'toast'; }
     stack.appendChild(t);            // toast() finds this one and reuses it
     const box = document.createElement('div'); box.className = 'statusbox';
-    const x = document.createElement('button'); x.className = 'stclose'; x.type = 'button'; x.title = 'Dismiss'; x.textContent = '×';
+    const x = document.createElement('button'); x.className = 'stclose'; x.type = 'button'; x.title = 'Dismiss'; x.setAttribute('aria-label', 'Dismiss notification'); x.textContent = '×';
+    // 05J: a notice is one compact line; the rest (URLs, technical lines) opens under Details. Nothing is dropped: the whole
+    // message stays in #status (read by screen readers and tests), only the view is clamped until Details is pressed.
+    const det = document.createElement('button'); det.className = 'stdet'; det.type = 'button'; det.textContent = 'Details'; det.hidden = true;
+    det.setAttribute('aria-expanded', 'false'); det.setAttribute('aria-controls', 'status');
+    const cp = document.createElement('button'); cp.className = 'stdet stcopy'; cp.type = 'button'; cp.textContent = 'Copy'; cp.hidden = true; cp.title = 'Copy the full message';
+    const bar = document.createElement('div'); bar.className = 'stbar'; bar.appendChild(det); bar.appendChild(cp); bar.appendChild(x);
     box.appendChild(st);             // same #status element and setStatus(); the × sits beside it so the text stays clean
-    box.appendChild(x);
+    box.appendChild(bar);
     stack.appendChild(box);
     let timer = 0;
     const show = () => {
@@ -961,9 +969,16 @@
       const has = st.textContent.trim().length > 0;
       box.classList.toggle('live', has);
       box.classList.toggle('err', st.classList.contains('err'));
+      st.setAttribute('role', st.classList.contains('err') ? 'alert' : 'status');
+      const long = has && (st.textContent.trim().indexOf(String.fromCharCode(10)) >= 0 || st.textContent.trim().length > 110);
+      det.hidden = !long; cp.hidden = !(long && st.classList.contains('err'));
+      if (!long || det.dataset.msg !== st.textContent){ box.classList.remove('open'); det.setAttribute('aria-expanded', 'false'); det.textContent = 'Details'; }
+      det.dataset.msg = st.textContent;
       if (has && !st.classList.contains('err')) timer = setTimeout(() => box.classList.remove('live'), 6000);   // errors stay until dismissed
     };
-    x.onclick = () => { clearTimeout(timer); box.classList.remove('live'); };
+    x.onclick = () => { clearTimeout(timer); box.classList.remove('live', 'open'); };
+    det.onclick = () => { clearTimeout(timer); const o = box.classList.toggle('open'); det.setAttribute('aria-expanded', String(o)); det.textContent = o ? 'Hide details' : 'Details'; };
+    cp.onclick = () => { if (typeof copyText === 'function') copyText(st.textContent.trim(), 'Message copied'); };
     // an info notice never stays on top of what you reach for: it hides on the next tap or click elsewhere (errors stay)
     document.addEventListener('pointerdown', e => {
       if (stack.contains(e.target)) return;

@@ -56,7 +56,7 @@ async function cacheGet(k){ try { const db = await idb(); return await new Promi
 async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch {} }
 async function net(url, what, opts){
   try { return await fetch(url, opts); }
-  catch (e){ console.error('Fetch failed for', what, url, e); throw new Error('Could not download ' + what + '.\nURL: ' + url + '\nUsually an ad blocker, browser shield or firewall. Press F12, Console tab, for the exact reason.'); }
+  catch (e){ console.error('Fetch failed for', what, url, e); throw new Error('Could not download ' + what + '.\nURL: ' + url + '\nThe browser reported: ' + (e && e.name ? e.name + ': ' : '') + ((e && e.message) || 'no response') + '. The browser console (F12) has more.'); }
 }
 // opts.timeout (ms): give up waiting after that long ("Bungie request timed out"), so nothing spins forever. A timed out
 // write may still land at Bungie: callers re-read the item before deciding anything (applyplan.js does).

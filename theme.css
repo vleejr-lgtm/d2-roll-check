@@ -367,19 +367,24 @@ body.streampinned #noticeStack{right:410px}
 }
 #noticeStack .toast.show{opacity:1; transform:none}
 #noticeStack .statusbox{
-  position:relative; background:var(--panel2); border:1px solid var(--line2); border-left:3px solid var(--faint);
-  border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.45);
-  opacity:0; transform:translateY(8px); transition:opacity .25s, transform .25s; pointer-events:none;
+  position:relative; display:flex; align-items:flex-start; gap:4px; background:var(--panel2); border:1px solid var(--line2);
+  border-radius:var(--radius); box-shadow:0 10px 30px rgba(0,0,0,.45);
+  opacity:0; transform:translateY(8px); transition:opacity .2s, transform .2s; pointer-events:none;
 }
 #noticeStack .statusbox.live{opacity:1; transform:none; pointer-events:auto}
-#noticeStack .statusbox.err{border-left-color:var(--trash)}
-#noticeStack #status{display:block!important; margin:0!important; min-height:0; color:var(--dim); padding:10px 34px 10px 14px; font-size:13px; line-height:1.45; white-space:pre-line}
+#noticeStack .statusbox.err{border-color:rgba(229,83,75,.5)}
+/* 05J: compact notice: two lines at most until Details is pressed; the full text is always in #status */
+#noticeStack #status{flex:1; min-width:0; display:-webkit-box!important; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; margin:0!important; min-height:0; color:var(--dim); padding:10px 4px 10px 12px; font-size:13px; line-height:1.45; white-space:pre-line; overflow-wrap:anywhere}
 #noticeStack #status.err{color:#FCA5A5}
-#noticeStack .stclose{
-  position:absolute; top:6px; right:6px; width:22px; height:22px; border:0; background:none; color:var(--faint);
-  font-size:16px; line-height:1; cursor:pointer; border-radius:6px; padding:0;
+#noticeStack .statusbox.open #status{display:block!important; max-height:40vh; overflow:auto; -webkit-line-clamp:unset}
+#noticeStack .stbar{display:flex; align-items:center; gap:2px; flex:none; padding:4px 4px 0 0}
+#noticeStack .stdet, #noticeStack .stclose{
+  border:0; background:none; color:var(--dim); font-size:12px; font-weight:600; line-height:1; cursor:pointer; border-radius:var(--radius-sm); padding:0 8px; height:28px; min-width:28px;
 }
-#noticeStack .stclose:hover{color:var(--text); background:rgba(255,255,255,.06)}
+#noticeStack .stclose{font-size:18px; font-weight:400; padding:0}
+#noticeStack .stdet:hover, #noticeStack .stclose:hover{color:var(--text); background:rgba(255,255,255,.06)}
+#noticeStack .stdet:focus-visible, #noticeStack .stclose:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+@media (pointer:coarse){ #noticeStack .stdet, #noticeStack .stclose{height:44px; min-width:44px} }
 
 /* ---------- weapon detail (Weapons page + Look up) ---------- */
 .dpanel{background:var(--panel); border-color:var(--line2); border-radius:14px; overflow:visible}
@@ -1029,7 +1034,7 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 /* notices never sit on top of inventory controls on small screens: slim, full width, info hides on the next tap */
 @media (max-width:700px){
   #noticeStack{left:8px; right:8px; bottom:8px; max-width:none; align-items:stretch}
-  #noticeStack #status{padding:8px 30px 8px 12px; font-size:12.5px; max-height:30vh; overflow:auto}
+  #noticeStack #status{padding:8px 4px 8px 12px; font-size:12.5px}
   #noticeStack .toast{padding:8px 12px; font-size:12.5px}
   .wf-more > summary .dim-lbl{display:none}
   .wf-row .chip{font-size:12px}
@@ -1238,3 +1243,6 @@ input,select,textarea{max-width:100%; min-width:0}
   .navcard span{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
   .feed .ev .w{flex-basis:auto; padding-left:0; margin-left:auto}
 }
+
+.sv-s.sv-m-a, .sv-s.sv-m-a b{color:var(--text)} .sv-s.sv-m-t{text-decoration:underline dotted var(--line3); text-underline-offset:3px}
+.stats-sv{margin-top:8px}

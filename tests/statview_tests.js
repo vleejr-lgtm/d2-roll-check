@@ -8,12 +8,16 @@ for (const [name, h] of Object.entries(MR.RULES.statHash)){
 }
 ok(SV.norm('Stat 144602215').name === 'Super', 'owner screenshot: Stat 144602215 is Super');
 ok(SV.norm('Stat 123456789').name === 'Other stat' && !/\d{6,}/.test(SV.norm('Stat 123456789').name), 'unknown hash is neutral');
-// Saved build from the owner's report. ANCHOR: Super (144602215) = 72. The pairing of the other five values with hashes is
-// the order of the owner's list and is UNCONFIRMED against the original screenshot (see docs): it is one table, edit it there.
-const FIX = { 144602215: 72, 2996146975: 51, 392767087: 140, 1943323491: 70, 1735777505: 136, 4244567218: 37 };
+// Saved build from the owner's original screenshot, independently verified against ModRules (hash = value):
+const OWNER = { Health: [392767087, 51], Melee: [4244567218, 37], Grenade: [1735777505, 140], Super: [144602215, 72], Class: [1943323491, 70], Weapons: [2996146975, 136] };
+const FIX = Object.fromEntries(Object.values(OWNER));
+for (const [name, [h, n]] of Object.entries(OWNER)) ok(MR.RULES.statHash[name] === h, 'fixture hash for ' + name + ' matches ModRules');
 const v = Object.fromEntries(Object.entries(FIX).map(([h, n]) => ['Stat ' + h, n]));
 const split = SV.split(v);
-for (const [h, n] of Object.entries(FIX)) ok(split.six[MR.STAT_OF[h]] === n, MR.STAT_OF[h] + ' keeps ' + n);
+for (const [name, [h, n]] of Object.entries(OWNER)){ ok(split.six[name] === n, name + ' (' + h + ') keeps ' + n); ok(new RegExp('aria-label="' + name + ' ' + n + '[,"]').test(SV.html(v, {})), name + ' is shown as ' + n); }
+ok(Object.values(FIX).reduce((a, b) => a + b, 0) === 506, 'fixture sums to 506');
+ok(/Total 777/.test(SV.html(v, { totalValue: 777 })), 'caller supplied total is used');
+ok(/sv-m-a/.test(SV.html(v, { mark: { Super: 'a' } })) && /archetype stat/.test(SV.html(v, { mark: { Super: 'a' } })), 'archetype mark');
 const h = SV.html(v, {});
 ok(!/\d{7,}/.test(h), 'no raw hash in output');
 ok(/Total 506/.test(h), 'total 506');

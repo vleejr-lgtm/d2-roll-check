@@ -34,11 +34,13 @@
     const cells = ORDER().map(n => {
       if (six[n] == null) return '';
       const v = six[n], ic = iconOf(opts.defs, n, opts.src);
-      return '<span class="sv-s' + (v >= 100 ? ' sv-hi' : '') + '" tabindex="0" role="text" title="' + esc(n) + '" aria-label="' + esc(n + ' ' + v + (v >= 100 ? ', at least 100' : '')) + '">' +
+      const mk = opts.mark && opts.mark[n];
+      return '<span class="sv-s' + (v >= 100 ? ' sv-hi' : '') + (mk ? ' sv-m-' + mk : '') + '" tabindex="0" role="text" title="' + esc(n) + '" aria-label="' + esc(n + ' ' + v + (v >= 100 ? ', at least 100' : '') + (mk === 'a' ? ', archetype stat' : mk === 't' ? ', tertiary stat' : '')) + '">' +
         (ic ? '<img class="sv-i" decoding="async" loading="lazy" src="' + esc(ic) + '" alt="">' : '<span class="sv-n">' + esc(n.slice(0, 3)) + '</span>') + '<b>' + v + '</b></span>';
     }).join('');
     // the total only with all six values: never a sum of partial data
-    const tot = opts.total !== false && have.length === 6 ? '<span class="sv-t" title="Total of the six stats" aria-label="Total ' + have.reduce((a, n) => a + six[n], 0) + '">Total <b>' + have.reduce((a, n) => a + six[n], 0) + '</b></span>' : '';
+    const sum = have.reduce((a, n) => a + six[n], 0), shown = opts.totalValue != null ? opts.totalValue : sum;
+    const tot = opts.total !== false && have.length === 6 ? '<span class="sv-t" title="Total of the six stats" aria-label="Total ' + shown + '">Total <b>' + shown + '</b></span>' : '';
     const rest = other.map(([n, v]) => '<span class="sv-s sv-o" title="' + esc(n) + '"><span class="sv-n">' + esc(n) + '</span><b>' + v + '</b></span>').join('');
     return '<div class="sv-row" role="group" aria-label="' + esc(opts.label || 'Armor stats') + '">' + cells + tot + rest + '</div>';
   }

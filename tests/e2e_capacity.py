@@ -52,6 +52,15 @@ with sync_playwright() as pw:
         # empty category
         p.locator('[data-capdetail="779"]').click(); p.wait_for_timeout(200)
         check('0</b> of <b>50' in p.locator('.cp-sum').inner_html() and '50 free' in p.locator('.cp-sum').inner_text(), '%d: empty category' % w)
+        # manifest definitions read after the click: authentic icon, name and verified stack limits (mocked entMany; a missing limit stays unsaid)
+        p.evaluate("() => { state.defs[13] = {n:'', i:''}; state.defs[11].i = ''; entMany = async () => ({ 11: {displayProperties:{name:'Glimmer Credit', icon:'/common/destiny2_content/icons/credit.png', hasIcon:true}, inventory:{maxStackSize:250000}}, 12: {displayProperties:{name:'Dark Matter Ingot', icon:'/d.png'}, inventory:{maxStackSize:10}}, 13: {displayProperties:{name:'Salvage', icon:'/common/destiny2_content/icons/salvage.png'}, inventory:{}} }); }")
+        p.evaluate("() => CapacityPanel.close()")
+        p.locator('[data-capdetail="777"]').click(); p.wait_for_timeout(300)
+        t3 = p.locator('.cp, #cpInline').inner_text(); h3 = p.locator('.cp, #cpInline').inner_html()
+        check('stack limit 250,000' in t3 and 'stack limit 10' in t3, '%d: verified stack limits shown' % w)
+        check('https://www.bungie.net/common/destiny2_content/icons/credit.png' in h3 and 'salvage.png' in h3, '%d: manifest icons used (also for an item the lite table lacked)' % w)
+        check('Salvage' in t3 and 'no stack limit above 1 read' in t3, '%d: item without a limit says so, no invented limit' % w)
+        p.locator('.cp-x').click(); p.wait_for_timeout(100)
         # account change closes it and shows nothing of the old account afterwards
         p.evaluate("() => window.dispatchEvent(new CustomEvent('d2rc:account', {detail:{why:'switch'}}))"); p.wait_for_timeout(100)
         check(p.locator('.cp, #cpInline').count() == 0, '%d: account change closes the panel' % w)

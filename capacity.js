@@ -12,16 +12,16 @@
   const N = n => (+n).toLocaleString();
   function close(){ if (open) open(); }
   // stacks of one bucket grouped by item hash: { h, n, i, q (summed), stacks }
-  function rows(b, st){
+  function rows(b, st, full){
     const money = {}; for (const c of st.vmoney || []) money[c.h] = c.q;
     const by = new Map();
     for (const s of b.stacks || []){ const x = by.get(s.h) || { h: s.h, q: 0, stacks: 0 }; x.q += s.q; x.stacks++; by.set(s.h, x); }
-    return [...by.values()].map(x => { const d = (st.defs || {})[x.h] || {}; return { h: x.h, n: d.n || '', i: d.i || '', q: money[x.h] != null && x.stacks === 1 ? money[x.h] : x.q, stacks: x.stacks }; })
+    return [...by.values()].map(x => { const d = (st.defs || {})[x.h] || {}, f = ((full || {})[x.h] || {}).displayProperties || {}; return { h: x.h, n: d.n || f.name || '', i: d.i || (f.hasIcon === false ? '' : f.icon) || '', q: money[x.h] != null && x.stacks === 1 ? money[x.h] : x.q, stacks: x.stacks }; })
       .sort((a, b) => b.q - a.q);
   }
-  // maxOf: null = limits not read yet, {} = read (an item missing from it has no limit above 1)
-  function body(b, st, maxOf, at){
-    const cap = b.cap || 0, used = b.used, free = cap ? cap - used : null, list = rows(b, st);
+  // maxOf: null = limits not read yet, {} = read (an item missing from it has no limit above 1). full = the manifest definitions read after the click (names and icons the lite table lacks)
+  function body(b, st, maxOf, at, full){
+    const cap = b.cap || 0, used = b.used, free = cap ? cap - used : null, list = rows(b, st, full);
     const stale = at && Date.now() - at > 6 * 3600e3;
     const slots = cap ? '<b>' + N(used) + '</b> of <b>' + N(cap) + '</b> slots occupied' + (free <= 0 ? ' (full)' : ', ' + N(free) + ' free') : '<b>' + N(used) + '</b> slots occupied (total slots unknown)';
     const lim = r => { if (maxOf === null) return ''; const m = maxOf[r.h]; if (m == null) return 'no stack limit above 1 read'; return r.stacks === 1 && r.q >= m ? 'at stack limit ' + N(m) : 'stack limit ' + N(m); };
@@ -75,7 +75,7 @@
       try {
         const d = await entMany('DestinyInventoryItemDefinition', hs), maxOf = {};
         for (const k of hs){ const m = ((d[k] || {}).inventory || {}).maxStackSize; if (m && m > 1) maxOf[k] = m; }
-        if (open === done && localStorage.getItem('acctOwner') === owner) bodyEl.innerHTML = body(b, st, maxOf, at);
+        if (open === done && localStorage.getItem('acctOwner') === owner) bodyEl.innerHTML = body(b, st, maxOf, at, d);
       } catch {}
     }
   }

@@ -244,6 +244,8 @@
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
 <script src="armorview.js?v=__BUILD__"></script>
+<script src="modrules.js?v=__BUILD__"></script>
+<script src="statview.js?v=__BUILD__"></script>
 <script src="loadouts.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
@@ -784,6 +786,7 @@ async function buildArmor(p){
   const statDefs = await entMany('DestinyStatDefinition', [...statHashes]);
   const statName = h => ((statDefs[h] || {}).displayProperties || {}).name || '';
   state.statDefsById = {}; for (const h in statDefs) state.statDefsById[h] = statName(+h);
+  state.statDefs = statDefs;   // icons for the shared stat row (statview.js)
 
   state.items = raw.map(({ it, d, charId, equipped }) => {
     const id = it.itemInstanceId, inst = insts[id] || {};
@@ -1011,7 +1014,7 @@ function render(){
           (i.exotic ? '<span class="pill exotic">Exotic</span>' : '') + (i.arch ? '<span class="pill">' + esc(i.arch) + '</span>' : '') +
           (i.tert ? '<span class="pill">+' + esc(i.tert) + '</span>' : '') + (i.set ? '<span class="pill">' + esc(i.set) + '</span>' : '') +
           '<span class="pill">Total ' + i.total + '</span></div>' +
-        '<div class="stats">' + statHtml + '</div>' +
+        '<div class="stats-sv">' + StatView.html(i.base, { defs: state.statDefs, src: p => 'https://www.bungie.net' + p, total: false, mark: cardMarks(i), label: 'Armor base stats' }) + '</div>' +
         '<div class="reason' + (i.v === 'trash' && elOf(i).junk ? ' dismantle' : '') + '">' + esc(window.ArmorView ? ArmorView.whyFor(i.why, elOf(i).cl) : i.why) + '</div>' + elHtml(i) +
         (note ? '<div class="mynote">📝 ' + esc(note) + '</div>' : '') +
       '</div>' +
@@ -1367,6 +1370,8 @@ async function openArmor(i){
   renderArmor(i, '');
   try { const def = await ent('DestinyInventoryItemDefinition', i.hash); if (def && def.screenshot && !$('detail').classList.contains('hidden')) renderArmor(i, def.screenshot); } catch {}
 }
+// archetype (primary, secondary) and tertiary stats are marked in the shared stat row
+function cardMarks(i){ const m = {}; for (const s of (i.arch ? ARCH[i.arch] || [] : [])) m[s] = 'a'; if (i.tert) m[i.tert] = 't'; return m; }
 function renderArmor(i, shot){
   const archStats = i.arch ? ARCH[i.arch] : [];
   const statHtml = STATS.map(s => {
