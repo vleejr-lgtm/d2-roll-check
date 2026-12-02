@@ -3,10 +3,19 @@
 Read this first. The full history is `docs/05i-checkpoint-5-review.md` (2,200+ lines, sections 1–35); this page is
 the short version for picking the work back up.
 
-## Where things stand
+**Closed as a staging-validated foundation milestone (Dec 1 2026).** PR #79, branch
+`feature/cloud-auth-sync-dim-migration`, head commit `d7683e60` at closure, was merged to `main` (squash) after this
+document and the boundary review below. Merging only shipped the static GitHub Pages site (client-side DIM
+migration page, settings cleanup, removal of the legacy token-proxy option) — no workflow in `.github/workflows/`
+deploys the Cloudflare Worker, and no shipped page loads `cloud/*.js` or calls the worker's API by default, so the
+merge itself is neither a production Worker deployment nor an authentication cutover. The staging Worker/D1
+deployment described below remains exactly as it was: separate infrastructure, not touched by this merge. Automatic
+cloud sync and automated (dashboard-driven) passkey enrollment are **explicitly deferred** to a separate pre-launch
+implementation pass — not part of this closure. 05J work is authorized against this merged baseline; it does not
+require a production cutover of the worker first.
 
-- **PR #79**, branch `feature/cloud-auth-sync-dim-migration`, still a **draft**. Not merged. Head commit:
-  `c0e61502` at the time this was written — confirm with `git log -1` before doing anything.
+## Where things stood at closure
+
 - **Staging is deployed and live**, with the owner's real secrets, at
   `https://d2rc-app-staging.d2commandcenter.workers.dev`. Worker `d2rc-app-staging`, D1 `d2rc-staging`
   (`1fd19b51-8654-44a4-bfb1-6d6c55b14f03`), account `b7b5adde7dba378b5a2df06858b14006` (owner: `vmflee@gmail.com`).
@@ -23,14 +32,19 @@ isolation, duplicate-freedom and zero Bungie writes in D1).
 
 ## What's still open — don't claim these are done
 
-1. **Cloudflare-billed CPU: open, not passed.** Real data (section 34) shows 5 of 16 five-minute buckets over the
-   8 ms p99 target in the last 24h, up to 97 ms. The cause is **not confirmed** — it coincides with this round's
-   own deployments but there is no direct cold-start measurement proving that's why. Needs either a quiet window
-   with no deployments, or a way to separate cold starts from warm requests, before this can be called passed or
-   failed.
+1. **Cloudflare-billed CPU: open, not passed, and blocks production cutover.** Real data (section 34) shows 5 of 16
+   five-minute buckets over the 8 ms p99 target in the last 24h, up to 97 ms. The cause is **not confirmed** — it
+   coincides with this round's own deployments but there is no direct cold-start measurement proving that's why.
+   Needs either a quiet window with no deployments, or a way to separate cold starts from warm requests, before
+   this can be called passed or failed. Do not cut production traffic to the worker until this closes.
 2. **YubiKey / physical security key: deferred, not passed.** The owner doesn't own one. Only one passkey (a
-   synced iPhone passkey) is enrolled on staging right now.
-3. **Production UX requirements recorded, not built** (section 33.3, plus the DIM presentation gap in 35.2): sync
+   synced iPhone passkey) is enrolled on staging right now. This stays deferred, not re-attempted as part of
+   closure.
+3. **Automatic cloud sync and automated passkey enrollment: explicitly deferred**, not part of this closure.
+   Today sync is manual opt-in per device and enrollment is the owner's own `wrangler secret put
+   ADMIN_WA_ENROLL_CODE` + Wrangler terminal flow; both are intentionally out of scope here and belong to a
+   separate pre-launch implementation pass (see the production UX list in point 4 for the destination design).
+4. **Production UX requirements recorded, not built** (section 33.3, plus the DIM presentation gap in 35.2): sync
    on by default with a privacy disclosure, automatic cross-device sync, an optional local-only mode, a migration
    preview only when reconciliation is actually needed, dynamic sync-status labels everywhere (today's
    `loadouts.html` header and the DIM import summary both show static or miscategorized text), readable stat
@@ -39,18 +53,26 @@ isolation, duplicate-freedom and zero Bungie writes in D1).
 
 ## Hard boundaries that still apply
 
-No production deployment. No merge of PR #79. No paid infrastructure. No new Cloudflare credential beyond what
-already exists (never create the retired attested-audience policy-check token — section 12 of the webauthn
-design doc). Any `wrangler secret put` is the owner's own action, typed at Wrangler's own prompt, never through
-chat. Any real `wrangler deploy`/migration/secret change needs the owner's explicit go-ahead first.
+No production Worker deployment, no production D1 provisioning, no secret changes, no paid infrastructure
+activation. No new Cloudflare credential beyond what already exists (never create the retired attested-audience
+policy-check token — section 12 of the webauthn design doc). Any `wrangler secret put` is the owner's own action,
+typed at Wrangler's own prompt, never through chat. Any real `wrangler deploy`/migration/secret change against
+staging needs the owner's explicit go-ahead first. The GitHub Pages production site is unaffected by any of this —
+it is built and deployed by `.github/workflows/pages.yml` from the repo's top-level files only, and nothing in the
+worker/app staging work changes that path.
 
 ## If you're picking this up fresh
 
-1. Read sections 30–35 of the checkpoint review doc in order — that's the whole staging acceptance arc.
-2. Confirm the PR head and this worktree's tree are clean before touching anything (`git status`, `git log -1`).
+1. Read sections 30–35 of the checkpoint review doc in order — that's the whole staging acceptance arc — then this
+   closure note.
+2. Confirm the current state of `main` and this worktree's tree before touching anything (`git status`,
+   `git log -1`). PR #79 is merged; there is no open PR to re-check.
 3. The owner has been doing real, live verification on real staging infrastructure throughout — treat any
    further "guide me through X" request the same way: read-only checks you can do yourself (D1 queries selecting
    counts/status only, never record content or secret values; `wrangler secret list` for names only), and
    anything that needs a secret value, a `wrangler deploy`, or a browser action stays the owner's own step, one
    at a time, with you verifying the result afterward.
-4. Don't start 05J, 05K, 05L, or Prompt 06 without being asked.
+4. 05J work against the merged baseline is authorized and does not require production worker cutover first. Still
+   don't start 05K, 05L, or Prompt 06 without being asked, and don't treat 05J as license to deploy the worker to
+   production, provision production D1, change secrets, or activate paid infrastructure — those stay gated on the
+   CPU item above closing and the owner's explicit go-ahead.
