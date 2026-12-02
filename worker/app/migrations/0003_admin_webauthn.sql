@@ -1,10 +1,12 @@
 -- Admin passkeys (05I, docs/05i-webauthn-design.md): the WebAuthn step-up every admin data and action route needs.
 -- Owners only (ADMIN_BNET_IDS); players never have rows here. Public keys only: nothing in these tables is a secret.
 
--- one random WebAuthn user handle per admin, never the Bungie id
+-- one random WebAuthn user handle per admin, never the Bungie id; gen counts "end every passkey session" events
+-- (and recovery, account switches, restores): a step-up is written only under the generation its challenge saw
 CREATE TABLE admin_wa_users (
   bnet_id     TEXT PRIMARY KEY,
-  user_handle TEXT NOT NULL UNIQUE
+  user_handle TEXT NOT NULL UNIQUE,
+  gen         INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE admin_wa_credentials (
@@ -33,6 +35,7 @@ CREATE TABLE admin_wa_challenges (
   purpose        TEXT NOT NULL CHECK (purpose IN ('authenticate', 'register', 'recover', 'remove')),
   rp_id          TEXT NOT NULL,
   bound          TEXT,                         -- remove: the credential it authorizes; register/recover: the code's hash
+  gen            INTEGER NOT NULL,             -- admin_wa_users.gen when the challenge was made
   expires_at     INTEGER NOT NULL
 );
 

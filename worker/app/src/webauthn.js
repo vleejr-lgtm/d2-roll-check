@@ -10,10 +10,16 @@
    - a step-up is written only WHERE the credential is still active, and the counter only WHERE it is unchanged;
    - a removal revokes only WHERE at least two credentials are active, in one statement;
    - an enrollment code is spent by an INSERT into admin_wa_codes_used in the same batch that stores the credential
-     (and, for recovery, revokes the old ones): a used code throws, and the whole batch rolls back. */
+     (and, for recovery, revokes the old ones): a used code throws, and the whole batch rolls back;
+   - every final write re-checks, inside its own statement, what it depends on, never the state read when the
+     request began: the session still exists, is within its limits and is fresh; the credential is still active;
+     a recent step-up still holds where one is required; and the owner's generation (admin_wa_users.gen, bumped by
+     End passkey sessions, recovery, an account switch and a restore) is still the one the challenge saw. A
+     statement that matches nothing changes nothing, and its row count is checked (stale_authorization). */
 import { HttpError, json, readJson, onlyKeys, randomToken, sha256, same, unb64, b64url } from './util.js';
 import { audit } from './audit.js';
 import { limit } from './limits.js';
+import { FRESH_MS } from './sessions.js';
 
 export const STEPUP_MS = 15 * 60e3;      // a step-up lasts at most this long (and never past the fresh sign-in)
 export const RECENT_MS = 5 * 60e3;       // adding a second credential needs a step-up this recent
@@ -34,6 +40,21 @@ export function rpOf(env){
   return u.protocol === 'https:' && u.origin === env.APP_ORIGIN && /^[a-z0-9.-]{1,253}$/.test(u.hostname) ? u.hostname : null;
 }
 const nowOf = deps => deps.now();
+// a statement with :named parameters (each name bound once, numbered in order of first use)
+function named(db, sql, p){
+  const names = [];
+  const text = sql.replace(/:([a-z]+)/g, (_, n) => { let i = names.indexOf(n); if (i < 0){ names.push(n); i = names.length - 1; } return '?' + (i + 1); });
+  return db.prepare(text).bind(...names.map(n => { if (!(n in p)) throw new Error('unbound ' + n); return p[n]; }));
+}
+// the session (:sess, :bnet) still exists, is inside its idle and absolute limits, and is fresh, at :now
+const LIVE = 'x.id_hash = :sess AND x.bnet_id = :bnet AND x.expires_at > :now AND :now - x.last_seen < x.idle_ms AND :now - x.auth_at <= :fresh';
+const SESSION_LIVE = 'EXISTS (SELECT 1 FROM sessions x WHERE ' + LIVE + ')';
+// ...and carries a step-up from this Access identity (:sub) and RP ID (:rp), made within :within, with an active credential
+const SESSION_STEPPED = 'EXISTS (SELECT 1 FROM sessions x WHERE ' + LIVE + ' AND x.wa_at IS NOT NULL AND :now - x.wa_at <= :within AND x.wa_sub = :sub AND x.wa_rp = :rp' +
+  ' AND EXISTS (SELECT 1 FROM admin_wa_credentials k WHERE k.cred_id = x.wa_cred AND k.bnet_id = :bnet AND k.rp_id = :rp AND k.revoked_at IS NULL))';
+// the owner's generation is still the one the challenge saw
+const GEN_SAME = '(SELECT u.gen FROM admin_wa_users u WHERE u.bnet_id = :bnet) = :gen';
+const base = (deps, s, rp) => ({ sess: s.id_hash, bnet: s.bnet_id, now: nowOf(deps), fresh: FRESH_MS, sub: s.accessSub, rp });
 const refuse = async (deps, env, s, type, why, status = 403) => { await audit(deps, env, type, s.bnet_id, why); throw new HttpError(status, why); };
 
 /* The step-up check admin.js runs on every protected route: the session row carries a step-up from this Access
@@ -79,13 +100,15 @@ const transportsOf = t => { try { const a = JSON.parse(t); return Array.isArray(
 
 async function newChallenge(deps, env, s, purpose, rp, bound){
   const challenge = randomToken(32);
-  await env.DB.prepare('INSERT INTO admin_wa_challenges (challenge_hash, session_hash, bnet_id, access_sub, purpose, rp_id, bound, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)')
+  // the challenge records the owner's generation now (no admin_wa_users row yet: -1, which no step-up write matches)
+  await env.DB.prepare('INSERT INTO admin_wa_challenges (challenge_hash, session_hash, bnet_id, access_sub, purpose, rp_id, bound, gen, expires_at) ' +
+    'VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE((SELECT gen FROM admin_wa_users WHERE bnet_id = ?3), -1), ?8)')
     .bind(await sha256(challenge), s.id_hash, s.bnet_id, s.accessSub, purpose, rp, bound || null, nowOf(deps) + CHALLENGE_MS).run();
   return challenge;
 }
 // one use, only by the session, owner, Access identity, purpose and RP ID it was made for, before it expires
 async function takeChallenge(deps, env, s, purpose, rp, challenge){
-  const row = await env.DB.prepare('DELETE FROM admin_wa_challenges WHERE challenge_hash = ?1 AND session_hash = ?2 AND bnet_id = ?3 AND access_sub = ?4 AND purpose = ?5 AND rp_id = ?6 AND expires_at > ?7 RETURNING bound')
+  const row = await env.DB.prepare('DELETE FROM admin_wa_challenges WHERE challenge_hash = ?1 AND session_hash = ?2 AND bnet_id = ?3 AND access_sub = ?4 AND purpose = ?5 AND rp_id = ?6 AND expires_at > ?7 RETURNING bound, gen')
     .bind(await sha256(challenge), s.id_hash, s.bnet_id, s.accessSub, purpose, rp, nowOf(deps)).first();
   return row || null;
 }
@@ -213,18 +236,29 @@ async function register(deps, env, s, b, rp, cd, ch, type){
     if (n && (!s.stepUp || nowOf(deps) - s.wa_at > RECENT_MS)) await refuse(deps, env, s, type, 'webauthn_required');
   }
   const alg = (await helpers()).decodeCredentialPublicKey(cred.publicKey).get(3);
-  const now = nowOf(deps), db = env.DB;
-  const stmts = [db.prepare('INSERT INTO admin_wa_codes_used (code_hash, used_at) VALUES (?1, ?2)').bind(live.hash, now)];
+  await deps.hook('wa_write', { purpose: b.purpose }); // test seam: just before the final write
+  const db = env.DB, p = Object.assign(base(deps, s, rp), { cred: cred.id, pk: b64url(cred.publicKey), alg, counter: cred.counter,
+    tr: JSON.stringify((b.response.response.transports || []).filter(x => typeof x === 'string').slice(0, 8)),
+    be: info.credentialDeviceType === 'multiDevice' ? 1 : 0, bs: info.credentialBackedUp ? 1 : 0, nick: nickname, code: live.hash, max: MAX_CREDS, within: RECENT_MS });
+  const NEW = 'EXISTS (SELECT 1 FROM admin_wa_credentials n WHERE n.cred_id = :cred AND n.bnet_id = :bnet AND n.created_at = :now)';
+  const ACTIVE = '(SELECT COUNT(*) FROM admin_wa_credentials a WHERE a.bnet_id = :bnet AND a.rp_id = :rp AND a.revoked_at IS NULL)';
+  // 1. the credential, only if, right now: the session is live and fresh, and (enrollment) there is room and either no
+  //    active passkey yet or a step-up from the last 5 minutes still on this session
+  const insert = 'INSERT INTO admin_wa_credentials (cred_id, bnet_id, rp_id, public_key, alg, counter, transports, backup_eligible, backed_up, nickname, created_at) ' +
+    'SELECT :cred, :bnet, :rp, :pk, :alg, :counter, :tr, :be, :bs, :nick, :now WHERE ' + SESSION_LIVE +
+    (recover ? '' : ' AND ' + ACTIVE + ' < :max AND (' + ACTIVE + ' = 0 OR ' + SESSION_STEPPED + ')');
+  const stmts = [named(db, insert, p),
+    // 2. the code is spent only together with that credential; a code already spent throws and rolls everything back
+    named(db, 'INSERT INTO admin_wa_codes_used (code_hash, used_at) SELECT :code, :now WHERE ' + NEW, p)];
   if (recover) stmts.push(
-    db.prepare('UPDATE admin_wa_credentials SET revoked_at = ?2 WHERE bnet_id = ?1 AND revoked_at IS NULL').bind(s.bnet_id, now),
-    db.prepare('UPDATE sessions SET wa_at = NULL, wa_cred = NULL, wa_sub = NULL, wa_rp = NULL WHERE bnet_id = ?1').bind(s.bnet_id));
-  stmts.push(db.prepare('INSERT INTO admin_wa_credentials (cred_id, bnet_id, rp_id, public_key, alg, counter, transports, backup_eligible, backed_up, nickname, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)')
-    .bind(cred.id, s.bnet_id, rp, b64url(cred.publicKey), alg, cred.counter, JSON.stringify((b.response.response.transports || []).filter(x => typeof x === 'string').slice(0, 8)),
-      info.credentialDeviceType === 'multiDevice' ? 1 : 0, info.credentialBackedUp ? 1 : 0, nickname, now));
-  try {
-    const r = await db.batch(stmts);
-    if (r[0].meta.changes !== 1 || r[r.length - 1].meta.changes !== 1) throw new Error('not stored');
-  } catch { await refuse(deps, env, s, type, 'code_invalid'); } // a used code, or a credential id already known: nothing changed
+    named(db, 'UPDATE admin_wa_credentials SET revoked_at = :now WHERE bnet_id = :bnet AND revoked_at IS NULL AND cred_id <> :cred AND ' + NEW, p),
+    named(db, 'UPDATE sessions SET wa_at = NULL, wa_cred = NULL, wa_sub = NULL, wa_rp = NULL WHERE bnet_id = :bnet AND ' + NEW, p),
+    named(db, 'UPDATE admin_wa_users SET gen = gen + 1 WHERE bnet_id = :bnet AND ' + NEW, p));
+  let r;
+  try { r = await db.batch(stmts); }
+  catch { await refuse(deps, env, s, type, 'code_invalid'); } // a used code, or a credential id already known: nothing changed
+  if (r[0].meta.changes !== 1) await refuse(deps, env, s, type, 'stale_authorization'); // nothing matched: nothing changed
+  if (r[1].meta.changes !== 1) await refuse(deps, env, s, type, 'code_invalid');
   await audit(deps, env, type, s.bnet_id, 'ok');
   return json({ ok: true, state: stateOf(info.credentialDeviceType === 'multiDevice', info.credentialBackedUp), recovered: recover });
 }
@@ -248,24 +282,33 @@ async function assert(deps, env, s, b, rp, cd, ch, type){
   const u = await db.prepare('UPDATE admin_wa_credentials SET counter = ?1, backed_up = ?2, last_used_at = ?3 WHERE cred_id = ?4 AND bnet_id = ?5 AND revoked_at IS NULL AND counter = ?6')
     .bind(ai.newCounter, ai.credentialBackedUp ? 1 : 0, now, c.cred_id, s.bnet_id, c.counter).run();
   if (u.meta.changes !== 1) await refuse(deps, env, s, type, 'credential_changed');
-  if (b.purpose === 'remove') return removeWith(deps, env, s, rp, ch.bound, type);
-  const w = await db.prepare('UPDATE sessions SET wa_at = ?1, wa_cred = ?2, wa_sub = ?3, wa_rp = ?4 WHERE id_hash = ?5 AND bnet_id = ?6 AND ' +
-    'EXISTS (SELECT 1 FROM admin_wa_credentials WHERE cred_id = ?2 AND bnet_id = ?6 AND rp_id = ?4 AND revoked_at IS NULL)')
-    .bind(now, c.cred_id, s.accessSub, rp, s.id_hash, s.bnet_id).run();
-  if (w.meta.changes !== 1) await refuse(deps, env, s, type, 'credential_changed');
+  await deps.hook('wa_write', { purpose: b.purpose }); // test seam: just before the final write
+  if (b.purpose === 'remove') return removeWith(deps, env, s, rp, ch, type);
+  // the step-up, only if, right now: the session still exists, is live and fresh, the credential is still active, and
+  // nobody ended the passkey sessions (or recovered, or switched account) since this challenge was made
+  const p = Object.assign(base(deps, s, rp), { cred: c.cred_id, gen: ch.gen });
+  const w = await named(db, 'UPDATE sessions AS x SET wa_at = :now, wa_cred = :cred, wa_sub = :sub, wa_rp = :rp WHERE ' + LIVE +
+    ' AND EXISTS (SELECT 1 FROM admin_wa_credentials k WHERE k.cred_id = :cred AND k.bnet_id = :bnet AND k.rp_id = :rp AND k.revoked_at IS NULL) AND ' + GEN_SAME, p).run();
+  if (w.meta.changes !== 1) await refuse(deps, env, s, type, 'stale_authorization');
   await audit(deps, env, type, s.bnet_id, 'ok');
-  return json({ ok: true, until: now + STEPUP_MS });
+  return json({ ok: true, until: p.now + STEPUP_MS });
 }
 
-async function removeWith(deps, env, s, rp, target, type){
-  const db = env.DB, now = nowOf(deps);
-  // one statement: never the last active credential, whatever runs at the same time
+async function removeWith(deps, env, s, rp, ch, type){
+  const db = env.DB, p = Object.assign(base(deps, s, rp), { target: ch.bound, gen: ch.gen, within: STEPUP_MS });
+  // one statement: never the last active credential, and only while this session still holds a valid step-up under
+  // the generation the removal's challenge saw, whatever runs at the same time
   const r = await db.batch([
-    db.prepare('UPDATE admin_wa_credentials SET revoked_at = ?1 WHERE cred_id = ?2 AND bnet_id = ?3 AND rp_id = ?4 AND revoked_at IS NULL AND ' +
-      '(SELECT COUNT(*) FROM admin_wa_credentials WHERE bnet_id = ?3 AND rp_id = ?4 AND revoked_at IS NULL) >= 2').bind(now, target, s.bnet_id, rp),
+    named(db, 'UPDATE admin_wa_credentials SET revoked_at = :now WHERE cred_id = :target AND bnet_id = :bnet AND rp_id = :rp AND revoked_at IS NULL AND ' +
+      '(SELECT COUNT(*) FROM admin_wa_credentials c2 WHERE c2.bnet_id = :bnet AND c2.rp_id = :rp AND c2.revoked_at IS NULL) >= 2 AND ' + SESSION_STEPPED + ' AND ' + GEN_SAME, p),
     db.prepare('UPDATE sessions SET wa_at = NULL, wa_cred = NULL, wa_sub = NULL, wa_rp = NULL WHERE wa_cred = ?1 AND ' +
-      'EXISTS (SELECT 1 FROM admin_wa_credentials WHERE cred_id = ?1 AND revoked_at IS NOT NULL)').bind(target)]);
-  if (r[0].meta.changes !== 1) await refuse(deps, env, s, type, 'last_credential', 409);
+      'EXISTS (SELECT 1 FROM admin_wa_credentials WHERE cred_id = ?1 AND revoked_at IS NOT NULL)').bind(ch.bound)]);
+  if (r[0].meta.changes !== 1){
+    // nothing changed; say why: the last passkey, or the authorization no longer holds
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM admin_wa_credentials WHERE bnet_id = ?1 AND rp_id = ?2 AND revoked_at IS NULL').bind(s.bnet_id, rp).first();
+    const still = await db.prepare('SELECT 1 AS t FROM admin_wa_credentials WHERE cred_id = ?1 AND revoked_at IS NULL').bind(ch.bound).first();
+    await refuse(deps, env, s, type, still && n.n < 2 ? 'last_credential' : 'stale_authorization', still && n.n < 2 ? 409 : 403);
+  }
   await audit(deps, env, type, s.bnet_id, 'ok');
   return json({ ok: true });
 }
@@ -278,7 +321,9 @@ export async function credentials(deps, env, s){
     createdAt: c.created_at, lastUsedAt: c.last_used_at, current: c.cred_id === s.wa_cred })) });
 }
 export async function revokeStepUps(deps, env, s){
-  await env.DB.prepare('UPDATE sessions SET wa_at = NULL, wa_cred = NULL, wa_sub = NULL, wa_rp = NULL WHERE bnet_id = ?1').bind(s.bnet_id).run();
+  // the generation first: a passkey check already under way cannot write a step-up after this
+  await env.DB.batch([env.DB.prepare('UPDATE admin_wa_users SET gen = gen + 1 WHERE bnet_id = ?1').bind(s.bnet_id),
+    env.DB.prepare('UPDATE sessions SET wa_at = NULL, wa_cred = NULL, wa_sub = NULL, wa_rp = NULL WHERE bnet_id = ?1').bind(s.bnet_id)]);
   await audit(deps, env, 'admin_wa_revoke', s.bnet_id, 'ok');
   return json({ ok: true });
 }

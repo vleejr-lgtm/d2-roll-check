@@ -96,6 +96,18 @@ idle and absolute expiry all end it with no new code. Switching the Destiny acco
 - Removal: one statement that revokes only `WHERE` at least two credentials are active, plus clearing every step-up
   made with it, in one batch: two concurrent removals of the last two passkeys remove exactly one.
 - Every conditional statement checks its own row count; batch atomicity is not relied on alone.
+- **Final writes re-check everything they depend on, in the same statement** (independent review of `b13494a`):
+  the session still exists, is inside its idle and absolute limits and is fresh; the credential is still active;
+  where a step-up is required (a second passkey, removal), the session still holds one that is recent enough, from
+  the same Access identity, with an active credential; and the owner's **generation** is unchanged.
+  `admin_wa_users.gen` is bumped by End passkey sessions, recovery, an account switch and `post-restore.sql`; each
+  challenge records it, and the step-up and removal writes require it to be the same. So a passkey check already
+  under way when the owner ends passkey sessions can never write a step-up afterwards. Anything that no longer
+  holds makes the write match no row: `stale_authorization`, nothing changed.
+- Enrollment and recovery batches lead with the credential insert (which carries the session and step-up
+  predicate); the code is spent, and for recovery the old passkeys revoked, the step-ups cleared and the generation
+  bumped, only `WHERE` that new credential exists. If the credential insert matches nothing, nothing at all
+  changes and the code stays unspent; if the code was already spent, the batch throws and rolls back.
 
 ## 6. Routes (`/api/admin/wa/`)
 
@@ -221,14 +233,18 @@ live acceptance: confirm `wrangler secret list --env staging` shows neither old 
 
 ## 13. Tests
 
-- `tests/cloud/webauthn_tests.mjs`: the gate (every protected route, exemptions, amr and the old flag), enrollment
+- `tests/cloud/webauthn_tests.mjs` (87 checks): the gate (every protected route, exemptions, amr and the old flag), enrollment
   (no, wrong, other owner, other environment, expired, long lived, wrong kind, unset, reused code; code changed
   mid-ceremony; concurrent use), registration and assertion checks (origin, RP ID, type, frames, malformed data,
   missing UV, missing UP, wrong key, unknown or other owner's credential), challenges (never issued, expired,
   replayed, other session, other Access identity, other purpose, concurrent), counters and passkey kinds, binding
   (lifetime, new sign-in, other Access identity, account switch, end all, logout, device revocation, expiry),
   removal (last, concurrent, ends step-ups, revocation during verification), recovery (confirmation, wrong kind,
-  failure changes nothing, success, spent), restore, rate limits, players untouched.
+  failure changes nothing, success, spent), restore, rate limits, players untouched, and section 12, races at the
+  final write (a seam right before each write, real local D1): End passkey sessions before or during a check,
+  logout, loss of freshness and an account switch mid-check, a step-up ended or the session gone while a second
+  passkey is being added (code left unspent), a code spent at the last moment (rolled back), removal after or during
+  End passkey sessions, removal racing a recovery, a recovery going stale before its write.
 - `tests/cloud/webauthn_workerd_tests.mjs`: ES256 and RS256 inside workerd.
 - `tests/e2e_cloud_admin.py`: the dashboard in Chromium against the bundled worker in workerd, a virtual USB security
   key enrolled with the code and used for the step-up.

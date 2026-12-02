@@ -21,6 +21,7 @@ UPDATE game_changes SET allow = 0;
 -- that code may have been rolled back).
 UPDATE admin_wa_credentials SET revoked_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000 WHERE revoked_at IS NULL;
 DELETE FROM admin_wa_challenges;
+UPDATE admin_wa_users SET gen = gen + 1;
 INSERT INTO admin_wa_restores (at) VALUES (CAST(strftime('%s', 'now') AS INTEGER) * 1000);
 -- a new epoch for every account: each device stops syncing, keeps its own data and sends nothing again on its own
 UPDATE sync_owners SET epoch = lower(hex(randomblob(16))), ver = ver + 1;

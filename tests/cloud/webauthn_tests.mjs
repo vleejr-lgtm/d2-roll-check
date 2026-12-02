@@ -3,13 +3,18 @@
 // mocked Access team (access.mjs) and a software authenticator (passkey.mjs). No network.
 import fs from 'node:fs';
 import { world, suite, splitSql, ORIGIN } from './harness.mjs';
-import { accessTeam, accessEnv } from './access.mjs';
+import { accessTeam, accessEnv, accessTarget } from './access.mjs';
 import { authenticator, otherKey, makeCode } from './passkey.mjs';
 import { CHALLENGE_MS, STEPUP_MS, RECENT_MS, RECOVER_PHRASE } from '../../worker/app/src/webauthn.js';
+import { sha256 } from '../../worker/app/src/util.js';
 const { ok, done } = suite();
 const T = await accessTeam();
 let B;
-const W = await world({ deps: { fetch: (u, i) => String(u).startsWith('https://test-team.cloudflareaccess.com/') ? Promise.resolve(T.certs()) : B.fetch(u, i) },
+const accessFetch = (u, i) => { const t = accessTarget(u);
+  if (t === 'certs') return Promise.resolve(T.certs());
+  if (t) return Promise.reject(new Error('unexpected Cloudflare request ' + u)); // other team paths, or the retired API
+  return B.fetch(u, i); };
+const W = await world({ deps: { fetch: accessFetch },
   env: Object.assign({ ADMIN_BNET_IDS: '100,200' }, accessEnv) });
 B = W.B;
 const RP = 'app.test', HOUR = 3600e3;
@@ -291,6 +296,90 @@ console.log('11. players are untouched');
 {
   await fresh(); const p = await W.signIn('101');
   ok((await p.get('/api/session')).json.signedIn === true && (await p.profile()).status === 200 && (await W.count('admin_wa_users')) === 0, 'a player signs in and reads with no passkey anywhere');
+}
+
+console.log('12. races at the final write: every decision is re-checked by the write itself (local D1)');
+{
+  const codeUsed = code => sha256('d2rc.wa-code|' + code);
+  const stepped = async b => (await b.aget('/api/admin/overview')).status === 200;
+  const hookOnce = (name, f) => { W.hooks[name] = [f]; };
+  // R1: End passkey sessions while another session's passkey check is under way
+  let { b, A } = await ready(); const c = await admin();
+  let o = await opts(c, 'authenticate'); const late = A.get(o.json.options, ORIGIN);
+  await b.apost('/api/admin/wa/revoke-stepups', {});
+  let r = await verify(c, 'authenticate', late);
+  ok(err(r) === 'stale_authorization' && !(await stepped(c)), 'a passkey check whose challenge predates End passkey sessions cannot write a step-up afterwards', r.json);
+  ok((await stepUp(c, A)).status === 200 && await stepped(c), 'a new check after it works');
+  await stepUp(b, A);
+  hookOnce('wa_write', async () => { await b.apost('/api/admin/wa/revoke-stepups', {}); });
+  r = await stepUp(c, A);
+  ok(err(r) === 'stale_authorization' && !(await stepped(c)) && (await W.count('sessions', 'wa_at IS NOT NULL')) === 0, 'End passkey sessions landing between the signature check and the write: no step-up anywhere', r.json);
+  // R2: the session ends, or stops being fresh, while its check is under way
+  hookOnce('wa_write', async () => { await c.post('/api/auth/logout'); });
+  r = await stepUp(c, A);
+  ok(err(r) === 'stale_authorization' && (await W.count('sessions', 'wa_at IS NOT NULL')) === 0, 'logged out mid-check: the write finds no session, writes nothing', r.json);
+  const d = await admin();
+  hookOnce('wa_write', async () => { W.advance(16 * 60e3); });
+  r = await stepUp(d, A);
+  ok(err(r) === 'stale_authorization' && (await W.count('sessions', 'wa_at IS NOT NULL')) === 0, 'the sign-in stops being fresh mid-check: no step-up written', r.json);
+  // R3: an account switch mid-check (it bumps the generation)
+  const e = await admin();
+  hookOnce('wa_write', async () => { await e.post('/api/account/select', { membershipId: '100001' }); });
+  r = await stepUp(e, A);
+  ok(err(r) === 'stale_authorization' && !(await stepped(e)), 'an account switch mid-check: no step-up written', r.json);
+
+  // R4: adding a second passkey while the step-up it relies on is ended, or the session is gone
+  ({ b, A } = await ready()); await stepUp(b, A);
+  const code = setCode(), Y = authenticator();
+  hookOnce('wa_write', async () => { await b.apost('/api/admin/wa/revoke-stepups', {}); });
+  r = await enroll(b, Y, code);
+  ok(err(r) === 'stale_authorization' && (await active()) === 1, 'the step-up ended between the checks and the write: no passkey added', r.json);
+  ok((await W.count('admin_wa_codes_used', "code_hash = '" + await codeUsed(code) + "'")) === 0, '...and the code was not spent');
+  await stepUp(b, A); r = await enroll(b, Y, code);
+  ok(r.status === 200 && (await active()) === 2, 'the same code then works once the owner verifies again', r.json);
+  const b2 = await admin(), Z = authenticator(); await stepUp(b2, A); const code2 = setCode();
+  hookOnce('wa_write', async () => { W.advance(16 * 60e3); });
+  r = await enroll(b2, Z, code2);
+  ok(err(r) === 'stale_authorization' && (await active()) === 2 && (await W.count('admin_wa_codes_used', "code_hash = '" + await codeUsed(code2) + "'")) === 0, 'the session stops being fresh before the write: nothing stored, the code not spent', r.json);
+  // R5: the code is spent elsewhere right before the write: the credential insert is rolled back with it
+  W.offset = 0; ({ b, A } = await ready()); await stepUp(b, A); const code3 = setCode(), Q = authenticator();
+  hookOnce('wa_write', async () => { await W.db.prepare('INSERT INTO admin_wa_codes_used (code_hash, used_at) VALUES (?1, 1)').bind(await codeUsed(code3)).run(); });
+  r = await enroll(b, Q, code3);
+  ok(err(r) === 'code_invalid' && (await active()) === 1 && (await W.count('admin_wa_credentials', "cred_id = '" + Q.id + "'")) === 0, 'a code spent by someone else at the last moment: the batch rolls back, no credential', r.json);
+
+  // R6: removal with an authorization that no longer holds
+  ({ b, A } = await ready()); const Y2 = authenticator(); await stepUp(b, A); await enroll(b, Y2, setCode()); await stepUp(b, A);
+  o = await opts(b, 'remove', { cred: Y2.id }); const rm = A.get(o.json.options, ORIGIN);
+  await b.apost('/api/admin/wa/revoke-stepups', {});
+  r = await verify(b, 'remove', rm);
+  ok(err(r) === 'stale_authorization' && (await active()) === 2, 'a removal confirmed after End passkey sessions: refused, nothing removed', r.json);
+  await stepUp(b, A); o = await opts(b, 'remove', { cred: Y2.id });
+  hookOnce('wa_write', async () => { await b.apost('/api/admin/wa/revoke-stepups', {}); });
+  r = await verify(b, 'remove', A.get(o.json.options, ORIGIN));
+  ok(err(r) === 'stale_authorization' && (await active()) === 2, 'End passkey sessions landing right before the removal write: nothing removed', r.json);
+  // R7: recovery and removal at the same time: the removal cannot act on the passkeys recovery replaced
+  await stepUp(b, A); o = await opts(b, 'remove', { cred: Y2.id });
+  const lost = await admin(), N = authenticator(), rc = setCode('r');
+  hookOnce('wa_write', async () => {
+    const ro = await opts(lost, 'recover', { code: rc, confirm: RECOVER_PHRASE });
+    const rv = await verify(lost, 'recover', N.create(ro.json.options, ORIGIN), { confirm: RECOVER_PHRASE, nickname: 'New' });
+    if (rv.status !== 200) ok(false, 'recovery inside the race', rv.json);
+  });
+  r = await verify(b, 'remove', A.get(o.json.options, ORIGIN));
+  const left = (await W.db.prepare("SELECT cred_id FROM admin_wa_credentials WHERE bnet_id = '100' AND revoked_at IS NULL").all()).results.map(x => x.cred_id);
+  ok(err(r) === 'stale_authorization' && left.length === 1 && left[0] === N.id, 'a removal racing a recovery: refused; only the recovered passkey remains', [r.json, left]);
+  ok(err(await stepUp(b, A)) === 'credential_unknown' && (await stepUp(lost, N)).status === 200, 'the old passkeys are gone, the recovered one works');
+  // R8: a recovery whose session stops being fresh before the write: nothing revoked, code not spent
+  const lost2 = await admin(), N2 = authenticator(), rc2 = setCode('r');
+  hookOnce('wa_write', async () => { W.advance(16 * 60e3); });
+  r = await enroll(lost2, N2, rc2, { purpose: 'recover' });
+  ok(err(r) === 'stale_authorization' && (await active()) === 1 && (await W.count('admin_wa_codes_used', "code_hash = '" + await codeUsed(rc2) + "'")) === 0, 'a recovery that goes stale before the write: nothing revoked, nothing added, the code not spent', r.json);
+  W.hooks = {};
+  // the strict URL check the mocked fetch uses (CodeQL js/incomplete-url-substring-sanitization)
+  const urls = [['https://test-team.cloudflareaccess.com/cdn-cgi/access/certs', 'certs'], ['https://test-team.cloudflareaccess.com.evil.example/cdn-cgi/access/certs', null],
+    ['https://evil.example/?h=test-team.cloudflareaccess.com', null], ['https://evil-test-team.cloudflareaccess.com/cdn-cgi/access/certs', null],
+    ['https://test-team.cloudflareaccess.com/cdn-cgi/access/certs?x=1', 'team'], ['https://test-team.cloudflareaccess.com:8443/cdn-cgi/access/certs', null], ['not a url', null]];
+  ok(urls.every(([u, w]) => accessTarget(u) === w), 'test fetch routing parses URLs strictly: exact host and path, lookalikes and malformed URLs refused');
 }
 
 await W.mf.dispose();

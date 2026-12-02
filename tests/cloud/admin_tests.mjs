@@ -2,15 +2,16 @@
 // what they can see, and the one action. Real worker modules, local D1, fake Bungie, fake Access keys, a software
 // passkey (passkey.mjs). The passkey ceremonies themselves are tested in webauthn_tests.mjs.
 import { world, suite, ORIGIN } from './harness.mjs';
-import { accessTeam, accessEnv, TEAM } from './access.mjs';
+import { accessTeam, accessEnv, accessTarget } from './access.mjs';
 import { authenticator, makeCode } from './passkey.mjs';
 const { ok, done } = suite();
 const T = await accessTeam();
 let B, PK = null;
 const W = await world({ deps: { fetch: (u, i) => {
-  const url = String(u);
-  if (url.startsWith('https://' + TEAM + '/')) return url.endsWith('/cdn-cgi/access/certs') ? Promise.resolve(T.certs()) : Promise.reject(new Error('unexpected Access call ' + u));
-  if (url.startsWith('https://api.cloudflare.com/')) return Promise.reject(new Error('no Cloudflare API call is ever made: the attested audience check is retired'));
+  const t = accessTarget(u);
+  if (t === 'certs') return Promise.resolve(T.certs());
+  if (t === 'team') return Promise.reject(new Error('unexpected Access call ' + u));
+  if (t === 'cloudflare-api') return Promise.reject(new Error('no Cloudflare API call is ever made: the attested audience check is retired'));
   return B.fetch(u, i);
 } }, env: Object.assign({ ADMIN_BNET_IDS: '100' }, accessEnv) });
 B = W.B;

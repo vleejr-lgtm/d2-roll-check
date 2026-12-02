@@ -1879,3 +1879,30 @@ eighth section), both passed alone, and the third, complete run above is the res
 4. Live acceptance: `docs/05i-webauthn-design.md` section 14.
 5. Never create the retired Cloudflare policy API token; confirm `wrangler secret list --env staging` shows neither
    `ADMIN_AUD_ATTESTED_MFA` nor `ACCESS_POLICY_CHECK_TOKEN`.
+
+## 28. Concurrency correction after independent review; CodeQL finding (Dec 1 2026, sixteenth round)
+
+An independent review of `b13494a` confirmed the approved architecture and asked for four narrowly scoped
+concurrency corrections before staging approval; GitHub code scanning (CodeQL) reported one High finding in a test
+utility. Both are corrected in one commit. The architecture is unchanged; no new mechanism.
+
+| Item | Correction |
+|---|---|
+| 1. An in-flight authentication must not write a step-up after End passkey sessions | A persisted per-owner generation (`admin_wa_users.gen`), recorded on each challenge, bumped by End passkey sessions (in the same batch that clears step-ups), recovery, an account switch and `post-restore.sql`. The step-up write requires it unchanged |
+| 2. Re-validate at the final write, not from request-start state | Every final write carries, in the same statement: session exists, within idle and absolute limits, fresh; credential active; recent step-up where required (same Access identity, RP ID, active credential); generation unchanged; enrollment code spent only together with the credential it authorizes. Zero rows = `stale_authorization`, nothing changed |
+| 3. Removal and recovery cannot complete on stale authorization | Removal revokes only while the session's step-up and the generation still hold and at least two passkeys are active; recovery's revocations, step-up clearing and generation bump all depend on its new credential being inserted under a live, fresh session. A removal racing a recovery is refused and only the recovered passkey remains |
+| 4. Tests with actual local D1 behavior | `webauthn_tests.mjs` section 12: 17 checks, each forcing the competing change at a seam right before the final write (`deps.hook('wa_write')`) and then reading D1. Run against the previous code (`b13494a`), 11 of them fail before the run stops; two of those fail by ordering alone, with no seam (a check whose challenge predates End passkey sessions; a removal confirmed after it): the defect the review described |
+| CodeQL `js/incomplete-url-substring-sanitization`, `tests/cloud/wa_d1_count.mjs:10` | The mocked fetch now routes by strict URL parsing (`accessTarget` in `tests/cloud/access.mjs`: https only, exact team host, exact `/cdn-cgi/access/certs` path, no port, credentials, query or fragment; malformed URLs refused). The same pattern in `webauthn_tests.mjs` and the prefix checks in `admin_tests.mjs` use it too. Not dismissed or suppressed; tested with lookalike hosts, a host inside a query string, ports and malformed input |
+
+`0003_admin_webauthn.sql` was changed in place (a `gen` column on `admin_wa_users` and on `admin_wa_challenges`):
+it has been applied to no real database, only to local test databases built fresh each run.
+
+The local CPU of the step-up verify request (section 27.4) stays a **staging acceptance item**: Cloudflare-billed CPU
+is unmeasured; no redesign, no paid infrastructure.
+
+Results (Dec 1 2026, final code): `webauthn_tests.mjs` **87 passed, 0 failed** (70 before, +17 race checks);
+`webauthn_workerd_tests.mjs` 6, `admin_tests.mjs` 36, `api_tests.mjs` 90, `restore_tests.mjs` 12, `schema_tests.mjs` 12,
+all 0 failed; `e2e_cloud_admin.py` errors []. **Final regression gate** (`python tests/run_all.py -j 4`, with
+`PYTHONUTF8=1`): **98 of 98 passed, 0 failed, none retried**; `tests/ci_guard_tests.js` 26 passed;
+`tools/ops/secretscan.js` 410 tracked files, 0 findings. The `sync_tests.mjs` timing correction and its evidence
+(section 27.3, `docs/evidence/05i-sync-tests-reruns.txt`) are unchanged and passed in the gate.

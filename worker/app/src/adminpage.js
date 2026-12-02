@@ -204,7 +204,7 @@ function client(){
     access_unavailable: 'Cloudflare Access is not configured for this dashboard.', access_required: 'Cloudflare Access did not vouch for this request. Open the page again through Access.',
     webauthn_enroll_required: 'No passkey is set up yet.', code_required: 'Type the code.', code_invalid: 'That code is not valid here: wrong, expired, already used, or for another account or address.',
     challenge_invalid: 'That passkey request expired or was already used. Try again.', verification_failed: 'The passkey could not be verified.', credential_unknown: 'That passkey is not registered for this dashboard.',
-    credential_changed: 'That passkey changed while it was being checked. Try again.', counter_not_increased: 'That passkey looks copied (its use counter went back). Not accepted.',
+    credential_changed: 'That passkey changed while it was being checked. Try again.', stale_authorization: 'Something changed while this was being checked (passkey sessions ended, a recovery, or the sign-in expired). Nothing was changed. Try again.', counter_not_increased: 'That passkey looks copied (its use counter went back). Not accepted.',
     attestation_not_none: 'This browser sent an attestation this app does not accept.', cross_origin: 'A passkey request from inside another page is not accepted.', bad_client_data: 'The passkey answer was not for this site.',
     last_credential: 'Keep at least one passkey.', confirmation_required: 'Type the confirmation exactly.', too_many_credentials: 'Too many passkeys. Remove one first.', rate_limited: 'Too many tries. Wait a minute.',
     NotAllowedError: 'The passkey prompt was closed or timed out.', InvalidStateError: 'That passkey is already set up here.' };

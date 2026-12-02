@@ -2,12 +2,16 @@
 // test. Every prepared statement that runs counts once (a batch counts each of its statements). Local D1, so these
 // are statement counts, not Cloudflare's billed rows read or written.
 import { world } from './harness.mjs';
-import { accessTeam, accessEnv } from './access.mjs';
+import { accessTeam, accessEnv, accessTarget } from './access.mjs';
 import { authenticator, makeCode } from './passkey.mjs';
 import { ORIGIN } from './harness.mjs';
 const T = await accessTeam();
 let B;
-const W = await world({ deps: { fetch: (u, i) => String(u).includes('cloudflareaccess.com') ? Promise.resolve(T.certs()) : B.fetch(u, i) }, env: Object.assign({ ADMIN_BNET_IDS: '100' }, accessEnv) });
+const accessFetch = (u, i) => { const t = accessTarget(u);
+  if (t === 'certs') return Promise.resolve(T.certs());
+  if (t) return Promise.reject(new Error('unexpected Cloudflare request ' + u));
+  return B.fetch(u, i); };
+const W = await world({ deps: { fetch: accessFetch }, env: Object.assign({ ADMIN_BNET_IDS: '100' }, accessEnv) });
 B = W.B;
 const real = W.env.DB; let n = 0;
 const wrapStmt = st => new Proxy(st, { get(t, k){ const v = t[k];
