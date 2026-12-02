@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D2 Roll Check · Loadouts</title>
+<title>D2 Command Center · Loadouts</title>
 <style>
   :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5; }
   /* Every page rule below is prefixed with :root on purpose: theme.css loads after this style and uses the same
@@ -478,6 +478,7 @@
 <script src="weaponview.js?v=__BUILD__"></script>
 <script src="armorview.js?v=__BUILD__"></script>
 <script src="loadouts.js?v=__BUILD__"></script>
+<script src="statview.js?v=__BUILD__"></script>
 <script src="loadoutio.js?v=__BUILD__"></script>
 <script src="modrules.js?v=__BUILD__"></script>
 <script src="armoroptimizer.js?v=__BUILD__"></script>
@@ -495,7 +496,7 @@
 </head>
 <body>
 <header>
-  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Roll Check</a></h1>
+  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Command Center</a></h1>
   <nav class="tabs">
     <a class="nav" href="today.html?v=__BUILD__">Today</a>
     <a class="nav" href="index.html?v=__BUILD__#weapons">Weapons</a>
@@ -666,7 +667,7 @@ async function loadStatDefs(snap){
   if (!hs.length) return;
   try { Object.assign(state.statDefs, await entMany('DestinyStatDefinition', hs)); } catch {}
 }
-const statName = h => ((state.statDefs[h] || {}).displayProperties || {}).name || 'Stat ' + h;
+const statName = h => ((state.statDefs[h] || {}).displayProperties || {}).name || StatView.norm(h).name;
 const plugCat = h => (state.plugDefs[h] || {}).c || '';
 
 /* ===================== read ===================== */
@@ -797,7 +798,7 @@ function statsHtml(lo, live){
   const tg = (lo.stats && lo.stats.targets) || {};
   let h = '';
   if (snap && snap.values && Object.keys(snap.values).length){
-    h += '<div class="lo-stats">' + Object.entries(snap.values).map(([k, v]) => '<span>' + esc(k) + ' <b>' + v + '</b></span>').join('') +
+    h += '<div class="lo-stats">' + StatView.html(snap.values, { defs: state.statDefs, src: img }) +
       '<span class="src">' + (live ? 'From Bungie, equipped now (character stats Bungie calculated, nothing added here)' : 'Equipped snapshot from Bungie, ' + new Date(snap.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '. Not the current stats.') + '</span></div>';
   } else if (!live){ const calc = OptView.cardStats(lo); h += calc || '<div class="lo-stats"><span class="src">Effective stats: not calculated yet. Open the Armor Optimizer or Compare to read armor stats; no totals are shown until then.</span></div>'; }
   const tgs = Object.entries(tg).filter(([, v]) => v && v.min != null);
@@ -1019,7 +1020,7 @@ function render(){
   if (v === 'share'){ $('loView').classList.add('hidden'); $('loOptimizer').classList.add('hidden'); $('loGate').classList.add('hidden'); document.title = 'D2 Roll Check · Shared build'; loadShare(); renderShare(); return; }
   $('loView').classList.toggle('hidden', opt); $('loOptimizer').classList.toggle('hidden', !opt);
   heldNote();
-  document.title = 'D2 Roll Check · ' + (opt ? 'Armor Optimizer' : 'Loadouts');
+  document.title = 'D2 Command Center · ' + (opt ? 'Armor Optimizer' : 'Loadouts');
   if (opt){ renderOptimizer(); $('loGate').classList.add('hidden'); return; }
   const ok = auth.valid();
   const gate = !ok ? (auth.get() && auth.get().token ? 'Your Bungie sign-in expired. Sign in again to see your gear, in-game loadouts and saved builds.' : 'Sign in to see your equipped gear, in-game loadouts and your saved builds. Builds are private and stay in this browser.')

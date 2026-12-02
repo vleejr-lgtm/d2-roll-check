@@ -1,7 +1,7 @@
 {
-  "name": "D2 Roll Check",
-  "short_name": "Roll Check",
-  "description": "Destiny 2 god rolls, armor triage, vault and character tools",
+  "name": "D2 Command Center",
+  "short_name": "D2CC",
+  "description": "Your Guardian. Your Arsenal. Your Command. An unofficial Destiny 2 companion.",
   "start_url": "index.html#home",
   "scope": "./",
   "display": "standalone",

@@ -89,7 +89,7 @@
     /* ---- sidebar ---- */
     const aside = document.createElement('aside');
     aside.id = 'sidenav'; aside.className = 'sidenav'; aside.setAttribute('aria-label', 'Main navigation');
-    aside.innerHTML = '<div class="sn-top"><a class="sn-brand" href="index.html' + q + '#home" data-sntip="D2 Roll Check"><span class="sn-logo" aria-hidden="true"></span><span class="sn-t">D2 Roll Check</span></a></div>' +
+    aside.innerHTML = '<div class="sn-top"><a class="sn-brand" href="index.html' + q + '#home" data-sntip="D2 Command Center"><span class="sn-logo" aria-hidden="true"></span><span class="sn-t">D2 Command Center</span></a></div>' +
       '<nav class="sn-nav">' + NAV.map(g => '<div class="sn-group"><div class="sn-h">' + esc(g.g) + '</div>' + g.items.map(it => {
         const inner = icon(it.k) + '<span class="sn-t">' + esc(it.t) + '</span>' + (it.ext ? icon('ext', 'sn-ext') : '') + (it.k === 'activity' || it.k === 'postmaster' ? '<b class="sn-badge hidden" data-snbadge="' + it.k + '"></b>' : '');
         const attrs = ' class="sn-a" data-snk="' + it.k + '" data-sntip="' + esc(it.t) + '"' + (it.id ? ' id="' + it.id + '"' : '') + (it.auth ? ' data-snauth="1"' : '');

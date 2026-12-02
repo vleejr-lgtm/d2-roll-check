@@ -1,0 +1,14 @@
+const SV = require('../statview.js'); let f = 0;
+const ok = (c, m) => { if (!c) { f++; console.log('FAIL', m); } };
+ok(SV.norm('Stat 144602215').name === 'Super', 'hash key maps to Super');
+ok(SV.norm('144602215').hash === 144602215, 'bare hash');
+ok(SV.norm('Stat 123456789').name === 'Other stat', 'unknown hash is neutral');
+const v = { 'Stat 144602215': 72, 'Stat 1735777505': 51, 'Stat 2996146975': 140, 'Stat 392767087': 70, 'Stat 4244567218': 136, 'Stat 1943323491': 37 };
+const h = SV.html(v, {});
+ok(!/\d{7,}/.test(h), 'no raw hash in output');
+ok(/Total 506/.test(h), 'total 506');
+ok(h.indexOf('Health') < h.indexOf('Weapons'), 'game order');
+ok(/sv-hi/.test(h), '100+ highlighted');
+ok(!/Total/.test(SV.html({ Health: 10, Super: 5 }, {})), 'no total from partial data');
+ok(/aria-label="Weapons 0"/.test(SV.html({ Weapons: 0 }, {})), 'zero kept');
+console.log(f ? 'FAILED ' + f : 'statview ok'); process.exit(f ? 1 : 0);

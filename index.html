@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D2 Roll Check</title>
+<title>D2 Command Center</title>
 <style>
   :root{
     --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5;
@@ -208,7 +208,7 @@
 </head>
 <body>
 <header>
-  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Roll Check</a></h1>
+  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Command Center</a></h1>
   <nav class="tabs">
     <a class="nav" href="today.html?v=__BUILD__">Today</a>
     <a class="nav active" href="index.html?v=__BUILD__#weapons">Weapons</a>
@@ -338,10 +338,11 @@
       </div>
     </div>
     <div id="homeLanding" class="hidden">
+      <img class="brand-hero" src="assets/brand/d2cc-guardians.webp" width="1672" height="941" loading="lazy" decoding="async" alt="D2 Command Center: three Guardians look toward a pale moon over the City. Your Guardian. Your Arsenal. Your Command.">
       <div class="landing">
         <div class="landcopy">
           <h2>Grade your Destiny 2 gear in one place</h2>
-          <p>Sign in with your Bungie account and D2 Roll Check reads your weapons, armor, vault and postmaster. Reading is all it does until you click something. Nothing is moved, locked or changed on its own.</p>
+          <p>Sign in with your Bungie account and D2 Command Center reads your weapons, armor, vault and postmaster. Reading is all it does until you click something. Nothing is moved, locked or changed on its own.</p>
           <ul class="landlist">
             <li>Every weapon graded against community god roll lists, for PvE and PvP</li>
             <li>Armor triage for Armor 3.0: what to keep, what to trash, what to farm</li>
@@ -2529,7 +2530,7 @@ function renderHome(){
   $('homeScan').classList.toggle('hidden', !signed);
   document.querySelectorAll('#homeCards [data-homeact="btnPM"]').forEach(a => a.classList.toggle('hidden', !signed));
   const name = ((state.me && state.me.name) || (hc && hc.name) || '').split('#')[0];
-  $('homeGreet').textContent = signed ? (name ? 'Welcome back, ' + name : 'Welcome back, Guardian') : 'D2 Roll Check';
+  $('homeGreet').textContent = signed ? (name ? 'Welcome back, ' + name : 'Welcome back, Guardian') : 'D2 Command Center';
   const keyOk = !!ls.get('apiKey');
   $('homeConn').innerHTML = !keyOk ? '<span class="dot bad"></span>No Bungie API key yet. <a href="#settings-general">Open Settings</a>'
     : signed ? '<span class="dot ok"></span>Signed in until ' + new Date(auth.get().exp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (state.lastScan ? ' · Weapons read ' + homeAgo(state.lastScan) : '') + (homeIntelAt ? ' · Roll data ' + homeAgo(homeIntelAt) : '')

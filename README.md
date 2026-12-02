@@ -1,4 +1,8 @@
-# D2 Roll Check
+![D2 Command Center: Your Guardian. Your Arsenal. Your Command.](assets/brand/d2cc-guardians.webp)
+
+# D2 Command Center (formerly D2 Roll Check)
+
+Unofficial Destiny 2 companion. Not affiliated with or endorsed by Bungie. The repository and site address are unchanged until the owner approves a cutover.
 
 A local page that grades your Destiny 2 weapons against several community god roll lists. You can also open any weapon to see its perks and stats like godroll.tv, save your own god roll, and (signed in) lock, pull and apply perks in game.
 

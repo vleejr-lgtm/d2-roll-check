@@ -1147,3 +1147,42 @@ html.gc-ro .ctile[draggable="true"]{cursor:default}
 /* a link that sits in a button row */
 .settings a.ghost.btnlike{display:inline-flex;align-items:center;height:32px;padding:0 12px;border:1px solid var(--line2);border-radius:var(--radius-sm);color:var(--text);text-decoration:none;font-weight:600}
 .settings a.ghost.btnlike:hover{background:var(--panel3)}
+
+/* ===== 05J: compact stat row (statview.js), DIM-style density: icon + number, total last ===== */
+.sv-row{display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-width:0}
+.sv-s{display:inline-flex; align-items:center; gap:4px; font-size:var(--fs-sm,12px); color:var(--dim); min-height:24px}
+.sv-s b{color:var(--text); font-weight:650}
+.sv-s.sv-hi b{color:var(--accent)}
+.sv-i{width:16px; height:16px; flex:none; filter:grayscale(1) brightness(1.6)}
+.sv-n{font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--faint)}
+.sv-t{margin-left:auto; color:var(--faint); font-size:var(--fs-sm,12px)} .sv-t b{color:var(--text)}
+.sv-s:focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:3px}
+
+/* ===== 05J: shared responsive fixes (root causes found by tests/e2e_overflow_home.py) =====
+   Home's two column grid (#view-home .two) used 1.3fr / 1fr tracks, which have an automatic minimum of their
+   content. The feed rows are nowrap, so the track grew to the longest armor line (about 770px) and the rows
+   ran past the phone viewport (clipped, not scrolled). Grid and flex children must be allowed to shrink. */
+#view-home .two > *, #view-home .hstats > *, .navcards > *, .getcols > *{min-width:0}
+#view-home .two{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+@media (max-width:900px){ #view-home .two{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:640px){
+  /* feed: icon + name on one line, metadata wraps under it instead of being cut off */
+  .feed .ev{align-items:flex-start; padding:10px 12px; gap:10px; flex-wrap:wrap}
+  .feed .ev .t{flex:1 1 0}
+  .feed .ev .n, .feed .ev .m{white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere}
+  .feed .ev .w{flex-basis:100%; padding-left:46px}
+  /* countdown cards: smaller, two per row, less air */
+  .hstats.clocks{gap:8px}
+  .hstats.clocks .hstat{padding:10px 12px}
+  .hstats.clocks .v{font-size:17px}
+  .hstat{padding:12px 14px} .hstat .v{font-size:24px}
+  #view-home{gap:24px!important}
+  #view-home .hero{padding:16px}
+  #view-home .hero h2{font-size:22px}
+}
+.sitefoot{overflow-wrap:anywhere}
+.sitefoot code{overflow-wrap:anywhere; word-break:break-all}
+@media (max-width:640px){ .navcard{padding:12px 14px; gap:3px} .navcard span{font-size:12.5px; line-height:1.4} .navcards{gap:8px} }
+.brand-hero{display:block; width:100%; height:auto; max-height:360px; object-fit:cover; object-position:center 40%; border-radius:var(--radius); border:1px solid var(--line); margin-bottom:20px; aspect-ratio:1672/941}
+@media (min-width:900px){ .brand-hero{aspect-ratio:auto; height:320px} }
+.sn-brand .sn-t{overflow:hidden; text-overflow:ellipsis}
