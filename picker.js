@@ -1,4 +1,4 @@
-/* D2 Roll Check: the one selection sheet (Task 05H, window.Picker).
+/* D2 Command Center: the one selection sheet (Task 05H, window.Picker).
    Every chooser in Loadouts and the Armor Optimizer (gear, exotics, subclass abilities, aspects, fragments, mods,
    shaders, ornaments, artifact perks, set bonuses) opens this sheet. No requests, no storage, no scoring: the caller
    hands it the options (already built from cached definitions) and gets a callback when one is picked. Picking edits

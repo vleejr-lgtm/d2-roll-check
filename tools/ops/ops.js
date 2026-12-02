@@ -422,7 +422,7 @@ function discordHealth(items, runUrl){
   if (cur.length) msgs.push(cur);
   return msgs.map(embeds => ({ content: null, allowed_mentions: { parse: [] }, embeds }));
 }
-// #d2-command-center (renamed from #d2-roll-check): newly discovered weapons and pick changes from the sync's changes.json, batched, once a day at most
+// #d2-command-center (formerly #d2-roll-check): newly discovered weapons and pick changes from the sync's changes.json, batched, once a day at most
 function clanUpdate(changes, clan, now){
   clan = Object.assign({ lastAt: '', lastFresh: '', lastChange: '' }, clan || {});
   if (clan.lastAt && hours(clan.lastAt, now) < 20) return { post: null, clan };

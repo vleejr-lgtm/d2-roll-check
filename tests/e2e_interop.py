@@ -132,7 +132,7 @@ async def main():
         await pg.evaluate("sessionStorage.setItem('loPendingShare', %s)" % json.dumps(code))
         await pg.goto(URL); await pg.wait_for_selector('#loEquipped .lt', timeout=20000); await pg.wait_for_selector('#liEntries .li-ent', timeout=10000)
         ent = await pg.inner_text('#liEntries')
-        check('Shared <script>x</script> Well' in await pg.input_value('[data-liname]') and 'D2 Roll Check share link' in ent, 'after sign in: the pending share opens in the import preview')
+        check('Shared <script>x</script> Well' in await pg.input_value('[data-liname]') and 'D2 Command Center share link' in ent, 'after sign in: the pending share opens in the import preview')
         check(await pg.evaluate("sessionStorage.getItem('loPendingShare')") is None, 'pending share used once')
         await pg.click('#liSave'); await pg.wait_for_timeout(600)
         bl = await builds()

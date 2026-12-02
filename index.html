@@ -1103,7 +1103,7 @@ function v2item(it, extra){
 }
 // cleanup eligibility without a unified evaluation (legacy engine): never protected, not equipped, and this read's
 // saved loadouts (component 206) show it in none. Unknown loadouts never make a copy safe (Task 03D).
-// a saved D2 Roll Check build (loadouts.js) is checked again now, so one saved in another tab since this scan protects too
+// a saved D2 Command Center build (loadouts.js) is checked again now, so one saved in another tab since this scan protects too
 const inBuild = i => !!(window.Loadouts && i && i.id && Loadouts.has(i.id));
 const cleanOk = i => !inBuild(i) && (i.ev ? i.ev.cleanup === 'candidate' : (!isProtected(i) && !i.equipped && i.loadout === false));
 const isProtected = i => !!(i.locked || inBuild(i) || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
@@ -2096,7 +2096,7 @@ $('btnCsv').onclick = () => {
     if (!tags.length && !myNote) continue;
     const tag = primaryTag(tags);
     const label = LABEL[i.r.verdict] + ' (' + $('mode').options[$('mode').selectedIndex].text + ')';
-    rows.push([i.id, i.hash, i.name, tag, (myNote ? myNote + (withNotes ? ' | ' : '') : '') + (!withNotes ? '' : (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Roll Check: ' + label + (i.score != null ? ', score ' + i.score : '') + (i.dupCount > 1 ? ', copy ' + i.dupRank + ' of ' + i.dupCount : '') + (i.roles && i.roles.length ? '. Good for: ' + i.roles.join(', ') : '') + '. ' + i.r.reason + (i.swap && i.swap.length ? '. Swap to: ' + i.swap.join(', ') : ''))]);
+    rows.push([i.id, i.hash, i.name, tag, (myNote ? myNote + (withNotes ? ' | ' : '') : '') + (!withNotes ? '' : (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Command Center: ' + label + (i.score != null ? ', score ' + i.score : '') + (i.dupCount > 1 ? ', copy ' + i.dupRank + ' of ' + i.dupCount : '') + (i.roles && i.roles.length ? '. Good for: ' + i.roles.join(', ') : '') + '. ' + i.r.reason + (i.swap && i.swap.length ? '. Swap to: ' + i.swap.join(', ') : ''))]);
   }
   if (rows.length === 1){ toast('Nothing to export with these settings'); return; }
   const csv = rows.map(r => r.map(csvCell).join(',')).join('\r\n');

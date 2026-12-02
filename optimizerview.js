@@ -46,8 +46,23 @@
   function setCls(cls){ stopRun('class changed'); B().saveSettings(store(), owner(), settings()); O.s = B().loadSettings(store(), owner(), cls); O.result = null; O.cmp = []; O.page = PAGE; draw(); autoSchedule(); }
 
   const isCosmeticHash = h => { const d = state.defs && state.defs[h]; return !!(d && COSMETIC.test(d.t || '')); };
+  /* Task 05J timing (owner finding F): where the time to a usable optimizer goes, kept apart from the search itself. Numbers only (ms and counts),
+     read with OptPerf.report() in the console; nothing is sent anywhere. net = Bungie requests the browser made in that phase (0 = every definition came from cache). */
+  const PF = window.OptPerf = window.OptPerf || (() => {
+    const t = {}, c = {}, now = () => (window.performance && performance.now ? performance.now() : Date.now());
+    const net = () => { try { return performance.getEntriesByType('resource').filter(e => /bungie\.net/.test(e.name)).length; } catch { return 0; } };
+    const add = (k, n) => { c[k] = (c[k] || 0) + (n == null ? 1 : n); };
+    const acc = (k, ms) => { t[k] = Math.round(((t[k] || 0) + ms)); };
+    return { t, c, now, net, add, acc, span(k, ms){ t[k] = Math.round(ms); }, mark(k){ if (!(('at_' + k) in t)) t['at_' + k] = Math.round(now()); },
+      report(){ const o = Object.assign({}, t, c); o.cacheWarm = !!(c.defsWanted != null && !c.defsNet); return o; } };
+  })();
   async function fullDefs(hashes, label){
+    const _t0 = PF.now(), _n0 = PF.net();
+    try { return await fullDefs0(hashes, label); } finally { PF.acc('defsMs', PF.now() - _t0); PF.add('defsNet', PF.net() - _n0); }
+  }
+  async function fullDefs0(hashes, label){
     const want = [...new Set(hashes)].filter(h => h && !O.full[h]);
+    PF.add('defsWanted', want.length);
     const real = [];
     for (const h of want){ if (isCosmeticHash(h)) O.full[h] = { hash: h, plug: { plugCategoryIdentifier: 'shader' }, displayProperties: { name: (state.defs[h] || {}).n || '' } }; else real.push(h); }
     for (let i = 0; i < real.length; i += 48){
@@ -59,6 +74,7 @@
   const catOf = h => (((O.full[h] || {}).plug || {}).plugCategoryIdentifier) || '';
   // p: the page's profile answer with 304 and 310; t: its account ticket
   async function ingest(p, snap, t){
+    const _ti = PF.now();
     if (!p || !p.itemComponents || !p.itemComponents.stats){ O.items = null; return; }
     O.loading = 'Reading armor plug definitions...'; O.loadErr = ''; drawStatus();
     try {
@@ -74,6 +90,7 @@
       if (!ticketLive(t)) return;
       const inLo = id => WeaponEval.inLoadout(state.loadouts, id) === true;
       O.items = AO().fromProfile(p, { defs: state.defs, plugDefs: O.full, setOf: h => state.sets[h] ? { hash: state.sets[h], name: state.sets[h] } : null, inLoadout: inLo });
+      PF.span('ingestMs', PF.now() - _ti); PF.mark('itemsReady');
       O.itemsAt = snap.at; O.read = { at: snap.at, minted: snap.minted, manifest: snap.manifest };
       // plugged armor mods per piece (they are part of what the piece shows now: used for equipped and build stats)
       O.plugged = {};
@@ -146,6 +163,7 @@
     O.run = mine; O.autoWait = false; O.result = null; O.cmp = []; O.open = {}; O.page = PAGE; O.sugg = []; O.saved = null; draw();
     clearInterval(timer); timer = setInterval(drawProgress, 100);
     let r;
+    const _tr = PF.now();
     try { r = await AO().run(req, { onProgress: p => { if (O.run !== mine) return; mine.frac = p.fraction; mine.nodes = p.nodes; mine.workers = p.workers; } }); }
     catch (e){ r = { status: 'error', errors: [e.message], sets: [] }; }
     if (O.run !== mine) return;   // replaced by a newer run or cancelled: dropped (the newer run owns the timer)
@@ -156,7 +174,9 @@
     for (const x of r.sets || []) x.gen = O.resultGen;   // resultCheck refuses a set from an older search
     O.sugg = r.status === 'infeasible' || r.status === 'incomplete' ? B().suggestions(r, s, { hasModTable: !!O.modTable }) : [];
     O.resultMs = Date.now() - mine.started;
-    draw();
+    const _td = PF.now(); draw(); PF.span('renderMs', PF.now() - _td); PF.span('searchTotalMs', _td - _tr);
+    if (r.timing) for (const k in r.timing) PF.t['search_' + k] = r.timing[k];
+    if (!(('at_usable') in PF.t)){ PF.mark('usable'); try { console.info('[optimizer timing]', JSON.stringify(PF.report())); } catch {} }
   }
   // everything of a read the search and the result checks use: pieces (stats, power, energy, tuning, where), plugged
   // mods, fragments and the mod list. Equal = a new read changed nothing for these results.

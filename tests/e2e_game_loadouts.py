@@ -193,7 +193,7 @@ async def main():
         await pg.click('#loTabs [data-loc="%s"]' % W1); await pg.wait_for_timeout(200)
         # save as build and share from a slot: local only
         await menu(1, 'build'); await pg.wait_for_selector('#leName')
-        check(await pg.input_value('#leName') == 'Crucible', 'Save as D2 Roll Check build: the slot name carried into a new draft')
+        check(await pg.input_value('#leName') == 'Crucible', 'Save as D2 Command Center build: the slot name carried into a new draft')
         await pg.click('#leSaveNew'); await pg.wait_for_timeout(500)
         bl = await pg.evaluate("state.builds.map(b => [b.name, b.items.filter(x => x.res === 'exact').length, b.items.filter(x => x.res === 'missing').length])")
         check(['Crucible', 8, 1] in bl, 'saved: exact copies kept, the dismantled one labelled missing %s' % bl)

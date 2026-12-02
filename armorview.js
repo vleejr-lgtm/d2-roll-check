@@ -88,8 +88,8 @@
   function eligibility(f){
     const tags = f.tags || [];
     const lo = f.loadout === true ? 'yes' : f.loadout === false ? 'no' : 'unknown';
-    // f.build: a saved D2 Roll Check build holds this exact piece (Task 05A); named as a build, never as a tag
-    const pw = [].concat(f.equipped ? ['Equipped'] : [], f.locked ? ['Locked'] : [], lo === 'yes' && (!f.build || f.game === true) ? ['Used in a saved loadout'] : [], f.build ? ['In a saved build (D2 Roll Check)'] : [],
+    // f.build: a saved D2 Command Center build holds this exact piece (Task 05A); named as a build, never as a tag
+    const pw = [].concat(f.equipped ? ['Equipped'] : [], f.locked ? ['Locked'] : [], lo === 'yes' && (!f.build || f.game === true) ? ['Used in a saved loadout'] : [], f.build ? ['In a saved build (D2 Command Center)'] : [],
       lo === 'unknown' && f.loadoutBefore ? ['In a saved loadout at the last read (Bungie did not send loadouts this time)'] : [],
       tags.includes('favorite') ? ['Favorite tag'] : [], tags.includes('keep') ? ['Tagged keep'] : [], f.protect ? ['You protected it'] : []);
     const flags = [].concat(lo === 'unknown' ? ['Saved loadout use unknown: Bungie did not send saved loadouts on this read'] : [], f.stale ? [f.stale] : []);

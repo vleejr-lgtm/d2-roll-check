@@ -57,6 +57,11 @@ async def main():
         # 05F: Optimize on a card searches once on its own (no second click); nothing else runs on its own
         await pg.wait_for_function("!OptView.busy() && OptView.opt().result && OptView.opt().result.sets", timeout=40000)
         check(await pg.evaluate("OptView.opt().autoOnce") is False, 'one search ran on its own after Optimize on the card')
+        # 05J timing (owner finding F): total time to a usable optimizer is split into phases and never reported as the search time alone
+        pf = await pg.evaluate("OptPerf.report()")
+        need = ['inventoryMs', 'manifestMs', 'defsMs', 'ingestMs', 'search_prepareMs', 'search_workerStartMs', 'search_computeMs', 'renderMs', 'at_itemsReady', 'at_usable']
+        check(all(k in pf for k in need) and 'defsNet' in pf, 'OptPerf records every phase: inventory, manifest, definitions, ingest, prepare, worker start, compute, render, time to usable (%s)' % sorted(pf))
+        check(pf['at_usable'] >= pf['search_computeMs'] and all(isinstance(v, (int, float, bool)) for v in pf.values()), 'time to usable is the whole path, not the computation (usable %s ms, compute %s ms), numbers only' % (pf['at_usable'], pf['search_computeMs']))
 
         # ---- results against the build, improved filter, compare ----
         txt = await pg.inner_text('#loOptimizer')

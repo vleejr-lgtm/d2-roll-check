@@ -113,7 +113,7 @@
   function normalize(raw, opts){
     opts = opts || {};
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Not a loadout');
-    if (raw.schema && raw.schema !== SCHEMA) throw new Error('Not a D2 Roll Check loadout (schema ' + clean(raw.schema).slice(0, 40) + ')');
+    if (raw.schema && raw.schema !== SCHEMA) throw new Error('Not a D2 Command Center loadout (schema ' + clean(raw.schema).slice(0, 40) + ')');
     const m = migrate(raw);
     if (m.v > VERSION) throw new Error('Saved by a newer version of the app (v' + m.v + '). Update the app to open it.');
     const form = m.form === FORM.TEMPLATE ? FORM.TEMPLATE : FORM.OWNED;
@@ -570,7 +570,7 @@
   // WeaponEval.loadoutIds notes this read's in-game set, so reasons can say which kind of saved loadout holds a copy
   function noteGame(ids, known){ gameNote = { known: !!known, ids: ids || new Set() }; }
   const gameHas = id => gameNote.known ? gameNote.ids.has(String(id)) : null;
-  const REASON = 'In a saved build (D2 Roll Check)';
+  const REASON = 'In a saved build (D2 Command Center)';
 
   /* ===================== page helpers =====================
      The page's store uses core.js cacheGet / cacheSet (IndexedDB kv) and a Web Lock so two tabs never interleave writes. */

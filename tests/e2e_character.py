@@ -57,6 +57,12 @@ async def main():
     print('kinetic after make room:', await pg.eval_on_selector_all('.cslot:nth-child(2) .cinv .ctile:not(.empty)', 'e=>e.map(x=>x.dataset.item)'))
     print('calls:', [c for c in calls if c[0]!='profile'], '| profile comps:', [c[1] for c in calls if c[0]=='profile'][:1])
     await pg.click('[data-item="K1"]'); await pg.wait_for_timeout(200); print('pop K1 (now inventory):', (await pg.inner_text('#cPop')).replace('\n',' | '))
+    # 05J shared item panel: persistent close control, bounded height, closes on it
+    pnl = await pg.evaluate("() => { const e = document.getElementById('cPop'); const r = e.getBoundingClientRect(); return { x: !!e.querySelector('[data-cpclose]'), h: r.height, vh: innerHeight, top: r.top, bottom: r.bottom, fits: r.top >= 0 && r.bottom <= innerHeight + 1 } }")
+    assert pnl['x'] and pnl['h'] <= pnl['vh'] and pnl['fits'], ('item panel frame', pnl)
+    await pg.click('#cPop [data-cpclose]'); await pg.wait_for_timeout(150)
+    assert 'hidden' in (await pg.get_attribute('#cPop', 'class')), 'the close control closes the item panel'
+    await pg.click('[data-item="K1"]'); await pg.wait_for_timeout(200)
     await pg.keyboard.press('Escape')
     print('PM row:', await pg.inner_text('.cpm .cslot-lbl'), await pg.eval_on_selector_all('[data-pm]', 'e=>e.map(x=>x.dataset.pm)'), 'boxes', await pg.locator('.cpm-row .ctile').count())
     await pg.click('[data-pm="PMH"]'); await pg.wait_for_timeout(500); print('PM pop:', (await pg.inner_text('#cPop')).replace('\n',' | '))

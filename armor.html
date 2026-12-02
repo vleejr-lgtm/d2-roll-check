@@ -1222,7 +1222,7 @@ $('btnCsv').onclick = () => {
   for (const i of state.items){
     const tags = tagFor(i), note = noteFor(i.id);
     if (!tags.length && !note) continue;
-    rows.push([i.id, i.hash, i.name, primaryTag(tags), (note ? note + ' | ' : '') + (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Roll Check armor: ' + i.v + '. ' + i.why + (i.v === 'trash' ? ' ' + elOf(i).clWhy : '')]);
+    rows.push([i.id, i.hash, i.name, primaryTag(tags), (note ? note + ' | ' : '') + (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Command Center armor: ' + i.v + '. ' + i.why + (i.v === 'trash' ? ' ' + elOf(i).clWhy : '')]);
   }
   if (rows.length === 1){ toast('Nothing to export'); return; }
   const a = document.createElement('a');

@@ -8,7 +8,7 @@
                 a DIM Loadout (dim-api shapes/loadouts.ts), a DIM share answer {loadout, shareUrl},
                 a DIM "Download Data Backup" file (dim-data.json: loadouts only), DIM loadout links
                 (app / beta.destinyitemmanager.com/.../loadouts?loadout=<json>, also what D2ArmorPicker opens),
-                dim.gg/<shareId> (public read), D2 Roll Check share links (#share=...).
+                dim.gg/<shareId> (public read), D2 Command Center share links (#share=...).
    Formats out: d2rc.build (portable), d2rc.builds, d2rc.backup (private), a DIM Loadout and its loadouts?loadout= link,
                 a share link (URL fragment, never sent to a server), a Discord text summary.
 
@@ -126,7 +126,7 @@
     }
     const selves = (selfOrigins || []).map(o => { try { return new URL(o).origin; } catch { return ''; } }).filter(Boolean);
     if (selves.includes(u.origin) && /^#share=/.test(u.hash)) return { kind: 'share', code: u.hash.slice(7) };
-    if (u.protocol === 'http:' || u.protocol === 'https:') throw new Error('Links from ' + u.hostname + ' are not supported. Supported: dim.gg/<id>, app.destinyitemmanager.com/loadouts?loadout=..., D2 Roll Check share links.');
+    if (u.protocol === 'http:' || u.protocol === 'https:') throw new Error('Links from ' + u.hostname + ' are not supported. Supported: dim.gg/<id>, app.destinyitemmanager.com/loadouts?loadout=..., D2 Command Center share links.');
     return null;
   }
   /* The one outbound read: DIM's public share endpoint (GET /loadout_share, open CORS, no key, no sign-in).
@@ -284,7 +284,7 @@
     for (const k of INERT){ const v = k === 'clearSpace' ? d.clearSpace : p[k]; if (typeof v === 'boolean') inert[k] = v; }
     if (Object.keys(inert).length) dimExt.inert = inert;
     const on = Object.keys(inert).filter(k => inert[k]);
-    if (on.length) warn('DIM clear settings (' + on.join(', ') + ') are kept inert: D2 Roll Check never removes gear or mods, and does not send them back to DIM.');
+    if (on.length) warn('DIM clear settings (' + on.join(', ') + ') are kept inert: D2 Command Center never removes gear or mods, and does not send them back to DIM.');
     const rest = {};
     for (const k of Object.keys(p)) if (!DIM_PARAM_MAPPED.has(k)) rest[k] = plain(p[k]);
     if (Object.keys(rest).length){ dimExt.parameters = scrubSecrets(rest); e.unsupported.push('DIM settings kept for a DIM export, not used here: ' + Object.keys(rest).slice(0, 8).join(', ')); }
@@ -334,7 +334,7 @@
   function fromNative(b, ctx, meta){
     ctx = ctx || {}; meta = meta || {};
     const L = Lo();
-    const e = entryBase({ source: meta.source || 'paste', format: meta.format || 'native', label: meta.label || 'D2 Roll Check build' });
+    const e = entryBase({ source: meta.source || 'paste', format: meta.format || 'native', label: meta.label || 'D2 Command Center build' });
     const n = L.normalize(b);
     if (n.items.length >= LIMITS.items) e.warnings.push('Only the first ' + LIMITS.items + ' items were kept');
     const mine = ctx.account && n.account && n.account.membershipId && n.account.membershipId === String(ctx.account.membershipId);
@@ -384,11 +384,11 @@
     if (typeof obj.format === 'string' && /^d2rc\./.test(obj.format)){
       const v = obj.v == null ? 1 : obj.v;
       if (!Number.isInteger(v) || v < 1) throw new Error('Unreadable version');
-      if (v > VERSION) throw new Error('Made by a newer version of D2 Roll Check (' + clean(obj.format).slice(0, 30) + ' v' + v + '). Update the app to read it. Nothing was imported.');
+      if (v > VERSION) throw new Error('Made by a newer version of D2 Command Center (' + clean(obj.format).slice(0, 30) + ' v' + v + '). Update the app to read it. Nothing was imported.');
       out.format = obj.format;
       if (obj.format === FORMAT.BUILD){ if (!isObj(obj.build)) throw new Error('The file has no build in it'); out.entries.push(fromNative(obj.build, ctx, Object.assign({ format: 'build', label: 'Portable build v' + v, allowRestore: false }, meta))); }
       else if (obj.format === FORMAT.BUILDS){ if (!Array.isArray(obj.builds)) throw new Error('The file has no builds in it'); many(obj.builds, b => out.entries.push(fromNative(b, ctx, Object.assign({ format: 'builds', label: 'Portable builds v' + v, allowRestore: false }, meta)))); }
-      else if (obj.format === FORMAT.SHARE){ if (!isObj(obj.build)) throw new Error('The share has no build in it'); const e = fromNative(obj.build, ctx, Object.assign({ format: 'share', label: 'D2 Roll Check share link', allowRestore: false }, meta)); e.alias = clean(obj.by).slice(0, 40); e.foreignIds = 0; out.entries.push(e); }
+      else if (obj.format === FORMAT.SHARE){ if (!isObj(obj.build)) throw new Error('The share has no build in it'); const e = fromNative(obj.build, ctx, Object.assign({ format: 'share', label: 'D2 Command Center share link', allowRestore: false }, meta)); e.alias = clean(obj.by).slice(0, 40); e.foreignIds = 0; out.entries.push(e); }
       else if (obj.format === FORMAT.BACKUP){
         if (!Array.isArray(obj.builds)) throw new Error('The backup has no builds in it');
         const acct = isObj(obj.account) ? obj.account : null;
@@ -396,10 +396,10 @@
         many(obj.builds, b => { const e = fromNative(b, ctx, Object.assign({ format: 'backup', label: 'Private backup v' + v, allowRestore: mine }, meta)); if (!mine) e.sameAccount = false; out.entries.push(e); });
         if (!mine) out.ignored.push(ctx.account ? 'This backup is from another Destiny account: builds come in as templates, their instance ids are not used.' : 'Sign in to restore exact copies from a backup.');
       }
-      else throw new Error('Unknown D2 Roll Check format ' + clean(obj.format).slice(0, 30));
+      else throw new Error('Unknown D2 Command Center format ' + clean(obj.format).slice(0, 30));
       return out;
     }
-    if (obj.schema != null){ out.format = 'native'; out.entries.push(fromNative(obj, ctx, Object.assign({ format: 'native', label: 'D2 Roll Check build' }, meta))); return out; }
+    if (obj.schema != null){ out.format = 'native'; out.entries.push(fromNative(obj, ctx, Object.assign({ format: 'native', label: 'D2 Command Center build' }, meta))); return out; }
     if (isObj(obj.loadout) && (obj.shareUrl || obj.loadout.equipped || obj.loadout.parameters)){ out.format = 'dimshare'; out.entries.push(fromDim(obj.loadout, ctx, Object.assign({}, meta, { format: meta.format === 'dimgg' ? 'dimgg' : 'dimshare', trust: false }))); return out; }
     if (Array.isArray(obj.loadouts) && ('settings' in obj || 'tags' in obj || (obj.loadouts[0] && isObj(obj.loadouts[0].loadout)))){
       out.format = 'dimbackup';
@@ -429,7 +429,7 @@
       return out;
     }
     if (Array.isArray(obj.equipped) || Array.isArray(obj.unequipped) || isObj(obj.parameters)){ out.format = 'dimjson'; out.entries.push(fromDim(obj, ctx, Object.assign({ format: 'dimjson', trust: true }, meta))); return out; }
-    throw new Error('Not a format D2 Roll Check reads. Supported: D2 Roll Check builds and backups, DIM loadouts, DIM data backups, DIM and dim.gg links.');
+    throw new Error('Not a format D2 Command Center reads. Supported: D2 Command Center builds and backups, DIM loadouts, DIM data backups, DIM and dim.gg links.');
   }
 
   /* ===================== mapping to the recipient's own gear =====================
@@ -627,7 +627,7 @@
     if (lo.tags && lo.tags.length) lose('Tags (DIM loadouts have no tags)');
     if (lo.stats && lo.stats.snapshot) lose('Stats snapshot from Bungie (DIM calculates its own)');
     if (lo.known && lo.known.cosmetics === 'partial' && lo.cosmetics) kept.push('fashion read from the copies');
-    const loadout = { id: 'd2rc', name: clean(lo.name).slice(0, 80) || 'D2 Roll Check build', classType: [0, 1, 2].includes(lo.cls) ? lo.cls : 3, equipped, unequipped, clearSpace: false };
+    const loadout = { id: 'd2rc', name: clean(lo.name).slice(0, 80) || 'D2 Command Center build', classType: [0, 1, 2].includes(lo.cls) ? lo.cls : 3, equipped, unequipped, clearSpace: false };
     if (o.notes && lo.notes) loadout.notes = str(lo.notes).slice(0, 4000);
     if (Object.keys(p).length) loadout.parameters = p;
     return { loadout: scrubSecrets(loadout), losses, kept: [...new Set(kept)] };
@@ -678,7 +678,7 @@
     try { code = decodeURIComponent(code); } catch {}
     if (code.length > LIMITS.shareInput) throw new Error('That share link is too long to be one of ours.');
     const m = code.match(/^([01])\.([A-Za-z0-9_-]+)$/);
-    if (!m) throw new Error('That share link is damaged or not from D2 Roll Check.');
+    if (!m) throw new Error('That share link is damaged or not from D2 Command Center.');
     let bytes;
     try { bytes = unb64u(m[2]); } catch { throw new Error('That share link is damaged.'); }
     if (m[1] === '1'){
@@ -687,8 +687,8 @@
       catch (e){ throw new Error(/unpacks/.test(e.message) ? e.message : 'That share link is damaged.'); }
     } else if (bytes.length > LIMITS.shareRaw) throw new Error('That share link is too large.');
     const obj = safeParse(new TextDecoder().decode(bytes), LIMITS.shareRaw);
-    if (!isObj(obj) || obj.format !== FORMAT.SHARE) throw new Error('That link does not hold a D2 Roll Check build.');
-    if (!Number.isInteger(obj.v) || obj.v > VERSION) throw new Error('That share link was made by a newer version of D2 Roll Check. Update the app to open it.');
+    if (!isObj(obj) || obj.format !== FORMAT.SHARE) throw new Error('That link does not hold a D2 Command Center build.');
+    if (!Number.isInteger(obj.v) || obj.v > VERSION) throw new Error('That share link was made by a newer version of D2 Command Center. Update the app to open it.');
     return obj;
   }
 
@@ -723,7 +723,7 @@
     }
     if (lo.artifact && lo.artifact.unlocked && lo.artifact.unlocked.length) lines.push('Artifact' + (lo.artifact.season ? ' (season ' + lo.artifact.season + ')' : '') + ': ' + lo.artifact.unlocked.length + ' perks');
     if (o.link) lines.push('Build: <' + o.link + '>');
-    const att = ['Made with D2 Roll Check'];
+    const att = ['Made with D2 Command Center'];
     if (o.alias) att.push('by ' + mdSafe(o.alias).slice(0, 60));
     if (o.source) att.push('source: ' + mdSafe(o.source).slice(0, 60));
     lines.push('-# ' + att.join(' · '));

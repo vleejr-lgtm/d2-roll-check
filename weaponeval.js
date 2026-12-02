@@ -416,10 +416,10 @@
     // saved loadouts (profile component 206): true = this exact instance is in one, false = read and not in any,
     // null / undefined = not known (component missing or private). Unknown is never treated as safe.
     p.loadout = item.loadout === true ? 'yes' : item.loadout === false ? 'no' : 'unknown';
-    // a saved D2 Roll Check build (item.build) is named as one; an in-game loadout keeps its own words
+    // a saved D2 Command Center build (item.build) is named as one; an in-game loadout keeps its own words
     if (item.loadout === true && item.build !== true) add('protected', 'Used in a saved loadout');
     else if (item.loadout === true && item.game === true) add('protected', 'Used in a saved loadout');
-    if (item.build === true) add('protected', 'In a saved build (D2 Roll Check)');
+    if (item.build === true) add('protected', 'In a saved build (D2 Command Center)');
     else if (p.loadout === 'unknown' && item.id && !out.exotic) add('flagged', 'Saved loadout use unknown');
     if ((item.gearTier || 0) >= 4) add('flagged', 'Tier ' + item.gearTier + ' (harder to get again)');
     const acts = Object.values(out.activities);
@@ -520,7 +520,7 @@
   /* Saved loadouts: the one resolver every page uses. Two sources, both by exact instance id:
      - in-game loadouts from a profile read with component 206 (characterLoadouts): game, gameKnown is false when Bungie
        did not send the component (privacy, or a request without 206);
-     - your saved D2 Roll Check builds (loadouts.js, Task 05A): builds, buildsKnown is false when that list can't be read.
+     - your saved D2 Command Center builds (loadouts.js, Task 05A): builds, buildsKnown is false when that list can't be read.
      Returns { known, ids, game, builds, gameKnown, buildsKnown }: ids = both, known = both sources read. Use inLoadout(lo, id)
      for one copy: true when either source holds it, false only when both were read and neither does, else null (unknown). */
   function loadoutIds(p){

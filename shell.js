@@ -1,4 +1,4 @@
-/* D2 Roll Check app shell: grouped sidebar navigation, compact header, account menu, mobile drawer.
+/* D2 Command Center app shell: grouped sidebar navigation, compact header, account menu, mobile drawer.
    Loaded in <head> on every page. It only adds elements and moves existing header controls into new containers:
    every existing ID, data hook and listener stays as it is (the old header nav stays in the DOM, hidden by CSS).
    localStorage navCollapsed = '1' keeps the sidebar collapsed (icons only). */

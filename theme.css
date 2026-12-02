@@ -1300,3 +1300,13 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
   #view-home .hero.signed .quick{display:flex; flex-wrap:nowrap; gap:8px}
   #view-home .hero.signed .quick .qbtn{flex:1 1 0; min-width:0; padding:0 8px; font-size:13px; justify-content:center; text-align:center}
 }
+
+/* 05J shared item panel (owner finding E): the Characters card and the roll card share one frame: bounded height, internal scroll, a close control that stays
+   in view, nothing clipped at the edges, no scroll chaining to the page. Same close button class (.rp-x) on both. */
+:root .cpop{max-height:min(85vh,calc(100dvh - 16px)); max-width:calc(100vw - 16px); overscroll-behavior:contain; overflow-wrap:anywhere}
+:root .cpop .rp-x{position:sticky; top:-6px; float:right; z-index:2; width:32px; height:32px; margin:-8px -8px 0 6px; padding:0; border:1px solid var(--line2); border-radius:var(--radius-xs); background:var(--panel2); color:var(--dim); cursor:pointer; font:inherit}
+:root .cpop .rp-x:hover{color:var(--text); border-color:var(--line3)}
+:root .cpop h4{padding-right:36px}
+.rollpop .rp-x{width:32px; height:32px}
+.rollpop,.cpop{overflow-wrap:anywhere} .rollpop img,.cpop img{max-width:100%}
+@media (max-width:640px){ :root .cpop{max-height:min(78dvh,calc(100dvh - 24px))} .rollpop{max-height:min(78dvh,calc(100dvh - 16px))} }

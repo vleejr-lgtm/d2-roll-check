@@ -694,15 +694,16 @@
     cancel('replaced');
     const my = ++jobSeq, owner = input && input.snapshot ? input.snapshot.owner : '';
     const key = cacheKey(input);
-    if (cache.has(key)) return Promise.resolve(Object.assign({}, cache.get(key), { cached: true }));
-    const P = prepare(input);
+    if (cache.has(key)) return Promise.resolve(Object.assign({}, cache.get(key), { cached: true, timing: { cacheHit: 1, prepareMs: 0, workerStartMs: 0, computeMs: 0 } }));
+    const _tp = Date.now();
+    const P = prepare(input); const prepareMs = Date.now() - _tp;
     if (!P.ok) return Promise.resolve({ v: REQ_V, engine: VERSION, status: 'invalid', errors: P.errors, warnings: P.warnings });
     const cores = (root.navigator && root.navigator.hardwareConcurrency) || 2;
     const want = o.workers != null ? o.workers : workerCount(workerProfile(), cores, root.navigator && root.navigator.deviceMemory);
     const canWorker = typeof root.Worker === 'function' && root.location && /^https?:$/.test(root.location.protocol) && want > 0;
     return new Promise(resolve => {
       const parts = [], prog = [], started = Date.now();
-      let finished = false, n = 0;
+      let finished = false, n = 0, firstAt = 0;
       const end = (status, extra) => { if (finished) return; finished = true; live = live.filter(j => j.my !== my); resolve(Object.assign({ v: REQ_V, engine: VERSION, status, sets: [] }, extra || {})); };
       const job = { my, stop: why => { for (const w of workers) try { w.terminate(); } catch {} end('cancelled', { reason: why }); } };
       const workers = [];
@@ -713,8 +714,9 @@
         const r = finalize(P, parts);
         r.work.ms = Date.now() - started;
         if (r.status === 'infeasible') r.closest = closest(input);
+        const timing = { cacheHit: 0, prepareMs, workerStartMs: firstAt ? firstAt - started : 0, computeMs: r.work.ms - (firstAt ? firstAt - started : 0), workers: n };
         if (r.status === 'optimal'){ cache.set(key, r); if (cache.size > 10) cache.delete(cache.keys().next().value); }
-        finished = true; live = live.filter(j => j.my !== my); resolve(r);
+        finished = true; live = live.filter(j => j.my !== my); resolve(Object.assign({}, r, { timing }));
       };
       const report = () => { if (o.onProgress) o.onProgress({ fraction: prog.reduce((a, x) => a + x.f, 0) / Math.max(1, prog.length), nodes: prog.reduce((a, x) => a + x.nodes, 0), ms: Date.now() - started, workers: prog.length }); };
       if (canWorker){
@@ -726,6 +728,7 @@
           w.onmessage = e => {
             const m = e.data || {};
             if (m.job !== my) return;
+            if (!firstAt) firstAt = Date.now();
             if (m.type === 'progress'){ prog[part] = { f: m.fraction, nodes: m.nodes }; report(); }
             else if (m.type === 'done'){ parts.push(m.partial); prog[part] = { f: 1, nodes: m.partial.stats.nodes }; report(); try { w.terminate(); } catch {} if (parts.length === n) done(); }
             else if (m.type === 'error'){ for (const x of workers) try { x.terminate(); } catch {} end('error', { errors: [m.message] }); }

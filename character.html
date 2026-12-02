@@ -678,7 +678,7 @@ function applySearch(){
 function openVaultItem(i, anchor){
   const can = auth.valid() && state.acct && i.id;
   const acts = can ? state.full.map(o => '<button class="ghost" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') + '<button class="ghost" data-lock="1">' + (i.locked ? '🔓 Unlock' : '🔒 Lock') + '</button>' : '';
-  $('cPop').innerHTML = '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the vault'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
+  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the vault'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">Sign in to move it.</div>') + '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>';
   place($('cPop'), anchor);
   if (typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
@@ -765,6 +765,8 @@ function place(el, anchor){
   if (y + el.offsetHeight > window.innerHeight - 10) y = Math.max(10, r.top - el.offsetHeight - 8);
   el.style.left = x + 'px'; el.style.top = y + 'px';
 }
+const CP_X = '<button type="button" class="rp-x" data-cpclose aria-label="Close">✕</button>';   // the shared close control (same look as the roll card's)
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-cpclose]')) closePop(); });
 function closePop(){ $('cPop').classList.add('hidden'); $('cPop').innerHTML = ''; }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
 document.addEventListener('click', e => { if (!$('cPop').classList.contains('hidden') && !$('cPop').contains(e.target) && !e.target.closest('[data-item],[data-fill],[data-pm]')) closePop(); });
@@ -783,7 +785,7 @@ function openItem(key, anchor, c){
     !i.equipped ? '<button class="ghost" data-a="vault">Vault</button>' : '',
     !i.equipped ? others.map(o => '<button class="ghost" data-a="move" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') : '',
     (i.b !== B.sub && i.b !== B.emblem) ? '<button class="ghost" data-a="lock">' + (i.locked ? '🔓 Unlock' : '🔒 Lock') + '</button>' : ''].join('');
-  $('cPop').innerHTML = '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', i.equipped ? 'Equipped' : 'In inventory'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
+  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', i.equipped ? 'Equipped' : 'In inventory'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">' + (i.equipped ? 'Equipped. Equip something else to swap it out.' : 'Sign in to move or equip.') + '</div>');
   if (i.id && typeof rollHtmlFor === 'function' && i.b !== B.sub){
     $('cPop').insertAdjacentHTML('beforeend', '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>');
@@ -812,7 +814,7 @@ async function doAct(a, i, c, to, btn){
 function openPm(key, anchor, c){
   const i = c.pm.find(x => (x.id || ('h' + x.hash)) === key); if (!i) return;
   const can = auth.valid() && state.acct;
-  $('cPop').innerHTML = '<h4>' + esc(i.name) + (i.qty > 1 ? ' ×' + i.qty : '') + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the postmaster'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
+  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + (i.qty > 1 ? ' ×' + i.qty : '') + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the postmaster'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (can ? '<div class="cacts"><button class="primary" id="cPmPull">📬 Pull to ' + esc(c.name) + '</button><button class="ghost" id="cPmVault">Send to vault</button></div>' : '<div class="dim-lbl">Sign in to pull it.</div>') +
     (i.id && typeof rollHtmlFor === 'function' ? '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>' : '');
   place($('cPop'), anchor);

@@ -1,4 +1,4 @@
-/* D2 Roll Check: the Loadout Studio workspace (Task 05H, window.StudioView). Draws the build editor (#loEditor /
+/* D2 Command Center: the Loadout Studio workspace (Task 05H, window.StudioView). Draws the build editor (#loEditor /
    #loEditBox, every id and data-le* hook of the 05A editor kept) as a full-height workspace: sections for Subclass,
    Weapons, Armor, Mods (with placement), Fashion, Artifact, Stat goals and Notes, a summary column that stays in view
    (six stats, readiness, gear) and a sticky action bar (Undo, Redo, Open in optimizer, Cancel, Update, Save as new).

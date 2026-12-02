@@ -677,12 +677,14 @@ async function scan(opts = {}){
   if (!auth.valid()){ render(); return; }
   state.scanning = true; render();
   try {
+    const _pf = window.OptPerf, _t0 = _pf ? _pf.now() : 0;
     const defsP = loadDefs(); defsP.catch(() => {});
     const acct = await getAccount();
     const t = acctTicket();
     if (!opts.silent) setStatus('Reading your characters and in-game loadouts...');
     const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + components());
-    await defsP;
+    if (_pf) _pf.span('inventoryMs', _pf.now() - _t0);
+    const _td = _pf ? _pf.now() : 0; await defsP; if (_pf) _pf.span('manifestMs', _pf.now() - _td);
     if (!ticketLive(t)) throw staleAccount();
     const snap = L.snapshot(p, { defs: state.defs, sets: state.sets, manifest: state.manVer });
     await Promise.all([loadGameDefs(snap), loadStatDefs(snap), loadGameManifest()]);   // small: slot names, colors, icons, stat names, allowed loadout identifiers
@@ -890,7 +892,7 @@ function glMenuItems(c, g, s){
     ['prepare', 'Prepare equip (move gear only)', !pop ? 'This slot is empty' : !moveN ? 'Nothing to move: everything still owned is on this character' : !signed ? 'Sign in first' : !alOn() ? 'Moves gear with Apply loadouts: turn it on in Settings, General' : ''],
     ['ident', 'Edit name, icon and color', !signed ? 'Sign in first' : !on ? off : ident],
     'hr',
-    ['build', 'Save as D2 Roll Check build', pop ? '' : 'This slot is empty'],
+    ['build', 'Save as D2 Command Center build', pop ? '' : 'This slot is empty'],
     ['share', 'Share / DIM export', pop ? '' : 'This slot is empty'],
     'hr',
     ['snapshot', pop ? 'Overwrite with current gear' : 'Save current gear to slot', !signed ? 'Sign in first' : !on ? off : ident],
@@ -986,7 +988,7 @@ function renderMine(){
   const tools = '<div class="lo-tools"><input type="search" id="loQ" placeholder="Search names, tags, notes, items" autocomplete="off" value="' + esc(state.q) + '">' +
     '<select id="loSort" aria-label="Sort builds"><option value="recent"' + (state.sort === 'recent' ? ' selected' : '') + '>Sort: recent</option><option value="name"' + (state.sort === 'name' ? ' selected' : '') + '>Sort: name</option></select>' +
     '<label class="dim-lbl"><input type="checkbox" id="loArch"' + (state.showArch ? ' checked' : '') + '> Show archived</label><button class="ghost" type="button" id="loNew">New blank build</button>' +
-    '<button class="ghost" type="button" id="loImportBtn" title="DIM loadouts and links, dim.gg links, D2 Roll Check builds and backups">Import build</button><button class="ghost" type="button" id="loBackupBtn" title="Every build, with private references to your own item instances">Back up all (private)</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="mine">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="mine">Collapse all</button></span>' + '</div>';
+    '<button class="ghost" type="button" id="loImportBtn" title="DIM loadouts and links, dim.gg links, D2 Command Center builds and backups">Import build</button><button class="ghost" type="button" id="loBackupBtn" title="Every build, with private references to your own item instances">Back up all (private)</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="mine">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="mine">Collapse all</button></span>' + '</div>';
   if (state.buildsErr){ el.innerHTML = head + '<div class="lo-empty">Your saved builds could not be read: ' + esc(state.buildsErr) + '. Gear in them stays protected; nothing was deleted.</div>'; return; }
   if (!state.builds){ el.innerHTML = head + '<div class="lo-empty">Loading your saved builds...</div>'; return; }
   const mine = state.builds.filter(b => b.form !== L.FORM.TEMPLATE);   // templates are listed under Imported templates
@@ -1018,7 +1020,7 @@ function render(){
   const v = view(), opt = v === 'optimizer';
   $('loShareView').classList.toggle('hidden', v !== 'share');
   $('loTitle').textContent = v === 'share' ? 'Shared build' : v === 'optimizer' ? 'Armor Optimizer' : 'Loadouts';
-  if (v === 'share'){ $('loView').classList.add('hidden'); $('loOptimizer').classList.add('hidden'); $('loGate').classList.add('hidden'); document.title = 'D2 Roll Check · Shared build'; loadShare(); renderShare(); return; }
+  if (v === 'share'){ $('loView').classList.add('hidden'); $('loOptimizer').classList.add('hidden'); $('loGate').classList.add('hidden'); document.title = 'D2 Command Center · Shared build'; loadShare(); renderShare(); return; }
   $('loView').classList.toggle('hidden', opt); $('loOptimizer').classList.toggle('hidden', !opt);
   heldNote();
   document.title = 'D2 Command Center · ' + (opt ? 'Armor Optimizer' : 'Loadouts');
@@ -1451,7 +1453,7 @@ function glAfter(rep, X){
   state.glHoldSkip = rep.code !== 'verified';   // the read right after an unconfirmed change keeps the hold
   scan({ force: true, silent: true });
 }
-// a private backup of the slot as it is now (a new D2 Roll Check build: protects its exact copies; never overwrites one)
+// a private backup of the slot as it is now (a new D2 Command Center build: protects its exact copies; never overwrites one)
 async function glBackup(){
   const X = state.gl; if (!X || X.backup === 'saving') return;
   const c = state.snap.chars.find(x => x.id === X.op.cid), g = (state.snap.game[X.op.cid] || [])[X.op.index];
@@ -1521,7 +1523,7 @@ function drawGl(){
       h += glCompareHtml(X) + '<label class="setcheck"><input type="checkbox" id="lgOver"' + (X.overwrite ? ' checked' : '') + (busy ? ' disabled' : '') + '> Overwrite slot ' + (o.index + 1) + ' (' + esc(gameName(g)) + '). What it holds now is replaced and cannot be brought back in game</label>';
     }
     if ((o.kind === 'snapshot' && g && !g.empty) || o.kind === 'clear')
-      h += '<div class="li-row"><button class="ghost" type="button" id="lgBackup"' + (X.backup || busy ? ' disabled' : '') + '>' + (X.backup === 'saving' ? 'Saving backup…' : X.backup ? 'Backed up' : 'Back up this slot first (private build)') + '</button><span class="dim-lbl" id="lgBackupNote">' + (X.backup && X.backup.name ? 'Saved as "' + esc(X.backup.name) + '" in My builds. It protects its exact copies. Bringing the slot back means equipping that gear and saving it again; anything you no longer own cannot come back.' : 'Recommended. Saves what the slot holds now as a private D2 Roll Check build in this browser. Not an in-game rollback.') + '</span></div>';
+      h += '<div class="li-row"><button class="ghost" type="button" id="lgBackup"' + (X.backup || busy ? ' disabled' : '') + '>' + (X.backup === 'saving' ? 'Saving backup…' : X.backup ? 'Backed up' : 'Back up this slot first (private build)') + '</button><span class="dim-lbl" id="lgBackupNote">' + (X.backup && X.backup.name ? 'Saved as "' + esc(X.backup.name) + '" in My builds. It protects its exact copies. Bringing the slot back means equipping that gear and saving it again; anything you no longer own cannot come back.' : 'Recommended. Saves what the slot holds now as a private D2 Command Center build in this browser. Not an in-game rollback.') + '</span></div>';
     h += o.kind === 'ident'
       ? '<div class="lo-ed-foot"><button class="primary" type="button" id="lgSave"' + (busy || !glOn() ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Saving…' : 'Save') + '</button><button class="ghost" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>Review first</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">' + (glOn() ? 'Save reads the slot once, sends this one change to Bungie and checks it. Only the name, icon and color change.' : 'In-game changes are off for this account (Settings, General).') + '</span></div>'
       : '<div class="lo-ed-foot"><button class="primary" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Reading from Bungie…' : 'Review') + '</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">Review reads your characters once. It sends nothing.</span></div>';
@@ -1878,7 +1880,7 @@ function drawImport(){
   const I = state.imp; if (!I) return;
   const sel = I.entries.filter(e => e.selected && e.act !== 'skip').length;
   $('liBox').innerHTML = '<h3 id="liTitle">Import builds</h3><div class="dim-lbl">Nothing is saved until you review it and press Save. Nothing changes in game or in DIM. Existing builds are only replaced when you pick one and confirm.</div>' +
-    '<div class="li-in"><textarea id="liText" spellcheck="false" placeholder="Paste a D2 Roll Check build or backup, a DIM loadout JSON, a DIM loadout link (app.destinyitemmanager.com/loadouts?loadout=...), a D2ArmorPicker DIM link, a dim.gg link, or a D2 Roll Check share link">' + esc(I.text) + '</textarea>' +
+    '<div class="li-in"><textarea id="liText" spellcheck="false" placeholder="Paste a D2 Command Center build or backup, a DIM loadout JSON, a DIM loadout link (app.destinyitemmanager.com/loadouts?loadout=...), a D2ArmorPicker DIM link, a dim.gg link, or a D2 Command Center share link">' + esc(I.text) + '</textarea>' +
     '<div class="li-row"><button class="ghost" type="button" id="liRead"' + (I.busy ? ' disabled' : '') + '>' + (I.busy ? 'Reading...' : 'Read') + '</button><input type="file" id="liFile" accept=".json,application/json" multiple aria-label="Pick build or backup files">' +
     '<span class="dim-lbl">A dim.gg link is read from DIM\'s public share server when you press Read (no sign-in, nothing of yours is sent). In-game loadouts: In-game loadouts section, Save a copy as build. A whole DIM backup with tags and notes, or DIM spreadsheets: <a href="migrate.html?v=__BUILD__">Import &amp; migration</a>.</span></div></div>' +
     (I.note ? '<div class="dim-lbl" role="status">' + esc(I.note) + '</div>' : '') +
@@ -1964,7 +1966,7 @@ function drawExport(){
   $('lxBox').innerHTML = '<h3 id="lxTitle">Export "' + esc(b.name) + '"</h3><div class="dim-lbl">Nothing is sent anywhere from here: you download or copy, and decide where it goes.</div>' +
     '<div class="lx-opts" style="margin-top:10px"><label><input type="checkbox" id="lxNotes"' + (X.notes ? ' checked' : '') + '> Include notes</label><label><input type="checkbox" id="lxTags"' + (X.tags ? ' checked' : '') + '> Include tags</label>' +
       '<label>Author alias <input type="text" id="lxAlias" maxlength="40" placeholder="optional" value="' + esc(X.alias) + '"></label></div>' +
-    '<div class="lx-sec"><h4>Portable build (JSON)</h4><div class="dim-lbl">For clan mates, another browser or D2 Roll Check on the hosted site. No account, character or item instance ids, no inventory, no sign-in data. Format <code>d2rc.build</code> v1 (docs/schema).</div>' +
+    '<div class="lx-sec"><h4>Portable build (JSON)</h4><div class="dim-lbl">For clan mates, another browser or D2 Command Center on the hosted site. No account, character or item instance ids, no inventory, no sign-in data. Format <code>d2rc.build</code> v1 (docs/schema).</div>' +
       '<div class="lo-acts" style="margin-top:8px"><button class="ghost" type="button" id="lxDl">Download .json</button><button class="ghost" type="button" id="lxCopy">Copy JSON</button></div><pre id="lxJson">' + esc(json) + '</pre></div>' +
     '<div class="lx-sec"><h4>DIM</h4><div class="dim-lbl">A DIM loadout link (the format DIM\'s own loadout links and D2ArmorPicker use: checked against DIM\'s source, ' + esc(IO.REF.dim) + '). DIM opens it in its loadout editor; you save it there and can make your own dim.gg link from DIM. Not tested here in DIM\'s live app (that needs your DIM sign-in). DIM cannot import this JSON directly; the JSON is for a manual handoff.</div>' +
       (owned ? '<div class="lx-opts" style="margin-top:6px"><label><input type="checkbox" id="lxIds"' + (X.ids ? ' checked' : '') + '> Include my item instance ids (private: only for your own DIM, never share this link)</label></div>' : '') +
