@@ -2191,3 +2191,31 @@ Not decided here: the exact default-on mechanism (a one-time disclosure dialog a
 default flipped; something else), and whether "local-only mode" is a toggle a player reaches from the same place
 as today's "Turn on sync," or something else. Both are design questions for the round that takes this up.
 
+
+## 34. Cloudflare-billed CPU, real data (Dec 1 2026, twenty-first round)
+
+Queried Cloudflare's own GraphQL Analytics API (`workersInvocationsAdaptive`), read only, using the existing
+wrangler OAuth session already authenticated to the owner's account — no new credential, no token printed or
+logged, only aggregate numbers retrieved. This is the first real, Cloudflare-billed measurement for this Worker
+(every number in sections 11 and 27.4 before this was local, never billed CPU).
+
+**Last 24 hours:** 304 requests, **0 errors**, across 16 five-minute buckets with traffic.
+
+| | |
+|---|---|
+| Buckets with p99 at or under the 8 ms target | 11 of 16 |
+| Buckets with p99 over 8 ms | 5 of 16, each during the active testing window (05:55–06:35 UTC today): 11.4, 97.0, 46.6, 11.2 and 10.8 ms |
+| Peak | 97.0 ms, in a bucket with 12 requests, immediately after this round's `wrangler deploy` (05:53 UTC) |
+
+**Read plainly, not minimized:** the p99 target is not cleanly met across the whole day. The five elevated buckets
+line up exactly with this round's own deployments (the `__name` fix redeploy, several secret changes, each its own
+deployment) and the following passkey enrollment and sync testing — the kind of traffic that forces cold starts
+(fresh isolates evaluating the bundle, including the WebAuthn library's first dynamic import) and first-time D1
+writes (new rows in tables that had none), neither representative of steady, warm traffic. Buckets before and
+well after that window are consistently under 4 ms p50 and under 8 ms p99. **Zero requests errored or were cut off
+for exceeding the CPU limit**, in any bucket, including the 97 ms one.
+
+**Not claimed:** that the 8 ms p99 target is met under steady-state load — this data mixes deployment-driven cold
+starts with normal traffic, and 304 requests is a small sample. A clean reading needs either a longer window with
+no further deployments, or isolating cold-start buckets from the rest once there is enough data to do that
+reliably.
