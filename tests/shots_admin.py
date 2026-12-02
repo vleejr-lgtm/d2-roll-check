@@ -11,7 +11,7 @@ lab = sys.argv[1] if len(sys.argv) > 1 else 'x'
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
-        for w, h in ((1440, 900), (390, 844)):
+        for w, h in ((1648, 928), (1440, 900), (390, 844)):
             pg = await open_admin(b, {'ops-data/ops/status.json': OPS, 'intel-data/intel/state.json': {"lastSuccess": "2026-12-02T04:00:00.000Z", "sources": {}}}, [], viewport={'width': w, 'height': h})
             await pg.wait_for_timeout(400)
             await pg.screenshot(path='../docs/screenshots/05j/admin_home_%s_%d.png' % (lab, w), full_page=(w < 500))

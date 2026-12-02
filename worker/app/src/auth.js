@@ -12,7 +12,7 @@ import { audit } from './audit.js';
 import { pickMembership, membershipsOf } from './account.js';
 
 export const STATE_TTL = 10 * 60e3;
-const RETURN = /^\/(?:[a-z]+\.html)?(?:#[a-z0-9=-]{1,40})?$/;
+const RETURN = /^(?:\/admin|\/(?:[a-z]+\.html)?(?:#[a-z0-9=-]{1,40})?)$/;   // /admin exactly (05J): no query, no other path
 export const safeReturn = v => typeof v === 'string' && RETURN.test(v) ? v : '/';
 const ipKey = async (env, req, what) => what + '|' + (await hmac(env.HASH_KEY, 'ip|' + (req.headers.get('CF-Connecting-IP') || 'unknown'))).slice(0, 24);
 /* Defense in depth for an invitation-only deployment (checkpoint 5, finding H1). The primary control is Cloudflare

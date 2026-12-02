@@ -86,6 +86,10 @@ async def main():
             print('1. closed without a session and without the second factor')
             r = await pg.goto(app + '/admin')
             check(r.status == 401 and 'Command operations' not in await r.text(), 'signed out: 401, no page', r.status)
+            # 05J: the same address in a browser shows a sign in page (never JSON); its button runs the app's own Bungie sign in and returns to /admin
+            txt = await pg.inner_text('body')
+            check('Sign in with Bungie' in txt and 'signin_required' not in txt and '{' not in txt, 'signed out: the browser shows a sign in page, not JSON')
+            check(await pg.locator('form[action="/auth/login"] input[name="return"]').get_attribute('value') == '/admin', 'its sign in form returns to /admin')
             await pg.goto(app + '/index.html')
             await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
             await pg.evaluate("document.getElementById('btnAuth').click()")
@@ -94,7 +98,7 @@ async def main():
                 await pg.click('[data-cldlg="go"]')
             await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn')
             r = await pg.goto(app + '/admin')
-            check(r.status == 403 and 'access_required' in await r.text() and 'Command operations' not in await r.text(), 'a Bungie sign-in alone: refused', r.status)
+            txt = await r.text(); check(r.status == 403 and 'Command operations' not in txt and 'access_required' not in txt and '"error"' not in txt and 'cannot open the console' in txt, 'a Bungie sign-in alone: refused with a plain page (no JSON, no reason)', r.status)
 
             print('2. Access, then a passkey')
             await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': ask('access')['token']})

@@ -511,7 +511,7 @@
   const SKIP_PLUG = /shader|skins|tracker|memento|transmat|ornament|crafting\.|v400\.empty|\.empty|deprecated|weapon_frame_default|enhancements\.universal/i;
   const NOBAR = new Set([4284893193, 3871231066, 447667954, 2961396640, 1931675084, 2715839340, 925767036]);
   const POWER_STAT_H = 1935470627;
-  const rpop = document.createElement('div'); rpop.className = 'rollpop hidden'; rpop.id = 'rollPop'; document.body.appendChild(rpop);
+  const rpop = document.createElement('div'); rpop.className = 'rollpop hidden'; rpop.id = 'rollPop'; document.body.appendChild(rpop); if (typeof watchItemPanel === 'function') watchItemPanel(rpop);
   // ---- speed: DIM-style. Pages that load profile components 304/305/310 hand every roll to trackDrops, so most
   // popups need no request at all. Plug names, icons and types come from the lite manifest each page already has
   // (state.defs), so the card draws at once; full definitions (descriptions, editable mod sockets) fill in after
@@ -860,6 +860,7 @@
   rpop.addEventListener('click', e => { if (e.target.closest('[data-rpclose]')){ e.preventDefault(); hideRoll(); } });
   const closeBtn = '<button type="button" class="rp-x" data-rpclose aria-label="Close">✕</button>';
   function placeRoll(anchor){
+    if (typeof itemPanelFrame === 'function') itemPanelFrame(rpop);   // measure the framed panel, not the markup before it is framed
     const r = anchor.getBoundingClientRect(), w = rpop.offsetWidth || 320, h = rpop.offsetHeight || 200;
     const right = window.innerWidth - (parseInt(getComputedStyle(document.body).getPropertyValue('--pinw')) || 0);   // keep clear of the pinned Activity panel
     let x = r.right + 10; if (x + w > right - 8) x = Math.max(8, r.left - w - 10);
@@ -867,6 +868,8 @@
     if (window.innerWidth < 640){ x = 8; y = Math.max(8, window.innerHeight - h - 8); }
     rpop.style.left = x + 'px'; rpop.style.top = y + 'px';
   }
+  // the card grows when its full definitions arrive: keep it inside the window whenever its size changes
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (rollFor && !rpop.classList.contains('hidden')) placeRoll(rollFor); }).observe(rpop);
   async function showRoll(el){
     const id = el.dataset.roll, hash = +el.dataset.rh; if (!id) return;
     rollFor = el;

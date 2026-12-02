@@ -10,6 +10,7 @@ import { read } from './bff.js';
 import { act } from './actions.js';
 import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
 import { adminRoute } from './adminapi.js';
+import { isAdminNavigation, RECOVERABLE, signinPage, deniedPage } from './adminsignin.js';
 import { verifyAccess } from './access.js';
 
 export function createApp(overrides){
@@ -74,7 +75,16 @@ export function createApp(overrides){
     if (req.method === 'GET'){ const to = canonicalAdmin(url); if (to) return redirect(to, undefined, 308); }
     if (isAdminPath(path)){
       sameOrigin(req, env, req.method === 'POST', url);
-      const s = await requireAdmin(deps, env, req, path);
+      let s;
+      try { s = await requireAdmin(deps, env, req, path); }
+      catch (e){
+        // a person opening /admin never sees JSON: sign in again when that fixes it, a plain refusal otherwise (API routes stay JSON)
+        if (e instanceof HttpError && isAdminNavigation(req)){
+          if (RECOVERABLE.has(e.code)) return signinPage(e.code, e.status);
+          if (e.status === 403 && e.code !== 'webauthn_required') return deniedPage();
+        }
+        throw e;
+      }
       return adminRoute(deps, env, req, url, path, s);
     }
     // the site's own files are served by the asset binding; the bare address goes to the home page

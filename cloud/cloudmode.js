@@ -68,7 +68,7 @@
   }
   M.route = route;
   const unwrap = j => {
-    if (j.ErrorCode !== 1){ const e = new Error(j.Message || j.ErrorStatus || 'Bungie API error'); e.code = j.ErrorCode; e.wait = +j.ThrottleSeconds || 0; throw e; }
+    if (j.ErrorCode !== 1){ const e = root.bungieError ? root.bungieError(j) : new Error(j.Message || j.ErrorStatus || 'Bungie API error'); e.code = j.ErrorCode; e.wait = +j.ThrottleSeconds || 0; throw e; }
     return j.Response;
   };
   root.bungie = async function(path, body, plainBody, opts){

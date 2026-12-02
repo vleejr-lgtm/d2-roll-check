@@ -48,3 +48,7 @@ if (site && site !== 'same-origin' && !(site === 'none' && !needOrigin) && !(sit
 
 ## 6. Rollout
 Review, approval, then staging only. Rollback = redeploy the previous version. No secret, policy, migration or Access change is involved.
+
+
+## Round 2 (Dec 2 2026): sign in recovery page
+A browser navigation to exactly `/admin` that fails with `signin_required` or `fresh_signin_required` now gets an HTML sign in page (`worker/app/src/adminsignin.js`): a POST form to `/auth/login` with `return=/admin` (allowed exactly by `auth.js` `RETURN`), CSP with no script and `form-action 'self' https://www.bungie.net`. Other refusals show a plain denied page naming no reason. API routes keep JSON. Access, MFA, allow list, freshness, WebAuthn and audit are unchanged and still checked after return.

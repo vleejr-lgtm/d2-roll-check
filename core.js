@@ -88,6 +88,23 @@ async function net(url, what, opts){
 }
 // opts.timeout (ms): give up waiting after that long ("Bungie request timed out"), so nothing spins forever. A timed out
 // write may still land at Bungie: callers re-read the item before deciding anything (applyplan.js does).
+/* 05J: Bungie answers ErrorCode 2108 ("Origin header does not match the provided API key") when the key a page sends is registered
+   for another web address. It is not a connection problem and retrying cannot fix it, so it becomes one plain sentence with a next
+   step (the player sees that), while Bungie's own words stay in err.details / err.bungie for Details and the console. Nothing here
+   reads, shows or changes a key or the Bungie application. */
+const ORIGIN_MISMATCH = /origin header does not match|origin.*does not match.*api key/i;
+function bungieError(j){
+  const msg = (j && (j.Message || j.ErrorStatus)) || 'Bungie API error';
+  const e = new Error(msg); e.code = j && j.ErrorCode;
+  if (e.code === 2108 || ORIGIN_MISMATCH.test(msg)){
+    e.originBlocked = true; e.bungie = msg;
+    e.message = 'Bungie did not accept the access key this site uses for ' + (typeof location !== 'undefined' ? location.host : 'this address') + ', so item details could not be loaded. Nothing was changed. Try Refresh once; if it keeps happening, tell the app owner.';
+    e.details = 'Bungie answered: "' + msg + '". The key this site uses is registered for a different web address, which only the app owner can change in the Bungie application settings. Your items, tags and notes are untouched.';
+    originBlocked = Date.now();
+  }
+  return e;
+}
+let originBlocked = 0;
 async function bungie(path, body, plainBody, opts){
   // the one dispatch point: no live change (any /Destiny2/Actions/ call) leaves the browser while Allow In-Game Changes
   // is off for the signed-in account, whichever page, button, retry or old control asked for it (05H readonly enforcement)
@@ -108,7 +125,7 @@ async function bungie(path, body, plainBody, opts){
   // how long Bungie asked us to wait: ThrottleSeconds in the answer, or a Retry-After header (seconds) when sent
   const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
   opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '') ? 'throttled' : 'error', wait);
-  if (j.ErrorCode !== 1){ const e = new Error(j.Message || j.ErrorStatus || 'Bungie API error'); e.code = j.ErrorCode; e.wait = wait; throw e; }
+  if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
   return j.Response;
 }
 /* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----
@@ -259,6 +276,28 @@ async function bungieAction(path, body, opts){
     }
   }
 }
+/* 05J: the one frame for every item panel (#rollPop, #cPop). Idempotent: moves the close control and the title (the Characters card's
+   h4 and meta line, or the roll card's own title row) into .ip-top and everything else into .ip-scroll, and keeps doing so when a
+   panel is redrawn or a section is added later. Styles: theme.css "item panel frame v2". */
+function itemPanelFrame(pop){
+  if (!pop) return;
+  let top = pop.querySelector(':scope > .ip-top'), scroll = pop.querySelector(':scope > .ip-scroll');
+  if (!top){ top = document.createElement('div'); top.className = 'ip-top'; pop.insertBefore(top, pop.firstChild); }
+  if (!scroll){ scroll = document.createElement('div'); scroll.className = 'ip-scroll'; pop.appendChild(scroll); }
+  for (const k of [...pop.children]){
+    if (k === top || k === scroll) continue;
+    if (k.matches('.rp-x, h4, .cmeta')) top.appendChild(k); else scroll.appendChild(k);
+  }
+  if (!pop.classList.contains('cpop')){
+    const h = scroll.querySelector('.rp > .rp-head');
+    if (h){ top.querySelectorAll('.rp-head').forEach(o => o.remove()); top.appendChild(h); }
+  }
+}
+function watchItemPanel(pop){
+  if (!pop || pop._ipw || typeof MutationObserver !== 'function') return;
+  pop._ipw = new MutationObserver(() => itemPanelFrame(pop)); pop._ipw.observe(pop, { childList: true, subtree: true });
+  itemPanelFrame(pop);
+}
 async function ent(type, hash){
   const k = type + ':' + hash;
   if (entMem.has(k)) return entMem.get(k);
@@ -266,10 +305,12 @@ async function ent(type, hash){
     const c = await cacheGet('ent:' + k);
     if (c && c.v === state.manVer) return c.d;
     let d, lastErr;
+    let tries = 0;
     for (const wait of [0, 1500, 4000]){
       if (wait) await sleep(wait);
+      tries++;
       try { d = await bungie('/Destiny2/Manifest/' + type + '/' + hash + '/'); lastErr = null; break; }
-      catch (e){ lastErr = e; if (!/origin|throttl|busy|unavailable|try again|Could not download/i.test(e.message)) break; }
+      catch (e){ lastErr = e; if ((e.originBlocked && tries >= 2) || !(e.originBlocked || /origin|throttl|busy|unavailable|try again|Could not download/i.test(e.message))) break; }
     }
     if (lastErr) throw lastErr;
     await cacheSet('ent:' + k, { v: state.manVer, d });
@@ -278,11 +319,16 @@ async function ent(type, hash){
   entMem.set(k, p);
   try { return await p; } catch (e){ entMem.delete(k); throw e; }
 }
+// 05J: failures are no longer only a console line. entMany still returns what it could read, and entFailed(out) says whether
+// anything asked for is missing (with the first error), so a caller can say so instead of drawing an empty section as success.
+const entMiss = new WeakMap();
 async function entMany(type, hashes){
-  const out = {}, list = [...new Set(hashes.filter(Boolean))];
-  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ console.warn(type, h, e.message); } }));
+  const out = {}, list = [...new Set(hashes.filter(Boolean))], miss = { n: 0, first: null };
+  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
+  entMiss.set(out, miss);
   return out;
 }
+const entFailed = out => { const m = entMiss.get(out); return m && m.n ? m : null; };
 function isGoneError(e){ return /item requested was not found|DestinyItemNotFound|item not found/i.test((e && e.message) || ''); }
 function fillCharSel(p){
   const acts = (p.characterActivities && p.characterActivities.data) || {};

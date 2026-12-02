@@ -1301,26 +1301,34 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
   #view-home .hero.signed .quick .qbtn{flex:1 1 0; min-width:0; padding:0 8px; font-size:13px; justify-content:center; text-align:center}
 }
 
-/* 05J shared item panel (owner finding E): the Characters card and the roll card share one frame: bounded height, internal scroll, a close control that stays
-   in view, nothing clipped at the edges, no scroll chaining to the page. Same close button class (.rp-x) on both. */
-:root .cpop{max-height:min(85vh,calc(100dvh - 16px)); max-width:calc(100vw - 16px); overscroll-behavior:contain; overflow-wrap:anywhere}
-:root .cpop .rp-x{position:sticky; top:-6px; float:right; z-index:2; width:32px; height:32px; margin:-8px -8px 0 6px; padding:0; border:1px solid var(--line2); border-radius:var(--radius-xs); background:var(--panel2); color:var(--dim); cursor:pointer; font:inherit}
-:root .cpop .rp-x:hover{color:var(--text); border-color:var(--line3)}
-:root .cpop h4{padding-right:36px}
-.rollpop .rp-x{width:32px; height:32px}
-.rollpop,.cpop{overflow-wrap:anywhere} .rollpop img,.cpop img{max-width:100%}
-@media (max-width:640px){ :root .cpop{max-height:min(78dvh,calc(100dvh - 24px))} .rollpop{max-height:min(78dvh,calc(100dvh - 16px))} }
-
-/* 05J owner staging findings (images 03 to 06): item panel corrections, shared by the roll card and the Characters card.
-   - a perk result ("Not sent: ...", "Applied: ...") sits on its own line under its perk, never on top of it
-   - stats in two columns, so the panel is about a third shorter
-   - Characters card: the name stays at the top while the card scrolls, and the roll card's own title row (a second copy of the name) is hidden */
-:root .rp-col{flex-wrap:wrap}
-:root .rp-col > .rp-st{flex:0 0 100%; order:5; margin:2px 0 0; line-height:1.35; overflow-wrap:anywhere}
-:root .rollpop .rp-stats,:root .cpop .rp-stats{grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; row-gap:3px}
-:root .rollpop .rp-stat,:root .cpop .rp-stat{grid-template-columns:minmax(0,1fr) 44px 28px; gap:6px}
-:root .rollpop .rp-stat span,:root .cpop .rp-stat span{overflow-wrap:anywhere; line-height:1.2}
+/* 05J item panel frame v2 (owner acceptance round, replaces the earlier patches). One frame for the roll card (#rollPop) and the
+   Characters card (#cPop), built by core.js itemPanelFrame:
+     .ip-top     the header: name and kind (and the roll card's icon row), always visible, with the close control inside it, so the
+                 close button can never cover content and the name can never be clipped
+     .ip-scroll  the only scrolling region: stats, perks, mods, evaluation, actions. Its width decides the stat columns (container query)
+   Wider on desktop (up to 540px, never past the viewport or the pinned Activity panel), at most the window high, nothing outside it.
+   Words never break in the middle: only a word longer than its column may break (overflow-wrap:break-word, never anywhere). */
+:root .rollpop,:root .cpop{display:flex; flex-direction:column; padding:0; overflow:hidden; max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px); overflow-wrap:break-word; word-break:normal; hyphens:manual}
+@media (min-width:641px){ :root .rollpop,:root .cpop{width:min(540px,calc(100vw - 16px - var(--pinw,0px)))} }
+:root .rollpop img,:root .cpop img{max-width:100%}
+:root .ip-top{flex:none; position:relative; padding:12px 52px 10px 14px; border-bottom:1px solid var(--line); background:#12161c; min-height:52px}
+:root .ip-top .rp-x{position:absolute; top:10px; right:10px; float:none; margin:0; width:32px; height:32px; padding:0; border:1px solid var(--line2); border-radius:var(--radius-xs); background:var(--panel2); color:var(--dim); cursor:pointer; font:inherit}
+:root .ip-top .rp-x:hover{color:var(--text); border-color:var(--line3)}
+@media (pointer:coarse){ :root .ip-top .rp-x{width:40px; height:40px; top:6px; right:6px} :root .ip-top{padding-right:56px} }
+:root .ip-top h4{margin:0 0 2px; font-size:15px; position:static; padding:0; background:none}
+:root .ip-top .cmeta{margin:0; font-size:12px; color:var(--dim)}
+:root .ip-top .rp-head{margin:0}
+:root .ip-scroll{flex:1 1 auto; min-height:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; padding:12px 14px 14px; container-type:inline-size}
 :root .cpop .rp-head{display:none}
-:root .cpop h4{position:sticky; top:-14px; z-index:1; margin:-14px -14px 0; padding:14px 48px 2px 14px; background:#12161c}
-:root .cpop .cmeta{position:relative}
-@media (max-width:640px){ :root .rollpop .rp-stats,:root .cpop .rp-stats{grid-template-columns:1fr} }
+/* stats: one column until the panel is wide enough for two real columns; labels keep whole words */
+:root .rollpop .rp-stats,:root .cpop .rp-stats{display:grid; grid-template-columns:minmax(0,1fr); gap:4px 22px}
+:root .rollpop .rp-stat,:root .cpop .rp-stat{grid-template-columns:minmax(8.5em,max-content) minmax(36px,1fr) 2.4em; gap:8px}
+:root .rollpop .rp-stat span,:root .cpop .rp-stat span{overflow-wrap:break-word; line-height:1.2}
+@container (min-width:460px){
+  :root .rollpop .rp-stats,:root .cpop .rp-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  :root .rollpop .rp-stat,:root .cpop .rp-stat{grid-template-columns:minmax(0,1fr) 52px 2.2em}
+}
+/* a perk result (Not sent, Applied...) is part of its own column, on its own line under the perk, never over it */
+:root .rp-col{flex-wrap:wrap}
+:root .rp-col > .rp-st{flex:0 0 100%; order:5; margin:2px 0 0; line-height:1.35}
+@media (max-width:640px){ :root .rollpop,:root .cpop{max-height:min(82dvh,calc(100dvh - 16px))} }

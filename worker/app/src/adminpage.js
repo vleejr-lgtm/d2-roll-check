@@ -20,11 +20,16 @@ import { credStatus } from './credstatus.js';
 export const page = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
   '<meta name="robots" content="noindex, nofollow"><title>Command operations</title><link rel="stylesheet" href="/admin/app.css"></head><body class="gate">' +
   '<a class="skip" href="#main">Skip to content</a>' +
-  '<aside id="side" aria-label="Command Operations navigation"><div class="brand"><b>D2 Command Center</b><span>Admin operations</span></div><nav id="navlist" aria-label="Sections"></nav><a class="back" href="/">Return to app</a></aside>' +
+  '<svg class="sprite" aria-hidden="true" focusable="false"><defs><linearGradient id="eg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE9A8"/><stop offset="1" stop-color="#C98F1E"/></linearGradient>' +
+  '<symbol id="emblem" viewBox="0 0 64 64"><path fill="url(#eg)" fill-rule="evenodd" d="M2 8h16l14 26L46 8h16L40 54l-8 8-8-8ZM23 8h5l4 8 4-8h5L32 28Z"/></symbol></defs></svg>' +
+  '<aside id="side" aria-label="Command Operations navigation"><div class="brand"><svg class="emb" aria-hidden="true" focusable="false"><use href="#emblem"/></svg><div><b>D2 Command Center</b><span>Admin operations</span></div></div><nav id="navlist" aria-label="Sections"></nav>' +
+  '<a class="back" href="/"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Return to app</a></aside>' +
   '<div id="scrim" hidden></div>' +
-  '<div id="col"><header id="top"><button type="button" id="burger" aria-expanded="false" aria-controls="side" aria-label="Open navigation">Menu</button>' +
-  '<div class="grow"><p id="who" class="dim">Checking access</p></div><span id="env"></span><span id="pk" class="dim"></span>' +
-  '<button type="button" id="endSession" hidden title="Every browser signed in to this console must verify with a passkey again">End session</button><button type="button" id="reload">Reload</button></header>' +
+  '<div id="col"><header id="top"><button type="button" id="burger" aria-expanded="false" aria-controls="side" aria-label="Open navigation">Menu</button><div class="grow"></div>' +
+  '<details id="acct" class="acct"><summary><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/></svg><span>Admin</span>' +
+  '<svg class="chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>' +
+  '<div class="acct-menu"><p id="who" class="dim">Checking access</p><p><span id="env"></span></p><p><span id="pk" class="dim"></span></p>' +
+  '<div class="acct-act"><button type="button" id="endSession" hidden title="Every browser signed in to this console must verify with a passkey again">End session</button><button type="button" id="reload">Reload</button></div></div></details></header>' +
   '<main id="main" tabindex="-1" aria-busy="true"><div class="skel" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="dim">Loading</p></main></div>' +
   '<div id="noticeWrap" hidden><div id="notice" role="status" aria-live="polite"></div><button type="button" id="noticeX" aria-label="Dismiss message">&times;</button></div><script src="/admin/app.js"></script></body></html>';
 
@@ -230,7 +235,17 @@ function client(){
     workflows: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
     incidents: '<path d="M12 3 4 7v5c0 4.5 3.4 7.5 8 9 4.6-1.5 8-4.5 8-9V7Z"/><path d="M12 9v4M12 16.5v.1"/>',
     audit: '<path d="M7 3h8l4 4v14H7Z"/><path d="M15 3v4h4M10 12h6M10 16h6"/>',
-    browser: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 7h.1M10 7h.1"/>'
+    browser: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 7h.1M10 7h.1"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3M14 9l2 2"/>',
+    server: '<rect x="4" y="3.5" width="16" height="7" rx="1.8"/><rect x="4" y="13.5" width="16" height="7" rx="1.8"/><path d="M8 7h.1M8 17h.1M12 7h5M12 17h5"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+    refresh: '<path d="M20 8A8 8 0 0 0 5.6 6.5L4 8"/><path d="M4 4v4h4"/><path d="M4 16a8 8 0 0 0 14.4 1.5L20 16"/><path d="M20 20v-4h-4"/>',
+    chev: '<path d="m9 5 7 7-7 7"/>',
+    ext: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 9.5"/>',
+    users: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.2a3 3 0 0 1 0 5.6M18 14a5 5 0 0 1 2.5 5"/>',
+    bars: '<path d="M5 20V11M11 20V5M17 20v-6M3 20h18"/>',
+    cloud: '<path d="M7 17a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6 1.3A3.4 3.4 0 0 1 17 17Z"/>'
   };
   const ico = id => '<svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + (ICO[id] || ICO.events) + '</svg>';
   const FLAT = ALL_VIEWS.reduce((a, g) => a.concat(g[1]), []);
@@ -260,14 +275,17 @@ function client(){
   const attnHtml = (items, max) => items.length ? '<ul class="attn">' + items.slice(0, max || 99).map(([s, t, v]) => '<li>' + tag(s === 'bad' ? 'Action' : s === 'warn' ? 'Check' : 'Info', s) + ' <a href="#/' + v + '">' + t + '</a></li>').join('') + '</ul>' : '<p class="okline">' + tag('Clear', 'good') + ' Nothing needs you right now.</p>';
 
   /* recent events: only what the sources report, newest first */
-  function recent(d, max){
+  function events(d){
     const S = d.ops || {}, ev = [];
     for (const x of S.recovery || []) ev.push([Date.parse(x.at), esc(x.what) + ' ' + tag(x.ok ? 'done' : 'failed', x.ok ? 'good' : 'bad')]);
     for (const x of S.resolved || []) ev.push([Date.parse(x.resolvedAt), 'Resolved: ' + esc(x.component)]);
     for (const x of Array.isArray(d.history) ? d.history : []) ev.push([Date.parse(x.at), 'Roll data sync ' + tag(x.ok ? 'ok' : 'failed', x.ok ? 'good' : 'bad')]);
     for (const x of ((d.events || {}).events) || []) ev.push([+x.at || Date.parse(x.at), 'Security: ' + esc(x.type) + ' ' + esc(x.outcome)]);
     for (const x of (S.notifications || {}).recent || []) ev.push([Date.parse(x.at), 'Alert sent']);
-    const rows = ev.filter(e => !isNaN(e[0])).sort((a, b) => b[0] - a[0]).slice(0, max || 8);
+    return ev.filter(e => !isNaN(e[0])).sort((a, b) => b[0] - a[0]);
+  }
+  function recent(d, max){
+    const rows = events(d).slice(0, max || 8);
     return rows.length ? '<ul class="recent">' + rows.map(([t, h]) => '<li>' + h + ' <span class="dim">' + when(t) + '</span></li>').join('') + '</ul>' : '<p class="dim">No events recorded in the data this console can read.</p>';
   }
   const cardStatus = (id, d) => { const S = d.ops, st = d.state, o = d.overview, n = waitingCount(d);
@@ -293,32 +311,50 @@ function client(){
       default: return ''; } };
   const cardsHtml = d => ALL_VIEWS.map(([g, items]) => '<h2 class="gh">' + esc(g) + '</h2><div class="sc-grid">' + items.filter(i => i[0] !== 'home').map(([id, t, b]) =>
     '<a class="sc" href="#/' + id + '" data-find="' + esc((t + ' ' + b + ' ' + g).toLowerCase()) + '"><span class="sc-ic">' + ico(id) + '</span><b>' + esc(t) + '</b><span class="sc-d">' + esc(b) + '</span><em>' + cardStatus(id, d) + '</em></a>').join('') + '</div>').join('');
-  /* the eight primary cards on Home (owner layout); every one opens an existing view, the sidebar still lists all twenty */
-  const PRIMARY = [['access', 'Access & Security', 'access'], ['credentials', 'Token & Credential Watch', 'credentials'], ['manifest', 'Game & Manifest Data', 'manifest'], ['sync', 'Cloud Sync', 'sync'],
-    ['workers', 'Workers & Database', 'workers'], ['health', 'System Health', 'health'], ['discord', 'Alerts & Integrations', 'discord'], ['audit', 'Reports & Audit Logs', 'audit']];
-  const primaryHtml = d => '<div class="pc-grid">' + PRIMARY.map(([id, t, ic]) => '<a class="pc" href="#/' + id + '">' + ico(ic) + '<b>' + esc(t) + '</b><em>' + cardStatus(id === 'access' ? 'passkeys' : id, d) + '</em></a>').join('') + '</div>';
-  const LINKS = [['Bungie application management', 'https://www.bungie.net/en/Application'], ['Cloudflare dashboard', 'https://dash.cloudflare.com/'], ['GitHub repository', REPO], ['GitHub Actions', REPO + '/actions'], ['Discord developer portal', 'https://discord.com/developers/applications']];
-  const linksHtml = () => '<ul class="links">' + LINKS.map(([t, u]) => '<li><a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + '</a></li>').join('') + '</ul>';
+  /* the eight primary cards on Home: the owner's eight categories in the approved mockup's card layout (4 x 2, coloured icon, two line
+     description, chevron). Every card opens an existing view. A card shows no status of its own (the mockup has none): the status is
+     in its accessible name, in the status rail and in the overview panel, each from real data or "Not tracked" / "Not available". */
+  const PRIMARY = [['access', 'Access & Security', 'Authentication, passkeys and sessions', 'access', 'c-blue', 'passkeys'], ['discord', 'Alerts & Integrations', 'Notification channels and recent alerts', 'discord', 'c-cyan'],
+    ['manifest', 'Game & Manifest Data', 'Manifest version, definitions and roll data', 'd1', 'c-violet'], ['sync', 'Cloud Sync', 'Synced records and in-game change attempts', 'sync', 'c-green'],
+    ['credentials', 'Token & Credential Watch', 'Keys, expirations and renewal reminders', 'key', 'c-gold'], ['health', 'System Health', 'Components, versions and freshness', 'server', 'c-sky'],
+    ['workers', 'Workers & Database', 'This app server, database and retention', 'cloud', 'c-orange'], ['audit', 'Reports & Audit Logs', 'Recorded events and security history', 'bars', 'c-gold']];
+  const plain = h => String(h).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+  const primaryHtml = d => '<div class="pc-grid">' + PRIMARY.map(([id, t, desc, ic, col, st]) => '<a class="pc ' + col + '" href="#/' + id + '" aria-label="' + esc(t + '. ' + desc + '. ' + plain(cardStatus(st || id, d))) + '">' +
+    '<span class="pc-ic">' + ico(ic) + '</span><span class="pc-t"><b>' + esc(t) + '</b><small>' + esc(desc) + '</small></span><span class="pc-go">' + ico('chev') + '</span></a>').join('') + '</div>';
+  const LINKS = [['Bungie Developer Portal', 'https://www.bungie.net/en/Application'], ['Cloudflare Dashboard', 'https://dash.cloudflare.com/'], ['GitHub Repository', REPO], ['Discord Developer Portal', 'https://discord.com/developers/applications']];
+  const linksHtml = () => '<ul class="links">' + LINKS.map(([t, u]) => '<li><a href="' + esc(u) + '" target="_blank" rel="noopener"><span>' + esc(t) + '</span>' + ico('ext') + '</a></li>').join('') + '</ul>';
+  const clock = t => { const d = new Date(t); if (isNaN(d)) return ''; const same = new Date().toDateString() === d.toDateString();
+    return same ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+  const metric = (ic, k, v, cls) => '<div class="ov-m">' + ico(ic) + '<div><span>' + esc(k) + '</span><b class="' + (cls || '') + '">' + v + '</b></div></div>';
 
   function homeHtml(d){
-    const S = d.ops, o = d.overview, st = d.state, A = attention(d), [en, ec] = envOf(d);
-    const comps = S ? (S.components || []).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') : '';
-    const bad = S ? (S.components || []).filter(c => c.status !== 'operational') : [], tot = S ? (S.components || []).length : 0;
+    const S = d.ops, o = d.overview, st = d.state, A = attention(d);
+    const comps = S ? (S.components || []) : [], bad = comps.filter(c => c.status !== 'operational');
     const oldSnap = S && S.at && lateHours(S.at) > 9;
-    return '<section class="hero" aria-labelledby="hh"><div class="hero-in"><h1 id="hh"><span class="wm-d2">D2</span> <span class="wm-cc">Command Center</span></h1><p class="eyebrow">Admin operations</p><p class="hero-sub">Access · Health · Game data · Integrations</p></div></section>' +
+    const manV = S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? ['Newer exists', 'warn'] : ['Current', 'good']) : null;
+    const chips = comps.slice(0, 4).map(c => '<span class="chip"><i class="dot ' + sev(c.status) + '"></i>' + esc(c.name) + '</span>').join('') + (comps.length > 4 ? '<span class="chip more">+' + (comps.length - 4) + '</span>' : '');
+    return '<section class="hero" aria-labelledby="hh"><div class="hero-in"><svg class="hemb" aria-hidden="true" focusable="false"><use href="#emblem"/></svg><h1 id="hh"><span class="wm-d2">D2</span> <span class="wm-cc">Command Center</span></h1>' +
+      '<p class="eyebrow"><i></i>Admin operations<i></i></p></div><p class="hero-sub">Manage access <b>·</b> System health <b>·</b> Data &amp; content <b>·</b> Integrations</p></section>' +
       '<div class="homegrid">' +
-      '<section class="hg-cards" aria-label="Sections"><div class="find"><label class="sr" for="jump">Jump to a section</label><input id="jump" type="search" placeholder="Search sections (Ctrl K)" autocomplete="off" spellcheck="false"><button type="button" id="reload2">Refresh</button><span class="dim" id="jumpn" aria-live="polite"></span></div>' + primaryHtml(d) +
+      '<section class="hg-cards" aria-label="Sections"><div class="find"><label class="sr" for="jump">Jump to a section</label><div class="find-in">' + ico('search') + '<input id="jump" type="search" placeholder="Search admin (e.g. sync, logs, manifest)..." autocomplete="off" spellcheck="false"><span class="kbd" aria-hidden="true"><kbd>Ctrl</kbd><b>+</b><kbd>K</kbd></span></div>' +
+        '<button type="button" id="reload2" class="refresh">' + ico('refresh') + 'Refresh</button><span class="dim" id="jumpn" aria-live="polite"></span></div>' + primaryHtml(d) +
+        '<section class="panel ov" aria-labelledby="ovh"><h2 id="ovh">' + ico('bars') + 'Operations Overview</h2><div class="ov-row">' +
+          metric('users', 'Active Sign-ins', o ? esc(o.sessions.n) : NA) + metric('refresh', 'Last Good Sync', st && st.lastSuccess ? when(st.lastSuccess) : NA) +
+          metric('d1', 'Manifest Status', manV ? esc(manV[0]) : NA, manV ? manV[1] : '') + metric('key', 'Credentials', 'Not tracked') + metric('health', 'Last Health Check', S && S.at ? when(S.at) : NA) + '</div></section>' +
         '<details id="allv" class="allv"><summary>All 20 views</summary>' + cardsHtml(d) + '</details></section>' +
       '<aside class="hg-rail" aria-label="Status">' +
-        '<section class="panel" aria-labelledby="hs"><h2 id="hs">System health</h2>' + (S ? '<p>' + tag(S.label || S.overall, sev(S.overall)) + ' <span class="dim">' + (tot - bad.length) + ' of ' + tot + ' ok · checked ' + when(S.at) + '</span></p>' + (oldSnap ? '<p class="warnline">Old snapshot: may not show the current state.</p>' : '') + (bad.length ? '<ul class="comps">' + bad.slice(0, 3).map(c => '<li>' + tag(c.label, sev(c.status)) + ' ' + esc(c.name) + '</li>').join('') + '</ul>' : '') : '<p>' + NA + '</p>') + '<p><a href="#/health">Open System Health</a></p></section>' +
-        '<section class="panel" aria-labelledby="na"><h2 id="na">Needs attention</h2>' + attnHtml(A, 3) + (A.length > 3 ? '<p><a href="#/attention">All ' + A.length + '</a></p>' : '') + '</section>' +
-        '<section class="panel" aria-labelledby="re"><h2 id="re">Recent admin activity</h2>' + recent(d, 3) + '<p><a href="#/audit">Audit logs</a></p></section>' +
-        '<section class="panel" aria-labelledby="ce"><h2 id="ce">Upcoming credential expirations</h2><p class="dim">No verified expirations are tracked yet.</p><p><a href="#/credentials">Token & Credential Watch</a></p></section>' +
-        '<section class="panel" aria-labelledby="ql"><h2 id="ql">Quick links</h2>' + linksHtml() + '</section>' +
-      '</aside>' +
-      '<details class="hg-strip panel"><summary>Operations overview</summary><div class="tiles">' + tile('Active sign-ins', o ? esc(o.sessions.n) : NA) + tile('Last good sync', st && st.lastSuccess ? when(st.lastSuccess) : NA) +
-        tile('Manifest', S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? 'Bungie has a newer one' : 'Current') : NA) + tile('Credentials', 'Not tracked') + tile('Environment', tag(en, ec) + ' <span class="dim">' + esc(location.hostname) + '</span>') + '</div></details>' +
-      '</div>';
+        '<section class="panel rp" aria-labelledby="hs"><a class="rp-h" href="#/health">' + ico('health') + '<h2 id="hs">System Health</h2>' + ico('chev') + '</a>' +
+          (S ? '<p class="rp-s ' + sev(S.overall) + '">' + ico('check') + '<b>' + esc(S.label || S.overall) + '</b></p><div class="chips">' + chips + '</div><p class="dim rp-n">Checked ' + when(S.at) + (oldSnap ? ' ' + tag('Old snapshot', 'warn') : '') + '</p>'
+            : '<p class="rp-s">' + NA + '</p><p class="dim rp-n">The monitor has published no status.</p>') +
+          (A.length ? '<p class="rp-a"><a href="#/attention">' + A.length + ' item' + (A.length === 1 ? '' : 's') + ' need' + (A.length === 1 ? 's' : '') + ' you</a></p>' : '') + '</section>' +
+        '<section class="panel rp" aria-labelledby="ql"><h2 id="ql" class="rp-h2">' + ico('ext') + 'Quick Links</h2>' + linksHtml() + '</section>' +
+        '<section class="panel rp" aria-labelledby="re"><h2 id="re" class="rp-h2">' + ico('workflows') + 'Recent Admin Activity</h2>' + recentRail(d, 4) + '</section>' +
+      '</aside></div>';
+  }
+  function recentRail(d, max){
+    const ev = events(d).slice(0, max);
+    return ev.length ? '<ul class="recent rr">' + ev.map(([t, h]) => '<li>' + ico('check') + '<span class="rr-t">' + h + '</span><time class="rr-w" datetime="' + esc(new Date(t).toISOString()) + '" title="' + esc(new Date(t).toLocaleString()) + '">' + esc(clock(t)) + '</time></li>').join('') + '</ul>'
+      : '<p class="dim">No events recorded in the data this console can read.</p>';
   }
 
   /* ---- views built from the same data ---- */
@@ -449,13 +485,22 @@ function client(){
       k === 'live' ? 'This Worker\'s database, read when this page loaded' : k === 'browser' ? 'Measured by this browser only' : 'No data source is connected';
     return '<p class="srcnote">Source: ' + t + '.</p>';
   }
-  const navHtml = cur => ALL_VIEWS.map(([g, items]) => '<div class="ng"><p class="ngh">' + esc(g) + '</p>' + items.map(([id, t]) => '<a href="' + (id === 'home' ? '/admin' : '#/' + id) + '"' + (id === cur ? ' aria-current="page"' : '') + '>' + ico(id) + '<span>' + esc(t) + '</span></a>').join('') + '</div>').join('');
+  /* sidebar structure of the approved mockup: four groups, the main sections large, the remaining views folded under "More views" in the
+     same group (all twenty stay reachable). Labels of main items follow the mockup; the page title of each view keeps its full name. */
+  const NAV = [
+    ['Overview', [['home', 'Admin Home'], ['health', 'System Status']], [['attention', 'Needs Attention']]],
+    ['Management', [['access', 'Access & Security'], ['credentials', 'Credential Lifecycle'], ['sync', 'Cloud Sync']], [['passkeys', 'Passkey Management'], ['events', 'Security Events'], ['workers', 'Cloudflare Workers'], ['d1', 'D1 Database'], ['quotas', 'Performance and Quotas']]],
+    ['Data & Content', [['manifest', 'Manifest Data'], ['hashes', 'Game Data Index'], ['roll', 'Roll Intelligence']], [['sources', 'Source Health']]],
+    ['Operations', [['audit', 'Logs & Audit'], ['discord', 'Integrations'], ['incidents', 'Incidents']], [['workflows', 'Scheduled Workflows'], ['browser', 'Browser Diagnostics']]]];
+  const navLink = (cur, id, t) => '<a href="' + (id === 'home' ? '/admin' : '#/' + id) + '"' + (id === cur ? ' aria-current="page"' : '') + ' title="' + esc((FLAT.find(v => v[0] === id) || [0, t])[1]) + '">' + ico(id) + '<span>' + esc(t) + '</span></a>';
+  const navHtml = cur => NAV.map(([g, main, more]) => '<div class="ng"><p class="ngh">' + esc(g) + '</p>' + main.map(([id, t]) => navLink(cur, id, t)).join('') +
+    (more.length ? '<details class="nmore"' + (more.some(m => m[0] === cur) ? ' open' : '') + '><summary>More views <i>' + more.length + '</i></summary>' + more.map(([id, t]) => navLink(cur, id, t)).join('') + '</details>' : '') + '</div>').join('');
   function draw(){
     const id = viewId(), v = FLAT.find(x => x[0] === id), d = data;
     $('navlist').innerHTML = navHtml(id);
     $('main').innerHTML = (id === 'home' ? '' : '<div class="vh"><h1 id="vt">' + esc(v[1]) + '</h1><p class="dim">' + esc(v[2]) + '</p></div>') + '<div id="v-' + esc(id) + '" class="view">' + renderView(id, d) + '</div>' + sourceNote(id, d);
     $('main').removeAttribute('aria-busy'); document.title = v[1] + ' · Command Operations';
-    document.body.classList.remove('gate');
+    document.body.classList.remove('gate'); document.body.classList.toggle('home', id === 'home');
     const [en, ec] = envOf(d), f = d.overview && d.overview.secondFactor, until = f && f.until;
     $('env').innerHTML = tag(en, ec) + ' <span class="dim">' + esc(location.hostname) + '</span>';
     $('pk').innerHTML = until ? 'Passkey session until ' + esc(new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : '';
@@ -481,7 +526,7 @@ function client(){
   if (window.addEventListener){ window.addEventListener('hashchange', onRoute); window.addEventListener('popstate', onRoute); }
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.body.classList.contains('nav-open')){ e.preventDefault(); drawer(false); return; }
-    if (e.key === 'Tab' && document.body.classList.contains('nav-open')){ const f = [$('burger'), ...$('navlist').querySelectorAll('a')]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1) + (i < 0 ? 1 : 0)) % f.length].focus(); return; }
+    if (e.key === 'Tab' && document.body.classList.contains('nav-open')){ const f = [$('burger'), ...$('navlist').querySelectorAll('a'), document.querySelector('#side .back')].filter(x => x && x.offsetParent !== null); const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1) + (i < 0 ? 1 : 0)) % f.length].focus(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'){ const j = $('jump'); if (j){ e.preventDefault(); j.focus(); } }
   });
   document.addEventListener('input', e => { if (e.target.id !== 'jump') return; const q = e.target.value.trim().toLowerCase(); let n = 0;
@@ -494,7 +539,7 @@ function client(){
   async function load(){
     say('Loading');
     const s = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json());
-    if (!s.signedIn) throw new Error('Sign in on the app first.');
+    if (!s.signedIn) throw new Error('signin_required');
     csrf = s.csrf;
     const st = await api('/api/admin/wa/status');
     if (!st.stepUp) return stepUpScreen(st);
@@ -508,7 +553,7 @@ function client(){
     const doc = latest && /^v\/[0-9]{8}-[0-9]{4}-[0-9a-f]{6}\/intel\.json$/.test(latest.file || '') ? await pub('intel-data/intel/' + latest.file) : null;
     data = { overview, events, state, history, changes, review, latest, doc, ops, wa: st }; draw(); say('');
   }
-  const WHY = { signin_required: 'Sign in on the app, then open this page again.', not_admin: 'This account is not the owner.', fresh_signin_required: 'Sign in again on the app (needed within the last 15 minutes).',
+  const WHY = { signin_required: 'Your sign in ended. Reload this page to sign in again.', not_admin: 'This account is not the owner.', fresh_signin_required: 'Your sign in is older than 15 minutes. Reload this page to sign in again.',
     access_unavailable: 'Cloudflare Access is not configured for this dashboard.', access_required: 'Cloudflare Access did not vouch for this request. Open the page again through Access.',
     webauthn_enroll_required: 'No passkey is set up yet.', code_required: 'Type the code.', code_invalid: 'That code is not valid here: wrong, expired, already used, or for another account or address.',
     challenge_invalid: 'That passkey request expired or was already used. Try again.', verification_failed: 'The passkey could not be verified.', credential_unknown: 'That passkey is not registered for this dashboard.',
@@ -519,7 +564,7 @@ function client(){
   const failed = e => {
     if (e && e.message === 'webauthn_required'){ api('/api/admin/wa/status').then(stepUpScreen).catch(failed); return; }
     const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.';
-    if (document.body) document.body.classList.add('gate'); $('main').removeAttribute('aria-busy'); $('who').textContent = 'No access'; $('main').innerHTML = '<p>' + esc(why) + '</p><p><button type="button" id="reload2">Try again</button></p>'; say(why, true); };
+    if (document.body) document.body.classList.add('gate'); $('main').removeAttribute('aria-busy'); $('who').textContent = 'No access'; $('main').innerHTML = '<p>' + esc(why) + '</p><p>' + (e && (e.message === 'signin_required' || e.message === 'fresh_signin_required') ? '<a class="btnlink" href="/admin">Sign in again</a> ' : '') + '<button type="button" id="reload2">Try again</button></p>'; say(why, true); };
   const soft = e => { const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.'; say(why, true); };
   const take = id => { const n = $(id); const v = n ? n.value : ''; if (n) n.value = ''; return v; };
   document.addEventListener('click', async e => {
@@ -551,7 +596,7 @@ function client(){
 }
 export const script = 'var credStatus = ' + credStatus.toString() + ';\n(' + client.toString() + ')();';
 
-export const style = `:root{color-scheme:dark;--bg:#0A0B0D;--panel:#121418;--panel2:#171A1F;--raise:#1E2228;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);--line3:rgba(255,255,255,.2);--text:#ECEFF3;--dim:#9AA4B2;--accent:#E2B74B;--side:248px}
+export const style = `:root{color-scheme:dark;--bg:#0A0B0D;--panel:#121418;--panel2:#171A1F;--raise:#1E2228;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);--line3:rgba(255,255,255,.2);--text:#ECEFF3;--dim:#9AA4B2;--accent:#E2B74B;--side:286px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .skip{position:absolute;left:8px;top:-60px;background:var(--accent);color:#1A1405;padding:8px 12px;border-radius:6px;z-index:50} .skip:focus{top:8px}
@@ -561,41 +606,75 @@ h1{margin:0;font-size:24px;line-height:1.2;font-weight:700;letter-spacing:-.01em
 a{color:#9CC6EE} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .dim{color:var(--dim)} .na{color:var(--dim);border:1px dashed var(--line3);border-radius:4px;padding:0 6px;font-size:12px}
 .eyebrow{margin:2px 0 0;color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
-/* shell: sidebar on wide screens, drawer under 1024px */
-#side{position:fixed;inset:0 auto 0 0;width:var(--side);background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;z-index:30;display:flex;flex-direction:column}
-.brand{padding:16px 16px 12px;border-bottom:1px solid var(--line)} .brand b{display:block;font-size:13px;letter-spacing:.12em;text-transform:uppercase} .brand span{color:var(--dim);font-size:11px;letter-spacing:.14em;text-transform:uppercase}
-#navlist{padding:8px 8px 16px;flex:1} .ngh{margin:14px 8px 4px;color:var(--dim);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
-#navlist a{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 10px;border-radius:6px;color:var(--text);text-decoration:none;font-size:13.5px;border:1px solid transparent} #navlist a .ic{flex:none;color:var(--dim)} #navlist a:hover .ic{color:var(--text)}
-#navlist a:hover{background:var(--raise)} #navlist a[aria-current]{background:linear-gradient(90deg,rgba(226,183,75,.22),rgba(226,183,75,.08));border-color:rgba(226,183,75,.5);box-shadow:inset 3px 0 0 var(--accent)} #navlist a[aria-current] .ic{color:var(--accent)}
-.back{margin:8px;padding:8px 10px;border:1px solid var(--line2);border-radius:6px;color:var(--text);text-decoration:none;text-align:center;font-size:13px}
-#col{margin-left:var(--side);min-width:0}
-#top{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 20px;background:rgba(10,11,13,.96);border-bottom:1px solid var(--line)}
-#top .grow{flex:1 1 200px;min-width:0} #who{margin:0;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere} #env,#pk{font-size:12.5px}
+/* shell: sidebar on wide screens, drawer under 1024px (approved mockup: 286px, branded header, illuminated gold active item) */
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+#side{position:fixed;inset:0 auto 0 0;width:var(--side);background:linear-gradient(180deg,#0C0D10,#090A0C);border-right:1px solid var(--line);overflow:hidden;z-index:30;display:flex;flex-direction:column}
+.brand{flex:none;display:flex;align-items:center;gap:12px;padding:18px 16px 8px 20px} .brand .emb{flex:none;width:50px;height:46px} .brand b{display:block;font-size:15.5px;font-weight:800;letter-spacing:0;text-transform:uppercase;line-height:1.15;white-space:nowrap} .brand span{display:block;margin-top:3px;color:var(--dim);font-size:11px;letter-spacing:.22em;text-transform:uppercase}
+#navlist{padding:4px 14px 8px;flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin} .ngh{margin:16px 12px 6px;color:#8A93A2;font-size:13px;font-weight:600;letter-spacing:.2em;text-transform:uppercase} .ng:first-child .ngh{margin-top:14px}
+#navlist a{display:flex;align-items:center;gap:14px;min-height:42px;padding:0 14px;margin:1px 0;border-radius:8px;color:#E4E8EE;text-decoration:none;font-size:16px;border:1px solid transparent} #navlist a .ic{flex:none;width:24px;height:24px;color:#9AA4B2} #navlist a:hover .ic{color:var(--text)}
+#navlist a:hover{background:rgba(255,255,255,.05)}
+#navlist a[aria-current]{background:linear-gradient(180deg,rgba(226,183,75,.42),rgba(150,106,20,.34));border-color:rgba(236,190,70,.85);box-shadow:0 0 18px rgba(226,183,75,.28),inset 0 1px 0 rgba(255,255,255,.18);color:#FFF8E6;font-weight:600} #navlist a[aria-current] .ic{color:#FFE29A}
+.nmore{margin:0;padding:0;border:0} .nmore>summary{min-height:24px;margin:0 0 0 14px;padding:0 8px;color:#6F7A8B;font-size:12.5px;list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;border-radius:6px} .nmore>summary::-webkit-details-marker{display:none} .nmore>summary:hover{color:var(--text)}
+.nmore>summary i{font-style:normal;color:#586272;border:1px solid var(--line2);border-radius:9px;padding:0 6px;font-size:11px} .nmore>summary::before{content:"›";display:inline-block;transition:transform .12s;width:10px} .nmore[open]>summary::before{transform:rotate(90deg)}
+.nmore a{min-height:36px;margin-left:14px;font-size:14px} .nmore a .ic{width:20px;height:20px}
+.back{flex:none;display:flex;align-items:center;justify-content:flex-start;gap:12px;margin:8px 20px 16px;padding:0 16px;min-height:44px;border:1px solid var(--line2);border-radius:8px;background:rgba(255,255,255,.04);color:var(--text);text-decoration:none;font-size:15.5px}
+.back:hover{background:rgba(255,255,255,.08)}
+#col{margin-left:var(--side);min-width:0;position:relative}
+#top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px 12px;min-height:56px;padding:6px 20px;background:rgba(10,11,13,.96);border-bottom:1px solid var(--line)}
+#top .grow{flex:1 1 auto;min-width:0} #who{margin:0;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere} #env,#pk{font-size:12.5px}
+.acct{position:relative;border:0;padding:0} .acct>summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;list-style:none;border:1px solid var(--line3);border-radius:10px;background:rgba(14,16,20,.72);backdrop-filter:blur(6px);cursor:pointer;font-size:16px;color:var(--text)}
+.acct>summary::-webkit-details-marker{display:none} .acct>summary svg:first-child{color:#E7C25F} .acct[open]>summary .chev{transform:rotate(180deg)}
+.acct-menu{position:absolute;right:0;top:calc(100% + 8px);width:min(340px,calc(100vw - 24px));padding:12px 14px;background:var(--panel2);border:1px solid var(--line3);border-radius:10px;box-shadow:0 16px 40px rgba(0,0,0,.55);z-index:60} .acct-menu p{margin:4px 0} .acct-act{display:flex;gap:8px;margin-top:8px}
 #burger{display:none}
 #scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:25} #scrim[hidden]{display:none}
-body.gate #side,body.gate #burger,body.gate #endSession,body.gate #env,body.gate #pk{display:none} body.gate #col{margin-left:0}
+body.gate #side,body.gate #burger,body.gate #endSession,body.gate #env,body.gate #pk,body.gate #acct{display:none} body.gate #col{margin-left:0}
 main{padding:16px 20px 56px;max-width:1500px} main:focus{outline:none}
 .vh{margin-bottom:16px} .vh p{margin:4px 0 0}
 .srcnote{margin-top:24px;color:var(--dim);font-size:12.5px;border-top:1px solid var(--line);padding-top:8px}
 button{height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line3);background:transparent;color:inherit;font:inherit;cursor:pointer}
 button:hover{background:var(--raise)} button:disabled{opacity:.5} button.primary{background:var(--accent);color:#1A1405;border-color:var(--accent);font-weight:600}
 input{height:32px;width:100%;max-width:420px;padding:0 10px;border-radius:6px;border:1px solid var(--line3);background:var(--panel);color:inherit;font:inherit}
-/* home */
-.hero{position:relative;display:flex;align-items:center;justify-content:center;text-align:center;min-height:270px;padding:28px 24px;margin:-16px -20px 16px;border-bottom:1px solid var(--line);background:radial-gradient(ellipse 60% 55% at 50% 64%,rgba(10,11,13,.72),rgba(10,11,13,0) 100%),linear-gradient(0deg,rgba(10,11,13,.8),rgba(10,11,13,.1) 60%),url(/assets/brand/d2cc-guardians.webp) center 14%/cover no-repeat,#0E1013}
-.hero-in{max-width:760px;min-width:0;margin-top:56px} .hero-sub{margin:6px 0 0;color:#D5DBE5;font-size:14px;text-shadow:0 1px 8px rgba(0,0,0,.8)}
-.hero h1{margin:0;font-size:clamp(26px,4.4vw,46px);line-height:1.05;font-style:italic;font-weight:800;letter-spacing:.03em;text-transform:uppercase;text-shadow:0 2px 14px rgba(0,0,0,.8)}
-.hero .wm-d2{color:#EDEFF2} .hero .wm-cc{color:var(--accent);background:linear-gradient(180deg,#FFE9A8,#E8B93E);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
-.hero .eyebrow{margin:8px 0 0;letter-spacing:.42em;color:var(--accent);font-size:12px;text-shadow:0 1px 8px rgba(0,0,0,.8)}
-.find{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px} .find input{height:40px;max-width:520px;flex:1 1 240px} .find button{height:40px}
-.homegrid{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr)}
-.hg-cards{min-width:0} .hg-rail{display:grid;gap:12px;min-width:0} .hg-rail h2{font-size:14px;margin:0 0 6px} .hg-rail .panel{padding:12px 14px} .hg-rail p{margin:4px 0} .hg-rail li{padding:4px 0} .hg-strip{grid-column:1/-1}
-.pc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.pc{display:flex;flex-direction:column;gap:6px;min-height:104px;padding:14px;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line2);border-radius:8px;color:inherit;text-decoration:none;min-width:0;overflow-wrap:anywhere} .pc:hover{border-color:rgba(226,183,75,.55)}
-.pc .ic{width:26px;height:26px;color:var(--accent)} .pc b{font-size:14px;font-weight:650;line-height:1.25} .pc em{font-style:normal;font-size:12.5px;margin-top:auto;color:var(--dim)}
-.allv{margin-top:16px;border-top:1px solid var(--line)} .allv>summary{color:var(--dim)} .allv .gh{font-size:13px;color:var(--dim)} .hg-strip>summary{font-weight:650}
+/* home (approved mockup, 1648 x 928 reference): hero artwork across the content column, wordmark, search row, 4 x 2 cards, overview panel, status rail */
+body.home main{padding:0 20px 56px 29px;max-width:none} body.home #top{position:absolute;left:0;right:0;top:0;background:transparent;border:0;pointer-events:none} body.home #top>*{pointer-events:auto}
+body.home{--hh:clamp(236px,calc((100vw - var(--side)) * .243),420px)}
+.hero{position:relative;z-index:0;margin:0 -20px 0 -29px;height:var(--hh);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:36px 20px 0;
+  background:radial-gradient(ellipse 50% 34% at 50% 66%,rgba(7,8,10,.82),rgba(7,8,10,0) 100%),linear-gradient(180deg,rgba(10,11,13,.2) 0,rgba(10,11,13,0) 30%,rgba(10,11,13,.6) 80%,#0A0B0D 100%),linear-gradient(90deg,rgba(10,11,13,.55),rgba(10,11,13,0) 16%),url(/assets/brand/d2cc-guardians.webp) 50% calc((100vw - var(--side)) * -.1235)/100% auto no-repeat,#0A0B0D}
+.hero-in{display:grid;grid-template-columns:auto auto;column-gap:clamp(8px,1.1vw,20px);align-items:center;justify-content:center;font-size:clamp(26px,calc((100vw - var(--side)) * .0415),60px);margin-top:calc(var(--hh) * .30)}
+.hero .hemb{grid-row:1/3;width:1.38em;height:1.3em;filter:drop-shadow(0 2px 10px rgba(0,0,0,.7))}
+.hero h1{margin:0;font-size:1em;line-height:1.02;font-style:italic;font-weight:900;letter-spacing:.015em;text-transform:uppercase;filter:drop-shadow(0 2px 10px rgba(0,0,0,.8));white-space:nowrap;text-align:left}
+.hero .wm-d2{color:#F2F4F7;background:linear-gradient(180deg,#FFFFFF,#AEB6C2);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hero .wm-cc{background:linear-gradient(180deg,#FFE9A8,#E8B93E 60%,#C98F1E);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hero .eyebrow{display:flex;align-items:center;gap:.5em;margin:.12em 0 0;font-size:.4em;letter-spacing:.5em;color:#F0C95C;font-weight:600;text-shadow:0 1px 8px rgba(0,0,0,.8);white-space:nowrap}
+.hero .eyebrow i{flex:1 1 auto;height:1px;min-width:1.5em;background:linear-gradient(90deg,rgba(232,185,62,0),#E8B93E)} .hero .eyebrow i:last-child{background:linear-gradient(270deg,rgba(232,185,62,0),#E8B93E)}
+.hero-sub{margin:calc(var(--hh) * .045) 0 0;color:#EEF1F5;font-size:clamp(13px,calc((100vw - var(--side)) * .0152),22px);text-shadow:0 1px 8px rgba(0,0,0,.9)} .hero-sub b{color:#9AA4B2;padding:0 .25em}
+.find{display:flex;align-items:center;gap:clamp(10px,1.3vw,20px);flex-wrap:wrap;margin:0 0 clamp(14px,1.5vw,28px)}
+.find-in{display:flex;align-items:center;gap:12px;flex:1 1 280px;max-width:max(280px,calc((100vw - var(--side)) * .462));height:46px;padding:0 14px;border:1px solid var(--line3);border-radius:9px;background:rgba(14,16,20,.82);color:#9AA4B2} .find-in:focus-within{border-color:rgba(226,183,75,.7)}
+.find-in .ic{flex:none;width:22px;height:22px} .find-in input{flex:1;min-width:0;height:44px;max-width:none;border:0;background:transparent;outline:0;font-size:15.5px;color:var(--text);padding:0} .find-in input::placeholder{color:#8792A2}
+.kbd{display:inline-flex;align-items:center;gap:5px;flex:none;color:#8792A2} .kbd kbd{font:inherit;font-size:13px;padding:2px 8px;border-radius:5px;background:rgba(255,255,255,.1);color:#C9D0DA} .kbd b{font-weight:400;font-size:13px}
+.find .refresh{display:inline-flex;align-items:center;gap:10px;height:46px;padding:0 20px;border-radius:9px;border:1px solid rgba(226,183,75,.85);background:rgba(10,11,13,.6);color:#F4F6F9;font-size:16px;font-weight:500} .find .refresh:hover{background:rgba(226,183,75,.12)} .find .refresh .ic{width:20px;height:20px;color:#F4F6F9}
+.homegrid{display:grid;gap:18px 25px;align-items:start;grid-template-columns:minmax(0,1fr);position:relative;z-index:1;margin-top:calc(var(--hh) * -.03)}
+.hg-cards{min-width:0;padding-top:calc(var(--hh) * .07)} .hg-rail{display:grid;gap:clamp(12px,1.4vw,20px);min-width:0}
+.pc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(10px,1.1vw,19px)}
+.pc{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 24px;grid-template-rows:auto 1fr;column-gap:6px;min-height:clamp(112px,calc((100vw - var(--side)) * .1205),170px);padding:clamp(12px,1.35vw,20px) clamp(14px,1.5vw,22px);background:linear-gradient(180deg,rgba(24,27,33,.92),rgba(14,16,20,.94));border:1px solid rgba(255,255,255,.11);border-radius:10px;color:inherit;text-decoration:none;min-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.pc:hover{border-color:rgba(226,183,75,.6);box-shadow:0 0 22px rgba(226,183,75,.12),inset 0 1px 0 rgba(255,255,255,.07)}
+.pc-ic{grid-column:1;grid-row:1;display:flex;align-items:center;height:clamp(32px,2.8vw,42px)} .pc-ic .ic{width:clamp(30px,2.9vw,44px);height:clamp(30px,2.9vw,44px);stroke-width:1.5;filter:drop-shadow(0 0 7px currentColor)}
+.pc-t{grid-column:1/-1;grid-row:2;display:flex;flex-direction:column;gap:5px;align-self:end;min-width:0;padding-top:6px} .pc b{font-size:clamp(14.5px,calc((100vw - var(--side)) * .0122),19px);font-weight:650;line-height:1.2;color:#F3F5F8} .pc small{font-size:clamp(12.5px,calc((100vw - var(--side)) * .0105),15px);line-height:1.4;color:#9AA4B2}
+.pc-go{grid-column:2;grid-row:1;align-self:center;justify-self:end;color:#C9D0DA} .pc-go .ic{width:22px;height:22px;stroke-width:1.7}
+.c-blue .pc-ic{color:#4C93FF} .c-cyan .pc-ic{color:#46A9FF} .c-violet .pc-ic{color:#8B7CF6} .c-green .pc-ic{color:#38D18A} .c-gold .pc-ic{color:#F2B53B} .c-sky .pc-ic{color:#4A8DFF} .c-orange .pc-ic{color:#FF8A3D}
+.panel.ov{margin-top:clamp(12px,1.2vw,22px);padding:clamp(12px,1.3vw,20px) clamp(14px,1.6vw,26px)} .ov h2{display:flex;align-items:center;gap:12px;margin:0 0 12px;font-size:clamp(15px,calc((100vw - var(--side)) * .0115),18px);font-weight:600} .ov h2 .ic{width:24px;height:24px;color:#AEB6C2}
+.ov-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 0} .ov-m{display:flex;align-items:center;gap:12px;padding:0 14px;min-width:0} .ov-m+.ov-m{border-left:1px solid var(--line)}
+.ov-m .ic{flex:none;width:30px;height:30px;color:#AEB6C2;stroke-width:1.4} .ov-m:nth-child(4) .ic{color:#E7B73F} .ov-m div{display:flex;flex-direction:column;min-width:0} .ov-m span{font-size:clamp(11.5px,calc((100vw - var(--side)) * .0088),14px);color:#AEB6C2} .ov-m b{font-size:clamp(16px,calc((100vw - var(--side)) * .0145),24px);font-weight:650;line-height:1.2;overflow-wrap:anywhere} .ov-m b.good{color:#3FD08A} .ov-m b.warn{color:#E8B13A}
+.hg-rail .panel{padding:clamp(12px,1.2vw,18px) clamp(14px,1.3vw,20px)} .rp-h,.rp-h2{display:flex;align-items:center;gap:12px;margin:0;color:var(--text);text-decoration:none} .rp-h .ic:first-child,.rp-h2 .ic{width:22px;height:22px;color:#AEB6C2} .rp-h h2,.rp-h2{font-size:clamp(15px,calc((100vw - var(--side)) * .0118),18px);font-weight:600;margin:0} .rp-h h2{flex:1} .rp-h .ic:last-child{width:20px;height:20px;color:#9AA4B2}
+.rp-s{display:flex;align-items:center;gap:10px;margin:12px 0 8px;font-size:clamp(15px,calc((100vw - var(--side)) * .0118),18px)} .rp-s .ic{width:26px;height:26px} .rp-s.operational,.rp-s.good{color:#3FD08A} .rp-s.degraded,.rp-s.warn{color:#E8B13A} .rp-s.bad{color:#E5534B} .rp-s b{font-weight:650;color:#F2F5F8}
+.chips{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px} .chip{display:inline-flex;align-items:center;gap:6px;color:#D5DBE5;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .dot{width:8px;height:8px;border-radius:50%;background:#3FD08A;flex:none} .dot.warn,.dot.degraded{background:#E8B13A} .dot.bad{background:#E5534B} .dot.na{background:#687384}
+.rp-n{margin:8px 0 0;font-size:12px} .rp-a{margin:6px 0 0;font-size:12.5px}
+.links{margin-top:8px} .links li{padding:0;border:0} .links a{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:clamp(32px,2.6vw,40px);padding:0 4px 0 clamp(8px,1.5vw,28px);color:#E4E8EE;text-decoration:none;font-size:clamp(13.5px,calc((100vw - var(--side)) * .0105),16px)} .links a:hover{color:#FFE29A} .links a .ic{width:18px;height:18px;color:#AEB6C2}
+.rr{margin-top:8px} .rr li{display:flex;align-items:center;gap:10px;padding:clamp(6px,.7vw,9px) 0;border:0;font-size:clamp(13px,calc((100vw - var(--side)) * .0098),15px)} .rr .ic{flex:none;width:18px;height:18px;color:#3FD08A} .rr-t{flex:1;min-width:0;color:#E4E8EE;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .rr-t .tag{margin-left:6px} .rr-w{flex:none;color:#8792A2;font-size:12px}
+.allv{margin-top:18px;border-top:1px solid var(--line)} .allv>summary{color:var(--dim)} .allv .gh{font-size:13px;color:var(--dim)}
 .homegrid .sc-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
-@media (min-width:1100px){.homegrid{grid-template-columns:minmax(0,1fr) 320px}.pc-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media (min-width:640px) and (max-width:1099px){.pc-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.hg-rail{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.btnlink{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:6px;background:var(--accent);color:#1A1405;text-decoration:none;font-weight:600}
+@media (min-width:1100px){.hero{padding-right:calc(20px + (100vw - var(--side)) * .138)} .find{gap:clamp(12px,3vw,50px)} body.home main{padding-right:14px} .hero{margin-right:-14px}.homegrid{grid-template-columns:minmax(0,1fr) clamp(260px,calc((100vw - var(--side)) * .2207),330px)}.pc-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.hg-rail{margin-top:calc(var(--hh) * -.02)} .ov-row{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media (min-width:640px) and (max-width:1099px){.pc-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.hg-rail{grid-template-columns:repeat(2,minmax(0,1fr))}.ov-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;min-width:0}
 .sc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
 .sc{display:grid;grid-template-columns:36px minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:start;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:inherit;text-decoration:none;min-width:0;overflow-wrap:anywhere}
@@ -627,7 +706,10 @@ ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid 
   #col{margin-left:0} #burger{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;font-size:13px}
   #navlist a{min-height:44px}
 }
-@media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} .hero{margin:-16px -12px 16px;padding:16px 12px;min-height:200px;background:radial-gradient(ellipse 80% 60% at 50% 66%,rgba(10,11,13,.72),rgba(10,11,13,0) 100%),linear-gradient(0deg,rgba(10,11,13,.85),rgba(10,11,13,.1) 70%),url(/assets/brand/d2cc-guardians.webp) 50% 0/150% auto no-repeat,#0E1013} .hero-in{margin-top:36px} .hero .eyebrow{letter-spacing:.3em} .item{flex-direction:column}
+@media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} body.home main{padding:0 12px 48px} body.home{--hh:clamp(210px,62vw,260px)}
+ .hero{margin:0 -12px;padding:48px 12px 0;background:linear-gradient(180deg,rgba(10,11,13,.35) 0,rgba(10,11,13,0) 30%,rgba(10,11,13,.6) 78%,#0A0B0D 100%),url(/assets/brand/d2cc-guardians.webp) 50% -14%/auto 150% no-repeat,#0A0B0D} .hero-in{font-size:clamp(22px,7vw,32px);margin-top:calc(var(--hh) * .1)} .hero .eyebrow{letter-spacing:.32em} .hero-sub{font-size:12.5px}
+ .pc{min-height:112px} .ov-m+.ov-m{border-left:0} .ov-m{padding:0 4px}
+ .item{flex-direction:column}
  .scroll table,.scroll tbody,.scroll tr,.scroll td{display:block;width:100%} .scroll tr:first-child{display:none}
  .scroll tr{padding:8px 0;border-bottom:1px solid var(--line)} .scroll td{border:0;padding:2px 0;display:flex;gap:12px;overflow-wrap:anywhere}
  .scroll td::before{content:attr(data-label);flex:0 0 38%;color:var(--dim);font-size:12.5px} .scroll td:empty{display:none}}

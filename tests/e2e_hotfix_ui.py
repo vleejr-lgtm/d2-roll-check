@@ -63,7 +63,7 @@ async def main():
         el = pg.locator('#vList [data-roll]').first; await el.scroll_into_view_if_needed()
         bb = await el.bounding_box(); await pg.mouse.click(bb['x'] + 6, bb['y'] + bb['height'] / 2); await pg.wait_for_selector('#rollPop:not(.hidden) [data-rpclose]', timeout=15000)
         await pg.mouse.wheel(0, 300); await pg.wait_for_timeout(300)
-        vis = await pg.evaluate("(() => { const r = document.getElementById('rollPop'); const b = r.getBoundingClientRect(); return [!r.classList.contains('hidden'), b.top >= 0, b.bottom <= innerHeight + 1, getComputedStyle(r).overflowY, getComputedStyle(r).overscrollBehaviorY, !!r.querySelector('[data-rpclose]')]; })()")
+        vis = await pg.evaluate("(() => { const r = document.getElementById('rollPop'); const b = r.getBoundingClientRect(); return [!r.classList.contains('hidden'), b.top >= 0, b.bottom <= innerHeight + 1, getComputedStyle(r.querySelector('.ip-scroll') || r).overflowY, getComputedStyle(r.querySelector('.ip-scroll') || r).overscrollBehaviorY, !!r.querySelector('[data-rpclose]')]; })()")
         check(vis[0] and vis[1] and vis[2] and vis[3] in ('auto', 'scroll') and vis[4] == 'contain' and vis[5], 'opened by a click the card stays open while the page scrolls, inside the viewport, its own scroll, a close button %s' % vis)
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(100)
         check(await pg.evaluate("document.getElementById('rollPop').classList.contains('hidden')"), 'Escape closes it')

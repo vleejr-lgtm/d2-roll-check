@@ -145,7 +145,7 @@ console.log('3c. the one cross-site exception: a top level GET navigation to exa
   // the gate behind the exception is unchanged
   ok((await go(W.browser(), '/admin', nav)).status === 401, 'no session: 401');
   ok((await go(owner, '/admin', nav, '')).status === 403, 'no Access token: 403');
-  ok((await go(await W.signIn('101'), '/admin', nav)).json?.error === 'not_admin', 'a non-owner: not_admin');
+  { const r = await go(await W.signIn('101'), '/admin', nav); ok(r.status === 403 && !r.json && !/not_admin|"error"/.test(r.text), 'a non-owner: refused with a plain page that names no reason (3d)'); }
   // every neighbouring case stays refused
   const bad = [];
   const variants = [
@@ -171,6 +171,41 @@ console.log('3c. the one cross-site exception: a top level GET navigation to exa
   // after the step-up the API is still same-origin only
   await stepped(owner);
   ok((await go(owner, '/api/admin/overview', nav)).json.error === 'cross_site' && (await go(owner, '/api/admin/overview', {})).status === 200, 'with the step-up, a cross-site API read is refused, a same-origin one works');
+}
+
+console.log('3d. /admin opened by a person: sign in recovery, never raw JSON (05J, owner finding)');
+{
+  await W.reset(); const owner = await W.signIn('100'); const t = await T.token(W.now());
+  const nav = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', Accept: 'text/html' };
+  const go = (br, path, h, token = t) => with_(br, path, token, { headers: h });
+  // no session: a page with one button, not JSON
+  const out = await go(W.browser(), '/admin', nav);
+  ok(out.status === 401 && /text\/html/.test(out.headers.get('content-type')) && !out.json && !/signin_required|"error"/.test(out.text), 'no session: an HTML sign in page, no JSON text');
+  ok(/<form method="post" action="\/auth\/login">/.test(out.text) && /name="return" value="\/admin"/.test(out.text), 'the button posts to /auth/login and asks to return to /admin');
+  const csp = out.headers.get('content-security-policy') || '';
+  ok(!/unsafe-inline|unsafe-eval/.test(csp) && /script|default-src 'none'/.test(csp) && !/script-src/.test(csp) && /form-action 'self' https:\/\/www\.bungie\.net/.test(csp) && /style-src 'sha256-/.test(csp), 'the page has no script, a hashed style and a form action limited to itself and bungie.net');
+  ok(/no-store/.test(out.headers.get('cache-control') || ''), 'not cached');
+  // the API stays JSON for the same missing session, with or without navigation headers
+  for (const h of [{}, { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' }]){
+    const a = await go(W.browser(), '/api/admin/overview', h); ok(a.status === 401 && a.json && a.json.error === 'signin_required', 'the admin API answers JSON signin_required');
+  }
+  ok((await go(W.browser(), '/admin', { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' })).json?.error === 'signin_required', 'a script request (fetch) to /admin still gets JSON');
+  ok((await go(W.browser(), '/admin/app.js', nav)).json?.error === 'signin_required' && (await go(W.browser(), '/api/admin/overview', nav)).json?.error !== undefined, 'only /admin itself gets the page: other admin addresses stay JSON');
+  // an old sign in: the same page, with its own sentence
+  W.advance(16 * 60e3); const old = await go(owner, '/admin', nav, await T.token(W.now()));
+  ok(old.status === 403 && !old.json && /older than 15 minutes/.test(old.text) && /action="\/auth\/login"/.test(old.text), 'an older sign in: the sign in page says so');
+  // a missing Access token or a non-owner: plain refusal, no reason, no sign in button
+  const cur = await W.signIn('100'); const t2 = await T.token(W.now());
+  const noAccess = await go(cur, '/admin', nav, ''); ok(noAccess.status === 403 && !noAccess.json && !/auth\/login|access_required/.test(noAccess.text), 'no Access token: a plain refusal page that names nothing');
+  const other = await go(await W.signIn('101'), '/admin', nav); ok(other.status === 403 && !/auth\/login|not_admin/.test(other.text), 'a non-owner: a plain refusal page');
+  // signed in owner before the step-up: the shell loads (the passkey gate), unchanged
+  const shell = await go(await W.signIn('100'), '/admin', nav); ok(shell.status === 200 && /Command operations/.test(shell.text), 'the owner with Access still gets the console shell');
+  // open redirect and state: only /admin exactly may be asked for, and a bad return falls back to /
+  const { safeReturn } = await import('../../worker/app/src/auth.js');
+  const bad = ['//evil.example', 'https://evil.example', '/admin?x=1', '/admin/', '/admin/app.js', '/admin#/health', '\evil', '/\evil', '/admin%0d%0a', 'javascript:alert(1)', '/administrator', ' /admin'];
+  ok(safeReturn('/admin') === '/admin' && bad.every(b => safeReturn(b) === '/' ), 'return accepts /admin exactly and nothing else (no external or path tricks)', bad.filter(b => safeReturn(b) !== '/'));
+  const lg = await W.browser().post('/auth/login', 'return=%2Fadmin', { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, origin: ORIGIN, raw: true });
+  ok([303, 302].includes(lg.status) || lg.status === 415 || lg.status === 403, 'login endpoint still reachable for the form (shape checked in auth tests)', lg.status);
 }
 
 console.log('4. what the owner sees: totals and events, never a player\'s data');

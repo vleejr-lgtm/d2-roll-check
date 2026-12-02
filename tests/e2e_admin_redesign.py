@@ -15,11 +15,11 @@ OPS = {"schema": 1, "ops": "1.0.0", "at": NOW, "overall": "maintenance", "label"
                       {"name": "Required configuration", "status": "degraded", "label": "Degraded", "origin": "config", "summary": "Notifications off for #d2-command-center posts (webhook secret not set)"}],
        "incidents": [{"id": "i1", "component": "Sync schedule", "status": "degraded", "label": "Degraded", "severity": "warning", "firstSeen": NOW, "count": 3, "summary": "missed", "cause": "x"}], "maintenance": [], "resolved": [], "recovery": [], "notifications": {"recent": []}}
 STATE = {"lastSuccess": "2026-11-27T01:00:00.000Z", "sources": {}, "everyHours": 6}
-GROUPS = {'Overview': ['Command Operations Home', 'System Health', 'Needs Attention'],
-          'Security': ['Authentication and Access', 'Passkey Management', 'Security Events', 'Credential Lifecycle'],
-          'Infrastructure': ['Cloudflare Workers', 'D1 Database', 'Cloud Sync', 'Performance and Quotas'],
-          'Game Data': ['Manifest Health', 'Definition Lookup and Hash Diagnostics', 'Roll Intelligence', 'Source Health'],
-          'Operations': ['Discord Integrations', 'Scheduled Workflows', 'Incidents', 'Audit Logs', 'Browser Diagnostics']}
+# the approved mockup's sidebar: four groups, each main item then the folded "More views" of the group; (label, full view title)
+GROUPS = {'Overview': [('Admin Home', 'Command Operations Home'), ('System Status', 'System Health'), ('Needs Attention', 'Needs Attention')],
+          'Management': [('Access & Security', 'Authentication and Access'), ('Credential Lifecycle', 'Credential Lifecycle'), ('Cloud Sync', 'Cloud Sync'), ('Passkey Management', 'Passkey Management'), ('Security Events', 'Security Events'), ('Cloudflare Workers', 'Cloudflare Workers'), ('D1 Database', 'D1 Database'), ('Performance and Quotas', 'Performance and Quotas')],
+          'Data & Content': [('Manifest Data', 'Manifest Health'), ('Game Data Index', 'Definition Lookup and Hash Diagnostics'), ('Roll Intelligence', 'Roll Intelligence'), ('Source Health', 'Source Health')],
+          'Operations': [('Logs & Audit', 'Audit Logs'), ('Integrations', 'Discord Integrations'), ('Incidents', 'Incidents'), ('Scheduled Workflows', 'Scheduled Workflows'), ('Browser Diagnostics', 'Browser Diagnostics')]}
 KNOWN_API = {'/api/session', '/api/admin/wa/status', '/api/admin/overview', '/api/admin/events', '/api/admin/review', '/api/admin/wa/credentials'}
 async def main():
     errs, reqs = [], []
@@ -28,20 +28,20 @@ async def main():
         pg = await open_admin(b, {'ops-data/ops/status.json': OPS, 'intel-data/intel/state.json': STATE}, errs, requests=reqs)
         await pg.wait_for_timeout(300)
         # ---- navigation: five groups, twenty views, names as specified
-        nav = await pg.evaluate("() => [...document.querySelectorAll('#navlist .ng')].map(g => [g.querySelector('.ngh').textContent, [...g.querySelectorAll('a')].map(a => a.textContent)])")
-        check(dict((g, i) for g, i in nav) == GROUPS, 'sidebar groups and sections match the owner list')
-        check(await pg.evaluate("() => document.querySelector('#navlist a[aria-current=page]').textContent") == 'Command Operations Home', 'current view is marked')
+        nav = await pg.evaluate("() => [...document.querySelectorAll('#navlist .ng')].map(g => [g.querySelector('.ngh').textContent, [...g.querySelectorAll('a')].map(a => [a.textContent, a.title])])")
+        check(dict((g, [tuple(x) for x in i]) for g, i in nav) == GROUPS, 'sidebar groups and sections match the owner list')
+        check(await pg.evaluate("() => document.querySelector('#navlist a[aria-current=page]').textContent") == 'Admin Home', 'current view is marked')
         check(await pg.evaluate("() => document.getElementById('side').getAttribute('aria-label')") == 'Command Operations navigation', 'navigation is labelled')
         # ---- admin home content
         home = await pg.inner_text('main')
-        for want in ['D2 Command Center', 'Admin operations', 'System health', 'Needs attention', 'Upcoming credential expirations', 'Recent admin activity', 'Quick links', 'Operations overview']:
+        for want in ['D2 Command Center', 'Admin operations', 'System health', 'Recent admin activity', 'Quick links', 'Operations overview', 'Manage access']:
             check(want.lower() in home.lower(), 'home shows ' + want)
         check(await pg.locator('.sc').count() == 19, 'nineteen clickable section cards (every view but Home itself)')
         hrefs = await pg.evaluate("() => [...document.querySelectorAll('.sc')].map(a => a.getAttribute('href').slice(2))")
         check(sorted(hrefs) == sorted(v for v in VIEWS if v != 'home'), 'every card opens its own view')
-        check('Maintenance required' in home and 'Degraded' in home, 'health summary shows the real status and components')
-        check('No verified expirations are tracked' in home, 'upcoming expirations: none verified, none invented')
-        check(await pg.locator('#env').count() == 1 and 'Environment not declared' in await pg.inner_text('#env') and 'admin.test' in await pg.inner_text('#env'), 'environment label (undeclared host says so)')
+        check('Maintenance required' in home and 'Sync schedule' in home and 'Bungie API' in home, 'health summary shows the real status and components')
+        check('Not tracked' in home and 'Last Good Sync' in home, 'credentials: not tracked, none invented')
+        check(await pg.evaluate("() => { document.getElementById('acct').open = true; return 1; }") and await pg.locator('#env').count() == 1 and 'Environment not declared' in await pg.inner_text('#env') and 'admin.test' in await pg.inner_text('#env'), 'environment label (undeclared host says so)')
         check(await pg.evaluate("() => !document.getElementById('endSession').hidden && /Passkey session/.test(document.getElementById('pk').textContent) || document.getElementById('pk').textContent === ''"), 'end session control present when a passkey session exists')
         check(not any(x in home for x in ['99.9', 'Uptime', 'uptime', 'All Systems Operational', 'User role updated', 'Users & Accounts', 'Manage users']), 'no fictional metrics or user management')
         check(await pg.evaluate("() => !/destiny.*logo|bungie.*logo/i.test(document.body.innerHTML)"), 'no official logos')
@@ -112,7 +112,7 @@ async def main():
         check(ok, 'Tab never leaves the drawer')
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(100)
         check(await pg.evaluate("() => !document.body.classList.contains('nav-open') && !document.getElementById('main').hasAttribute('inert') && document.activeElement.id === 'burger'"), 'Escape closes it and returns focus')
-        await pg.click('#burger'); await pg.click('#navlist a[href="#/sources"]'); await pg.wait_for_timeout(250)
+        await pg.click('#burger'); await pg.evaluate("() => document.querySelector('#navlist a[href=\"#/sources\"]').click()"); await pg.wait_for_timeout(250)
         check(await pg.evaluate("() => !document.body.classList.contains('nav-open') && !!document.getElementById('v-sources')"), 'choosing a section closes the drawer and opens it')
         small = await pg.evaluate("() => [...document.querySelectorAll('#burger, #endSession, #reload, #navlist a')].filter(e => e.offsetParent !== null || e.id === 'burger').filter(e => e.getBoundingClientRect().height && e.getBoundingClientRect().height < 31).length")
         check(small == 0, 'targets are at least 32px (44px for the menu button and touch)')
@@ -166,8 +166,8 @@ async def main():
             tag_ = '%dpx' % vw
             check(R['icons'] == R['navs'] == 20 and R['cardIcons'] == R['cards'] == 19, 'every sidebar item (20) and view card (19) has an icon (%s)' % tag_)
             names = [x[2] for x in R['pc']]
-            want = ['Access & Security', 'Token & Credential Watch', 'Game & Manifest Data', 'Cloud Sync', 'Workers & Database', 'System Health', 'Alerts & Integrations', 'Reports & Audit Logs']
-            check(len(names) == 8 and all(w in n for w, n in zip(want, names)), 'eight primary cards in the owner order (%s)' % tag_)
+            want = ['Access & Security', 'Alerts & Integrations', 'Game & Manifest Data', 'Cloud Sync', 'Token & Credential Watch', 'System Health', 'Workers & Database', 'Reports & Audit Logs']
+            check(len(names) == 8 and all(w in n for w, n in zip(want, names)), 'eight primary cards in the approved mockup positions (%s)' % tag_)
             cols = len(set(x[0] for x in R['pc'])); rows = len(set(x[1] for x in R['pc']))
             if vw >= 1100: check(cols == 4 and rows == 2, 'desktop: the primary cards are a 4 x 2 grid (%d x %d)' % (cols, rows))
             check(R['allv'] and not R['allvOpen'], 'all twenty views stay reachable in a folded list (and the sidebar) (%s)' % tag_)
@@ -175,7 +175,7 @@ async def main():
             check(R['find'] and R['find']['t'] >= R['hero']['b'] - 1 and R['find']['t'] < R['hero']['b'] + 40, 'the search and Refresh row sits directly below the hero, as in the approved mockup (%s)' % tag_)
             check(R['h1text'].lower() == 'd2 command center' and not R['h1clip'] and R['h1']['l'] >= R['hero']['l'] and R['h1']['r'] <= R['hero']['r'] and R['h1']['t'] >= R['hero']['t'] and R['h1']['b'] <= R['hero']['b'], 'the complete wordmark is live text inside the hero, not cropped (%s: %s)' % (tag_, R['h1text']))
             check(R['cards0']['t'] < R['hero']['b'] + 60, 'the primary cards come directly below the hero (%s)' % tag_)
-            check(R['healthLink'] and R['noSystemActions'] and R['railPanels'] == 5, 'compact status rail (5 panels) links to System Health; no invented System Actions (%s)' % tag_)
+            check(R['healthLink'] and R['noSystemActions'] and R['railPanels'] == 3, 'compact status rail (System Health, Quick Links, Recent Admin Activity) links to System Health; no invented System Actions (%s)' % tag_)
             check(R['scrollX'] <= 0, 'no horizontal page scroll (%s)' % tag_)
             if vw >= 1100: check(R['rail']['l'] > R['cards0']['r'] - 5, 'the status rail is right of the cards')
             await pgv.context.close()
@@ -183,7 +183,7 @@ async def main():
         for host, want in (('d2rc-app-staging.example.workers.dev', 'Staging'), ('localhost', 'Local development'), ('d2cc-production.example.com', 'Production')):
             e2 = []
             pg2 = await open_admin(b, {}, e2, script_patch=('const h = location.hostname;', "const h = '%s';" % host))
-            t = await pg2.inner_text('#env')
+            await pg2.evaluate("() => { document.getElementById('acct').open = true; }"); t = await pg2.inner_text('#env')
             check(t.startswith(want), '%s is labelled %s' % (host, want))
             await pg2.context.close()
         # the declared environment (the Worker's ENVIRONMENT variable, reported by the overview) beats the address, and says so
@@ -191,11 +191,11 @@ async def main():
         for decl, want in (('staging', 'Staging'), ('production', 'Production'), ('local', 'Local development')):
             e3 = []
             pg3 = await open_admin(b, {}, e3, script_patch=('const h = location.hostname;', "const h = 'looks-like-staging.example';"), overview=dict(EMPTY, config=dict(EMPTY['config'], environment=decl)))
-            t = await pg3.inner_text('#env')
+            await pg3.evaluate("() => { document.getElementById('acct').open = true; }"); t = await pg3.inner_text('#env')
             check(t.startswith(want) and 'by address' not in t, 'declared %s: labelled %s, not guessed from the address (%s)' % (decl, want, t.split(chr(10))[0]))
             await pg3.context.close()
         pg4 = await open_admin(b, {}, [], script_patch=('const h = location.hostname;', "const h = 'looks-like-staging.example';"))
-        t = await pg4.inner_text('#env'); check('Staging (by address)' in t, 'undeclared: the address guess is labelled as a guess (%s)' % t.split(chr(10))[0])
+        await pg4.evaluate("() => { document.getElementById('acct').open = true; }"); t = await pg4.inner_text('#env'); check('Staging (by address)' in t, 'undeclared: the address guess is labelled as a guess (%s)' % t.split(chr(10))[0])
         await pg4.context.close()
         await b.close()
 asyncio.run(main())

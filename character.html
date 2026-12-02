@@ -681,7 +681,7 @@ function openVaultItem(i, anchor){
   $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the vault'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">Sign in to move it.</div>') + '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>';
   place($('cPop'), anchor);
-  if (typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; $('cPop').scrollTop = 0; place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
+  if (typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; { const sc = $('cPop').querySelector('.ip-scroll'); if (sc) sc.scrollTop = 0; $('cPop').scrollTop = 0; } place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
   else $('cRoll').remove();
   $('cPop').querySelectorAll('[data-to]').forEach(b => b.onclick = async () => { b.disabled = true; try { await moveItem(i, b.dataset.to, false); closePop(); } catch (e){ b.disabled = false; } });
   const lb = $('cPop').querySelector('[data-lock]'); if (lb) lb.onclick = async () => { lb.disabled = true; try { await setLock(i, !i.locked); toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name); closePop(); render(); } catch (e){ lb.disabled = false; setStatus(e.message, true); } };
@@ -757,14 +757,20 @@ function wireDrag(root){
   root.querySelectorAll('.deq[data-eqc]').forEach(q => q.addEventListener('drop', e => { if (dragging) drop(e, q.dataset.eqc, true); }));
 }
 /* ---- item card and vault picker ---- */
+let popAnchor = null;
 function place(el, anchor){
-  const r = anchor.getBoundingClientRect(), w = 300;
+  popAnchor = anchor;
+  // 05J: the panel is measured where it will be shown (its width follows the viewport), then kept fully inside the window
+  el.classList.remove('hidden');
+  const r = anchor.getBoundingClientRect(), w = el.offsetWidth || 330, h = el.offsetHeight || 200;
   const right = window.innerWidth - (parseInt(getComputedStyle(document.body).getPropertyValue('--pinw')) || 0);
   let x = Math.min(right - w - 10, Math.max(10, r.left)), y = r.bottom + 8;
-  el.classList.remove('hidden');
-  if (y + el.offsetHeight > window.innerHeight - 10) y = Math.max(10, r.top - el.offsetHeight - 8);
-  el.style.left = x + 'px'; el.style.top = y + 'px';
+  if (y + h > window.innerHeight - 10) y = r.top - h - 8;
+  y = Math.max(10, Math.min(y, window.innerHeight - h - 10));
+  el.style.left = Math.max(8, x) + 'px'; el.style.top = y + 'px';
 }
+if (typeof watchItemPanel === 'function') watchItemPanel($('cPop'));
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => { const p = $('cPop'); if (popAnchor && p && !p.classList.contains('hidden') && document.body.contains(popAnchor)) place(p, popAnchor); }).observe($('cPop'));
 const CP_X = '<button type="button" class="rp-x" data-cpclose aria-label="Close">✕</button>';   // the shared close control (same look as the roll card's)
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-cpclose]')) closePop(); });
 function closePop(){ $('cPop').classList.add('hidden'); $('cPop').innerHTML = ''; }
@@ -789,7 +795,7 @@ function openItem(key, anchor, c){
     (acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">' + (i.equipped ? 'Equipped. Equip something else to swap it out.' : 'Sign in to move or equip.') + '</div>');
   if (i.id && typeof rollHtmlFor === 'function' && i.b !== B.sub){
     $('cPop').insertAdjacentHTML('beforeend', '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>');
-    rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; $('cPop').scrollTop = 0; place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
+    rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; { const sc = $('cPop').querySelector('.ip-scroll'); if (sc) sc.scrollTop = 0; $('cPop').scrollTop = 0; } place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
   }
   place($('cPop'), anchor);
   $('cPop').querySelectorAll('[data-a]').forEach(b => b.onclick = () => doAct(b.dataset.a, i, c, b.dataset.to, b));
@@ -818,7 +824,7 @@ function openPm(key, anchor, c){
     (can ? '<div class="cacts"><button class="primary" id="cPmPull">📬 Pull to ' + esc(c.name) + '</button><button class="ghost" id="cPmVault">Send to vault</button></div>' : '<div class="dim-lbl">Sign in to pull it.</div>') +
     (i.id && typeof rollHtmlFor === 'function' ? '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>' : '');
   place($('cPop'), anchor);
-  if (i.id && typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; $('cPop').scrollTop = 0; place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
+  if (i.id && typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; { const sc = $('cPop').querySelector('.ip-scroll'); if (sc) sc.scrollTop = 0; $('cPop').scrollTop = 0; } place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
   if ($('cPmPull')) $('cPmPull').onclick = async () => {
     const b = $('cPmPull'); b.disabled = true;
     try { await pullFromPostmaster(i); c.pm = c.pm.filter(x => x !== i); i.postmaster = false; i.loc = c.name; i.b = i.defB; c.items.push(i); toast('Pulled ' + i.name + ' to your ' + c.name); closePop(); render(); }

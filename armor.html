@@ -1438,6 +1438,8 @@ async function loadMods(i){
     slots.push({ k, cur, empty: e.singleInitialItemHash, setHash: e.reusablePlugSetHash || e.randomizedPlugSetHash || 0, label: t, opts: null });
   });
   const defs = await entMany('DestinyInventoryItemDefinition', slots.flatMap(sl => [sl.cur, sl.empty]));
+  // 05J: a mod slot whose definitions did not load is a failure to report, never an empty slot drawn as if it were the answer
+  const miss = entFailed(defs); if (miss) throw miss.first;
   MODS[i.id] = { slots, defs, pend: {}, open: null, query: '' };
   return MODS[i.id];
 }
@@ -1465,7 +1467,11 @@ async function renderMods(i, shot){
   const box = $('dMods'); if (!box) return;
   modsOpen = { i, shot };
   let M;
-  try { M = await loadMods(i); } catch (e){ box.innerHTML = '<div class="dim-lbl">Could not load mods: ' + esc(e.message) + '</div>'; return; }
+  try { M = await loadMods(i); } catch (e){
+    box.innerHTML = '<div class="dim-lbl" role="alert">Could not load mods. ' + esc(e.message) + (e.details ? ' <details class="modfail"><summary>Details</summary>' + esc(e.details) + '</details>' : '') + ' <button type="button" class="ghost" id="dModsRetry">Try again</button></div>';
+    const rb = $('dModsRetry'); if (rb) rb.onclick = () => { box.innerHTML = '<div class="dim-lbl">Loading mods...</div>'; renderMods(i, shot); };
+    return;
+  }
   if (!$('dMods')) return;
   if (!M.slots.length){ box.innerHTML = '<div class="dim-lbl">No mod slots found on this piece.</div>'; return; }
   // Allow In-Game Changes off (or signed out): the mods are shown, nothing can be staged or applied
