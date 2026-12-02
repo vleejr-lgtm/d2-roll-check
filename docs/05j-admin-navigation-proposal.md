@@ -1,6 +1,6 @@
 # Proposal for independent review: opening `/admin` right after Cloudflare Access (security sensitive, NOT implemented)
 
-Status: proposal only. No code in PR #80 implements it. It needs independent security review and owner approval before any change to `worker/app/src/app.js`.
+Status: **implemented in PR #80 after the owner approved the narrow form (Dec 2 2026)**: `app.js` `shellNav`, tests in `tests/cloud/admin_tests.mjs` section 3c. Not deployed; a staging redeploy needs approval. The text below is the original proposal.
 
 ## 1. What happens today (traced in code)
 `app.js` runs `sameOrigin(req, env, post)` for every `/admin*` request, including the page itself (`GET /admin`):

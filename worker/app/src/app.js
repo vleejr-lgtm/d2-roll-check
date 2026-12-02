@@ -22,9 +22,13 @@ export function createApp(overrides){
   }, overrides);
   if (!deps.verifyAccess) deps.verifyAccess = (req, env) => verifyAccess(deps, env, req);
 
-  const sameOrigin = (req, env, needOrigin) => {
+  // the one cross-site exception (05J, owner approved): a top level document navigation (GET) to exactly /admin,
+  // which is how the browser arrives after the Cloudflare Access login. Everything else stays same-origin only.
+  const shellNav = (req, url) => req.method === 'GET' && !!url && url.pathname === '/admin'
+    && req.headers.get('Sec-Fetch-Mode') === 'navigate' && req.headers.get('Sec-Fetch-Dest') === 'document';
+  const sameOrigin = (req, env, needOrigin, url) => {
     const site = req.headers.get('Sec-Fetch-Site');
-    if (site && site !== 'same-origin' && !(site === 'none' && !needOrigin)) throw new HttpError(403, 'cross_site');
+    if (site && site !== 'same-origin' && !(site === 'none' && !needOrigin) && !(site === 'cross-site' && shellNav(req, url))) throw new HttpError(403, 'cross_site');
     const origin = req.headers.get('Origin');
     if ((needOrigin || origin) && origin !== env.APP_ORIGIN) throw new HttpError(403, 'origin_not_allowed');
   };
@@ -69,7 +73,7 @@ export function createApp(overrides){
     if (req.method !== 'GET' && req.method !== 'POST') throw new HttpError(405, 'method_not_allowed');
     if (req.method === 'GET'){ const to = canonicalAdmin(url); if (to) return redirect(to, undefined, 308); }
     if (isAdminPath(path)){
-      sameOrigin(req, env, req.method === 'POST');
+      sameOrigin(req, env, req.method === 'POST', url);
       const s = await requireAdmin(deps, env, req, path);
       return adminRoute(deps, env, req, url, path, s);
     }

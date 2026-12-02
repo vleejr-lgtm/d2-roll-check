@@ -4,7 +4,7 @@
    localStorage navCollapsed = '1' keeps the sidebar collapsed (icons only). */
 (function(){
   const root = document.documentElement;
-  const ver = (() => { try { return new URL(document.currentScript.src).searchParams.get('v') || ''; } catch { return ''; } })();
+  const ver = (() => { try { return (new URL(document.currentScript.src).searchParams.get('v') || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40); } catch { return ''; } })();
   const q = ver ? '?v=' + ver : '';
   const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };

@@ -104,7 +104,7 @@ console.log('3. the pages');
   }
   ok((await with_(owner, '/admin/secrets', t)).json.error === 'webauthn_required', 'an unknown page before the step-up: refused, not even a 404');
   await stepped(owner);
-  ok((await with_(owner, '/admin/secrets', t)).status === 404 && (await with_(owner, '/admin', t, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status === 403, 'unknown pages 404; cross site loads refused');
+  ok((await with_(owner, '/admin/secrets', t)).status === 404 && (await with_(owner, '/admin', t, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status === 403, 'unknown pages 404; a cross site request without navigation metadata is refused');
 }
 
 console.log('3b. one canonical address: /admin');
@@ -130,6 +130,47 @@ console.log('3b. one canonical address: /admin');
   const { canonicalAdmin } = await import('../../worker/app/src/admin.js');
   const c = x => canonicalAdmin(new URL('https://h' + x));
   ok(c('/admin') === null && c('/admin/') === '/admin' && c('/admin?utm_x=1') === '/admin' && c('/administrator') === null && c('/admin/app.js?utm_source=a') === null && c('/api/admin/overview?utm_source=a') === null, 'canonicalAdmin touches only /admin and /admin/');
+}
+
+console.log('3c. the one cross-site exception: a top level GET navigation to exactly /admin (after the Access login)');
+{
+  await W.reset(); const owner = await W.signIn('100'); const t = await T.token(W.now());
+  const nav = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' };
+  const go = (br, path, h, token = t) => with_(br, path, token, { headers: h });
+  // before the step-up: the shell loads (the passkey gate must be reachable), private data does not
+  const page = await go(owner, '/admin', nav);
+  ok(page.status === 200 && /Command operations/.test(page.text), 'cross-site top level navigation to /admin loads the shell (before the step-up, so the passkey gate is reachable)');
+  ok(!/"signedIn"|webauthn_required|"counts"/.test(page.text), 'the shell holds no admin data');
+  ok((await go(owner, '/api/admin/overview', nav)).status === 403 && (await go(owner, '/api/admin/overview', nav)).json.error === 'cross_site', 'the same headers on /api/admin/overview: still cross_site');
+  // the gate behind the exception is unchanged
+  ok((await go(W.browser(), '/admin', nav)).status === 401, 'no session: 401');
+  ok((await go(owner, '/admin', nav, '')).status === 403, 'no Access token: 403');
+  ok((await go(await W.signIn('101'), '/admin', nav)).json?.error === 'not_admin', 'a non-owner: not_admin');
+  // every neighbouring case stays refused
+  const bad = [];
+  const variants = [
+    ['Dest iframe', { Dest: 'iframe' }], ['Dest script', { Dest: 'script' }], ['Dest image', { Dest: 'image' }], ['Dest empty', { Dest: 'empty' }], ['Dest object', { Dest: 'object' }], ['Dest missing', { Dest: null }],
+    ['Mode cors', { Mode: 'cors' }], ['Mode no-cors', { Mode: 'no-cors' }], ['Mode same-origin', { Mode: 'same-origin' }], ['Mode missing', { Mode: null }],
+    ['same-site', { Site: 'same-site' }], ['unknown site value', { Site: 'evil' }]];
+  for (const [name, v] of variants){
+    const h = Object.assign({}, nav); if ('Dest' in v) { if (v.Dest) h['Sec-Fetch-Dest'] = v.Dest; else delete h['Sec-Fetch-Dest']; }
+    if ('Mode' in v) { if (v.Mode) h['Sec-Fetch-Mode'] = v.Mode; else delete h['Sec-Fetch-Mode']; }
+    if ('Site' in v) h['Sec-Fetch-Site'] = v.Site;
+    const r = await go(owner, '/admin', h); if (r.status !== 403 || r.json?.error !== 'cross_site') bad.push(name + ' ' + r.status);
+  }
+  ok(!bad.length, 'wrong Dest, wrong Mode, same-site and unknown site values are refused with cross_site', bad);
+  for (const p of ['/admin/app.js', '/admin/app.css', '/admin/secrets', '/api/admin/overview', '/api/session', '/api/sessions']){
+    const r = await go(owner, p, nav); if (r.status !== 403 || r.json?.error !== 'cross_site') bad.push(p + ' ' + r.status);
+  }
+  ok(!bad.length, 'other paths with navigation headers stay cross_site', bad);
+  const post = await with_(owner, '/admin', t, { post: {}, headers: nav, origin: 'https://evil.example' });
+  ok(post.status === 403, 'a cross-site POST to /admin is refused', post.status);
+  // an Origin header that is present must still match
+  ok((await go(owner, '/admin', Object.assign({ Origin: 'https://evil.example' }, nav))).json?.error === 'origin_not_allowed', 'a navigation carrying a foreign Origin is refused');
+  ok((await go(owner, '/admin', { 'Sec-Fetch-Site': 'same-origin' })).status === 200 && (await go(owner, '/admin', {})).status === 200, 'same-origin and header-less requests behave as before');
+  // after the step-up the API is still same-origin only
+  await stepped(owner);
+  ok((await go(owner, '/api/admin/overview', nav)).json.error === 'cross_site' && (await go(owner, '/api/admin/overview', {})).status === 200, 'with the step-up, a cross-site API read is refused, a same-origin one works');
 }
 
 console.log('4. what the owner sees: totals and events, never a player\'s data');
