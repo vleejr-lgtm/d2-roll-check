@@ -31,7 +31,7 @@ index.html: loadIntel() → RollEngine.setIntel / setTrust → Why panel, Settin
 - **Parser and engine**: `sync.js` loads the wishlist parser out of `index.html` and `rollengine.js` the same way the engine tests do. The published picks and the browser's picks come from the same code.
 - **Pages deploy**: `pages.yml` copies the latest snapshot into the site. A publish starts it with `gh workflow run`.
 - **Secrets**: the manifest uses the existing `BUNGIE_API_KEY` repo secret. No new secrets on GitHub.
-- **Worker**: the sign-in worker gets two optional extras: an admin sync route and a keepalive cron.
+- **Worker** (optional): a keepalive cron (`worker/keepalive-worker.js`).
 - **Browser caches**: unchanged. The app still parses the lists itself; the published data adds estimates, change notes and health. It's cached in IndexedDB under the new key `intel` (30 minutes).
 
 ## Source registry (`intel/sources.json`)
@@ -96,15 +96,15 @@ A drawer under Settings. It shows:
 
 Warnings appear for a late sync, a probable schedule pause, a pin and stale sources.
 
-**Admin sync.** "Run it on GitHub" opens the workflow page, where only people with write access can click Run workflow. With the optional worker set up (`worker/README.md`), "Run sync now" appears for signed in users. The worker checks the Bungie sign-in with Bungie, only accepts ids in `ADMIN_BUNGIE_IDS`, refuses while a run is queued or running, and keeps the GitHub token in Cloudflare.
+**Admin sync.** "Run it on GitHub" opens the workflow page, where only people with write access can click Run workflow. The in-site "Run sync now" button and the worker route behind it were removed in 05I (no second factor); they return behind the app worker's admin gate.
 
 ## Tests
 
 | File | What |
 |---|---|
 | `tests/intel_tests.js` (37 checks) | First publish; curator dedupe (9 lines → 3 curators); invalid picks dropped; estimates for unrated weapons; exotics skipped; trust weights; Clarity not downloaded; source health; patch notes; 304 path with no manifest download; new manifest with a new weapon and perk text change; only changed weapons recalculated; estimate replaced by curator picks with reason; shrinking list, HTML page, retries, persistent 500; empty manifest, manifest losing weapons, no API key; rollback, pin, unpin, bad rollback; snapshot pruning |
-| `tests/worker_tests.mjs` (12 checks) | Origin check, sign-in required, non-admin refused, busy refused, admin starts a run, token never returned or sent to Bungie, not set up; cron re-enables a paused workflow and starts a run, does nothing without the secret |
-| `tests/e2e_intel.py` | Runs both, then opens Settings with mocked published files: every dashboard section, no admin button without the worker, the Why panel estimate and change note, verdict stays Review |
+| `tests/worker_tests.mjs` | The keepalive cron (re-enables a paused workflow, starts an overdue run, nothing without the secret) and no web routes |
+| `tests/e2e_intel.py` | Runs both, then opens Settings with mocked published files: every dashboard section, no admin button, the Why panel estimate and change note, verdict stays Review |
 
 Live check against the real lists (bungie.net isn't reachable from my sandbox, so the manifest was stood in by one built from the lists' perk data): 1,267 weapons, 22,102 validated picks, 120,064 duplicate lines merged, 6.3 s and 300 MB peak; the snapshot is 1.5 MB. The second run got 304s from GitHub, recalculated nothing and published nothing (3.2 s).
 

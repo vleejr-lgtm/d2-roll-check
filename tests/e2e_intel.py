@@ -1,6 +1,8 @@
-# Roll intelligence: pipeline tests (node), worker tests (node), and the Settings dashboard + Why panel estimate (page).
+# Roll intelligence: pipeline tests (node), worker tests (node), the Settings source health panel + Why panel estimate
+# (page), and the owner dashboard's lists, review queue and sync history, which are not shown in Settings.
 import json, asyncio, subprocess, os
 from playwright.async_api import async_playwright
+from admin_view import open_admin
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
 for f in ['intel_tests.js', 'worker_tests.mjs']:
@@ -48,9 +50,26 @@ async def main():
     t = await pg.inner_text('#intelDash')
     print(t[:1500].replace('\n', ' | '))
     for want in ['Weapons indexed', '1,500', '22,102', 'Last good sync', 'Next expected', 'DIM Community (voltron)', 'last good copy', 'stale', 'needs permission',
-                 'Brand New Gun', 'Fatebringer', 'Explosive Payload + Firefly', 'not community picks', 'Destiny 2 Update 9.7.1', 'Recent syncs', 'failed', 'Run it on GitHub', 'Stale sources']:
+                 'Sources', 'Engine estimates', 'MIT', 'Stale sources', 'Reload data']:
       if want.lower() not in t.lower(): errs.append('dashboard missing: ' + want)
-    if await pg.query_selector('#intelSync'): errs.append('Run sync now shown without the worker and a sign-in')
+    # the owner's lists, queue, history and controls are not in the player's Settings (05I, spec 8.1)
+    whole = await pg.inner_text('#settings')
+    for gone in ['Brand New Gun', 'Fatebringer', 'Explosive Payload', 'New weapons', 'Updated god roll picks', 'Needs a human', 'Destiny 2 Update 9.7.1', 'Recent syncs', 'GitHub', 'Bungie.net id']:
+      if gone.lower() in whole.lower(): errs.append('owner content still in Settings: ' + gone)
+    links = await pg.evaluate("[...document.querySelectorAll('#settings a')].map(a => a.getAttribute('href')).filter(h => /github\\.com|admin\\//i.test(h || '') && !/#settings-admin/.test(h))")
+    if links: errs.append('workflow or admin links in Settings: %s' % links)
+    if await pg.query_selector('#intelSync'): errs.append('Run sync now shown in Settings')
+    if set(seen) & {'history.json', 'review.json'}: errs.append('Settings still reads the owner files: %s' % sorted(set(seen)))
+    # local cache refresh still works
+    n0 = seen.count('state.json'); await pg.click('#intelReload'); await pg.wait_for_selector('#intelDash .itiles', timeout=15000)
+    if seen.count('state.json') <= n0: errs.append('Reload data read nothing')
+    adm = await open_admin(b, {'intel-data/intel/' + k: v for k, v in FILES.items()}, errs)
+    a = await adm.inner_text('main')
+    for want in ['DIM Community (voltron)', 'last good copy', 'needs permission', 'Brand New Gun', 'Fatebringer', 'Explosive Payload + Firefly', 'Before: Outlaw + Kill Clip', 'Picks changed in Aegis', 'not community picks',
+                 'Destiny 2 Update 9.7.1', 'Bungie changed this perk', 'Recent syncs', 'failed', 'No usable manifest', 'Start a sync on GitHub', 'Stale sources', '22102']:
+      if want.lower() not in a.lower(): errs.append('owner dashboard missing: ' + want)
+    await adm.screenshot(path='/home/claude/tests/out/intel_admin.png', full_page=True)
+    await adm.context.close()
     # Why panel for a weapon nobody rated: the published engine estimate, labelled, and the change note
     why = await pg.evaluate("""RollEngine.whyHtml({hash: 777, name: 'Brand New Gun', type: 'Scout Rifle', tier: 5, have: new Set(['rapidhit','killclip']), sel: null, copies: 1},
       {wl: {good: new Map(), trash: new Map(), notes: [''], sources: []}, nameOf: () => '', typeOf: () => ''})""")

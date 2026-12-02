@@ -1,0 +1,62 @@
+// CI and configuration guard (05I): the repository's workflows cannot use Cloudflare credentials, provision or deploy a
+// Worker, or send wrangler telemetry, and the app worker ships with live changes off. Reads files only.
+// This checks what is committed. GitHub still hands repository level secrets to any same repository branch whose
+// workflow asks for them: keeping them from that needs a protected environment, which is the owner's setting.
+// Run: node tests/ci_guard_tests.js (tests/e2e_ci_guard.py runs it in CI).
+const fs = require('fs'), path = require('path'), cp = require('child_process');
+const root = path.join(__dirname, '..');
+const read = f => fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
+let pass = 0, fail = 0;
+const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x) : ''); } };
+// without comment lines, so prose about a command is never mistaken for the command
+const code = t => t.split('\n').filter(l => !/^\s*#/.test(l)).join('\n');
+const dir = '.github/workflows';
+const flows = fs.readdirSync(path.join(root, dir)).filter(f => /\.ya?ml$/.test(f)).map(f => ({ f, t: code(read(dir + '/' + f)) }));
+const bad = re => flows.filter(w => re.test(w.t)).map(w => w.f);
+
+console.log('workflows');
+ok(flows.length >= 5, 'every workflow is checked', flows.map(w => w.f));
+const unpinned = flows.flatMap(w => [...w.t.matchAll(/uses:\s*([^\s#]+)/g)].map(m => m[1]).filter(u => !/^\.\/|@[0-9a-f]{40}$/.test(u)).map(u => w.f + ' ' + u));
+ok(!unpinned.length, 'every action is pinned to a commit', unpinned);
+ok(!bad(/CLOUDFLARE|CF_API|cloudflare\/wrangler-action/i).length, 'no workflow reads a Cloudflare credential or uses a Cloudflare action', bad(/CLOUDFLARE|CF_API|cloudflare\//i));
+ok(!bad(/secrets\s*\[|toJSON\(\s*secrets|secrets:\s*inherit/i).length, 'no workflow reads secrets wholesale or passes them all on');
+ok(!bad(/\bwrangler\s+(deploy|publish|versions|d1|secret|kv|r2|login|pages|delete|rollback|tail|dev)\b/i).length, 'no workflow runs a wrangler command', bad(/\bwrangler\s+[a-z]/i));
+ok(!bad(/npm\s+(run\s+)?deploy\b/i).length, 'no workflow runs a deploy script');
+ok(!bad(/pull_request_target/).length, 'no pull_request_target');
+const tests = flows.find(w => w.f === 'tests.yml').t;
+ok(!/secrets\./.test(tests), 'the page test workflow reads no secret at all');
+ok(/^env:\n(  .*\n)*?  WRANGLER_SEND_METRICS: 'false'/m.test(tests), 'wrangler telemetry is off for the whole page test workflow');
+ok(/persist-credentials: false/.test(tests), 'the job that installs packages keeps no git credential');
+ok(/^permissions:\n  contents: read\n(?!  )/m.test(tests), 'its token can only read');
+const pages = flows.find(w => w.f === 'pages.yml').t;
+const on = pages.slice(pages.indexOf('\non:'), pages.indexOf('\npermissions:'));
+ok(/push:\n\s+branches: \[main\]/.test(on) && !/pull_request|workflow_run|schedule/.test(on), 'the site deploys only from main (or by hand), never from a pull request');
+ok(/refs\/heads\/main/.test(pages), 'and the job itself refuses any other branch');
+ok(/cp \*\.html \*\.css \*\.js manifest\.webmanifest \.nojekyll _site\/\n\s+cp -r icons assets _site\//.test(pages) && !/\b(cloud|worker|tests)\//.test(pages.slice(pages.indexOf('mkdir -p _site'))), 'worker, cloud and test files are not copied to the site');
+
+const sec = (flows.find(w => w.f === 'security.yml') || {}).t || '';
+ok(/codeql-action\/analyze@/.test(sec) && /dependency-review-action@/.test(sec) && /npm audit --audit-level=high --package-lock-only/.test(sec), 'CodeQL, dependency review and a lockfile audit run in CI');
+// one job per check: the audit cannot be skipped by a dependency review that fails or is unavailable
+const job = name => { const m = sec.slice(sec.indexOf('\njobs:')).split(/\n(?=  [a-z][a-z-]*:\n)/).find(b => b.startsWith('  ' + name + ':\n')); return m || ''; };
+const audit = job('audit'), review = job('dependency-review');
+ok(/npm audit/.test(audit) && !/dependency-review-action/.test(audit) && !/^\s+(needs|if):/m.test(audit), 'the lockfile audit is its own job, with no condition and nothing it waits for', audit);
+ok(/dependency-review-action@/.test(review) && !/npm audit/.test(review), 'dependency review is its own job', review);
+ok(!/continue-on-error|\|\|\s*true|warn-only|--audit-level=(critical|none)/.test(sec) && /fail-on-severity: high/.test(sec), 'no security job ignores its own failure, and the severity bar is high');
+ok(!/secrets\./.test(sec) && /^permissions: \{\}$/m.test(sec) && !/contents: write|id-token/.test(sec), 'the security workflow reads no secret and can write nothing but scan results');
+
+console.log('worker configuration');
+const app = code(read('worker/app/wrangler.toml')), keep = code(read('worker/wrangler.toml'));
+ok(/^send_metrics = false/m.test(app) && /^send_metrics = false/m.test(keep), 'wrangler telemetry is off in both worker projects');
+ok(/^WRITES_ENABLED = "false"/m.test(app), 'live changes through the app worker are off');
+ok(/^TOMBSTONE_DAYS = "180"/m.test(app) && /^AUDIT_DAYS = "90"/m.test(app), 'retention is the approved 180 days for deletion records and 90 days for events');
+ok(/database_id = "0{8}-0{4}-0{4}-0{4}-0{12}"/.test(app) && !/^\s*(account_id|route|routes|zone_id|zone_name)\s*=/m.test(app) && /^workers_dev = false/m.test(app) && /^preview_urls = false/m.test(app),
+  'the app worker names no real account, database or address: it cannot be deployed as it stands');
+ok(!/CLIENT_SECRET\s*=|TOKEN_KEY_V\d\s*=\s*"|HASH_KEY\s*=\s*"/.test(app), 'no secret in the configuration');
+const scripts = JSON.parse(read('worker/app/package.json')).scripts || {};
+ok(!Object.keys(scripts).length, 'the app worker package defines no script that could deploy');
+const tracked = cp.execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(f => f && !/^tests\//.test(f) && !/\.md$/.test(f));
+const enabling = tracked.filter(f => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } });
+ok(tracked.length > 50 && !enabling.length, 'nothing outside the tests turns live changes on', enabling);
+
+console.log('\n' + pass + ' passed, ' + fail + ' failed');
+process.exit(fail ? 1 : 0);

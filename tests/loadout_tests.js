@@ -35,6 +35,10 @@ const OWNER = '111:4611686018467000001', OTHER = '222:4611686018467000002';
   ok(L.normalize({ mods: [] }).mods.length === 0 && L.normalize({}).mods === null, 'empty mods list differs from mods not read');
 
   console.log('2. template form: portable, no account or instance ids');
+  // the checks below search every value for the private ids' digits, timestamps included, so this section runs on a
+  // pinned clock whose digits cannot contain them (on the real clock it failed whenever the time held "123")
+  const FIXED = Date.UTC(2026, 11, 5, 12);
+  ctx.Date = class extends Date { constructor(...a){ if (a.length) super(...a); else super(FIXED); } static now(){ return FIXED; } };
   const own = L.normalize({ name: 'Own', cls: 1, account: { membershipType: 3, membershipId: '9' }, items: [{ slot: 'kinetic', hash: 2001, id: '123', sockets: [8001, 8002] }], pinned: ['123'] });
   const t = L.toTemplate(own);
   ok(t.form === 'template' && t.account === null && t.pinned.length === 0 && t.id !== own.id, 'template drops account, pins and the private id');
@@ -44,6 +48,10 @@ const OWNER = '111:4611686018467000001', OTHER = '222:4611686018467000002';
   // Only the template's own random id (lo_<time>_<random>) is exempt: it can contain the digits by chance (was a flake)
   const leaves = []; (function walk(o, k){ if (o && typeof o === 'object') for (const [kk, v] of Object.entries(o)) walk(v, kk); else leaves.push([k, o]); })(t, '');
   ok(!JSON.stringify(t).includes('"9"') && !leaves.some(([k, v]) => String(v).includes('123') && !(k === 'id' && v === t.id)), 'no account or instance ids anywhere in the template');
+  ok(t.createdAt === FIXED && t.updatedAt === FIXED && !/123|31415926/.test(String(FIXED)), 'the pinned clock is the one the template used, and holds none of the searched digits', [t.createdAt, t.updatedAt, FIXED]);
+  // and the search still finds a leak: the same walk over a template with a private id planted deep inside
+  const found = []; (function walk(o){ if (o && typeof o === 'object') Object.values(o).forEach(walk); else if (String(o).includes('123')) found.push(o); })(Object.assign({}, t, { ext: { deep: [{ id: '6917529000000000123' }] } }));
+  ok(found.includes('6917529000000000123'), 'a planted private id would be found');
   // private data hidden in fields the model keeps opaque or does not know (ext, cosmetics, artifact, provenance, subclass)
   const SECRET = ['4611686018467999999', '6917529999999999999', 'Bearer-abc-token', 'refresh-xyz', '31415926'];
   const poisoned = L.normalize({ name: 'P', cls: 2, account: { membershipType: 3, membershipId: SECRET[0] }, subclass: { hash: 10, id: SECRET[1] },
@@ -55,6 +63,7 @@ const OWNER = '111:4611686018467000001', OTHER = '222:4611686018467000002';
   ok(SECRET.every(x => !pt.includes(x)), 'template from a build with private data in unknown, opaque and nested fields carries none of it', SECRET.filter(x => pt.includes(x)));
   ok(pt.includes('602') && pt.includes('701') && pt.includes('601'), 'template keeps the definition hashes (cosmetic, artifact, plug)');
   ok(JSON.stringify(L.toTemplate(L.toTemplate(poisoned))) .length > 0 && L.toTemplate(L.normalize(JSON.parse(pt))).ext && Object.keys(L.toTemplate(L.normalize(JSON.parse(pt))).ext).length === 0, 'making a template again stays clean');
+  ctx.Date = Date;   // the rest of the file runs on the real clock, as before
 
   console.log('3. clone vs update');
   const c = L.clone(own);

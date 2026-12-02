@@ -1,0 +1,1478 @@
+# sync_tests.mjs reruns, Dec 1 2026 (05I, docs/05i-checkpoint-5-review.md section 27). Full output of each run, unedited.
+# Before the test-timing fix. 12 runs alone, then 6 runs with api_tests.mjs and auth_tests.mjs running at the same time.
+
+===== alone-1 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-10 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-11 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-12 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-2 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-3 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-4 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-5 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-6 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-7 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-8 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== alone-9 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== loaded-1 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== loaded-2 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== loaded-3 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== loaded-4 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== loaded-5 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed
+
+===== loaded-6 =====
+1. create, update, delete, pull
+  ok   a new account: empty, random epoch
+  ok   creates get revision 1 and ordered change numbers
+  ok   update with the current revision
+  ok   delete
+  ok   pull: latest versions in change order, deletions without content
+  ok   delta pull from a cursor
+  ok   a deleted record keeps no content, with a server timestamp
+2. conflicts, repeats, no silent overwrite
+  ok   device A writes revision 2
+  ok   device B on the old revision: conflict with the server version, nothing written
+  ok   the server keeps the newer value
+  ok   a retried operation answers the same and changes nothing
+  ok   an operation id cannot be reused for different content
+  ok   deleting a record someone else just changed: conflict
+  ok   writing over a deletion is a conflict, even with its revision
+  ok   creating that id again is refused too
+  ok   deleting it again is harmless
+  ok   an update of an id the server does not have is never turned into a create
+3. ownership
+  ok   push naming another account: refused
+  ok   pull naming another account: refused
+  ok   another account's epoch is useless
+  ok   nothing of one account is visible to another
+  ok   the same record id in two accounts stays separate
+  ok   signed out: nothing
+  ok   no extra owner fields accepted
+4. concurrency
+  ok   12 pushes at once: every applied change exactly once, unique numbers, no lost update
+  ok   at least four of the twelve apply (one per attempt round); the others are told to retry
+  ok   eight writers on one revision: exactly one wins
+  ok   the same operation sent twice at once: applied once
+  ok   a write that lands between read and commit makes the guard fail; the plan is redone
+  ok   the guard leaves nothing behind
+5. purge and resurrection
+  ok   no retention configured: deletion records are kept, nothing is purged
+  ok   with retention: record removed, id retired, floor raised
+  ok   a device that never saw the deletion cannot push
+  ok   not even as a create
+  ok   and cannot pull a delta that would hide the deletion
+  ok   its full read shows what exists now
+  ok   even with a current cursor the retired id is never created again
+  ok   with any base revision
+  ok   deleting it again is harmless
+  ok   the retired entry is only a hash
+  ok   a create whose answer was lost, replayed after delete and purge: refused
+  ok   and refused again with a current cursor, even without the operation record
+  ok   a full read pages through numbers below the floor
+  ok   a delta from below the floor without having started a full read: refused
+  ok   the last page hands out the head, so the next push is accepted
+  ok   push accepted
+  ok   a purge during a full read: start over
+  ok   a purge landing during a push cannot let the deleted id back
+5a. the approved retention (the values in wrangler.toml)
+  ok   configured: 180 and 90 days
+  ok   89 days: events kept
+  ok   91 days: older events removed
+  ok   179 days: the deletion record is kept
+  ok   181 days: removed, its id retired
+  ok   ten years later the id still cannot come back
+  ok   a value that is not a whole number of days purges nothing
+  ok   deleting the account's data removes the retired ids too
+6. deleting the account's data
+  ok   a device holding the old epoch can neither push nor pull
+  ok   nothing comes back
+  ok   a push racing the deletion writes nothing
+7. validation, limits, failures
+  ok   a saved build is stored as sent, 64 bit ids as strings
+  ok   refused records (security switches, tokens, inventory, wrong account, oversized) are never stored
+  ok   batch size bounded
+  ok   one change per record per push
+  ok   request size bounded
+  ok   a cursor from the future is not trusted
+  ok   per kind quota
+  ok   a failed write leaves nothing half done
+  ok   and the client can retry
+8. push is rate limited before its body is read (checkpoint 5, L3)
+  ok   the 61st push in the window is refused before its oversized body is ever read
+
+69 passed, 0 failed

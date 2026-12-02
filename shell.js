@@ -27,6 +27,7 @@
     shaders: '<path d="M12 3s6.5 6.6 6.5 11a6.5 6.5 0 0 1-13 0C5.5 9.6 12 3 12 3z"/>',
     ext: '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
     dim: '<path d="M12 3v12M7 10l5 5 5-5M4 20.5h16"/>',
+    migrate: '<path d="M12 15V3M7 8l5-5 5 5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>',
     settings: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
     signin: '<path d="M14 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M9.5 17l5-5-5-5M14.5 12H3"/>',
     collapse: '<path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/>',
@@ -63,6 +64,7 @@
       { k: 'shaders', t: 'Shaders', href: 'shaders.html' + q, page: 'shaders.html' },
       { k: 'ext', t: 'D2ArmorPicker', href: 'https://d2armorpicker.com/', ext: true } ] },
     { g: 'Account & Tools', items: [
+      { k: 'migrate', t: 'Import & migration', href: 'migrate.html' + q, page: 'migrate.html' },
       { k: 'dim', t: 'DIM export', href: 'index.html' + q + '#dim', page: 'index.html', hash: '#dim' },
       { k: 'settings', t: 'Settings', href: 'index.html' + q + '#settings', page: 'index.html', hash: '#settings', settings: true },
       { k: 'signin', t: 'Sign in with Bungie', act: 'btnAuth', id: 'snAuth' } ] }

@@ -8,8 +8,8 @@
    CLI: node tools/ops/run.js --data <ops-data checkout> --intel <intel-data checkout> [--mode health|integrity|weekly|diagnostics]
         [--smoke <smoke.json>] [--no-notify] [--dry-run]
    Env: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID, BUNGIE_API_KEY, BUNGIE_CLIENT_ID (presence only),
-        BUNGIE_TOKEN_PROXY (optional), DISCORD_HEALTH_WEBHOOK_URL, DISCORD_UPDATES_WEBHOOK_URL (never printed),
-        CLIENT_REPORT (optional, a sanitized browser report from the worker), GITHUB_OUTPUT, GITHUB_STEP_SUMMARY.
+        DISCORD_HEALTH_WEBHOOK_URL, DISCORD_UPDATES_WEBHOOK_URL (never printed),
+        CLIENT_REPORT (optional, a sanitized browser report), GITHUB_OUTPUT, GITHUB_STEP_SUMMARY.
    Budget per run: 2 Bungie calls (+1 sign-in page), 3 site files, about 8 GitHub API calls; integrity adds the snapshot
    read from the checkout and the unit suites; nothing downloads a wishlist (the sync's own state is reused). */
 'use strict';
@@ -61,14 +61,6 @@ async function probeBungie(F, key){
 async function probeAuth(F){
   try { const { r, ms } = await req(F, 'https://www.bungie.net/en/OAuth/Authorize', { redirect: 'manual' }, { tries: 1, timeout: 15000 }); return { http: r.status, ms }; }
   catch (e){ return { http: 0, error: e.message }; }
-}
-async function probeWorker(F, proxy){
-  if (!proxy) return { configured: false };
-  if (!/^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._/-]*)?$/.test(proxy)) return { configured: true, http: 0, error: 'BUNGIE_TOKEN_PROXY is not an https URL' };
-  try {
-    const { r, ms } = await req(F, proxy.replace(/\/$/, '') + '/token', { method: 'OPTIONS', headers: { Origin: ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' } }, { tries: 2, timeout: 10000 });
-    return { configured: true, http: r.status, ms };
-  } catch (e){ return { configured: true, http: 0, error: e.message }; }
 }
 async function probeSite(F){
   const out = { http: 0, ms: 0, build: '', configOk: null, intelVersion: '' };
@@ -225,19 +217,19 @@ async function run(opts){
   const history = readJson(path.join(D, 'history.json'), []);
   const runUrl = (env.GITHUB_SERVER_URL || 'https://github.com') + '/' + (env.GITHUB_REPOSITORY || 'vleejr-lgtm/d2-roll-check') + '/actions/runs/' + (env.GITHUB_RUN_ID || '0');
 
-  // a browser report forwarded by the worker (sanitized here again; anything unexpected is dropped)
+  // a browser report passed in by hand (sanitized here again; anything unexpected is dropped)
   if (env.CLIENT_REPORT){ const c = O.sanitizeClient(env.CLIENT_REPORT); if (c){ c.at = c.at || now; ops.client = c; log('browser report received (' + Object.keys(c.api).length + ' endpoint classes)'); } else log('browser report ignored: not in the expected format'); }
 
   const p = { client: ops.client || null };
   const intel = readIntel(o.intel); p.intel = intel;
   const all = true;   // every mode runs the cheap probes, so a report run never resolves an incident it did not check
   if (all){
-    [p.bungie, p.auth, p.worker, p.site] = await Promise.all([probeBungie(F, env.BUNGIE_API_KEY), probeAuth(F), probeWorker(F, env.BUNGIE_TOKEN_PROXY), probeSite(F)]);
+    [p.bungie, p.auth, p.site] = await Promise.all([probeBungie(F, env.BUNGIE_API_KEY), probeAuth(F), probeSite(F)]);
     if (env.GITHUB_TOKEN){ const g = await probeGitHub(F, env); p.gh = g; p.head = g.head; p.headFull = g.headFull; }
   }
   // presence only; the pull request dry run gets "is it set" flags instead of the secrets themselves
   const set = k => !!env[k] || env[k.replace(/_WEBHOOK_URL$|$/, '_SET')] === 'true';
-  p.config = { BUNGIE_API_KEY: !!env.BUNGIE_API_KEY, BUNGIE_CLIENT_ID: set('BUNGIE_CLIENT_ID'), DISCORD_HEALTH: set('DISCORD_HEALTH_WEBHOOK_URL'), DISCORD_UPDATES: set('DISCORD_UPDATES_WEBHOOK_URL'), TOKEN_PROXY: !!env.BUNGIE_TOKEN_PROXY };
+  p.config = { BUNGIE_API_KEY: !!env.BUNGIE_API_KEY, BUNGIE_CLIENT_ID: set('BUNGIE_CLIENT_ID'), DISCORD_HEALTH: set('DISCORD_HEALTH_WEBHOOK_URL'), DISCORD_UPDATES: set('DISCORD_UPDATES_WEBHOOK_URL') };
   if (mode === 'integrity' || mode === 'weekly' || mode === 'diagnostics'){
     if (intel) p.dataset = checkDataset(o.intel, intel);
     p.tests = o.suites ? o.suites() : runSuites();
@@ -321,4 +313,4 @@ if (require.main === module){
     })
     .catch(e => { console.error('ops run failed: ' + O.sanitize(e && e.stack || e, 2000)); process.exit(1); });
 }
-module.exports = { run, probeBungie, probeSite, probeWorker, checkDataset, nextSlot, discord, gh, HOOK_RE };
+module.exports = { run, probeBungie, probeSite, checkDataset, nextSlot, discord, gh, HOOK_RE };

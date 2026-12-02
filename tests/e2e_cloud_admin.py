@@ -1,0 +1,195 @@
+# The private admin dashboard (05I checkpoint 3) in a real browser against the local worker (bundled, in workerd):
+# closed to signed out people and to a Bungie sign-in alone, then the mocked Cloudflare Access token, then a passkey
+# (Chromium's virtual authenticator as a USB security key: enrolled with the one-time code, then the step-up), published data shown and
+# escaped, unavailable data labelled, one action kept in D1, strict content security policy, desktop and mobile.
+# Sanitized fixtures; every host but localhost and the Bungie stand in is unresolvable or mocked.
+import json, asyncio, subprocess, os, datetime
+from playwright.async_api import async_playwright
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+OUT = os.path.join(HERE, 'out')
+errs = []
+def check(c, m, x=None):
+    print(('  ok   ' if c else '  FAIL ') + m + ('' if c or x is None else '  ' + str(x)[:600]))
+    if not c: errs.append(m)
+now = datetime.datetime.now(datetime.timezone.utc)
+def ago(h): return (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%SZ')
+EVIL = '<img src=x onerror="window.__pwned=1">'
+VER = '20261201-0600-abc123'
+FILES = {
+  'intel-data/intel/state.json': {"lastSuccess": ago(30), "everyHours": 6, "stale": ["old-list"], "sources": {
+      "voltron": {"name": "Community list", "type": "wishlist", "curator": "Several", "enabled": True, "license": {"ok": True, "name": "MIT"}, "status": "updated", "validation": "passed", "lastSuccess": ago(2), "lastAttempt": ago(2), "version": "0123456789abcdef", "lines": 1200, "trust": 0.8, "activities": ["pve", "pvp"]},
+      "old-list": {"name": "Old list " + EVIL, "enabled": True, "license": {"ok": True}, "status": "failed", "note": EVIL, "lastSuccess": ago(200), "errors": [{"at": ago(3), "status": "failed", "note": "HTTP 500 " + EVIL}]},
+      "clarity": {"name": "Clarity", "enabled": False, "authorization": "permission-required", "license": {"ok": False}, "status": "skipped"}}},
+  'intel-data/intel/history.json': [{"at": ago(2), "ok": True, "published": True, "recs": 900, "newWeapons": 2, "changed": 3, "note": ""}, {"at": ago(8), "ok": False, "note": "Not published " + EVIL}],
+  'intel-data/intel/changes.json': {"fresh": [{"h": "1", "n": "Test Cannon " + EVIL, "t": "Hand Cannon", "at": ago(5), "st": "provisional", "top": "A + B"}], "changes": [{"h": "2", "n": "Sample Bow", "at": ago(6), "after": "C + D", "before": "E + F", "why": "Picks changed"}]},
+  'intel-data/intel/review.json': {"open": [{"h": "55", "mech": "m1", "n": "Reworked Perk", "kind": "perk", "weapons": 4, "at": ago(20), "why": "Bungie changed this perk's description. " + EVIL}],
+      "notes": [{"id": "blt1", "title": "Destiny 2 Update 9.8.0 " + EVIL, "link": "https://www.bungie.net/7/en/News/article/one", "at": ago(30), "status": "to review"},
+                {"id": "blt2", "title": "Destiny 2 Hotfix with a foreign link", "link": "https://evil.example/x", "at": ago(31), "status": "to review"},
+                {"id": "blt3", "title": "Marathon Update 1.2", "link": "https://www.bungie.net/7/en/News/article/two", "at": ago(32), "status": "excluded", "reason": "Marathon article"}]},
+  'intel-data/intel/latest.json': {"version": VER, "file": "v/" + VER + "/intel.json"},
+  'intel-data/intel/v/' + VER + '/intel.json': {"version": VER, "manifest": "230000.26.11.30.0000", "engine": {"v": "2.0", "mech": "m1", "rules": "r1"}, "counts": {"weapons": 812, "recs": 900, "provisional": 1},
+      "w": {"1": {"n": "Test Cannon", "t": "Hand Cannon", "st": "provisional", "prov": {"p": {"pve": [{"an": "A", "bn": "B"}]}}}}},
+  'ops-data/ops/status.json': {"at": ago(3), "overall": "maintenance", "label": "Maintenance required", "versions": {"app": "f4c39c84", "main": "f4c39c84", "engine": "2.0", "mechanics": "m1", "rules": "r1", "manifest": "230000.26.11.30.0000", "bungieManifest": "230001.26.12.01.0000"},
+      "sync": {"lastSuccess": ago(30)}, "next": {"sync": ago(-3)}, "regression": {"suites": {"engine": True}},
+      "components": [{"name": "Website", "label": "Operational", "status": "operational", "summary": "Answers"}, {"name": "Roll data", "label": "Stale", "status": "stale", "origin": "external", "summary": "Old " + EVIL}],
+      "maintenance": [{"affected": "Roll data", "severity": "warning", "detected": ago(40), "recovery": 1, "problem": "The sync is overdue", "action": "Run the workflow", "issue": 12, "prompt": "PROMPT-TEXT", "report": "REPORT-TEXT", "id": "intel"}],
+      "incidents": [{"id": "x", "component": "Discord", "label": "Degraded", "status": "degraded", "severity": "warning", "firstSeen": ago(10), "count": 2, "summary": "Webhook slow", "cause": "unknown", "certain": False}],
+      "resolved": [{"component": "Manifest", "resolvedAt": ago(50), "summary": "Back to normal"}], "recovery": [{"what": "Started a sync", "ok": True, "at": ago(9)}],
+      "changes": {"review": [{"what": "A perk changed"}], "validation": [], "supported": []}, "actions": {"sync": {"last": [{"created": ago(9), "event": "schedule", "conclusion": "success"}]}, "pages": []}, "notifications": {"recent": []}}}
+
+async def until(pg, expr, timeout=20):
+    for _ in range(int(timeout * 10)):
+        try:
+            if await pg.evaluate(expr): return True
+        except Exception: pass
+        await asyncio.sleep(0.1)
+    raise AssertionError('timed out waiting for ' + expr)
+
+async def main():
+    os.makedirs(OUT, exist_ok=True)
+    srv = subprocess.Popen(['node', os.path.join(HERE, 'cloud', 'server.mjs'), '--site', '--admin'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=REPO)
+    def ask(cmd):
+        srv.stdin.write(cmd + '\n'); srv.stdin.flush(); return json.loads(srv.stdout.readline())
+    try:
+        line = srv.stdout.readline()
+        if not line.startswith('{'):
+            check(False, 'the local worker did not start (npm ci in worker/app?)', line); return
+        info = json.loads(line); app = info['origin']
+        args = ['--host-resolver-rules=MAP www.bungie.net 127.0.0.1:%d, MAP * ~NOTFOUND, EXCLUDE localhost' % info['bungiePort']]
+        async with async_playwright() as p:
+            b = await p.chromium.launch(args=args)
+            csp, pageerrors, raw_headers = [], [], []
+            published = {'on': True}
+            ctx = await b.new_context(ignore_https_errors=True, viewport={'width': 1440, 'height': 900})
+            await ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=app)
+            await ctx.add_init_script("window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));")
+            async def bungie(rt):
+                u = rt.request.url; hdr = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json"}
+                if u.endswith(('.png', '.jpg')): return await rt.fulfill(body=b'')
+                return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)
+            async def raw(rt):
+                u = rt.request.url; raw_headers.append(rt.request.headers)
+                key = u.split('/vleejr-lgtm/d2-roll-check/')[-1].split('?')[0]
+                if published['on'] and key in FILES: return await rt.fulfill(body=json.dumps(FILES[key]), headers={"access-control-allow-origin": "*", "content-type": "text/plain"})
+                return await rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"})
+            await ctx.route('https://www.bungie.net/Platform/**', bungie)
+            await ctx.route('https://www.bungie.net/common/**', bungie)
+            await ctx.route('https://raw.githubusercontent.com/**', raw)
+            pg = await ctx.new_page()
+            pg.on('pageerror', lambda e: pageerrors.append(str(e)))
+            pg.on('console', lambda m: csp.append(m.text) if 'Content Security Policy' in m.text else None)
+
+            print('1. closed without a session and without the second factor')
+            r = await pg.goto(app + '/admin/')
+            check(r.status == 401 and 'Command operations' not in await r.text(), 'signed out: 401, no page', r.status)
+            await pg.goto(app + '/index.html')
+            await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
+            await pg.evaluate("document.getElementById('btnAuth').click()")
+            await pg.wait_for_selector('#clTrusted')
+            async with pg.expect_navigation(url=lambda u: u.startswith(app + '/index.html'), timeout=20000):
+                await pg.click('[data-cldlg="go"]')
+            await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn')
+            r = await pg.goto(app + '/admin/')
+            check(r.status == 403 and 'access_required' in await r.text() and 'Command operations' not in await r.text(), 'a Bungie sign-in alone: refused', r.status)
+
+            print('2. Access, then a passkey')
+            await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': ask('access')['token']})
+            cdp = await ctx.new_cdp_session(pg)
+            await cdp.send('WebAuthn.enable')
+            await cdp.send('WebAuthn.addVirtualAuthenticator', {'options': {'protocol': 'ctap2', 'transport': 'usb', 'hasResidentKey': True, 'hasUserVerification': True, 'isUserVerified': True}})
+            r = await pg.goto(app + '/admin/')
+            check(r.status == 200, 'the dashboard shell loads', r.status)
+            await until(pg, "!!document.getElementById('waEnroll')")
+            check(await pg.evaluate("/Set up your first passkey/.test(document.getElementById('main').innerText) && /phone passkey/.test(document.getElementById('main').innerText) && document.querySelectorAll('main details').length === 0"), 'no data before a passkey: the first passkey setup is shown, phones and security keys first')
+            check(ask("sql SELECT COUNT(*) AS n FROM admin_wa_credentials") == [{'n': 0}], 'nothing enrolled yet')
+            await pg.fill('#waCode', 'wa1.e.100.localhost.' + str(int(datetime.datetime.now().timestamp()) + 1800) + '.' + 'A' * 43)
+            await pg.click('#waEnroll')
+            await until(pg, "/not valid here/.test(document.getElementById('notice').textContent)")
+            check(await pg.evaluate("document.getElementById('waCode').value === ''") and ask("sql SELECT COUNT(*) AS n FROM admin_wa_credentials") == [{'n': 0}], 'a wrong code: refused, nothing stored, the field emptied')
+            await pg.fill('#waCode', info['enrollCode']); await pg.fill('#waNick', 'YubiKey')
+            await pg.click('#waEnroll')
+            await until(pg, "!!document.getElementById('waGo')")
+            check(await pg.evaluate("document.getElementById('waCode') === null && !JSON.stringify(localStorage).includes('wa1.') && !JSON.stringify(sessionStorage).includes('wa1.') && !location.href.includes('wa1.')"), 'enrolled; the code is in no field, storage or URL')
+            rows = ask("sql SELECT nickname, alg, backup_eligible, revoked_at FROM admin_wa_credentials")
+            check(len(rows) == 1 and rows[0]['nickname'] == 'YubiKey' and rows[0]['alg'] == -7 and rows[0]['revoked_at'] is None, 'one ES256 security key stored, verified inside workerd', rows)
+            await pg.click('#waGo')
+            await until(pg, "document.querySelectorAll('main details').length === 8 && /Old list/.test(document.getElementById('s-sync').textContent) && !document.getElementById('notice').textContent")
+            await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+            text = await pg.evaluate("document.getElementById('main').innerText")
+            for want in ['Community list', 'Permission required', 'No good sync', 'Stale sources', 'Test Cannon', 'not community picks', 'Sample Bow', 'Maintenance required', 'Roll data', 'Outside service', 'The sync is overdue', 'Active incidents', 'Webhook slow', 'Resolved incidents', 'Started a sync', 'A perk changed', 'GitHub Actions', 'Recent syncs', 'Active sign-ins', 'Worker request and CPU metrics', 'Unavailable', 'Reworked Perk', 'Set aside by the watcher', 'Marathon article', 'Bungie has a newer one', 'Security events']:
+                if want.lower() not in text.lower(): check(False, 'shows ' + want)
+            check(True, 'sources, review list, intelligence, operations, server totals and security events are shown')
+            check(await pg.evaluate("!window.__pwned && document.querySelectorAll('main img').length === 0 && /onerror/.test(document.getElementById('main').innerText)"), 'published text with markup is shown as text')
+            links = await pg.evaluate("[...document.querySelectorAll('a')].map(a => a.href)")
+            check(all(l.startswith(('https://www.bungie.net/', 'https://github.com/vleejr-lgtm/d2-roll-check')) for l in links), 'links go only to bungie.net and the repository', links)
+            check(raw_headers and not any('cookie' in h or 'x-d2rc-csrf' in h for h in raw_headers), 'no cookie or CSRF token goes to the public data host')
+            check(await pg.evaluate("!/101001|AT-|RT-/.test(document.body.innerText)"), 'no account id or token on the page')
+            await pg.screenshot(path=os.path.join(OUT, 'cloud_admin_desktop.png'), full_page=True)
+
+            print('3. the one action')
+            row = '.item[data-id="news:blt1"]'
+            before = await pg.evaluate("document.querySelector('#s-review h3').textContent")
+            await pg.click(row + ' button')
+            await until(pg, "/Waiting \\(2\\)/.test(document.getElementById('s-review').textContent) && /Handled \\(1\\)/.test(document.getElementById('s-review').textContent)")
+            check('Waiting (3)' in before, 'three items waited', before)
+            rows = ask("sql SELECT item_id, state, actor FROM admin_reviews")
+            check(len(rows) == 1 and rows[0]['item_id'] == 'news:blt1' and rows[0]['state'] == 'acknowledged' and rows[0]['actor'] != '100', 'kept in the database with a keyed actor', rows)
+            await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': ask('access')['token']})
+            await pg.reload()
+            await until(pg, "/Handled \\(1\\)/.test((document.getElementById('s-review') || {}).textContent || '')")
+            await pg.click(row + ' button')
+            await until(pg, "/Waiting \\(3\\)/.test(document.getElementById('s-review').textContent)")
+            check(ask("sql SELECT state FROM admin_reviews") == [{'state': 'open'}], 'reopened')
+            await pg.evaluate("document.getElementById('s-ops').open = true")
+            await pg.click('[data-copy="prompt:0"]')
+            await until(pg, "document.getElementById('notice').textContent === 'Copied'")
+            check(await pg.evaluate('navigator.clipboard.readText()') == 'PROMPT-TEXT', 'the maintenance prompt is copied')
+
+            print('4. the second factor lapses, and nothing published')
+            await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': 'x.y.z'})
+            await pg.click(row + ' button')
+            await until(pg, "document.getElementById('who').textContent === 'No access'")
+            check('Cloudflare Access' in await pg.evaluate("document.getElementById('main').innerText"), 'the page closes and says why')
+            check(ask("sql SELECT state FROM admin_reviews") == [{'state': 'open'}], 'the refused action changed nothing')
+            published['on'] = False
+            await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': ask('access')['token']})
+            await pg.reload()
+            await until(pg, "document.querySelectorAll('main details').length === 8 && !document.getElementById('notice').textContent")
+            await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+            text = await pg.evaluate("document.getElementById('main').innerText")
+            check('could not be read' in text and 'published no status' in text and 'Active sign-ins' in text, 'missing data is labelled unavailable; server totals still show')
+
+            print('4b. the passkey list, and ending the step-up')
+            await pg.evaluate("document.getElementById('s-passkeys').open = true")
+            ptext = await pg.evaluate("document.getElementById('s-passkeys').innerText")
+            check('YubiKey' in ptext and 'Device bound' in ptext and 'Add a second one' in ptext and await pg.evaluate("document.querySelector('[data-waremove]').disabled"), 'the passkey list: kind shown, removing the only one is not offered, a second one is suggested', ptext[:300])
+            pg.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
+            await pg.click('#waEnd')
+            await until(pg, "!!document.getElementById('waGo')")
+            check(ask("sql SELECT COUNT(*) AS n FROM sessions WHERE wa_at IS NOT NULL") == [{'n': 0}], 'End passkey sessions: no session keeps a step-up')
+            await pg.click('#waGo')
+            await until(pg, "document.querySelectorAll('main details').length === 8 && !document.getElementById('notice').textContent")
+
+            print('5. mobile and keyboard')
+            published['on'] = True
+            await pg.set_viewport_size({'width': 390, 'height': 800})
+            await pg.reload()
+            await until(pg, "/Old list/.test((document.getElementById('s-sync') || {}).textContent || '') && !document.getElementById('notice').textContent")
+            await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+            over = await pg.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            check(over <= 0, 'no sideways page scroll on a phone', over)
+            await pg.screenshot(path=os.path.join(OUT, 'cloud_admin_mobile.png'), full_page=True)
+            await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = false)")
+            await pg.focus('#s-sync summary'); await pg.keyboard.press('Enter')
+            check(await pg.evaluate("document.getElementById('s-sync').open"), 'sections open from the keyboard')
+            got = await pg.evaluate('window.__csp || []')
+            check(not got and not csp, 'no content security policy violation', [got, csp])
+            check(not pageerrors, 'no script error', pageerrors)
+            await b.close()
+    finally:
+        try: srv.stdin.close(); srv.wait(timeout=20)
+        except Exception: srv.kill()
+
+asyncio.run(main())
+print('errors', errs)

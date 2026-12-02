@@ -1,13 +1,13 @@
 # Operations monitor: health checks, safe self-healing, Discord alerts and machine generated issues for D2 Roll Check.
 # Docs: docs/operations.md (architecture, checks, alerting) and docs/operations-runbook.md (what to do per alert).
 #
-#   every 6 h (xx:41, between syncs)  health     Bungie API, sign-in page, worker, sources (from the sync's own state),
+#   every 6 h (xx:41, between syncs)  health     Bungie API, sign-in page, sources (from the sync's own state),
 #                                                manifest freshness, missed sync runs, deploys, site, published data, config
 #   daily 03:53 UTC                   integrity  + snapshot checksum and shape, unit suites, live site script smoke check
 #                                                (Bungie answered with a mocked maintenance message), secret scan
 #   Tuesday 17:30 UTC (after reset)   weekly     + weekly summary to #d2-system-health and #d2-roll-check
 #   Run workflow                      any mode, diagnostics (everything, notify off by default) or report (a browser
-#                                     report forwarded by the sign-in worker)
+#                                     report passed in by hand)
 #
 # Safety: reads only, except the ops-data branch (force pushed single commit, like intel-data), starting the existing sync
 # or deploy workflows (same code on main; never a merge or a code change), re-enabling a paused schedule, and issues
@@ -31,7 +31,7 @@ on:
         type: boolean
         default: false
       client_report:
-        description: Browser report (filled in by the sign-in worker; leave empty)
+        description: Browser report (a sanitized report copied from Settings; usually empty)
         type: string
         default: ''
   pull_request:
@@ -158,7 +158,6 @@ jobs:
         env:
           BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
           BUNGIE_CLIENT_ID: ${{ secrets.BUNGIE_CLIENT_ID }}
-          BUNGIE_TOKEN_PROXY: ${{ secrets.BUNGIE_TOKEN_PROXY }}
           DISCORD_HEALTH_WEBHOOK_URL: ${{ secrets.DISCORD_HEALTH_WEBHOOK_URL }}
           DISCORD_UPDATES_WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
           GITHUB_TOKEN: ${{ github.token }}

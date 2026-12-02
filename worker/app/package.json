@@ -1,0 +1,21 @@
+{
+  "name": "d2rc-app",
+  "private": true,
+  "type": "module",
+  "description": "D2 Roll Check app worker (05I). Local development and tests only: nothing is provisioned or deployed.",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261127.1-beta",
+    "wrangler": "4.169.1"
+  },
+  "overrides": {
+    "miniflare": {
+      "ws": "^8.23.0"
+    }
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "14.1.0"
+  }
+}

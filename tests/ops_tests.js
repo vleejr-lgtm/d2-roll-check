@@ -23,11 +23,11 @@ const intel = (o, off) => { const H2 = h => H(h + (off || 0)); return Object.ass
   history: [], review: { open: [], notes: [] }, changes: { changes: [], fresh: [] } }, o || {}); };
 const healthy = (off) => { const H2 = h => H(h + (off || 0)); return {
   bungie: { ok: true, http: 200, ms: 300, errorCode: 1, throttle: 0, version: 'm-1', alerts: [] },
-  auth: { http: 302, ms: 200 }, worker: { configured: false },
+  auth: { http: 302, ms: 200 },
   site: { http: 200, ms: 120, build: 'abcd1234', configOk: true, intelVersion: '20261129-1000-abc123' }, head: 'abbbbbbb', headFull: LIVE,
   intel: intel(null, off),
   gh: { sync: { state: 'active', runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H2(-2.1), updated: H2(-2) }] }, pages: { runs: [{ conclusion: 'success', status: 'completed', created: H2(-1.9), sha: LIVE }] }, tests: { runs: [] } },
-  config: { BUNGIE_API_KEY: true, BUNGIE_CLIENT_ID: true, DISCORD_HEALTH: true, DISCORD_UPDATES: true, TOKEN_PROXY: false }
+  config: { BUNGIE_API_KEY: true, BUNGIE_CLIENT_ID: true, DISCORD_HEALTH: true, DISCORD_UPDATES: true }
 }; };
 
 console.log('health classification');
@@ -35,7 +35,7 @@ console.log('health classification');
   const r = O.evaluate(healthy(), null, T0);
   ok(r.overall === 'operational', 'healthy probes: Operational', r.checks.filter(c => c.status !== 'operational').map(c => [c.id, c.status, c.summary]));
   ok(by(r, 'source:clarity').status === 'operational' && /permission/.test(by(r, 'source:clarity').summary), 'Clarity disabled by design is not a problem');
-  ok(by(r, 'worker').status === 'operational' && /optional/i.test(by(r, 'worker').summary), 'worker not configured: optional, operational');
+  ok(!r.checks.some(c => c.id === 'worker') && !/sign-in worker/i.test(JSON.stringify(r.checks)), 'no sign-in worker component (removed in 05I: no token pass-through exists)');
   const p = healthy(); p.bungie = { ok: false, http: 503, ms: 0, errorCode: 0 };
   const b = by(O.evaluate(p, null, T0), 'bungie-api');
   ok(b.status === 'unavailable' && b.origin === 'external' && !b.certain, 'Bungie 503: Unavailable, external, cause uncertain');
@@ -283,7 +283,7 @@ console.log('sync self-healing');
       if (url.includes('GlobalAlerts')) return J({ ErrorCode: 1, Response: [] });
       if (url.includes('OAuth/Authorize')) return { status: 302, ok: false };
       if (url.endsWith('index.html')) return { status: 200, ok: true, text: async () => '<script src="core.js?v=abcd1234"></script>' };
-      if (url.endsWith('config.js')) return { status: 200, ok: true, text: async () => 'window.D2RC_CONFIG = { apiKey: "abcdefABCDEF123456", clientId: "12345", tokenProxy: "" };' };
+      if (url.endsWith('config.js')) return { status: 200, ok: true, text: async () => 'window.D2RC_CONFIG = { apiKey: "abcdefABCDEF123456", clientId: "12345" };' };
       if (url.endsWith('intel/latest.json')) return J({ version: '20261129-1000-abc123' });
       if (url.endsWith('/actions/workflows/roll-intelligence-sync.yml')) return J({ state: 'active' });
       if (url.includes('roll-intelligence-sync.yml/runs')) return J({ workflow_runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created_at: syncOk, updated_at: syncOk }] });

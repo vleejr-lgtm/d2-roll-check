@@ -1,0 +1,77 @@
+// What the admin dashboard may read and do. Counts and security events only: never a player's tokens, builds, notes,
+// inventory or account ids (events carry a keyed hash). The one action marks a patch note as handled. Every route here
+// is reached only after admin.js has passed the request.
+import { HttpError, json, readJson, onlyKeys, headers, same } from './util.js';
+import { csrfFor } from './sessions.js';
+import { limit } from './limits.js';
+import { audit, actorOf } from './audit.js';
+import { retentionDays } from './config.js';
+import { page, script, style } from './adminpage.js';
+import * as wa from './webauthn.js';
+
+const HTML_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const file = (text, type, extra) => new Response(text, { status: 200, headers: headers(Object.assign({ 'Content-Type': type, 'X-Robots-Tag': 'noindex, nofollow' }, extra)) });
+const REVIEW_STATES = ['acknowledged', 'open'];
+const reviewId = v => typeof v === 'string' && /^[A-Za-z0-9._:/-]{1,200}$/.test(v);
+
+async function overview(deps, env, sess){
+  const db = env.DB, now = deps.now(), week = now - 7 * 864e5;
+  const q = [
+    db.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT bnet_id) AS accounts FROM sessions WHERE expires_at > ?1 AND ?1 - last_seen < idle_ms').bind(now),
+    db.prepare('SELECT status, COUNT(*) AS n FROM grants GROUP BY status'),
+    db.prepare('SELECT kind, deleted, COUNT(*) AS n FROM records GROUP BY kind, deleted'),
+    db.prepare('SELECT COUNT(*) AS n FROM retired'),
+    db.prepare('SELECT outcome, COUNT(*) AS n FROM action_ops GROUP BY outcome'),
+    db.prepare('SELECT type, outcome, COUNT(*) AS n FROM events WHERE at >= ?1 GROUP BY type, outcome ORDER BY n DESC LIMIT 60').bind(week),
+    db.prepare('SELECT COUNT(*) AS n, MIN(at) AS oldest FROM events')];
+  const [s, g, r, ret, a, ev, all] = await db.batch(q);
+  return {
+    at: now,
+    sessions: s.results[0], grants: g.results, records: r.results, retiredIds: ret.results[0].n, changes: a.results,
+    events: { week: ev.results, kept: all.results[0].n, oldest: all.results[0].oldest },
+    config: { writes: env.WRITES_ENABLED === 'true' ? 'on' : 'off', tombstoneDays: retentionDays(env.TOMBSTONE_DAYS), auditDays: retentionDays(env.AUDIT_DAYS) },
+    // what this session was checked with: Access (Independent MFA at Cloudflare's edge) and a passkey this Worker
+    // verified itself, until the step-up ends (webauthn.js). Reporting only: the gate is admin.js.
+    secondFactor: { access: 'Cloudflare Access (Independent MFA at the edge)', passkey: 'verified by this app', until: sess.wa_at ? sess.wa_at + wa.STEPUP_MS : null },
+    // not connected: shown as unavailable, never as zero
+    unavailable: ['Worker request and CPU metrics', 'D1 row usage and storage', 'Cost and quota', 'Error logs']
+  };
+}
+async function events(env, url){
+  const before = /^\d{1,15}$/.test(url.searchParams.get('before') || '') ? +url.searchParams.get('before') : Number.MAX_SAFE_INTEGER;
+  const r = await env.DB.prepare('SELECT n, at, type, actor, outcome FROM events WHERE n < ?1 ORDER BY n DESC LIMIT 100').bind(before).all();
+  return { events: r.results };
+}
+
+export async function adminRoute(deps, env, req, url, path, s){
+  const get = req.method === 'GET';
+  if (get && (path === '/admin' || path === '/admin/')) return file(page, 'text/html; charset=utf-8', { 'Content-Security-Policy': HTML_POLICY });
+  if (get && path === '/admin/app.js') return file(script, 'text/javascript; charset=utf-8');
+  if (get && path === '/admin/app.css') return file(style, 'text/css; charset=utf-8');
+  if (!path.startsWith('/api/admin/')) throw new HttpError(404, 'not_found');
+  if (!same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(s.token))) throw new HttpError(403, 'csrf');
+  await limit(deps, env, 'admin|' + s.sid, 120, 60);
+  // passkeys (webauthn.js); status, options and verify are the only step-up exempt API routes (admin.js STEPUP_EXEMPT)
+  if (get && path === '/api/admin/wa/status') return wa.status(deps, env, s);
+  if (!get && path === '/api/admin/wa/options') return wa.options(deps, env, s, req);
+  if (!get && path === '/api/admin/wa/verify') return wa.verify(deps, env, s, req);
+  if (get && path === '/api/admin/wa/credentials') return wa.credentials(deps, env, s);
+  if (!get && path === '/api/admin/wa/revoke-stepups') return wa.revokeStepUps(deps, env, s);
+  if (get && path === '/api/admin/overview') return json(await overview(deps, env, s));
+  if (get && path === '/api/admin/events') return json(await events(env, url));
+  if (get && path === '/api/admin/review'){
+    const r = await env.DB.prepare('SELECT item_id, state, updated_at, actor FROM admin_reviews ORDER BY updated_at DESC LIMIT 500').all();
+    return json({ reviews: r.results });
+  }
+  if (!get && path === '/api/admin/review'){
+    const b = await readJson(req, 1000); onlyKeys(b, ['id', 'state']);
+    if (!reviewId(b.id) || !REVIEW_STATES.includes(b.state)) throw new HttpError(400, 'bad_request');
+    await limit(deps, env, 'adminw|' + s.bnet_id, 30, 60);
+    // the same state again changes nothing (a double click is one change)
+    const r = await env.DB.prepare('INSERT INTO admin_reviews (item_id, state, updated_at, actor) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (item_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at, actor = excluded.actor WHERE admin_reviews.state <> excluded.state')
+      .bind(b.id, b.state, deps.now(), await actorOf(env, s.bnet_id)).run();
+    if (r.meta.changes) await audit(deps, env, 'admin_review', s.bnet_id, b.state);
+    return json({ ok: true, id: b.id, state: b.state, changed: !!r.meta.changes });
+  }
+  throw new HttpError(404, 'not_found');
+}

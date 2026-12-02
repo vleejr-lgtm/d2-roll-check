@@ -4,9 +4,19 @@
 *.log
 Thumbs.db
 config.js
+# the one exception: the app worker's configuration check is source code (no values). Every other config.js, the root
+# one with the local keys included, stays ignored
+!worker/app/src/config.js
 tests/out/
 __pycache__/
 tests/*.png
 tests/bench/data/
 .intel-cache/
 intel-data/
+
+# app worker (05I): installed packages, local emulator state, local-only variables
+worker/app/node_modules/
+worker/app/.wrangler/
+worker/app/.dev.vars
+.wrangler/
+worker/app/.site/

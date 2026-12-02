@@ -1144,3 +1144,6 @@ img.imgfail{background:var(--panel3); object-fit:contain}
    optimizing, tags and notes are untouched. */
 html.gc-ro :is(.needauth:not(#btnReload):not(#btnPM), #vList [data-act], #cPop [data-a], #cPop [data-to], #cPop [data-lock], #cPmPull, #cPmVault, #cPickList [data-pick], .pmall, .pmone, [data-rmove], #mApply){opacity:.45; cursor:not-allowed}
 html.gc-ro .ctile[draggable="true"]{cursor:default}
+/* a link that sits in a button row */
+.settings a.ghost.btnlike{display:inline-flex;align-items:center;height:32px;padding:0 12px;border:1px solid var(--line2);border-radius:var(--radius-sm);color:var(--text);text-decoration:none;font-weight:600}
+.settings a.ghost.btnlike:hover{background:var(--panel3)}

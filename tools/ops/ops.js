@@ -88,7 +88,6 @@ const set = (c, status, o) => Object.assign(c, { status }, o || {});
 /* probes (all optional; a missing probe is "not checked", never a failure):
    bungie   { ok, http, ms, errorCode, errorStatus, throttle, version, alerts: [{key, html?}] , error }
    auth     { http, ms, error }                    (bungie.net OAuth page reachable)
-   worker   { configured, http, ms, error }        (CORS preflight to the optional sign-in worker)
    site     { http, ms, build, configOk, intelVersion, error }
    intel    { state, latest, history, review, changes }   (intel-data branch files)
    dataset  { checked, shaOk, schemaOk, weapons, recs, bad: [...], bytes }
@@ -126,14 +125,6 @@ function evaluate(p, prev, now){
   else if (!p.auth.http || p.auth.http >= 500) set(a, 'unavailable', { origin: 'external', summary: 'Bungie sign-in page did not answer (' + (p.auth.http || sanitize(p.auth.error || 'no answer', 80)) + ')', cause: 'Bungie outage', certain: false, action: 'None. Players stay signed in until their token ends; sign-in works again once Bungie is back.' });
   else a.summary = 'Sign-in page reachable (HTTP ' + p.auth.http + '). Token exchange itself is only tested by a real sign-in.';
   out.push(a);
-
-  // optional sign-in worker
-  const w = C('worker', 'Sign-in worker (optional)', 'infrastructure');
-  if (!p.worker || !p.worker.configured) w.summary = 'Not configured (optional): players renew sign-in through Bungie instead';
-  else if (p.worker.http === 204) w.summary = 'Answering (' + p.worker.ms + ' ms)';
-  else set(w, 'degraded', { summary: 'Sign-in worker did not answer the site (' + (p.worker.http || sanitize(p.worker.error || 'no answer', 80)) + ')', cause: 'Cloudflare worker down, renamed, or ALLOWED_ORIGIN changed', certain: false,
-    action: 'Check the worker in the Cloudflare dashboard (worker/README.md). Sign-in still works through the redirect renewal.', origin: 'internal', needsIssue: false });
-  out.push(w);
 
   // community wishlists and optional sources, from the sync's own state (no second download)
   if (st && st.sources){
@@ -261,7 +252,7 @@ function evaluate(p, prev, now){
     const opt = [['DISCORD_HEALTH', '#d2-system-health alerts'], ['DISCORD_UPDATES', '#d2-roll-check posts']].filter(([k]) => !p.config[k]).map(([, v]) => v);
     if (req.length) set(cf, 'maintenance', { origin: 'config', summary: 'Missing repository secrets: ' + req.join(', '), cause: 'Secret removed or renamed', certain: true, action: 'Settings, Secrets and variables, Actions: add ' + req.join(' and ') + '.', needsIssue: true, labels: ['security'] });
     else if (opt.length) set(cf, 'degraded', { origin: 'config', summary: 'Notifications off for ' + opt.join(' and ') + ' (webhook secret not set)', cause: 'Optional Discord webhook secret missing', certain: true, action: 'Add DISCORD_HEALTH_WEBHOOK_URL / DISCORD_UPDATES_WEBHOOK_URL, then run Discord webhook test.' });
-    else cf.summary = 'Required secrets present' + (p.config.TOKEN_PROXY ? ', sign-in worker configured' : '');
+    else cf.summary = 'Required secrets present';
   }
   if (p.secrets && (p.secrets.findings || []).length) set(cf, 'maintenance', { origin: 'config', summary: 'Possible secret committed: ' + p.secrets.findings.slice(0, 3).map(x => sanitize(x.kind + ' in ' + x.file, 80)).join(', '), cause: 'A key, token or webhook URL in a tracked file', certain: false,
     action: 'Rotate that secret at its provider first, then remove it from the file (history stays public).', needsIssue: true, labels: ['security'] });
@@ -499,10 +490,9 @@ function classifyChanges(intel){
 const FILES = {
   'bungie-api': ['core.js (bungie, bungieAction)', 'tools/intel/sync.js (fetchRetry, syncManifest)'],
   'bungie-auth': ['core.js (autoRenew, exchangeCode)', 'index.html (handleOAuthRedirect)'],
-  worker: ['worker/token-worker.js', 'worker/README.md'],
   manifest: ['tools/intel/sync.js (syncManifest, buildIndex)', '.github/workflows/roll-intelligence-sync.yml'],
   freshness: ['tools/intel/sync.js', '.github/workflows/roll-intelligence-sync.yml'],
-  'actions-sync': ['.github/workflows/roll-intelligence-sync.yml', 'worker/token-worker.js (scheduled keepalive)', '.github/workflows/ops-monitor.yml'],
+  'actions-sync': ['.github/workflows/roll-intelligence-sync.yml', 'worker/keepalive-worker.js (scheduled keepalive)', '.github/workflows/ops-monitor.yml'],
   'actions-pages': ['.github/workflows/pages.yml'],
   regression: ['tests/', '.github/workflows/tests.yml'],
   site: ['.github/workflows/pages.yml'],

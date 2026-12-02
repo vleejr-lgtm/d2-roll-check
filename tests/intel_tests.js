@@ -78,7 +78,8 @@ const J = f => JSON.parse(fs.readFileSync(path.join(DATA, 'intel', f), 'utf8'));
   ok(state.sources.clarity.status === 'skipped' && /permission/i.test(state.sources.clarity.note), 'Clarity skipped: licence not confirmed', state.sources.clarity);
   ok(!net.calls.includes(U.cla), 'Clarity never downloaded');
   ok(state.sources.voltron.lastSuccess && state.sources.voltron.version && state.sources.voltron.lines === 28, 'source health recorded (success, version, lines)', state.sources.voltron);
-  ok(J('review.json').notes.length === 1 && /9\.7\.1/.test(J('review.json').notes[0].title), 'patch notes listed for review, not turned into rules', J('review.json').notes);
+  // 05I: This Week in Destiny is a relevant article and is listed too (it used to be dropped by the keyword filter)
+  ok(J('review.json').notes.length === 2 && J('review.json').notes.every(n => n.status === 'to review' && !('description' in n)) && /9\.7\.1/.test(J('review.json').notes.map(n => n.title).join()), 'patch notes listed for review, not turned into rules', J('review.json').notes);
   const v1 = latest.version;
 
   console.log('2. nothing changed: no downloads beyond checks, nothing published');
@@ -168,6 +169,34 @@ const J = f => JSON.parse(fs.readFileSync(path.join(DATA, 'intel', f), 'utf8'));
   const st = J('state.json');
   ok(st.snapshots.length >= 3 && st.snapshots.every(s => fs.existsSync(path.join(DATA, 'intel', s.file))), 'every listed snapshot exists', st.snapshots.length);
   ok(S.checkList('dimwishlist:item=1', { expect: { minLines: 1 } }, null) === '', 'checkList accepts a tiny valid list');
+
+  console.log('news: only Destiny articles go to review (05I; titles as the live feed has had them)');
+  {
+    const C = (title, slug, description) => S.classifyNews({ title, link: 'https://www.bungie.net/7/en/News/Article/' + slug, description }).status;
+    for (const [t, s] of [['Marathon Mid-Season 2 Update Preview', 'mid_season_2_preview'], ['Marathon Update 1.1.5.3', 'marathon_update_1_1_5_3'], ['Marathon Development Update - Nightfall Refresh and Symbiosis', 'nightfallrefreshandsymbiosis'], ['Update 1.2', 'marathon_update_1_2']])
+      ok(C(t, s) === 'excluded', 'excluded: ' + t);
+    for (const [t, s] of [['Destiny 2 Update 9.7.0.6', 'destiny_2_update_9_7_0_6'], ['This Week in Destiny', 'twid_10_01'], ['TWID: Sandbox tuning', 'news_1'], ['Hotfix 9.7.0.7', 'destiny_2_update_9_7_0_7'], ['Destiny 2 and Marathon: weekend update', 'weekend']])
+      ok(C(t, s) === 'to review', 'to review: ' + t);
+    ok(C('Bungie Community Update – October 2026', 'bungiecommunityupdate_10_27') === 'quarantined', 'neutral and unidentified: quarantined');
+    ok(C('Bungie Community Update', 'community', 'News from Marathon and a Destiny 2 sandbox update.') === 'to review', 'a mixed announcement with a neutral title is kept');
+    ok(C('Ordnance Heist', 'ordnance_heist', 'A new Marathon mode update.') === 'excluded' && C('Ordnance Heist', 'ordnance_heist') === 'quarantined', 'the summary decides when the title says nothing');
+    ok(C('Marathon weapon tuning', 'x', 'Changes also reach Destiny 2.') === 'quarantined', 'conflicting signals: quarantined');
+    ok(C('Weapons update', 'weapons', '') === 'quarantined', 'the publisher alone proves nothing');
+    const old = [{ status: 'to review', seen: 'a', id: '1', title: 'Marathon Update 1.1.5', link: 'https://www.bungie.net/7/en/News/Article/marathon_update_1_1_5' },
+      { status: 'to review', seen: 'a', id: '2', title: 'Destiny 2 Update 9.7.0.5', link: 'https://www.bungie.net/7/en/News/Article/destiny_2_update_9_7_0_5' },
+      { status: 'reviewed', seen: 'a', id: '3', title: 'Marathon note a person already handled', link: 'https://www.bungie.net/7/en/News/Article/done' },
+      { status: 'to review', seen: 'a', id: '4', title: 'Bungie Community Update', link: 'https://www.bungie.net/7/en/News/Article/community' }];
+    const m = S.mergeNews(old, [], 'b'), by = Object.fromEntries(m.map(n => [n.id, n]));
+    ok(by[1].status === 'excluded' && by[1].reason === 'Marathon article' && by[1].title === old[0].title && by[1].link === old[0].link && by[1].seen === 'a', 'a queued Marathon entry is marked excluded with a reason, nothing else rewritten', by[1]);
+    ok(by[2].status === 'to review' && by[3].status === 'reviewed' && by[4].status === 'quarantined', 'Destiny stays; a decided entry is untouched; unidentified is set aside');
+    const again = S.mergeNews(m, [{ id: '4', title: 'Bungie Community Update', link: 'https://www.bungie.net/7/en/News/Article/community', description: 'Destiny 2 sandbox changes' },
+      { id: '99-republished', title: 'Destiny 2 Update 9.7.0.5', link: 'https://www.bungie.net/7/en/News/Article/Destiny_2_Update_9_7_0_5?x=1', description: '' }], 'c');
+    ok(again.length === 4 && again.find(n => n.id === '4').status === 'to review' && !again.find(n => n.id === '4').reason, 'review state is kept across syncs, a republished article is not added twice, and a summary can lift a quarantine', again);
+    ok(JSON.stringify(S.mergeNews(again, [], 'd')) === JSON.stringify(S.mergeNews(S.mergeNews(again, [], 'd'), [], 'e')), 'stable when nothing changes');
+    const flood = Array.from({ length: 60 }, (_, i) => ({ id: 'm' + i, title: 'Marathon Update ' + i, link: '/marathon_update_' + i, description: '' }));
+    const f = S.mergeNews(again, flood, 'f');
+    ok(f.filter(n => n.status === 'to review').length === 2 && f.filter(n => n.status === 'excluded').length === 40, 'other games\' articles never push Destiny notes off the list', f.length);
+  }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   fs.rmSync(tmp, { recursive: true, force: true });

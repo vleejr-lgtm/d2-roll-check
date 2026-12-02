@@ -1,9 +1,11 @@
-# Operations (PR 4): node suite (tests/ops_tests.js), then the page: the Operations dashboard in Settings, Administration
-# (hidden for players, real status file shape, maintenance queue with the Claude Code prompt), the browser telemetry in
+# Operations (PR 4): node suite (tests/ops_tests.js), then the pages: the monitor's status on the owner dashboard (real
+# status file shape, maintenance queue with the Claude Code prompt; not in Settings), this browser's diagnostics in
+# Settings (hidden for players), the browser telemetry in
 # core.js (throttled answers, endpoint classes, no ids or tokens stored) and the perk change monitoring in perkpanel.js
 # (Yeartide Apex watch KI-03A-1: a recheck after a throttled change, card redrawn when Bungie shows something else).
 import json, asyncio, subprocess, os
 from playwright.async_api import async_playwright
+from admin_view import open_admin
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
 r = subprocess.run(['node', os.path.join(HERE, 'ops_tests.js')], capture_output=True, text=True)
@@ -36,8 +38,7 @@ async def main():
     mode = {'throttle': False, 'wait': 2, 'retryAfter': '', 'calls': 0}
     async def route(rt):
       u = rt.request.url
-      if 'raw.githubusercontent.com/vleejr-lgtm/d2-roll-check/ops-data/ops/status.json' in u:
-        return await rt.fulfill(body=json.dumps(STATUS), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+      if 'ops-data' in u: mode['ops'] = mode.get('ops', 0) + 1
       if 'bungie.net/Platform' in u:
         mode['calls'] += 1
         if mode['throttle']:
@@ -49,29 +50,38 @@ async def main():
       return await rt.continue_()
     await pg.route('**/*', route)
     pg.on('pageerror', lambda e: errs.append('pageerror ' + str(e)))
-    # players: no dashboard
+    # players: no diagnostics
     await pg.goto('file:///home/claude/godroll-checker/index.html#settings-admin')
     await pg.wait_for_function("typeof renderOpsDash === 'function'", timeout=15000)
-    if not await pg.evaluate("document.getElementById('opsBox').classList.contains('hidden')"): errs.append('Operations dashboard visible without developer tools')
-    # admin
+    if not await pg.evaluate("document.getElementById('opsBox').classList.contains('hidden')"): errs.append('browser diagnostics visible without developer diagnostics')
+    # developer diagnostics on
     await pg.evaluate("localStorage.setItem('adminMode', '1'); localStorage.setItem('apiKey', 'testkey')")
     await pg.reload()
     await pg.wait_for_function("typeof renderOpsDash === 'function'", timeout=15000)
     await pg.evaluate("renderSettings && renderSettings()")
-    if await pg.evaluate("document.getElementById('opsBox').classList.contains('hidden')"): errs.append('Operations dashboard hidden in admin mode')
+    if await pg.evaluate("document.getElementById('opsBox').classList.contains('hidden')"): errs.append('browser diagnostics hidden with developer diagnostics on')
     await pg.click('#opsOpen')
     await pg.wait_for_selector('#opsDash .itiles', timeout=15000)
     t = await pg.inner_text('#opsDash')
+    if 'This browser' not in t or 'KI-03A-1' not in t: errs.append('browser diagnostics missing: ' + t[:300])
+    whole = await pg.inner_text('#settings')
+    for gone in ['Maintenance queue', 'Maintenance required', 'Active incidents', 'Resolved incidents', 'Automated recovery', 'Claude Code prompt', 'GitHub', 'discord']:
+      if gone.lower() in whole.lower(): errs.append('owner operations content still in Settings: ' + gone)
+    if mode.get('ops'): errs.append('Settings still reads the operations status')
+    if await pg.query_selector('#opsSend'): errs.append('Send button shown')
+    # the owner dashboard shows the published status
+    adm = await open_admin(b, {'ops-data/ops/status.json': STATUS}, errs)
+    t = await adm.inner_text('#s-ops')
     print(t[:1200].replace('\n', ' | '))
     for want in ['Maintenance required', 'abcd1234', '2.0.0', 'mech-2026.11.1', '245114', 'Last good sync', 'Next sync', 'Sync schedule (GitHub Actions)', 'Degraded', 'Maintenance queue',
                  'Weapon and perk dataset', 'Roll back', 'Copy Claude Code prompt', 'Active incidents', 'Probable cause (uncertain)', 'Resolved incidents', 'Website (GitHub Pages)', 'Automated recovery',
-                 'catch-up', 'Needs your review', 'Handled automatically', 'GitHub Actions', 'This browser', 'KI-03A-1', 'Regression']:
+                 'catch-up', 'Needs your review', 'Handled automatically', 'GitHub Actions', 'Regression', 'This app']:
       if want.lower() not in t.lower(): errs.append('dashboard missing: ' + want)
     if 'issue #12' not in t: errs.append('incident issue link missing')
-    copied = await pg.evaluate("""(async () => { let got = ''; window.copyText = async (s) => { got = s; }; document.querySelector('[data-opsprompt]').click(); await new Promise(r => setTimeout(r, 50)); return got; })()""")
+    copied = await adm.evaluate("""(async () => { let got = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async s => { got = s; } } }); document.querySelector('[data-copy="prompt:0"]').click(); await new Promise(r => setTimeout(r, 50)); return got; })()""")
     if 'PROMPT-MARKER' not in copied: errs.append('Claude prompt not copied: ' + copied[:80])
-    if await pg.query_selector('#opsSend'): errs.append('Send button shown without the worker and a sign-in')
-    await pg.screenshot(path='/home/claude/tests/out/ops_dash.png', full_page=True)
+    await adm.screenshot(path='/home/claude/tests/out/ops_dash.png', full_page=True)
+    await adm.context.close()
 
     # telemetry: a throttled answer and a normal one, by endpoint class only
     await pg.evaluate("opsClear()")
@@ -145,7 +155,7 @@ async def main():
     if await pg.evaluate("window.__reads") != 1: errs.append('the recheck read more than once')
     rec = res['P']['recent'][-1]
     if rec.get('bms') != 700 or rec.get('ams') != 40: errs.append('Bungie vs app time not recorded: %s' % rec)
-    # the dashboard shows this browser's numbers
+    # Settings shows this browser's numbers
     await pg.evaluate("renderOpsDash()")
     await pg.wait_for_selector('#opsDash .itab', timeout=10000)
     t2 = await pg.inner_text('#opsDash')
@@ -158,7 +168,7 @@ async def main():
     await pg.set_viewport_size({'width': 390, 'height': 844})
     await pg.wait_for_timeout(300)
     ov = await pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-    if ov > 2: errs.append('dashboard overflows on mobile by %d px' % ov)
+    if ov > 2: errs.append('diagnostics overflow on mobile by %d px' % ov)
     await pg.screenshot(path='/home/claude/tests/out/ops_dash_mobile.png', full_page=False)
     await b.close()
 

@@ -1,9 +1,11 @@
+# Keepalive cron only (see worker/README.md). The name is unchanged so deploying this over an earlier sign-in worker
+# replaces it and removes its token routes.
 name = "d2rc-signin"
-main = "token-worker.js"
+main = "keepalive-worker.js"
 compatibility_date = "2026-11-01"
+send_metrics = false   # no wrangler usage telemetry
 
 [vars]
-ALLOWED_ORIGIN = "https://vleejr-lgtm.github.io"
 GITHUB_REPO = "vleejr-lgtm/d2-roll-check"
 
 # roll intelligence keepalive (does nothing unless the GITHUB_TOKEN secret is set)

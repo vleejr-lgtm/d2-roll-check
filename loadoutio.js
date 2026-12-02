@@ -51,8 +51,10 @@
      Size first, then JSON.parse with a reviver that drops __proto__ / constructor / prototype keys (no prototype
      pollution through a later Object.assign), then a walk that bounds depth, node count and string length. */
   function byteLen(s){ try { return new TextEncoder().encode(s).length; } catch { return s.length * 3; } }
-  function safeParse(text, max){
+  // lim.nodes: the import center reads whole DIM backups, which hold more values than a pasted build may
+  function safeParse(text, max, lim){
     max = max || LIMITS.paste;
+    const maxNodes = (lim && lim.nodes) || LIMITS.nodes;
     if (typeof text !== 'string') throw new Error('Nothing to read');
     if (text.length > max || (text.length > max / 4 && byteLen(text) > max)) throw new Error('Too large (over ' + Math.round(max / 1e6 * 10) / 10 + ' MB). Nothing was read.');
     const t = text.replace(/^\uFEFF/, '').trim();
@@ -63,7 +65,7 @@
     let nodes = 0;
     (function walk(x, d){
       if (d > LIMITS.depth) throw new Error('Nested too deeply (over ' + LIMITS.depth + ' levels). Nothing was read.');
-      if (++nodes > LIMITS.nodes) throw new Error('Too many values in one file. Nothing was read.');
+      if (++nodes > maxNodes) throw new Error('Too many values in one file. Nothing was read.');
       if (typeof x === 'string'){ if (x.length > LIMITS.string) throw new Error('A text value is too long (over ' + LIMITS.string + ' characters). Nothing was read.'); return; }
       if (typeof x === 'number' && !Number.isFinite(x)) throw new Error('Invalid number');
       if (Array.isArray(x)){ for (const y of x) walk(y, d + 1); return; }
@@ -190,6 +192,8 @@
     if (d.notes != null){ const n = str(d.notes); raw.notes = n.slice(0, 4000); if (n.length > 4000) warn('Notes shortened to 4000 characters'); }
     const dimExt = raw.ext.dim;
     if (typeof d.id === 'string' && d.id.length <= 60) dimExt.id = clean(d.id);
+    // when DIM made and last changed it: source facts, never this app's timestamps
+    for (const k of ['createdAt', 'lastUpdatedAt']) if (Number.isSafeInteger(d[k]) && d[k] > 0) dimExt[k] = d[k];
     const extra = [], ids = [];
     let subId = null, nItems = 0, foreign = 0;
     const take = (list, equip) => {

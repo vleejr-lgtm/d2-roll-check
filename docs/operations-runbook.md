@@ -4,7 +4,7 @@ What to do when `#d2-system-health` or an issue labelled `automation` asks for y
 monitor already retried, kept the last good data and will post "Recovered". Act when the alert says
 **Maintenance required**, when a "Still open" reminder arrives, or when an issue opens.
 
-Every maintenance item in Settings, Administration, Operations has **Copy Claude Code prompt**: paste it into Claude
+Every maintenance item on the owner dashboard (and in `ops/status.json` on the `ops-data` branch, field `prompt`) has **Copy Claude Code prompt**: paste it into Claude
 Code in the repository for a guided fix (it already names the files, tests and guardrails).
 
 General rules: never push to main, never edit the `intel-data` or `ops-data` branches by hand, never paste a token or
@@ -34,10 +34,6 @@ Yeartide Apex issue). The app already redrew the card from Bungie's later answer
 
 ## Bungie sign-in: Unavailable
 Outside service. Players stay signed in until their token ends. Nothing to do.
-
-## Sign-in worker: Degraded
-Players fall back to the redirect sign-in renewal. Open the Cloudflare dashboard, check the `d2rc-signin` worker is
-deployed and `ALLOWED_ORIGIN` is `https://vleejr-lgtm.github.io`. Redeploy with `wrangler deploy` in `worker/`.
 
 ## A source: Degraded / Stale (wishlists, patch notes)
 Degraded with "last good copy": nothing to do. Paused: the sync tries again after 24 h on its own.

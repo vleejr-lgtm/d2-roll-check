@@ -1,0 +1,92 @@
+// The real bundled app worker running inside workerd (Miniflare) over HTTPS on localhost, with a local D1 and a fake
+// Bungie in front of every outbound call. Used by e2e_cloud.py (real browser cookies) and by hand. A second local
+// worker stands in for bungie.net's sign-in page. Nothing leaves this machine. Prints one JSON line when ready and
+// stops when stdin closes.
+//   node tests/cloud/server.mjs            serve
+//   node tests/cloud/server.mjs --bundle   bundle only (checks the worker builds for workerd)
+// --admin also sets up a mocked Cloudflare Access team (access.mjs); the stdin command `access` prints a token.
+import { createRequire } from 'node:module';
+import net from 'node:net';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { fakeBungie, key, applySchema, Miniflare, convertV4MiniflareOptions } from './harness.mjs';
+import { accessTeam, accessEnv, TEAM } from './access.mjs';
+import { makeCode } from './passkey.mjs';
+
+const require = createRequire(new URL('../../worker/app/package.json', import.meta.url));
+const esbuild = require('esbuild');
+// read wrangler.toml's own keep_names, never hardcode it here: the point is that this test bundle tracks the real
+// deployment's config, so a future flip of that one line (confirmed Dec 1 2026 to break src/adminpage.js, see its
+// own header) is caught here too, not only by a real `wrangler deploy --dry-run` nobody runs on every change.
+// Wrangler's own default (undocumented in this file, confirmed empirically) is true when the line is absent.
+function wranglerKeepNames(){
+  const text = fs.readFileSync(new URL('../../worker/app/wrangler.toml', import.meta.url), 'utf8');
+  const m = /^\s*keep_names\s*=\s*(true|false)\s*$/m.exec(text);
+  return m ? m[1] === 'true' : true;
+}
+export async function bundle(){
+  const r = await esbuild.build({ entryPoints: [fileURLToPath(new URL('../../worker/app/src/index.js', import.meta.url))], bundle: true, format: 'esm', platform: 'neutral', target: 'es2022', write: false, logLevel: 'silent',
+    keepNames: wranglerKeepNames(),
+    // resolve packages the way Wrangler does for Workers (the passkey library's dependencies need it)
+    conditions: ['workerd', 'worker', 'browser'], mainFields: ['browser', 'module', 'main'] });
+  return r.outputFiles[0].text;
+}
+const freePort = () => new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+
+export async function start(extra, opts = {}){
+  const { Response: MfResponse } = require('miniflare');
+  const B = fakeBungie(), port = await freePort(), origin = 'https://localhost:' + port;
+  B.user('100');
+  const bindings = Object.assign({ APP_ORIGIN: origin, BUNGIE_CLIENT_ID: '4242', BUNGIE_CLIENT_SECRET: 'not-a-real-key', BUNGIE_API_KEY: 'fake-api-key',
+    TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key(), WRITES_ENABLED: 'false' }, extra);
+  const access = opts.admin ? await accessTeam() : null;
+  // --admin: a first passkey enrollment code for this local origin (localhost), as the owner would set it
+  if (access) Object.assign(bindings, accessEnv, { ADMIN_BNET_IDS: '100', ADMIN_WA_ENROLL_CODE: makeCode('e', '100', 'localhost', Date.now() + 59 * 60e3) });
+  // --site: the real site files too, built as the worker would serve them (with their security headers)
+  let assets;
+  if (opts.site){
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2rc-site-'));
+    const { build } = await import('../../worker/app/build-site.mjs');
+    build({ out: dir, build: 'e2e' });
+    assets = { directory: dir, binding: 'ASSETS', run_worker_first: ['/', '/api/*', '/auth/*', '/admin', '/admin/*'], routerConfig: { has_user_worker: true }, assetConfig: { html_handling: 'none', not_found_handling: 'none' } };
+  }
+  const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: await bundle(), compatibilityDate: '2026-11-01', port, host: '127.0.0.1', https: true,
+    d1Databases: { DB: 'e2e' }, bindings, ...(assets ? { assets } : {}),
+    outboundService: async req => {
+      const u = new URL(req.url), body = req.method === 'POST' ? await req.text() : undefined;
+      if (access && u.hostname === TEAM && u.pathname === '/cdn-cgi/access/certs'){ const c = access.certs(); return new MfResponse(await c.text(), { status: c.status, headers: Object.fromEntries(c.headers) }); }
+      // the fake Bungie issues a code the first time it sees it, as if its sign-in page had
+      if (u.pathname === '/Platform/App/OAuth/Token/'){ const c = new URLSearchParams(body).get('code'); if (c && c.startsWith('web-')) B.codes.set(c, c.split('-')[1]); }
+      const r = await B.fetch(req.url, { method: req.method, headers: Object.fromEntries(req.headers), body });
+      return new MfResponse(await r.text(), { status: r.status, headers: Object.fromEntries(r.headers) });
+    } }));
+  await mf.ready;
+  await applySchema(await mf.getD1Database('DB'));
+  // stands in for www.bungie.net/en/OAuth/Authorize: approves at once and sends the browser back with a code
+  const bungiePort = await freePort();
+  const site = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, port: bungiePort, host: '127.0.0.1', https: true, compatibilityDate: '2026-11-01',
+    script: `export default { fetch(req){ const u = new URL(req.url);
+      if (u.pathname !== '/en/OAuth/Authorize') return new Response('<!doctype html><title>other site</title>', { headers: { 'Content-Type': 'text/html' } });
+      const back = '${origin}/auth/callback?code=web-100-' + crypto.randomUUID() + '&state=' + encodeURIComponent(u.searchParams.get('state') || '');
+      return new Response(null, { status: 302, headers: { Location: back } }); } }` }));
+  await site.ready;
+  return { origin, bungiePort, B, mf, site, access, enrollCode: bindings.ADMIN_WA_ENROLL_CODE || '', async stop(){ await mf.dispose(); await site.dispose(); if (assets) fs.rmSync(assets.directory, { recursive: true, force: true }); } };
+}
+
+if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
+  if (process.argv.includes('--bundle')){ console.log('bundle ok: ' + (await bundle()).length + ' bytes'); process.exit(0); }
+  const s = await start({}, { site: process.argv.includes('--site'), admin: process.argv.includes('--admin') });
+  console.log(JSON.stringify({ origin: s.origin, bungiePort: s.bungiePort, enrollCode: s.enrollCode }));
+  process.stdin.resume();
+  process.stdin.on('data', async d => {
+    for (const line of String(d).split('\n').map(x => x.trim()).filter(Boolean)){
+      if (line === 'tokens') console.log(JSON.stringify({ issued: s.B.issued, writes: s.B.writes.length, tokenCalls: s.B.tokenCalls() }));
+      else if (line === 'access') console.log(JSON.stringify({ token: s.access ? await s.access.token(Date.now()) : '' }));
+      else if (line.startsWith('profile ')){ s.B.users['100'].profile = JSON.parse(line.slice(8)); console.log('{"ok":true}'); }
+      else if (line.startsWith('sql ')){ const db = await s.mf.getD1Database('DB'); console.log(JSON.stringify((await db.prepare(line.slice(4)).all()).results)); }
+    }
+  });
+  process.stdin.on('end', async () => { await s.stop(); process.exit(0); });
+}

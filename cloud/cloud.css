@@ -1,0 +1,24 @@
+/* Cloud screens (05I). Tokens from theme.css (DESIGN.md): charcoal surfaces, gold only for the primary action, state
+   colors always beside their words. Loaded only on the cloud origin, after theme.css. */
+.cl-panel{display:flex; flex-direction:column; gap:var(--s2); padding-bottom:var(--s4); border-bottom:1px solid var(--line); margin-bottom:var(--s4); min-width:0}
+.cl-panel h3{margin:0}
+.cl-panel h4{margin:var(--s3) 0 0; font-size:var(--fs-md); display:flex; align-items:center; gap:var(--s2); flex-wrap:wrap}
+.cl-panel p{margin:0; overflow-wrap:anywhere}
+.cl-panel .bar{display:flex; flex-wrap:wrap; gap:var(--s2)}
+.cl-panel .ilist li{display:flex; flex-direction:column; gap:var(--s1); align-items:flex-start; overflow-wrap:anywhere}
+.cl-panel .iscroll{max-width:100%; overflow-x:auto}
+.cl-state{display:inline-block; padding:1px 8px; border-radius:var(--radius-xs); border:1px solid var(--line2); font-size:var(--fs-xs); font-weight:700; white-space:nowrap}
+.cl-state.cl-good{color:var(--v-keep, #3FB37F); border-color:currentColor}
+.cl-state.cl-warn{color:var(--v-review, #E0A23A); border-color:currentColor}
+.cl-state.cl-bad{color:var(--v-trash, #E5534B); border-color:currentColor}
+.cl-state.cl-off{color:var(--dim)}
+.cl-menu{display:flex; align-items:center; justify-content:space-between; gap:var(--s2); padding:8px 10px; color:inherit; text-decoration:none}
+.cl-menu:hover, .cl-menu:focus-visible{background:var(--panel3)}
+.acct-btn.cl-attn{box-shadow:inset 0 -2px 0 var(--v-review, #E0A23A)}
+.cl-body{white-space:normal}
+.cl-body p{margin:0 0 var(--s2)}
+.cl-body .setcheck{display:flex; gap:var(--s2); align-items:flex-start; margin:var(--s1) 0}
+.cl-pick{border:1px solid var(--line); border-radius:var(--radius-sm); padding:var(--s2) var(--s3); max-height:220px; overflow:auto; margin:0 0 var(--s2)}
+.cl-body input[type=text]{display:block; margin-top:var(--s1); max-width:100%}
+.cl-panel button.danger{border-color:var(--v-trash, #E5534B)}
+@media (pointer:coarse){ .cl-panel button, .cl-dlg button{min-height:40px} .cl-body .setcheck{min-height:32px} }

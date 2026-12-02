@@ -1,0 +1,119 @@
+/* The live change boundary. Every in-game change from the cloud origin passes through here, and the browser's own
+   guards are not trusted: each check below is made by the server.
+
+     1. WRITES_ENABLED must be "true" (off by default; not enabled anywhere).
+     2. A live session, same origin, CSRF token (app.js).
+     3. The request names the account it was started for, and it is the session's account. The server fills the
+        membership; unknown fields are refused.
+     4. The account's server side Allow In-Game Changes is on (no record = off).
+     5. The operation id was never used: a repeated request is not dispatched twice.
+     6. The character, and the exact item copy with its definition, are on that account in a fresh read.
+     7. Immediately before sending: the session, the setting and the Bungie grant are checked again.
+     8. Sent once. Never retried here, not even after a 401 or a refused token. A timeout, a failed connection or an
+        unreadable answer is "ambiguous": the caller reads back and decides. */
+import { HttpError, json, readJson, onlyKeys, isDigits, isUint32, isOpId } from './util.js';
+import { platformGet, platformPost, platformOk } from './bungie.js';
+import { tokenFor, grantRow } from './grants.js';
+import { requireOwner } from './account.js';
+import { limit } from './limits.js';
+import { audit } from './audit.js';
+
+const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+const F = {
+  characterId: v => isDigits(v), itemId: v => isDigits(v), stackId: v => isDigits(v),
+  itemReferenceHash: isUint32, stackSize: v => int(v, 1, 99999), transferToVault: v => typeof v === 'boolean', state: v => typeof v === 'boolean',
+  plug: v => !!v && typeof v === 'object' && Object.keys(v).every(k => k === 'socketIndex' || k === 'plugItemHash') && int(v.socketIndex, 0, 63) && isUint32(v.plugItemHash),
+  loadoutIndex: v => int(v, 0, 19), colorHash: isUint32, iconHash: isUint32, nameHash: isUint32
+};
+const IDS = ['colorHash', 'iconHash', 'nameHash'];
+// where: how the exact copy must sit in the fresh read. 'character' = on that character, 'vault' = on no character.
+export const OPS = {
+  transferItem: { path: 'Items/TransferItem', fields: ['characterId', 'itemId', 'itemReferenceHash', 'stackSize', 'transferToVault'], stack: true, where: b => b.transferToVault ? 'character' : 'vault' },
+  equipItem: { path: 'Items/EquipItem', fields: ['characterId', 'itemId'], where: () => 'character' },
+  setLockState: { path: 'Items/SetLockState', fields: ['characterId', 'itemId', 'state'], where: () => 'any' },
+  pullFromPostmaster: { path: 'Items/PullFromPostmaster', fields: ['characterId', 'itemId', 'itemReferenceHash', 'stackSize'], stack: true, where: () => 'character' },
+  insertSocketPlugFree: { path: 'Items/InsertSocketPlugFree', fields: ['characterId', 'itemId', 'plug'], where: () => 'character' },
+  equipLoadout: { path: 'Loadouts/EquipLoadout', fields: ['characterId', 'loadoutIndex'] },
+  clearLoadout: { path: 'Loadouts/ClearLoadout', fields: ['characterId', 'loadoutIndex'] },
+  snapshotLoadout: { path: 'Loadouts/SnapshotLoadout', fields: ['characterId', 'loadoutIndex', ...IDS] },
+  updateLoadoutIdentifiers: { path: 'Loadouts/UpdateLoadoutIdentifiers', fields: ['characterId', 'loadoutIndex', ...IDS] }
+};
+
+function validate(op, b){
+  onlyKeys(b, ['owner', 'opId', ...op.fields]);
+  if (!isOpId(b.opId)) throw new HttpError(400, 'bad_opId');
+  for (const f of op.fields){
+    if (!F[f](b[f])) throw new HttpError(400, 'bad_' + f);
+  }
+  if (op.fields.includes('itemId') && b.itemId === '0' && !op.stack) throw new HttpError(400, 'bad_itemId');
+}
+async function preflight(deps, env, s, op, b, token){
+  const base = '/Destiny2/' + s.membership_type + '/Profile/' + s.membership_id;
+  const p = await platformOk(deps, env, base + '/?components=200', token);
+  const chars = p && p.characters && p.characters.data;
+  if (!chars) throw new HttpError(502, 'preflight_failed');
+  if (!Object.prototype.hasOwnProperty.call(chars, b.characterId)) throw new HttpError(403, 'not_your_character');
+  if (!op.fields.includes('itemId') || b.itemId === '0') return;
+  let r, j;
+  try { r = await platformGet(deps, env, base + '/Item/' + b.itemId + '/?components=307', token); j = await r.json(); }
+  catch { throw new HttpError(502, 'preflight_failed'); }
+  if (!j || typeof j.ErrorCode !== 'number') throw new HttpError(502, 'preflight_failed');
+  const item = j.ErrorCode === 1 && j.Response && j.Response.item && j.Response.item.data;
+  if (!item) throw new HttpError(409, 'item_not_found');
+  if (b.itemReferenceHash != null && item.itemHash !== b.itemReferenceHash) throw new HttpError(409, 'item_mismatch');
+  const on = j.Response.characterId ? String(j.Response.characterId) : '', want = op.where(b);
+  if (want === 'character' && on !== b.characterId) throw new HttpError(409, 'item_moved');
+  if (want === 'vault' && on) throw new HttpError(409, 'item_moved');
+}
+// everything that could have changed while the preflight read ran
+async function stillAllowed(deps, env, s){
+  const now = deps.now();
+  const live = await env.DB.prepare('SELECT 1 AS ok FROM sessions WHERE id_hash = ?1 AND expires_at > ?2 AND membership_id = ?3').bind(s.id_hash, now, s.membership_id).first();
+  if (!live) return 'signin_required';
+  const gc = await env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner).first();
+  if (!gc || !gc.allow) return 'changes_off';
+  const g = await grantRow(env.DB, s.bnet_id);
+  if (!g || g.status !== 'active') return 'reauth_required';
+  return null;
+}
+
+export async function act(deps, env, ctx, s, req, name){
+  if (!Object.prototype.hasOwnProperty.call(OPS, name)) throw new HttpError(404, 'unknown_operation');
+  const op = OPS[name];
+  if (env.WRITES_ENABLED !== 'true') throw new HttpError(403, 'writes_disabled');
+  const b = await readJson(req, 2000);
+  requireOwner(s, b.owner);
+  validate(op, b);
+  const gc = await env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner).first();
+  if (!gc || !gc.allow){ await audit(deps, env, 'action', s.bnet_id, 'changes_off'); throw new HttpError(403, 'changes_off'); }
+  await limit(deps, env, 'act|' + s.owner, 120, 60);
+  const token = await tokenFor(deps, env, ctx, s.bnet_id);
+  // claim the operation id before anything else happens, so a concurrent duplicate can't pass the same checks
+  const claim = await env.DB.prepare("INSERT INTO action_ops (owner, op_id, op, outcome, at) VALUES (?1, ?2, ?3, 'pending', ?4) ON CONFLICT DO NOTHING")
+    .bind(s.owner, b.opId, name, deps.now()).run();
+  if (!claim.meta.changes) throw new HttpError(409, 'duplicate_operation');
+  const record = async outcome => {
+    try { await env.DB.prepare('UPDATE action_ops SET outcome = ?1 WHERE owner = ?2 AND op_id = ?3').bind(outcome, s.owner, b.opId).run(); } catch { /* the claim stays: never resent */ }
+    await audit(deps, env, 'action', s.bnet_id, outcome);
+  };
+  try {
+    await preflight(deps, env, s, op, b, token);
+    const no = await stillAllowed(deps, env, s);
+    if (no) throw new HttpError(no === 'signin_required' || no === 'reauth_required' ? 401 : 403, no);
+  } catch (e){ await record('not_sent'); throw e; }
+  const body = { membershipType: s.membership_type };
+  for (const f of op.fields) body[f] = f === 'plug' ? { socketIndex: b.plug.socketIndex, socketArrayType: 0, plugItemHash: b.plug.plugItemHash } : b[f];
+  await deps.hook('dispatch', { op: name });
+  let status = 0, answer = null;
+  try {
+    const r = await platformPost(deps, env, '/Destiny2/Actions/' + op.path + '/', token, body);
+    status = r.status; answer = await r.json();
+  } catch { /* ambiguous below */ }
+  if (status === 401 || !answer || typeof answer.ErrorCode !== 'number'){
+    await record('ambiguous');
+    return json({ outcome: 'ambiguous', sent: true, upstreamStatus: status || null, error: 'ambiguous' }, 502);
+  }
+  const outcome = answer.ErrorCode === 1 ? 'ok' : 'refused';
+  await record(outcome);
+  return json({ outcome, sent: true, bungie: { ErrorCode: answer.ErrorCode, ErrorStatus: answer.ErrorStatus, Message: answer.Message, ThrottleSeconds: answer.ThrottleSeconds || 0, Response: answer.Response } });
+}

@@ -172,6 +172,48 @@ async function syncList(src, st, o){
 }
 
 /* ---------- Bungie news: patch notes to review (never turned into rules) ---------- */
+/* Which game an article is about. Bungie publishes more than one game in the same feed, so the shared publisher proves
+   nothing: only an article that positively names Destiny goes to review. The title, the address and the summary are
+   all read, so a mixed announcement with a neutral title is kept.
+     to review    names Destiny (title or address; or the summary when the title names no other game)
+     excluded     about Marathon, with no mention of Destiny
+     quarantined  could be either: kept apart, never mistaken for a Destiny note */
+function classifyNews(a){
+  const slug = String(a.link || '').split(/[?#]/)[0].split('/').filter(Boolean).pop() || '';
+  const words = s => String(s || '').toLowerCase().replace(/[_-]+/g, ' ');
+  const D = /\bdestiny\b|\btwid\b|\bd2\b/, M = /\bmarathon\b/;
+  const head = words((a.title || '') + ' ' + slug), body = words(a.description);
+  if (D.test(head)) return { status: 'to review', reason: '' };
+  if (M.test(head)) return D.test(body) ? { status: 'quarantined', reason: 'Marathon in the title; the summary also names Destiny' } : { status: 'excluded', reason: 'Marathon article' };
+  if (D.test(body)) return { status: 'to review', reason: '' };
+  if (M.test(body)) return { status: 'excluded', reason: 'Marathon article' };
+  return { status: 'quarantined', reason: 'Not identified as a Destiny article' };
+}
+// one article, however often it is republished: its address, else its id
+const newsKey = n => String(n.link || '').toLowerCase().split(/[?#]/)[0].replace(/^https?:\/\/[^/]+/, '') || String(n.id);
+/* The review list: new articles are classified; entries nobody has decided on are classified again (an entry that is
+   not a Destiny note is marked with its reason, never rewritten or deleted); any other status is left as it is. */
+function mergeNews(notes, news, at){
+  const out = (notes || []).map(n => Object.assign({}, n)), feed = new Map((news || []).map(n => [newsKey(n), n]));
+  for (const n of out){
+    if (n.status && n.status !== 'to review' && n.status !== 'quarantined') continue;
+    if (n.status === 'to review' && n.checked) continue;   // already identified: not demoted when it leaves the feed
+    const f = feed.get(newsKey(n)), c = classifyNews({ title: n.title, link: n.link, description: f && f.description });
+    if (n.status === 'quarantined' && c.status === 'quarantined') continue;
+    n.status = c.status; n.checked = 1; if (c.reason) n.reason = c.reason; else delete n.reason;
+  }
+  const have = new Set(out.flatMap(n => [newsKey(n), String(n.id)])), fresh = [];
+  for (const n of news || []){
+    if (have.has(newsKey(n)) || have.has(String(n.id))) continue;
+    have.add(newsKey(n)); have.add(String(n.id));
+    const c = classifyNews(n), { description, ...kept } = n;     // Bungie's text is not published, only title and link
+    fresh.push(Object.assign({ status: c.status, seen: at, checked: 1 }, c.reason ? { reason: c.reason } : {}, kept));
+  }
+  const all = [...fresh, ...out], aside = n => n.status === 'excluded' || n.status === 'quarantined';
+  // separate caps, so other games' articles can never push Destiny notes off the list
+  const first = new Set([...all.filter(n => !aside(n)).slice(0, 40), ...all.filter(aside).slice(0, 40)]);
+  return all.filter(n => first.has(n));
+}
 async function syncNews(src, o){
   const key = o.env.BUNGIE_API_KEY;
   if (!key) return { ok: false, status: 'failed', note: 'No BUNGIE_API_KEY', items: [] };
@@ -180,8 +222,8 @@ async function syncNews(src, o){
   const R = (JSON.parse(r.text) || {}).Response || {};
   const list = R.NewsArticles || R.newsArticles;
   if (!Array.isArray(list)) return { ok: false, status: 'rejected', note: 'unexpected news format', items: [] };
-  const items = list.filter(a => /update|patch|hotfix|sandbox|balanc|weapon|tuning/i.test((a.Title || '') + ' ' + (a.Description || '')))
-    .map(a => ({ id: String(a.UniqueIdentifier || a.Link || a.Title), title: a.Title || '', link: a.Link ? (/^https?:/.test(a.Link) ? a.Link : 'https://www.bungie.net' + a.Link) : '', at: a.PubDate || '' }));
+  const items = list.filter(a => /update|patch|hotfix|sandbox|balanc|weapon|tuning|this week in destiny|\btwid\b/i.test((a.Title || '') + ' ' + (a.Description || '')))
+    .map(a => ({ id: String(a.UniqueIdentifier || a.Link || a.Title), title: a.Title || '', link: a.Link ? (/^https?:/.test(a.Link) ? a.Link : 'https://www.bungie.net' + a.Link) : '', at: a.PubDate || '', description: a.Description || '' }));
   return { ok: true, status: 'updated', items, version: short(items.map(i => i.id)) };
 }
 
@@ -309,8 +351,8 @@ function sandbox(review, index, known, news, E, at){
         why: 'Bungie changed this ' + (/intrinsic/i.test(p.t) ? 'frame' : 'perk') + "'s description." + (tagged ? ' Its mechanics tag may be out of date: scores keep the current tag until a person checks it.' : ' It has no mechanics tag, so scores are not affected.') });
     }
   }
-  for (const n of news || []) if (!review.notes.some(x => x.id === n.id)) review.notes.unshift(Object.assign({ status: 'to review', seen: at }, n));
-  review.notes = review.notes.slice(0, 40); review.done = review.done.slice(0, 50);
+  review.notes = mergeNews(review.notes, news, at);
+  review.done = review.done.slice(0, 50);
   // the weapons each open item touches: the snapshot marks them with mr = 1 so they stay out of cleanup suggestions
   const hashes = new Set();
   for (const r of review.open) for (const [wh, W] of Object.entries(index.weapons)) if (W.fh === +r.h || ['t1', 't2'].some(c => (W.cols[c] || []).includes(+r.h))) hashes.add(wh);
@@ -520,4 +562,4 @@ if (require.main === module){
     })
     .catch(e => { console.error('sync failed: ' + (e && e.stack || e)); if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'published=false\nok=false\n'); process.exit(1); });
 }
-module.exports = { run, buildIndex, checkList, fetchRetry, loadEngine, diff, sandbox, validateSnapshot, cleanText, pauseOrRestore, incomplete, SCHEDULE, SCHEMA };
+module.exports = { run, classifyNews, mergeNews, buildIndex, checkList, fetchRetry, loadEngine, diff, sandbox, validateSnapshot, cleanText, pauseOrRestore, incomplete, SCHEDULE, SCHEMA };
