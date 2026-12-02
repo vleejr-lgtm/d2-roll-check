@@ -2207,15 +2207,78 @@ logged, only aggregate numbers retrieved. This is the first real, Cloudflare-bil
 | Buckets with p99 over 8 ms | 5 of 16, each during the active testing window (05:55–06:35 UTC today): 11.4, 97.0, 46.6, 11.2 and 10.8 ms |
 | Peak | 97.0 ms, in a bucket with 12 requests, immediately after this round's `wrangler deploy` (05:53 UTC) |
 
-**Read plainly, not minimized:** the p99 target is not cleanly met across the whole day. The five elevated buckets
-line up exactly with this round's own deployments (the `__name` fix redeploy, several secret changes, each its own
-deployment) and the following passkey enrollment and sync testing — the kind of traffic that forces cold starts
-(fresh isolates evaluating the bundle, including the WebAuthn library's first dynamic import) and first-time D1
-writes (new rows in tables that had none), neither representative of steady, warm traffic. Buckets before and
-well after that window are consistently under 4 ms p50 and under 8 ms p99. **Zero requests errored or were cut off
-for exceeding the CPU limit**, in any bucket, including the 97 ms one.
+**CPU acceptance: open, not passed.** The p99 target is not met across the whole day: 5 of 16 buckets exceed it,
+one by more than 10×. **Corrected (independent review):** the first write of this section attributed the five
+elevated buckets to deployment-driven cold starts. That is a timing correlation only — the five buckets fall in
+the same window as this round's `wrangler deploy` runs and the passkey/sync testing that followed — **not a
+measurement of cold start cost itself.** The GraphQL Analytics API used here (`workersInvocationsAdaptive`) has no
+field distinguishing a cold-started invocation from a warm one, so this review has no direct evidence for *why*
+those five buckets are high, only that they coincide with known deployment timestamps. The cause is recorded as
+unconfirmed, not as cold starts. Buckets before and well after that window are consistently under 4 ms p50 and
+under 8 ms p99, which is consistent with the cold-start hypothesis without proving it. **Zero requests errored or
+were cut off for exceeding the CPU limit**, in any bucket, including the 97 ms one.
 
-**Not claimed:** that the 8 ms p99 target is met under steady-state load — this data mixes deployment-driven cold
-starts with normal traffic, and 304 requests is a small sample. A clean reading needs either a longer window with
+**Not claimed:** that the 8 ms p99 target is met under steady-state load, and not claimed that the elevated
+buckets are explained. This data mixes an unknown amount of deployment-driven cold-start cost with ordinary
+traffic, and 304 requests is a small sample. A clean reading needs either a longer window with
 no further deployments, or isolating cold-start buckets from the rest once there is enough data to do that
 reliably.
+
+## 35. DIM migration validated with real data; acceptance report (Dec 1 2026, twenty-second round)
+
+### 35.1 DIM backup import, verified in D1 (counts and status only, no record content)
+
+The owner imported a real `dim-data.json` full backup. Server-side ground truth after the import:
+
+| Kind | Rows in D1 | Owner's own count |
+|---|---|---|
+| `build` (not deleted) | **15** | 14 imported + 1 pre-existing test build = 15 |
+| `note` | **47** | 47 |
+| `tag` | **31** | 31 |
+| `setting` | **1** | 1 (optimizer settings) |
+| `search` | **0** | 93 reported by the owner |
+
+- **Account isolation:** exactly 1 distinct `owner` across every row in `records`.
+- **Duplicate prevention:** zero `(kind, id)` pairs with more than one row — every id is unique.
+- **Consistency:** `sync_owners.seq` = 94 = the exact `sync_ops` row count = 15 + 47 + 31 + 1. Nothing missing,
+  nothing double-counted.
+- **Zero Bungie equipment mutations:** `action_ops` has 0 rows (no in-game action was ever attempted or recorded)
+  and `game_changes` has 0 rows (Allow In-Game Changes was never turned on for this account). The import is
+  entirely a D1 write; it never touches Bungie's API.
+
+**Cloud-supported vs intentionally local-only, distinguished precisely from the schema, not guessed:**
+`worker/app/src/kinds.js`'s `KINDS` object defines exactly five record kinds the server accepts at all:
+`build`, `tag`, `note`, `setting`, `search`. The owner's 93 imported searches have **zero** rows in `records`
+server-side, confirmed directly: search sync is gated behind a separate, per-account, client-side opt-in
+(`cloudmode.js` `M.searchesOn`/`M.setSearches`) that was never turned on here, so all 93 stayed on this device by
+design, not by failure. The 15th build (the owner's "1 private archive") is **within** the 15 `build` rows above,
+not a sixth kind: `loadouts.js`'s own build model carries an `archivedAt` field on an ordinary build record
+(Archive/Restore in the Loadouts UI); it is a `build`-kind record like any other and synced normally. There is no
+`archive` kind in the schema at all.
+
+### 35.2 DIM presentation gaps, recorded for 05J/05L, not implemented
+
+1. **The import summary's own category labels don't map 1:1 to what actually syncs.** "Searches" and the
+   archived build are presented as distinct categories, but one genuinely never leaves the device (searches) and
+   the other is just an ordinary build (the archived one). Nothing in the import dialog, or anywhere else, tells
+   the owner which imported categories are cross-device and which are local-only.
+2. **This is the same gap named in section 33.3 item 5**, now with a second, concrete example: `loadouts.html`'s
+   static "My builds... no cloud sync" header and the import summary both present sync state without reading it.
+3. Not implemented here: no change to the import dialog, the summary wording, or any UI file. Recorded as a
+   production requirement alongside section 33.3, same scope (dynamic, accurate sync-state presentation
+   throughout the app, not only on the Loadouts page's own header).
+
+### 35.3 Staging acceptance: final status
+
+| Area | Result |
+|---|---|
+| Admin dashboard, Access, passkey step-up | Passed live (sections 30–32); one real defect found and fixed (`__name`, section 31) |
+| Passkey revocation and reauthentication | Passed, verified in D1 (section 32) |
+| Cloud sync, same device and cross-device | Passed, verified in D1, after the owner turned sync on explicitly (section 33); one display gap found, not a defect in the sync mechanism |
+| DIM migration (real backup) | Passed, verified in D1 by kind, isolation, duplicates and zero Bungie writes (section 35.1) |
+| Cloudflare-billed CPU | **Open, not passed.** Real data shows 5 of 16 buckets over the 8 ms p99 target; cause not confirmed (section 34, corrected) |
+| YubiKey / physical security key | **Deferred, not passed.** Owner has none (section 32) |
+
+Everything above used the real staging Worker, the real `d2rc-staging` database and real secrets the owner typed.
+Nothing here was simulated. No live Bungie write was ever attempted (confirmed, not assumed: `action_ops` empty).
+
