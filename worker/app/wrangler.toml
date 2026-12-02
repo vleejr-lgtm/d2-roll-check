@@ -85,8 +85,10 @@ SIGNIN_ALLOWLIST_FAIL_CLOSED = "true"
 # set above, leaving this secret unset or empty refuses every sign-in instead of allowing every Bungie account.
 #
 # ADMIN_AUD_ATTESTED_MFA (checkpoint 5, section 22; worker/app/src/access.js): a secret, not a variable, even
-# though its value is not sensitive, specifically so it can be cleared immediately in an emergency with no
-# redeploy (unlike a [vars] entry, which is baked into the deployed version). Left UNSET here on purpose: the
+# though its value is not sensitive, specifically so it can be cleared with one `wrangler secret put` command
+# (which, like every secret change, creates and deploys a new Worker version immediately — it is not a hot,
+# version-free swap, docs/admin-operations.md Emergency disablement). A [vars] entry would need an equivalent
+# `wrangler deploy` anyway; a secret is simply the more direct single command for this. Left UNSET here on purpose: the
 # attested audience MFA path stays disabled by default. Setting it to the literal value "true" is the owner's
 # explicit, auditable statement that the admin application's current policy requires Independent MFA; it has no
 # effect by itself unless the mandatory policy check (ACCESS_POLICY_CHECK_TOKEN below) also passes on every

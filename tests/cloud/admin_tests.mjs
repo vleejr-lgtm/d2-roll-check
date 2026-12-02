@@ -6,13 +6,25 @@ import { resetDriftCache, DRIFT_CACHE_MS } from '../../worker/app/src/access.js'
 const { ok, done } = suite();
 const T = await accessTeam();
 let B;
-// the mandatory, read only policy drift check (checkpoint 5, section 22.4): a second mocked host, api.cloudflare.com,
-// controlled by CF below. kind: 'good' | 'disabled' | 'bypass' | 'amrmatch' | 'empty' | 'badshape'; http/timeout force
-// a transport failure instead. calls counts real requests made (not cache hits), so tests can assert caching works.
-const DRIFT_ACCOUNT = 'c'.repeat(32), DRIFT_APP = 'd'.repeat(36);
+// the mandatory, read only policy drift check (checkpoint 5, section 22.4, corrected section 24): a second mocked
+// host, api.cloudflare.com, controlled by CF below (app/org/policies each independently settable). http/timeout
+// force a transport failure instead. calls counts real requests made (not cache hits), so tests can assert
+// caching and coalescing work. DRIFT_HOST matches harness.mjs's default APP_ORIGIN ('https://app.test').
+const DRIFT_ACCOUNT = 'c'.repeat(32), DRIFT_APP = 'd'.repeat(36), DRIFT_HOST = 'app.test';
 const driftEnv = { ACCESS_POLICY_CHECK_TOKEN: 'z'.repeat(40), ACCESS_ACCOUNT_ID: DRIFT_ACCOUNT, ACCESS_APP_ID: DRIFT_APP };
-const CF = { org: 'good', policies: 'good', http: null, timeout: false, calls: 0 };
+const CF = { app: 'good', org: 'good', policies: 'good', http: null, timeout: false, calls: 0 };
 const cfJson = o => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
+function cfAppBody(kind){
+  const base = { id: DRIFT_APP, aud: AUD, type: 'self_hosted', destinations: [{ uri: DRIFT_HOST + '/admin' }, { uri: DRIFT_HOST + '/api/admin' }], mfa_config: { allowed_authenticators: ['totp'], mfa_disabled: false } };
+  if (kind === 'wrongid') return { success: true, result: Object.assign({}, base, { id: 'z'.repeat(36) }) };
+  if (kind === 'wrongaud') return { success: true, result: Object.assign({}, base, { aud: 'c'.repeat(64) }) };
+  if (kind === 'wrongtype') return { success: true, result: Object.assign({}, base, { type: 'bookmark' }) };
+  if (kind === 'nodest') return { success: true, result: Object.assign({}, base, { destinations: [] }) };
+  if (kind === 'partialdest') return { success: true, result: Object.assign({}, base, { destinations: [{ uri: DRIFT_HOST + '/admin' }] }) };
+  if (kind === 'disabled') return { success: true, result: Object.assign({}, base, { mfa_config: { mfa_disabled: true } }) };
+  if (kind === 'badshape') return { success: true, result: Object.assign({}, base, { mfa_config: null }) };
+  return { success: true, result: base };
+}
 function cfOrgBody(kind){
   if (kind === 'disabled') return { success: true, result: { mfa_config: { allowed_authenticators: [] } } };
   if (kind === 'amrmatch') return { success: true, result: { mfa_config: { allowed_authenticators: ['totp'], amr_matching_enabled: true } } };
@@ -20,11 +32,19 @@ function cfOrgBody(kind){
   return { success: true, result: { mfa_config: { allowed_authenticators: ['totp'], amr_matching_enabled: false }, mfa_required_for_all_apps: true } };
 }
 function cfPoliciesBody(kind){
-  if (kind === 'bypass') return { success: true, result: [{ decision: 'bypass', mfa_config: { allowed_authenticators: ['totp'] } }] };
-  if (kind === 'disabled') return { success: true, result: [{ decision: 'allow', mfa_config: { mfa_disabled: true } }] };
-  if (kind === 'empty') return { success: true, result: [] };
-  if (kind === 'badshape') return { success: true, result: [null] };
-  return { success: true, result: [{ decision: 'allow', mfa_config: { allowed_authenticators: ['totp'], mfa_disabled: false } }] };
+  const onePolicy = { decision: 'allow', mfa_config: { allowed_authenticators: ['totp'], mfa_disabled: false } };
+  const complete = arr => ({ success: true, result: arr, result_info: { page: 1, per_page: 50, count: arr.length, total_count: arr.length } });
+  if (kind === 'bypass') return complete([{ decision: 'bypass', mfa_config: { allowed_authenticators: ['totp'] } }]);
+  if (kind === 'disabled') return complete([{ decision: 'allow', mfa_config: { mfa_disabled: true } }]);
+  if (kind === 'empty') return complete([]);
+  if (kind === 'badshape') return complete([null]);
+  if (kind === 'twoallow') return complete([onePolicy, { decision: 'allow', mfa_config: onePolicy.mfa_config }]);
+  if (kind === 'mixed') return complete([onePolicy, { decision: 'allow', mfa_config: { mfa_disabled: true } }]);
+  if (kind === 'nondecision') return complete([{ mfa_config: onePolicy.mfa_config }]);
+  if (kind === 'unknowndecision') return complete([{ decision: 'weird', mfa_config: onePolicy.mfa_config }]);
+  if (kind === 'incomplete') return { success: true, result: [onePolicy], result_info: { page: 1, per_page: 1, count: 1, total_count: 2 } };
+  if (kind === 'noresultinfo') return { success: true, result: [onePolicy] };
+  return complete([onePolicy]);
 }
 function cfApi(url){
   CF.calls++;
@@ -32,6 +52,7 @@ function cfApi(url){
   if (CF.http) return Promise.resolve(new Response('no', { status: CF.http }));
   if (/\/access\/organizations$/.test(url)) return Promise.resolve(cfJson(cfOrgBody(CF.org)));
   if (/\/access\/apps\/[^/]+\/policies$/.test(url)) return Promise.resolve(cfJson(cfPoliciesBody(CF.policies)));
+  if (/\/access\/apps\/[^/]+$/.test(url)) return Promise.resolve(cfJson(cfAppBody(CF.app)));
   return Promise.resolve(new Response('not found', { status: 404 }));
 }
 const W = await world({ deps: { fetch: (u, i) => {
@@ -148,22 +169,23 @@ console.log('5. the one action');
   ok((await with_(owner, '/api/admin/overview', t)).status === 200, 'reading still works');
 }
 
-console.log('6. the attested audience path and its mandatory policy drift check (checkpoint 5, section 22)');
+console.log('6. the attested audience path and its mandatory policy drift check (checkpoint 5, section 22, corrected section 24)');
 {
-  await W.reset(); resetDriftCache(); const owner = await W.signIn('100');
+  const resetCF = () => { CF.app = CF.org = CF.policies = 'good'; CF.http = null; CF.timeout = false; };
+  await W.reset(); resetDriftCache(); resetCF(); const owner = await W.signIn('100');
   let over_token = await noAmr();
   const req = env => owner.get('/api/admin/overview', { headers: { 'Cf-Access-Jwt-Assertion': over_token }, env: Object.assign({}, W.env, env) });
+  const attested = Object.assign({ ADMIN_AUD_ATTESTED_MFA: 'true' }, driftEnv);
 
   ok((await req({})).json.error === 'mfa_required', 'empty amr, flag unset: refused exactly as before (no regression)');
   ok((await req(Object.assign({}, driftEnv))).json.error === 'mfa_required', 'empty amr, drift credentials present but the flag itself unset: still refused');
   ok((await req({ ADMIN_AUD_ATTESTED_MFA: 'true' })).json.error === 'mfa_required', 'flag set but no drift credentials configured at all: disabled, not a fallback');
 
-  resetDriftCache(); CF.org = CF.policies = 'good'; CF.http = null; CF.timeout = false; CF.calls = 0;
-  const attested = Object.assign({ ADMIN_AUD_ATTESTED_MFA: 'true' }, driftEnv);
+  resetDriftCache(); resetCF(); CF.calls = 0;
   const ok1 = await req(attested);
-  ok(ok1.status === 200 && ok1.json.mfaEvidence === 'attested-audience' && CF.calls === 2, 'empty amr, attested, policy confirmed: accepted, and the UI is told which kind of evidence this is', ok1.json);
+  ok(ok1.status === 200 && ok1.json.mfaEvidence === 'attested-audience' && CF.calls === 3, 'empty amr, attested, application+organization+policy all confirmed: accepted (3 calls: app, org, policies)', [ok1.json, CF.calls]);
   const ok2 = await req(attested);
-  ok(ok2.status === 200 && CF.calls === 2, 'a second request within the cache window makes no further Cloudflare API call');
+  ok(ok2.status === 200 && CF.calls === 3, 'a second request within the cache window makes no further Cloudflare API call');
 
   const amrGood = await T.token(W.now());
   const ok3 = await owner.get('/api/admin/overview', { headers: { 'Cf-Access-Jwt-Assertion': amrGood }, env: Object.assign({}, W.env, attested) });
@@ -174,28 +196,46 @@ console.log('6. the attested audience path and its mandatory policy drift check 
   ok((await req(attested)).json.error === 'mfa_required' && CF.calls === 0, 'wrong (non admin) audience: refused before any drift check runs');
   over_token = await noAmr();
 
+  resetDriftCache(); CF.calls = 0;
+  const tampered = over_token.split('.').map((seg, i) => i === 1 ? Buffer.from(JSON.stringify(Object.assign(JSON.parse(Buffer.from(seg, 'base64url')), { note: 'tampered-after-signing' }))).toString('base64url') : seg).join('.');
+  const rForged = await owner.get('/api/admin/overview', { headers: { 'Cf-Access-Jwt-Assertion': tampered }, env: Object.assign({}, W.env, attested) });
+  ok(rForged.json.error === 'mfa_required' && CF.calls === 0, 'a signature that no longer matches the payload: refused before any policy API call, even with the flag on (zero calls)', [rForged.json, CF.calls]);
+
   for (const [name, mutate] of [
+    ['application: wrong id returned', () => { CF.app = 'wrongid'; }],
+    ['application: wrong audience returned (id and audience are not interchangeable)', () => { CF.app = 'wrongaud'; }],
+    ['application: not a self-hosted application', () => { CF.app = 'wrongtype'; }],
+    ['application: no protected destinations', () => { CF.app = 'nodest'; }],
+    ['application: /api/admin not among its destinations', () => { CF.app = 'partialdest'; }],
+    ['application: MFA disabled', () => { CF.app = 'disabled'; }],
+    ['application: unexpected shape', () => { CF.app = 'badshape'; }],
     ['org: independent MFA disabled', () => { CF.org = 'disabled'; }],
     ['org: identity provider AMR matching re-enabled', () => { CF.org = 'amrmatch'; }],
     ['org: unexpected shape', () => { CF.org = 'badshape'; }],
     ['policy: disabled', () => { CF.policies = 'disabled'; }],
     ['policy: a bypass decision exists', () => { CF.policies = 'bypass'; }],
     ['policy: none at all', () => { CF.policies = 'empty'; }],
-    ['policy: unexpected shape', () => { CF.policies = 'badshape'; }]]){
-    CF.org = CF.policies = 'good'; CF.http = null; CF.timeout = false; mutate(); resetDriftCache();
+    ['policy: unexpected shape', () => { CF.policies = 'badshape'; }],
+    ['policy: two granting policies (narrow shape expects exactly one)', () => { CF.policies = 'twoallow'; }],
+    ['policy: two granting policies, one without MFA', () => { CF.policies = 'mixed'; }],
+    ['policy: a policy with no decision field (an unresolved reusable policy reference looks like this)', () => { CF.policies = 'nondecision'; }],
+    ['policy: an unrecognized decision value', () => { CF.policies = 'unknowndecision'; }],
+    ['policy: pagination metadata says more policies exist than were returned', () => { CF.policies = 'incomplete'; }],
+    ['policy: no pagination metadata at all', () => { CF.policies = 'noresultinfo'; }]]){
+    resetCF(); mutate(); resetDriftCache();
     const r = await req(attested);
     if (r.json.error !== 'mfa_required') ok(false, name + ': must refuse', r.json);
   }
-  ok(true, '7 policy drift variants each refuse (disabled MFA, AMR matching reopened, bypass, no policy, and unexpected shapes)');
+  ok(true, '20 drift variants each refuse: application binding, organization, and policy evaluation (including pagination and unresolved/ambiguous policies)');
 
   for (const [name, mutate] of [['Cloudflare API answers an error status', () => { CF.http = 500; }], ['Cloudflare API times out', () => { CF.timeout = true; }]]){
-    CF.org = CF.policies = 'good'; CF.http = null; CF.timeout = false; mutate(); resetDriftCache();
+    resetCF(); mutate(); resetDriftCache();
     const r = await req(attested);
     if (r.json.error !== 'mfa_required') ok(false, name + ': must refuse', r.json);
   }
-  CF.http = null; CF.timeout = false; ok(true, 'an API error or timeout refuses, never falls back to trusting the audience alone');
+  resetCF(); ok(true, 'an API error or timeout refuses, never falls back to trusting the audience alone');
 
-  resetDriftCache(); CF.org = CF.policies = 'good';
+  resetDriftCache(); resetCF();
   for (const [name, env] of [['token malformed', { ACCESS_POLICY_CHECK_TOKEN: 'short' }], ['account id malformed', { ACCESS_ACCOUNT_ID: 'not-hex' }], ['app id malformed', { ACCESS_APP_ID: '' }]]){
     resetDriftCache();
     const r = await req(Object.assign({ ADMIN_AUD_ATTESTED_MFA: 'true' }, driftEnv, env));
@@ -203,14 +243,43 @@ console.log('6. the attested audience path and its mandatory policy drift check 
   }
   ok(true, 'missing or invalid Cloudflare API credentials: refused, same as no configuration at all');
 
-  resetDriftCache(); CF.calls = 0;
+  resetDriftCache(); resetCF(); CF.calls = 0;
   const r1 = await req(attested); W.advance(DRIFT_CACHE_MS + 1000);
   const r2 = await req(attested);
-  ok(r1.status === 200 && r2.status === 200 && CF.calls === 4, 'an expired cache entry is re-verified (2 fresh calls), not assumed still valid', CF.calls);
+  ok(r1.status === 200 && r2.status === 200 && CF.calls === 6, 'an expired cache entry is re-verified (3 fresh calls), not assumed still valid', CF.calls);
 
-  resetDriftCache(); CF.calls = 0;
+  resetDriftCache(); resetCF(); CF.calls = 0;
+  const r3 = await req(attested); // caches a success
+  ok(r3.status === 200, 'cached a successful decision');
+  W.advance(DRIFT_CACHE_MS + 1000); CF.http = 500; // the refresh attempt now fails
+  const r4 = await req(attested);
+  CF.http = null;
+  ok(r4.json.error === 'mfa_required', 'an expired successful cache entry, refreshed by a failing API call, is refused: the old success is never extended past a failed refresh', r4.json);
+
+  resetDriftCache(); resetCF(); CF.calls = 0;
+  const base1 = Object.assign({}, driftEnv); const changedApp = Object.assign({}, driftEnv, { ACCESS_APP_ID: 'f'.repeat(36) });
+  await req(Object.assign({ ADMIN_AUD_ATTESTED_MFA: 'true' }, base1)); // caches under the first app id (this mock answers the same good bodies for any app id)
+  const callsAfterFirst = CF.calls;
+  await req(Object.assign({ ADMIN_AUD_ATTESTED_MFA: 'true' }, changedApp));
+  ok(CF.calls > callsAfterFirst, 'changing a configuration value (the application id) is a different cache key: never reuses a decision cached under a different configuration', [callsAfterFirst, CF.calls]);
+
+  resetDriftCache(); resetCF(); CF.calls = 0;
+  const [c1, c2] = await Promise.all([req(attested), req(attested)]);
+  ok(c1.status === 200 && c2.status === 200 && CF.calls === 3, 'two concurrent requests for the same configuration share one in-flight check (coalesced): exactly 3 calls, not 6', CF.calls);
+
+  // an already-authorized session loses attested access on its very next request once drift is detected
+  resetDriftCache(); resetCF(); CF.calls = 0; await owner.signIn('100'); // refresh the 15 minute freshness window consumed by the earlier advances in this section
+  const live = await req(attested);
+  ok(live.status === 200, 'a live, already-authorized session reads the dashboard normally');
+  CF.policies = 'disabled'; W.advance(DRIFT_CACHE_MS + 1000); // the policy changes, and the cache window has elapsed
+  const afterDrift = await req(attested);
+  ok(afterDrift.json.error === 'mfa_required', 'the same session, same token, same cookie: refused on its very next request once drift is detected; nothing about an existing session is grandfathered', afterDrift.json);
+  resetCF();
+
+  resetDriftCache(); resetCF(); CF.calls = 0;
   const prodLike = Object.assign({}, W.env); delete prodLike.ACCESS_POLICY_CHECK_TOKEN; delete prodLike.ACCESS_ACCOUNT_ID; delete prodLike.ACCESS_APP_ID;
-  ok((await req(Object.assign(prodLike, { ADMIN_AUD_ATTESTED_MFA: 'true' }))).json.error === 'mfa_required' && CF.calls === 0, 'an environment with no drift configuration of its own never inherits another environment\'s (staging/production isolation)');
+  const iso = await req(Object.assign(prodLike, { ADMIN_AUD_ATTESTED_MFA: 'true' }));
+  ok(iso.json.error === 'mfa_required' && CF.calls === 0, 'an environment with no drift configuration of its own never inherits another environment\'s (staging/production isolation)', [iso.json, CF.calls]);
 }
 
 await W.mf.dispose();

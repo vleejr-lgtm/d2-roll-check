@@ -124,15 +124,27 @@ section 18; no GitHub OAuth app, Okta, or Entra ID needed):
    token is refused exactly as before; there is no fallback that trusts the audience alone.
 9. **The policy drift check's own, separate, narrow credential** (not yet created; owner action):
    - A Cloudflare API token scoped to **exactly "Access: Apps and Policies Read"**, nothing else &mdash; never
-     the broad `D2-Roll-Check-CI-CD` token, never any write/edit/revoke scope.
+     the broad `D2-Roll-Check-CI-CD` token, never any write/edit/revoke scope. This one permission covers every
+     call the check makes: reading the admin application itself (`GET .../access/apps/{app_id}`, confirmed
+     Dec 1 2026 against the check's corrected implementation, which now reads the application record directly
+     rather than only its policies), its policies, and the organization's own settings.
    - Its account id (`ACCESS_ACCOUNT_ID`, from the Cloudflare dashboard) and this admin application's own id
      (`ACCESS_APP_ID`, shown on the application's Overview tab; confirm in the dashboard whether this is the
      same string as the Application Audience tag or a separate "Application ID" field before entering it &mdash;
-     this project's own research could not confirm that from documentation alone).
+     this project's own research could not confirm that from documentation alone). **The check now verifies this
+     for itself at run time**: it fetches the application by `ACCESS_APP_ID` and refuses unless that record's own
+     `id` and `aud` fields match `ACCESS_APP_ID` and `ACCESS_AUD` exactly, so entering the wrong value for either
+     is caught (refused) rather than silently trusted.
    - Neither of those two ids is sensitive; both can be entered as plain `[vars]` in `wrangler.toml` once known,
      reviewed in this pull request like every other configuration value. The token itself is always a secret.
    - Until this token exists and both ids are entered, the drift check cannot run, so the attested audience path
      stays refused no matter what `ADMIN_AUD_ATTESTED_MFA` is set to &mdash; by design, never a silent bypass.
+   - **The check's own narrow, supported shape**: this admin application must have exactly one policy, with
+     decision Allow, requiring Independent MFA, and no other policy of any kind (including a Block/Bypass rule)
+     attached to it. If the dashboard configuration ever has more than that &mdash; a second Allow policy, a
+     Bypass rule, a policy built from a reusable policy reference, or an incomplete policy list for any reason
+     &mdash; the check refuses rather than attempting to interpret it. This is deliberate (an independent review's
+     instruction): a narrow, exactly-verified configuration, not a general purpose Access policy evaluator.
 
 ## 4. Confidential Bungie OAuth application
 
@@ -190,8 +202,9 @@ npx wrangler secret put ADMIN_AUD_ATTESTED_MFA --env staging
   this account only.
 - `ADMIN_AUD_ATTESTED_MFA`: enter the literal value `true` only after confirming, in the dashboard, that the
   admin application's policy currently requires Independent MFA. It is stored as a secret, not a variable, even
-  though its value is not sensitive, specifically so it can be cleared immediately in an emergency with no
-  redeploy (`docs/admin-operations.md`, Emergency disablement).
+  though its value is not sensitive, so clearing it later is one direct `wrangler secret put` command. **That
+  command, like every secret change, creates and deploys a new Worker version immediately** &mdash; it is not a
+  hot, version-free swap; see `docs/admin-operations.md`, Emergency disablement, for the corrected explanation.
 - `ACCESS_ACCOUNT_ID` and `ACCESS_APP_ID` (step 3, item 9) are plain variables, not secrets: add them to
   `[env.staging.vars]` in a reviewed change to this pull request, the same way `APP_ORIGIN` was added once its
   value was known (section 17), rather than entering them as secrets.

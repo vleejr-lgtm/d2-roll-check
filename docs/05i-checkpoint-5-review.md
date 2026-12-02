@@ -1256,6 +1256,11 @@ owner approved implementation afterward; section 23 is the as-built record.
 
 ## 23. Implementation: the attested audience path, mandatory drift detection, both application-level safeguards (Dec 1 2026, eleventh round)
 
+**Superseded in part by section 24 (an independent review, same day): 23.2's drift check design, 23.3's CPU
+estimate, and 23.4's "no redeploy" claim were each corrected there. This section is kept as the historical
+record of what round 11 actually built; do not read 23.2 to 23.4 as the current behavior without reading 24
+first.**
+
 **Sections 22.2, 22.3, 22.4 (now mandatory, not optional), and 22.5 (both measures) implemented exactly as
 designed, with the one tightening the owner asked for: the drift check is no longer "optional, falls back to
 the manual runbook" (22.4's original wording) &mdash; the attested audience path is disabled outright whenever
@@ -1388,6 +1393,152 @@ Nothing beyond this point is done. In order:
 7. Revisit this setup periodically (a calendared check, `docs/admin-operations.md`), since the drift check only
    catches a change within its 5 minute cache window while the dashboard is in active use, not instantly at the
    moment of the Cloudflare side change itself.
+
+## 24. Independent review corrections (Dec 1 2026, twelfth round)
+
+**An independent review (identified as ChatGPT) of commit `c04c766` and the four green CI workflows accepted
+round 11 as a foundation and found targeted, real gaps before deployment approval. Every one is corrected below
+in code, tests, or documentation; none was dismissed. No credential created, no deployment, no secret entered,
+`ADMIN_AUD_ATTESTED_MFA` still never set to `"true"` anywhere.**
+
+### 24.1 What was actually wrong, and the fix, item by item
+
+1. **The check never confirmed it was looking at the exact admin application.** `ACCESS_APP_ID` and `ACCESS_AUD`
+   were two separately configured values with nothing connecting them; a misconfigured id could have caused the
+   check to evaluate a *different* application's policy, with no way to notice. **Fixed:** `runDriftCheck` now
+   fetches the application itself (`GET .../access/apps/{app_id}`, a new, third call) and refuses unless that
+   record's own `id` matches `ACCESS_APP_ID`, its own `aud` matches `ACCESS_AUD`, and its `type` is
+   `self_hosted`, *before* looking at anything else about it. It also checks the application's own
+   `destinations` cover both `/admin` and `/api/admin` on the configured `APP_ORIGIN` host, and that the
+   application level `mfa_config` is not disabled.
+2. **`anyMfaRequired` was wrong.** The old logic accepted if *any one* policy on the application required MFA,
+   even if a *different*, co-existing granting policy did not &mdash; a real bypass if the dashboard ever had
+   two Allow rules. **Fixed:** the check now requires *exactly one* granting (`decision: "allow"`) policy
+   attached to the application, and that one policy must itself require MFA unambiguously. Two granting
+   policies, zero, a `bypass` or `non_identity` decision anywhere, any policy whose shape doesn't look like a
+   normal inline policy (which also covers an unresolved reusable policy reference, without needing to guess its
+   exact field name) &mdash; every one of these now refuses. This is deliberately the one narrow, exactly
+   verified shape this project's own admin application actually has, not a general Access policy evaluator (the
+   review's own stated preference).
+3. **Pagination was never considered.** The policies list could silently be read as complete when it was not.
+   **Fixed:** the check now requires Cloudflare's own `result_info` (`total_count`, `count`) to be present and to
+   confirm the list is complete; a missing `result_info`, or one that shows more policies exist than were
+   returned, now refuses rather than evaluating a partial list.
+4. **Inheritance between organization, application, and policy level MFA settings was never verified, only
+   assumed favorably in one direction.** This review's own re-reading of Cloudflare's documentation could not
+   establish an unambiguous inheritance rule either. **Resolution, stated plainly rather than guessed:** the
+   check does not rely on inheritance at all. It requires each of the three levels (organization, application,
+   policy) to **independently and explicitly** show MFA is required; if any one of the three is missing, `null`,
+   or an unexpected shape, the whole check refuses. This sidesteps needing to know Cloudflare's exact inheritance
+   rule, at the cost of being strict even in cases where inheritance might have been fine. The one extra API
+   permission this needed ("Access: Apps and Policies Read" also covering the application GET, not only its
+   policies) was confirmed, not assumed; no broader scope was added.
+5. **The policy check could run before the token's signature was verified.** A forged token with plausible
+   claims but no valid signature would still have triggered the (real, outbound) policy API calls before being
+   rejected &mdash; wasteful, and philosophically backwards. **Fixed:** `verifyAccess` now verifies the
+   signature immediately after the structural claim checks, and only *then* decides between the `amr` path and
+   the attested audience path. A token whose signature does not verify now makes **zero** policy API calls,
+   confirmed by a new test that tampers the payload after signing and counts the mocked calls.
+6. **The cache had no key at all: one global slot, shared across every possible configuration.** A
+   configuration change within the 5 minute window could have reused a decision made under the *previous*
+   configuration. **Fixed:** the cache key now binds the account, application id, audience, team, and a one way
+   hash of the credential (never the raw token) together; a different key never reads a different key's cached
+   result. **Also added:** concurrent requests for the *same* key now share one in-flight check (coalesced)
+   instead of each firing its own API calls; a failed refresh of an expired cache entry now correctly replaces
+   the old successful result rather than leaving it in place (this was already correct by construction in round
+   11's code, and now has an explicit test proving it, per the review's request).
+7. **The emergency runbook and code comments claimed `wrangler secret put` needed no deployment.** Verified
+   against Cloudflare's own documentation (section 24.2): this was wrong. Corrected everywhere it appeared.
+
+### 24.2 The corrected fact: secrets are a deployment
+
+Cloudflare's own documentation, read again specifically for this: **`wrangler secret put` and `wrangler secret
+delete` each create a new Worker version and deploy it immediately to 100% of traffic** (the non-gradual,
+default path this project uses; `wrangler versions secret put` exists for gradual rollouts, not used here).
+[Deployment management](https://developers.cloudflare.com/workers/versions-and-deployments/deployment-management/).
+This is the opposite of what round 11 claimed ("read fresh on every request with no redeploy"). Corrected in
+`docs/admin-operations.md` (Emergency disablement), `docs/staging-setup.md`, and the comments in
+`worker/app/wrangler.toml`. The practical conclusion does not change much: it is still one fast command, it is
+still always the owner's own action, and clearing a secret is still the right emergency lever &mdash; but it is
+now described accurately as a deployment, not as something lesser. Separately corrected, and important on its
+own: nothing in this project ever claimed, and nothing should ever claim, that clearing `ADMIN_AUD_ATTESTED_MFA`
+disables the independent, signed `amr` path; it only disables the attested audience path. The two are, and
+remain, unconditionally independent of each other.
+
+### 24.3 Updated free-tier CPU and request estimate
+
+A cold check is now **three** outbound Cloudflare API calls (application, organization, policies), not two, plus
+the same JWKS certificate fetch every admin request already needed. Still an architectural estimate, not a fresh
+measurement, for the same reason as round 11 (no credential exists): each of the three calls is the same class
+of cost as the already-measured JWKS fetch (`docs/05i-checkpoint-3.md`: 6.8 to 11.4 ms including one such call),
+so a cold check is roughly on the order of three times that single-call cost, bounded by the same 5 second
+timeout per call. **Concurrent requests for the same configuration now share one in-flight check**, so a burst
+of simultaneous admin page loads does not multiply the cost. **Request count, revised: at most 3 extra
+Cloudflare API requests per 5 minute window per isolate** while the admin dashboard is in active use (was
+"at most 2"), still only on `/admin*` and `/api/admin*`, still not per player request.
+
+### 24.4 Test results, exact counts
+
+| Suite | Result |
+|---|---|
+| `tests/cloud/admin_tests.mjs` | **51 passed, 0 failed** (44 before this round, **+7 net new assertions**, covering 19 of the requested regression cases &mdash; several of the review's requested cases are grouped under one assertion that loops over multiple fixture variants, listed individually in section 24.5) |
+| App worker suites, all 10 files | **485 passed, 0 failed** (478 before this round) |
+| `tests/ci_guard_tests.js` | 26 passed, 0 failed |
+| Node suites (16 files, unaffected) | 1,436 passed, 0 failed |
+| `tests/e2e_cloud_admin.py` (targeted, the file this round's code touches indirectly) | 20 of 20 passed |
+| Page tests (`run_all.py -j 4`, 98 files, the one complete regression run before this checkpoint) | **98 of 98 passed, 0 failed** |
+| `tools/ops/secretscan.js` | 400 tracked files, 0 findings |
+
+### 24.5 Regression cases added this round, mapped to the review's own list
+
+- **Application ID/audience mismatch:** two cases, `wrongid` and `wrongaud`, each refused.
+- **Application-level MFA disabled:** `app = 'disabled'`, refused.
+- **Public destination/path overrides:** `nodest` (no destinations at all) and `partialdest` (covers `/admin`
+  but not `/api/admin`), each refused. (Documented residual: a *separate*, sibling Access application covering
+  an overlapping path is not detected by this check at all, section 24 preamble of `access.js`; this was judged
+  out of the narrow, named scope and is stated as a residual risk, not silently assumed away.)
+- **Mixed granting policies where one does not enforce MFA:** `policies = 'mixed'` (two Allow policies, one
+  without MFA) refused; also `twoallow` (two Allow policies, both with MFA) refused on its own, since exactly one
+  is the only supported shape.
+- **Unknown policy decisions and incomplete policy lists:** `unknowndecision`, `nondecision` (no `decision`
+  field at all, the shape an unresolved reusable policy reference would have), `incomplete` (pagination says
+  more exist), `noresultinfo` (no pagination metadata at all) &mdash; four separate refused cases.
+- **Missing or malformed security-critical MFA fields:** the existing `badshape` variants at the application,
+  organization, and policy level, each its own case.
+- **Cache configuration changes and concurrent requests:** a new case changes `ACCESS_APP_ID` between two calls
+  within the cache window and confirms fresh API calls are made (never reusing the other configuration's cached
+  result); a second new case fires two concurrent requests for the *same* configuration and confirms exactly one
+  set of calls is made (coalesced), not two.
+- **Expired successful cache followed by API failure:** a new case caches a success, lets it expire, forces the
+  refresh attempt to fail, and confirms the result is refused, not left at the old success.
+- **Invalid JWT signature producing zero policy API requests:** a new case tampers the payload after signing
+  (adding an inert field so every other structural check still passes) and confirms the mocked Cloudflare API
+  received zero calls.
+- **Existing sessions losing attested administrative access after detected drift:** a new case authorizes a
+  session normally, then disables the policy and lets the cache expire, and confirms the *same* session's very
+  next request is refused.
+
+### 24.6 Exact remaining owner actions, unchanged in substance from section 23.7
+
+The sequence in section 23.7 still holds (create the narrow token, find and enter the two plain identifiers,
+`wrangler secret put ACCESS_POLICY_CHECK_TOKEN`, confirm the policy in the dashboard, only then `wrangler secret
+put ADMIN_AUD_ATTESTED_MFA`), with two additions now that the check is stricter:
+- Confirm the admin application's Overview tab shows **exactly one** policy attached (decision Allow, MFA
+  required) before setting `ADMIN_AUD_ATTESTED_MFA` &mdash; if there is a second policy of any kind, including a
+  Bypass or Block rule left over from setup, the check will refuse until that is resolved, by design.
+- Understand, before running it, that `wrangler secret put ADMIN_AUD_ATTESTED_MFA` (and
+  `ACCESS_POLICY_CHECK_TOKEN`, and clearing either later) each create and deploy a new Worker version
+  immediately (section 24.2); this is still the owner's own fast, single-command action, now described
+  accurately.
+
+### 24.7 Not done, named rather than skipped
+
+- Still no real measurement of the drift check's Cloudflare-billed CPU or request cost (section 24.3 is an
+  estimate); needs either the real credential or a hand-extended `cpu_bench.mjs`.
+- The "sibling application on an overlapping path" risk (section 24.5) is named, not solved; solving it in
+  general would mean listing every Access application on the account, which this review's own instruction to
+  prefer a narrow, non-universal check argues against doing automatically.
+- No independent review of *this* round's corrections has happened yet.
 
 None of this is required for the rest of staging (the whole-site application, player sign-in, sync, or the
 static placeholder); it only gates the owner's own admin dashboard specifically.

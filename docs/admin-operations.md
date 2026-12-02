@@ -73,7 +73,8 @@ relying on it, and change the rule only after seeing a real token. Do not weaken
 5. Validate: signed out gets 401; another Bungie account gets 403; the owner without a second factor gets 403; an old
    sign-in is asked to sign in again; the token's claims match the rule above.
 
-## Emergency disablement (checkpoint 5, section 22.6, corrected and verified Dec 1 2026)
+## Emergency disablement (checkpoint 5, section 22.6; corrected Dec 1 2026 after an independent review found the
+original "no redeploy" claim for secrets was wrong)
 
 **Never delete the Access application as a substitute for denying access.** Deleting it would remove the layer
 that keeps `/admin*` and `/api/admin*` from being reached at all; it is the thing being protected *by*, not the
@@ -81,32 +82,46 @@ thing to remove. To deny access in an emergency, in order:
 
 1. **Retain Cloudflare Access protection; explicitly deny instead.** In the admin application's policy, change
    the decision to **Block** (or remove the owner's e-mail from the Include rule). This is enforced at
-   Cloudflare's edge, before any request reaches the Worker, for every path the application protects. Takes
-   effect immediately; no deployment.
+   Cloudflare's edge, before any request reaches the Worker, for every path the application protects. This is
+   purely a Cloudflare Zero Trust dashboard change: it involves no Worker version at all, so there is nothing to
+   deploy. Immediate.
 2. **Revoke existing administrative sessions.** Zero Trust &rarr; Access &rarr; Logs, or the application's own
-   session list &rarr; revoke. Any browser already signed in must authenticate (and pass MFA) again. Immediate;
-   no deployment. An in-flight request already past Access when revoked is unaffected, the same as any session
-   system.
+   session list &rarr; revoke. Any browser already signed in must authenticate (and pass MFA) again. Also a
+   dashboard-only action, no Worker version involved. Immediate. An in-flight request already past Access when
+   revoked is unaffected, the same as any session system.
 3. **Application-level denial, independent of Cloudflare:** clear `ADMIN_BNET_IDS` (empty value or remove the
    id) with `wrangler secret put ADMIN_BNET_IDS --env staging`. Even a request carrying a currently valid,
    MFA-evidenced Access token is then refused by `admin.js`'s own allow list (`not_admin`), regardless of
-   anything Cloudflare does. **Runtime configuration note, verified:** this and `ADMIN_ACCESS_EMAILS` are Worker
-   **secrets**, read fresh on every request; `wrangler secret put` takes effect on the next request, with no
-   redeploy. (Contrast `[vars]` entries in `wrangler.toml`, which are baked into the deployed version at deploy
-   time and only take effect on the next `wrangler deploy`.)
+   anything Cloudflare does.
+   **Corrected, verified against Cloudflare's own documentation (an earlier version of this document said the
+   opposite, incorrectly): `wrangler secret put` and `wrangler secret delete` each create a new Worker version
+   and deploy it immediately to 100% of traffic.** This is still fast (a single command, seconds), and it is
+   still simpler and faster than editing a `[vars]` entry in `wrangler.toml` and running `wrangler deploy` by
+   hand, but it genuinely is a deployment: a new version is created and published, it is not a hot, version-free
+   configuration swap. This step, like every `wrangler secret put` in this project, is the owner's own action;
+   Claude never runs it. It does not need a separate approval cycle in an emergency the way a planned feature
+   deployment does, because the owner is the one deciding to run it, for their own account, as their own
+   contained, secret-only emergency action &mdash; but it should be understood and described accurately as a
+   deployment, not waved away as something lesser.
 4. **If the cause was the attested audience path specifically (section 22), not an identity compromise:** clear
    `ADMIN_AUD_ATTESTED_MFA` the same way (`wrangler secret put ADMIN_AUD_ATTESTED_MFA` with an empty value, or any
-   value other than the literal string `"true"`). It is also a secret for exactly this reason: immediate effect,
-   no redeploy. This alone makes the admin application unreachable again until Independent MFA is reattested,
-   since Cloudflare's own Independent MFA does not currently populate `amr` (checkpoint 5, section 21) and this
-   path is the only other way the MFA requirement can currently be satisfied.
+   value other than the literal string `"true"`). The same correction applies: this creates and deploys a new
+   Worker version, immediately, just like step 3. **This disables only the attested audience path (section 22);
+   it never disables, and never claims to disable, the independent, signed `amr` path, which is unconditional
+   and keeps working on its own.** In today's reality (checkpoint 5, section 21: a real Independent MFA login
+   currently produces an empty `amr`) clearing this flag happens to leave the admin application unreachable by
+   either path until it is reattested, but that is a fact about what Cloudflare currently returns, not something
+   this flag itself turns off.
 
-Recommended order in a real incident: step 1 first (stops everything at the edge, including a request already
-past the application's own checks), then step 2, then decide between step 3 (a compromised identity) and step 4
-(a policy or drift-detection concern) depending on the cause.
+Recommended order in a real incident: steps 1 and 2 first (Cloudflare's own edge, no Worker version involved at
+all, the fastest containment and effective even against a request already past the application's own checks),
+then decide between step 3 (a compromised identity) and step 4 (a policy or drift-detection concern) depending on
+the cause. Steps 3 and 4 are each their own small deployment; they remain available to the owner at any time as
+their own account action, independent of this project's separate approval gate for planned feature deployments.
 
-To restore ordinary access once resolved: reverse whichever of steps 1, 3, or 4 was used, and confirm the
-read-only drift check (section 22.4) passes again before re-enabling the attested audience path specifically.
+To restore ordinary access once resolved: reverse whichever of steps 1, 3, or 4 was used (each a deployment again,
+for steps 3 and 4), and confirm the read-only drift check (section 22.4) passes again before re-enabling the
+attested audience path specifically.
 
 ## Retention (approved Dec 1 2026)
 
