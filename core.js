@@ -672,8 +672,8 @@ function inventoryHtml(sections, charName, extra){
    state.space = [{h, name, used, cap, holds}], state.vmoney = currencies above 0, state.vslots = the vault bucket. */
 const VAULT_LABEL = { 138197802: 'Vault', 1469714392: 'Consumables', 3313201758: 'Modifications' };
 async function readSpace(p){
-  const used = {}, held = {};
-  for (const it of ((p.profileInventory || {}).data || {}).items || []){ used[it.bucketHash] = (used[it.bucketHash] || 0) + 1; (held[it.bucketHash] = held[it.bucketHash] || []).push(it.itemHash); }
+  const used = {}, held = {}, stacks = {};
+  for (const it of ((p.profileInventory || {}).data || {}).items || []){ used[it.bucketHash] = (used[it.bucketHash] || 0) + 1; (held[it.bucketHash] = held[it.bucketHash] || []).push(it.itemHash); (stacks[it.bucketHash] = stacks[it.bucketHash] || []).push({ h: it.itemHash, q: it.quantity || 1 }); }
   // Bungie leaves some profile buckets unnamed: name them after what they hold (most common item type) and list the items on hover
   const nameFromItems = h => { const types = {}; for (const ih of held[h] || []){ const t = ((state.defs || {})[ih] || {}).t; if (t) types[t] = (types[t] || 0) + 1; }
     const top = Object.entries(types).sort((a, b) => b[1] - a[1])[0]; return top ? top[0] + (Object.keys(types).length > 1 ? ' and more' : '') : ''; };
@@ -681,9 +681,10 @@ async function readSpace(p){
   const hashes = Object.keys(used).map(Number);
   let defs = {};
   try { defs = await entMany('DestinyInventoryBucketDefinition', hashes); } catch {}
-  state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h) }; })
+  state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h), stacks: stacks[h] || [] }; })
     .filter(b => b.cap > 1 || VAULT_LABEL[b.h])
     .sort((a, b) => (a.h === 138197802 ? -1 : b.h === 138197802 ? 1 : b.used - a.used));
+  state.spaceAt = Date.now();
   const vb = state.space.find(b => b.h === 138197802);
   state.vslots = { used: used[138197802] || 0, cap: vb ? vb.cap : 0 };
   state.vmoney = (((p.profileCurrencies || {}).data || {}).items || []).map(c => { const d = state.defs[c.itemHash] || {}; return { h: c.itemHash, n: d.n || 'Currency', i: d.i || '', q: c.quantity || 0 }; })
@@ -694,7 +695,7 @@ function spaceHtml(){
   if (!sp.length && !money.length) return '';
   const meter = b => { const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0, free = b.cap ? b.cap - b.used : null;
     const lvl = pct >= 95 ? 'full' : pct >= 85 ? 'warn' : '';
-    return '<div class="vcap ' + lvl + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots used, ' + free + ' free' : ' slots used') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && free <= 0 ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
+    return '<div class="vcap ' + lvl + '" role="button" tabindex="0" aria-haspopup="dialog" data-capdetail="' + b.h + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots used, ' + free + ' free' : ' slots used') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && free <= 0 ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
       (b.cap ? '<div class="vbar"><i style="width:' + pct + '%"></i></div><div class="vfree">' + (free > 0 ? free.toLocaleString() + ' free' : 'Full') + '</div>' : '') + '</div>'; };
   return '<div class="panel vspace">' + (money.length ? '<div class="vmoney">' + money.map(c => '<span class="vcur" title="' + esc(c.n) + '">' + (c.i ? '<img decoding="async" src="' + img(c.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + c.q.toLocaleString() + '</b><span class="dim-lbl">' + esc(c.n) + '</span></span>').join('') + '</div>' : '') +
     (sp.length ? '<div class="vcaps">' + sp.map(meter).join('') + '</div>' : '') + '</div>';

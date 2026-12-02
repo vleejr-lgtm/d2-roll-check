@@ -403,9 +403,10 @@ function updateAuthUi(){
   const b = $('authBanner');
   if (b){
     const left = a && a.token ? a.exp - Date.now() : null;
+    // 05J: an expired sign-in is already shown by the compact reconnect strip (#aGate), and a public Guardian lookup never
+    // needed this sign-in, so no second banner and no expired-session banner while a lookup is open
     if (a && a.token && !ok){
-      b.className = 'authbanner'; $('authBannerText').textContent = 'Your Bungie sign-in expired (it lasts about an hour), so Pull, Lock and Apply are hidden.';
-      $('authBannerBtn').textContent = 'Sign in again';
+      b.className = 'authbanner hidden';
     } else if (ok && left < 5 * 60e3){
       b.className = 'authbanner soon'; $('authBannerText').textContent = 'Bungie sign-in ends in ' + Math.max(1, Math.round(left / 60e3)) + ' min. Sign in again now to keep Pull and Lock working.';
       $('authBannerBtn').textContent = 'Renew sign-in';

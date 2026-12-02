@@ -31,4 +31,5 @@ with sync_playwright() as pw:
         if w == 390: p.screenshot(path=os.path.join(root, 'tests/out/home_%s_390.png' % os.environ.get('SHOT', 'x')), full_page=True)
         c.close()
     b.close()
+print('errors', ['%d bad' % bad] if bad else [])
 sys.exit(1 if bad else 0)

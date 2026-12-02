@@ -160,7 +160,12 @@
   const mobile = () => matchMedia('(max-width:1023px)').matches;
   function openDrawer(open){
     const aside = document.getElementById('sidenav'), scrim = document.getElementById('snScrim'), burger = document.getElementById('snBurger');
+    open = !!open && mobile();
+    const was = root.classList.contains('sn-open');
     root.classList.toggle('sn-open', open); scrim.hidden = !open; burger.setAttribute('aria-expanded', String(open));
+    // 05J: while the drawer is open the page behind it cannot be reached (focus, screen reader, scroll)
+    document.querySelectorAll('main, footer.sitefoot').forEach(el => { if (open) el.setAttribute('inert', ''); else el.removeAttribute('inert'); });
+    if (open !== was && typeof pageLock === 'function') pageLock(open);
     if (open){ const f = aside.querySelector('.sn-a.on') || aside.querySelector('.sn-a'); if (f) f.focus(); }
     else if (document.activeElement && aside.contains(document.activeElement)) burger.focus();
   }
@@ -187,6 +192,10 @@
     // keyboard: Esc closes drawer and menu; arrow keys move through the sidebar
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape'){ if (root.classList.contains('sn-open')) openDrawer(false); closeMenu(); }
+      if (e.key === 'Tab' && root.classList.contains('sn-open')){   // focus stays in the drawer and its burger
+        const f = [burger, ...aside.querySelectorAll('.sn-a:not(.hidden)')], i = f.indexOf(document.activeElement);
+        e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1) + (i < 0 ? 1 : 0)) % f.length].focus();
+      }
       if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && aside.contains(document.activeElement)){
         const list = [...aside.querySelectorAll('.sn-a:not(.hidden)')], i = list.indexOf(document.activeElement);
         if (i >= 0){ e.preventDefault(); list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus(); }

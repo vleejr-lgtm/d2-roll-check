@@ -716,7 +716,7 @@ function lsProjectionHtml(c, chName){
         (calibrated ? 'Last confirmed: ' + esc(a.name) + ' on ' + esc(wd(a.day)) + (a.src === 'api' ? ' (seen on your account).' : ' (you picked it).') : 'Not yet confirmed on your account: sign in on a character that has it, or pick today\'s below.') + '</div>' +
       '<div class="lscal"><label class="dim-lbl" for="lsPick">Wrong one? Today it\'s</label> <select id="lsPick">' + LS_CYCLE.map(x => '<option' + (x === today ? ' selected' : '') + '>' + esc(x.n) + '</option>').join('') + '</select></div>' +
     '</div></div>' : '<div class="panel dim-lbl">Today\'s lost sector doesn\'t match the search.</div>') +
-    '<div class="panel lsweek"><div class="lsf-title">Next 7 days</div><table class="lsw"><tr><th>Day</th><th>Lost Sector</th><th>Where</th><th>Champions</th><th>Shields</th></tr>' +
+    '<div class="panel lsweek" role="region" aria-label="Next 7 days, scrolls sideways on narrow screens" tabindex="0"><div class="lsf-title">Next 7 days</div><table class="lsw"><tr><th>Day</th><th>Lost Sector</th><th>Where</th><th>Champions</th><th>Shields</th></tr>' +
       days.map(({ r, e }) => '<tr><td>' + esc(wd(r)) + '</td><td><b>' + esc(e.n) + '</b></td><td>' + esc(e.dest) + '</td><td>' + (esc(e.champs.join(', ')) || '<span class="dim-lbl">?</span>') + '</td><td>' + (esc(e.shields.join(', ')) || '<span class="dim-lbl">?</span>') + '</td></tr>').join('') +
     '</table><div class="dim-lbl" style="margin-top:6px">Each day starts at the reset shown. Projected, so check a calendar if it matters.</div></div>';
 }

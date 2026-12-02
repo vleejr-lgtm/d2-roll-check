@@ -7,20 +7,22 @@ widths = [320, 375, 390, 430, 768]
 JS = """() => { const vw = document.documentElement.clientWidth, out = [];
   const de = document.documentElement; if (de.scrollWidth > vw + 1) out.push('doc ' + de.scrollWidth + '>' + vw);
   for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect(); if (r.width && r.right > vw + 1 && getComputedStyle(e).position !== 'fixed') {
-    let p = e.parentElement, scr = false; while (p) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip') { scr = true; break; } p = p.parentElement; }
+    let p = e.parentElement, scr = false; while (p) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll') { scr = true; break; } p = p.parentElement; }
     if (!scr) out.push((e.id ? '#' + e.id : e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0]) + ' right=' + Math.round(r.right)); } }
   return out.slice(0, 6); }"""
+SIGNED = "localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','1'); localStorage.setItem('auth', JSON.stringify({token:'t', exp:Date.now()+36e5, bnetId:'1'})); localStorage.setItem('acctOwner','1:2');"
 bad = 0
 with sync_playwright() as pw:
     b = pw.chromium.launch(args=['--disable-web-security'])
     for pg in pages:
         for w in widths:
             c = b.new_context(viewport={'width': w, 'height': 800}); p = c.new_page()
-            p.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_())
+            p.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_()); p.add_init_script(SIGNED if os.environ.get('SIGNED') else '')
             p.goto('file:///' + root.replace(chr(92), '/') + '/' + pg); p.wait_for_timeout(500)
             o = p.evaluate(JS)
             if o: bad += 1; print(pg, w, o)
             c.close()
     b.close()
 print('overflow offenders:', bad)
+print('errors', ['%d bad' % bad] if bad else [])
 sys.exit(1 if bad else 0)
