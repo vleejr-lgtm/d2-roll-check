@@ -93,6 +93,12 @@ Screenshots: `docs/screenshots/05j/admin_home_after_1440.png`, `admin_home_after
 
 Not done, by design: user management, system actions menu, uptime percentage or any metric with no source (the concept image's fictional values); an editable credential store, reminders or a manifest definition lookup (separate approvals, see the proposal).
 
+## Test results (exact)
+- **Final full regression, one clean run:** `python tests/run_all.py -j 4` on commit `6edbf0d`: **112 tests, 0 failed** (private `R:` test drive; `npm ci` run in `worker/app` for the cloud suites). Emulated Chromium only.
+- Earlier on the way: an interim full run before the owner's Dec 2 requirements (111 tests, 0 failed), and a full run on `4332c9a` with **1 failure**, `e2e_cloud_unit.py` (`admin_tests.mjs`: the page title case; `admin_script_isolation_tests.mjs`: the new console script used `addEventListener` outside the isolated sandbox's minimal globals, and the sandbox's fake element lacked `setAttribute`). Fixed (title kept, `window.addEventListener` guarded, sandbox fake element extended, a documented harness change), then the clean full run above.
+- Node suites run directly: statview, cred status, worker profiles, ops (96), loadout, studio, buildopt, admin_tests (36), admin script isolation (4).
+- **Not run, pending:** physical iPhone and Android, WebKit (Safari engine), INP, 1,500+ item Vault against the pre-05J baseline, real staging Worker with the new console.
+
 ## Pending, not claimed
 - **Physical iPhone and Android validation: pending (owner).** Checklist: Home at 320 to 430 px, drawer, capacity panel, notifications with Details, Armor Triage reconnect strip, Loadouts stat row, desktop to phone saved build sync, pinch zoom, safe areas, keyboard with a selector open.
 - **WebKit (Safari engine) validation: pending.** Only Chromium emulation ran.
