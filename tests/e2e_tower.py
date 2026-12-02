@@ -2,7 +2,7 @@
 # fixtures, not live data): states per vendor, the Iron Cipher regression, Xûr, activity panel filters, detail panel,
 # character switching with a slow stale answer, compare all, diagnostics export sanitized, calibration report,
 # glow animations not restarted by a refresh, refresh failure keeps the last good state, mobile layout, reduced motion.
-import json, asyncio, datetime, subprocess, os
+import re, json, asyncio, datetime, subprocess, os
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
@@ -177,6 +177,11 @@ async def main():
     check(await pg.evaluate("!document.body.classList.contains('twadminon') && !/Diagnostics|Calibration|Vendor hash/i.test(document.body.innerText)"), '#admin opens nothing')
     await pg.evaluate("history.replaceState(null, '', location.pathname)")
     check(await pg.evaluate("!!document.getElementById('twOpts') && document.getElementById('twOpts').querySelector('summary').textContent.startsWith('Map settings')"), 'map settings (pins, screenshot) remain as an ordinary drawer')
+    # the drawer is ordinary map customization: only these controls, and no diagnostics, hashes, ids or privileged wording
+    ctl_ids = await pg.evaluate("[...document.querySelectorAll('#twOpts button, #twOpts input, #twOpts select, #twOpts a')].map(e => e.id || e.tagName)")
+    otxt = await pg.evaluate("document.getElementById('twOpts').textContent")
+    check(sorted(ctl_ids) == ['twArrange', 'twResetPos', 'twShot', 'twShotClear'], 'Map settings holds only the pin, reset and screenshot controls %s' % ctl_ids)
+    check(not re.search(r'diagnos|calibrat|developer|admin|privileged|hash|\\b\\d{5,}\\b|manifest|token', otxt, re.I), 'Map settings text has no diagnostics, hash, id, manifest or privileged wording: %s' % otxt[:160].replace(chr(10), ' '))
     # character switch with a slow, stale answer for the old character
     ctl["slow_c1"] = 1.5
     await pg.select_option('#twChar', 'c1'); await pg.wait_for_timeout(150)
