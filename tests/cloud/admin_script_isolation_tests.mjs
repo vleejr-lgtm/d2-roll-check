@@ -39,8 +39,10 @@ async function bundleAdminPage(keepNames){
 // returns the thrown error, or null
 // a reusable, writable fake element: just enough for client()'s own DOM writes (textContent, innerHTML,
 // className, querySelectorAll) not to throw on their own, since that is not what this test checks
-const fakeElement = () => ({ textContent: '', innerHTML: '', className: '', style: {}, classList: { add(){}, remove(){}, contains(){ return false; } },
-  addEventListener(){}, querySelectorAll(){ return []; }, querySelector(){ return null; }, focus(){} });
+const fakeElement = () => ({ textContent: '', innerHTML: '', className: '', style: {}, classList: { add(){}, remove(){}, toggle(){}, contains(){ return false; } },
+  addEventListener(){}, querySelectorAll(){ return []; }, querySelector(){ return null; }, focus(){},
+  // 05J: the multi view console also sets attributes and the hidden flag on its chrome
+  setAttribute(){}, removeAttribute(){}, hidden: false, dataset: {} });
 function runIsolated(script){
   const context = {
     document: {

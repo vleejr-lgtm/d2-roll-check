@@ -18,7 +18,7 @@
 import { credStatus } from './credstatus.js';
 
 export const page = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-  '<meta name="robots" content="noindex, nofollow"><title>Command Operations</title><link rel="stylesheet" href="/admin/app.css"></head><body class="gate">' +
+  '<meta name="robots" content="noindex, nofollow"><title>Command operations</title><link rel="stylesheet" href="/admin/app.css"></head><body class="gate">' +
   '<a class="skip" href="#main">Skip to content</a>' +
   '<aside id="side" aria-label="Command Operations navigation"><div class="brand"><b>D2 Command Center</b><span>Admin operations</span></div><nav id="navlist" aria-label="Sections"></nav><a class="back" href="/">Return to app</a></aside>' +
   '<div id="scrim" hidden></div>' +
@@ -89,7 +89,7 @@ function client(){
         : '<p class="dim">Needs a new one-time enrollment code (<code>wrangler secret put ADMIN_WA_ENROLL_CODE</code>), then reload.</p>') +
       '<h3>End every passkey session</h3><p class="dim">Every browser signed in to this dashboard must verify with a passkey again.</p><button type="button" id="waEnd">End passkey sessions</button>';
   }
-  async function stepUpScreen(st){ document.body.classList.add('gate'); $('who').textContent = 'Passkey needed'; $('main').innerHTML = gateHtml(st); $('main').removeAttribute('aria-busy'); say(''); }
+  async function stepUpScreen(st){ if (document.body) document.body.classList.add('gate'); $('who').textContent = 'Passkey needed'; $('main').innerHTML = gateHtml(st); $('main').removeAttribute('aria-busy'); say(''); }
 
   async function api(path, body){
     const r = await fetch(path, { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', headers: Object.assign({ 'X-D2RC-CSRF': csrf }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
@@ -384,7 +384,7 @@ function client(){
   const drawer = open => { const b = $('burger'); document.body.classList.toggle('nav-open', open); b.setAttribute('aria-expanded', String(open)); $('scrim').hidden = !open;
     ['top', 'main'].forEach(x => { const e = $(x); if (!e) return; if (open) e.setAttribute('inert', ''); else e.removeAttribute('inert'); });
     if (open){ const a = $('navlist').querySelector('[aria-current]') || $('navlist').querySelector('a'); if (a) a.focus(); } else b.focus(); };
-  addEventListener('hashchange', () => { if (data && !document.body.classList.contains('gate')){ if (document.body.classList.contains('nav-open')) drawer(false); draw(); window.scrollTo(0, 0); const h = $('vt') || $('hh'); if (h){ h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } } });
+  if (window.addEventListener) window.addEventListener('hashchange', () => { if (data && !document.body.classList.contains('gate')){ if (document.body.classList.contains('nav-open')) drawer(false); draw(); window.scrollTo(0, 0); const h = $('vt') || $('hh'); if (h){ h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } } });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.body.classList.contains('nav-open')){ e.preventDefault(); drawer(false); return; }
     if (e.key === 'Tab' && document.body.classList.contains('nav-open')){ const f = [$('burger'), ...$('navlist').querySelectorAll('a')]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1) + (i < 0 ? 1 : 0)) % f.length].focus(); return; }
@@ -424,7 +424,7 @@ function client(){
   const failed = e => {
     if (e && e.message === 'webauthn_required'){ api('/api/admin/wa/status').then(stepUpScreen).catch(failed); return; }
     const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.';
-    document.body.classList.add('gate'); $('main').removeAttribute('aria-busy'); $('who').textContent = 'No access'; $('main').innerHTML = '<p>' + esc(why) + '</p><p><button type="button" id="reload2">Try again</button></p>'; say(why, true); };
+    if (document.body) document.body.classList.add('gate'); $('main').removeAttribute('aria-busy'); $('who').textContent = 'No access'; $('main').innerHTML = '<p>' + esc(why) + '</p><p><button type="button" id="reload2">Try again</button></p>'; say(why, true); };
   const soft = e => { const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.'; say(why, true); };
   const take = id => { const n = $(id); const v = n ? n.value : ''; if (n) n.value = ''; return v; };
   document.addEventListener('click', async e => {
