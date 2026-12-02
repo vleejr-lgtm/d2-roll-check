@@ -2133,3 +2133,61 @@ requirement in `docs/05i-webauthn-design.md` section 15.
 4. Cloudflare Free-tier CPU, billed, where available.
 
 None of these are deployment, migration, credential or production actions; no paid infrastructure.
+
+## 33. Cloud synchronization acceptance; production UX requirements recorded (Dec 1 2026, twentieth round)
+
+### 33.1 Investigation, before any change (desktop "could not be reached"; mobile showed no builds)
+
+Read the full sync path end to end (`cloud/cloudmode.js`, `cloud/cloudsync.js`, `cloud/cloudui.js`,
+`cloud/adapters.js`, `loadouts.html`, `worker/app/src/sync.js`) and checked the real database, read-only, counts
+and status only, before concluding anything or changing code:
+
+- **Confirmed, not a defect:** `sync_owners` had 0 rows and `records` had 0 rows at the time. `sync.js`'s
+  `ownerRow()` unconditionally creates a `sync_owners` row the first time `/api/sync/state` is ever processed for
+  an account, whatever the outcome — zero rows meant that request had never once reached the worker's own code.
+  Cloud sync is an explicit, separate opt-in ("Turn on sync"), never on by sign-in alone; the owner's build was
+  genuinely local-only (IndexedDB) until that action, and the iPhone — a fresh device, sync off — correctly showed
+  nothing. Neither symptom was a bug.
+- **Confirmed, a real but unrelated display gap:** `loadouts.html`'s "My builds" header is a fixed string
+  ("...no cloud sync") that never reads the actual sync state; it would say the same thing even with sync on. It
+  did not cause this round's symptom (sync really was off), but it is wrong on its own. Folded into section 33.2.
+- **The desktop error itself** ("The cloud service could not be reached", thrown only on a failed `fetch()` in
+  `cloud/cloudapi.js`, never on a clean server error response) was not reproduced again once the owner turned sync
+  on on both devices; resolved by that action. Root cause not conclusively pinned to a specific request; recorded
+  as not fully explained rather than guessed at.
+
+### 33.2 Cross-device sync: passed
+
+Owner turned sync on manually on both devices; the build created on desktop appeared correctly on the iPhone.
+Verified in D1, read-only, counts and status only, no record content:
+
+| Table | Result |
+|---|---|
+| `sync_owners` | exactly 1 row, correct owner, `seq: 1`, `floor: 0`, `ver: 1` |
+| `records` | exactly 1 row, `kind: build`, `deleted: 0` |
+| `sync_ops` | exactly 1 operation |
+
+No duplicates, no conflicts, no orphaned rows: exactly the one push the owner made, once.
+
+### 33.3 Recorded for production, not implemented (owner request)
+
+1. Cloud sync **on by default** for authenticated players, with a clear privacy disclosure at that point (what
+   syncs, where it's stored, that it's per Destiny account).
+2. **Automatic synchronization across devices**, no separate "Turn on sync" activation required once on by
+   default.
+3. **An optional local-only mode retained** — a player who wants device-only storage must still be able to choose
+   it (the inverse of today's default, not a removed capability).
+4. **A migration preview only when it actually matters**: show the existing "what would change" preview (section
+   22.7's upload/download/conflicts breakdown) only when local data needs reconciling against the cloud, not as a
+   mandatory extra step when there is nothing to reconcile.
+5. **Dynamic sync status everywhere**, replacing every hardcoded "browser only, no cloud sync" label (starting
+   with `loadouts.html`'s "My builds" header, section 33.1) with the real, live state.
+6. **Saved build stats resolved to readable stat names**, replacing raw numeric stat hashes in the display.
+7. **Every existing safeguard preserved exactly**: existing builds, account isolation, conflict handling (both
+   sides kept, the owner chooses) and deletion safeguards (tombstones, `retired` hashes, floor/epoch) — this is a
+   change to *when and how* sync turns on and *what* the UI shows, never to the sync protocol's own guarantees.
+
+Not decided here: the exact default-on mechanism (a one-time disclosure dialog at first sign-in; a Settings
+default flipped; something else), and whether "local-only mode" is a toggle a player reaches from the same place
+as today's "Turn on sync," or something else. Both are design questions for the round that takes this up.
+
