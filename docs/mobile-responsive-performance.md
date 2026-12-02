@@ -1,4 +1,4 @@
-# 05J: D2 Command Center rebrand, universal UI and responsive performance (checkpoints 1 and 2)
+# 05J: D2 Command Center rebrand, universal UI and responsive performance (checkpoints 1 to 3, partial)
 
 Status: **draft, checkpoint 2 of 5.** Baseline `origin/main` 6194ca0 (05I merged as a staging-validated foundation, no production cutover; automatic cloud sync, automated passkey enrollment and CPU acceptance remain separately tracked pre-launch items). Nothing here is deployed.
 
@@ -25,9 +25,16 @@ Intentionally updated assertion: `tests/e2e_pin_layout.py` treated any header bu
 ## Test environment (resolved without touching another session's setup)
 The legacy suite resolves `/home/claude/...` against drive root. This session maps a private drive with `subst R:` onto a scratchpad folder holding its own junctions (`R:\home\claude\{godroll-checker,probe,wl,tests}` -> this worktree) and `tests/out/home` -> `R:\home`. `C:\home` is not used or changed.
 
+## Checkpoint 3 (started: sync wording only)
+| Area | Result | Test |
+|---|---|---|
+| Sync wording in Loadouts | `syncWords()` in `loadouts.html` follows the real mode: browser only (Pages / local), checking, cloud sync off for the account, synced (with last sync time), saving, offline, error (edits kept, retried), conflict (count, nothing overwritten). The fixed "no cloud sync" / "not synchronized anywhere" text appears only in browser only mode. It reads `D2RC_CONFIG.cloud` and `D2RC_CLOUD.sync` set by the 05I worker build and redraws on `D2RC_CLOUD.onChange`. An unsent edit is never called synced. The sync engine and defaults are untouched | `tests/e2e_sync_words.py` |
+
+Not yet verified: the wording against a real worker-served page (only the page functions with mocked sync summaries were tested), and the owner's desktop-to-iPhone check.
+
 ## Open for later checkpoints (not done)
 - Stat component in Optimizer, Studio, Armor Triage, Characters; icon check against the live pinned definitions (icons render only when the page already holds the definitions, otherwise short names).
-- Cloud sync wording: the static pages still say "browser only" / "no cloud sync". Sync is attached by the worker build (`worker/app/build-site.mjs`, `cloud/cloudmode.js`), so the wording must follow the mode there; not changed yet.
+- Sync wording outside Loadouts (Settings, account menu, migration page) not reviewed yet.
 - Toolbar overflow menu, Command Operations redesign and credential lifecycle, worker profiles (Eco/Balanced/Turbo), large inventory benchmarks, Discord display names, SVG emblem/favicons, before/after screenshots at all widths, WebKit and physical devices.
 - Artwork rights verification and owner approval of final placement and icon proofs.
 
