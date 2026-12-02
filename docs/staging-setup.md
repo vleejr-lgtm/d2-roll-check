@@ -157,12 +157,17 @@ Run each of these from `worker/app`, once staging exists:
 npx wrangler secret put BUNGIE_CLIENT_ID --env staging
 npx wrangler secret put BUNGIE_CLIENT_SECRET --env staging
 npx wrangler secret put BUNGIE_API_KEY --env staging
+npx wrangler secret put TOKEN_KEY_CURRENT --env staging
 npx wrangler secret put TOKEN_KEY_V1 --env staging
 npx wrangler secret put HASH_KEY --env staging
 ```
 
 - `BUNGIE_CLIENT_ID` / `BUNGIE_CLIENT_SECRET`: from step 4.
 - `BUNGIE_API_KEY`: the staging application's API key (same portal page as step 4).
+- `TOKEN_KEY_CURRENT`: the literal value `1` (which key version is active; matches the `V1` suffix below). **Corrected
+  Dec 1 2026**: an earlier version of this line said it was already a plain `[env.staging.vars]` entry; the committed
+  `wrangler.toml` never actually set it there, so without this step `config.js`'s `requireConfig()` answers 503 for
+  every route (fails closed, confirmed on the real staging deployment).
 - `TOKEN_KEY_V1`, `HASH_KEY`: 32 random bytes, base64, generated fresh for staging, never copied from local
   development or production. Generate each with:
 
@@ -170,8 +175,7 @@ npx wrangler secret put HASH_KEY --env staging
   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
   ```
 
-  Paste the output only into the `wrangler secret put` prompt, never into a file, commit, or message. `TOKEN_KEY_CURRENT`
-  is a plain variable already set to `"1"` in `[env.staging.vars]`.
+  Paste the output only into the `wrangler secret put` prompt, never into a file, commit, or message.
 
 If the admin dashboard is also being enabled on staging (`docs/admin-operations.md`), also set `ADMIN_BNET_IDS`,
 `ADMIN_ACCESS_EMAILS`, and the `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD` variables for that separate Access application;
