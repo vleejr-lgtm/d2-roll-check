@@ -38,13 +38,18 @@ with sync_playwright() as pw:
                 if found: hits[k] = sorted(set(found))[:3]
             check(not hits, '%s %s: no technical clutter %s' % ('signed in' if signed else 'signed out', pg, hits or ''))
             if not signed and pg == 'index.html#settings':
-                check(p.evaluate("() => document.getElementById('setAdmin').classList.contains('hidden') && document.getElementById('setAdminLink').classList.contains('hidden')"), 'Settings: developer diagnostics hidden from players')
+                check(p.evaluate("() => ['adminMode', 'adminCards', 'opsBox', 'opsDash', 'setAdmin', 'setAdminLink'].every(id => !document.getElementById(id))"), 'Settings: no developer diagnostics at all (no panel, no switch, no link)')
             c.close()
-    # the diagnostics are still reachable by address, for the owner / a developer
+    # no bypass address and no leftover developer mode: #settings-admin, a stored adminMode and a hash on Tower all open nothing technical
     c = b.new_context(viewport={'width': 1280, 'height': 900}); p = c.new_page()
     p.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_())
+    p.add_init_script("localStorage.setItem('adminMode', '1')")
     p.goto('file:///' + root + '/index.html#settings-admin'); p.wait_for_timeout(600)
-    check(p.evaluate("() => !document.getElementById('setAdmin').classList.contains('hidden')"), 'diagnostics remain reachable at #settings-admin')
+    check(not re.search(r'Diagnostics|diagnostic', p.evaluate(JS)), '#settings-admin with a stored adminMode shows nothing technical')
+    p.goto('file:///' + root + '/tower.html#admin'); p.wait_for_timeout(600)
+    check(not re.search(r'Diagnostics|Calibration|Vendor hash|Tower Configuration', p.evaluate(JS)), 'tower.html#admin shows nothing technical')
+    p.goto('file:///' + root + '/vendors.html'); p.wait_for_timeout(600)
+    check(not re.search(r'What Bungie sent', p.evaluate(JS)) and p.evaluate("() => !document.getElementById('vDiag')"), 'Vendors has no What Bungie sent panel')
     # an unresolved name is a neutral word, never a hash
     p.goto('file:///' + root + '/loadouts.html'); p.wait_for_timeout(500)
     html = p.evaluate("() => statsHtml({stats:{snapshot:{values:{'Stat 144602215': 72}, at: Date.now()}}})")

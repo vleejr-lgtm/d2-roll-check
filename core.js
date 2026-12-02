@@ -56,15 +56,32 @@ let idbConn = null;
 function idb(){ if (idbConn) return idbConn; idbConn = new Promise((res, rej) => { const r = indexedDB.open('d2rollcheck', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { const db = r.result; db.onversionchange = () => { db.close(); idbConn = null; }; db.onclose = () => { idbConn = null; }; res(db); }; r.onerror = () => { idbConn = null; rej(r.error); }; }); return idbConn; }
 async function cacheGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } }
 async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch {} }
+/* 05J: what the page says about where builds live follows the real mode, never a fixed claim.
+   GitHub Pages / local: this browser only. App worker build (D2RC_CLOUD, 05I): synced, saving, offline or error, local only when
+   the account opted out, conflicts named. An unsent local edit is never called synced. */
+function syncWords(){
+  const cfg = window.D2RC_CONFIG || {}, M = window.D2RC_CLOUD;
+  if (!cfg.cloud || !M) return { k: 'browser', where: 'in this browser', head: 'private, saved in this browser for this Destiny account only (no cloud sync)', foot: 'this browser only, per Destiny account. Not synchronized anywhere.' };
+  const y = M.sync, off = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (!y) return { k: 'checking', where: 'in this browser (checking cloud sync)', head: 'private; checking cloud sync status', foot: 'checking sync status' };
+  const when = y.lastSync ? ' Last sync ' + new Date(y.lastSync).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';
+  if (!y.enabled) return { k: 'local', where: 'in this browser only, because cloud sync is off for this account', head: 'private, saved in this browser only: cloud sync is off for this account (turn it on in Settings)', foot: 'this browser only, because cloud sync is off for this account.' };
+  if ((y.conflicts || []).length) return { k: 'conflict', where: 'in this browser and your account (some builds changed on two devices and need a choice)', head: 'private; ' + y.conflicts.length + ' build' + (y.conflicts.length === 1 ? '' : 's') + ' changed on two devices and need a choice (nothing was overwritten)', foot: 'synced to your account with ' + y.conflicts.length + ' conflict(s) waiting for you.' };
+  if (y.status === 'error') return { k: 'error', where: 'in this browser (the last cloud sync failed and will be retried)', head: 'private; the last cloud sync failed, your edits are kept in this browser and will be retried', foot: 'sync problem: edits stay in this browser until it succeeds.' + when };
+  if (off) return { k: 'offline', where: 'in this browser, and they sync when you are back online', head: 'private; offline: edits are saved here and sync when you are back online', foot: 'offline. Edits sync when the connection returns.' + when };
+  if (y.status === 'pending' || y.status === 'syncing' || y.status === 'busy') return { k: 'pending', where: 'in this browser, saving to your account', head: 'private; saving to your account...', foot: 'sync in progress.' + when };
+  return { k: 'synced', where: 'in this browser and your account, synced across your devices', head: 'private, synced to your account across your devices' + (y.lastSync ? ' (last sync ' + new Date(y.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')' : ''), foot: 'synced to your account, per Destiny account.' + when };
+}
 let lastNet = null;
 async function net(url, what, opts){
   try { return await fetch(url, opts); }
   catch (e){
     console.error('Fetch failed for', what, url, e);
-    // 05J: the error message is a plain sentence with a next step; the technical lines travel on e.details and in lastNet so the
-    // notification can offer them under Details (setStatus). Gates and inline messages that print e.message never show a URL.
+    // 05J: the message is a plain sentence with a next step and Details says in plain words what happened. Nothing technical is
+    // shown to the player (no URL, endpoint or browser error text): that stays in the browser console above and in the request
+    // counts (opsNote), and the owner's technical view is the Command Operations console.
     const err = new Error('Could not download ' + String(what).replace(/\s*\(\/[^)]*\)/, '') + '. Check your connection, then try Refresh again.');
-    err.details = ['Request: ' + what, 'URL: ' + url, 'The browser reported: ' + (e && e.name ? e.name + ': ' : '') + ((e && e.message) || 'no response') + '. The browser console (F12) has more.'].join('\n');
+    err.details = 'Your browser could not reach Bungie, so nothing was read and nothing was changed. Your saved data is untouched. Check your internet connection, then use Refresh. If it keeps failing, tell the app owner what you were doing and the time (' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ').';
     lastNet = { msg: err.message, more: err.details };
     throw err;
   }

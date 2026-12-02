@@ -13,7 +13,7 @@ def sources():
     return json.loads(r.stdout)
 
 # published: {'intel-data/intel/state.json': {...}, 'ops-data/ops/status.json': {...}}. Returns the drawn page.
-async def open_admin(browser, published, errs, script_patch=None, requests=None, viewport=None):
+async def open_admin(browser, published, errs, script_patch=None, requests=None, viewport=None, init_script=None):
     src = sources()
     if script_patch: src['script'] = src['script'].replace(script_patch[0], script_patch[1])
     ctx = await browser.new_context(viewport=viewport or {'width': 1400, 'height': 1000})
@@ -32,6 +32,7 @@ async def open_admin(browser, published, errs, script_patch=None, requests=None,
         if key in published: return await rt.fulfill(body=json.dumps(published[key]), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         return await rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"})
     await ctx.route('**/*', route)
+    if init_script: await ctx.add_init_script(init_script)
     pg = await ctx.new_page()
     pg.on('pageerror', lambda e: errs.append('dashboard pageerror ' + str(e)))
     if requests is not None: pg.on('request', lambda r: requests.append((r.method, r.url)))

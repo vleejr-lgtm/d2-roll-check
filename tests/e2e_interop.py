@@ -154,7 +154,8 @@ async def main():
         check(any('Fatebringer' in r and 'Exact copy (yours)' in r for r in rows), 'own id in the read with the same hash: exact %s' % rows)
         check(any('Warlock Helm' in r and 'You own it, perks match' in r for r in rows) and any('Ophidian' in r and 'You own it' in r for r in rows), 'helmet and Ophidian: owned, not chosen for you')
         check(any('Riptide' in r and 'You own it, perks match' in r and 'not in your current read' in r for r in rows), 'an id that is not in your read never maps: matched by definition, noted')
-        check(any('Item 99999' in r and 'Missing: farm target' in r for r in rows), 'an item you do not have: farm target')
+        # 05J: a definition that cannot be named shows a neutral word, never the hash (the row still says it is missing and a farm target)
+        check(any('Unknown item' in r and 'Missing: farm target' in r and '99999' not in r for r in rows), 'an item you do not have: farm target, unnamed, no hash shown')
         await pg.select_option('[data-limode]', 'mapped'); await pg.wait_for_timeout(150)
         sel = await pg.eval_on_selector_all('[data-lichoose]', 'e=>e.map(x=>[x.dataset.lichoose, [...x.options].map(o=>o.value)])')
         helm = [s for s in sel if s[1][1:] and set(s[1][1:]) == {'WH', 'WH2'}]

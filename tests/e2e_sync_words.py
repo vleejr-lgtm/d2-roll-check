@@ -28,6 +28,16 @@ with sync_playwright() as pw:
         if k in ('pending', 'error', 'conflict', 'local', 'checking'): check('synced to your account across' not in r[1], k + ': not called synced')
     off = p.evaluate("() => { window.D2RC_CONFIG = {cloud:1}; window.D2RC_CLOUD = {sync:{enabled:true,status:'ok',conflicts:[]}}; Object.defineProperty(navigator,'onLine',{value:false,configurable:true}); return syncWords().k; }")
     check(off == 'offline', 'offline is its own state')
+    # 05J: Settings and the Import page follow the same mode (this browser only, synced, cloud off, offline, error)
+    MODES = [('browser', None, None, 'in this browser'), ('synced', {'cloud': 1}, {'enabled': True, 'status': 'ok', 'conflicts': []}, 'your account'), ('local', {'cloud': 1}, {'enabled': False, 'status': 'local'}, 'cloud sync is off'),
+             ('error', {'cloud': 1}, {'enabled': True, 'status': 'error', 'conflicts': []}, 'failed')]
+    for page, fn in (('index.html#settings', "() => { renderSettings(); return document.getElementById('setWhere').textContent; }"), ('migrate.html', "() => { mgLead(); return document.getElementById('mgLead').textContent; }")):
+        p.goto('file:///' + root + '/' + page); p.wait_for_timeout(600)
+        for k, cfg, sync, word in MODES:
+            t = p.evaluate("([cfg, sync, fn]) => { window.D2RC_CONFIG = cfg || {}; window.D2RC_CLOUD = cfg ? { sync } : undefined; Object.defineProperty(navigator, 'onLine', { value: true, configurable: true }); return eval('(' + fn + ')')(); }", [cfg, sync, fn])
+            w = 'between browsers' if (page == 'migrate.html' and k == 'browser') else word
+            check(w in t, '%s (%s): %s' % (page.split('.')[0], k, t[:90]))
+            if k != 'browser': check('move it between browsers' not in t and 'only in this browser' not in t.replace('in this browser only, because cloud sync is off', ''), '%s (%s): no browser-only claim when sync is on' % (page.split('.')[0], k))
     check(not errs, 'no page errors %s' % errs[:2])
     b.close()
 print('errors', errors); sys.exit(1 if errors else 0)

@@ -3,7 +3,7 @@
 # detail is a theoretical builder, My Weapons loads the signed-in account automatically (read only, no handle field),
 # an account picker appears only when the Destiny account is ambiguous, cross save wins, a different Bungie account
 # clears the last account's cached results, and old links plus back/forward still work. Bungie is mocked.
-import json, asyncio
+import re, json, asyncio
 from playwright.async_api import async_playwright
 H = 437854391
 defs = {str(H): {"displayProperties": {"name": "Action Item", "icon": "/x.png"}, "itemTypeDisplayName": "Trace Rifle", "itemType": 3, "inventory": {"tierType": 5}},
@@ -65,11 +65,12 @@ async def main():
         await pg.wait_for_timeout(200)
         check(await vis('#settings') and not await vis('#view-home'), 'Settings opens as its own view, Home hidden')
         check(all([await vis('#setGeneral'), await vis('#setIntel')]) and not await vis('#setAdmin') and not await vis('#setAdminLink'), '05J: Settings shows General and Roll Intelligence; developer diagnostics are not offered to players')
-        check(not await vis('#adminCards'), 'developer diagnostics hidden until turned on')
+        # 05J: no developer mode, no diagnostics group, no bypass address
+        check(await pg.evaluate("['adminMode', 'adminCards', 'opsBox', 'setAdmin', 'setAdminLink'].every(id => !document.getElementById(id))"), 'Settings has no developer diagnostics, no switch for them and no link')
         await pg.screenshot(path='/home/claude/tests/nav_settings.png', full_page=True)
-        await pg.evaluate("location.replace('#settings-admin')"); await pg.wait_for_timeout(250)   # 05J: reachable by address only (replace: no extra history entry)
-        check(await vis('#setAdmin'), 'developer diagnostics open at #settings-admin')
-        await pg.check('#adminMode'); check(await vis('#adminCards') and await pg.evaluate("localStorage.getItem('adminMode')") == '1', 'developer tools toggle shows the admin cards')
+        await pg.evaluate("location.replace('#settings-admin')"); await pg.wait_for_timeout(250)
+        check(not await vis('#setAdmin') and not re.search(r'Diagnostics|diagnostic', await pg.inner_text('#settings')), '#settings-admin opens nothing')
+        await pg.evaluate("location.replace('#settings')"); await pg.wait_for_timeout(150)
         await pg.go_back(); await pg.wait_for_timeout(200)
         check(await vis('#view-home') and not await vis('#settings'), 'Back returns to Home')
 

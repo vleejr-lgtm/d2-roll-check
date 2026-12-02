@@ -36,7 +36,7 @@
       const v = six[n], ic = iconOf(opts.defs, n, opts.src);
       const mk = opts.mark && opts.mark[n];
       return '<span class="sv-s' + (v >= 100 ? ' sv-hi' : '') + (mk ? ' sv-m-' + mk : '') + '" tabindex="0" role="text" title="' + esc(n) + '" aria-label="' + esc(n + ' ' + v + (v >= 100 ? ', at least 100' : '') + (mk === 'a' ? ', archetype stat' : mk === 't' ? ', tertiary stat' : '')) + '">' +
-        (ic ? '<img class="sv-i" decoding="async" loading="lazy" src="' + esc(ic) + '" alt="">' : '<span class="sv-n">' + esc(n.slice(0, 3)) + '</span>') + '<b>' + v + '</b></span>';
+        (ic ? '<img class="sv-i" decoding="async" loading="lazy" src="' + esc(ic) + '" alt=""><span class="sv-sr">' + esc(n) + '</span> ' : '<span class="sv-n">' + esc(n) + '</span> ') + '<b>' + v + '</b></span>';   // the name is always in the text (visually hidden beside an icon): screen readers, copy and search find it
     }).join('');
     // the total only with all six values: never a sum of partial data
     const sum = have.reduce((a, n) => a + six[n], 0), shown = opts.totalValue != null ? opts.totalValue : sum;

@@ -151,12 +151,26 @@ function client(){
   const sev = x => ['critical', 'error', 'maintenance', 'unavailable'].includes(x) ? 'bad' : x === 'operational' ? 'good' : 'warn';
   const issue = n => +n ? ' · <a href="' + REPO + '/issues/' + (+n) + '" target="_blank" rel="noopener">issue #' + (+n) + '</a>' : '';
   const ORIGIN = { external: 'Outside service', config: 'Configuration', upstream: 'Bungie change' };
+  /* Browser Diagnostics: the request timings, perk change results and in-game loadout slot results this browser recorded
+     (core.js opsTelemetry: numbers and endpoint classes only, never a path, id, token or payload). Moved here from the player's
+     Settings (05J): the console runs on the same origin, so it reads the same localStorage. Reading only; nothing is sent. */
   function browserHtml(){
     let t = null; try { t = JSON.parse(localStorage.getItem('opsTelemetry') || 'null'); } catch { t = null; }
-    if (!t || !t.days) return '<p class="dim">No Bungie requests recorded in this browser.</p>';
-    const api = {}; for (const day of Object.values(t.days)) for (const [k, x] of Object.entries(day)){ const y = api[k] = api[k] || { n: 0, err: 0, thr: 0, ms: [] }; y.n += x.n || 0; y.err += x.err || 0; y.thr += x.thr || 0; y.ms.push(...(x.ms || [])); }
-    const q = (a, p) => { if (!a.length) return NA; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))] + ' ms'; };
-    return '<p class="dim">Measured by this browser only (the last 7 days).</p>' + table(['Request', 'Calls', 'p50', 'p95', 'Throttled', 'Errors'], Object.entries(api).map(([k, x]) => ['<code>' + esc(k) + '</code>', x.n, q(x.ms, 0.5), q(x.ms, 0.95), x.thr, x.err]));
+    if (!t || t.v !== 1) return '<p class="dim">No Bungie requests recorded in this browser.</p>';
+    const api = {}, days = Object.keys(t.days || {}).length;
+    for (const day of Object.values(t.days || {})) for (const [k, x] of Object.entries(day)){ const y = api[k] = api[k] || { n: 0, err: 0, thr: 0, to: 0, rt: 0, ts: 0, ms: [] }; for (const f of ['n', 'err', 'thr', 'to', 'rt', 'ts']) y[f] += x[f] || 0; y.ms.push(...(x.ms || [])); }
+    const q = (a, p) => { if (!a.length) return NA; const v = [...a].sort((x, y) => x - y); return v[Math.min(v.length - 1, Math.floor(p * v.length))] + ' ms'; };
+    const rows = Object.entries(api).sort((a, b) => b[1].n - a[1].n);
+    const P = t.perks || {}, recent = (P.recent || []).slice(0, 8), watch = {};
+    for (const r of P.recent || []) if (r.watch){ const w = watch[r.watch] = watch[r.watch] || { id: r.watch, runs: 0, throttled: 0, differs: 0, last: '' }; w.runs++; if (r.thr) w.throttled++; if (r.confirm === 'differs') w.differs++; if (r.at > w.last) w.last = r.at; }
+    const tiles = list2 => '<div class="tiles">' + list2.map(([k, v]) => tile(k, esc(v || 0))).join('') + '</div>';
+    const ki = watch['KI-03A-1'];
+    return '<p class="dim">Measured by this browser only, over the last ' + Math.max(1, days) + ' day' + (days === 1 ? '' : 's') + '. Counts and timings only: no account ids, tokens or inventory.</p>' +
+      '<h2 class="gh">Bungie answers</h2>' + (rows.length ? table(['Request', 'Calls', 'p50', 'p95', 'Throttled', 'Retries', 'Errors', 'Timeouts'], rows.map(([k, x]) => ['<code>' + esc(k) + '</code>', x.n, q(x.ms, 0.5), q(x.ms, 0.95), x.thr ? tag(x.thr + ' throttled', 'warn') + (x.ts ? ' <span class="dim">' + x.ts + ' s asked</span>' : '') : '0', x.rt, x.err ? tag(x.err, 'bad') : '0', x.to ? tag(x.to, 'bad') : '0'])) : '<p class="dim">No Bungie requests recorded in this browser yet.</p>') +
+      '<h2 class="gh">Perk changes</h2>' + tiles([['Runs', P.runs], ['Applied', P.applied], ['Failed', P.failed], ['Partial', P.partial], ['Unconfirmed', P.unverified], ['Read back mismatch', P.mismatch], ['Hit a rate limit', P.throttled], ['Rechecked, same', P.confirmed], ['Rechecked, differs', P.differs]]) +
+      '<h2 class="gh">In-game loadout slot changes</h2>' + tiles([['Changes sent', P.loRuns], ['Verified', P.loVerified], ['Failed', P.loFailed], ['Partly done', P.loPartial], ['Unconfirmed', P.loUnconfirmed]]) +
+      '<p class="dim">Known issue watch KI-03A-1 (Yeartide Apex, perk icons after a throttled change): ' + (ki ? esc(ki.runs) + ' run' + (ki.runs === 1 ? '' : 's') + ', ' + esc(ki.throttled) + ' throttled, ' + esc(ki.differs) + ' differed on recheck, last ' + when(ki.last) : 'no Yeartide Apex perk changes recorded') + '.</p>' +
+      (recent.length ? '<h2 class="gh">Recent perk changes</h2>' + list(recent.map(r => '<b>' + esc(r.n || 'Perk change') + '</b> <span class="dim">' + when(r.at) + ' · ' + esc(r.via) + '</span> ' + tag(r.code, r.bad ? 'bad' : r.confirm === 'differs' ? 'warn' : 'good') + (r.thr ? ' ' + tag('rate limited x' + r.thr, 'warn') : '') + (r.confirm ? ' <span class="dim">recheck: ' + esc(r.confirm) + '</span>' : '') + (r.ver ? ' <span class="dim">confirmed by ' + esc(r.ver) + '</span>' : '') + (r.watch ? ' ' + tag(r.watch, '') : ''))) : '');
   }
 
   /* ---- 05J overview: what needs attention first (squint test), then the sections. Every number is read from the same

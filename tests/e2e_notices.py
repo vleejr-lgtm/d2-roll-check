@@ -1,13 +1,13 @@
 """05J: notifications are compact and dismissible; technical lines (URLs) sit under Details; the whole message is kept and no
 cause is guessed; a short info notice has no Details; real errors are never hidden."""
-import sys, os
+import sys, os, re
 from playwright.sync_api import sync_playwright
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(chr(92), '/')
 errors = []
 def check(c, m):
     print('OK ' if c else 'BAD', m)
     if not c: errors.append(m)
-MSG = 'Could not download Bungie API. Check your connection, then try Refresh again.\nRequest: Bungie API (/User/GetMembershipsForCurrentUser)\nURL: https://www.bungie.net/Platform/User/GetMembershipsForCurrentUser/\nThe browser reported: TypeError: Failed to fetch. The browser console (F12) has more.'
+MSG = 'Could not download Bungie API. Check your connection, then try Refresh again.\nYour browser could not reach Bungie, so nothing was read and nothing was changed. Your saved data is untouched. Check your internet connection, then use Refresh.'
 with sync_playwright() as pw:
     b = pw.chromium.launch(args=['--disable-web-security'])
     for w in (375, 1280):
@@ -29,7 +29,8 @@ with sync_playwright() as pw:
         check(p.get_attribute('#status', 'role') == 'alert', '%d: errors are announced as alert' % w)
         p.locator('.stdet').first.click(); p.wait_for_timeout(150)
         mt = p.inner_text('.stmore')
-        check(p.get_attribute('.stdet', 'aria-expanded') == 'true' and 'https://www.bungie.net/Platform/User' in mt and 'GetMembershipsForCurrentUser' in mt and 'TypeError' in mt, '%d: Details shows the request, URL and what the browser reported' % w)
+        check(p.get_attribute('.stdet', 'aria-expanded') == 'true' and 'nothing was changed' in mt and 'Refresh' in mt, '%d: Details explains in plain words what happened and what to do' % w)
+        check(not re.search(r'https?://|Platform|/Destiny2|/User/|TypeError|Failed to fetch|GetMembership', mt), '%d: even expanded, Details has no URL, endpoint or browser error text' % w)
         r = p.evaluate("() => { const r = document.querySelector('#noticeStack .statusbox').getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom, innerWidth, innerHeight]; }")
         check(r[0] >= 0 and r[1] <= r[4] + 0.5 and r[2] >= 0 and r[3] <= r[5], '%d: expanded notice stays inside the viewport' % w)
         p.locator('.stclose').click(); p.wait_for_timeout(300)

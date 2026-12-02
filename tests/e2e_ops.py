@@ -3,7 +3,7 @@
 # Settings (hidden for players), the browser telemetry in
 # core.js (throttled answers, endpoint classes, no ids or tokens stored) and the perk change monitoring in perkpanel.js
 # (Yeartide Apex watch KI-03A-1: a recheck after a throttled change, card redrawn when Bungie shows something else).
-import json, asyncio, subprocess, os
+import json, asyncio, subprocess, os, re
 from playwright.async_api import async_playwright
 from admin_view import open_admin, all_text, view
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,20 +50,19 @@ async def main():
       return await rt.continue_()
     await pg.route('**/*', route)
     pg.on('pageerror', lambda e: errs.append('pageerror ' + str(e)))
-    # players: no diagnostics
+    # players: no diagnostics, no developer switch, no bypass address (05J: the browser's request diagnostics are in the console)
     await pg.goto('file:///home/claude/godroll-checker/index.html#settings-admin')
-    await pg.wait_for_function("typeof renderOpsDash === 'function'", timeout=15000)
-    if not await pg.evaluate("document.getElementById('opsBox').classList.contains('hidden')"): errs.append('browser diagnostics visible without developer diagnostics')
-    # developer diagnostics on
-    await pg.evaluate("localStorage.setItem('adminMode', '1'); localStorage.setItem('apiKey', 'testkey')")
+    await pg.wait_for_function("typeof renderSettings === 'function'", timeout=15000)
+    await pg.evaluate("localStorage.setItem('adminMode', '1'); localStorage.setItem('apiKey', 'testkey')")   # a leftover value from an older version
     await pg.reload()
-    await pg.wait_for_function("typeof renderOpsDash === 'function'", timeout=15000)
-    await pg.evaluate("renderSettings && renderSettings()")
-    if await pg.evaluate("document.getElementById('opsBox').classList.contains('hidden')"): errs.append('browser diagnostics hidden with developer diagnostics on')
-    await pg.click('#opsOpen')
-    await pg.wait_for_selector('#opsDash .itiles', timeout=15000)
-    t = await pg.inner_text('#opsDash')
-    if 'This browser' not in t or 'KI-03A-1' not in t: errs.append('browser diagnostics missing: ' + t[:300])
+    await pg.wait_for_function("typeof renderSettings === 'function'", timeout=15000)
+    await pg.evaluate("renderSettings()")
+    gone = await pg.evaluate("['adminMode', 'adminCards', 'opsBox', 'opsDash', 'opsOpen', 'setAdmin', 'setAdminLink'].filter(id => document.getElementById(id))")
+    if gone: errs.append('diagnostic elements still on the player Settings page: %s' % gone)
+    if await pg.evaluate("localStorage.getItem('adminMode') !== null"): errs.append('the old developer mode value is still stored')
+    if await pg.evaluate("typeof renderOpsDash !== 'undefined' || typeof opsLocalHtml !== 'undefined'"): errs.append('browser diagnostics code still on the player page')
+    t = await pg.inner_text('#settings')
+    if re.search(r'KI-03A-1|Developer diagnostics|Browser Diagnostics|Diagnostics', t): errs.append('diagnostic text visible to players: ' + t[:200])
     whole = await pg.inner_text('#settings')
     for gone in ['Maintenance queue', 'Maintenance required', 'Active incidents', 'Resolved incidents', 'Automated recovery', 'Claude Code prompt', 'GitHub', 'discord']:
       if gone.lower() in whole.lower(): errs.append('owner operations content still in Settings: ' + gone)
@@ -156,12 +155,14 @@ async def main():
     if await pg.evaluate("window.__reads") != 1: errs.append('the recheck read more than once')
     rec = res['P']['recent'][-1]
     if rec.get('bms') != 700 or rec.get('ams') != 40: errs.append('Bungie vs app time not recorded: %s' % rec)
-    # Settings shows this browser's numbers
-    await pg.evaluate("renderOpsDash()")
-    await pg.wait_for_selector('#opsDash .itab', timeout=10000)
-    t2 = await pg.inner_text('#opsDash')
+    # the console's Browser Diagnostics view shows this browser's numbers (same origin in production: it reads the same storage)
+    tel = await pg.evaluate("(opsFlush(), localStorage.getItem('opsTelemetry'))")
+    adm2 = await open_admin(b, {}, errs, init_script="localStorage.setItem('opsTelemetry', %s)" % json.dumps(tel))
+    await view(adm2, 'browser')
+    t2 = await adm2.inner_text('main')
     for want in ['read:profile', 'Rechecked, differs', 'rate limited', 'Yeartide Apex']:
-      if want not in t2: errs.append('browser section missing: ' + want)
+      if want not in t2: errs.append('console Browser Diagnostics missing: ' + want)
+    await adm2.context.close()
     # account isolation: the perk history is put away with the account on sign out
     iso = await pg.evaluate("ACCOUNT_KEYS.includes('opsTelemetry') && (clearAccountData(), localStorage.getItem('opsTelemetry') === null)")
     if not iso: errs.append('opsTelemetry not cleared with the account data')

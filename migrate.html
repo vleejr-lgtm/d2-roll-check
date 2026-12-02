@@ -124,7 +124,7 @@
 <main>
   <div id="status"></div>
   <div id="mgMain">
-    <p class="im-lead">Bring your data over from Destiny Item Manager, or move it between browsers. Files are read here and never uploaded. Nothing changes in game: an import only adds to what this app keeps, after you check it, and can be undone.</p>
+    <p class="im-lead" id="mgLead">Bring your data over from Destiny Item Manager, or move it between browsers. Files are read here and never uploaded. Nothing changes in game: an import only adds to what this app keeps, after you check it, and can be undone.</p>
     <div class="im-panel hidden" id="mgSignin"><div class="im-row"><span><b>Signed out.</b> You can check what a file holds. Sign in to compare it with your gear and import it.</span><button class="ghost" type="button" id="mgSigninBtn">Sign in with Bungie</button></div></div>
 
     <section class="im-panel" aria-labelledby="mgPickT">
@@ -434,7 +434,7 @@ $('mgImport').onclick = async () => {
   const run = I.run, what = summaryText(P.writes);
   I.busy = true; render();
   try {
-    const yes = await uiConfirm({ title: 'Import into this browser?', body: 'This adds ' + what + ' to what this app keeps for your account. Nothing changes in game. You can undo it from Past imports.', ok: 'Import' });
+    const yes = await uiConfirm({ title: syncWords().k === 'browser' ? 'Import into this browser?' : 'Import into your saved data?', body: 'This adds ' + what + ' to what this app keeps for your account, ' + syncWords().where + '. Nothing changes in game. You can undo it from Past imports.', ok: 'Import' });
     if (!yes || run !== I.run) return;
     // read everything again: what is written must be what you saw
     progress(85, 'Checking your gear again');
@@ -498,6 +498,12 @@ $('mgBackupBtn').onclick = async () => {
 
 /* ===================== activity stream hooks (stream.js) ===================== */
 // the header reload: read your gear again and refresh the preview
+function mgLead(){
+  const W = syncWords(), el = $('mgLead'); if (!el) return;
+  el.textContent = W.k === 'browser' ? 'Bring your data over from Destiny Item Manager, or move it between browsers. Files are read here and never uploaded. Nothing changes in game: an import only adds to what this app keeps, after you check it, and can be undone.'
+    : 'Bring your data over from Destiny Item Manager, or restore a backup file. Files are read here and never uploaded. Nothing changes in game: an import only adds to what this app keeps (' + W.where + '), after you check it, and can be undone.';
+}
+mgLead(); if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(mgLead);
 async function scan(){
   if (state.scanning || I.busy || !auth.valid()) { render(); return; }
   state.scanning = true;

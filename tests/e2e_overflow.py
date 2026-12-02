@@ -15,12 +15,13 @@ bad = 0
 with sync_playwright() as pw:
     b = pw.chromium.launch(args=['--disable-web-security'])
     for pg in pages:
-        for w in widths:
+        for w, stress in [(w, st) for w in widths for st in (False, True)]:
             c = b.new_context(viewport={'width': w, 'height': 800}); p = c.new_page()
             p.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_()); p.add_init_script(SIGNED if os.environ.get('SIGNED') else '')
             p.goto('file:///' + root.replace(chr(92), '/') + '/' + pg); p.wait_for_timeout(500)
+            if stress or os.environ.get('STRESS'): p.add_style_tag(content='*{letter-spacing:.045em !important; word-spacing:.08em !important}'); p.wait_for_timeout(100)   # wider fallback fonts (Linux CI has no Inter / Segoe)
             o = p.evaluate(JS)
-            if o: bad += 1; print(pg, w, o)
+            if o: bad += 1; print(pg, w, 'stress' if stress else '', o)
             c.close()
     b.close()
 print('overflow offenders:', bad)

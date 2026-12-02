@@ -256,10 +256,11 @@
   </div>
   <section class="settings" id="settings" aria-labelledby="setTitle">
     <div class="sethead"><h2 id="setTitle">Settings</h2>
-      <nav class="setjump" aria-label="Settings sections"><a href="#settings-general">General</a><a href="#settings-intel">Roll Intelligence</a><a href="#settings-admin" id="setAdminLink" class="hidden">Diagnostics</a></nav></div>
+      <nav class="setjump" aria-label="Settings sections"><a href="#settings-general">General</a><a href="#settings-intel">Roll Intelligence</a></nav></div>
     <div class="setgroup" id="setGeneral" data-setgroup="general">
       <h3>General</h3>
       <div class="setacct" id="setAcct"></div>
+      <p class="dim-lbl" id="setWhere"></p>
     <div class="sharedapp hidden" id="sharedApp"><b>Bungie sign-in is set up for this site.</b> Sign in with your own Bungie account using the button below or in the account menu. Only the god roll lists below can be changed here.</div>
     <div id="keyFields">
     <label for="apiKey">Bungie API key</label>
@@ -298,18 +299,6 @@
     <label for="wlCustom">Extra wishlist URLs, one per line (DIM format, optional)</label>
     <textarea id="wlCustom" rows="2" placeholder="https://raw.githubusercontent.com/..."></textarea>
       <div class="bar" style="margin-top:12px"><button class="ghost" id="btnRefresh">Re-download wishlist and manifest</button></div>
-    </div>
-    <div class="setgroup hidden" id="setAdmin" data-setgroup="admin">
-      <h3>Developer diagnostics</h3>
-      <p class="dim-lbl">Checks for this browser. Players don't need them.</p>
-      <label class="setcheck"><input type="checkbox" id="adminMode"> Show developer diagnostics on this browser</label>
-      <p class="dim-lbl">This is a display setting for your own browser, not a lock. These tools read only your own data and change nothing on a server.</p>
-      <div class="admincards" id="adminCards">
-        <a class="navcard" href="tower.html?v=__BUILD__#admin"><b>Tower Configuration</b><span>Map screenshot, default map, move pins, reset positions, coordinates, preview.</span></a>
-        <a class="navcard" href="tower.html?v=__BUILD__#admin"><b>Vendor Diagnostics</b><span>What Bungie sent, decoded flags, reasoning, hashes, sub-vendor mapping, currencies, calibration, copy reports.</span></a>
-        <a class="navcard" href="#settings-admin" id="opsOpen"><b>Browser Diagnostics</b><span>Bungie answers, rate limits and perk change results measured in this browser.</span></a>
-      </div>
-      <details class="drawer intelbox opsbox hidden" id="opsBox"><summary>This browser <span class="dim-lbl">measured here only; nothing is sent anywhere</span></summary><div class="drawer-body" id="opsDash"><p class="dim-lbl">Open to load.</p></div></details>
     </div>
     <div class="bar setsave"><button class="primary" id="btnSave">Save</button></div>
   </section>
@@ -720,46 +709,12 @@ function intelReloadHtml(){ return '<div class="iadmin"><button class="ghost" id
 function wireIntelReload(){ const rl = $('intelReload'); if (rl) rl.onclick = () => renderIntelDash(true); }
 $('intelBox').addEventListener('toggle', () => { if ($('intelBox').open) renderIntelDash(false); });
 
-/* ---- This browser's diagnostics (Settings, Developer diagnostics; docs/operations.md) ----
-   What Bungie answered in this browser (core.js opsTelemetry: counts and latencies per endpoint class, perk change
-   results). Local only: nothing is read from or sent to a server, and the report is copied to the clipboard when asked.
-   The monitor's status, incidents and the roll data review queue are on the owner's dashboard (worker/app, /admin/). */
-function opsLocalHtml(){
-  const t = typeof opsReport === 'function' ? opsReport() : null;
-  if (!t) return '';
-  const rows = Object.entries(t.api).sort((a, b) => b[1].n - a[1].n);
-  const P = t.perks, recent = ((opsRead().perks || {}).recent || []).slice(0, 8);
-  const nd = Math.max(1, t.days);
-  let h = '<h4>This browser: Bungie answers (last ' + nd + ' day' + (nd === 1 ? '' : 's') + ')</h4>';
-  h += rows.length ? '<div class="iscroll"><table class="itab"><tr><th>Endpoint</th><th>Calls</th><th>p50</th><th>p95</th><th>Throttled</th><th>Retries</th><th>Errors</th><th>Timeouts</th></tr>' +
-    rows.map(([k, x]) => '<tr><td><code>' + esc(k) + '</code></td><td>' + x.n + '</td><td>' + x.p50 + ' ms</td><td>' + x.p95 + ' ms</td><td>' + (x.thr ? '<span class="ist warn">' + x.thr + '</span>' + (x.ts ? ' <span class="dim-lbl">' + x.ts + ' s asked</span>' : '') : '0') + '</td><td>' + x.rt + '</td><td>' + (x.err ? '<span class="ist bad">' + x.err + '</span>' : '0') + '</td><td>' + x.to + '</td></tr>').join('') + '</table></div>'
-    : '<p class="dim-lbl">No Bungie requests recorded in this browser yet.</p>';
-  h += '<h4>This browser: perk changes</h4><div class="itiles">' + [['Runs', P.runs], ['Applied', P.applied], ['Failed', P.failed], ['Partial', P.partial], ['Unconfirmed', P.unverified], ['Read back mismatch', P.mismatch], ['Hit a rate limit', P.throttled], ['Rechecked, same', P.confirmed], ['Rechecked, differs', P.differs]]
-    .map(([k, v]) => '<div class="it"><span>' + k + '</span><b>' + (v || 0) + '</b></div>').join('') + '</div>';
-  const GLo = t.gamelo || {};
-  h += '<h4>This browser: in-game loadout slot changes</h4><div class="itiles" id="opsGameLo">' + [['Changes sent', GLo.loRuns], ['Verified', GLo.loVerified], ['Failed', GLo.loFailed], ['Partly done', GLo.loPartial], ['Unconfirmed', GLo.loUnconfirmed]]
-    .map(([k, v]) => '<div class="it"><span>' + k + '</span><b>' + (v || 0) + '</b></div>').join('') + '</div>';
-  const ki = (t.watch || []).find(w => w.id === 'KI-03A-1');
-  h += '<p class="dim-lbl">Known issue watch KI-03A-1 (Yeartide Apex, perk icons after a throttled change): ' + (ki ? ki.runs + ' run' + (ki.runs === 1 ? '' : 's') + ', ' + ki.throttled + ' throttled, ' + ki.differs + ' differed on recheck, last ' + iAgo(ki.last) : 'no Yeartide Apex perk changes recorded') + '.</p>';
-  if (recent.length) h += '<ul class="ilist">' + recent.map(r => '<li><b>' + esc(r.n || ('#' + r.h)) + '</b> <span class="dim-lbl">' + iAgo(r.at) + ' · ' + esc(r.via) + '</span> <span class="ist ' + (r.bad ? 'bad' : r.confirm === 'differs' ? 'warn' : 'good') + '">' + esc(r.code) + '</span>' +
-    (r.thr ? ' <span class="ist warn">rate limited ×' + r.thr + '</span>' : '') + (r.confirm ? ' <span class="dim-lbl">recheck: ' + esc(r.confirm) + '</span>' : '') + (r.ver ? ' <span class="dim-lbl">confirmed by ' + esc(r.ver) + '</span>' : '') + (r.watch ? ' <span class="estb">' + esc(r.watch) + '</span>' : '') + '</li>').join('') + '</ul>';
-  h += '<div class="iadmin"><b>This browser</b> <button class="ghost" id="opsCopy">Copy report</button> <button class="ghost" id="opsClear">Clear</button>' +
-    ' <span class="dim-lbl">Counts and timings only: no account ids, tokens or inventory.</span></div>';
-  return h;
-}
-function renderOpsDash(){
-  const box = $('opsDash');
-  box.innerHTML = opsLocalHtml() + '<div class="iadmin"><button class="ghost" id="opsReload">Reload</button></div>';
-  $('opsReload').onclick = () => renderOpsDash();
-  const cp = $('opsCopy'); if (cp) cp.onclick = () => { copyText(JSON.stringify(opsReport(), null, 1), 'Browser report copied (numbers only)'); };
-  const cl = $('opsClear'); if (cl) cl.onclick = () => { opsClear(); renderOpsDash(); };
-}
-$('opsBox').addEventListener('toggle', () => { if ($('opsBox').open) renderOpsDash(); });
-$('opsOpen').onclick = e => { e.preventDefault(); const b = $('opsBox'); b.open = true; b.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+/* 05J: this browser's request diagnostics are in the Command Operations console (Browser Diagnostics); nothing technical is drawn on player pages */
 loadIntel(false).then(() => { if (typeof D !== 'undefined' && D && $('detail') && !$('detail').classList.contains('hidden') && typeof renderDetail === 'function') try { renderDetail(); } catch {} }).catch(() => {});
 
 if (window.RollEngine) $('v2Sources').innerHTML = '<ul class="v2s">' + RollEngine.SOURCES.map(x => '<li><b>' + esc(x.name) + '</b> <span class="pill ' + (x.on ? 'on' : 'off') + '">' + (x.on ? 'used' : 'not used') + '</span> <span class="dim-lbl">' + esc(x.kind) + '. ' + esc(x.note) + '</span></li>').join('') + '</ul><div class="dim-lbl">Engine ' + RollEngine.VERSION + ', mechanics ' + RollEngine.MECH_VERSION + ', rules ' + RollEngine.RULES_VERSION + '.</div>';
 $('btnSettings').onclick = () => { location.hash = '#settings'; };
+if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { if (!$('settings').classList.contains('hidden')) renderSettings(); } catch {} });
 $('clientId').value = ls.get('clientId') || '';
 if (SHARED_APP){ $('keyFields').classList.add('hidden'); $('keyHelp').classList.add('hidden'); $('sharedApp').classList.remove('hidden'); }
 $('btnSave').onclick = () => {
@@ -2430,7 +2385,7 @@ function renderWeaponsGate(){
 }
 $('wGateSignin').onclick = () => $('btnAuth').click();
 
-// Settings: General (account), Roll Intelligence (lists, engine, data), Developer diagnostics (this browser only)
+// Settings: General (account), Roll Intelligence (lists, engine, data)
 function renderSettings(){
   try { syncApplyLo(); } catch {} try { syncGameChangesBox(); } catch {}
   try { syncGameLo(); } catch {}
@@ -2443,6 +2398,8 @@ function renderSettings(){
         '<button class="ghost" type="button" id="setSignOut">Sign out</button>'
       : '<span><span class="dot"></span>Not signed in</span><button class="ghost" type="button" id="setSignIn">Sign in with Bungie</button>') + '</div>' +
     (signed && m && m.count > 1 ? '<div class="dim-lbl">' + m.count + ' Destiny accounts on this Bungie account. Using the ' + ({ 'cross-save': 'cross save', primary: 'primary', only: 'only', chosen: 'one you picked' }[m.why] || 'picked') + ' one.</div>' : '');
+  // 05J: where saved builds, tags and notes live follows the real mode (this browser only, synced to the account, cloud off, offline...)
+  $('setWhere').textContent = 'Your saved builds, tags and notes are kept ' + syncWords().where + '.';
   const sw = $('setSwitch'), so = $('setSignOut'), si = $('setSignIn');
   if (so) so.onclick = () => $('btnAuth').click();
   if (si) si.onclick = () => $('btnAuth').click();
@@ -2456,15 +2413,7 @@ function renderSettings(){
       state.items = []; renderSettings(); setStatus('Switched account. Loading its weapons...'); scan();
     } catch (e){ setStatus(e.message, true); }
   };
-  let dev = false; try { dev = localStorage.getItem('adminMode') === '1'; } catch {}
-  $('adminMode').checked = dev;
-  // 05J: technical diagnostics are not part of the player's Settings: shown only when asked for by address (#settings-admin) or already turned on;
-  // the owner's diagnostics live in Command Operations
-  const showDev = dev || /^#settings-admin/.test(location.hash);
-  $('setAdmin').classList.toggle('hidden', !showDev); $('setAdminLink').classList.toggle('hidden', !showDev);
-  $('adminCards').classList.toggle('hidden', !dev);
-  $('opsBox').classList.toggle('hidden', !dev);
-  if (!dev) $('opsBox').open = false;
+  try { localStorage.removeItem('adminMode'); } catch {}   // 05J: there is no developer mode any more
 }
 // Apply god perks opt in (apOn, with the panel code)
 window.addEventListener('d2rc:verdicts', () => { if (window.WeaponEval) WeaponEval.forgetSaved(); });
@@ -2506,7 +2455,6 @@ $('gameLoOn').onchange = () => {
   GameLoadouts.setEnabled(localStorage, o, on);
   toast(on ? 'In-game loadout editing is on for this account in this browser' : 'In-game loadout editing is off: in-game slots are read only');
 };
-$('adminMode').onchange = () => { ls.set('adminMode', $('adminMode').checked ? '1' : '0'); renderSettings(); };
 $('setClearAcct').onclick = () => { clearAccountData(); state.items = []; render(); setStatus('Cleared the cached results for this account on this browser. Tags and notes stay.'); };
 
 // Home: the Guardian Command Center when signed in, a landing page when not. Reads only what other pages already

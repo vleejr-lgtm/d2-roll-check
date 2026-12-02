@@ -146,11 +146,7 @@ async def main():
     check('Rank 9' in panel and '300 / 1,000' in panel, 'rank and progress bar')
     ptxt = await pg.eval_on_selector('#twPanel', 'e => e.textContent')
     check('sale augments: Free' in panel and 'Details from Bungie' not in panel and 'Vendor hash' not in ptxt, '05J: players see the reasons, not the raw vendor details panel')
-    # the raw panel (confidence, hash, folded sub screens) is a developer view: shown only when developer diagnostics are on
-    await pg.evaluate("localStorage.setItem('adminMode', '1')"); await pg.click('#twClose'); await pg.click('#twList .twrowv[data-vh="%d"]' % ZAV); await pg.wait_for_timeout(300)
-    panel = await pg.inner_text('#twPanel'); ptxt = await pg.eval_on_selector('#twPanel', 'e => e.textContent')
-    check('Includes: Weekly: Vanguard Arms Rewards' in ptxt and 'Details from Bungie' in panel, 'with developer diagnostics on: the folded sub screen is under Details from Bungie')
-    await pg.evaluate("localStorage.removeItem('adminMode')")
+    check('Includes: Weekly: Vanguard Arms Rewards' not in ptxt and 'Details from Bungie' not in ptxt, '05J: no raw vendor details panel on the player page, with or without any browser setting')
     check(await pg.eval_on_selector('.twpin[data-vh="%d"]' % ZAV, "e => e.classList.contains('on')"), 'selecting a row highlights its pin')
     await pg.keyboard.press('Escape')
     await pg.hover('.twpin[data-vh="%d"]' % BAN); await pg.wait_for_timeout(800)
@@ -163,7 +159,8 @@ async def main():
     await pg.evaluate("scan({ silent: true })"); await pg.wait_for_timeout(800)
     check(await pg.evaluate("window.__pin === document.querySelector('.twpin[data-vh=\"%d\"]')" % ZAV), 'same pin element after a refresh: animation keeps running')
     # diagnostics export is sanitized and complete
-    d = await pg.evaluate("JSON.stringify(diagExport())")
+    # (05J: the page has no diagnostics panel; the engine's sanitized export is still checked here against the page's real state)
+    d = await pg.evaluate("JSON.stringify(TowerIntel.diagnostics(state.tower, { manifest: 'm', characterClass: 'Warlock', at: Date.now() }))")
     check('"augmentsDecoded"' in d and '"rewardItemStates"' in d and 'Armor' in d, 'diagnostics carry raw + decoded flags and the unmapped Iron Cipher screen')
     check(not any(x in d for x in ['"42"', 'c1', 'c2', 'Bearer', '"T"']), 'diagnostics contain no membership id, character id or token')
     # Task 03C: v2 export, no balances, the rank track found through the manifest faction, category ids from the page
@@ -171,28 +168,15 @@ async def main():
     check(dj['v'] == 2 and '"have"' not in d and all('enough' in c for v in dj['vendors'] for i in v['items'] for c in i['costs']), 'diagnostics v2 carry "enough" per cost, never a currency balance')
     check(zd['rank'] and zd['rank']['progressionHash'] == 457612306 and 'manifest: faction' in zd['rank']['trackFrom'] and 'character progressions (202)' in zd['rank']['source'], 'Zavala rank track from the manifest faction, rank from character progressions (202): %s' % zd['rank'])
     check(any(i['categoryId'] == 'category.rank_rewards_seasonal' for i in zd['items']) and any('rank reward): not claimable yet' in x for x in zd['ignored']), 'Rank Rewards screen read by its manifest identifier; a reward that needs the next rank is listed, not lit')
-    await pg.evaluate("document.getElementById('twDiagBefore').click()")
-    check(await pg.evaluate("!document.getElementById('twDiagAfter').disabled && !!state.diagBefore && state.diagBefore.label === 'before'"), 'Save as before keeps the read for a before and after report')
-    dd = await pg.evaluate("JSON.stringify(TowerIntel.diagnosticsDiff(state.diagBefore, diagExport()))")
-    check('"kind":"d2rc-tower-diagnostics-diff"' in dd and not any(x in dd for x in ['"42"', 'c1', 'Bearer']), 'before and after diff builds in the page and stays sanitized')
-    # developer tools are not on the player page; the admin view (#admin) shows them
-    check(await pg.evaluate("document.getElementById('twAdmin').offsetParent === null && document.getElementById('twOpts').offsetParent === null && document.getElementById('twDiag').offsetParent === null"), 'player view hides Tower Configuration and Vendor Diagnostics')
-    check(await pg.evaluate("document.getElementById('twAdminLink').classList.contains('hidden')"), 'no admin link for players (developer tools off)')
+    dd = await pg.evaluate("JSON.stringify(TowerIntel.diagnosticsDiff(TowerIntel.diagnostics(state.tower, {}), TowerIntel.diagnostics(state.tower, {})))")
+    check('"kind":"d2rc-tower-diagnostics-diff"' in dd and not any(x in dd for x in ['"42"', 'c1', 'Bearer']), 'the engine builds a before and after diff and it stays sanitized')
+    # 05J: no developer tools anywhere on the player page: no Vendor Diagnostics, no calibration, no admin view or link, no hash route
+    gone = await pg.evaluate("['twAdmin', 'twAdminLink', 'twDiag', 'twDiagBody', 'twDiagCopy', 'twCalib', 'twCalibBody', 'twCalibCopy'].filter(id => document.getElementById(id))")
+    check(gone == [] and await pg.evaluate("typeof diagExport === 'undefined' && typeof adminView === 'undefined'"), 'no diagnostics, calibration or admin elements or functions on the Tower page %s' % gone)
     await pg.evaluate("location.hash = '#admin'"); await pg.wait_for_timeout(150)
-    check(await pg.evaluate("document.getElementById('twAdmin').offsetParent !== null && document.getElementById('twOpts').open"), 'admin view shows the tools, map still on the same page')
-    await pg.click('#twDiag > summary'); await pg.wait_for_timeout(100)
-    dt = await pg.inner_text('#twDiagBody'); check('Sub screens not attached' in dt and 'only ambiguous words' in dt, 'diagnostics list the unmapped sub screen and why')
-    # calibration
-    await pg.click('#twCalib'); await pg.wait_for_timeout(100)
-    # in game the Director shows a pulse or nothing (Task 03B): the owner reports both pulsing
-    await pg.select_option('select[data-calv="%d"]' % SHX, 'pulse'); await pg.select_option('select[data-calv="%d"]' % ZAV, 'pulse'); await pg.wait_for_timeout(100)
-    cal = await pg.inner_text('#twCalibBody'); print('CALIB:', cal.replace('\n', ' | ')[:400])
-    rowtxt = lambda vh: pg.eval_on_selector('select[data-calv="%d"]' % vh, 'e => e.closest("tr").innerText')
-    zr, sr = await rowtxt(ZAV), await rowtxt(SHX)
-    print('ZAV row:', zr.replace('\n', ' | ')[:300]); print('SHX row:', sr.replace('\n', ' | ')[:300])
-    check('match' in zr and 'Pulse' in zr and 'mismatch' not in zr, 'calibration: Zavala pulsing in game, page decided and drew a pulse: match')
-    check('classification mismatch' in sr and 'advisory' in sr.lower(), 'calibration: Shaxx pulsing in game but only an app advisory on the page is a classification mismatch, and says the advisory is not a pulse')
-    check('2 of' in cal and '1 differ' in cal, 'calibration counts checked and differing vendors')
+    check(await pg.evaluate("!document.body.classList.contains('twadminon') && !/Diagnostics|Calibration|Vendor hash/i.test(document.body.innerText)"), '#admin opens nothing')
+    await pg.evaluate("history.replaceState(null, '', location.pathname)")
+    check(await pg.evaluate("!!document.getElementById('twOpts') && document.getElementById('twOpts').querySelector('summary').textContent.startsWith('Map settings')"), 'map settings (pins, screenshot) remain as an ordinary drawer')
     # character switch with a slow, stale answer for the old character
     ctl["slow_c1"] = 1.5
     await pg.select_option('#twChar', 'c1'); await pg.wait_for_timeout(150)
@@ -232,7 +216,8 @@ async def main():
     check(await st(BAN) == 'st-action' and 'notification started' in await pg.inner_text('#twChanges'), 'a new reward in a newer answer starts the notification again')
     ctl["minted"] = ''
     await pg.screenshot(path='/home/claude/tests/out/tower2.png', full_page=True)
-    # move pins still saved
+    # move pins still saved (05J: the Map settings drawer is an ordinary drawer, closed by default)
+    await pg.evaluate("document.getElementById('twOpts').open = true")
     await pg.click('#twArrange')
     box = await pg.eval_on_selector('.twpin[data-vh="%d"]' % ZAV, 'e => { e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }')
     await pg.mouse.move(box[0], box[1]); await pg.mouse.down(); await pg.mouse.move(box[0] - 120, box[1] - 80, steps=6); await pg.mouse.up(); await pg.click('#twArrange')
