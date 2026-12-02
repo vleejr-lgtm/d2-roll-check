@@ -34,6 +34,6 @@ async def open_admin(browser, published, errs):
     pg = await ctx.new_page()
     pg.on('pageerror', lambda e: errs.append('dashboard pageerror ' + str(e)))
     await pg.goto(ORIGIN + '/admin/')
-    await pg.wait_for_function("document.querySelectorAll('main details').length === 8 && !document.getElementById('notice').textContent", timeout=15000)
+    await pg.wait_for_function("document.querySelectorAll('main details').length === 9 && !document.getElementById('notice').textContent", timeout=15000)
     await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
     return pg

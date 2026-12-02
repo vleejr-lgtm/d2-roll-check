@@ -114,15 +114,18 @@ async def main():
             rows = ask("sql SELECT nickname, alg, backup_eligible, revoked_at FROM admin_wa_credentials")
             check(len(rows) == 1 and rows[0]['nickname'] == 'YubiKey' and rows[0]['alg'] == -7 and rows[0]['revoked_at'] is None, 'one ES256 security key stored, verified inside workerd', rows)
             await pg.click('#waGo')
-            await until(pg, "document.querySelectorAll('main details').length === 8 && /Old list/.test(document.getElementById('s-sync').textContent) && !document.getElementById('notice').textContent")
+            await until(pg, "document.querySelectorAll('main details').length === 9 && /Old list/.test(document.getElementById('s-sync').textContent) && !document.getElementById('notice').textContent")
             await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
             text = await pg.evaluate("document.getElementById('main').innerText")
             for want in ['Community list', 'Permission required', 'No good sync', 'Stale sources', 'Test Cannon', 'not community picks', 'Sample Bow', 'Maintenance required', 'Roll data', 'Outside service', 'The sync is overdue', 'Active incidents', 'Webhook slow', 'Resolved incidents', 'Started a sync', 'A perk changed', 'GitHub Actions', 'Recent syncs', 'Active sign-ins', 'Worker request and CPU metrics', 'Unavailable', 'Reworked Perk', 'Set aside by the watcher', 'Marathon article', 'Bungie has a newer one', 'Security events']:
                 if want.lower() not in text.lower(): check(False, 'shows ' + want)
             check(True, 'sources, review list, intelligence, operations, server totals and security events are shown')
             check(await pg.evaluate("!window.__pwned && document.querySelectorAll('main img').length === 0 && /onerror/.test(document.getElementById('main').innerText)"), 'published text with markup is shown as text')
-            links = await pg.evaluate("[...document.querySelectorAll('a')].map(a => a.href)")
-            check(all(l.startswith(('https://www.bungie.net/', 'https://github.com/vleejr-lgtm/d2-roll-check')) for l in links), 'links go only to bungie.net and the repository', links)
+            # 05J: same-page section jump links (data-goto, fragment only) are navigation inside the page, not outbound links
+            links = await pg.evaluate("[...document.querySelectorAll('a:not([data-goto])')].map(a => a.href)")
+            # 05J: plus the fixed provider management pages in the Credentials section (static, no query or fragment); published data still cannot add a link
+            OK_LINKS = ('https://www.bungie.net/', 'https://github.com/vleejr-lgtm/d2-roll-check', 'https://dash.cloudflare.com/', 'https://github.com/settings/tokens', 'https://discord.com/developers/applications')
+            check(all(l.startswith(OK_LINKS) for l in links) and all('?' not in l and '#' not in l for l in links if not l.startswith('https://github.com/vleejr-lgtm/d2-roll-check')), 'links go only to bungie.net, the repository and the fixed provider pages', links)
             check(raw_headers and not any('cookie' in h or 'x-d2rc-csrf' in h for h in raw_headers), 'no cookie or CSRF token goes to the public data host')
             check(await pg.evaluate("!/101001|AT-|RT-/.test(document.body.innerText)"), 'no account id or token on the page')
             await pg.screenshot(path=os.path.join(OUT, 'cloud_admin_desktop.png'), full_page=True)
@@ -155,7 +158,7 @@ async def main():
             published['on'] = False
             await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': ask('access')['token']})
             await pg.reload()
-            await until(pg, "document.querySelectorAll('main details').length === 8 && !document.getElementById('notice').textContent")
+            await until(pg, "document.querySelectorAll('main details').length === 9 && !document.getElementById('notice').textContent")
             await pg.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
             text = await pg.evaluate("document.getElementById('main').innerText")
             check('could not be read' in text and 'published no status' in text and 'Active sign-ins' in text, 'missing data is labelled unavailable; server totals still show')
@@ -169,7 +172,7 @@ async def main():
             await until(pg, "!!document.getElementById('waGo')")
             check(ask("sql SELECT COUNT(*) AS n FROM sessions WHERE wa_at IS NOT NULL") == [{'n': 0}], 'End passkey sessions: no session keeps a step-up')
             await pg.click('#waGo')
-            await until(pg, "document.querySelectorAll('main details').length === 8 && !document.getElementById('notice').textContent")
+            await until(pg, "document.querySelectorAll('main details').length === 9 && !document.getElementById('notice').textContent")
 
             print('5. mobile and keyboard')
             published['on'] = True

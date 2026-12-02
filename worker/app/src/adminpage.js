@@ -15,10 +15,14 @@
 // the resulting bundle calls no such helper anywhere). Nothing in this codebase reads a function's `.name` at
 // runtime for anything but display, so turning the preservation off costs nothing. Never remove that setting
 // without re-checking this function against a real `wrangler deploy --dry-run` bundle first.
+import { credStatus } from './credstatus.js';
+
 export const page = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
   '<meta name="robots" content="noindex, nofollow"><title>Command operations</title><link rel="stylesheet" href="/admin/app.css"></head><body>' +
   '<header><h1>Command operations</h1><p id="who" class="dim">Checking access</p><button type="button" id="reload">Reload</button></header>' +
-  '<main id="main"><p class="dim">Loading</p></main><div id="notice" role="status" aria-live="polite"></div><script src="/admin/app.js"></script></body></html>';
+  '<nav id="secnav" aria-label="Sections" hidden></nav>' +
+  '<main id="main" aria-busy="true"><div class="skel" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="dim">Loading</p></main>' +
+  '<div id="noticeWrap" hidden><div id="notice" role="status" aria-live="polite"></div><button type="button" id="noticeX" aria-label="Dismiss message">&times;</button></div><script src="/admin/app.js"></script></body></html>';
 
 function client(){
   'use strict';
@@ -27,11 +31,11 @@ function client(){
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const when = t => { if (!t) return 'never'; const d = new Date(t); if (isNaN(d)) return 'unknown'; const s = (Date.now() - d) / 1000;
     return '<span title="' + esc(d.toLocaleString()) + '">' + (s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago') + '</span>'; };
-  const say = (m, bad) => { const n = $('notice'); n.textContent = m; n.className = bad ? 'bad' : ''; };
+  const say = (m, bad) => { const n = $('notice'); n.textContent = m; n.className = bad ? 'bad' : ''; $('noticeWrap').hidden = !m; $('noticeWrap').className = bad ? 'bad' : ''; };
   const NA = '<span class="na">Unavailable</span>';
   const tag = (t, cls) => '<span class="tag ' + (cls || '') + '">' + esc(t) + '</span>';
   const tile = (k, v) => '<div class="tile"><span>' + esc(k) + '</span><b>' + v + '</b></div>';
-  const table = (heads, rows) => '<div class="scroll"><table><tr>' + heads.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';
+  const table = (heads, rows) => '<div class="scroll"><table><tr>' + heads.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map((c, i) => '<td data-label="' + esc(heads[i] || '') + '">' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';
   const list = items => items.length ? '<ul>' + items.map(i => '<li>' + i + '</li>').join('') + '</ul>' : '<p class="dim">Nothing.</p>';
   const section = (id, title, body, open) => '<details id="' + id + '"' + (open ? ' open' : '') + '><summary><h2>' + esc(title) + '</h2></summary><div class="body">' + body + '</div></details>';
   let csrf = '', data = null, reviews = {}, creds = [];
@@ -188,14 +192,57 @@ function client(){
     const q = (a, p) => { if (!a.length) return NA; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))] + ' ms'; };
     return '<p class="dim">Measured by this browser only (the last 7 days).</p>' + table(['Request', 'Calls', 'p50', 'p95', 'Throttled', 'Errors'], Object.entries(api).map(([k, x]) => ['<code>' + esc(k) + '</code>', x.n, q(x.ms, 0.5), q(x.ms, 0.95), x.thr, x.err]));
   }
+
+  /* ---- 05J overview: what needs attention first (squint test), then the sections. Every number is read from the same
+     data the sections below draw; a value that could not be read says Unavailable, never zero or healthy. ---- */
+  const waitingCount = d => { const R = d.review; if (!R) return null;
+    const ids = [...(R.open || []).map(openId), ...(R.notes || []).filter(n => n.status !== 'excluded' && n.status !== 'quarantined').map(noteId)];
+    return ids.filter(id => reviews[id] !== 'acknowledged').length; };
+  const ovTile = (id, k, v, sub, cls) => '<a class="ov ' + (cls || '') + '" href="#' + id + '" data-goto="' + id + '"><span>' + esc(k) + '</span><b>' + v + '</b><small>' + sub + '</small></a>';
+  function overviewHtml(d){
+    const S = d.ops, st = d.state, o = d.overview, n = waitingCount(d);
+    const lateSync = st && st.lastSuccess ? (Date.now() - Date.parse(st.lastSuccess)) / 36e5 : null;
+    const sec = o && o.events && o.events.week ? o.events.week.reduce((a, x) => a + (+x.n || 0), 0) : null;
+    return '<div class="ovs">' +
+      ovTile('s-review', 'Needs a person', n == null ? NA : n === 0 ? tag('Nothing waiting', 'good') : tag(n + ' waiting', 'warn'), n == null ? 'review list not readable' : 'patch notes and sandbox changes', n ? 'attn' : '') +
+      ovTile('s-ops', 'Operations', S ? tag(S.label || S.overall, sev(S.overall)) : NA, S ? 'checked ' + when(S.at) + ' · ' + esc((S.incidents || []).length) + ' incidents' : 'no status published', S && sev(S.overall) === 'bad' ? 'attn' : '') +
+      ovTile('s-sync', 'Roll data sync', lateSync == null ? NA : lateSync > 72 ? tag('Stale', 'bad') : lateSync > 18 ? tag('Late', 'warn') : tag('On schedule', 'good'), st && st.lastSuccess ? 'last good ' + when(st.lastSuccess) : 'state not readable', lateSync > 18 ? 'attn' : '') +
+      ovTile('s-server', 'App server', o ? esc(o.sessions.n) + ' <span class="dim">sign-ins</span>' : NA, o ? 'live changes ' + esc(o.config.writes) : 'not readable', '') +
+      ovTile('s-security', 'Security events', sec == null ? NA : esc(sec), sec == null ? 'not readable' : 'in the last 7 days', '') +
+      ovTile('s-passkeys', 'Passkeys', creds.length < 2 ? tag(creds.length + ' registered', 'warn') : tag(creds.length + ' registered', 'good'), creds.length < 2 ? 'add a second one' : 'this session verified', creds.length < 2 ? 'attn' : '') +
+      ovTile('s-creds', 'Credentials and renewals', tag('Not tracked', ''), 'no private metadata store yet', '') + '</div>';
+  }
+  const SECTIONS = [['s-review', 'Needs a person'], ['s-ops', 'Operations'], ['s-sync', 'Sync'], ['s-server', 'App server'], ['s-security', 'Security'], ['s-creds', 'Credentials'], ['s-passkeys', 'Passkeys'], ['s-engine', 'Roll engine'], ['s-browser', 'This browser']];
+  const navHtml = () => SECTIONS.map(([id, t]) => '<a href="#' + id + '" data-goto="' + id + '">' + esc(t) + '</a>').join('');
+  function sourcesHtml(d){
+    const S = d.ops, st = d.state, now = '<span title="' + esc(new Date().toLocaleString()) + '">read just now</span>';
+    return table(['Section', 'Authoritative source', 'Freshness'], [
+      ['Operations, versions, incidents', 'Published snapshot (GitHub branch ops-data)', S ? 'checked ' + when(S.at) : NA],
+      ['Application build', 'Reported by the monitor from the live site; not this Worker\'s own version', S ? 'checked ' + when(S.at) : NA],
+      ['Roll data sync', 'Published snapshot (GitHub branch intel-data)', st && st.lastSuccess ? 'last good ' + when(st.lastSuccess) : NA],
+      ['App server counts, security events, passkeys', 'This Worker\'s database, read now', now],
+      ['Worker CPU, requests, D1 rows and storage, quota, error logs', 'Not connected: no monitoring credential is provisioned here, and none is requested', NA + ' <a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare dashboard</a>'],
+      ['Browser request timings', 'This browser only', now]]);
+  }
+  // credentials: the categories to track, shown honestly as not tracked until the owner approves a private store (see docs/05j-credential-lifecycle-proposal.md)
+  const CRED = [['Bungie API key and OAuth client', 'https://www.bungie.net/en/Application'], ['Cloudflare deploy and API tokens', 'https://dash.cloudflare.com/profile/api-tokens'], ['GitHub tokens', 'https://github.com/settings/tokens'],
+    ['Discord webhook integrations', 'https://discord.com/developers/applications'], ['Token encryption key versions', ''], ['Hash key rotation review', ''], ['Domain registration', '']];
+  function credsHtml(){
+    return '<p class="warnline">Not tracked yet. Expiry dates and renewal history need a private metadata store that has not been approved or built. Until then no date is shown, so nothing here can look healthy by accident.</p>' +
+      table(['Credential', 'Status', 'Expires or review due', 'Provider page'], CRED.map(([n, u]) => { const r = credStatus(null, Date.now());
+        return [esc(n), tag(r.label, r.cls), NA, u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">Open</a>' : '<span class="dim">Not applicable</span>']; })) +
+      '<p class="dim">Only metadata will ever be tracked (label, environment, provider, purpose, last rotation, verified expiry or review date). Secret values, webhook URLs and codes are never stored or shown. Bands once dates exist: more than 30 days normal, 15 to 30 approaching, 7 to 14 action required, 1 to 6 critical, under a day due soon, expired at the expiry instant.</p>';
+  }
   function draw(){
     const open = new Set([...document.querySelectorAll('details[open]')].map(x => x.id)), first = !document.querySelector('details');
     const want = (id, def) => first ? def : open.has(id);
     const d = data;
-    $('main').innerHTML = [section('s-sync', 'Sync health and sources', syncHtml(d), want('s-sync', true)), section('s-review', 'Needs a person', reviewHtml(d), want('s-review', true)),
-      section('s-engine', 'Roll engine intelligence', engineHtml(d), want('s-engine', false)), section('s-ops', 'Operations', opsHtml(d), want('s-ops', false)),
-      section('s-server', 'App server', serverHtml(d), want('s-server', false)), section('s-security', 'Security events', securityHtml(d), want('s-security', false)),
-      section('s-browser', 'This browser', browserHtml(), want('s-browser', false)), section('s-passkeys', 'Passkeys', passkeysHtml(d.wa || {}), want('s-passkeys', false))].join('');
+    $('main').innerHTML = overviewHtml(d) + [section('s-review', 'Needs a person', reviewHtml(d), want('s-review', true)), section('s-ops', 'Operations', opsHtml(d), want('s-ops', true)),
+      section('s-sync', 'Sync health and sources', syncHtml(d), want('s-sync', false)), section('s-server', 'App server', serverHtml(d), want('s-server', false)),
+      section('s-security', 'Security events', securityHtml(d), want('s-security', false)), section('s-creds', 'Credentials and renewals', credsHtml(), want('s-creds', false)),
+      section('s-passkeys', 'Passkeys', passkeysHtml(d.wa || {}), want('s-passkeys', false)), section('s-engine', 'Roll engine intelligence', engineHtml(d), want('s-engine', false)),
+      section('s-browser', 'This browser', browserHtml(), want('s-browser', false))].join('') + '<h2 class="srch">Sources and freshness</h2>' + sourcesHtml(d);
+    $('secnav').innerHTML = navHtml(); $('secnav').hidden = false; $('main').removeAttribute('aria-busy');
   }
   async function load(){
     say('Loading');
@@ -229,7 +276,9 @@ function client(){
   const soft = e => { const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.'; say(why, true); };
   const take = id => { const n = $(id); const v = n ? n.value : ''; if (n) n.value = ''; return v; };
   document.addEventListener('click', async e => {
+    const g = e.target.closest('[data-goto]'); if (g){ const t = $(g.dataset.goto); if (t){ e.preventDefault(); t.open = true; t.scrollIntoView({ block: 'start' }); const sm = t.querySelector('summary'); if (sm) sm.focus({ preventScroll: true }); } return; }
     const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'noticeX'){ say(''); return; }
     if (b.id === 'reload' || b.id === 'reload2'){ load().catch(failed); return; }
     if (b.id === 'waGo'){ b.disabled = true; try { await ceremony('authenticate'); await load(); } catch (x){ b.disabled = false; soft(x); } return; }
     if (b.id === 'waEnroll'){ const code = take('waCode'), nickname = ($('waNick') || {}).value || 'Passkey'; b.disabled = true;
@@ -249,14 +298,14 @@ function client(){
   });
   load().catch(failed);
 }
-export const script = '(' + client.toString() + ')();';
+export const script = 'var credStatus = ' + credStatus.toString() + ';\n(' + client.toString() + ')();';
 
 export const style = `:root{color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:#0A0B0D;color:#ECEFF3;font:14px/1.55 Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 header{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;padding:16px 20px;border-bottom:1px solid rgba(255,255,255,.07)}
 h1{margin:0;font-size:18px} h2{display:inline;margin:0;font-size:15px} h3{margin:16px 0 6px;font-size:13.5px} p{margin:6px 0}
-header p{flex:1}
+header p{flex:1 1 320px;min-width:0}
 main{padding:12px 20px 40px;max-width:1800px}
 details{border-bottom:1px solid rgba(255,255,255,.07);padding:10px 0}
 summary{cursor:pointer;padding:4px 0}
@@ -280,7 +329,26 @@ ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid 
 input{height:32px;width:100%;max-width:420px;padding:0 10px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:#121418;color:inherit;font:inherit}
 input:focus-visible{outline:2px solid #E2B74B;outline-offset:2px}
 button.primary{background:#E2B74B;color:#0A0B0D;border-color:#E2B74B;font-weight:600}
-#notice{position:fixed;right:16px;bottom:16px;max-width:calc(100vw - 32px)} #notice:not(:empty){background:#171A1F;border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:8px 12px} #notice.bad{border-color:#E5534B}
-@media (max-width:640px){header,main{padding-left:12px;padding-right:12px} .item{flex-direction:column}}
-@media (pointer:coarse){button{height:40px}}
+#noticeWrap{position:fixed;right:12px;bottom:12px;max-width:min(440px,calc(100vw - 24px));display:flex;align-items:flex-start;gap:4px;background:#171A1F;border:1px solid rgba(255,255,255,.2);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.45);z-index:20}
+#noticeWrap[hidden]{display:none} #noticeWrap.bad{border-color:rgba(229,83,75,.6)}
+#notice{flex:1;min-width:0;padding:8px 4px 8px 12px;overflow-wrap:anywhere;font-size:13px} #notice.bad{color:#FCA5A5}
+#noticeX{flex:none;width:32px;height:32px;margin:2px;padding:0;border:0;font-size:18px;line-height:1;color:#9AA4B2}
+#secnav{position:sticky;top:0;z-index:10;display:flex;gap:4px;overflow-x:auto;padding:6px 20px;background:#0A0B0D;border-bottom:1px solid rgba(255,255,255,.07);scrollbar-width:thin}
+#secnav[hidden]{display:none} #secnav a{flex:none;display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:6px;color:#9AA4B2;text-decoration:none;font-size:13px;white-space:nowrap}
+#secnav a:hover{background:#1E2228;color:#ECEFF3}
+.ovs{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin:12px 0 8px}
+a.ov{display:flex;flex-direction:column;gap:4px;padding:12px;background:#121418;border:1px solid rgba(255,255,255,.07);border-radius:8px;color:inherit;text-decoration:none;min-width:0;overflow-wrap:anywhere}
+a.ov:hover{border-color:rgba(255,255,255,.2)} a.ov.attn{border-color:rgba(224,162,58,.55)}
+a.ov>span{color:#9AA4B2;font-size:12.5px} a.ov>b{font-size:15px;font-weight:650} a.ov>small{color:#9AA4B2;font-size:12.5px}
+a.ov:focus-visible,#secnav a:focus-visible{outline:2px solid #E2B74B;outline-offset:2px}
+.srch{margin:28px 0 8px;font-size:15px}
+summary{min-height:32px;display:flex;align-items:center}
+.skel i{display:block;height:64px;margin:8px 0;border-radius:8px;background:#121418}
+@media (prefers-reduced-motion:no-preference){.skel i{animation:sk 1.4s ease-in-out infinite}@keyframes sk{50%{opacity:.5}}}
+@media (max-width:640px){header,main{padding-left:12px;padding-right:12px} #secnav{padding:6px 12px} .item{flex-direction:column}
+ .scroll table,.scroll tbody,.scroll tr,.scroll td{display:block;width:100%} .scroll tr:first-child{display:none}
+ .scroll tr{padding:8px 0;border-bottom:1px solid rgba(255,255,255,.07)} .scroll td{border:0;padding:2px 0;display:flex;gap:12px;overflow-wrap:anywhere}
+ .scroll td::before{content:attr(data-label);flex:0 0 38%;color:#9AA4B2;font-size:12.5px} .scroll td:empty{display:none}
+ .ovs{grid-template-columns:repeat(2,minmax(0,1fr))} header p{flex-basis:100%;order:3;font-size:12.5px}}
+@media (pointer:coarse){button{height:44px} #secnav a,summary{min-height:44px} #noticeX{width:44px;height:44px}}
 `;
