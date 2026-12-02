@@ -1281,18 +1281,22 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
   :root .cmode{margin-left:0; flex:1 1 100%; width:100%}
 }
 
-/* 05J refinement: signed in Home keeps the Guardian artwork as a compact welcome banner. The whole picture is shown (contain, never cropped);
-   the text sits on the left, a fade joins the artwork to the panel. Signed out, the artwork is in the landing and this image is hidden. */
+/* 05J refinement: signed in Home keeps the Guardian artwork as a compact welcome banner. The whole picture is shown (contain, never cropped).
+   A two column grid (text left, artwork right) so the artwork can never sit under the text, whatever the font width; a fade joins it to the panel.
+   Signed out, the artwork is in the landing and this image is hidden. */
 #view-home .hero .hero-art{display:none}
-#view-home .hero.signed{min-height:176px; padding-right:min(46%, 420px); background:linear-gradient(90deg,var(--panel) 0 55%,#0E1013)}
-#view-home .hero.signed .hero-art{display:block; position:absolute; right:0; top:0; height:100%; width:auto; max-width:50%; aspect-ratio:1672/941; object-fit:contain; object-position:right center; pointer-events:none;
+#view-home .hero.signed{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,min(42%,420px)); column-gap:20px; row-gap:12px; align-items:center; min-height:0; padding:18px 0 18px 20px; background:linear-gradient(90deg,var(--panel) 0 55%,#0E1013)}
+#view-home .hero.signed .hero-art{display:block; grid-column:2; grid-row:1 / span 2; align-self:stretch; justify-self:end; width:100%; height:auto; max-height:236px; aspect-ratio:1672/941; object-fit:contain; object-position:right center; pointer-events:none; margin:-18px 0;
   -webkit-mask-image:linear-gradient(90deg,transparent,#000 22%); mask-image:linear-gradient(90deg,transparent,#000 22%)}
-#view-home .hero.signed > :not(.hero-art){position:relative; z-index:1}
+#view-home .hero.signed .hero-id{grid-column:1; grid-row:1; min-width:0}
+#view-home .hero.signed .quick{grid-column:1; grid-row:2; min-width:0}
 @media (max-width:760px){
-  #view-home .hero.signed{min-height:0; padding-right:16px; align-items:flex-start; gap:12px}
-  #view-home .hero.signed .hero-id{padding-right:46%; min-height:76px; width:100%}
-  #view-home .hero.signed .quick{width:100%}
-  #view-home .hero.signed .hero-art{max-width:46%; height:auto; width:46%; top:0; -webkit-mask-image:linear-gradient(90deg,transparent,#000 18%); mask-image:linear-gradient(90deg,transparent,#000 18%)}
-  #view-home .hero.signed .quick{position:relative; z-index:1}
+  #view-home .hero.signed{grid-template-columns:minmax(0,1fr) minmax(0,38%); column-gap:12px; padding:14px 0 14px 14px; row-gap:10px}
+  #view-home .hero.signed .hero-art{grid-row:1; margin:-14px 0 -14px; max-height:none; align-self:start}
+  #view-home .hero.signed .quick{grid-column:1 / -1; padding-right:14px}
   #view-home .hero.signed .hero-emblem{display:none}
+  #view-home .hero.signed h2{font-size:18px; margin-bottom:4px; line-height:1.2}
+  #view-home .hero.signed .hero-id p{font-size:12px; line-height:1.35}
+  #view-home .hero.signed .quick{display:flex; flex-wrap:nowrap; gap:8px}
+  #view-home .hero.signed .quick .qbtn{flex:1 1 0; min-width:0; padding:0 8px; font-size:13px; justify-content:center; text-align:center}
 }
