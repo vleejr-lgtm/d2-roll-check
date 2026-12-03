@@ -40,3 +40,11 @@ Anything marked verify needs a read of Bungie's published API docs and a test on
 
 ## 8. Acceptance
 Shared editor tests on every surface (no per-page copy), per instance perk list test with a fixture where manifest and instance differ, compatibility and unlock tests, a Select / Review / Apply / Verify state machine test (no write on selection), journal and cancellation tests with a fake Bungie (partial failure, timeout, throttle), account switch mid run, and the existing no-live-mutation rule for every test.
+
+## 9. Replacement player authorization controls (recorded Dec 2 2026, owner decision)
+The Settings page no longer has an Equipment Management section or an Allow In-Game Changes box. Today's behaviour is unchanged: the per account `gameChanges` record (default on for a new account, per the Dec 1 decision; an existing record keeps its value), the three switches it drives, the dispatch guard, account binding, confirmations and the server side restriction (staging: no writes at all). Removing the box did not enable anything. With the box gone a player has no off switch in the UI, so Prompt 06 must provide the replacement before any new write surface ships:
+- **Per operation consent where the action happens** (equip, move, perk change, mod, loadout apply): the reviewed plan names the character and items, one explicit confirmation per run, never remembered across sessions; no hidden global "on".
+- **One read only mode a player can choose**, shown in the account menu or on the equipment surface itself (not a Settings page of developer terms): while on, every write control is off and says why; it is per account and survives sign out. Recommendation: new accounts default to read only until the player enables changes from that control (needs owner approval because it reverses the Dec 1 default).
+- **Server side restriction stays authoritative**: staging and any deployment with `WRITES_ENABLED` off show "In-game changes are disabled" and never offer a mutation.
+- **Account binding and re-authorization**: a write needs a live sign in for the same Bungie account; after sign out or an account switch the controls are off until the player signs in again.
+- Same wording on every surface (shared editor), covered by the shared editor tests in section 8.

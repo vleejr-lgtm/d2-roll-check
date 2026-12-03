@@ -1,12 +1,11 @@
 // 05J: the site build refuses a staging or production build without an explicit valid key, allows the development placeholder only
-// with the explicit local option, and reports a short fingerprint (never the key).
+// with the explicit local option, and never prints or returns the key.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { suite } from './harness.mjs';
-import { build, checkKey, fingerprint, PLACEHOLDER_KEY } from '../../worker/app/build-site.mjs';
+import { build, checkKey, PLACEHOLDER_KEY } from '../../worker/app/build-site.mjs';
 const { ok, done } = suite();
 const KEY = '0123456789abcdef0123456789ABCDEF';   // a made up value of the right shape
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'd2rc-bs-'));
@@ -32,8 +31,7 @@ ok(r.placeholder === true && /apiKey: "local-development-key"/.test(fs.readFileS
 out = tmp(); r = build({ out, build: 't', apiKey: KEY });
 const cfg = fs.readFileSync(path.join(out, 'config.js'), 'utf8');
 ok(cfg.includes('apiKey: "' + KEY + '"') && cfg.includes('cloud: true') && r.placeholder === false, 'a real build writes the key it was given into config.js');
-const fp = createHash('sha256').update(KEY).digest('hex').slice(0, 12);
-ok(r.keyFingerprint === fp && fingerprint(KEY) === fp && /^[0-9a-f]{12}$/.test(fp), 'the result carries the first 12 hex of the SHA-256');
+ok(!('keyFingerprint' in r) && !Object.keys(r).some(k => /key|finger/i.test(k) && k !== 'placeholder'), 'the result has no key or fingerprint field');
 ok(!JSON.stringify(r).includes(KEY), 'the result never contains the key');
 
 console.log('3. command line');
@@ -41,9 +39,9 @@ const cli = args => spawnSync('node', [path.join('worker', 'app', 'build-site.mj
 let c = cli(['--out', tmp(), '--build', 't']);
 ok(c.status === 1 && /build refused: No API key given/.test(c.stderr), 'no flags: refused with a plain reason', c.stderr);
 c = cli(['--api-key', KEY, '--out', tmp(), '--build', 't']);
-ok(c.status === 0 && c.stdout.includes('fingerprint (SHA-256, first 12 hex): ' + fp) && !c.stdout.includes(KEY) && !c.stderr.includes(KEY), 'with a key: builds, prints the fingerprint, never the key');
+ok(c.status === 0 && /site built/.test(c.stdout) && !/fingerprint|sha-?256/i.test(c.stdout) && !c.stdout.includes(KEY) && !c.stderr.includes(KEY), 'with a key: builds, prints no fingerprint and never the key');
 c = cli(['--api-key', PLACEHOLDER_KEY, '--out', tmp(), '--build', 't']);
 ok(c.status === 1 && /placeholder/.test(c.stderr), 'the placeholder through --api-key is refused');
 c = cli(['--local-development', '--out', tmp(), '--build', 't']);
-ok(c.status === 0 && /development placeholder, local use only/.test(c.stdout), '--local-development builds with the placeholder and labels it');
+ok(c.status === 0 && /development placeholder key written/.test(c.stdout), '--local-development builds with the placeholder and labels it');
 done();

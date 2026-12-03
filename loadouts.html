@@ -513,7 +513,7 @@
   <select id="charSel" class="hidden" title="Character to pull drops to"></select>
   <button class="ghost" id="btnStream" title="New drops and dismantles">📡 Activity<b id="streamCount" class="scount hidden"></b></button>
   <button class="ghost" id="btnAuth">Sign in with Bungie</button>
-  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account, API key and god roll lists">Settings</a>
+  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account and weapon recommendations">Settings</a>
 </header>
 <div id="stream" class="stream hidden">
   <div class="stream-head"><b>📡 Activity Stream</b><span style="flex:1"></span>
@@ -578,7 +578,7 @@ setInterval(() => { const was = document.body.classList.contains('authed'); upda
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
-  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings first (Settings, General).', true); return; }
+  if (!cid || !ls.get('apiKey')){ setStatus('Bungie sign in is not set up on this site.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'loadouts.html' + (location.hash === '#optimizer' ? '#optimizer' : '')); } catch {}
@@ -848,7 +848,7 @@ function renderGame(){
   const c = selChar0(), el = $('loGame');
   if (!c){ el.innerHTML = ''; return; }
   const snap = state.snap, on = glOn();
-  const head = '<h3>In-game loadouts <span class="dim-lbl">' + (on ? 'your Destiny loadout slots. Every change is reviewed, confirmed by you, then checked with Bungie' : 'read only, from Bungie (saved loadout slots). Editing them is off: Settings, General') + '</span></h3>';
+  const head = '<h3>In-game loadouts <span class="dim-lbl">' + (on ? 'your Destiny loadout slots. Every change is reviewed, confirmed by you, then checked with Bungie' : 'read only, from Bungie (saved loadout slots). Editing them is off for this account') + '</span></h3>';
   if (!snap.gameKnown){ el.innerHTML = head + '<div class="lo-empty">Bungie did not share your in-game loadouts on this read (privacy setting or a partial answer). Gear in them is treated as unknown, never as safe to clean up.</div>'; return; }
   const slots = snap.game[c.id] || [];
   if (!slots.length){ el.innerHTML = head + '<div class="lo-empty">No in-game loadout slots for this character in Bungie\'s answer. Slots you have not unlocked yet are not sent.</div>'; return; }
@@ -883,13 +883,13 @@ function glMatchTip(s){
 // one slot's actions: only the supported ones are active, each disabled one says why
 function glMenuItems(c, g, s){
   const on = glOn(), C = state.glC || { known: false }, pop = !g.empty, signed = auth.valid() && !!state.acct;
-  const off = 'Turn on In-game loadout editing in Settings, General (off by default)';
+  const off = 'In-game loadout editing is off for this account';
   const moveN = (s.items || []).filter(x => x.where === 'vault' || x.where === 'other').length;
   const ident = !C.known ? 'Bungie\'s list of loadout names, icons and colors could not be read' : '';
   return [
     ['details', 'Loadout details', pop ? '' : 'This slot is empty'],
     ['equip', 'Equip', !pop ? 'This slot is empty' : !signed ? 'Sign in first' : !on ? off : ''],
-    ['prepare', 'Prepare equip (move gear only)', !pop ? 'This slot is empty' : !moveN ? 'Nothing to move: everything still owned is on this character' : !signed ? 'Sign in first' : !alOn() ? 'Moves gear with Apply loadouts: turn it on in Settings, General' : ''],
+    ['prepare', 'Prepare equip (move gear only)', !pop ? 'This slot is empty' : !moveN ? 'Nothing to move: everything still owned is on this character' : !signed ? 'Sign in first' : !alOn() ? 'Moves gear with Apply loadouts, which is off for this account' : ''],
     ['ident', 'Edit name, icon and color', !signed ? 'Sign in first' : !on ? off : ident],
     'hr',
     ['build', 'Save as D2 Command Center build', pop ? '' : 'This slot is empty'],
@@ -1193,7 +1193,7 @@ async function apReview(){
 }
 function apContext(A, s){
   const no = (code, why) => ({ ok: false, code, why });
-  if (!alOn()) return no('off', 'Applying loadouts is off for this account (Settings, General).');
+  if (!alOn()) return no('off', 'Applying loadouts is off for this account.');
   if (!auth.valid()) return no('signin', 'Your Bungie sign-in ended. Sign in again.');
   if (!ticketLive(A.ticket) || alOwner() !== A.owner) return no('account', 'The signed-in account changed.');
   const left = ((auth.get() || {}).exp || 0) - Date.now();
@@ -1250,7 +1250,7 @@ function drawApply(){
   const on = alOn();
   let h = A.src.kind === 'prepare' ? '<h3 id="laTitle">Prepare equip: ' + esc(name) + '</h3><div class="dim-lbl" id="laPrep">Moves this in-game loadout\'s own copies from the vault or your other characters to this character, so Equip finds them. Nothing is equipped, no perk or mod changes, nothing comes out of the Postmaster and nothing is moved out of the way. Uses Apply loadouts, shown first and confirmed by you.</div>'
     : '<h3 id="laTitle">Apply ' + esc(name) + '</h3><div class="dim-lbl">Moves, equips and free changes on your own gear, shown first and confirmed by you. Nothing is sent before you confirm, and nothing costs materials, is dismantled, bought, upgraded or moved out of the way. In-game loadout slots are not touched.</div>';
-  if (!on) h += '<div class="la-off" id="laOff"><b>Applying loadouts is off for this Destiny account.</b> You can review the plan; to apply it, turn it on in <a href="index.html?v=__BUILD__#settings-general">Settings, General</a>.</div>';
+  if (!on) h += '<div class="la-off" id="laOff"><b>Applying loadouts is off for this Destiny account.</b> You can review the plan; applying is not available for this account right now.</div>';
   if (A.err) h += '<div class="la-err" role="alert">' + esc(A.err) + '</div>';
   const busy = A.phase === 'run' || A.phase === 'reading';
   if (!A.restoreFrom) h += '<div class="li-row"><label class="op-f">Character <select id="laChar"' + (busy || A.phase === 'report' ? ' disabled' : '') + '>' + A.chars.map(x => '<option value="' + esc(x.id) + '"' + (x.id === A.target ? ' selected' : '') + '>' + esc(x.name) + ' · ' + x.light + ' Power</option>').join('') + '</select></label>' +
@@ -1392,7 +1392,7 @@ function glContext(X){
   const no = (code, why) => ({ ok: false, code, why });
   if (!auth.valid()) return no('signin', 'Your Bungie sign-in ended. Sign in again.');
   if (!ticketLive(X.ticket) || alOwner() !== X.owner) return no('account', 'The signed-in account changed.');
-  if (!glOn()) return no('off', 'In-game loadout editing is off for this account (Settings, General).');
+  if (!glOn()) return no('off', 'In-game loadout editing is off for this account.');
   if (((auth.get() || {}).exp || 0) - Date.now() < GL.TOKEN_START) return no('token', 'Your sign-in ends in under 5 minutes. Sign in again, then review again.');
   if (window.d2rcApplying && state.gl !== X) return no('busy', 'Another change is running in this tab.');
   return { ok: true };
@@ -1511,7 +1511,7 @@ function drawGl(){
   const busy = X.phase === 'run' || X.phase === 'reading';
   const where = (c ? c.name : 'Character') + (o.index != null ? ' · slot ' + (o.index + 1) + (g ? ' · ' + (g.empty ? 'empty' : gameName(g)) : '') : '');
   let h = '<h3 id="lgTitle">' + esc(GL_TITLE[o.kind]) + '</h3><div class="dim-lbl" id="lgWhere">' + esc(where) + '. ' + esc({ equip: 'The game equips what this slot saved. Nothing else changes.', ident: 'Only the slot\'s name, icon and color change; its gear stays as it is.', snapshot: 'The slot saves what this character has equipped right now, with the name, icon and color below.', clear: 'Removes this slot\'s name, icon, color and saved gear. Your items stay in your inventory.' }[o.kind]) + '</div>';
-  if (!on) h += '<div class="la-off" id="lgOff"><b>In-game loadout editing is off for this Destiny account.</b> You can review it; to send it, turn it on in <a href="index.html?v=__BUILD__#settings-general">Settings, General</a>.</div>';
+  if (!on) h += '<div class="la-off" id="lgOff"><b>In-game loadout editing is off for this Destiny account.</b> You can review it; sending it is not available for this account right now.</div>';
   if (X.err) h += '<div class="la-err" role="alert">' + esc(X.err) + '</div>';
   if (X.phase === 'setup' || X.phase === 'reading'){
     if (o.kind === 'snapshot' && o.pickSlot){
@@ -1525,7 +1525,7 @@ function drawGl(){
     if ((o.kind === 'snapshot' && g && !g.empty) || o.kind === 'clear')
       h += '<div class="li-row"><button class="ghost" type="button" id="lgBackup"' + (X.backup || busy ? ' disabled' : '') + '>' + (X.backup === 'saving' ? 'Saving backup…' : X.backup ? 'Backed up' : 'Back up this slot first (private build)') + '</button><span class="dim-lbl" id="lgBackupNote">' + (X.backup && X.backup.name ? 'Saved as "' + esc(X.backup.name) + '" in My builds. It protects its exact copies. Bringing the slot back means equipping that gear and saving it again; anything you no longer own cannot come back.' : 'Recommended. Saves what the slot holds now as a private D2 Command Center build in this browser. Not an in-game rollback.') + '</span></div>';
     h += o.kind === 'ident'
-      ? '<div class="lo-ed-foot"><button class="primary" type="button" id="lgSave"' + (busy || !glOn() ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Saving…' : 'Save') + '</button><button class="ghost" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>Review first</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">' + (glOn() ? 'Save reads the slot once, sends this one change to Bungie and checks it. Only the name, icon and color change.' : 'In-game changes are off for this account (Settings, General).') + '</span></div>'
+      ? '<div class="lo-ed-foot"><button class="primary" type="button" id="lgSave"' + (busy || !glOn() ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Saving…' : 'Save') + '</button><button class="ghost" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>Review first</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">' + (glOn() ? 'Save reads the slot once, sends this one change to Bungie and checks it. Only the name, icon and color change.' : 'In-game changes are off for this account.') + '</span></div>'
       : '<div class="lo-ed-foot"><button class="primary" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Reading from Bungie…' : 'Review') + '</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">Review reads your characters once. It sends nothing.</span></div>';
     el.innerHTML = h; return;
   }
@@ -2103,7 +2103,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (!ls.get('apiKey')) setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
+if (!ls.get('apiKey')) setStatus('Bungie access is not set up on this site.', true);
 else afterLoad(() => scan());
 </script>
 <script src="stream.js?v=__BUILD__"></script>

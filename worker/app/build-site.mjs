@@ -4,7 +4,7 @@
 //   node worker/app/build-site.mjs --api-key <the application's public API key> [--build <id>] [--out <dir>]   (staging, production)
 //   node worker/app/build-site.mjs --local-development [--build <id>] [--out <dir>]                          (local testing only)
 // A real build needs an explicit key of the shape Bungie issues (32 hex characters). The development placeholder is written only
-// with --local-development (option `local: true`). The build reports a short SHA-256 fingerprint of the key, never the key.
+// with --local-development (option `local: true`). The key is never printed or returned.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -36,7 +36,6 @@ export function handlers(text){
 }
 
 export const PLACEHOLDER_KEY = 'local-development-key';
-export function fingerprint(key){ return createHash('sha256').update(String(key), 'utf8').digest('hex').slice(0, 12); }
 // Never echoes the value in an error. A staging or production build must name a real key; only local: true may use the placeholder.
 export function checkKey(key, local){
   if (!key){
@@ -83,7 +82,7 @@ export function build(o = {}){
   const long = headers.find(l => l.length > 2000);
   if (long) throw new Error('A header line is over Cloudflare\'s 2000 character limit (' + long.length + ')');
   fs.writeFileSync(path.join(out, '_headers'), headers.join('\n'));
-  return { out, keyFingerprint: fingerprint(apiKey), placeholder: apiKey === PLACEHOLDER_KEY, scripts: scriptHashes.size, handlers: handlerHashes.size, csp, files: root.length };
+  return { out, placeholder: apiKey === PLACEHOLDER_KEY, scripts: scriptHashes.size, handlers: handlerHashes.size, csp, files: root.length };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)){
@@ -91,6 +90,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let r;
   try { r = build({ apiKey: arg('api-key'), local: process.argv.includes('--local-development'), build: arg('build'), out: arg('out') }); }
   catch (e){ console.error('build refused: ' + e.message); process.exit(1); }
-  console.log('browser API key fingerprint (SHA-256, first 12 hex): ' + r.keyFingerprint + (r.placeholder ? '  (development placeholder, local use only)' : ''));
+  if (r.placeholder) console.log('development placeholder key written (local use only)');
   console.log('site built: ' + r.files + ' files, ' + r.scripts + ' inline scripts and ' + r.handlers + ' handlers allowed, in ' + r.out);
 }

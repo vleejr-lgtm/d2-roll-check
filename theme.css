@@ -1332,3 +1332,11 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
 :root .rp-col{flex-wrap:wrap}
 :root .rp-col > .rp-st{flex:0 0 100%; order:5; margin:2px 0 0; line-height:1.35}
 @media (max-width:640px){ :root .rollpop,:root .cpop{max-height:min(82dvh,calc(100dvh - 16px))} }
+
+/* 05J Settings: sections by what a player decides */
+.setfresh{margin:4px 0 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.setfresh .ist{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line2)}
+.setfresh .ist.good{color:var(--v-keep,#3FB37F);border-color:rgba(63,179,127,.45)} .setfresh .ist.warn{color:var(--v-review,#E0A23A);border-color:rgba(224,162,58,.45)} .setfresh .ist.bad{color:var(--v-trash,#E5534B);border-color:rgba(229,83,75,.45)}
+.credits{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--dim);max-width:75ch}
+.credits b{color:var(--text)}
+.setjump{row-gap:6px}

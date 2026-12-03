@@ -105,7 +105,7 @@ async def main():
       await pg.click('[data-roll="%s"]' % i); await pg.wait_for_selector('#rollPop [data-rollbox="%s"]' % i, timeout=20000); await pg.wait_for_timeout(200)
     await open_roll('b')
     card = await pg.inner_text('#rollPop')
-    check('In-game changes are off' in card and 'Settings' in card, 'off: the roll card says how to turn it on (05H hotfix: Allow In-Game Changes)')
+    check('In-game changes are off' in card and 'Settings' not in card, 'off: the roll card says how to turn it on (05H hotfix: Allow In-Game Changes)')
     check(await pg.locator('#rollPop [data-swap]').count() == 0 and await pg.locator('#rollPop .rp-alt[disabled]').count() > 0, 'off: perk buttons are not clickable')
     n0 = len(calls)
     await pg.evaluate("document.querySelector('#rollPop .rp-alt').click()"); await pg.wait_for_timeout(300)

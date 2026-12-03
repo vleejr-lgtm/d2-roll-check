@@ -38,7 +38,7 @@
      (list, url, download time) in state.wlInfo; every recommendation keeps its curator, section and list. */
   const SOURCES = [
     { id: 'wishlists', name: 'Community wishlists (DIM format)', kind: 'curated', on: true,
-      note: 'Voltron (48klocs/dim-wish-list-sources, many named curators), Aegis Endgame PvE, Giggletwig Monument PvE/PvP, plus your custom lists. Picked in Settings.' },
+      note: 'Voltron (48klocs/dim-wish-list-sources, many named curators), Aegis Endgame PvE, Giggletwig Monument PvE/PvP, plus your custom lists. Chosen in Settings.' },
     { id: 'manifest', name: 'Bungie Destiny 2 manifest', kind: 'game data', on: true, note: 'Perk names and types, weapon types, perk pools (detail view). Bungie API terms.' },
     { id: 'd2ai', name: 'DIM d2-additional-info (MIT)', kind: 'mapping', on: true,
       url: 'https://raw.githubusercontent.com/DestinyItemManager/d2-additional-info/master/output/trait-to-enhanced-trait.json',

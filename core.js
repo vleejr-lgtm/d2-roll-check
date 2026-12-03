@@ -65,7 +65,7 @@ function syncWords(){
   const y = M.sync, off = typeof navigator !== 'undefined' && navigator.onLine === false;
   if (!y) return { k: 'checking', where: 'in this browser (checking cloud sync)', head: 'private; checking cloud sync status', foot: 'checking sync status' };
   const when = y.lastSync ? ' Last sync ' + new Date(y.lastSync).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';
-  if (!y.enabled) return { k: 'local', where: 'in this browser only, because cloud sync is off for this account', head: 'private, saved in this browser only: cloud sync is off for this account (turn it on in Settings)', foot: 'this browser only, because cloud sync is off for this account.' };
+  if (!y.enabled) return { k: 'local', where: 'in this browser only, because cloud sync is off for this account', head: 'private, saved in this browser only: cloud sync is off for this account ', foot: 'this browser only, because cloud sync is off for this account.' };
   if ((y.conflicts || []).length) return { k: 'conflict', where: 'in this browser and your account (some builds changed on two devices and need a choice)', head: 'private; ' + y.conflicts.length + ' build' + (y.conflicts.length === 1 ? '' : 's') + ' changed on two devices and need a choice (nothing was overwritten)', foot: 'synced to your account with ' + y.conflicts.length + ' conflict(s) waiting for you.' };
   if (y.status === 'error') return { k: 'error', where: 'in this browser (the last cloud sync failed and will be retried)', head: 'private; the last cloud sync failed, your edits are kept in this browser and will be retried', foot: 'sync problem: edits stay in this browser until it succeeds.' + when };
   if (off) return { k: 'offline', where: 'in this browser, and they sync when you are back online', head: 'private; offline: edits are saved here and sync when you are back online', foot: 'offline. Edits sync when the connection returns.' + when };
@@ -110,7 +110,7 @@ async function bungie(path, body, plainBody, opts){
   // is off for the signed-in account, whichever page, button, retry or old control asked for it (05H readonly enforcement)
   if (/\/Destiny2\/Actions\//.test(path)) gcAssert();
   const key = ls.get('apiKey');
-  if (!key) throw new Error('Add your Bungie API key in Settings on the Weapons page first.');
+  if (!key) throw new Error('Bungie access is not set up on this site.');
   const headers = { 'X-API-Key': key };
   if (body && !plainBody) headers['Content-Type'] = 'application/json';
   if (auth.valid()) headers.Authorization = 'Bearer ' + auth.get().token;
@@ -458,7 +458,7 @@ function gameChanges(owner){ owner = owner || acctOwnerNow(); if (!owner) return
    handler (gcAssert at the start and before every step of a multi-step run) and at the one dispatch point (bungie(),
    every /Destiny2/Actions/ path), so an old control or a new path cannot send a change. Mods have no switch of their own
    (modChangesOn is the same check). */
-const GC_OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Nothing was sent.';
+const GC_OFF = 'In-game changes are off for this account. Nothing was sent.';
 /* Mutation identity (fail closed): the token must carry a nonempty Bungie id and it must be acctOwner's Bungie id.
    auth.valid() checks only the token and its expiry, and historyVisible() / ticketLive() tolerate a missing id for reads;
    a write never does. Right after another account signs in (another tab) and before this tab resolves it, acctOwner
@@ -804,6 +804,18 @@ async function intelGet(name, ownFirst){
     try { const r = await fetch(b + name, { cache: 'no-cache' }); if (r.ok) return await r.json(); } catch {}
   }
   return null;
+}
+/* 05J: the one rule for how fresh the published roll data is. The data is rebuilt every 6 hours (a source being reachable is a different
+   question: per source health). Same numbers as tools/ops/ops.js (syncLateH 9, syncStaleH 24) and the Command Operations console;
+   tests/e2e_freshness.py keeps the three equal. */
+const SYNC_LATE_H = 9, SYNC_STALE_H = 24;
+function syncFreshness(lastSuccess, now){
+  const t = lastSuccess ? Date.parse(lastSuccess) : NaN;
+  if (isNaN(t)) return { known: false, level: 'warn', label: 'Not checked yet', hours: null };
+  const h = ((now || Date.now()) - t) / 36e5;
+  return h <= SYNC_LATE_H ? { known: true, level: 'good', label: 'Up to date', hours: h }
+    : h <= SYNC_STALE_H ? { known: true, level: 'warn', label: 'Behind schedule', hours: h }
+    : { known: true, level: 'bad', label: 'Out of date', hours: h };
 }
 function applyIntel(doc){ if (!doc || !window.RollEngine || !RollEngine.setIntel) return; RollEngine.setIntel(doc); if (doc.trust) RollEngine.setTrust(doc.trust); }
 async function loadIntel(force){

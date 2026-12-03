@@ -11,7 +11,7 @@
   'use strict';
   const C = root.D2RC_CONFIG || {};
   if (!C.cloud) return;
-  const MARK = 'cloud-session', NO_WRITES = 'In-game changes are not available on this version of the app yet. Nothing was sent.';
+  const MARK = 'cloud-session', NO_WRITES = 'In-game changes are disabled in staging. No changes were sent to Bungie.';
   const api = root.CloudApi.createApi();
   const orig = { signOut: root.signOut, chooseAccount: root.chooseAccount, pickDestinyAccount: root.pickDestinyAccount };
   const M = root.D2RC_CLOUD = { api, session: null, engine: null, sync: null, applied: 0 };
@@ -127,6 +127,7 @@
   };
   root.autoRenew = () => false;
   root.gameChangesOn = () => false;
+  root.gameWritesBlocked = NO_WRITES;   // server side restriction: write controls say so instead of offering a change that cannot be sent
   root.gcAssert = () => { const e = new Error(NO_WRITES); e.readonly = true; throw e; };
   // the one sign-in button on every page (other sign-in buttons click it)
   root.addEventListener('click', e => {

@@ -674,15 +674,15 @@
     // 05H readonly enforcement: a read only page (Loadouts, Studio, Armor Optimizer) never offers a live editor; elsewhere
     // perks follow Apply god perks and mods follow Allow In-Game Changes (each checked again at the click and the write)
     const ro = cardsReadOnly(), perkEdit = !ro && perksOn(), modEdit = !ro && modChangesOn();
-    const perkWhy = ro ? '\nRead only here: change perks in game or from My Weapons, Vault or Characters' : '\nIn-game changes are off: Settings, General';
-    const modWhy = ro ? 'Read only here: change mods in game or from Vault, Characters or Armor Triage' : !auth.valid() ? 'Sign in to change mods' : 'In-game changes are off for this account: Settings, General, Allow In-Game Changes';
+    const perkWhy = ro ? '\nRead only here: change perks in game or from My Weapons, Vault or Characters' : '\nIn-game changes are off for this account';
+    const modWhy = ro ? 'Read only here: change mods in game or from Vault, Characters or Armor Triage' : window.gameWritesBlocked ? window.gameWritesBlocked : !auth.valid() ? 'Sign in to change mods' : 'In-game changes are off for this account: Settings, General, Allow In-Game Changes';
     const alt = (r, o) => isArmor
       ? '<span class="rp-alt ro" title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + '\nChange it in game: the app does not change armor ' + ((r.act.t || 'tuning').toLowerCase())) + '">' + pic(o) + '</span>'
       : '<button class="rp-alt' + (o.enh ? ' enh' : '') + '"' + (o.can && perkEdit ? ' data-swap="' + swap(r, o) + '"' : ' disabled') + ' title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? (perkEdit ? '\nClick to switch to this perk' : perkWhy) : '\nNot selectable on this copy')) + '">' + pic(o) + '</button>';
     const anyPerk = !isArmor && perks.some(r => r.opts.length > 1), anyMod = mods.some(r => r.set);
     const hint = ro ? CARDS_RO_NOTE + ' '
-      : (anyPerk ? (perkEdit ? 'Click a perk on the right to switch to it. ' : 'Perk changes are off (Settings, General). ') : '') +
-        (anyMod ? (modEdit ? 'Click a mod to change it. ' : 'Mod changes are off (Settings, General). ') : '') + ((anyPerk && perkEdit) || (anyMod && modEdit) ? 'Works in orbit, a social space, or offline.' : '');
+      : (anyPerk ? (perkEdit ? 'Click a perk on the right to switch to it. ' : 'Perk changes are off for this account. ') : '') +
+        (anyMod ? (modEdit ? 'Click a mod to change it. ' : 'Mod changes are off for this account. ') : '') + ((anyPerk && perkEdit) || (anyMod && modEdit) ? 'Works in orbit, a social space, or offline.' : '');
     return '<div class="rp" data-rollbox="' + esc(x.id) + '" data-rh="' + esc(x.hash) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
       moveBar(x.id) +
       evalSummary(x) +
@@ -728,7 +728,7 @@
     const name = (rep.applied[0] && rep.applied[0].to.name) || '';
     const ok = rep.code === 'done', unsure = !!(rep.unverified && rep.unverified.length);
     // refused by the checks before anything was sent (setting, account, vault, eligibility...): not a failure
-    const notSent = !ok && !unsure && !(rep.failed && rep.failed.length) && rep.calls !== undefined ? !rep.calls : ['refused', 'manual', 'optimal', 'busy', 'off', 'signin', 'account', 'token', 'vault', 'postmaster', 'nodata', 'mismatch'].includes(rep.code);
+    const notSent = !ok && !unsure && !(rep.failed && rep.failed.length) && rep.calls !== undefined ? !rep.calls : ['refused', 'manual', 'optimal', 'busy', 'off', 'blocked', 'signin', 'account', 'token', 'vault', 'postmaster', 'nodata', 'mismatch'].includes(rep.code);
     // the card may have been redrawn from Bungie's answer meanwhile (rollForget): show the result on the current one
     const nb = document.querySelector('[data-rollbox="' + CSS.escape(id) + '"]') || box;
     if (nb){
@@ -768,7 +768,7 @@
     const box = b.closest('[data-rollbox]'), list = box && box.querySelector('.rp-modlist'); if (!list) return;
     if (list.dataset.for === b.dataset.modpick && !list.classList.contains('hidden')){ list.classList.add('hidden'); return; }
     // a card drawn before the setting changed: nothing opens (the card is redrawn without editors on the next change)
-    if (cardsReadOnly() || !modChangesOn()){ list.classList.remove('hidden'); list.innerHTML = '<div class="rp-st bad" role="status">' + esc(cardsReadOnly() ? CARDS_RO_NOTE : 'In-game changes are off for this account (Settings, General, Allow In-Game Changes).') + '</div>'; return; }
+    if (cardsReadOnly() || !modChangesOn()){ list.classList.remove('hidden'); list.innerHTML = '<div class="rp-st bad" role="status">' + esc(cardsReadOnly() ? CARDS_RO_NOTE : 'In-game changes are off for this account.') + '</div>'; return; }
     const [id, ix, set, hash] = b.dataset.modpick.split('|');
     list.dataset.for = b.dataset.modpick; list.classList.remove('hidden'); list.innerHTML = '<div class="dim-lbl">Loading your mods…</div>';
     box.querySelectorAll('.rp-mod.edit').forEach(x => x.classList.toggle('on', x === b));
@@ -802,7 +802,7 @@
     if (modBusy.has(id)) return;
     const say = (cls, t) => { const l = box && box.querySelector('.rp-modlist'); if (!l) return; let el = l.querySelector('.rp-st'); if (!el){ el = document.createElement('div'); el.className = 'rp-st'; el.setAttribute('role', 'status'); l.prepend(el); } el.className = 'rp-st ' + cls; el.textContent = t; };
     // 05H readonly enforcement: a read only page and Allow In-Game Changes come first (checked again right before the write)
-    const OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Nothing was sent.';
+    const OFF = 'In-game changes are off for this account. Nothing was sent.';
     if (cardsReadOnly()){ say('bad', CARDS_RO_NOTE + ' Nothing was sent.'); return; }
     if (!modChangesOn()){ say('bad', auth.valid() ? OFF : 'Sign in first. Nothing was sent.'); return; }
     if (!(auth.valid() && state.acct && state.gear && state.gear.get(id) && (typeof historyVisible !== 'function' || historyVisible()))){ say('bad', 'Sign in and read your own inventory first. Nothing was sent.'); return; }

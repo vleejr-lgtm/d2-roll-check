@@ -118,7 +118,7 @@ async def main():
     check(await pg.evaluate("document.getElementById('detail').classList.contains('hidden')"), 'off: Bulk apply opens nothing')
     await pg.evaluate("state.picked = new Set()")
     await pg.click('.card[data-open="b"] .name'); await pg.wait_for_selector('#apBox', timeout=20000)
-    check('Off in this browser' in await pg.inner_text('#apBox') and await pg.locator('#apReview').count() == 0, 'off: the panel only says how to turn it on')
+    check('In-game changes are off' in await pg.inner_text('#apBox') and await pg.locator('#apReview').count() == 0, 'off: the panel only says how to turn it on')
     await pg.click('.perk-o[data-plug="%d"]' % FT); await pg.wait_for_timeout(200)
     check(await pg.is_disabled('#dApply'), 'off: Apply selected perks is disabled')
     off_single = await pg.evaluate("""(async()=>{ document.getElementById('dApply').disabled = false; document.getElementById('dApply').click();

@@ -119,6 +119,11 @@ async def main():
             w = await pg.evaluate("(async () => { const out = []; for (const f of [() => bungie('/Destiny2/Actions/Items/EquipItem/', { itemId: '1' }), () => bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: true }), () => { gcAssert(); return 1; }]) { try { await f(); out.push('sent'); } catch (e) { out.push(e.message.slice(0, 40)); } } return { out, on: gameChangesOn(), ro: document.documentElement.classList.contains('gc-ro') }; })()")
             check('sent' not in w['out'] and w['on'] is False and w['ro'], 'no in-game change can be sent; write controls are dimmed', w)
 
+            # the message says who stopped it: the app (staging has in-game changes disabled), never "Bungie refused"; controls are off, recommendations stay
+            wm = await pg.evaluate("(async () => { let err; try { gcAssert(); } catch (e) { err = e; } const c = ApplyPlan.classify(err); return { blocked: window.gameWritesBlocked, why: c.why, code: c.code, panelOn: PerkPanel.on(), card: PerkPanel.cardLine ? PerkPanel.cardLine('1', '2') : '' }; })()")
+            check(wm['blocked'] == 'In-game changes are disabled in staging. No changes were sent to Bungie.' and wm['why'] == wm['blocked'] and wm['code'] == 'blocked' and 'Bungie refused' not in wm['why'], 'a blocked change reads: disabled in staging, nothing sent to Bungie (not "Bungie refused")', wm)
+            check(wm['panelOn'] is False, 'perk change controls are off while the server side restriction is active')
+
             # sync from the desktop
             await pg.goto(app + '/loadouts.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.engine')
             await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'); await Loadouts.store().save(o, Object.assign(Loadouts.blank({ cls: 1, name: 'Desktop raid', account: { membershipType: 3, membershipId: '100001' } }), { items: [{ slot: 'helmet', hash: 222, id: '%s', res: 'exact' }] })); })()" % ITEMS[1])

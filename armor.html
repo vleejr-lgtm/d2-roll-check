@@ -271,7 +271,7 @@
   <select id="charSel" class="hidden" title="Character to pull armor to"></select>
   <button class="ghost" id="btnStream" title="New drops and dismantles">📡 Activity<b id="streamCount" class="scount hidden"></b></button>
   <button class="ghost" id="btnAuth">Sign in with Bungie</button>
-  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account, API key and god roll lists">Settings</a>
+  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account and weapon recommendations">Settings</a>
 </header>
 <div id="stream" class="stream hidden">
   <div class="stream-head"><b>📡 Activity Stream</b><span style="flex:1"></span>
@@ -420,7 +420,7 @@ setInterval(() => { const was = document.body.classList.contains('authed'); upda
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
-  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings first (Settings, General).', true); return; }
+  if (!cid || !ls.get('apiKey')){ setStatus('Bungie sign in is not set up on this site.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'armor.html'); } catch {}
@@ -1492,7 +1492,7 @@ async function renderMods(i, shot){
       return '<button class="modslot' + (M.open === sl.k ? ' open' : '') + (isNew ? ' new' : '') + '" data-slot="' + sl.k + '"' + (live ? '' : ' disabled') + ' title="' + esc(sl.label + (live ? '' : '\nRead only: ' + (auth.valid() ? 'in-game changes are off for this account (Settings, General)' : 'sign in to change mods'))) + '">' +
         (dp.icon ? '<img decoding="async" src="https://www.bungie.net' + esc(dp.icon) + '" alt="">' : '') + '<span>' + esc(dp.name || 'Empty') + '<small>' + (modCost(d) ? modCost(d) + ' energy' : esc(sl.label)) + '</small></span></button>';
     }).join('') + '</div>' +
-    (live ? '' : '<div class="dim-lbl" id="mOff" role="status">' + (auth.valid() ? 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Mods are shown read only.' : 'Sign in to change mods.') + '</div>');
+    (live ? '' : '<div class="dim-lbl" id="mOff" role="status">' + (auth.valid() ? 'In-game changes are off for this account. Mods are shown read only.' : 'Sign in to change mods.') + '</div>');
   if (changed.length) html += '<div class="modchanges">' + changed.length + ' change' + (changed.length > 1 ? 's' : '') + ' staged' + (deltaTxt ? ' · ' + esc(deltaTxt) : '') +
     (used > cap ? ' · <b style="color:var(--trash)">over energy by ' + (used - cap) + '</b>' : '') + '</div>' +
     '<div class="bar" style="margin:6px 0 0"><button class="primary needauth" id="mApply"' + (used > cap ? ' disabled' : '') + '>Apply mods in game</button><button class="ghost" id="mReset">Undo changes</button>' +
@@ -1517,7 +1517,7 @@ async function renderMods(i, shot){
   if ($('mReset')) $('mReset').onclick = () => { M.pend = {}; renderMods(i, shot); };
   if ($('mApply')) $('mApply').onclick = async () => {
     if (!auth.valid()){ setStatus('Sign in with Bungie first (top right).', true); return; }
-    const OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes).', owner = acctOwnerNow(), bind = actBind();
+    const OFF = 'In-game changes are off for this account.', owner = acctOwnerNow(), bind = actBind();
     if (!modChangesOn(owner)){ setStatus(OFF + ' Nothing was sent.', true); renderMods(i, shot); return; }
     // checked again right before every write: the setting or the account may change while the run is going
     const still = () => { actLive(bind); if (acctOwnerNow() !== owner) throw new Error('The signed-in account changed. Nothing more was sent.'); if (!modChangesOn(owner)) throw new Error(OFF + ' Nothing more was sent.'); };

@@ -24,6 +24,10 @@ Status words: **Done** (in this PR, tested), **Partial**, **Proposal** (document
 | H2 | Traceable checklist | | **Done** | this file |
 | H3 | Final regression on the exact candidate | 05J | **See the PR checkpoint** (run from the isolated drive `R:` on the pushed head) | |
 | I | Armor Triage mods origin error | 05J | **Mitigated; owner decision A or B** | `docs/05j-armor-mods-origin-investigation.md`, `tests/e2e_armor_mods_origin.py` |
+| J | CodeQL: `adminpage.js:321` incomplete multi-character sanitization; `build-site.mjs:39` key hashing | 05J, security | **Done** (HTML stripping helper removed, plain card text built from data, hostile input test; build time fingerprint removed, never prints the key); alert states to verify after CI | `e2e_admin_security.py`, `buildsite_tests.mjs` |
+| K | Staging perk switch said "Bungie refused the change" | 05J | **Done** (blocked is reported as disabled in staging, nothing sent; perk controls off while the server restriction is active; guards unchanged) | `apply_tests.js`, `e2e_cloud_app.py`, `docs/05j-settings-redesign.md` |
+| L | Technical Roll Intelligence out of player Settings; one health calculation | 05J | **Done** (one freshness rule in core.js, console and monitor; 14 h reads Behind schedule; technical content only in Command Operations; attribution kept in About & Credits) | `e2e_freshness.py`, `e2e_intel.py` |
+| M | Settings redesigned around player preferences | 05J | **Done** (five sections, notice removed, Equipment Management and key fields removed from the player page, Weapon Recommendations, truthful cloud state; legacy rating method kept, dependencies reported) | `docs/05j-settings-redesign.md` |
 | H4 | Screenshots with realistic inventory fixtures | 05J | **Partial** (synthetic Home and console shots; a large inventory fixture exists for Vault, not yet for item panels) | |
 
 ## Items carried to later milestones

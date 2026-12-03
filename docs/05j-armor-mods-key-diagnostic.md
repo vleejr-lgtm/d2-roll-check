@@ -54,7 +54,7 @@ Do not paste either key anywhere; the fingerprints and status lines are safe to 
 ## Recommended next steps (none taken)
 1. Owner runs steps 1 and 2 and shares the printed lines only.
 2. If the keys differ: approve a staging rebuild with the correct `--api-key` and redeploy of the same commit.
-3. **Done after approval:** `build-site.mjs` now requires `--api-key` (32 hex characters), refuses the placeholder unless `--local-development`, and prints the SHA-256 fingerprint (first 12 hex) of the key it wrote, never the key (`tests/cloud/buildsite_tests.mjs`). Local testing uses `--local-development`; `tests/cloud/server.mjs` passes `local: true`. After a rebuild, compare that printed fingerprint with the browser snippet's fingerprint and the portal key's.
+3. **Done after approval:** `build-site.mjs` now requires `--api-key` (32 hex characters), refuses the placeholder unless `--local-development`, and never prints the key (`tests/cloud/buildsite_tests.mjs`). (A build time fingerprint was added and then removed again after CodeQL flagged hashing a key; the fingerprint comes only from the read only diagnostic.) Local testing uses `--local-development`; `tests/cloud/server.mjs` passes `local: true`. After a rebuild, compare with the browser snippet and the diagnostic script.
 4. ErrorCode 2107 fix: done (above).
 
 ## Round 3 (Dec 2 2026): key and portal match, the per definition endpoint still answers 2107

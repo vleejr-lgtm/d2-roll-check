@@ -118,11 +118,12 @@ function client(){
     const src = Object.entries(S.sources || {}), late = S.lastSuccess ? (Date.now() - Date.parse(S.lastSuccess)) / 36e5 : 999;
     const warn = [];
     if (late > 72) warn.push('No good sync for ' + Math.round(late / 24) + ' days. GitHub pauses scheduled workflows after 60 days without repository activity: open the workflow and enable it.');
-    else if (late > 18) warn.push('The last good sync is more than 18 hours old. GitHub sometimes starts scheduled runs late; the data stays usable meanwhile.');
+    else if (late > SYNC_STALE_H) warn.push('No good sync for more than a day (every 6 hours is expected). The data stays usable meanwhile.');
+    else if (late > SYNC_LATE_H) warn.push('The last good sync is more than ' + SYNC_LATE_H + ' hours old; every 6 hours is expected. GitHub sometimes starts scheduled runs late, and the data stays usable meanwhile.');
     if (S.pin) warn.push('Pinned to snapshot ' + S.pin + ' after a rollback. Run the workflow with unpin to publish new data again.');
     if ((S.stale || []).length) warn.push('Stale sources (no good sync for 3 days): ' + S.stale.join(', ') + '.');
     return warn.map(w => '<p class="warnline">' + esc(w) + '</p>').join('') +
-      '<div class="tiles">' + tile('Last good sync', when(S.lastSuccess)) + tile('Data version', d.latest ? '<code>' + esc(d.latest.version) + '</code>' : NA) + tile('Manifest', d.doc && d.doc.manifest ? '<code>' + esc(String(d.doc.manifest).split('-')[0]) + '</code>' : NA) + tile('Pinned', S.pin ? esc(S.pin) : 'no') + tile('Schedule', 'every ' + esc(S.everyHours || 6) + ' hours') + '</div>' +
+      '<div class="tiles">' + tile('Last good sync', when(S.lastSuccess)) + tile('Freshness', tag(fresh(S.lastSuccess ? late : null)[0], fresh(S.lastSuccess ? late : null)[1])) + tile('Schedule', 'every ' + esc(S.everyHours || 6) + ' hours') + tile('Data version', d.latest ? '<code>' + esc(d.latest.version) + '</code>' : NA) + tile('Manifest', d.doc && d.doc.manifest ? '<code>' + esc(String(d.doc.manifest).split('-')[0]) + '</code>' : NA) + tile('Pinned', S.pin ? esc(S.pin) : 'no') + tile('Schedule', 'every ' + esc(S.everyHours || 6) + ' hours') + '</div>' +
       table(['Source', 'Status', 'Last good', 'Last try', 'Version', 'Lines', 'Trust', 'Activities', 'Licence', 'Note'], src.map(([id, x]) => { const [h, cls] = health(S, id, x), L = x.license || {}; return [
         esc(x.name || id) + '<div class="dim">' + esc(x.type || '') + (x.curator ? ' · ' + esc(x.curator) : '') + '</div>', tag(h, cls) + ' <span class="dim">' + esc(x.status || '') + (x.usingLastGood ? ' (last good copy)' : '') + '</span>', when(x.lastSuccess), when(x.lastAttempt),
         '<code>' + esc(String(x.version || '').slice(0, 12)) + '</code>', esc(x.lines || ''), esc(x.trust == null ? '' : x.trust), esc((x.activities || []).join(', ')), (L.ok ? 'ok' : '<b>needs permission</b>') + '<div class="dim">' + esc(L.name || '') + '</div>',
@@ -257,6 +258,10 @@ function client(){
     const h = location.hostname;
     return /staging/i.test(h) ? ['Staging (by address)', 'warn'] : /^(localhost|127\.|\[::1\])|\.localhost$/.test(h) ? ['Local development (by address)', ''] : /(^|[.-])prod(uction)?([.-]|$)/i.test(h) ? ['Production (by address)', 'good'] : ['Environment not declared', 'na']; };
   const lateHours = t => t ? (Date.now() - Date.parse(t)) / 36e5 : null;
+  // one freshness rule for the roll data (every 6 hours): up to 9 h on schedule, to 24 h behind schedule, beyond that out of date.
+  // The same numbers as core.js syncFreshness and tools/ops/ops.js (tests/e2e_freshness.py keeps them equal). Source health is a separate question.
+  const SYNC_LATE_H = 9, SYNC_STALE_H = 24;
+  const fresh = h => h == null ? ['Not checked yet', 'warn'] : h <= SYNC_LATE_H ? ['Up to date', 'good'] : h <= SYNC_STALE_H ? ['Behind schedule', 'warn'] : ['Out of date', 'bad'];
 
   /* the owner's attention list: only items the data actually shows */
   function attention(d){
@@ -265,8 +270,8 @@ function client(){
     for (const m of (S && S.maintenance) || []) out.push(['bad', esc(m.affected) + ': ' + esc(m.problem), 'incidents']);
     for (const x of ((S && S.incidents) || []).filter(x => !((S.maintenance) || []).some(m => m.id === x.id))) out.push([sev(x.status), esc(x.component) + ': ' + esc(x.summary), 'incidents']);
     const ls = st && st.lastSuccess ? lateHours(st.lastSuccess) : null;
-    if (ls != null && ls > 72) out.push(['bad', 'No good roll data sync for ' + Math.round(ls / 24) + ' days', 'sources']);
-    else if (ls != null && ls > 18) out.push(['warn', 'The last good roll data sync is ' + Math.round(ls) + ' hours old', 'sources']);
+    if (ls != null && ls > SYNC_STALE_H) out.push(['bad', 'No good roll data sync for ' + (ls >= 48 ? Math.round(ls / 24) + ' days' : Math.round(ls) + ' hours') + ' (every 6 hours is expected)', 'sources']);
+    else if (ls != null && ls > SYNC_LATE_H) out.push(['warn', 'The last good roll data sync is ' + Math.round(ls) + ' hours old (every 6 hours is expected)', 'sources']);
     if (S && S.at && lateHours(S.at) > 9) out.push(['warn', 'The last health check is ' + Math.round(lateHours(S.at)) + ' hours old', 'health']);
     if (creds.length < 2) out.push(['warn', 'Only ' + creds.length + ' passkey' + (creds.length === 1 ? '' : 's') + ' registered: add a second one', 'passkeys']);
     if (!S) out.push(['warn', 'The monitor has published no status', 'health']);
@@ -303,7 +308,7 @@ function client(){
       case 'manifest': return S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? tag('Newer exists', 'warn') : tag('Current', 'good')) : NA;
       case 'hashes': return tag('Not connected', '');
       case 'roll': return d.doc && d.doc.counts ? esc(d.doc.counts.weapons) + ' <span class="dim">weapons</span>' : NA;
-      case 'sources': return ls == null ? NA : ls > 72 ? tag('Stale', 'bad') : ls > 18 ? tag('Late', 'warn') : tag('On schedule', 'good');
+      case 'sources': { const f = fresh(ls); return ls == null ? NA : tag(f[0], f[1]); }
       case 'discord': { const t = S && (S.notifications || {}).recent; return t && t.length ? 'Last alert ' + when(t[0].at) : '<span class="dim">No alerts sent</span>'; }
       case 'workflows': return S && S.next && S.next.sync && !isNaN(Date.parse(S.next.sync)) ? 'Next sync ' + esc(new Date(S.next.sync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : NA;
       case 'incidents': return S ? ((S.incidents || []).length ? tag((S.incidents || []).length + ' open', 'warn') : tag('None open', 'good')) : NA;
@@ -318,8 +323,30 @@ function client(){
     ['manifest', 'Game & Manifest Data', 'Manifest version, definitions and roll data', 'd1', 'c-violet'], ['sync', 'Cloud Sync', 'Synced records and in-game change attempts', 'sync', 'c-green'],
     ['credentials', 'Token & Credential Watch', 'Keys, expirations and renewal reminders', 'key', 'c-gold'], ['health', 'System Health', 'Components, versions and freshness', 'server', 'c-sky'],
     ['workers', 'Workers & Database', 'This app server, database and retention', 'cloud', 'c-orange'], ['audit', 'Reports & Audit Logs', 'Recorded events and security history', 'bars', 'c-gold']];
-  const plain = h => String(h).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
-  const primaryHtml = d => '<div class="pc-grid">' + PRIMARY.map(([id, t, desc, ic, col, st]) => '<a class="pc ' + col + '" href="#/' + id + '" aria-label="' + esc(t + '. ' + desc + '. ' + plain(cardStatus(st || id, d))) + '">' +
+  /* Plain text for a card's accessible description, built straight from the data (no markup is produced and then stripped). */
+  const cardStatusText = (id, d) => { const S = d.ops, st = d.state, o = d.overview, n = waitingCount(d), none = 'Unavailable';
+    const ls = st && st.lastSuccess ? lateHours(st.lastSuccess) : null;
+    const total = a => a.reduce((x, y) => x + (+y.n || 0), 0);
+    switch (id){
+      case 'health': return S ? String(S.label || S.overall) : none;
+      case 'attention': { const a = attention(d).length; return a ? a + ' item' + (a === 1 ? '' : 's') : 'Clear'; }
+      case 'access': return d.overview && d.overview.secondFactor ? 'Verified' : none;
+      case 'passkeys': return creds.length + ' registered';
+      case 'events': return o && o.events ? total(o.events.week) + ' this week' : none;
+      case 'credentials': return 'Not tracked';
+      case 'workers': return o ? o.sessions.n + ' sign-ins' : none;
+      case 'sync': return o ? o.records.filter(r => !r.deleted).reduce((a, r) => a + r.n, 0) + ' live records' : none;
+      case 'quotas': return 'Not connected';
+      case 'manifest': return S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? 'Newer exists' : 'Current') : none;
+      case 'hashes': return 'Not connected';
+      case 'roll': return d.doc && d.doc.counts ? d.doc.counts.weapons + ' weapons' : none;
+      case 'sources': return ls == null ? none : fresh(ls)[0];
+      case 'discord': { const t = S && (S.notifications || {}).recent; return t && t.length ? 'Last alert ' + when(t[0].at) : 'No alerts sent'; }
+      case 'workflows': return S && S.next && S.next.sync && !isNaN(Date.parse(S.next.sync)) ? 'Next sync ' + new Date(S.next.sync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : none;
+      case 'incidents': return S ? ((S.incidents || []).length ? (S.incidents || []).length + ' open' : 'None open') : none;
+      case 'audit': return o && o.events ? o.events.kept + ' kept' : none;
+      default: return ''; } };
+  const primaryHtml = d => '<div class="pc-grid">' + PRIMARY.map(([id, t, desc, ic, col, st]) => '<a class="pc ' + col + '" href="#/' + id + '" aria-label="' + esc(t + '. ' + desc + '. ' + cardStatusText(st || id, d)) + '">' +
     '<span class="pc-ic">' + ico(ic) + '</span><span class="pc-t"><b>' + esc(t) + '</b><small>' + esc(desc) + '</small></span><span class="pc-go">' + ico('chev') + '</span></a>').join('') + '</div>';
   const LINKS = [['Bungie Developer Portal', 'https://www.bungie.net/en/Application'], ['Cloudflare Dashboard', 'https://dash.cloudflare.com/'], ['GitHub Repository', REPO], ['Discord Developer Portal', 'https://discord.com/developers/applications']];
   const linksHtml = () => '<ul class="links">' + LINKS.map(([t, u]) => '<li><a href="' + esc(u) + '" target="_blank" rel="noopener"><span>' + esc(t) + '</span>' + ico('ext') + '</a></li>').join('') + '</ul>';

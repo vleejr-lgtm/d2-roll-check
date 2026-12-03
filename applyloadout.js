@@ -218,7 +218,7 @@
       for (const s of p.steps){
         const st = s.status === 'apply' ? (inp.perksOn ? 'apply' : 'blocked') : s.status === 'unchanged' ? 'unchanged' : 'manual';
         add(Object.assign({}, base, { kind: 'perk', status: st, socket: s.socketIndex, column: s.column, fromH: s.from.h, toH: s.to.h, fromN: s.from.name, toN: s.to.name || s.want, deps: deps.slice(),
-          code: st === 'blocked' ? 'perksoff' : s.code, why: st === 'blocked' ? 'Weapon perk changes are off (Settings, General, Apply god perks)' : st === 'unchanged' ? 'Already selected' : st === 'manual' ? s.why : s.column + ': ' + (s.from.name || 'empty') + ' to ' + (s.to.name || s.want) }));
+          code: st === 'blocked' ? 'perksoff' : s.code, why: st === 'blocked' ? 'Weapon perk changes are off' : st === 'unchanged' ? 'Already selected' : st === 'manual' ? s.why : s.column + ': ' + (s.from.name || 'empty') + ' to ' + (s.to.name || s.want) }));
       }
     }
     function modSteps(t, r, base, deps){

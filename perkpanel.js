@@ -18,7 +18,8 @@
   'use strict';
   const A = () => window.ApplyPlan;
   const TIMEOUT = { read: 15000, write: 20000 };
-  const on = () => { try { return localStorage.getItem('applyPerks') === '1'; } catch (e){ return false; } };
+  const blocked = () => (typeof window !== 'undefined' && window.gameWritesBlocked) || '';   // a server side restriction (staging): nothing can be sent
+  const on = () => { if (blocked()) return false; try { return localStorage.getItem('applyPerks') === '1'; } catch (e){ return false; } };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nrm = s => A().norm(s);
 
@@ -36,7 +37,7 @@
   async function ctxFor(hash){
     if (typeof window.v2ctx === 'function' && window.state && state.wl) return { ctx: window.v2ctx() };
     if (typeof v2ctx === 'function' && typeof state === 'object' && state && state.wl) return { ctx: v2ctx() };
-    if (!window.RollEngine || !RollEngine.enabled()) return { why: 'The v2 roll engine is off (Settings, Roll Intelligence), so there are no recommended rolls to apply.' };
+    if (!window.RollEngine || !RollEngine.enabled()) return { why: 'The Simple rating method is on (Settings, Weapon Recommendations, Advanced), so there are no recommended rolls to apply.' };
     if (!slimJob) slimJob = (typeof cacheGet === 'function' ? cacheGet('wlSlim') : Promise.resolve(null)).catch(() => null);
     const slim = await slimJob;
     if (!slim || !slim.wl || !slim.wl.good) return { why: 'Stale or incomplete data: the recommendations are not saved in this browser yet. Open My Weapons once, its scan saves them for every page.' };
@@ -103,7 +104,8 @@
     const it = host.item; if (!it || !A()) return '';
     const s = st(it.id);
     const box = inner => '<div class="apbox"' + (host.ids === false ? '' : ' id="apBox"') + '><div class="dim-lbl">Apply god perks</div>' + inner + '</div>';
-    if (!on()) return box('<div class="apnote">Off in this browser. Turn it on in Settings, General, to review and apply perk changes on your own copies.</div>');
+    if (blocked()) return box('<div class="apnote">' + esc(blocked()) + ' Recommendations stay available.</div>');
+    if (!on()) return box('<div class="apnote">In-game changes are off for this account, so perk changes are not offered. Recommendations stay available.</div>');
     if (!host.own()) return box((s.rep && s.rep.why ? '<div class="apnote err" role="status">' + esc(s.rep.why) + '</div>' : '') + '<div class="apnote">' +
       (typeof auth === 'object' && auth.valid() ? 'Stale or incomplete data: read your own inventory again (Rescan or ↻) to apply perks to this copy.' : 'Sign in with Bungie to apply perks to your own copies.') + '</div>');
     const targets = targetsOf(host, s);
@@ -330,7 +332,8 @@
     if (!g || g.kind !== 'weapons') return '';
     const btn = (label, cls) => '<button class="ghost apopen ' + (cls || '') + '" data-apopen="' + esc(id + '|' + hash) + '">' + label + '</button>';
     let line = '';
-    if (!on()) line = '<span class="dim-lbl">In-game changes are off for this account (Settings, General, Allow In-Game Changes).</span>';
+    if (blocked()) line = '<span class="dim-lbl">' + esc(blocked()) + '</span>';
+    else if (!on()) line = '<span class="dim-lbl">In-game changes are off for this account.</span>';
     else if (sv && sv.ex) line = '<span class="dim-lbl">Exotic: perks are fixed, nothing to apply.</span>';
     else if (sv && sv.ch && sv.ch.length) line = btn('Review recommended perks (' + sv.ch.length + ')', 'apply') + (sv.adv === 0 ? '<span class="dim-lbl">Optional: your selected perks score as well on mechanics and stats.</span>' : '');
     // 05H hotfix: "already selected" only when the recommended roll is complete on this copy; traits this copy cannot
@@ -376,7 +379,7 @@
   async function single(o){
     // o: { id, hash, socketIndex, plugHash, src, onStage(name, text), onDone(rep) }
     const fail = why => ({ code: 'refused', why, applied: [], unverified: [], failed: [], notTried: [], manual: [], unchanged: [] });
-    if (!on()) return fail('Perk changes are off. Turn them on in Settings, General.');
+    if (!on()) return fail('Perk changes are off for this account.');
     if (!(typeof auth === 'object' && auth.valid() && state.acct)) return fail('Sign in with Bungie first.');
     if (A().busy(o.id)) return Object.assign(fail('A perk change for this weapon is already running.'), { code: 'busy' });
     o.onStage && o.onStage('validating');

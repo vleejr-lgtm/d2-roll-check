@@ -35,12 +35,26 @@ async def main():
         check(n == 0, 'forged data-ack / data-id / data-copy values send no review request (%d)' % n)
         check(await pg.evaluate("() => ({}).acknowledged === undefined && Object.prototype.hasOwnProperty.call(Object.prototype, 'acknowledged') === false"), 'Object.prototype is untouched')
         await pg.context.close()
+        # CodeQL js/incomplete-multi-character-sanitization (card descriptions): hostile status wording is data, never markup. The accessible
+        # description is plain text built from the data, so nested and broken tags stay literal text and no handler runs.
+        for evil in ['<scr<script>ipt>window.__pwn=1</scr</script>ipt>', '"><img src=x onerror=window.__pwn=1>', "'><svg/onload=window.__pwn=1>", '<<b>b>x</<b>b>']:
+            hostile = dict(OPS); hostile['label'] = evil; hostile['overall'] = evil
+            pg = await open_admin(b, {'ops-data/ops/status.json': hostile, 'intel-data/intel/state.json': {}}, [])
+            await pg.wait_for_selector('main .view .pc')
+            R = await pg.evaluate("() => ({ pwn: window.__pwn === 1, injected: document.querySelectorAll('main img[src=x], main svg[onload], [onerror], [onload]').length, labels: [...document.querySelectorAll('.pc')].map(e => e.getAttribute('aria-label')), n: document.querySelectorAll('.pc').length })")
+            check(not R['pwn'] and R['injected'] == 0 and R['n'] == 8, 'hostile health wording %s injects nothing and runs nothing' % evil[:24])
+            check(all(l and l.count('. ') >= 2 for l in R['labels']), 'every card keeps an accessible description (title, text, status)')
+            hl = [l for l in R['labels'] if l.startswith('System Health')]
+            check(len(hl) == 1 and evil in hl[0], 'the hostile text appears literally in the description, not stripped and not rendered (%s)' % (hl[:1],))
+            await pg.context.close()
         await b.close()
     src = open(os.path.join(HERE, '..', 'worker', 'app', 'src', 'adminpage.js'), encoding='utf-8').read()
     check('R[id]' not in src and 'SRC[id]' not in src and not re.search(r'\bR\[[a-z]', src.replace('R[id]', '')), 'no handler is looked up by name (R[id], SRC[id] are gone)')
     check('function renderView(id, d){' in src and 'switch (id){' in src, 'views are rendered by fixed dispatch (switch with one case per view)')
     check(re.search(r"const viewId = \(\) => \{[^}]*FLAT\.find\(v => v\[0\] === m\[1\]\)[^}]*hit \? hit\[0\] : 'home'", src) is not None, 'viewId returns a constant from the fixed list, never address text')
     check("'<div id=\"v-' + esc(id)" in src, 'the view id is escaped where it is written into markup')
+    check('const plain =' not in src and not re.search(r'replace\(/<\[\^>\]\*>/', src), 'no regular expression strips markup (the helper behind the CodeQL alert is gone)')
+    check('const cardStatusText = ' in src and 'cardStatusText(st || id, d)' in src, 'card descriptions come from cardStatusText (plain text from data)')
     check('Object.create(null)' in src and 'Object.fromEntries(rv.reviews' not in src, 'reviews is a null prototype map')
     check("dataset.ack === 'acknowledged'" in src and "what === 'prompt'" in src, 'data attributes are checked against allowlists before use')
     print('errors', errors)
