@@ -49,7 +49,7 @@ export async function start(extra, opts = {}){
   if (opts.site){
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2rc-site-'));
     const { build } = await import('../../worker/app/build-site.mjs');
-    build({ out: dir, build: 'e2e' });
+    build({ out: dir, build: 'e2e', local: true });
     assets = { directory: dir, binding: 'ASSETS', run_worker_first: ['/', '/api/*', '/auth/*', '/admin', '/admin/*'], routerConfig: { has_user_worker: true }, assetConfig: { html_handling: 'none', not_found_handling: 'none' } };
   }
   const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: await bundle(), compatibilityDate: '2026-11-01', port, host: '127.0.0.1', https: true,

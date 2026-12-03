@@ -1,7 +1,10 @@
 // Builds the files the app worker serves (worker/app/.site, ignored by git): the same pages as GitHub Pages, plus the
 // cloud scripts after core.js, a cloud config.js (the public API key only) and a _headers file with the security
 // headers. Nothing is deployed by this. pages.yml and the GitHub Pages site are untouched.
-//   node worker/app/build-site.mjs [--api-key <public api key>] [--build <id>] [--out <dir>]
+//   node worker/app/build-site.mjs --api-key <the application's public API key> [--build <id>] [--out <dir>]   (staging, production)
+//   node worker/app/build-site.mjs --local-development [--build <id>] [--out <dir>]                          (local testing only)
+// A real build needs an explicit key of the shape Bungie issues (32 hex characters). The development placeholder is written only
+// with --local-development (option `local: true`). The build reports a short SHA-256 fingerprint of the key, never the key.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -32,10 +35,25 @@ export function handlers(text){
   return [...out];
 }
 
+export const PLACEHOLDER_KEY = 'local-development-key';
+export function fingerprint(key){ return createHash('sha256').update(String(key), 'utf8').digest('hex').slice(0, 12); }
+// Never echoes the value in an error. A staging or production build must name a real key; only local: true may use the placeholder.
+export function checkKey(key, local){
+  if (!key){
+    if (local) return PLACEHOLDER_KEY;
+    throw new Error('No API key given. Pass --api-key <the public API key of this environment Bungie application>; the development placeholder needs --local-development.');
+  }
+  if (key === PLACEHOLDER_KEY){
+    if (local) return key;
+    throw new Error('The development placeholder key cannot be used for a staging or production build (use --local-development only for local testing).');
+  }
+  if (local) { if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) throw new Error('The API key has an unexpected shape'); return key; }
+  if (!/^[0-9a-fA-F]{32}$/.test(key)) throw new Error('The API key has an unexpected shape (expected 32 hexadecimal characters, length ' + String(key).length + ')');
+  return key;
+}
 export function build(o = {}){
   const out = path.resolve(o.out || path.join(HERE, '.site')), id = o.build || 'cloud';
-  const apiKey = o.apiKey || 'local-development-key';
-  if (!/^[A-Za-z0-9-]{8,64}$/.test(apiKey)) throw new Error('The API key has an unexpected shape');
+  const apiKey = checkKey(o.apiKey, !!o.local);
   fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(path.join(out, 'cloud'), { recursive: true });
   const text = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n?/g, '\n').split('__BUILD__').join(id);
   const root = fs.readdirSync(ROOT).filter(f => /\.(html|css|js)$/.test(f) && f !== 'config.js').concat('manifest.webmanifest');
@@ -65,11 +83,14 @@ export function build(o = {}){
   const long = headers.find(l => l.length > 2000);
   if (long) throw new Error('A header line is over Cloudflare\'s 2000 character limit (' + long.length + ')');
   fs.writeFileSync(path.join(out, '_headers'), headers.join('\n'));
-  return { out, scripts: scriptHashes.size, handlers: handlerHashes.size, csp, files: root.length };
+  return { out, keyFingerprint: fingerprint(apiKey), placeholder: apiKey === PLACEHOLDER_KEY, scripts: scriptHashes.size, handlers: handlerHashes.size, csp, files: root.length };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)){
   const arg = n => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : undefined; };
-  const r = build({ apiKey: arg('api-key'), build: arg('build'), out: arg('out') });
+  let r;
+  try { r = build({ apiKey: arg('api-key'), local: process.argv.includes('--local-development'), build: arg('build'), out: arg('out') }); }
+  catch (e){ console.error('build refused: ' + e.message); process.exit(1); }
+  console.log('browser API key fingerprint (SHA-256, first 12 hex): ' + r.keyFingerprint + (r.placeholder ? '  (development placeholder, local use only)' : ''));
   console.log('site built: ' + r.files + ' files, ' + r.scripts + ' inline scripts and ' + r.handlers + ' handlers allowed, in ' + r.out);
 }

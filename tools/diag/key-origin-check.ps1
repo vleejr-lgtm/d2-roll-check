@@ -15,9 +15,17 @@ $ErrorActionPreference = 'Stop'
 function Fingerprint([string]$s) { $b = [Text.Encoding]::UTF8.GetBytes($s); ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)) -replace '-', '').Substring(0, 12).ToLower() }
 function Shape([string]$s) { if ($s -match '^[0-9a-f]{32}$') { 'ok: 32 hex' } elseif ($s -match '^[A-Za-z0-9]{16,64}$') { 'plausible: ' + $s.Length + ' alphanumeric' } else { 'UNEXPECTED (length ' + $s.Length + ')' } }
 function Probe([string]$key, [string]$originHeader, [string]$path) {
+  # Works in Windows PowerShell 5.1 (WebException, response stream) and PowerShell 7 (HttpResponseException, ErrorDetails). Bungie answers errors with a JSON body.
   $h = @{ 'X-API-Key' = $key }; if ($originHeader) { $h['Origin'] = $originHeader }
-  try { $r = Invoke-WebRequest -UseBasicParsing -Uri ('https://www.bungie.net/Platform' + $path) -Headers $h -TimeoutSec 20; $code = [int]$r.StatusCode; $body = $r.Content }
-  catch { $code = [int]$_.Exception.Response.StatusCode; $sr = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream()); $body = $sr.ReadToEnd() }
+  $code = 0; $body = ''
+  try { $r = Invoke-WebRequest -UseBasicParsing -Uri ('https://www.bungie.net/Platform' + $path) -Headers $h -TimeoutSec 20; $code = [int]$r.StatusCode; $body = [string]$r.Content }
+  catch {
+    $resp = $_.Exception.Response
+    if ($resp) { $code = [int]$resp.StatusCode }
+    if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $body = $_.ErrorDetails.Message }
+    elseif ($resp -and $resp.GetType().GetMethod('GetResponseStream')) { $sr = New-Object IO.StreamReader($resp.GetResponseStream()); $body = $sr.ReadToEnd() }
+    else { return "no answer from Bungie: " + $_.Exception.GetType().Name }
+  }
   try { $j = $body | ConvertFrom-Json; "HTTP $code, ErrorCode $($j.ErrorCode), $($j.ErrorStatus)" } catch { "HTTP $code, no JSON answer" }
 }
 $sec = Read-Host 'Paste the API Key shown in the Bungie developer portal (input hidden)' -AsSecureString
@@ -26,7 +34,7 @@ try { $k = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally {
 $fp = Fingerprint $k
 Write-Host ("portal key: shape " + (Shape $k) + ", fingerprint $fp")
 Write-Host ("deployed fingerprint $DeployedFingerprint equals portal fingerprint: " + ($fp -eq $DeployedFingerprint))
-$m = '/Destiny2/Manifest/'; $d = '/Destiny2/Manifest/DestinyInventoryItemDefinition/1/'
+$m = '/Destiny2/Manifest/'; $d = '/Destiny2/Manifest/DestinyInventoryItemDefinition/1363886209/'
 Write-Host ("portal key + staging Origin (manifest)   : " + (Probe $k $Origin $m))
 Write-Host ("portal key + staging Origin (definition) : " + (Probe $k $Origin $d))
 Write-Host ("portal key + another Origin              : " + (Probe $k 'https://example.invalid' $m))

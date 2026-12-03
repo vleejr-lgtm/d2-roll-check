@@ -88,7 +88,7 @@ async function net(url, what, opts){
 }
 // opts.timeout (ms): give up waiting after that long ("Bungie request timed out"), so nothing spins forever. A timed out
 // write may still land at Bungie: callers re-read the item before deciding anything (applyplan.js does).
-/* 05J: Bungie answers ErrorCode 2108 ("Origin header does not match the provided API key") when the key a page sends is registered
+/* 05J: Bungie answers ErrorCode 2107 OriginHeaderDoesNotMatchKey ("Origin header does not match the provided API key") when the key a page sends is registered
    for another web address. It is not a connection problem and retrying cannot fix it, so it becomes one plain sentence with a next
    step (the player sees that), while Bungie's own words stay in err.details / err.bungie for Details and the console. Nothing here
    reads, shows or changes a key or the Bungie application. */
@@ -96,7 +96,7 @@ const ORIGIN_MISMATCH = /origin header does not match|origin.*does not match.*ap
 function bungieError(j){
   const msg = (j && (j.Message || j.ErrorStatus)) || 'Bungie API error';
   const e = new Error(msg); e.code = j && j.ErrorCode;
-  if (e.code === 2108 || ORIGIN_MISMATCH.test(msg)){
+  if (e.code === 2107 || ORIGIN_MISMATCH.test(msg)){   // 2108 is AccessNotPermittedByApplicationScope: a different problem, never worded as an origin error
     e.originBlocked = true; e.bungie = msg;
     e.message = 'Bungie did not accept the access key this site uses for ' + (typeof location !== 'undefined' ? location.host : 'this address') + ', so item details could not be loaded. Nothing was changed. Try Refresh once; if it keeps happening, tell the app owner.';
     e.details = 'Bungie answered: "' + msg + '". The key this site uses is registered for a different web address, which only the app owner can change in the Bungie application settings. Your items, tags and notes are untouched.';

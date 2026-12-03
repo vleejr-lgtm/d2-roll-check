@@ -27,7 +27,7 @@ async def main():
             u = rt.request.url
             if MODE['fail'] and '/Destiny2/Manifest/Destiny' in u and u.rstrip('/').split('/')[-1].isdigit():
                 MODE['n'] += 1
-                return await rt.fulfill(body=json.dumps({"ErrorCode": 2108, "ErrorStatus": "OriginHeaderDoesNotMatchKey", "Message": MSG, "Response": None}),
+                return await rt.fulfill(body=json.dumps({"ErrorCode": 2107, "ErrorStatus": "OriginHeaderDoesNotMatchKey", "Message": MSG, "Response": None}),
                                         headers={"access-control-allow-origin": "*", "content-type": "application/json"})
             return await base_route(rt)
         await ctx.route('**/*', route)
@@ -61,6 +61,12 @@ async def main():
         MODE['fail'] = False
         await pg.click('#dModsRetry'); await pg.wait_for_selector('#dMods .modslot', timeout=20000)
         check(True, 'Try again recovers when Bungie accepts the key')
+        # Bungie's own codes: 2107 is the origin error; 2108 (AccessNotPermittedByApplicationScope) is a different problem and must not be worded as one
+        r = await pg.evaluate("""() => { const a = bungieError({ ErrorCode: 2107, ErrorStatus: 'OriginHeaderDoesNotMatchKey', Message: 'Something else entirely' }), b = bungieError({ ErrorCode: 2108, ErrorStatus: 'AccessNotPermittedByApplicationScope', Message: 'Access not permitted by application scope.' }), c = bungieError({ ErrorCode: 1672, ErrorStatus: 'X', Message: 'Origin header does not match the provided API key.' });
+            return [!!a.originBlocked, !!b.originBlocked, b.message, !!c.originBlocked, b.code]; }""")
+        check(r[0] is True, 'ErrorCode 2107 is the origin error even with other wording')
+        check(r[1] is False and r[2] == 'Access not permitted by application scope.' and r[4] == 2108, 'ErrorCode 2108 (application scope) keeps its own message and is not an origin error (%s)' % r[2])
+        check(r[3] is True, 'the origin wording is still recognised under another code')
         # source guards: both armor kinds go through the one loader (no per kind branch that could skip the check)
         src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'armor.html'), encoding='utf-8').read()
         check('entFailed(defs)' in src and 'throw miss.first' in src, 'loadMods refuses missing definitions instead of drawing empty slots')
