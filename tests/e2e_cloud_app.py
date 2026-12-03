@@ -216,7 +216,9 @@ async def main():
             await pg.route(app + '/api/auth/logout', fail_logout)
             await pg.evaluate("window.__noReloadMark = 1")
             await pg.evaluate("document.getElementById('btnAuth').click()")
-            await pg.wait_for_timeout(500)
+            try: await pg.wait_for_function("(document.getElementById('status').textContent || '').toLowerCase().includes('sign-out')", timeout=10000)   # wait for the report itself, not a fixed 500 ms (slow CI)
+            except Exception: pass
+            await pg.wait_for_timeout(300)
             no_reload = await pg.evaluate("window.__noReloadMark") == 1
             still_in = await pg.evaluate("D2RC_CLOUD.session.signedIn") is True
             status_txt = (await pg.evaluate("document.getElementById('status').textContent")) or ''

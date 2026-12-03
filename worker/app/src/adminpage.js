@@ -707,7 +707,7 @@ ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid 
   #navlist a{min-height:44px}
 }
 @media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} body.home main{padding:0 12px 48px} body.home{--hh:clamp(210px,62vw,260px)}
- .hero{margin:0 -12px;padding:48px 12px 0;background:linear-gradient(180deg,rgba(10,11,13,.35) 0,rgba(10,11,13,0) 30%,rgba(10,11,13,.6) 78%,#0A0B0D 100%),url(/assets/brand/d2cc-guardians.webp) 50% -14%/auto 150% no-repeat,#0A0B0D} .hero-in{font-size:clamp(22px,7vw,32px);margin-top:calc(var(--hh) * .1)} .hero .eyebrow{letter-spacing:.32em} .hero-sub{font-size:12.5px}
+ .hero{margin:0 -12px;padding:48px 12px 0;background:linear-gradient(180deg,rgba(10,11,13,.35) 0,rgba(10,11,13,0) 30%,rgba(10,11,13,.6) 78%,#0A0B0D 100%),url(/assets/brand/d2cc-guardians.webp) 50% -14%/auto 150% no-repeat,#0A0B0D} .hero-in{font-size:clamp(16px,5.9vw,32px);margin-top:calc(var(--hh) * .1);max-width:100%;min-width:0;column-gap:.4em} .hero h1{letter-spacing:0} .hero .eyebrow{letter-spacing:.32em} .hero-sub{font-size:12.5px}
  .pc{min-height:112px} .ov-m+.ov-m{border-left:0} .ov-m{padding:0 4px}
  .item{flex-direction:column}
  .scroll table,.scroll tbody,.scroll tr,.scroll td{display:block;width:100%} .scroll tr:first-child{display:none}

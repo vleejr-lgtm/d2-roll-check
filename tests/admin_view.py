@@ -38,6 +38,8 @@ async def open_admin(browser, published, errs, script_patch=None, requests=None,
     pg = await ctx.new_page()
     pg.on('pageerror', lambda e: errs.append('dashboard pageerror ' + str(e)))
     if requests is not None: pg.on('request', lambda r: requests.append((r.method, r.url)))
+    # Linux CI has no Inter / Segoe: its fallback font is wider. Stress every console test the same way (letter and word spacing).
+    await pg.add_init_script("document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '*{letter-spacing:.045em !important; word-spacing:.08em !important}'; document.head.appendChild(s); })")
     await pg.goto(ORIGIN + (admin_url or '/admin'))
     await pg.wait_for_function("!!document.querySelector('main .view') && !document.getElementById('notice').textContent", timeout=15000)
     return pg

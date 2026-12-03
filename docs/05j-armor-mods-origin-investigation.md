@@ -11,13 +11,13 @@ Bungie checks the key's Origin Header setting against the page origin. When the 
 
 ## What changed (app only)
 - `core.js` `bungieError`: recognises code 2108 / the message, shows a plain sentence naming the host and telling the user to tell the app owner, keeps Bungie's own wording in Details (`e.details`), marks `e.originBlocked`.
-- `ent()` does not retry an origin refusal. `entMany` records misses and `entFailed(out)` reports them, so an empty list is never shown as success.
+- `ent()` keeps its original bounded retry for an origin refusal: one retry after 1.5 s (two requests per definition); other transient Bungie errors (throttling, busy) keep up to three attempts (0, 1.5 s, 4 s). This was briefly changed to no retry and restored, because `tests/e2e_retry.py` requires a transient refusal to recover. A refusal that persists ends after at most two requests per definition (there is no long retry loop; `e2e_armor_mods_origin.py` bounds it) and then shows the plain message. `entMany` records misses and `entFailed(out)` reports them, so an empty list is never shown as success.
 - `armor.html`: "Could not load mods." with Details and a Try again button (`#dModsRetry`).
 - No key is ever shown. Regression test: `tests/e2e_armor_mods_origin.py`.
 
 ## Owner decision needed (nothing was done)
-A. Check the Bungie application used by the staging build: its Origin Header must include the staging origin. Owner action in the Bungie developer portal.
-B. Or approve a Worker side definition read route (new route and deploy), so the browser never needs the keyed direct read.
+A. **Selected by the owner (Dec 2 2026); the owner inspects the developer portal separately.** Check the Bungie application used by the staging build: its Origin Header must include the staging origin. Owner action in the Bungie developer portal.
+B. Not selected, not implemented. Would be: a Worker side definition read route (new route and deploy), so the browser never needs the keyed direct read.
 
 ## Audit of other callers
 `ent` / `entMany` callers elsewhere (roll card, optimizer, Studio, Tower, Loadouts) still log a console warning and continue with missing names or icons; they fail soft and are not affected by this change. They hit the same refusal on the same origin until A or B is done.
