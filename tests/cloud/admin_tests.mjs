@@ -208,6 +208,39 @@ console.log('3d. /admin opened by a person: sign in recovery, never raw JSON (05
   ok([303, 302].includes(lg.status) || lg.status === 415 || lg.status === 403, 'login endpoint still reachable for the form (shape checked in auth tests)', lg.status);
 }
 
+console.log('3e. Access failures: a reason in the audit, a recovery page only where a new Access login helps (05J, owner finding)');
+{
+  await W.reset(); const owner = await W.signIn('100'); const H = 3600;
+  const nav = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', Accept: 'text/html' };
+  const sec = () => Math.floor(W.now() / 1000);
+  const cases = [
+    ['access_missing', '', true], ['access_expired', await T.token(W.now(), { exp: sec() - 1 }), true],
+    ['access_stale', await T.token(W.now(), { iat: sec() - H - 60 }), true], ['access_not_yet_valid', await T.token(W.now(), { nbf: sec() + 600 }), true],
+    ['access_audience', await T.token(W.now(), { aud: ['c'.repeat(64)] }), false], ['access_signature', await T.token(W.now(), {}, {}, 'other'), false],
+    ['access_issuer', await T.token(W.now(), { iss: 'https://evil.cloudflareaccess.com' }), false], ['access_identity', await T.token(W.now(), { email: 'someone@example.test' }), false],
+    ['access_malformed', 'abc', false]];
+  for (const [reason, token, recoverable] of cases){
+    const before = await W.count('events', "type = 'admin_denied' AND outcome = '" + reason + "'");
+    const page = await with_(owner, '/admin', token, { headers: nav });
+    const api = await with_(owner, '/api/admin/overview', token);
+    const after = await W.count('events', "type = 'admin_denied' AND outcome = '" + reason + "'");
+    ok(page.status === 403 && !page.json && after === before + 2, reason + ': refused, and the audit event carries the reason', [page.status, before, after]);
+    ok(api.status === 403 && api.json.error === 'access_required' && !/access_[a-z_]+/.test(page.text.replace(/access_required/g, '')), reason + ': the browser sees no reason code');
+    ok(recoverable ? /Refresh access/.test(page.text) : !/Refresh access/.test(page.text), reason + (recoverable ? ': offers the Access refresh' : ': a plain refusal, no refresh offered'));
+    ok(!/eyJ|Cf-Access/.test(page.text), reason + ': no token text on the page');
+  }
+  const rec = await with_(owner, '/admin', '', { headers: Object.assign({ Referer: 'https://evil.example/' }, nav) });
+  const href = (rec.text.match(/href="([^"]+)"/) || [])[1] || '';
+  ok(href === '/cdn-cgi/access/logout?returnTo=' + encodeURIComponent(ORIGIN + '/admin'), 'the refresh link is fixed to this site\'s /admin', href);
+  ok(!/<meta[^>]+refresh|<script|location\s*=/i.test(rec.text) && !rec.headers.get('location'), 'no automatic redirect: a click is needed, so there is no loop');
+  const evil = await with_(owner, '/admin?returnTo=https://evil.example&next=//evil.example', '', { headers: nav });
+  ok(!/evil\.example/.test(evil.text) && evil.headers.get('location') === null, 'a return address in the request is never used');
+  const so = await with_(W.browser(), '/admin', await T.token(W.now()), { headers: nav });
+  ok(/same-origin/.test(so.headers.get('referrer-policy') || ''), 'the sign in page sends Referrer-Policy: same-origin');
+  const ok2 = await with_(await W.signIn('100'), '/admin', await T.token(W.now()), { headers: nav });
+  ok(ok2.status === 200 && /no-referrer/.test(ok2.headers.get('referrer-policy') || ''), 'the console itself keeps no-referrer');
+}
+
 console.log('4. what the owner sees: totals and events, never a player\'s data');
 {
   await W.reset(); B.issued.length = 0;

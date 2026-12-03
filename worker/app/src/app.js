@@ -10,8 +10,8 @@ import { read } from './bff.js';
 import { act } from './actions.js';
 import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
 import { adminRoute } from './adminapi.js';
-import { isAdminNavigation, RECOVERABLE, signinPage, deniedPage } from './adminsignin.js';
-import { verifyAccess } from './access.js';
+import { isAdminNavigation, RECOVERABLE, signinPage, deniedPage, accessPage } from './adminsignin.js';
+import { verifyAccess, ACCESS_RECOVERABLE } from './access.js';
 
 export function createApp(overrides){
   const deps = Object.assign({
@@ -81,6 +81,7 @@ export function createApp(overrides){
         // a person opening /admin never sees JSON: sign in again when that fixes it, a plain refusal otherwise (API routes stay JSON)
         if (e instanceof HttpError && isAdminNavigation(req)){
           if (RECOVERABLE.has(e.code)) return signinPage(e.code, e.status);
+          if (e.code === 'access_required' && ACCESS_RECOVERABLE.has(e.reason)) return accessPage(env);
           if (e.status === 403 && e.code !== 'webauthn_required') return deniedPage();
         }
         throw e;

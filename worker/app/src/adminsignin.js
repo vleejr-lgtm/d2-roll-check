@@ -8,7 +8,8 @@ import { headers } from './util.js';
 const CSS = 'html{background:#0A0B0D;color:#ECEFF3;font:16px/1.5 system-ui,sans-serif}body{max-width:30rem;margin:12vh auto;padding:0 1.25rem}'
   + 'h1{font-size:1.4rem;margin:0 0 .5rem;color:#E2B74B}p{color:#9AA4B2;margin:.5rem 0 1.25rem}'
   + 'button{font:inherit;font-weight:600;background:#E2B74B;color:#0A0B0D;border:0;border-radius:6px;padding:.6rem 1.1rem;cursor:pointer}'
-  + 'button:focus-visible{outline:2px solid #ECEFF3;outline-offset:2px}small{display:block;margin-top:1.25rem;color:#687384}';
+  + 'button:focus-visible{outline:2px solid #ECEFF3;outline-offset:2px}small{display:block;margin-top:1.25rem;color:#687384}'
+  + 'a.btn{display:inline-block;font-weight:600;background:#E2B74B;color:#0A0B0D;border-radius:6px;padding:.6rem 1.1rem;text-decoration:none}a.btn:focus-visible{outline:2px solid #ECEFF3;outline-offset:2px}';
 async function cssHash(){
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(CSS)));
   let s = ''; for (const b of d) s += String.fromCharCode(b);
@@ -29,7 +30,9 @@ export async function signinPage(code, status){
       : 'Sign in with Bungie to open the console. You will come back here automatically.') + '</p>'
     + '<form method="post" action="/auth/login"><input type="hidden" name="return" value="/admin"><button type="submit">Sign in with Bungie</button></form>'
     + '<small>Cloudflare Access, the owner check and the passkey step still apply after you sign in.</small>');
-  const h = headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+  // same-origin, not the app wide no-referrer: under no-referrer a browser sends "Origin: null" on this form's POST and the exact
+  // origin check on /auth/login (rightly) refuses it. same-origin sends the exact origin to this site and nothing to any other site.
+  const h = headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin',
     'Content-Security-Policy': "default-src 'none'; style-src " + await cssHash() + "; form-action 'self' https://www.bungie.net; base-uri 'none'; frame-ancestors 'none'" });
   return new Response(html, { status, headers: h });
 }
@@ -37,4 +40,15 @@ export async function deniedPage(){
   const h = headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
     'Content-Security-Policy': "default-src 'none'; style-src " + await cssHash() + "; base-uri 'none'; frame-ancestors 'none'" });
   return new Response(page('D2 Command Center', '<h1>Command Operations</h1><p>This account cannot open the console. If you are the owner, check that you used the right Cloudflare Access and Bungie accounts.</p>'), { status: 403, headers: h });
+}
+
+// The Cloudflare Access token is missing, old or not yet valid. A new Access login fixes that, so offer it: one link, to Access's own
+// logout address on this site, whose return address is fixed to this site's /admin (built from the configured APP_ORIGIN, never from the
+// request). It is a click, never an automatic redirect, so a person who still fails sees this page again and no loop can run.
+export async function accessPage(env){
+  const href = '/cdn-cgi/access/logout?returnTo=' + encodeURIComponent(String(env.APP_ORIGIN || '') + '/admin');
+  const h = headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'none'; style-src " + await cssHash() + "; base-uri 'none'; frame-ancestors 'none'" });
+  return new Response(page('D2 Command Center: refresh access', '<h1>Command Operations</h1><p>Your Cloudflare Access session needs to be refreshed. Sign in through Cloudflare Access again, then you come back here.</p>'
+    + '<a class="btn" href="' + href + '">Refresh access</a><small>The Bungie sign in, the owner check and the passkey step still apply afterwards.</small>'), { status: 403, headers: h });
 }

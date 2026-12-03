@@ -90,15 +90,28 @@ async def main():
             txt = await pg.inner_text('body')
             check('Sign in with Bungie' in txt and 'signin_required' not in txt and '{' not in txt, 'signed out: the browser shows a sign in page, not JSON')
             check(await pg.locator('form[action="/auth/login"] input[name="return"]').get_attribute('value') == '/admin', 'its sign in form returns to /admin')
+            # 05J owner finding (Dec 3): the recovery page's button must really work in a browser. A real click, the browser's own Origin,
+            # Bungie's authorize redirect, the callback and the return to /admin (the local Bungie stand in approves at once). Never replaced by a text check.
+            posts, hops = [], []
+            pg.on('request', lambda q: posts.append((q.method, q.url, q.headers.get('origin'))) if '/auth/login' in q.url else None)
+            pg.on('request', lambda q: hops.append(q.url.split('?')[0]) if ('/en/OAuth/Authorize' in q.url or '/auth/callback' in q.url) else None)
+            r0 = await pg.goto(app + '/admin')
+            check('same-origin' in (r0.headers.get('referrer-policy') or ''), 'the recovery page sends Referrer-Policy: same-origin', r0.headers.get('referrer-policy'))
+            await pg.click('form[action="/auth/login"] button[type=submit]')
+            await until(pg, "location.pathname === '/admin' && !!document.body", 20)
+            await pg.wait_for_load_state('load')
+            check(len(posts) == 1 and posts[0][0] == 'POST' and posts[0][2] == app, 'the browser sent the exact Origin on the sign in POST (not null)', posts)
+            check(any('/en/OAuth/Authorize' in h for h in hops) and any('/auth/callback' in h for h in hops), 'it went through the OAuth authorize redirect and the callback', hops)
+            body0 = await pg.inner_text('body')
+            check('origin_not_allowed' not in body0 and '"error"' not in body0, 'the browser did not land on a JSON error', body0[:120])
+            check(pg.url == app + '/admin', 'and came back to /admin', pg.url)
+            check('Refresh access' in body0 and 'Sign in with Bungie' not in body0, 'signed in with Bungie but no Access token: the Access refresh page, not the sign in page again', body0[:160])
+            href = await pg.locator('a.btn').get_attribute('href')
+            check(href == '/cdn-cgi/access/logout?returnTo=' + __import__('urllib.parse', fromlist=['quote']).quote(app + '/admin', safe=''), 'the refresh link goes to a fixed return address', href)
             await pg.goto(app + '/index.html')
-            await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
-            await pg.evaluate("document.getElementById('btnAuth').click()")
-            await pg.wait_for_selector('#clTrusted')
-            async with pg.expect_navigation(url=lambda u: u.startswith(app + '/index.html'), timeout=20000):
-                await pg.click('[data-cldlg="go"]')
-            await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn')
+            await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn')   # the click above signed this browser in
             r = await pg.goto(app + '/admin')
-            txt = await r.text(); check(r.status == 403 and 'Command operations' not in txt and 'access_required' not in txt and '"error"' not in txt and 'cannot open the console' in txt, 'a Bungie sign-in alone: refused with a plain page (no JSON, no reason)', r.status)
+            txt = await r.text(); check(r.status == 403 and 'Command operations' not in txt and 'access_required' not in txt and '"error"' not in txt and 'Refresh access' in txt and 'access_' not in txt, 'a Bungie sign-in alone: the Access refresh page (no JSON, no reason code)', r.status)
 
             print('2. Access, then a passkey')
             await ctx.set_extra_http_headers({'Cf-Access-Jwt-Assertion': ask('access')['token']})

@@ -7,7 +7,7 @@
 import { HttpError, sha256 } from './util.js';
 import { readSession } from './sessions.js';
 import { audit } from './audit.js';
-import { accessConfig } from './access.js';
+import { accessConfig, accessReason } from './access.js';
 import { stepUpValid } from './webauthn.js';
 
 /* The console has exactly one address: /admin (no trailing slash). "/admin/" and the tracking or build parameters people paste or
@@ -39,12 +39,12 @@ export async function requireAdmin(deps, env, req, path){
   const s = await readSession(deps, env, req);
   if (!s) throw new HttpError(401, 'signin_required');
   const allow = String(env.ADMIN_BNET_IDS || '').split(',').map(x => x.trim()).filter(x => /^\d+$/.test(x));
-  const deny = async code => { await audit(deps, env, 'admin_denied', s.bnet_id, code); throw new HttpError(403, code); };
+  const deny = async (code, outcome, reason) => { await audit(deps, env, 'admin_denied', s.bnet_id, outcome || code); const e = new HttpError(403, code); if (reason) e.reason = reason; throw e; };
   if (!allow.includes(s.bnet_id)) await deny('not_admin');
   if (!s.fresh) await deny('fresh_signin_required');
   // deps.verifyAccess answers the verified Access identity ({iss, sub, email}) or null (access.js): anything else denies
   const id = await deps.verifyAccess(req, env, s);
-  if (!identityOk(id)) await deny(accessConfig(env) ? 'access_required' : 'access_unavailable');
+  if (!identityOk(id)){ const r = accessReason(req); await deny(accessConfig(env) ? 'access_required' : 'access_unavailable', r, r); }
   s.access = id;
   s.accessSub = await sha256('d2rc.access|' + id.iss + '|' + id.sub);
   s.stepUp = await stepUpValid(deps, env, s);
