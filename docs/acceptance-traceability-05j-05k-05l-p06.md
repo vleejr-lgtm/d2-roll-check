@@ -44,3 +44,6 @@ Note: the owner's personal inventory screenshots (images 01 to 14) are private d
 
 ## CodeQL on the current head
 Alerts 30 (`js/xss`) and 31 (`js/unvalidated-dynamic-method-call`) read `fixed` in GitHub on analysis commit 27270c29. Alert 29 (`js/xss-through-dom`, `shell.js:92`, the build token read from the script address and written into `innerHTML`) was open on the older commit 6d71c806; `shell.js` now keeps only `[A-Za-z0-9_.-]` (40 characters) of that value. It clears when the next analysis of the new head runs; nothing was dismissed or suppressed.
+
+## CodeQL on head 8ee898f (verified Dec 3 2026)
+Alerts 29, 30, 31, 32 and 33 all read `fixed` (no dismissal reason, none suppressed); zero open alerts on the PR merge ref and on the branch. All workflows passed on the head.

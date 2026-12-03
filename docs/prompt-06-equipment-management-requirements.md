@@ -48,3 +48,9 @@ The Settings page no longer has an Equipment Management section or an Allow In-G
 - **Server side restriction stays authoritative**: staging and any deployment with `WRITES_ENABLED` off show "In-game changes are disabled" and never offer a mutation.
 - **Account binding and re-authorization**: a write needs a live sign in for the same Bungie account; after sign out or an account switch the controls are off until the player signs in again.
 - Same wording on every surface (shared editor), covered by the shared editor tests in section 8.
+
+### 9a. Binding requirement (owner, Dec 3 2026): resolve before production writes are enabled
+- **New accounts default to read only.** This replaces the Dec 1 default (on) for every new account; existing per account records are not changed silently (a migration plan needs its own review).
+- **An accessible player write authorization off switch** exists on the equipment surfaces and the account menu: keyboard reachable, labelled in plain words, visible state ("In-game changes: Off / On"), one control to turn every write off immediately, per account, surviving sign out. Turning it on needs an explicit confirmation naming what becomes possible.
+- **Gate:** production writes (`WRITES_ENABLED` in the app worker, and the browser side switches) stay off until both items above are built, tested (including keyboard and screen reader checks) and approved. Staging stays write disabled.
+- Until then the legacy rating method stays collapsed under Advanced in Weapon Recommendations (owner decision, Dec 3 2026).
