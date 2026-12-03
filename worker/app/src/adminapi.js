@@ -48,7 +48,17 @@ export async function adminRoute(deps, env, req, url, path, s){
   if (get && path === '/admin') return file(page, 'text/html; charset=utf-8', { 'Content-Security-Policy': HTML_POLICY });
   if (get && path === '/admin/app.js') return file(script, 'text/javascript; charset=utf-8');
   if (get && path === '/admin/app.css') return file(style, 'text/css; charset=utf-8');
+  // the console's own picture, from the site's assets through the Worker: the shell must not depend on a path the
+  // whole-site Access application protects (a second application on this host, with its own session)
+  if (get && path === '/admin/art/d2cc-guardians.webp' && env.ASSETS){
+    const r = await env.ASSETS.fetch(new Request(new URL('/assets/brand/d2cc-guardians.webp', url)));
+    return r.status === 200 ? new Response(r.body, { status: 200, headers: headers({ 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=3600' }) }) : new Response(null, { status: 404, headers: headers() });
+  }
   if (!path.startsWith('/api/admin/')) throw new HttpError(404, 'not_found');
+  // the one answer that starts the console: the page token and nothing else. It sits under the admin Access application (the
+  // shell used to ask /api/session, which the whole-site application protects). It passes the same gate as everything here
+  // (Bungie session, owner, fresh sign in, verified Access identity, same origin); no data comes with it, so the passkey step comes after.
+  if (get && path === '/api/admin/session') return json({ csrf: await csrfFor(s.token) });
   if (!same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(s.token))) throw new HttpError(403, 'csrf');
   await limit(deps, env, 'admin|' + s.sid, 120, 60);
   // passkeys (webauthn.js); status, options and verify are the only step-up exempt API routes (admin.js STEPUP_EXEMPT)

@@ -181,9 +181,11 @@ console.log('3d. /admin opened by a person: sign in recovery, never raw JSON (05
   // no session: a page with one button, not JSON
   const out = await go(W.browser(), '/admin', nav);
   ok(out.status === 401 && /text\/html/.test(out.headers.get('content-type')) && !out.json && !/signin_required|"error"/.test(out.text), 'no session: an HTML sign in page, no JSON text');
-  ok(/<form method="post" action="\/auth\/login">/.test(out.text) && /name="return" value="\/admin"/.test(out.text), 'the button posts to /auth/login and asks to return to /admin');
+  ok(/<a class="btn" href="\/auth\/console">/.test(out.text) && !/<form/.test(out.text), '/admin only points to /auth/console (a top level GET): no form posts from a path the admin Access session may not cover');
+  const startp = await go(W.browser(), '/auth/console', nav, '');
+  ok(startp.status === 200 && /<form method="post" action="\/auth\/login">/.test(startp.text) && /name="return" value="\/admin"/.test(startp.text) && /same-origin/.test(startp.headers.get('referrer-policy') || ''), '/auth/console holds the form: posts to /auth/login, fixed /admin return, same-origin referrer policy');
   const csp = out.headers.get('content-security-policy') || '';
-  ok(!/unsafe-inline|unsafe-eval/.test(csp) && /script|default-src 'none'/.test(csp) && !/script-src/.test(csp) && /form-action 'self' https:\/\/www\.bungie\.net/.test(csp) && /style-src 'sha256-/.test(csp), 'the page has no script, a hashed style and a form action limited to itself and bungie.net');
+  ok(!/unsafe-inline|unsafe-eval/.test(csp) && /script|default-src 'none'/.test(csp) && !/script-src/.test(csp) && /form-action 'none'/.test(csp) && /style-src 'sha256-/.test(csp) && /form-action 'self' https:\/\/www\.bungie\.net/.test(startp.headers.get('content-security-policy') || ''), 'no script, a hashed style; /admin posts nowhere, /auth/console only to itself and bungie.net');
   ok(/no-store/.test(out.headers.get('cache-control') || ''), 'not cached');
   // the API stays JSON for the same missing session, with or without navigation headers
   for (const h of [{}, { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' }]){
@@ -193,7 +195,7 @@ console.log('3d. /admin opened by a person: sign in recovery, never raw JSON (05
   ok((await go(W.browser(), '/admin/app.js', nav)).json?.error === 'signin_required' && (await go(W.browser(), '/api/admin/overview', nav)).json?.error !== undefined, 'only /admin itself gets the page: other admin addresses stay JSON');
   // an old sign in: the same page, with its own sentence
   W.advance(16 * 60e3); const old = await go(owner, '/admin', nav, await T.token(W.now()));
-  ok(old.status === 403 && !old.json && /older than 15 minutes/.test(old.text) && /action="\/auth\/login"/.test(old.text), 'an older sign in: the sign in page says so');
+  ok(old.status === 403 && !old.json && /older than 15 minutes/.test(old.text) && /href="\/auth\/console"/.test(old.text), 'an older sign in: the sign in page says so');
   // a missing Access token or a non-owner: plain refusal, no reason, no sign in button
   const cur = await W.signIn('100'); const t2 = await T.token(W.now());
   const noAccess = await go(cur, '/admin', nav, ''); ok(noAccess.status === 403 && !noAccess.json && !/auth\/login|access_required/.test(noAccess.text), 'no Access token: a plain refusal page that names nothing');
@@ -239,6 +241,35 @@ console.log('3e. Access failures: a reason in the audit, a recovery page only wh
   ok(/same-origin/.test(so.headers.get('referrer-policy') || ''), 'the sign in page sends Referrer-Policy: same-origin');
   const ok2 = await with_(await W.signIn('100'), '/admin', await T.token(W.now()), { headers: nav });
   ok(ok2.status === 200 && /no-referrer/.test(ok2.headers.get('referrer-policy') || ''), 'the console itself keeps no-referrer');
+}
+
+console.log('3f. The console starts under the admin Access application only (05J, two Access applications)');
+{
+  await W.reset(); const owner = await W.signIn('100'); const t = await T.token(W.now());
+  const nav = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', Accept: 'text/html' };
+  const sess = await with_(owner, '/api/admin/session', t);
+  ok(sess.status === 200 && Object.keys(sess.json).join() === 'csrf' && typeof sess.json.csrf === 'string', 'GET /api/admin/session answers the page token and nothing else (no data before the passkey step)', sess.json);
+  ok((await with_(owner, '/api/admin/overview', t)).json.error === 'webauthn_required', 'the data routes still need the passkey step after it');
+  ok((await with_(W.browser(), '/api/admin/session', t)).status === 401, 'without a Bungie session: 401');
+  ok((await with_(await W.signIn('101'), '/api/admin/session', t)).json.error === 'not_admin', 'not the owner: refused');
+  ok((await with_(owner, '/api/admin/session', '')).json.error === 'access_required', 'no Access token: refused');
+  ok((await with_(owner, '/api/admin/session', t, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).json.error === 'cross_site', 'a cross-site request: refused');
+  ok((await with_(owner, '/api/admin/session', t, { post: '{}', headers: { 'Content-Type': 'application/json' }, origin: ORIGIN })).status !== 200, 'only GET');
+  W.advance(16 * 60e3); ok((await with_(owner, '/api/admin/session', await T.token(W.now()))).json.error === 'fresh_signin_required', 'an old sign in: refused');
+  // /auth/console: a fresh session goes straight to /admin, anything else shows the form, nothing else is accepted
+  const fresh = await W.signIn('100');
+  const rd = await with_(fresh, '/auth/console', '', { headers: nav });
+  ok(rd.status === 303 && rd.headers.get('location') === '/admin', 'a fresh session: /auth/console goes to /admin (fixed)', [rd.status, rd.headers.get('location')]);
+  ok((await with_(fresh, '/auth/console?return=https://evil.example', '', { headers: nav })).headers.get('location') === '/admin', 'a return address in the request is ignored');
+  ok((await with_(W.browser(), '/auth/console', '', { headers: nav })).status === 200, 'no session: the form');
+  W.advance(16 * 60e3); const oldp = await with_(owner, '/auth/console', '', { headers: nav }); ok(oldp.status === 200 && /older than 15 minutes/.test(oldp.text), 'an old session: the form again, with its sentence, no redirect loop');
+  // the console's picture comes through the admin gate, not from a whole-site path
+  const art = await with_(await W.signIn('100'), '/admin/art/d2cc-guardians.webp', await T.token(W.now()));
+  ok(art.status === 200 || art.status === 404, 'the admin art route exists behind the gate (200 with site assets, 404 without)', art.status);
+  ok((await with_(W.browser(), '/admin/art/d2cc-guardians.webp', t)).status === 401, 'the art is behind the gate too');
+  const page = await import('../../worker/app/src/adminpage.js');
+  ok(!/\/assets\//.test(page.style + page.script + page.page), 'the console references no path outside /admin and /api/admin');
+  ok(!/['"`]\/api\/(?!admin\/)/.test(page.script), 'the console script calls no /api path outside /api/admin');
 }
 
 console.log('4. what the owner sees: totals and events, never a player\'s data');

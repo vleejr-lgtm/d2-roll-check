@@ -31,7 +31,7 @@ function decodeSafe(p){ try { return decodeURIComponent(p); } catch { return p; 
    static dashboard shell, which carries no data, and the passkey routes that create a step-up or an enrollment. */
 export const STEPUP_EXEMPT = [
   ['GET', '/admin'], ['GET', '/admin/app.js'], ['GET', '/admin/app.css'],
-  ['GET', '/api/admin/wa/status'], ['POST', '/api/admin/wa/options'], ['POST', '/api/admin/wa/verify']];
+  ['GET', '/api/admin/session'], ['GET', '/admin/art/d2cc-guardians.webp'], ['GET', '/api/admin/wa/status'], ['POST', '/api/admin/wa/options'], ['POST', '/api/admin/wa/verify']];
 export const stepUpExempt = (method, path) => STEPUP_EXEMPT.some(([m, p]) => m === method && p === path);
 const identityOk = id => !!id && typeof id === 'object' && typeof id.iss === 'string' && !!id.iss && typeof id.sub === 'string' && !!id.sub && id.sub.length <= 256;
 

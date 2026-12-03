@@ -25,9 +25,9 @@ async def open_admin(browser, published, errs, script_patch=None, requests=None,
             if path == '/admin': return await rt.fulfill(body=src['page'], content_type='text/html')
             if path == '/admin/app.js': return await rt.fulfill(body=src['script'], content_type='text/javascript')
             if path == '/admin/app.css': return await rt.fulfill(body=src['style'], content_type='text/css')
-            if path == '/assets/brand/d2cc-guardians.webp': return await rt.fulfill(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'brand', 'd2cc-guardians.webp'), content_type='image/webp')
+            if path == '/admin/art/d2cc-guardians.webp': return await rt.fulfill(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'brand', 'd2cc-guardians.webp'), content_type='image/webp')
             # a session that already passed the passkey step-up (the step-up itself: webauthn_tests.mjs, e2e_cloud_admin.py)
-            answers = {'/api/session': {"signedIn": True, "csrf": "x"}, '/api/admin/overview': overview or EMPTY, '/api/admin/events': {"events": []}, '/api/admin/review': {"reviews": []},
+            answers = {'/api/admin/session': {"csrf": "x"}, '/api/admin/overview': overview or EMPTY, '/api/admin/events': {"events": []}, '/api/admin/review': {"reviews": []},
                        '/api/admin/wa/status': {"stepUp": True, "until": None, "credentials": 2, "enroll": False, "recover": False}, '/api/admin/wa/credentials': {"credentials": []}}
             if path in answers: return await rt.fulfill(body=json.dumps(answers[path]), content_type='application/json')
         key = u.split('raw.githubusercontent.com/vleejr-lgtm/d2-roll-check/')[-1]

@@ -20,7 +20,7 @@ export async function accessTeam(){
   const keys = await makeKey(), other = await makeKey(), kid = 'kid-test-1';
   const jwk = Object.assign(await webcrypto.subtle.exportKey('jwk', keys.publicKey), { kid, alg: 'RS256', use: 'sig' });
   const T = {
-    calls: 0, down: null, jwk,
+    calls: 0, down: null, jwk, privateJwk: await webcrypto.subtle.exportKey('jwk', keys.privateKey),
     certs(){ T.calls++; if (T.down) return T.down(); return new Response(JSON.stringify({ keys: [jwk] }), { headers: { 'Content-Type': 'application/json' } }); },
     // claims and header may override anything; sign: 'ok' | 'other' key | 'none'
     async token(now, claims = {}, header = {}, sign = 'ok'){

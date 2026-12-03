@@ -20,7 +20,7 @@ GROUPS = {'Overview': [('Admin Home', 'Command Operations Home'), ('System Statu
           'Management': [('Access & Security', 'Authentication and Access'), ('Credential Lifecycle', 'Credential Lifecycle'), ('Cloud Sync', 'Cloud Sync'), ('Passkey Management', 'Passkey Management'), ('Security Events', 'Security Events'), ('Cloudflare Workers', 'Cloudflare Workers'), ('D1 Database', 'D1 Database'), ('Performance and Quotas', 'Performance and Quotas')],
           'Data & Content': [('Manifest Data', 'Manifest Health'), ('Game Data Index', 'Definition Lookup and Hash Diagnostics'), ('Roll Intelligence', 'Roll Intelligence'), ('Source Health', 'Source Health')],
           'Operations': [('Logs & Audit', 'Audit Logs'), ('Integrations', 'Discord Integrations'), ('Incidents', 'Incidents'), ('Scheduled Workflows', 'Scheduled Workflows'), ('Browser Diagnostics', 'Browser Diagnostics')]}
-KNOWN_API = {'/api/session', '/api/admin/wa/status', '/api/admin/overview', '/api/admin/events', '/api/admin/review', '/api/admin/wa/credentials'}
+KNOWN_API = {'/api/admin/session', '/api/admin/wa/status', '/api/admin/overview', '/api/admin/events', '/api/admin/review', '/api/admin/wa/credentials'}
 async def main():
     errs, reqs = [], []
     async with async_playwright() as p:

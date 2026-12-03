@@ -23,18 +23,27 @@ export const isAdminNavigation = req => req.method === 'GET' && new URL(req.url)
   && req.headers.get('Sec-Fetch-Mode') === 'navigate' && req.headers.get('Sec-Fetch-Dest') === 'document';
 export const RECOVERABLE = new Set(['signin_required', 'fresh_signin_required']);
 
-export async function signinPage(code, status){
-  const again = code === 'fresh_signin_required';
-  const html = page('D2 Command Center: sign in',
-    '<h1>Command Operations</h1><p>' + (again ? 'Your sign in is older than 15 minutes. Sign in with Bungie again to open the console.'
-      : 'Sign in with Bungie to open the console. You will come back here automatically.') + '</p>'
-    + '<form method="post" action="/auth/login"><input type="hidden" name="return" value="/admin"><button type="submit">Sign in with Bungie</button></form>'
-    + '<small>Cloudflare Access, the owner check and the passkey step still apply after you sign in.</small>');
-  // same-origin, not the app wide no-referrer: under no-referrer a browser sends "Origin: null" on this form's POST and the exact
-  // origin check on /auth/login (rightly) refuses it. same-origin sends the exact origin to this site and nothing to any other site.
-  const h = headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin',
-    'Content-Security-Policy': "default-src 'none'; style-src " + await cssHash() + "; form-action 'self' https://www.bungie.net; base-uri 'none'; frame-ancestors 'none'" });
+// /admin itself only points the way. The Bungie sign in is a POST to /auth/login, a path the whole-site Access application protects,
+// and the admin Access session does not authorize it. So the person first makes a top level GET navigation to /auth/console (also
+// whole-site protected: Access signs them in there if it must and brings them back), and that page holds the form.
+async function shell(html, status, csp){
+  const h = headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': csp.replace('STYLE', await cssHash()) });
   return new Response(html, { status, headers: h });
+}
+const sayAgain = again => again ? 'Your sign in is older than 15 minutes. Sign in with Bungie again to open the console.' : 'Sign in with Bungie to open the console. You will come back here automatically.';
+export async function signinPage(code, status){
+  return shell(page('D2 Command Center: sign in', '<h1>Command Operations</h1><p>' + sayAgain(code === 'fresh_signin_required') + '</p>'
+    + '<a class="btn" href="/auth/console">Continue to sign in</a>'
+    + '<small>Cloudflare Access, the owner check and the passkey step still apply after you sign in.</small>'), status,
+    "default-src 'none'; style-src STYLE; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+}
+// GET /auth/console: the form, on a path the whole-site Access application covers. Same-origin referrer policy so the browser sends the
+// exact Origin on the POST (under no-referrer it sends null and the exact origin check refuses it). The return address is fixed.
+export async function startPage(again){
+  return shell(page('D2 Command Center: sign in', '<h1>Command Operations</h1><p>' + sayAgain(again) + '</p>'
+    + '<form method="post" action="/auth/login"><input type="hidden" name="return" value="/admin"><button type="submit">Sign in with Bungie</button></form>'
+    + '<small>Cloudflare Access, the owner check and the passkey step still apply after you sign in.</small>'), 200,
+    "default-src 'none'; style-src STYLE; form-action 'self' https://www.bungie.net; base-uri 'none'; frame-ancestors 'none'");
 }
 export async function deniedPage(){
   const h = headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
@@ -50,5 +59,5 @@ export async function accessPage(env){
   const h = headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
     'Content-Security-Policy': "default-src 'none'; style-src " + await cssHash() + "; base-uri 'none'; frame-ancestors 'none'" });
   return new Response(page('D2 Command Center: refresh access', '<h1>Command Operations</h1><p>Your Cloudflare Access session needs to be refreshed. Sign in through Cloudflare Access again, then you come back here.</p>'
-    + '<a class="btn" href="' + href + '">Refresh access</a><small>The Bungie sign in, the owner check and the passkey step still apply afterwards.</small>'), { status: 403, headers: h });
+    + '<a class="btn" href="' + href + '">Refresh access</a><small>This ends your Cloudflare Access sign in for this site, so you may be asked to sign in again. The Bungie sign in, the owner check and the passkey step still apply afterwards.</small>'), { status: 403, headers: h });
 }

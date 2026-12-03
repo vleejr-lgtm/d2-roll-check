@@ -10,7 +10,7 @@ import { read } from './bff.js';
 import { act } from './actions.js';
 import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
 import { adminRoute } from './adminapi.js';
-import { isAdminNavigation, RECOVERABLE, signinPage, deniedPage, accessPage } from './adminsignin.js';
+import { isAdminNavigation, RECOVERABLE, signinPage, deniedPage, accessPage, startPage } from './adminsignin.js';
 import { verifyAccess, ACCESS_RECOVERABLE } from './access.js';
 
 export function createApp(overrides){
@@ -90,6 +90,13 @@ export function createApp(overrides){
     }
     // the site's own files are served by the asset binding; the bare address goes to the home page
     if (path === '/' && req.method === 'GET') return redirect('/index.html' + url.search);
+    // the page with the Bungie button for the console (adminsignin.js): a top level GET, so Cloudflare Access can sign the person in to the
+    // whole site first. A fresh session goes straight to /admin (fixed); anything else shows the form. /admin never redirects here by itself.
+    if (path === '/auth/console' && req.method === 'GET'){
+      const s = await readSession(deps, env, req);
+      if (s && s.fresh) return redirect('/admin');
+      return startPage(!!s);
+    }
     if (path === '/auth/login' && req.method === 'POST'){ sameOrigin(req, env, true); return login(deps, env, req); }
     if (path === '/auth/callback' && req.method === 'GET') return callback(deps, env, req, url);
     if (path.startsWith('/api/')) return api(req, env, ctx, url, path);

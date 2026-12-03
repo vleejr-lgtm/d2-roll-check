@@ -89,7 +89,6 @@ async def main():
             # 05J: the same address in a browser shows a sign in page (never JSON); its button runs the app's own Bungie sign in and returns to /admin
             txt = await pg.inner_text('body')
             check('Sign in with Bungie' in txt and 'signin_required' not in txt and '{' not in txt, 'signed out: the browser shows a sign in page, not JSON')
-            check(await pg.locator('form[action="/auth/login"] input[name="return"]').get_attribute('value') == '/admin', 'its sign in form returns to /admin')
             # 05J owner finding (Dec 3): the recovery page's button must really work in a browser. A real click, the browser's own Origin,
             # Bungie's authorize redirect, the callback and the return to /admin (the local Bungie stand in approves at once). Never replaced by a text check.
             posts, hops = [], []
@@ -97,6 +96,11 @@ async def main():
             pg.on('request', lambda q: hops.append(q.url.split('?')[0]) if ('/en/OAuth/Authorize' in q.url or '/auth/callback' in q.url) else None)
             r0 = await pg.goto(app + '/admin')
             check('same-origin' in (r0.headers.get('referrer-policy') or ''), 'the recovery page sends Referrer-Policy: same-origin', r0.headers.get('referrer-policy'))
+            check(await pg.locator('form').count() == 0 and await pg.locator('a.btn[href="/auth/console"]').count() == 1, '/admin points to /auth/console and posts nothing itself')
+            await pg.click('a.btn[href="/auth/console"]')   # a top level GET, so Cloudflare Access can sign the person in to the whole site first
+            await pg.wait_for_selector('form[action="/auth/login"] button[type=submit]')
+            check(await pg.locator('form[action="/auth/login"] input[name="return"]').get_attribute('value') == '/admin', 'its sign in form returns to /admin')
+            check('same-origin' in ((await pg.request.get(app + '/auth/console')).headers.get('referrer-policy') or ''), 'the form page sends Referrer-Policy: same-origin')
             await pg.click('form[action="/auth/login"] button[type=submit]')
             await until(pg, "location.pathname === '/admin' && !!document.body", 20)
             await pg.wait_for_load_state('load')
@@ -125,13 +129,13 @@ async def main():
                 rr = await pg.goto(app + src)
                 check(rr.status == 200 and pg.url == app + want, '%s loads at exactly %s' % (src, want), pg.url)
             await pg.goto(app + '/admin')
-            # 05J staging preparation: the console's hero artwork is a public site asset served by the Worker's own static assets, allowed by the admin CSP (img-src 'self')
-            hero = await pg.request.get(app + '/assets/brand/d2cc-guardians.webp')
+            # 05J staging preparation: the console's hero artwork is served through the admin gate from the Worker's static assets (never a whole-site path), allowed by the admin CSP (img-src 'self')
+            hero = await pg.request.get(app + '/admin/art/d2cc-guardians.webp')
             check(hero.status == 200 and 'image/webp' in hero.headers.get('content-type', '') and len(await hero.body()) > 50000, 'hero asset is served as image/webp', [hero.status, hero.headers.get('content-type')])
             css = await (await pg.request.get(app + '/admin/app.css')).text()
-            check('/assets/brand/d2cc-guardians.webp' in css, 'the console stylesheet references the same-origin hero asset')
+            check('/admin/art/d2cc-guardians.webp' in css, 'the console stylesheet references the same-origin hero asset')
             check("img-src 'self'" in (r.headers.get('content-security-policy') or ''), "the admin page CSP allows same-origin images only: img-src 'self'")
-            check(await pg.evaluate("new Promise(res => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(0); i.src = '/assets/brand/d2cc-guardians.webp'; })") > 1000, 'the browser decodes the hero image under that CSP')
+            check(await pg.evaluate("new Promise(res => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(0); i.src = '/admin/art/d2cc-guardians.webp'; })") > 1000, 'the browser decodes the hero image under that CSP')
             await until(pg, "!!document.getElementById('waEnroll')")
             check(await pg.evaluate("/Set up your first passkey/.test(document.getElementById('main').innerText) && /phone passkey/.test(document.getElementById('main').innerText) && document.querySelectorAll('main details').length === 0"), 'no data before a passkey: the first passkey setup is shown, phones and security keys first')
             check(ask("sql SELECT COUNT(*) AS n FROM admin_wa_credentials") == [{'n': 0}], 'nothing enrolled yet')

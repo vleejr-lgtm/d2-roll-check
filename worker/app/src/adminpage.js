@@ -565,8 +565,8 @@ function client(){
 
   async function load(){
     say('Loading');
-    const s = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json());
-    if (!s.signedIn) throw new Error('signin_required');
+    const s = await fetch('/api/admin/session', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json());
+    if (!s.csrf) throw new Error(s.error || 'signin_required');
     csrf = s.csrf;
     const st = await api('/api/admin/wa/status');
     if (!st.stepUp) return stepUpScreen(st);
@@ -665,7 +665,7 @@ input{height:32px;width:100%;max-width:420px;padding:0 10px;border-radius:6px;bo
 body.home main{padding:0 20px 56px 29px;max-width:none} body.home #top{position:absolute;left:0;right:0;top:0;background:transparent;border:0;pointer-events:none} body.home #top>*{pointer-events:auto}
 body.home{--hh:clamp(236px,calc((100vw - var(--side)) * .243),420px)}
 .hero{position:relative;z-index:0;margin:0 -20px 0 -29px;height:var(--hh);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:36px 20px 0;
-  background:radial-gradient(ellipse 50% 34% at 50% 66%,rgba(7,8,10,.82),rgba(7,8,10,0) 100%),linear-gradient(180deg,rgba(10,11,13,.2) 0,rgba(10,11,13,0) 30%,rgba(10,11,13,.6) 80%,#0A0B0D 100%),linear-gradient(90deg,rgba(10,11,13,.55),rgba(10,11,13,0) 16%),url(/assets/brand/d2cc-guardians.webp) 50% calc((100vw - var(--side)) * -.1235)/100% auto no-repeat,#0A0B0D}
+  background:radial-gradient(ellipse 50% 34% at 50% 66%,rgba(7,8,10,.82),rgba(7,8,10,0) 100%),linear-gradient(180deg,rgba(10,11,13,.2) 0,rgba(10,11,13,0) 30%,rgba(10,11,13,.6) 80%,#0A0B0D 100%),linear-gradient(90deg,rgba(10,11,13,.55),rgba(10,11,13,0) 16%),url(/admin/art/d2cc-guardians.webp) 50% calc((100vw - var(--side)) * -.1235)/100% auto no-repeat,#0A0B0D}
 .hero-in{display:grid;grid-template-columns:auto auto;column-gap:clamp(8px,1.1vw,20px);align-items:center;justify-content:center;font-size:clamp(26px,calc((100vw - var(--side)) * .0415),60px);margin-top:calc(var(--hh) * .30)}
 .hero .hemb{grid-row:1/3;width:1.38em;height:1.3em;filter:drop-shadow(0 2px 10px rgba(0,0,0,.7))}
 .hero h1{margin:0;font-size:1em;line-height:1.02;font-style:italic;font-weight:900;letter-spacing:.015em;text-transform:uppercase;filter:drop-shadow(0 2px 10px rgba(0,0,0,.8));white-space:nowrap;text-align:left}
@@ -734,7 +734,7 @@ ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid 
   #navlist a{min-height:44px}
 }
 @media (max-width:640px){#top,main{padding-left:12px;padding-right:12px} body.home main{padding:0 12px 48px} body.home{--hh:clamp(210px,62vw,260px)}
- .hero{margin:0 -12px;padding:48px 12px 0;background:linear-gradient(180deg,rgba(10,11,13,.35) 0,rgba(10,11,13,0) 30%,rgba(10,11,13,.6) 78%,#0A0B0D 100%),url(/assets/brand/d2cc-guardians.webp) 50% -14%/auto 150% no-repeat,#0A0B0D} .hero-in{font-size:clamp(16px,5.9vw,32px);margin-top:calc(var(--hh) * .1);max-width:100%;min-width:0;column-gap:.4em} .hero h1{letter-spacing:0} .hero .eyebrow{letter-spacing:.32em} .hero-sub{font-size:12.5px}
+ .hero{margin:0 -12px;padding:48px 12px 0;background:linear-gradient(180deg,rgba(10,11,13,.35) 0,rgba(10,11,13,0) 30%,rgba(10,11,13,.6) 78%,#0A0B0D 100%),url(/admin/art/d2cc-guardians.webp) 50% -14%/auto 150% no-repeat,#0A0B0D} .hero-in{font-size:clamp(16px,5.9vw,32px);margin-top:calc(var(--hh) * .1);max-width:100%;min-width:0;column-gap:.4em} .hero h1{letter-spacing:0} .hero .eyebrow{letter-spacing:.32em} .hero-sub{font-size:12.5px}
  .pc{min-height:112px} .ov-m+.ov-m{border-left:0} .ov-m{padding:0 4px}
  .item{flex-direction:column}
  .scroll table,.scroll tbody,.scroll tr,.scroll td{display:block;width:100%} .scroll tr:first-child{display:none}

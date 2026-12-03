@@ -26,8 +26,10 @@ function wranglerKeepNames(){
   const m = /^\s*keep_names\s*=\s*(true|false)\s*$/m.exec(text);
   return m ? m[1] === 'true' : true;
 }
-export async function bundle(){
-  const r = await esbuild.build({ entryPoints: [fileURLToPath(new URL('../../worker/app/src/index.js', import.meta.url))], bundle: true, format: 'esm', platform: 'neutral', target: 'es2022', write: false, logLevel: 'silent',
+export async function bundle(edge){
+  const idx = fileURLToPath(new URL('../../worker/app/src/index.js', import.meta.url)), eg = fileURLToPath(new URL('./edgeworker.js', import.meta.url));
+  // --edge: the same worker behind a stand in for the two Cloudflare Access applications (edgeworker.js), tests only
+  const r = await esbuild.build({ ...(edge ? { stdin: { contents: 'import app from ' + JSON.stringify(idx) + '; import { makeEdge } from ' + JSON.stringify(eg) + '; export default makeEdge(app);', resolveDir: path.dirname(idx), sourcefile: 'edge-entry.js' } } : { entryPoints: [idx] }), bundle: true, format: 'esm', platform: 'neutral', target: 'es2022', write: false, logLevel: 'silent',
     keepNames: wranglerKeepNames(),
     // resolve packages the way Wrangler does for Workers (the passkey library's dependencies need it)
     conditions: ['workerd', 'worker', 'browser'], mainFields: ['browser', 'module', 'main'] });
@@ -43,6 +45,7 @@ export async function start(extra, opts = {}){
     TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key(), WRITES_ENABLED: 'false' }, extra);
   const access = opts.admin ? await accessTeam() : null;
   // --admin: a first passkey enrollment code for this local origin (localhost), as the owner would set it
+  if (access && opts.edge) bindings.EDGE = { team: TEAM, aud: accessEnv.ACCESS_AUD, email: accessEnv.ADMIN_ACCESS_EMAILS, kid: access.jwk.kid, privateJwk: access.privateJwk };
   if (access) Object.assign(bindings, accessEnv, { ADMIN_BNET_IDS: '100', ADMIN_WA_ENROLL_CODE: makeCode('e', '100', 'localhost', Date.now() + 59 * 60e3) });
   // --site: the real site files too, built as the worker would serve them (with their security headers)
   let assets;
@@ -52,7 +55,7 @@ export async function start(extra, opts = {}){
     build({ out: dir, build: 'e2e', local: true });
     assets = { directory: dir, binding: 'ASSETS', run_worker_first: ['/', '/api/*', '/auth/*', '/admin', '/admin/*'], routerConfig: { has_user_worker: true }, assetConfig: { html_handling: 'none', not_found_handling: 'none' } };
   }
-  const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: await bundle(), compatibilityDate: '2026-11-01', port, host: '127.0.0.1', https: true,
+  const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: await bundle(opts.edge), compatibilityDate: '2026-11-01', port, host: '127.0.0.1', https: true,
     d1Databases: { DB: 'e2e' }, bindings, ...(assets ? { assets } : {}),
     outboundService: async req => {
       const u = new URL(req.url), body = req.method === 'POST' ? await req.text() : undefined;
@@ -77,13 +80,17 @@ export async function start(extra, opts = {}){
 
 if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
   if (process.argv.includes('--bundle')){ console.log('bundle ok: ' + (await bundle()).length + ' bytes'); process.exit(0); }
-  const s = await start({}, { site: process.argv.includes('--site'), admin: process.argv.includes('--admin') });
+  const s = await start({}, { site: process.argv.includes('--site'), admin: process.argv.includes('--admin'), edge: process.argv.includes('--edge') });
   console.log(JSON.stringify({ origin: s.origin, bungiePort: s.bungiePort, enrollCode: s.enrollCode }));
   process.stdin.resume();
   process.stdin.on('data', async d => {
     for (const line of String(d).split('\n').map(x => x.trim()).filter(Boolean)){
       if (line === 'tokens') console.log(JSON.stringify({ issued: s.B.issued, writes: s.B.writes.length, tokenCalls: s.B.tokenCalls() }));
       else if (line === 'access') console.log(JSON.stringify({ token: s.access ? await s.access.token(Date.now()) : '' }));
+      // test only: tokens the real Access edge would make (older than the one hour limit, expired, for another application)
+      else if (line.startsWith('access ')){ const k = line.slice(7), sec = Math.floor(Date.now() / 1000);
+        const claims = k === 'stale' ? { iat: sec - 3700, exp: sec + 3600 } : k === 'expired' ? { iat: sec - 7300, exp: sec - 10 } : k === 'other-app' ? { aud: ['c'.repeat(64)] } : {};
+        console.log(JSON.stringify({ token: s.access ? await s.access.token(Date.now(), claims) : '' })); }
       else if (line.startsWith('profile ')){ s.B.users['100'].profile = JSON.parse(line.slice(8)); console.log('{"ok":true}'); }
       else if (line.startsWith('sql ')){ const db = await s.mf.getD1Database('DB'); console.log(JSON.stringify((await db.prepare(line.slice(4)).all()).results)); }
     }
