@@ -73,7 +73,7 @@ async def main():
     t, _links = await all_text(adm)
     await view(adm, 'incidents')
     print(t[:1200].replace('\n', ' | '))
-    for want in ['Maintenance required', 'abcd1234', '2.0.0', 'mech-2026.11.1', '245114', 'Last good sync', 'Next sync', 'Sync schedule (GitHub Actions)', 'Degraded', 'Maintenance queue',
+    for want in ['Maintenance required', 'abcd1234', '2.0.0', 'mech-2026.11.1', '245114', 'Last good sync', 'Scheduled sync', 'Overdue', 'Sync schedule (GitHub Actions)', 'Degraded', 'Maintenance queue',
                  'Weapon and perk dataset', 'Roll back', 'Copy Claude Code prompt', 'Active incidents', 'Probable cause (uncertain)', 'Resolved incidents', 'Website (GitHub Pages)', 'Automated recovery',
                  'catch-up', 'Needs your review', 'Handled automatically', 'GitHub Actions', 'Regression', 'This app']:
       if want.lower() not in t.lower(): errs.append('dashboard missing: ' + want)
