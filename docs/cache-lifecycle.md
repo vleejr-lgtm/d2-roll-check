@@ -1,0 +1,23 @@
+# Game data cache lifecycle (05K)
+
+Browser storage is best effort. Everything below is public game data in IndexedDB `d2rollcheck`, store `kv` (no database version change).
+
+| Key | Written | Replaced | Removed |
+|---|---|---|---|
+| `manifestArmor` `{version, data, sets, setsMissing?}` | first page that needs names for a version | next version, after a good download | Settings re-download |
+| `manifest2` | no longer written | n/a | after the shared copy is current |
+| `defTable:<Type>` `{path, table}` | first time enough hashes are asked for | when the content path changes and the table is needed again | Settings re-download |
+| `defRelease`, `defChunk:<name>` | only with `dataBase` | per chunk, when its checksum changes | Settings re-download |
+| `ent:<Type>/<hash>` | per hash read (unchanged) | next version | unchanged |
+
+## Rules
+- One download in flight per file per page; other tabs wait on a Web Lock (`d2rc-data:*`) and then find it saved. Without Web Locks, or after 90 seconds, a second download happens instead of a hang.
+- A record holds its version or path and its data together, so they cannot disagree. There is no half written state.
+- Item names: a download that fails, is empty, has the wrong shape or is under half the saved size leaves the saved copy in place; it is used, marked stale, with a message. The next page load tries again.
+- Tables and chunks: a failure is not retried on that page; lookups fall back to per hash reads.
+- A table is downloaded only when at least N asked for hashes are not already saved (2 to 16 by table size, `GameData.BULK`). Large tables are skipped when the browser asks to save data. A single lookup never downloads a table.
+- The item table and the vendor table are never downloaded by this module.
+- Version changes take effect at the next page load that reads the manifest. A running optimizer search, draft or review keeps what it already holds in memory.
+
+## Not changed
+Account scoped data (verdicts, summaries, builds, tags, notes, sync), sign out and account switch, `Clear my cached account data`, the service worker.

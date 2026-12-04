@@ -8,7 +8,9 @@ simulated conditions. No Bungie request leaves the machine: every definition req
 Simulated network: each request waits rtt + (gzip size / bandwidth). Route interception adds its own overhead to large
 bodies, the same for both checkouts: compare the two runs, do not read the absolute times as real world times.
 Scenarios: names (index, armor, vault load their item names one after the other, cold then warm), tabs (two pages cold at
-the same moment), lookups (a batch of definition lookups of the small tables, cold then a reload)."""
+the same moment), lookups (a batch of definition lookups of the small tables, cold then a reload), items (600 armor plug
+definitions, the optimizer preparation shape: needs --tables with the full item table; --data <release folder made by
+tools/manifest/release.js> also configures dataBase so a candidate can use the slim chunks)."""
 import argparse, asyncio, gzip, json, os, statistics, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
@@ -37,8 +39,18 @@ class Tables:
             self.raw[t] = b; self.gz[t] = len(gzip.compress(b, 6)); self.keys[t] = list(o)
             if t in LOOKUPS: self.obj[t] = o
 
+class Items:
+    def __init__(self, d):
+        p = os.path.join(d, 'DestinyInventoryItemDefinition.json') if d else ''
+        self.all = json.load(open(p, encoding='utf-8')) if p and os.path.exists(p) else {}
+        # armor stat, tuning, masterwork, mod and perk plugs, spread over the whole set: the shape of an armor read
+        want = ('enhancements.', 'armor', 'intrinsics', 'core.gear_systems')
+        c = sorted((h for h, v in self.all.items() if v.get('plug') and any(w in str(v['plug'].get('plugCategoryIdentifier', '')) for w in want)), key=int)
+        self.want = [int(h) for h in c[::max(1, len(c) // 600)][:600]]
+
 async def main(a):
     tables = Tables(a.tables)
+    items = Items(a.tables)
     paths = {t: '/common/destiny2_content/json/en/%s-bench.json' % t for t in TYPES}
     srv, base = localserver.start(os.path.abspath(a.root))
     log = []
@@ -48,6 +60,11 @@ async def main(a):
 
     async def route(rt):
         u = rt.request.url
+        if a.data and '127.0.0.1' in u and '/data/v1/' in u:
+            f = os.path.join(a.data, *u.split('/data/v1/')[1].split('?')[0].split('/'))
+            b = open(f, 'rb').read(); z = len(gzip.compress(b, 6))
+            log.append(('data', os.path.basename(f), z)); await wait(z)
+            return await rt.fulfill(body=b, headers={"content-type": "application/json"})
         if '127.0.0.1' in u: return await rt.continue_()
         h = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json"}
         ok = lambda r: json.dumps({"ErrorCode": 1, "Response": r})
@@ -61,19 +78,19 @@ async def main(a):
                 log.append(('manifest', '', 2000)); await wait(2000)
                 return await rt.fulfill(body=ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": paths}}), headers=h)
             t, hh = tail.split('/')
-            d = (tables.obj.get(t) or {}).get(hh) or {"hash": int(hh), "displayProperties": {"name": "x"}}
-            body = ok(d); log.append(('hash', t, len(body) // 3)); await wait(len(body) // 3)
+            d = (tables.obj.get(t) or {}).get(hh) or (items.all.get(hh) if t == 'DestinyInventoryItemDefinition' else None) or {"hash": int(hh), "displayProperties": {"name": "x"}}
+            body = ok(d); z = len(gzip.compress(body.encode(), 6)); log.append(('hash', t, z)); await wait(z)
             return await rt.fulfill(body=body, headers=h)
         return await rt.abort()
 
-    results = {k: [] for k in ('names_cold', 'names_warm', 'tabs_cold', 'lookups_cold', 'lookups_reload')}
+    results = {k: [] for k in ('names_cold', 'names_warm', 'tabs_cold', 'lookups_cold', 'lookups_reload', 'items_cold', 'items_reload')}
     async with async_playwright() as pw:
         b = await pw.chromium.launch(args=['--disable-web-security'])
 
         async def new_ctx():
             ctx = await b.new_context(service_workers='block')
             await ctx.route('**/*', route)
-            await ctx.add_init_script("localStorage.setItem('apiKey', 'bench')")
+            await ctx.add_init_script("localStorage.setItem('apiKey', 'bench')" + (";window.D2RC_CONFIG={dataBase:'data/v1/'}" if a.data else ""))
             return ctx
 
         async def open_page(ctx, name):
@@ -121,6 +138,20 @@ async def main(a):
                 assert r['got'] == r['asked'], r
                 results[key].append(summary(start, r['ms']))
             await ctx.close()
+
+            if items.want:
+                ctx = await new_ctx()
+                pg = await open_page(ctx, 'armor.html')
+                await pg.evaluate(NAMES)
+                ITEMS = """async hs => { const t = performance.now(); const o = await entMany('DestinyInventoryItemDefinition', hs);
+                  return { ms: performance.now() - t, got: Object.keys(o).length, asked: hs.length }; }"""
+                for key in ('items_cold', 'items_reload'):
+                    if key == 'items_reload':
+                        await pg.reload(); await pg.wait_for_function("typeof loadDefs === 'function'"); await pg.evaluate(NAMES)
+                    start = len(log); r = await pg.evaluate(ITEMS, items.want)
+                    assert r['got'] == r['asked'], r
+                    results[key].append(summary(start, r['ms']))
+                await ctx.close()
             print('run', run + 1, 'of', a.runs, flush=True)
         await b.close()
     srv.shutdown()
@@ -129,6 +160,7 @@ async def main(a):
         v = sorted(v); return v[min(len(v) - 1, max(0, int(round(p / 100 * (len(v) - 1)))))]
     out = {'root': os.path.abspath(a.root), 'runs': a.runs, 'rtt_ms': a.rtt, 'mbps': a.mbps, 'cpu_throttle': a.cpu, 'real_tables': bool(a.tables), 'scenarios': {}}
     for k, rs in results.items():
+        if not rs: continue
         out['scenarios'][k] = {'p50_ms': round(statistics.median(r['ms'] for r in rs)), 'p95_ms': round(pct([r['ms'] for r in rs], 95)),
                                'requests': statistics.median(r['requests'] for r in rs), 'table_downloads': statistics.median(r['tables'] for r in rs),
                                'hash_requests': statistics.median(r['hashes'] for r in rs), 'gzip_bytes': int(statistics.median(r['bytes'] for r in rs))}
@@ -138,5 +170,5 @@ async def main(a):
 ap = argparse.ArgumentParser()
 ap.add_argument('--root', required=True); ap.add_argument('--tables', default=''); ap.add_argument('--runs', type=int, default=10)
 ap.add_argument('--rtt', type=int, default=250); ap.add_argument('--mbps', type=float, default=20); ap.add_argument('--cpu', type=float, default=1)
-ap.add_argument('--out', default='')
+ap.add_argument('--out', default=''); ap.add_argument('--data', default='')
 asyncio.run(main(ap.parse_args()))

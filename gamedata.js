@@ -43,7 +43,7 @@ function liteRow(d){
    -> hex SHA-256, config() -> window.D2RC_CONFIG, saveData() -> bool, status(text), warn(text, error) */
 function create(io){
   let man = null;                       // the manifest answer this page last saw: { version, paths }
-  const inflight = new Map(), tables = new Map(), failed = new Set();
+  const inflight = new Map(), tables = new Map(), failed = new Set(), missed = new Set();
   const stats = { liteDownloads: 0, tableDownloads: 0, chunkDownloads: 0, tableHits: 0, fallbacks: 0 };
 
   function noteManifest(m){
@@ -148,11 +148,14 @@ function create(io){
       const c = await io.get(tableKey(type));
       return c && c.path === path && plain(c.table) ? c.table : null;     // a new file name is a new version
     };
-    const keep = t => { tables.set(type, { path, table: t }); return t; };
+    const keep = t => { tables.set(type, { path, table: t }); missed.delete(path); return t; };
+    // a single lookup that found nothing saved doesn't read the (large) record again on every later one
+    if (!download && missed.has(path)) return Promise.resolve(null);
     return once((download ? 'get:' : 'peek:') + type + ':' + path, async () => {
       let t = await fromStore();
       if (t) return keep(t);
-      if (!download || failed.has(path)) return null;
+      if (!download){ missed.add(path); return null; }
+      if (failed.has(path)) return null;
       return locked('table:' + type, async () => {
         t = await fromStore();
         if (t) return keep(t);
@@ -292,7 +295,7 @@ function create(io){
 
   // Settings, Re-download: forget the saved tables and chunks. Public data only; nothing of the player's is touched.
   async function clear(){
-    tables.clear(); failed.clear(); release = null;
+    tables.clear(); failed.clear(); missed.clear(); release = null;
     for (const type in BULK) await io.put(tableKey(type), null);
     const rel = await io.get('defRelease');
     for (const c of (rel && rel.chunks) || []) if (CHUNK_NAME.test(c.name)) await io.put('defChunk:' + c.name, null);
