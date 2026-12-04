@@ -30,7 +30,7 @@ async function overview(deps, env, sess){
     at: now,
     sessions: s.results[0], grants: g.results, records: r.results, retiredIds: ret.results[0].n, changes: a.results,
     events: { week: ev.results, kept: all.results[0].n, oldest: all.results[0].oldest },
-    // set at deploy time (wrangler deploy --define D2CC_BUILD:'"<tag>"'); absent in local runs and tests
+    // set at deploy time (wrangler deploy --define "D2CC_BUILD:'<tag>'"); absent in local runs and tests
     config: { build: typeof D2CC_BUILD === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(D2CC_BUILD) ? D2CC_BUILD : null, environment: ['local', 'staging', 'production'].includes(env.ENVIRONMENT) ? env.ENVIRONMENT : null, writes: env.WRITES_ENABLED === 'true' ? 'on' : 'off', tombstoneDays: retentionDays(env.TOMBSTONE_DAYS), auditDays: retentionDays(env.AUDIT_DAYS) },
     // what this session was checked with: Access (Independent MFA at Cloudflare's edge) and a passkey this Worker
     // verified itself, until the step-up ends (webauthn.js). Reporting only: the gate is admin.js.
