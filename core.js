@@ -299,6 +299,8 @@ function watchItemPanel(pop){
   pop._ipw = new MutationObserver(() => itemPanelFrame(pop)); pop._ipw.observe(pop, { childList: true, subtree: true });
   itemPanelFrame(pop);
 }
+// several records in one transaction: all saved or none, and done when the promise resolves
+async function cacheSetMany(entries){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'), o = t.objectStore('kv'); for (const [k, v] of entries) o.put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
 // 05K: public definitions shared by every page and tab (gamedata.js). Only public game data goes through it.
 const gameData = typeof GameDataLib === 'object' ? GameDataLib.create({
   get: k => cacheGet(k), put: (k, v) => cacheSet(k, v),
@@ -343,7 +345,9 @@ async function entMany(type, hashes){
   if (ask.length){
     const got = await gameData.prime(type, ask, async h => { const c = await cacheGet('ent:' + type + ':' + h); return !!(c && c.v === state.manVer); });
     // kept one by one like a per hash answer, so the next page reads only these and not the whole table
-    for (const h in got){ entMem.set(type + ':' + h, got[h]); cacheSet('ent:' + type + ':' + h, { v: state.manVer, d: got[h] }); }
+    for (const h in got) entMem.set(type + ':' + h, got[h]);
+    // waited for, like a per hash answer's save: a page left right after must not lose them
+    if (Object.keys(got).length) await cacheSetMany(Object.keys(got).map(h => ['ent:' + type + ':' + h, { v: state.manVer, d: got[h] }]));
   }
   for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
   entMiss.set(out, miss);

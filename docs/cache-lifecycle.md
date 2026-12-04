@@ -8,7 +8,7 @@ Browser storage is best effort. Everything below is public game data in IndexedD
 | `manifest2` | no longer written | n/a | after the shared copy is current |
 | `defTable:<Type>` `{path, table}` | first time enough hashes are asked for | when the content path changes and the table is needed again | Settings re-download |
 | `defRelease`, `defChunk:<name>` | only with `dataBase` | per chunk, when its checksum changes | Settings re-download |
-| `ent:<Type>/<hash>` | per hash read (unchanged) | next version | unchanged |
+| `ent:<Type>:<hash>` | per hash read (unchanged) | next version | unchanged |
 
 ## Rules
 - One download in flight per file per page; other tabs wait on a Web Lock (`d2rc-data:*`) and then find it saved. Without Web Locks, or after 90 seconds, a second download happens instead of a hang.

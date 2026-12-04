@@ -81,6 +81,8 @@ async def main():
         got = await a.evaluate("entMany('DestinyStatDefinition', [500,501,502,503,504,505,506,507,508,509]).then(o => Object.values(o).map(d => d.displayProperties.name))")
         new = W['log'][before:]
         check(len(got) == 10 and got[0] == 'Stat 0' and new == ['DestinyStatDefinition-2.json'], 'ten stats: one table request %s' % new)
+        saved = await a.evaluate("Promise.all([500,501,502,503,504,505,506,507,508,509].map(h => cacheGet('ent:DestinyStatDefinition:' + h))).then(r => r.filter(c => c && c.v === state.manVer && c.d.hash).length)")
+        check(saved == 10, 'every table answer is saved on its own before the call returns (%d of 10)' % saved)
         c2 = await page('armor.html'); await c2.evaluate(LOAD); before = len(W['log'])
         one = await c2.evaluate("ent('DestinyStatDefinition', 511).then(d => d.displayProperties.name)")
         miss = await c2.evaluate("ent('DestinyStatDefinition', 999).then(d => d.displayProperties.name)")

@@ -9,6 +9,13 @@ Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Opera
 - Monitor run of Dec 4 04:51 UTC timed out in the silent smoke step (cause inside the step not known). The step is now
   split, time limited and logs its progress.
 
+## 05K Game data delivery and caching, first slice (branch `feature/global-manifest-edge-performance`, draft PR, not merged, not deployed)
+- Built on main `e28a591` (05J.1 merged). One item names download for all pages and tabs, whole table reads for small
+  definition types, slim plug data builder and reader (reader off, nothing published). No infrastructure.
+- Not done: R2 or edge delivery (not approved), publishing slim data (redistribution decision open), Optimizer time to
+  usable targets (item definitions are still read one hash at a time), background preparation, owner diagnostics.
+- Measurements, limits and owner checklist: `docs/performance-05k.md`.
+
 ## Done and merged
 - Roll engine v2 (PR #47), roll intelligence pipeline (PR #48), actions/cache v5 (PR #49)
 - Discord webhook test workflow (`.github/workflows/discord-webhook-test.yml`): both webhooks verified by the user
