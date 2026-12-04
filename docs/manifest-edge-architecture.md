@@ -61,6 +61,6 @@ Not requested now. Each needs its own approval: R2 enabled on the account (billi
 - Storage: the saved tables add up to about 25 MB uncompressed in the same origin storage that holds builds, tags and notes. A browser under storage pressure can evict an origin; that risk is not new (the item names are several MB today) but it grows. Writes that fail leave the page working from memory.
 
 ## Behaviour changes to review
-- A failed item names download used to stop the page. It now uses the saved copy of the earlier version and says so. New items can be unknown until the next good download.
+- An item names file that is empty, malformed or under half the saved size is now refused (it used to be cached). A failed download stops the page as it did before; there is no stale fallback for names.
 - `cacheSet` now also resolves when a write is aborted (storage full) instead of waiting forever.
 - A single definition lookup is answered from a saved table when there is one, instead of the per hash read. The two come from the same Bungie content, but this could not be compared live: the per hash route needs the API key, which was not used. It is on the owner checklist in `docs/performance-05k.md`.

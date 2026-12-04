@@ -1,6 +1,6 @@
 """05K shared game data in real pages (http origin, Bungie fully mocked): the item names are downloaded once for all
-pages and tabs, the older weapons only copy is used while current and replaced after, a failed update keeps the last
-good copy and says so, many lookups of one small type read the whole table, no definition request carries the API key."""
+pages and tabs, the older weapons only copy is used while current and replaced after, a failed update stops with an
+error and leaves the saved copy, many lookups of one small type read the whole table, no definition request carries the API key."""
 import asyncio, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
@@ -87,12 +87,11 @@ async def main():
         check(one == 'Stat 11' and miss == 'single' and W['log'][before:] == ['hash DestinyStatDefinition/999'], 'another page reads the saved table; only a hash it lacks is asked for %s' % W['log'][before:])
         check(not W['keys'], 'definition files are requested without the API key or a token %s' % W['keys'])
 
-        # a failed update keeps the last good copy and says so
+        # a failed update: the page stops with an error, the saved copy is not overwritten and not used as current
         W['v'] = '3'; W['broken'] = True
         await c2.reload()
-        got = await c2.evaluate(LOAD)
-        toast = await c2.evaluate("(document.querySelector('.toast') || {}).textContent || ''")
-        check(got['n'] == 6 and 'saved earlier' in toast and await c2.evaluate(KV, 'manifestArmor') == 'v2', 'update fails: the saved copy is used, kept as it was, and the page says so (%s)' % toast)
+        got = await c2.evaluate("loadDefs().then(() => 'loaded', () => 'error:' + (state.defs ? 'defs' : 'none'))")
+        check(got == 'error:none' and await c2.evaluate(KV, 'manifestArmor') == 'v2', 'update fails: an error, no old names in use, saved copy kept (%s)' % got)
         W['broken'] = False
         await c2.reload(); await c2.evaluate(LOAD)
         check(await c2.evaluate(KV, 'manifestArmor') == 'v3', 'the next load gets the new version')

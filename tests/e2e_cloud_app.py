@@ -50,6 +50,7 @@ async def main():
                     if '/Actions/' in u: writes_seen.append(u)
                     if '/Manifest/' in u and u.rstrip('/').endswith('Manifest'):
                         return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {"version": "v-test", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json", "DestinyEquipableItemSetDefinition": "/common/sets.json"}}}}), headers=hdr)
+                    if u.endswith('/common/lite.json'): return await rt.fulfill(body=json.dumps({"1": {"displayProperties": {"name": "Fixture item"}, "itemType": 3}}), headers=hdr)   # an empty names file is refused (05K)
                     if '/common/' in u: return await rt.fulfill(body='{}', headers=hdr)
                     if u.endswith(('.png', '.jpg')): return await rt.fulfill(body=b'')
                     return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)

@@ -273,10 +273,6 @@ async function loadManifest(){
   const g = await loadItemData(man, { wantRaw: !haveSh });
   state.defs = g.data; state.sets = g.sets;
   const raw = g.raw;
-  if (!haveSh && !raw){
-    if (shc && shc.v === 1){ state.shaders = shc.list; return; }   // last good list
-    throw g.error || new Error('Could not download the item definitions');
-  }
   if (!haveSh){
     setStatus('Downloading collection definitions (first run only)...');
     const coll = paths.DestinyCollectibleDefinition ? await (await net('https://www.bungie.net' + paths.DestinyCollectibleDefinition, 'collection definitions')).json() : {};

@@ -789,7 +789,7 @@ async function loadDefs(){
   const old = await cacheGet('manifest2');
   if (old && old.version === man.version){ state.defs = old.data; return state.defs; }
   const g = await loadItemData(man);
-  if (old && !g.stale) cacheSet('manifest2', null);   // the same names are not kept twice
+  if (old) cacheSet('manifest2', null);   // the same names are not kept twice
   state.defs = g.data;
   return g.data;
 }

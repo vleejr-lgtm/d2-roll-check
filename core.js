@@ -310,18 +310,14 @@ const gameData = typeof GameDataLib === 'object' ? GameDataLib.create({
   status: m => setStatus(m), warn: (m, e) => console.warn(m, (e && e.message) || '')
 }) : null;
 // The item names every page uses. man = the /Destiny2/Manifest/ answer; opts.wantRaw also returns the downloaded table.
-async function loadItemData(man, opts){
-  const g = await gameData.liteDefs(man, opts);
-  if (g.stale) toast('Using the item data saved earlier because the newest download failed. New items may show as unknown until it works.');
-  return g;
-}
+const loadItemData = (man, opts) => gameData.liteDefs(man, opts);
 async function ent(type, hash){
   const k = type + ':' + hash;
   if (entMem.has(k)) return entMem.get(k);
   const p = (async () => {
     const c = await cacheGet('ent:' + k);
     if (c && c.v === state.manVer) return c.d;
-    if (gameData){ const t = await gameData.peek(type, hash); if (t !== undefined) return t; }
+    if (gameData && gameData.covers(type)){ const t = await gameData.peek(type, hash); if (t !== undefined) return t; }
     let d, lastErr;
     let tries = 0;
     for (const wait of [0, 1500, 4000]){
@@ -343,7 +339,7 @@ const entMiss = new WeakMap();
 async function entMany(type, hashes){
   const out = {}, list = [...new Set(hashes.filter(Boolean))], miss = { n: 0, first: null };
   // 05K: what a whole table can answer is taken from it first; the rest is asked for one by one as before
-  const ask = gameData ? list.filter(h => !entMem.has(type + ':' + h)) : [];
+  const ask = gameData && gameData.covers(type) ? list.filter(h => !entMem.has(type + ':' + h)) : [];
   if (ask.length){
     const got = await gameData.prime(type, ask, async h => { const c = await cacheGet('ent:' + type + ':' + h); return !!(c && c.v === state.manVer); });
     for (const h in got) entMem.set(type + ':' + h, got[h]);

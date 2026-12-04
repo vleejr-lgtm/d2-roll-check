@@ -13,7 +13,7 @@ Browser storage is best effort. Everything below is public game data in IndexedD
 ## Rules
 - One download in flight per file per page; other tabs wait on a Web Lock (`d2rc-data:*`) and then find it saved. Without Web Locks, or after 90 seconds, a second download happens instead of a hang.
 - A record holds its version or path and its data together, so they cannot disagree. There is no half written state.
-- Item names: a download that fails, is empty, has the wrong shape or is under half the saved size leaves the saved copy in place; it is used, marked stale, with a message. The next page load tries again.
+- Item names: a download that fails, is empty, has the wrong shape or is under half the saved size is an error and leaves the saved copy untouched. The earlier version's names are **not** used as current, because pages rate, protect and make room from them. The next page load tries again. Serving a stale copy with writes and cleanup labels switched off is a possible follow up.
 - Tables and chunks: a failure is not retried on that page; lookups fall back to per hash reads.
 - A table is downloaded only when at least N asked for hashes are not already saved (2 to 16 by table size, `GameData.BULK`). Large tables are skipped when the browser asks to save data. A single lookup never downloads a table.
 - The item table and the vendor table are never downloaded by this module.

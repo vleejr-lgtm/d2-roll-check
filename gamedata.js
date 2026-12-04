@@ -6,7 +6,8 @@
    always has).
 
    1. liteDefs(man): the trimmed item names every page uses (IndexedDB manifestArmor). One download per manifest version,
-      shared in flight and between tabs; a bad or failed download keeps the last good copy, marked stale.
+      shared in flight and between tabs. A bad or failed download throws and leaves the saved copy as it was; an
+      earlier version's names are never handed out as current (pages rate, protect and make room from them).
    2. prime(type, hashes): definition types the app asks for many hashes of are taken from Bungie's whole table, once per
       table file, instead of one request per hash. Anything the table can't answer is left to the per hash read.
    3. Optional slim plug data (docs/data-artifact-contract.md): only when config.js names dataBase. Nothing sets it and
@@ -100,13 +101,13 @@ function create(io){
       return { sets, missing: false };
     } catch (e){ io.warn('Set definitions unavailable', e); return { sets: {}, missing: true }; }
   }
-  /* -> { data, sets, version, stale, error, raw }. raw (the downloaded table) only with wantRaw. */
+  /* -> { data, sets, version, raw }. raw (the downloaded table) only with wantRaw. Throws when this version can't be had. */
   function liteDefs(m, opts){
     noteManifest(m);
     const wantRaw = !!(opts && opts.wantRaw), version = m.version;
     return once('lite:' + version + (wantRaw ? ':raw' : ''), async () => {
       let c = await io.get('manifestArmor');
-      if (current(c, version) && !c.setsMissing && !wantRaw) return { data: c.data, sets: c.sets || {}, version, stale: false };
+      if (current(c, version) && !c.setsMissing && !wantRaw) return { data: c.data, sets: c.sets || {}, version };
       return locked('lite', async () => {
         c = await io.get('manifestArmor');                    // another tab may have just saved it
         if (current(c, version)){
@@ -115,29 +116,23 @@ function create(io){
             const s = await downloadSets(m);
             if (!s.missing){ sets = s.sets; await io.put('manifestArmor', { version, data: c.data, sets }); }
           }
-          const out = { data: c.data, sets, version, stale: false };
-          if (wantRaw){
-            try { stats.liteDownloads++; out.raw = await json(HOST + m.jsonWorldComponentContentPaths.en.DestinyInventoryItemLiteDefinition, 'the Bungie item definitions file'); }
-            catch (e){ out.error = e; }
-          }
+          const out = { data: c.data, sets, version };
+          if (wantRaw){ stats.liteDownloads++; out.raw = await json(HOST + m.jsonWorldComponentContentPaths.en.DestinyInventoryItemLiteDefinition, 'the Bungie item definitions file'); }
           return out;
         }
-        try {
-          const got = await downloadLite(m, c), s = await downloadSets(m);
-          const rec = { version, data: got.data, sets: s.sets };
-          if (s.missing) rec.setsMissing = true;
-          await io.put('manifestArmor', rec);
-          return { data: got.data, sets: s.sets, version, stale: false, raw: wantRaw ? got.raw : undefined };
-        } catch (e){
-          // last known good: the copy saved for an earlier version, never presented as current
-          if (countOf(c)){ io.warn('Keeping the saved item definitions', e); return { data: c.data, sets: c.sets || {}, version: c.version, stale: true, error: e }; }
-          throw e;
-        }
+        const got = await downloadLite(m, c), s = await downloadSets(m);   // a failure throws before anything is saved
+        const rec = { version, data: got.data, sets: s.sets };
+        if (s.missing) rec.setsMissing = true;
+        await io.put('manifestArmor', rec);
+        return { data: got.data, sets: s.sets, version, raw: wantRaw ? got.raw : undefined };
       });
     });
   }
 
   /* ===================== 2. whole definition tables ===================== */
+  // whether this type can be answered from saved or whole data at all. Synchronous on purpose: for every other type the
+  // caller does exactly what it did before, with no added await (pages have reads that race each other).
+  const covers = type => !!man && (own(BULK, type) || (type === ITEM && !!dataBase()));
   const tableKey = type => 'defTable:' + type;
   function tableFor(type, download){
     const path = man && man.paths[type];
@@ -302,7 +297,7 @@ function create(io){
     await io.put('defRelease', null);
   }
 
-  return { noteManifest, liteDefs, prime, peek, clear, stats: () => Object.assign({}, stats) };
+  return { noteManifest, liteDefs, covers, prime, peek, clear, stats: () => Object.assign({}, stats) };
 }
 
 const api = { create, liteRow, BULK, TABLE_PATH, DATA_FORMAT, DATA_SCHEMA };

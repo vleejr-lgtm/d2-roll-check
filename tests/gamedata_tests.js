@@ -52,25 +52,29 @@ const LITE = 'DestinyInventoryItemLiteDefinition-1.json';
     serveNames(w, 2, 6);
     const r5 = await w.page().liteDefs(man(2));
     check(w.hits('DestinyInventoryItemLiteDefinition-2.json') === 1 && Object.keys(r5.data).length === 6, 'new version: downloaded again');
+    const fails = (p, re) => p.then(() => false, e => re.test(e.message));
     w.broken.add('*');
-    const r6 = await w.page().liteDefs(man(3));
-    check(r6.stale && r6.version === 'v2' && Object.keys(r6.data).length === 6 && r6.error, 'failed download: last good copy, marked stale with its own version');
-    check(JSON.parse(w.store.get('manifestArmor')).version === 'v2', 'the saved copy is untouched');
+    check(await fails(w.page().liteDefs(man(3)), /network down/), 'failed download of a new version: an error, never the earlier names as current');
+    check(JSON.parse(w.store.get('manifestArmor')).version === 'v2' && Object.keys(JSON.parse(w.store.get('manifestArmor')).data).length === 6, 'and the saved copy is untouched');
+    w.broken.clear();
+    check((await w.page().liteDefs(man(2))).version === 'v2', 'which still serves its own version without a download');
     const e = world(); e.broken.add('*');
-    await e.page().liteDefs(man(1)).then(() => check(false, 'no copy and no network must fail'), () => check(true, 'no saved copy and no network: an error, never empty data'));
+    check(await fails(e.page().liteDefs(man(1)), /network down/) && !e.store.size, 'no saved copy and no network: an error, nothing saved');
   }
   {
     const w = world(); serveNames(w, 1, 3000); await w.page().liteDefs(man(1));
+    const fails = (p, re) => p.then(() => false, e => re.test(e.message));
     serveNames(w, 2, 1000);
-    const r = await w.page().liteDefs(man(2));
-    check(r.stale && r.version === 'v1' && Object.keys(r.data).length === 3000, 'a file under half the size of the saved one is rejected');
+    check(await fails(w.page().liteDefs(man(2)), /much smaller/), 'a file under half the size of the saved one is refused');
     w.serve(P('DestinyInventoryItemLiteDefinition', 3), []);
-    check((await w.page().liteDefs(man(3))).stale, 'a file of the wrong shape is rejected');
+    check(await fails(w.page().liteDefs(man(3)), /expected shape/), 'a file of the wrong shape is refused');
+    w.serve(P('DestinyInventoryItemLiteDefinition', 4), {});
+    check(await fails(w.page().liteDefs(man(4)), /empty/) && JSON.parse(w.store.get('manifestArmor')).version === 'v1', 'an empty file is refused; the saved copy stays');
   }
   {
     const w = world(); serveNames(w, 1, 5); w.files.delete('https://www.bungie.net' + P('DestinyEquipableItemSetDefinition', 1));
     const r = await w.page().liteDefs(man(1));
-    check(!r.stale && JSON.stringify(r.sets) === '{}' && JSON.parse(w.store.get('manifestArmor')).setsMissing, 'sets unavailable: names still saved, sets marked missing');
+    check(JSON.stringify(r.sets) === '{}' && JSON.parse(w.store.get('manifestArmor')).setsMissing, 'sets unavailable: names still saved, sets marked missing');
     w.serve(P('DestinyEquipableItemSetDefinition', 1), SETS);
     const r2 = await w.page().liteDefs(man(1));
     check(r2.sets['101'] === 'Test Set' && w.hits(LITE) === 1 && !JSON.parse(w.store.get('manifestArmor')).setsMissing, 'next load fetches only the sets');
@@ -117,7 +121,8 @@ const LITE = 'DestinyInventoryItemLiteDefinition-1.json';
     const c = w.page(); c.noteManifest({ version: 'v1', jsonWorldComponentContentPaths: { en: { [T]: 'https://example.invalid/x.json', DestinyStatDefinition: '/../x.json' } } });
     check(Object.keys(await c.prime(T, hs(20), none)).length === 0 && Object.keys(await c.prime('DestinyStatDefinition', [1, 2], none)).length === 0 && w.log.length === n, 'only Bungie content paths are fetched');
     const d = w.page();
-    check(Object.keys(await d.prime(T, hs(20), none)).length === 0, 'no manifest read yet: per hash as before');
+    check(Object.keys(await d.prime(T, hs(20), none)).length === 0 && !d.covers(T), 'no manifest read yet: per hash as before');
+    check(a.covers(T) && !a.covers('DestinyLoadoutNameDefinition') && !a.covers('DestinyInventoryItemDefinition'), 'only listed types are covered; item definitions only when slim data is configured');
     check(Object.keys(await a.prime('DestinyVendorDefinition', hs(40), none)).length === 0, 'types not listed are never fetched as tables');
     await a.clear();
     check(JSON.parse(w.store.get('defTable:' + T)) === null, 'clear forgets saved tables');
