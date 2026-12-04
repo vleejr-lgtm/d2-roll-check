@@ -1341,7 +1341,7 @@ async function loadGameManifest(){
       try { await cacheSet('loGameMan', c); } catch {}
     }
     state.glC = GL.constants(c.constants); state.glVer = c.version;
-    Object.assign(state.gameDefs.name, c.name || {}); Object.assign(state.gameDefs.icon, c.icon || {}); Object.assign(state.gameDefs.color, c.color || {});
+    for (const k of ['name', 'icon', 'color']) state.gameDefs[k] = GameDataLib.mergeByHash(state.gameDefs[k], c[k]);
   } catch (e){ console.warn('loadout definitions', e.message); state.glC = GL.constants(null); }
 }
 const glNameOf = h => { const n = state.gameDefs.name[h]; return (n && (n.name || (n.displayProperties || {}).name)) || ''; };

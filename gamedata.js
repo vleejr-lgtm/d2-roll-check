@@ -51,6 +51,9 @@ const isHash = h => (typeof h === 'number' ? Number.isInteger(h) && h >= 0 : typ
 // objects are built from pairs, never by assigning to a name that came from outside
 const byHash = pairs => Object.fromEntries(pairs.filter(([h]) => isHash(h)));
 
+// several maps keyed by definition hash as one new object, later maps winning; other names are never taken
+const mergeByHash = (...maps) => byHash([].concat(...maps.map(m => Object.entries(m || {}))));
+
 const MAX_HASHES = 50000;
 /* What the worker accepts. -> the request with only the expected fields, or null. */
 function readRequest(q){
@@ -474,7 +477,7 @@ function create(io){
   return { noteManifest, liteDefs, covers, prime, answer, peek, clear, clearLocal, stats: () => Object.assign({}, stats) };
 }
 
-const api = { create, liteRow, isPublicKey, LOCAL_GROUPS, isHash, readRequest, toPairs, readPairs, MAX_HASHES, BULK, TABLE_PATH, DATA_FORMAT, DATA_SCHEMA, LOCAL_MIN };
+const api = { create, liteRow, isPublicKey, LOCAL_GROUPS, isHash, mergeByHash, readRequest, toPairs, readPairs, MAX_HASHES, BULK, TABLE_PATH, DATA_FORMAT, DATA_SCHEMA, LOCAL_MIN };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else root.GameDataLib = api;
 })(typeof self !== 'undefined' ? self : this);

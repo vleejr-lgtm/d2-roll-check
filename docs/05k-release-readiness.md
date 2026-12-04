@@ -10,7 +10,7 @@ Local manifest optimization is on by default for eligible desktop browsers, with
 
 **Fix.** One test, `isHash` (a whole number up to 2^32-1), for every property name taken from outside. The worker validates the whole request (`readRequest`) and answers with `[hash, definition]` pairs. The page merges pairs through a `Map` and refuses a reply in another shape, falling back to per hash reads. Tables, item names, set names and trimmed fields follow the same rule. `tools/intel/sync.js` (Node, CI) was read: it assigns manifest keys to plain objects with no write below an outside key, and was not changed. All keys of the 18 real tables pass `isHash`; all 14,536 trimmed plugs are unchanged.
 
-Not covered here: older code outside this change that merges whole parsed tables (`Object.assign` in the in-game loadout loader).
+The in-game loadout loader merged whole parsed name, icon and color tables with `Object.assign`, the same class of problem in older code. It now uses `mergeByHash`, which builds a new object from hash named entries only.
 
 ## Where the local copy is made
 All of these must hold: the browser reports at least 4 GB of device memory; it does not say it is a phone; the screen's short side is at least 600; no data saver or cellular or 2G or 3G connection; at least 400 MB of storage room is known to be free; the Settings switch is on; 150 or more plug definitions are asked for at once. Anything unknown counts as no.

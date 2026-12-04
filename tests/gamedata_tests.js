@@ -120,6 +120,10 @@ const LITE = 'DestinyInventoryItemLiteDefinition-1.json';
     check([null, 5, 'x', {}, { 0: [5, {}] }].every(l => GD.readPairs(into, l) === false) && into.size === 0, 'a reply that is not a list is refused');
     check(GD.readPairs(into, [['__proto__', { polluted: 1 }], ['constructor', {}], [5], [5, {}, 1], [6, 'x'], [7, null], [8, []], 'x', [9, { hash: 9 }]]) && [...into.keys()].join() === '9' && clean(Object.fromEntries(into)), 'bad entries in a reply are left out');
     check(GD.toPairs(JSON.parse(evil() + '"3":{"hash":3}}')).map(p => p[0]).join() === '3' && GD.toPairs(null).length === 0, 'only hash entries are sent');
+    const held = { 1: { n: 'old' }, 2: { n: 'kept' } };
+    const merged = GD.mergeByHash(held, JSON.parse('{"__proto__":{"polluted":1},"constructor":{"x":1},"prototype":{},"1":{"n":"new"},"3":{"n":"added"}}'));
+    check(Object.keys(merged).join() === '1,2,3' && merged[1].n === 'new' && merged[2].n === 'kept' && clean(merged) && held[1].n === 'old' && Object.keys(GD.mergeByHash(undefined, null)).length === 0,
+      'merging whole tables takes hash names only, the later table winning');
   }
 
   /* ---- whole tables ---- */
