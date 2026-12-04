@@ -361,7 +361,9 @@ const gameWorker = (() => {
 async function mayBuildDefs(){
   const c = navigator.connection || {};
   if (c.saveData || c.type === 'cellular' || /(^|-)(2g|3g)$/.test(c.effectiveType || '')) return false;
-  if (navigator.deviceMemory && navigator.deviceMemory < 4) return false;
+  // building costs a few hundred MB for a few seconds: only where the browser says it has the memory (unknown = no,
+  // which covers Safari and Firefox) and never on a phone
+  if (!(navigator.deviceMemory >= 4) || (navigator.userAgentData && navigator.userAgentData.mobile)) return false;
   try { const e = await navigator.storage.estimate(); if (e.quota && e.quota - e.usage < 400 * 1024 * 1024) return false; } catch {}
   return true;
 }

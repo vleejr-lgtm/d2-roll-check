@@ -1,6 +1,6 @@
 # Slim plug data contract, `d2rc.data` schema 1 (05K)
 
-Local only. Builder and publisher: `tools/manifest/release.js`. Reader: `gamedata.js`. Tests: `tests/gamedata_tests.js`.
+Not enabled: serving this data from our site needs Bungie's written permission. The browser's own local copy (`gamedata.worker.js`) uses the same trimming rules (`slimrules.js`) but none of the files below. Local only. Builder and publisher: `tools/manifest/release.js`. Reader: `gamedata.js`. Tests: `tests/gamedata_tests.js`.
 
 ## Layout
 ```

@@ -5,7 +5,8 @@ Status: draft PR. Nothing here is deployed, published or provisioned. No Cloudfl
 ## What this slice changes
 1. Item names are downloaded once per manifest version and shared by every page and tab (`gamedata.js`). Ten pages had their own copy of the loader, in two separate caches.
 2. Definition types that are asked for many hashes at a time are read from Bungie's whole table, once per table file.
-3. A slim plug data format, a builder and a local publisher exist and are tested. The browser reader is off: it runs only when `config.js` sets `dataBase`, and nothing sets it or publishes data.
+3. Plug definitions asked for in bulk (150 or more not yet saved) can be trimmed **in the browser** from Bungie's own item table, in a Web Worker (`gamedata.worker.js`, `slimrules.js`). Nothing is published; each browser keeps its own copy.
+4. A slim file format for serving that data from this site, a builder and a local publisher exist and are tested. The browser reader is off: it runs only when `config.js` sets `dataBase`, and nothing sets it or publishes data.
 
 ## Delivery topology (unchanged)
 ```
@@ -31,6 +32,12 @@ Hosting, OAuth callback, BFF, session, WebAuthn, sync and D1 are untouched.
 | Private data (profile, inventory, builds, tags) | Bungie account reads, this browser | account pages | never in any public cache | unchanged |
 
 Settings and Home add no definition reads of their own. The shared build viewer (`#share=`) uses the Loadouts loaders. The owner console reads no definitions.
+
+## Local transformation (used instead of publishing)
+- The worker downloads the item table from `www.bungie.net`, splits it entry by entry (never one whole parse), keeps plug definitions without the unused fields, and stores them in parts with the content path. The record naming the parts is written last.
+- It runs once per item table file, under a Web Lock, and only when the browser reports 4 GB or more of memory, is not a phone, is not on a data saver or cellular connection and has 400 MB of storage room. `localDefs: false` in `config.js` turns it off.
+- A failure, a short or truncated table or full storage leaves nothing half written, falls back to per hash reads and is not retried for a day.
+- Cost: about 11 MB downloaded once per game update (against about 1.2 MB of per hash answers), about 51 MB of origin storage before compression, and a memory peak of about 220 to 260 MB for a few seconds. Benefit: `docs/performance-05k.md`.
 
 ## Options compared for public data delivery
 | | Bungie content files (used now) | GitHub Pages static `data/v1/` | R2 behind a custom domain | Public data Worker with private R2 binding |
@@ -68,7 +75,7 @@ Not requested now. Each needs its own approval: R2 enabled on the account (billi
 - Definition files are fetched with no API key, no token and no account data (`tests/e2e_gamedata.py`).
 - Table paths must match Bungie's content path shape; `dataBase` must be a plain relative folder of this site. No arbitrary URL is fetched.
 - Chunks are checked for length, SHA-256 and entry count before they are saved. A checksum finds corruption, not a hostile publisher: whoever can write `current.json` controls the data, so publishing must stay behind the same controls as the site's own code.
-- Public data only goes into `defTable:*`, `defRelease` and `defChunk:*`. No private route, header or cookie is involved. The service worker still ignores other origins and `/api`, `/auth`, `/admin`.
+- Public data only goes into `defTable:*`, `defLocal*`, `defRelease` and `defChunk:*`. The worker is given a version, content paths and hashes, never a key, token or account. No private route, header or cookie is involved. The service worker still ignores other origins and `/api`, `/auth`, `/admin`.
 - The staging content security policy already allows these reads (`connect-src 'self' https:`).
 - Storage: the saved tables add up to about 25 MB uncompressed in the same origin storage that holds builds, tags and notes. A browser under storage pressure can evict an origin; that risk is not new (the item names are several MB today) but it grows. Writes that fail leave the page working from memory.
 

@@ -13,8 +13,10 @@ Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Opera
 ## 05K Game data delivery and caching, first slice (branch `feature/global-manifest-edge-performance`, draft PR, not merged, not deployed)
 - Built on main `e28a591` (05J.1 merged). One item names download for all pages and tabs, whole table reads for small
   definition types, slim plug data builder and reader (reader off, nothing published). No infrastructure.
-- Not done: R2 or edge delivery (not approved), publishing slim data (not permitted without Bungie's written permission), Optimizer time to
-  usable targets (item definitions are still read one hash at a time), background preparation, owner diagnostics.
+- Second checkpoint: plug definitions trimmed in the browser (Web Worker), faster inventory search, owner game data
+  diagnostics in the console's Browser Diagnostics. Optimizer cold readiness is about halved where the local copy runs.
+- Not done: R2 or edge delivery (not approved), publishing slim data (not permitted without Bungie's written permission),
+  background preparation, measurements on a phone, staging or production.
 - Measurements, limits and owner checklist: `docs/performance-05k.md`.
 
 ## Done and merged

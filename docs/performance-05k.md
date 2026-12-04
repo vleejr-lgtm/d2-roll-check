@@ -49,12 +49,59 @@ Release built from the real table: 14,536 plugs, 2.0 MB compressed in six files 
 
 **This is not what players get from this PR.** It needs the redistribution decision first.
 
-## What improved, what did not, what got worse
+## Second checkpoint: local plug data, worker, search (Dec 4 2026)
+Everything above this heading describes the first slice (`519e89c`) and was measured with a different harness (large bodies routed through the browser tool). **Do not compare its absolute numbers with the ones below.** Here the baseline (`c7e7f73`) and the candidate are both served by a local server; Bungie is simulated (250 ms plus gzip size at 20 Mbps); headless Chromium, Windows 11 desktop; "x4" is 4x CPU throttling, a stand in for a slow machine and not a phone. 5 samples unless noted.
+
+### Names, lookups and plug definitions (p50 / p95 ms)
+| Scenario | Base x1 | Candidate x1 | Base x4 | Candidate x4 |
+|---|---|---|---|---|
+| Names, first visit | 4642 / 4716 | 2903 / 2931 | 7369 / 7501 | 4605 / 4627 |
+| Names, next visit | 862 / 876 | 890 / 893 | 1206 / 1228 | 1288 / 1291 |
+| Two pages cold | 2410 / 2448 | 2359 / 2399 | 3563 / 3635 | **3764 / 3800** |
+| 300 small lookups, first time | 4101 / 4606 (300 requests, 101 kB) | 553 / 559 (5, 860 kB) | 4291 / 4749 | 595 / 595 |
+| Same, after a reload | 13 / 14 | 7 / 8 | 56 / 60 | 32 / 33 |
+| 600 plug definitions, first time | 19761 / 19769 (600 requests, 1.18 MB) | 5138 / 5369 (1, 8.8 MB in this harness; about 10.6 MB as Bungie serves it) | 20950 / 20965 | 5713 / 5741 |
+| Same, after a reload | 36 / 37 | 21 / 22 | 165 / 170 | 99 / 99 |
+
+No main thread task over 50 ms started during the plug definition steps. Names on a next visit are slightly slower than the baseline (3 to 7 percent), and two cold pages at 4x are 6 percent slower.
+
+210 small lookups with no network delay: first time 208 / 377 ms on the baseline and 474 / 598 ms on the candidate (x1 / x4), after a reload 10 / 45 and 7 / 30. Page JS heap added went from 9.2 MB (first slice) to 0.4 MB, and the 160 ms task is gone.
+
+### Armor Optimizer, time until items are ready (`tests/perf_05k_opt.py`)
+Fixture account with 400 extra real plug hashes; the page's own `OptPerf` marks; median of 3.
+
+| | Cold x1 | Cold x4 | Warm x1 | Warm x4 |
+|---|---|---|---|---|
+| Baseline | 15750 | 16320 | 346 | 539 |
+| Candidate without the local copy | 15716 | 16430 | 336 | 492 |
+| Candidate with the local copy | **7809** | **8432** | 333 | 487 |
+
+Targets: warm under 3 s is met by all; cold under 15 s is met **only with the local copy**. Without it (Safari, Firefox, phones, limited connections) preparation is unchanged and just misses 15 s in this fixture. Optimizer results are identical either way (`tests/e2e_opt_localdefs.py`).
+
+### Memory cost of building the local copy
+Browser private memory, all test browser processes, sampled every 100 ms, two runs each: baseline peaks 172 and 176 MB; candidate while building 390 and 435 MB (largest single process 322 and 368 MB against about 105 MB). **The build costs about 220 to 260 MB for a few seconds.** It therefore runs only where the browser reports at least 4 GB of device memory and is not a phone. The page's own heap is not affected (the work is in a worker).
+
+### Search and pickers
+Loadout Studio, 1,520 items, 15 samples, p95, candidate against baseline: warm open 18.9 / 16.2 ms, pick 20.3 / 18.5, search 1.1 / 1.1, 1,200 cosmetics open 12.8 / 13.7 and search draw 91 / 92.8. Not changed by this work.
+
+Vault search (`tests/bench_vault.py`, synthetic vault, ten searches, median / max ms):
+
+| Items | Base x1 | Candidate x1 | Base x4 | Candidate x4 |
+|---|---|---|---|---|
+| 300 | 149 / 162 | 22 / 24 | 214 / 229 | 65 / 182 |
+| 1,500 | 174 / 181 | 30 / 33 | 376 / 396 | 235 / 248 |
+| 3,000 | 201 / 211 | 39 / 43 | 580 / 599 | 310 / 318 |
+
+Two causes: the filter bar's counts read the search text again for every item and every filter group, and a fixed 120 ms wait. Counts are now read once per item (equal results, tested in `tests/view_tests.js`), and the wait is skipped where the last search drew in under 30 ms. The 50 ms desktop target is met up to 3,000 items. The throttled stand in is roughly halved and still above 50 ms. The count change also applies to My Weapons, whose search was not timed.
+
+## First slice: what improved, what did not, what got worse
 - Better: the item names are downloaded once instead of twice for someone who uses My Weapons and any other page, and once instead of once per tab. Small type lookups take far fewer requests on a first visit.
 - Unchanged: item and plug definition reads, which dominate the Optimizer's preparation. **The 3.1 and `docs/05k-optimizer-performance-requirements.md` time to usable targets are not met**, and background preparation was not built.
 - Worse: first time table use costs more bytes (a whole table for some of its rows), one long task on a slow CPU, about 9 MB of heap on that page, and warm repeat lookups take about 13 ms (1x) to 45 ms (4x) longer because each saved record is checked and then read. Under 100 ms at 1x; at 4x the candidate is at 102 ms.
 
-## Targets in the 05K brief (section 8)
+## Targets in the 05K brief (section 8), first slice
+Superseded where the second checkpoint above says otherwise.
+
 | Target | Status |
 |---|---|
 | Data updates: no full redownload on an unchanged version | Met for item names and tables (tested) |
