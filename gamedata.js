@@ -10,8 +10,11 @@
       earlier version's names are never handed out as current (pages rate, protect and make room from them).
    2. prime(type, hashes): definition types the app asks for many hashes of are taken from Bungie's whole table, once per
       table file, instead of one request per hash. Anything the table can't answer is left to the per hash read.
-   3. Optional slim plug data (docs/data-artifact-contract.md): only when config.js names dataBase. Nothing sets it and
-      nothing publishes it: publishing Bungie definitions from this site is an owner decision that has not been made. */
+   3. Plug definitions, trimmed in this browser: gamedata.worker.js streams Bungie's own item table, keeps the plug
+      entries and stores them for that content path. Nothing leaves the browser.
+   4. Optional slim plug files from this site (docs/data-artifact-contract.md): only when config.js names dataBase.
+      Nothing sets it and nothing publishes it: that would need Bungie's written permission.
+   The page side hands work to the worker (io.remote); the worker runs this same file with io.rules. */
 (function (root){
 'use strict';
 
@@ -30,6 +33,8 @@ const LARGE = 16;   // thresholds this high are the large tables: skipped when t
 const ITEM = 'DestinyInventoryItemDefinition';
 const DATA_SCHEMA = 1, DATA_FORMAT = 'd2rc.data';
 const SLIM_MIN = 24;   // fewer plug hashes than this: asking Bungie for each is cheaper than a chunk
+const LOCAL_MIN = 150;                    // this many unsaved definitions at once before the item table is worth downloading
+const LOCAL_RETRY = 24 * 3600 * 1000;     // a failed local build is not tried again for the same file for a day
 const BUILD_ID = /^[0-9a-f]{16}$/, CHUNK_NAME = /^[a-z]+(?:-[a-z]+)*$/, CHUNK_FILE = /^[a-z]+(?:-[a-z]+)*\.[0-9a-f]{16}\.json$/;
 const MAX_CHUNK = 64 * 1024 * 1024;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -40,12 +45,15 @@ function liteRow(d){
   return { n: dp.name || '', i: dp.icon || '', t: d.itemTypeDisplayName || '', it: d.itemType, tier: inv.tierType || 0, b: inv.bucketTypeHash || 0, c: d.classType };
 }
 
-/* io: get(key), put(key, value), fetch(url, what, init) -> Response, locks (navigator.locks or null), digest(ArrayBuffer)
+/* io (optional): remote { call(message), dead(), running(), reset() } on a page; rules { slim, mods } and mayBuild() in
+   the worker. put resolves false when a record could not be stored (anything else counts as stored).
+   io: get(key), put(key, value), fetch(url, what, init) -> Response, locks (navigator.locks or null), digest(ArrayBuffer)
    -> hex SHA-256, config() -> window.D2RC_CONFIG, saveData() -> bool, status(text), warn(text, error) */
 function create(io){
   let man = null;                       // the manifest answer this page last saw: { version, paths }
   const inflight = new Map(), tables = new Map(), failed = new Set(), missed = new Set();
-  const stats = { liteDownloads: 0, tableDownloads: 0, chunkDownloads: 0, tableHits: 0, fallbacks: 0 };
+  const stats = { liteDownloads: 0, tableDownloads: 0, chunkDownloads: 0, tableHits: 0, fallbacks: 0, localBuilds: 0, localMs: 0, lastFailure: '' };
+  const warn = (stage, e) => { stats.lastFailure = stage; io.warn(stage, e); };
 
   function noteManifest(m){
     const paths = m && m.jsonWorldComponentContentPaths && m.jsonWorldComponentContentPaths.en;
@@ -146,7 +154,11 @@ function create(io){
   /* ===================== 2. whole definition tables ===================== */
   // whether this type can be answered from saved or whole data at all. Synchronous on purpose: for every other type the
   // caller does exactly what it did before, with no added await (pages have reads that race each other).
-  const covers = type => !!man && (own(BULK, type) || (type === ITEM && !!dataBase()));
+  const covers = type => !!man && (own(BULK, type) || (type === ITEM && (!!dataBase() || !!io.rules || !!remote())));
+  const remote = () => io.remote && !io.remote.dead() ? io.remote : null;
+  // what the worker needs to answer: the version and the paths of these types, plus public flags. Nothing personal.
+  const message = (op, type, hashes) => ({ op, type, hashes, man: { version: man.version, paths: { [type]: man.paths[type] } },
+    config: { dataBase: dataBase() || undefined, localDefs: (io.config() || {}).localDefs }, saveData: io.saveData(), mayBuild: !!(io.mayBuild && io.mayBuild()) });
   const tableKey = type => 'defTable:' + type;
   function tableFor(type, download){
     const path = man && man.paths[type];
@@ -175,7 +187,7 @@ function create(io){
           if (!plain(first)) throw new Error(type + ' table is not in the expected shape');
           await io.put(tableKey(type), { path, table: t });     // one record: path and contents can't disagree
           return keep(t);
-        } catch (e){ failed.add(path); io.warn(type + ' table unavailable, asking for each definition', e); return null; }
+        } catch (e){ failed.add(path); warn(type + ' table unavailable', e); return null; }
       });
     });
   }
@@ -192,25 +204,122 @@ function create(io){
       const saved = new Set(await loadSaved(hashes));
       const want = hashes.filter(h => !saved.has(h));
       if (!want.length) return {};
-      if (type === ITEM) return await slimDefs(want);
-      const need = BULK[type];
-      let table = await tableFor(type, false);
-      if (!table){
-        if (want.length < need || (need >= LARGE && io.saveData())) return {};
-        table = await tableFor(type, true);
+      const w = remote();
+      if (w){
+        // a handful of item definitions is not worth starting a worker for
+        if (type === ITEM && want.length < SLIM_MIN && !w.running()) return {};
+        try { return await w.call(message('answer', type, want)); }
+        catch (e){ warn('Game data worker unavailable', e); }
       }
-      const out = table ? pick(table, want, {}) : {};
-      stats.fallbacks += want.length - Object.keys(out).length;
-      return out;
-    } catch (e){ io.warn('Shared game data unavailable', e); return {}; }
+      return await answer(type, want);
+    } catch (e){ warn('Shared game data unavailable', e); return {}; }
+  }
+  // from whole or saved data, here: { hash: definition } for what it holds. In the worker, or when there is no worker.
+  async function answer(type, want){
+    if (!covers(type)) return {};
+    if (type === ITEM) return dataBase() ? slimDefs(want) : io.rules ? localDefs(want) : {};
+    const need = BULK[type];
+    let table = await tableFor(type, false);
+    if (!table){
+      if (want.length < need || (need >= LARGE && io.saveData())) return {};
+      table = await tableFor(type, true);
+    }
+    const out = table ? pick(table, want, {}) : {};
+    stats.fallbacks += want.length - Object.keys(out).length;
+    return out;
   }
   // one definition: only from what is already saved or loaded, never a table download for a single hash
   async function peek(type, hash){
     try {
       if (!man || !own(BULK, type)) return undefined;
+      const w = remote();
+      if (w){
+        try { const d = await w.call(message('peek', type, [hash])); return d === null ? undefined : d; }
+        catch (e){ warn('Game data worker unavailable', e); }
+      }
       const t = await tableFor(type, false);
       return t && own(t, hash) ? t[hash] : undefined;
     } catch { return undefined; }
+  }
+
+  /* ===================== plug definitions trimmed in this browser ===================== */
+  const localKey = g => 'defLocalChunk:' + g;
+  async function localRecord(path){
+    const m = tables.get('local');
+    if (m && m.path === path) return m;
+    const r = await io.get('defLocal');
+    if (!r || r.path !== path || !plain(r.index) || !Array.isArray(r.groups)) return null;
+    tables.set('local', r);
+    return r;
+  }
+  async function stream(path){
+    let r = await io.fetch(HOST + path, 'game data', timeout(180000)).catch(() => null);
+    if (!r || r.ok === false) r = await io.fetch(HOST + path + '?d2rc', 'game data', timeout(180000));
+    if (r.ok === false) throw new Error('HTTP ' + r.status);
+    return r.body.pipeThrough(new TextDecoderStream()).getReader();
+  }
+  // the chunks first, the record that names them last: a worker stopped half way leaves nothing that looks complete
+  async function buildLocal(path){
+    const t0 = Date.now();
+    try {
+      const S = io.rules.slim, mods = io.rules.mods;
+      const index = {}, groups = {};
+      let count = 0;
+      const split = S.splitter((h, text) => {
+        if (text.indexOf('"plug"') < 0) return;
+        const d = JSON.parse(text);
+        if (!S.isPlug(d)) return;
+        if (!S.isHashKey(h, d)) throw new Error('Item key ' + h + ' is not its definition hash');
+        const g = S.groupOf(d, mods);
+        (groups[g] || (groups[g] = {}))[h] = S.slim(d);
+        index[h] = g; count++;
+      });
+      const reader = await stream(path);
+      for (;;){ const { done, value } = await reader.read(); if (done) break; split.push(value); }
+      split.end();
+      if (!count) throw new Error('No plug definitions in the item table');
+      const prev = await io.get('defLocal');
+      if (prev && prev.count > 1000 && count < prev.count / 2) throw new Error('The item table holds far fewer plugs than before');
+      await io.put('defLocal', null);                       // the old record never describes new chunks
+      for (const g in groups) if (await io.put(localKey(g), { path, table: groups[g] }) === false) throw new Error('Not enough storage');
+      const rec = { path, index, count, groups: Object.keys(groups) };
+      if (await io.put('defLocal', rec) === false) throw new Error('Not enough storage');
+      for (const g in groups) tables.set(localKey(g), { path, table: groups[g] });
+      tables.set('local', rec);
+      stats.localBuilds++; stats.localMs = Date.now() - t0;
+      return rec;
+    } catch (e){
+      failed.add(path);
+      await io.put('defLocalFail', { path, at: Date.now() });
+      warn('Local plug data could not be built', e);
+      return null;
+    }
+  }
+  async function localDefs(want){
+    const path = man.paths[ITEM];
+    if (!path || !TABLE_PATH.test(path)) return {};
+    let rec = await localRecord(path);
+    if (!rec){
+      if (want.length < LOCAL_MIN || failed.has(path) || (io.config() || {}).localDefs === false || io.saveData() || !(await io.mayBuild())) return {};
+      const bad = await io.get('defLocalFail');
+      if (bad && bad.path === path && Date.now() - bad.at < LOCAL_RETRY) return {};
+      rec = await once('local:' + path, () => locked('item', async () => (await localRecord(path)) || buildLocal(path)));
+      if (!rec) return {};
+    }
+    const by = new Map();
+    for (const h of want) if (own(rec.index, h)){ const g = rec.index[h]; if (!by.has(g)) by.set(g, []); by.get(g).push(h); }
+    const out = {};
+    for (const [g, hs] of by){
+      let m = tables.get(localKey(g));
+      if (!m || m.path !== path) m = await io.get(localKey(g));
+      if (!m || m.path !== path || !plain(m.table)){      // evicted or replaced: forget the record, ask Bungie
+        tables.delete('local'); await io.put('defLocal', null); continue;
+      }
+      tables.set(localKey(g), m);
+      pick(m.table, hs, out);
+    }
+    stats.fallbacks += want.length - Object.keys(out).length;
+    return out;
   }
 
   /* ===================== 3. optional slim plug data ===================== */
@@ -237,7 +346,7 @@ function create(io){
     } catch (e){
       const saved = await io.get('defRelease');           // offline or a broken publish: the last release this browser accepted
       if (validRelease(saved, version)) return saved;
-      io.warn('Slim game data unavailable', e);
+      warn('Slim game data unavailable', e);
       return null;
     }
   }
@@ -268,7 +377,7 @@ function create(io){
           if (!plain(t) || Object.keys(t).length !== c.count) throw new Error(c.name + ': wrong entry count');
           await io.put(key, { sha256: c.sha256, table: t });
           return keep(t);
-        } catch (e){ failed.add(c.sha256); io.warn('Game data chunk rejected', e); return null; }
+        } catch (e){ failed.add(c.sha256); warn('Game data chunk rejected', e); return null; }
       });
     });
   }
@@ -297,16 +406,20 @@ function create(io){
   // Settings, Re-download: forget the saved tables and chunks. Public data only; nothing of the player's is touched.
   async function clear(){
     tables.clear(); failed.clear(); missed.clear(); release = null;
+    if (io.remote) io.remote.reset();   // the worker holds tables in memory
+    const local = await io.get('defLocal');
+    for (const g of (local && local.groups) || []) if (CHUNK_NAME.test(g)) await io.put(localKey(g), null);
+    await io.put('defLocal', null); await io.put('defLocalFail', null);
     for (const type in BULK) await io.put(tableKey(type), null);
     const rel = await io.get('defRelease');
     for (const c of (rel && rel.chunks) || []) if (CHUNK_NAME.test(c.name)) await io.put('defChunk:' + c.name, null);
     await io.put('defRelease', null);
   }
 
-  return { noteManifest, liteDefs, covers, prime, peek, clear, stats: () => Object.assign({}, stats) };
+  return { noteManifest, liteDefs, covers, prime, answer, peek, clear, stats: () => Object.assign({}, stats) };
 }
 
-const api = { create, liteRow, BULK, TABLE_PATH, DATA_FORMAT, DATA_SCHEMA };
+const api = { create, liteRow, BULK, TABLE_PATH, DATA_FORMAT, DATA_SCHEMA, LOCAL_MIN };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else root.GameDataLib = api;
 })(typeof self !== 'undefined' ? self : this);

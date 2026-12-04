@@ -10,14 +10,17 @@ errors = []
 def check(c, m):
     print(('ok   ' if c else 'FAIL ') + m)
     if not c: errors.append(m)
-W = {'v': '1', 'broken': False, 'log': [], 'keys': []}
+W = {'v': '1', 'broken': False, 'log': [], 'keys': [], 'noworker': False}
+PLUGS = {str(7000 + i): {"hash": 7000 + i, "displayProperties": {"name": "Plug %d" % i}, "plug": {"plugCategoryIdentifier": "enhancements.v2_general", "energyCost": {"energyCost": 2}}, "investmentStats": [{"statTypeHash": 5, "value": i}], "preview": {"x": 1}} for i in range(400)}
 P = lambda t: '/common/destiny2_content/json/en/%s-%s.json' % (t, W['v'])
 LITE = {str(100 + i): {"hash": 100 + i, "displayProperties": {"name": "Item %d" % i, "icon": ""}, "itemType": 3, "itemTypeDisplayName": "Hand Cannon", "classType": 3, "inventory": {"tierType": 5, "bucketTypeHash": 1}} for i in range(6)}
 STATS = {str(500 + i): {"hash": 500 + i, "displayProperties": {"name": "Stat %d" % i}} for i in range(12)}
 
 async def route(rt):
     u = rt.request.url
-    if '127.0.0.1' in u: return await rt.continue_()
+    if '127.0.0.1' in u:
+        if W['noworker'] and 'gamedata.worker.js' in u: return await rt.abort()
+        return await rt.continue_()
     h = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json"}
     ok = lambda r: json.dumps({"ErrorCode": 1, "Response": r})
     if '/common/destiny2_content/' in u:
@@ -26,12 +29,12 @@ async def route(rt):
         if W['broken']: return await rt.fulfill(status=503, body='down', headers=h)
         await asyncio.sleep(0.2)
         t = name.split('-')[0]
-        body = LITE if t == 'DestinyInventoryItemLiteDefinition' else STATS if t == 'DestinyStatDefinition' else {}
+        body = LITE if t == 'DestinyInventoryItemLiteDefinition' else STATS if t == 'DestinyStatDefinition' else PLUGS if t == 'DestinyInventoryItemDefinition' else {}
         return await rt.fulfill(body=json.dumps(body), headers=h)
     if '/Platform/Destiny2/Manifest/' in u:
         tail = u.split('/Platform/Destiny2/Manifest/')[1].strip('/')
         if not tail:
-            return await rt.fulfill(body=ok({"version": "v" + W['v'], "jsonWorldComponentContentPaths": {"en": {t: P(t) for t in ('DestinyInventoryItemLiteDefinition', 'DestinyStatDefinition')}}}), headers=h)
+            return await rt.fulfill(body=ok({"version": "v" + W['v'], "jsonWorldComponentContentPaths": {"en": {t: P(t) for t in ('DestinyInventoryItemLiteDefinition', 'DestinyStatDefinition', 'DestinyInventoryItemDefinition')}}}), headers=h)
         W['log'].append('hash ' + tail)
         return await rt.fulfill(body=ok({"hash": int(tail.split('/')[1]), "displayProperties": {"name": "single"}}), headers=h)
     return await rt.abort()
@@ -97,6 +100,36 @@ async def main():
         W['broken'] = False
         await c2.reload(); await c2.evaluate(LOAD)
         check(await c2.evaluate(KV, 'manifestArmor') == 'v3', 'the next load gets the new version')
+
+        # plug definitions: a long list makes the worker download the item table once and trim it here
+        hits = lambda: [x for x in W['log'] if x.startswith('DestinyInventoryItemDefinition-')]
+        singles = lambda: [x for x in W['log'] if x.startswith('hash DestinyInventoryItemDefinition/')]
+        ASK = "([a, n]) => entMany('DestinyInventoryItemDefinition', Array.from({length: n}, (_, i) => a + i)).then(o => Object.values(o))"
+        d1 = await page('armor.html'); await d1.evaluate(LOAD)
+        few = await d1.evaluate(ASK, [7000, 5])
+        check(len(few) == 5 and not hits() and len(singles()) == 5, 'a handful of plugs: asked one by one, no item table')
+        got = await d1.evaluate(ASK, [7010, 200])
+        check(len(got) == 200 and len(hits()) == 1 and len(singles()) == 5, 'a long list: one item table download, no per hash requests (%s, %d)' % (hits(), len(singles())))
+        want = dict(PLUGS['7010']); want.pop('preview')
+        check(got[0] == want, 'the answer is the definition minus unused fields')
+        check(await d1.evaluate("gameWorker.running() && !gameWorker.dead() && gameWorker.stats().localBuilds === 1"), 'built in the worker')
+        rec = await d1.evaluate("cacheGet('defLocal').then(r => r && [r.path, r.count, r.groups])")
+        check(rec and rec[1] == 400 and rec[2] == ['plugs-armor'], 'stored under its content path %s' % rec)
+        d2 = await page('vault.html'); await d2.evaluate(LOAD)
+        got = await d2.evaluate(ASK, [7300, 8])
+        check(len(got) == 8 and len(hits()) == 1, 'a later page: no download')
+        await d1.evaluate("document.querySelector('#btnRefresh') ? 0 : gameData.clear()")
+        check(await d1.evaluate("Promise.all([cacheGet('defLocal'), cacheGet('defLocalChunk:plugs-armor')]).then(r => r.every(x => x === null))"), 'Re-download clears the local plug data')
+        # a worker that cannot start: this page asks Bungie one by one and never downloads the item table itself
+        W['noworker'] = True; before = (len(hits()), len(singles()))
+        ctx2 = await b.new_context(service_workers='block'); await ctx2.route('**/*', route); await ctx2.add_init_script("localStorage.setItem('apiKey', 'k')")
+        d3 = await ctx2.new_page(); d3.on('pageerror', lambda e: perr.append('noworker: ' + str(e)))
+        await d3.goto(base + 'armor.html'); await d3.wait_for_function("typeof loadDefs === 'function'"); await d3.evaluate(LOAD)
+        got = await d3.evaluate(ASK, [7000, 200])
+        stats = await d3.evaluate("entMany('DestinyStatDefinition', [500,501,502]).then(o => Object.values(o).length)")
+        check(len(got) == 200 and len(hits()) == before[0] and len(singles()) == before[1] + 200 and stats == 3, 'no worker: per hash for items, small tables still work')
+        W['noworker'] = False
+        check(not W['keys'], 'still no key or token on any definition file %s' % W['keys'])
         check(not perr, 'no page errors %s' % perr[:3])
         await b.close()
     srv.shutdown()

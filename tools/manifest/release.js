@@ -11,17 +11,11 @@
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 const GameData = require('../../gamedata.js');
+const Rules = require('../../slimrules.js');
 const ModRules = require('../../modrules.js');
 
 const FORMAT = GameData.DATA_FORMAT, SCHEMA = GameData.DATA_SCHEMA;
-// fields of a plug definition no code in this repository reads (audited Dec 4 2026). Everything else is kept verbatim,
-// so a field a later feature needs is there unless it is named here.
-const DROP = ['translationBlock', 'action', 'quality', 'preview', 'backgroundColor', 'iconWatermarkShelved', 'iconWatermarkFeatured', 'displaySource',
-  'uiItemDisplayStyle', 'tooltipStyle', 'secondaryIcon', 'acquireRewardSiteHash', 'acquireUnlockHash', 'allowActions',
-  'doesPostmasterPullHaveSideEffects', 'nonTransferrable', 'equippable', 'specialItemType', 'talentGrid'];
-const GROUP = { cosmetic: 'plugs-cosmetic', weapon: 'plugs-weapon', subclass: 'plugs-subclass', tuning: 'plugs-armor', masterwork: 'plugs-armor',
-  artifice: 'plugs-armor', general: 'plugs-armor', slot: 'plugs-armor', activity: 'plugs-armor', stats: 'plugs-armor', intrinsic: 'plugs-armor' };
-
+const { slim, DROP } = Rules;
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const plain = o => !!o && typeof o === 'object' && !Array.isArray(o);
 // the same input always gives the same bytes: object keys sorted, arrays kept in order
@@ -30,7 +24,6 @@ function stable(v){
   if (plain(v)) return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}';
   return JSON.stringify(v);
 }
-function slim(def){ const out = {}; for (const k of Object.keys(def)) if (!DROP.includes(k)) out[k] = def[k]; return out; }
 
 /* items: the parsed DestinyInventoryItemDefinition table -> { release, files: Map(file -> Buffer) } */
 function build(items, meta){
@@ -41,9 +34,9 @@ function build(items, meta){
     const d = items[h];
     if (!plain(d) || !plain(d.plug)) continue;
     if (!/^\d{1,10}$/.test(h) || +h > 0xffffffff || (d.hash != null && String(d.hash) !== h)) throw new Error('Item key ' + h + ' is not its definition hash');
-    const g = GROUP[ModRules.plugKind(d.plug.plugCategoryIdentifier)] || 'plugs-other';
+    const g = Rules.groupOf(d, ModRules);
     if (!groups.has(g)) groups.set(g, {});
-    groups.get(g)[h] = slim(d); index[h] = g;
+    groups.get(g)[h] = Rules.slim(d); index[h] = g;
   }
   if (!Object.keys(index).length) throw new Error('No plug definitions in this table');
   const files = new Map(), chunks = [];

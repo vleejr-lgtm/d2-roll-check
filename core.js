@@ -303,6 +303,52 @@ function watchItemPanel(pop){
 async function cacheGetMany(keys){ try { const db = await idb(); return await new Promise(res => { const out = new Array(keys.length), t = db.transaction('kv'), o = t.objectStore('kv'); keys.forEach((k, i) => { const q = o.get(k); q.onsuccess = () => { out[i] = q.result; }; }); t.oncomplete = () => res(out); t.onerror = () => res(out); t.onabort = () => res(out); }); } catch { return new Array(keys.length); } }
 // several records in one transaction: all saved or none, and done when the promise resolves
 async function cacheSetMany(entries){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'), o = t.objectStore('kv'); for (const [k, v] of entries) o.put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
+/* 05K: the worker that downloads, parses and searches the large definition files (gamedata.worker.js). Stopped after a
+   quiet spell so its tables don't stay in memory. If it can't start (a file: page, a blocked script) this page does the
+   small tables itself, as before, and never the item table. It is sent hashes and public paths only. */
+const gameWorker = (() => {
+  let w = null, dead = false, seq = 0, idle = 0, stats = null;
+  const waiting = new Map();
+  const stop = () => { clearTimeout(idle); if (w) w.terminate(); w = null; };
+  const failAll = err => { for (const p of waiting.values()){ clearTimeout(p.timer); p.rej(err); } waiting.clear(); };
+  const rest = () => { if (!waiting.size){ clearTimeout(idle); idle = setTimeout(stop, 15000); } };
+  function start(){
+    w = new Worker('gamedata.worker.js?v=__BUILD__');
+    w.onmessage = ev => {
+      const m = ev.data || {}, p = waiting.get(m.id);
+      if (!p) return;
+      waiting.delete(m.id); clearTimeout(p.timer);
+      if (m.stats) stats = m.stats;
+      if (m.ok) p.res(m.defs === undefined ? null : m.defs); else p.rej(new Error(m.error));
+      rest();
+    };
+    w.onerror = () => { dead = true; stop(); failAll(new Error('The game data worker could not run')); };
+  }
+  return {
+    dead: () => dead || typeof Worker !== 'function', running: () => !!w, stats: () => stats,
+    reset(){ stop(); failAll(new Error('Game data was reset')); },
+    call(msg){
+      return new Promise((res, rej) => {
+        try {
+          if (!w) start();
+          const id = ++seq;
+          clearTimeout(idle);
+          waiting.set(id, { res, rej, timer: setTimeout(() => { waiting.delete(id); stop(); failAll(new Error('The game data worker did not answer')); rej(new Error('The game data worker did not answer')); }, 200000) });
+          w.postMessage(Object.assign({ id }, msg));
+        } catch (e){ dead = true; stop(); rej(e); }
+      });
+    }
+  };
+})();
+// building the trimmed plug data costs one download of about 11 MB per game update: not on a connection or device that
+// says it is limited, and not when this origin is short of room
+async function mayBuildDefs(){
+  const c = navigator.connection || {};
+  if (c.saveData || c.type === 'cellular' || /(^|-)(2g|3g)$/.test(c.effectiveType || '')) return false;
+  if (navigator.deviceMemory && navigator.deviceMemory < 4) return false;
+  try { const e = await navigator.storage.estimate(); if (e.quota && e.quota - e.usage < 400 * 1024 * 1024) return false; } catch {}
+  return true;
+}
 // 05K: public definitions shared by every page and tab (gamedata.js). Only public game data goes through it.
 const gameData = typeof GameDataLib === 'object' ? GameDataLib.create({
   get: k => cacheGet(k), put: (k, v) => cacheSet(k, v),
@@ -311,8 +357,11 @@ const gameData = typeof GameDataLib === 'object' ? GameDataLib.create({
   digest: async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''),
   config: () => window.D2RC_CONFIG || {},
   saveData: () => !!(navigator.connection && navigator.connection.saveData),
+  remote: gameWorker, mayBuild: () => buildOk,
   status: m => setStatus(m), warn: (m, e) => console.warn(m, (e && e.message) || '')
 }) : null;
+let buildOk = false;
+if (gameData) mayBuildDefs().then(v => { buildOk = v; });
 // The item names every page uses. man = the /Destiny2/Manifest/ answer; opts.wantRaw also returns the downloaded table.
 const loadItemData = (man, opts) => gameData.liteDefs(man, opts);
 async function ent(type, hash){
@@ -342,7 +391,14 @@ async function ent(type, hash){
 const entMiss = new WeakMap();
 async function entMany(type, hashes){
   const out = {}, list = [...new Set(hashes.filter(Boolean))], miss = { n: 0, first: null };
-  // 05K: what a whole table can answer is taken from it first; the rest is asked for one by one as before
+  await primeDefs(type, list);
+  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
+  entMiss.set(out, miss);
+  return out;
+}
+/* 05K: what saved or whole data can answer is put in memory first; ent() asks for the rest one by one as before. A caller
+   that reads a long list in slices calls this once with all of it. Does nothing for other types. */
+async function primeDefs(type, list){
   const ask = gameData && gameData.covers(type) ? list.filter(h => !entMem.has(type + ':' + h)) : [];
   if (ask.length){
     const got = await gameData.prime(type, ask, async hs => {
@@ -355,9 +411,6 @@ async function entMany(type, hashes){
     // waited for, like a per hash answer's save: a page left right after must not lose them
     if (Object.keys(got).length) await cacheSetMany(Object.keys(got).map(h => ['ent:' + type + ':' + h, { v: state.manVer, d: got[h] }]));
   }
-  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
-  entMiss.set(out, miss);
-  return out;
 }
 const entFailed = out => { const m = entMiss.get(out); return m && m.n ? m : null; };
 function isGoneError(e){ return /item requested was not found|DestinyItemNotFound|item not found/i.test((e && e.message) || ''); }

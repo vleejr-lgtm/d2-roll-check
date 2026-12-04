@@ -153,6 +153,66 @@ const LITE = 'DestinyInventoryItemLiteDefinition-1.json';
     check(await fails(odd.page().liteDefs(m), /HTTP 404/) && odd.log.filter(u => /lite/.test(u)).length === 1, 'a path of another shape is never retried with a query');
   }
 
+  /* ---- the item table split entry by entry ---- */
+  {
+    const S = require('../slimrules.js');
+    const doc = { 1: { a: 'quote " brace } [ ' + String.fromCharCode(92), b: [1, { c: String.fromCharCode(92, 92) }], d: 'é–✓' }, 4294967295: { plug: {}, e: '{"x":1}' }, 3: {} };
+    const text = JSON.stringify(doc);
+    const read = parts => { const got = {}; const sp = S.splitter((k, e) => { got[k] = JSON.parse(e); }); parts.forEach(x => sp.push(x)); sp.end(); return JSON.stringify(got); };
+    const want = read([text]);
+    let bad = 0;
+    for (let i = 0; i <= text.length; i++) for (const j of [i, Math.min(text.length, i + 1), Math.min(text.length, i + 7)]) if (read([text.slice(0, i), text.slice(i, j), text.slice(j)]) !== want) bad++;
+    check(want === JSON.stringify(doc) && bad === 0 && read([...text]) === want, 'split at every offset and one character at a time: the same entries');
+    const refused = t => { try { read([t]); return false; } catch { return true; } };
+    check(refused(text.slice(0, -1)) && refused('[{"a":1}]') && refused(text + '{}') && refused('') && refused('<html></html>'), 'a truncated, extended, empty or other shaped body is refused');
+    const big = S.splitter(() => {}, { entry: 50, total: 1000 });
+    throws(() => big.push('{"1":{"a":"' + 'x'.repeat(100)), /too large/, 'one entry over the limit is refused');
+  }
+  /* ---- plug definitions trimmed in the browser ---- */
+  {
+    const ITEM = 'DestinyInventoryItemDefinition', S = require('../slimrules.js');
+    const defs = {};
+    for (let i = 0; i < 300; i++) defs[4000000000 + i] = { hash: 4000000000 + i, displayProperties: { name: 'Plug ' + i }, plug: { plugCategoryIdentifier: i % 2 ? 'enhancements.v2_general' : 'shader', energyCost: { energyCost: 3 } }, investmentStats: [{ statTypeHash: 1, value: i }], preview: { dropped: true } };
+    defs[7] = { hash: 7, displayProperties: { name: 'A weapon, no plug' } };
+    const hs = n => Array.from({ length: n }, (_, i) => 4000000000 + i);
+    const streamed = w => { w.io.fetch0 = w.io.fetch; w.io.fetch = async url => { const r = await w.io.fetch0(url); if (r.ok){ const buf = new Uint8Array(await r.arrayBuffer());
+      r.body = new ReadableStream({ start(c){ for (let i = 0; i < buf.length; i += 977) c.enqueue(buf.slice(i, i + 977)); c.close(); } }); } return r; };
+      w.io.rules = { slim: S, mods: ModRules }; w.io.mayBuild = () => w.may !== false; return w; };
+    const open = w => { const d = w.page(); d.noteManifest(man(1, [ITEM])); return d; };
+    const none = async () => [];
+    const w = streamed(world()); w.serve(P(ITEM, 1), defs);
+    check(open(w).covers(ITEM) && Object.keys(await open(w).prime(ITEM, hs(100), none)).length === 0 && !w.log.length, 'a short list: no item table download');
+    const a = open(w), b = open(w);
+    const [x, y] = await Promise.all([a.prime(ITEM, [...hs(200), 7], none), b.prime(ITEM, hs(160), none)]);
+    check(w.log.length === 1 && Object.keys(x).length === 200 && Object.keys(y).length === 160, 'a long list on two pages: one download, plug entries answered, the non plug left to Bungie');
+    check(JSON.stringify(x[4000000001]) === JSON.stringify(S.slim(defs[4000000001])) && !('preview' in x[4000000001]), 'each answer is the definition minus the unused fields');
+    const rec = JSON.parse(w.store.get('defLocal'));
+    check(rec.path === P(ITEM, 1) && rec.count === 300 && rec.groups.sort().join() === 'plugs-armor,plugs-cosmetic', 'one record names the path and the groups');
+    check(Object.keys(await open(w).prime(ITEM, hs(3), none)).length === 3 && w.log.length === 1, 'later pages answer even a short list from it');
+    const next = man(2, [ITEM]); const c = w.page(); c.noteManifest(next);
+    check(Object.keys(await c.prime(ITEM, hs(3), none)).length === 0 && w.log.length === 1, 'a new content path: the old data is not used');
+    w.serve(P(ITEM, 2), defs); w.may = false;
+    check(Object.keys(await c.prime(ITEM, hs(200), none)).length === 0 && w.log.length === 1, 'a limited connection or device: no download');
+    w.may = true; w.saveData = true;
+    check(Object.keys(await c.prime(ITEM, hs(200), none)).length === 0 && w.log.length === 1, 'data saver: no download');
+    w.saveData = false; w.config = { localDefs: false };
+    check(Object.keys(await c.prime(ITEM, hs(200), none)).length === 0 && w.log.length === 1, 'switched off in config: no download');
+    w.config = {};
+    w.store.delete('defLocalChunk:plugs-armor');
+    const d = open(w); const part = await d.prime(ITEM, hs(10), none);
+    check(Object.keys(part).length === 5 && JSON.parse(w.store.get('defLocal')) === null, 'an evicted part: the rest answers, the record is dropped');
+    await d.clear();
+    check(JSON.parse(w.store.get('defLocalChunk:plugs-cosmetic')) !== undefined && JSON.parse(w.store.get('defLocalFail')) === null, 'clear runs without a record');
+
+    const broken = streamed(world()); broken.files.set('https://www.bungie.net' + P(ITEM, 1), JSON.stringify(defs).slice(0, 5000));
+    check(Object.keys(await open(broken).prime(ITEM, hs(200), none)).length === 0 && !broken.store.has('defLocal') && !broken.store.has('defLocalChunk:plugs-armor'), 'a truncated download stores nothing');
+    const n = broken.log.length; await open(broken).prime(ITEM, hs(200), none);
+    check(broken.log.length === n && JSON.parse(broken.store.get('defLocalFail')).path === P(ITEM, 1), 'and is not tried again for that file for a day, on any page');
+    const full = streamed(world()); full.serve(P(ITEM, 1), defs);
+    const put = full.io.put; full.io.put = async (k, v) => { if (k.startsWith('defLocalChunk')) return false; return put(k, v); };
+    check(Object.keys(await open(full).prime(ITEM, hs(200), none)).length === 0 && !full.store.get('defLocal')?.includes('index'), 'storage full: no record claims data that is not there');
+  }
+
   /* ---- the release tool ---- */
   const plug = (h, cat, extra) => Object.assign({ hash: h, displayProperties: { name: 'Plug ' + h, description: 'Ünïcode ✓', icon: '/p.png' }, itemType: 19,
     plug: { plugCategoryIdentifier: cat, energyCost: { energyCost: 3 } }, investmentStats: [{ statTypeHash: 2996146975, value: 10 }], translationBlock: { big: 1 }, quality: {}, collectibleHash: 5 }, extra || {});

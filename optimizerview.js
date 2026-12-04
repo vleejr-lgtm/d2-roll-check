@@ -65,6 +65,7 @@
     PF.add('defsWanted', want.length);
     const real = [];
     for (const h of want){ if (isCosmeticHash(h)) O.full[h] = { hash: h, plug: { plugCategoryIdentifier: 'shader' }, displayProperties: { name: (state.defs[h] || {}).n || '' } }; else real.push(h); }
+    await primeDefs('DestinyInventoryItemDefinition', real);   // 05K: the whole list at once, so trimmed local data can answer it
     for (let i = 0; i < real.length; i += 48){
       if (label){ O.loading = label + ' (' + Math.min(real.length, i + 48) + ' of ' + real.length + ')'; drawStatus(); }
       const got = await entMany('DestinyInventoryItemDefinition', real.slice(i, i + 48));
