@@ -645,7 +645,7 @@ async function loadPlugDefs(snap){
 }
 async function loadGameDefs(snap){
   const pick = k => [...new Set(Object.values(snap.game).flat().map(g => g[k]).filter(Boolean))];
-  const one = async (type, k, key) => { const hs = pick(k).filter(h => !state.gameDefs[key][h]); if (!hs.length) return; try { Object.assign(state.gameDefs[key], await entMany(type, hs)); } catch {} };
+  const one = async (type, k, key) => { const hs = pick(k).filter(h => !state.gameDefs[key][h]); if (!hs.length) return; try { const got = await entMany(type, hs); for (const h in got) if (!state.gameDefs[key][h]) state.gameDefs[key][h] = got[h]; } catch {} };   // loadGameManifest fills the same map: whichever answers second never replaces what is there
   await Promise.all([one('DestinyLoadoutNameDefinition', 'nameHash', 'name'), one('DestinyLoadoutColorDefinition', 'colorHash', 'color'), one('DestinyLoadoutIconDefinition', 'iconHash', 'icon')]);
 }
 async function loadStatDefs(snap){

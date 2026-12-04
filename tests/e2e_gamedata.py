@@ -136,6 +136,18 @@ async def main():
         stats = await d3.evaluate("entMany('DestinyStatDefinition', [500,501,502]).then(o => Object.values(o).length)")
         check(len(got) == 200 and len(hits()) == before[0] and len(singles()) == before[1] + 200 and stats == 3, 'no worker: per hash for items, small tables still work')
         W['noworker'] = False
+        # the build costs a few hundred MB: not on little or unreported memory, and not on a phone
+        gates = {'2 GB': "Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 2 })",
+                 'memory not reported': "Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => undefined })",
+                 'a phone': "Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => ({ mobile: true }) })"}
+        for label, script in gates.items():
+            before = (len(hits()), len(singles()))
+            g = await b.new_context(service_workers='block'); await g.route('**/*', route); await g.add_init_script("localStorage.setItem('apiKey', 'k'); " + script)
+            d4 = await g.new_page(); d4.on('pageerror', lambda e: perr.append('gate: ' + str(e)))
+            await d4.goto(base + 'armor.html'); await d4.wait_for_function("typeof loadDefs === 'function'"); await d4.evaluate(LOAD)
+            got = await d4.evaluate(ASK, [7000, 200])
+            check(len(got) == 200 and len(hits()) == before[0] and len(singles()) == before[1] + 200 and await d4.evaluate("!buildOk"), label + ': no item table, Bungie is asked per hash')
+            await g.close()
         check(not W['keys'], 'still no key or token on any definition file %s' % W['keys'])
         check(not perr, 'no page errors %s' % perr[:3])
         await b.close()

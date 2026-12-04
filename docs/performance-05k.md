@@ -99,28 +99,32 @@ Two causes: the filter bar's counts read the search text again for every item an
 - Unchanged: item and plug definition reads, which dominate the Optimizer's preparation. **The 3.1 and `docs/05k-optimizer-performance-requirements.md` time to usable targets are not met**, and background preparation was not built.
 - Worse: first time table use costs more bytes (a whole table for some of its rows), one long task on a slow CPU, about 9 MB of heap on that page, and warm repeat lookups take about 13 ms (1x) to 45 ms (4x) longer because each saved record is checked and then read. Under 100 ms at 1x; at 4x the candidate is at 102 ms.
 
-## Targets in the 05K brief (section 8), first slice
-Superseded where the second checkpoint above says otherwise.
+## Targets in the 05K brief (section 8), after the second checkpoint
+Local, simulated, desktop. Nothing was measured on a phone, staging or production.
 
-| Target | Status |
-|---|---|
-| Data updates: no full redownload on an unchanged version | Met for item names and tables (tested) |
-| Data integrity: no partial activation or mixed versions | Met in tests for this slice |
-| No avoidable main thread task over 50 ms | **Missed** on a first table read at 4x CPU (160 ms) |
-| Cached navigation, search and filter, picker, optimizer, 60 FPS, idle CPU | **Not measured** for this change |
-| Warm app startup within 1 s, cached inventory within 500 ms | **Not measured** (the names step alone is about 0.3 s per page in this harness) |
-| Warm public edge response | Not applicable: no edge delivery exists |
-| Optimizer output unchanged | Optimizer unit and page tests pass; no engine file changed |
-
-Not measured at all: signed in large inventory (1,500+ items, 50+ builds, 1,000+ cosmetics), import, sync, search and filter, memory on a device, any region.
+| Target | Status | Condition |
+|---|---|---|
+| Optimizer usable under 15 s, cold | Met with the local copy (7.8 to 8.4 s). **Missed without it** (about 15.7 to 16.4 s) | Without it: Safari, Firefox, phones, data saver, cellular |
+| Optimizer usable under 3 s, warm | Met (under 0.6 s) | |
+| Optimizer output unchanged, with and without caches | Met (tested) | |
+| Local search and filter p95 within 50 ms, desktop | Vault: met up to 3,000 items (maximum of ten searches 43 ms) | My Weapons search not timed |
+| Same on a slow machine (4x CPU) | **Missed**: Vault 65 to 310 ms median | Roughly half the baseline |
+| Picker feedback p95 within 100 ms | Met in Loadout Studio | |
+| No avoidable main thread task over 50 ms | Met for definition reads. **Missed** for Vault at 4x (84 to 162 ms, smaller than the baseline) | |
+| No full redownload on an unchanged version | Met (tested) | |
+| No partial activation or mixed versions | Met in tests | |
+| Names on a next visit; two cold pages at 4x | **Slightly slower** than the baseline (3 to 7 percent) | |
+| Cached page navigation p95 within 100 ms | Not measured | |
+| Warm app startup within 1 s, cached inventory within 500 ms | Not measured end to end | |
+| Warm public edge response | Not applicable: no edge delivery exists | |
 
 ## Tests
 - `tests/gamedata_tests.js` (66 checks), `tests/e2e_gamedata.py` (page level), through `tests/run_all.py`.
-- Full suite on `519e89c`, locally on Windows: 123 tests, 0 failed, no retries.
+- Full suite on `519e89c` (first slice), locally on Windows: 123 tests, 0 failed, no retries.
 - An earlier head failed two tests (`e2e_cloud_app.py`: its fixture served an empty item names file, now refused, so the fixture serves one item; `e2e_game_loadouts.py`: a real ordering regression from added awaits, fixed).
 
-## Known limitation found on the way (not changed here)
-`loadouts.html` reads slot names, icons and colors both one by one and from whole tables into the same map; the last answer wins. With real data both are the same, so nothing shows, but it should be one source.
+## Found on the way and fixed
+`loadouts.html` fills one map with slot names, icons and colors from two places (whole tables and per hash reads), and the later answer used to win. The new read timing let an empty fixture answer replace a good one (`e2e_game_loadouts.py`). A per hash answer now only fills what is missing. With real data both sources agree.
 
 ## Owner checklist before and after any merge
 1. Signed in, open My Weapons, then Armor Triage, then Vault: item names appear, the names download happens once.
