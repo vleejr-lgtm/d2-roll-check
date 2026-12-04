@@ -152,7 +152,7 @@ async def main(a):
                 ctx = await new_ctx()
                 pg = await open_page(ctx, 'armor.html')
                 await pg.evaluate(NAMES)
-                ITEMS = """async hs => { let long = 0; const po = new PerformanceObserver(l => { for (const e of l.getEntries()) long = Math.max(long, e.duration); }); po.observe({ type: 'longtask' });
+                ITEMS = """async hs => { let long = 0; const from = performance.now(); const po = new PerformanceObserver(l => { for (const e of l.getEntries()) if (e.startTime >= from) long = Math.max(long, e.duration); }); po.observe({ type: 'longtask' });
                   const t = performance.now(); const o = await entMany('DestinyInventoryItemDefinition', hs); const ms = performance.now() - t;
                   await new Promise(r => setTimeout(r, 100)); po.disconnect();
                   return { ms, got: Object.keys(o).length, asked: hs.length, long, built: typeof gameWorker === 'object' && gameWorker.stats() ? gameWorker.stats().localMs : 0 }; }"""

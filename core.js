@@ -133,7 +133,8 @@ async function bungie(path, body, plainBody, opts){
    localStorage opsTelemetry = { v: 1, days: { 'YYYY-MM-DD': { <class>: { n, err, thr, to, rt, ts, ms: [last 40] } } },
    perks: { runs, applied, failed, partial, unverified, mismatch, throttled, confirmed, differs, recent: [...] } }.
    Endpoint classes only (read:profile, action:InsertSocketPlugFree...): never a path, an id, a token or a payload.
-   Kept 7 days, written at most every 2 s, merged across tabs. Shown in Settings, Developer diagnostics, This browser. */
+   Kept 7 days, written at most every 2 s, merged across tabs. Shown in the owner console, Browser Diagnostics.
+   data: { builds, tables, chunks, failures, buildMs, plugs, builtAt, lastFailure, failedAt } for the shared game data (05K). */
 const OPS_KEY = 'opsTelemetry', OPS_DAYS = 7;
 // Bungie throttle error codes: ThrottleLimitExceeded*, PerEndpointRequestThrottleExceeded, DestinyThrottledByGameServer
 const OPS_THROTTLE = new Set([36, 37, 38, 51, 1672]);
@@ -169,13 +170,15 @@ function opsFlush(){
     const P = t.perks = t.perks || {};
     for (const [k, v] of Object.entries(d.perks)) if (k !== 'recent') P[k] = (P[k] || 0) + v;
     if (d.perks.recent) P.recent = [...d.perks.recent, ...(P.recent || [])].slice(0, 20);
+    const D = t.data = t.data || {};
+    for (const [k, v] of Object.entries(d.data || {})) D[k] = ['builds', 'tables', 'chunks', 'failures'].includes(k) ? (D[k] || 0) + v : v;
     const keep = new Set([...Array(OPS_DAYS)].map((_, i) => new Date(Date.now() - i * 864e5).toISOString().slice(0, 10)));
     for (const k of Object.keys(t.days)) if (!keep.has(k)) delete t.days[k];
     t.at = new Date().toISOString();
     localStorage.setItem(OPS_KEY, JSON.stringify(t));
   } catch { /* telemetry never breaks a page */ }
 }
-function opsPending(){ if (!opsPend) opsPend = { api: {}, perks: {} }; if (!opsTm) opsTm = setTimeout(opsFlush, 2000); return opsPend; }
+function opsPending(){ if (!opsPend) opsPend = { api: {}, perks: {}, data: {} }; if (!opsTm) opsTm = setTimeout(opsFlush, 2000); return opsPend; }
 function opsNote(cls, ms, outcome, throttleSec){
   try {
     const d = opsPending(), x = d.api[cls] = d.api[cls] || opsBucket();
@@ -196,6 +199,16 @@ function opsGameLo(rep){
     P.loRuns = (P.loRuns || 0) + 1; P[k] = (P[k] || 0) + 1;
     opsFlush();
   } catch { /* telemetry only */ }
+}
+// what the shared game data did in this browser (05K): counts, times and a fixed stage text, never a hash or an address
+function opsData(kind, info){
+  try {
+    const D = opsPending().data, i = info || {}, now = new Date().toISOString();
+    if (kind === 'built'){ D.builds = (D.builds || 0) + 1; D.buildMs = Math.round(+i.ms || 0); D.plugs = +i.count || 0; D.builtAt = now; }
+    else if (kind === 'table') D.tables = (D.tables || 0) + 1;
+    else if (kind === 'chunk') D.chunks = (D.chunks || 0) + 1;
+    else if (kind === 'failed'){ D.failures = (D.failures || 0) + 1; D.lastFailure = String(i.stage || '').slice(0, 80); D.failedAt = now; }
+  } catch { /* never breaks a read */ }
 }
 function opsRetry(cls){ try { const d = opsPending(); (d.api[cls] = d.api[cls] || opsBucket()).rt++; } catch {} }
 // throttled answers this page has seen so far (perkpanel.js compares the count before and after a perk change)
@@ -315,11 +328,14 @@ const gameWorker = (() => {
   function start(){
     w = new Worker('gamedata.worker.js?v=__BUILD__');
     w.onmessage = ev => {
-      const m = ev.data || {}, p = waiting.get(m.id);
+      const m = ev.data || {};
+      if (m.note){ opsData(m.note, m.info); return; }
+      const p = waiting.get(m.id);
       if (!p) return;
+      if (m.part){ Object.assign(p.parts, m.part); return; }
       waiting.delete(m.id); clearTimeout(p.timer);
       if (m.stats) stats = m.stats;
-      if (m.ok) p.res(m.defs === undefined ? null : m.defs); else p.rej(new Error(m.error));
+      if (m.ok) p.res(m.defs === undefined ? null : Object.keys(p.parts).length ? Object.assign(p.parts, m.defs) : m.defs); else p.rej(new Error(m.error));
       rest();
     };
     w.onerror = () => { dead = true; stop(); failAll(new Error('The game data worker could not run')); };
@@ -333,7 +349,7 @@ const gameWorker = (() => {
           if (!w) start();
           const id = ++seq;
           clearTimeout(idle);
-          waiting.set(id, { res, rej, timer: setTimeout(() => { waiting.delete(id); stop(); failAll(new Error('The game data worker did not answer')); rej(new Error('The game data worker did not answer')); }, 200000) });
+          waiting.set(id, { res, rej, parts: {}, timer: setTimeout(() => { waiting.delete(id); stop(); failAll(new Error('The game data worker did not answer')); rej(new Error('The game data worker did not answer')); }, 200000) });
           w.postMessage(Object.assign({ id }, msg));
         } catch (e){ dead = true; stop(); rej(e); }
       });
@@ -357,7 +373,7 @@ const gameData = typeof GameDataLib === 'object' ? GameDataLib.create({
   digest: async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''),
   config: () => window.D2RC_CONFIG || {},
   saveData: () => !!(navigator.connection && navigator.connection.saveData),
-  remote: gameWorker, mayBuild: () => buildOk,
+  remote: gameWorker, mayBuild: () => buildOk, note: (k, i) => opsData(k, i),
   status: m => setStatus(m), warn: (m, e) => console.warn(m, (e && e.message) || '')
 }) : null;
 let buildOk = false;
@@ -409,7 +425,8 @@ async function primeDefs(type, list){
     // kept one by one like a per hash answer, so the next page reads only these and not the whole table
     for (const h in got) entMem.set(type + ':' + h, got[h]);
     // waited for, like a per hash answer's save: a page left right after must not lose them
-    if (Object.keys(got).length) await cacheSetMany(Object.keys(got).map(h => ['ent:' + type + ':' + h, { v: state.manVer, d: got[h] }]));
+    const save = Object.keys(got).map(h => ['ent:' + type + ':' + h, { v: state.manVer, d: got[h] }]);
+    for (let i = 0; i < save.length; i += 60) await cacheSetMany(save.slice(i, i + 60));
   }
 }
 const entFailed = out => { const m = entMiss.get(out); return m && m.n ? m : null; };

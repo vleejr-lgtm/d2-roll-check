@@ -53,7 +53,8 @@ function create(io){
   let man = null;                       // the manifest answer this page last saw: { version, paths }
   const inflight = new Map(), tables = new Map(), failed = new Set(), missed = new Set();
   const stats = { liteDownloads: 0, tableDownloads: 0, chunkDownloads: 0, tableHits: 0, fallbacks: 0, localBuilds: 0, localMs: 0, lastFailure: '' };
-  const warn = (stage, e) => { stats.lastFailure = stage; io.warn(stage, e); };
+  const note = (kind, info) => { if (io.note) io.note(kind, info); };
+  const warn = (stage, e) => { stats.lastFailure = stage; note('failed', { stage }); io.warn(stage, e); };
 
   function noteManifest(m){
     const paths = m && m.jsonWorldComponentContentPaths && m.jsonWorldComponentContentPaths.en;
@@ -187,6 +188,7 @@ function create(io){
           const first = plain(t) ? t[Object.keys(t)[0]] : null;
           if (!plain(first)) throw new Error(type + ' table is not in the expected shape');
           await io.put(tableKey(type), { path, table: t });     // one record: path and contents can't disagree
+          note('table');
           return keep(t);
         } catch (e){ failed.add(path); warn(type + ' table unavailable', e); return null; }
       });
@@ -288,6 +290,7 @@ function create(io){
       for (const g in groups) tables.set(localKey(g), { path, table: groups[g] });
       tables.set('local', rec);
       stats.localBuilds++; stats.localMs = Date.now() - t0;
+      note('built', { ms: stats.localMs, count });
       return rec;
     } catch (e){
       failed.add(path);
@@ -377,6 +380,7 @@ function create(io){
           const t = JSON.parse(new TextDecoder().decode(buf));
           if (!plain(t) || Object.keys(t).length !== c.count) throw new Error(c.name + ': wrong entry count');
           await io.put(key, { sha256: c.sha256, table: t });
+          note('chunk');
           return keep(t);
         } catch (e){ failed.add(c.sha256); warn('Game data chunk rejected', e); return null; }
       });

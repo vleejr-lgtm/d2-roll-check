@@ -181,11 +181,20 @@ function client(){
     const tiles = list2 => '<div class="tiles">' + list2.map(([k, v]) => tile(k, esc(v || 0))).join('') + '</div>';
     const ki = watch['KI-03A-1'];
     return notHere + '<p class="dim">Measured by this browser only, over the last ' + Math.max(1, days) + ' day' + (days === 1 ? '' : 's') + '. Counts and timings only: no account ids, tokens or inventory.</p>' +
+      gameDataHtml(t.data, tiles) +
       '<h2 class="gh">Bungie answers</h2>' + (rows.length ? table(['Request', 'Calls', 'p50', 'p95', 'Throttled', 'Retries', 'Errors', 'Timeouts'], rows.map(([k, x]) => ['<code>' + esc(k) + '</code>', x.n, q(x.ms, 0.5), q(x.ms, 0.95), x.thr ? tag(x.thr + ' throttled', 'warn') + (x.ts ? ' <span class="dim">' + x.ts + ' s asked</span>' : '') : '0', x.rt, x.err ? tag(x.err, 'bad') : '0', x.to ? tag(x.to, 'bad') : '0'])) : '<p class="dim">No Bungie requests recorded in this browser yet.</p>') +
       '<h2 class="gh">Perk change history (this browser)</h2><p class="dim">A record kept by this browser, not a server record. It does not show that anything changed in game: in-game changes are off on this server.</p>' + tiles([['Runs', P.runs], ['Applied', P.applied], ['Failed', P.failed], ['Partial', P.partial], ['Unconfirmed', P.unverified], ['Read back mismatch', P.mismatch], ['Hit a rate limit', P.throttled], ['Rechecked, same', P.confirmed], ['Rechecked, differs', P.differs]]) +
       '<h2 class="gh">In-game loadout slot changes</h2>' + tiles([['Changes sent', P.loRuns], ['Verified', P.loVerified], ['Failed', P.loFailed], ['Partly done', P.loPartial], ['Unconfirmed', P.loUnconfirmed]]) +
       '<p class="dim">Known issue watch KI-03A-1 (Yeartide Apex, perk icons after a throttled change): ' + (ki ? esc(ki.runs) + ' run' + (ki.runs === 1 ? '' : 's') + ', ' + esc(ki.throttled) + ' throttled, ' + esc(ki.differs) + ' differed on recheck, last ' + when(ki.last) : 'no Yeartide Apex perk changes recorded') + '.</p>' +
       (recent.length ? '<h2 class="gh">Recent perk changes</h2>' + list(recent.map(r => '<b>' + esc(r.n || 'Perk change') + '</b> <span class="dim">' + when(r.at) + ' · ' + esc(r.via) + '</span> ' + tag(r.code, r.bad ? 'bad' : r.confirm === 'differs' ? 'warn' : 'good') + (r.thr ? ' ' + tag('rate limited x' + r.thr, 'warn') : '') + (r.confirm ? ' <span class="dim">recheck: ' + esc(r.confirm) + '</span>' : '') + (r.ver ? ' <span class="dim">confirmed by ' + esc(r.ver) + '</span>' : '') + (r.watch ? ' ' + tag(r.watch, '') : ''))) : '');
+  }
+
+  /* 05K: what the shared game data did in this browser (core.js opsData): counts and times only. */
+  function gameDataHtml(g, tiles){
+    if (!g) return '<h2 class="gh">Game data (this browser)</h2><p class="dim">No definition downloads recorded in this browser.</p>';
+    return '<h2 class="gh">Game data (this browser)</h2>' + tiles([['Plug data builds', g.builds], ['Tables downloaded', g.tables], ['Data chunks downloaded', g.chunks], ['Failures', g.failures]]) +
+      '<p class="dim">' + (g.builtAt ? 'Last plug data build ' + when(g.builtAt) + ': ' + esc(g.plugs) + ' plugs in ' + esc(g.buildMs) + ' ms.' : 'No plug data built in this browser.') +
+      (g.lastFailure ? ' Last failure ' + when(g.failedAt) + ': ' + esc(g.lastFailure) + '.' : '') + '</p>';
   }
 
   /* ---- 05J overview: what needs attention first (squint test), then the sections. Every number is read from the same
