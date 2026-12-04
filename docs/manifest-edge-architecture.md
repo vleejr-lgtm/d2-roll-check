@@ -40,14 +40,26 @@ Settings and Home add no definition reads of their own. The shared build viewer 
 | Cost | none | free; soft bandwidth limit | R2 operations and storage | R2 plus Worker requests |
 | Cache control | Bungie's headers | fixed short max-age | ours | ours |
 | Slim plug data | no | yes | yes | yes |
-| Status | shipped in this PR | **owner decision** | blocked: not approved | blocked: not approved |
+| Status | shipped in this PR | **needs Bungie permission** | blocked: not approved | blocked: not approved |
 
-Recommendation: ship slices 1 and 2 (no new infrastructure, no redistribution). Decide the redistribution question before anything else. If it is approved, publish to GitHub Pages first and revisit R2 only if bandwidth or caching measurements call for it. R2 does not make a browser's parse or storage faster.
+Recommendation: ship slices 1 and 2 (no new infrastructure, no redistribution). Publishing needs Bungie's written permission (below). If that is ever obtained, publish to GitHub Pages first and revisit R2 only if bandwidth or caching measurements call for it. R2 does not make a browser's parse or storage faster.
 
-## Open decision: may this project publish Bungie definition content?
-The slim data is a trimmed copy of Bungie definitions. The existing roll intelligence snapshot publishes names and perk pools; a plug definition set (names, descriptions, icons paths, stats) is more than that. The Bungie API terms were **not** reviewed to a conclusion in 05K, and a public URL is not a redistribution licence. Until the owner decides, nothing publishes it, no real extract is committed, and tests use synthetic definitions only.
+## Terms: what may be cached and what may not be published
+Read on Dec 4 2026 from https://www.bungie.net/7/en/Legal/terms (the page shows "Last Updated: Jun 18 2021" in its header and "Last updated April 1, 2024" in the body). This is an engineering reading, not legal advice.
 
-Without it, the largest remaining cost is unchanged: armor and weapon **item** and plug definitions are still read one hash at a time (this is what makes the Optimizer slow to become usable). The full item table (10.6 MB compressed, 199 MB parsed) is too large to download in the browser for this.
+- The API Terms let an approved app use API Data for non-commercial purposes, and say it "may retain copies of API Data" for uses the licence permits.
+- They also say it "may not otherwise reproduce, modify, distribute" any portion of the API or API Data. The licence is not sublicensable.
+- So: each browser fetching definitions from Bungie and trimming or caching them for its own use stays within what the app already does. **Serving a copy of Bungie definitions from this project's own site needs Bungie's prior written permission.** An owner decision alone is not enough.
+- The content file requests carry no API key. Treating them as part of the same terms is the cautious reading, and the one used here.
+- The Content Usage Rules require a specific notice ("© Bungie, Inc. All rights reserved. Destiny, the Destiny Logo, Bungie and the Bungie logo are among the trademarks of Bungie, Inc.") with shared content. About & Credits carries an attribution and trademark sentence, not this wording. **Owner item; no UI was changed.**
+- **Existing matter for the owner:** the roll intelligence snapshot (`intel-data` branch and `_site/intel/`) already publishes item names and perk pools derived from the manifest. It predates 05K and was not touched.
+
+Decision for 05K: nothing publishes definition content. `tools/manifest/release.js` stays a local tool, no real extract is committed, and tests use synthetic definitions only.
+
+## How established apps deliver the manifest
+- Bungie's wiki describes calling `GetDestinyManifest` and downloading the listed files (one JSON per definition type, or SQLite). It says nothing about caching. The page was last edited in 2019.
+- DIM (`src/app/manifest/manifest-service-json.ts`, read Dec 4 2026) downloads the tables straight from `www.bungie.net`, trims some of them in the browser, stores one IndexedDB record per table, keys its cache on the content **path** because "Bungie can update the manifest file without changing that version", parses its two huge tables as a stream in batches because parsing one whole can get the page killed on iOS Safari, and retries a failed table with a cache busting query.
+- Bungie caches a 404 on a manifest path for a day (Bungie-net/api issue 826).
 
 ## Resources and credentials needed if R2 is ever approved
 Not requested now. Each needs its own approval: R2 enabled on the account (billing details may be asked for), one Standard class bucket per environment, a publisher credential limited to that bucket (CI only, protected environment), a read binding for a Worker or a custom domain (never `r2.dev` in production), cache rules limited to the data host. The existing 05I deployment token has no R2 permission on record and must not be widened without approval.
