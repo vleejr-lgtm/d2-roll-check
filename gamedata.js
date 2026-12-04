@@ -170,26 +170,26 @@ function create(io){
     return out;
   };
   /* hashes this page has no answer for yet -> { hash: definition } for those it can answer without per hash requests.
-     isSaved(hash) says whether that one is already saved on its own for this manifest version. Never throws. */
+     isSaved(hash) says whether that one is already saved on its own for this manifest version: those are left to the
+     caller, so a warm page never reads a whole table (several MB) for answers it already has. Never throws. */
   async function prime(type, hashes, isSaved){
     try {
-      if (!man) return {};
-      if (type === ITEM) return await slimDefs(hashes, isSaved);
+      if (!covers(type)) return {};
+      const want = [];
+      for (let i = 0; i < hashes.length; i += 32){
+        const part = hashes.slice(i, i + 32), got = await Promise.all(part.map(isSaved));
+        part.forEach((h, k) => { if (!got[k]) want.push(h); });
+      }
+      if (!want.length) return {};
+      if (type === ITEM) return await slimDefs(want);
       const need = BULK[type];
-      if (!need) return {};
       let table = await tableFor(type, false);
       if (!table){
-        if (hashes.length < need || (need >= LARGE && io.saveData())) return {};
-        let unsaved = 0;
-        for (let i = 0; i < hashes.length && unsaved < need; i += 32){
-          const got = await Promise.all(hashes.slice(i, i + 32).map(isSaved));
-          unsaved += got.filter(x => !x).length;
-        }
-        if (unsaved < need) return {};
+        if (want.length < need || (need >= LARGE && io.saveData())) return {};
         table = await tableFor(type, true);
       }
-      const out = table ? pick(table, hashes, {}) : {};
-      stats.fallbacks += hashes.length - Object.keys(out).length;
+      const out = table ? pick(table, want, {}) : {};
+      stats.fallbacks += want.length - Object.keys(out).length;
       return out;
     } catch (e){ io.warn('Shared game data unavailable', e); return {}; }
   }
@@ -261,19 +261,14 @@ function create(io){
       });
     });
   }
-  async function slimDefs(hashes, isSaved){
+  async function slimDefs(hashes){
     const base = dataBase();
     if (!base) return {};
     const rel = await releaseFor(base);
     if (!rel) return {};
     const idx = rel.chunks.find(c => c.name === 'index');
     if (!idx) return {};
-    if (!tables.has('defChunk:index') && !(await io.get('defChunk:index'))){
-      if (hashes.length < SLIM_MIN) return {};
-      let unsaved = 0;
-      for (let i = 0; i < hashes.length && unsaved < SLIM_MIN; i += 32) unsaved += (await Promise.all(hashes.slice(i, i + 32).map(isSaved))).filter(x => !x).length;
-      if (unsaved < SLIM_MIN) return {};
-    }
+    if (hashes.length < SLIM_MIN && !tables.has('defChunk:index') && !(await io.get('defChunk:index'))) return {};
     const index = await chunk(base, rel, idx);
     if (!index) return {};
     const by = new Map();

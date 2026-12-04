@@ -342,7 +342,8 @@ async function entMany(type, hashes){
   const ask = gameData && gameData.covers(type) ? list.filter(h => !entMem.has(type + ':' + h)) : [];
   if (ask.length){
     const got = await gameData.prime(type, ask, async h => { const c = await cacheGet('ent:' + type + ':' + h); return !!(c && c.v === state.manVer); });
-    for (const h in got) entMem.set(type + ':' + h, got[h]);
+    // kept one by one like a per hash answer, so the next page reads only these and not the whole table
+    for (const h in got){ entMem.set(type + ':' + h, got[h]); cacheSet('ent:' + type + ':' + h, { v: state.manVer, d: got[h] }); }
   }
   for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
   entMiss.set(out, miss);
