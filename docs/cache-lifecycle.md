@@ -8,7 +8,9 @@ Browser storage is best effort. Everything below is public game data in IndexedD
 | `manifest2` | no longer written | n/a | after the shared copy is current |
 | `defTable:<Type>` `{path, table}` | first time enough hashes are asked for | when the content path changes and the table is needed again | Settings re-download |
 | `defLocal` `{path, index, count, groups}`, `defLocalChunk:<group>` `{path, table}` | the worker, first bulk plug read for an item table file | when the item table path changes and it is needed again | Settings re-download; dropped if a part is gone |
-| `defLocalFail` `{path, at}` | a failed build | next failure | Settings re-download |
+| `defLocalFail` `{path, at}` | a failed build | next failure | Settings re-download, Remove the copy |
+
+The local plug copy is also removed by Settings, Data & Privacy ("Remove the copy" or switching it off) and by a build that fails while storing it. localStorage `localDefs = '0'` is that switch.
 | `defRelease`, `defChunk:<name>` | only with `dataBase` | per chunk, when its checksum changes | Settings re-download |
 | `ent:<Type>:<hash>` | per hash read (unchanged) | next version | unchanged |
 

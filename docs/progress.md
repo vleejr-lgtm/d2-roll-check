@@ -15,6 +15,8 @@ Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Opera
   definition types, slim plug data builder and reader (reader off, nothing published). No infrastructure.
 - Second checkpoint: plug definitions trimmed in the browser (Web Worker), faster inventory search, owner game data
   diagnostics in the console's Browser Diagnostics. Optimizer cold readiness is about halved where the local copy runs.
+- Owner approved the local copy by default (Dec 4 2026). CodeQL alert 34 fixed, off switch in Settings, release readiness:
+  `docs/05k-release-readiness.md`.
 - Not done: R2 or edge delivery (not approved), publishing slim data (not permitted without Bungie's written permission),
   background preparation, measurements on a phone, staging or production.
 - Measurements, limits and owner checklist: `docs/performance-05k.md`.

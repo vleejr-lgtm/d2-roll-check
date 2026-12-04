@@ -126,6 +126,8 @@ Local, simulated, desktop. Nothing was measured on a phone, staging or productio
 ## Found on the way and fixed
 `loadouts.html` fills one map with slot names, icons and colors from two places (whole tables and per hash reads), and the later answer used to win. The new read timing let an empty fixture answer replace a good one (`e2e_game_loadouts.py`). A per hash answer now only fills what is missing. With real data both sources agree.
 
+Later changes, decisions, targets and the staging plan: `docs/05k-release-readiness.md`.
+
 ## Owner checklist before and after any merge
 1. Signed in, open My Weapons, then Armor Triage, then Vault: item names appear, the names download happens once.
 2. Compare a few definition backed values against the live site on the same game version: armor mod names and costs in Armor Triage, a weapon's detail view stats, Tower vendor names. A saved table now answers where the per hash read did; this could not be compared live.

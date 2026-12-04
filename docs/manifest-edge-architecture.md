@@ -35,7 +35,7 @@ Settings and Home add no definition reads of their own. The shared build viewer 
 
 ## Local transformation (used instead of publishing)
 - The worker downloads the item table from `www.bungie.net`, splits it entry by entry (never one whole parse), keeps plug definitions without the unused fields, and stores them in parts with the content path. The record naming the parts is written last.
-- It runs once per item table file, under a Web Lock, and only when the browser reports 4 GB or more of memory, is not a phone, is not on a data saver or cellular connection and has 400 MB of storage room. `localDefs: false` in `config.js` turns it off.
+- It runs once per item table file, under a Web Lock, and only when the browser reports 4 GB or more of memory, is not a phone, has a screen of at least 600 on its short side, is not on a data saver or cellular connection and is known to have 400 MB of storage room. Settings, Data & Privacy turns it off for one browser and removes the copy; `localDefs: false` in `config.js` turns it off for everyone. Details and limits: `docs/05k-release-readiness.md`.
 - A failure, a short or truncated table or full storage leaves nothing half written, falls back to per hash reads and is not retried for a day.
 - Cost: about 11 MB downloaded once per game update (against about 1.2 MB of per hash answers), about 51 MB of origin storage before compression, and a memory peak of about 220 to 260 MB for a few seconds. Benefit: `docs/performance-05k.md`.
 
