@@ -237,7 +237,7 @@ be set for the invited players to actually sign in; the fail-closed default only
   step 3 is reviewed and merged into this draft pull request, and after the owner's separate GO on provisioning
   (precondition checklist, `docs/05i-checkpoint-5-review.md` section 8).
 - Build the staging site files right before that deploy, and only with the wrapper that checks the key:
-  `.	ools\deployuild-staging-site.ps1 -Build <commit sha>`. It refuses the production key, an unknown key and a
+  `.\tools\deploy\build-staging-site.ps1 -Build <commit sha>`. It refuses the production key, an unknown key and a
   missing one, before and after the build (`tools/deploy/key-fingerprints.json`). Do not call `build-site.mjs` directly.
 - Deploy with the build id recorded in the server:
   `wrangler deploy --env staging --strict --tag <id> --define D2CC_BUILD:'"<id>"'`, and check the dry run first.
