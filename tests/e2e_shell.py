@@ -15,7 +15,8 @@ async def main():
         r = await pg.evaluate("""() => ({ h: document.documentElement.scrollWidth > innerWidth + 1, side: document.getElementById('sidenav').getBoundingClientRect().width,
           vis: getComputedStyle(document.getElementById('sidenav')).transform, burger: !!document.getElementById('snBurger').offsetParent,
           hdr: document.querySelector('body > header').getBoundingClientRect().height, active: (document.querySelector('.sn-a.on') || {}).textContent || '' })""")
-        ok = not r['h'] and not errs and r['hdr'] <= 53
+        # 52px, except on phones, where the header is two rows (05J) and must be exactly as tall as stuck toolbars assume
+        ok = not r['h'] and not errs and (r['hdr'] <= 53 if w > 560 else abs(r['hdr'] - 100) <= 1)
         if not ok: bad += 1
         print(('OK ' if ok else 'BAD'), w, page.ljust(20), r, errs[:1])
         if w in (390,) and page == 'index.html#weapons':
