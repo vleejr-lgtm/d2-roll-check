@@ -34,16 +34,24 @@ const data = self.GameDataLib.create({
 
 const PART = 60;
 self.onmessage = async ev => {
-  const q = ev.data || {};
+  const raw = ev.data;
+  const q = self.GameDataLib.readRequest(raw);
+  if (!q){
+    if (raw && Number.isSafeInteger(raw.id)) self.postMessage({ id: raw.id, ok: false, error: 'Not a game data request' });
+    return;
+  }
   try {
-    env = { config: q.config || {}, saveData: !!q.saveData, mayBuild: !!q.mayBuild };
+    env = { config: q.config, saveData: q.saveData, mayBuild: q.mayBuild };
     data.noteManifest({ version: q.man.version, jsonWorldComponentContentPaths: { en: q.man.paths } });
-    const defs = q.op === 'peek' ? await data.peek(q.type, q.hashes[0]) : await data.answer(q.type, q.hashes);
-    // a long answer goes back in parts, so the page never unpacks hundreds of definitions in one task
-    if (q.op === 'answer'){
-      const keys = Object.keys(defs);
-      while (keys.length > PART){ const part = {}; for (const k of keys.splice(0, PART)){ part[k] = defs[k]; delete defs[k]; } self.postMessage({ id: q.id, part }); }
+    if (q.op === 'peek'){
+      const one = await data.peek(q.type, q.hashes[0]);
+      self.postMessage({ id: q.id, ok: true, one: one === undefined ? null : one, stats: data.stats() });
+      return;
     }
-    self.postMessage({ id: q.id, ok: true, defs, stats: data.stats() });
+    // [hash, definition] pairs: nothing is ever assigned to a property named by the request. A long answer goes back in
+    // parts, so the page never unpacks hundreds of definitions in one task.
+    const pairs = self.GameDataLib.toPairs(await data.answer(q.type, q.hashes));
+    while (pairs.length > PART) self.postMessage({ id: q.id, part: pairs.splice(0, PART) });
+    self.postMessage({ id: q.id, ok: true, pairs, stats: data.stats() });
   } catch (e){ self.postMessage({ id: q.id, ok: false, error: String((e && e.message) || e) }); }
 };

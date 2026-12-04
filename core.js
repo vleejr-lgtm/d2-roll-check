@@ -332,10 +332,14 @@ const gameWorker = (() => {
       if (m.note){ opsData(m.note, m.info); return; }
       const p = waiting.get(m.id);
       if (!p) return;
-      if (m.part){ Object.assign(p.parts, m.part); return; }
+      const bad = () => { waiting.delete(m.id); clearTimeout(p.timer); p.rej(new Error('The game data worker answered in an unknown shape')); rest(); };
+      if (m.part !== undefined){ if (!GameDataLib.readPairs(p.parts, m.part)) bad(); return; }
+      if (m.ok && p.op === 'answer' && !GameDataLib.readPairs(p.parts, m.pairs)){ bad(); return; }
       waiting.delete(m.id); clearTimeout(p.timer);
       if (m.stats) stats = m.stats;
-      if (m.ok) p.res(m.defs === undefined ? null : Object.keys(p.parts).length ? Object.assign(p.parts, m.defs) : m.defs); else p.rej(new Error(m.error));
+      if (!m.ok) p.rej(new Error(m.error));
+      else if (p.op === 'answer') p.res(Object.fromEntries(p.parts));
+      else p.res(m.one && typeof m.one === 'object' && !Array.isArray(m.one) ? m.one : null);
       rest();
     };
     w.onerror = () => { dead = true; stop(); failAll(new Error('The game data worker could not run')); };
@@ -349,7 +353,7 @@ const gameWorker = (() => {
           if (!w) start();
           const id = ++seq;
           clearTimeout(idle);
-          waiting.set(id, { res, rej, parts: {}, timer: setTimeout(() => { waiting.delete(id); stop(); failAll(new Error('The game data worker did not answer')); rej(new Error('The game data worker did not answer')); }, 200000) });
+          waiting.set(id, { res, rej, op: msg.op, parts: new Map(), timer: setTimeout(() => { waiting.delete(id); stop(); failAll(new Error('The game data worker did not answer')); rej(new Error('The game data worker did not answer')); }, 200000) });
           w.postMessage(Object.assign({ id }, msg));
         } catch (e){ dead = true; stop(); rej(e); }
       });
@@ -425,7 +429,7 @@ async function primeDefs(type, list){
       return saved;
     });
     // kept one by one like a per hash answer, so the next page reads only these and not the whole table
-    for (const h in got) entMem.set(type + ':' + h, got[h]);
+    for (const h of Object.keys(got)) entMem.set(type + ':' + h, got[h]);
     // waited for, like a per hash answer's save: a page left right after must not lose them
     const save = Object.keys(got).map(h => ['ent:' + type + ':' + h, { v: state.manVer, d: got[h] }]);
     for (let i = 0; i < save.length; i += 60) await cacheSetMany(save.slice(i, i + 60));

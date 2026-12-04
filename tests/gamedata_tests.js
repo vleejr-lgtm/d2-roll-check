@@ -84,6 +84,44 @@ const LITE = 'DestinyInventoryItemLiteDefinition-1.json';
     check(Object.keys((await q.page().liteDefs(man(1))).data).length === 5, 'storage full: the page still gets the data');
   }
 
+  /* ---- property names from outside (CodeQL prototype pollution) ---- */
+  {
+    const BAD = ['__proto__', 'constructor', 'prototype'];
+    const clean = o => Object.getPrototypeOf(o) === Object.prototype && !BAD.some(k => Object.prototype.hasOwnProperty.call(o, k)) && ({}).polluted === undefined;
+    check([0, 1, 4294967295, '0', '12', '4294967295'].every(GD.isHash), 'isHash: whole numbers up to 2^32-1, as numbers or plain digits');
+    check(![-1, 1.5, 4294967296, NaN, null, undefined, {}, [5], '', ' 12', '012', '-1', '1e3', '0x10', '4294967296', ...BAD, 'toString'].some(GD.isHash), 'isHash: everything else is refused');
+    // JSON.parse makes these OWN keys, so an own-key test alone lets them through
+    const evil = extra => '{"__proto__":{"polluted":1' + (extra || '') + '},"constructor":{"polluted":2},"prototype":{"polluted":3},';
+    const w = world();
+    const SD = 'DestinyStatDefinition';
+    w.files.set('https://www.bungie.net' + P(SD, 1), evil() + '"5":{"hash":5},"6":{"hash":6}}');
+    const d = w.page(); d.noteManifest(man(1, [SD]));
+    const got = await d.answer(SD, ['__proto__', 'constructor', 'prototype', 5, 6]);
+    check(clean(got) && Object.keys(got).join() === '5,6', 'a table with those names answers only for hashes');
+    check(await d.peek(SD, '__proto__') === undefined && await d.peek(SD, 'constructor') === undefined, 'and a single lookup of them finds nothing');
+    w.files.set('https://www.bungie.net' + P('DestinyInventoryItemLiteDefinition', 1), evil() + '"100":{"displayProperties":{"name":"A"}}}');
+    w.files.set('https://www.bungie.net' + P('DestinyEquipableItemSetDefinition', 1), '{"1":{"displayProperties":{"name":"S"},"setItems":["__proto__","constructor",100]}}');
+    const names = await d.liteDefs(man(1, [SD]));
+    check(clean(names.data) && Object.keys(names.data).join() === '100' && clean(names.sets) && Object.keys(names.sets).join() === '100', 'item names and set names take hash keys only');
+    const S = require('../slimrules.js');
+    const slimmed = S.slim(JSON.parse(evil().slice(0, -1) + ',"hash":1,"plug":{}}'));
+    check(clean(slimmed) && Object.keys(slimmed).join() === 'hash,plug', 'a trimmed definition never takes those field names');
+
+    const req = o => Object.assign({ id: 1, op: 'answer', type: SD, hashes: [5], man: { version: 'v1', paths: { [SD]: P(SD, 1) } } }, o);
+    const ok = GD.readRequest(req({ extra: 1, config: { localDefs: false, dataBase: 7, other: 1 } }));
+    check(ok && !('extra' in ok) && ok.config.localDefs === false && ok.config.dataBase === undefined && !('other' in ok.config) && ok.mayBuild === false, 'a good request keeps only the expected fields');
+    const BADREQ = [null, 5, 'x', [], {}, req({ id: '1' }), req({ id: 1.5 }), req({ op: 'clear' }), req({ type: '__proto__' }), req({ type: 'constructor' }), req({ type: 'DestinyVendorDefinition' }), req({ type: ['DestinyStatDefinition'] }),
+      req({ hashes: '5' }), req({ hashes: [] }), req({ hashes: ['__proto__'] }), req({ hashes: [5, 'constructor'] }), req({ hashes: new Array(GD.MAX_HASHES + 1).fill(1) }),
+      req({ man: null }), req({ man: { version: 1, paths: {} } }), req({ man: { version: 'v1', paths: JSON.parse('{"__proto__":"/common/destiny2_content/json/en/a-1.json"}') } }),
+      req({ man: { version: 'v1', paths: { [SD]: 'https://evil.example/x.json' } } }), req({ man: { version: 'v1', paths: { [SD]: '/common/destiny2_content/json/en/../../x.json' } } })];
+    check(BADREQ.every(q => GD.readRequest(q) === null), 'malformed requests are refused (' + BADREQ.length + ' shapes)');
+
+    const into = new Map();
+    check([null, 5, 'x', {}, { 0: [5, {}] }].every(l => GD.readPairs(into, l) === false) && into.size === 0, 'a reply that is not a list is refused');
+    check(GD.readPairs(into, [['__proto__', { polluted: 1 }], ['constructor', {}], [5], [5, {}, 1], [6, 'x'], [7, null], [8, []], 'x', [9, { hash: 9 }]]) && [...into.keys()].join() === '9' && clean(Object.fromEntries(into)), 'bad entries in a reply are left out');
+    check(GD.toPairs(JSON.parse(evil() + '"3":{"hash":3}}')).map(p => p[0]).join() === '3' && GD.toPairs(null).length === 0, 'only hash entries are sent');
+  }
+
   /* ---- whole tables ---- */
   const T = 'DestinyPlugSetDefinition', table = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [String(4000000000 + i), { hash: 4000000000 + i, reusablePlugItems: [] }]));
   const hs = n => Array.from({ length: n }, (_, i) => 4000000000 + i);

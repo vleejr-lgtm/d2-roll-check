@@ -16,7 +16,9 @@ const GROUP = { cosmetic: 'plugs-cosmetic', weapon: 'plugs-weapon', subclass: 'p
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 const isPlug = d => isObj(d) && isObj(d.plug);
 const isHashKey = (h, d) => /^\d{1,10}$/.test(h) && +h <= 0xffffffff && (d.hash == null || String(d.hash) === h);
-function slim(def){ const out = {}; for (const k of Object.keys(def)) if (!DROP.includes(k)) out[k] = def[k]; return out; }
+// real definitions have no field of these names; a copy never takes one (JSON.parse can make them own keys)
+const NEVER = ['__proto__', 'constructor', 'prototype'];
+function slim(def){ return Object.fromEntries(Object.keys(def).filter(k => !DROP.includes(k) && !NEVER.includes(k)).map(k => [k, def[k]])); }
 const groupOf = (def, ModRules) => GROUP[ModRules.plugKind(def.plug.plugCategoryIdentifier)] || 'plugs-other';
 
 /* splitter(onEntry, limits) -> { push(text), end() }. Takes a JSON object of objects in pieces and calls onEntry(key,

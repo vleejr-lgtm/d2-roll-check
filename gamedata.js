@@ -40,6 +40,37 @@ const MAX_CHUNK = 64 * 1024 * 1024;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const plain = o => !!o && typeof o === 'object' && !Array.isArray(o);
 
+/* Property names that come from outside (a downloaded table, a message) are only used when they are definition hashes.
+   JSON.parse makes "__proto__" an own property, so "is it an own key" is not enough. */
+const isHash = h => (typeof h === 'number' ? Number.isInteger(h) && h >= 0 : typeof h === 'string' && /^(?:0|[1-9]\d{0,9})$/.test(h)) && +h <= 0xffffffff;
+// objects are built from pairs, never by assigning to a name that came from outside
+const byHash = pairs => Object.fromEntries(pairs.filter(([h]) => isHash(h)));
+
+const MAX_HASHES = 50000;
+/* What the worker accepts. -> the request with only the expected fields, or null. */
+function readRequest(q){
+  if (!plain(q) || !Number.isSafeInteger(q.id) || (q.op !== 'answer' && q.op !== 'peek')) return null;
+  const known = t => t === ITEM || own(BULK, t);
+  if (typeof q.type !== 'string' || !known(q.type)) return null;
+  if (!Array.isArray(q.hashes) || !q.hashes.length || q.hashes.length > MAX_HASHES || !q.hashes.every(isHash)) return null;
+  const m = q.man;
+  if (!plain(m) || typeof m.version !== 'string' || !plain(m.paths)) return null;
+  const paths = Object.entries(m.paths);
+  if (!paths.every(([t, p]) => known(t) && typeof p === 'string' && TABLE_PATH.test(p))) return null;
+  const c = plain(q.config) ? q.config : {};
+  return { id: q.id, op: q.op, type: q.type, hashes: q.hashes.slice(), man: { version: m.version, paths: Object.fromEntries(paths) },
+    config: { dataBase: typeof c.dataBase === 'string' ? c.dataBase : undefined, localDefs: c.localDefs === false ? false : undefined },
+    saveData: !!q.saveData, mayBuild: !!q.mayBuild };
+}
+// definitions cross between worker and page as [hash, definition] pairs
+const toPairs = defs => Object.entries(defs || {}).filter(([h, d]) => isHash(h) && plain(d));
+/* Adds one reply part to a Map. false when it isn't a list at all; single bad entries are left out. */
+function readPairs(into, list){
+  if (!Array.isArray(list)) return false;
+  for (const e of list) if (Array.isArray(e) && e.length === 2 && isHash(e[0]) && plain(e[1])) into.set(String(e[0]), e[1]);
+  return true;
+}
+
 function liteRow(d){
   const dp = d.displayProperties || {}, inv = d.inventory || {};
   return { n: dp.name || '', i: dp.icon || '', t: d.itemTypeDisplayName || '', it: d.itemType, tier: inv.tierType || 0, b: inv.bucketTypeHash || 0, c: d.classType };
@@ -105,8 +136,7 @@ function create(io){
     stats.liteDownloads++;
     const raw = await bungieJson(litePath(m), 'the Bungie item definitions file');
     if (!plain(raw)) throw new Error('The item definitions file is not in the expected shape');
-    const data = {};
-    for (const h in raw) if (plain(raw[h])) data[h] = liteRow(raw[h]);
+    const data = byHash(Object.keys(raw).filter(h => plain(raw[h])).map(h => [h, liteRow(raw[h])]));
     const n = Object.keys(data).length, before = countOf(prev);
     if (!n) throw new Error('The item definitions file is empty');
     if (before > 1000 && n < before / 2) throw new Error('The item definitions file is much smaller than the saved one');
@@ -117,9 +147,9 @@ function create(io){
     const path = m.jsonWorldComponentContentPaths.en.DestinyEquipableItemSetDefinition;
     if (!path) return { sets: {}, missing: false };
     try {
-      const raw = await bungieJson(path, 'armor set definitions'), sets = {};
-      for (const h in raw){ const sd = raw[h] || {}; for (const ih of (sd.setItems || [])) sets[ih] = (sd.displayProperties || {}).name || ''; }
-      return { sets, missing: false };
+      const raw = await bungieJson(path, 'armor set definitions'), pairs = [];
+      for (const h in raw){ const sd = raw[h] || {}; for (const ih of (sd.setItems || [])) pairs.push([ih, (sd.displayProperties || {}).name || '']); }
+      return { sets: byHash(pairs), missing: false };
     } catch (e){ io.warn('Set definitions unavailable', e); return { sets: {}, missing: true }; }
   }
   /* -> { data, sets, version, raw }. raw (the downloaded table) only with wantRaw. Throws when this version can't be had. */
@@ -159,7 +189,7 @@ function create(io){
   const remote = () => io.remote && !io.remote.dead() ? io.remote : null;
   // what the worker needs to answer: the version and the public content paths, plus public flags. Nothing personal. Every
   // message carries all the paths: calls for several types are in flight together and share the worker's one manifest.
-  const message = (op, type, hashes) => ({ op, type, hashes, man: { version: man.version, paths: Object.fromEntries([...Object.keys(BULK), ITEM].filter(t => man.paths[t]).map(t => [t, man.paths[t]])) },
+  const message = (op, type, hashes) => ({ op, type, hashes, man: { version: man.version, paths: Object.fromEntries([...Object.keys(BULK), ITEM].filter(t => TABLE_PATH.test(man.paths[t] || '')).map(t => [t, man.paths[t]])) },
     config: { dataBase: dataBase() || undefined, localDefs: (io.config() || {}).localDefs }, saveData: io.saveData(), mayBuild: !!(io.mayBuild && io.mayBuild()) });
   const tableKey = type => 'defTable:' + type;
   function tableFor(type, download){
@@ -194,8 +224,8 @@ function create(io){
       });
     });
   }
-  const pick = (table, hashes, out) => {
-    for (const h of hashes) if (own(table, h) && plain(table[h])){ out[h] = table[h]; stats.tableHits++; }
+  const pick = (table, hashes, out) => {   // out: a Map
+    for (const h of hashes) if (isHash(h) && own(table, h) && plain(table[h])){ out.set(String(h), table[h]); stats.tableHits++; }
     return out;
   };
   /* hashes this page has no answer for yet -> { hash: definition } for those it can answer without per hash requests.
@@ -227,7 +257,7 @@ function create(io){
       if (want.length < need || (need >= LARGE && io.saveData())) return {};
       table = await tableFor(type, true);
     }
-    const out = table ? pick(table, want, {}) : {};
+    const out = Object.fromEntries(table ? pick(table, want, new Map()) : []);
     stats.fallbacks += want.length - Object.keys(out).length;
     return out;
   }
@@ -241,7 +271,7 @@ function create(io){
         catch (e){ warn('Game data worker unavailable', e); }
       }
       const t = await tableFor(type, false);
-      return t && own(t, hash) ? t[hash] : undefined;
+      return t && isHash(hash) && own(t, hash) ? t[hash] : undefined;
     } catch { return undefined; }
   }
 
@@ -312,7 +342,7 @@ function create(io){
     }
     const by = new Map();
     for (const h of want) if (own(rec.index, h)){ const g = rec.index[h]; if (!by.has(g)) by.set(g, []); by.get(g).push(h); }
-    const out = {};
+    const out = new Map();
     for (const [g, hs] of by){
       let m = tables.get(localKey(g));
       if (!m || m.path !== path) m = await io.get(localKey(g));
@@ -322,8 +352,8 @@ function create(io){
       tables.set(localKey(g), m);
       pick(m.table, hs, out);
     }
-    stats.fallbacks += want.length - Object.keys(out).length;
-    return out;
+    stats.fallbacks += want.length - out.size;
+    return Object.fromEntries(out);
   }
 
   /* ===================== 3. optional slim plug data ===================== */
@@ -398,14 +428,14 @@ function create(io){
     if (!index) return {};
     const by = new Map();
     for (const h of hashes) if (own(index, h)){ const n = index[h]; if (!by.has(n)) by.set(n, []); by.get(n).push(h); }
-    const out = {};
+    const out = new Map();
     await Promise.all([...by].map(async ([name, hs]) => {
       const c = rel.chunks.find(x => x.name === name);
       const t = c && await chunk(base, rel, c);
       if (t) pick(t, hs, out);
     }));
-    stats.fallbacks += hashes.length - Object.keys(out).length;
-    return out;
+    stats.fallbacks += hashes.length - out.size;
+    return Object.fromEntries(out);
   }
 
   // Settings, Re-download: forget the saved tables and chunks. Public data only; nothing of the player's is touched.
@@ -424,7 +454,7 @@ function create(io){
   return { noteManifest, liteDefs, covers, prime, answer, peek, clear, stats: () => Object.assign({}, stats) };
 }
 
-const api = { create, liteRow, BULK, TABLE_PATH, DATA_FORMAT, DATA_SCHEMA, LOCAL_MIN };
+const api = { create, liteRow, isHash, readRequest, toPairs, readPairs, MAX_HASHES, BULK, TABLE_PATH, DATA_FORMAT, DATA_SCHEMA, LOCAL_MIN };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else root.GameDataLib = api;
 })(typeof self !== 'undefined' ? self : this);

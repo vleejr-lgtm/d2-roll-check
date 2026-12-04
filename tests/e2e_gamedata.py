@@ -148,6 +148,40 @@ async def main():
             got = await d4.evaluate(ASK, [7000, 200])
             check(len(got) == 200 and len(hits()) == before[0] and len(singles()) == before[1] + 200 and await d4.evaluate("!buildOk"), label + ': no item table, Bungie is asked per hash')
             await g.close()
+        # malformed messages straight to a worker: each refused, and it still answers a good one afterwards
+        d5 = await page('armor.html'); await d5.evaluate(LOAD)
+        got = await d5.evaluate("""async () => {
+          const w = new Worker('gamedata.worker.js'), seen = new Map();
+          w.onmessage = e => { if (e.data.id !== undefined) seen.set(e.data.id, e.data); };
+          const paths = { DestinyStatDefinition: '/common/destiny2_content/json/en/DestinyStatDefinition-3.json' };
+          const good = { op: 'answer', type: 'DestinyStatDefinition', hashes: [500, 501], man: { version: 'v3', paths } };
+          const bad = [{ type: '__proto__' }, { hashes: ['__proto__'] }, { hashes: ['constructor', 500] }, { hashes: 'x' }, { op: 'clear' }, { man: null }, { man: { version: 'v3', paths: { DestinyStatDefinition: '//evil.example/x.json' } } }];
+          bad.forEach((b, i) => w.postMessage(Object.assign({ id: i + 1 }, good, b)));
+          for (const junk of [null, 5, 'x', {}, { id: 'x' }]) w.postMessage(junk);
+          w.postMessage(Object.assign({ id: 99 }, good));
+          for (let n = 0; n < 200 && seen.size < bad.length + 1; n++) await new Promise(r => setTimeout(r, 50));
+          w.terminate();
+          const last = seen.get(99) || {};
+          return { refused: bad.filter((b, i) => (seen.get(i + 1) || {}).ok === false).length, of: bad.length, replies: seen.size, pairs: (last.pairs || []).map(p => p[0]) };
+        }""")
+        check(got['refused'] == got['of'] and got['replies'] == got['of'] + 1 and got['pairs'] == ['500', '501'], 'a worker refuses malformed messages and keeps working %s' % got)
+        await d5.close()
+        # a worker that answers with hostile names (and one that answers in a wrong shape): nothing leaks into the page
+        for label, reply in (('hostile names', "self.postMessage({ id: q.id, part: JSON.parse('[[\"__proto__\",{\"polluted\":1}],[\"constructor\",{\"polluted\":2}]]') }); self.postMessage({ id: q.id, ok: true, pairs: [['prototype', {}]] });"),
+                             ('wrong shape', "self.postMessage({ id: q.id, part: JSON.parse('{\"__proto__\":{\"polluted\":1}}') });")):
+            g = await b.new_context(service_workers='block'); await g.add_init_script("localStorage.setItem('apiKey', 'k')")
+            def answering(reply):
+              async def stub(rt):
+                if 'gamedata.worker.js' in rt.request.url: return await rt.fulfill(content_type='text/javascript', body='self.onmessage = e => { const q = e.data; ' + reply + ' };')
+                await route(rt)
+              return stub
+            await g.route('**/*', answering(reply))
+            d6 = await g.new_page(); d6.on('pageerror', lambda e: perr.append('stub: ' + str(e)))
+            await d6.goto(base + 'armor.html'); await d6.wait_for_function("typeof loadDefs === 'function'"); await d6.evaluate(LOAD)
+            res = await d6.evaluate("""entMany('DestinyStatDefinition', [500,501,502]).then(async o => ({ n: Object.keys(o).length, polluted: ({}).polluted === undefined && Object.getPrototypeOf(o) === Object.prototype,
+              mem: [...entMem.keys()].filter(k => /proto|constructor/.test(k)).length, saved: await cacheGet('ent:DestinyStatDefinition:constructor').then(v => v === undefined) }))""")
+            check(res == {'n': 3, 'polluted': True, 'mem': 0, 'saved': True}, 'worker with %s: nothing taken, the hashes still answered %s' % (label, res))
+            await g.close()
         check(not W['keys'], 'still no key or token on any definition file %s' % W['keys'])
         check(not perr, 'no page errors %s' % perr[:3])
         await b.close()
