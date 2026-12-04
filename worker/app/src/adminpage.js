@@ -131,7 +131,7 @@ function client(){
     if (S.pin) warn.push('Pinned to snapshot ' + S.pin + ' after a rollback. Run the workflow with unpin to publish new data again.');
     if ((S.stale || []).length) warn.push('Stale sources (no good sync for 3 days): ' + S.stale.join(', ') + '.');
     return warn.map(w => '<p class="warnline">' + esc(w) + '</p>').join('') +
-      '<div class="tiles">' + tile('Last good sync', when(S.lastSuccess)) + tile('Freshness', tag(fresh(S.lastSuccess ? late : null)[0], fresh(S.lastSuccess ? late : null)[1])) + tile('Schedule', 'every ' + esc(S.everyHours || 6) + ' hours') + tile('Data version', d.latest ? '<code>' + esc(d.latest.version) + '</code>' : NA) + tile('Manifest', d.doc && d.doc.manifest ? '<code>' + esc(String(d.doc.manifest).split('-')[0]) + '</code>' : NA) + tile('Pinned', S.pin ? esc(S.pin) : 'no') + tile('Schedule', 'every ' + esc(S.everyHours || 6) + ' hours') + '</div>' +
+      '<div class="tiles">' + tile('Last good sync', when(S.lastSuccess)) + tile('Freshness', tag(fresh(S.lastSuccess ? late : null)[0], fresh(S.lastSuccess ? late : null)[1])) + tile('Schedule', 'every ' + esc(S.everyHours || 6) + ' hours') + tile('Data version', d.latest ? '<code>' + esc(d.latest.version) + '</code>' : NA) + tile('Manifest', d.doc && d.doc.manifest ? '<code>' + esc(String(d.doc.manifest).split('-')[0]) + '</code>' : NA) + tile('Pinned', S.pin ? esc(S.pin) : 'no') + '</div>' +
       table(['Source', 'Status', 'Last good', 'Last try', 'Version', 'Lines', 'Trust', 'Activities', 'Licence', 'Note'], src.map(([id, x]) => { const [h, cls] = health(S, id, x), L = x.license || {}; return [
         esc(x.name || id) + '<div class="dim">' + esc(x.type || '') + (x.curator ? ' · ' + esc(x.curator) : '') + '</div>', tag(h, cls) + ' <span class="dim">' + esc(x.status || '') + (x.usingLastGood ? ' (last good copy)' : '') + '</span>', when(x.lastSuccess), when(x.lastAttempt),
         '<code>' + esc(String(x.version || '').slice(0, 12)) + '</code>', esc(x.lines || ''), esc(x.trust == null ? '' : x.trust), esc((x.activities || []).join(', ')), (L.ok ? 'ok' : '<b>needs permission</b>') + '<div class="dim">' + esc(L.name || '') + '</div>',
@@ -170,7 +170,8 @@ function client(){
      Settings (05J): the console runs on the same origin, so it reads the same localStorage. Reading only; nothing is sent. */
   function browserHtml(){
     let t = null; try { t = JSON.parse(localStorage.getItem('opsTelemetry') || 'null'); } catch { t = null; }
-    if (!t || t.v !== 1) return '<p class="dim">No Bungie requests recorded in this browser.</p>';
+    const notHere = '<p class="warnline">Bungie requests made through this app server are not recorded by the browser, so this page is not a request log for it.</p>';
+    if (!t || t.v !== 1) return notHere + '<p class="dim">Nothing recorded in this browser.</p>';
     const api = {}, days = Object.keys(t.days || {}).length;
     for (const day of Object.values(t.days || {})) for (const [k, x] of Object.entries(day)){ const y = api[k] = api[k] || { n: 0, err: 0, thr: 0, to: 0, rt: 0, ts: 0, ms: [] }; for (const f of ['n', 'err', 'thr', 'to', 'rt', 'ts']) y[f] += x[f] || 0; y.ms.push(...(x.ms || [])); }
     const q = (a, p) => { if (!a.length) return NA; const v = [...a].sort((x, y) => x - y); return v[Math.min(v.length - 1, Math.floor(p * v.length))] + ' ms'; };
@@ -179,9 +180,9 @@ function client(){
     for (const r of P.recent || []) if (r.watch){ const w = watch[r.watch] = watch[r.watch] || { id: r.watch, runs: 0, throttled: 0, differs: 0, last: '' }; w.runs++; if (r.thr) w.throttled++; if (r.confirm === 'differs') w.differs++; if (r.at > w.last) w.last = r.at; }
     const tiles = list2 => '<div class="tiles">' + list2.map(([k, v]) => tile(k, esc(v || 0))).join('') + '</div>';
     const ki = watch['KI-03A-1'];
-    return '<p class="dim">Measured by this browser only, over the last ' + Math.max(1, days) + ' day' + (days === 1 ? '' : 's') + '. Counts and timings only: no account ids, tokens or inventory.</p>' +
+    return notHere + '<p class="dim">Measured by this browser only, over the last ' + Math.max(1, days) + ' day' + (days === 1 ? '' : 's') + '. Counts and timings only: no account ids, tokens or inventory.</p>' +
       '<h2 class="gh">Bungie answers</h2>' + (rows.length ? table(['Request', 'Calls', 'p50', 'p95', 'Throttled', 'Retries', 'Errors', 'Timeouts'], rows.map(([k, x]) => ['<code>' + esc(k) + '</code>', x.n, q(x.ms, 0.5), q(x.ms, 0.95), x.thr ? tag(x.thr + ' throttled', 'warn') + (x.ts ? ' <span class="dim">' + x.ts + ' s asked</span>' : '') : '0', x.rt, x.err ? tag(x.err, 'bad') : '0', x.to ? tag(x.to, 'bad') : '0'])) : '<p class="dim">No Bungie requests recorded in this browser yet.</p>') +
-      '<h2 class="gh">Perk changes</h2>' + tiles([['Runs', P.runs], ['Applied', P.applied], ['Failed', P.failed], ['Partial', P.partial], ['Unconfirmed', P.unverified], ['Read back mismatch', P.mismatch], ['Hit a rate limit', P.throttled], ['Rechecked, same', P.confirmed], ['Rechecked, differs', P.differs]]) +
+      '<h2 class="gh">Perk change attempts (this browser)</h2><p class="dim">A record kept by this browser, refused attempts included. It is not a server record and does not mean anything changed in game: in-game changes are ' + 'off on this server unless it says otherwise.</p>' + tiles([['Runs', P.runs], ['Applied', P.applied], ['Failed', P.failed], ['Partial', P.partial], ['Unconfirmed', P.unverified], ['Read back mismatch', P.mismatch], ['Hit a rate limit', P.throttled], ['Rechecked, same', P.confirmed], ['Rechecked, differs', P.differs]]) +
       '<h2 class="gh">In-game loadout slot changes</h2>' + tiles([['Changes sent', P.loRuns], ['Verified', P.loVerified], ['Failed', P.loFailed], ['Partly done', P.loPartial], ['Unconfirmed', P.loUnconfirmed]]) +
       '<p class="dim">Known issue watch KI-03A-1 (Yeartide Apex, perk icons after a throttled change): ' + (ki ? esc(ki.runs) + ' run' + (ki.runs === 1 ? '' : 's') + ', ' + esc(ki.throttled) + ' throttled, ' + esc(ki.differs) + ' differed on recheck, last ' + when(ki.last) : 'no Yeartide Apex perk changes recorded') + '.</p>' +
       (recent.length ? '<h2 class="gh">Recent perk changes</h2>' + list(recent.map(r => '<b>' + esc(r.n || 'Perk change') + '</b> <span class="dim">' + when(r.at) + ' · ' + esc(r.via) + '</span> ' + tag(r.code, r.bad ? 'bad' : r.confirm === 'differs' ? 'warn' : 'good') + (r.thr ? ' ' + tag('rate limited x' + r.thr, 'warn') : '') + (r.confirm ? ' <span class="dim">recheck: ' + esc(r.confirm) + '</span>' : '') + (r.ver ? ' <span class="dim">confirmed by ' + esc(r.ver) + '</span>' : '') + (r.watch ? ' ' + tag(r.watch, '') : ''))) : '');
@@ -266,6 +267,15 @@ function client(){
     const h = location.hostname;
     return /staging/i.test(h) ? ['Staging (by address)', 'warn'] : /^(localhost|127\.|\[::1\])|\.localhost$/.test(h) ? ['Local development (by address)', ''] : /(^|[.-])prod(uction)?([.-]|$)/i.test(h) ? ['Production (by address)', 'good'] : ['Environment not declared', 'na']; };
   const lateHours = t => t ? (Date.now() - Date.parse(t)) / 36e5 : null;
+  /* 05J: the monitor's snapshot can be hours or days old. The newer of the two sync records wins, with its source named; a next run
+     in the past is overdue, never upcoming; anything read from an old snapshot says so. */
+  const lastSync = (S, st) => { const a = S && S.sync && S.sync.lastSuccess, b = st && st.lastSuccess;
+    if (a && (!b || Date.parse(a) >= Date.parse(b))) return { at: a, from: 'monitor snapshot' };
+    return b ? { at: b, from: 'sync record' } : null; };
+  const nextSync = S => { const t = S && S.next && S.next.sync, ms = t ? Date.parse(t) : NaN; return isNaN(ms) ? null : { ms, due: ms <= Date.now() }; };
+  const oldSnapshot = S => !!(S && S.at && lateHours(S.at) > 9);
+  const nextWords = S => { const n = nextSync(S); return !n ? null : n.due ? 'Sync overdue' : 'Next sync ' + new Date(n.ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+  const snapNote = S => S && S.at ? '<p class="' + (oldSnapshot(S) ? 'warnline' : 'dim') + '">From the monitor snapshot taken ' + when(S.at) + (oldSnapshot(S) ? '. It is out of date: what follows may have changed since.' : '.') + '</p>' : '';
   // one freshness rule for the roll data (every 6 hours): up to 9 h on schedule, to 24 h behind schedule, beyond that out of date.
   // The same numbers as core.js syncFreshness and tools/ops/ops.js (tests/e2e_freshness.py keeps them equal). Source health is a separate question.
   const SYNC_LATE_H = 9, SYNC_STALE_H = 24;
@@ -313,12 +323,12 @@ function client(){
       case 'workers': return o ? esc(o.sessions.n) + ' <span class="dim">sign-ins</span>' : NA;
       case 'sync': return o ? esc(o.records.filter(r => !r.deleted).reduce((a, r) => a + r.n, 0)) + ' <span class="dim">live records</span>' : NA;
       case 'quotas': return tag('Not connected', '');
-      case 'manifest': return S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? tag('Newer exists', 'warn') : tag('Current', 'good')) : NA;
+      case 'manifest': return S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? tag('Newer exists', 'warn') : oldSnapshot(S) ? tag('Old snapshot', 'warn') : tag('Current', 'good')) : NA;
       case 'hashes': return tag('Not connected', '');
       case 'roll': return d.doc && d.doc.counts ? esc(d.doc.counts.weapons) + ' <span class="dim">weapons</span>' : NA;
       case 'sources': { const f = fresh(ls); return ls == null ? NA : tag(f[0], f[1]); }
       case 'discord': { const t = S && (S.notifications || {}).recent; return t && t.length ? 'Last alert ' + when(t[0].at) : '<span class="dim">No alerts sent</span>'; }
-      case 'workflows': return S && S.next && S.next.sync && !isNaN(Date.parse(S.next.sync)) ? 'Next sync ' + esc(new Date(S.next.sync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : NA;
+      case 'workflows': return nextWords(S) ? esc(nextWords(S)) : NA;
       case 'incidents': return S ? ((S.incidents || []).length ? tag((S.incidents || []).length + ' open', 'warn') : tag('None open', 'good')) : NA;
       case 'audit': return o && o.events ? esc(o.events.kept) + ' <span class="dim">kept</span>' : NA;
       default: return ''; } };
@@ -345,12 +355,12 @@ function client(){
       case 'workers': return o ? o.sessions.n + ' sign-ins' : none;
       case 'sync': return o ? o.records.filter(r => !r.deleted).reduce((a, r) => a + r.n, 0) + ' live records' : none;
       case 'quotas': return 'Not connected';
-      case 'manifest': return S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? 'Newer exists' : 'Current') : none;
+      case 'manifest': return S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? 'Newer exists' : oldSnapshot(S) ? 'Old snapshot' : 'Current') : none;
       case 'hashes': return 'Not connected';
       case 'roll': return d.doc && d.doc.counts ? d.doc.counts.weapons + ' weapons' : none;
       case 'sources': return ls == null ? none : fresh(ls)[0];
       case 'discord': { const t = S && (S.notifications || {}).recent; return t && t.length ? 'Last alert ' + when(t[0].at) : 'No alerts sent'; }
-      case 'workflows': return S && S.next && S.next.sync && !isNaN(Date.parse(S.next.sync)) ? 'Next sync ' + new Date(S.next.sync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : none;
+      case 'workflows': return nextWords(S) || none;
       case 'incidents': return S ? ((S.incidents || []).length ? (S.incidents || []).length + ' open' : 'None open') : none;
       case 'audit': return o && o.events ? o.events.kept + ' kept' : none;
       default: return ''; } };
@@ -366,7 +376,7 @@ function client(){
     const S = d.ops, o = d.overview, st = d.state, A = attention(d);
     const comps = S ? (S.components || []) : [], bad = comps.filter(c => c.status !== 'operational');
     const oldSnap = S && S.at && lateHours(S.at) > 9;
-    const manV = S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? ['Newer exists', 'warn'] : ['Current', 'good']) : null;
+    const manV = S && S.versions && S.versions.manifest ? (S.versions.bungieManifest && S.versions.bungieManifest !== S.versions.manifest ? ['Newer exists', 'warn'] : oldSnap ? ['Old snapshot', 'warn'] : ['Current', 'good']) : null;
     const chips = comps.slice(0, 4).map(c => '<span class="chip"><i class="dot ' + sev(c.status) + '"></i>' + esc(c.name) + '</span>').join('') + (comps.length > 4 ? '<span class="chip more">+' + (comps.length - 4) + '</span>' : '');
     return '<section class="hero" aria-labelledby="hh"><div class="hero-in"><svg class="hemb" aria-hidden="true" focusable="false"><use href="#emblem"/></svg><h1 id="hh"><span class="wm-d2">D2</span> <span class="wm-cc">Command Center</span></h1>' +
       '<p class="eyebrow"><i></i>Admin operations<i></i></p></div><p class="hero-sub">Manage access <b>·</b> System health <b>·</b> Data &amp; content <b>·</b> Integrations</p></section>' +
@@ -408,14 +418,15 @@ function client(){
     return '<h2 class="gh">Maintenance queue</h2>' + list(M.map((m, i) => '<b>' + esc(m.affected) + '</b> ' + tag(m.severity, sev(m.severity)) + ' <span class="dim">detected ' + when(m.detected) + ' · recovery attempts: ' + esc(m.recovery) + issue(m.issue) + '</span><div>' + esc(m.problem) + '</div><div class="dim">Recommended: ' + esc(m.action) + '</div><button type="button" data-copy="prompt:' + i + '">Copy Claude Code prompt</button> <button type="button" data-copy="report:' + i + '">Copy report</button>')) +
       '<h2 class="gh">Active incidents</h2>' + list(rest.map(x => '<b>' + esc(x.component) + '</b> ' + tag(x.label, sev(x.status)) + ' <span class="dim">' + esc(x.severity) + ' · since ' + when(x.firstSeen) + ' · checks: ' + esc(x.count) + issue(x.issue) + '</span><div>' + esc(x.summary) + '</div><div class="dim">' + (x.certain ? 'Cause: ' : 'Probable cause (uncertain): ') + esc(x.cause) + '</div>')) +
       '<div class="cols"><div><h2 class="gh">Resolved incidents</h2>' + list((S.resolved || []).slice(0, 8).map(x => '<b>' + esc(x.component) + '</b> <span class="dim">resolved ' + when(x.resolvedAt) + '</span><div class="dim">' + esc(x.summary) + '</div>')) + '</div>' +
-      '<div><h2 class="gh">Automated recovery</h2>' + list((S.recovery || []).slice(0, 8).map(x => esc(x.what) + ' ' + tag(x.ok ? 'done' : 'failed', x.ok ? 'good' : 'bad') + ' <span class="dim">' + when(x.at) + '</span>')) + '</div></div>';
+      '<div><h2 class="gh">Automated recovery</h2><p class="dim">An action here was started or could not start. Recovery is verified only when its incident moves to Resolved.</p>' + list((S.recovery || []).slice(0, 8).map(x => esc(x.what) + ' ' + tag(x.ok ? 'started' : 'could not start', x.ok ? '' : 'bad') + ' <span class="dim">' + when(x.at) + '</span>')) + '</div></div>';
   }
   function workflowsViewHtml(d){
     const S = d.ops; if (!S) return noOps;
-    const Y = S.sync || {}, N = S.next || {}, G = S.regression || {}, A = S.actions || {}, st = d.state || {};
+    const G = S.regression || {}, A = S.actions || {}, st = d.state || {};
     const regression = G.suites ? (Object.values(G.suites).every(Boolean) ? tag('Passing', 'good') : tag('Failing', 'bad')) : G.pageTests ? esc(G.pageTests.conclusion || '?') : 'Daily';
     const runs = [...(((A.sync || {}).last) || []).map(r => ['Roll intelligence sync', r]), ...(A.pages || []).map(r => ['Deploy site', r])];
-    return '<div class="tiles">' + tile('Last good sync', when(Y.lastSuccess || st.lastSuccess)) + tile('Next sync', N.sync && !isNaN(Date.parse(N.sync)) ? esc(new Date(N.sync).toLocaleString()) : NA) + tile('Schedule', st.everyHours ? 'every ' + esc(st.everyHours) + ' hours' : NA) + tile('Regression tests', regression) + '</div>' +
+    const L = lastSync(S, st), X = nextSync(S);
+    return snapNote(S) + '<div class="tiles">' + tile('Last good sync', L ? when(L.at) + ' <span class="dim">' + esc(L.from) + '</span>' : NA) + tile(X && X.due ? 'Scheduled sync' : 'Next sync', X ? (X.due ? tag('Overdue', 'warn') + ' <span class="dim">was due ' + esc(new Date(X.ms).toLocaleString()) + '</span>' : esc(new Date(X.ms).toLocaleString())) : NA) + tile('Schedule', st.everyHours ? 'every ' + esc(st.everyHours) + ' hours' : NA) + tile('Regression tests', regression) + '</div>' +
       (runs.length ? '<h2 class="gh">GitHub Actions</h2>' + table(['Workflow', 'Started', 'Trigger', 'Result'], runs.map(([w, r]) => [esc(w), when(r.created), esc(r.event), tag(r.conclusion || r.status, r.conclusion === 'success' ? 'good' : r.conclusion ? 'bad' : 'warn')])) : '<p class="dim">No run recorded in the published status.</p>') +
       '<p><a href="' + REPO + '/actions/workflows/roll-intelligence-sync.yml" target="_blank" rel="noopener">Roll intelligence sync workflow</a> · <a href="' + REPO + '/actions/workflows/ops-monitor.yml" target="_blank" rel="noopener">Operations monitor workflow</a> <span class="dim">(starting a run needs write access to the repository; there is no start button here)</span></p>';
   }
@@ -435,8 +446,8 @@ function client(){
   }
   function workersViewHtml(d){
     const o = d.overview, S = d.ops, V = (S && S.versions) || {}; if (!o) return '<p>' + NA + '</p>';
-    return '<div class="tiles">' + tile('Active sign-ins', esc(o.sessions.n)) + tile('Accounts signed in', esc(o.sessions.accounts)) + tile('Live in-game changes', esc(o.config.writes)) + tile('Application build', S ? '<code>' + esc(V.app || '?') + '</code>' : NA) + '</div>' +
-      '<h2 class="gh">Not connected</h2>' + list(o.unavailable.map(x => esc(x) + ': ' + NA)) + '<p class="dim">The live site build above is what the monitor reports, not necessarily this Worker\'s own version.</p><p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare dashboard</a></p>';
+    return '<div class="tiles">' + tile('Active sign-ins', esc(o.sessions.n)) + tile('Accounts signed in', esc(o.sessions.accounts)) + tile('Live in-game changes', esc(o.config.writes)) + tile('This server\'s build', o.config.build ? '<code>' + esc(o.config.build) + '</code>' : '<span class="dim">not recorded</span>') + tile('Live site build (monitor)', S ? '<code>' + esc(V.app || '?') + '</code>' : NA) + '</div>' +
+      '<h2 class="gh">Not connected</h2>' + list(o.unavailable.map(x => esc(x) + ': ' + NA)) + '<p class="dim">The live site build is the production site as the monitor reports it. This server\'s build is set when it is deployed.</p><p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare dashboard</a></p>';
   }
   function d1ViewHtml(d){
     const o = d.overview; if (!o) return '<p>' + NA + '</p>';
@@ -458,7 +469,7 @@ function client(){
   function manifestViewHtml(d){
     const S = d.ops, V = (S && S.versions) || {}, doc = d.doc;
     const ours = V.manifest || (doc && doc.manifest), theirs = V.bungieManifest;
-    return '<div class="tiles">' + tile('Manifest in use', ours ? '<code>' + esc(String(ours)) + '</code>' : NA) + tile('Bungie\'s latest', theirs ? '<code>' + esc(String(theirs)) + '</code>' : NA) +
+    return snapNote(S) + '<div class="tiles long">' + tile('Manifest in use', ours ? '<code>' + esc(String(ours)) + '</code>' : NA) + tile('Bungie\'s latest', theirs ? '<code>' + esc(String(theirs)) + '</code>' : NA) +
       tile('Match', ours && theirs ? (ours === theirs ? tag('Current', 'good') : tag('Newer exists', 'warn')) : NA) + '</div>' +
       table(['Component', 'Status', 'Details'], ((S && S.components) || []).filter(c => /manifest|bungie/i.test(c.name)).map(c => [esc(c.name), tag(c.label, sev(c.status)), esc(c.summary)])) + (S ? '' : '<p>' + NA + ': the monitor has published no status.</p>');
   }
@@ -709,7 +720,7 @@ body.home{--hh:clamp(236px,calc((100vw - var(--side)) * .243),420px)}
 .c-blue .pc-ic{color:#4C93FF} .c-cyan .pc-ic{color:#46A9FF} .c-violet .pc-ic{color:#8B7CF6} .c-green .pc-ic{color:#38D18A} .c-gold .pc-ic{color:#F2B53B} .c-sky .pc-ic{color:#4A8DFF} .c-orange .pc-ic{color:#FF8A3D}
 .panel.ov{margin-top:clamp(12px,1.2vw,22px);padding:clamp(12px,1.3vw,20px) clamp(14px,1.6vw,26px)} .ov h2{display:flex;align-items:center;gap:12px;margin:0 0 12px;font-size:clamp(15px,calc((100vw - var(--side)) * .0115),18px);font-weight:600} .ov h2 .ic{width:24px;height:24px;color:#AEB6C2}
 .ov-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 0} .ov-m{display:flex;align-items:center;gap:12px;padding:0 14px;min-width:0} .ov-m+.ov-m{border-left:1px solid var(--line)}
-.ov-m .ic{flex:none;width:30px;height:30px;color:#AEB6C2;stroke-width:1.4} .ov-m:nth-child(4) .ic{color:#E7B73F} .ov-m div{display:flex;flex-direction:column;min-width:0} .ov-m span{font-size:clamp(11.5px,calc((100vw - var(--side)) * .0088),14px);color:#AEB6C2} .ov-m b{font-size:clamp(16px,calc((100vw - var(--side)) * .0145),24px);font-weight:650;line-height:1.2;overflow-wrap:anywhere} .ov-m b.good{color:#3FD08A} .ov-m b.warn{color:#E8B13A}
+.ov-m .ic{flex:none;width:30px;height:30px;color:#AEB6C2;stroke-width:1.4} .ov-m:nth-child(4) .ic{color:#E7B73F} .ov-m div{display:flex;flex-direction:column;min-width:0} .ov-m span{font-size:clamp(11.5px,calc((100vw - var(--side)) * .0088),14px);color:#AEB6C2} .ov-m b{font-size:clamp(15px,calc((100vw - var(--side)) * .012),22px);font-weight:650;line-height:1.2;overflow-wrap:normal;word-break:normal;hyphens:manual} .ov-m b.good{color:#3FD08A} .ov-m b.warn{color:#E8B13A}
 .hg-rail .panel{padding:clamp(12px,1.2vw,18px) clamp(14px,1.3vw,20px)} .rp-h,.rp-h2{display:flex;align-items:center;gap:12px;margin:0;color:var(--text);text-decoration:none} .rp-h .ic:first-child,.rp-h2 .ic{width:22px;height:22px;color:#AEB6C2} .rp-h h2,.rp-h2{font-size:clamp(15px,calc((100vw - var(--side)) * .0118),18px);font-weight:600;margin:0} .rp-h h2{flex:1} .rp-h .ic:last-child{width:20px;height:20px;color:#9AA4B2}
 .rp-s{display:flex;align-items:center;gap:10px;margin:12px 0 8px;font-size:clamp(15px,calc((100vw - var(--side)) * .0118),18px)} .rp-s .ic{width:26px;height:26px} .rp-s.operational,.rp-s.good{color:#3FD08A} .rp-s.degraded,.rp-s.warn{color:#E8B13A} .rp-s.bad{color:#E5534B} .rp-s b{font-weight:650;color:#F2F5F8}
 .chips{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px} .chip{display:inline-flex;align-items:center;gap:6px;color:#D5DBE5;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .dot{width:8px;height:8px;border-radius:50%;background:#3FD08A;flex:none} .dot.warn,.dot.degraded{background:#E8B13A} .dot.bad{background:#E5534B} .dot.na{background:#687384}
@@ -739,6 +750,8 @@ table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;
 ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .tag{display:inline-block;border:1px solid var(--line3);border-radius:4px;padding:0 6px;font-size:11px;font-weight:700} .tag.good{color:#3FB37F;border-color:currentColor} .tag.warn{color:#E0A23A;border-color:currentColor} .tag.bad{color:#E5534B;border-color:currentColor}
 .item{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere} .item.done{opacity:.65}
+.item>div{min-width:0;flex:1 1 auto} .item>button{flex:none;white-space:nowrap;overflow-wrap:normal;word-break:normal}
+.tiles.long{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))} .tiles.long code{font-size:12px}
 .warnline{border-left:3px solid #E0A23A;padding:4px 10px;background:var(--panel)}
 .gate{max-width:640px;padding:12px 0} .gate h2{display:block;margin:8px 0} details{border-bottom:1px solid var(--line);padding:10px 0} summary{cursor:pointer;min-height:32px;display:flex;align-items:center} .body{padding-top:8px;min-width:0}
 .field{display:block;margin:10px 0} .field span{display:block;color:var(--dim);font-size:12px;margin-bottom:4px}
