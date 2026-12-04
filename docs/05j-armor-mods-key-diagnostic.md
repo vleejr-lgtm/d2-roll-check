@@ -57,6 +57,11 @@ Do not paste either key anywhere; the fingerprints and status lines are safe to 
 3. **Done after approval:** `build-site.mjs` now requires `--api-key` (32 hex characters), refuses the placeholder unless `--local-development`, and never prints the key (`tests/cloud/buildsite_tests.mjs`). (A build time fingerprint was added and then removed again after CodeQL flagged hashing a key; the fingerprint comes only from the read only diagnostic.) Local testing uses `--local-development`; `tests/cloud/server.mjs` passes `local: true`. After a rebuild, compare with the browser snippet and the diagnostic script.
 4. ErrorCode 2107 fix: done (above).
 
+## Outcome (Dec 3 2026): the staging build carried the production key
+The staging site had been built with the production application's public key, so Bungie refused the staging origin on direct
+definition reads. Rebuilding with the staging application's key fixed it. The Round 3 conclusion below (key and portal
+matched) compared the wrong application. Builds now fail closed on a wrong key (`tools/deploy/`, `pages.yml`).
+
 ## Round 3 (Dec 2 2026): key and portal match, the per definition endpoint still answers 2107
 Owner result: browser and portal fingerprints equal (`d546160c4f8e`, 32 hex); `/Destiny2/Manifest/` answers `ErrorCode 1` with the staging Origin and with another Origin; one definition with the staging Origin answers `HTTP 500, 2107 OriginHeaderDoesNotMatchKey`. Wrong key and placeholder are ruled out, and the portal Origin Header already matches.
 

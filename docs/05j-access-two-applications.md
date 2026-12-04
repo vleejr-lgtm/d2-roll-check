@@ -1,8 +1,9 @@
 # Two Cloudflare Access applications on the staging host (05J, Dec 3 2026)
 
 ## What is configured (docs/staging-setup.md section 3)
-- **Whole-site application**: every path on the host, except the ones below. Its own session.
-- **Admin application**: `/admin` and `/api/admin`, MFA, its own session. It does not authorize any other path, and the whole-site session does not authorize these.
+- **Whole-site application**: every path on the host, except the ones below.
+- **Admin application**: `/admin` and `/api/admin`, MFA. A whole-site sign in alone does not pass the admin check.
+- The two applications share one browser cookie, so the app must not assume two separate browser sessions, and it keeps its own checks (audience, one hour token age, sign in freshness, passkey) on every admin route.
 Live finding (staging `af40fbb`): the console shell asked `/api/session`, a whole-site path. With only an admin Access session the whole-site application answered 302 to its login on another origin; the console's content security policy blocked the redirect ("Failed to fetch"). The recovery page's Bungie sign in POSTs to `/auth/login`, also whole-site, so an incognito browser failed the same way. No policy was changed to fix this: the app now stays inside what each application covers.
 
 ## Request map (every request the admin pages make)

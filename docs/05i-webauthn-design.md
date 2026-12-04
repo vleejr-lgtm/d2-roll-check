@@ -34,7 +34,7 @@ path. Specifically:
    active (one indexed read).
 
 Exempt from step 5 only, still behind steps 1 to 4 (`STEPUP_EXEMPT`, exact method and path): `GET /admin`,
-`/admin/`, `/admin/app.js`, `/admin/app.css` (the static shell, no data), `GET /api/admin/wa/status`,
+`/admin/`, `/admin/app.js`, `/admin/app.css` and the console picture (the static shell, no data), `GET /api/admin/session` (the page token only), `GET /api/admin/wa/status`,
 `POST /api/admin/wa/options`, `POST /api/admin/wa/verify` (they create the step-up). The `/api/admin/*` ones also
 keep the CSRF header, same origin and rate limits. Everything else, unknown paths included, needs the step-up first.
 
