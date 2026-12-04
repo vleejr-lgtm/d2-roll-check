@@ -186,6 +186,18 @@ console.log('recovery plan (safe actions only)');
   const hist = { recoveryAt: { 'dispatch-sync': H(-7) }, recovery: [{ at: H(-7), kind: 'dispatch-sync', ok: true }, { at: H(-14), kind: 'dispatch-sync', ok: true }] };
   const rl = O.evaluate(lp, null, T0), pl = O.recoveryPlan(rl, hist, T0);
   ok(!pl.some(a => a.kind === 'dispatch-sync') && by(rl, 'actions-sync').recovery.some(x => /stopped/.test(x)) && by(rl, 'actions-sync').needsIssue, 'two catch-up runs in 24 h did not help: stopped, a person is asked');
+  // the same two attempts, each followed by a successful sync: they worked, so they do not count against the cap
+  const wk = healthy(); wk.gh.sync.runs = [{ event: 'workflow_dispatch', status: 'completed', conclusion: 'success', created: H(-10.1), updated: H(-10) }];
+  const wl = O.evaluate(wk, null, T0), wp = O.recoveryPlan(wl, { recovery: [{ at: H(-10.2), kind: 'dispatch-sync', ok: true }, { at: H(-17), kind: 'dispatch-sync', ok: true }] }, T0);
+  ok(by(wl, 'actions-sync').status === 'degraded' && wp.some(a => a.kind === 'dispatch-sync') && !wp.held.length && !by(wl, 'actions-sync').needsIssue, 'two catch-up runs that worked: another is started, nobody is asked', { held: wp.held });
+  ok(O.recoveryPlan(O.evaluate(wk, null, T0), { recoveryAt: { 'dispatch-sync': H(-5) } }, T0).length === 0, 'working catch-ups still wait for the cooldown');
+  // one worked, two after it did not: stopped
+  const af = O.recoveryPlan(O.evaluate(wk, null, T0), { recovery: [{ at: H(-6.5), kind: 'dispatch-sync' }, { at: H(-9), kind: 'dispatch-sync' }, { at: H(-14), kind: 'dispatch-sync' }] }, T0);
+  ok(!af.some(a => a.kind === 'dispatch-sync') && af.held.length === 1, 'two attempts after the last success: stopped');
+  // a new Bungie manifest is not fixed by a successful run: those attempts all count
+  const mf = healthy(); const mw = O.evaluate(mf, null, T0); const mc = by(mw, 'manifest'); mc.status = 'stale'; mc.skipped = false;
+  const mp = O.recoveryPlan(mw, { recovery: [{ at: H(-7), kind: 'dispatch-sync' }, { at: H(-14), kind: 'dispatch-sync' }] }, T0);
+  ok(by(mw, 'actions-sync').status === 'operational' && !mp.some(a => a.kind === 'dispatch-sync') && mp.held.length === 1, 'manifest still stale after two runs: stopped even though the runs succeeded');
   ok(O.recoveryPlan(O.evaluate(lp, null, T0), { recovery: [{ at: H(-30), kind: 'dispatch-sync' }, { at: H(-40), kind: 'dispatch-sync' }] }, T0).some(a => a.kind === 'dispatch-sync'), 'older attempts do not count against the cap');
   ok(O.recoveryPlan(O.evaluate(healthy(), null, T0), {}, T0).length === 0, 'healthy: no action');
 }

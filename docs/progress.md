@@ -3,6 +3,12 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05J.1 Operations reliability (branch `claude/05j1-ops-reliability`, not merged)
+- Issue #81: GitHub created only part of the scheduled runs (sync about 6 of 20 slots, monitor 10 of 23, Nov 29 to Dec 4).
+  All catch-up runs worked; the monitor counted them as failures and opened the issue. Fixed in `recoveryPlan`.
+- Monitor run of Dec 4 04:51 UTC timed out in the silent smoke step (cause inside the step not known). The step is now
+  split, time limited and logs its progress.
+
 ## Done and merged
 - Roll engine v2 (PR #47), roll intelligence pipeline (PR #48), actions/cache v5 (PR #49)
 - Discord webhook test workflow (`.github/workflows/discord-webhook-test.yml`): both webhooks verified by the user
