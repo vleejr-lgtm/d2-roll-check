@@ -1,17 +1,19 @@
 # Bungie API key per environment: the production check (bash, used by pages.yml) and the staging build wrapper
 # (PowerShell) must each accept only their own key and fail closed on the other, an unknown or a missing one.
 # Synthetic keys and a test table; no real key and no network.
-import hashlib, json, os, shutil, subprocess, sys, tempfile
+import os, shutil, subprocess, sys, tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 errs = []
 def check(c, m, x=None):
     print(('  ok   ' if c else '  FAIL ') + m + ('' if c or x is None else '  ' + str(x)[:300]))
     if not c: errs.append(m)
 KEYS = {'production': 'synthetic-production-key', 'staging': 'synthetic-staging-key'}
+# the first 12 hex of the SHA-256 of the two synthetic words above, worked out once (this test only runs the check scripts)
+MARKS = {'production': '2b49f8b77deb', 'staging': '8aea398e7a95'}
 tmp = tempfile.mkdtemp()
 table = os.path.join(tmp, 'table.json')
 with open(table, 'w', newline='\n') as f:
-    f.write('{\n' + ',\n'.join('  "%s": "%s"' % (e, hashlib.sha256(k.encode()).hexdigest()[:12]) for e, k in KEYS.items()) + '\n}\n')
+    f.write('{\n' + ',\n'.join('  "%s": "%s"' % (e, v) for e, v in MARKS.items()) + '\n}\n')
 CASES = lambda env, other: [('its own key', KEYS[env], True), ('the %s key' % other, KEYS[other], False),
                             ('an unknown key', 'synthetic-unknown-key', False), ('no key', '', False)]
 bash = shutil.which('bash')

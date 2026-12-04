@@ -294,7 +294,7 @@ Each address has its own Bungie application. Fingerprint = first 12 hex of the S
 
 - **Mandatory before any build or deploy:** check the key's fingerprint against this table and stop on any mismatch; after the build, check the built `config.js` again. A matching shape is not enough: `build-site.mjs` checks only the shape.
 - A staging build with the production key fails Bungie's origin check (ErrorCode 2107) on direct definition reads while account reads still work.
-- Production is built by `pages.yml` from repository secrets: verify the live `config.js` fingerprint after a production deploy until an automated check exists.
+- Both builds fail closed on a wrong, unknown or missing key (`tools/deploy/key-fingerprints.json`): `pages.yml` runs `tools/deploy/check-key.sh production`, and staging is built only with `tools/deploy/build-staging-site.ps1`, never by calling `build-site.mjs` directly. After a production deploy still check the live `config.js` fingerprint.
 - Verify a key with a never used query string; Bungie caches error answers for about a day.
 
 ## Sign-in renewal
