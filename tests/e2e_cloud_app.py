@@ -113,6 +113,9 @@ async def main():
                 if v: broken.append((name, v[:3]))
             check(not broken, 'every page runs under the policy signed in', broken)
             check(await pg.evaluate("document.querySelector('#clMenu') && document.querySelector('#clMenu').textContent.includes('Local only')"), 'the account menu shows the sync state')
+            await settings(pg)
+            priv = await pg.evaluate("(document.getElementById('setPrivacy') || {}).textContent || ''")
+            check('app server' in priv and 'talks to Bungie directly' not in priv, 'privacy wording on the app server build says where the sign in is held', priv)
 
             # live changes are impossible here
             await pg.goto(app + '/vault.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')

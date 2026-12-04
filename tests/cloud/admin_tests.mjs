@@ -324,6 +324,11 @@ console.log('7. 05J corrections: the Access key outage page, the passkey end tim
   await W.reset(); const o = await W.signIn('100'); const signedAt = W.now(); W.advance(5 * 60e3); await stepped(o);
   const ov = await with_(o, '/api/admin/overview', await T.token(W.now()));
   ok(ov.status === 200 && Math.abs(ov.json.secondFactor.until - (signedAt + 15 * 60e3)) < 2000, 'the passkey end time is the earlier of step up + 15 and sign in + 15', [ov.json.secondFactor, signedAt]);
+  // an edge in front may add its own cross origin headers: the worker still refuses before any session, and grants nothing itself
+  for (const p of ['/api/admin/session', '/api/session']){
+    const x = await with_(o, p, await T.token(W.now()), { headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'cors', Origin: 'https://example.com' } });
+    ok(x.status === 403 && x.json.error === 'cross_site' && !x.headers.get('access-control-allow-origin') && !x.headers.get('access-control-allow-credentials') && !/csrf/.test(x.text), p + ': a cross-site fetch is refused with no data and no CORS grant', [x.status, x.json]);
+  }
   const gate = await import('../../worker/app/src/admin.js');
   ok(JSON.stringify(gate.STEPUP_EXEMPT) === JSON.stringify([['GET', '/admin'], ['GET', '/admin/app.js'], ['GET', '/admin/app.css'], ['GET', '/api/admin/session'], ['GET', '/admin/art/d2cc-guardians.webp'], ['GET', '/api/admin/wa/status'], ['POST', '/api/admin/wa/options'], ['POST', '/api/admin/wa/verify']]), 'the step-up exempt list is unchanged');
   const src = gate.requireAdmin.toString(), order = ['readSession', 'not_admin', 'fresh_signin_required', 'verifyAccess', 'stepUpValid', 'webauthn_required'].map(x => src.indexOf(x));

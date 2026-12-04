@@ -310,7 +310,7 @@
     </div>
     <div class="setgroup" id="setData" data-setgroup="data">
       <h3>Data &amp; Privacy</h3>
-      <p class="dim-lbl">Your keys, sign-in, tags, notes and saved builds stay in this browser unless you turn on cloud sync. Nothing about your inventory is sent anywhere else.</p>
+      <p class="dim-lbl" id="setPrivacy">Your sign-in, tags, notes and saved builds stay in this browser. Your browser talks to Bungie directly, and nothing about your inventory is sent anywhere else.</p>
       <div class="bar"><button class="ghost" id="setClearAcct" title="Removes saved verdicts, drops and character picks for the signed-in account. Tags and notes stay.">Clear my cached account data</button><a class="ghost btnlike" href="migrate.html?v=__BUILD__" title="Bring data over from DIM, or move it between browsers">Import &amp; migration</a></div>
     </div>
     <div class="bar setsave"><button class="primary" id="btnSave">Save</button></div>
@@ -718,11 +718,14 @@ const auth = {
   set(v){ ls.set('auth', v ? JSON.stringify(v) : ''); },
   valid(){ const a = this.get(); return !!(a && a.token && a.exp > Date.now() + 60e3); }
 };
+// 05J: a time alone is ambiguous for a sign-in that lasts days: today shows the time, another day shows the date too
+const untilWords = ms => { const d = new Date(ms), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + time; };
 function updateAuthUi(){
   const ok = auth.valid();
   $('btnAuth').textContent = ok ? 'Sign out' : 'Sign in with Bungie';
   const a = auth.get();
-  $('authStatus').textContent = ok ? 'Signed in until ' + new Date(a.exp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  $('authStatus').textContent = ok ? 'Signed in until ' + untilWords(a.exp) : '';
   $('charSel').classList.toggle('hidden', !ok || !state.chars || !state.chars.length);
   document.body.classList.toggle('authed', ok);
   // sign-in lasts about an hour: warn 5 minutes before, and say clearly when it has run out
@@ -2373,7 +2376,9 @@ function renderSettings(){
         (m && m.count > 1 ? '<button class="ghost" type="button" id="setSwitch">Switch Destiny account</button>' : '') +
         '<button class="ghost" type="button" id="setSignOut">Sign out</button>'
       : '<span><span class="dot"></span>Not signed in</span><button class="ghost" type="button" id="setSignIn">Sign in with Bungie</button>') + '</div>' +
-    (signed && m && m.count > 1 ? '<div class="dim-lbl">' + m.count + ' Destiny accounts on this Bungie account. Using the ' + ({ 'cross-save': 'cross save', primary: 'primary', only: 'only', chosen: 'one you picked' }[m.why] || 'picked') + ' one.</div>' : '');
+    (signed && m && m.count > 1 ? '<div class="dim-lbl">' + m.count + ' Destiny accounts on this Bungie account. ' + ({ 'cross-save': 'Using the cross save one.', primary: 'Using the primary one.', only: 'Using the only one.', chosen: 'Using the one you picked.' }[m.why] || 'Using the picked one.') + '</div>' : '');
+  // 05J: the privacy sentence follows the build: on the app server the sign in is held there and account reads pass through it
+  if (window.D2RC_CLOUD) $('setPrivacy').textContent = 'You sign in through the app server, which holds your Bungie sign-in and reads your account from Bungie for you without keeping your inventory. Tags, notes and saved builds stay in this browser unless you turn on cloud sync.';
   // 05J: where saved builds, tags and notes live follows the real mode (this browser only, synced to the account, cloud off, offline...)
   $('setWhere').textContent = (window.D2RC_CLOUD ? '' : 'Cloud sync is not available on this site. ') + 'Your saved builds, tags and notes are kept ' + syncWords().where + '.';
   renderRecFresh(false);
@@ -2451,7 +2456,7 @@ function renderHome(){
   $('homeGreet').textContent = signed ? (name ? 'Welcome back, ' + name : 'Welcome back, Guardian') : 'D2 Command Center';
   const keyOk = !!ls.get('apiKey');
   $('homeConn').innerHTML = !keyOk ? '<span class="dot bad"></span>Bungie access is not set up on this site.'
-    : signed ? '<span class="dot ok"></span>Signed in until ' + new Date(auth.get().exp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (state.lastScan ? ' · Weapons read ' + homeAgo(state.lastScan) : '') + (homeIntelAt ? ' · Roll data ' + homeAgo(homeIntelAt) : '')
+    : signed ? '<span class="dot ok"></span>Signed in until ' + untilWords(auth.get().exp) + (state.lastScan ? ' · Weapons read ' + homeAgo(state.lastScan) : '') + (homeIntelAt ? ' · Roll data ' + homeAgo(homeIntelAt) : '')
     : 'Community god roll grading for Destiny 2. Sign in to see your own gear.';
   homeClocks();
   if (!signed) return;

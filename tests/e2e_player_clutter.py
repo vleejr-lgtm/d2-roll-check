@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(chr(92), '/')
 PAGES = ['index.html', 'index.html#weapons', 'index.html#lookup', 'index.html#settings', 'index.html#settings-intel', 'index.html#dim', 'armor.html', 'vault.html', 'character.html',
          'loadouts.html#loadouts', 'loadouts.html#optimizer', 'today.html', 'vendors.html', 'tower.html', 'shaders.html', 'migrate.html']
-BAD = {'raw hash': r'\b\d{9,10}\b', 'Item/Stat/Plug hash': r'\b(Item|Stat|Plug|Mod|Perk) \d{4,}', 'manifest version': r'manifest[^.\n]{0,40}\d{5,}', 'API endpoint': r'(/Platform/|Platform/|api\.destinyitemmanager|raw\.githubusercontent|/Destiny2/|/User/Get)',
+BAD = {'API component numbers': r'components? \d{3}', 'raw hash': r'\b\d{9,10}\b', 'Item/Stat/Plug hash': r'\b(Item|Stat|Plug|Mod|Perk) \d{4,}', 'manifest version': r'manifest[^.\n]{0,40}\d{5,}', 'API endpoint': r'(/Platform/|Platform/|api\.destinyitemmanager|raw\.githubusercontent|/Destiny2/|/User/Get)',
        'build id': r'\b[0-9a-f]{8}\b', 'internal wording': r'(IndexedDB|cache key|__BUILD__|Worker build|stack trace|Traceback|TypeError|undefined|\[object )', 'diagnostics': r'(Diagnostics|diagnostic|debug)',
        'URL': r'https?://\S+'}
 ALLOW_URL = ('https://localhost:8443',)     # the local Bungie app setup help, hidden on the hosted site (shared config)
@@ -20,6 +20,12 @@ JS = """() => { const o = []; const w = document.createTreeWalker(document.body,
   while ((n = w.nextNode())) { const e = n.parentElement; if (!e || e.closest('script,style,noscript')) continue; let h = false, q = e;
     while (q) { if (q.hidden || getComputedStyle(q).display === 'none' || getComputedStyle(q).visibility === 'hidden') { h = true; break; } q = q.parentElement; } if (!h) o.push(n.textContent.trim()); }
   return o.filter(Boolean).join(' | '); }"""
+# 05J wording corrections (source level): the account sentence, the sign in date and the armor place
+src = {f: open(root + '/' + f, encoding='utf-8').read() for f in ('index.html', 'armor.html', 'tower.html')}
+check("one you picked' }" not in src['index.html'] and 'Using the one you picked.' in src['index.html'], 'the account sentence is never "the one you picked one"')
+check(src['index.html'].count("'Signed in until ' + untilWords(") == 2, 'both "Signed in until" places add the date when it is not today')
+check(src['armor.html'].count('placeWords(i.loc') == 2, 'armor cards say where the piece is, not the class twice')
+check('GetVendors components' not in src['tower.html'], 'the Tower footer names no API components')
 with sync_playwright() as pw:
     b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else [])
     for signed in (False, True):

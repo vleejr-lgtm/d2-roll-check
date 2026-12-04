@@ -197,6 +197,20 @@ async def main():
         pg4 = await open_admin(b, {}, [], script_patch=('const h = location.hostname;', "const h = 'looks-like-staging.example';"))
         await pg4.evaluate("() => { document.getElementById('acct').open = true; }"); t = await pg4.inner_text('#env'); check('Staging (by address)' in t, 'undeclared: the address guess is labelled as a guess (%s)' % t.split(chr(10))[0])
         await pg4.context.close()
+        # 05J corrections: an old monitor snapshot never reads as current, the newer sync record wins, buttons are not clipped
+        old = {'intel-data/intel/state.json': {'lastSuccess': '2026-01-02T10:00:00Z', 'everyHours': 6, 'sources': {}},
+               'ops-data/ops/status.json': {'at': '2026-01-01T08:00:00Z', 'sync': {'lastSuccess': '2026-01-01T01:00:00Z'}, 'next': {'sync': '2026-01-01T12:00:00Z'},
+                                            'versions': {'manifest': 'm1', 'bungieManifest': 'm1', 'app': 'abc'}, 'components': [], 'incidents': [], 'resolved': [], 'maintenance': [],
+                                            'recovery': [{'what': 'Started a catch-up sync', 'ok': True, 'at': '2026-01-01T02:00:00Z'}]}}
+        pg5 = await open_admin(b, old, [], overview=dict(EMPTY, config=dict(EMPTY['config'], build='8bda3d4e-test')), viewport={'width': 390, 'height': 844})
+        await view(pg5, 'workflows'); t = await pg5.inner_text('main')
+        check('sync record' in t and 'Overdue' in t and 'out of date' in t and 'Next sync' not in t, 'old snapshot: newer sync record named, past schedule overdue, snapshot flagged')
+        await view(pg5, 'manifest'); t = await pg5.inner_text('main'); check('out of date' in t, 'manifest view says the snapshot is old')
+        await view(pg5, 'incidents'); t = await pg5.inner_text('main'); check('started' in t and 'verified only when' in t, 'recovery started is apart from recovery verified')
+        await view(pg5, 'workers'); t = await pg5.inner_text('main'); check('8bda3d4e-test' in t and 'Live site build' in t, 'this server build apart from the monitored production build')
+        await view(pg5, 'sources'); t = await pg5.inner_text('main'); check(t.split().count('SCHEDULE') + t.split().count('Schedule') <= 1, 'one Schedule card in Source Health')
+        await view(pg5, 'browser'); t = await pg5.inner_text('main'); check('not recorded by the browser' in t, 'browser diagnostics says what it cannot see')
+        await pg5.context.close()
         await b.close()
 asyncio.run(main())
 print('errors', errors); sys.exit(1 if errors else 0)

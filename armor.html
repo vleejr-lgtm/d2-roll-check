@@ -1003,7 +1003,7 @@ function render(){
       // header: icon, name + subtitle, tier and verdict on one row
       '<div class="chead">' + tierIcon('<img decoding="async" class="icon" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(i.icon) : '') + '" alt="">', i.tier) +
         '<div class="ctitle"><div class="top"><span class="name">' + esc(i.name) + '</span></div>' +
-        '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(i.loc.replace(' (equipped)', '')) + (i.power ? ' · ' + i.power : '') + '</div></div>' +
+        '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · ' + i.power : '') + '</div></div>' +
         '<div class="cstats">' + (i.tier ? '<span class="ctier' + (i.tier >= 5 ? ' t5' : '') + '" title="Tier ' + i.tier + '">T' + i.tier + '</span>' : '') +
           '<span class="badge ' + i.v + '">' + LBL[i.v] + '</span></div></div>' +
       // middle: roll type, stats, and why
@@ -1391,7 +1391,7 @@ function renderArmor(i, shot){
   $('dbody').innerHTML =
     '<div class="dhead" style="--shot:url(' + (shot ? 'https://www.bungie.net' + esc(shot) : '') + ')"><img class="dicon" src="https://www.bungie.net' + esc(i.icon) + '" alt="">' +
       '<div><div class="dname">' + esc(i.name) + ' <span class="badge ' + i.v + '">' + VLABEL[i.v] + '</span></div>' +
-      '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(i.loc.replace(' (equipped)', '')) + (i.power ? ' · Power ' + i.power : '') + (i.locked ? ' · 🔒 Locked' : '') + '</div>' +
+      '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · Power ' + i.power : '') + (i.locked ? ' · 🔒 Locked' : '') + '</div>' +
       (i.equipped ? '<div class="eqbadge">⚔ Equipped on ' + esc(i.loc.replace(' (equipped)', '')) + '</div>' : '') +
       '<div class="pills">' + (i.legacy ? '<span class="pill old">Old armor (pre Edge of Fate)</span>' : '<span class="pill new">Armor 3.0</span>') + (i.tier ? '<span class="pill' + (i.tier >= 5 ? ' tier5' : i.tier === 4 ? ' tier4' : '') + '">Tier ' + i.tier + '</span>' : '') +
         (i.exotic ? '<span class="pill exotic">Exotic</span>' : '') + (i.arch ? '<span class="pill">' + esc(i.arch) + '</span>' : '<span class="pill">No archetype</span>') +
@@ -1599,6 +1599,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) auto
 autoRenew();
 
 const PAGE = 'armor';
+// 05J: the place is a character's class name or the vault; "Hunter · Class item · Hunter" read as a repeated class
+function placeWords(loc){ return /^(Vault|Postmaster)/.test(loc) ? loc : 'on your ' + loc; }
 const streamInfo = i => ({ v: i.v, label: VLABEL[i.v], extra: [i.clsName, i.slot, i.tier ? 'Tier ' + i.tier : '', i.arch, i.tert ? '+' + i.tert : '', 'Total ' + i.total].filter(Boolean).join(' · ') });
 const streamOpen = i => openArmor(i);
 

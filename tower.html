@@ -978,7 +978,7 @@ $('twSigninBtn').onclick = () => $('btnAuth').click();
 
 /* ===================== footer, refresh ===================== */
 function updateFooter(){
-  $('sitefoot').innerHTML = ['<b>Vendors, stock and why they need attention:</b> Bungie.net API (GetVendors components 400, 401, 402, 600; your profile currencies and inventories) ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : ''),
+  $('sitefoot').innerHTML = ['<b>Vendors, stock and why they need attention:</b> Bungie.net game data and your own account',
     '<b>Glow:</b> rebuilt from Bungie\'s vendor data, not read from the game. ',
     '<b>Map:</b> a drawing of the Tower traced from the in-game map. Use Move pins or your own screenshot to match your screen.',
     'Not affiliated with Bungie'].join('<br>');
