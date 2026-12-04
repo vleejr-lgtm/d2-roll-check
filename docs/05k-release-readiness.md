@@ -39,18 +39,32 @@ An Android tablet or a desktop touch device that reports enough memory is eligib
 - The worker stops after 15 quiet seconds (tested) and after 200 s without an answer.
 
 ## Turning it off
-Settings, Data & Privacy, "Faster game data": the switch (localStorage `localDefs` = `0`) stops building and reading and removes the copy. "Remove the copy" deletes only the plug copy; a build running in another tab finishes first and is then removed. A tab already open may build once more from a request it had already sent. Site wide: `localDefs: false` in `config.js`.
+Settings, Data & Privacy, "Faster game data": the switch (localStorage `localDefs` = `0`) stops building and reading and removes the copy. "Remove the copy" deletes only the plug copy; a build running in another tab finishes first and is then removed. A tab already open may build once more from a request it had already sent. Site wide: see below.
 
-## Bungie notice (proposal, not applied)
-Source: Bungie.net Terms of Use, "Game Content Usage Rules", https://www.bungie.net/7/en/Legal/terms (read Dec 4 2026, body dated April 1, 2024). Shared content must include this notice:
+## Turning it off for the whole site
+`config.js` with `localDefs: false` stops the copy being built or read. Nothing new is provisioned; both builds write that field.
+
+| Where | How | Takes effect |
+|---|---|---|
+| Production (Pages) | the owner sets the repository variable `D2RC_LOCAL_DEFS` to exactly `off`, then runs Deploy site by hand on main | after the deploy; the Pages CDN can serve the old `config.js` for about 10 minutes, and open tabs keep the old setting until reloaded |
+| Staging | rebuild with `build-staging-site.ps1 -Build <id> -LocalDefsOff`, then deploy | after the deploy and a reload |
+
+Unset or any other value leaves it on. Deleting the variable and deploying again turns it back on. The staging build refuses any value but `off` (`build-site.mjs --local-defs off`).
+
+What it does **not** do:
+- It deletes nothing. A copy already in a browser stays (about 51 MB), unused, until "Remove the copy" there or the browser evicts it. Settings then reads "Turned off for this site" and the box is locked; your own choice is kept.
+- Definitions already answered from a copy were saved one by one, like Bungie's per hash answers, and are used until Bungie publishes a new manifest version. Neither switch clears them.
+- A copy left in place is used again if the switch is turned back on, while the item table path is unchanged. If its contents were the problem, it has to be removed in each browser.
+- It covers the plug copy only. The shared item names download and the small whole tables stay.
+
+A code rollback is separate: production by reverting the merge (Pages redeploys), staging by `wrangler rollback`. Neither cleans a browser.
+
+## Bungie notice (applied, owner approved Dec 4 2026)
+Source: Bungie.net Terms of Use, "Game Content Usage Rules", https://www.bungie.net/7/en/Legal/terms (read Dec 4 2026, body dated April 1, 2024). Shared content must include this notice, which Settings, About & Credits now carries word for word:
 
 > © Bungie, Inc. All rights reserved. Destiny, the Destiny Logo, Bungie and the Bungie logo are among the trademarks of Bungie, Inc.
 
-Proposed About & Credits item (`index.html`):
-
-> **Game data** (items, perks, stats, inventory) comes from the Bungie.net API and is used under Bungie's API terms. © Bungie, Inc. All rights reserved. Destiny, the Destiny Logo, Bungie and the Bungie logo are among the trademarks of Bungie, Inc. D2 Command Center is not made, endorsed or supported by Bungie.
-
-The rules also say such use must be non commercial with no advertising or subscription revenue. The same notice fits the repository README and the `intel-data` README.
+The rules also say such use must be non commercial with no advertising or subscription revenue. The repository README and the `intel-data` README do not carry it (not part of this change).
 
 ## Audit of the published intel-data snapshot (nothing changed or deleted)
 Published on the public `intel-data` branch and, except `known.json`, on the live site under `intel/`. Snapshot `20261129-0148-31ac7b`.
@@ -66,7 +80,10 @@ Published on the public `intel-data` branch and, except `known.json`, on the liv
 
 The names are API data. The picks, scores and curator names are not Bungie's (they come from community lists and this project's engine; each list's own terms are tracked in `intel/sources.json`).
 
-Recommended, in order: (1) add the notice above; (2) put the snapshot in the same written question to Bungie as slim data; (3) only if Bungie objects, publish hashes in place of names and let each browser name them from its own copy (a schema change in the sync and the app). Do not delete published data before that answer.
+Recommended, in order: (1) add the notice above (done in the app); (2) put the snapshot in the same written question to Bungie as slim data; (3) only if Bungie objects, publish hashes in place of names and let each browser name them from its own copy (a schema change in the sync and the app). Do not delete published data before that answer.
+
+## Loadout name field (fixed with this release)
+`e2e_interop.py` failed once on its first attempt in two CI runs of this branch. Cause: the Loadout Studio redraws as definitions arrive and did not give focus back to the name field, so typing during a redraw was lost and the build was saved under its default name. The defect dates from 05H and reproduced on `main`; this branch made CI hit it more often. `studioview.js` now keeps focus and the whole selection in every field across a redraw; `tests/e2e_studio.py` forces a redraw while typing. No timeout or retry changed.
 
 ## Performance targets: blockers and limitations
 **Release blockers (proposed):** none of the measured performance targets. The blockers are correctness and safety checks: CodeQL alert 34 closed, CI green, and the staging checks below.

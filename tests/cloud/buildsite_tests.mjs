@@ -44,4 +44,15 @@ c = cli(['--api-key', PLACEHOLDER_KEY, '--out', tmp(), '--build', 't']);
 ok(c.status === 1 && /placeholder/.test(c.stderr), 'the placeholder through --api-key is refused');
 c = cli(['--local-development', '--out', tmp(), '--build', 't']);
 ok(c.status === 0 && /development placeholder key written/.test(c.stdout), '--local-development builds with the placeholder and labels it');
+
+console.log('4. the local plug copy switch (05K)');
+const written = d => fs.readFileSync(path.join(d, 'config.js'), 'utf8');
+out = tmp(); build({ out, build: 't', apiKey: KEY });
+ok(!/localDefs/.test(written(out)), 'by default config.js says nothing about it (on)');
+out = tmp(); build({ out, build: 't', apiKey: KEY, localDefs: 'off' });
+ok(written(out) === 'window.D2RC_CONFIG = { apiKey: "' + KEY + '", clientId: "cloud", cloud: true, localDefs: false };\n', 'off is written as localDefs: false');
+ok(['on', '', 'Off', 'false', '0'].every(v => throws(() => build({ out: tmp(), build: 't', apiKey: KEY, localDefs: v }), /only the value off/)), 'any other value is refused');
+out = tmp(); c = cli(['--api-key', KEY, '--out', out, '--build', 't', '--local-defs', 'off']);
+ok(c.status === 0 && /localDefs: false/.test(written(out)), 'command line: --local-defs off');
+ok([['--local-defs'], ['--local-defs', 'no'], ['--local-defs=off']].every(a => cli(['--api-key', KEY, '--out', tmp(), '--build', 't', ...a]).status === 1), 'command line: a missing, wrong or joined value is refused');
 done();

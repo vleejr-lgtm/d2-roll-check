@@ -441,11 +441,12 @@
   // a redraw keeps the scroll position of the workspace and the focused field
   function draw(D){
     const box = document.getElementById('loEditBox'), ed = document.getElementById('loEditor');
-    const sc = ed ? ed.scrollTop : 0, f = document.activeElement, fid = f && f.id, pos = f && f.selectionStart;
+    const sc = ed ? ed.scrollTop : 0, f = document.activeElement, fid = f && f.id, from = f && f.selectionStart, to = f && f.selectionEnd, dir = f && f.selectionDirection;
     const t0 = performance.now();
     box.innerHTML = html(D);
     if (ed) ed.scrollTop = sc;
-    if (fid && fid !== 'leName'){ const n = document.getElementById(fid); if (n && n !== document.activeElement){ n.focus({ preventScroll: true }); try { if (pos != null) n.setSelectionRange(pos, pos); } catch {} } }
+    // the whole selection, not only the cursor: a redraw can land between selecting a field's text and typing over it
+    if (fid){ const n = document.getElementById(fid); if (n && n !== document.activeElement){ n.focus({ preventScroll: true }); try { if (from != null) n.setSelectionRange(from, to, dir || 'none'); } catch {} } }
     D.perf = D.perf || []; D.perf.push(performance.now() - t0); if (D.perf.length > 100) D.perf.shift();
   }
   // clicks inside the workspace that the page's own handler does not know; true = handled
