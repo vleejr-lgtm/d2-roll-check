@@ -299,6 +299,8 @@ function watchItemPanel(pop){
   pop._ipw = new MutationObserver(() => itemPanelFrame(pop)); pop._ipw.observe(pop, { childList: true, subtree: true });
   itemPanelFrame(pop);
 }
+// several records read in one transaction, in the order asked; a failed read is a missing record
+async function cacheGetMany(keys){ try { const db = await idb(); return await new Promise(res => { const out = new Array(keys.length), t = db.transaction('kv'), o = t.objectStore('kv'); keys.forEach((k, i) => { const q = o.get(k); q.onsuccess = () => { out[i] = q.result; }; }); t.oncomplete = () => res(out); t.onerror = () => res(out); t.onabort = () => res(out); }); } catch { return new Array(keys.length); } }
 // several records in one transaction: all saved or none, and done when the promise resolves
 async function cacheSetMany(entries){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'), o = t.objectStore('kv'); for (const [k, v] of entries) o.put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
 // 05K: public definitions shared by every page and tab (gamedata.js). Only public game data goes through it.
@@ -343,7 +345,11 @@ async function entMany(type, hashes){
   // 05K: what a whole table can answer is taken from it first; the rest is asked for one by one as before
   const ask = gameData && gameData.covers(type) ? list.filter(h => !entMem.has(type + ':' + h)) : [];
   if (ask.length){
-    const got = await gameData.prime(type, ask, async h => { const c = await cacheGet('ent:' + type + ':' + h); return !!(c && c.v === state.manVer); });
+    const got = await gameData.prime(type, ask, async hs => {
+      const recs = await cacheGetMany(hs.map(h => 'ent:' + type + ':' + h)), saved = [];
+      hs.forEach((h, i) => { const c = recs[i]; if (c && c.v === state.manVer){ entMem.set(type + ':' + h, c.d); saved.push(h); } });
+      return saved;
+    });
     // kept one by one like a per hash answer, so the next page reads only these and not the whole table
     for (const h in got) entMem.set(type + ':' + h, got[h]);
     // waited for, like a per hash answer's save: a page left right after must not lose them

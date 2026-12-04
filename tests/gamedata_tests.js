@@ -87,19 +87,19 @@ const LITE = 'DestinyInventoryItemLiteDefinition-1.json';
   /* ---- whole tables ---- */
   const T = 'DestinyPlugSetDefinition', table = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [String(4000000000 + i), { hash: 4000000000 + i, reusablePlugItems: [] }]));
   const hs = n => Array.from({ length: n }, (_, i) => 4000000000 + i);
-  const none = async () => false;
+  const none = async () => [];
   {
     const w = world(); w.serve(P(T, 1), table);
     const a = w.page(); a.noteManifest(man(1, [T]));
     check(Object.keys(await a.prime(T, hs(5), none)).length === 0 && !w.log.length, 'a few hashes of a large table: no table download');
-    check(Object.keys(await a.prime(T, hs(40), async () => true)).length === 0 && !w.log.length, 'hashes already saved one by one: no table download');
+    check(Object.keys(await a.prime(T, hs(40), async hs => hs)).length === 0 && !w.log.length, 'hashes already saved one by one: no table download');
     const b = w.page(); b.noteManifest(man(1, [T]));
     const [x, y] = await Promise.all([a.prime(T, hs(20), none), b.prime(T, hs(30), none)]);
     check(w.hits(T + '-1.json') === 1 && Object.keys(x).length === 20 && Object.keys(y).length === 30, 'many hashes on two pages: the table once, unsigned hashes intact');
     check(x['4000000000'].hash === 4000000000, 'the definition is the table entry');
     const q = w.page(); q.noteManifest(man(1, [T]));
     let warm = 0; const get0 = w.io.get; w.io.get = k => { warm++; return get0(k); };
-    check(Object.keys(await q.prime(T, hs(20), async () => true)).length === 0 && warm === 0, 'a warm page: nothing saved one by one is read from the table again');
+    check(Object.keys(await q.prime(T, hs(20), async hs => hs)).length === 0 && warm === 0, 'a warm page: nothing saved one by one is read from the table again');
     w.io.get = get0;
     const c = w.page(); c.noteManifest(man(1, [T]));
     check(Object.keys(await c.prime(T, hs(2), none)).length === 2 && (await c.peek(T, 4000000007)).hash === 4000000007 && w.hits(T + '-1.json') === 1, 'saved table answers any batch and single reads without a download');
@@ -130,6 +130,27 @@ const LITE = 'DestinyInventoryItemLiteDefinition-1.json';
     check(Object.keys(await a.prime('DestinyVendorDefinition', hs(40), none)).length === 0, 'types not listed are never fetched as tables');
     await a.clear();
     check(JSON.parse(w.store.get('defTable:' + T)) === null, 'clear forgets saved tables');
+  }
+
+  /* ---- a file can change without its version; a cached 404 is stepped past once ---- */
+  {
+    const fails = (p, re) => p.then(() => false, e => re.test(e.message));
+    const w = world(); serveNames(w, 1, 5); await w.page().liteDefs(man(1));
+    check(JSON.parse(w.store.get('manifestArmor')).path === P('DestinyInventoryItemLiteDefinition', 1), 'the saved names carry their content path');
+    const moved = man(1); moved.jsonWorldComponentContentPaths.en.DestinyInventoryItemLiteDefinition = P('DestinyInventoryItemLiteDefinition', '1b');
+    w.serve(P('DestinyInventoryItemLiteDefinition', '1b'), items(7));
+    check(Object.keys((await w.page().liteDefs(moved)).data).length === 7, 'same version, new file: downloaded again');
+    const old = JSON.parse(w.store.get('manifestArmor')); delete old.path; w.store.set('manifestArmor', JSON.stringify(old));
+    const n = w.log.length; await w.page().liteDefs(moved);
+    check(w.log.length === n && JSON.parse(w.store.get('manifestArmor')).path === P('DestinyInventoryItemLiteDefinition', '1b'), 'a copy saved without a path: no download, the path is recorded');
+    const q = world(); serveNames(q, 1, 5);
+    const url = 'https://www.bungie.net' + P('DestinyInventoryItemLiteDefinition', 1);
+    q.files.set(url + '?d2rc', q.files.get(url)); q.files.delete(url);
+    check(Object.keys((await q.page().liteDefs(man(1))).data).length === 5 && q.hits(LITE) === 1 && q.hits(LITE + '?d2rc') === 1, 'a cached error on the content path: one more try with the fixed query');
+    const z = world();
+    check(await fails(z.page().liteDefs(man(1)), /HTTP 404/) && z.log.filter(u => /Lite/.test(u)).length === 2, 'still missing: two requests, then the error');
+    const odd = world(); const m = man(1); m.jsonWorldComponentContentPaths.en.DestinyInventoryItemLiteDefinition = '/elsewhere/lite.json';
+    check(await fails(odd.page().liteDefs(m), /HTTP 404/) && odd.log.filter(u => /lite/.test(u)).length === 1, 'a path of another shape is never retried with a query');
   }
 
   /* ---- the release tool ---- */

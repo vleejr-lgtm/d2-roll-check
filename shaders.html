@@ -264,7 +264,7 @@ async function loadManifest(){
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const [armor, shc] = await Promise.all([cacheGet('manifestArmor'), cacheGet('manifestShaders')]);
-  const haveDefs = armor && armor.version === man.version, haveSh = shc && shc.version === man.version && shc.v === 1;
+  const haveDefs = armor && armor.version === man.version && (!armor.path || armor.path === man.jsonWorldComponentContentPaths.en.DestinyInventoryItemLiteDefinition), haveSh = shc && shc.version === man.version && shc.v === 1;
   if (haveDefs){ state.defs = armor.data; state.sets = armor.sets || {}; }
   if (haveSh) state.shaders = shc.list;
   if (haveDefs && haveSh) return;

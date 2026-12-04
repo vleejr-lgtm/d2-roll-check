@@ -73,16 +73,28 @@ function create(io){
     return r.json();
   }
   const timeout = ms => (typeof AbortSignal === 'function' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(ms) } : undefined;
+  /* A file listed in Bungie's manifest. Bungie caches an error answer for a content path for up to a day (just after an
+     update, for instance), so one more try asks past that cache with a fixed query. Only for a path of the expected shape. */
+  async function bungieJson(path, what, ms){
+    const get = url => json(url, what, ms ? timeout(ms) : undefined);
+    try { return await get(HOST + path); }
+    catch (e){
+      if (!TABLE_PATH.test(path) || (e && (e.name === 'AbortError' || e.name === 'TimeoutError'))) throw e;
+      return get(HOST + path + '?d2rc');
+    }
+  }
 
   /* ===================== 1. item names ===================== */
   const countOf = c => c && plain(c.data) ? Object.keys(c.data).length : 0;
-  const current = (c, version) => !!c && c.version === version && countOf(c) > 0;
+  // Bungie can change the file without changing the version, so the content path is part of the identity. A copy saved
+  // before the path was recorded counts for its version and gets the path written, so nobody downloads it again for that.
+  const current = (c, version, path) => !!c && c.version === version && (!c.path || c.path === path) && countOf(c) > 0;
+  const litePath = m => m.jsonWorldComponentContentPaths.en.DestinyInventoryItemLiteDefinition;
 
   async function downloadLite(m, prev){
-    const paths = m.jsonWorldComponentContentPaths.en;
     io.status('Downloading item definitions (first run only, about 30 to 60 MB)...');
     stats.liteDownloads++;
-    const raw = await json(HOST + paths.DestinyInventoryItemLiteDefinition, 'the Bungie item definitions file');
+    const raw = await bungieJson(litePath(m), 'the Bungie item definitions file');
     if (!plain(raw)) throw new Error('The item definitions file is not in the expected shape');
     const data = {};
     for (const h in raw) if (plain(raw[h])) data[h] = liteRow(raw[h]);
@@ -96,7 +108,7 @@ function create(io){
     const path = m.jsonWorldComponentContentPaths.en.DestinyEquipableItemSetDefinition;
     if (!path) return { sets: {}, missing: false };
     try {
-      const raw = await json(HOST + path, 'armor set definitions'), sets = {};
+      const raw = await bungieJson(path, 'armor set definitions'), sets = {};
       for (const h in raw){ const sd = raw[h] || {}; for (const ih of (sd.setItems || [])) sets[ih] = (sd.displayProperties || {}).name || ''; }
       return { sets, missing: false };
     } catch (e){ io.warn('Set definitions unavailable', e); return { sets: {}, missing: true }; }
@@ -105,23 +117,25 @@ function create(io){
   function liteDefs(m, opts){
     noteManifest(m);
     const wantRaw = !!(opts && opts.wantRaw), version = m.version;
-    return once('lite:' + version + (wantRaw ? ':raw' : ''), async () => {
+    const path = litePath(m);
+    return once('lite:' + path + ':' + version + (wantRaw ? ':raw' : ''), async () => {
       let c = await io.get('manifestArmor');
-      if (current(c, version) && !c.setsMissing && !wantRaw) return { data: c.data, sets: c.sets || {}, version };
+      if (current(c, version, path) && c.path && !c.setsMissing && !wantRaw) return { data: c.data, sets: c.sets || {}, version };
       return locked('lite', async () => {
         c = await io.get('manifestArmor');                    // another tab may have just saved it
-        if (current(c, version)){
+        if (current(c, version, path)){
           let sets = c.sets || {};
           if (c.setsMissing){
             const s = await downloadSets(m);
-            if (!s.missing){ sets = s.sets; await io.put('manifestArmor', { version, data: c.data, sets }); }
-          }
+            if (!s.missing){ sets = s.sets; await io.put('manifestArmor', { version, path, data: c.data, sets }); }
+            else if (!c.path) await io.put('manifestArmor', Object.assign({}, c, { path }));
+          } else if (!c.path) await io.put('manifestArmor', Object.assign({}, c, { path }));
           const out = { data: c.data, sets, version };
-          if (wantRaw){ stats.liteDownloads++; out.raw = await json(HOST + m.jsonWorldComponentContentPaths.en.DestinyInventoryItemLiteDefinition, 'the Bungie item definitions file'); }
+          if (wantRaw){ stats.liteDownloads++; out.raw = await bungieJson(path, 'the Bungie item definitions file'); }
           return out;
         }
         const got = await downloadLite(m, c), s = await downloadSets(m);   // a failure throws before anything is saved
-        const rec = { version, data: got.data, sets: s.sets };
+        const rec = { version, path, data: got.data, sets: s.sets };
         if (s.missing) rec.setsMissing = true;
         await io.put('manifestArmor', rec);
         return { data: got.data, sets: s.sets, version, raw: wantRaw ? got.raw : undefined };
@@ -156,7 +170,7 @@ function create(io){
         if (t) return keep(t);
         try {
           stats.tableDownloads++;
-          t = await json(HOST + path, 'game data', timeout(60000));
+          t = await bungieJson(path, 'game data', 60000);
           const first = plain(t) ? t[Object.keys(t)[0]] : null;
           if (!plain(first)) throw new Error(type + ' table is not in the expected shape');
           await io.put(tableKey(type), { path, table: t });     // one record: path and contents can't disagree
@@ -170,16 +184,13 @@ function create(io){
     return out;
   };
   /* hashes this page has no answer for yet -> { hash: definition } for those it can answer without per hash requests.
-     isSaved(hash) says whether that one is already saved on its own for this manifest version: those are left to the
-     caller, so a warm page never reads a whole table (several MB) for answers it already has. Never throws. */
-  async function prime(type, hashes, isSaved){
+     loadSaved(hashes) reads, in one go, the ones already saved on their own for this manifest version, keeps them for the
+     caller and returns their hashes: a warm page reads each record once and never a whole table. Never throws. */
+  async function prime(type, hashes, loadSaved){
     try {
       if (!covers(type)) return {};
-      const want = [];
-      for (let i = 0; i < hashes.length; i += 32){
-        const part = hashes.slice(i, i + 32), got = await Promise.all(part.map(isSaved));
-        part.forEach((h, k) => { if (!got[k]) want.push(h); });
-      }
+      const saved = new Set(await loadSaved(hashes));
+      const want = hashes.filter(h => !saved.has(h));
       if (!want.length) return {};
       if (type === ITEM) return await slimDefs(want);
       const need = BULK[type];
