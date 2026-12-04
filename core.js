@@ -126,6 +126,7 @@ async function bungie(path, body, plainBody, opts){
   const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
   opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '') ? 'throttled' : 'error', wait);
   if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
+  if (gameData && path === '/Destiny2/Manifest/') gameData.noteManifest(j.Response);   // the content file paths, for gamedata.js
   return j.Response;
 }
 /* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----
@@ -298,12 +299,29 @@ function watchItemPanel(pop){
   pop._ipw = new MutationObserver(() => itemPanelFrame(pop)); pop._ipw.observe(pop, { childList: true, subtree: true });
   itemPanelFrame(pop);
 }
+// 05K: public definitions shared by every page and tab (gamedata.js). Only public game data goes through it.
+const gameData = typeof GameDataLib === 'object' ? GameDataLib.create({
+  get: k => cacheGet(k), put: (k, v) => cacheSet(k, v),
+  fetch: (url, what, init) => net(url, what, init),
+  locks: (typeof navigator === 'object' && navigator.locks) || null,
+  digest: async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''),
+  config: () => window.D2RC_CONFIG || {},
+  saveData: () => !!(navigator.connection && navigator.connection.saveData),
+  status: m => setStatus(m), warn: (m, e) => console.warn(m, (e && e.message) || '')
+}) : null;
+// The item names every page uses. man = the /Destiny2/Manifest/ answer; opts.wantRaw also returns the downloaded table.
+async function loadItemData(man, opts){
+  const g = await gameData.liteDefs(man, opts);
+  if (g.stale) toast('Using the item data saved earlier because the newest download failed. New items may show as unknown until it works.');
+  return g;
+}
 async function ent(type, hash){
   const k = type + ':' + hash;
   if (entMem.has(k)) return entMem.get(k);
   const p = (async () => {
     const c = await cacheGet('ent:' + k);
     if (c && c.v === state.manVer) return c.d;
+    if (gameData){ const t = await gameData.peek(type, hash); if (t !== undefined) return t; }
     let d, lastErr;
     let tries = 0;
     for (const wait of [0, 1500, 4000]){
@@ -324,6 +342,12 @@ async function ent(type, hash){
 const entMiss = new WeakMap();
 async function entMany(type, hashes){
   const out = {}, list = [...new Set(hashes.filter(Boolean))], miss = { n: 0, first: null };
+  // 05K: what a whole table can answer is taken from it first; the rest is asked for one by one as before
+  const ask = gameData ? list.filter(h => !entMem.has(type + ':' + h)) : [];
+  if (ask.length){
+    const got = await gameData.prime(type, ask, async h => { const c = await cacheGet('ent:' + type + ':' + h); return !!(c && c.v === state.manVer); });
+    for (const h in got) entMem.set(type + ':' + h, got[h]);
+  }
   for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
   entMiss.set(out, miss);
   return out;

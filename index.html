@@ -203,6 +203,7 @@
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="applyloadout.js?v=__BUILD__"></script>
 <script src="gameloadouts.js?v=__BUILD__"></script>
+<script src="gamedata.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -707,7 +708,7 @@ $('btnSave').onclick = () => {
   if (changed){ state.wl = null; }
   setStatus(changed ? 'Settings saved. Wishlists changed, click Scan again to re-rate your weapons.' : 'Settings saved.');
 };
-$('btnRefresh').onclick = async () => { await cacheSet('manifest2', null); await cacheSet('wlSlim', null); state.wlSlim = false; for (const L of activeLists()) await cacheSet('wl:' + L.url, null); state.defs = null; state.wl = null; setStatus('Cache cleared. Data will download again on the next scan or lookup.'); };
+$('btnRefresh').onclick = async () => { await cacheSet('manifest2', null); await cacheSet('manifestArmor', null); if (gameData) await gameData.clear(); await cacheSet('wlSlim', null); state.wlSlim = false; for (const L of activeLists()) await cacheSet('wl:' + L.url, null); state.defs = null; state.wl = null; setStatus('Cache cleared. Data will download again on the next scan or lookup.'); };
 
 // fetch wrapper that names which download failed
 /* net: core.js */
@@ -784,21 +785,13 @@ async function loadDefs(){
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version;
   updateFooter();
-  const cached = await cacheGet('manifest2');
-  if (cached && cached.version === man.version){ state.defs = cached.data; return state.defs; }
-  setStatus('Downloading weapon and perk definitions (first run only, about 30 to 60 MB)...');
-  const path = man.jsonWorldComponentContentPaths.en.DestinyInventoryItemLiteDefinition;
-  const resp = await net('https://www.bungie.net' + path, 'the Bungie weapon definitions file');
-  if (!resp.ok) throw new Error('Bungie definitions file returned HTTP ' + resp.status);
-  const raw = await resp.json();
-  const data = {};
-  for (const h in raw){
-    const d = raw[h], dp = d.displayProperties || {};
-    data[h] = { n: dp.name || '', i: dp.icon || '', t: d.itemTypeDisplayName || '', it: d.itemType, tier: d.inventory ? d.inventory.tierType : 0, b: d.inventory ? d.inventory.bucketTypeHash : 0 };
-  }
-  await cacheSet('manifest2', { version: man.version, data });
-  state.defs = data;
-  return data;
+  // 05K: the item names are the shared copy (manifestArmor). manifest2 is the older weapons only copy: still used while it is current.
+  const old = await cacheGet('manifest2');
+  if (old && old.version === man.version){ state.defs = old.data; return state.defs; }
+  const g = await loadItemData(man);
+  if (old && !g.stale) cacheSet('manifest2', null);   // the same names are not kept twice
+  state.defs = g.data;
+  return g.data;
 }
 
 // The active lists: enabled presets plus any custom URLs from Settings

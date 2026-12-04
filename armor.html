@@ -249,6 +249,7 @@
 <script src="loadouts.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
+<script src="gamedata.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -561,28 +562,8 @@ async function loadDefs(){
   setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
-  const cached = await cacheGet('manifestArmor');
-  if (cached && cached.version === man.version){ state.defs = cached.data; state.sets = cached.sets || {}; return; }
-  const paths = man.jsonWorldComponentContentPaths.en;
-  setStatus('Downloading item definitions (first run only, about 30 to 60 MB)...');
-  const r = await net('https://www.bungie.net' + paths.DestinyInventoryItemLiteDefinition, 'the Bungie item definitions file');
-  const raw = await r.json(), data = {};
-  for (const h in raw){
-    const d = raw[h], dp = d.displayProperties || {}, inv = d.inventory || {};
-    data[h] = { n: dp.name || '', i: dp.icon || '', t: d.itemTypeDisplayName || '', it: d.itemType, tier: inv.tierType || 0, b: inv.bucketTypeHash || 0, c: d.classType };
-  }
-  // armor set bonuses (Armor 3.0). Optional: older manifests don't have this table.
-  const sets = {};
-  if (paths.DestinyEquipableItemSetDefinition){
-    try {
-      setStatus('Downloading armor set definitions...');
-      const sr = await net('https://www.bungie.net' + paths.DestinyEquipableItemSetDefinition, 'armor set definitions');
-      const sraw = await sr.json();
-      for (const h in sraw){ const sd = sraw[h]; for (const ih of (sd.setItems || [])) sets[ih] = (sd.displayProperties || {}).name || ''; }
-    } catch (e){ console.warn('Set definitions unavailable', e.message); }
-  }
-  await cacheSet('manifestArmor', { version: man.version, data, sets });
-  state.defs = data; state.sets = sets;
+  const g = await loadItemData(man);
+  state.defs = g.data; state.sets = g.sets;
 }
 
 // set bonus text: setPerks -> DestinySandboxPerkDefinition. Kept in its own cache so the big item cache never re-downloads for it.

@@ -108,6 +108,7 @@
 <script src="loadouts.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
+<script src="gamedata.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -268,20 +269,13 @@ async function loadManifest(){
   if (haveSh) state.shaders = shc.list;
   if (haveDefs && haveSh) return;
   const paths = man.jsonWorldComponentContentPaths.en;
-  setStatus('Downloading item definitions (first run only, about 30 to 60 MB)...');
-  const raw = await (await net('https://www.bungie.net' + paths.DestinyInventoryItemLiteDefinition, 'the Bungie item definitions file')).json();
-  if (!haveDefs){
-    const data = {};
-    for (const h in raw){ const d = raw[h], dp = d.displayProperties || {}, inv = d.inventory || {};
-      data[h] = { n: dp.name || '', i: dp.icon || '', t: d.itemTypeDisplayName || '', it: d.itemType, tier: inv.tierType || 0, b: inv.bucketTypeHash || 0, c: d.classType }; }
-    const sets = {};
-    if (paths.DestinyEquipableItemSetDefinition){
-      try { const sraw = await (await net('https://www.bungie.net' + paths.DestinyEquipableItemSetDefinition, 'armor set definitions')).json();
-        for (const h in sraw){ const sd = sraw[h]; for (const ih of (sd.setItems || [])) sets[ih] = (sd.displayProperties || {}).name || ''; } }
-      catch (e){ console.warn('Set definitions unavailable', e.message); }
-    }
-    await cacheSet('manifestArmor', { version: man.version, data, sets });
-    state.defs = data; state.sets = sets;
+  // 05K: the shared item names loader; the shader list also needs the downloaded table itself
+  const g = await loadItemData(man, { wantRaw: !haveSh });
+  state.defs = g.data; state.sets = g.sets;
+  const raw = g.raw;
+  if (!haveSh && !raw){
+    if (shc && shc.v === 1){ state.shaders = shc.list; return; }   // last good list
+    throw g.error || new Error('Could not download the item definitions');
   }
   if (!haveSh){
     setStatus('Downloading collection definitions (first run only)...');
