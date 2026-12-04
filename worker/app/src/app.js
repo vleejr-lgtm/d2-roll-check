@@ -10,7 +10,7 @@ import { read } from './bff.js';
 import { act } from './actions.js';
 import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
 import { adminRoute } from './adminapi.js';
-import { isAdminNavigation, RECOVERABLE, signinPage, deniedPage, accessPage, startPage } from './adminsignin.js';
+import { isAdminNavigation, RECOVERABLE, signinPage, deniedPage, accessPage, startPage, keysPage } from './adminsignin.js';
 import { verifyAccess, ACCESS_RECOVERABLE } from './access.js';
 
 export function createApp(overrides){
@@ -82,6 +82,7 @@ export function createApp(overrides){
         if (e instanceof HttpError && isAdminNavigation(req)){
           if (RECOVERABLE.has(e.code)) return signinPage(e.code, e.status);
           if (e.code === 'access_required' && ACCESS_RECOVERABLE.has(e.reason)) return accessPage(env);
+          if (e.code === 'access_required' && e.reason === 'access_keys_unavailable') return keysPage();
           if (e.status === 403 && e.code !== 'webauthn_required') return deniedPage();
         }
         throw e;

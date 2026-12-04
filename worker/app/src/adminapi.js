@@ -8,6 +8,7 @@ import { audit, actorOf } from './audit.js';
 import { retentionDays } from './config.js';
 import { page, script, style } from './adminpage.js';
 import * as wa from './webauthn.js';
+import { FRESH_MS } from './sessions.js';
 
 const HTML_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const file = (text, type, extra) => new Response(text, { status: 200, headers: headers(Object.assign({ 'Content-Type': type, 'X-Robots-Tag': 'noindex, nofollow' }, extra)) });
@@ -32,7 +33,7 @@ async function overview(deps, env, sess){
     config: { environment: ['local', 'staging', 'production'].includes(env.ENVIRONMENT) ? env.ENVIRONMENT : null, writes: env.WRITES_ENABLED === 'true' ? 'on' : 'off', tombstoneDays: retentionDays(env.TOMBSTONE_DAYS), auditDays: retentionDays(env.AUDIT_DAYS) },
     // what this session was checked with: Access (Independent MFA at Cloudflare's edge) and a passkey this Worker
     // verified itself, until the step-up ends (webauthn.js). Reporting only: the gate is admin.js.
-    secondFactor: { access: 'Cloudflare Access (Independent MFA at the edge)', passkey: 'verified by this app', until: sess.wa_at ? sess.wa_at + wa.STEPUP_MS : null },
+    secondFactor: { access: 'Cloudflare Access (Independent MFA at the edge)', passkey: 'verified by this app', until: sess.wa_at ? Math.min(sess.wa_at + wa.STEPUP_MS, sess.auth_at + FRESH_MS) : null },
     // not connected: shown as unavailable, never as zero
     unavailable: ['Worker request and CPU metrics', 'D1 row usage and storage', 'Cost and quota', 'Error logs']
   };

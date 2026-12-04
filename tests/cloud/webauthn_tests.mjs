@@ -195,6 +195,15 @@ console.log('5. counters and passkey kinds');
   ok(list.length === 3 && list.map(c => c.state).join() === 'synced,device-bound,backup-eligible' && list.every(c => !('public_key' in c) && !('publicKey' in c)), 'the list shows each kind, never a public key', list);
 }
 
+console.log('5b. End passkey sessions ends every verified session of the owner (05J: two browsers)');
+{
+  let { b, A } = await ready(); const other = await admin(); await stepUp(other, A);
+  ok((await b.aget('/api/admin/overview')).status === 200 && (await other.aget('/api/admin/overview')).status === 200, 'two sessions are verified at the same time');
+  await b.apost('/api/admin/wa/revoke-stepups', {});
+  ok(err(await other.aget('/api/admin/overview')) === 'webauthn_required' && err(await b.aget('/api/admin/overview')) === 'webauthn_required', 'ending from one browser locks the other too');
+  ok((await W.count('sessions', 'wa_at IS NOT NULL')) === 0, 'no session keeps a step-up');
+}
+
 console.log('6. the step-up is bound to the session, the Access identity and its lifetime');
 {
   let { b, A } = await ready();

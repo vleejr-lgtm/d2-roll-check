@@ -51,6 +51,14 @@ export async function deniedPage(){
   return new Response(page('D2 Command Center', '<h1>Command Operations</h1><p>This account cannot open the console. If you are the owner, check that you used the right Cloudflare Access and Bungie accounts.</p>'), { status: 403, headers: h });
 }
 
+// L5 (05J): the Access team's signing keys could not be fetched, so nobody can be checked right now. This is an outage, not a refusal of
+// the account, and the page says so. Nothing is let through, and the reason is never sent as text anywhere else.
+export async function keysPage(){
+  const h = headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'none'; style-src " + await cssHash() + "; base-uri 'none'; frame-ancestors 'none'" });
+  return new Response(page('D2 Command Center: try again', '<h1>Command Operations</h1><p>Cloudflare Access could not be checked just now, so the console stays closed. Try again in a minute.</p><a class="btn" href="/admin">Try again</a>'), { status: 503, headers: h });
+}
+
 // The Cloudflare Access token is missing, old or not yet valid. A new Access login fixes that, so offer it: one link, to Access's own
 // logout address on this site, whose return address is fixed to this site's /admin (built from the configured APP_ORIGIN, never from the
 // request). It is a click, never an automatic redirect, so a person who still fails sees this page again and no loop can run.

@@ -29,7 +29,7 @@ export const page = '<!doctype html><html lang="en"><head><meta charset="utf-8">
   '<details id="acct" class="acct"><summary><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/></svg><span>Admin</span>' +
   '<svg class="chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>' +
   '<div class="acct-menu"><p id="who" class="dim">Checking access</p><p><span id="env"></span></p><p><span id="pk" class="dim"></span></p>' +
-  '<div class="acct-act"><button type="button" id="endSession" hidden title="Every browser signed in to this console must verify with a passkey again">End session</button><button type="button" id="reload">Reload</button></div></div></details></header>' +
+  '<div class="acct-act"><button type="button" id="endSession" hidden title="Every browser signed in to this console must verify with a passkey again">End session</button><button type="button" id="reload">Reload</button><a class="signout" href="/index.html#settings">Sign out on the player site</a></div></div></details></header>' +
   '<main id="main" tabindex="-1" aria-busy="true"><div class="skel" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="dim">Loading</p></main></div>' +
   '<div id="noticeWrap" hidden><div id="notice" role="status" aria-live="polite"></div><button type="button" id="noticeX" aria-label="Dismiss message">&times;</button></div><script src="/admin/app.js"></script></body></html>';
 
@@ -96,8 +96,16 @@ function client(){
   }
   async function stepUpScreen(st){ if (document.body) document.body.classList.add('gate'); $('who').textContent = 'Passkey needed'; $('main').innerHTML = gateHtml(st); $('main').removeAttribute('aria-busy'); say(''); }
 
+  /* L1 (05J): when Cloudflare Access wants a new sign in it answers a request with a redirect to another origin, which this page can
+     never follow. redirect 'manual' turns that into an opaque answer instead of "Failed to fetch"; this server never redirects an
+     /api/admin request, so it can only be Access. That, a failed connection and the sign in refusals all lead to one screen. */
+  const LOST = ['access_lost', 'access_required', 'signin_required', 'fresh_signin_required'];
+  let ended = 0;
   async function api(path, body){
-    const r = await fetch(path, { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', headers: Object.assign({ 'X-D2RC-CSRF': csrf }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+    let r;
+    try { r = await fetch(path, { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'manual', headers: Object.assign({ 'X-D2RC-CSRF': csrf }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined }); }
+    catch (x){ throw new Error('access_lost'); }
+    if (r.type === 'opaqueredirect') throw new Error('access_lost');
     const j = await r.json().catch(() => ({}));
     if (!r.ok){ const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; throw e; }
     return j;
@@ -565,12 +573,14 @@ function client(){
 
   async function load(){
     say('Loading');
-    const s = await fetch('/api/admin/session', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json());
+    const turn = ended;
+    const s = await api('/api/admin/session');
     if (!s.csrf) throw new Error(s.error || 'signin_required');
     csrf = s.csrf;
     const st = await api('/api/admin/wa/status');
     if (!st.stepUp) return stepUpScreen(st);
     const [overview, events, rv, cl] = await Promise.all([api('/api/admin/overview'), api('/api/admin/events'), api('/api/admin/review'), api('/api/admin/wa/credentials')]);
+    if (turn !== ended) return;
     creds = cl.credentials;
     reviews = Object.create(null); for (const x of rv.reviews) reviews[String(x.item_id)] = String(x.state);
     const until = overview.secondFactor && overview.secondFactor.until;
@@ -578,6 +588,7 @@ function client(){
     data = { overview, events, wa: st }; draw();
     const [state, history, changes, review, latest, ops] = await Promise.all([pub('intel-data/intel/state.json'), pub('intel-data/intel/history.json'), pub('intel-data/intel/changes.json'), pub('intel-data/intel/review.json'), pub('intel-data/intel/latest.json'), pub('ops-data/ops/status.json')]);
     const doc = latest && /^v\/[0-9]{8}-[0-9]{4}-[0-9a-f]{6}\/intel\.json$/.test(latest.file || '') ? await pub('intel-data/intel/' + latest.file) : null;
+    if (turn !== ended) return;
     data = { overview, events, state, history, changes, review, latest, doc, ops, wa: st }; draw(); say('');
   }
   const WHY = { signin_required: 'Your sign in ended. Reload this page to sign in again.', not_admin: 'This account is not the owner.', fresh_signin_required: 'Your sign in is older than 15 minutes. Reload this page to sign in again.',
@@ -587,12 +598,20 @@ function client(){
     credential_changed: 'That passkey changed while it was being checked. Try again.', stale_authorization: 'Something changed while this was being checked (passkey sessions ended, a recovery, or the sign-in expired). Nothing was changed. Try again.', counter_not_increased: 'That passkey looks copied (its use counter went back). Not accepted.',
     attestation_not_none: 'This browser sent an attestation this app does not accept.', cross_origin: 'A passkey request from inside another page is not accepted.', bad_client_data: 'The passkey answer was not for this site.',
     last_credential: 'Keep at least one passkey.', confirmation_required: 'Type the confirmation exactly.', too_many_credentials: 'Too many passkeys. Remove one first.', rate_limited: 'Too many tries. Wait a minute.',
+    access_lost: 'The console could not reach its server. Cloudflare Access may need you to sign in again.',
     NotAllowedError: 'The passkey prompt was closed or timed out.', InvalidStateError: 'That passkey is already set up here.' };
+  // no data stays on screen, nothing is retried and nothing navigates by itself: one fixed link back to /admin
+  const gone = code => {
+    ended++; data = null; creds = []; csrf = ''; reviews = Object.create(null);
+    const why = WHY[code] || 'Something went wrong.', label = code === 'signin_required' || code === 'fresh_signin_required' ? 'Sign in again' : 'Open the console again';
+    if (document.body) document.body.classList.add('gate'); $('main').removeAttribute('aria-busy'); $('who').textContent = 'No access'; $('endSession').hidden = true;
+    $('main').innerHTML = '<p>' + esc(why) + '</p><p><a class="btnlink" href="/admin">' + esc(label) + '</a></p>'; say(why, true); };
   const failed = e => {
     if (e && e.message === 'webauthn_required'){ api('/api/admin/wa/status').then(stepUpScreen).catch(failed); return; }
+    if (e && LOST.includes(e.message)){ gone(e.message); return; }
     const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.';
-    if (document.body) document.body.classList.add('gate'); $('main').removeAttribute('aria-busy'); $('who').textContent = 'No access'; $('main').innerHTML = '<p>' + esc(why) + '</p><p>' + (e && (e.message === 'signin_required' || e.message === 'fresh_signin_required') ? '<a class="btnlink" href="/admin">Sign in again</a> ' : '') + '<button type="button" id="reload2">Try again</button></p>'; say(why, true); };
-  const soft = e => { const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.'; say(why, true); };
+    if (document.body) document.body.classList.add('gate'); $('main').removeAttribute('aria-busy'); $('who').textContent = 'No access'; $('main').innerHTML = '<p>' + esc(why) + '</p><p><button type="button" id="reload2">Try again</button></p>'; say(why, true); };
+  const soft = e => { if (e && LOST.includes(e.message)){ gone(e.message); return; } const why = WHY[e && (e.message in WHY ? e.message : e.name)] || (e && e.message) || 'Something went wrong.'; say(why, true); };
   const take = id => { const n = $(id); const v = n ? n.value : ''; if (n) n.value = ''; return v; };
   document.addEventListener('click', async e => {
     const home = e.target.closest && e.target.closest('a[href="/admin"]');
@@ -699,6 +718,7 @@ body.home{--hh:clamp(236px,calc((100vw - var(--side)) * .243),420px)}
 .rr{margin-top:8px} .rr li{display:flex;align-items:center;gap:10px;padding:clamp(6px,.7vw,9px) 0;border:0;font-size:clamp(13px,calc((100vw - var(--side)) * .0098),15px)} .rr .ic{flex:none;width:18px;height:18px;color:#3FD08A} .rr-t{flex:1;min-width:0;color:#E4E8EE;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .rr-t .tag{margin-left:6px} .rr-w{flex:none;color:#8792A2;font-size:12px}
 .allv{margin-top:18px;border-top:1px solid var(--line)} .allv>summary{color:var(--dim)} .allv .gh{font-size:13px;color:var(--dim)}
 .homegrid .sc-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.acct-act{flex-wrap:wrap}.acct-act .signout{width:100%;color:var(--accent);padding:4px 0}
 .btnlink{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:6px;background:var(--accent);color:#1A1405;text-decoration:none;font-weight:600}
 @media (min-width:1100px){.hero{padding-right:calc(20px + (100vw - var(--side)) * .138)} .find{gap:clamp(12px,3vw,50px)} body.home main{padding-right:14px} .hero{margin-right:-14px}.homegrid{grid-template-columns:minmax(0,1fr) clamp(260px,calc((100vw - var(--side)) * .2207),330px)}.pc-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.hg-rail{margin-top:calc(var(--hh) * -.02)} .ov-row{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media (min-width:640px) and (max-width:1099px){.pc-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.hg-rail{grid-template-columns:repeat(2,minmax(0,1fr))}.ov-row{grid-template-columns:repeat(3,minmax(0,1fr))}}

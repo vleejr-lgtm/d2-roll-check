@@ -1,9 +1,10 @@
-// A stand in for Cloudflare's edge in front of the app worker, for browser tests only (05J, live finding of Dec 3 2026). It models what
-// matters: TWO Access applications on one host with separate sessions (one for "/admin" and "/api/admin", one for everything else),
-// a 302 to a login on ANOTHER origin when the right session is missing or expired, a signed Access token (valid, older than an hour, for
-// another application) added to requests that pass, and Access logout. Sessions are real cookies set by the callback below, so a real
-// browser carries them. Control and log endpoints answer only on the login host. Nothing here ships: server.mjs --edge bundles it in
-// front of the real worker. Never used by the site, the real worker or any deployment.
+// A stand in for Cloudflare's edge in front of the app worker, for browser tests only (05J). It models what live staging showed:
+// TWO Access applications on one host ("/admin" and "/api/admin"; everything else), each with its own sign in; ONE shared
+// CF_Authorization cookie that the last application visited sets; a 302 to a login on ANOTHER origin when that application's sign in
+// is missing or expired; the admin audience also accepted on whole site paths once the admin login has happened (and only then);
+// and a logout that ends the admin sign in and the cookie but leaves the whole site sign in. EDGE_admin and EDGE_site stand for the
+// sign ins Access keeps for each application (the real ones are not on this host). What Cloudflare does internally is not modelled.
+// Nothing here ships: server.mjs --edge bundles it in front of the real worker.
 const enc = new TextEncoder();
 const b64 = x => btoa(String.fromCharCode(...new Uint8Array(x))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64s = s => b64(enc.encode(s));
@@ -33,20 +34,27 @@ export function makeEdge(app){
       if (u.pathname === '/__access/callback'){        // what Access does after its login: set this application's session cookie, go back
         const a = u.searchParams.get('app') === 'admin' ? 'admin' : 'site', to = u.searchParams.get('to') || '';
         const back = to.startsWith(origin + '/') ? to : origin + '/';
-        return go(back, { 'Set-Cookie': 'CF_' + a + '=' + (['ok', 'stale', 'expired'].includes(u.searchParams.get('kind')) ? u.searchParams.get('kind') : 'ok') + '; Path=/; Secure; HttpOnly; SameSite=Lax' });
-      }
-      if (u.pathname === '/cdn-cgi/access/logout'){    // assumes nothing: it ends BOTH sessions
-        log.push('logout'); const to = u.searchParams.get('returnTo') || origin + '/admin';
-        const h = new Headers({ Location: to.startsWith(origin + '/') ? to : origin + '/admin' });
-        h.append('Set-Cookie', 'CF_admin=; Path=/; Secure; Max-Age=0'); h.append('Set-Cookie', 'CF_site=; Path=/; Secure; Max-Age=0');
+        const kind = ['ok', 'stale', 'expired'].includes(u.searchParams.get('kind')) ? u.searchParams.get('kind') : 'ok', h = new Headers({ Location: back });
+        h.append('Set-Cookie', 'EDGE_' + a + '=' + kind + '; Path=/; Secure; HttpOnly; SameSite=Lax');
+        h.append('Set-Cookie', 'CF_Authorization=' + a + '; Path=/; Secure; HttpOnly; SameSite=Lax');
         return new Response(null, { status: 302, headers: h });
       }
-      const a = adminPath(u.pathname) ? 'admin' : 'site', st = cookie(req, 'CF_' + a);
+      if (u.pathname === '/cdn-cgi/access/logout'){    // as observed: the admin sign in and the cookie end, the whole site sign in stays
+        log.push('logout'); const to = u.searchParams.get('returnTo') || origin + '/admin';
+        const h = new Headers({ Location: to.startsWith(origin + '/') ? to : origin + '/admin' });
+        h.append('Set-Cookie', 'EDGE_admin=; Path=/; Secure; Max-Age=0'); h.append('Set-Cookie', 'CF_Authorization=; Path=/; Secure; Max-Age=0');
+        return new Response(null, { status: 302, headers: h });
+      }
+      const a = adminPath(u.pathname) ? 'admin' : 'site', st = cookie(req, 'EDGE_' + a), adminSt = cookie(req, 'EDGE_admin');
       if (!st || st === 'expired'){ log.push('redirect:' + a + ':' + u.pathname); return go(login + '/login?app=' + a + '&to=' + encodeURIComponent(req.url)); }
       log.push('pass:' + a + ':' + req.method + ':' + u.pathname);
       const h = new Headers(req.headers); h.delete('Cf-Access-Jwt-Assertion');
-      h.set('Cf-Access-Jwt-Assertion', await token(env, a === 'admin' ? st : 'ok'));
-      return app.fetch(new Request(req, { headers: h }), env, ctx);
+      h.set('Cf-Access-Jwt-Assertion', await token(env, a === 'admin' ? st : adminSt === 'ok' ? 'ok' : 'other-app'));
+      const res = await app.fetch(new Request(req, { headers: h }), env, ctx);
+      if (req.headers.get('Sec-Fetch-Mode') !== 'navigate' || cookie(req, 'CF_Authorization') === a) return res;
+      const out = new Response(res.body, res);                       // a page opened under the other application replaces the one cookie
+      out.headers.append('Set-Cookie', 'CF_Authorization=' + a + '; Path=/; Secure; HttpOnly; SameSite=Lax');
+      return out;
     },
     scheduled: app.scheduled
   };

@@ -44,7 +44,7 @@ async def main():
                 async def log(): return await edge_get('/__edge/log')
                 W['log'] = log
                 return W, ctx, pg
-            async def cookies(ctx): return {c['name']: c['value'] for c in await ctx.cookies() if c['name'].startswith('CF_')}
+            async def cookies(ctx): return {c['name']: c['value'] for c in await ctx.cookies() if c['name'].startswith(('CF_', 'EDGE_'))}
 
             READY = "!!document.getElementById('waEnroll') || !!document.getElementById('waGo') || document.body.innerText.includes('passkey')"
             print('1. an incognito owner: both Access sessions missing, real clicks all the way to the console')
@@ -56,7 +56,7 @@ async def main():
             check(L[:2] == ['redirect:admin:/admin', 'login:admin'] and pg.url == app + '/admin', 'admin Access login happens first and returns to /admin', L)
             check('Continue to sign in' in await pg.inner_text('body') and await pg.locator('form').count() == 0, 'no Bungie session: /admin shows a link, not a form')
             ck = await cookies(ctx)
-            check('CF_admin' in ck and 'CF_site' not in ck, 'the admin Access session does not stand in for a whole-site session', ck)
+            check('EDGE_admin' in ck and 'EDGE_site' not in ck and ck.get('CF_Authorization') == 'admin', 'one shared cookie, set by the admin application; no whole-site sign in yet', ck)
             await pg.click('a.btn[href="/auth/console"]')
             await pg.wait_for_selector('form[action="/auth/login"] button[type=submit]')
             L = await W['log']()
@@ -73,7 +73,7 @@ async def main():
             check(await pg.evaluate("new Promise(res => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(0); i.src = '/admin/art/d2cc-guardians.webp'; })") > 1000, 'the console picture comes through the admin gate')
             check('Failed to fetch' not in await pg.inner_text('body'), 'no "Failed to fetch"')
             # the console does not depend on the whole-site session: end it and reload
-            await ctx.clear_cookies(name='CF_site'); await edge_get('/__edge/log?clear=1')
+            await ctx.clear_cookies(name='EDGE_site'); await edge_get('/__edge/log?clear=1')
             await pg.reload(); await until(pg, READY, 20)
             L = await W['log']()
             check(not [x for x in L if x.startswith('redirect:site')] and 'Failed to fetch' not in await pg.inner_text('body'), 'with the whole-site session gone the console still starts', L)
@@ -106,7 +106,7 @@ async def main():
             print('3. expired and missing Access sessions at the edge')
             W, ctx, pg = await new_world()
             await pg.goto(app + '/admin')
-            await ctx.add_cookies([{'name': 'CF_admin', 'value': 'expired', 'url': app, 'secure': True}])
+            await ctx.add_cookies([{'name': 'EDGE_admin', 'value': 'expired', 'url': app, 'secure': True}])
             await edge_get('/__edge/log?clear=1')
             await pg.goto(app + '/admin')
             L = await W['log']()
@@ -116,6 +116,39 @@ async def main():
             L = await W['log']()
             check('redirect:site:/auth/console' in L and 'login:site' in L and pg.url == app + '/auth/console', 'whole-site pages need their own session (a separate login), not the admin one', L)
             await ctx.close()
+            print('4. the shared cookie, replaced by a player page while the console is open (observed live: the console kept working)')
+            W, ctx, pg = await new_world()
+            await pg.goto(app + '/admin'); await pg.click('a.btn[href="/auth/console"]'); await pg.wait_for_selector('form[action="/auth/login"] button[type=submit]')
+            await pg.click('form[action="/auth/login"] button[type=submit]'); await until(pg, "location.pathname === '/admin'", 25); await until(pg, READY, 20)
+            check(await pg.locator('a.signout[href="/index.html#settings"]').count() == 1, 'L2: the account menu links to the player site sign out')
+            other = await ctx.new_page(); await other.goto(app + '/')     # a whole-site address the worker answers (static files never reach it here)
+            check((await cookies(ctx)).get('CF_Authorization') == 'site', 'the player page replaced the one cookie', await cookies(ctx))
+            reload_js = "document.getElementById('reload').click()"
+            await pg.evaluate(reload_js); await pg.wait_for_timeout(1500)
+            check('passkey' in (await pg.inner_text('#main')).lower() and await pg.locator('#main a.btnlink').count() == 0, 'the console still reaches its server', await pg.inner_text('#main'))
+            await ctx.close()
+
+            print('5. L1: the admin sign in is gone while the console is open')
+            for how, act in (('Reload', reload_js), ('a passkey button', "(document.getElementById('waGo') || document.getElementById('waEnroll')).click()")):
+                W, ctx, pg = await new_world()
+                await pg.goto(app + '/admin'); await pg.click('a.btn[href="/auth/console"]'); await pg.wait_for_selector('form[action="/auth/login"] button[type=submit]')
+                await pg.click('form[action="/auth/login"] button[type=submit]'); await until(pg, "location.pathname === '/admin'", 25); await until(pg, READY, 20)
+                if how != 'Reload' and await pg.locator('#waCode').count(): await pg.fill('#waCode', info['enrollCode'])
+                await ctx.clear_cookies(name='EDGE_admin')
+                await pg.evaluate("window.__csp.length = 0")
+                await pg.evaluate(act)
+                await until(pg, "!!document.querySelector('#main a.btnlink')", 15)
+                seen = []
+                pg.on('request', lambda q: seen.append(q.url) if q.url.startswith(app) else None)
+                await pg.wait_for_timeout(5000)
+                txt = await pg.inner_text('#main')
+                check(await pg.locator('#main a').count() == 1 and await pg.locator('#main a').get_attribute('href') == '/admin' and await pg.locator('#main button').count() == 0, how + ': one fixed link back to /admin, nothing else to press', txt)
+                check('Failed to fetch' not in await pg.inner_text('body') and 'Cloudflare Access' in txt, how + ': a plain message, never "Failed to fetch"', txt)
+                check(seen == [] and pg.url.startswith(app + '/admin'), how + ': no request and no navigation on its own', seen)
+                check(await pg.evaluate('window.__csp.length') == 0, how + ': no content security policy violation', await pg.evaluate('window.__csp'))
+                await pg.click('#main a.btnlink'); await until(pg, "document.body.innerText.includes('passkey')", 20)
+                check(pg.url == app + '/admin', how + ': the link signs in again and returns to the console', pg.url)
+                await ctx.close()
             await b.close()
     finally:
         try: srv.stdin.close()

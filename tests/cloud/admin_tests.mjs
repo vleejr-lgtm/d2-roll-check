@@ -311,6 +311,25 @@ console.log('5. the one action');
 }
 
 
+console.log('7. 05J corrections: the Access key outage page, the passkey end time, and the gate left as it was');
+{
+  await W.reset(); const owner = await W.signIn('100'); const t = await T.token(W.now());
+  const nav = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', Accept: 'text/html' };
+  T.down = () => new Response('', { status: 500 });
+  const page = await with_(owner, '/admin', t, { headers: nav }), api = await with_(owner, '/api/admin/overview', t);
+  T.down = null;
+  ok(page.status === 503 && !page.json && /could not be checked just now/.test(page.text) && /href="\/admin"/.test(page.text), 'keys unavailable: an honest try again page, not "this account cannot open the console"', page.status);
+  ok(!/cannot open the console|access_keys|access_required/.test(page.text), 'it names no reason code and no account refusal');
+  ok(api.status === 403 && api.json.error === 'access_required', 'the API answer is unchanged', api.json);
+  await W.reset(); const o = await W.signIn('100'); const signedAt = W.now(); W.advance(5 * 60e3); await stepped(o);
+  const ov = await with_(o, '/api/admin/overview', await T.token(W.now()));
+  ok(ov.status === 200 && Math.abs(ov.json.secondFactor.until - (signedAt + 15 * 60e3)) < 2000, 'the passkey end time is the earlier of step up + 15 and sign in + 15', [ov.json.secondFactor, signedAt]);
+  const gate = await import('../../worker/app/src/admin.js');
+  ok(JSON.stringify(gate.STEPUP_EXEMPT) === JSON.stringify([['GET', '/admin'], ['GET', '/admin/app.js'], ['GET', '/admin/app.css'], ['GET', '/api/admin/session'], ['GET', '/admin/art/d2cc-guardians.webp'], ['GET', '/api/admin/wa/status'], ['POST', '/api/admin/wa/options'], ['POST', '/api/admin/wa/verify']]), 'the step-up exempt list is unchanged');
+  const src = gate.requireAdmin.toString(), order = ['readSession', 'not_admin', 'fresh_signin_required', 'verifyAccess', 'stepUpValid', 'webauthn_required'].map(x => src.indexOf(x));
+  ok(order.every((v, i) => v > -1 && (!i || v > order[i - 1])), 'the gate checks run in the same order', order);
+}
+
 console.log('6. the retired attested audience flag opens nothing');
 {
   await W.reset(); const owner = await W.signIn('100');
