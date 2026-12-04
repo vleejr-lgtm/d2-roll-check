@@ -283,6 +283,20 @@ Every other known set (Pantheos Resplendent, Bushido, Techsec, Ferropotent, Lumi
 - `config.js` is in `.gitignore`. Never commit it, and never put keys in any other file. Locally, run `tools/dev/setup-local-config.ps1` once (hidden prompts, writes the ignored `config.js`); Settings has no key or client id fields any more (05J owner decision: Settings is Account, Cloud Sync, Weapon Recommendations, Data & Privacy, About & Credits; the old fields and the Allow In-Game Changes box live on as hidden hooks in `#setHooks`, written by nothing in the player UI).
 - Each address needs its own Bungie app (one Origin + one Redirect URL per app). localStorage is per origin, so tags and notes don't carry between localhost and the hosted site.
 
+## Bungie API keys per environment (never cross them)
+
+Each address has its own Bungie application. Fingerprint = first 12 hex of the SHA-256 of the public API key (never write a key itself here).
+
+| Environment | Bungie application | Fingerprint | Must reject |
+|---|---|---|---|
+| Production (GitHub Pages) | D2 Command Center - Production | `d546160c4f8e` | `548353c7609e` |
+| Staging (app worker) | D2 Command Center - Staging | `548353c7609e` | `d546160c4f8e` |
+
+- **Mandatory before any build or deploy:** check the key's fingerprint against this table and stop on any mismatch; after the build, check the built `config.js` again. A matching shape is not enough: `build-site.mjs` checks only the shape.
+- A staging build with the production key fails Bungie's origin check (ErrorCode 2107) on direct definition reads while account reads still work.
+- Production is built by `pages.yml` from repository secrets: verify the live `config.js` fingerprint after a production deploy until an automated check exists.
+- Verify a key with a never used query string; Bungie caches error answers for about a day.
+
 ## Sign-in renewal
 
 - Public Bungie clients get ~1 hour access tokens and no refresh token. Each page has `autoRenew()` (just above `const PAGE`): if the user has signed in before (localStorage `authAuto = '1'`, set in `handleOAuthRedirect`, cleared by Sign out), it sends them through bungie.net/en/OAuth/Authorize again, which returns straight away for an app already approved.
@@ -476,3 +490,36 @@ Every other known set (Pantheos Resplendent, Bushido, Techsec, Ferropotent, Lumi
 - Test environment on Windows without touching shared junctions: map a private drive (`subst R: <folder>`) holding `home\claude\{godroll-checker,probe,wl,tests}` junctions, add `tests/out/home` pointing at `R:\home`, **and run `python R:\home\claude\godroll-checker\tests\run_all.py` from `R:\`**. Running it from the C: path makes every test that serves the repo over HTTP (`localserver.py`, `/home/claude/godroll-checker`) read `C:\home\claude\...`, which can be another checkout: tests then pass locally and fail in CI. `e2e_overflow.py` also runs every width with wider letter and word spacing (Linux CI has no Inter / Segoe).
 - Run `node --check` on every changed `.js` before running page tests: a bad edit in `stream.js` breaks every page.
 
+## Advisor Escalation Policy
+
+Use Sonnet as the primary implementation model and Opus as the technical advisor when available.
+
+Consult the advisor before:
+
+- Making significant architectural decisions.
+- Modifying authentication, authorization, OAuth, WebAuthn, CSRF or CSP controls.
+- Changing database schemas, synchronization protocols or Bungie write operations.
+- Attempting another fix after a recurring failure.
+- Finalizing a security-sensitive implementation or milestone.
+
+Do not repeatedly apply speculative fixes. Escalate recurring failures to the advisor with supporting evidence.
+
+Validate advisor recommendations against actual repository code, documentation, runtime evidence and regression tests.
+
+Advisor recommendations do not constitute owner approval for deployments, merges, migrations, credential changes or security policy modifications.
+
+Avoid unnecessary advisor consultations for routine implementation, documentation, cosmetic changes and straightforward test maintenance.
+
+Never expose credentials, authentication tokens, session cookies or other secrets in tool output or conversation context.
+
+Report advisor consultations, significant recommendations and unresolved findings in the milestone completion summary.
+
+If the advisor is unavailable, explicitly report that limitation before proceeding with security-sensitive decisions.
+
+## UI/UX Design Policy: Impeccable
+
+- Read DESIGN.md before any UI change; it is the project's design system.
+- Use the locally installed Impeccable skill as instructions only: read its reference files (craft-floor.md before UI edits). Never run its scripts or engine, add its hooks or install anything.
+- The approved Command Operations dashboard is the visual reference for branding, emblem, navigation, typography, cards, spacing and artwork.
+- Preserve player functionality, element IDs, data hooks, storage keys and layout requirements.
+- Verify UI changes in rendered screenshots at desktop and phone widths using the repository's own test fixtures.
