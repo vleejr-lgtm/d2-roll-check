@@ -55,7 +55,7 @@ async function copyText(text, msg){ try { await navigator.clipboard.writeText(te
 let idbConn = null;
 function idb(){ if (idbConn) return idbConn; idbConn = new Promise((res, rej) => { const r = indexedDB.open('d2rollcheck', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { const db = r.result; db.onversionchange = () => { db.close(); idbConn = null; }; db.onclose = () => { idbConn = null; }; res(db); }; r.onerror = () => { idbConn = null; rej(r.error); }; }); return idbConn; }
 async function cacheGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } }
-async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch {} }
+async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
 /* 05J: what the page says about where builds live follows the real mode, never a fixed claim.
    GitHub Pages / local: this browser only. App worker build (D2RC_CLOUD, 05I): synced, saving, offline or error, local only when
    the account opted out, conflicts named. An unsent local edit is never called synced. */
@@ -126,13 +126,15 @@ async function bungie(path, body, plainBody, opts){
   const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
   opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '') ? 'throttled' : 'error', wait);
   if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
+  if (gameData && path === '/Destiny2/Manifest/') gameData.noteManifest(j.Response);   // the content file paths, for gamedata.js
   return j.Response;
 }
 /* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----
    localStorage opsTelemetry = { v: 1, days: { 'YYYY-MM-DD': { <class>: { n, err, thr, to, rt, ts, ms: [last 40] } } },
    perks: { runs, applied, failed, partial, unverified, mismatch, throttled, confirmed, differs, recent: [...] } }.
    Endpoint classes only (read:profile, action:InsertSocketPlugFree...): never a path, an id, a token or a payload.
-   Kept 7 days, written at most every 2 s, merged across tabs. Shown in Settings, Developer diagnostics, This browser. */
+   Kept 7 days, written at most every 2 s, merged across tabs. Shown in the owner console, Browser Diagnostics.
+   data: { builds, tables, chunks, failures, buildMs, plugs, builtAt, lastFailure, failedAt } for the shared game data (05K). */
 const OPS_KEY = 'opsTelemetry', OPS_DAYS = 7;
 // Bungie throttle error codes: ThrottleLimitExceeded*, PerEndpointRequestThrottleExceeded, DestinyThrottledByGameServer
 const OPS_THROTTLE = new Set([36, 37, 38, 51, 1672]);
@@ -168,13 +170,15 @@ function opsFlush(){
     const P = t.perks = t.perks || {};
     for (const [k, v] of Object.entries(d.perks)) if (k !== 'recent') P[k] = (P[k] || 0) + v;
     if (d.perks.recent) P.recent = [...d.perks.recent, ...(P.recent || [])].slice(0, 20);
+    const D = t.data = t.data || {};
+    for (const [k, v] of Object.entries(d.data || {})) D[k] = ['builds', 'tables', 'chunks', 'failures'].includes(k) ? (D[k] || 0) + v : v;
     const keep = new Set([...Array(OPS_DAYS)].map((_, i) => new Date(Date.now() - i * 864e5).toISOString().slice(0, 10)));
     for (const k of Object.keys(t.days)) if (!keep.has(k)) delete t.days[k];
     t.at = new Date().toISOString();
     localStorage.setItem(OPS_KEY, JSON.stringify(t));
   } catch { /* telemetry never breaks a page */ }
 }
-function opsPending(){ if (!opsPend) opsPend = { api: {}, perks: {} }; if (!opsTm) opsTm = setTimeout(opsFlush, 2000); return opsPend; }
+function opsPending(){ if (!opsPend) opsPend = { api: {}, perks: {}, data: {} }; if (!opsTm) opsTm = setTimeout(opsFlush, 2000); return opsPend; }
 function opsNote(cls, ms, outcome, throttleSec){
   try {
     const d = opsPending(), x = d.api[cls] = d.api[cls] || opsBucket();
@@ -195,6 +199,16 @@ function opsGameLo(rep){
     P.loRuns = (P.loRuns || 0) + 1; P[k] = (P[k] || 0) + 1;
     opsFlush();
   } catch { /* telemetry only */ }
+}
+// what the shared game data did in this browser (05K): counts, times and a fixed stage text, never a hash or an address
+function opsData(kind, info){
+  try {
+    const D = opsPending().data, i = info || {}, now = new Date().toISOString();
+    if (kind === 'built'){ D.builds = (D.builds || 0) + 1; D.buildMs = Math.round(+i.ms || 0); D.plugs = +i.count || 0; D.builtAt = now; }
+    else if (kind === 'table') D.tables = (D.tables || 0) + 1;
+    else if (kind === 'chunk') D.chunks = (D.chunks || 0) + 1;
+    else if (kind === 'failed'){ D.failures = (D.failures || 0) + 1; D.lastFailure = String(i.stage || '').slice(0, 80); D.failedAt = now; }
+  } catch { /* never breaks a read */ }
 }
 function opsRetry(cls){ try { const d = opsPending(); (d.api[cls] = d.api[cls] || opsBucket()).rt++; } catch {} }
 // throttled answers this page has seen so far (perkpanel.js compares the count before and after a perk change)
@@ -298,12 +312,90 @@ function watchItemPanel(pop){
   pop._ipw = new MutationObserver(() => itemPanelFrame(pop)); pop._ipw.observe(pop, { childList: true, subtree: true });
   itemPanelFrame(pop);
 }
+// several records read in one transaction, in the order asked; a failed read is a missing record
+async function cacheGetMany(keys){ try { const db = await idb(); return await new Promise(res => { const out = new Array(keys.length), t = db.transaction('kv'), o = t.objectStore('kv'); keys.forEach((k, i) => { const q = o.get(k); q.onsuccess = () => { out[i] = q.result; }; }); t.oncomplete = () => res(out); t.onerror = () => res(out); t.onabort = () => res(out); }); } catch { return new Array(keys.length); } }
+// several records in one transaction: all saved or none, and done when the promise resolves
+async function cacheSetMany(entries){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'), o = t.objectStore('kv'); for (const [k, v] of entries) o.put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
+/* 05K: the worker that downloads, parses and searches the large definition files (gamedata.worker.js). Stopped after a
+   quiet spell so its tables don't stay in memory. If it can't start (a file: page, a blocked script) this page does the
+   small tables itself, as before, and never the item table. It is sent hashes and public paths only. */
+const gameWorker = (() => {
+  let w = null, dead = false, seq = 0, idle = 0, stats = null;
+  const waiting = new Map();
+  const stop = () => { clearTimeout(idle); if (w) w.terminate(); w = null; };
+  const failAll = err => { for (const p of waiting.values()){ clearTimeout(p.timer); p.rej(err); } waiting.clear(); };
+  const rest = () => { if (!waiting.size){ clearTimeout(idle); idle = setTimeout(stop, 15000); } };
+  function start(){
+    w = new Worker('gamedata.worker.js?v=__BUILD__');
+    w.onmessage = ev => {
+      const m = ev.data || {};
+      if (m.note){ opsData(m.note, m.info); return; }
+      const p = waiting.get(m.id);
+      if (!p) return;
+      const bad = () => { waiting.delete(m.id); clearTimeout(p.timer); p.rej(new Error('The game data worker answered in an unknown shape')); rest(); };
+      if (m.part !== undefined){ if (!GameDataLib.readPairs(p.parts, m.part)) bad(); return; }
+      if (m.ok && p.op === 'answer' && !GameDataLib.readPairs(p.parts, m.pairs)){ bad(); return; }
+      waiting.delete(m.id); clearTimeout(p.timer);
+      if (m.stats) stats = m.stats;
+      if (!m.ok) p.rej(new Error(m.error));
+      else if (p.op === 'answer') p.res(Object.fromEntries(p.parts));
+      else p.res(m.one && typeof m.one === 'object' && !Array.isArray(m.one) ? m.one : null);
+      rest();
+    };
+    w.onerror = () => { dead = true; stop(); failAll(new Error('The game data worker could not run')); };
+  }
+  return {
+    dead: () => dead || typeof Worker !== 'function', running: () => !!w, stats: () => stats,
+    reset(){ stop(); failAll(new Error('Game data was reset')); },
+    call(msg){
+      return new Promise((res, rej) => {
+        try {
+          if (!w) start();
+          const id = ++seq;
+          clearTimeout(idle);
+          waiting.set(id, { res, rej, op: msg.op, parts: new Map(), timer: setTimeout(() => { waiting.delete(id); stop(); failAll(new Error('The game data worker did not answer')); rej(new Error('The game data worker did not answer')); }, 200000) });
+          w.postMessage(Object.assign({ id }, msg));
+        } catch (e){ dead = true; stop(); rej(e); }
+      });
+    }
+  };
+})();
+// building the trimmed plug data costs one download of about 11 MB per game update: not on a connection or device that
+// says it is limited, and not when this origin is short of room
+async function mayBuildDefs(){
+  const c = navigator.connection || {};
+  if (c.saveData || c.type === 'cellular' || /(^|-)(2g|3g)$/.test(c.effectiveType || '')) return false;
+  // building costs a few hundred MB for a few seconds: only where the browser says it has the memory (unknown = no,
+  // which covers Safari and Firefox) and never on a phone
+  if (!(navigator.deviceMemory >= 4) || (navigator.userAgentData && navigator.userAgentData.mobile)) return false;
+  if (Math.min(screen.width, screen.height) < 600) return false;   // a phone asking for the desktop site
+  try { const e = await navigator.storage.estimate(); if (e.quota && e.quota - e.usage < 400 * 1024 * 1024) return false; } catch { return false; }   // room unknown = no
+  return true;
+}
+// Settings, Data & Privacy: '0' turns the local plug copy off in this browser. Unreadable storage counts as off.
+function localDefsOff(){ try { return localStorage.getItem('localDefs') === '0'; } catch { return true; } }
+// 05K: public definitions shared by every page and tab (gamedata.js). Only public game data goes through it.
+const gameData = typeof GameDataLib === 'object' ? GameDataLib.create({
+  get: k => cacheGet(k), put: (k, v) => cacheSet(k, v),
+  fetch: (url, what, init) => net(url, what, init),
+  locks: (typeof navigator === 'object' && navigator.locks) || null,
+  digest: async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''),
+  config: () => localDefsOff() ? Object.assign({}, window.D2RC_CONFIG, { localDefs: false }) : window.D2RC_CONFIG || {},
+  saveData: () => !!(navigator.connection && navigator.connection.saveData),
+  remote: gameWorker, mayBuild: () => buildOk, note: (k, i) => opsData(k, i),
+  status: m => setStatus(m), warn: (m, e) => console.warn(m, (e && e.message) || '')
+}) : null;
+let buildOk = false;
+if (gameData) mayBuildDefs().then(v => { buildOk = v; });
+// The item names every page uses. man = the /Destiny2/Manifest/ answer; opts.wantRaw also returns the downloaded table.
+const loadItemData = (man, opts) => gameData.liteDefs(man, opts);
 async function ent(type, hash){
   const k = type + ':' + hash;
   if (entMem.has(k)) return entMem.get(k);
   const p = (async () => {
     const c = await cacheGet('ent:' + k);
     if (c && c.v === state.manVer) return c.d;
+    if (gameData && gameData.covers(type)){ const t = await gameData.peek(type, hash); if (t !== undefined) return t; }
     let d, lastErr;
     let tries = 0;
     for (const wait of [0, 1500, 4000]){
@@ -324,9 +416,27 @@ async function ent(type, hash){
 const entMiss = new WeakMap();
 async function entMany(type, hashes){
   const out = {}, list = [...new Set(hashes.filter(Boolean))], miss = { n: 0, first: null };
+  await primeDefs(type, list);
   for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
   entMiss.set(out, miss);
   return out;
+}
+/* 05K: what saved or whole data can answer is put in memory first; ent() asks for the rest one by one as before. A caller
+   that reads a long list in slices calls this once with all of it. Does nothing for other types. */
+async function primeDefs(type, list){
+  const ask = gameData && gameData.covers(type) ? list.filter(h => !entMem.has(type + ':' + h)) : [];
+  if (ask.length){
+    const got = await gameData.prime(type, ask, async hs => {
+      const recs = await cacheGetMany(hs.map(h => 'ent:' + type + ':' + h)), saved = [];
+      hs.forEach((h, i) => { const c = recs[i]; if (c && c.v === state.manVer){ entMem.set(type + ':' + h, c.d); saved.push(h); } });
+      return saved;
+    });
+    // kept one by one like a per hash answer, so the next page reads only these and not the whole table
+    for (const h of Object.keys(got)) entMem.set(type + ':' + h, got[h]);
+    // waited for, like a per hash answer's save: a page left right after must not lose them
+    const save = Object.keys(got).map(h => ['ent:' + type + ':' + h, { v: state.manVer, d: got[h] }]);
+    for (let i = 0; i < save.length; i += 60) await cacheSetMany(save.slice(i, i + 60));
+  }
 }
 const entFailed = out => { const m = entMiss.get(out); return m && m.n ? m : null; };
 function isGoneError(e){ return /item requested was not found|DestinyItemNotFound|item not found/i.test((e && e.message) || ''); }

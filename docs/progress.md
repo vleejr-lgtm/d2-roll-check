@@ -3,11 +3,23 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
-## 05J.1 Operations reliability (branch `claude/05j1-ops-reliability`, not merged)
+## 05J.1 Operations reliability (merged: PR #82, `e28a591`, Dec 4 2026; issue #81 closed the same day)
+- Owner reported: production deployment, security checks and operational recovery passed.
 - Issue #81: GitHub created only part of the scheduled runs (sync about 6 of 20 slots, monitor 10 of 23, Nov 29 to Dec 4).
   All catch-up runs worked; the monitor counted them as failures and opened the issue. Fixed in `recoveryPlan`.
 - Monitor run of Dec 4 04:51 UTC timed out in the silent smoke step (cause inside the step not known). The step is now
   split, time limited and logs its progress.
+
+## 05K Game data delivery and caching, first slice (branch `feature/global-manifest-edge-performance`, draft PR, not merged, not deployed)
+- Built on main `e28a591` (05J.1 merged). One item names download for all pages and tabs, whole table reads for small
+  definition types, slim plug data builder and reader (reader off, nothing published). No infrastructure.
+- Second checkpoint: plug definitions trimmed in the browser (Web Worker), faster inventory search, owner game data
+  diagnostics in the console's Browser Diagnostics. Optimizer cold readiness is about halved where the local copy runs.
+- Owner approved the local copy by default (Dec 4 2026). CodeQL alert 34 fixed, off switch in Settings, release readiness:
+  `docs/05k-release-readiness.md`.
+- Not done: R2 or edge delivery (not approved), publishing slim data (not permitted without Bungie's written permission),
+  background preparation, measurements on a phone, staging or production.
+- Measurements, limits and owner checklist: `docs/performance-05k.md`.
 
 ## Done and merged
 - Roll engine v2 (PR #47), roll intelligence pipeline (PR #48), actions/cache v5 (PR #49)
@@ -623,7 +635,7 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
     - Desktop-style layouts need responsive mobile alternatives.
   - Find and fix the underlying cause of each one during 05J; do not hide overflow globally.
   - Responsive testing across every page of the app, on iOS Safari and Android Chrome, while keeping desktop behavior. Each issue above gets a page test at phone width.
-- **05K — Global Manifest Infrastructure, Edge Caching and Application Performance** (recorded Nov 30 2026 as a future requirement, not started; after 05J, before Prompt 06). Scope to be briefed: a shared manifest pipeline instead of per browser downloads, edge caching, application load performance. Nothing of it is implemented in 05F.
+- **05K — Global Manifest Infrastructure, Edge Caching and Application Performance** (recorded Nov 30 2026; first slice in draft PR #83, see the 05K section above; after 05J, before Prompt 06). Scope to be briefed: a shared manifest pipeline instead of per browser downloads, edge caching, application load performance. Nothing of it was implemented in 05F.
   - Proposed from 05J measurements (Dec 2 2026, not started, not passed targets): large inventory search / filter and long tasks miss the 150 ms / 50 ms targets at 3,000 items under 4x throttling on the pre-05J baseline too; see "Proposed 05K follow-up requirements" in docs/mobile-responsive-performance.md.
 - **Prompt 06 — Universal Weapon and Armor Mod Management and Performance**: scheduled after 05K (05J follows 05I, 05K follows 05J). Builds on `modrules.js` (plug kinds incl. weapon mods, energy and socket fitting, conditional plug rules), which 05D, 05E and 05H also use.
   - Recorded Dec 1 2026 (owner): complete universal weapon and armor perk, mod, tuning and cosmetic management where Bungie's API supports it, through one shared capability aware interaction system (exact instance validation, socket compatibility, actual energy capacity via `ApplyLoadout.modProjection`, verified read back, safe single dispatch writes); a reviewed transfer and change flow for vault copies; a signed-in inventory completeness audit against DIM.

@@ -56,6 +56,8 @@ jobs:
         env:
           BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
           BUNGIE_CLIENT_ID: ${{ secrets.BUNGIE_CLIENT_ID }}
+          # repository variable: exactly "off" turns the local plug copy off for this deploy (docs/05k-release-readiness.md)
+          D2RC_LOCAL_DEFS: ${{ vars.D2RC_LOCAL_DEFS }}
         run: |
           set -euo pipefail
           if [[ ! "$BUNGIE_API_KEY" =~ ^[A-Za-z0-9]{16,64}$ ]]; then echo "BUNGIE_API_KEY secret missing or malformed"; exit 1; fi
@@ -81,7 +83,10 @@ jobs:
               fi
             fi
           fi
-          printf 'window.D2RC_CONFIG = { apiKey: "%s", clientId: "%s" };\n' "$BUNGIE_API_KEY" "$BUNGIE_CLIENT_ID" > _site/config.js
+          # local-defs switch
+          LOCAL=""
+          if [[ "${D2RC_LOCAL_DEFS:-}" == "off" ]]; then LOCAL=", localDefs: false"; echo "local plug copy: off for this deploy"; fi
+          printf 'window.D2RC_CONFIG = { apiKey: "%s", clientId: "%s"%s };\n' "$BUNGIE_API_KEY" "$BUNGIE_CLIENT_ID" "$LOCAL" > _site/config.js
           ls -la _site
 
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

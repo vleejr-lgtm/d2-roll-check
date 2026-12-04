@@ -47,5 +47,20 @@ for name, key, good in CASES('staging', 'production'):
     code, out = run(base, {'D2RC_BUILD_KEY': key})
     check((code == 0) == good, '%s: %s' % (name, 'accepted' if good else 'refused'), (code, out))
     check(not key or key not in out, 'the key is never printed', out)
+print('Pages deploy: the local plug copy switch (05K), the lines of pages.yml themselves')
+yml = open(os.path.join(REPO, '.github', 'workflows', 'pages.yml'), encoding='utf-8').read().splitlines()
+start = next(i for i, l in enumerate(yml) if l.strip() == '# local-defs switch')
+end = next(i for i in range(start, len(yml)) if '> _site/config.js' in yml[i])
+check('D2RC_LOCAL_DEFS: ${{ vars.D2RC_LOCAL_DEFS }}' in '\n'.join(yml[:start]), 'the repository variable reaches the step through env')
+check(not any('${{' in l for l in yml[start:end + 1]), 'nothing is interpolated into the script')
+cfg = os.path.join(tmp, 'config.js').replace('\\', '/')
+script = 'set -euo pipefail\n' + '\n'.join(l.strip() for l in yml[start:end + 1]).replace('_site/config.js', "'%s'" % cfg)
+plain = 'window.D2RC_CONFIG = { apiKey: "k", clientId: "12" };\n'
+for value, off in ((None, False), ('', False), ('on', False), ('anything', False), ('$(echo off)', False), ('off', True)):
+    extra = {'BUNGIE_API_KEY': 'k', 'BUNGIE_CLIENT_ID': '12'}
+    if value is not None: extra['D2RC_LOCAL_DEFS'] = value
+    code, out = run([bash, '-c', script], extra)
+    got = open(cfg, encoding='utf-8').read() if code == 0 else out
+    check(code == 0 and got == (plain.replace(' };', ', localDefs: false };') if off else plain), 'D2RC_LOCAL_DEFS=%r writes %s' % (value, 'off' if off else 'the normal config'), got)
 shutil.rmtree(tmp, ignore_errors=True)
 print('errors', errs)

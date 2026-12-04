@@ -156,11 +156,11 @@ async def main():
     rec = res['P']['recent'][-1]
     if rec.get('bms') != 700 or rec.get('ams') != 40: errs.append('Bungie vs app time not recorded: %s' % rec)
     # the console's Browser Diagnostics view shows this browser's numbers (same origin in production: it reads the same storage)
-    tel = await pg.evaluate("(opsFlush(), localStorage.getItem('opsTelemetry'))")
+    tel = await pg.evaluate("(opsData('built', { ms: 41, count: 7 }), opsData('failed', { stage: 'Local plug data could not be built' }), opsFlush(), localStorage.getItem('opsTelemetry'))")
     adm2 = await open_admin(b, {}, errs, init_script="localStorage.setItem('opsTelemetry', %s)" % json.dumps(tel))
     await view(adm2, 'browser')
     t2 = await adm2.inner_text('main')
-    for want in ['read:profile', 'Rechecked, differs', 'rate limited', 'Yeartide Apex']:
+    for want in ['read:profile', 'Rechecked, differs', 'rate limited', 'Yeartide Apex', 'Game data (this browser)', '7 plugs in 41 ms', 'Local plug data could not be built']:
       if want not in t2: errs.append('console Browser Diagnostics missing: ' + want)
     await adm2.context.close()
     # account isolation: the perk history is put away with the account on sign out

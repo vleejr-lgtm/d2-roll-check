@@ -54,18 +54,22 @@ with sync_playwright() as pw:
             first = round((time.time() - t0) * 1000); p.wait_for_timeout(800)
             drawn = p.evaluate("() => document.querySelectorAll('.vit').length"); nodes = p.evaluate("() => document.getElementsByTagName('*').length")
             # search feedback: type a term that matches a handful, wait until the visible row set changes
-            t1 = p.evaluate("() => performance.now()")
-            p.fill('#vSearch', 'Weapon %d' % (n - 2 if (n - 2) % 3 != 2 else n - 3))
-            p.wait_for_function("() => document.querySelectorAll('.vit').length < 10", timeout=60000)
-            search_ms = round(p.evaluate("() => performance.now()") - t1)
-            p.fill('#vSearch', ''); p.wait_for_function("() => document.querySelectorAll('.vit').length > 50", timeout=60000)
+            # 05K: ten searches in a row, so a delay the page picks from its last draw is counted too
+            took = []
+            for k in range(10):
+                t1 = p.evaluate("() => performance.now()")
+                p.fill('#vSearch', 'Weapon %d' % (n - 2 if (n - 2) % 3 != 2 else n - 3))
+                p.wait_for_function("() => document.querySelectorAll('.vit').length < 10", polling='raf', timeout=60000)
+                took.append(round(p.evaluate("() => performance.now()") - t1))
+                p.fill('#vSearch', ''); p.wait_for_function("() => document.querySelectorAll('.vit').length > 50", timeout=60000)
+            took.sort(); search_ms = took[len(took) // 2]; search_max = took[-1]
             # next chunk on scroll
             before = p.evaluate("() => document.querySelectorAll('.vit').length"); t2 = p.evaluate("() => performance.now()")
             p.evaluate("() => window.scrollTo(0, document.body.scrollHeight)");
             try: p.wait_for_function("b => document.querySelectorAll('.vit').length > b", arg=before, timeout=30000); more_ms = round(p.evaluate("() => performance.now()") - t2)
             except Exception: more_ms = None
             lt = p.evaluate("() => window.__lt");
-            res['x%d n=%d' % (rate, n)] = {'first rows ms': first, 'rows drawn': drawn, 'DOM nodes': nodes, 'search feedback ms': search_ms, 'next chunk ms': more_ms, 'long tasks >50ms': len([x for x in lt if x > 50]), 'worst long task ms': round(max(lt)) if lt else 0}
+            res['x%d n=%d' % (rate, n)] = {'first rows ms': first, 'rows drawn': drawn, 'DOM nodes': nodes, 'search feedback ms': search_ms, 'search feedback max ms': search_max, 'next chunk ms': more_ms, 'long tasks >50ms': len([x for x in lt if x > 50]), 'worst long task ms': round(max(lt)) if lt else 0}
             c.close()
     b.close()
 print(json.dumps({label: res}, indent=1))

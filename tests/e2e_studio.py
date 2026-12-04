@@ -274,6 +274,24 @@ async def main():
         check(r['subclass']['super'] == 5004 and r['artifact']['unlocked'] == [801, 802, 811] and r['artifact']['hash'] == 7001 and sorted(r['cosmetics']['bySlot']['helmet']) == [9501, 9601] and list(r['cosmetics']['bySlot']) == ['helmet'] and r['mods'] == [9120, 9101] and r['notes'] == 'notes stay notes', 'Save as new keeps subclass, artifact, fashion, mods and notes %s' % json.dumps({k: r.get(k) for k in ('subclass', 'artifact', 'cosmetics', 'mods')})[:600])
         check(not writes, 'no Bungie write at any point while editing and saving %s' % writes[:2])
 
+        # ---- a redraw while typing (05K): focus, cursor and selection stay in the field; forced, so no timing is involved ----
+        await pg.click('#loMine [data-bact="edit"]'); await pg.wait_for_selector('#ls-sub')
+        at = "(() => { const e = document.activeElement; return [e && e.id, e && e.selectionStart, e && e.selectionEnd]; })()"
+        check((await pg.evaluate(at))[0] == 'leName', 'opening a build puts the cursor in the name')
+        for field, key in (('leName', 'name'), ('leNotes', 'notes')):
+            await pg.fill('#' + field, ''); await pg.focus('#' + field); await pg.keyboard.type('Sol'); await pg.evaluate("drawEditor()")
+            got = await pg.evaluate(at)
+            check(got == [field, 3, 3], 'redraw keeps focus and cursor in %s %s' % (field, got))
+            await pg.keyboard.type('ar Well')
+            check(await dr(pg, 'lo.' + key) == 'Solar Well', 'and typing goes on in the same %s: %r' % (key, await dr(pg, 'lo.' + key)))
+            # selected text, then a redraw, then typing: what a fill does, in two steps
+            await pg.evaluate("document.getElementById('%s').select(); drawEditor()" % field)
+            got = await pg.evaluate(at)
+            check(got == [field, 0, 10], 'redraw keeps the whole selection in %s %s' % (field, got))
+            await pg.keyboard.insert_text('Replaced')
+            check(await dr(pg, 'lo.' + key) == 'Replaced' and await pg.input_value('#' + field) == 'Replaced', 'typing replaces the selected %s: %r' % (key, await dr(pg, 'lo.' + key)))
+        await pg.evaluate("closeEditor(true)")
+
         # ---- account change ----
         await pg.click('#loMine [data-bact="edit"]'); await pg.wait_for_selector('#ls-sub'); await pg.click('#ls-weap [data-lepick="kinetic"]'); await pg.wait_for_selector('#lePick')
         await pg.evaluate("accountReset('test')"); await pg.wait_for_timeout(300)

@@ -102,6 +102,7 @@
 <script src="loadouts.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
+<script src="gamedata.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="capacity.js?v=__BUILD__"></script>
 <script src="modrules.js?v=__BUILD__"></script>
@@ -258,21 +259,8 @@ async function loadDefs(){
   setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
-  const cached = await cacheGet('manifestArmor');
-  if (cached && cached.version === man.version){ state.defs = cached.data; state.sets = cached.sets || {}; return; }
-  const paths = man.jsonWorldComponentContentPaths.en;
-  setStatus('Downloading item definitions (first run only, about 30 to 60 MB)...');
-  const raw = await (await net('https://www.bungie.net' + paths.DestinyInventoryItemLiteDefinition, 'the Bungie item definitions file')).json(), data = {};
-  for (const h in raw){ const d = raw[h], dp = d.displayProperties || {}, inv = d.inventory || {};
-    data[h] = { n: dp.name || '', i: dp.icon || '', t: d.itemTypeDisplayName || '', it: d.itemType, tier: inv.tierType || 0, b: inv.bucketTypeHash || 0, c: d.classType }; }
-  const sets = {};
-  if (paths.DestinyEquipableItemSetDefinition){
-    try { const sraw = await (await net('https://www.bungie.net' + paths.DestinyEquipableItemSetDefinition, 'armor set definitions')).json();
-      for (const h in sraw){ const sd = sraw[h]; for (const ih of (sd.setItems || [])) sets[ih] = (sd.displayProperties || {}).name || ''; } }
-    catch (e){ console.warn('Set definitions unavailable', e.message); }
-  }
-  await cacheSet('manifestArmor', { version: man.version, data, sets });
-  state.defs = data; state.sets = sets;
+  const g = await loadItemData(man);
+  state.defs = g.data; state.sets = g.sets;
 }
 
 /* ===================== items: vault, every character, equipped, postmaster ===================== */
@@ -568,8 +556,10 @@ async function act(a, id, btn){
   } catch (e){ setStatus(isGoneError(e) ? i.name + ' is no longer there. Refresh to update the list.' : e.message, true); }
   render();
 }
-let searchT;
-$('vSearch').oninput = () => { clearTimeout(searchT); searchT = setTimeout(() => { fText = $('vSearch').value; shown = PAGE_SIZE; render(); }, 120); };
+// 05K: where the last search drew quickly the next one starts at once; where it is slow (a large vault on a slow device)
+// keystrokes are still collected for 120 ms, so typing never queues up draws.
+let searchT, searchMs = 0;
+$('vSearch').oninput = () => { clearTimeout(searchT); searchT = setTimeout(() => { const t = performance.now(); fText = $('vSearch').value; shown = PAGE_SIZE; render(); searchMs = performance.now() - t; }, searchMs < 30 ? 0 : 120); };
 $('vSort').onchange = () => { fSort = $('vSort').value; ls.set('vaultSort', fSort); shown = PAGE_SIZE; render(); };
 $('vMore').onclick = () => showMore(false);
 $('vAll').onclick = () => showMore(true);

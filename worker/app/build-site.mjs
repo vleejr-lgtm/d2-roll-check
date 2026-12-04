@@ -3,6 +3,7 @@
 // headers. Nothing is deployed by this. pages.yml and the GitHub Pages site are untouched.
 //   node worker/app/build-site.mjs --api-key <the application's public API key> [--build <id>] [--out <dir>]   (staging, production)
 //   node worker/app/build-site.mjs --local-development [--build <id>] [--out <dir>]                          (local testing only)
+//   either form takes --local-defs off to turn the local plug copy off for that build
 // A real build needs an explicit key of the shape Bungie issues (32 hex characters). The development placeholder is written only
 // with --local-development (option `local: true`). The key is never printed or returned.
 import fs from 'node:fs';
@@ -50,9 +51,15 @@ export function checkKey(key, local){
   if (!/^[0-9a-fA-F]{32}$/.test(key)) throw new Error('The API key has an unexpected shape (expected 32 hexadecimal characters, length ' + String(key).length + ')');
   return key;
 }
+// the deployment switch for the local plug copy (05K): absent = on, "off" = off, anything else is refused so a typo cannot leave it on
+export function checkLocalDefs(v){
+  if (v === undefined) return '';
+  if (v === 'off') return ', localDefs: false';
+  throw new Error('--local-defs takes only the value off');
+}
 export function build(o = {}){
   const out = path.resolve(o.out || path.join(HERE, '.site')), id = o.build || 'cloud';
-  const apiKey = checkKey(o.apiKey, !!o.local);
+  const apiKey = checkKey(o.apiKey, !!o.local), localDefs = checkLocalDefs(o.localDefs);
   fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(path.join(out, 'cloud'), { recursive: true });
   const text = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n?/g, '\n').split('__BUILD__').join(id);
   const root = fs.readdirSync(ROOT).filter(f => /\.(html|css|js)$/.test(f) && f !== 'config.js').concat('manifest.webmanifest');
@@ -75,7 +82,7 @@ export function build(o = {}){
   for (const f of fs.readdirSync(path.join(ROOT, 'cloud'))){ const t = text('cloud/' + f); for (const h of handlers(t)) handlerHashes.add(sha(h)); fs.writeFileSync(path.join(out, 'cloud', f), t); }
   for (const dir of ['icons', 'assets']) fs.cpSync(path.join(ROOT, dir), path.join(out, dir), { recursive: true });
   // public values only: no client secret, token or key material is ever written here
-  fs.writeFileSync(path.join(out, 'config.js'), 'window.D2RC_CONFIG = { apiKey: "' + apiKey + '", clientId: "cloud", cloud: true };\n');
+  fs.writeFileSync(path.join(out, 'config.js'), 'window.D2RC_CONFIG = { apiKey: "' + apiKey + '", clientId: "cloud", cloud: true' + localDefs + ' };\n');
   const csp = policy([...scriptHashes].sort(), [...handlerHashes].sort());
   const headers = ['/*', '  Content-Security-Policy: ' + csp, '  X-Content-Type-Options: nosniff', '  Referrer-Policy: strict-origin-when-cross-origin', '  Strict-Transport-Security: max-age=31536000',
     '  X-Frame-Options: SAMEORIGIN', '  Cross-Origin-Opener-Policy: same-origin', '  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()', ''];
@@ -88,7 +95,9 @@ export function build(o = {}){
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)){
   const arg = n => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : undefined; };
   let r;
-  try { r = build({ apiKey: arg('api-key'), local: process.argv.includes('--local-development'), build: arg('build'), out: arg('out') }); }
+  // a bare --local-defs (no value) is refused too
+  const localDefs = process.argv.some(a => a.startsWith('--local-defs')) ? arg('local-defs') || '' : undefined;
+  try { r = build({ apiKey: arg('api-key'), local: process.argv.includes('--local-development'), build: arg('build'), out: arg('out'), localDefs }); }
   catch (e){ console.error('build refused: ' + e.message); process.exit(1); }
   if (r.placeholder) console.log('development placeholder key written (local use only)');
   console.log('site built: ' + r.files + ' files, ' + r.scripts + ' inline scripts and ' + r.handlers + ' handlers allowed, in ' + r.out);

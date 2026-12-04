@@ -2,12 +2,14 @@
 Builds the STAGING site only with the staging Bungie application's public API key. Fails closed on a missing, wrong or
 unknown key, before and after the build. The key is typed at a hidden prompt; it is never printed or stored.
 
-  .\tools\deploy\build-staging-site.ps1 -Build <build id>
+  .\tools\deploy\build-staging-site.ps1 -Build <build id> [-LocalDefsOff]
+
+-LocalDefsOff builds with the local plug copy turned off (05K).
 
 -CheckOnly runs only the key check (tests give the key in D2RC_BUILD_KEY and their own -Table).
 Works in Windows PowerShell 5.1 and PowerShell 7.
 #>
-param([string]$Build = '', [switch]$CheckOnly, [string]$Table = '')
+param([string]$Build = '', [switch]$CheckOnly, [string]$Table = '', [switch]$LocalDefsOff)
 $ErrorActionPreference = 'Stop'
 if (-not $Table) { $Table = Join-Path $PSScriptRoot 'key-fingerprints.json' }
 $ids = Get-Content -Raw -LiteralPath $Table | ConvertFrom-Json
@@ -32,7 +34,8 @@ try {
   if (-not (Test-StagingKey $k 'the typed key')) { exit 1 }
   Push-Location $app
   try {
-    node build-site.mjs --api-key $k --build $Build
+    $extra = if ($LocalDefsOff) { @('--local-defs', 'off') } else { @() }
+    node build-site.mjs --api-key $k --build $Build @extra
     if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: build failed'; exit 1 }
     $built = [regex]::Match((Get-Content -Raw -LiteralPath '.site\config.js'), 'apiKey: "([^"]*)"').Groups[1].Value
     if (-not (Test-StagingKey $built 'the built config.js')) { Remove-Item -Recurse -Force '.site'; exit 1 }

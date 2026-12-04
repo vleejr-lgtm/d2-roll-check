@@ -89,6 +89,7 @@
 <script src="migration.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
+<script src="gamedata.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -209,21 +210,8 @@ async function loadDefs(){
   if (state.defs) return;
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version;
-  const cached = await cacheGet('manifestArmor');
-  if (cached && cached.version === man.version){ state.defs = cached.data; state.sets = cached.sets || {}; return; }
-  const paths = man.jsonWorldComponentContentPaths.en;
-  setStatus('Downloading item definitions (first run only, about 30 to 60 MB)...');
-  const raw = await (await net('https://www.bungie.net' + paths.DestinyInventoryItemLiteDefinition, 'the Bungie item definitions file')).json(), data = {};
-  for (const h in raw){ const d = raw[h], dp = d.displayProperties || {}, inv = d.inventory || {};
-    data[h] = { n: dp.name || '', i: dp.icon || '', t: d.itemTypeDisplayName || '', it: d.itemType, tier: inv.tierType || 0, b: inv.bucketTypeHash || 0, c: d.classType }; }
-  const sets = {};
-  if (paths.DestinyEquipableItemSetDefinition){
-    try { const sraw = await (await net('https://www.bungie.net' + paths.DestinyEquipableItemSetDefinition, 'armor set definitions')).json();
-      for (const h in sraw){ const sd = sraw[h]; for (const ih of (sd.setItems || [])) sets[ih] = (sd.displayProperties || {}).name || ''; } }
-    catch (e){ console.warn('Set definitions unavailable', e.message); }
-  }
-  await cacheSet('manifestArmor', { version: man.version, data, sets });
-  state.defs = data; state.sets = sets;
+  const g = await loadItemData(man);
+  state.defs = g.data; state.sets = g.sets;
 }
 // strict storage: an IndexedDB error is an error, never "nothing stored"
 const kvReq = (mode, fn) => idb().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error || new Error('Browser storage error')); t.onabort = () => rej(t.error || new Error('Browser storage write was aborted')); }));

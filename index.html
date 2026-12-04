@@ -203,6 +203,7 @@
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="applyloadout.js?v=__BUILD__"></script>
 <script src="gameloadouts.js?v=__BUILD__"></script>
+<script src="gamedata.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -312,13 +313,17 @@
       <h3>Data &amp; Privacy</h3>
       <p class="dim-lbl" id="setPrivacy">Your sign-in, tags, notes and saved builds stay in this browser. Your browser talks to Bungie directly, and nothing about your inventory is sent anywhere else.</p>
       <div class="bar"><button class="ghost" id="setClearAcct" title="Removes saved verdicts, drops and character picks for the signed-in account. Tags and notes stay.">Clear my cached account data</button><a class="ghost btnlike" href="migrate.html?v=__BUILD__" title="Bring data over from DIM, or move it between browsers">Import &amp; migration</a></div>
+      <label>Faster game data</label>
+      <label class="setcheck"><input type="checkbox" id="localDefsOn"> Keep a trimmed copy of Bungie's public perk and mod data in this browser</label>
+      <p class="dim-lbl" id="localDefsHelp">It lets the Armor Optimizer start sooner. It is built only on a computer that reports at least 4 GB of memory (Chrome or Edge). Turning it off removes the copy. Your builds, tags, notes and settings are not part of it.</p>
+      <div class="bar"><button class="ghost" id="localDefsClear">Remove the copy</button><span class="dim-lbl" id="localDefsState" role="status"></span></div>
     </div>
     <div class="bar setsave"><button class="primary" id="btnSave">Save</button></div>
     <div class="setgroup" id="setAbout" data-setgroup="about">
       <h3>About &amp; Credits</h3>
       <ul class="credits">
         <li><b>Weapon recommendations</b> combine public DIM wishlists made by community curators: the DIM Community list (48klocs and the many curators named in it), Aegis Endgame PvE, and Giggletwig's current-season PvE and PvP lists. Each list stays the work of its authors and is used as they published it.</li>
-        <li><b>Game data</b> (items, perks, stats, inventory) comes from the Bungie.net API and is used under Bungie's API terms. Destiny and Destiny 2 are trademarks of Bungie, Inc. D2 Command Center is not made, endorsed or supported by Bungie.</li>
+        <li><b>Game data</b> (items, perks, stats, inventory) comes from the Bungie.net API and is used under Bungie's API terms. © Bungie, Inc. All rights reserved. Destiny, the Destiny Logo, Bungie and the Bungie logo are among the trademarks of Bungie, Inc. D2 Command Center is not made, endorsed or supported by Bungie.</li>
         <li><b>Perk mapping</b> between enhanced and base perks uses DIM's d2-additional-info data (MIT licence).</li>
         <li><b>Scores</b> that come from the app's own perk tags are estimates and are labelled as such.</li>
       </ul>
@@ -707,7 +712,7 @@ $('btnSave').onclick = () => {
   if (changed){ state.wl = null; }
   setStatus(changed ? 'Settings saved. Wishlists changed, click Scan again to re-rate your weapons.' : 'Settings saved.');
 };
-$('btnRefresh').onclick = async () => { await cacheSet('manifest2', null); await cacheSet('wlSlim', null); state.wlSlim = false; for (const L of activeLists()) await cacheSet('wl:' + L.url, null); state.defs = null; state.wl = null; setStatus('Cache cleared. Data will download again on the next scan or lookup.'); };
+$('btnRefresh').onclick = async () => { await cacheSet('manifest2', null); await cacheSet('manifestArmor', null); if (gameData) await gameData.clear(); await cacheSet('wlSlim', null); state.wlSlim = false; for (const L of activeLists()) await cacheSet('wl:' + L.url, null); state.defs = null; state.wl = null; setStatus('Cache cleared. Data will download again on the next scan or lookup.'); };
 
 // fetch wrapper that names which download failed
 /* net: core.js */
@@ -784,21 +789,13 @@ async function loadDefs(){
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version;
   updateFooter();
-  const cached = await cacheGet('manifest2');
-  if (cached && cached.version === man.version){ state.defs = cached.data; return state.defs; }
-  setStatus('Downloading weapon and perk definitions (first run only, about 30 to 60 MB)...');
-  const path = man.jsonWorldComponentContentPaths.en.DestinyInventoryItemLiteDefinition;
-  const resp = await net('https://www.bungie.net' + path, 'the Bungie weapon definitions file');
-  if (!resp.ok) throw new Error('Bungie definitions file returned HTTP ' + resp.status);
-  const raw = await resp.json();
-  const data = {};
-  for (const h in raw){
-    const d = raw[h], dp = d.displayProperties || {};
-    data[h] = { n: dp.name || '', i: dp.icon || '', t: d.itemTypeDisplayName || '', it: d.itemType, tier: d.inventory ? d.inventory.tierType : 0, b: d.inventory ? d.inventory.bucketTypeHash : 0 };
-  }
-  await cacheSet('manifest2', { version: man.version, data });
-  state.defs = data;
-  return data;
+  // 05K: the item names are the shared copy (manifestArmor). manifest2 is the older weapons only copy: still used while it is current.
+  const old = await cacheGet('manifest2');
+  if (old && old.version === man.version){ state.defs = old.data; return state.defs; }
+  const g = await loadItemData(man);
+  if (old) cacheSet('manifest2', null);   // the same names are not kept twice
+  state.defs = g.data;
+  return g.data;
 }
 
 // The active lists: enabled presets plus any custom URLs from Settings
@@ -2370,6 +2367,7 @@ $('wGateSignin').onclick = () => $('btnAuth').click();
 function renderSettings(){
   try { syncApplyLo(); } catch {} try { syncGameChangesBox(); } catch {}
   try { syncGameLo(); } catch {}
+  syncLocalDefs();
   const signed = auth.valid(), m = state.me, hc = homeRead('homeChars');
   const name = (m && m.name) || (hc && hc.name) || '';
   $('setAcct').innerHTML = '<label>Bungie account</label><div class="setacct-row">' +
@@ -2439,6 +2437,28 @@ $('gameLoOn').onchange = () => {
   GameLoadouts.setEnabled(localStorage, o, on);
   toast(on ? 'In-game loadout editing is on for this account in this browser' : 'In-game loadout editing is off: in-game slots are read only');
 };
+// the local plug copy (05K): this browser only, public game data only
+async function syncLocalDefs(){
+  // off for the whole site (config.js): the box is locked and your own choice is left as it is
+  const siteOff = SITE_CFG.localDefs === false;
+  $('localDefsOn').checked = !siteOff && !localDefsOff();
+  $('localDefsOn').disabled = siteOff;
+  const have = await cacheGet('defLocal'), able = await mayBuildDefs();
+  $('localDefsClear').disabled = !have;
+  $('localDefsState').textContent = siteOff ? (have ? 'Turned off for this site. The saved copy is not used.' : 'Turned off for this site.') :
+    have ? 'A copy is saved.' : localDefsOff() ? 'Off. No copy is saved.' : able ? 'No copy yet. It is made when a page first needs it.' : 'Not used on this browser or device.';
+}
+async function removeLocalDefs(){
+  $('localDefsClear').disabled = true; $('localDefsState').textContent = 'Removing...';
+  if (gameData) await gameData.clearLocal();
+  await syncLocalDefs();
+}
+$('localDefsOn').onchange = () => {
+  try { if ($('localDefsOn').checked) localStorage.removeItem('localDefs'); else localStorage.setItem('localDefs', '0'); }
+  catch { setStatus('This browser would not save the choice.', true); }
+  if (localDefsOff()) removeLocalDefs(); else syncLocalDefs();
+};
+$('localDefsClear').onclick = removeLocalDefs;
 $('setClearAcct').onclick = () => { clearAccountData(); state.items = []; render(); setStatus('Cleared the cached results for this account on this browser. Tags and notes stay.'); };
 
 // Home: the Guardian Command Center when signed in, a landing page when not. Reads only what other pages already
