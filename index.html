@@ -718,8 +718,10 @@ const auth = {
   set(v){ ls.set('auth', v ? JSON.stringify(v) : ''); },
   valid(){ const a = this.get(); return !!(a && a.token && a.exp > Date.now() + 60e3); }
 };
-// 05J: a time alone is ambiguous for a sign-in that lasts days: today shows the time, another day shows the date too
+// 05J: a time alone is ambiguous for a sign-in that lasts days: today shows the time, another day shows the date too. On the app
+// server the sign in is a server session with a latest end (it can end sooner when unused), worded as the Cloud Sync panel words it.
 const untilWords = ms => { const d = new Date(ms), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (window.D2RC_CLOUD) return d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ' at the latest';
   return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + time; };
 function updateAuthUi(){
   const ok = auth.valid();
@@ -2372,7 +2374,7 @@ function renderSettings(){
   const name = (m && m.name) || (hc && hc.name) || '';
   $('setAcct').innerHTML = '<label>Bungie account</label><div class="setacct-row">' +
     (signed ? '<span><span class="dot ok"></span>Signed in' + (name ? ' as <b>' + esc(name) + '</b>' : '') + (m && m.platform ? ' · ' + esc(m.platform) : '') +
-        ' <span class="dim-lbl">until ' + new Date(auth.get().exp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span></span>' +
+        ' <span class="dim-lbl">until ' + untilWords(auth.get().exp) + '</span></span>' +
         (m && m.count > 1 ? '<button class="ghost" type="button" id="setSwitch">Switch Destiny account</button>' : '') +
         '<button class="ghost" type="button" id="setSignOut">Sign out</button>'
       : '<span><span class="dot"></span>Not signed in</span><button class="ghost" type="button" id="setSignIn">Sign in with Bungie</button>') + '</div>' +

@@ -24,6 +24,7 @@ JS = """() => { const o = []; const w = document.createTreeWalker(document.body,
 src = {f: open(root + '/' + f, encoding='utf-8').read() for f in ('index.html', 'armor.html', 'tower.html')}
 check("one you picked' }" not in src['index.html'] and 'Using the one you picked.' in src['index.html'], 'the account sentence is never "the one you picked one"')
 check(src['index.html'].count("Signed in until ' + untilWords(") == 2, 'both "Signed in until" places add the date when it is not today')
+check('new Date(auth.get().exp).toLocaleTimeString' not in src['index.html'], 'no place on the Weapons page shows the sign in end as a time alone')
 check(src['armor.html'].count('placeWords(i.loc') == 2, 'armor cards say where the piece is, not the class twice')
 check('GetVendors components' not in src['tower.html'], 'the Tower footer names no API components')
 with sync_playwright() as pw:

@@ -227,10 +227,11 @@
   root.addEventListener('load', () => {
     const q = new URLSearchParams(root.location.search);
     if (q.get('signin') === 'failed'){ if (root.setStatus) root.setStatus(FAILED[q.get('reason')] || 'Sign-in failed. Try again.', true); root.history.replaceState(null, '', root.location.pathname + root.location.hash); }
-    // the pages show when the token ends; here the sign-in is a server session, so say only that you are signed in
+    // the pages show when the token ends; here the sign-in is a server session: show its latest end with the date, the same value
+    // and wording as Settings and the Cloud Sync panel (05J). It is a display only: the server decides when the session ends.
     const shown = root.updateAuthUi;
     if (typeof shown === 'function'){
-      const plain = () => { shown(); const s = root.document.getElementById('authStatus'); if (s && signedIn()) s.textContent = 'Signed in'; };
+      const plain = () => { shown(); const s = root.document.getElementById('authStatus'), a = readAuth(); if (s && signedIn()) s.textContent = a && a.exp ? 'Signed in until ' + new Date(a.exp).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ' at the latest' : 'Signed in'; };
       root.updateAuthUi = plain; plain();
     }
     try {
