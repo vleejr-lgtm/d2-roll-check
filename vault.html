@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D2 Roll Check · Vault</title>
+<title>D2 Command Center · Vault</title>
 <style>
   :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5; }
   /* Every page rule below is prefixed with :root on purpose: theme.css loads after this style and uses the same
@@ -103,11 +103,14 @@
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
+<script src="capacity.js?v=__BUILD__"></script>
+<script src="modrules.js?v=__BUILD__"></script>
+<script src="statview.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
 <body>
 <header>
-  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Roll Check</a></h1>
+  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Command Center</a></h1>
   <nav class="tabs">
     <a class="nav" href="today.html?v=__BUILD__">Today</a>
     <a class="nav" href="index.html?v=__BUILD__#weapons">Weapons</a>
@@ -123,7 +126,7 @@
   <select id="charSel" class="hidden" title="Character to pull drops to"></select>
   <button class="ghost" id="btnStream" title="New drops and dismantles">📡 Activity<b id="streamCount" class="scount hidden"></b></button>
   <button class="ghost" id="btnAuth">Sign in with Bungie</button>
-  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account, API key and god roll lists">Settings</a>
+  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account and weapon recommendations">Settings</a>
 </header>
 <div id="stream" class="stream hidden">
   <div class="stream-head"><b>📡 Activity Stream</b><span style="flex:1"></span>
@@ -211,7 +214,7 @@ setInterval(() => { const was = document.body.classList.contains('authed'); upda
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
-  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings first (Settings, General).', true); return; }
+  if (!cid || !ls.get('apiKey')){ setStatus('Bungie sign in is not set up on this site.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'vault.html'); } catch {}
@@ -252,7 +255,7 @@ $('charSel').onchange = () => { ls.set('pullChar2', $('charSel').value); invPick
 /* ===================== item names (shared manifestArmor cache with Armor, Vendors, Today, Shaders) ===================== */
 async function loadDefs(){
   if (state.defs) return;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const cached = await cacheGet('manifestArmor');
@@ -583,7 +586,7 @@ document.addEventListener('keydown', e => { if (e.key === '/' && !/input|textare
 /* ===================== footer, refresh ===================== */
 function updateFooter(){
   $('sitefoot').innerHTML = ['<b>Your items:</b> Bungie.net API (vault, character inventories, equipped and postmaster, signed in)',
-    '<b>Names and icons:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'),
+    '<b>Names and icons:</b> Bungie.net game data',
     'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 60;
@@ -616,7 +619,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (!ls.get('apiKey')) setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
+if (!ls.get('apiKey')) setStatus('Bungie access is not set up on this site.', true);
 else afterLoad(() => scan());
 </script>
 <script>document.addEventListener('click', e => { if (e.target && e.target.id === 'vFiltTog'){ sessionStorage.setItem('vFilt', sessionStorage.getItem('vFilt') === '0' ? '1' : '0'); render(); } });</script>

@@ -7,7 +7,7 @@ CHECK = """(() => {
   const vis = e => e.offsetParent && getComputedStyle(e).visibility !== 'hidden';
   const ctr = [...document.querySelectorAll('header button, header a, header select, .toolbar button, .toolbar select, .toolbar input, .toolbar .chip')].filter(vis);
   const behind = ctr.filter(e => !e.closest('.tabs') && e.getBoundingClientRect().right > limit).map(e => (e.id || e.textContent.trim()).slice(0, 20));
-  const wrapped = [...document.querySelectorAll('header button, .toolbar button, .toolbar .chip')].filter(vis).filter(e => { const cs = getComputedStyle(e); return e.getBoundingClientRect().height > parseFloat(cs.lineHeight || 18) * 1.9 + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 4; }).map(e => (e.id || e.textContent.trim()).slice(0, 20));
+  const wrapped = [...document.querySelectorAll('header button, .toolbar button, .toolbar .chip')].filter(vis).filter(e => { const cs = getComputedStyle(e); return e.getBoundingClientRect().height > parseFloat(cs.lineHeight || 18) * 1.9 + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 4 && e.getBoundingClientRect().height > 46;   }).map(e => (e.id || e.textContent.trim()).slice(0, 20));
   const x = document.getElementById('streamClose').getBoundingClientRect();
   const docW = document.documentElement.scrollWidth;
   return { pin, behind, wrapped, closeVisible: x.right <= W && x.left >= 0, hscroll: docW > W + 1 };

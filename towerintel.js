@@ -180,7 +180,7 @@
   /* ---------- one vendor ---------- */
   // v: { vh, name, def, vc, sales, catOf }   ctx: { nameOf, isGear, have, common, now }
   function analyzeVendor(v, ctx){
-    const nameOf = ctx.nameOf || (h => 'Item ' + h), have = ctx.have || {}, common = ctx.common || COMMON;
+    const nameOf = ctx.nameOf || (h => 'Unknown item'), have = ctx.have || {}, common = ctx.common || COMMON;
     const reasons = [], ignored = [], items = [], missing = [];
     const add = (k, t, src, extra) => { const key = k + '|' + (extra && extra.key || t); if (!reasons.some(r => r.key === key)) reasons.push(Object.assign({ k, t, src, key, scope: 'character', conf: 'api' }, extra || {})); };
     if (!v.vc) missing.push('vendor component (400)');

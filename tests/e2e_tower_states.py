@@ -83,8 +83,7 @@ async def main():
         lines = [l for l in top.split('\n') if l.startswith('⚠')]
         check(len(lines) == len(set(lines)), 'no duplicate blocked messages: %s' % lines)
         check(await pg.evaluate("!document.querySelector('#twPanel .twclosed').open"), 'the 30 ornaments you can\'t get are folded away by default')
-        txt = await pg.eval_on_selector('#twPanel .twdx', 'e => e.textContent')
-        check('Cosmetic Token 3' in txt, 'the zero-balance currencies are still there, under Details from Bungie')
+        check(await pg.evaluate("!document.querySelector('#twPanel .twdx') && !/Vendor hash|Details from Bungie/.test(document.getElementById('twPanel').textContent)"), '05J: no raw vendor details panel (hash, signals) on the player page')
         box = await pg.eval_on_selector('#twPanel', 'e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, innerWidth, innerHeight, e.scrollHeight > e.clientHeight, getComputedStyle(e).overflowY]; }')
         check(box[0] >= 0 and box[1] >= 0 and box[2] <= box[4] and box[3] <= box[5], 'panel inside the viewport %s' % box[:6])
         check(box[6] and box[7] == 'auto', 'long panel scrolls inside itself')

@@ -88,8 +88,8 @@
   function eligibility(f){
     const tags = f.tags || [];
     const lo = f.loadout === true ? 'yes' : f.loadout === false ? 'no' : 'unknown';
-    // f.build: a saved D2 Roll Check build holds this exact piece (Task 05A); named as a build, never as a tag
-    const pw = [].concat(f.equipped ? ['Equipped'] : [], f.locked ? ['Locked'] : [], lo === 'yes' && (!f.build || f.game === true) ? ['Used in a saved loadout'] : [], f.build ? ['In a saved build (D2 Roll Check)'] : [],
+    // f.build: a saved D2 Command Center build holds this exact piece (Task 05A); named as a build, never as a tag
+    const pw = [].concat(f.equipped ? ['Equipped'] : [], f.locked ? ['Locked'] : [], lo === 'yes' && (!f.build || f.game === true) ? ['Used in a saved loadout'] : [], f.build ? ['In a saved build (D2 Command Center)'] : [],
       lo === 'unknown' && f.loadoutBefore ? ['In a saved loadout at the last read (Bungie did not send loadouts this time)'] : [],
       tags.includes('favorite') ? ['Favorite tag'] : [], tags.includes('keep') ? ['Tagged keep'] : [], f.protect ? ['You protected it'] : []);
     const flags = [].concat(lo === 'unknown' ? ['Saved loadout use unknown: Bungie did not send saved loadouts on this read'] : [], f.stale ? [f.stale] : []);
@@ -117,10 +117,10 @@
     const k = vkey(r), w = VWORD[k];
     const parts = ['<span class="vbadge ' + w[3] + (opts.small ? ' sm' : '') + '" title="' + esc('Armor Triage: ' + w[2] + (r.why ? ': ' + r.why : '')) + '">' + w[0] + '</span>'];
     if (r.prot === 'protected') parts.push('<span class="vbadge v-prot sm" title="' + esc(r.pw.join(', ')) + '">PROTECTED</span>');
-    if (r.lo === 'yes') parts.push('<span class="wv-chip" title="Used in a saved loadout">Loadout</span>');
-    else if (r.lo === 'unknown' && k === 'trash') parts.push('<span class="wv-chip warn" title="Bungie did not share saved loadouts, so loadout use is unknown">Loadout use unknown</span>');
+    if (r.lo === 'yes'){ if (!opts.dedupe) parts.push('<span class="wv-chip" title="Used in a saved loadout">Loadout</span>'); }
+    else if (r.lo === 'unknown' && k === 'trash' && !opts.dedupe) parts.push('<span class="wv-chip warn" title="Bungie did not share saved loadouts, so loadout use is unknown">Loadout use unknown</span>');
     if (r.cl === 'candidate') parts.push('<span class="wv-chip cl" title="' + esc(r.clWhy) + '">Cleanup candidate</span>');
-    else if (k === 'trash') parts.push('<span class="wv-chip" title="' + esc(r.clWhy) + '">Manual review</span>');
+    else if (k === 'trash' && !opts.dedupe) parts.push('<span class="wv-chip" title="' + esc(r.clWhy) + '">Manual review</span>');
     if (r.stale) parts.push('<span class="wv-chip warn" title="' + esc(r.stale) + '. Open Armor triage to rate it again.">Rescan to update</span>');
     return '<div class="wv-badges">' + parts.join('') + '</div>';
   }
@@ -132,14 +132,17 @@
     if (!r.rated) return '<div class="wv-sum">' + badges(r, { small: true }) + '<div class="wv-why dim-lbl">' + (r.foreign ? 'The saved rating is for a different item, so it is not shown. ' : '') + 'Not rated yet: open Armor triage to rate this piece.</div>' +
       line('Armor', esc(facts(r))) + line('Protection', r.pw.length ? esc(r.pw.join(', ')) : '') + '</div>';
     const st = r.stats ? Object.entries(r.stats).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([n, v]) => esc(n) + ' ' + v).join(', ') : '';
-    return '<div class="wv-sum">' + badges(r, { small: true }) +
+    // 05J: loadout use, protection and cleanup are said once. One Protection line names every reason (a saved loadout is one of them);
+    // when nothing protects the piece it says what the saved loadouts read showed. The chips above are not repeated below.
+    const loWord = ({ yes: '', no: 'not in any saved loadout', unknown: 'saved loadout use unknown (Bungie did not share loadouts), never treated as safe' })[r.lo];
+    const prot = r.pw.length ? esc(r.pw.join(', ')) + (r.lo === 'unknown' ? '; ' + esc(loWord) : '') : esc(loWord || '');
+    return '<div class="wv-sum">' + badges(r, { small: true, dedupe: true }) +
       (r.why ? '<div class="wv-why">' + esc(whyFor(r.why, r.cl)) + '</div>' : '') +
       line('Armor', esc(facts(r))) +
       line('Base stats', st ? st + (r.total ? ' <small>total ' + r.total + '</small>' : '') : '') +
       line('Masterwork', r.mw == null ? '' : r.mw ? 'Masterworked or modded' : 'Not masterworked or modded') +
       line('Copies', r.dup > 1 ? 'Copy ' + esc(r.rank.replace('/', ' of ')) + ' with the same roll type' : '') +
-      line('Saved loadouts', ({ yes: 'used in a saved loadout (protected)', no: 'not in any saved loadout', unknown: 'unknown (Bungie did not share loadouts), never treated as safe' })[r.lo]) +
-      line('Protection', r.pw.length ? esc(r.pw.join(', ')) : '') +
+      line('Protection', prot) +
       line('Cleanup', r.v === 'trash' ? esc(r.clWhy) : '') +
       (r.stale ? line('Out of date', esc(r.stale)) : '') + '</div>';
   }

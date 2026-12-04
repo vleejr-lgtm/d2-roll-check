@@ -249,7 +249,7 @@ function evaluate(p, prev, now){
   if (!p.config) Object.assign(cf, { summary: 'Not checked this run', skipped: true });
   else {
     const req = ['BUNGIE_API_KEY', 'BUNGIE_CLIENT_ID'].filter(k => !p.config[k]);
-    const opt = [['DISCORD_HEALTH', '#d2-system-health alerts'], ['DISCORD_UPDATES', '#d2-roll-check posts']].filter(([k]) => !p.config[k]).map(([, v]) => v);
+    const opt = [['DISCORD_HEALTH', '#d2-system-health alerts'], ['DISCORD_UPDATES', '#d2-command-center posts']].filter(([k]) => !p.config[k]).map(([, v]) => v);
     if (req.length) set(cf, 'maintenance', { origin: 'config', summary: 'Missing repository secrets: ' + req.join(', '), cause: 'Secret removed or renamed', certain: true, action: 'Settings, Secrets and variables, Actions: add ' + req.join(' and ') + '.', needsIssue: true, labels: ['security'] });
     else if (opt.length) set(cf, 'degraded', { origin: 'config', summary: 'Notifications off for ' + opt.join(' and ') + ' (webhook secret not set)', cause: 'Optional Discord webhook secret missing', certain: true, action: 'Add DISCORD_HEALTH_WEBHOOK_URL / DISCORD_UPDATES_WEBHOOK_URL, then run Discord webhook test.' });
     else cf.summary = 'Required secrets present';
@@ -409,7 +409,7 @@ function embedFor(n, runUrl){
   ];
   const title = (resolved ? 'Recovered: ' : n.kind === 'worse' ? 'Worse: ' : n.kind === 'reminder' ? 'Still open: ' : '') + x.component;
   return { title: clip(title, 250), color: resolved ? COLOR.ok : COLOR[x.severity] || COLOR.warning, fields,
-    timestamp: resolved ? x.resolvedAt : x.lastSeen, footer: { text: 'D2 Roll Check · #d2-system-health · first seen ' + (x.firstSeen || '').slice(0, 16).replace('T', ' ') + ' UTC' } };
+    timestamp: resolved ? x.resolvedAt : x.lastSeen, footer: { text: 'D2 Command Center · #d2-system-health · first seen ' + (x.firstSeen || '').slice(0, 16).replace('T', ' ') + ' UTC' } };
 }
 // at most 10 embeds per message (Discord's limit) and 6000 characters in all
 function discordHealth(items, runUrl){
@@ -422,7 +422,7 @@ function discordHealth(items, runUrl){
   if (cur.length) msgs.push(cur);
   return msgs.map(embeds => ({ content: null, allowed_mentions: { parse: [] }, embeds }));
 }
-// #d2-roll-check: newly discovered weapons and pick changes from the sync's changes.json, batched, once a day at most
+// #d2-command-center (formerly #d2-roll-check): newly discovered weapons and pick changes from the sync's changes.json, batched, once a day at most
 function clanUpdate(changes, clan, now){
   clan = Object.assign({ lastAt: '', lastFresh: '', lastChange: '' }, clan || {});
   if (clan.lastAt && hours(clan.lastAt, now) < 20) return { post: null, clan };
@@ -432,7 +432,7 @@ function clanUpdate(changes, clan, now){
   const lines = fresh.slice(0, 12).map(f => '• **' + clip(f.n, 60) + '** (' + clip(f.t, 30) + ')' + (f.top ? ': ' + clip(f.top, 90) : ''));
   const embed = { title: fresh.length ? fresh.length + ' new weapon' + (fresh.length === 1 ? '' : 's') + ' in the god roll data' : 'God roll picks updated', color: 0xE2B74B,
     description: clip((lines.join('\n') || '') + (fresh.length > 12 ? '\n…and ' + (fresh.length - 12) + ' more' : '') + (chg.length ? '\n\n' + chg.length + ' weapon' + (chg.length === 1 ? '' : 's') + ' got new recommended rolls.' : '') + '\nEngine estimates are labelled and never a community pick.', 3900),
-    url: SITE + 'index.html#lookup', timestamp: now, footer: { text: 'D2 Roll Check · #d2-roll-check' } };
+    url: SITE + 'index.html#lookup', timestamp: now, footer: { text: 'D2 Command Center · #d2-command-center' } };
   const next = Object.assign({}, clan, { lastAt: now, lastFresh: fresh.length ? fresh.map(f => f.at).sort().pop() : clan.lastFresh, lastChange: chg.length ? chg.map(c => c.at).sort().pop() : clan.lastChange });
   return { post: { content: null, allowed_mentions: { parse: [] }, embeds: [embed] }, clan: next };
 }
@@ -457,10 +457,10 @@ function weekly(history, intel, ops, now){
       { name: 'Availability below 100%', value: clip(worst.map(([id, p]) => id + ' ' + p + '%').join('\n') || 'None', 1000) },
       { name: 'Resolved this week', value: clip(resolved.slice(0, 8).map(r => '• ' + r.component + ': ' + r.summary).join('\n') || 'None', 1000) },
       { name: 'Needs you', value: clip(open.filter(x => SEV[x.severity] >= SEV.warning).map(x => '• ' + x.component + ': ' + x.action).join('\n') || 'Nothing', 1000) }
-    ], footer: { text: 'D2 Roll Check · #d2-system-health' } };
+    ], footer: { text: 'D2 Command Center · #d2-system-health' } };
   const clan = (fresh.length || chg.length) ? { title: 'This week in god rolls', color: 0xE2B74B, timestamp: now, url: SITE + 'index.html#lookup',
     description: clip((fresh.length ? fresh.length + ' new weapon' + (fresh.length === 1 ? '' : 's') + ': ' + fresh.slice(0, 15).map(f => f.n).join(', ') + (fresh.length > 15 ? '…' : '') + '\n' : '') +
-      (chg.length ? chg.length + ' weapon' + (chg.length === 1 ? '' : 's') + ' with new recommended rolls.' : 'No pick changes.'), 3900), footer: { text: 'D2 Roll Check · #d2-roll-check' } } : null;
+      (chg.length ? chg.length + ' weapon' + (chg.length === 1 ? '' : 's') + ' with new recommended rolls.' : 'No pick changes.'), 3900), footer: { text: 'D2 Command Center · #d2-command-center' } } : null;
   return { health: { content: null, allowed_mentions: { parse: [] }, embeds: [health] }, clan: clan ? { content: null, allowed_mentions: { parse: [] }, embeds: [clan] } : null };
 }
 
@@ -536,7 +536,7 @@ function impactOf(x){
 }
 function claudePrompt(x, ctx){
   return sanitize([
-    'Investigate and fix a D2 Roll Check operations incident. Repository: https://github.com/' + REPO + ' (local checkout: godroll-checker).',
+    'Investigate and fix a D2 Command Center (repository d2-roll-check) operations incident. Repository: https://github.com/' + REPO + ' (local checkout: godroll-checker).',
     'Read CLAUDE.md, docs/progress.md, docs/operations.md and docs/operations-runbook.md first. Work on a new branch from the latest origin/main in an isolated worktree; do not push to main, merge, deploy, change secrets or perform live inventory writes.',
     '',
     report(x, ctx),

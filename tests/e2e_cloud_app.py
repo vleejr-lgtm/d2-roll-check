@@ -113,11 +113,19 @@ async def main():
                 if v: broken.append((name, v[:3]))
             check(not broken, 'every page runs under the policy signed in', broken)
             check(await pg.evaluate("document.querySelector('#clMenu') && document.querySelector('#clMenu').textContent.includes('Local only')"), 'the account menu shows the sync state')
+            await settings(pg)
+            priv = await pg.evaluate("(document.getElementById('setPrivacy') || {}).textContent || ''")
+            check('app server' in priv and 'talks to Bungie directly' not in priv, 'privacy wording on the app server build says where the sign in is held', priv)
 
             # live changes are impossible here
             await pg.goto(app + '/vault.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
             w = await pg.evaluate("(async () => { const out = []; for (const f of [() => bungie('/Destiny2/Actions/Items/EquipItem/', { itemId: '1' }), () => bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: true }), () => { gcAssert(); return 1; }]) { try { await f(); out.push('sent'); } catch (e) { out.push(e.message.slice(0, 40)); } } return { out, on: gameChangesOn(), ro: document.documentElement.classList.contains('gc-ro') }; })()")
             check('sent' not in w['out'] and w['on'] is False and w['ro'], 'no in-game change can be sent; write controls are dimmed', w)
+
+            # the message says who stopped it: the app (staging has in-game changes disabled), never "Bungie refused"; controls are off, recommendations stay
+            wm = await pg.evaluate("(async () => { let err; try { gcAssert(); } catch (e) { err = e; } const c = ApplyPlan.classify(err); return { blocked: window.gameWritesBlocked, why: c.why, code: c.code, panelOn: PerkPanel.on(), card: PerkPanel.cardLine ? PerkPanel.cardLine('1', '2') : '' }; })()")
+            check(wm['blocked'] == 'In-game changes are disabled in staging. No changes were sent to Bungie.' and wm['why'] == wm['blocked'] and wm['code'] == 'blocked' and 'Bungie refused' not in wm['why'], 'a blocked change reads: disabled in staging, nothing sent to Bungie (not "Bungie refused")', wm)
+            check(wm['panelOn'] is False, 'perk change controls are off while the server side restriction is active')
 
             # sync from the desktop
             await pg.goto(app + '/loadouts.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.engine')
@@ -125,7 +133,9 @@ async def main():
             await settings(pg)
             await pg.wait_for_selector('[data-cl="preview"]')
             sw = await pg.evaluate("({ hidden: !document.getElementById('gameChangesOn').offsetParent && !document.getElementById('gameChangesHelp').offsetParent, who: document.getElementById('authStatus').textContent })")
-            check(sw['hidden'] and sw['who'] == 'Signed in', "the website's in-game change switch is not shown here, and no token end time is claimed", sw)
+            check(sw['hidden'] and sw['who'].startswith('Signed in until ') and sw['who'].endswith(' at the latest') and any(w.rstrip(',').isdigit() and len(w.rstrip(',')) == 4 for w in sw['who'].split()), "the website's in-game change switch is not shown here, and the session's latest end is shown with its date", sw)
+            row = await pg.evaluate("document.querySelector('#setAcct .dim-lbl').textContent.trim()")
+            check('until ' + sw['who'][len('Signed in until '):] == row, 'the Settings account row and the account menu show the same end', [row, sw['who']])
             check('Local only' in await pg.inner_text('#cloudPanel'), 'sync is off until you turn it on')
             check(ask('sql SELECT COUNT(*) AS n FROM records')[0]['n'] == 0, 'nothing sent before that')
             await pg.click('[data-cl="preview"]'); await pg.wait_for_selector('[data-cldlg="go"]')
@@ -216,7 +226,9 @@ async def main():
             await pg.route(app + '/api/auth/logout', fail_logout)
             await pg.evaluate("window.__noReloadMark = 1")
             await pg.evaluate("document.getElementById('btnAuth').click()")
-            await pg.wait_for_timeout(500)
+            try: await pg.wait_for_function("(document.getElementById('status').textContent || '').toLowerCase().includes('sign-out')", timeout=10000)   # wait for the report itself, not a fixed 500 ms (slow CI)
+            except Exception: pass
+            await pg.wait_for_timeout(300)
             no_reload = await pg.evaluate("window.__noReloadMark") == 1
             still_in = await pg.evaluate("D2RC_CLOUD.session.signedIn") is True
             status_txt = (await pg.evaluate("document.getElementById('status').textContent")) or ''

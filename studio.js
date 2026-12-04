@@ -1,4 +1,4 @@
-/* D2 Roll Check: Loadout Studio data layer (Task 05H, window.Studio; require()d by tests/studio_tests.js).
+/* D2 Command Center: Loadout Studio data layer (Task 05H, window.Studio; require()d by tests/studio_tests.js).
    Pure: no DOM, no requests, no storage, no scoring. The page hands in definitions it already read (cached through
    entMany / the lite manifest) and the profile read it already has; this file turns them into editable sections and
    checks a draft. Nothing here writes to Bungie: every edit is a draft edit.

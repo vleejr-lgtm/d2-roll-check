@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D2 Roll Check · Armor triage</title>
+<title>D2 Command Center · Armor triage</title>
 <style>
   :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5;
     --keep:#3fb37f; --trash:#d9534f; --legacy:#c98a2e; --review:#4aa3e8; --exotic:#ceae33; }
@@ -244,6 +244,8 @@
 <script src="weaponeval.js?v=__BUILD__"></script>
 <script src="weaponview.js?v=__BUILD__"></script>
 <script src="armorview.js?v=__BUILD__"></script>
+<script src="modrules.js?v=__BUILD__"></script>
+<script src="statview.js?v=__BUILD__"></script>
 <script src="loadouts.js?v=__BUILD__"></script>
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
@@ -252,7 +254,7 @@
 </head>
 <body>
 <header>
-  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Roll Check</a></h1>
+  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Command Center</a></h1>
   <nav class="tabs">
     <a class="nav" href="today.html?v=__BUILD__">Today</a>
     <a class="nav" href="index.html?v=__BUILD__#weapons">Weapons</a>
@@ -269,7 +271,7 @@
   <select id="charSel" class="hidden" title="Character to pull armor to"></select>
   <button class="ghost" id="btnStream" title="New drops and dismantles">📡 Activity<b id="streamCount" class="scount hidden"></b></button>
   <button class="ghost" id="btnAuth">Sign in with Bungie</button>
-  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account, API key and god roll lists">Settings</a>
+  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account and weapon recommendations">Settings</a>
 </header>
 <div id="stream" class="stream hidden">
   <div class="stream-head"><b>📡 Activity Stream</b><span style="flex:1"></span>
@@ -403,9 +405,10 @@ function updateAuthUi(){
   const b = $('authBanner');
   if (b){
     const left = a && a.token ? a.exp - Date.now() : null;
+    // 05J: an expired sign-in is already shown by the compact reconnect strip (#aGate), and a public Guardian lookup never
+    // needed this sign-in, so no second banner and no expired-session banner while a lookup is open
     if (a && a.token && !ok){
-      b.className = 'authbanner'; $('authBannerText').textContent = 'Your Bungie sign-in expired (it lasts about an hour), so Pull, Lock and Apply are hidden.';
-      $('authBannerBtn').textContent = 'Sign in again';
+      b.className = 'authbanner hidden';
     } else if (ok && left < 5 * 60e3){
       b.className = 'authbanner soon'; $('authBannerText').textContent = 'Bungie sign-in ends in ' + Math.max(1, Math.round(left / 60e3)) + ' min. Sign in again now to keep Pull and Lock working.';
       $('authBannerBtn').textContent = 'Renew sign-in';
@@ -417,7 +420,7 @@ setInterval(() => { const was = document.body.classList.contains('authed'); upda
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
-  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings first (Settings, General).', true); return; }
+  if (!cid || !ls.get('apiKey')){ setStatus('Bungie sign in is not set up on this site.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'armor.html'); } catch {}
@@ -555,7 +558,7 @@ const nameOf = h => (state.defs[h] && state.defs[h].n) || '';
 
 async function loadDefs(){
   if (state.defs) return;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const cached = await cacheGet('manifestArmor');
@@ -783,6 +786,7 @@ async function buildArmor(p){
   const statDefs = await entMany('DestinyStatDefinition', [...statHashes]);
   const statName = h => ((statDefs[h] || {}).displayProperties || {}).name || '';
   state.statDefsById = {}; for (const h in statDefs) state.statDefsById[h] = statName(+h);
+  state.statDefs = statDefs;   // icons for the shared stat row (statview.js)
 
   state.items = raw.map(({ it, d, charId, equipped }) => {
     const id = it.itemInstanceId, inst = insts[id] || {};
@@ -999,7 +1003,7 @@ function render(){
       // header: icon, name + subtitle, tier and verdict on one row
       '<div class="chead">' + tierIcon('<img decoding="async" class="icon" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(i.icon) : '') + '" alt="">', i.tier) +
         '<div class="ctitle"><div class="top"><span class="name">' + esc(i.name) + '</span></div>' +
-        '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(i.loc.replace(' (equipped)', '')) + (i.power ? ' · ' + i.power : '') + '</div></div>' +
+        '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · ' + i.power : '') + '</div></div>' +
         '<div class="cstats">' + (i.tier ? '<span class="ctier' + (i.tier >= 5 ? ' t5' : '') + '" title="Tier ' + i.tier + '">T' + i.tier + '</span>' : '') +
           '<span class="badge ' + i.v + '">' + LBL[i.v] + '</span></div></div>' +
       // middle: roll type, stats, and why
@@ -1010,7 +1014,7 @@ function render(){
           (i.exotic ? '<span class="pill exotic">Exotic</span>' : '') + (i.arch ? '<span class="pill">' + esc(i.arch) + '</span>' : '') +
           (i.tert ? '<span class="pill">+' + esc(i.tert) + '</span>' : '') + (i.set ? '<span class="pill">' + esc(i.set) + '</span>' : '') +
           '<span class="pill">Total ' + i.total + '</span></div>' +
-        '<div class="stats">' + statHtml + '</div>' +
+        '<div class="stats-sv">' + StatView.html(i.base, { defs: state.statDefs, src: p => 'https://www.bungie.net' + p, total: false, mark: cardMarks(i), label: 'Armor base stats' }) + '</div>' +
         '<div class="reason' + (i.v === 'trash' && elOf(i).junk ? ' dismantle' : '') + '">' + esc(window.ArmorView ? ArmorView.whyFor(i.why, elOf(i).cl) : i.why) + '</div>' + elHtml(i) +
         (note ? '<div class="mynote">📝 ' + esc(note) + '</div>' : '') +
       '</div>' +
@@ -1218,7 +1222,7 @@ $('btnCsv').onclick = () => {
   for (const i of state.items){
     const tags = tagFor(i), note = noteFor(i.id);
     if (!tags.length && !note) continue;
-    rows.push([i.id, i.hash, i.name, primaryTag(tags), (note ? note + ' | ' : '') + (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Roll Check armor: ' + i.v + '. ' + i.why + (i.v === 'trash' ? ' ' + elOf(i).clWhy : '')]);
+    rows.push([i.id, i.hash, i.name, primaryTag(tags), (note ? note + ' | ' : '') + (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Command Center armor: ' + i.v + '. ' + i.why + (i.v === 'trash' ? ' ' + elOf(i).clWhy : '')]);
   }
   if (rows.length === 1){ toast('Nothing to export'); return; }
   const a = document.createElement('a');
@@ -1366,6 +1370,8 @@ async function openArmor(i){
   renderArmor(i, '');
   try { const def = await ent('DestinyInventoryItemDefinition', i.hash); if (def && def.screenshot && !$('detail').classList.contains('hidden')) renderArmor(i, def.screenshot); } catch {}
 }
+// archetype (primary, secondary) and tertiary stats are marked in the shared stat row
+function cardMarks(i){ const m = {}; for (const s of (i.arch ? ARCH[i.arch] || [] : [])) m[s] = 'a'; if (i.tert) m[i.tert] = 't'; return m; }
 function renderArmor(i, shot){
   const archStats = i.arch ? ARCH[i.arch] : [];
   const statHtml = STATS.map(s => {
@@ -1385,7 +1391,7 @@ function renderArmor(i, shot){
   $('dbody').innerHTML =
     '<div class="dhead" style="--shot:url(' + (shot ? 'https://www.bungie.net' + esc(shot) : '') + ')"><img class="dicon" src="https://www.bungie.net' + esc(i.icon) + '" alt="">' +
       '<div><div class="dname">' + esc(i.name) + ' <span class="badge ' + i.v + '">' + VLABEL[i.v] + '</span></div>' +
-      '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(i.loc.replace(' (equipped)', '')) + (i.power ? ' · Power ' + i.power : '') + (i.locked ? ' · 🔒 Locked' : '') + '</div>' +
+      '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · Power ' + i.power : '') + (i.locked ? ' · 🔒 Locked' : '') + '</div>' +
       (i.equipped ? '<div class="eqbadge">⚔ Equipped on ' + esc(i.loc.replace(' (equipped)', '')) + '</div>' : '') +
       '<div class="pills">' + (i.legacy ? '<span class="pill old">Old armor (pre Edge of Fate)</span>' : '<span class="pill new">Armor 3.0</span>') + (i.tier ? '<span class="pill' + (i.tier >= 5 ? ' tier5' : i.tier === 4 ? ' tier4' : '') + '">Tier ' + i.tier + '</span>' : '') +
         (i.exotic ? '<span class="pill exotic">Exotic</span>' : '') + (i.arch ? '<span class="pill">' + esc(i.arch) + '</span>' : '<span class="pill">No archetype</span>') +
@@ -1432,6 +1438,8 @@ async function loadMods(i){
     slots.push({ k, cur, empty: e.singleInitialItemHash, setHash: e.reusablePlugSetHash || e.randomizedPlugSetHash || 0, label: t, opts: null });
   });
   const defs = await entMany('DestinyInventoryItemDefinition', slots.flatMap(sl => [sl.cur, sl.empty]));
+  // 05J: a mod slot whose definitions did not load is a failure to report, never an empty slot drawn as if it were the answer
+  const miss = entFailed(defs); if (miss) throw miss.first;
   MODS[i.id] = { slots, defs, pend: {}, open: null, query: '' };
   return MODS[i.id];
 }
@@ -1459,7 +1467,11 @@ async function renderMods(i, shot){
   const box = $('dMods'); if (!box) return;
   modsOpen = { i, shot };
   let M;
-  try { M = await loadMods(i); } catch (e){ box.innerHTML = '<div class="dim-lbl">Could not load mods: ' + esc(e.message) + '</div>'; return; }
+  try { M = await loadMods(i); } catch (e){
+    box.innerHTML = '<div class="dim-lbl" role="alert">Could not load mods. ' + esc(e.message) + (e.details ? ' <details class="modfail"><summary>Details</summary>' + esc(e.details) + '</details>' : '') + ' <button type="button" class="ghost" id="dModsRetry">Try again</button></div>';
+    const rb = $('dModsRetry'); if (rb) rb.onclick = () => { box.innerHTML = '<div class="dim-lbl">Loading mods...</div>'; renderMods(i, shot); };
+    return;
+  }
   if (!$('dMods')) return;
   if (!M.slots.length){ box.innerHTML = '<div class="dim-lbl">No mod slots found on this piece.</div>'; return; }
   // Allow In-Game Changes off (or signed out): the mods are shown, nothing can be staged or applied
@@ -1480,7 +1492,7 @@ async function renderMods(i, shot){
       return '<button class="modslot' + (M.open === sl.k ? ' open' : '') + (isNew ? ' new' : '') + '" data-slot="' + sl.k + '"' + (live ? '' : ' disabled') + ' title="' + esc(sl.label + (live ? '' : '\nRead only: ' + (auth.valid() ? 'in-game changes are off for this account (Settings, General)' : 'sign in to change mods'))) + '">' +
         (dp.icon ? '<img decoding="async" src="https://www.bungie.net' + esc(dp.icon) + '" alt="">' : '') + '<span>' + esc(dp.name || 'Empty') + '<small>' + (modCost(d) ? modCost(d) + ' energy' : esc(sl.label)) + '</small></span></button>';
     }).join('') + '</div>' +
-    (live ? '' : '<div class="dim-lbl" id="mOff" role="status">' + (auth.valid() ? 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Mods are shown read only.' : 'Sign in to change mods.') + '</div>');
+    (live ? '' : '<div class="dim-lbl" id="mOff" role="status">' + (auth.valid() ? 'In-game changes are off for this account. Mods are shown read only.' : 'Sign in to change mods.') + '</div>');
   if (changed.length) html += '<div class="modchanges">' + changed.length + ' change' + (changed.length > 1 ? 's' : '') + ' staged' + (deltaTxt ? ' · ' + esc(deltaTxt) : '') +
     (used > cap ? ' · <b style="color:var(--trash)">over energy by ' + (used - cap) + '</b>' : '') + '</div>' +
     '<div class="bar" style="margin:6px 0 0"><button class="primary needauth" id="mApply"' + (used > cap ? ' disabled' : '') + '>Apply mods in game</button><button class="ghost" id="mReset">Undo changes</button>' +
@@ -1505,7 +1517,7 @@ async function renderMods(i, shot){
   if ($('mReset')) $('mReset').onclick = () => { M.pend = {}; renderMods(i, shot); };
   if ($('mApply')) $('mApply').onclick = async () => {
     if (!auth.valid()){ setStatus('Sign in with Bungie first (top right).', true); return; }
-    const OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes).', owner = acctOwnerNow(), bind = actBind();
+    const OFF = 'In-game changes are off for this account.', owner = acctOwnerNow(), bind = actBind();
     if (!modChangesOn(owner)){ setStatus(OFF + ' Nothing was sent.', true); renderMods(i, shot); return; }
     // checked again right before every write: the setting or the account may change while the run is going
     const still = () => { actLive(bind); if (acctOwnerNow() !== owner) throw new Error('The signed-in account changed. Nothing more was sent.'); if (!modChangesOn(owner)) throw new Error(OFF + ' Nothing more was sent.'); };
@@ -1540,7 +1552,7 @@ addEventListener('storage', e => { if (e.key === 'gameChanges') modsFollow(); })
 
 /* ===================== footer ===================== */
 function updateFooter(){
-  $('sitefoot').innerHTML = ['<b>Armor data:</b> Bungie.net manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first scan)') + ' · stats, archetypes and tiers read from your items through the Bungie.net API',
+  $('sitefoot').innerHTML = ['<b>Armor data:</b> Bungie.net game data' + ' · stats, archetypes and tiers read from your items through the Bungie.net API',
     '<b>Rules:</b> Armor 3.0 pieces have an archetype and a tier; anything without them is old armor (marked Get newer). Archetype sets the primary and secondary stat, the tertiary is random, Tier 5 rolls 30/25/20. Duplicates are grouped by class, slot, set, archetype and tertiary, and the best is kept.',
     '<b>Builds:</b> <a href="https://d2armorpicker.com/" target="_blank" rel="noopener">D2ArmorPicker</a> (separate site, signs in with its own Bungie login)',
     'Not affiliated with Bungie, DIM or D2ArmorPicker'].join('<br>');
@@ -1587,6 +1599,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) auto
 autoRenew();
 
 const PAGE = 'armor';
+// 05J: the place is a character's class name or the vault; "Hunter · Class item · Hunter" read as a repeated class
+function placeWords(loc){ return /^(Vault|Postmaster)/.test(loc) ? loc : 'on your ' + loc; }
 const streamInfo = i => ({ v: i.v, label: VLABEL[i.v], extra: [i.clsName, i.slot, i.tier ? 'Tier ' + i.tier : '', i.arch, i.tert ? '+' + i.tert : '', 'Total ' + i.total].filter(Boolean).join(' · ') });
 const streamOpen = i => openArmor(i);
 

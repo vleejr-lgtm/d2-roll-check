@@ -1,8 +1,8 @@
 # Roll intelligence: pipeline tests (node), worker tests (node), the Settings source health panel + Why panel estimate
 # (page), and the owner dashboard's lists, review queue and sync history, which are not shown in Settings.
-import json, asyncio, subprocess, os
+import datetime, json, asyncio, subprocess, os
 from playwright.async_api import async_playwright
-from admin_view import open_admin
+from admin_view import open_admin, all_text
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
 for f in ['intel_tests.js', 'worker_tests.mjs']:
@@ -10,7 +10,7 @@ for f in ['intel_tests.js', 'worker_tests.mjs']:
   print(r.stdout[-2500:])
   if r.returncode: errs.append(f + ' failed: ' + (r.stderr[-800:] or r.stdout[-400:]))
 
-now = '2026-11-28T18:17:00.000Z'
+now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')   # a sync that just happened
 VER = '20261128-1817-abc123'
 latest = {"schema": 1, "version": VER, "at": now, "file": "v/" + VER + "/intel.json", "sha": "x", "counts": {}}
 doc = {"schema": 1, "version": VER, "at": now, "engine": {"v": "2.0.0", "mech": "m", "rules": "r"}, "manifest": "m-1",
@@ -45,26 +45,30 @@ async def main():
     await pg.goto('file:///home/claude/godroll-checker/index.html#settings')
     await pg.wait_for_function("window.RollEngine && RollEngine.intel && RollEngine.intel()", timeout=15000)
     print('intel loaded at start:', await pg.evaluate("RollEngine.intel().version"))
-    await pg.evaluate("document.getElementById('intelBox').open = true")
-    await pg.wait_for_selector('#intelDash .itiles', timeout=15000)
-    t = await pg.inner_text('#intelDash')
-    print(t[:1500].replace('\n', ' | '))
-    for want in ['Weapons indexed', '1,500', '22,102', 'Last good sync', 'Next expected', 'DIM Community (voltron)', 'last good copy', 'stale', 'needs permission',
-                 'Sources', 'Engine estimates', 'MIT', 'Stale sources', 'Reload data']:
-      if want.lower() not in t.lower(): errs.append('dashboard missing: ' + want)
-    # the owner's lists, queue, history and controls are not in the player's Settings (05I, spec 8.1)
+    # 05J: the player's Settings keeps one concise freshness line. Source health, versions, licences, schedules and diagnostics are in Command Operations.
+    await pg.wait_for_selector('#recFresh .ist', timeout=15000)
+    t = await pg.inner_text('#recFresh')
+    print(t.replace(chr(10), ' | '))
+    if 'up to date' not in t.lower(): errs.append('freshness line should read Up to date for a sync just now: ' + t)
     whole = await pg.inner_text('#settings')
-    for gone in ['Brand New Gun', 'Fatebringer', 'Explosive Payload', 'New weapons', 'Updated god roll picks', 'Needs a human', 'Destiny 2 Update 9.7.1', 'Recent syncs', 'GitHub', 'Bungie.net id']:
-      if gone.lower() in whole.lower(): errs.append('owner content still in Settings: ' + gone)
-    links = await pg.evaluate("[...document.querySelectorAll('#settings a')].map(a => a.getAttribute('href')).filter(h => /github\\.com|admin\\//i.test(h || '') && !/#settings-admin/.test(h))")
+    for gone in ['Weapons indexed', '22,102', 'Engine estimates', 'Data version', 'Manifest', 'Validated picks', 'Trust', 'Lines', 'last good copy', 'Roll Intelligence', 'Sync status', 'Data sources', 'v2', 'DIM Community (voltron)', 'Gigglet' + 'wig Monument',
+                 'Brand New Gun', 'Fatebringer', 'Explosive Payload', 'New weapons', 'Updated god roll picks', 'Needs a human', 'Destiny 2 Update 9.7.1', 'Recent syncs', 'Bungie.net id', 'Updated Aug', ' MB']:
+      if gone.lower() in whole.lower(): errs.append('technical or owner content in the player Settings: ' + gone)
+    for want in ['Weapon Recommendations', 'Account', 'Cloud Sync', 'Data & Privacy', 'About & Credits']:
+      if want.lower() not in whole.lower().replace('&amp;', '&'): errs.append('Settings section missing: ' + want)
+    links = await pg.evaluate("[...document.querySelectorAll('#settings a')].map(a => a.getAttribute('href')).filter(h => /github\.com|admin\//i.test(h || '') && !/#settings-admin/.test(h))")
     if links: errs.append('workflow or admin links in Settings: %s' % links)
     if await pg.query_selector('#intelSync'): errs.append('Run sync now shown in Settings')
     if set(seen) & {'history.json', 'review.json'}: errs.append('Settings still reads the owner files: %s' % sorted(set(seen)))
-    # local cache refresh still works
-    n0 = seen.count('state.json'); await pg.click('#intelReload'); await pg.wait_for_selector('#intelDash .itiles', timeout=15000)
-    if seen.count('state.json') <= n0: errs.append('Reload data read nothing')
+    # a sync 14 hours old against a 6 hour schedule is NOT up to date (same rule as the console and the monitor)
+    old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=14)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    FILES['state.json'] = dict(state, lastSuccess=old, lastAttempt=old)
+    await pg.evaluate("renderRecFresh(true)"); await pg.wait_for_function("document.querySelector('#recFresh .ist').textContent !== 'Up to date'", timeout=15000)
+    t2 = await pg.inner_text('#recFresh')
+    if 'behind schedule' not in t2.lower(): errs.append('14 hours old against a 6 hour schedule must read Behind schedule: ' + t2)
+    FILES['state.json'] = state
     adm = await open_admin(b, {'intel-data/intel/' + k: v for k, v in FILES.items()}, errs)
-    a = await adm.inner_text('main')
+    a, _links = await all_text(adm)
     for want in ['DIM Community (voltron)', 'last good copy', 'needs permission', 'Brand New Gun', 'Fatebringer', 'Explosive Payload + Firefly', 'Before: Outlaw + Kill Clip', 'Picks changed in Aegis', 'not community picks',
                  'Destiny 2 Update 9.7.1', 'Bungie changed this perk', 'Recent syncs', 'failed', 'No usable manifest', 'Start a sync on GitHub', 'Stale sources', '22102']:
       if want.lower() not in a.lower(): errs.append('owner dashboard missing: ' + want)
@@ -83,7 +87,7 @@ async def main():
     if 'killclip' not in pv: errs.append('pool estimate missing')
     # source status words (Task 02D)
     for want in ['Healthy', 'Stale', 'Permission required', 'Status']:
-      if want not in t: errs.append('dashboard status word missing: ' + want)
+      if want not in a: errs.append('owner dashboard status word missing: ' + want)
     # a newer snapshot whose counts fell by half is not used: the last good one stays (client side)
     VER2 = '20261128-2317-def456'
     FILES['latest.json'] = dict(latest, version=VER2, file='v/' + VER2 + '/intel.json')

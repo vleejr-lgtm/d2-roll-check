@@ -254,7 +254,7 @@ async function run(opts){
   // GitHub issues for persistent problems that need a person or a code change
   if (env.GITHUB_TOKEN && all) await doIssues(F, env, life.issues, runUrl, o.dryRun, log, now);
 
-  // Discord: #d2-system-health (deduped, cooldown, recovery notices), #d2-roll-check (new weapons, weekly)
+  // Discord: #d2-system-health (deduped, cooldown, recovery notices), #d2-command-center (new weapons, weekly)
   const sent = { health: 0, clan: 0, skipped: '' };
   const items = [...life.notify, ...life.recover];
   if (o.notify && items.length){

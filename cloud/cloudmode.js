@@ -11,7 +11,7 @@
   'use strict';
   const C = root.D2RC_CONFIG || {};
   if (!C.cloud) return;
-  const MARK = 'cloud-session', NO_WRITES = 'In-game changes are not available on this version of the app yet. Nothing was sent.';
+  const MARK = 'cloud-session', NO_WRITES = 'In-game changes are disabled in staging. No changes were sent to Bungie.';
   const api = root.CloudApi.createApi();
   const orig = { signOut: root.signOut, chooseAccount: root.chooseAccount, pickDestinyAccount: root.pickDestinyAccount };
   const M = root.D2RC_CLOUD = { api, session: null, engine: null, sync: null, applied: 0 };
@@ -68,7 +68,7 @@
   }
   M.route = route;
   const unwrap = j => {
-    if (j.ErrorCode !== 1){ const e = new Error(j.Message || j.ErrorStatus || 'Bungie API error'); e.code = j.ErrorCode; e.wait = +j.ThrottleSeconds || 0; throw e; }
+    if (j.ErrorCode !== 1){ const e = root.bungieError ? root.bungieError(j) : new Error(j.Message || j.ErrorStatus || 'Bungie API error'); e.code = j.ErrorCode; e.wait = +j.ThrottleSeconds || 0; throw e; }
     return j.Response;
   };
   root.bungie = async function(path, body, plainBody, opts){
@@ -127,6 +127,7 @@
   };
   root.autoRenew = () => false;
   root.gameChangesOn = () => false;
+  root.gameWritesBlocked = NO_WRITES;   // server side restriction: write controls say so instead of offering a change that cannot be sent
   root.gcAssert = () => { const e = new Error(NO_WRITES); e.readonly = true; throw e; };
   // the one sign-in button on every page (other sign-in buttons click it)
   root.addEventListener('click', e => {
@@ -226,10 +227,11 @@
   root.addEventListener('load', () => {
     const q = new URLSearchParams(root.location.search);
     if (q.get('signin') === 'failed'){ if (root.setStatus) root.setStatus(FAILED[q.get('reason')] || 'Sign-in failed. Try again.', true); root.history.replaceState(null, '', root.location.pathname + root.location.hash); }
-    // the pages show when the token ends; here the sign-in is a server session, so say only that you are signed in
+    // the pages show when the token ends; here the sign-in is a server session: show its latest end with the date, the same value
+    // and wording as Settings and the Cloud Sync panel (05J). It is a display only: the server decides when the session ends.
     const shown = root.updateAuthUi;
     if (typeof shown === 'function'){
-      const plain = () => { shown(); const s = root.document.getElementById('authStatus'); if (s && signedIn()) s.textContent = 'Signed in'; };
+      const plain = () => { shown(); const s = root.document.getElementById('authStatus'), a = readAuth(); if (s && signedIn()) s.textContent = a && a.exp ? 'Signed in until ' + new Date(a.exp).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ' at the latest' : 'Signed in'; };
       root.updateAuthUi = plain; plain();
     }
     try {

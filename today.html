@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D2 Roll Check · Today</title>
+<title>D2 Command Center · Today</title>
 <style>
   :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5;
     --keep:#3fb37f; --trash:#d9534f; --legacy:#c98a2e; --review:#4aa3e8; --exotic:#ceae33; }
@@ -258,7 +258,7 @@
   .lsrw{display:flex;flex-wrap:wrap;gap:6px}
   @media (max-width:760px){ .lsbox{grid-template-columns:1fr} }
   .topinfo a{color:#9fc6ef;text-decoration:none} .topinfo a:hover{text-decoration:underline}
-  .lsbox.lsproj{display:block;grid-template-columns:none} .lsproj .ab{padding:14px 16px;max-width:none} .lsproj-tag{display:inline-block;align-self:flex-start;width:max-content;font-size:11px;font-weight:700;color:#E2B74B;background:rgba(226,183,75,.12);border:1px solid rgba(226,183,75,.35);border-radius:6px;padding:1px 7px;margin-bottom:6px}
+  .lsbox.lsproj{display:block;grid-template-columns:none} .lsproj .ab{padding:14px 16px;max-width:none} .lsproj-tag{display:inline-block;align-self:flex-start;max-width:100%;overflow-wrap:anywhere;font-size:11px;font-weight:700;color:#E2B74B;background:rgba(226,183,75,.12);border:1px solid rgba(226,183,75,.35);border-radius:6px;padding:1px 7px;margin-bottom:6px}
   .lsrow{display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:baseline;margin:5px 0;font-size:13px} .lstags{display:flex;gap:5px;flex-wrap:wrap}
   .lstag{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid}
   .lscal{margin-top:8px;font-size:12.5px} .lscal select{font-size:12.5px;padding:3px 6px}
@@ -285,7 +285,7 @@
 </head>
 <body>
 <header>
-  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Roll Check</a></h1>
+  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Command Center</a></h1>
   <nav class="tabs">
     <a class="nav active" href="today.html?v=__BUILD__">Today</a>
     <a class="nav" href="index.html?v=__BUILD__#weapons">Weapons</a>
@@ -301,7 +301,7 @@
   <select id="charSel" class="hidden" title="Character to pull drops to"></select>
   <button class="ghost" id="btnStream" title="New drops and dismantles">📡 Activity<b id="streamCount" class="scount hidden"></b></button>
   <button class="ghost" id="btnAuth">Sign in with Bungie</button>
-  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account, API key and god roll lists">Settings</a>
+  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account and weapon recommendations">Settings</a>
 </header>
 <div id="stream" class="stream hidden">
   <div class="stream-head"><b>📡 Activity Stream</b><span style="flex:1"></span>
@@ -386,7 +386,7 @@ setInterval(() => { const was = document.body.classList.contains('authed'); upda
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
-  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings first (Settings, General).', true); return; }
+  if (!cid || !ls.get('apiKey')){ setStatus('Bungie sign in is not set up on this site.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'today.html'); } catch {}
@@ -405,7 +405,7 @@ const CLASS = ['Titan', 'Hunter', 'Warlock'];
 const SLOT = { 3448274439: 'Helmet', 3551918588: 'Arms', 14239492: 'Chest', 20886954: 'Legs', 1585787867: 'Class item' };
 async function loadDefs(){
   if (state.defs) return;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const cached = await cacheGet('manifestArmor');   // same cache as the Armor page
@@ -716,7 +716,7 @@ function lsProjectionHtml(c, chName){
         (calibrated ? 'Last confirmed: ' + esc(a.name) + ' on ' + esc(wd(a.day)) + (a.src === 'api' ? ' (seen on your account).' : ' (you picked it).') : 'Not yet confirmed on your account: sign in on a character that has it, or pick today\'s below.') + '</div>' +
       '<div class="lscal"><label class="dim-lbl" for="lsPick">Wrong one? Today it\'s</label> <select id="lsPick">' + LS_CYCLE.map(x => '<option' + (x === today ? ' selected' : '') + '>' + esc(x.n) + '</option>').join('') + '</select></div>' +
     '</div></div>' : '<div class="panel dim-lbl">Today\'s lost sector doesn\'t match the search.</div>') +
-    '<div class="panel lsweek"><div class="lsf-title">Next 7 days</div><table class="lsw"><tr><th>Day</th><th>Lost Sector</th><th>Where</th><th>Champions</th><th>Shields</th></tr>' +
+    '<div class="panel lsweek" role="region" aria-label="Next 7 days, scrolls sideways on narrow screens" tabindex="0"><div class="lsf-title">Next 7 days</div><table class="lsw"><tr><th>Day</th><th>Lost Sector</th><th>Where</th><th>Champions</th><th>Shields</th></tr>' +
       days.map(({ r, e }) => '<tr><td>' + esc(wd(r)) + '</td><td><b>' + esc(e.n) + '</b></td><td>' + esc(e.dest) + '</td><td>' + (esc(e.champs.join(', ')) || '<span class="dim-lbl">?</span>') + '</td><td>' + (esc(e.shields.join(', ')) || '<span class="dim-lbl">?</span>') + '</td></tr>').join('') +
     '</table><div class="dim-lbl" style="margin-top:6px">Each day starts at the reset shown. Projected, so check a calendar if it matters.</div></div>';
 }
@@ -907,7 +907,7 @@ $('tSearch').oninput = () => { clearTimeout(searchT); searchT = setTimeout(() =>
 /* ===================== footer, refresh, countdowns ===================== */
 function updateFooter(){
   $('sitefoot').innerHTML = ['<b>Rotations:</b> Bungie.net API (public milestones) · <b>Your activities:</b> Bungie.net API (character activities, signed in)',
-    '<b>Names, images, modifiers:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'),
+    '<b>Names, images, modifiers:</b> Bungie.net game data',
     'Not affiliated with Bungie'].join('<br>');
 }
 $('autoRefresh').checked = ls.get('autoRefresh') !== '0';
@@ -950,7 +950,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (ls.get('apiKey')) afterLoad(() => scan()); else setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
+if (ls.get('apiKey')) afterLoad(() => scan()); else setStatus('Bungie access is not set up on this site.', true);
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

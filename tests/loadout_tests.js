@@ -28,7 +28,7 @@ const OWNER = '111:4611686018467000001', OTHER = '222:4611686018467000002';
   ok(n.ext.futureField.a === 1 && n.ext.keep === true, 'unknown fields kept inert in ext');
   ok(JSON.stringify(L.normalize(n).ext) === JSON.stringify(n.ext), 'ext survives a second normalize unchanged');
   let threw = ''; try { L.normalize({ schema: 'dim.loadout' }); } catch (e){ threw = e.message; }
-  ok(/Not a D2 Roll Check loadout/.test(threw), 'another schema is refused with a reason');
+  ok(/Not a D2 Command Center loadout/.test(threw), 'another schema is refused with a reason');
   threw = ''; try { L.normalize({ v: 9 }); } catch (e){ threw = e.message; }
   ok(/newer version/.test(threw), 'a newer version is refused, not silently downgraded');
   ok(L.normalize({ items: [] }).v === 1 && L.migrate({}).v === 1, 'v0 (no version) migrates to v1');
@@ -182,11 +182,11 @@ const OWNER = '111:4611686018467000001', OTHER = '222:4611686018467000002';
   W.loadoutIds({ characterLoadouts: { data: {} } });   // game read: 2 is in no in-game loadout
   store['verdicts:weapons'] = JSON.stringify({ at: Date.now(), owner: OWNER, m: { 2: ['trash', 'x', '1/1', 0, null, { v: 'trash', h: 20, p: 'none', pw: [], cl: 'candidate', c: 'h', ev: W.VERSION }] } });
   const wr = V.fromSaved('2', { hash: 20, locked: false, equipped: false, loadout: false });
-  ok(wr.pw.includes('In a saved build (D2 Roll Check)') && !wr.pw.includes('Used in a saved loadout') && wr.cl !== 'candidate' && wr.lo === 'yes', 'weapon: build protection, not a cleanup candidate', wr.pw);
+  ok(wr.pw.includes('In a saved build (D2 Command Center)') && !wr.pw.includes('Used in a saved loadout') && wr.cl !== 'candidate' && wr.lo === 'yes', 'weapon: build protection, not a cleanup candidate', wr.pw);
   const ar = A.eligibility({ v: 'trash', rated: true, stale: '', equipped: false, locked: false, loadout: true, build: true, game: false, tags: [] });
-  ok(ar.pw.includes('In a saved build (D2 Roll Check)') && !ar.pw.includes('Used in a saved loadout') && ar.cl === 'review' && !ar.junk, 'armor: build protection, no junk');
+  ok(ar.pw.includes('In a saved build (D2 Command Center)') && !ar.pw.includes('Used in a saved loadout') && ar.cl === 'review' && !ar.junk, 'armor: build protection, no junk');
   const both = A.eligibility({ v: 'trash', rated: true, loadout: true, build: true, game: true, tags: [] });
-  ok(both.pw.includes('Used in a saved loadout') && both.pw.includes('In a saved build (D2 Roll Check)'), 'in both: both reasons');
+  ok(both.pw.includes('Used in a saved loadout') && both.pw.includes('In a saved build (D2 Command Center)'), 'in both: both reasons');
   ok(!wr.pw.some(w => /tag/i.test(w)), 'never shown as a tag');
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

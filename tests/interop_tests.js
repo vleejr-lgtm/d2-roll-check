@@ -175,8 +175,8 @@ const snap = { items: {
   ok(!other.entries[0].native && other.entries[0].sameAccount === false && other.entries[0].foreignIds >= 2 && other.ignored.some(s => /another Destiny account/.test(s)), 'backup of another account: template only, ids not used');
   ok(throws(() => IO.toSave(other.entries[0], null, 'restore'), /Only a backup from this Destiny account/), 'restore refused for another account');
   ok(throws(() => IO.fromObject({ format: 'd2rc.build', v: 2, build: {} }), /newer version/), 'a newer file version is refused, nothing imported');
-  ok(throws(() => IO.fromObject({ format: 'd2rc.thing', v: 1 }), /Unknown D2 Roll Check format/), 'unknown format of ours refused');
-  ok(throws(() => IO.fromObject({ schema: 'other.app' }), /Not a D2 Roll Check loadout/), 'another schema refused');
+  ok(throws(() => IO.fromObject({ format: 'd2rc.thing', v: 1 }), /Unknown D2 Command Center format/), 'unknown format of ours refused');
+  ok(throws(() => IO.fromObject({ schema: 'other.app' }), /Not a D2 Command Center loadout/), 'another schema refused');
   ok(throws(() => IO.fromObject({ hello: 1 }), /Not a format/), 'unrelated JSON refused with the supported list');
   const unk = IO.fromObject({ schema: 'd2rc.loadout', v: 1, form: 'template', name: 'U', futureThing: { a: [1, 2] }, items: [] });
   ok(unk.entries[0].unsupported.some(s => /futureThing/.test(s)), 'unknown fields reported as kept data');

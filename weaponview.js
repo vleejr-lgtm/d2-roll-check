@@ -60,10 +60,10 @@
      membership is unknown: a membership the scan saw still protects, an absence it saw never makes a copy safe, and a
      cleanup candidate becomes manual review with the reason shown. A copy never gains candidacy here. */
   const LO_IN = 'Used in a saved loadout', LO_BEFORE = 'In a saved loadout at the last scan (no loadout data on this read)', LO_UNK = 'Saved loadout use unknown: Bungie did not send saved loadouts on this read';
-  /* Saved D2 Roll Check builds (loadouts.js, Task 05A) are checked live by exact instance id: a build protects its copies
+  /* Saved D2 Command Center builds (loadouts.js, Task 05A) are checked live by exact instance id: a build protects its copies
      on every page at once, says so in its own words (never as a tag or a suggestion), and stops only after the build
      is deleted. An in-game loadout keeps the words above. */
-  const LO_BUILD = 'In a saved build (D2 Roll Check)';
+  const LO_BUILD = 'In a saved build (D2 Command Center)';
   function liveLoadout(r, base){
     const L = window.Loadouts, bld = !!(L && r.id && L.has(r.id)), g = L && r.id ? L.gameHas(r.id) : null;
     let lo = base && base.loadout;

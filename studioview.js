@@ -1,4 +1,4 @@
-/* D2 Roll Check: the Loadout Studio workspace (Task 05H, window.StudioView). Draws the build editor (#loEditor /
+/* D2 Command Center: the Loadout Studio workspace (Task 05H, window.StudioView). Draws the build editor (#loEditor /
    #loEditBox, every id and data-le* hook of the 05A editor kept) as a full-height workspace: sections for Subclass,
    Weapons, Armor, Mods (with placement), Fashion, Artifact, Stat goals and Notes, a summary column that stays in view
    (six stats, readiness, gear) and a sticky action bar (Undo, Redo, Open in optimizer, Cancel, Update, Save as new).
@@ -60,7 +60,7 @@
   }
   const subModelNow = sc => sc && sc.hash ? C.sub[sc.hash + ':' + (sc.id || '')] || null : null;
   function plugBtn(sock, cur, label){
-    const n = cur ? nameOf(cur) || 'Plug ' + cur : 'Not chosen';
+    const n = cur ? nameOf(cur) || 'Unknown plug' : 'Not chosen';
     return '<button type="button" class="ls-plug' + (cur ? '' : ' empty') + '" data-lsplug="' + sock.index + '" aria-label="' + esc(label + ': ' + n + '. Change') + '" title="' + esc(cur ? n + (descOf(cur) ? ': ' + descOf(cur) : '') : label + ': choose') + '">' +
       (cur && iconOf(cur) ? '<img src="' + iconOf(cur) + '" alt="" decoding="async" loading="lazy">' : '<span class="ls-pi" aria-hidden="true"></span>') + '<span><span class="ls-pl">' + esc(label) + '</span><b>' + esc(n) + '</b></span></button>';
   }
@@ -139,7 +139,7 @@
         : (OV().opt().mods || []).filter(m => (((C.full[m.hash] || OV().opt().full[m.hash] || {}).plug || {}).plugCategoryIdentifier || '') === c.cat).map(m => ({ h: m.hash, can: !!m.unlocked, cost: m.cost }));
       const seen = new Set(), out = [];
       for (const o of [{ h: cur, can: true }].concat(list)) if (o.h && !seen.has(o.h)){ seen.add(o.h); out.push(o); }
-      return out.map(o => ({ key: c.i + ':' + o.h, icon: iconOf(o.h), name: nameOf(o.h) || 'Plug ' + o.h, desc: descOf(o.h), group: c.label, right: o.cost != null ? o.cost : '',
+      return out.map(o => ({ key: c.i + ':' + o.h, icon: iconOf(o.h), name: nameOf(o.h) || 'Unknown plug', desc: descOf(o.h), group: c.label, right: o.cost != null ? o.cost : '',
         meta: [o.h === cur ? 'On the copy now' : '', plan[c.i] === o.h ? 'Planned' : '', o.can ? (w ? 'Selectable on this copy' : 'Owned') : (w ? 'Not selectable on this copy' : 'Not unlocked')].filter(Boolean).join(' · '),
         state: o.can || o.h === cur ? '' : 'unavail', why: o.can || o.h === cur ? '' : (w ? 'This copy cannot select it (never offered as a switch)' : 'Not unlocked on this account') }));
     };
@@ -163,8 +163,8 @@
     if (r || !x) return slotLine(lo, slot);
     const d = lite(x.hash) || {};
     const why = x.res === 'exact' ? 'This copy is not in the current read' : x.res === 'definition' ? 'Any copy of this item: pick the exact copy to use' : 'Needs review: pick one of your copies';
-    return '<div class="le-slot"><span class="lt r' + (d.tier || 0) + ' ls-rev" title="' + esc((d.n || 'Item ' + x.hash) + ': ' + why) + '"><span class="lt-i">' + (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '') + '<span class="ls-revb">Needs review</span></span><span class="lt-s">' + esc(L.SLOT_LABEL[slot]) + '</span></span>' +
-      '<div class="le-i"><b title="' + esc(d.n || '') + '">' + esc(d.n || 'Item ' + x.hash) + '</b><span>' + esc(why) + '</span></div>' +
+    return '<div class="le-slot"><span class="lt r' + (d.tier || 0) + ' ls-rev" title="' + esc((d.n || 'Unknown item') + ': ' + why) + '"><span class="lt-i">' + (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '') + '<span class="ls-revb">Needs review</span></span><span class="lt-s">' + esc(L.SLOT_LABEL[slot]) + '</span></span>' +
+      '<div class="le-i"><b title="' + esc(d.n || '') + '">' + esc(d.n || 'Unknown item') + '</b><span>' + esc(why) + '</span></div>' +
       '<button class="ghost" type="button" data-lepick="' + slot + '">Resolve</button><button class="ghost" type="button" data-leclear="' + slot + '" aria-label="Clear ' + esc(L.SLOT_LABEL[slot]) + '">✕</button></div>';
   }
   function openGear(D, slot, back){
@@ -217,8 +217,8 @@
   /* ---------------- mods and placement ---------------- */
   function modsHtml(D){
     const lo = D.lo, O = OV().opt(), list = Array.isArray(lo.mods) ? lo.mods : null;
-    const chip = (h, i) => { const m = O.modDefs[h]; return '<span class="ls-mod"' + ' title="' + esc(nameOf(h) || (m && m.name) || 'Mod ' + h) + '">' + (iconOf(h) || (O.full[h] && O.full[h].displayProperties && O.full[h].displayProperties.icon) ? '<img src="' + (iconOf(h) || img(O.full[h].displayProperties.icon)) + '" alt="" loading="lazy">' : '') +
-      '<span>' + esc((m && m.name) || nameOf(h) || 'Mod ' + h) + (m && m.cost != null ? ' <i>' + m.cost + '</i>' : '') + '</span><button type="button" class="op-x" data-lsmoddel="' + i + '" aria-label="Remove ' + esc((m && m.name) || nameOf(h) || 'mod') + '">✕</button></span>'; };
+    const chip = (h, i) => { const m = O.modDefs[h]; return '<span class="ls-mod"' + ' title="' + esc(nameOf(h) || (m && m.name) || 'Unknown mod') + '">' + (iconOf(h) || (O.full[h] && O.full[h].displayProperties && O.full[h].displayProperties.icon) ? '<img src="' + (iconOf(h) || img(O.full[h].displayProperties.icon)) + '" alt="" loading="lazy">' : '') +
+      '<span>' + esc((m && m.name) || nameOf(h) || 'Unknown mod') + (m && m.cost != null ? ' <i>' + m.cost + '</i>' : '') + '</span><button type="button" class="op-x" data-lsmoddel="' + i + '" aria-label="Remove ' + esc((m && m.name) || nameOf(h) || 'mod') + '">✕</button></span>'; };
     const head = '<div class="ls-acts"><button class="ghost" type="button" id="lsModAdd"' + (O.items ? '' : ' disabled title="Needs your mod list: Read armor stats"') + '>Add a mod...</button>' + (list && list.length ? '<button class="ghost" type="button" id="lsModClr">Clear mods</button>' : '') +
       '<button class="ghost" type="button" id="lsPlaceTog" aria-expanded="' + !!D.place + '">' + (D.place ? 'Hide mod placement' : 'Show mod placement') + '</button>' + (O.items ? '' : '<button class="ghost" type="button" id="leReadStats">Read armor stats</button>') + '</div>';
     const body = list == null ? '<div class="dim-lbl">Mods: ' + esc(KNOWN_W[lo.known.mods] || 'not specified') + ' (nothing planned; the pieces keep what they have)</div>'
@@ -238,7 +238,7 @@
       const R = state.alRead, rr = R && R.items[ids[sl]], AL = window.ApplyLoadout;
       const P = rr && rr.sockets && here.length && AL && AL.modProjection ? AL.modProjection(rr, here.map(p => ({ hash: p.hash })), O.full, { owned: R.owned }) : null;
       return '<div class="ls-pr" role="row"' + (P && P.over ? ' data-lsover="1"' : '') + '><span role="cell" class="ls-prs">' + esc(L.SLOT_LABEL[sl]) + '</span><span role="cell" class="ls-pri">' + (it ? tile(it, sl) : '<span class="dim-lbl">no piece</span>') + '</span>' +
-        '<span role="cell" class="ls-prm">' + (here.length ? here.map(p => { const m = O.modDefs[p.hash] || {}; return '<span class="lo-chip">' + esc(m.name || nameOf(p.hash) || 'Mod ' + p.hash) + (m.cost != null ? ' · ' + m.cost : '') + '</span>'; }).join('') : '<span class="dim-lbl">no mods</span>') + '</span>' +
+        '<span role="cell" class="ls-prm">' + (here.length ? here.map(p => { const m = O.modDefs[p.hash] || {}; return '<span class="lo-chip">' + esc(m.name || nameOf(p.hash) || 'Unknown mod') + (m.cost != null ? ' · ' + m.cost : '') + '</span>'; }).join('') : '<span class="dim-lbl">no mods</span>') + '</span>' +
         '<span role="cell" class="ls-pre' + ((e.cap != null && e.used > e.cap) || (P && P.over) ? ' bad' : '') + '">' + (e.cap == null ? 'energy ?' : e.used + ' / ' + e.cap + ' energy') + (P && P.total !== e.used ? '<br><span title="With the mods already plugged that this plan keeps">' + P.total + ' / ' + P.cap + ' with plugged mods</span>' : '') + '</span>' +
         (P && P.over ? '<span role="cell" class="ls-prx">' + esc(P.bad) + '</span>' : '') + '</div>'; }).join('') +
       '<div class="dim-lbl">Placement and energy from the optimizer rules with the current upgrade state (real capacity, no assumed upgrades). ' + esc((r.why || []).join('; ')) + '</div></div>';
@@ -289,7 +289,7 @@
     const kind = h => S().kindOf(h, defsProxy());
     const cell = (sl, k) => { const h = (by[sl] || []).find(x => kind(x) === k), socks = fashSocks(lo, sl), has = socks ? socks.some(s => s.kind === k) : null;
       return '<button type="button" class="ls-fash' + (h ? '' : ' empty') + '" data-lsfash="' + sl + ':' + k + '"' + (has === false ? ' disabled title="This piece has no ' + k + ' socket"' : '') + ' aria-label="' + esc(L.SLOT_LABEL[sl] + ' ' + k + ': ' + (h ? nameOf(h) : 'not planned')) + '">' +
-        (h && iconOf(h) ? '<img src="' + iconOf(h) + '" alt="" loading="lazy">' : '<span class="ls-pi" aria-hidden="true"></span>') + '<span><span class="ls-pl">' + (k === 'shader' ? 'Shader' : 'Ornament') + '</span><b>' + esc(h ? nameOf(h) || 'Plug ' + h : 'Not planned') + '</b></span></button>'; };
+        (h && iconOf(h) ? '<img src="' + iconOf(h) + '" alt="" loading="lazy">' : '<span class="ls-pi" aria-hidden="true"></span>') + '<span><span class="ls-pl">' + (k === 'shader' ? 'Shader' : 'Ornament') + '</span><b>' + esc(h ? nameOf(h) || 'Unknown plug' : 'Not planned') + '</b></span></button>'; };
     const chk = S().checkFashion(by, sl => fitOf(lo, sl), defsProxy());
     return '<div class="ls-acts"><button class="ghost" type="button" id="lsFashEq">Use equipped fashion</button><button class="ghost" type="button" id="lsFashAll"' + (ASLOTS.some(s => (by[s] || []).some(h => kind(h) === 'shader')) ? '' : ' disabled') + '>Copy a shader to every piece</button><button class="ghost" type="button" id="lsFashClr"' + (Object.keys(by).length ? '' : ' disabled') + '>Clear planned fashion</button></div>' +
       '<div class="ls-fgrid" role="table" aria-label="Fashion per armor piece">' + ASLOTS.map(sl => '<div class="ls-frow" role="row"><span class="ls-prs" role="rowheader">' + esc(L.SLOT_LABEL[sl]) + '</span>' + cell(sl, 'shader') + cell(sl, 'ornament') + '</div>').join('') + '</div>' +
@@ -353,7 +353,7 @@
     return '<div class="ls-row"><span class="ls-art">' + (dpOf(def).icon ? '<img src="' + img(dpOf(def).icon) + '" alt="">' : '') + '</span><div class="ls-i"><b>' + esc(def ? dpOf(def).name || 'Artifact ' + (def.hash || '') : a ? (a.hash ? 'Artifact ' + a.hash : 'Artifact perks') : 'No artifact planned') + '</b>' +
         '<span class="dim-lbl">' + esc(a ? perks.length + ' perk' + (perks.length === 1 ? '' : 's') + ' planned' + (cap != null ? ' of ' + cap + ' points earned' : '') + (a.season ? ' · season ' + a.season : '') + (a.hash && lv && lv.artifactHash && lv.artifactHash !== a.hash ? ' · not the current artifact' : '') : 'Not specified') + '</span></div>' +
         '<button class="ghost" type="button" id="lsArtCur">Use current artifact</button><button class="ghost" type="button" id="lsArtPick">' + (a ? 'Change artifact' : 'Choose artifact') + '</button>' + (h ? '<button class="ghost" type="button" id="lsArtEdit">Edit perks</button>' : '') + (a ? '<button class="ghost" type="button" id="lsArtReset">Reset</button>' : '') + '</div>' +
-      (perks.length ? '<div class="ls-mods">' + perks.map(x => { const act = m && m.active ? m.active.includes(x) : null; return '<span class="ls-mod" title="' + esc(nameOf(x) + (descOf(x) ? ': ' + descOf(x) : '')) + '">' + (iconOf(x) ? '<img src="' + iconOf(x) + '" alt="" loading="lazy">' : '') + '<span>' + esc(nameOf(x) || 'Perk ' + x) + '</span><i>' + (act === true ? 'active now' : act === false ? 'planned' : '') + '</i></span>'; }).join('') + '</div>' : '') +
+      (perks.length ? '<div class="ls-mods">' + perks.map(x => { const act = m && m.active ? m.active.includes(x) : null; return '<span class="ls-mod" title="' + esc(nameOf(x) + (descOf(x) ? ': ' + descOf(x) : '')) + '">' + (iconOf(x) ? '<img src="' + iconOf(x) + '" alt="" loading="lazy">' : '') + '<span>' + esc(nameOf(x) || 'Unknown perk') + '</span><i>' + (act === true ? 'active now' : act === false ? 'planned' : '') + '</i></span>'; }).join('') + '</div>' : '') +
       (D.artLoading ? '<div class="dim-lbl">Reading the artifact definition...</div>' : D.artErr ? '<div class="dim-lbl">' + esc(D.artErr) + '</div>' : '') + issuesHtml(chk.issues) +
       '<div class="dim-lbl ls-artwhy">Bungie sends progress only for the current artifact. Choose artifact lists every artifact in the game definitions; one that is not current is kept for planning and is not checked.</div>' +
       '<div class="ls-note"><b>Saved for planning.</b> Bungie\'s API has no way for an app to change artifact perks, so choose them in game (Director, Seasonal Artifact). ' + (lv ? 'Live: ' + (lv.pointsAcquired != null ? lv.pointsAcquired + ' points earned' : 'points not read') + ', from the ' + (lv.source === 'character' ? 'selected character' : 'account') + ' read.' : 'Current perks not read yet.') + '</div>';
@@ -363,7 +363,7 @@
     const m = S().artifactModel(def, C.full, lv && lv.artifactHash === h ? lv : null);
     // live (this account): Active now = chosen in game today; not visible = Bungie hides it for this character (not offered).
     // Without a live read every perk is "unlock unknown"; a plan is never shown as active
-    const opts = () => m.tiers.flatMap(t => t.perks.map(p => ({ key: p.hash, icon: p.icon ? img(p.icon) : '', name: p.name || 'Perk ' + p.hash, desc: p.desc, group: 'Tier ' + (t.index + 1) + (t.req ? ' · needs ' + t.req + ' earlier' : ''),
+    const opts = () => m.tiers.flatMap(t => t.perks.map(p => ({ key: p.hash, icon: p.icon ? img(p.icon) : '', name: p.name || 'Unknown perk', desc: p.desc, group: 'Tier ' + (t.index + 1) + (t.req ? ' · needs ' + t.req + ' earlier' : ''),
       meta: p.active ? 'Active now in game' : p.active === false ? 'Not active in game' : '', state: p.visible === false ? 'unavail' : m.source === 'live' ? '' : 'unknown', why: p.visible === false ? 'Bungie does not show this perk for this character' : '' })));
     const sel = () => ((D.lo.artifact && D.lo.artifact.unlocked) || []).map(String);
     const ha = P().open({ id: 'lsArtSheet', qId: 'lsArtQ', title: (def.displayProperties || {}).name || 'Artifact perks', sub: 'Planned perks. ' + (m.capacity != null ? m.capacity + ' points earned on this account.' : 'Points not read.'), items: opts, multi: true, layout: 'grid', returnFocus: back, selected: sel(),

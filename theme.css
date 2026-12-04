@@ -305,7 +305,7 @@ a.qbtn.ghost{color:var(--text); border:1px solid var(--line2); height:40px}
 .dot{display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--faint); margin-right:6px; vertical-align:1px}
 .dot.ok{background:var(--keep)} .dot.bad{background:var(--trash)}
 .sectionhead{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:14px}
-.hstats{display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px}
+.hstats{display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px}
 .hstat{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px 18px; text-decoration:none; color:inherit; display:block}
 a.hstat:hover{border-color:var(--line2)}
 .hstat .k{font-size:12px; color:var(--dim)}
@@ -367,19 +367,24 @@ body.streampinned #noticeStack{right:410px}
 }
 #noticeStack .toast.show{opacity:1; transform:none}
 #noticeStack .statusbox{
-  position:relative; background:var(--panel2); border:1px solid var(--line2); border-left:3px solid var(--faint);
-  border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.45);
-  opacity:0; transform:translateY(8px); transition:opacity .25s, transform .25s; pointer-events:none;
+  position:relative; display:flex; flex-wrap:wrap; align-items:flex-start; gap:4px; background:var(--panel2); border:1px solid var(--line2);
+  border-radius:var(--radius); box-shadow:0 10px 30px rgba(0,0,0,.45);
+  opacity:0; transform:translateY(8px); transition:opacity .2s, transform .2s; pointer-events:none;
 }
 #noticeStack .statusbox.live{opacity:1; transform:none; pointer-events:auto}
-#noticeStack .statusbox.err{border-left-color:var(--trash)}
-#noticeStack #status{display:block!important; margin:0!important; min-height:0; color:var(--dim); padding:10px 34px 10px 14px; font-size:13px; line-height:1.45; white-space:pre-line}
+#noticeStack .statusbox.err{border-color:rgba(229,83,75,.5)}
+/* 05J: compact notice: two lines at most until Details is pressed; the full text is always in #status */
+#noticeStack #status{flex:1; min-width:0; display:-webkit-box!important; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; margin:0!important; min-height:0; color:var(--dim); padding:10px 4px 10px 12px; font-size:13px; line-height:1.45; white-space:pre-line; overflow-wrap:anywhere}
 #noticeStack #status.err{color:#FCA5A5}
-#noticeStack .stclose{
-  position:absolute; top:6px; right:6px; width:22px; height:22px; border:0; background:none; color:var(--faint);
-  font-size:16px; line-height:1; cursor:pointer; border-radius:6px; padding:0;
+#noticeStack .statusbox.open #status{display:block!important; max-height:40vh; overflow:auto; -webkit-line-clamp:unset}
+#noticeStack .stbar{display:flex; align-items:center; gap:2px; flex:none; padding:4px 4px 0 0}
+#noticeStack .stdet, #noticeStack .stclose{
+  border:0; background:none; color:var(--dim); font-size:12px; font-weight:600; line-height:1; cursor:pointer; border-radius:var(--radius-sm); padding:0 8px; height:28px; min-width:28px;
 }
-#noticeStack .stclose:hover{color:var(--text); background:rgba(255,255,255,.06)}
+#noticeStack .stclose{font-size:18px; font-weight:400; padding:0}
+#noticeStack .stdet:hover, #noticeStack .stclose:hover{color:var(--text); background:rgba(255,255,255,.06)}
+#noticeStack .stdet:focus-visible, #noticeStack .stclose:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+@media (pointer:coarse){ #noticeStack .stdet, #noticeStack .stclose{height:44px; min-width:44px} }
 
 /* ---------- weapon detail (Weapons page + Look up) ---------- */
 .dpanel{background:var(--panel); border-color:var(--line2); border-radius:14px; overflow:visible}
@@ -1029,7 +1034,7 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 /* notices never sit on top of inventory controls on small screens: slim, full width, info hides on the next tap */
 @media (max-width:700px){
   #noticeStack{left:8px; right:8px; bottom:8px; max-width:none; align-items:stretch}
-  #noticeStack #status{padding:8px 30px 8px 12px; font-size:12.5px; max-height:30vh; overflow:auto}
+  #noticeStack #status{padding:8px 4px 8px 12px; font-size:12.5px}
   #noticeStack .toast{padding:8px 12px; font-size:12.5px}
   .wf-more > summary .dim-lbl{display:none}
   .wf-row .chip{font-size:12px}
@@ -1147,3 +1152,191 @@ html.gc-ro .ctile[draggable="true"]{cursor:default}
 /* a link that sits in a button row */
 .settings a.ghost.btnlike{display:inline-flex;align-items:center;height:32px;padding:0 12px;border:1px solid var(--line2);border-radius:var(--radius-sm);color:var(--text);text-decoration:none;font-weight:600}
 .settings a.ghost.btnlike:hover{background:var(--panel3)}
+
+/* ===== 05J: compact stat row (statview.js), DIM-style density: icon + number, total last ===== */
+.sv-row{display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; min-width:0}
+.sv-s{display:inline-flex; align-items:center; gap:4px; font-size:12.5px; color:var(--dim); min-height:24px}
+.sv-s b{color:var(--text); font-weight:650}
+.sv-s.sv-hi b{color:var(--accent)}
+.sv-i{width:16px; height:16px; flex:none; filter:grayscale(1) brightness(1.6)}
+.sv-n{font-size:11px; font-weight:600; color:var(--dim)}   /* DESIGN.md: uppercase micro text is for verdict badges only */
+.sv-t{margin-left:auto; color:var(--dim); font-size:12.5px} .sv-t b{color:var(--text)}
+.sv-s:focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:3px}
+
+/* ===== 05J: shared responsive fixes (root causes found by tests/e2e_overflow_home.py) =====
+   Home's two column grid (#view-home .two) used 1.3fr / 1fr tracks, which have an automatic minimum of their
+   content. The feed rows are nowrap, so the track grew to the longest armor line (about 770px) and the rows
+   ran past the phone viewport (clipped, not scrolled). Grid and flex children must be allowed to shrink. */
+#view-home .two > *, #view-home .hstats > *, .navcards > *, .getcols > *{min-width:0}
+#view-home .two{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+@media (max-width:900px){ #view-home .two{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:640px){
+  /* feed: icon + name on one line, metadata wraps under it instead of being cut off */
+  .feed .ev{align-items:flex-start; padding:10px 12px; gap:10px; flex-wrap:wrap}
+  .feed .ev .t{flex:1 1 0}
+  .feed .ev .n, .feed .ev .m{white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere}
+  .feed .ev .w{flex-basis:100%; padding-left:46px}
+  /* countdown cards: smaller, two per row, less air */
+  .hstats.clocks{gap:8px}
+  .hstats.clocks .hstat{padding:10px 12px}
+  .hstats.clocks .v{font-size:17px}
+  .hstat{padding:12px 14px} .hstat .v{font-size:24px}
+  #view-home{gap:24px!important}
+  #view-home .hero{padding:16px}
+  #view-home .hero h2{font-size:22px}
+}
+.sitefoot{overflow-wrap:anywhere}
+.sitefoot code{overflow-wrap:anywhere; word-break:break-all}
+@media (max-width:640px){ .navcard{padding:12px 14px; gap:3px} .navcard span{font-size:12.5px; line-height:1.4} .navcards{gap:8px} }
+.sn-brand .sn-t{overflow:hidden; text-overflow:ellipsis}
+
+/* ===== 05J: capacity detail panel (capacity.js) ===== */
+[data-capdetail]{cursor:pointer; border-radius:var(--radius-sm)} [data-capdetail]:hover{background:rgba(255,255,255,.03)} [data-capdetail]:focus-visible{outline:2px solid var(--accent); outline-offset:3px}
+.cp{position:fixed; inset:0; z-index:90; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; padding:16px}
+.cp-box{width:min(520px,100%); max-height:min(80vh,80dvh); display:flex; flex-direction:column; background:var(--panel2); border:1px solid var(--line3); border-radius:var(--radius); box-shadow:0 20px 50px rgba(0,0,0,.6)}
+.cp-head{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid var(--line)}
+.cp-head h3{margin:0; font-size:15px; font-weight:650; overflow-wrap:anywhere} .cp-x{min-height:44px; min-width:44px}
+.cp-body{padding:12px 16px calc(16px + env(safe-area-inset-bottom)); overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:10px}
+.cp-body p{margin:0} .cp-sum{font-size:15px} .cp-note,.cp-src{font-size:12.5px; color:var(--dim); max-width:72ch}
+.cp-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px}
+.cp-it{display:flex; align-items:center; gap:12px; padding:8px 12px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm); min-width:0}
+.cp-ic{width:32px; height:32px; flex:none; background:var(--bg); border-radius:4px; overflow:hidden} .cp-ic img{width:100%; height:100%; display:block}
+.cp-nm{flex:1; min-width:0; overflow-wrap:anywhere} .cp-nm small{color:var(--dim)}
+.cp-q{display:flex; flex-direction:column; align-items:flex-end; flex:none} .cp-q small{color:var(--dim); font-size:11px}
+@media (max-width:640px){ .cp{align-items:flex-end; padding:0} .cp-box{width:100%; max-height:85dvh; border-radius:var(--radius) var(--radius) 0 0} }
+
+/* ===== 05J: Armor Triage reconnect strip: an expired sign-in is one compact row, not a panel ===== */
+html[data-armor-view="expired"] #aGate{flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; padding:8px 12px}
+html[data-armor-view="expired"] #aGate #aGateP{display:none}
+html[data-armor-view="expired"] #aGate #aGateT{font-weight:600; font-size:var(--fs-sm,13px)}
+html[data-armor-view="expired"] #aGate .bar{margin:0} html[data-armor-view="expired"] #aGate button{min-height:44px}
+html[data-armor-view="expired"] #aGate #aGateOr{flex-basis:100%}
+
+/* ===== 05J: shared form and gate sizing (found by tests/e2e_overflow.py, which ignores nothing but real scroll containers) ===== */
+input,select,textarea{max-width:100%; min-width:0}
+.wgate, .shsignin, .authbanner{overflow-wrap:anywhere}
+.wgate > *, .shsignin > *{min-width:0}
+.shsignin{flex-wrap:wrap}
+@media (max-width:640px){ .wgate .bar .primary, .wgate .bar .ghost, .shsignin button{min-height:44px} }
+/* tables that are wider than a phone scroll inside their own region (focusable, labelled in the markup) */
+.lsweek{overflow-x:auto}
+/* ===== 05J: touch targets in the header on phones (WCAG 2.2 target size, header is 52px tall) ===== */
+@media (max-width:640px){
+  .has-shell header button.ghost, .has-shell header a.navbtn, .has-shell header select#charSel, .has-shell header .acct-btn{min-height:44px; min-width:44px}
+  .has-shell header{gap:6px}
+}
+
+/* ===== 05J design review fixes ===== */
+/* Home landing: the copy and the sign in lead; the owner artwork follows, whole (its title and tagline are part of the image, never cropped) */
+.landing-grid{display:grid; gap:20px; grid-template-columns:minmax(0,1fr); align-items:start}
+.brand-hero{display:block; width:100%; height:auto; aspect-ratio:1672/941; border-radius:var(--radius); border:1px solid var(--line); background:var(--panel)}
+@media (min-width:1100px){ .landing-grid{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)} }
+
+/* capacity: inline region on wider screens (not a modal), touch targets on coarse pointers */
+.cp-inline{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); margin:12px 0 0; max-width:640px}
+.cp-inline .cp-head{padding:12px 16px} .cp-inline .cp-body{padding:12px 16px 16px; max-height:none; overflow:visible}
+@media (pointer:coarse){ [data-capdetail]{min-height:44px} }
+/* Home on phones: Jump to repeats the drawer, so it shrinks to a compact two column list; descriptions stay for screen readers */
+@media (max-width:640px){
+  .navcards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .navcard{min-height:44px; justify-content:center}
+  .navcard span{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+  .feed .ev .w{flex-basis:auto; padding-left:0; margin-left:auto}
+}
+
+.sv-s.sv-m-a, .sv-s.sv-m-a b{color:var(--text)} .sv-s.sv-m-t{text-decoration:underline dotted var(--line3); text-underline-offset:3px}
+.stats-sv{margin-top:8px}
+
+.op-wk{display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-right:auto}
+.op-wk .seg button{min-height:32px}
+@media (pointer:coarse){ .op-wk .seg button{min-height:44px} }
+
+#noticeStack .stmore{flex:1 1 100%; margin:0; padding:8px 12px 10px; border-top:1px solid var(--line); color:var(--dim); font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:40vh; overflow:auto}
+#noticeStack .stmore[hidden]{display:none}
+
+.isrc{list-style:none; margin:0; padding:0} .isrc li{display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding:8px 0; border-bottom:1px solid var(--line)}
+
+/* 05J (CI, Linux fonts are wider than Inter / Segoe): the Characters mode switch wraps instead of running past a 320px viewport */
+:root .cmode{max-width:100%; flex-wrap:wrap}
+:root .cmode button{flex:1 1 auto; min-height:32px}
+
+/* 05J (CI): the Armor Triage reconnect strip stays compact whatever the font: title and button share a row, the lookup hint is at most two lines */
+html[data-armor-view="expired"] #aGate{flex-direction:row; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:8px 12px}
+html[data-armor-view="expired"] #aGate > div:first-child{flex:1 1 0; min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden}
+html[data-armor-view="expired"] #aGate #aGateBar{flex:none; margin:0}
+html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-size:12px; line-height:1.35; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden}
+
+.sv-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+
+/* ===== 05J design review (screenshots with a 1,500 item inventory at 390px) ===== */
+/* the header title is not squeezed to one letter by the Pull-to selector and four 44px buttons */
+@media (max-width:480px){
+  .has-shell header select#charSel{max-width:76px; padding:0 6px; text-overflow:ellipsis}
+  .has-shell .hdr-title{min-width:0; flex:1 1 0}
+  .has-shell header{gap:4px}
+}
+/* page heads wrap on phones instead of clipping their controls (the Characters mode switch sat beside a long note) */
+@media (max-width:640px){
+  .sectionhead{flex-wrap:wrap}
+  :root .cmode{margin-left:0; flex:1 1 100%; width:100%}
+}
+
+/* 05J refinement: signed in Home keeps the Guardian artwork as a compact welcome banner. The whole picture is shown (contain, never cropped).
+   A two column grid (text left, artwork right) so the artwork can never sit under the text, whatever the font width; a fade joins it to the panel.
+   Signed out, the artwork is in the landing and this image is hidden. */
+#view-home .hero .hero-art{display:none}
+#view-home .hero.signed{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,min(42%,420px)); column-gap:20px; row-gap:12px; align-items:center; min-height:0; padding:18px 0 18px 20px; background:linear-gradient(90deg,var(--panel) 0 55%,#0E1013)}
+#view-home .hero.signed .hero-art{display:block; grid-column:2; grid-row:1 / span 2; align-self:stretch; justify-self:end; width:100%; height:auto; max-height:236px; aspect-ratio:1672/941; object-fit:contain; object-position:right center; pointer-events:none; margin:-18px 0;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 22%); mask-image:linear-gradient(90deg,transparent,#000 22%)}
+#view-home .hero.signed .hero-id{grid-column:1; grid-row:1; min-width:0}
+#view-home .hero.signed .quick{grid-column:1; grid-row:2; min-width:0}
+@media (max-width:760px){
+  #view-home .hero.signed{grid-template-columns:minmax(0,1fr) minmax(0,38%); column-gap:12px; padding:14px 0 14px 14px; row-gap:10px}
+  #view-home .hero.signed .hero-art{grid-row:1; margin:-14px 0 -14px; max-height:none; align-self:start}
+  #view-home .hero.signed .quick{grid-column:1 / -1; padding-right:14px}
+  #view-home .hero.signed .hero-emblem{display:none}
+  #view-home .hero.signed h2{font-size:18px; margin-bottom:4px; line-height:1.2}
+  #view-home .hero.signed .hero-id p{font-size:12px; line-height:1.35}
+  #view-home .hero.signed .quick{display:flex; flex-wrap:nowrap; gap:8px}
+  #view-home .hero.signed .quick .qbtn{flex:1 1 0; min-width:0; padding:0 8px; font-size:13px; justify-content:center; text-align:center}
+}
+
+/* 05J item panel frame v2 (owner acceptance round, replaces the earlier patches). One frame for the roll card (#rollPop) and the
+   Characters card (#cPop), built by core.js itemPanelFrame:
+     .ip-top     the header: name and kind (and the roll card's icon row), always visible, with the close control inside it, so the
+                 close button can never cover content and the name can never be clipped
+     .ip-scroll  the only scrolling region: stats, perks, mods, evaluation, actions. Its width decides the stat columns (container query)
+   Wider on desktop (up to 540px, never past the viewport or the pinned Activity panel), at most the window high, nothing outside it.
+   Words never break in the middle: only a word longer than its column may break (overflow-wrap:break-word, never anywhere). */
+:root .rollpop,:root .cpop{display:flex; flex-direction:column; padding:0; overflow:hidden; max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px); overflow-wrap:break-word; word-break:normal; hyphens:manual}
+@media (min-width:641px){ :root .rollpop,:root .cpop{width:min(540px,calc(100vw - 16px - var(--pinw,0px)))} }
+:root .rollpop img,:root .cpop img{max-width:100%}
+:root .ip-top{flex:none; position:relative; padding:12px 52px 10px 14px; border-bottom:1px solid var(--line); background:#12161c; min-height:52px}
+:root .ip-top .rp-x{position:absolute; top:10px; right:10px; float:none; margin:0; width:32px; height:32px; padding:0; border:1px solid var(--line2); border-radius:var(--radius-xs); background:var(--panel2); color:var(--dim); cursor:pointer; font:inherit}
+:root .ip-top .rp-x:hover{color:var(--text); border-color:var(--line3)}
+@media (pointer:coarse){ :root .ip-top .rp-x{width:40px; height:40px; top:6px; right:6px} :root .ip-top{padding-right:56px} }
+:root .ip-top h4{margin:0 0 2px; font-size:15px; position:static; padding:0; background:none}
+:root .ip-top .cmeta{margin:0; font-size:12px; color:var(--dim)}
+:root .ip-top .rp-head{margin:0}
+:root .ip-scroll{flex:1 1 auto; min-height:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; padding:12px 14px 14px; container-type:inline-size}
+:root .cpop .rp-head{display:none}
+/* stats: one column until the panel is wide enough for two real columns; labels keep whole words */
+:root .rollpop .rp-stats,:root .cpop .rp-stats{display:grid; grid-template-columns:minmax(0,1fr); gap:4px 22px}
+:root .rollpop .rp-stat,:root .cpop .rp-stat{grid-template-columns:minmax(8.5em,max-content) minmax(36px,1fr) 2.4em; gap:8px}
+:root .rollpop .rp-stat span,:root .cpop .rp-stat span{overflow-wrap:break-word; line-height:1.2}
+@container (min-width:460px){
+  :root .rollpop .rp-stats,:root .cpop .rp-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  :root .rollpop .rp-stat,:root .cpop .rp-stat{grid-template-columns:minmax(0,1fr) 52px 2.2em}
+}
+/* a perk result (Not sent, Applied...) is part of its own column, on its own line under the perk, never over it */
+:root .rp-col{flex-wrap:wrap}
+:root .rp-col > .rp-st{flex:0 0 100%; order:5; margin:2px 0 0; line-height:1.35}
+@media (max-width:640px){ :root .rollpop,:root .cpop{max-height:min(82dvh,calc(100dvh - 16px))} }
+
+/* 05J Settings: sections by what a player decides */
+.setfresh{margin:4px 0 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.setfresh .ist{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line2)}
+.setfresh .ist.good{color:var(--v-keep,#3FB37F);border-color:rgba(63,179,127,.45)} .setfresh .ist.warn{color:var(--v-review,#E0A23A);border-color:rgba(224,162,58,.45)} .setfresh .ist.bad{color:var(--v-trash,#E5534B);border-color:rgba(229,83,75,.45)}
+.credits{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--dim);max-width:75ch}
+.credits b{color:var(--text)}
+.setjump{row-gap:6px}

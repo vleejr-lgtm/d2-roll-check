@@ -102,7 +102,8 @@ Import files never leave the browser (`docs/dim-migration.md`). Only normalized 
 | `/api/auth/logout*`, `/api/sessions*`, `/api/account/select` | session, CSRF, Origin | session (Bungie account) |
 | `/api/account/disconnect`, `/delete` | also a sign-in under 15 minutes old; delete needs `DELETE` typed | session |
 | `/api/actions/*` | **disabled**: `WRITES_ENABLED` must be `true`; then session, CSRF, Origin, owner, server side Allow In-Game Changes, fresh item check, one dispatch | session |
-| `/admin*`, `/api/admin/*` | session, `ADMIN_BNET_IDS`, fresh sign-in, verified Access token with a second factor claim; data needs CSRF; the action needs Origin | session and Access |
+| `GET /auth/console` | same origin or top level navigation; shows the sign in form, never data | the session cookie |
+| `/admin*`, `/api/admin/*` | session, `ADMIN_BNET_IDS`, fresh sign-in, verified Access token (one hour age), then the app's own passkey step-up; data needs CSRF; the action needs Origin. `GET /api/admin/session` answers the page token only, before the step-up | session and Access |
 
 Unknown paths under `/admin` pass the gate before answering 404.
 

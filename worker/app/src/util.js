@@ -44,10 +44,10 @@ export function headers(extra){
   return h;
 }
 export const json = (obj, status = 200, extra) => new Response(JSON.stringify(obj), { status, headers: headers(Object.assign({ 'Content-Type': 'application/json' }, extra)) });
-export function redirect(location, cookies){
+export function redirect(location, cookies, status = 303){
   const h = headers({ Location: location });
   for (const c of cookies || []) h.append('Set-Cookie', c);
-  return new Response(null, { status: 303, headers: h });
+  return new Response(null, { status, headers: h });
 }
 
 export function cookies(req){

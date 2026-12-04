@@ -79,9 +79,9 @@
   let devices = null, busy = false;
   function panel(){
     let p = doc.getElementById('cloudPanel'); if (p) return p;
-    const host = doc.getElementById('setGeneral'); if (!host) return null;
+    const host = doc.getElementById('setCloud') || doc.getElementById('setGeneral'); if (!host) return null;
     p = doc.createElement('section'); p.id = 'cloudPanel'; p.className = 'cl-panel';
-    host.insertBefore(p, host.firstChild);
+    host.insertBefore(p, host.querySelector('h3') ? host.querySelector('h3').nextSibling : host.firstChild);
     p.addEventListener('click', click);
     p.addEventListener('change', change);
     return p;

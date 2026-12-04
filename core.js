@@ -43,7 +43,9 @@ function uiConfirm(o){
     (o.danger ? w.querySelector('#uicNo') : ok).focus();
   });
 }
-function setStatus(msg, err){ const s = $('status'); s.textContent = msg; s.className = err ? 'err' : ''; }
+// 05J: an error with technical lines ('Request:' / 'URL:' ...) shows its first line; the rest is kept in data-more and opens under Details
+function setStatus(msg, err){ const s = $('status'), m = String(msg == null ? '' : msg), i = err ? m.indexOf('\nRequest: ') : -1;
+  s.textContent = i < 0 ? m : m.slice(0, i); if (i >= 0) s.dataset.more = m.slice(i + 1); else if (err && lastNet && m.indexOf(lastNet.msg) === 0) s.dataset.more = lastNet.more; else delete s.dataset.more; s.className = err ? 'err' : ''; }
 function toast(msg){
   let t = document.querySelector('.toast');
   if (!t){ t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
@@ -54,18 +56,61 @@ let idbConn = null;
 function idb(){ if (idbConn) return idbConn; idbConn = new Promise((res, rej) => { const r = indexedDB.open('d2rollcheck', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { const db = r.result; db.onversionchange = () => { db.close(); idbConn = null; }; db.onclose = () => { idbConn = null; }; res(db); }; r.onerror = () => { idbConn = null; rej(r.error); }; }); return idbConn; }
 async function cacheGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } }
 async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch {} }
+/* 05J: what the page says about where builds live follows the real mode, never a fixed claim.
+   GitHub Pages / local: this browser only. App worker build (D2RC_CLOUD, 05I): synced, saving, offline or error, local only when
+   the account opted out, conflicts named. An unsent local edit is never called synced. */
+function syncWords(){
+  const cfg = window.D2RC_CONFIG || {}, M = window.D2RC_CLOUD;
+  if (!cfg.cloud || !M) return { k: 'browser', where: 'in this browser', head: 'private, saved in this browser for this Destiny account only (no cloud sync)', foot: 'this browser only, per Destiny account. Not synchronized anywhere.' };
+  const y = M.sync, off = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (!y) return { k: 'checking', where: 'in this browser (checking cloud sync)', head: 'private; checking cloud sync status', foot: 'checking sync status' };
+  const when = y.lastSync ? ' Last sync ' + new Date(y.lastSync).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';
+  if (!y.enabled) return { k: 'local', where: 'in this browser only, because cloud sync is off for this account', head: 'private, saved in this browser only: cloud sync is off for this account ', foot: 'this browser only, because cloud sync is off for this account.' };
+  if ((y.conflicts || []).length) return { k: 'conflict', where: 'in this browser and your account (some builds changed on two devices and need a choice)', head: 'private; ' + y.conflicts.length + ' build' + (y.conflicts.length === 1 ? '' : 's') + ' changed on two devices and need a choice (nothing was overwritten)', foot: 'synced to your account with ' + y.conflicts.length + ' conflict(s) waiting for you.' };
+  if (y.status === 'error') return { k: 'error', where: 'in this browser (the last cloud sync failed and will be retried)', head: 'private; the last cloud sync failed, your edits are kept in this browser and will be retried', foot: 'sync problem: edits stay in this browser until it succeeds.' + when };
+  if (off) return { k: 'offline', where: 'in this browser, and they sync when you are back online', head: 'private; offline: edits are saved here and sync when you are back online', foot: 'offline. Edits sync when the connection returns.' + when };
+  if (y.status === 'pending' || y.status === 'syncing' || y.status === 'busy') return { k: 'pending', where: 'in this browser, saving to your account', head: 'private; saving to your account...', foot: 'sync in progress.' + when };
+  return { k: 'synced', where: 'in this browser and your account, synced across your devices', head: 'private, synced to your account across your devices' + (y.lastSync ? ' (last sync ' + new Date(y.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')' : ''), foot: 'synced to your account, per Destiny account.' + when };
+}
+let lastNet = null;
 async function net(url, what, opts){
   try { return await fetch(url, opts); }
-  catch (e){ console.error('Fetch failed for', what, url, e); throw new Error('Could not download ' + what + '.\nURL: ' + url + '\nUsually an ad blocker, browser shield or firewall. Press F12, Console tab, for the exact reason.'); }
+  catch (e){
+    console.error('Fetch failed for', what, url, e);
+    // 05J: the message is a plain sentence with a next step and Details says in plain words what happened. Nothing technical is
+    // shown to the player (no URL, endpoint or browser error text): that stays in the browser console above and in the request
+    // counts (opsNote), and the owner's technical view is the Command Operations console.
+    const err = new Error('Could not download ' + String(what).replace(/\s*\(\/[^)]*\)/, '') + '. Check your connection, then try Refresh again.');
+    err.details = 'Your browser could not reach Bungie, so nothing was read and nothing was changed. Your saved data is untouched. Check your internet connection, then use Refresh. If it keeps failing, tell the app owner what you were doing and the time (' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ').';
+    lastNet = { msg: err.message, more: err.details };
+    throw err;
+  }
 }
 // opts.timeout (ms): give up waiting after that long ("Bungie request timed out"), so nothing spins forever. A timed out
 // write may still land at Bungie: callers re-read the item before deciding anything (applyplan.js does).
+/* 05J: Bungie answers ErrorCode 2107 OriginHeaderDoesNotMatchKey ("Origin header does not match the provided API key") when the key a page sends is registered
+   for another web address. It is not a connection problem and retrying cannot fix it, so it becomes one plain sentence with a next
+   step (the player sees that), while Bungie's own words stay in err.details / err.bungie for Details and the console. Nothing here
+   reads, shows or changes a key or the Bungie application. */
+const ORIGIN_MISMATCH = /origin header does not match|origin.*does not match.*api key/i;
+function bungieError(j){
+  const msg = (j && (j.Message || j.ErrorStatus)) || 'Bungie API error';
+  const e = new Error(msg); e.code = j && j.ErrorCode;
+  if (e.code === 2107 || ORIGIN_MISMATCH.test(msg)){   // 2108 is AccessNotPermittedByApplicationScope: a different problem, never worded as an origin error
+    e.originBlocked = true; e.bungie = msg;
+    e.message = 'Bungie did not accept the access key this site uses for ' + (typeof location !== 'undefined' ? location.host : 'this address') + ', so item details could not be loaded. Nothing was changed. Try Refresh once; if it keeps happening, tell the app owner.';
+    e.details = 'Bungie answered: "' + msg + '". The key this site uses is registered for a different web address, which only the app owner can change in the Bungie application settings. Your items, tags and notes are untouched.';
+    originBlocked = Date.now();
+  }
+  return e;
+}
+let originBlocked = 0;
 async function bungie(path, body, plainBody, opts){
   // the one dispatch point: no live change (any /Destiny2/Actions/ call) leaves the browser while Allow In-Game Changes
   // is off for the signed-in account, whichever page, button, retry or old control asked for it (05H readonly enforcement)
   if (/\/Destiny2\/Actions\//.test(path)) gcAssert();
   const key = ls.get('apiKey');
-  if (!key) throw new Error('Add your Bungie API key in Settings on the Weapons page first.');
+  if (!key) throw new Error('Bungie access is not set up on this site.');
   const headers = { 'X-API-Key': key };
   if (body && !plainBody) headers['Content-Type'] = 'application/json';
   if (auth.valid()) headers.Authorization = 'Bearer ' + auth.get().token;
@@ -80,7 +125,7 @@ async function bungie(path, body, plainBody, opts){
   // how long Bungie asked us to wait: ThrottleSeconds in the answer, or a Retry-After header (seconds) when sent
   const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
   opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '') ? 'throttled' : 'error', wait);
-  if (j.ErrorCode !== 1){ const e = new Error(j.Message || j.ErrorStatus || 'Bungie API error'); e.code = j.ErrorCode; e.wait = wait; throw e; }
+  if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
   return j.Response;
 }
 /* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----
@@ -231,6 +276,28 @@ async function bungieAction(path, body, opts){
     }
   }
 }
+/* 05J: the one frame for every item panel (#rollPop, #cPop). Idempotent: moves the close control and the title (the Characters card's
+   h4 and meta line, or the roll card's own title row) into .ip-top and everything else into .ip-scroll, and keeps doing so when a
+   panel is redrawn or a section is added later. Styles: theme.css "item panel frame v2". */
+function itemPanelFrame(pop){
+  if (!pop) return;
+  let top = pop.querySelector(':scope > .ip-top'), scroll = pop.querySelector(':scope > .ip-scroll');
+  if (!top){ top = document.createElement('div'); top.className = 'ip-top'; pop.insertBefore(top, pop.firstChild); }
+  if (!scroll){ scroll = document.createElement('div'); scroll.className = 'ip-scroll'; pop.appendChild(scroll); }
+  for (const k of [...pop.children]){
+    if (k === top || k === scroll) continue;
+    if (k.matches('.rp-x, h4, .cmeta')) top.appendChild(k); else scroll.appendChild(k);
+  }
+  if (!pop.classList.contains('cpop')){
+    const h = scroll.querySelector('.rp > .rp-head');
+    if (h){ top.querySelectorAll('.rp-head').forEach(o => o.remove()); top.appendChild(h); }
+  }
+}
+function watchItemPanel(pop){
+  if (!pop || pop._ipw || typeof MutationObserver !== 'function') return;
+  pop._ipw = new MutationObserver(() => itemPanelFrame(pop)); pop._ipw.observe(pop, { childList: true, subtree: true });
+  itemPanelFrame(pop);
+}
 async function ent(type, hash){
   const k = type + ':' + hash;
   if (entMem.has(k)) return entMem.get(k);
@@ -238,10 +305,12 @@ async function ent(type, hash){
     const c = await cacheGet('ent:' + k);
     if (c && c.v === state.manVer) return c.d;
     let d, lastErr;
+    let tries = 0;
     for (const wait of [0, 1500, 4000]){
       if (wait) await sleep(wait);
+      tries++;
       try { d = await bungie('/Destiny2/Manifest/' + type + '/' + hash + '/'); lastErr = null; break; }
-      catch (e){ lastErr = e; if (!/origin|throttl|busy|unavailable|try again|Could not download/i.test(e.message)) break; }
+      catch (e){ lastErr = e; if ((e.originBlocked && tries >= 2) || !(e.originBlocked || /origin|throttl|busy|unavailable|try again|Could not download/i.test(e.message))) break; }
     }
     if (lastErr) throw lastErr;
     await cacheSet('ent:' + k, { v: state.manVer, d });
@@ -250,11 +319,16 @@ async function ent(type, hash){
   entMem.set(k, p);
   try { return await p; } catch (e){ entMem.delete(k); throw e; }
 }
+// 05J: failures are no longer only a console line. entMany still returns what it could read, and entFailed(out) says whether
+// anything asked for is missing (with the first error), so a caller can say so instead of drawing an empty section as success.
+const entMiss = new WeakMap();
 async function entMany(type, hashes){
-  const out = {}, list = [...new Set(hashes.filter(Boolean))];
-  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ console.warn(type, h, e.message); } }));
+  const out = {}, list = [...new Set(hashes.filter(Boolean))], miss = { n: 0, first: null };
+  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
+  entMiss.set(out, miss);
   return out;
 }
+const entFailed = out => { const m = entMiss.get(out); return m && m.n ? m : null; };
 function isGoneError(e){ return /item requested was not found|DestinyItemNotFound|item not found/i.test((e && e.message) || ''); }
 function fillCharSel(p){
   const acts = (p.characterActivities && p.characterActivities.data) || {};
@@ -384,7 +458,7 @@ function gameChanges(owner){ owner = owner || acctOwnerNow(); if (!owner) return
    handler (gcAssert at the start and before every step of a multi-step run) and at the one dispatch point (bungie(),
    every /Destiny2/Actions/ path), so an old control or a new path cannot send a change. Mods have no switch of their own
    (modChangesOn is the same check). */
-const GC_OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Nothing was sent.';
+const GC_OFF = 'In-game changes are off for this account. Nothing was sent.';
 /* Mutation identity (fail closed): the token must carry a nonempty Bungie id and it must be acctOwner's Bungie id.
    auth.valid() checks only the token and its expiry, and historyVisible() / ticketLive() tolerate a missing id for reads;
    a write never does. Right after another account signs in (another tab) and before this tab resolves it, acctOwner
@@ -672,8 +746,8 @@ function inventoryHtml(sections, charName, extra){
    state.space = [{h, name, used, cap, holds}], state.vmoney = currencies above 0, state.vslots = the vault bucket. */
 const VAULT_LABEL = { 138197802: 'Vault', 1469714392: 'Consumables', 3313201758: 'Modifications' };
 async function readSpace(p){
-  const used = {}, held = {};
-  for (const it of ((p.profileInventory || {}).data || {}).items || []){ used[it.bucketHash] = (used[it.bucketHash] || 0) + 1; (held[it.bucketHash] = held[it.bucketHash] || []).push(it.itemHash); }
+  const used = {}, held = {}, stacks = {};
+  for (const it of ((p.profileInventory || {}).data || {}).items || []){ used[it.bucketHash] = (used[it.bucketHash] || 0) + 1; (held[it.bucketHash] = held[it.bucketHash] || []).push(it.itemHash); (stacks[it.bucketHash] = stacks[it.bucketHash] || []).push({ h: it.itemHash, q: it.quantity || 1 }); }
   // Bungie leaves some profile buckets unnamed: name them after what they hold (most common item type) and list the items on hover
   const nameFromItems = h => { const types = {}; for (const ih of held[h] || []){ const t = ((state.defs || {})[ih] || {}).t; if (t) types[t] = (types[t] || 0) + 1; }
     const top = Object.entries(types).sort((a, b) => b[1] - a[1])[0]; return top ? top[0] + (Object.keys(types).length > 1 ? ' and more' : '') : ''; };
@@ -681,9 +755,10 @@ async function readSpace(p){
   const hashes = Object.keys(used).map(Number);
   let defs = {};
   try { defs = await entMany('DestinyInventoryBucketDefinition', hashes); } catch {}
-  state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h) }; })
+  state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h), stacks: stacks[h] || [] }; })
     .filter(b => b.cap > 1 || VAULT_LABEL[b.h])
     .sort((a, b) => (a.h === 138197802 ? -1 : b.h === 138197802 ? 1 : b.used - a.used));
+  state.spaceAt = Date.now();
   const vb = state.space.find(b => b.h === 138197802);
   state.vslots = { used: used[138197802] || 0, cap: vb ? vb.cap : 0 };
   state.vmoney = (((p.profileCurrencies || {}).data || {}).items || []).map(c => { const d = state.defs[c.itemHash] || {}; return { h: c.itemHash, n: d.n || 'Currency', i: d.i || '', q: c.quantity || 0 }; })
@@ -694,7 +769,7 @@ function spaceHtml(){
   if (!sp.length && !money.length) return '';
   const meter = b => { const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0, free = b.cap ? b.cap - b.used : null;
     const lvl = pct >= 95 ? 'full' : pct >= 85 ? 'warn' : '';
-    return '<div class="vcap ' + lvl + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots used, ' + free + ' free' : ' slots used') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && free <= 0 ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
+    return '<div class="vcap ' + lvl + '" role="button" tabindex="0" aria-haspopup="dialog" data-capdetail="' + b.h + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots used, ' + free + ' free' : ' slots used') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && free <= 0 ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
       (b.cap ? '<div class="vbar"><i style="width:' + pct + '%"></i></div><div class="vfree">' + (free > 0 ? free.toLocaleString() + ' free' : 'Full') + '</div>' : '') + '</div>'; };
   return '<div class="panel vspace">' + (money.length ? '<div class="vmoney">' + money.map(c => '<span class="vcur" title="' + esc(c.n) + '">' + (c.i ? '<img decoding="async" src="' + img(c.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + c.q.toLocaleString() + '</b><span class="dim-lbl">' + esc(c.n) + '</span></span>').join('') + '</div>' : '') +
     (sp.length ? '<div class="vcaps">' + sp.map(meter).join('') + '</div>' : '') + '</div>';
@@ -729,6 +804,18 @@ async function intelGet(name, ownFirst){
     try { const r = await fetch(b + name, { cache: 'no-cache' }); if (r.ok) return await r.json(); } catch {}
   }
   return null;
+}
+/* 05J: the one rule for how fresh the published roll data is. The data is rebuilt every 6 hours (a source being reachable is a different
+   question: per source health). Same numbers as tools/ops/ops.js (syncLateH 9, syncStaleH 24) and the Command Operations console;
+   tests/e2e_freshness.py keeps the three equal. */
+const SYNC_LATE_H = 9, SYNC_STALE_H = 24;
+function syncFreshness(lastSuccess, now){
+  const t = lastSuccess ? Date.parse(lastSuccess) : NaN;
+  if (isNaN(t)) return { known: false, level: 'warn', label: 'Not checked yet', hours: null };
+  const h = ((now || Date.now()) - t) / 36e5;
+  return h <= SYNC_LATE_H ? { known: true, level: 'good', label: 'Up to date', hours: h }
+    : h <= SYNC_STALE_H ? { known: true, level: 'warn', label: 'Behind schedule', hours: h }
+    : { known: true, level: 'bad', label: 'Out of date', hours: h };
 }
 function applyIntel(doc){ if (!doc || !window.RollEngine || !RollEngine.setIntel) return; RollEngine.setIntel(doc); if (doc.trust) RollEngine.setTrust(doc.trust); }
 async function loadIntel(force){

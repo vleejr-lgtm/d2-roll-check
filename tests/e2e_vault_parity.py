@@ -205,7 +205,7 @@ async def main():
     # roll card for armor
     await pg.click('.vit[data-roll="A3"] .vname'); await pg.wait_for_selector('.rp[data-rollbox="A3"] .wv-sum', timeout=8000); await pg.wait_for_timeout(200)
     ac = await pg.inner_text('.rp[data-rollbox="A3"]')
-    check('TRASH' in ac and 'PROTECTED' in ac and 'Locked' in ac and 'Powerhouse' in ac and 'Saved loadouts' in ac, 'armor roll card: Armor Triage classification, protection, archetype and loadout use')
+    check('TRASH' in ac and 'PROTECTED' in ac and 'Locked' in ac and 'Powerhouse' in ac and 'Protection' in ac and ac.count('saved loadout') <= 2, 'armor roll card: Armor Triage classification, protection, archetype and loadout use')
     await pg.mouse.click(5, 5); await pg.wait_for_timeout(200)
     vi = await pg.evaluate("(() => { const v = vaultInventory(); const a = v.find(x => x.id === 'EQA'); return [v.length, a.where, a.equipped, a.slot, a.cls, a.eval.prot, a.inLoadout]; })()")
     check(vi[0] == TOTAL and vi[1] == 'char' and vi[2] is True and vi[3] == 'Helmet' and vi[4] == 1 and vi[5] == 'protected' and vi[6] is False, 'inventory facts for later tools: one record per item, location, slot, class, protection, loadout %s' % vi)

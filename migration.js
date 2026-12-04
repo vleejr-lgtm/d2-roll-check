@@ -1,6 +1,6 @@
 /* Import and migration center engine (window.Migration, 05I). Reads files you chose: a DIM data backup
    (dim-data.json: loadouts, tags and notes, item hash tags, settings, searches, tracked triumphs), DIM spreadsheets
-   (weapons, armor, Ghosts), D2 Roll Check build files and its own private account backup. It works out what each record
+   (weapons, armor, Ghosts), D2 Command Center build files and its own private account backup. It works out what each record
    would change, writes only what you chose after a fresh read says the same thing, and can undo it. No DOM and no
    requests: migrate.html reads Bungie and the files, migration.worker.js parses them off the page.
 
@@ -154,12 +154,12 @@
       if (head !== '{' && head !== '[') return Object.assign({ file }, readCsv(text, io));
       const v = io.safeParse(text, LIMITS.file, { nodes: LIMITS.nodes });
       if (isObj(v) && v.format === FORMAT){
-        if (v.v !== 1) throw new Error('Made by a newer version of D2 Roll Check. Update the app to read it. Nothing was imported.');
+        if (v.v !== 1) throw new Error('Made by a newer version of D2 Command Center. Update the app to read it. Nothing was imported.');
         return { file, kind: 'account', data: v };
       }
       if (isObj(v) && !v.format && !v.schema && !v.loadout && (Array.isArray(v.loadouts) || Array.isArray(v.tags) || Array.isArray(v.searches) || Array.isArray(v.itemHashTags) || isObj(v.settings))) return Object.assign({ file }, readDim(v));
       if (Array.isArray(v) || (isObj(v) && (/^d2rc\./.test(str(v.format)) || v.schema || v.loadout || v.equipped || v.unequipped || v.parameters))) return { file, kind: 'builds', data: v };
-      throw new Error('Not a format this center reads: a DIM data backup, a DIM spreadsheet, or a D2 Roll Check file.');
+      throw new Error('Not a format this center reads: a DIM data backup, a DIM spreadsheet, or a D2 Command Center file.');
     } catch (e){ return { file, kind: 'error', error: clean(e && e.message).slice(0, 200) || 'Could not be read' }; }
   }
 
@@ -191,7 +191,7 @@
 
     const seen = new Map(), use = [];
     for (const f of files){
-      const entry = { name: f.file.name, kind: f.kind === 'csv' ? CSV_KIND[f.category] + ' spreadsheet' : ({ dim: 'DIM data backup', builds: 'Build file', account: 'D2 Roll Check private backup', error: 'Not read' })[f.kind], note: f.error || '' };
+      const entry = { name: f.file.name, kind: f.kind === 'csv' ? CSV_KIND[f.category] + ' spreadsheet' : ({ dim: 'DIM data backup', builds: 'Build file', account: 'D2 Command Center private backup', error: 'Not read' })[f.kind], note: f.error || '' };
       if (f.kind !== 'error' && seen.has(f.file.fingerprint)) entry.note = 'Identical to ' + seen.get(f.file.fingerprint) + ': counted once';
       else if (f.kind !== 'error'){ seen.set(f.file.fingerprint, f.file.name); use.push(f); }
       plan.files.push(entry);

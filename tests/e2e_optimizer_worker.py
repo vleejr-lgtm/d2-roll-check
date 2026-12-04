@@ -43,6 +43,13 @@ async def main():
         })()""")
         check(same['status'] == 'optimal' and same['w'] == same['sync'] and len(same['w']) > 0, 'three workers: same sets, same order as the synchronous engine (%d sets)' % len(same['w']))
         check(same['workers'] == 3 and same['prog'] >= 3 and same['last'] == 1, 'progress reported by every worker, ending at 100%% (%s events)' % same['prog'])
+        # 05J worker profiles: the ranking and the sets never depend on the worker count (eco 1, balanced 2, turbo 4)
+        prof = await pg.evaluate("""(async () => {
+          const req = REQ(600, 5), out = {}, ref = IDS(ArmorOptimizer.solve(req, { noClosest: true }));
+          for (const n of [1, 2, 4]) { ArmorOptimizer.cancel && ArmorOptimizer.cancel('test'); const r = await ArmorOptimizer.run(Object.assign({}, req, { __n: n }), { workers: n }); out[n] = { same: JSON.stringify(IDS(r)) === JSON.stringify(ref), workers: r.work && r.work.workers, status: r.status }; }
+          return out;
+        })()""")
+        check(all(v['same'] and v['status'] == 'optimal' for v in prof.values()) and prof['1']['workers'] == 1 and prof['2']['workers'] == 2, 'one, two and four workers: identical sets and order (%s)' % prof)
 
         # ---- the page stays responsive during a large run ----
         resp = await pg.evaluate("""(async () => {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D2 Roll Check</title>
+<title>D2 Command Center</title>
 <style>
   :root{
     --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5;
@@ -208,7 +208,7 @@
 </head>
 <body>
 <header>
-  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Roll Check</a></h1>
+  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Command Center</a></h1>
   <nav class="tabs">
     <a class="nav" href="today.html?v=__BUILD__">Today</a>
     <a class="nav active" href="index.html?v=__BUILD__#weapons">Weapons</a>
@@ -256,20 +256,43 @@
   </div>
   <section class="settings" id="settings" aria-labelledby="setTitle">
     <div class="sethead"><h2 id="setTitle">Settings</h2>
-      <nav class="setjump" aria-label="Settings sections"><a href="#settings-general">General</a><a href="#settings-intel">Roll Intelligence</a><a href="#settings-admin">Diagnostics</a></nav></div>
+      <nav class="setjump" aria-label="Settings sections"><a href="#settings-general">Account</a><a href="#settings-cloud">Cloud Sync</a><a href="#settings-intel">Weapon Recommendations</a><a href="#settings-data">Data &amp; Privacy</a><a href="#settings-about">About &amp; Credits</a></nav></div>
     <div class="setgroup" id="setGeneral" data-setgroup="general">
-      <h3>General</h3>
+      <h3>Account</h3>
       <div class="setacct" id="setAcct"></div>
-    <div class="sharedapp hidden" id="sharedApp"><b>Bungie sign-in is set up for this site.</b> Sign in with your own Bungie account using the button below or in the account menu. Only the god roll lists below can be changed here.</div>
+      <div class="sharedapp hidden" id="sharedApp" aria-hidden="true"></div>
+    </div>
+    <div class="setgroup" id="setCloud" data-setgroup="cloud">
+      <h3>Cloud Sync</h3>
+      <p class="dim-lbl" id="setWhere"></p>
+    </div>
+    <div class="setgroup" id="setIntel" data-setgroup="intel">
+      <h3>Weapon Recommendations</h3>
+      <p class="setfresh" id="recFresh" role="status"><span class="dim-lbl">Checking…</span></p>
+      <label>Recommendation sources</label>
+      <p class="dim-lbl">Pick which community lists rate your weapons. Several can be on at once.</p>
+      <div id="presetList" class="presets"></div>
+      <label for="evActivity">Show first for</label>
+      <select id="evActivity" title="Which activity's recommendation each weapon shows first. Saved for this Destiny account. It never changes a rating."><option value="">Each weapon's best activity (default)</option></select>
+      <details class="drawer"><summary>Advanced <span class="dim-lbl">your own lists and the rating method</span></summary><div class="drawer-body">
+        <label for="wlCustom">Your own recommendation lists, one web address per line (DIM wishlist format)</label>
+        <textarea id="wlCustom" rows="2" placeholder="https://raw.githubusercontent.com/..."></textarea>
+        <label for="rollEngine">Rating method</label>
+        <select id="rollEngine"><option value="v2">Recommended: weighs how many curators agree, the activity and perk synergy (default)</option><option value="legacy">Simple: counts a match with the lists only</option></select>
+      </div></details>
+      <div class="bar" style="margin-top:12px"><button class="ghost" id="btnRefresh" title="Downloads the lists again the next time you scan or look up a weapon">Refresh recommendation data</button></div>
+      <div class="hidden" aria-hidden="true"><div id="v2Sources"></div><div id="intelBox"><div id="intelDash"></div></div></div>
+    </div>
+    <!-- 05J: not shown to players. These elements are hooks that code binds to (Allow In-Game Changes and its three switches, the dev key fields).
+         The player has no control here; local development configuration is tools/dev/setup-local-config.ps1 (writes the ignored config.js). -->
+    <div class="hidden" aria-hidden="true" id="setHooks">
     <div id="keyFields">
     <label for="apiKey">Bungie API key</label>
     <input id="apiKey" type="password" placeholder="Paste key from bungie.net/en/Application" autocomplete="off">
     <label for="clientId">OAuth client_id (for Sign in with Bungie: lock, pull, apply perks)</label>
     <input id="clientId" type="text" placeholder="Number shown as OAuth client_id on your Bungie app page" autocomplete="off">
     </div>
-    <small id="keyHelp">The key, client_id and sign-in token are stored only in this browser. Your Bungie app's Origin Header must be <code id="setOrigin">this site's origin</code> and its Redirect URL must be <code id="setRedirect">this site's address</code>. Use a separate Bungie app for each address you run from (for example localhost and the hosted site).</small>
-      <label>This browser</label>
-      <div class="bar"><button class="ghost" id="setClearAcct" title="Removes saved verdicts, drops and character picks for the signed-in account. Tags and notes stay.">Clear my cached account data</button><a class="ghost btnlike" href="migrate.html?v=__BUILD__" title="Bring data over from DIM, or move it between browsers">Import &amp; migration</a></div>
+    <small id="keyHelp"><code id="setOrigin"></code><code id="setRedirect"></code></small>
       <label>Allow In-Game Changes</label>
       <label class="setcheck"><input type="checkbox" id="gameChangesOn"> Let this browser make changes to my gear in Destiny (this Destiny account only)</label>
       <p class="dim-lbl" id="gameChangesHelp">On by default for a newly signed in account; turn it off for read only use. While on, the app can apply your builds (moves, equips, free perk and mod changes), change weapon perks and mods, and equip, save, rename and clear your in-game loadout slots. Every change is reviewed and confirmed by you (renaming or recoloring a slot is saved with one click), read again right before it is sent, sent once and checked with Bungie afterwards. Nothing is ever sent on sign in, on page load, by the optimizer, or while you edit or save a build: building, editing and saving builds never need this. While off, everything is read only. Signed out, nothing can be changed.</p>
@@ -285,39 +308,28 @@
       </div>
       <p class="dim-lbl hidden" id="applyPerksHelp">Off by default. While off, My Weapons offers no Apply perks button, review or perk change, and sends none. While on, each change is for one weapon, shown first, confirmed by you, limited to free and reversible perks, and checked against Bungie after it is made. Saved in this browser only. The roll popup's single perk buttons are a separate, older feature and are not affected.</p>
     </div>
-    <div class="setgroup" id="setIntel" data-setgroup="intel">
-      <h3>Roll Intelligence</h3>
-    <label>God roll lists (combined)</label>
-    <div id="presetList" class="presets"></div>
-    <label for="rollEngine">Roll scoring engine</label>
-    <select id="rollEngine"><option value="v2">v2: curator consensus, activities, mechanics, confidence (default)</option><option value="legacy">Legacy: wishlist match only</option></select>
-    <label for="evActivity">Activity to show first</label>
-    <select id="evActivity" title="Which activity's roll each weapon shows first. Saved for this Destiny account. It never changes a score or verdict."><option value="">Each weapon's best activity (default)</option></select>
-    <details class="drawer v2src"><summary>Data sources <span class="dim-lbl">what the v2 engine uses, and what it doesn't</span></summary><div class="drawer-body" id="v2Sources"></div></details>
-    <details class="drawer intelbox" id="intelBox"><summary>Sync status <span class="dim-lbl">automatic god roll data: sync health and sources</span></summary><div class="drawer-body" id="intelDash"><p class="dim-lbl">Open to load.</p></div></details>
-    <label for="wlCustom">Extra wishlist URLs, one per line (DIM format, optional)</label>
-    <textarea id="wlCustom" rows="2" placeholder="https://raw.githubusercontent.com/..."></textarea>
-      <div class="bar" style="margin-top:12px"><button class="ghost" id="btnRefresh">Re-download wishlist and manifest</button></div>
-    </div>
-    <div class="setgroup" id="setAdmin" data-setgroup="admin">
-      <h3>Developer diagnostics</h3>
-      <p class="dim-lbl">Checks for this browser. Players don't need them.</p>
-      <label class="setcheck"><input type="checkbox" id="adminMode"> Show developer diagnostics on this browser</label>
-      <p class="dim-lbl">This is a display setting for your own browser, not a lock. These tools read only your own data and change nothing on a server.</p>
-      <div class="admincards" id="adminCards">
-        <a class="navcard" href="tower.html?v=__BUILD__#admin"><b>Tower Configuration</b><span>Map screenshot, default map, move pins, reset positions, coordinates, preview.</span></a>
-        <a class="navcard" href="tower.html?v=__BUILD__#admin"><b>Vendor Diagnostics</b><span>What Bungie sent, decoded flags, reasoning, hashes, sub-vendor mapping, currencies, calibration, copy reports.</span></a>
-        <a class="navcard" href="#settings-admin" id="opsOpen"><b>Browser Diagnostics</b><span>Bungie answers, rate limits and perk change results measured in this browser.</span></a>
-      </div>
-      <details class="drawer intelbox opsbox hidden" id="opsBox"><summary>This browser <span class="dim-lbl">measured here only; nothing is sent anywhere</span></summary><div class="drawer-body" id="opsDash"><p class="dim-lbl">Open to load.</p></div></details>
+    <div class="setgroup" id="setData" data-setgroup="data">
+      <h3>Data &amp; Privacy</h3>
+      <p class="dim-lbl" id="setPrivacy">Your sign-in, tags, notes and saved builds stay in this browser. Your browser talks to Bungie directly, and nothing about your inventory is sent anywhere else.</p>
+      <div class="bar"><button class="ghost" id="setClearAcct" title="Removes saved verdicts, drops and character picks for the signed-in account. Tags and notes stay.">Clear my cached account data</button><a class="ghost btnlike" href="migrate.html?v=__BUILD__" title="Bring data over from DIM, or move it between browsers">Import &amp; migration</a></div>
     </div>
     <div class="bar setsave"><button class="primary" id="btnSave">Save</button></div>
+    <div class="setgroup" id="setAbout" data-setgroup="about">
+      <h3>About &amp; Credits</h3>
+      <ul class="credits">
+        <li><b>Weapon recommendations</b> combine public DIM wishlists made by community curators: the DIM Community list (48klocs and the many curators named in it), Aegis Endgame PvE, and Giggletwig's current-season PvE and PvP lists. Each list stays the work of its authors and is used as they published it.</li>
+        <li><b>Game data</b> (items, perks, stats, inventory) comes from the Bungie.net API and is used under Bungie's API terms. Destiny and Destiny 2 are trademarks of Bungie, Inc. D2 Command Center is not made, endorsed or supported by Bungie.</li>
+        <li><b>Perk mapping</b> between enhanced and base perks uses DIM's d2-additional-info data (MIT licence).</li>
+        <li><b>Scores</b> that come from the app's own perk tags are estimates and are labelled as such.</li>
+      </ul>
+    </div>
   </section>
 
   <div id="status"></div>
 
   <section id="view-home" class="hidden">
-    <div class="hero">
+    <div class="hero" id="homeHero">
+      <img class="hero-art" src="assets/brand/d2cc-guardians.webp" width="1672" height="941" decoding="async" alt="" aria-hidden="true">
       <div class="hero-id">
         <svg class="hero-emblem" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
           <circle cx="24" cy="24" r="23" fill="#11151B" stroke="rgba(226,183,75,.35)" stroke-width="1"/>
@@ -338,10 +350,11 @@
       </div>
     </div>
     <div id="homeLanding" class="hidden">
+      <div class="landing-grid">
       <div class="landing">
         <div class="landcopy">
           <h2>Grade your Destiny 2 gear in one place</h2>
-          <p>Sign in with your Bungie account and D2 Roll Check reads your weapons, armor, vault and postmaster. Reading is all it does until you click something. Nothing is moved, locked or changed on its own.</p>
+          <p>Sign in with your Bungie account and D2 Command Center reads your weapons, armor, vault and postmaster. Reading is all it does until you click something. Nothing is moved, locked or changed on its own.</p>
           <ul class="landlist">
             <li>Every weapon graded against community god roll lists, for PvE and PvP</li>
             <li>Armor triage for Armor 3.0: what to keep, what to trash, what to farm</li>
@@ -350,6 +363,8 @@
           </ul>
           <p class="dim-lbl">No account needed for Weapon Lookup, Today, Shaders and the Xûr schedule.</p>
         </div>
+      </div>
+      <img class="brand-hero" src="assets/brand/d2cc-guardians.webp" width="1672" height="941" loading="lazy" decoding="async" alt="D2 Command Center: three Guardians look toward a pale moon over the City. Your Guardian. Your Arsenal. Your Command.">
       </div>
     </div>
     <div id="homeSigned">
@@ -469,7 +484,7 @@
 
   <section id="view-lookup" class="hidden">
     <div class="bar">
-      <input id="lookupText" placeholder="Weapon name, e.g. Fatebringer" style="min-width:320px">
+      <input id="lookupText" placeholder="Weapon name, e.g. Fatebringer" style="min-width:min(320px,100%)">
       <div class="chips lkfilters" id="lkFilters" title="Filters for weapon definitions (public data, no inventory)"></div>
       <select id="lookupMode">
         <option value="all">PvE + PvP</option>
@@ -604,19 +619,19 @@ function rateItem(itemHash, have, nameOf, wl, mode){
 const PRESETS = [
   { id: 'voltron', short: 'Community', on: true, mode: '',
     url: 'https://raw.githubusercontent.com/48klocs/dim-wish-list-sources/master/voltron.txt',
-    label: 'DIM Community (voltron), broad PvE + PvP picks from many creators. Updated Aug 2026, about 30 MB' },
+    label: 'Community picks: broad PvE and PvP recommendations from many curators' },
   { id: 'aegis', short: 'Aegis', on: true, mode: 'pve',
     url: 'https://raw.githubusercontent.com/flossyboy/aegis-dim-wishlist/main/aegis_endgame_pve_dim_wishlist.txt',
-    label: 'Aegis Endgame PvE, strict endgame picks with S to F weapon tiers. Updated Oct 2026, about 16 MB' },
+    label: 'Endgame PvE (Aegis): strict endgame picks with weapon tier rankings' },
   { id: 'gigpve', short: 'Monument PvE', on: true, mode: 'pve',
     url: 'https://raw.githubusercontent.com/NewbieTeebee/DIM-Wishlists/main/monument-of-triumph/monument-pve.txt',
-    label: 'Giggletwig Monument of Triumph PvE, small current-meta list. Updated Nov 2026' },
+    label: 'Current season PvE (Giggletwig): a small list of what works now' },
   { id: 'gigpvp', short: 'Monument PvP', on: true, mode: 'pvp',
     url: 'https://raw.githubusercontent.com/NewbieTeebee/DIM-Wishlists/main/monument-of-triumph/monument-pvp.txt',
-    label: 'Giggletwig Monument of Triumph PvP, small current-meta list. Updated Nov 2026' },
+    label: 'Current season PvP (Giggletwig): a small list of what works now' },
   { id: 'gigtrash', short: 'Trash list', on: false, mode: '',
     url: 'https://raw.githubusercontent.com/NewbieTeebee/DIM-Wishlists/main/complete-dim-wishlist/complete-dim-wishlist-part-10-of-10.txt',
-    label: 'Giggletwig trash list, marks D/E/F-tier weapons as trash no matter the perks. Strict, off by default' }
+    label: 'Weapons to skip (Giggletwig): marks low-ranked weapons as junk whatever their perks. Strict, off by default' }
 ];
 function getPresetState(){
   let s = {};
@@ -645,7 +660,6 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&l
 const SITE_CFG = window.D2RC_CONFIG || {};
 const SHARED_APP = !!(SITE_CFG.apiKey && SITE_CFG.clientId);
 const ls = { get: k => { if (SHARED_APP && (k === 'apiKey' || k === 'clientId')) return SITE_CFG[k]; try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
-$('apiKey').value = ls.get('apiKey') || '';
 (function renderPresets(){
   const on = getPresetState();
   $('presetList').innerHTML = PRESETS.map(p =>
@@ -662,119 +676,28 @@ if (window.WeaponEval && window.RollEngine){
   $('evActivity').value = (WeaponEval.prefs().activities || [])[0] || '';
   $('evActivity').onchange = () => { WeaponEval.setPref('activities', null, $('evActivity').value ? [$('evActivity').value] : []); if (state.items.length) rerate(); };
 }
-$('rollEngine').onchange = () => { ls.set('rollEngine', $('rollEngine').value); if (state.items.length) rerate(); if (D.data && !$('detail').classList.contains('hidden')) renderDetail(); toast('Roll engine: ' + ($('rollEngine').value === 'v2' ? 'v2' : 'legacy')); };
+$('rollEngine').onchange = () => { ls.set('rollEngine', $('rollEngine').value); if (state.items.length) rerate(); if (D.data && !$('detail').classList.contains('hidden')) renderDetail(); toast('Rating method changed'); };
 /* ---- roll intelligence: data published by .github/workflows/roll-intelligence-sync.yml (tools/intel/sync.js) ----
    Status files come from the intel-data branch on GitHub first (fresh every six hours), then this site's own copy.
    Snapshots are immutable, so this site's copy is tried first for those. Nothing about the user is sent anywhere. */
 /* INTEL_REPO, intelGet, applyIntel, loadIntel: core.js */
 const iAgo = t => { if (!t) return 'never'; const s = (Date.now() - Date.parse(t)) / 1000; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
 const iWhen = t => t ? '<span title="' + esc(new Date(t).toLocaleString()) + '">' + iAgo(t) + '</span>' : 'never';
-// next run of the workflow cron (minute 17 of every sixth hour, UTC)
-function nextSync(st){
-  const every = (st && st.everyHours) || 6, d = new Date(); d.setUTCSeconds(0, 0);
-  for (let i = 0; i < 24 * 60; i++){ d.setUTCMinutes(d.getUTCMinutes() + 1); if (d.getUTCMinutes() === 17 && d.getUTCHours() % every === 0) return d; }
-  return null;
+/* 05J: Settings shows one line about the recommendation data. Source health, schedules, versions and licences are in Command Operations.
+   syncFreshness (core.js) is the one freshness rule, the same numbers the console and the monitor use. */
+async function renderRecFresh(force){
+  const el = $('recFresh'); if (!el) return;
+  let st = null; try { [, st] = await Promise.all([loadIntel(force), intelGet('state.json')]); } catch {}
+  const f = syncFreshness(st && st.lastSuccess);
+  el.innerHTML = '<span class="ist ' + f.level + '">' + esc(f.label) + '</span> ' + (f.known ? '<span class="dim-lbl">Updated ' + iWhen(st.lastSuccess) + (f.level === 'good' ? '' : '. Your recommendations keep working with the last data.') + '</span>' : '<span class="dim-lbl">Recommendation data has not been checked yet.</span>');
 }
-async function renderIntelDash(force){
-  const box = $('intelDash'); box.innerHTML = '<p class="dim-lbl">Loading roll intelligence…</p>';
-  const [c, st] = await Promise.all([loadIntel(force), intelGet('state.json')]);
-  const doc = c && c.doc, S = st || {};
-  if (!doc && !st){
-    box.innerHTML = '<p>No roll intelligence published yet. It is built every six hours.</p>' + intelReloadHtml();
-    wireIntelReload(); return;
-  }
-  const n = nextSync(S), lateH = S.lastSuccess ? (Date.now() - Date.parse(S.lastSuccess)) / 3600e3 : 999;
-  const warn = [];
-  if (lateH > 72) warn.push('No good sync for ' + Math.round(lateH / 24) + ' days. The last good data stays in use.');
-  else if (lateH > 18) warn.push('The last good sync was ' + iAgo(S.lastSuccess) + '. Scheduled runs can start late; the data stays usable meanwhile.');
-  if (S.pin) warn.push('The data is held at snapshot ' + esc(S.pin) + ' after a rollback.');
-  if ((S.stale || []).length) warn.push('Stale sources (no good sync for 3 days): ' + S.stale.map(esc).join(', ') + '.');
-  if (c && c.suspicious) warn.push('The newest published data looked wrong (' + esc(c.suspicious) + '), so this browser keeps the last good data.');
-  (state.wlInfo || []).filter(l => l.lastGood).forEach(l => warn.push('Wishlist ' + esc(l.name) + ': ' + esc(l.lastGood) + '.'));
-  const srcs = Object.entries(S.sources || {});
-  const usable = srcs.filter(([, x]) => x.enabled && (x.license || {}).ok && x.status !== 'skipped').length;
-  const cnt = (doc && doc.counts) || {};
-  // one word per source: Healthy, Updating, Stale, Failed, Permission required, Disabled
-  const health = (id, x) => { const L = x.license || {};
-    if (x.authorization === 'permission-required' || L.ok === false) return ['perm', 'Permission required'];
-    if (!x.enabled || x.status === 'skipped') return ['off', 'Disabled'];
-    if ((S.stale || []).includes(id) || x.usingLastGood) return ['warn', 'Stale'];
-    if (x.status === 'failed' || x.status === 'rejected') return ['bad', 'Failed'];
-    if (x.lastAttempt && x.lastSuccess && Date.parse(x.lastAttempt) > Date.parse(x.lastSuccess) && Date.now() - Date.parse(x.lastAttempt) < 15 * 60e3) return ['warn', 'Updating'];
-    return ['good', 'Healthy']; };
-  const overall = lateH > 72 ? ['bad', 'Stale'] : srcs.some(([id, x]) => health(id, x)[1] === 'Failed') ? ['bad', 'Failed'] : srcs.some(([id, x]) => health(id, x)[1] === 'Stale') || lateH > 18 ? ['warn', 'Stale'] : ['good', 'Healthy'];
-  const tile = (k, v, t) => '<div class="it"' + (t ? ' title="' + esc(t) + '"' : '') + '><span>' + k + '</span><b>' + v + '</b></div>';
-  let html = (warn.length ? '<div class="iwarn">' + warn.map(w => '<p>' + w + '</p>').join('') + '</div>' : '') +
-    '<div class="itiles">' +
-      tile('Status', '<span class="ist ' + overall[0] + '">' + overall[1] + '</span>', 'Healthy: every enabled source synced. Stale: no good sync for a while, the last good data is in use. Failed: a source failed its last try.') +
-      tile('Engine', esc(RollEngine.VERSION), 'Mechanics ' + RollEngine.MECH_VERSION + ', rules ' + RollEngine.RULES_VERSION + (doc ? '. Data built with engine ' + doc.engine.v : '')) +
-      tile('Last good sync', iWhen(S.lastSuccess)) +
-      tile('Next expected', n ? '<span title="' + esc(n.toLocaleString()) + '">' + n.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : 'unknown', 'Every ' + (S.everyHours || 6) + ' hours at minute 17 UTC. GitHub can start scheduled runs late.') +
-      tile('Weapons indexed', (cnt.weapons || 0).toLocaleString(), 'Legendary weapons in the Bungie manifest (exotics have fixed perks)') +
-      tile('Validated picks', (cnt.recs || 0).toLocaleString(), (cnt.invalid || 0).toLocaleString() + ' picks dropped because the perks cannot roll on that weapon; ' + (cnt.dupes || 0).toLocaleString() + ' duplicate lines merged') +
-      tile('Sources', usable + ' of ' + srcs.length, 'Enabled, licensed and readable, out of every source in the registry') +
-      tile('Engine estimates', (cnt.provisional || 0).toLocaleString(), 'Weapons no curator has rated yet. Ranked by perk mechanics only, never shown as community picks') +
-      tile('Data version', doc ? '<code>' + esc(doc.version) + '</code>' : 'none', doc ? 'Manifest ' + doc.manifest + ', published ' + new Date(doc.at).toLocaleString() : '') +
-    '</div>';
-  // sources
-  html += '<h4>Sources</h4><div class="iscroll"><table class="itab"><tr><th>Source</th><th>Status</th><th>Last good sync</th><th>Last try</th><th>Version</th><th>Lines</th><th>Trust</th><th>Activities</th><th>Licence</th></tr>' +
-    srcs.map(([id, x]) => { const stale = (S.stale || []).includes(id), cls = x.status === 'skipped' ? 'off' : x.validation === 'passed' && !x.usingLastGood ? 'good' : x.usingLastGood ? 'warn' : 'bad';
-      return '<tr' + (stale ? ' class="stale"' : '') + '><td><b>' + esc(x.name || id) + '</b><div class="dim-lbl">' + esc(x.type || '') + (x.curator ? ' · ' + esc(x.curator) : '') + '</div></td>' +
-        '<td><span class="ist ' + health(id, x)[0] + '">' + health(id, x)[1] + '</span> <span class="ist ' + cls + '" title="' + esc(x.note || x.validation || '') + '">' + esc(x.status || '') + (x.usingLastGood ? ' (last good copy)' : '') + '</span>' + (x.note ? '<div class="dim-lbl">' + esc(x.note) + '</div>' : '') + '</td>' +
-        '<td>' + iWhen(x.lastSuccess) + (stale ? ' <b class="ist bad">stale</b>' : '') + '</td><td>' + iWhen(x.lastAttempt) + '</td><td><code>' + esc((x.version || '').slice(0, 12)) + '</code></td><td>' + (x.lines ? x.lines.toLocaleString() : '') + '</td>' +
-        '<td>' + (x.trust ?? '') + '</td><td>' + esc((x.activities || []).join(', ')) + '</td><td title="' + esc((x.license || {}).requires || '') + '">' + ((x.license || {}).ok ? 'ok' : '<b>needs permission</b>') + '<div class="dim-lbl">' + esc((x.license || {}).name || '') + '</div></td></tr>'; }).join('') + '</table></div>';
-  box.innerHTML = html + intelReloadHtml();
-  wireIntelReload();
-}
-// a player's cache refresh: it reads the published files again, nothing more
-function intelReloadHtml(){ return '<div class="iadmin"><button class="ghost" id="intelReload">Reload data</button></div>'; }
-function wireIntelReload(){ const rl = $('intelReload'); if (rl) rl.onclick = () => renderIntelDash(true); }
-$('intelBox').addEventListener('toggle', () => { if ($('intelBox').open) renderIntelDash(false); });
 
-/* ---- This browser's diagnostics (Settings, Developer diagnostics; docs/operations.md) ----
-   What Bungie answered in this browser (core.js opsTelemetry: counts and latencies per endpoint class, perk change
-   results). Local only: nothing is read from or sent to a server, and the report is copied to the clipboard when asked.
-   The monitor's status, incidents and the roll data review queue are on the owner's dashboard (worker/app, /admin/). */
-function opsLocalHtml(){
-  const t = typeof opsReport === 'function' ? opsReport() : null;
-  if (!t) return '';
-  const rows = Object.entries(t.api).sort((a, b) => b[1].n - a[1].n);
-  const P = t.perks, recent = ((opsRead().perks || {}).recent || []).slice(0, 8);
-  const nd = Math.max(1, t.days);
-  let h = '<h4>This browser: Bungie answers (last ' + nd + ' day' + (nd === 1 ? '' : 's') + ')</h4>';
-  h += rows.length ? '<div class="iscroll"><table class="itab"><tr><th>Endpoint</th><th>Calls</th><th>p50</th><th>p95</th><th>Throttled</th><th>Retries</th><th>Errors</th><th>Timeouts</th></tr>' +
-    rows.map(([k, x]) => '<tr><td><code>' + esc(k) + '</code></td><td>' + x.n + '</td><td>' + x.p50 + ' ms</td><td>' + x.p95 + ' ms</td><td>' + (x.thr ? '<span class="ist warn">' + x.thr + '</span>' + (x.ts ? ' <span class="dim-lbl">' + x.ts + ' s asked</span>' : '') : '0') + '</td><td>' + x.rt + '</td><td>' + (x.err ? '<span class="ist bad">' + x.err + '</span>' : '0') + '</td><td>' + x.to + '</td></tr>').join('') + '</table></div>'
-    : '<p class="dim-lbl">No Bungie requests recorded in this browser yet.</p>';
-  h += '<h4>This browser: perk changes</h4><div class="itiles">' + [['Runs', P.runs], ['Applied', P.applied], ['Failed', P.failed], ['Partial', P.partial], ['Unconfirmed', P.unverified], ['Read back mismatch', P.mismatch], ['Hit a rate limit', P.throttled], ['Rechecked, same', P.confirmed], ['Rechecked, differs', P.differs]]
-    .map(([k, v]) => '<div class="it"><span>' + k + '</span><b>' + (v || 0) + '</b></div>').join('') + '</div>';
-  const GLo = t.gamelo || {};
-  h += '<h4>This browser: in-game loadout slot changes</h4><div class="itiles" id="opsGameLo">' + [['Changes sent', GLo.loRuns], ['Verified', GLo.loVerified], ['Failed', GLo.loFailed], ['Partly done', GLo.loPartial], ['Unconfirmed', GLo.loUnconfirmed]]
-    .map(([k, v]) => '<div class="it"><span>' + k + '</span><b>' + (v || 0) + '</b></div>').join('') + '</div>';
-  const ki = (t.watch || []).find(w => w.id === 'KI-03A-1');
-  h += '<p class="dim-lbl">Known issue watch KI-03A-1 (Yeartide Apex, perk icons after a throttled change): ' + (ki ? ki.runs + ' run' + (ki.runs === 1 ? '' : 's') + ', ' + ki.throttled + ' throttled, ' + ki.differs + ' differed on recheck, last ' + iAgo(ki.last) : 'no Yeartide Apex perk changes recorded') + '.</p>';
-  if (recent.length) h += '<ul class="ilist">' + recent.map(r => '<li><b>' + esc(r.n || ('#' + r.h)) + '</b> <span class="dim-lbl">' + iAgo(r.at) + ' · ' + esc(r.via) + '</span> <span class="ist ' + (r.bad ? 'bad' : r.confirm === 'differs' ? 'warn' : 'good') + '">' + esc(r.code) + '</span>' +
-    (r.thr ? ' <span class="ist warn">rate limited ×' + r.thr + '</span>' : '') + (r.confirm ? ' <span class="dim-lbl">recheck: ' + esc(r.confirm) + '</span>' : '') + (r.ver ? ' <span class="dim-lbl">confirmed by ' + esc(r.ver) + '</span>' : '') + (r.watch ? ' <span class="estb">' + esc(r.watch) + '</span>' : '') + '</li>').join('') + '</ul>';
-  h += '<div class="iadmin"><b>This browser</b> <button class="ghost" id="opsCopy">Copy report</button> <button class="ghost" id="opsClear">Clear</button>' +
-    ' <span class="dim-lbl">Counts and timings only: no account ids, tokens or inventory.</span></div>';
-  return h;
-}
-function renderOpsDash(){
-  const box = $('opsDash');
-  box.innerHTML = opsLocalHtml() + '<div class="iadmin"><button class="ghost" id="opsReload">Reload</button></div>';
-  $('opsReload').onclick = () => renderOpsDash();
-  const cp = $('opsCopy'); if (cp) cp.onclick = () => { copyText(JSON.stringify(opsReport(), null, 1), 'Browser report copied (numbers only)'); };
-  const cl = $('opsClear'); if (cl) cl.onclick = () => { opsClear(); renderOpsDash(); };
-}
-$('opsBox').addEventListener('toggle', () => { if ($('opsBox').open) renderOpsDash(); });
-$('opsOpen').onclick = e => { e.preventDefault(); const b = $('opsBox'); b.open = true; b.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+/* 05J: this browser's request diagnostics are in the Command Operations console (Browser Diagnostics); nothing technical is drawn on player pages */
 loadIntel(false).then(() => { if (typeof D !== 'undefined' && D && $('detail') && !$('detail').classList.contains('hidden') && typeof renderDetail === 'function') try { renderDetail(); } catch {} }).catch(() => {});
 
-if (window.RollEngine) $('v2Sources').innerHTML = '<ul class="v2s">' + RollEngine.SOURCES.map(x => '<li><b>' + esc(x.name) + '</b> <span class="pill ' + (x.on ? 'on' : 'off') + '">' + (x.on ? 'used' : 'not used') + '</span> <span class="dim-lbl">' + esc(x.kind) + '. ' + esc(x.note) + '</span></li>').join('') + '</ul><div class="dim-lbl">Engine ' + RollEngine.VERSION + ', mechanics ' + RollEngine.MECH_VERSION + ', rules ' + RollEngine.RULES_VERSION + '.</div>';
 $('btnSettings').onclick = () => { location.hash = '#settings'; };
-$('clientId').value = ls.get('clientId') || '';
-if (SHARED_APP){ $('keyFields').classList.add('hidden'); $('keyHelp').classList.add('hidden'); $('sharedApp').classList.remove('hidden'); }
+if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { if (!$('settings').classList.contains('hidden')) renderSettings(); } catch {} });
 $('btnSave').onclick = () => {
-  if (!SHARED_APP){ ls.set('apiKey', $('apiKey').value.trim()); ls.set('clientId', $('clientId').value.trim()); }
   updateAuthUi();
   const before = JSON.stringify(activeLists());
   const s = {}; document.querySelectorAll('[data-preset]').forEach(c => s[c.dataset.preset] = c.checked);
@@ -795,11 +718,16 @@ const auth = {
   set(v){ ls.set('auth', v ? JSON.stringify(v) : ''); },
   valid(){ const a = this.get(); return !!(a && a.token && a.exp > Date.now() + 60e3); }
 };
+// 05J: a time alone is ambiguous for a sign-in that lasts days: today shows the time, another day shows the date too. On the app
+// server the sign in is a server session with a latest end (it can end sooner when unused), worded as the Cloud Sync panel words it.
+const untilWords = ms => { const d = new Date(ms), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (window.D2RC_CLOUD) return d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ' at the latest';
+  return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + time; };
 function updateAuthUi(){
   const ok = auth.valid();
   $('btnAuth').textContent = ok ? 'Sign out' : 'Sign in with Bungie';
   const a = auth.get();
-  $('authStatus').textContent = ok ? 'Signed in until ' + new Date(a.exp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  $('authStatus').textContent = ok ? 'Signed in until ' + untilWords(a.exp) : '';
   $('charSel').classList.toggle('hidden', !ok || !state.chars || !state.chars.length);
   document.body.classList.toggle('authed', ok);
   // sign-in lasts about an hour: warn 5 minutes before, and say clearly when it has run out
@@ -821,16 +749,13 @@ setInterval(() => { const was = document.body.classList.contains('authed'); upda
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); state.items = []; state.lastScan = 0; updateAuthUi(); render(); route(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
-  if (!cid){ location.hash = '#settings-general'; setStatus('Add your OAuth client_id in Settings first (from your Bungie app page).', true); return; }
+  if (!cid){ setStatus('Bungie sign in is not set up on this site.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'index.html' + (/^#[a-z]+$/.test(location.hash) ? location.hash : '')); } catch {}
   location.href = 'https://www.bungie.net/en/OAuth/Authorize?client_id=' + encodeURIComponent(cid) + '&response_type=code&state=' + st;
 };
 // Bungie sends the user back to the app's Redirect URL (this folder's index) with ?code=...&state=...
-(() => { const o = $('setOrigin'), r = $('setRedirect'); if (!o || !r) return;
-  const base = location.origin + location.pathname.replace(/[^/]*$/, '');
-  o.textContent = location.protocol === 'https:' ? location.origin : 'https://localhost:8443'; r.textContent = location.protocol === 'https:' ? base : 'https://localhost:8443/'; })();
 async function handleOAuthRedirect(){
   const q = new URLSearchParams(location.search);
   const code = q.get('code');
@@ -855,7 +780,7 @@ async function handleOAuthRedirect(){
 
 async function loadDefs(){
   if (state.defs) return state.defs;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version;
   updateFooter();
@@ -1158,7 +1083,7 @@ function v2item(it, extra){
 }
 // cleanup eligibility without a unified evaluation (legacy engine): never protected, not equipped, and this read's
 // saved loadouts (component 206) show it in none. Unknown loadouts never make a copy safe (Task 03D).
-// a saved D2 Roll Check build (loadouts.js) is checked again now, so one saved in another tab since this scan protects too
+// a saved D2 Command Center build (loadouts.js) is checked again now, so one saved in another tab since this scan protects too
 const inBuild = i => !!(window.Loadouts && i && i.id && Loadouts.has(i.id));
 const cleanOk = i => !inBuild(i) && (i.ev ? i.ev.cleanup === 'candidate' : (!isProtected(i) && !i.equipped && i.loadout === false));
 const isProtected = i => !!(i.locked || inBuild(i) || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
@@ -1752,7 +1677,7 @@ function renderDetail(){
         // recommended roll equal to the defaults had none); disabled while the preview is already at its defaults
         (pv => '<button class="ghost" id="dReset"' + (pv ? '' : ' disabled') + ' title="' + (pv ? 'Back to ' + (item ? 'this copy\'s current perks, mods and masterwork' : 'the default perks, mods and masterwork') + '. Your saved god roll, tags and gear are not touched.' : 'Nothing to reset: the preview shows ' + (item ? 'this copy as it is' : 'the defaults')) + '">Reset to ' + (item ? 'current perks' : 'default') + '</button>')(changed.length > 0 || extraChanged || Object.keys(D.preview).length > 0 || !!D.roll) +
         (item ? '' : '<div class="dim-lbl theory">Picking perks here only previews stats. It never changes a weapon in game.</div>') +
-        (item ? '<button class="ghost needauth apply" id="dApply"' + (!apOn() ? ' disabled title="Apply god perks is off. Turn it on in Settings, General."' : !changed.length || notOwned.length ? ' disabled title="Pick perks this copy has, different from the current ones"' : '') + '>Apply selected perks in game</button>' +
+        (item ? '<button class="ghost needauth apply" id="dApply"' + (!apOn() ? ' disabled title="In-game changes are off for this account."' : !changed.length || notOwned.length ? ' disabled title="Pick perks this copy has, different from the current ones"' : '') + '>Apply selected perks in game</button>' +
           '<button class="ghost needauth" id="dLock">' + (item.locked ? '🔒 Unlock' : '🔓 Lock') + '</button>' +
           (item.equipped ? '<button class="ghost needauth" id="dUneq">Unequip (swap in another weapon)</button>' : (item.charId !== selChar() ? '<button class="ghost needauth" id="dPull">Pull to character</button>' : '')) : '') +
         (item ? '<div class="dim-lbl">DIM tag</div>' + tagBoxes(item.id, tagFor(item)) : '') +
@@ -1872,7 +1797,7 @@ function apMount(columns){
   const ev = item.ev, where = item.charId ? ((state.chars.find(c => c.id === item.charId) || {}).name || 'on a character') : item.postmaster ? 'Postmaster' : 'Vault';
   PerkPanel.mount(el, {
     item, defs: D.data.plugs, columns: columns.map(c => ({ socketIndex: c.socketIndex, label: c.label })), ids: true,
-    ctx, ctxWhy: !v2on() ? 'The v2 roll engine is off (Settings, Roll Intelligence), so there are no recommended rolls to apply.' : !state.wl ? 'Stale or incomplete data: the god roll lists are not loaded yet. Rescan.' : '',
+    ctx, ctxWhy: !v2on() ? 'The Simple rating method is on (Settings, Weapon Recommendations, Advanced), so there are no recommended rolls to apply.' : !state.wl ? 'Stale or incomplete data: the god roll lists are not loaded yet. Rescan.' : '',
     evalItem: () => v2item(item), first: ev && (ev.bestId || (ev.pve && ev.pve.best) || (ev.pvp && ev.pvp.best)),
     own: () => apOwn(item), where,
     move: '<div class="apnote">Use Pull to character below (it moves only when you click it).</div>',
@@ -1971,7 +1896,7 @@ function wireBulkBar(){
   $('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; }));
   // no bulk perk changes: one weapon at a time, each reviewed and confirmed in its own Apply god perks panel
   $('bulkApply').onclick = needAuth(() => {
-    if (!apOn()){ toast('Apply god perks is off. Turn it on in Settings, General.'); return; }
+    if (!apOn()){ toast('In-game changes are off for this account.'); return; }
     const sel = state.items.filter(i => state.picked.has(i.id));
     if (sel.length !== 1){ toast('Apply god perks works on one weapon at a time. Select one weapon, then review its changes.'); return; }
     applyPerks(sel[0]);
@@ -2046,7 +1971,7 @@ const byId = id => state.items.find(i => i.id === id);
 // Apply perks (card button, Bulk actions): opens this copy's Apply god perks panel. Nothing is sent from here: the panel
 // reads the copy from Bungie, shows the exact changes and waits for a confirmation (one weapon at a time, never a pull).
 async function applyPerks(i){
-  if (!apOn()){ toast('Apply god perks is off. Turn it on in Settings, General.'); return; }
+  if (!apOn()){ toast('In-game changes are off for this account.'); return; }
   await openDetail(i, i.hash);
   const b = $('apBox'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' });
 }
@@ -2151,7 +2076,7 @@ $('btnCsv').onclick = () => {
     if (!tags.length && !myNote) continue;
     const tag = primaryTag(tags);
     const label = LABEL[i.r.verdict] + ' (' + $('mode').options[$('mode').selectedIndex].text + ')';
-    rows.push([i.id, i.hash, i.name, tag, (myNote ? myNote + (withNotes ? ' | ' : '') : '') + (!withNotes ? '' : (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Roll Check: ' + label + (i.score != null ? ', score ' + i.score : '') + (i.dupCount > 1 ? ', copy ' + i.dupRank + ' of ' + i.dupCount : '') + (i.roles && i.roles.length ? '. Good for: ' + i.roles.join(', ') : '') + '. ' + i.r.reason + (i.swap && i.swap.length ? '. Swap to: ' + i.swap.join(', ') : ''))]);
+    rows.push([i.id, i.hash, i.name, tag, (myNote ? myNote + (withNotes ? ' | ' : '') : '') + (!withNotes ? '' : (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Command Center: ' + label + (i.score != null ? ', score ' + i.score : '') + (i.dupCount > 1 ? ', copy ' + i.dupRank + ' of ' + i.dupCount : '') + (i.roles && i.roles.length ? '. Good for: ' + i.roles.join(', ') : '') + '. ' + i.r.reason + (i.swap && i.swap.length ? '. Swap to: ' + i.swap.join(', ') : ''))]);
   }
   if (rows.length === 1){ toast('Nothing to export with these settings'); return; }
   const csv = rows.map(r => r.map(csvCell).join(',')).join('\r\n');
@@ -2274,7 +2199,7 @@ async function renderLookupHome(){
   const sec = (title, note, html) => html ? '<div class="lksec"><div class="sectionhead"><h2>' + title + '</h2>' + (note ? '<span class="dim-lbl">' + note + '</span>' : '') + '</div><div class="lkgrid">' + html + '</div></div>' : '';
   box.innerHTML =
     sec('Recently viewed', 'on this browser', recent.slice(0, 8).map(h => lkTile(h)).join('')) +
-    sec('New weapons', 'added since the last Roll Intelligence updates', fresh.map(x => lkTile(x.h, x.t + (x.st === 'curated' ? ' · community picks' : x.st === 'provisional' ? ' · engine estimate' : ''))).join('')) +
+    sec('New weapons', 'added in the latest recommendation updates', fresh.map(x => lkTile(x.h, x.t + (x.st === 'curated' ? ' · community picks' : x.st === 'provisional' ? ' · engine estimate' : ''))).join('')) +
     sec('Recently updated picks', 'what changed in the community lists', upd.map(x => lkTile(x.h, x.why)).join('')) +
     '<div class="lksec"><div class="sectionhead"><h2>Browse</h2><span class="dim-lbl">' + (Object.keys(W).length ? 'ranked by how many lists back the top pick' : 'Roll Intelligence data not loaded, showing weapons on your lists') + '</span></div>' +
       '<div class="bar lkfilters">' +
@@ -2320,7 +2245,7 @@ function showRolls(h){
 // ---- footer: which data this page is using ----
 function updateFooter(){
   const f = $('sitefoot'); if (!f) return;
-  const parts = ['<b>Weapon data:</b> Bungie.net manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first scan)')];
+  const parts = ['<b>Weapon data:</b> Bungie.net game data'];
   if (state.wlInfo && state.wlInfo.length){
     parts.push('<b>God roll lists:</b> ' + state.wlInfo.map(L => '<a href="' + esc(L.url) + '" target="_blank" rel="noopener">' + esc(L.name) + '</a> (' +
       (L.rolls || 0).toLocaleString() + ' rolls, downloaded ' + new Date(L.at).toLocaleDateString() + ')').join(' · '));
@@ -2441,7 +2366,7 @@ function renderWeaponsGate(){
 }
 $('wGateSignin').onclick = () => $('btnAuth').click();
 
-// Settings: General (account), Roll Intelligence (lists, engine, data), Developer diagnostics (this browser only)
+// Settings: General (account), Roll Intelligence (lists, engine, data)
 function renderSettings(){
   try { syncApplyLo(); } catch {} try { syncGameChangesBox(); } catch {}
   try { syncGameLo(); } catch {}
@@ -2449,11 +2374,16 @@ function renderSettings(){
   const name = (m && m.name) || (hc && hc.name) || '';
   $('setAcct').innerHTML = '<label>Bungie account</label><div class="setacct-row">' +
     (signed ? '<span><span class="dot ok"></span>Signed in' + (name ? ' as <b>' + esc(name) + '</b>' : '') + (m && m.platform ? ' · ' + esc(m.platform) : '') +
-        ' <span class="dim-lbl">until ' + new Date(auth.get().exp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span></span>' +
+        ' <span class="dim-lbl">until ' + untilWords(auth.get().exp) + '</span></span>' +
         (m && m.count > 1 ? '<button class="ghost" type="button" id="setSwitch">Switch Destiny account</button>' : '') +
         '<button class="ghost" type="button" id="setSignOut">Sign out</button>'
       : '<span><span class="dot"></span>Not signed in</span><button class="ghost" type="button" id="setSignIn">Sign in with Bungie</button>') + '</div>' +
-    (signed && m && m.count > 1 ? '<div class="dim-lbl">' + m.count + ' Destiny accounts on this Bungie account. Using the ' + ({ 'cross-save': 'cross save', primary: 'primary', only: 'only', chosen: 'one you picked' }[m.why] || 'picked') + ' one.</div>' : '');
+    (signed && m && m.count > 1 ? '<div class="dim-lbl">' + m.count + ' Destiny accounts on this Bungie account. ' + ({ 'cross-save': 'Using the cross save one.', primary: 'Using the primary one.', only: 'Using the only one.', chosen: 'Using the one you picked.' }[m.why] || 'Using the picked one.') + '</div>' : '');
+  // 05J: the privacy sentence follows the build: on the app server the sign in is held there and account reads pass through it
+  if (window.D2RC_CLOUD) $('setPrivacy').textContent = 'You sign in through the app server, which holds your Bungie sign-in and reads your account from Bungie for you without keeping your inventory. Tags, notes and saved builds stay in this browser unless you turn on cloud sync.';
+  // 05J: where saved builds, tags and notes live follows the real mode (this browser only, synced to the account, cloud off, offline...)
+  $('setWhere').textContent = (window.D2RC_CLOUD ? '' : 'Cloud sync is not available on this site. ') + 'Your saved builds, tags and notes are kept ' + syncWords().where + '.';
+  renderRecFresh(false);
   const sw = $('setSwitch'), so = $('setSignOut'), si = $('setSignIn');
   if (so) so.onclick = () => $('btnAuth').click();
   if (si) si.onclick = () => $('btnAuth').click();
@@ -2467,11 +2397,7 @@ function renderSettings(){
       state.items = []; renderSettings(); setStatus('Switched account. Loading its weapons...'); scan();
     } catch (e){ setStatus(e.message, true); }
   };
-  let dev = false; try { dev = localStorage.getItem('adminMode') === '1'; } catch {}
-  $('adminMode').checked = dev;
-  $('adminCards').classList.toggle('hidden', !dev);
-  $('opsBox').classList.toggle('hidden', !dev);
-  if (!dev) $('opsBox').open = false;
+  try { localStorage.removeItem('adminMode'); } catch {}   // 05J: there is no developer mode any more
 }
 // Apply god perks opt in (apOn, with the panel code)
 window.addEventListener('d2rc:verdicts', () => { if (window.WeaponEval) WeaponEval.forgetSaved(); });
@@ -2513,7 +2439,6 @@ $('gameLoOn').onchange = () => {
   GameLoadouts.setEnabled(localStorage, o, on);
   toast(on ? 'In-game loadout editing is on for this account in this browser' : 'In-game loadout editing is off: in-game slots are read only');
 };
-$('adminMode').onchange = () => { ls.set('adminMode', $('adminMode').checked ? '1' : '0'); renderSettings(); };
 $('setClearAcct').onclick = () => { clearAccountData(); state.items = []; render(); setStatus('Cleared the cached results for this account on this browser. Tags and notes stay.'); };
 
 // Home: the Guardian Command Center when signed in, a landing page when not. Reads only what other pages already
@@ -2529,10 +2454,11 @@ function renderHome(){
   $('homeScan').classList.toggle('hidden', !signed);
   document.querySelectorAll('#homeCards [data-homeact="btnPM"]').forEach(a => a.classList.toggle('hidden', !signed));
   const name = ((state.me && state.me.name) || (hc && hc.name) || '').split('#')[0];
-  $('homeGreet').textContent = signed ? (name ? 'Welcome back, ' + name : 'Welcome back, Guardian') : 'D2 Roll Check';
+  $('homeHero').classList.toggle('signed', signed);
+  $('homeGreet').textContent = signed ? (name ? 'Welcome back, ' + name : 'Welcome back, Guardian') : 'D2 Command Center';
   const keyOk = !!ls.get('apiKey');
-  $('homeConn').innerHTML = !keyOk ? '<span class="dot bad"></span>No Bungie API key yet. <a href="#settings-general">Open Settings</a>'
-    : signed ? '<span class="dot ok"></span>Signed in until ' + new Date(auth.get().exp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (state.lastScan ? ' · Weapons read ' + homeAgo(state.lastScan) : '') + (homeIntelAt ? ' · Roll data ' + homeAgo(homeIntelAt) : '')
+  $('homeConn').innerHTML = !keyOk ? '<span class="dot bad"></span>Bungie access is not set up on this site.'
+    : signed ? '<span class="dot ok"></span>Signed in until ' + untilWords(auth.get().exp) + (state.lastScan ? ' · Weapons read ' + homeAgo(state.lastScan) : '') + (homeIntelAt ? ' · Roll data ' + homeAgo(homeIntelAt) : '')
     : 'Community god roll grading for Destiny 2. Sign in to see your own gear.';
   homeClocks();
   if (!signed) return;

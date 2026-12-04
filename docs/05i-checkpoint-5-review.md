@@ -634,9 +634,9 @@ authenticated API calls below and printed only their JSON results, never the tok
 
 | Item | Value |
 |---|---|
-| Logged in as | `vmflee@gmail.com` (the owner's own Cloudflare account) |
-| Account name | Vmflee@gmail.com's Account |
-| Account ID | `b7b5adde7dba378b5a2df06858b14006` |
+| Logged in as | `<owner email>` (the owner's own Cloudflare account) |
+| Account name | <owner email>'s Account |
+| Account ID | `<account id>` |
 | Token permissions | `wrangler`'s standard default OAuth scope set (broader than this project needs: it includes, among others, `billing:write`, `zone:read`, `email_routing:write`). None of those scopes were exercised beyond the read-only calls below. If the owner later provisions staging with a narrower, purpose-made token instead (`docs/05i-checkpoint-5-review.md` M1/P2), this broad session is not required for that |
 
 ### 16.2 Free plan: confirmed
@@ -738,7 +738,7 @@ session:
 
 ```
 ✅ Successfully created DB 'd2rc-staging' in region WNAM
-database_id = "1fd19b51-8654-44a4-bfb1-6d6c55b14f03"
+database_id = "<database id>"
 ```
 
 `worker/app/wrangler.toml`'s `[env.staging]` section now carries this exact id and `APP_ORIGIN` (no more
@@ -776,10 +776,10 @@ section 16). No Worker deployed.
 
 ### 18.1 Owner-reported, not independently re-verified by Claude
 
-- Zero Trust team domain: `d2commandcenter.cloudflareaccess.com`.
+- Zero Trust team domain: `<team>.cloudflareaccess.com`.
 - The Confidential Bungie application (staging) is configured and saved at bungie.net, using the exact values
   from section 17.1.
-- Owner-only Access email: `vmflee@gmail.com` (the Cloudflare account email already verified in section 16).
+- Owner-only Access email: `<owner email>` (the Cloudflare account email already verified in section 16).
 
 ### 18.2 Independent MFA: investigated, and it changes the admin application's plan
 
@@ -873,9 +873,9 @@ Waiting on the owner to configure these through the dashboard (Claude's `wrangle
 Zero Trust API, confirmed in section 16):
 
 1. **Whole-site application** (`docs/staging-setup.md` 3a): domain `d2rc-app-staging.d2commandcenter.workers.dev`,
-   no path, policy Allow + `vmflee@gmail.com` only, Email OTP, no MFA required.
+   no path, policy Allow + `<owner email>` only, Email OTP, no MFA required.
 2. **Admin application** (`docs/staging-setup.md` 3b): same domain, paths `/admin` and `/api/admin`, policy
-   Allow + `vmflee@gmail.com` only, **Independent MFA required** (organization setting on, "Use identity provider
+   Allow + `<owner email>` only, **Independent MFA required** (organization setting on, "Use identity provider
    MFA" off, one authenticator enrolled).
 
 Once both exist, the next action is a read-only check that an unauthenticated, browser-shaped request to `/` and
@@ -887,7 +887,7 @@ exactly the owner's instruction to verify this before the diagnostic route is ad
 Owner-reported configuration (not independently re-verified by Claude where it needed the dashboard): Zero Trust
 and Workers both Free; whole-site application "D2 Command Center - Staging" / policy "D2CC-Staging-Owner";
 admin application "D2 Command Center - Staging Admin" / policy "D2CC-Admin-Owner-MFA"; both restricted to
-`vmflee@gmail.com`; admin destinations `/admin` and `/api/admin`; session durations 24h (whole-site) / 1h
+`<owner email>`; admin destinations `/admin` and `/api/admin`; session durations 24h (whole-site) / 1h
 (admin); Cloudflare's own identity provider; Independent MFA with **Authenticator application (TOTP) only**
 (Google Authenticator enrolled, visually confirmed by the owner); "Use identity provider MFA" off; global MFA
 enforcement by default off; no WebAuthn, biometrics, or external identity provider.
@@ -896,7 +896,7 @@ enforcement by default off; no WebAuthn, biometrics, or external identity provid
 
 Every path tried, with a browser user agent, from outside: `/`, `/admin`, `/admin/`, `/admin/foo`, `/api/admin`,
 `/api/admin/`, `/api/admin/bar`, `/other` &mdash; **every one of them answers 302 to
-`https://d2commandcenter.cloudflareaccess.com/cdn-cgi/access/login/...`, never the placeholder's 200.**
+`https://<team>.cloudflareaccess.com/cdn-cgi/access/login/...`, never the placeholder's 200.**
 Unauthenticated access is blocked (item 1).
 
 Cloudflare's redirect carries a `meta` token (its own pre-login routing token, not the final Access assertion;
@@ -921,7 +921,7 @@ the toggle is enabled."
 **Finding: an empty App Launcher is a display setting, not an access control, and is not evidence that either
 application is misconfigured.** Section 20.1 already shows both applications are live and enforcing. The stale
 team-domain label most likely reflects the browser's own cached view of the Launcher page from before the team
-domain was finalized; a hard refresh or a fresh sign-in at `d2commandcenter.cloudflareaccess.com` should clear
+domain was finalized; a hard refresh or a fresh sign-in at `<team>.cloudflareaccess.com` should clear
 it. **Nothing was changed or weakened to investigate this**, as instructed.
 
 ### 20.3 The sanitized diagnostic: deployed
@@ -934,8 +934,8 @@ to the static-only version. The diagnostic:
   check against the team's published keys, same issuer/audience/expiry/freshness checks, same email allowlist,
   same `amr` check for `mfa`/`hwk`/`swk`) &mdash; not a new or different check, so the result says what the
   existing, reviewed, fail-closed verifier actually does with a real token (items 6, 7, 8).
-- Configured with the real values: team `d2commandcenter.cloudflareaccess.com`, the admin application's audience
-  tag read from section 20.1 (no dashboard lookup needed), owner email `vmflee@gmail.com`.
+- Configured with the real values: team `<team>.cloudflareaccess.com`, the admin application's audience
+  tag read from section 20.1 (no dashboard lookup needed), owner email `<owner email>`.
 - Returns only `{"amr": [...], "verified": true|false}`. No raw JWT, no headers, no cookies, nothing logged or
   persisted anywhere; confirmed still behind Access (a plain unauthenticated request to it still gets the same
   302, not the diagnostic's JSON).

@@ -8,9 +8,10 @@ import * as account from './account.js';
 import * as sync from './sync.js';
 import { read } from './bff.js';
 import { act } from './actions.js';
-import { isAdminPath, requireAdmin } from './admin.js';
+import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
 import { adminRoute } from './adminapi.js';
-import { verifyAccess } from './access.js';
+import { isAdminNavigation, RECOVERABLE, signinPage, deniedPage, accessPage, startPage, keysPage } from './adminsignin.js';
+import { verifyAccess, ACCESS_RECOVERABLE } from './access.js';
 
 export function createApp(overrides){
   const deps = Object.assign({
@@ -22,9 +23,13 @@ export function createApp(overrides){
   }, overrides);
   if (!deps.verifyAccess) deps.verifyAccess = (req, env) => verifyAccess(deps, env, req);
 
-  const sameOrigin = (req, env, needOrigin) => {
+  // the one cross-site exception (05J, owner approved): a top level document navigation (GET) to exactly /admin,
+  // which is how the browser arrives after the Cloudflare Access login. Everything else stays same-origin only.
+  const shellNav = (req, url) => req.method === 'GET' && !!url && url.pathname === '/admin'
+    && req.headers.get('Sec-Fetch-Mode') === 'navigate' && req.headers.get('Sec-Fetch-Dest') === 'document';
+  const sameOrigin = (req, env, needOrigin, url) => {
     const site = req.headers.get('Sec-Fetch-Site');
-    if (site && site !== 'same-origin' && !(site === 'none' && !needOrigin)) throw new HttpError(403, 'cross_site');
+    if (site && site !== 'same-origin' && !(site === 'none' && !needOrigin) && !(site === 'cross-site' && shellNav(req, url))) throw new HttpError(403, 'cross_site');
     const origin = req.headers.get('Origin');
     if ((needOrigin || origin) && origin !== env.APP_ORIGIN) throw new HttpError(403, 'origin_not_allowed');
   };
@@ -67,13 +72,32 @@ export function createApp(overrides){
     // one exact origin: a preview address or another host name never reaches private data
     if (url.origin !== env.APP_ORIGIN) throw new HttpError(421, 'wrong_host');
     if (req.method !== 'GET' && req.method !== 'POST') throw new HttpError(405, 'method_not_allowed');
+    if (req.method === 'GET'){ const to = canonicalAdmin(url); if (to) return redirect(to, undefined, 308); }
     if (isAdminPath(path)){
-      sameOrigin(req, env, req.method === 'POST');
-      const s = await requireAdmin(deps, env, req, path);
+      sameOrigin(req, env, req.method === 'POST', url);
+      let s;
+      try { s = await requireAdmin(deps, env, req, path); }
+      catch (e){
+        // a person opening /admin never sees JSON: sign in again when that fixes it, a plain refusal otherwise (API routes stay JSON)
+        if (e instanceof HttpError && isAdminNavigation(req)){
+          if (RECOVERABLE.has(e.code)) return signinPage(e.code, e.status);
+          if (e.code === 'access_required' && ACCESS_RECOVERABLE.has(e.reason)) return accessPage(env);
+          if (e.code === 'access_required' && e.reason === 'access_keys_unavailable') return keysPage();
+          if (e.status === 403 && e.code !== 'webauthn_required') return deniedPage();
+        }
+        throw e;
+      }
       return adminRoute(deps, env, req, url, path, s);
     }
     // the site's own files are served by the asset binding; the bare address goes to the home page
     if (path === '/' && req.method === 'GET') return redirect('/index.html' + url.search);
+    // the page with the Bungie button for the console (adminsignin.js): a top level GET, so Cloudflare Access can sign the person in to the
+    // whole site first. A fresh session goes straight to /admin (fixed); anything else shows the form. /admin never redirects here by itself.
+    if (path === '/auth/console' && req.method === 'GET'){
+      const s = await readSession(deps, env, req);
+      if (s && s.fresh) return redirect('/admin');
+      return startPage(!!s);
+    }
     if (path === '/auth/login' && req.method === 'POST'){ sameOrigin(req, env, true); return login(deps, env, req); }
     if (path === '/auth/callback' && req.method === 'GET') return callback(deps, env, req, url);
     if (path.startsWith('/api/')) return api(req, env, ctx, url, path);

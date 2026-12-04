@@ -118,7 +118,7 @@ async def main():
     print('STATUS:', await pg.inner_text('#status'))
     print('TOP:', (await pg.inner_text('#topinfo')).replace('\n', ' | '))
     print('XUR:', (await pg.inner_text('#xurPanel')).replace('\n', ' | ')[:400])
-    print('DIAG:', (await pg.text_content('#vDiagBody')).replace('\n',' | ')[:500])
+    if not await pg.evaluate("!document.getElementById('vDiag') && !/What Bungie sent/.test(document.body.innerText)"): errs.append('05J: What Bungie sent diagnostics panel is on the player page')
     print('CORE:', (await pg.inner_text('#corePanel')).replace('\n', ' | ')[:700])
     print('GROUPS:', (await pg.inner_text('#groups')).replace('\n', ' | ')[:900])
     print('NAV:', (await pg.inner_text('#vNav')).replace('\n', ' | '))

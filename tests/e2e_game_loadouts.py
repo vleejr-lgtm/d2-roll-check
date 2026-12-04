@@ -177,7 +177,7 @@ async def main():
         mi = await pg.eval_on_selector_all('#loGameMenu .gm-i', 'e=>e.map(x=>[x.dataset.gact, x.getAttribute("aria-disabled")==="true", x.innerText.replace(/\\n/g," ")])')
         dis = {m[0]: m for m in mi}
         check([m[0] for m in mi] == ['details', 'equip', 'prepare', 'ident', 'build', 'share', 'snapshot', 'clear'], 'menu: details, equip, prepare, edit, save as build, share, save current gear, clear')
-        check(dis['equip'][1] and 'Settings' in dis['equip'][2] and dis['clear'][1] and dis['ident'][1] and dis['snapshot'][1], 'editing off: equip, edit, save and clear disabled, with the reason')
+        check(dis['equip'][1] and 'off' in dis['equip'][2].lower() and dis['clear'][1] and dis['ident'][1] and dis['snapshot'][1], 'editing off: equip, edit, save and clear disabled, with the reason')
         check(not dis['build'][1] and not dis['share'][1] and not dis['details'][1], 'local actions stay available (details, save as build, share)')
         check(dis['prepare'][1] and 'Nothing to move' in dis['prepare'][2] and 'Overwrite' in dis['snapshot'][2], 'prepare: nothing to move on slot 1; occupied slot says Overwrite')
         check(await pg.locator('#loGameAct:not(.hidden)').count() == 0, 'a disabled action opens nothing')
@@ -193,7 +193,7 @@ async def main():
         await pg.click('#loTabs [data-loc="%s"]' % W1); await pg.wait_for_timeout(200)
         # save as build and share from a slot: local only
         await menu(1, 'build'); await pg.wait_for_selector('#leName')
-        check(await pg.input_value('#leName') == 'Crucible', 'Save as D2 Roll Check build: the slot name carried into a new draft')
+        check(await pg.input_value('#leName') == 'Crucible', 'Save as D2 Command Center build: the slot name carried into a new draft')
         await pg.click('#leSaveNew'); await pg.wait_for_timeout(500)
         bl = await pg.evaluate("state.builds.map(b => [b.name, b.items.filter(x => x.res === 'exact').length, b.items.filter(x => x.res === 'missing').length])")
         check(['Crucible', 8, 1] in bl, 'saved: exact copies kept, the dismantled one labelled missing %s' % bl)

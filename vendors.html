@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D2 Roll Check · Vendors &amp; Xûr</title>
+<title>D2 Command Center · Vendors &amp; Xûr</title>
 <style>
   :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5;
     --keep:#3fb37f; --trash:#d9534f; --legacy:#c98a2e; --review:#4aa3e8; --exotic:#ceae33; }
@@ -239,7 +239,7 @@
 </head>
 <body>
 <header>
-  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Roll Check</a></h1>
+  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Command Center</a></h1>
   <nav class="tabs">
     <a class="nav" href="today.html?v=__BUILD__">Today</a>
     <a class="nav" href="index.html?v=__BUILD__#weapons">Weapons</a>
@@ -255,7 +255,7 @@
   <select id="charSel" class="hidden" title="Character to pull drops to"></select>
   <button class="ghost" id="btnStream" title="New drops and dismantles">📡 Activity<b id="streamCount" class="scount hidden"></b></button>
   <button class="ghost" id="btnAuth">Sign in with Bungie</button>
-  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account, API key and god roll lists">Settings</a>
+  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account and weapon recommendations">Settings</a>
 </header>
 <div id="stream" class="stream hidden">
   <div class="stream-head"><b>📡 Activity Stream</b><span style="flex:1"></span>
@@ -296,7 +296,6 @@
   </div>
 
   <div id="groups"></div>
-  <details class="drawer" id="vDiag"><summary>What Bungie sent <span class="dim-lbl">every vendor in the data, hidden ones too, with its categories and how many items have a roll you can see</span></summary><div id="vDiagBody" class="dim-lbl">Loads with the vendors.</div></details>
 </main>
 <footer class="sitefoot" id="sitefoot">Data: Bungie.net API</footer>
 
@@ -348,7 +347,7 @@ setInterval(() => { const was = document.body.classList.contains('authed'); upda
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
-  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings first (Settings, General).', true); return; }
+  if (!cid || !ls.get('apiKey')){ setStatus('Bungie sign in is not set up on this site.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'vendors.html'); } catch {}
@@ -509,7 +508,7 @@ const PM_BUCKET = 215593132;
 
 async function loadDefs(){
   if (state.defs) return;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const cached = await cacheGet('manifestArmor');   // same cache as the Armor page
@@ -671,7 +670,7 @@ async function loadVendors(cid){
   const statDefs = await entMany('DestinyStatDefinition', [...statHashes]);
   const statName = h => ((statDefs[h] || {}).displayProperties || {}).name || '';
 
-  const vendors = [], random = [], weaponHashes = new Set(), salesLog = [], weeklyVendors = [], diag = [];
+  const vendors = [], random = [], weaponHashes = new Set(), salesLog = [], weeklyVendors = [];
   for (const vh of hashes){
     const def = vDefs[vh], vc = vData[vh]; if (!def) continue;
     const dp = def.displayProperties || {};
@@ -693,11 +692,6 @@ async function loadVendors(cid){
     const sk = (ic.sockets || {}).data || {}, st = (ic.stats || {}).data || {}, ins = (ic.instances || {}).data || {}, rp = (ic.reusablePlugs || {}).data || {};
     const sales = ((((r.sales || {}).data || {})[vh] || {}).saleItems) || {};
     if (!hiddenV) salesLog.push({ n: dp.name || 'Vendor', due: vc.nextRefreshDate || null, h: [...new Set(Object.values(sales).map(x => x.itemHash))] });
-    { // diagnostics: every vendor, its categories and how much gear with a visible roll it has
-      let gear = 0, rolled = 0;
-      for (const ix in sales){ const d = state.defs[sales[ix].itemHash]; if (!d) continue; const k = d.it === 3 || (d.it === 2 && SLOT[d.b]); if (!k) continue; gear++; const so = (sk[ix] || {}).sockets; if (so && so.length && !so.some(x => /random/i.test(nameOf(x.plugHash)))) rolled++; }
-      diag.push({ n: dp.name || '(no name)', h: vh, hidden: def.visible === false, cats: [...new Set(Object.values(catOf).filter(Boolean))], items: Object.keys(sales).length, gear, rolled });
-    }
     const isXur = XUR_HASHES.has(vh) || isXurName(dp.name);
     const core = coreOf(vh, dp.name);
     const weeklyOf = n => /vanguard|nightfall|strike|ops/i.test(n || '') && !/crucible/i.test(n || '') ? 'zavala' : /crucible|shaxx|pvp|trials|iron banner/i.test(n || '') ? 'shaxx' : null;
@@ -769,11 +763,7 @@ async function loadVendors(cid){
   const xur = xurWindow();
   soon.push(xur.here ? xur.leaves : xur.arrives);
   state.vend[cid] = { at: Date.now(), due: Math.min(...soon) + 60e3, vendors, random, weaponHashes };
-  diag.sort((a, b) => b.rolled - a.rolled || b.gear - a.gear || a.n.localeCompare(b.n));
-  const looks = x => /weekly|reward|arsenal|armory|vanguard|crucible|portal|hub/i.test(x.n + ' ' + x.cats.join(' '));
-  $('vDiagBody').innerHTML = '<div style="margin:6px 0 8px">' + diag.length + ' vendors for your ' + esc(ch.name || 'character') + '. Rows that look like a weekly reward track are marked ★. Send a screenshot of this list if Zavala or Shaxx are missing gear you see in game.</div>' +
-    '<table class="vdiag"><tr><th></th><th>Vendor</th><th>Hidden</th><th>Items</th><th>Gear</th><th>Gear with a roll</th><th>Categories</th></tr>' +
-    diag.map(x => '<tr' + (looks(x) ? ' class="hit"' : '') + '><td>' + (looks(x) ? '★' : '') + '</td><td>' + esc(x.n) + ' <small>' + x.h + '</small></td><td>' + (x.hidden ? 'yes' : '') + '</td><td>' + x.items + '</td><td>' + x.gear + '</td><td>' + x.rolled + '</td><td>' + esc(x.cats.join(', ')) + '</td></tr>').join('') + '</table>';
+  // 05J: the per vendor diagnostics table (what Bungie sent) is not part of the player page
   // slim copy of what every vendor sells, so other pages (Shaders) can say "Ada-1 has this now"
   ls.set('vendSales', JSON.stringify({ at: Date.now(), vendors: salesLog.filter(v => v.h.length) }));
   if (weaponHashes.size) await loadWishlist(weaponHashes);
@@ -1055,7 +1045,7 @@ $('vSearch').oninput = render;
 /* ---- footer, refresh and countdowns ---- */
 function updateFooter(){
   $('sitefoot').innerHTML = ['<b>Vendor data:</b> Bungie.net API (GetVendors) for your signed-in characters · manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first scan)'),
-    '<b>Weapon picks:</b> the wishlists turned on in Settings (Roll Intelligence), plus your own saved god rolls',
+    '<b>Weapon picks:</b> the recommendation lists turned on in Settings (Weapon Recommendations), plus your own saved god rolls',
     '<b>Locations:</b> the destination Bungie lists for each vendor (planet or social space, not the exact spot)',
     'Not affiliated with Bungie'].join('<br>');
 }

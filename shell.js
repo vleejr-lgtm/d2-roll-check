@@ -1,10 +1,10 @@
-/* D2 Roll Check app shell: grouped sidebar navigation, compact header, account menu, mobile drawer.
+/* D2 Command Center app shell: grouped sidebar navigation, compact header, account menu, mobile drawer.
    Loaded in <head> on every page. It only adds elements and moves existing header controls into new containers:
    every existing ID, data hook and listener stays as it is (the old header nav stays in the DOM, hidden by CSS).
    localStorage navCollapsed = '1' keeps the sidebar collapsed (icons only). */
 (function(){
   const root = document.documentElement;
-  const ver = (() => { try { return new URL(document.currentScript.src).searchParams.get('v') || ''; } catch { return ''; } })();
+  const ver = (() => { try { return (new URL(document.currentScript.src).searchParams.get('v') || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40); } catch { return ''; } })();
   const q = ver ? '?v=' + ver : '';
   const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
@@ -89,7 +89,7 @@
     /* ---- sidebar ---- */
     const aside = document.createElement('aside');
     aside.id = 'sidenav'; aside.className = 'sidenav'; aside.setAttribute('aria-label', 'Main navigation');
-    aside.innerHTML = '<div class="sn-top"><a class="sn-brand" href="index.html' + q + '#home" data-sntip="D2 Roll Check"><span class="sn-logo" aria-hidden="true"></span><span class="sn-t">D2 Roll Check</span></a></div>' +
+    aside.innerHTML = '<div class="sn-top"><a class="sn-brand" href="index.html' + q + '#home" data-sntip="D2 Command Center"><span class="sn-logo" aria-hidden="true"></span><span class="sn-t">D2 Command Center</span></a></div>' +
       '<nav class="sn-nav">' + NAV.map(g => '<div class="sn-group"><div class="sn-h">' + esc(g.g) + '</div>' + g.items.map(it => {
         const inner = icon(it.k) + '<span class="sn-t">' + esc(it.t) + '</span>' + (it.ext ? icon('ext', 'sn-ext') : '') + (it.k === 'activity' || it.k === 'postmaster' ? '<b class="sn-badge hidden" data-snbadge="' + it.k + '"></b>' : '');
         const attrs = ' class="sn-a" data-snk="' + it.k + '" data-sntip="' + esc(it.t) + '"' + (it.id ? ' id="' + it.id + '"' : '') + (it.auth ? ' data-snauth="1"' : '');
@@ -160,7 +160,12 @@
   const mobile = () => matchMedia('(max-width:1023px)').matches;
   function openDrawer(open){
     const aside = document.getElementById('sidenav'), scrim = document.getElementById('snScrim'), burger = document.getElementById('snBurger');
+    open = !!open && mobile();
+    const was = root.classList.contains('sn-open');
     root.classList.toggle('sn-open', open); scrim.hidden = !open; burger.setAttribute('aria-expanded', String(open));
+    // 05J: while the drawer is open the page behind it cannot be reached (focus, screen reader, scroll)
+    document.querySelectorAll('main, footer.sitefoot').forEach(el => { if (open) el.setAttribute('inert', ''); else el.removeAttribute('inert'); });
+    if (open !== was && typeof pageLock === 'function') pageLock(open);
     if (open){ const f = aside.querySelector('.sn-a.on') || aside.querySelector('.sn-a'); if (f) f.focus(); }
     else if (document.activeElement && aside.contains(document.activeElement)) burger.focus();
   }
@@ -187,6 +192,10 @@
     // keyboard: Esc closes drawer and menu; arrow keys move through the sidebar
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape'){ if (root.classList.contains('sn-open')) openDrawer(false); closeMenu(); }
+      if (e.key === 'Tab' && root.classList.contains('sn-open')){   // focus stays in the drawer and its burger
+        const f = [burger, ...aside.querySelectorAll('.sn-a:not(.hidden)')], i = f.indexOf(document.activeElement);
+        e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1) + (i < 0 ? 1 : 0)) % f.length].focus();
+      }
       if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && aside.contains(document.activeElement)){
         const list = [...aside.querySelectorAll('.sn-a:not(.hidden)')], i = list.indexOf(document.activeElement);
         if (i >= 0){ e.preventDefault(); list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus(); }

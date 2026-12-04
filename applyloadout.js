@@ -201,7 +201,7 @@
       const wantH = [sub.super, sub.abilities && sub.abilities.classAbility, sub.abilities && sub.abilities.movement, sub.abilities && sub.abilities.melee, sub.abilities && sub.abilities.grenade].concat(sub.aspects || [], sub.fragments || []).filter(Boolean);
       const miss = wantH.filter(h => !cur.has(+h));
       if (!r.sockets){ add(Object.assign({}, base, { kind: 'subplug', status: 'manual', why: 'Bungie did not send the subclass sockets: check abilities, aspects and fragments in game' })); return; }
-      if (miss.length) add(Object.assign({}, base, { kind: 'subplug', status: 'manual', code: 'subclass', list: miss.map(h => nm(h) || 'Plug ' + h), why: 'Set in game: ' + miss.map(h => nm(h) || 'plug ' + h).join(', ') + ' (subclass changes are not sent by the app in this version)' }));
+      if (miss.length) add(Object.assign({}, base, { kind: 'subplug', status: 'manual', code: 'subclass', list: miss.map(h => nm(h) || 'Unknown plug'), why: 'Set in game: ' + miss.map(h => nm(h) || 'plug ' + h).join(', ') + ' (subclass changes are not sent by the app in this version)' }));
       else if (wantH.length) add(Object.assign({}, base, { kind: 'subplug', status: 'unchanged', why: 'Abilities, aspects and fragments already match' }));
     }
     function perkSteps(t, r, base, deps){
@@ -218,7 +218,7 @@
       for (const s of p.steps){
         const st = s.status === 'apply' ? (inp.perksOn ? 'apply' : 'blocked') : s.status === 'unchanged' ? 'unchanged' : 'manual';
         add(Object.assign({}, base, { kind: 'perk', status: st, socket: s.socketIndex, column: s.column, fromH: s.from.h, toH: s.to.h, fromN: s.from.name, toN: s.to.name || s.want, deps: deps.slice(),
-          code: st === 'blocked' ? 'perksoff' : s.code, why: st === 'blocked' ? 'Weapon perk changes are off (Settings, General, Apply god perks)' : st === 'unchanged' ? 'Already selected' : st === 'manual' ? s.why : s.column + ': ' + (s.from.name || 'empty') + ' to ' + (s.to.name || s.want) }));
+          code: st === 'blocked' ? 'perksoff' : s.code, why: st === 'blocked' ? 'Weapon perk changes are off' : st === 'unchanged' ? 'Already selected' : st === 'manual' ? s.why : s.column + ': ' + (s.from.name || 'empty') + ' to ' + (s.to.name || s.want) }));
       }
     }
     function modSteps(t, r, base, deps){

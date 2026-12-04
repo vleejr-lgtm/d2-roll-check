@@ -64,7 +64,7 @@ console.log('1. the gate: no step-up, no admin data or action');
   await fresh(); const b = await admin();
   let bad = []; for (const r of PROTECTED){ const x = await call(b, r); if (x.status !== 403 || err(x) !== 'webauthn_required') bad.push([r, x.status, err(x)]); }
   ok(!bad.length, 'every protected route (' + PROTECTED.length + ', unknown ones too) answers webauthn_required', bad);
-  bad = []; for (const p of ['/admin/', '/admin', '/admin/app.js', '/admin/app.css', '/api/admin/wa/status']){ const x = await b.aget(p); if (x.status !== 200) bad.push([p, x.status]); }
+  bad = []; for (const p of ['/admin', '/admin/app.js', '/admin/app.css', '/api/admin/wa/status']){ const x = await b.aget(p); if (x.status !== 200) bad.push([p, x.status]); }
   ok(!bad.length, 'only the static shell and the passkey status are reachable before a step-up', bad);
   const st = (await b.aget('/api/admin/wa/status')).json;
   ok(st.stepUp === false && st.credentials === 0 && st.enroll === false && !JSON.stringify(st).includes('wa1.'), 'status: no step-up, no passkey, no code, never a code value', st);
@@ -193,6 +193,15 @@ console.log('5. counters and passkey kinds');
   await stepUp(b, S);
   const list = (await b.aget('/api/admin/wa/credentials')).json.credentials;
   ok(list.length === 3 && list.map(c => c.state).join() === 'synced,device-bound,backup-eligible' && list.every(c => !('public_key' in c) && !('publicKey' in c)), 'the list shows each kind, never a public key', list);
+}
+
+console.log('5b. End passkey sessions ends every verified session of the owner (05J: two browsers)');
+{
+  let { b, A } = await ready(); const other = await admin(); await stepUp(other, A);
+  ok((await b.aget('/api/admin/overview')).status === 200 && (await other.aget('/api/admin/overview')).status === 200, 'two sessions are verified at the same time');
+  await b.apost('/api/admin/wa/revoke-stepups', {});
+  ok(err(await other.aget('/api/admin/overview')) === 'webauthn_required' && err(await b.aget('/api/admin/overview')) === 'webauthn_required', 'ending from one browser locks the other too');
+  ok((await W.count('sessions', 'wa_at IS NOT NULL')) === 0, 'no session keeps a step-up');
 }
 
 console.log('6. the step-up is bound to the session, the Access identity and its lifetime');

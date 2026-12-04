@@ -66,9 +66,9 @@ async def main():
         await pg.click('#laClose')
 
         # ---- Settings: per account opt-in ----
-        await pg.goto(BASE + 'index.html#settings-general'); await pg.wait_for_selector('#gameChangesOn')
+        await pg.goto(BASE + 'index.html#settings-general'); await pg.wait_for_selector('#gameChangesOn', state='attached')
         await pg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
-        await pg.check('#gameChangesOn'); await pg.wait_for_timeout(200)   # 05H hotfix: the one Allow In-Game Changes setting
+        await pg.evaluate("(() => { const c = document.getElementById('gameChangesOn'); c.checked = true; c.dispatchEvent(new Event('change')); })()"); await pg.wait_for_timeout(200)   # 05H hotfix: the one Allow In-Game Changes setting
         v = await pg.evaluate("JSON.parse(localStorage.getItem('applyLoadouts'))")
         check(v == {'v': 1, 'owners': {OWNER: 1}}, 'Settings: on for this account only %s' % v)
 

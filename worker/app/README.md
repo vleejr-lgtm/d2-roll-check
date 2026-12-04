@@ -29,8 +29,10 @@ python tests/run_all.py cloud
 To build the files the worker serves (into the ignored folder `.site`; this deploys nothing):
 
 ```powershell
-node worker/app/build-site.mjs
+node worker/app/build-site.mjs --local-development
 ```
+
+A staging or production build needs `--api-key <the environment's public API key>` (32 hex characters); without it, or with the placeholder, the build refuses.  It never prints the key. To compare the deployed key with the portal, use the read only scripts in `tools/diag/`.
 
 The tests run the real worker against a local D1 inside workerd (Miniflare) with a fake Bungie. They need no
 Cloudflare account and make no request to Bungie or Cloudflare. `node tests/cloud/cpu_bench.mjs` measures local CPU

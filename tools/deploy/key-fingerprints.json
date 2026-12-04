@@ -1,0 +1,5 @@
+{
+  "note": "First 12 hex characters of the SHA-256 of each environment's PUBLIC Bungie API key. Never put a key here. See CLAUDE.md, Bungie API keys per environment.",
+  "production": "d546160c4f8e",
+  "staging": "548353c7609e"
+}

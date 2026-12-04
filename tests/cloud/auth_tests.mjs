@@ -57,7 +57,8 @@ console.log('1. sign-in: one time state bound to the browser, exact flow');
   B.user('300', { memberships: [] });
   const y = W.browser(); const r2 = await y.signIn('300'); ok(/reason=no_destiny/.test(r2.location), 'no Destiny account: explicit failure');
 }
-for (const bad of ['https://evil.example/', '//evil.example', '/\\evil', '/index.html?next=//evil', 'javascript:alert(1)', '/../admin', '/api/sync/state']){
+{ const b = W.browser(); const r = await b.signIn('100', { return: '/admin' }); ok(r.location === '/admin', 'sign in started from the /admin recovery page returns to /admin', r.location); }
+for (const bad of ['/admin?x=1', '/admin/', '/admin/app.js', '//admin', 'https://evil.example/', '//evil.example', '/\\evil', '/index.html?next=//evil', 'javascript:alert(1)', '/../admin', '/api/sync/state']){
   const b = W.browser(); const r = await b.signIn('100', { return: bad });
   if (r.location !== '/') ok(false, 'open redirect refused: ' + bad, r.location);
 }

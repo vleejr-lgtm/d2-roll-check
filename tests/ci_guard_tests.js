@@ -58,5 +58,15 @@ const tracked = cp.execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding
 const enabling = tracked.filter(f => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } });
 ok(tracked.length > 50 && !enabling.length, 'nothing outside the tests turns live changes on', enabling);
 
+console.log('Bungie key per environment');
+{ const y = code(read(dir + '/pages.yml'));
+  const check = y.indexOf('bash tools/deploy/check-key.sh production'), write = y.indexOf('_site/config.js\n') > -1 ? y.lastIndexOf('> _site/config.js') : y.lastIndexOf('_site/config.js');
+  ok(check > -1 && check < write, 'the Pages deploy checks the production key before it writes config.js', [check, write]);
+  ok(!/D2RC_KEY_TABLE/.test(y), 'no workflow replaces the fingerprint table', null);
+  ok(!bad(/D2RC_KEY_TABLE/).length, 'in any workflow', bad(/D2RC_KEY_TABLE/));
+  const ids = JSON.parse(read('tools/deploy/key-fingerprints.json'));
+  ok(/^[0-9a-f]{12}$/.test(ids.production) && /^[0-9a-f]{12}$/.test(ids.staging) && ids.production !== ids.staging, 'two different fingerprints, no key', null);
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

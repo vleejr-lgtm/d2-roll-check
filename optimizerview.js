@@ -46,8 +46,23 @@
   function setCls(cls){ stopRun('class changed'); B().saveSettings(store(), owner(), settings()); O.s = B().loadSettings(store(), owner(), cls); O.result = null; O.cmp = []; O.page = PAGE; draw(); autoSchedule(); }
 
   const isCosmeticHash = h => { const d = state.defs && state.defs[h]; return !!(d && COSMETIC.test(d.t || '')); };
+  /* Task 05J timing (owner finding F): where the time to a usable optimizer goes, kept apart from the search itself. Numbers only (ms and counts),
+     read with OptPerf.report() in the console; nothing is sent anywhere. net = Bungie requests the browser made in that phase (0 = every definition came from cache). */
+  const PF = window.OptPerf = window.OptPerf || (() => {
+    const t = {}, c = {}, now = () => (window.performance && performance.now ? performance.now() : Date.now());
+    const net = () => { try { return performance.getEntriesByType('resource').filter(e => /bungie\.net/.test(e.name)).length; } catch { return 0; } };
+    const add = (k, n) => { c[k] = (c[k] || 0) + (n == null ? 1 : n); };
+    const acc = (k, ms) => { t[k] = Math.round(((t[k] || 0) + ms)); };
+    return { t, c, now, net, add, acc, span(k, ms){ t[k] = Math.round(ms); }, mark(k){ if (!(('at_' + k) in t)) t['at_' + k] = Math.round(now()); },
+      report(){ const o = Object.assign({}, t, c); o.cacheWarm = !!(c.defsWanted != null && !c.defsNet); return o; } };
+  })();
   async function fullDefs(hashes, label){
+    const _t0 = PF.now(), _n0 = PF.net();
+    try { return await fullDefs0(hashes, label); } finally { PF.acc('defsMs', PF.now() - _t0); PF.add('defsNet', PF.net() - _n0); }
+  }
+  async function fullDefs0(hashes, label){
     const want = [...new Set(hashes)].filter(h => h && !O.full[h]);
+    PF.add('defsWanted', want.length);
     const real = [];
     for (const h of want){ if (isCosmeticHash(h)) O.full[h] = { hash: h, plug: { plugCategoryIdentifier: 'shader' }, displayProperties: { name: (state.defs[h] || {}).n || '' } }; else real.push(h); }
     for (let i = 0; i < real.length; i += 48){
@@ -59,6 +74,7 @@
   const catOf = h => (((O.full[h] || {}).plug || {}).plugCategoryIdentifier) || '';
   // p: the page's profile answer with 304 and 310; t: its account ticket
   async function ingest(p, snap, t){
+    const _ti = PF.now();
     if (!p || !p.itemComponents || !p.itemComponents.stats){ O.items = null; return; }
     O.loading = 'Reading armor plug definitions...'; O.loadErr = ''; drawStatus();
     try {
@@ -74,6 +90,7 @@
       if (!ticketLive(t)) return;
       const inLo = id => WeaponEval.inLoadout(state.loadouts, id) === true;
       O.items = AO().fromProfile(p, { defs: state.defs, plugDefs: O.full, setOf: h => state.sets[h] ? { hash: state.sets[h], name: state.sets[h] } : null, inLoadout: inLo });
+      PF.span('ingestMs', PF.now() - _ti); PF.mark('itemsReady');
       O.itemsAt = snap.at; O.read = { at: snap.at, minted: snap.minted, manifest: snap.manifest };
       // plugged armor mods per piece (they are part of what the piece shows now: used for equipped and build stats)
       O.plugged = {};
@@ -146,6 +163,7 @@
     O.run = mine; O.autoWait = false; O.result = null; O.cmp = []; O.open = {}; O.page = PAGE; O.sugg = []; O.saved = null; draw();
     clearInterval(timer); timer = setInterval(drawProgress, 100);
     let r;
+    const _tr = PF.now();
     try { r = await AO().run(req, { onProgress: p => { if (O.run !== mine) return; mine.frac = p.fraction; mine.nodes = p.nodes; mine.workers = p.workers; } }); }
     catch (e){ r = { status: 'error', errors: [e.message], sets: [] }; }
     if (O.run !== mine) return;   // replaced by a newer run or cancelled: dropped (the newer run owns the timer)
@@ -156,7 +174,9 @@
     for (const x of r.sets || []) x.gen = O.resultGen;   // resultCheck refuses a set from an older search
     O.sugg = r.status === 'infeasible' || r.status === 'incomplete' ? B().suggestions(r, s, { hasModTable: !!O.modTable }) : [];
     O.resultMs = Date.now() - mine.started;
-    draw();
+    const _td = PF.now(); draw(); PF.span('renderMs', PF.now() - _td); PF.span('searchTotalMs', _td - _tr);
+    if (r.timing) for (const k in r.timing) PF.t['search_' + k] = r.timing[k];
+    if (!(('at_usable') in PF.t)){ PF.mark('usable'); try { console.info('[optimizer timing]', JSON.stringify(PF.report())); } catch {} }
   }
   // everything of a read the search and the result checks use: pieces (stats, power, energy, tuning, where), plugged
   // mods, fragments and the mod list. Equal = a new read changed nothing for these results.
@@ -208,6 +228,14 @@
   function kick(){
     if (O.autoOnce){ maybeAuto(); return; }
     if (O.autoWait && ready() && !O.run){ O.autoWait = false; if (settings().autoRun && !fresh()) go({ auto: true }); }
+  }
+  /* worker profile (05J): a device preference shown as a small radio group; changing it never starts a search */
+  const WP = { eco: ['Eco', 'One worker. Gentlest on battery and heat.'], balanced: ['Balanced', 'Up to two workers, always leaving a core for the page. The default.'], turbo: ['Turbo', 'Up to four workers. Faster on a plugged in desktop, warmer and hungrier on a phone. Never all cores.'] };
+  function workersHtml(){
+    const cur = AO().workerProfile(), n = AO().workerCount(cur, (navigator && navigator.hardwareConcurrency) || 2, navigator && navigator.deviceMemory);
+    return '<div class="op-wk" role="radiogroup" aria-label="Search speed profile"><span class="dim-lbl">Speed</span><span class="seg">' +
+      AO().PROFILES.map(k => '<button type="button" role="radio" aria-checked="' + (cur === k) + '" data-opworkers="' + k + '" title="' + esc(WP[k][1]) + '">' + WP[k][0] + '</button>').join('') +
+      '</span><span class="dim-lbl" id="opWkNote">' + n + ' worker' + (n === 1 ? '' : 's') + ' on this device. The same results at any speed.</span></div>';
   }
   function draw(){
     const el = $('loOptimizer'); if (!el || view() !== 'optimizer') return;
@@ -304,7 +332,7 @@
     if (s.results !== 10) f.push(s.results + ' results');
     return { up, filters: f };
   }
-  const plugName = h => { const d = O.full[h] || {}; return (d.displayProperties || {}).name || (state.plugDefs[h] || {}).n || ((state.defs || {})[h] || {}).n || 'Perk ' + h; };
+  const plugName = h => { const d = O.full[h] || {}; return (d.displayProperties || {}).name || (state.plugDefs[h] || {}).n || ((state.defs || {})[h] || {}).n || 'Unknown perk'; };
   const plugDesc = h => ((O.full[h] || {}).displayProperties || {}).description || '';
   function exoName(h){ const it = (O.items || []).find(x => x.hash === h); return it ? it.name : ((state.defs || {})[h] || {}).n || 'Exotic ' + h; }
   function iconOf(it){ const r = rec(it.id), d = (state.defs || {})[it.hash] || {}; return r && r.icon ? img(r.icon) : d.i ? img(d.i) : ''; }
@@ -414,7 +442,7 @@
     const pins = s.pinned.map(id => { const it = itemOf(id); return '<span class="lo-chip prot">📌 ' + esc(it ? it.name : id) + '<button type="button" class="op-x" data-opunpin="' + esc(id) + '" aria-label="Unpin ' + esc(it ? it.name : id) + '">✕</button></span>'; }).join('');
     const exs = s.excluded.map(id => { const it = itemOf(id); return '<span class="lo-chip warn">⦸ ' + esc(it ? it.name : id) + '<button type="button" class="op-x" data-opunex="' + esc(id) + '" aria-label="Allow ' + esc(it ? it.name : id) + ' again">✕</button></span>'; }).join('');
     const sets = Object.entries(s.sets).map(([k, n]) => '<span class="lo-chip">' + esc((k === '-1' ? 'Any set' : k) + ' ' + n + 'pc') + '<button type="button" class="op-x" data-opsetdel="' + esc(k) + '" aria-label="Remove set goal">✕</button></span>').join('');
-    const req = s.requiredMods.map(h => { const m = O.modDefs[h]; return '<span class="lo-chip">' + esc((m ? m.name : 'Mod ' + h) + (m && m.cost != null ? ' · ' + m.cost : '')) + '<button type="button" class="op-x" data-opmoddel="' + h + '" aria-label="Remove mod">✕</button></span>'; }).join('');
+    const req = s.requiredMods.map(h => { const m = O.modDefs[h]; return '<span class="lo-chip">' + esc((m ? m.name : 'Unknown mod') + (m && m.cost != null ? ' · ' + m.cost : '')) + '<button type="button" class="op-x" data-opmoddel="' + h + '" aria-label="Remove mod">✕</button></span>'; }).join('');
     const arch = Object.keys(AO().ARCH);
     const modOpts = [['', O.mods.length ? 'Add a required mod...' : 'No mod list read']].concat(O.mods.filter(m => m.cost != null).map(m => [m.hash, (m.kind === 'slot' ? SLOTW[m.slot] + ': ' : 'General: ') + m.name + ' · ' + m.cost + ' energy' + (m.unlocked ? '' : ' (not unlocked)')]));
     const subOpts = [['equipped', 'Use Equipped Subclass'], ['none', 'Armor and Mods Only']].concat(O.from && O.from.frags ? [['build', 'Use the Build\'s Fragments']] : []);
@@ -425,7 +453,7 @@
       sel('opTune', [['current', 'Keep Current Tuning'], ['optimize', 'Automatically Optimize Tuning'], ['off', 'Do Not Use Tuning']], s.upgrades.tuning, 'Tuning'), sel('opSub', subOpts, s.subclass, 'Subclass fragments')]
       .map(h => h.replace('<select ', '<select class="vh-mirror" tabindex="-1" ')).join('') + '</div>';
     return mirrors + '<div class="op-tools" id="opTools" role="toolbar" aria-label="Settings actions"><b class="op-tools-h">Search settings</b><span class="spacer"></span>' +
-        '<button class="ghost" type="button" id="opClearAll" title="All six stats back to 0 to 200; no exotic, set, mod, pin, exclusion, search, tier, archetype or power requirement. Order and upgrades stay">Clear all</button>' +
+        workersHtml() + '<button class="ghost" type="button" id="opClearAll" title="All six stats back to 0 to 200; no exotic, set, mod, pin, exclusion, search, tier, archetype or power requirement. Order and upgrades stay">Clear all</button>' +
         '<button class="ghost" type="button" id="opReset" title="Every search setting back to the app defaults for this class (asks first)">Reset defaults</button></div>' +
       (O.from ? '<div class="dim-lbl op-resetnote" id="opResetNote">Clear all and Reset defaults change the search settings only. ' + esc(O.from.name) + ' stays attached and unchanged; Detach stops using it.</div>' : '') +
       classPick(s) +
@@ -536,7 +564,7 @@
     const left = s.requiredMods.slice(), rows = [];
     for (const h of list){
       const m = O.modDefs[h] || (O.full[h] ? MR().modFromDef(O.full[h]) : null);
-      const nm = (m && m.name) || ((O.full[h] || {}).displayProperties || {}).name || 'Mod ' + h;
+      const nm = (m && m.name) || ((O.full[h] || {}).displayProperties || {}).name || 'Unknown mod';
       let k, why;
       if (!m){ k = 'unread'; why = O.items ? 'its definition could not be read' : 'read with your armor'; }
       else if (!['general', 'slot', 'activity'].includes(m.kind)){ k = 'unsupported'; why = 'not an armor mod the optimizer places (' + (m.kind || 'unknown kind') + ')'; }
@@ -661,7 +689,7 @@
   function needsChip(set){ const c = checkOf(set); return c.energy ? '<span class="lo-chip warn op-needs" title="' + esc(c.why) + '">Needs changes in game: ' + esc(c.over.map(x => SLOTW[x.slot] + ' ' + x.total + '/' + x.cap + ' energy').join(', ')) + '</span>' : ''; }
   function breakdownHtml(set, en){
     const row = (x, st) => '<tr><th scope="row">' + SL(x) + '</th><td>' + st.armor + '</td><td>' + (st.requiredMods || '') + '</td><td>' + (st.modifiers || '') + '</td><td>' + (st.conditional ? st.conditional + (st.ignored ? '' : '') : '') + '</td><td>' + (st.autoMods ? '+' + st.autoMods : '') + '</td><td><b>' + st.total + '</b></td><td>' + (st.wasted || '') + '</td><td>' + (st.ignored ? 'ignored' : (st.min || 0) + ' to ' + st.max) + '</td></tr>';
-    const mods = set.placement.map(p => { const m = O.modDefs[p.hash] || (set.autoMods.find(a => a.hash === p.hash) || {}); const nm = (O.modDefs[p.hash] && O.modDefs[p.hash].name) || (m.stat ? '+' + m.value + ' ' + m.stat : 'Mod ' + p.hash); return SLOTW[p.slot] + ': ' + nm; });
+    const mods = set.placement.map(p => { const m = O.modDefs[p.hash] || (set.autoMods.find(a => a.hash === p.hash) || {}); const nm = (O.modDefs[p.hash] && O.modDefs[p.hash].name) || (m.stat ? '+' + m.value + ' ' + m.stat : 'Unknown mod'); return SLOTW[p.slot] + ': ' + nm; });
     return '<div class="op-bd"><div class="op-tw"><table class="op-tbl"><caption class="dim-lbl">Stat breakdown (Armor 3.0 rules ' + esc(MR().RULES.version) + ', engine ' + esc(AO().VERSION) + ')</caption><thead><tr><th>Stat</th><th>Armor</th><th>Mods asked</th><th>Subclass</th><th>Conditional</th><th>Stat mods</th><th>Final</th><th>Wasted</th><th>Your range</th></tr></thead><tbody>' +
       STATS.map(x => row(x, set.stats[x])).join('') + '</tbody></table></div>' +
       '<div class="op-tw"><table class="op-tbl"><thead><tr><th>Piece</th><th>Tier</th><th>Power</th><th>Energy used / cap</th><th>Tuning</th><th>Assumes</th></tr></thead><tbody>' +
@@ -1031,6 +1059,7 @@
     if ((x = q('[data-oparch]'))){ const s = settings(), a = x.dataset.oparch; commit(Object.assign({}, s, { archetypes: s.archetypes.includes(a) ? s.archetypes.filter(y => y !== a) : s.archetypes.concat(a) })); return; }
     if (q('#opPickBtn')){ O.pick = !O.pick; draw(); return; }
     if (q('#opClearF')){ commit(B().clearFilters(settings())); return; }
+    if ((x = q('[data-opworkers]'))){ AO().setWorkerProfile(x.dataset.opworkers); draw(); return; }   // preference only: no search starts
     if (q('#opClearAll')){ resetSettings(B().clearAll(settings())); return; }
     if (q('#opReset')){ if (!confirm('Reset every optimizer search setting for ' + CLS[settings().cls] + ' to the defaults?' + (O.from ? '\n\nOnly the search settings change. "' + O.from.name + '" stays attached and is never changed; use Detach to stop using it.' : '') + '\nNothing changes in game.')) return; resetSettings(B().resetDefaults(settings())); return; }
     if (q('#opFromClear')){ O.from = null; O.autoOnce = false; O.resolving = null; draw(); return; }
@@ -1250,7 +1279,7 @@
     if (!O.items) return '';
     const r = evalBuild(lo); if (!r || r.none) return '';
     if (!r.ok) return '<div class="lo-stats"><span class="src">Planned stats: not calculated (' + esc(r.reason) + ').</span></div>';
-    return '<div class="lo-stats">' + STATS.map(x => '<span>' + SL(x) + ' <b>' + r.stats[x].total + '</b></span>').join('') + '<span>Total <b>' + r.total + '</b></span><span class="src">Planned stats, calculated with the optimizer rules from this read' + (r.char ? ' (fragments equipped on ' + esc(r.char.name) + ')' : '') + (r.why.length ? '. ' + esc(r.why[0]) : '') + '.</span></div>';
+    return '<div class="lo-stats">' + (window.StatView ? StatView.html(Object.fromEntries(STATS.map(x => [x, r.stats[x].total])), { defs: state.statDefs, src: img, totalValue: r.total, label: 'Planned stats' }) : STATS.map(x => '<span>' + SL(x) + ' <b>' + r.stats[x].total + '</b></span>').join('') + '<span>Total <b>' + r.total + '</b></span>') + '<span class="src">Planned stats, calculated with the optimizer rules from this read' + (r.char ? ' (fragments equipped on ' + esc(r.char.name) + ')' : '') + (r.why.length ? '. ' + esc(r.why[0]) : '') + '.</span></div>';
   }
   function editorHtml(lo){
     if (!O.items) return '<div class="op-bd" id="leStats"><b>Stat breakdown</b> <span class="dim-lbl">Needs armor stats from Bungie (one larger read).</span> <button class="ghost" type="button" id="leReadStats">Read armor stats</button>' + (O.loading ? ' <span class="dim-lbl">' + esc(O.loading) + '</span>' : '') + '</div>';
@@ -1278,7 +1307,7 @@
     const cell = (r, x) => r && r.ok ? r.stats[x].total : '–';
     const d = ea && ea.ok && eb && eb.ok ? B().compare(ea, eb) : null;
     const items = sl => { const x = a.items.find(i => i.slot === sl && i.equip !== false), y = b ? b.items.find(i => i.slot === sl && i.equip !== false) : null;
-      const nm = z => z ? ((z.id && rec(z.id)) || {}).name || nameOf(z.hash) || 'Item ' + z.hash : '–';
+      const nm = z => z ? ((z.id && rec(z.id)) || {}).name || nameOf(z.hash) || 'Unknown item' : '–';
       const yn = b ? nm(y) : (c && state.snap.equipped[c.id] && state.snap.equipped[c.id][sl] ? (rec(state.snap.equipped[c.id][sl]) || {}).name : '–');
       return '<tr><th scope="row">' + esc(L.SLOT_LABEL[sl]) + '</th><td>' + esc(nm(x)) + '</td><td>' + esc(yn || '–') + '</td><td>' + ((x && y && x.id === y.id && x.hash === y.hash) || (!b && x && c && state.snap.equipped[c.id] && state.snap.equipped[c.id][sl] === x.id) ? 'same' : 'differs') + '</td></tr>'; };
     return head + '<div class="lorow"><div class="op-tw"><table class="op-tbl"><thead><tr><th></th>' + STATS.concat('Total').map(x => '<th>' + (STATS.includes(x) ? SL(x) : x) + '</th>').join('') + '</tr></thead><tbody>' +
@@ -1289,5 +1318,5 @@
       '<div class="dim-lbl">Stats calculated with the optimizer rules from this read. Diffs are the second minus the first.</div></div>';
   }
 
-  window.OptView = { opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, checkOf, charChanged, baseline, improved, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
+  window.OptView = { workersHtml, opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, checkOf, charChanged, baseline, improved, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
 })();

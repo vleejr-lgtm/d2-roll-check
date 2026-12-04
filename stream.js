@@ -281,8 +281,8 @@
     if (d && d.n) return { n: d.n, i: d.i };
     if (pmNames[h]) return pmNames[h];
     pmNames[h] = { n: 'Loading…', i: '' };
-    ent('DestinyInventoryItemDefinition', h).then(x => { const dp = (x && x.displayProperties) || {}; pmNames[h] = { n: dp.name || 'Item ' + h, i: dp.icon || '' }; if (!$('pmPanel').classList.contains('hidden')) pmRender(); })
-      .catch(() => { pmNames[h] = { n: 'Item ' + h, i: '' }; });
+    ent('DestinyInventoryItemDefinition', h).then(x => { const dp = (x && x.displayProperties) || {}; pmNames[h] = { n: dp.name || 'Unknown item', i: dp.icon || '' }; if (!$('pmPanel').classList.contains('hidden')) pmRender(); })
+      .catch(() => { pmNames[h] = { n: 'Unknown item', i: '' }; });
     return pmNames[h];
   }
   // header button, next to Activity
@@ -511,13 +511,13 @@
   const SKIP_PLUG = /shader|skins|tracker|memento|transmat|ornament|crafting\.|v400\.empty|\.empty|deprecated|weapon_frame_default|enhancements\.universal/i;
   const NOBAR = new Set([4284893193, 3871231066, 447667954, 2961396640, 1931675084, 2715839340, 925767036]);
   const POWER_STAT_H = 1935470627;
-  const rpop = document.createElement('div'); rpop.className = 'rollpop hidden'; rpop.id = 'rollPop'; document.body.appendChild(rpop);
+  const rpop = document.createElement('div'); rpop.className = 'rollpop hidden'; rpop.id = 'rollPop'; document.body.appendChild(rpop); if (typeof watchItemPanel === 'function') watchItemPanel(rpop);
   // ---- speed: DIM-style. Pages that load profile components 304/305/310 hand every roll to trackDrops, so most
   // popups need no request at all. Plug names, icons and types come from the lite manifest each page already has
   // (state.defs), so the card draws at once; full definitions (descriptions, editable mod sockets) fill in after
   // from the IndexedDB cache or Bungie, and the card redraws in place.
   let profIC = null;
-  const profChar = {}, statNames = {};
+  const profChar = {}, statNames = {}, statDefsS = {};
   window.rollCapture = function(p){
     const ic = (p && p.itemComponents) || {};
     if (!ic.sockets || !ic.sockets.data) return;
@@ -567,7 +567,7 @@
   const RAR_NAME = { 6: 'Exotic', 5: 'Legendary', 4: 'Rare', 3: 'Uncommon', 2: 'Common' };
   async function ensureStatNames(keys){
     const miss = keys.filter(h => !(h in statNames));
-    if (miss.length){ try { const d = await entMany('DestinyStatDefinition', miss); for (const h of miss) statNames[h] = ((d[h] || {}).displayProperties || {}).name || ''; } catch { for (const h of miss) statNames[h] = statNames[h] || ''; } }
+    if (miss.length){ try { const d = await entMany('DestinyStatDefinition', miss); for (const h of miss){ statNames[h] = ((d[h] || {}).displayProperties || {}).name || ''; statDefsS[h] = d[h]; } } catch { for (const h of miss) statNames[h] = statNames[h] || ''; } }
   }
   function buildRoll(id, hash, src, P, entries, head){
     const { sockets, reuse, stats, ins } = src, rows = [];
@@ -674,21 +674,23 @@
     // 05H readonly enforcement: a read only page (Loadouts, Studio, Armor Optimizer) never offers a live editor; elsewhere
     // perks follow Apply god perks and mods follow Allow In-Game Changes (each checked again at the click and the write)
     const ro = cardsReadOnly(), perkEdit = !ro && perksOn(), modEdit = !ro && modChangesOn();
-    const perkWhy = ro ? '\nRead only here: change perks in game or from My Weapons, Vault or Characters' : '\nIn-game changes are off: Settings, General';
-    const modWhy = ro ? 'Read only here: change mods in game or from Vault, Characters or Armor Triage' : !auth.valid() ? 'Sign in to change mods' : 'In-game changes are off for this account: Settings, General, Allow In-Game Changes';
+    const perkWhy = ro ? '\nRead only here: change perks in game or from My Weapons, Vault or Characters' : '\nIn-game changes are off for this account';
+    const modWhy = ro ? 'Read only here: change mods in game or from Vault, Characters or Armor Triage' : window.gameWritesBlocked ? window.gameWritesBlocked : !auth.valid() ? 'Sign in to change mods' : 'In-game changes are off for this account: Settings, General, Allow In-Game Changes';
     const alt = (r, o) => isArmor
       ? '<span class="rp-alt ro" title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + '\nChange it in game: the app does not change armor ' + ((r.act.t || 'tuning').toLowerCase())) + '">' + pic(o) + '</span>'
       : '<button class="rp-alt' + (o.enh ? ' enh' : '') + '"' + (o.can && perkEdit ? ' data-swap="' + swap(r, o) + '"' : ' disabled') + ' title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? (perkEdit ? '\nClick to switch to this perk' : perkWhy) : '\nNot selectable on this copy')) + '">' + pic(o) + '</button>';
     const anyPerk = !isArmor && perks.some(r => r.opts.length > 1), anyMod = mods.some(r => r.set);
     const hint = ro ? CARDS_RO_NOTE + ' '
-      : (anyPerk ? (perkEdit ? 'Click a perk on the right to switch to it. ' : 'Perk changes are off (Settings, General). ') : '') +
-        (anyMod ? (modEdit ? 'Click a mod to change it. ' : 'Mod changes are off (Settings, General). ') : '') + ((anyPerk && perkEdit) || (anyMod && modEdit) ? 'Works in orbit, a social space, or offline.' : '');
+      : (anyPerk ? (perkEdit ? 'Click a perk on the right to switch to it. ' : 'Perk changes are off for this account. ') : '') +
+        (anyMod ? (modEdit ? 'Click a mod to change it. ' : 'Mod changes are off for this account. ') : '') + ((anyPerk && perkEdit) || (anyMod && modEdit) ? 'Works in orbit, a social space, or offline.' : '');
     return '<div class="rp" data-rollbox="' + esc(x.id) + '" data-rh="' + esc(x.hash) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
       moveBar(x.id) +
       evalSummary(x) +
       (!x.vendor && window.PerkPanel ? PerkPanel.cardLine(x.id, x.hash) : '') +
       (x.split && (x.split.pve || x.split.pvp) && typeof modeGraph === 'function' ? modeGraph(x.split) : typeof savedSplit === 'function' && savedSplit(x.id) ? modeGraph(savedSplit(x.id)) : '') +
-      (x.stats.length ? '<div class="rp-stats">' + x.stats.map(s => '<div class="rp-stat"><span>' + esc(s.n) + '</span>' + (NOBAR.has(s.h) || s.v > 100 ? '<i class="nobar"></i>' : '<i><em style="width:' + Math.max(0, Math.min(100, s.v)) + '%"></em></i>') + '<b>' + s.v + '</b></div>').join('') + '</div>' : '') +
+      (isArmor && x.stats.length && window.StatView && StatView.split(Object.fromEntries(x.stats.map(s => [s.h, s.v]))).other.length < x.stats.length && Object.keys(StatView.split(Object.fromEntries(x.stats.map(s => [s.h, s.v]))).six).length === 6
+        ? '<div class="rp-stats-sv">' + StatView.html(Object.fromEntries(x.stats.map(s => [s.h, s.v])), { defs: statDefsS, src: img, label: 'Armor stats' }) + '</div>'
+        : x.stats.length ? '<div class="rp-stats">' + x.stats.map(s => '<div class="rp-stat"><span>' + esc(s.n) + '</span>' + (NOBAR.has(s.h) || s.v > 100 ? '<i class="nobar"></i>' : '<i><em style="width:' + Math.max(0, Math.min(100, s.v)) + '%"></em></i>') + '<b>' + s.v + '</b></div>').join('') + '</div>' : '') +
       frame.map(r => '<div class="rp-frame" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>').join('') +
       (perks.length ? '<div class="rp-cols">' + perks.map(r => '<div class="rp-col"><div class="rp-cur' + (r.act.enh ? ' enh' : '') + '" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>' +
           '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => alt(r, o)).join('') + (isArmor ? '<small class="rp-ro">Change in game</small>' : '') + '</div></div>').join('') + '</div>' : '') +
@@ -726,7 +728,7 @@
     const name = (rep.applied[0] && rep.applied[0].to.name) || '';
     const ok = rep.code === 'done', unsure = !!(rep.unverified && rep.unverified.length);
     // refused by the checks before anything was sent (setting, account, vault, eligibility...): not a failure
-    const notSent = !ok && !unsure && !(rep.failed && rep.failed.length) && rep.calls !== undefined ? !rep.calls : ['refused', 'manual', 'optimal', 'busy', 'off', 'signin', 'account', 'token', 'vault', 'postmaster', 'nodata', 'mismatch'].includes(rep.code);
+    const notSent = !ok && !unsure && !(rep.failed && rep.failed.length) && rep.calls !== undefined ? !rep.calls : ['refused', 'manual', 'optimal', 'busy', 'off', 'blocked', 'signin', 'account', 'token', 'vault', 'postmaster', 'nodata', 'mismatch'].includes(rep.code);
     // the card may have been redrawn from Bungie's answer meanwhile (rollForget): show the result on the current one
     const nb = document.querySelector('[data-rollbox="' + CSS.escape(id) + '"]') || box;
     if (nb){
@@ -766,7 +768,7 @@
     const box = b.closest('[data-rollbox]'), list = box && box.querySelector('.rp-modlist'); if (!list) return;
     if (list.dataset.for === b.dataset.modpick && !list.classList.contains('hidden')){ list.classList.add('hidden'); return; }
     // a card drawn before the setting changed: nothing opens (the card is redrawn without editors on the next change)
-    if (cardsReadOnly() || !modChangesOn()){ list.classList.remove('hidden'); list.innerHTML = '<div class="rp-st bad" role="status">' + esc(cardsReadOnly() ? CARDS_RO_NOTE : 'In-game changes are off for this account (Settings, General, Allow In-Game Changes).') + '</div>'; return; }
+    if (cardsReadOnly() || !modChangesOn()){ list.classList.remove('hidden'); list.innerHTML = '<div class="rp-st bad" role="status">' + esc(cardsReadOnly() ? CARDS_RO_NOTE : 'In-game changes are off for this account.') + '</div>'; return; }
     const [id, ix, set, hash] = b.dataset.modpick.split('|');
     list.dataset.for = b.dataset.modpick; list.classList.remove('hidden'); list.innerHTML = '<div class="dim-lbl">Loading your mods…</div>';
     box.querySelectorAll('.rp-mod.edit').forEach(x => x.classList.toggle('on', x === b));
@@ -800,7 +802,7 @@
     if (modBusy.has(id)) return;
     const say = (cls, t) => { const l = box && box.querySelector('.rp-modlist'); if (!l) return; let el = l.querySelector('.rp-st'); if (!el){ el = document.createElement('div'); el.className = 'rp-st'; el.setAttribute('role', 'status'); l.prepend(el); } el.className = 'rp-st ' + cls; el.textContent = t; };
     // 05H readonly enforcement: a read only page and Allow In-Game Changes come first (checked again right before the write)
-    const OFF = 'In-game changes are off for this account (Settings, General, Allow In-Game Changes). Nothing was sent.';
+    const OFF = 'In-game changes are off for this account. Nothing was sent.';
     if (cardsReadOnly()){ say('bad', CARDS_RO_NOTE + ' Nothing was sent.'); return; }
     if (!modChangesOn()){ say('bad', auth.valid() ? OFF : 'Sign in first. Nothing was sent.'); return; }
     if (!(auth.valid() && state.acct && state.gear && state.gear.get(id) && (typeof historyVisible !== 'function' || historyVisible()))){ say('bad', 'Sign in and read your own inventory first. Nothing was sent.'); return; }
@@ -858,6 +860,7 @@
   rpop.addEventListener('click', e => { if (e.target.closest('[data-rpclose]')){ e.preventDefault(); hideRoll(); } });
   const closeBtn = '<button type="button" class="rp-x" data-rpclose aria-label="Close">✕</button>';
   function placeRoll(anchor){
+    if (typeof itemPanelFrame === 'function') itemPanelFrame(rpop);   // measure the framed panel, not the markup before it is framed
     const r = anchor.getBoundingClientRect(), w = rpop.offsetWidth || 320, h = rpop.offsetHeight || 200;
     const right = window.innerWidth - (parseInt(getComputedStyle(document.body).getPropertyValue('--pinw')) || 0);   // keep clear of the pinned Activity panel
     let x = r.right + 10; if (x + w > right - 8) x = Math.max(8, r.left - w - 10);
@@ -865,6 +868,8 @@
     if (window.innerWidth < 640){ x = 8; y = Math.max(8, window.innerHeight - h - 8); }
     rpop.style.left = x + 'px'; rpop.style.top = y + 'px';
   }
+  // the card grows when its full definitions arrive: keep it inside the window whenever its size changes
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (rollFor && !rpop.classList.contains('hidden')) placeRoll(rollFor); }).observe(rpop);
   async function showRoll(el){
     const id = el.dataset.roll, hash = +el.dataset.rh; if (!id) return;
     rollFor = el;
@@ -951,9 +956,17 @@
     if (!t){ t = document.createElement('div'); t.className = 'toast'; }
     stack.appendChild(t);            // toast() finds this one and reuses it
     const box = document.createElement('div'); box.className = 'statusbox';
-    const x = document.createElement('button'); x.className = 'stclose'; x.type = 'button'; x.title = 'Dismiss'; x.textContent = '×';
+    const x = document.createElement('button'); x.className = 'stclose'; x.type = 'button'; x.title = 'Dismiss'; x.setAttribute('aria-label', 'Dismiss notification'); x.textContent = '×';
+    // 05J: a notice is one compact line. Technical lines (the request, URL, what the browser reported) are kept apart in
+    // #status's data-more (core.js setStatus) and only drawn, as text, after Details is pressed: nothing is dropped,
+    // nothing technical sits on the player's screen by default.
+    const more = document.createElement('div'); more.className = 'stmore'; more.hidden = true; more.setAttribute('aria-label', 'Technical details');
+    const det = document.createElement('button'); det.className = 'stdet'; det.type = 'button'; det.textContent = 'Details'; det.hidden = true;
+    det.setAttribute('aria-expanded', 'false'); det.setAttribute('aria-controls', 'status');
+    const cp = document.createElement('button'); cp.className = 'stdet stcopy'; cp.type = 'button'; cp.textContent = 'Copy'; cp.hidden = true; cp.title = 'Copy the full message';
+    const bar = document.createElement('div'); bar.className = 'stbar'; bar.appendChild(det); bar.appendChild(cp); bar.appendChild(x);
     box.appendChild(st);             // same #status element and setStatus(); the × sits beside it so the text stays clean
-    box.appendChild(x);
+    box.appendChild(bar); box.appendChild(more);
     stack.appendChild(box);
     let timer = 0;
     const show = () => {
@@ -961,9 +974,17 @@
       const has = st.textContent.trim().length > 0;
       box.classList.toggle('live', has);
       box.classList.toggle('err', st.classList.contains('err'));
+      st.setAttribute('role', st.classList.contains('err') ? 'alert' : 'status');
+      const extra = st.dataset.more || '', long = has && (!!extra || st.textContent.trim().length > 110);
+      det.hidden = !long; cp.hidden = !(has && extra && st.classList.contains('err'));
+      if (!long || det.dataset.msg !== st.textContent + extra){ box.classList.remove('open'); more.hidden = true; det.setAttribute('aria-expanded', 'false'); det.textContent = 'Details'; }
+      det.dataset.msg = st.textContent + extra; more.textContent = '';
       if (has && !st.classList.contains('err')) timer = setTimeout(() => box.classList.remove('live'), 6000);   // errors stay until dismissed
     };
-    x.onclick = () => { clearTimeout(timer); box.classList.remove('live'); };
+    x.onclick = () => { clearTimeout(timer); box.classList.remove('live', 'open'); more.hidden = true; more.textContent = ''; };
+    det.onclick = () => { clearTimeout(timer); const o = box.classList.toggle('open'); det.setAttribute('aria-expanded', String(o)); det.textContent = o ? 'Hide details' : 'Details';
+      more.hidden = !o || !(st.dataset.more); more.textContent = o ? (st.dataset.more || '') : ''; };
+    cp.onclick = () => { if (typeof copyText === 'function') copyText((st.textContent.trim() + '\n' + (st.dataset.more || '')).trim(), 'Message copied'); };
     // an info notice never stays on top of what you reach for: it hides on the next tap or click elsewhere (errors stay)
     document.addEventListener('pointerdown', e => {
       if (stack.contains(e.target)) return;

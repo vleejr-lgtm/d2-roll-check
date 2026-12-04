@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D2 Roll Check · Loadouts</title>
+<title>D2 Command Center · Loadouts</title>
 <style>
   :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5; }
   /* Every page rule below is prefixed with :root on purpose: theme.css loads after this style and uses the same
@@ -480,6 +480,7 @@
 <script src="loadouts.js?v=__BUILD__"></script>
 <script src="loadoutio.js?v=__BUILD__"></script>
 <script src="modrules.js?v=__BUILD__"></script>
+<script src="statview.js?v=__BUILD__"></script>
 <script src="armoroptimizer.js?v=__BUILD__"></script>
 <script src="buildopt.js?v=__BUILD__"></script>
 <script src="picker.js?v=__BUILD__"></script>
@@ -495,7 +496,7 @@
 </head>
 <body>
 <header>
-  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Roll Check</a></h1>
+  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Command Center</a></h1>
   <nav class="tabs">
     <a class="nav" href="today.html?v=__BUILD__">Today</a>
     <a class="nav" href="index.html?v=__BUILD__#weapons">Weapons</a>
@@ -512,7 +513,7 @@
   <select id="charSel" class="hidden" title="Character to pull drops to"></select>
   <button class="ghost" id="btnStream" title="New drops and dismantles">📡 Activity<b id="streamCount" class="scount hidden"></b></button>
   <button class="ghost" id="btnAuth">Sign in with Bungie</button>
-  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account, API key and god roll lists">Settings</a>
+  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account and weapon recommendations">Settings</a>
 </header>
 <div id="stream" class="stream hidden">
   <div class="stream-head"><b>📡 Activity Stream</b><span style="flex:1"></span>
@@ -577,7 +578,7 @@ setInterval(() => { const was = document.body.classList.contains('authed'); upda
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
-  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings first (Settings, General).', true); return; }
+  if (!cid || !ls.get('apiKey')){ setStatus('Bungie sign in is not set up on this site.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'loadouts.html' + (location.hash === '#optimizer' ? '#optimizer' : '')); } catch {}
@@ -666,7 +667,7 @@ async function loadStatDefs(snap){
   if (!hs.length) return;
   try { Object.assign(state.statDefs, await entMany('DestinyStatDefinition', hs)); } catch {}
 }
-const statName = h => ((state.statDefs[h] || {}).displayProperties || {}).name || 'Stat ' + h;
+const statName = h => ((state.statDefs[h] || {}).displayProperties || {}).name || StatView.norm(h).name;
 const plugCat = h => (state.plugDefs[h] || {}).c || '';
 
 /* ===================== read ===================== */
@@ -676,12 +677,14 @@ async function scan(opts = {}){
   if (!auth.valid()){ render(); return; }
   state.scanning = true; render();
   try {
+    const _pf = window.OptPerf, _t0 = _pf ? _pf.now() : 0;
     const defsP = loadDefs(); defsP.catch(() => {});
     const acct = await getAccount();
     const t = acctTicket();
     if (!opts.silent) setStatus('Reading your characters and in-game loadouts...');
     const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + components());
-    await defsP;
+    if (_pf) _pf.span('inventoryMs', _pf.now() - _t0);
+    const _td = _pf ? _pf.now() : 0; await defsP; if (_pf) _pf.span('manifestMs', _pf.now() - _td);
     if (!ticketLive(t)) throw staleAccount();
     const snap = L.snapshot(p, { defs: state.defs, sets: state.sets, manifest: state.manVer });
     await Promise.all([loadGameDefs(snap), loadStatDefs(snap), loadGameManifest()]);   // small: slot names, colors, icons, stat names, allowed loadout identifiers
@@ -782,7 +785,7 @@ function gearHtml(lo){
   const by = {}; for (const x of lo.items) if (x.equip !== false && x.slot !== 'unplaced') by[x.slot] = x;
   const recOf = x => x && x.id && state.snap ? state.snap.items[x.id] || null : null;
   const t = slot => { const x = by[slot]; if (!x) return tile(null, slot); const r = recOf(x); if (r) return tile(r, slot);
-    if (lo.form === L.FORM.TEMPLATE || x.res === 'definition'){ const d = (state.defs || {})[x.hash] || {}; return tile({ id: '', hash: x.hash, name: d.n || 'Item ' + x.hash, icon: d.i, rar: d.tier, type: d.t, loc: 'Any copy (definition only)' }, slot); }
+    if (lo.form === L.FORM.TEMPLATE || x.res === 'definition'){ const d = (state.defs || {})[x.hash] || {}; return tile({ id: '', hash: x.hash, name: d.n || 'Unknown item', icon: d.i, rar: d.tier, type: d.t, loc: 'Any copy (definition only)' }, slot); }
     return tile(null, slot, { miss: true, title: (L.SLOT_LABEL[slot] || '') + ': this copy is not in the current read (' + (x.res === 'exact' ? 'not found' : x.res) + ')' }); };
   const unplaced = lo.items.filter(x => x.slot === 'unplaced');
   return '<div class="lo-gear"><div class="lo-grp"><span class="lbl">Subclass</span><div class="tiles">' + subTile(lo.subclass, plugList(lo.subclass)) + '</div></div>' +
@@ -797,7 +800,7 @@ function statsHtml(lo, live){
   const tg = (lo.stats && lo.stats.targets) || {};
   let h = '';
   if (snap && snap.values && Object.keys(snap.values).length){
-    h += '<div class="lo-stats">' + Object.entries(snap.values).map(([k, v]) => '<span>' + esc(k) + ' <b>' + v + '</b></span>').join('') +
+    h += '<div class="lo-stats">' + StatView.html(snap.values, { defs: state.statDefs, src: img }) +
       '<span class="src">' + (live ? 'From Bungie, equipped now (character stats Bungie calculated, nothing added here)' : 'Equipped snapshot from Bungie, ' + new Date(snap.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '. Not the current stats.') + '</span></div>';
   } else if (!live){ const calc = OptView.cardStats(lo); h += calc || '<div class="lo-stats"><span class="src">Effective stats: not calculated yet. Open the Armor Optimizer or Compare to read armor stats; no totals are shown until then.</span></div>'; }
   const tgs = Object.entries(tg).filter(([, v]) => v && v.min != null);
@@ -845,7 +848,7 @@ function renderGame(){
   const c = selChar0(), el = $('loGame');
   if (!c){ el.innerHTML = ''; return; }
   const snap = state.snap, on = glOn();
-  const head = '<h3>In-game loadouts <span class="dim-lbl">' + (on ? 'your Destiny loadout slots. Every change is reviewed, confirmed by you, then checked with Bungie' : 'read only, from Bungie (saved loadout slots). Editing them is off: Settings, General') + '</span></h3>';
+  const head = '<h3>In-game loadouts <span class="dim-lbl">' + (on ? 'your Destiny loadout slots. Every change is reviewed, confirmed by you, then checked with Bungie' : 'read only, from Bungie (saved loadout slots). Editing them is off for this account') + '</span></h3>';
   if (!snap.gameKnown){ el.innerHTML = head + '<div class="lo-empty">Bungie did not share your in-game loadouts on this read (privacy setting or a partial answer). Gear in them is treated as unknown, never as safe to clean up.</div>'; return; }
   const slots = snap.game[c.id] || [];
   if (!slots.length){ el.innerHTML = head + '<div class="lo-empty">No in-game loadout slots for this character in Bungie\'s answer. Slots you have not unlocked yet are not sent.</div>'; return; }
@@ -880,16 +883,16 @@ function glMatchTip(s){
 // one slot's actions: only the supported ones are active, each disabled one says why
 function glMenuItems(c, g, s){
   const on = glOn(), C = state.glC || { known: false }, pop = !g.empty, signed = auth.valid() && !!state.acct;
-  const off = 'Turn on In-game loadout editing in Settings, General (off by default)';
+  const off = 'In-game loadout editing is off for this account';
   const moveN = (s.items || []).filter(x => x.where === 'vault' || x.where === 'other').length;
   const ident = !C.known ? 'Bungie\'s list of loadout names, icons and colors could not be read' : '';
   return [
     ['details', 'Loadout details', pop ? '' : 'This slot is empty'],
     ['equip', 'Equip', !pop ? 'This slot is empty' : !signed ? 'Sign in first' : !on ? off : ''],
-    ['prepare', 'Prepare equip (move gear only)', !pop ? 'This slot is empty' : !moveN ? 'Nothing to move: everything still owned is on this character' : !signed ? 'Sign in first' : !alOn() ? 'Moves gear with Apply loadouts: turn it on in Settings, General' : ''],
+    ['prepare', 'Prepare equip (move gear only)', !pop ? 'This slot is empty' : !moveN ? 'Nothing to move: everything still owned is on this character' : !signed ? 'Sign in first' : !alOn() ? 'Moves gear with Apply loadouts, which is off for this account' : ''],
     ['ident', 'Edit name, icon and color', !signed ? 'Sign in first' : !on ? off : ident],
     'hr',
-    ['build', 'Save as D2 Roll Check build', pop ? '' : 'This slot is empty'],
+    ['build', 'Save as D2 Command Center build', pop ? '' : 'This slot is empty'],
     ['share', 'Share / DIM export', pop ? '' : 'This slot is empty'],
     'hr',
     ['snapshot', pop ? 'Overwrite with current gear' : 'Save current gear to slot', !signed ? 'Sign in first' : !on ? off : ident],
@@ -912,7 +915,7 @@ function gameDetail(c, g){
 // everything a card keeps out of its compact view: full notes, subclass setup, every piece, stat goals, mods, artifact
 function detailsHtml(lo, o){
   o = o || {};
-  const nm = h => h ? (state.plugDefs[h] || {}).n || nameOf(h) || 'Plug ' + h : '';
+  const nm = h => h ? (state.plugDefs[h] || {}).n || nameOf(h) || 'Unknown plug' : '';
   const rows = [];
   const sc = lo.subclass;
   if (sc && sc.hash){
@@ -943,7 +946,7 @@ function detailsHtml(lo, o){
     const r = x.id && state.snap ? state.snap.items[x.id] : null, d = (state.defs || {})[x.hash] || {};
     const facts = r ? [r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', r.loc, r.locked ? 'locked' : ''] : [x.res === 'exact' ? 'not in this read' : x.res === 'definition' || lo.form === L.FORM.TEMPLATE ? 'any copy' : x.res];
     const want = (x.plugs || []).filter(p => p.hash).map(p => nm(p.hash));
-    return '<li><b>' + esc(L.SLOT_LABEL[x.slot] || x.slot) + '</b> ' + esc((r && r.name) || d.n || 'Item ' + x.hash) + (x.equip === false ? ' <span class="m">(carried, not equipped)</span>' : '') +
+    return '<li><b>' + esc(L.SLOT_LABEL[x.slot] || x.slot) + '</b> ' + esc((r && r.name) || d.n || 'Unknown item') + (x.equip === false ? ' <span class="m">(carried, not equipped)</span>' : '') +
       ' <span class="m">' + esc(facts.filter(Boolean).join(' · ')) + (want.length ? ' · wanted: ' + esc(want.slice(0, 8).join(', ')) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span></li>';
   });
   return '<dl class="lo-dl">' + rows.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + v + '</dd>').join('') + '</dl>' + (items.length ? '<ul class="lo-items">' + items.join('') + '</ul>' : '') +
@@ -976,15 +979,16 @@ function buildRow(b){
   return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + (isOpen(k) ? ' open' : '') + '" data-build="' + esc(b.id) + '" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, b.name) + '<span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
     '<div class="lo-acts"><button class="ghost" type="button" data-bact="apply" title="Review the moves, equips and free changes for one of your characters, then confirm (nothing is sent before that)">Apply</button><button class="ghost" type="button" data-bact="opt" title="Open in the Armor Optimizer with its goals (your gear is searched; the build is not changed)">Optimize</button><button class="ghost" type="button" data-bact="cmp" aria-pressed="' + (state.cmp || []).includes(b.id) + '" title="Compare with another build, or with what is equipped">' + ((state.cmp || []).includes(b.id) ? 'Comparing' : 'Compare') + '</button><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
     '<div class="lo-body"><div>' + gearHtml(b) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
-    '<div class="lo-more" id="' + esc(panelId(k)) + '" role="region" aria-label="' + esc('Details of ' + b.name) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · revision ' + b.rev + ' · updated ' + fmtDate(b.updatedAt) + (b.game && b.game.manifest ? ' · manifest ' + esc(b.game.manifest) : '') + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
+    '<div class="lo-more" id="' + esc(panelId(k)) + '" role="region" aria-label="' + esc('Details of ' + b.name) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · updated ' + fmtDate(b.updatedAt) + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
 }
+if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { if (state.builds) renderMine(); updateFooter(); } catch {} });
 function renderMine(){
   const el = $('loMine');
-  const head = '<h3>My builds <span class="dim-lbl">private, saved in this browser for this Destiny account only (no cloud sync)</span></h3>';
+  const head = '<h3>My builds <span class="dim-lbl">' + esc(syncWords().head) + '</span></h3>';
   const tools = '<div class="lo-tools"><input type="search" id="loQ" placeholder="Search names, tags, notes, items" autocomplete="off" value="' + esc(state.q) + '">' +
     '<select id="loSort" aria-label="Sort builds"><option value="recent"' + (state.sort === 'recent' ? ' selected' : '') + '>Sort: recent</option><option value="name"' + (state.sort === 'name' ? ' selected' : '') + '>Sort: name</option></select>' +
     '<label class="dim-lbl"><input type="checkbox" id="loArch"' + (state.showArch ? ' checked' : '') + '> Show archived</label><button class="ghost" type="button" id="loNew">New blank build</button>' +
-    '<button class="ghost" type="button" id="loImportBtn" title="DIM loadouts and links, dim.gg links, D2 Roll Check builds and backups">Import build</button><button class="ghost" type="button" id="loBackupBtn" title="Every build, with private references to your own item instances">Back up all (private)</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="mine">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="mine">Collapse all</button></span>' + '</div>';
+    '<button class="ghost" type="button" id="loImportBtn" title="DIM loadouts and links, dim.gg links, D2 Command Center builds and backups">Import build</button><button class="ghost" type="button" id="loBackupBtn" title="Every build, with private references to your own item instances">Back up all (private)</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="mine">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="mine">Collapse all</button></span>' + '</div>';
   if (state.buildsErr){ el.innerHTML = head + '<div class="lo-empty">Your saved builds could not be read: ' + esc(state.buildsErr) + '. Gear in them stays protected; nothing was deleted.</div>'; return; }
   if (!state.builds){ el.innerHTML = head + '<div class="lo-empty">Loading your saved builds...</div>'; return; }
   const mine = state.builds.filter(b => b.form !== L.FORM.TEMPLATE);   // templates are listed under Imported templates
@@ -1016,10 +1020,10 @@ function render(){
   const v = view(), opt = v === 'optimizer';
   $('loShareView').classList.toggle('hidden', v !== 'share');
   $('loTitle').textContent = v === 'share' ? 'Shared build' : v === 'optimizer' ? 'Armor Optimizer' : 'Loadouts';
-  if (v === 'share'){ $('loView').classList.add('hidden'); $('loOptimizer').classList.add('hidden'); $('loGate').classList.add('hidden'); document.title = 'D2 Roll Check · Shared build'; loadShare(); renderShare(); return; }
+  if (v === 'share'){ $('loView').classList.add('hidden'); $('loOptimizer').classList.add('hidden'); $('loGate').classList.add('hidden'); document.title = 'D2 Command Center · Shared build'; loadShare(); renderShare(); return; }
   $('loView').classList.toggle('hidden', opt); $('loOptimizer').classList.toggle('hidden', !opt);
   heldNote();
-  document.title = 'D2 Roll Check · ' + (opt ? 'Armor Optimizer' : 'Loadouts');
+  document.title = 'D2 Command Center · ' + (opt ? 'Armor Optimizer' : 'Loadouts');
   if (opt){ renderOptimizer(); $('loGate').classList.add('hidden'); return; }
   const ok = auth.valid();
   const gate = !ok ? (auth.get() && auth.get().token ? 'Your Bungie sign-in expired. Sign in again to see your gear, in-game loadouts and saved builds.' : 'Sign in to see your equipped gear, in-game loadouts and your saved builds. Builds are private and stay in this browser.')
@@ -1189,7 +1193,7 @@ async function apReview(){
 }
 function apContext(A, s){
   const no = (code, why) => ({ ok: false, code, why });
-  if (!alOn()) return no('off', 'Applying loadouts is off for this account (Settings, General).');
+  if (!alOn()) return no('off', 'Applying loadouts is off for this account.');
   if (!auth.valid()) return no('signin', 'Your Bungie sign-in ended. Sign in again.');
   if (!ticketLive(A.ticket) || alOwner() !== A.owner) return no('account', 'The signed-in account changed.');
   const left = ((auth.get() || {}).exp || 0) - Date.now();
@@ -1246,7 +1250,7 @@ function drawApply(){
   const on = alOn();
   let h = A.src.kind === 'prepare' ? '<h3 id="laTitle">Prepare equip: ' + esc(name) + '</h3><div class="dim-lbl" id="laPrep">Moves this in-game loadout\'s own copies from the vault or your other characters to this character, so Equip finds them. Nothing is equipped, no perk or mod changes, nothing comes out of the Postmaster and nothing is moved out of the way. Uses Apply loadouts, shown first and confirmed by you.</div>'
     : '<h3 id="laTitle">Apply ' + esc(name) + '</h3><div class="dim-lbl">Moves, equips and free changes on your own gear, shown first and confirmed by you. Nothing is sent before you confirm, and nothing costs materials, is dismantled, bought, upgraded or moved out of the way. In-game loadout slots are not touched.</div>';
-  if (!on) h += '<div class="la-off" id="laOff"><b>Applying loadouts is off for this Destiny account.</b> You can review the plan; to apply it, turn it on in <a href="index.html?v=__BUILD__#settings-general">Settings, General</a>.</div>';
+  if (!on) h += '<div class="la-off" id="laOff"><b>Applying loadouts is off for this Destiny account.</b> You can review the plan; applying is not available for this account right now.</div>';
   if (A.err) h += '<div class="la-err" role="alert">' + esc(A.err) + '</div>';
   const busy = A.phase === 'run' || A.phase === 'reading';
   if (!A.restoreFrom) h += '<div class="li-row"><label class="op-f">Character <select id="laChar"' + (busy || A.phase === 'report' ? ' disabled' : '') + '>' + A.chars.map(x => '<option value="' + esc(x.id) + '"' + (x.id === A.target ? ' selected' : '') + '>' + esc(x.name) + ' · ' + x.light + ' Power</option>').join('') + '</select></label>' +
@@ -1388,7 +1392,7 @@ function glContext(X){
   const no = (code, why) => ({ ok: false, code, why });
   if (!auth.valid()) return no('signin', 'Your Bungie sign-in ended. Sign in again.');
   if (!ticketLive(X.ticket) || alOwner() !== X.owner) return no('account', 'The signed-in account changed.');
-  if (!glOn()) return no('off', 'In-game loadout editing is off for this account (Settings, General).');
+  if (!glOn()) return no('off', 'In-game loadout editing is off for this account.');
   if (((auth.get() || {}).exp || 0) - Date.now() < GL.TOKEN_START) return no('token', 'Your sign-in ends in under 5 minutes. Sign in again, then review again.');
   if (window.d2rcApplying && state.gl !== X) return no('busy', 'Another change is running in this tab.');
   return { ok: true };
@@ -1449,7 +1453,7 @@ function glAfter(rep, X){
   state.glHoldSkip = rep.code !== 'verified';   // the read right after an unconfirmed change keeps the hold
   scan({ force: true, silent: true });
 }
-// a private backup of the slot as it is now (a new D2 Roll Check build: protects its exact copies; never overwrites one)
+// a private backup of the slot as it is now (a new D2 Command Center build: protects its exact copies; never overwrites one)
 async function glBackup(){
   const X = state.gl; if (!X || X.backup === 'saving') return;
   const c = state.snap.chars.find(x => x.id === X.op.cid), g = (state.snap.game[X.op.cid] || [])[X.op.index];
@@ -1507,7 +1511,7 @@ function drawGl(){
   const busy = X.phase === 'run' || X.phase === 'reading';
   const where = (c ? c.name : 'Character') + (o.index != null ? ' · slot ' + (o.index + 1) + (g ? ' · ' + (g.empty ? 'empty' : gameName(g)) : '') : '');
   let h = '<h3 id="lgTitle">' + esc(GL_TITLE[o.kind]) + '</h3><div class="dim-lbl" id="lgWhere">' + esc(where) + '. ' + esc({ equip: 'The game equips what this slot saved. Nothing else changes.', ident: 'Only the slot\'s name, icon and color change; its gear stays as it is.', snapshot: 'The slot saves what this character has equipped right now, with the name, icon and color below.', clear: 'Removes this slot\'s name, icon, color and saved gear. Your items stay in your inventory.' }[o.kind]) + '</div>';
-  if (!on) h += '<div class="la-off" id="lgOff"><b>In-game loadout editing is off for this Destiny account.</b> You can review it; to send it, turn it on in <a href="index.html?v=__BUILD__#settings-general">Settings, General</a>.</div>';
+  if (!on) h += '<div class="la-off" id="lgOff"><b>In-game loadout editing is off for this Destiny account.</b> You can review it; sending it is not available for this account right now.</div>';
   if (X.err) h += '<div class="la-err" role="alert">' + esc(X.err) + '</div>';
   if (X.phase === 'setup' || X.phase === 'reading'){
     if (o.kind === 'snapshot' && o.pickSlot){
@@ -1519,9 +1523,9 @@ function drawGl(){
       h += glCompareHtml(X) + '<label class="setcheck"><input type="checkbox" id="lgOver"' + (X.overwrite ? ' checked' : '') + (busy ? ' disabled' : '') + '> Overwrite slot ' + (o.index + 1) + ' (' + esc(gameName(g)) + '). What it holds now is replaced and cannot be brought back in game</label>';
     }
     if ((o.kind === 'snapshot' && g && !g.empty) || o.kind === 'clear')
-      h += '<div class="li-row"><button class="ghost" type="button" id="lgBackup"' + (X.backup || busy ? ' disabled' : '') + '>' + (X.backup === 'saving' ? 'Saving backup…' : X.backup ? 'Backed up' : 'Back up this slot first (private build)') + '</button><span class="dim-lbl" id="lgBackupNote">' + (X.backup && X.backup.name ? 'Saved as "' + esc(X.backup.name) + '" in My builds. It protects its exact copies. Bringing the slot back means equipping that gear and saving it again; anything you no longer own cannot come back.' : 'Recommended. Saves what the slot holds now as a private D2 Roll Check build in this browser. Not an in-game rollback.') + '</span></div>';
+      h += '<div class="li-row"><button class="ghost" type="button" id="lgBackup"' + (X.backup || busy ? ' disabled' : '') + '>' + (X.backup === 'saving' ? 'Saving backup…' : X.backup ? 'Backed up' : 'Back up this slot first (private build)') + '</button><span class="dim-lbl" id="lgBackupNote">' + (X.backup && X.backup.name ? 'Saved as "' + esc(X.backup.name) + '" in My builds. It protects its exact copies. Bringing the slot back means equipping that gear and saving it again; anything you no longer own cannot come back.' : 'Recommended. Saves what the slot holds now as a private D2 Command Center build in this browser. Not an in-game rollback.') + '</span></div>';
     h += o.kind === 'ident'
-      ? '<div class="lo-ed-foot"><button class="primary" type="button" id="lgSave"' + (busy || !glOn() ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Saving…' : 'Save') + '</button><button class="ghost" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>Review first</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">' + (glOn() ? 'Save reads the slot once, sends this one change to Bungie and checks it. Only the name, icon and color change.' : 'In-game changes are off for this account (Settings, General).') + '</span></div>'
+      ? '<div class="lo-ed-foot"><button class="primary" type="button" id="lgSave"' + (busy || !glOn() ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Saving…' : 'Save') + '</button><button class="ghost" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>Review first</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">' + (glOn() ? 'Save reads the slot once, sends this one change to Bungie and checks it. Only the name, icon and color change.' : 'In-game changes are off for this account.') + '</span></div>'
       : '<div class="lo-ed-foot"><button class="primary" type="button" id="lgReview"' + (busy ? ' disabled' : '') + '>' + (X.phase === 'reading' ? 'Reading from Bungie…' : 'Review') + '</button><button class="ghost" type="button" id="lgCancel">Cancel</button><span class="dim-lbl">Review reads your characters once. It sends nothing.</span></div>';
     el.innerHTML = h; return;
   }
@@ -1634,7 +1638,7 @@ function slotLine(lo, slot){
   }
   const x = lo.items.find(i => i.slot === slot && i.equip !== false), r = x && recOf(x.id);
   const d = x && !r && x.hash ? (state.defs || {})[x.hash] || {} : null;
-  const name = r ? r.name : d ? (d.n || 'Item ' + x.hash) + (x.res === 'exact' ? ' (not in this read)' : '') : 'Empty';
+  const name = r ? r.name : d ? (d.n || 'Unknown item') + (x.res === 'exact' ? ' (not in this read)' : '') : 'Empty';
   const meta = r ? [r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : ''].filter(Boolean).join(' · ') : x ? (x.res === 'exact' ? 'Copy not found' : x.res === 'definition' ? 'Any copy' : 'Needs review') : 'Nothing chosen';
   return '<div class="le-slot">' + (r ? tile(r, slot) : tile(null, slot, x ? { miss: true } : null)) + '<div class="le-i"><b title="' + esc(name) + '">' + esc(name) + '</b><span>' + esc(meta) + '</span>' + (r ? '<span title="' + esc(r.loc) + '">' + esc(r.loc) + '</span>' : '') + '</div>' +
     '<button class="ghost" type="button" data-lepick="' + slot + '">' + (x ? 'Change' : 'Choose') + '</button>' + (x ? '<button class="ghost" type="button" data-leclear="' + slot + '" aria-label="Clear ' + esc(L.SLOT_LABEL[slot]) + '">✕</button>' : '') + '</div>';
@@ -1834,7 +1838,7 @@ async function importFiles(files){
 }
 function mapRowHtml(e, r){
   const t = e.tpl, x = t.items[r.i];
-  const nm = itemName(x.hash) || 'Item ' + x.hash;
+  const nm = itemName(x.hash) || 'Unknown item';
   const want = r.want.length ? r.want.map(h => plugName(h) || String(h)).join(', ') : 'any roll';
   let gear = '<span class="st st-' + r.status + '">' + esc(IO.STATUS_WORD[r.status]) + '</span>';
   if (r.status === 'exact') gear += ' <span class="dim-lbl">' + esc(r.cands[0] ? r.cands[0].loc : '') + '</span>';
@@ -1876,7 +1880,7 @@ function drawImport(){
   const I = state.imp; if (!I) return;
   const sel = I.entries.filter(e => e.selected && e.act !== 'skip').length;
   $('liBox').innerHTML = '<h3 id="liTitle">Import builds</h3><div class="dim-lbl">Nothing is saved until you review it and press Save. Nothing changes in game or in DIM. Existing builds are only replaced when you pick one and confirm.</div>' +
-    '<div class="li-in"><textarea id="liText" spellcheck="false" placeholder="Paste a D2 Roll Check build or backup, a DIM loadout JSON, a DIM loadout link (app.destinyitemmanager.com/loadouts?loadout=...), a D2ArmorPicker DIM link, a dim.gg link, or a D2 Roll Check share link">' + esc(I.text) + '</textarea>' +
+    '<div class="li-in"><textarea id="liText" spellcheck="false" placeholder="Paste a D2 Command Center build or backup, a DIM loadout JSON, a DIM loadout link (app.destinyitemmanager.com/loadouts?loadout=...), a D2ArmorPicker DIM link, a dim.gg link, or a D2 Command Center share link">' + esc(I.text) + '</textarea>' +
     '<div class="li-row"><button class="ghost" type="button" id="liRead"' + (I.busy ? ' disabled' : '') + '>' + (I.busy ? 'Reading...' : 'Read') + '</button><input type="file" id="liFile" accept=".json,application/json" multiple aria-label="Pick build or backup files">' +
     '<span class="dim-lbl">A dim.gg link is read from DIM\'s public share server when you press Read (no sign-in, nothing of yours is sent). In-game loadouts: In-game loadouts section, Save a copy as build. A whole DIM backup with tags and notes, or DIM spreadsheets: <a href="migrate.html?v=__BUILD__">Import &amp; migration</a>.</span></div></div>' +
     (I.note ? '<div class="dim-lbl" role="status">' + esc(I.note) + '</div>' : '') +
@@ -1962,7 +1966,7 @@ function drawExport(){
   $('lxBox').innerHTML = '<h3 id="lxTitle">Export "' + esc(b.name) + '"</h3><div class="dim-lbl">Nothing is sent anywhere from here: you download or copy, and decide where it goes.</div>' +
     '<div class="lx-opts" style="margin-top:10px"><label><input type="checkbox" id="lxNotes"' + (X.notes ? ' checked' : '') + '> Include notes</label><label><input type="checkbox" id="lxTags"' + (X.tags ? ' checked' : '') + '> Include tags</label>' +
       '<label>Author alias <input type="text" id="lxAlias" maxlength="40" placeholder="optional" value="' + esc(X.alias) + '"></label></div>' +
-    '<div class="lx-sec"><h4>Portable build (JSON)</h4><div class="dim-lbl">For clan mates, another browser or D2 Roll Check on the hosted site. No account, character or item instance ids, no inventory, no sign-in data. Format <code>d2rc.build</code> v1 (docs/schema).</div>' +
+    '<div class="lx-sec"><h4>Portable build (JSON)</h4><div class="dim-lbl">For clan mates, another browser or D2 Command Center on the hosted site. No account, character or item instance ids, no inventory, no sign-in data. Format <code>d2rc.build</code> v1 (docs/schema).</div>' +
       '<div class="lo-acts" style="margin-top:8px"><button class="ghost" type="button" id="lxDl">Download .json</button><button class="ghost" type="button" id="lxCopy">Copy JSON</button></div><pre id="lxJson">' + esc(json) + '</pre></div>' +
     '<div class="lx-sec"><h4>DIM</h4><div class="dim-lbl">A DIM loadout link (the format DIM\'s own loadout links and D2ArmorPicker use: checked against DIM\'s source, ' + esc(IO.REF.dim) + '). DIM opens it in its loadout editor; you save it there and can make your own dim.gg link from DIM. Not tested here in DIM\'s live app (that needs your DIM sign-in). DIM cannot import this JSON directly; the JSON is for a manual handoff.</div>' +
       (owned ? '<div class="lx-opts" style="margin-top:6px"><label><input type="checkbox" id="lxIds"' + (X.ids ? ' checked' : '') + '> Include my item instance ids (private: only for your own DIM, never share this link)</label></div>' : '') +
@@ -2074,8 +2078,8 @@ function resumePendingShare(){
 }
 
 function updateFooter(){
-  $('sitefoot').innerHTML = ['<b>Your gear and in-game loadouts:</b> Bungie.net API (read only, signed in)', '<b>Saved builds:</b> this browser only (IndexedDB), per Destiny account. Not synchronized anywhere.',
-    '<b>Names and icons:</b> Bungie manifest ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : '(loads on first visit)'), 'Not affiliated with Bungie'].join('<br>');
+  $('sitefoot').innerHTML = ['<b>Your gear and in-game loadouts:</b> Bungie.net API (read only, signed in)', '<b>Saved builds:</b> ' + esc(syncWords().foot),
+    '<b>Names and icons:</b> Bungie.net game data', 'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 90;
 function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && !state.ap && !state.gl && !OptView.busy() && Date.now() - (state.lastScan || 0) > minAge; }
@@ -2099,7 +2103,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (!ls.get('apiKey')) setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
+if (!ls.get('apiKey')) setStatus('Bungie access is not set up on this site.', true);
 else afterLoad(() => scan());
 </script>
 <script src="stream.js?v=__BUILD__"></script>

@@ -1,6 +1,6 @@
 # Autonomous operations (PR 4)
 
-D2 Roll Check watches itself on free infrastructure: GitHub Actions, GitHub Pages, the optional Cloudflare keepalive
+D2 Command Center (repository d2-roll-check) watches itself on free infrastructure: GitHub Actions, GitHub Pages, the optional Cloudflare keepalive
 worker and the clan Discord. It fixes what is safe to fix, keeps the last good data when it can't, and tells the
 administrator only when a person is needed. What to do for each alert: [operations-runbook.md](operations-runbook.md).
 
@@ -12,7 +12,7 @@ administrator only when a person is needed. What to do for each alert: [operatio
    engine checks gate publish        (snapshots)               │   │   │            (status.json)        (admin only)
    self-healing sources              │                          │   │   └─► GitHub issues (label automation)
    validation gate before publish    ▼                          │   └─────► Discord #d2-system-health (alerts)
-                              pages.yml (deploy) ◄─ catch-up ───┤           Discord #d2-roll-check (new weapons, weekly)
+                              pages.yml (deploy) ◄─ catch-up ───┤           Discord #d2-command-center (new weapons, weekly)
                                      │                          └─► starts a missed sync / deploy, re-enables a paused schedule
                                      ▼
                           GitHub Pages site ──► browsers: core.js telemetry (Bungie throttles, latency, perk runs)
@@ -143,7 +143,7 @@ Existing webhooks, already verified with *Discord webhook test*:
 | Channel | Webhook name | Repository secret | Gets |
 |---|---|---|---|
 | `#d2-system-health` (private) | D2 Operations | `DISCORD_HEALTH_WEBHOOK_URL` | alerts, recovery notices, weekly operations summary |
-| `#d2-roll-check` (public clan) | D2 Roll Intelligence | `DISCORD_UPDATES_WEBHOOK_URL` | new weapons in the god roll data (at most once a day, only with news), weekly "This week in god rolls" |
+| `#d2-command-center` (community) | D2CC Intelligence | `DISCORD_UPDATES_WEBHOOK_URL` | new weapons in the god roll data (at most once a day, only with news), weekly "This week in god rolls" |
 
 URLs stay in GitHub secrets. The runner checks their format, sends them only to Discord, never prints or stores them,
 and messages never mention anyone (`allowed_mentions: none`). To mute a channel, remove its secret: the configuration
@@ -251,7 +251,7 @@ Nothing here is deployed until the owner merges. Sequence:
    Operational everywhere (Bungie, sign-in page, sources, manifest, schedule, deploy, site, published data, dataset,
    scripts, configuration). The run creates the `ops-data` branch; reload the dashboard.
 4. **Discord validation**: run *Discord webhook test* (both) to confirm the two webhooks; then Operations monitor,
-   mode `weekly`, notify **on**, once: `#d2-system-health` gets the weekly summary and `#d2-roll-check` gets
+   mode `weekly`, notify **on**, once: `#d2-system-health` gets the weekly summary and `#d2-command-center` gets
    "This week in god rolls" only if there was news. Alerts themselves only appear when something is wrong.
 5. **Scheduled workflow verification** (next day): Actions shows Operations monitor runs at xx:41 every 6 h and one at
    03:53; Roll intelligence sync runs (scheduled or catch-up) with success at least every 9 h; the dashboard's

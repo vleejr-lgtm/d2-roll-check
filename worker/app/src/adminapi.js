@@ -8,6 +8,7 @@ import { audit, actorOf } from './audit.js';
 import { retentionDays } from './config.js';
 import { page, script, style } from './adminpage.js';
 import * as wa from './webauthn.js';
+import { FRESH_MS } from './sessions.js';
 
 const HTML_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const file = (text, type, extra) => new Response(text, { status: 200, headers: headers(Object.assign({ 'Content-Type': type, 'X-Robots-Tag': 'noindex, nofollow' }, extra)) });
@@ -29,10 +30,11 @@ async function overview(deps, env, sess){
     at: now,
     sessions: s.results[0], grants: g.results, records: r.results, retiredIds: ret.results[0].n, changes: a.results,
     events: { week: ev.results, kept: all.results[0].n, oldest: all.results[0].oldest },
-    config: { writes: env.WRITES_ENABLED === 'true' ? 'on' : 'off', tombstoneDays: retentionDays(env.TOMBSTONE_DAYS), auditDays: retentionDays(env.AUDIT_DAYS) },
+    // set at deploy time (wrangler deploy --define "D2CC_BUILD:'<tag>'"); absent in local runs and tests
+    config: { build: typeof D2CC_BUILD === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(D2CC_BUILD) ? D2CC_BUILD : null, environment: ['local', 'staging', 'production'].includes(env.ENVIRONMENT) ? env.ENVIRONMENT : null, writes: env.WRITES_ENABLED === 'true' ? 'on' : 'off', tombstoneDays: retentionDays(env.TOMBSTONE_DAYS), auditDays: retentionDays(env.AUDIT_DAYS) },
     // what this session was checked with: Access (Independent MFA at Cloudflare's edge) and a passkey this Worker
     // verified itself, until the step-up ends (webauthn.js). Reporting only: the gate is admin.js.
-    secondFactor: { access: 'Cloudflare Access (Independent MFA at the edge)', passkey: 'verified by this app', until: sess.wa_at ? sess.wa_at + wa.STEPUP_MS : null },
+    secondFactor: { access: 'Cloudflare Access (Independent MFA at the edge)', passkey: 'verified by this app', until: sess.wa_at ? Math.min(sess.wa_at + wa.STEPUP_MS, sess.auth_at + FRESH_MS) : null },
     // not connected: shown as unavailable, never as zero
     unavailable: ['Worker request and CPU metrics', 'D1 row usage and storage', 'Cost and quota', 'Error logs']
   };
@@ -45,10 +47,20 @@ async function events(env, url){
 
 export async function adminRoute(deps, env, req, url, path, s){
   const get = req.method === 'GET';
-  if (get && (path === '/admin' || path === '/admin/')) return file(page, 'text/html; charset=utf-8', { 'Content-Security-Policy': HTML_POLICY });
+  if (get && path === '/admin') return file(page, 'text/html; charset=utf-8', { 'Content-Security-Policy': HTML_POLICY });
   if (get && path === '/admin/app.js') return file(script, 'text/javascript; charset=utf-8');
   if (get && path === '/admin/app.css') return file(style, 'text/css; charset=utf-8');
+  // the console's own picture, from the site's assets through the Worker: the shell must not depend on a path the
+  // whole-site Access application protects (a second application on this host, with its own session)
+  if (get && path === '/admin/art/d2cc-guardians.webp' && env.ASSETS){
+    const r = await env.ASSETS.fetch(new Request(new URL('/assets/brand/d2cc-guardians.webp', url)));
+    return r.status === 200 ? new Response(r.body, { status: 200, headers: headers({ 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=3600' }) }) : new Response(null, { status: 404, headers: headers() });
+  }
   if (!path.startsWith('/api/admin/')) throw new HttpError(404, 'not_found');
+  // the one answer that starts the console: the page token and nothing else. It sits under the admin Access application (the
+  // shell used to ask /api/session, which the whole-site application protects). It passes the same gate as everything here
+  // (Bungie session, owner, fresh sign in, verified Access identity, same origin); no data comes with it, so the passkey step comes after.
+  if (get && path === '/api/admin/session') return json({ csrf: await csrfFor(s.token) });
   if (!same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(s.token))) throw new HttpError(403, 'csrf');
   await limit(deps, env, 'admin|' + s.sid, 120, 60);
   // passkeys (webauthn.js); status, options and verify are the only step-up exempt API routes (admin.js STEPUP_EXEMPT)

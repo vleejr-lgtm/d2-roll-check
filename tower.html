@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D2 Roll Check · Tower</title>
+<title>D2 Command Center · Tower</title>
 <style>
   :root{ --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a5; }
   /* Every page rule below is prefixed with :root on purpose: theme.css loads after this style and uses the same
@@ -255,7 +255,7 @@
 </head>
 <body>
 <header>
-  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Roll Check</a></h1>
+  <h1><a class="brand" href="index.html?v=__BUILD__#home" title="Home overview">D2 Command Center</a></h1>
   <nav class="tabs">
     <a class="nav" href="today.html?v=__BUILD__">Today</a>
     <a class="nav" href="index.html?v=__BUILD__#weapons">Weapons</a>
@@ -271,7 +271,7 @@
   <select id="charSel" class="hidden" title="Character to pull drops to"></select>
   <button class="ghost" id="btnStream" title="New drops and dismantles">📡 Activity<b id="streamCount" class="scount hidden"></b></button>
   <button class="ghost" id="btnAuth">Sign in with Bungie</button>
-  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account, API key and god roll lists">Settings</a>
+  <a class="navbtn" href="index.html?v=__BUILD__#settings" title="Account and weapon recommendations">Settings</a>
 </header>
 <div id="stream" class="stream hidden">
   <div class="stream-head"><b>📡 Activity Stream</b><span style="flex:1"></span>
@@ -284,7 +284,7 @@
 <div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
 <main>
   <div id="status"></div>
-  <div class="sectionhead"><h2>Tower</h2><span class="dim-lbl" id="lastScan"></span><a class="dim-lbl twadminlink hidden" id="twAdminLink" href="#admin">Admin view</a></div>
+  <div class="sectionhead"><h2>Tower</h2><span class="dim-lbl" id="lastScan"></span></div>
   <div class="shsignin hidden" id="twSignin"><span><b>Signed out.</b> Sign in with Bungie to see the Tower vendors, what they sell and why their pins glow.</span><button class="primary" id="twSigninBtn">Sign in with Bungie</button></div>
   <div class="panel twtools">
     <label class="twchar" title="Vendor rewards and rank are per character. Bungie doesn't say which character you're playing right now, so Auto uses the one played most recently.">Character
@@ -316,10 +316,7 @@
       <div class="twlist" id="twList"></div>
     </aside>
   </div>
-  <section class="twadmin hidden" id="twAdmin" aria-labelledby="twAdminT">
-  <div class="twadmin-h"><b id="twAdminT">Developer diagnostics</b><span class="dim-lbl">Tower Configuration and Vendor Diagnostics. Players don't need this part. It is a view, not a lock: it only shows your own data.</span>
-    <span class="spacer"></span><a class="ghost btnlike" href="index.html?v=__BUILD__#settings-admin">Settings</a><a class="ghost btnlike" id="twAdminExit" href="#">Back to player view</a></div>
-  <details class="panel drawer" id="twOpts" open><summary>Tower Configuration <span class="dim-lbl">move pins, reset positions, use a map screenshot, coordinates in the diagnostics below</span></summary>
+  <details class="panel drawer" id="twOpts"><summary>Map settings <span class="dim-lbl">move pins, reset positions, use your own map screenshot</span></summary>
     <div class="drawer-body">
       <button class="ghost" id="twArrange" title="Drag pins to match the in-game map">Move pins</button>
       <button class="ghost" id="twResetPos" title="Put every pin back in its default spot">Reset pins</button>
@@ -327,19 +324,6 @@
       <button class="ghost hidden" id="twShotClear">Remove screenshot</button>
       <span class="dim-lbl">With your screenshot behind the map, the glow rings sit on the game's own icons. Take it from the map screen at full size so the pins line up.</span>
     </div></details>
-  <details class="panel drawer" id="twDiag"><summary>Vendor Diagnostics <span class="dim-lbl">what Bungie sent per vendor, how the page decided, and a calibration check against the game</span></summary>
-    <div class="drawer-body" style="display:block">
-      <div class="bar" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px">
-        <button class="ghost" id="twDiagCopy" title="Copies a sanitized report: no tokens, keys, account or character ids">Copy diagnostics</button>
-        <button class="ghost" id="twDiagBefore" title="Keeps this read as the before half of a before and after check (in memory only)">Save as before</button>
-        <button class="ghost" id="twDiagAfter" disabled title="Refresh after one action in game, then copy both reads and what changed">Copy before and after</button>
-        <button class="ghost" id="twCalib">Calibration mode</button>
-        <button class="ghost hidden" id="twCalibCopy">Copy mismatch report</button>
-      </div>
-      <div id="twCalibBody" class="hidden"></div>
-      <div id="twDiagBody"></div>
-    </div></details>
-  </section>
 </main>
 <div class="twpanel hidden" id="twPanel" role="dialog" aria-label="Vendor loot pool"></div>
 <footer class="sitefoot" id="sitefoot">Data: Bungie.net API</footer>
@@ -392,7 +376,7 @@ setInterval(() => { const was = document.body.classList.contains('authed'); upda
 $('btnAuth').onclick = () => {
   if (auth.valid()){ signOut(); updateAuthUi(); setStatus('Signed out.'); return; }
   const cid = ls.get('clientId');
-  if (!cid || !ls.get('apiKey')){ setStatus('Add your API key and OAuth client_id in Settings first (Settings, General).', true); return; }
+  if (!cid || !ls.get('apiKey')){ setStatus('Bungie sign in is not set up on this site.', true); return; }
   if (location.protocol !== 'https:'){ setStatus('Bungie sign-in needs https. Open the hosted site, or run start-server-https.ps1 and use https://localhost:8443 on this PC.', true); return; }
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { sessionStorage.setItem('oauthState', st); sessionStorage.setItem('returnTo', 'tower.html'); } catch {}
@@ -431,7 +415,7 @@ $('charSel').onchange = () => { ls.set('pullChar2', $('charSel').value); closePa
 /* ===================== manifest: item names (shared manifestArmor cache) ===================== */
 async function loadDefs(){
   if (state.defs) return;
-  setStatus('Checking Bungie manifest version...');
+  setStatus('Loading game data...');
   const man = await bungie('/Destiny2/Manifest/');
   state.manVer = man.version; updateFooter();
   const cached = await cacheGet('manifestArmor');
@@ -668,7 +652,7 @@ function render(){
   $('twCount').textContent = state.vend.length ? glowing.length + ' of ' + state.vend.length + ' vendors need attention' : '';
   const c = (state.chars || []).find(x => x.id === state.cid);
   $('twCtx').innerHTML = c ? 'Showing <b>' + esc(c.name) + '</b>' + (state.twMode === 'auto' ? ' (last played)' : '') + (state.twMode === 'all' ? ', compared with your other characters' : '') : '';
-  freshLine(); diag();
+  freshLine();
   // an open panel is redrawn only when that vendor's data changed, so a background refresh doesn't reset it
   if (openVh && !arranging){ const ov = state.vend.find(x => x.vh === openVh); if (!ov || panelSigOf(ov) !== panelSig) drawPanel(); }
 }
@@ -679,72 +663,7 @@ function freshLine(){
   el.textContent = (state.stale ? 'Stale: last good read ' : 'Read ') + (age < 1 ? 'just now' : age + ' min ago') + (state.failCount ? ' · refresh failing, retrying' : '');
   el.style.color = state.stale ? '#ffcf8a' : '';
 }
-/* ---- Vendor Intelligence Diagnostics + calibration ---- */
-function diagExport(){
-  const c = (state.chars || []).find(x => x.id === state.cid);
-  // observations: what the calibration table says the game showed (pulse / none), so a report carries both sides
-  const observed = {};
-  let cal = {}; try { cal = calib || {}; } catch {}   // calib is declared further down; a draw before that line runs has none
-  for (const [vh, o] of Object.entries(cal)) if (o && o !== 'unsure') observed[vh] = o === 'none' || o === 'noglow' ? 'not pulsing' : 'pulsing';
-  const sr = state.shownRead || {};
-  return TI.diagnostics(state.tower || { vendors: [], unmapped: [], grouping: [], common: [] }, { manifest: state.manVer, characterClass: c ? c.name : '', at: state.lastScan, resetPassed: resetSince(state.lastScan), components: 'profile 102,103,200,201,202,205,300 / vendors 400,401,402,600', currencySource: state.bal && state.bal.lookup ? 'vendor currency lookup (600)' : 'profile currencies and inventories',
-    profileMinted: sr.profile || '', vendorsMinted: sr.vendors || '', observed });
-}
-// Task 03C: same character, same moment before and after one action in game (claim, buy, decrypt), sanitized both times
-$('twDiagBefore').onclick = () => {
-  if (!state.tower){ setStatus('Refresh first: there is no read to keep yet.'); return; }
-  state.diagBefore = Object.assign(diagExport(), { label: 'before' }); state.diagBeforeCid = state.cid; $('twDiagAfter').disabled = false;
-  setStatus('Kept this read as "before". Do one thing in game, refresh (↻), then Copy before and after.');
-};
-$('twDiagAfter').onclick = () => {
-  const b = state.diagBefore; if (!b) return;
-  if (state.diagBeforeCid !== state.cid){ setStatus('The before read is for another character. Switch back, or Save as before again.', true); return; }
-  const a = Object.assign(diagExport(), { label: 'after' });
-  if (a.at === b.at){ setStatus('This is still the same read. Refresh (↻) after the action in game, then copy.'); return; }
-  copyText(JSON.stringify({ kind: 'd2rc-tower-before-after', v: 1, before: b, after: a, diff: TI.diagnosticsDiff(b, a) }, null, 1));
-  setStatus('Before and after copied, with what changed per vendor. Game hashes, flags and counts only: no tokens, ids or balances.');
-};
-function diag(){
-  const el = $('twDiagBody'); if (!el) return;
-  if (!state.tower){ el.innerHTML = '<p class="dim-lbl">Sign in and refresh to see what Bungie sent.</p>'; return; }
-  const D = diagExport();
-  el.innerHTML = '<p class="dim-lbl">Manifest <code>' + esc(D.manifest) + '</code> · character ' + esc(D.character) + ' · currencies from ' + esc(D.currencySource) + ' · read ' + esc(new Date(D.at).toLocaleTimeString()) + '</p>' +
-    '<table class="twdiag"><tr><th>Vendor</th><th>Hash</th><th>Identified by</th><th>Enabled / can buy</th><th>Items</th><th>Sub screens</th><th>State</th><th>Confidence</th></tr>' +
-    D.vendors.map(v => '<tr><td>' + esc(v.vendor) + '</td><td><code>' + v.hash + '</code></td><td>' + esc(v.identifiedBy) + '</td><td>' + esc(String(v.enabled)) + ' / ' + esc(String(v.canPurchase)) + '</td><td>' + v.items.length + '</td><td>' +
-      esc(v.subVendors.map(s => s.name + ' (' + s.conf + ')').join(', ') || 'none') + '</td><td>' + esc(v.state) + '</td><td>' + esc(v.confidence) + '</td></tr>').join('') + '</table>' +
-    D.vendors.map(v => '<details class="twdv"><summary><b>' + esc(v.vendor) + '</b> · ' + esc(v.state) + (v.glow ? ' (glows)' : '') + '</summary><div class="in">' +
-      '<div><b>Detected</b><ul>' + (v.reasons.map(r => '<li>' + esc(r.text) + ' <span class="dim-lbl">[' + esc(r.signal) + '; ' + esc(r.scope) + '; ' + esc(r.confidence) + ']</span></li>').join('') || '<li>nothing</li>') + '</ul></div>' +
-      '<div><b>Ignored signals</b><ul>' + (v.ignored.map(x => '<li>' + esc(x) + '</li>').join('') || '<li>none</li>') + '</ul></div>' +
-      (v.missing.length ? '<div><b>Missing from Bungie\'s answer</b>: ' + esc(v.missing.join(', ')) + '</div>' : '') +
-      (v.partial && v.partial.length ? '<div><b>Sub screens with incomplete data</b>: ' + esc(v.partial.join(', ')) + '</div>' : '') +
-      (v.rank ? '<div><b>Rank</b> ' + esc(String(v.rank.level ?? 'not in this read')) + (v.rank.levelCap != null ? ' of ' + esc(String(v.rank.levelCap)) : '') + (v.rank.resets != null ? ', resets ' + esc(String(v.rank.resets)) : '') +
-        ', track <code>' + esc(String(v.rank.progressionHash || 'none')) + '</code> (' + esc(v.rank.trackFrom || 'unknown') + '; ' + esc(v.rank.source || '') + '), reward states: ' + esc(v.rank.rewardItemStates.map(s => s.raw + ' = ' + (s.decoded.join('+') || 'none')).join(', ') || 'none') + '</div>' : '') +
-      (v.xur ? '<div><b>Xûr</b>: ' + (v.xur.here ? 'here' : 'away') + ' (' + esc(v.xur.source) + ')</div>' : '') +
-      '<table class="twdiag" style="margin-top:6px"><tr><th>Item</th><th>Augments</th><th>Sale status</th><th>Costs</th><th>Screen</th></tr>' + v.items.map(i => '<tr><td>' + esc(i.item) + ' <code>' + i.hash + '</code></td><td>' + i.augments + ' = ' + esc(i.augmentsDecoded.join('+') || 'none') + '</td><td>' +
-        i.saleStatus + ' = ' + esc(i.saleStatusDecoded.join('+') || 'ok') + '</td><td>' + esc(i.costs.map(c => c.qty + ' × ' + nameOf(c.hash) + ' (' + (c.enough ? 'enough' : 'short') + (c.common ? ', common' : '') + ')').join(', ') || 'free') + '</td><td>' + esc(i.category) + (i.categoryId ? ' <code>' + esc(i.categoryId) + '</code>' : '') + (i.claim ? ' · ' + esc(i.claim) : '') + '</td></tr>').join('') + '</table>' +
-      '</div></details>').join('') +
-    (D.unmapped.length ? '<h4 style="margin:12px 0 4px">Sub screens not attached to any vendor</h4><ul>' + D.unmapped.map(u => '<li>' + esc(u.name) + ' <code>' + u.vh + '</code>: ' + u.items + ' items, ' + esc(u.why) + (u.reasons.length ? '. Would have said: ' + esc(u.reasons.join('; ')) : '') + '</li>').join('') + '</ul>' : '') +
-    (D.folded.length ? '<p class="dim-lbl">Folded into a vendor instead of a second pin: ' + esc(D.folded.map(f => f.name + ' → ' + f.into + ' (' + f.why + ')').join('; ')) + '</p>' : '') +
-    '<p class="dim-lbl">Map spots: ' + esc(state.vend.filter(v => v.posAt && v.posAt !== 'icon').map(v => v.name + ' ' + v.posAt + (v.posAt === 'zone' || v.posAt === 'guess' ? ' (exact spot pending calibration)' : '')).join('; ') || 'all from icons') + '. Use Move pins to correct a spot.</p>' +
-    '<p class="dim-lbl">Grouping: ' + esc(D.grouping.map(g => g.childName + ' → ' + g.parentName + ' (' + g.why + ', ' + g.conf + ')').join('; ') || 'none') + '</p>';
-}
-$('twDiagCopy').onclick = () => { copyText(JSON.stringify(diagExport(), null, 1)); setStatus('Diagnostics copied. They contain game hashes and counts only: no tokens, keys, account or character ids.'); };
-let calib = null;
-// Admin view (#admin): Tower Configuration and Vendor Diagnostics. Hidden from players; leaving it stops pin moving and calibration.
-function adminView(){
-  const on = location.hash === '#admin';
-  $('twAdmin').classList.toggle('hidden', !on);
-  document.body.classList.toggle('twadminon', on);
-  let dev = false; try { dev = localStorage.getItem('adminMode') === '1'; } catch {}
-  $('twAdminLink').classList.toggle('hidden', on || !dev);
-  if (!on){
-    if (arranging){ arranging = false; $('twArrange').textContent = 'Move pins'; $('twArrange').classList.remove('primary'); if (typeof render === 'function') try { render(); } catch {} }
-    if (calib){ calib = null; $('twCalib').textContent = 'Calibration mode'; drawCalib(); }
-  }
-}
-$('twAdminExit').onclick = e => { e.preventDefault(); history.pushState(null, '', location.pathname + location.search); adminView(); };
-addEventListener('hashchange', adminView);
-$('twCalib').onclick = () => { calib = calib ? null : {}; $('twCalib').textContent = calib ? 'Close calibration' : 'Calibration mode'; drawCalib(); };
+/* 05J: vendor diagnostics and calibration are not part of the player page (the engine's TI.diagnostics / TI.calibrate stay, tested in tests/tower_tests.js) */
 // What the page actually drew for a pin, read back from the DOM (computed style, not the state it was given), so the
 // report can tell a rendering defect (right state, wrong look) from a classification defect (wrong state).
 function drawnIndicator(vh){
@@ -756,38 +675,6 @@ function drawnIndicator(vh){
   const h = getComputedStyle(halo).getPropertyValue('--h').trim().toLowerCase();
   return { '#57f59a': 'green', '#f2a93b': 'amber', '#3fcfff': 'cyan' }[h] || 'unknown';
 }
-const CAL_OPTS = [['', 'Not checked'], ['pulse', 'Pulsing'], ['none', 'Not pulsing'], ['unsure', 'Not sure']];
-const IND_LBL = { green: 'Pulse (confirmed)', cyan: 'Pulse (inferred)', advisory: 'App advisory, no pulse', amber: 'Amber glow', none: 'No pulse', unknown: 'Unknown' };
-const calMeta = () => { const c = (state.chars || []).find(x => x.id === state.cid); return { characterClass: c ? c.name : '', at: state.lastScan }; };
-function calRows(){ const rendered = {}; for (const v of state.vend) rendered[v.vh] = drawnIndicator(v.vh); return TI.calibrate(state.tower, calib || {}, rendered, (state.bal || {}).have || {}, calMeta()); }
-function drawCalib(){
-  const box = $('twCalibBody'); box.classList.toggle('hidden', !calib); $('twCalibCopy').classList.toggle('hidden', !calib);
-  if (!calib || !state.tower) { if (calib) box.innerHTML = '<p class="dim-lbl">Refresh first.</p>'; return; }
-  const rows = calRows(), byVh = new Map(rows.map(r => [String(r.hash), r]));
-  const live = state.vend.filter(v => !v.unlisted);
-  const done = rows.length, bad = rows.filter(r => !r.match).length;
-  const m = calMeta();
-  box.innerHTML = '<p>Open the Director on the Tower map in game. For each vendor pick whether its icon is pulsing there. The page compares that with its own call (confirmed, inferred, advisory or none) and with what it actually drew. Your answers only check the rules: they never change how the page decides.</p>' +
-    '<p class="dim-lbl">Character: ' + esc(m.characterClass || '?') + ' · vendors read ' + (m.at ? new Date(m.at).toLocaleTimeString() : 'never') + (resetSince(m.at) ? ' · a daily reset passed since: refresh before comparing' : '') + '</p>' +
-    '<p class="dim-lbl">' + done + ' of ' + live.length + ' checked · ' + (done - bad) + ' match · ' + bad + ' differ</p>' +
-    '<div class="twcaltbl"><table class="twdiag"><tr><th>Vendor</th><th>In game</th><th>Page decided</th><th>Page drew</th><th>Why the page decided it (Bungie fields)</th><th>Confidence</th><th>Result</th></tr>' +
-    live.map(v => {
-      const r = byVh.get(String(v.vh)), dec = TI.INDICATOR[v.state] || 'unknown', drew = drawnIndicator(v.vh);
-      const ev = v.reasons.length ? v.reasons.map(x => esc(x.t) + ' <span class="dim-lbl">[' + esc(x.src) + ']</span>').join('<br>') : esc(v.status || '');
-      const need = [...new Set((v.services || []).filter(x => x.status === 'blocked').flatMap(x => x.needs))].slice(0, 3);
-      return '<tr class="' + (r ? (r.match ? 'ok' : 'bad') : '') + '"><td><b>' + esc(v.name) + '</b></td><td><select data-calv="' + v.vh + '" aria-label="In game indicator for ' + esc(v.name) + '">' + CAL_OPTS.map(([k, l]) => '<option value="' + k + '"' + ((calib[v.vh] || '') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></td>' +
-        '<td><span class="ind ' + dec + '">' + IND_LBL[dec] + '</span></td><td><span class="ind ' + drew + '">' + IND_LBL[drew] + '</span></td><td>' + ev + (need.length ? '<div class="dim-lbl">Missing: ' + need.map(esc).join(' · ') + '</div>' : '') + '</td><td>' + esc(v.conf) + '</td>' +
-        '<td>' + (!r ? '<span class="dim-lbl">not checked</span>' : r.match ? '✓ match' : '<b>' + esc(r.defect.split(':')[0]) + ' mismatch</b>' + (r.possibleReasons ? '<ul>' + r.possibleReasons.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<div>' + esc(r.defect) + '</div>')) + '</td></tr>';
-    }).join('') + '</table></div>';
-}
-$('twCalibBody').addEventListener('change', e => { const r = e.target.closest('[data-calv]'); if (!r) return; if (r.value) calib[r.dataset.calv] = r.value; else delete calib[r.dataset.calv]; drawCalib(); });
-$('twCalibCopy').onclick = () => {
-  const rows = calRows(), D = diagExport();
-  const bad = new Set(rows.filter(r => !r.match).map(r => r.vendor));
-  copyText(JSON.stringify({ kind: 'd2rc-tower-calibration', v: 2, note: 'defect "classification" = the page chose the wrong state; "rendering" = right state drawn wrong. Game hashes and counts only.', at: new Date().toISOString(), manifest: D.manifest, character: D.character, results: rows,
-    fixtures: D.vendors.filter(v => bad.has(v.vendor)), unmapped: D.unmapped }, null, 1));
-  setStatus('Mismatch report copied (sanitized). Paste it into Claude Code to turn it into a test case.');
-};
 
 /* ===================== loot pool panel ===================== */
 let openVh = 0, openAnchor = null, hoverT = 0;
@@ -881,18 +768,12 @@ function drawPanel(){
   const loading = a.items.some(i => single[i.vh] === 'loading');
   const avail = v.state === 'away' ? 'Not at the Tower now' : v.xur ? 'Here until ' + fmtWhen(v.xur.leaves) : (v.vc && v.vc.enabled === false ? 'Disabled' : 'Available');
   const zero = curH.filter(h => !(state.bal.have[h] > 0));
-  const more = '<details class="twdx"><summary>Details from Bungie</summary><div class="in">' +
-    '<div><b>Confidence</b>: ' + esc(v.conf) + (v.missing.length ? ' · <b>missing</b>: ' + esc(v.missing.join(', ')) : '') + '</div>' +
-    (zero.length ? '<div><b>Other currencies this vendor uses</b> (you hold none): ' + zero.map(h => esc(nameOf(h))).join(', ') + '</div>' : '') +
-    (v.ignored.length ? '<div><b>Signals seen, not used for the glow</b><ul>' + [...new Set(v.ignored)].slice(0, 30).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '') +
-    (v.subs && v.subs.length ? '<div><b>Includes</b>: ' + esc(v.subs.map(s2 => s2.name + ' (' + s2.why + ')').join('; ')) + '</div>' : '') +
-    '<div class="dim-lbl">Vendor hash ' + v.vh + ' · identified by ' + esc(v.idBy) + '</div></div></details>';
   pn.innerHTML = '<div class="twhead">' + (v.icon ? '<img decoding="async" src="' + img(v.icon) + '" alt="">' : '') + '<div><h3>' + esc(v.name) + '</h3><div class="twsub">' + esc([v.role, v.where || 'The Tower', avail].filter(Boolean).join(' · ')) +
     (v.vc && v.vc.nextRefreshDate ? ' · stock changes ' + esc(fmtWhen(Date.parse(v.vc.nextRefreshDate))) : '') + '</div></div><button class="ghost x" id="twClose" aria-label="Close">✕</button></div>' + why + svc + rep + cur +
     (loading ? '<div class="dim-lbl" style="margin-bottom:6px">Reading perks and stats...</div>' : a.items.some(i => isGearDef(i.d)) ? '<div class="dim-lbl" style="margin-bottom:6px">Hover or tap a weapon or armor name for its perks and stats. Full PvE and PvP grades are on the <a href="vendors.html?v=__BUILD__">Vendors page</a>.</div>' : '') +
     (a.items.length ? [...groups].map(([k, l]) => { const closed = (v.services || []).some(x => x.status === 'closed' && (x.name === k || x.name.endsWith(' · ' + k) || k.startsWith(x.name)));
       const body = '<div class="twitems">' + l.map(it => itemHtml(v, it)).join('') + '</div>';
-      return closed ? '<details class="twclosed"><summary class="twcat">' + esc(k) + ' · ' + l.length + ' you can\'t get yet</summary>' + body + '</details>' : '<div class="twcat">' + esc(k) + '</div>' + body; }).join('') : '<div class="dim-lbl">Bungie lists nothing for sale here right now.</div>') + more;
+      return closed ? '<details class="twclosed"><summary class="twcat">' + esc(k) + ' · ' + l.length + ' you can\'t get yet</summary>' + body + '</details>' : '<div class="twcat">' + esc(k) + '</div>' + body; }).join('') : '<div class="dim-lbl">Bungie lists nothing for sale here right now.</div>');
   pn.classList.remove('hidden');
   $('twClose').onclick = closePanel;
   placePanel();
@@ -1079,7 +960,7 @@ async function scan(opts = {}){
     }
     state.lastScan = now; state.stale = false; state.failCount = 0;
     for (const k in single) delete single[k];
-    render(); if (calib) drawCalib();
+    render();
     const g = state.vend.filter(v => v.glow);
     // compact summary for Home (vendor names and reason lines only, no ids or balances)
     try { ls.set('towerSummary', JSON.stringify({ at: now, cls: cname, glow: g.map(v => ({ n: v.short || v.name, st: v.state, why: ((v.reasons || [])[0] || {}).t || '' })).slice(0, 8), total: state.vend.length })); } catch {}
@@ -1097,8 +978,8 @@ $('twSigninBtn').onclick = () => $('btnAuth').click();
 
 /* ===================== footer, refresh ===================== */
 function updateFooter(){
-  $('sitefoot').innerHTML = ['<b>Vendors, stock and why they need attention:</b> Bungie.net API (GetVendors components 400, 401, 402, 600; your profile currencies and inventories) ' + (state.manVer ? '<code>' + esc(state.manVer) + '</code>' : ''),
-    '<b>Glow:</b> rebuilt from Bungie\'s vendor data, not read from the game. Use Vendor Intelligence Diagnostics to compare with the in-game map.',
+  $('sitefoot').innerHTML = ['<b>Vendors, stock and why they need attention:</b> Bungie.net game data and your own account',
+    '<b>Glow:</b> rebuilt from Bungie\'s vendor data, not read from the game. ',
     '<b>Map:</b> a drawing of the Tower traced from the in-game map. Use Move pins or your own screenshot to match your screen.',
     'Not affiliated with Bungie'].join('<br>');
 }
@@ -1139,8 +1020,8 @@ const runAction = () => {};
 
 updateFooter();
 updateAuthUi();
-adminView(); render(); requestAnimationFrame(resetView);
-if (ls.get('apiKey')) afterLoad(() => scan()); else setStatus('Add your Bungie API key in Settings first (Settings, General).', true);
+render(); requestAnimationFrame(resetView);
+if (ls.get('apiKey')) afterLoad(() => scan()); else setStatus('Bungie access is not set up on this site.', true);
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

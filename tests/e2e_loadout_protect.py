@@ -1,4 +1,4 @@
-# Task 05A: saved D2 Roll Check builds protect their exact copies on every surface, next to in-game loadouts (206).
+# Task 05A: saved D2 Command Center builds protect their exact copies on every surface, next to in-game loadouts (206).
 # Fixtures only (Bungie mocked, pages from file://, same origin so they share IndexedDB and localStorage).
 # Armor Triage cards, junk suggestion, DIM CSV export, trash search and bulk unlock; Vault records; Characters labels;
 # My Weapons cleanup / unlock rules. A build protects only after it is saved, stops only after a confirmed delete,
@@ -64,7 +64,7 @@ async def main():
     await pg.evaluate("""Loadouts.store().save(localStorage.getItem('acctOwner'), Loadouts.normalize({ name: 'Titan test', cls: 0, account: {membershipType: 3, membershipId: '42'},
       items: [{ slot: 'helmet', hash: 2, id: 'B' }, { slot: 'helmet', hash: 2, id: 'B4', equip: false }] }), { mode: 'new' })""")
     R = await pg.evaluate(snap)   # no rescan: the build protects at once
-    check(R['B']['cl'] == 'review' and R['B']['tag'] == [] and 'In a saved build (D2 Roll Check)' in R['B']['pw'], 'saved build protects B at once, named as a build (%s)' % R['B']['pw'])
+    check(R['B']['cl'] == 'review' and R['B']['tag'] == [] and 'In a saved build (D2 Command Center)' in R['B']['pw'], 'saved build protects B at once, named as a build (%s)' % R['B']['pw'])
     check('Used in a saved loadout' not in R['B']['pw'], 'not mistaken for an in-game loadout')
     await pg.click('#btnScan'); await pg.wait_for_timeout(1500)
     R = await pg.evaluate(snap)
@@ -84,10 +84,10 @@ async def main():
     # ---- Vault and Characters read the same protection ----
     await pg.goto('file:///home/claude/godroll-checker/vault.html'); await pg.wait_for_function("window.vaultInventory && vaultInventory().length > 0", timeout=30000); await pg.wait_for_timeout(500)
     vb = await pg.evaluate("vaultInventory().find(x => x.id === 'B')")
-    check(vb['inLoadout'] is True and vb['eval'] and 'In a saved build (D2 Roll Check)' in vb['eval']['why'] and vb['eval']['cleanup'] != 'candidate', 'Vault: build protection on B, not a cleanup candidate')
+    check(vb['inLoadout'] is True and vb['eval'] and 'In a saved build (D2 Command Center)' in vb['eval']['why'] and vb['eval']['cleanup'] != 'candidate', 'Vault: build protection on B, not a cleanup candidate')
     await pg.goto('file:///home/claude/godroll-checker/character.html'); await pg.wait_for_function("state.vault && state.vault.length > 0", timeout=30000)
     cb = await pg.evaluate("(() => { const i = state.vault.find(x => x.id === 'B'); return [i.loadout, ArmorView.fromSaved('B', { hash: 2, locked: false, equipped: false, loadout: i.loadout, cls: 0, bucket: %d }).pw]; })()" % HELM)
-    check(cb[0] is True and 'In a saved build (D2 Roll Check)' in cb[1], 'Characters: build protection on B %s' % cb)
+    check(cb[0] is True and 'In a saved build (D2 Command Center)' in cb[1], 'Characters: build protection on B %s' % cb)
     # ---- My Weapons rules: cleanup, duplicate junk and bulk unlock check the builds again now ----
     await pg.goto('file:///home/claude/godroll-checker/index.html#weapons'); await pg.wait_for_timeout(1500)
     mw = await pg.evaluate("[cleanOk({id: 'B', ev: {cleanup: 'candidate'}}), cleanOk({id: 'ZZ', ev: {cleanup: 'candidate'}}), isProtected({id: 'B'}), isProtected({id: 'ZZ'})]")
