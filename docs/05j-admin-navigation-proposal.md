@@ -10,7 +10,7 @@ const site = req.headers.get('Sec-Fetch-Site');
 if (site && site !== 'same-origin' && !(site === 'none' && !needOrigin)) throw new HttpError(403, 'cross_site');
 ```
 
-After the Cloudflare Access login (and again after MFA) the browser reaches `/admin` through a redirect that began at `d2commandcenter.cloudflareaccess.com`. A navigation whose redirect chain crossed sites carries `Sec-Fetch-Site: cross-site`, so the Worker answers `403 {"error":"cross_site"}` as JSON. A manual refresh is a fresh navigation (`same-origin` or `none`), so it works. This matches the owner's report. The same check protects every API route and must keep doing so.
+After the Cloudflare Access login (and again after MFA) the browser reaches `/admin` through a redirect that began at `<team>.cloudflareaccess.com`. A navigation whose redirect chain crossed sites carries `Sec-Fetch-Site: cross-site`, so the Worker answers `403 {"error":"cross_site"}` as JSON. A manual refresh is a fresh navigation (`same-origin` or `none`), so it works. This matches the owner's report. The same check protects every API route and must keep doing so.
 
 ## 2. Narrowest correction (proposed)
 Allow `cross-site` only when ALL of these hold, and nowhere else:

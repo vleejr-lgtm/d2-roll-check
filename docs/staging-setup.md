@@ -31,7 +31,7 @@ This opens a browser OAuth flow against the owner's own Cloudflare account (the 
 in place) and stores a local OAuth token for `wrangler`. No API token is created or copied into this repository or
 into GitHub. Confirmed with `npx wrangler whoami`:
 
-- Logged in as `vmflee@gmail.com`, account "Vmflee@gmail.com's Account", id `b7b5adde7dba378b5a2df06858b14006`.
+- Logged in as `<owner email>`, account "<owner email>'s Account", id `<account id>`.
 - `GET /accounts/{id}/subscriptions` (read-only): zero active subscriptions — **the account is confirmed Free**,
   no Workers Paid, no other paid add-on.
 - No D1 database of any name exists yet; `d2rc-staging` is available.
@@ -54,7 +54,7 @@ cd worker/app
 npx wrangler d1 create d2rc-staging
 ```
 
-Result: `database_id = "1fd19b51-8654-44a4-bfb1-6d6c55b14f03"`, region WNAM. `worker/app/wrangler.toml`'s
+Result: `database_id = "<database id>"`, region WNAM. `worker/app/wrangler.toml`'s
 `[env.staging.d1_databases]` section now carries this exact id (no more placeholder), pushed to this pull request
 for review before the next step ran.
 
@@ -94,7 +94,7 @@ so an uninvited browser never reaches the Worker at all.
 3. Application domain: `d2rc-app-staging.d2commandcenter.workers.dev`, no path (covers everything).
 4. Session duration: short (for example 24 hours) &mdash; separate from, and in addition to, the app's own
    session cookie limits (`docs/authentication.md`).
-5. Policy: **Allow**. Include: Emails &mdash; `vmflee@gmail.com`, owner only, to start. Identity provider: Email
+5. Policy: **Allow**. Include: Emails &mdash; `<owner email>`, owner only, to start. Identity provider: Email
    OTP (Cloudflare's built-in one-time PIN) is enough for this application; multi-factor is not required here
    (the admin application below does require it). Invited players are added to this same policy later, once
    staging is otherwise verified; this is intentionally narrower than that for now.
@@ -109,7 +109,7 @@ section 18; no GitHub OAuth app, Okta, or Entra ID needed):
    on, with the Authenticator application (TOTP) method; Google Authenticator is the owner's choice. Turn **off**
    "Use identity provider MFA". An MFA authentication duration of 1 hour or less is recommended for the admin
    application (edge hygiene: the Worker no longer reads these settings, it checks its own passkey instead).
-2. Enroll the authenticator: sign in at `d2commandcenter.cloudflareaccess.com`, then Account &rarr; MFA devices
+2. Enroll the authenticator: sign in at `<team>.cloudflareaccess.com`, then Account &rarr; MFA devices
    &rarr; Add an MFA device (done Dec 1 2026, `docs/05i-checkpoint-5-review.md` section 20).
 3. Add a second, separate self-hosted application: `D2 Roll Check Staging Admin`.
 4. Public hostnames: the same domain, `d2rc-app-staging.d2commandcenter.workers.dev`, with **two** paths added to
@@ -119,11 +119,11 @@ section 18; no GitHub OAuth app, Okta, or Entra ID needed):
    cloudflared automatic authentication, the clientless isolation URL, the OAuth (beta) setting and the service
    token header off. (Recommended edge configuration; a mistake here changes who reaches the Worker, never who
    passes it: the Worker still requires its own passkey.)
-5. Policy: **Allow**, Include: Emails &mdash; `vmflee@gmail.com`, owner only, to start. One policy, no Bypass or
+5. Policy: **Allow**, Include: Emails &mdash; `<owner email>`, owner only, to start. One policy, no Bypass or
    Service Auth rule beside it.
 6. This application's **MFA tab**: Independent MFA required ("Respect global enforcement" with MFA on for all
    applications, or "Custom"); never "Disable MFA", here or on the policy.
-7. Note the team domain (`d2commandcenter.cloudflareaccess.com`) and this application's **Application Audience
+7. Note the team domain (`<team>.cloudflareaccess.com`) and this application's **Application Audience
    (AUD) tag** (shown on the application's Overview tab after saving): these become the `ACCESS_TEAM_DOMAIN` and
    `ACCESS_AUD` secrets in step 5.
 8. **The Worker's own second factor: an admin passkey** (`docs/05i-webauthn-design.md`). A real Independent MFA

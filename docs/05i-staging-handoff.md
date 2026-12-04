@@ -18,7 +18,7 @@ require a production cutover of the worker first.
 
 - **Staging is deployed and live**, with the owner's real secrets, at
   `https://d2rc-app-staging.d2commandcenter.workers.dev`. Worker `d2rc-app-staging`, D1 `d2rc-staging`
-  (`1fd19b51-8654-44a4-bfb1-6d6c55b14f03`), account `b7b5adde7dba378b5a2df06858b14006` (owner: `vmflee@gmail.com`).
+  (`<database id>`), account `<account id>` (owner: `<owner email>`).
 - Two Cloudflare Access applications already exist and protect it: a whole-site app and a separate admin app
   (Independent MFA). The app's own passkey step-up (05I's WebAuthn work) sits behind both.
 - `WRITES_ENABLED` is `false` and `game_changes` has zero rows: **no live Bungie write has ever happened on
