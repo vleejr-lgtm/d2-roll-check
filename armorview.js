@@ -194,8 +194,10 @@
   // facet counts over the whole scope, never only the rendered rows
   function counts(list, state, q){
     const out = {};
-    for (const C of CATS){ out[C.id] = {}; const base = list.filter(r => passes(r, state || {}, q, C.id)); for (const [k] of C.items) out[C.id][k] = base.filter(r => C.test(r, k)).length; }
-    for (const [id, , f] of SELECTS){ out[id] = {}; for (const r of list.filter(x => passes(x, state || {}, q, id))){ const v = f(r); if (v) out[id][v] = (out[id][v] || 0) + 1; } }
+    // as in weaponview.js: the search is read once per record, then each facet applies the chips
+    const hit = q ? list.filter(r => passes(r, {}, q)) : list;
+    for (const C of CATS){ out[C.id] = {}; const base = hit.filter(r => passes(r, state || {}, '', C.id)); for (const [k] of C.items) out[C.id][k] = base.filter(r => C.test(r, k)).length; }
+    for (const [id, , f] of SELECTS){ out[id] = {}; for (const r of hit.filter(x => passes(x, state || {}, '', id))){ const v = f(r); if (v) out[id][v] = (out[id][v] || 0) + 1; } }
     return out;
   }
   const SKEY = 'aFilters';   // sessionStorage, like wFilters: this browser session only

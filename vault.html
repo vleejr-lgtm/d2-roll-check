@@ -556,8 +556,10 @@ async function act(a, id, btn){
   } catch (e){ setStatus(isGoneError(e) ? i.name + ' is no longer there. Refresh to update the list.' : e.message, true); }
   render();
 }
-let searchT;
-$('vSearch').oninput = () => { clearTimeout(searchT); searchT = setTimeout(() => { fText = $('vSearch').value; shown = PAGE_SIZE; render(); }, 120); };
+// 05K: where the last search drew quickly the next one starts at once; where it is slow (a large vault on a slow device)
+// keystrokes are still collected for 120 ms, so typing never queues up draws.
+let searchT, searchMs = 0;
+$('vSearch').oninput = () => { clearTimeout(searchT); searchT = setTimeout(() => { const t = performance.now(); fText = $('vSearch').value; shown = PAGE_SIZE; render(); searchMs = performance.now() - t; }, searchMs < 30 ? 0 : 120); };
 $('vSort').onchange = () => { fSort = $('vSort').value; ls.set('vaultSort', fSort); shown = PAGE_SIZE; render(); };
 $('vMore').onclick = () => showMore(false);
 $('vAll').onclick = () => showMore(true);

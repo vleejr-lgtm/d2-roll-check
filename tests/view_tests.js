@@ -184,5 +184,17 @@ ok(!live('T1').rated && !V.fromSaved('R5', { hash: 100, tier: 5 }).rated && ctx.
 store.acctOwner = 'B1:42';
 ok(live('T1').rated, 'switching back reads the own map again');
 
+// 05K: counts() reads the search once per record. Each number must still equal applying that chip with the others.
+{ const bad = [];
+  const states = [{}, { lock: new Set(['locked']) }, { verdict: new Set(['trash', 'keep']), tier: new Set(['5']) }];
+  for (const [api, items] of [[V, list.concat(big)], [A, arecs]]) for (const st of states) for (const q of ['', 'trash', 'gun', 'keep t5', 'locked nothing']){
+    const c = api.counts(items, st, q);
+    for (const cat of ['verdict', 'lock', 'flags']) for (const k in c[cat] || {}){
+      const n = api.apply(items, Object.assign({}, st, { [cat]: new Set([k]) }), q).length;
+      if (c[cat][k] !== n) bad.push([q, cat, k, c[cat][k], n]);
+    }
+  }
+  ok(!bad.length, 'weapon and armor facet counts equal applying each chip', bad.slice(0, 5)); }
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
