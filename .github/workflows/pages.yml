@@ -46,6 +46,12 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # fails the deploy, leaving the live site as it is, unless the secret is the PRODUCTION application's key
+      - name: Check the production API key
+        env:
+          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+        run: bash tools/deploy/check-key.sh production
+
       - name: Build site folder with config.js
         env:
           BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
