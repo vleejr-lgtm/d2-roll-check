@@ -1340,3 +1340,44 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
 .credits{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--dim);max-width:75ch}
 .credits b{color:var(--text)}
 .setjump{row-gap:6px}
+
+/* ===== 05J phone widths: full item detail panels (measured by tests/e2e_mobile.py) ===== */
+/* "1fr" cannot shrink below its widest content (stat block, perk columns, comparison table): minmax(0,1fr) can */
+@media (max-width:1100px){ .dpanel .dgrid{grid-template-columns:minmax(0,1fr)} .dpanel .dgrid > *{min-width:0; max-width:100%} }
+.dpanel .dhead > div{min-width:0}
+.dpanel .dname, .dpanel .dstatus, .dpanel .dhead .meta{flex-wrap:wrap; overflow-wrap:break-word}
+@media (max-width:640px){
+  .dpanel .dgrid{padding:14px 12px; gap:18px}
+  .dpanel .dhead{padding:14px 56px 14px 12px; gap:10px; align-items:flex-start}
+  .dpanel .dhead > img{width:56px; height:56px; flex:none}
+  .dpanel .dname{font-size:18px; row-gap:6px}
+  .dpanel .pcols{flex-wrap:wrap; row-gap:14px}
+  .dpanel .pcol{padding:0 8px}
+  .dpanel input, .dpanel select, .dpanel textarea{max-width:100%; min-width:0}
+  .dpanel .dside .tagboxes, .dpanel .dside > *{min-width:0}
+  /* a table wider than the phone (comparison, "Why this roll?") scrolls inside its own box */
+  .dpanel table{display:block; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch}
+  .dpanel table.cmp th, .dpanel table.cmp td{padding:5px 4px}
+  /* the verdict column stays in view while the stats scroll under it */
+  .dpanel table.cmp th:last-child, .dpanel table.cmp td:last-child{position:sticky; right:0; background:var(--panel); box-shadow:-8px 0 10px -6px rgba(0,0,0,.7)}
+}
+
+/* the close button stays on screen while a full panel scrolls, on phones and on short (landscape) windows.
+   The blur would make the overlay the containing block of a fixed button, which then scrolls away with it. */
+@media (max-width:640px), (max-height:600px){
+  .modal{backdrop-filter:none}
+  .dpanel .dclose{position:fixed; top:12px; right:28px; z-index:6; min-width:44px; min-height:44px; box-shadow:0 4px 14px rgba(0,0,0,.5)}
+}
+
+/* ===== 05J phone header: two rows, so the page title stays readable beside every control ===== */
+@media (max-width:560px){
+  :root{--hdr:100px}                      /* two 44px rows; the header is exactly this tall, so stuck toolbars sit under it */
+  .sn-top{height:52px}                    /* the drawer's brand bar is not the header */
+  .has-shell body > header{flex-wrap:wrap!important; align-content:center; row-gap:2px; padding-top:2px; padding-bottom:2px; height:var(--hdr); box-sizing:border-box}
+  .has-shell body > header > *{order:5}
+  .has-shell body > header > .sn-burger{order:0}
+  .has-shell body > header > .hdr-title{order:1; flex:1 1 0; min-width:0}
+  .has-shell body > header > .acct{order:2; margin-left:auto}
+  .has-shell body > header > .spacer{order:3; display:block; flex:0 0 100%; height:0; margin:0}
+  .has-shell header select#charSel{order:4; flex:1 1 0; min-width:0; max-width:none}
+}
