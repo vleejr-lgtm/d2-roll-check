@@ -37,6 +37,11 @@ const LOCAL_MIN = 150;                    // this many unsaved definitions at on
 const LOCAL_RETRY = 24 * 3600 * 1000;     // a failed local build is not tried again for the same file for a day
 const BUILD_ID = /^[0-9a-f]{16}$/, CHUNK_NAME = /^[a-z]+(?:-[a-z]+)*$/, CHUNK_FILE = /^[a-z]+(?:-[a-z]+)*\.[0-9a-f]{16}\.json$/;
 const MAX_CHUNK = 64 * 1024 * 1024;
+// the local copy: its parts, and the most a build may hold (the real table has 14,536 plugs, 67 million characters)
+const LOCAL_GROUPS = ['plugs-armor', 'plugs-weapon', 'plugs-subclass', 'plugs-cosmetic', 'plugs-other'];
+const LOCAL_MAX = { plugs: 60000, text: 200e6 };
+// every storage key this module may write: public game data only, never a build, tag, note, setting or sync record
+const isPublicKey = k => /^(?:manifestArmor|manifest2|defRelease|defLocal|defLocalFail|defTable:[A-Za-z]+|defLocalChunk:[a-z-]+|defChunk:[a-z-]+)$/.test(k);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const plain = o => !!o && typeof o === 'object' && !Array.isArray(o);
 
@@ -294,15 +299,18 @@ function create(io){
   // the chunks first, the record that names them last: a worker stopped half way leaves nothing that looks complete
   async function buildLocal(path){
     const t0 = Date.now();
+    let wrote = false;
     try {
       const S = io.rules.slim, mods = io.rules.mods;
-      const index = {}, groups = {};
-      let count = 0;
+      const index = {}, groups = {}, max = Object.assign({}, LOCAL_MAX, io.limits);
+      let count = 0, held = 0;
       const split = S.splitter((h, text) => {
         if (text.indexOf('"plug"') < 0) return;
         const d = JSON.parse(text);
         if (!S.isPlug(d)) return;
         if (!S.isHashKey(h, d)) throw new Error('Item key ' + h + ' is not its definition hash');
+        held += text.length;
+        if (count >= max.plugs || held > max.text) throw new Error('The item table holds more than this browser will keep');
         const g = S.groupOf(d, mods);
         (groups[g] || (groups[g] = {}))[h] = S.slim(d);
         index[h] = g; count++;
@@ -313,6 +321,7 @@ function create(io){
       if (!count) throw new Error('No plug definitions in the item table');
       const prev = await io.get('defLocal');
       if (prev && prev.count > 1000 && count < prev.count / 2) throw new Error('The item table holds far fewer plugs than before');
+      wrote = true;
       await io.put('defLocal', null);                       // the old record never describes new chunks
       for (const g in groups) if (await io.put(localKey(g), { path, table: groups[g] }) === false) throw new Error('Not enough storage');
       const rec = { path, index, count, groups: Object.keys(groups) };
@@ -324,17 +333,24 @@ function create(io){
       return rec;
     } catch (e){
       failed.add(path);
+      if (wrote) await dropLocal();                         // no part is left behind to take up room
       await io.put('defLocalFail', { path, at: Date.now() });
       warn('Local plug data could not be built', e);
       return null;
     }
   }
+  async function dropLocal(){
+    await io.put('defLocal', null);
+    for (const g of LOCAL_GROUPS){ await io.put(localKey(g), null); tables.delete(localKey(g)); }
+    tables.delete('local');
+  }
   async function localDefs(want){
+    if ((io.config() || {}).localDefs === false) return {};   // turned off: neither built nor read
     const path = man.paths[ITEM];
     if (!path || !TABLE_PATH.test(path)) return {};
     let rec = await localRecord(path);
     if (!rec){
-      if (want.length < LOCAL_MIN || failed.has(path) || (io.config() || {}).localDefs === false || io.saveData() || !(await io.mayBuild())) return {};
+      if (want.length < LOCAL_MIN || failed.has(path) || io.saveData() || !(await io.mayBuild())) return {};
       const bad = await io.get('defLocalFail');
       if (bad && bad.path === path && Date.now() - bad.at < LOCAL_RETRY) return {};
       rec = await once('local:' + path, () => locked('item', async () => (await localRecord(path)) || buildLocal(path)));
@@ -438,23 +454,27 @@ function create(io){
     return Object.fromEntries(out);
   }
 
+  // only the local plug copy. Stops a build here, and waits for one in another tab so it can't write after this.
+  async function clearLocal(){
+    if (io.remote) io.remote.reset();
+    await locked('item', async () => { await dropLocal(); await io.put('defLocalFail', null); });
+    failed.clear();
+  }
   // Settings, Re-download: forget the saved tables and chunks. Public data only; nothing of the player's is touched.
   async function clear(){
     tables.clear(); failed.clear(); missed.clear(); release = null;
     if (io.remote) io.remote.reset();   // the worker holds tables in memory
-    const local = await io.get('defLocal');
-    for (const g of (local && local.groups) || []) if (CHUNK_NAME.test(g)) await io.put(localKey(g), null);
-    await io.put('defLocal', null); await io.put('defLocalFail', null);
+    await clearLocal();
     for (const type in BULK) await io.put(tableKey(type), null);
     const rel = await io.get('defRelease');
     for (const c of (rel && rel.chunks) || []) if (CHUNK_NAME.test(c.name)) await io.put('defChunk:' + c.name, null);
     await io.put('defRelease', null);
   }
 
-  return { noteManifest, liteDefs, covers, prime, answer, peek, clear, stats: () => Object.assign({}, stats) };
+  return { noteManifest, liteDefs, covers, prime, answer, peek, clear, clearLocal, stats: () => Object.assign({}, stats) };
 }
 
-const api = { create, liteRow, isHash, readRequest, toPairs, readPairs, MAX_HASHES, BULK, TABLE_PATH, DATA_FORMAT, DATA_SCHEMA, LOCAL_MIN };
+const api = { create, liteRow, isPublicKey, LOCAL_GROUPS, isHash, readRequest, toPairs, readPairs, MAX_HASHES, BULK, TABLE_PATH, DATA_FORMAT, DATA_SCHEMA, LOCAL_MIN };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else root.GameDataLib = api;
 })(typeof self !== 'undefined' ? self : this);

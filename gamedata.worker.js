@@ -16,7 +16,7 @@ const db = () => conn || (conn = new Promise((res, rej) => {
 }));
 const get = async k => { try { const d = await db(); return await new Promise(res => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } };
 // resolves true only when the record is really stored
-const put = async (k, v) => { try { const d = await db(); return await new Promise(res => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(true); t.onerror = () => res(false); t.onabort = () => res(false); }); } catch { return false; } };
+const put = async (k, v) => { if (!self.GameDataLib.isPublicKey(k)) return false; try { const d = await db(); return await new Promise(res => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(true); t.onerror = () => res(false); t.onabort = () => res(false); }); } catch { return false; } };
 
 let env = { config: {}, saveData: false, mayBuild: false };
 const data = self.GameDataLib.create({

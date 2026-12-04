@@ -227,6 +227,35 @@ const LITE = 'DestinyInventoryItemLiteDefinition-1.json';
     const rec = JSON.parse(w.store.get('defLocal'));
     check(rec.path === P(ITEM, 1) && rec.count === 300 && rec.groups.sort().join() === 'plugs-armor,plugs-cosmetic', 'one record names the path and the groups');
     check(Object.keys(await open(w).prime(ITEM, hs(3), none)).length === 3 && w.log.length === 1, 'later pages answer even a short list from it');
+    /* the player's own records share the database: no build, failure or removal touches them, and a part is never left over */
+    {
+      const MINE = ['loadouts:B1:42', 'd2rcArchive:B1:42', 'd2rcImport:B1:42', 'cloudSync:B1:42', 'cloudOwned:B1:42', 'acctStash:B1:42', 'towerMap', 'wlSlim', 'intel', 'tags', 'notes', 'ent:DestinyStatDefinition:5'];
+      check(MINE.every(k => !GD.isPublicKey(k)) && GD.isPublicKey('defLocal') && GD.isPublicKey('defLocalChunk:plugs-armor'), 'the worker may write public data keys only');
+      check([...new Set([...Object.values(S.GROUP), 'plugs-other'])].sort().join() === [...GD.LOCAL_GROUPS].sort().join(), 'every part a build can write is a part removal knows');
+      const m = streamed(world()); m.serve(P(ITEM, 1), defs);
+      for (const k of MINE) m.store.set(k, JSON.stringify({ mine: k }));
+      const intact = () => MINE.every(k => m.store.get(k) === JSON.stringify({ mine: k }));
+      const written = [], put = m.io.put; m.io.put = async (k, v) => { written.push(k); return put(k, v); };
+      const noParts = () => GD.LOCAL_GROUPS.every(g => JSON.parse(m.store.get('defLocalChunk:' + g) || 'null') === null) && JSON.parse(m.store.get('defLocal') || 'null') === null;
+      let parts = 0; m.io.put = async (k, v) => { written.push(k); if (k.startsWith('defLocalChunk') && v && ++parts === 2) return false; return put(k, v); };
+      await open(m).prime(ITEM, hs(200), none);
+      check(parts === 2 && noParts() && intact(), 'storage fills after the first part: that part is removed again');
+      m.io.put = async (k, v) => { written.push(k); return put(k, v); };
+      m.store.delete('defLocalFail');
+      const d = open(m); await d.prime(ITEM, hs(200), none);
+      check(JSON.parse(m.store.get('defLocal')).count === 300, 'built');
+      m.config = { localDefs: false };
+      check(Object.keys(await open(m).prime(ITEM, hs(200), none)).length === 0 && Object.keys(await d.prime(ITEM, hs(5), none)).length === 0, 'turned off: a saved copy is not read either, also by a page that had it in memory');
+      await d.clearLocal();
+      check(noParts() && intact(), 'removal takes the copy and nothing else');
+      await d.clear();
+      check(intact() && written.every(GD.isPublicKey), 'full re-download too; every key ever written is a public data key');
+      m.config = {};
+      for (const [limits, label] of [[{ plugs: 10 }, 'too many plugs'], [{ text: 2000 }, 'too much text']]){
+        const t = streamed(world()); t.serve(P(ITEM, 1), defs); t.io.limits = limits;
+        check(Object.keys(await open(t).prime(ITEM, hs(200), none)).length === 0 && !t.store.has('defLocal') && !t.store.has('defLocalChunk:plugs-armor') && JSON.parse(t.store.get('defLocalFail')).path === P(ITEM, 1), label + ': the build stops and stores nothing');
+      }
+    }
     const next = man(2, [ITEM]); const c = w.page(); c.noteManifest(next);
     check(Object.keys(await c.prime(ITEM, hs(3), none)).length === 0 && w.log.length === 1, 'a new content path: the old data is not used');
     w.serve(P(ITEM, 2), defs); w.may = false;

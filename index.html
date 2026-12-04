@@ -313,6 +313,10 @@
       <h3>Data &amp; Privacy</h3>
       <p class="dim-lbl" id="setPrivacy">Your sign-in, tags, notes and saved builds stay in this browser. Your browser talks to Bungie directly, and nothing about your inventory is sent anywhere else.</p>
       <div class="bar"><button class="ghost" id="setClearAcct" title="Removes saved verdicts, drops and character picks for the signed-in account. Tags and notes stay.">Clear my cached account data</button><a class="ghost btnlike" href="migrate.html?v=__BUILD__" title="Bring data over from DIM, or move it between browsers">Import &amp; migration</a></div>
+      <label>Faster game data</label>
+      <label class="setcheck"><input type="checkbox" id="localDefsOn"> Keep a trimmed copy of Bungie's public perk and mod data in this browser</label>
+      <p class="dim-lbl" id="localDefsHelp">It lets the Armor Optimizer start sooner. It is built only on a computer that reports at least 4 GB of memory (Chrome or Edge). Turning it off removes the copy. Your builds, tags, notes and settings are not part of it.</p>
+      <div class="bar"><button class="ghost" id="localDefsClear">Remove the copy</button><span class="dim-lbl" id="localDefsState" role="status"></span></div>
     </div>
     <div class="bar setsave"><button class="primary" id="btnSave">Save</button></div>
     <div class="setgroup" id="setAbout" data-setgroup="about">
@@ -2363,6 +2367,7 @@ $('wGateSignin').onclick = () => $('btnAuth').click();
 function renderSettings(){
   try { syncApplyLo(); } catch {} try { syncGameChangesBox(); } catch {}
   try { syncGameLo(); } catch {}
+  syncLocalDefs();
   const signed = auth.valid(), m = state.me, hc = homeRead('homeChars');
   const name = (m && m.name) || (hc && hc.name) || '';
   $('setAcct').innerHTML = '<label>Bungie account</label><div class="setacct-row">' +
@@ -2432,6 +2437,24 @@ $('gameLoOn').onchange = () => {
   GameLoadouts.setEnabled(localStorage, o, on);
   toast(on ? 'In-game loadout editing is on for this account in this browser' : 'In-game loadout editing is off: in-game slots are read only');
 };
+// the local plug copy (05K): this browser only, public game data only
+async function syncLocalDefs(){
+  $('localDefsOn').checked = !localDefsOff();
+  const have = await cacheGet('defLocal'), able = await mayBuildDefs();
+  $('localDefsClear').disabled = !have;
+  $('localDefsState').textContent = have ? 'A copy is saved.' : localDefsOff() ? 'Off. No copy is saved.' : able ? 'No copy yet. It is made when a page first needs it.' : 'Not used on this browser or device.';
+}
+async function removeLocalDefs(){
+  $('localDefsClear').disabled = true; $('localDefsState').textContent = 'Removing...';
+  if (gameData) await gameData.clearLocal();
+  await syncLocalDefs();
+}
+$('localDefsOn').onchange = () => {
+  try { if ($('localDefsOn').checked) localStorage.removeItem('localDefs'); else localStorage.setItem('localDefs', '0'); }
+  catch { setStatus('This browser would not save the choice.', true); }
+  if (localDefsOff()) removeLocalDefs(); else syncLocalDefs();
+};
+$('localDefsClear').onclick = removeLocalDefs;
 $('setClearAcct').onclick = () => { clearAccountData(); state.items = []; render(); setStatus('Cleared the cached results for this account on this browser. Tags and notes stay.'); };
 
 // Home: the Guardian Command Center when signed in, a landing page when not. Reads only what other pages already

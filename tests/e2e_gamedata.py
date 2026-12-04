@@ -139,7 +139,8 @@ async def main():
         # the build costs a few hundred MB: not on little or unreported memory, and not on a phone
         gates = {'2 GB': "Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 2 })",
                  'memory not reported': "Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => undefined })",
-                 'a phone': "Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => ({ mobile: true }) })"}
+                 'a phone': "Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => ({ mobile: true }) })",
+                 'a phone asking for the desktop site': "Object.defineProperty(Screen.prototype, 'width', { get: () => 412 })"}
         for label, script in gates.items():
             before = (len(hits()), len(singles()))
             g = await b.new_context(service_workers='block'); await g.route('**/*', route); await g.add_init_script("localStorage.setItem('apiKey', 'k'); " + script)
@@ -182,6 +183,29 @@ async def main():
               mem: [...entMem.keys()].filter(k => /proto|constructor/.test(k)).length, saved: await cacheGet('ent:DestinyStatDefinition:constructor').then(v => v === undefined) }))""")
             check(res == {'n': 3, 'polluted': True, 'mem': 0, 'saved': True}, 'worker with %s: nothing taken, the hashes still answered %s' % (label, res))
             await g.close()
+        # Settings, Data & Privacy: the switch and the removal touch the plug copy only; the worker stops after a rest
+        sctx = await b.new_context(service_workers='block', viewport={'width': 1280, 'height': 900}); await sctx.route('**/*', route); await sctx.add_init_script("localStorage.setItem('apiKey', 'k')")
+        s1 = await sctx.new_page(); s1.on('pageerror', lambda e: perr.append('settings: ' + str(e)))
+        await s1.goto(base + 'index.html#settings'); await s1.wait_for_function("typeof loadDefs === 'function'"); await s1.evaluate(LOAD)
+        await s1.evaluate("cacheSet('loadouts:B1:42', { mine: 1 }); localStorage.setItem('tags', '{\"1\":1}')")
+        await s1.evaluate(ASK, [7010, 200])
+        check(await s1.evaluate(KV, 'defLocal') != 'none' and await s1.evaluate("gameWorker.running()"), 'a copy is built by the worker')
+        await s1.wait_for_function("!gameWorker.running()", timeout=30000)
+        check(True, 'the worker is stopped after 15 quiet seconds')
+        await s1.reload(); await s1.wait_for_selector('#localDefsOn')
+        await s1.wait_for_function("document.querySelector('#localDefsState').textContent === 'A copy is saved.'")
+        await s1.click('#localDefsOn')
+        await s1.wait_for_function("document.querySelector('#localDefsState').textContent === 'Off. No copy is saved.'")
+        kept = await s1.evaluate("Promise.all([cacheGet('defLocal'), cacheGet('defLocalChunk:plugs-armor'), cacheGet('loadouts:B1:42')]).then(r => [r[0], r[1], r[2] && r[2].mine, localStorage.getItem('tags'), localStorage.getItem('localDefs')])")
+        check(kept == [None, None, 1, '{"1":1}', '0'], 'off: the copy is removed, builds and tags stay %s' % kept)
+        before = (len(hits()), len(singles()))
+        await s1.reload(); await s1.wait_for_function("typeof loadDefs === 'function'"); await s1.evaluate(LOAD)
+        got = await s1.evaluate(ASK, [7220, 160])
+        check(len(got) == 160 and len(hits()) == before[0] and len(singles()) == before[1] + 160, 'off: no item table, Bungie is asked per hash')
+        os.makedirs('/home/claude/tests', exist_ok=True)
+        await s1.reload(); await s1.wait_for_selector('#localDefsOn'); await s1.locator('#setData').screenshot(path='/home/claude/tests/localdefs_settings.png')
+        await s1.set_viewport_size({'width': 390, 'height': 844}); await s1.reload(); await s1.wait_for_selector('#localDefsOn'); await s1.wait_for_timeout(500); await s1.evaluate('window.scrollTo(0, 0)'); check(await s1.evaluate('''(() => { const r = document.querySelector("#setData").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 0.5; })()'''), 'on a phone the section fits the screen'); await s1.locator('#setData').screenshot(path='/home/claude/tests/localdefs_settings_phone.png')
+        await sctx.close()
         check(not W['keys'], 'still no key or token on any definition file %s' % W['keys'])
         check(not perr, 'no page errors %s' % perr[:3])
         await b.close()

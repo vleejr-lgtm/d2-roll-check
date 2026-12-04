@@ -368,16 +368,19 @@ async function mayBuildDefs(){
   // building costs a few hundred MB for a few seconds: only where the browser says it has the memory (unknown = no,
   // which covers Safari and Firefox) and never on a phone
   if (!(navigator.deviceMemory >= 4) || (navigator.userAgentData && navigator.userAgentData.mobile)) return false;
-  try { const e = await navigator.storage.estimate(); if (e.quota && e.quota - e.usage < 400 * 1024 * 1024) return false; } catch {}
+  if (Math.min(screen.width, screen.height) < 600) return false;   // a phone asking for the desktop site
+  try { const e = await navigator.storage.estimate(); if (e.quota && e.quota - e.usage < 400 * 1024 * 1024) return false; } catch { return false; }   // room unknown = no
   return true;
 }
+// Settings, Data & Privacy: '0' turns the local plug copy off in this browser. Unreadable storage counts as off.
+function localDefsOff(){ try { return localStorage.getItem('localDefs') === '0'; } catch { return true; } }
 // 05K: public definitions shared by every page and tab (gamedata.js). Only public game data goes through it.
 const gameData = typeof GameDataLib === 'object' ? GameDataLib.create({
   get: k => cacheGet(k), put: (k, v) => cacheSet(k, v),
   fetch: (url, what, init) => net(url, what, init),
   locks: (typeof navigator === 'object' && navigator.locks) || null,
   digest: async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''),
-  config: () => window.D2RC_CONFIG || {},
+  config: () => localDefsOff() ? Object.assign({}, window.D2RC_CONFIG, { localDefs: false }) : window.D2RC_CONFIG || {},
   saveData: () => !!(navigator.connection && navigator.connection.saveData),
   remote: gameWorker, mayBuild: () => buildOk, note: (k, i) => opsData(k, i),
   status: m => setStatus(m), warn: (m, e) => console.warn(m, (e && e.message) || '')
