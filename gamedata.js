@@ -156,8 +156,9 @@ function create(io){
   // caller does exactly what it did before, with no added await (pages have reads that race each other).
   const covers = type => !!man && (own(BULK, type) || (type === ITEM && (!!dataBase() || !!io.rules || !!remote())));
   const remote = () => io.remote && !io.remote.dead() ? io.remote : null;
-  // what the worker needs to answer: the version and the paths of these types, plus public flags. Nothing personal.
-  const message = (op, type, hashes) => ({ op, type, hashes, man: { version: man.version, paths: { [type]: man.paths[type] } },
+  // what the worker needs to answer: the version and the public content paths, plus public flags. Nothing personal. Every
+  // message carries all the paths: calls for several types are in flight together and share the worker's one manifest.
+  const message = (op, type, hashes) => ({ op, type, hashes, man: { version: man.version, paths: Object.fromEntries([...Object.keys(BULK), ITEM].filter(t => man.paths[t]).map(t => [t, man.paths[t]])) },
     config: { dataBase: dataBase() || undefined, localDefs: (io.config() || {}).localDefs }, saveData: io.saveData(), mayBuild: !!(io.mayBuild && io.mayBuild()) });
   const tableKey = type => 'defTable:' + type;
   function tableFor(type, download){

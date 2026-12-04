@@ -11,6 +11,7 @@ def check(c, m):
     print(('ok   ' if c else 'FAIL ') + m)
     if not c: errors.append(m)
 W = {'v': '1', 'broken': False, 'log': [], 'keys': [], 'noworker': False}
+DMG = {str(900 + i): {"hash": 900 + i, "displayProperties": {"name": "Type %d" % i}} for i in range(4)}
 PLUGS = {str(7000 + i): {"hash": 7000 + i, "displayProperties": {"name": "Plug %d" % i}, "plug": {"plugCategoryIdentifier": "enhancements.v2_general", "energyCost": {"energyCost": 2}}, "investmentStats": [{"statTypeHash": 5, "value": i}], "preview": {"x": 1}} for i in range(400)}
 P = lambda t: '/common/destiny2_content/json/en/%s-%s.json' % (t, W['v'])
 LITE = {str(100 + i): {"hash": 100 + i, "displayProperties": {"name": "Item %d" % i, "icon": ""}, "itemType": 3, "itemTypeDisplayName": "Hand Cannon", "classType": 3, "inventory": {"tierType": 5, "bucketTypeHash": 1}} for i in range(6)}
@@ -29,12 +30,12 @@ async def route(rt):
         if W['broken']: return await rt.fulfill(status=503, body='down', headers=h)
         await asyncio.sleep(0.2)
         t = name.split('-')[0]
-        body = LITE if t == 'DestinyInventoryItemLiteDefinition' else STATS if t == 'DestinyStatDefinition' else PLUGS if t == 'DestinyInventoryItemDefinition' else {}
+        body = LITE if t == 'DestinyInventoryItemLiteDefinition' else STATS if t == 'DestinyStatDefinition' else PLUGS if t == 'DestinyInventoryItemDefinition' else DMG if t == 'DestinyDamageTypeDefinition' else {}
         return await rt.fulfill(body=json.dumps(body), headers=h)
     if '/Platform/Destiny2/Manifest/' in u:
         tail = u.split('/Platform/Destiny2/Manifest/')[1].strip('/')
         if not tail:
-            return await rt.fulfill(body=ok({"version": "v" + W['v'], "jsonWorldComponentContentPaths": {"en": {t: P(t) for t in ('DestinyInventoryItemLiteDefinition', 'DestinyStatDefinition', 'DestinyInventoryItemDefinition')}}}), headers=h)
+            return await rt.fulfill(body=ok({"version": "v" + W['v'], "jsonWorldComponentContentPaths": {"en": {t: P(t) for t in ('DestinyInventoryItemLiteDefinition', 'DestinyStatDefinition', 'DestinyInventoryItemDefinition', 'DestinyDamageTypeDefinition')}}}), headers=h)
         W['log'].append('hash ' + tail)
         return await rt.fulfill(body=ok({"hash": int(tail.split('/')[1]), "displayProperties": {"name": "single"}}), headers=h)
     return await rt.abort()
@@ -101,9 +102,15 @@ async def main():
         await c2.reload(); await c2.evaluate(LOAD)
         check(await c2.evaluate(KV, 'manifestArmor') == 'v3', 'the next load gets the new version')
 
+        mix = await page('armor.html'); await mix.evaluate(LOAD); before = len(W['log'])
+        await mix.evaluate("Promise.all([entMany('DestinyDamageTypeDefinition', [900,901,902]), entMany('DestinyInventoryItemDefinition', [7001]), entMany('DestinyStatDefinition', [500,501])])")
+        new = sorted(W['log'][before:])
+        check([x for x in new if x.startswith('hash')] == ['hash DestinyInventoryItemDefinition/7001'] and 'DestinyDamageTypeDefinition-3.json' in new, 'several types asked at once are each answered by their own table %s' % new)
+        await mix.evaluate("cacheSet('ent:DestinyInventoryItemDefinition:7001', null)"); await mix.close()
         # plug definitions: a long list makes the worker download the item table once and trim it here
         hits = lambda: [x for x in W['log'] if x.startswith('DestinyInventoryItemDefinition-')]
-        singles = lambda: [x for x in W['log'] if x.startswith('hash DestinyInventoryItemDefinition/')]
+        s0 = len([x for x in W['log'] if x.startswith('hash DestinyInventoryItemDefinition/')])
+        singles = lambda: [x for x in W['log'] if x.startswith('hash DestinyInventoryItemDefinition/')][s0:]
         ASK = "([a, n]) => entMany('DestinyInventoryItemDefinition', Array.from({length: n}, (_, i) => a + i)).then(o => Object.values(o))"
         d1 = await page('armor.html'); await d1.evaluate(LOAD)
         few = await d1.evaluate(ASK, [7000, 5])

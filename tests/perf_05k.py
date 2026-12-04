@@ -51,7 +51,11 @@ class Items:
 async def main(a):
     tables = Tables(a.tables)
     items = Items(a.tables)
-    paths = {t: '/common/destiny2_content/json/en/%s-bench.json' % t for t in TYPES}
+    if items.all:
+        # the full item table, for a checkout that trims plug definitions in the browser; one that doesn't never asks
+        blob = open(os.path.join(a.tables, 'DestinyInventoryItemDefinition.json'), 'rb').read()
+        tables.raw['DestinyInventoryItemDefinition'] = blob; tables.gz['DestinyInventoryItemDefinition'] = len(gzip.compress(blob, 6))
+    paths = {t: '/common/destiny2_content/json/en/%s-bench.json' % t for t in TYPES + ['DestinyInventoryItemDefinition']}
     srv, base = localserver.start(os.path.abspath(a.root))
     log = []
 
@@ -65,6 +69,11 @@ async def main(a):
             b = open(f, 'rb').read(); z = len(gzip.compress(b, 6))
             log.append(('data', os.path.basename(f), z)); await wait(z)
             return await rt.fulfill(body=b, headers={"content-type": "application/json"})
+        if '127.0.0.1' in u and '/common/destiny2_content/' in u:
+            # a scratch copy of the checkout that serves the item table itself: 199 MB is too much for route.fulfill
+            t = u.split('/en/')[1].split('-')[0]
+            log.append(('table', t, tables.gz[t])); await wait(tables.gz[t])
+            return await rt.continue_()
         if '127.0.0.1' in u: return await rt.continue_()
         h = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json"}
         ok = lambda r: json.dumps({"ErrorCode": 1, "Response": r})
@@ -143,14 +152,16 @@ async def main(a):
                 ctx = await new_ctx()
                 pg = await open_page(ctx, 'armor.html')
                 await pg.evaluate(NAMES)
-                ITEMS = """async hs => { const t = performance.now(); const o = await entMany('DestinyInventoryItemDefinition', hs);
-                  return { ms: performance.now() - t, got: Object.keys(o).length, asked: hs.length }; }"""
+                ITEMS = """async hs => { let long = 0; const po = new PerformanceObserver(l => { for (const e of l.getEntries()) long = Math.max(long, e.duration); }); po.observe({ type: 'longtask' });
+                  const t = performance.now(); const o = await entMany('DestinyInventoryItemDefinition', hs); const ms = performance.now() - t;
+                  await new Promise(r => setTimeout(r, 100)); po.disconnect();
+                  return { ms, got: Object.keys(o).length, asked: hs.length, long, built: typeof gameWorker === 'object' && gameWorker.stats() ? gameWorker.stats().localMs : 0 }; }"""
                 for key in ('items_cold', 'items_reload'):
                     if key == 'items_reload':
                         await pg.reload(); await pg.wait_for_function("typeof loadDefs === 'function'"); await pg.evaluate(NAMES)
                     start = len(log); r = await pg.evaluate(ITEMS, items.want)
                     assert r['got'] == r['asked'], r
-                    results[key].append(summary(start, r['ms']))
+                    results[key].append(summary(start, r['ms'])); results[key][-1].update(long=r['long'], built=r['built'])
                 await ctx.close()
             print('run', run + 1, 'of', a.runs, flush=True)
         await b.close()
@@ -164,6 +175,7 @@ async def main(a):
         out['scenarios'][k] = {'p50_ms': round(statistics.median(r['ms'] for r in rs)), 'p95_ms': round(pct([r['ms'] for r in rs], 95)),
                                'requests': statistics.median(r['requests'] for r in rs), 'table_downloads': statistics.median(r['tables'] for r in rs),
                                'hash_requests': statistics.median(r['hashes'] for r in rs), 'gzip_bytes': int(statistics.median(r['bytes'] for r in rs))}
+        if 'long' in rs[0]: out['scenarios'][k].update(longest_task_ms=round(max(r['long'] for r in rs)), build_ms=round(statistics.median(r['built'] for r in rs)))
     print(json.dumps(out, indent=2))
     if a.out: json.dump(out, open(a.out, 'w'), indent=2)
 
