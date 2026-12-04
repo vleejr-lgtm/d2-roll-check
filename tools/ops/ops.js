@@ -38,7 +38,7 @@ const T = {
   issueAfterH: 12,               // an incident that needs a code change gets an issue after 12 h (or 3 runs)
   issueRuns: 3,
   recoverCooldownH: 6,           // one automatic recovery action per kind every 6 h
-  recoverMax: 2                  // and at most 2 per kind in 24 h, then a person is asked (no loops)
+  recoverMax: 2                  // and at most 2 unsuccessful per kind in 24 h, then a person is asked (no loops)
 };
 const KEEP = { resolved: 50, recovery: 50, history: 120, notified: 200 };
 
@@ -362,16 +362,23 @@ function lifecycle(result, ops, now){
 /* ===================== automatic recovery (decided here, done by run.js) ===================== */
 // Only safe actions: start a workflow that already exists (same code), or re-enable a paused schedule. Never code,
 // secrets, scoring rules or inventory. Each kind at most once per recoverCooldownH.
+// The cap counts attempts that did not work.
 function recoveryPlan(result, ops, now){
-  // Safeguards: each kind at most once per recoverCooldownH and at most RECOVER_MAX times in 24 h (then it stops and
+  // Safeguards: each kind at most once per recoverCooldownH and at most recoverMax unsuccessful times in 24 h (then it stops and
   // the incident asks for a person), never while a run of that workflow is queued or running, and a deploy only of the
   // commit already live in production (main's HEAD == the last successful Deploy site run), pinned by expected_sha so
   // pages.yml refuses if main moved. A new, not yet deployed revision is never deployed by the monitor.
   const last = (ops && ops.recoveryAt) || {}, hist = (ops && ops.recovery) || [], plan = [], held = [];
-  const tries = k => hist.filter(r => r.kind === k && hours(r.at, now) < 24).length;
-  const can = k => { if (tries(k) >= T.recoverMax){ held.push({ kind: k, why: 'automatic recovery tried ' + tries(k) + ' times in 24 h without success; stopped' }); return false; } return !last[k] || hours(last[k], now) >= T.recoverCooldownH; };
   const by = Object.fromEntries(result.checks.map(c => [c.id, c]));
   const sy = by['actions-sync'], running = !!(sy && sy.data && sy.data.running);
+  // A catch-up for a missed schedule that a successful sync followed did its job: it does not count against the cap
+  // (GitHub can drop most scheduled runs, so working catch-ups are routine). No success date counts as no success.
+  // Only for the missed schedule: a new Bungie manifest is not fixed just because a sync run succeeded.
+  const missed = !!(sy && !sy.skipped && sy.status !== 'operational');
+  const lastOk = Date.parse((missed && sy.data && sy.data.lastSuccess) || '');
+  const worked = r => r.kind === 'dispatch-sync' && lastOk > Date.parse(r.at);
+  const tries = k => hist.filter(r => r.kind === k && hours(r.at, now) < 24 && !worked(r)).length;
+  const can = k => { if (tries(k) >= T.recoverMax){ held.push({ kind: k, why: 'automatic recovery tried ' + tries(k) + ' times in 24 h without success; stopped' }); return false; } return !last[k] || hours(last[k], now) >= T.recoverCooldownH; };
   if (sy && !sy.skipped && sy.status !== 'operational'){
     if (/^disabled/.test(sy.data.state || '') && can('enable-sync')) plan.push({ kind: 'enable-sync', what: 'Re-enabled the paused Roll intelligence sync schedule' });
     if (!running && can('dispatch-sync')) plan.push({ kind: 'dispatch-sync', what: 'Started a catch-up Roll intelligence sync run on main' });

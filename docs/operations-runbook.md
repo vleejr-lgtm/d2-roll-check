@@ -99,7 +99,8 @@ The monitor refused a recovery on purpose:
 - *main is not the revision last deployed*: main has a newer commit that has not been deployed (its push deploy failed
   or is pending). Open *Deploy site*; rerun the failed run for main, or push a fix through a PR. The monitor never
   deploys an undeployed revision.
-- *automatic recovery tried 2 times in 24 h without success; stopped*: the catch-up sync or redeploy keeps failing.
+- *automatic recovery tried 2 times in 24 h without success; stopped*: the catch-up sync or redeploy keeps failing
+  (catch-up runs that a successful sync followed are not counted).
   Open the latest run of that workflow and fix the cause; the monitor tries again after 24 h.
 - *a deploy / sync is already queued or running*: nothing to do; the next check looks again.
 

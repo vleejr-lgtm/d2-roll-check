@@ -108,8 +108,10 @@ changes, inventory writes. When recovery fails, the last good data stays live an
   only when main's HEAD is the commit of the last successful Deploy site run, and pass it as `expected_sha`; the commit
   is read again just before the dispatch. A newer, not yet deployed revision of main is left to its own push deploy and
   the incident says "Not automatic". A feature branch, a pull request or corrective code is never deployed.
-- Each recovery kind: once per 6 h and at most 2 times in 24 h; after that it stops ("automatic recovery ... stopped")
-  and the incident gets an issue. Failed attempts count too.
+- Each recovery kind: once per 6 h and at most 2 unsuccessful attempts in 24 h; after that it stops ("automatic recovery
+  ... stopped") and the incident gets an issue. Failed attempts count too. A catch-up sync for a missed schedule that a
+  successful sync followed is not counted (the 6 h wait still applies). The smoke check has its own time limits, so a
+  stalled browser install or page loses only that check.
 - Writes to the GitHub API (dispatch, enable, issues) are sent once, never retried (a retried dispatch could start two
   runs); reads retry at most 3 times with backoff. Both workflows have `concurrency` groups.
 

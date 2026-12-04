@@ -68,5 +68,21 @@ console.log('Bungie key per environment');
   ok(/^[0-9a-f]{12}$/.test(ids.production) && /^[0-9a-f]{12}$/.test(ids.staging) && ids.production !== ids.staging, 'two different fingerprints, no key', null);
 }
 
+console.log('operations monitor smoke check');
+{
+  const y = read(dir + '/ops-monitor.yml');
+  const jobs = y.slice(y.indexOf('\njobs:\n')).split(/\n  (?=[A-Za-z0-9_-]+:\n)/).filter(j => /runs-on:/.test(j));
+  ok(jobs.length === 2, 'both monitor jobs found', jobs.length);
+  for (const j of jobs){
+    const id = j.split(':')[0], limit = +(j.match(/^    timeout-minutes: (\d+)$/m) || [])[1];
+    const part = n => (code(j).split(/\n      - /).find(s => s.startsWith('name: ' + n)) || '');
+    const two = [part('Install the smoke check browser'), part('Live site script smoke check')];
+    const mins = two.map(s => +(s.match(/^        timeout-minutes: (\d+)$/m) || [])[1]);
+    ok(two.every(s => /^        continue-on-error: true$/m.test(s)) && mins.every(m => m > 0), id + ': install and smoke check each have a time limit and cannot fail the run', mins);
+    ok(mins[0] + mins[1] <= limit - 4, id + ': together they leave time for the monitor and the state save', { mins, limit });
+    ok(!/>\s*\/dev\/null/.test(two[0]), id + ': the install output is kept');
+  }
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

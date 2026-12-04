@@ -17,8 +17,10 @@ MAINT = json.dumps({'ErrorCode': 5, 'ErrorStatus': 'SystemDisabled', 'Message': 
 async def main():
     out = {'ran': True, 'base': BASE, 'pages': {}}
     async with async_playwright() as p:
+        print('smoke: starting the browser', flush=True)
         b = await p.chromium.launch()
         for name in PAGES:
+            print('smoke: opening', name, flush=True)
             ctx = await b.new_context(viewport={'width': 1366, 'height': 900}, service_workers='block')
             pg = await ctx.new_page()
             errs = []
