@@ -90,6 +90,24 @@ async def main():
             return ctx, pg, D
         dr = lambda pg, js: pg.evaluate("(() => { const lo = state.draft.lo; return " + js + "; })()")
 
+        # ---- 05L: sorting plugs once their definitions arrive is not an edit ----
+        ctx, pg, DLG = await page_for(1440)
+        late = dict(BUILD, name='Late sort', subclass={"hash": 1001, "id": "SUBW", "plugs": [{"socket": 0, "hash": 5001}, {"socket": 3, "hash": 5006}], "super": 5001, "aspects": [], "fragments": [], "other": [5006]})
+        await pg.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(late))
+        await pg.wait_for_selector('#ls-sub .ls-plug', timeout=15000); await pg.wait_for_timeout(300)
+        got = await pg.evaluate("[document.querySelector('.ls-dirty').textContent, state.draft.lo.subclass.fragments, state.draft.lo.subclass.other, state.draft.hist.length]")
+        check(got == ['No changes', [5006], [], 0], 'late definitions sort the fragment without making the draft look changed %s' % got)
+        await pg.click('#leCancel'); await pg.wait_for_timeout(100)
+        check(DLG['seen'] == [] and await pg.evaluate("!state.draft"), 'and Cancel closes without asking %s' % DLG['seen'])
+        await pg.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(late))
+        await pg.wait_for_selector('#ls-sub .ls-plug', timeout=15000); await pg.fill('#leName', 'Renamed'); await pg.evaluate("drawEditor()")
+        check(await pg.evaluate("document.querySelector('.ls-dirty').textContent") == 'Unsaved changes', 'a real edit still reads as unsaved')
+        await pg.click('#leUndo'); await pg.wait_for_timeout(100)
+        got = await pg.evaluate("[document.querySelector('.ls-dirty').textContent, state.draft.lo.subclass.fragments]")
+        check(got == ['No changes', [5006]], 'and Undo returns to no changes, still sorted %s' % got)
+        await pg.evaluate("closeEditor(true)")
+        await ctx.close()
+
         ctx, pg, DLG = await page_for(1440)
         await pg.click('#loMine [data-bact="edit"]'); await pg.wait_for_selector('#ls-sub')
         secs = await pg.evaluate("[...document.querySelectorAll('#loEditBox .ls-sec')].map(s => s.id)")

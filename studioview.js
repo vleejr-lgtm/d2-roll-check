@@ -59,6 +59,14 @@
     })().catch(e => { delete C.loading[k]; throw e; }));
   }
   const subModelNow = sc => sc && sc.hash ? C.sub[sc.hash + ':' + (sc.id || '')] || null : null;
+  // 05L: plugs filed before their definitions were read are sorted in the draft and in every copy it is compared with
+  // or can return to, together, so reading a definition never counts as an edit
+  function sortDraft(D){
+    if (!L.resortSubclass(D.lo.subclass, catFn)) return;
+    const sorted = json => { const o = JSON.parse(json); return L.resortSubclass(o.subclass, catFn) ? JSON.stringify(o) : json; };
+    D.saved = sorted(D.saved); D.hist = (D.hist || []).map(sorted); D.fut = (D.fut || []).map(sorted);
+    if (D.orig) L.resortSubclass(D.orig.subclass, catFn);
+  }
   function plugBtn(sock, cur, label){
     const n = cur ? nameOf(cur) || 'Unknown plug' : 'Not chosen';
     return '<button type="button" class="ls-plug' + (cur ? '' : ' empty') + '" data-lsplug="' + sock.index + '" aria-label="' + esc(label + ': ' + n + '. Change') + '" title="' + esc(cur ? n + (descOf(cur) ? ': ' + descOf(cur) : '') : label + ': choose') + '">' +
@@ -74,7 +82,7 @@
       return head + '<div class="dim-lbl ls-load">' + (D.subErr ? 'Could not read the subclass definition: ' + esc(D.subErr) : 'Reading the subclass options...') + '</div>'; }
     if (!m.sockets.length) return head + '<div class="dim-lbl">Bungie\'s definition lists no editable sockets for this subclass. Its plugs are kept as read.</div>';
     const by = {}; for (const p of sc.plugs || []) by[p.socket] = p.hash;
-    L.resortSubclass(sc, catFn);
+    sortDraft(D);
     const chk = S().checkSubclass(sc, m, C.full), fx = S().statEffects([...(chk.fragments || []), ...(chk.aspects || [])], C.full, window.ModRules);
     const fxs = STATS.filter(x => fx.perm[x]).map(x => (fx.perm[x] > 0 ? '+' : '') + fx.perm[x] + ' ' + x).concat(STATS.filter(x => fx.cond[x]).map(x => (fx.cond[x] > 0 ? '+' : '') + fx.cond[x] + ' ' + x + ' (conditional)'));
     const secs = S().sectionsOf(m).map(sec => {
