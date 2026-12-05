@@ -124,7 +124,8 @@
   .getbox h4{margin:0 0 6px;font-size:13.5px} .getbox ul{margin:0;padding-left:18px} .getbox li{margin:3px 0}
   @media (max-width:1000px){ .fgrid{grid-template-columns:1fr} }
   .energy{display:flex;gap:10px;align-items:center;font-size:12.5px;color:var(--dim);margin-bottom:8px}
-  .ebar{display:flex;gap:3px} .ebar i{width:16px;height:8px;border:1px solid #556;border-radius:2px} .ebar i.on{background:#e6e9ee;border-color:#e6e9ee}
+  .energy>span{white-space:nowrap}
+  .ebar{display:flex;gap:3px;min-width:0} .ebar i{width:16px;height:8px;border:1px solid #556;border-radius:2px} .ebar i.on{background:#e6e9ee;border-color:#e6e9ee}   /* the segments narrow when the label leaves them less than full width */
   .modslots{display:flex;flex-wrap:wrap;gap:6px}
   .modslot{display:flex;gap:8px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 9px 5px 5px;color:var(--text);font:inherit;font-size:12.5px;cursor:pointer;text-align:left;max-width:240px}
   .modslot img{width:34px;height:34px;border-radius:3px;flex:none} .modslot small{display:block;color:var(--dim);font-size:11px}
