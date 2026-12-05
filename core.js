@@ -12,8 +12,9 @@ const entMem = new Map();
 let pageLocks = 0;
 function pageLock(on){
   const h = document.documentElement;
-  if (on){ if (pageLocks++ === 0){ h.style.setProperty('--sbw', Math.max(0, innerWidth - h.clientWidth) + 'px'); h.classList.add('page-lock'); } }
-  else if (pageLocks > 0 && --pageLocks === 0){ h.classList.remove('page-lock'); h.style.removeProperty('--sbw'); }
+  // the width goes straight into padding: a custom property on <html> is inherited and restyles every node (05K.1)
+  if (on){ if (pageLocks++ === 0){ const w = innerWidth - h.clientWidth; if (w > 0) h.style.paddingRight = w + 'px'; h.classList.add('page-lock'); } }
+  else if (pageLocks > 0 && --pageLocks === 0){ h.classList.remove('page-lock'); h.style.paddingRight = ''; }
 }
 // 05K.1: Detailed / Compact / Grid on the card pages. Style only: one class on the card grid, so switching never
 // re-renders, rescans or changes filters, picks or order. A display preference of this device (localStorage invView).
