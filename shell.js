@@ -78,7 +78,9 @@
       { k: 'vendors', t: 'Vendors & Xûr', href: 'vendors.html' + q, page: 'vendors.html' },
       { k: 'tower', t: 'Tower', href: 'tower.html' + q, page: 'tower.html' },
       { k: 'shaders', t: 'Shaders', href: 'shaders.html' + q, page: 'shaders.html' },
-      { k: 'ext', t: 'D2ArmorPicker', href: 'https://d2armorpicker.com/', ext: true } ] },
+      { k: 'ext', t: 'D2ArmorPicker', href: 'https://d2armorpicker.com/', ext: true },
+      { k: 'ext', t: "Rotations: Kyber's Corner", href: 'https://kyberscorner.com/destiny2/lost-sectors/', ext: true },
+      { k: 'ext', t: 'Rotations: TodayInDestiny', href: 'https://www.todayindestiny.com/', ext: true } ] },
     { g: 'Account & Tools', items: [
       { k: 'migrate', t: 'Import & migration', href: 'migrate.html' + q, page: 'migrate.html' },
       { k: 'dim', t: 'DIM export', href: 'index.html' + q + '#dim', page: 'index.html', hash: '#dim' },

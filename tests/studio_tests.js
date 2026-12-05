@@ -176,5 +176,29 @@ const noSeason = L.normalize(Object.assign({}, lo, { artifact: { hash: 7001, unl
 const d2 = IO.toDim(noSeason, {});
 ok(!((d2.loadout || d2).parameters || {}).artifactUnlocks, 'no season: not exported to DIM (DIM needs it) and reported as a loss');
 
+// 05L: a draft whose plugs were sorted before their definitions were read has them in "other": the sockets still say
+// which are aspects and fragments (the reported "0 / 0 slots" with five fragments); without a model it is unknown, never 0
+{ let s = L.subclassFrom(H.SUB, 'S1', [], cat);
+  for (const [i, h] of [[5, H.ASP2], [6, H.ASP3], [7, H.FR1], [8, H.FR2], [9, H.FR3], [10, H.FR4], [11, H.FR5]]) s = S.setPlug(s, i, h, cat, L);
+  const raw = L.subclassFrom(H.SUB, 'S1', s.plugs.reduce((a, p) => { a[p.socket] = p.hash; return a; }, []), () => '');
+  let k = S.checkSubclass(raw, M, defs);
+  ok(!raw.fragments.length && k.used === 5 && k.capacity === 5 && k.fragments.length === 5, 'unsorted plugs: counted from their sockets, 5 / 5', { used: k.used, cap: k.capacity });
+  k = S.checkSubclass(raw, null, {});
+  ok(k.used === null && k.capacity === null, 'no model and no definitions: unknown, never 0 / 0', { used: k.used, cap: k.capacity }); }
+// 05L: the repair step, so every reader of sc.fragments (optimizer, cards, exports) sees them
+{ const sc = L.subclassFrom(H.SUB, 'S1', [H.SUPER_A, H.ASP2, H.FR1, H.FR2], () => '');
+  const moved = L.resortSubclass(sc, cat);
+  ok(moved && sc.fragments.join() === [H.FR1, H.FR2].join() && sc.aspects.join() === String(H.ASP2) && sc.other.join() === String(H.SUPER_A) && !L.resortSubclass(sc, cat), 'resort: aspects and fragments leave "other" once known, once', sc); }
+// 05L: mod conflict advice (single changes checked with ModRules.fit; nothing is applied)
+{ const stat = (hash, name, cost, s, v, unlocked) => ({ hash, name, kind: 'general', slot: null, tag: null, cost, stats: [{ stat: s, value: v }], conditional: [], unlocked });
+  const major = stat(1, 'Mobility Mod', 3, 'Health', 10, true), minor = stat(2, 'Minor Mobility Mod', 1, 'Health', 5, true), locked = stat(3, 'Locked cheap', 0, 'Health', 5, false), other = stat(4, 'Other stat', 1, 'Melee', 5, true);
+  const slotMod = { hash: 5, name: 'Siphon', kind: 'slot', slot: 'helmet', tag: null, cost: 3, stats: [], conditional: [], unlocked: true };
+  const pieces = e => ['helmet', 'arms', 'chest', 'legs', 'class'].map((slot, i) => ({ slot, energy: e[i], activityTag: null, artifice: false }));
+  ok(S.modAdvice([major, slotMod], pieces([10, 10, 10, 10, 10]), [], MR) === null, 'mod advice: a plan that fits has none');
+  const a = S.modAdvice([major, slotMod], pieces([4, 2, 2, 2, 2]), [major, minor, locked, other], MR);
+  ok(a && a.reason === 'energy' && !a.partial && a.options.some(o => o.type === 'swap' && o.from.hash === 1 && o.to.hash === 2) && a.options.some(o => o.type === 'remove'), 'mod advice: the owned cheaper mod of the same stat is offered, and removal', a && a.options.map(o => [o.type, o.from.hash, o.to && o.to.hash]));
+  ok(!a.options.some(o => o.to && (o.to.hash === 3 || o.to.hash === 4)), 'never a locked mod or another stat');
+  const none = S.modAdvice([slotMod, major, major], pieces([0, 0, 0, 0, 0]), [], MR);
+  ok(none && none.partial && none.options.length === 2, 'no single change enough: says so and offers removals', none); }
 console.log(pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

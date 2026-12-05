@@ -188,6 +188,8 @@
     const m = String((e && e.message) || e || '');
     // the app itself stopped the change before anything reached Bungie (read only page, or in-game changes disabled): never "Bungie refused"
     if (e && e.readonly) return { code: 'blocked', why: /^In-game changes are /.test(m) ? m : m || 'In-game changes are disabled. No changes were sent to Bungie.' };
+    // an unreadable answer (a gateway page): the change may have landed, so it is never reported as Bungie refusing it
+    if (e && e.ambiguous && !/timed out|timeout|aborted|Could not download/i.test(m)) return { code: 'network', why: 'The answer from Bungie was lost or unreadable. It may have landed: nothing is resent.' };
     if (/thrott|too many|too quickly|try again/i.test(m)) return { code: 'rate', why: 'Bungie is limiting requests right now. Wait a minute, then retry.' };
     if (/timed out|timeout|aborted/i.test(m)) return { code: 'timeout', why: 'Bungie did not answer in time. The app reads the weapon again before anything else is sent.' };
     if (/Could not download|network|failed to fetch/i.test(m)) return { code: 'network', why: 'Could not reach Bungie (network). Check the connection, then retry.' };

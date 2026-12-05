@@ -62,7 +62,7 @@ async def main():
         async def stale_clicks(pg):
             return await pg.evaluate("""(() => { const box = document.querySelector('#rollPop [data-rollbox]');
               box.insertAdjacentHTML('beforeend', '<div class="rp-modlist" id="xl"></div><div class="rp-col"><button class="rp-alt" id="xs" data-swap="K1|1|123|2001"></button></div><button id="xp" class="rp-mod edit" data-modpick="%s|3|777|%d"></button><button id="xm" data-modset="%s|3|9120|%d"></button>');
-              document.getElementById('xm').click(); const m = (document.querySelector('#xl .rp-st') || box.querySelector('.rp-modlist .rp-st') || {}).textContent || '';
+              document.getElementById('xm').click(); const m = (box.querySelector('.rp-modst') || {}).textContent || '';
               document.getElementById('xs').click(); const s = (box.querySelector('.rp-col .rp-st') || {}).textContent || '';
               return [m, s]; })()""" % (ARM, ARMH, ARM, ARMH))
 
@@ -102,10 +102,12 @@ async def main():
         sel = '#vList [data-roll="%s"]' % ARM
         await open_card(pg, sel)
         c = await card(pg)
-        check(c['pick'] >= 1 and 'Click a mod to change it' in c['note'], 'Vault card, setting on: the mod editor is offered %s' % c)
+        check(c['pick'] >= 1 and 'Click a mod to choose another' in c['note'], 'Vault card, setting on: the mod editor is offered %s' % c)
         await jclick(pg, '#rollPop [data-modpick]'); await pg.wait_for_selector('#rollPop [data-modset*="|9120|"]', timeout=15000)
         n0 = len(INS())
-        await jclick(pg, '#rollPop [data-modset*="|9120|"]')
+        await jclick(pg, '#rollPop [data-modset*="|9120|"]'); await pg.wait_for_timeout(500)
+        check(len(INS()) == n0, 'setting on: picking a mod sends nothing')
+        await jclick(pg, '#rollPop [data-pendapply="mods"]'); await pg.wait_for_selector('.uic #uicOk', timeout=15000); await pg.click('#uicOk')
         await pg.wait_for_function("!!document.querySelector('.toast') && /Mod changed/.test(document.body.innerText)", timeout=20000)
         check(len(INS()) - n0 == 1 and INS()[-1][1]['plug']['plugItemHash'] == 9120 and plugat(ARM, 3) == 9120, 'setting on: exactly one InsertSocketPlugFree, confirmed by the read back')
         # picker open, then the setting goes off (here, as Settings would): the list closes, the editor goes away
@@ -129,11 +131,14 @@ async def main():
         # turned off while the material cost confirmation is open: nothing is sent
         await pg.evaluate(ON_JS); await open_card(pg, sel)
         await jclick(pg, '#rollPop [data-modpick]'); await pg.wait_for_selector('#rollPop [data-modset*="|9116|"]', timeout=15000)
-        await pg.evaluate("window.__conf = 0; window.confirm = () => { window.__conf++; %s; return true; }; 0" % OFF_JS)   # '; 0': an expression ending in a function would be called by Playwright
         n2 = len(W['actions'])
-        await jclick(pg, '#rollPop [data-modset*="|9116|"]'); await pg.wait_for_timeout(1500)
-        st = await pg.evaluate("[window.__conf, (document.querySelector('#rollPop .rp-modlist .rp-st') || {}).textContent || '']")
-        check(st[0] == 1 and 'In-game changes are off' in st[1] and len(W['actions']) == n2 and plugat(ARM, 3) == 9120, 'turned off during the confirmation: checked again before the write, nothing sent %s' % st)
+        await jclick(pg, '#rollPop [data-modset*="|9116|"]'); await pg.wait_for_selector('#rollPop [data-pendapply="mods"]', timeout=15000)
+        await jclick(pg, '#rollPop [data-pendapply="mods"]'); await pg.wait_for_selector('.uic #uicOk', timeout=15000)
+        asked = 'materials' in await pg.inner_text('.uic')
+        await pg.evaluate(OFF_JS); await pg.wait_for_timeout(700); await pg.click('#uicOk'); await pg.wait_for_timeout(1500)
+        st = await pg.evaluate("(document.querySelector('#rollPop .rp-modst') || {}).textContent || ''")
+        st = [asked, st]
+        check(st[0] and 'In-game changes are off' in st[1] and len(W['actions']) == n2 and plugat(ARM, 3) == 9120, 'turned off during the confirmation: checked again before the write, nothing sent %s' % st)
         # per account: account B is read only, account A keeps its own setting
         await pg.evaluate("v => { const g = JSON.parse(localStorage.getItem('gameChanges')); g.owners['B2:77'] = { on: false, src: 'user', at: 1 }; localStorage.setItem('gameChanges', JSON.stringify(g)); }", None)
         await pg.evaluate(ON_JS)
@@ -259,10 +264,11 @@ async def main():
         ctx, pg = await fresh('vault.html', '#vList [data-roll="%s"]' % ARM, B_ON)
         await open_card(pg, '#vList [data-roll="%s"]' % ARM)
         await jclick(pg, '#rollPop [data-modpick]'); await pg.wait_for_selector('#rollPop [data-modset*="|9116|"]', timeout=15000)
-        await pg.evaluate("window.confirm = () => { %s return true; }; 0" % TO_B)
         n = len(W['actions'])
-        await jclick(pg, '#rollPop [data-modset*="|9116|"]'); await pg.wait_for_timeout(1500)
-        st = await pg.evaluate("(document.querySelector('#rollPop .rp-modlist .rp-st') || {}).textContent || ''")
+        await jclick(pg, '#rollPop [data-modset*="|9116|"]'); await pg.wait_for_selector('#rollPop [data-pendapply="mods"]', timeout=15000)
+        await jclick(pg, '#rollPop [data-pendapply="mods"]'); await pg.wait_for_selector('.uic #uicOk', timeout=15000)
+        await pg.evaluate("() => { %s }" % TO_B); await pg.click('#uicOk'); await pg.wait_for_timeout(1500)
+        st = await pg.evaluate("(document.querySelector('#rollPop .rp-modst') || {}).textContent || document.getElementById('status').textContent")
         # the copy is read again after the confirmation (no longer readable for the reset account) or the ticket stops it
         check(len(W['actions']) == n and ('account changed' in st or 'Failed' in st), 'another account signs in during the confirmation: refused, nothing sent (%s)' % st)
         await ctx.close()
@@ -296,7 +302,7 @@ async def main():
         await pg.click('#dMods [data-slot="3"]'); await pg.wait_for_selector('#mList [data-mod="9000"]', timeout=15000)
         await pg.click('#mList [data-mod="9000"]'); await pg.wait_for_selector('#mApply', timeout=5000)
         n4 = len(INS())
-        await pg.click('#mApply'); await pg.wait_for_function("/Mods applied/.test(document.body.innerText)", timeout=20000)
+        await pg.click('#mApply'); await pg.wait_for_selector('.uic #uicOk'); await pg.click('#uicOk'); await pg.wait_for_function("/Mods applied/.test(document.body.innerText)", timeout=20000)
         check(len(INS()) - n4 == 1 and plugat(ARM, 3) == 9000, 'Armor Triage, setting on: exactly one InsertSocketPlugFree')
         await pg.wait_for_timeout(1500); await detail()
         await pg.evaluate(OFF_JS); await pg.wait_for_timeout(500)

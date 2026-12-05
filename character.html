@@ -323,7 +323,8 @@ state.money = []; state.stats = {}; state.statDefs = {}; state.vault = []; state
 function mk(it, cid, eq, inst){
   const d = state.defs[it.itemHash] || {}, ins = it.itemInstanceId ? inst[it.itemInstanceId] || {} : {};
   return { id: it.itemInstanceId || null, hash: it.itemHash, name: d.n || 'Item', icon: d.i || '', type: d.t || '', rar: d.tier || 0, cls: d.c, b: it.bucketHash, defB: d.b || it.bucketHash,
-    qty: it.quantity || 1, charId: cid, equipped: eq, postmaster: false, locked: !!(it.state & 1), power: ins.primaryStat ? ins.primaryStat.value : 0, gearTier: ins.gearTier || 0,
+    // a subclass has no gear power: Bungie's number on it (10, -10) is not shown
+    qty: it.quantity || 1, charId: cid, equipped: eq, postmaster: false, locked: !!(it.state & 1), power: it.bucketHash !== B.sub && ins.primaryStat ? ins.primaryStat.value : 0, gearTier: ins.gearTier || 0,
     canEquip: ins.canEquip !== false, cannotEquipReason: ins.cannotEquipReason || 0, loc: '',
     loadout: it.itemInstanceId && state.loadouts ? WeaponEval.inLoadout(state.loadouts, it.itemInstanceId) : null };
 }
@@ -511,8 +512,12 @@ function labelsBar(c){
   const src = one('w', 'weapons') + ' · ' + one('a', 'armor') + (labeling.w || labeling.a ? '' : ' · <a href="#" id="cRelabel">Refresh labels</a>');
   return '<div class="clabels"><label><input type="checkbox" id="cLabels"' + (on ? ' checked' : '') + '> Keep / trash labels</label>' + (on ? counts : '') + '<span>' + src + '</span></div>';
 }
+// a subclass is part of the character: never moved, vaulted or locked (core.js transfer and pullTo refuse it too)
+const isSub = i => !!i && (i.b === B.sub || i.defB === B.sub);
+const SUB_NOTE = { on: 'Equipped subclass. Characters does not change subclasses: switch it in game, or apply a saved build with a subclass from ',
+  off: 'Not equipped. Switch to it in game, or apply a saved build that uses it (reviewed first) from ' };
 function tile(i, big){
-  const v = verdictOf(i), drag = auth.valid() && i.id && !i.equipped && i.charId ? ' draggable="true"' : '';
+  const v = verdictOf(i), drag = auth.valid() && i.id && !i.equipped && i.charId && !isSub(i) ? ' draggable="true"' : '';
   return '<button' + drag + ' class="ctile r' + i.rar + (big ? ' big' : '') + (v && v.cls === 'trash' ? ' vtrash' : '') + '" data-item="' + esc(i.id || ('h' + i.hash)) + '" title="' + esc(i.name + (i.power ? ' · ' + i.power : '') + (i.gearTier ? ' · Tier ' + i.gearTier : '') + (v ? ' · ' + v.label : '')) + '">' +
     (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(i.icon) + '" alt="">' : '') +
     tierPips(i.gearTier) + (i.locked ? '<span class="lk">🔒</span>' : '') +
@@ -544,7 +549,9 @@ function acctInvHtml(chars){
   const secs = (state.inv || []).filter(s => !s.owner || ids.has(s.owner));
   const filt = secs.length ? ' <input type="search" id="cInvQ" class="invq" placeholder="Filter inventory" autocomplete="off" value="' + esc(state.iq || '') + '">' : '';
   const nm = id => { const c = (state.full || []).find(x => x.id === id); return c ? c.name : ''; };
-  return '<details class="acctinv" id="cAcctInv"' + (ls.get('charInvOpen') === '0' ? '' : ' open') + '><summary class="acctinv-h"><b>Account inventory</b><span class="dim-lbl">currencies, capacity, consumables, materials and mods' +
+  // 05L: near the top and compact: closed until you open it, with your currencies in its one line
+  const money = (state.vmoney || []).map(m => '<span class="vcur" title="' + esc(m.n) + '">' + (m.i ? '<img decoding="async" src="' + img(m.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + m.q.toLocaleString() + '</b></span>').join('');
+  return '<details class="acctinv" id="cAcctInv"' + (ls.get('charInvOpen') === '1' ? ' open' : '') + '><summary class="acctinv-h"><b>Account inventory</b>' + money + '<span class="dim-lbl">capacity, consumables, materials and mods' +
     (multi ? ', engrams per character' : '') + '</span></summary>' + spaceHtml() + inventoryHtml(secs, multi ? nm : null, filt) + '</details>';
 }
 function wireAcctInv(){
@@ -554,7 +561,7 @@ function wireAcctInv(){
 }
 function applyInvSearch(){
   const w = (state.iq || '').trim().toLowerCase();
-  document.querySelectorAll('#cAcctInv .inv-it:not(.empty)').forEach(e => e.classList.toggle('dimmed', !!w && !(e.title || '').toLowerCase().includes(w)));
+  document.querySelectorAll('#cAcctInv .inv-it:not(.empty)').forEach(e => e.classList.toggle('dimmed', !!w && !(e.title || e.getAttribute('aria-label') || '').toLowerCase().includes(w)));
 }
 // gear buckets drawn in the grids; character headers count these, the vault shows its real slot use
 const GEAR_B = () => new Set(ALL_SECS.flatMap(s => s[1].map(x => x[1])));
@@ -584,9 +591,9 @@ function render(){
     '<div class="chero" style="' + (c.banner ? 'background-image:url(\'' + img(c.banner) + '\')' : '') + '"><div><div class="cname">' + esc(state.bnetName || c.name) + '</div><div class="csub">' + esc([c.race, c.name].filter(Boolean).join(' ')) + '</div></div>' +
       '<div class="cpow"><span>POWER</span><b>' + (c.light || '—') + '</b></div></div>' +
     (stats.length ? '<div class="panel cinfo"><div class="cstats">' + stats.map(s => '<span class="cstat" title="' + esc(s.n) + '">' + (s.i ? '<img decoding="async" src="' + img(s.i) + '" alt="">' : '') + esc(s.n) + ' <b>' + s.v + '</b></span>').join('') + '</div></div>' : '') +
-    staleLine() + pmHtml(c) + labelsBar(c) +
+    staleLine() + acctInvHtml([c]) + pmHtml(c) + labelsBar(c) +
     '<div class="cgrid"><div class="ccol">' + LEFT.map(s => slotHtml(s, c)).join('') + '</div><div class="ccol">' + RIGHT.map(s => slotHtml(s, c)).join('') + '</div></div>' +
-    '<div class="cgrid cextra"><div class="ccol">' + EXTRA.map(s => slotHtml(s, c)).join('') + '</div></div>' + acctInvHtml([c]);
+    '<div class="cgrid cextra"><div class="ccol">' + EXTRA.map(s => slotHtml(s, c)).join('') + '</div></div>';
   $('cView').querySelectorAll('[data-item]').forEach(t => t.onclick = e => openItem(t.dataset.item, t, c));
   $('cView').querySelectorAll('[data-fill]').forEach(t => t.onclick = () => openPicker(+t.dataset.fill, t, c));
   $('cView').querySelectorAll('[data-pm]').forEach(t => t.onclick = () => openPm(t.dataset.pm, t, c));
@@ -678,6 +685,8 @@ async function moveItem(i, target, equip){
   const from = (state.full || []).find(c => c.items.includes(i)) || null;
   const to = target ? state.full.find(c => c.id === target) : null;
   try {
+    if (isSub(i)) throw new Error('A subclass cannot be moved. Change it in game, or apply a saved build with it from Loadouts.');
+    if (equip && to && ARMOR_B.has(i.defB) && i.cls >= 0 && i.cls < 3 && i.cls !== to.cls) throw new Error(i.name + ' is ' + CLASS[i.cls] + ' armor. Your ' + to.name + ' cannot equip it.');
     if (!target){
       if (!from) return;
       if (i.equipped) throw new Error(i.name + ' is equipped. Equip something else in that slot first.');
@@ -772,14 +781,16 @@ function verdLine(i){ const v = ls.get('charLabels') === '0' ? null : verdictOf(
 function openItem(key, anchor, c){
   const i = c.items.find(x => (x.id || ('h' + x.hash)) === key); if (!i) return;
   const others = state.full.filter(x => x.id !== c.id);
-  const can = auth.valid() && state.acct && i.id;
+  const sc = isSub(i);
+  const can = auth.valid() && state.acct && i.id && !sc;
   const acts = !can ? '' : [
-    !i.equipped && i.b !== B.sub ? '<button class="primary" data-a="equip">Equip</button>' : '',
+    !i.equipped ? '<button class="primary" data-a="equip">Equip</button>' : '',
     !i.equipped ? '<button class="ghost" data-a="vault">Vault</button>' : '',
     !i.equipped ? others.map(o => '<button class="ghost" data-a="move" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') : '',
-    (i.b !== B.sub && i.b !== B.emblem) ? '<button class="ghost" data-a="lock">' + (i.locked ? '🔓 Unlock' : '🔒 Lock') + '</button>' : ''].join('');
-  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', i.equipped ? 'Equipped' : 'In inventory'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
-    (acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">' + (i.equipped ? 'Equipped. Equip something else to swap it out.' : 'Sign in to move or equip.') + '</div>');
+    i.b !== B.emblem ? '<button class="ghost" data-a="lock">' + (i.locked ? '🔓 Unlock' : '🔒 Lock') + '</button>' : ''].join('');
+  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type || (sc ? c.name + ' Subclass' : ''), sc ? '' : RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', i.equipped ? 'Equipped' : sc ? 'Available on your ' + c.name : 'In inventory'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
+    (sc ? '<div class="dim-lbl" data-subnote>' + (i.equipped ? SUB_NOTE.on : SUB_NOTE.off) + '<a href="loadouts.html?v=__BUILD__#loadouts">Loadouts</a>.</div>'
+      : acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">' + (i.equipped ? 'Equipped. Equip something else to swap it out.' : 'Sign in to move or equip.') + '</div>');
   if (i.id && typeof rollHtmlFor === 'function' && i.b !== B.sub){
     $('cPop').insertAdjacentHTML('beforeend', '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>');
     rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; { const sc = $('cPop').querySelector('.ip-scroll'); if (sc) sc.scrollTop = 0; $('cPop').scrollTop = 0; } place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });

@@ -89,6 +89,19 @@ async def main():
     lab = await pg.evaluate("savedLabel('b')")
     check(bool(lab) and lab['label'].startswith(label), 'other pages read the same label for the same copy (%s)' % (lab and lab['label']))
     await pg.click('.card[data-open="b"] .name'); await pg.wait_for_selector('.ev-why', timeout=20000)
+    # 05L (L38): compact by default; the full analysis is folded, stays open through a redraw, and nothing is lost
+    secs = await pg.evaluate("[...document.querySelectorAll('.why2wrap details.ev-more')].map(d => [d.dataset.sec, d.open, d.querySelector('summary').textContent])")
+    assert {s[0] for s in secs} >= {'score', 'activity', 'alts', 'sources'} and not any(s[1] for s in secs), secs
+    shown = await pg.inner_text('.why2wrap')
+    assert 'PVE' in shown and 'Confidence' in shown and 'Evaluation eval' not in shown and 'Backed by' not in shown, shown
+    for s in ('score', 'activity'):
+        await pg.click('.why2wrap details[data-sec=%s] > summary' % s)
+    await pg.wait_for_function("(D.whyOpen || []).length === 2")   # the toggle event is queued by the browser
+    await pg.evaluate("renderDetail()")
+    opened = await pg.evaluate("[...document.querySelectorAll('.why2wrap details.ev-more[open]')].map(d => d.dataset.sec).sort()")
+    assert opened == ['activity', 'score'], opened
+    for s in ('alts', 'sources'):
+        await pg.click('.why2wrap details[data-sec=%s] > summary' % s)
     why = (await pg.inner_text('.ev-why')).replace(chr(10), ' | ')
     print('WHY:', why[:600])
     check('Why this roll?' in why and 'PVE' in why and 'PVP' in why, 'detail: Why this roll? with PvE and PvP grades')

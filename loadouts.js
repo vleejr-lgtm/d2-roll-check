@@ -299,6 +299,15 @@
     s.sorted = sorted;
     return s;
   }
+  // 05L: plugs filed under "other" before their definitions were read move to aspects / fragments once the category is
+  // known (so the Studio, the optimizer and exports count them); nothing is dropped
+  function resortSubclass(sc, catOf){
+    if (!sc || !(sc.other || []).length) return false;
+    let n = 0;
+    sc.other = sc.other.filter(h => { const c = String((catOf && catOf(h)) || ''), k = /aspects?$/.test(c) ? 'aspects' : /fragments?$/.test(c) ? 'fragments' : null;
+      if (!k) return true; sc[k] = sc[k] || []; sc[k].push(h); n++; return false; });
+    return n > 0;
+  }
   const isArmorMod = c => /^enhancements\./.test(c || '') && !/exotic|artifice|tuning|ornament/.test(c);
   const isCosmetic = c => /shader|skins|ornament|transmog/.test(c || '');
   function modsFrom(lo, snap, plugCategoryOf){
@@ -396,6 +405,26 @@
     return { ok: !out.some(i => i.level === 'error'), issues: out, note: 'Basic checks only (slots, class, copies). Stats and mod fit come from the Armor Optimizer rules: see the planned stats and mod placement.' };
   }
 
+  /* A draft opened from a template, saved as your own build (05L). A template never holds instance ids (that is its
+     privacy boundary, so normalize drops them): the exact copies picked in the draft live on in a new owned build and
+     the template record is left as it was. Slots not resolved stay definition references; desired plugs stay desired.
+     Pins and exclusions of a template are not instance ids, so they never become ids here. */
+  function fromTemplate(draft, account, templateId){
+    if (!account || !account.membershipId) throw new Error('Sign in to save your own build');
+    const raw = JSON.parse(JSON.stringify(draft));
+    raw.form = FORM.OWNED;
+    raw.account = { membershipType: +account.membershipType || 0, membershipId: String(account.membershipId) };
+    raw.items = (raw.items || []).map(x => x.id && x.res === 'exact' ? x : Object.assign({}, x, { id: null, res: 'definition' }));
+    const ids = a => (a || []).filter(v => typeof v === 'string');
+    raw.pinned = ids(raw.pinned); raw.excluded = ids(raw.excluded);
+    raw.provenance = Object.assign({}, raw.provenance, { fromTemplate: templateId || null });
+    const b = normalize(raw), t = now();
+    b.id = newId(); b.rev = 1; b.createdAt = t; b.updatedAt = t; b.archivedAt = null;
+    return b;
+  }
+  // true when a template form object carries exact copies, which saving it as a template would silently drop
+  const templateHoldsCopies = lo => !!lo && lo.form === FORM.TEMPLATE && ((Array.isArray(lo.items) && lo.items.some(x => x && x.id && x.res === 'exact')) || !!(lo.subclass && lo.subclass.id));
+
   /* ===================== store (account scoped) ===================== */
   const KEY = owner => 'loadouts:' + owner, MIRROR = owner => 'loIds:' + owner;
   function makeStore(kv, storage, lock){
@@ -447,6 +476,8 @@
       async save(owner, lo, o){
         o = o || {};
         if (!okOwner(owner)) throw new Error('Sign in to save builds');
+        // never report a save that would lose what was picked (05L: Update on a template did exactly that)
+        if (templateHoldsCopies(lo)) throw new Error('A template cannot keep your exact copies. Use Save as My Build; the template stays as it is.');
         let b = normalize(lo);
         if (b.form === FORM.OWNED && b.account && b.account.membershipId && owner.split(':')[1] !== b.account.membershipId) throw new Error('This build belongs to another Destiny account');
         return withLock(owner, async () => {
@@ -605,8 +636,8 @@
   }
 
   root.Loadouts = { SCHEMA, VERSION, MODEL, FORM, SLOTS, SLOT_OF, BUCKET_OF, SLOT_LABEL, WEAPON_SLOTS, ARMOR_SLOTS, CLASS, STATS, TAGS, FIELDS, STATUS,
-    idStr, hashNum, newId, blank, normalize, migrate, clone, toTemplate, exactIds, needsReview, itemRef,
-    snapshot, gameIds, fromEquipped, fromGameSlot, subclassFrom, validate,
+    idStr, hashNum, newId, blank, normalize, migrate, clone, toTemplate, fromTemplate, templateHoldsCopies, exactIds, needsReview, itemRef,
+    snapshot, gameIds, fromEquipped, fromGameSlot, subclassFrom, resortSubclass, validate,
     makeStore, store, boot, protectedSet, has, namesFor, noteGame, gameHas, REASON, KEY, MIRROR };
   if (typeof module === 'object' && module.exports) module.exports = root.Loadouts;
 })(typeof window !== 'undefined' ? window : globalThis);

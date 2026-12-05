@@ -494,6 +494,16 @@ Each address has its own Bungie application. Fingerprint = first 12 hex of the S
 - `.github/workflows/security.yml`: CodeQL, dependency review and, as its own job, `npm audit` of the app worker lockfile; actions pinned to commits (checked by `ci_guard_tests.js`). Dependency review needs the repository's dependency graph; never skip or soften a failing security job. The combined CodeQL check can fail while the language jobs pass.
 - Wrangler telemetry stays off: `send_metrics = false`, `WRANGLER_SEND_METRICS=false`.
 
+## 05L workflow rules (docs/05l-workflows.md)
+
+- A template is never updated: its draft saves as your own build (`Loadouts.fromTemplate`); the store refuses a template carrying exact copies.
+- A subclass is never moved, vaulted, locked or shown with a power number; core.js `assertTransferable` refuses it.
+- On the roll card a perk or mod click only selects (`PEND` in stream.js); Apply asks, then `PerkPanel.picks` / `writeMod`. This replaces the single click perk and mod changes described under Roll inspector. Armor Triage mod Apply asks first, sends the confirmed plan once per change and says Verified only from a read back naming that instance and hash (`modWrite` in armor.html, `tests/e2e_armor_mod_verify.py`).
+- Subclass plugs filed under `other` are sorted by `Loadouts.resortSubclass` once definitions are known.
+- The lost sector cycle and projection live in core.js (`LS_CYCLE`, `lsNow`), shared by Home and Today; a description that only mentions lost sectors is not a match. Rotation calendar links are in shell.js Destiny Resources. Home's card is "Account status".
+- Currency categories are never Full. Inventory stacks open the shared details popover (core.js `invPop`, view only).
+- Weapon detail analysis is folded (`details.ev-more[data-sec]`); protection and cleanup lines stay visible.
+
 ## 05J: D2 Command Center UI (draft PR #80, docs/mobile-responsive-performance.md)
 
 - Command Operations lives at exactly `/admin` (`canonicalAdmin`: `/admin/` and tracking or build parameters get a bare 308 before the gate; other parameters kept; views are `#/name`).

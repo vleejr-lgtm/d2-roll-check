@@ -105,15 +105,21 @@
   function checkSubclass(sc, model, defs){
     const issues = [];
     if (!sc || !sc.hash) return { ok: true, issues, capacity: null, used: 0 };
-    const cap = fragmentCapacity(sc.aspects, defs), used = fragmentCost(sc.fragments, defs);
-    const chosenN = (sc.fragments || []).filter(h => !isEmptyPlug(h, defs)).length;
+    // 05L: the socket a plug sits in says what it is, even when it was sorted before its definition was read; with no
+    // model, an unsorted plug without a definition makes the count unknown (never 0)
+    const onSock = key => (sc.plugs || []).filter(p => model && (model.sockets.find(k => k.index === p.socket) || {}).key === key).map(p => p.hash);
+    const pickOf = (key, arr) => { const s = onSock(key); return s.length ? s : (arr || []); };
+    const aspects = pickOf('aspects', sc.aspects), fragments = pickOf('fragments', sc.fragments);
+    const blind = !(model && model.sockets.length) && (sc.other || []).some(h => !(defs || {})[h]);
+    const cap = blind && !aspects.length ? null : fragmentCapacity(aspects, defs), used = blind && !fragments.length ? null : fragmentCost(fragments, defs);
+    const chosenN = fragments.filter(h => !isEmptyPlug(h, defs)).length;
     if (!sc.super) issues.push({ level: 'warn', key: 'super', text: 'No Super chosen' });
     // 05H hotfix: empty sockets (Prismatic shows "Empty Fragment Socket" in each free one) are neither chosen nor duplicates
-    const realA = (sc.aspects || []).filter(h => !isEmptyPlug(h, defs)), realF = (sc.fragments || []).filter(h => !isEmptyPlug(h, defs));
+    const realA = aspects.filter(h => !isEmptyPlug(h, defs)), realF = fragments.filter(h => !isEmptyPlug(h, defs));
     const dupA = realA.filter((h, i, l) => l.indexOf(h) !== i), dupF = realF.filter((h, i, l) => l.indexOf(h) !== i);
     if (dupA.length) issues.push({ level: 'error', key: 'aspects', text: 'The same aspect is chosen twice' });
     if (dupF.length) issues.push({ level: 'error', key: 'fragments', text: 'The same fragment is chosen twice' });
-    if (cap == null && (sc.aspects || []).some(h => !isEmptyPlug(h, defs))) issues.push({ level: 'warn', key: 'fragments', text: 'Fragment slots unknown: an aspect\'s definition has no slot count' });
+    if (cap == null && realA.length) issues.push({ level: 'warn', key: 'fragments', text: 'Fragment slots unknown: an aspect\'s definition has no slot count' });
     else if (cap != null && used != null && used > cap) issues.push({ level: 'error', key: 'fragments', text: used + ' fragments chosen for ' + cap + ' slots: remove ' + (used - cap) + ' or choose aspects with more slots (kept until you choose)' });
     if (model && model.sockets.length){
       const all = new Map(model.sockets.flatMap(s => s.options.map(o => [o.hash, o])));
@@ -122,7 +128,7 @@
       if (locked.length) issues.push({ level: 'warn', key: 'locked', text: locked.length + ' choice' + (locked.length === 1 ? ' is' : 's are') + ' not unlocked on this account' });
       if (foreign.length) issues.push({ level: 'warn', key: 'foreign', text: foreign.length + ' choice' + (foreign.length === 1 ? ' does' : 's do') + ' not belong to this subclass (kept, unresolved)' });
     }
-    return { ok: !issues.some(i => i.level === 'error'), issues, capacity: cap, used, chosen: chosenN };
+    return { ok: !issues.some(i => i.level === 'error'), issues, capacity: cap, used, chosen: chosenN, aspects, fragments };
   }
   // the stat changes these plugs make, through the optimizer's own rules (ModRules.modFromDef): permanent and conditional
   // apart; a plug whose definition is missing is listed as unknown, never as zero
@@ -207,10 +213,10 @@
     for (const [slot, list] of Object.entries(bySlot || {})){
       const socks = sockOf ? sockOf(slot) : null;
       for (const h of list || []){ const c = catOf((defs || {})[h]), k = /shader/.test(c) ? 'shader' : /skins|ornament|transmog/.test(c) ? 'ornament' : null;
-        if (!k && (defs || {})[h]) issues.push({ level: 'warn', slot, text: 'Not a shader or ornament (kept)' });
+        if (!k && (defs || {})[h]) issues.push({ level: 'warn', slot, hash: h, text: 'Not a shader or ornament (kept)' });
         const fit = socks && (k === 'ornament' ? socks.ornamentHashes : k === 'shader' ? socks.shaderHashes : undefined);
-        if (k && fit && !fit.partial && !fit.has(h)) issues.push({ level: 'error', slot, text: 'This ' + k + ' does not fit the chosen piece (kept until you change it)' });
-        else if (k && (!fit || (fit.partial && !fit.has(h)))) issues.push({ level: 'warn', slot, text: 'Not checked: which ' + k + 's this piece takes was not read' }); }
+        if (k && fit && !fit.partial && !fit.has(h)) issues.push({ level: 'error', slot, hash: h, text: 'This ' + k + ' does not fit the chosen piece (kept until you change it)' });
+        else if (k && (!fit || (fit.partial && !fit.has(h)))) issues.push({ level: 'warn', slot, hash: h, text: 'Not checked: which ' + k + 's this piece takes was not read' }); }
     }
     return { ok: !issues.some(i => i.level === 'error'), issues };
   }
@@ -222,7 +228,28 @@
     return o;
   }
 
-  root.Studio = { VERSION, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
+  /* 05L mod conflicts: when the planned mods do not fit the chosen pieces, every SINGLE change that makes them fit (a
+     cheaper owned mod doing the same job, or removing one), checked with ModRules.fit. Where a mod goes between pieces
+     is already fit()'s choice, so relocation needs no suggestion. Nothing is changed here. null = the plan fits. */
+  function modAdvice(planned, pieces, owned, rules){
+    const M = rules || root.ModRules;
+    const first = M.fit(pieces, planned);
+    if (first.ok) return null;
+    const statKey = m => (m.stats || []).map(s => s.stat).sort().join();
+    const sameJob = (a, b) => a.kind === b.kind && (a.slot || '') === (b.slot || '') && (a.tag || '') === (b.tag || '') && (a.kind === 'general' ? !!statKey(a) && statKey(a) === statKey(b) : !!a.name && a.name === b.name);
+    const options = [], removals = [], seen = new Set();
+    planned.forEach((m, i) => {
+      if (seen.has(m.hash)) return; seen.add(m.hash);
+      const swaps = (owned || []).filter(o => o.hash !== m.hash && o.unlocked === true && o.cost != null && m.cost != null && o.cost < m.cost && sameJob(m, o)).sort((a, b) => b.cost - a.cost);
+      for (const o of swaps){ const r = M.fit(pieces, planned.map((x, k) => k === i ? o : x)); if (r.ok){ options.push({ type: 'swap', from: m, to: o, left: r.left }); break; } }
+      const r = M.fit(pieces, planned.filter((x, k) => k !== i));
+      removals.push({ type: 'remove', from: m, left: r.ok ? r.left : null, fits: r.ok });
+    });
+    const fixes = options.concat(removals.filter(r => r.fits));
+    return { reason: first.reason, mod: first.mod || null, options: fixes.length ? fixes : removals, partial: !fixes.length };
+  }
+
+  root.Studio = { VERSION, modAdvice, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
     artifactModel, fromLive, checkArtifact, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Studio;
 })(typeof window !== 'undefined' ? window : globalThis);

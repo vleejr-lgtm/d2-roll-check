@@ -126,10 +126,10 @@
   :root .glock .gs-n{width:36px; height:36px; display:flex; align-items:center; justify-content:center; border-radius:4px; background:rgba(255,255,255,.03); font-size:12px}
   :root .gl-foot{margin-top:6px}
   :root .gmenu-pop{position:absolute; z-index:40; right:0; top:calc(100% + 4px); width:300px; max-width:calc(100vw - 24px); background:var(--panel2); border:1px solid var(--line3); border-radius:var(--radius-sm); box-shadow:0 10px 30px rgba(0,0,0,.5); padding:4px}
-  :root .gmenu-pop .gm-i{display:flex; flex-direction:column; align-items:flex-start; width:100%; height:auto; min-height:32px; padding:6px 10px; text-align:left; border:0; background:transparent; white-space:normal}
+  :root .gmenu-pop .gm-i{display:flex; flex-direction:column; align-items:flex-start; width:100%; height:auto; min-height:32px; padding:6px 10px; text-align:left; border:0; background:transparent; color:var(--text); white-space:normal}
   :root .gmenu-pop .gm-i:hover:not([aria-disabled="true"]), :root .gmenu-pop .gm-i:focus-visible{background:var(--raise)}
-  :root .gmenu-pop .gm-i[aria-disabled="true"]{color:var(--faint); cursor:not-allowed}
-  :root .gmenu-pop .gm-w{font-size:11px; color:var(--faint); white-space:normal}
+  :root .gmenu-pop .gm-i[aria-disabled="true"]{color:var(--dim); cursor:not-allowed}
+  :root .gmenu-pop .gm-w{font-size:11px; color:var(--dim); white-space:normal}
   :root .gmenu-pop .gm-i.danger:not([aria-disabled="true"]){color:#f08a84}
   :root .gmenu-pop hr{border:0; border-top:1px solid var(--line); margin:4px 0}
   :root #loGameAct .lo-box{background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); width:min(860px, 100%); padding:18px 20px; margin:auto 0}
@@ -423,6 +423,7 @@
   :root .ls-pr, :root .ls-frow{display:grid; grid-template-columns:80px 60px minmax(0, 1fr) auto; gap:8px; align-items:center; padding:6px 8px; background:var(--panel2); border:1px solid var(--line); border-radius:var(--radius-sm)}
   :root .ls-frow{grid-template-columns:80px minmax(0, 1fr) minmax(0, 1fr)}
   :root .ls-prs{font-size:12px; color:var(--dim); font-weight:600}
+  :root .ls-fix{display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:6px} :root .ls-fix > span{flex:1 1 220px; min-width:0}
   :root .ls-prm{display:flex; flex-wrap:wrap; gap:4px; min-width:0}
   :root .ls-pre{font-size:12px; font-weight:700; white-space:nowrap} :root .ls-pre.bad{color:var(--trash)}
   :root .ls-prx{grid-column:1 / -1; font-size:12px; color:var(--v-review)}
@@ -713,13 +714,25 @@ function ownedPlugs(p){
   if (pp) add(pp.plugs); if (cp) for (const c in cp) add(cp[c].plugs);
   return out;
 }
+// 05L: a build saved before its plug definitions were read keeps aspects and fragments under "other", so the card, the
+// optimizer and exports counted none. Sorted here once the definitions are known; the next Update saves it
+async function resortBuilds(list){
+  const hs = list.flatMap(b => (b.subclass && b.subclass.other) || []);
+  if (!hs.length) return;
+  await ensurePlugs(hs);
+  for (const b of list) L.resortSubclass(b.subclass, plugCat);
+}
 // the signed-in account's saved builds (IndexedDB loadouts:<owner>); a late answer for another account is dropped
 async function loadBuilds(t){
   const owner = ls.get('acctOwner') || '', seq = ++state.buildsSeq;
   if (!owner){ state.builds = null; return; }
   try {
     const list = await L.store().list(owner);
+    await resortBuilds(list).catch(() => {});   // unread definitions leave the plugs unsorted, never hide the builds
+    // 05L: templates that no longer match what was imported (read only; the journal is Import & migration's own record)
+    const journal = await cacheGet('d2rcImport:' + owner);
     if (seq !== state.buildsSeq || (t && !ticketLive(t)) || (ls.get('acctOwner') || '') !== owner) return;
+    state.differs = window.LoadoutIO && journal && journal.owner === owner ? LoadoutIO.differsFromImport(list, journal) : [];
     state.builds = list; state.owner = owner; state.buildsErr = '';
   } catch (e){ if (seq === state.buildsSeq){ state.builds = null; state.buildsErr = e.message; } }
 }
@@ -987,12 +1000,15 @@ function renderMine(){
   el.innerHTML = head + tools + (list.length ? list.map(buildRow).join('') : '<div class="lo-empty">' + (mine.length ? 'No build matches' + (hidden ? ' (' + hidden + ' hidden by the class, archive or search filter)' : '') + '.' : 'No saved builds yet. Save what you have equipped, copy an in-game loadout, start a blank build, or import one.') + '</div>') +
     (list.length && hidden ? '<div class="lo-why">' + hidden + ' more hidden by the class, archive or search filter.</div>' : '');
 }
+// one search, sort, archive and class filter covers both lists (05L: Imported templates kept showing the old filter)
+const renderLists = () => { renderMine(); renderImported(); };
 const sortFn = () => state.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.updatedAt - a.updatedAt;
 function renderImported(){
   const head = '<h3>Imported templates <span class="dim-lbl">portable builds (DIM, dim.gg, shared links, JSON). Definitions and desired perks only: they protect none of your gear.</span></h3>';
   if (!auth.valid() || !state.builds){ $('loImported').innerHTML = head + '<div class="lo-empty">Sign in to import builds. A shared build link opens without signing in.</div>'; return; }
   const all = state.builds.filter(b => b.form === L.FORM.TEMPLATE), list = all.filter(buildMatches).sort(sortFn());
   $('loImported').innerHTML = head + '<div class="lo-tools"><button class="ghost" type="button" id="loImportBtn2">Import build</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="imported">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="imported">Collapse all</button></span>' + '<span class="dim-lbl">Imports are kept apart from your own builds and the in-game slots, and are never synchronized with them.</span></div>' +
+    (state.differs || []).filter(d => all.some(b => b.id === d.id)).map(d => '<div class="lo-why" data-lorecover="' + esc(d.id) + '"><span><b>' + esc(all.find(b => b.id === d.id).name) + '</b> no longer matches what you imported. If you did not change its items or perks yourself, add the imported original as another template. The saved one is not changed.</span> <button class="ghost" type="button" data-loorig="' + esc(d.id) + '">Add the original</button></div>').join('') +
     (list.length ? list.map(buildRow).join('') : '<div class="lo-empty">' + (all.length ? 'No template matches the class, archive or search filter.' : 'No imported templates yet.') + '</div>');
 }
 // Armor Optimizer (Task 05D): optimizerview.js draws it; the first visit asks for the larger read with stats
@@ -1044,14 +1060,28 @@ document.addEventListener('click', async e => {
   if (t.closest('#leReadStats')){ state.wantStats = true; state.statsAsked = true; scan({ force: true }); return; }
   if (t.closest('#loBackupBtn')){ backupAll(); return; }
   if (t.closest('#loNew')){ const c = selChar0(); openEditor(L.blank({ cls: c ? c.cls : 3, manifest: state.manVer, account: state.acct }), null); return; }
+  const og = t.closest('[data-loorig]'); if (og){ addOriginal(og); return; }
   const ba = t.closest('[data-bact]'); if (ba){ const row = ba.closest('[data-build]'), b = (state.builds || []).find(x => x.id === row.dataset.build); if (b) buildAction(ba.dataset.bact, b, ba); return; }
 });
-document.addEventListener('input', e => { if (e.target.id === 'loQ'){ state.q = e.target.value; const pos = e.target.selectionStart; renderMine(); const q = $('loQ'); if (q){ q.focus(); try { q.setSelectionRange(pos, pos); } catch {} } } });
+document.addEventListener('input', e => { if (e.target.id === 'loQ'){ state.q = e.target.value; const pos = e.target.selectionStart; renderLists(); const q = $('loQ'); if (q){ q.focus(); try { q.setSelectionRange(pos, pos); } catch {} } } });
 document.addEventListener('change', e => {
-  if (e.target.id === 'loSort'){ state.sort = e.target.value; ls.set('loSort', state.sort); renderMine(); }
-  else if (e.target.id === 'loArch'){ state.showArch = e.target.checked; renderMine(); }
-  else if (e.target.id === 'loAllCls'){ state.allCls = e.target.checked; ls.set('loAllCls', state.allCls ? '1' : '0'); renderMine(); }
+  if (e.target.id === 'loSort'){ state.sort = e.target.value; ls.set('loSort', state.sort); renderLists(); }
+  else if (e.target.id === 'loArch'){ state.showArch = e.target.checked; renderLists(); }
+  else if (e.target.id === 'loAllCls'){ state.allCls = e.target.checked; ls.set('loAllCls', state.allCls ? '1' : '0'); renderLists(); }
 });
+// 05L recovery: one NEW template holding the imported original; nothing existing is written
+async function addOriginal(btn){
+  const owner = state.owner, d = (state.differs || []).find(x => x.id === btn.dataset.loorig);
+  if (!d || !owner || owner !== (ls.get('acctOwner') || '')){ setStatus('The signed-in account changed. Reload the page.', true); return; }
+  btn.disabled = true;
+  try {
+    const c = L.clone(d.original, { name: (d.original.name + ' (as imported)').slice(0, 80) });
+    c.provenance = Object.assign({}, c.provenance, { recoveredFrom: d.id });
+    await L.store().save(owner, c, { mode: 'new' });
+    toast('Added "' + c.name + '" to Imported templates');
+    await loadBuilds(acctTicket()); render();
+  } catch (e){ setStatus(e.message, true); btn.disabled = false; }
+}
 async function buildAction(a, b, btn){
   const owner = state.owner;
   if (!owner || owner !== (ls.get('acctOwner') || '')){ setStatus('The signed-in account changed. Reload the page.', true); return; }
@@ -1430,6 +1460,23 @@ async function glGo(direct){
    timeout, which may have reached Bungie; only an explicit throttle refusal code is tried again, never past 10 s). */
 const glWrite = (path, body) => bungieAction(path, body, { timeout: 20000, once: true });
 // after a run: sanitized summary and counts, protection kept on an unconfirmed overwrite or clear, one read
+// 05L: after an unconfirmed change, read again on request (read only, at most 10 times a report; nothing is ever resent)
+function glCanCheck(X){ const r = X.rep; return !!(r && r.review && r.calls && (r.code === 'unconfirmed' || r.code === 'partial') && (X.checks || 0) < 10); }
+async function glCheck(){
+  const X = state.gl; if (!X || X.phase !== 'report' || X.checking || !glCanCheck(X)) return;
+  X.checking = true; X.checkErr = ''; drawGl();
+  try {
+    const v = GL.verify(X.rep.review, await glFresh(X)); if (state.gl !== X) return;
+    X.rep.rows = v.rows; X.rep.after = v.state;
+    if (v.state === 'verified'){ X.rep.code = 'verified'; X.rep.why = 'Done and confirmed by a later read. Nothing was resent.'; state.glHoldSkip = false; scan({ force: true, silent: true }); }
+    else if (v.state === 'unknown') X.checkErr = v.why;
+  } catch (e){
+    if (state.gl !== X) return;
+    if (e.stale){ closeGl(true); setStatus('The signed-in account changed. Nothing was sent.', true); return; }
+    X.checkErr = 'Could not read: ' + e.message;
+  }
+  X.checks = (X.checks || 0) + 1; X.checked = Date.now(); X.checking = false; drawGl();
+}
 function glAfter(rep, X){
   rep.kind = rep.kind || X.op.kind;
   const cls = ((state.snap && state.snap.chars.find(c => c.id === X.op.cid)) || {}).cls;
@@ -1543,7 +1590,8 @@ function drawGl(){
     const P = X.rep;
     h += '<div class="la-sum" id="lgReport"><span class="st st-' + (GL_ST[P.code] || 'warn') + '">' + esc(GL.STATUS[P.code] || P.code) + '</span><span>' + esc(P.why) + '</span></div>' + glRowsHtml(P.rows);
     if (P.code !== 'verified' && P.calls && (X.rv.kind === 'clear' || X.rv.kind === 'snapshot') && X.rv.slot && !X.rv.slot.empty) h += '<div class="dim-lbl" id="lgHold">The gear this slot held stays protected from cleanup and bulk unlock until a later read of the slot shows what happened.</div>';
-    h += '<div class="lo-ed-foot">' + (P.code !== 'verified' ? '<button class="ghost" type="button" id="lgAgain" title="Reads again and shows a new review. Nothing is resent on its own.">Review again</button>' : '') + '<button class="primary" type="button" id="lgDone">Done</button><span class="dim-lbl">Only what Bungie shows after the change counts.</span></div>';
+    h += (glCanCheck(X) ? '<div class="dim-lbl">Bungie can take a few minutes to show a change. Check again only reads.' + (X.checked ? ' Last checked ' + esc(new Date(X.checked).toLocaleTimeString()) + ': ' + (X.checkErr ? esc(X.checkErr) : 'not confirmed yet.') : '') + '</div>' : '');
+    h += '<div class="lo-ed-foot">' + (glCanCheck(X) ? '<button class="ghost" type="button" id="lgCheck"' + (X.checking ? ' disabled' : '') + '>' + (X.checking ? 'Reading…' : 'Check again') + '</button>' : '') + (P.code !== 'verified' ? '<button class="ghost" type="button" id="lgAgain" title="Reads again and shows a new review. Nothing is resent on its own.">Review again</button>' : '') + '<button class="primary" type="button" id="lgDone">Done</button><span class="dim-lbl">Only what Bungie shows after the change counts.</span></div>';
     el.innerHTML = h; return;
   }
   el.innerHTML = h;
@@ -1559,7 +1607,8 @@ document.addEventListener('click', e => {
   if (t.closest('#lgReview')){ X.direct = false; glReview(); return; }
   if (t.closest('#lgGo')){ glGo(); return; }
   if (t.closest('#lgBackup')){ glBackup(); return; }
-  if (t.closest('#lgBack') || t.closest('#lgAgain')){ X.rv = null; X.rep = null; X.phase = 'setup'; X.err = ''; if (t.closest('#lgAgain')) glReview(); else drawGl(); return; }
+  if (t.closest('#lgCheck')){ glCheck(); return; }
+  if (t.closest('#lgBack') || t.closest('#lgAgain')){ X.rv = null; X.rep = null; X.checks = 0; X.checked = 0; X.phase = 'setup'; X.err = ''; if (t.closest('#lgAgain')) glReview(); else drawGl(); return; }
   if (t.closest('#lgCancel') || t.closest('#lgDone')){ closeGl(); return; }
 });
 document.addEventListener('change', e => {
@@ -1602,6 +1651,8 @@ function openEditor(lo, base){
   state.draft = { owner: state.owner || ls.get('acctOwner') || '', lo: d, base: base ? { id: base.id, rev: base.rev, name: base.name } : null, hist: [], saved: JSON.stringify(d), pick: null, pq: '', orig: JSON.parse(JSON.stringify(d)) };
   $('loEditor').classList.remove('hidden'); document.documentElement.classList.add('lo-studio-open'); $('loEditor').scrollTop = 0; drawEditor();
   const n = $('leName'); if (n) n.focus();
+  // 05L (L36): a build with chosen armor needs armor stats for its planned totals: read them once, without a visit to the optimizer
+  if (d.items.some(x => x.id && ['helmet', 'arms', 'chest', 'legs', 'class'].includes(x.slot)) && state.snap && !OptView.opt().items && !OptView.opt().loading && !state.statsAsked && !state.scanning){ state.statsAsked = true; state.wantStats = true; setTimeout(() => scan({ silent: true }), 0); }
 }
 // the Studio draft stays in memory (state.draft) while hidden; the Loadouts view shows a way back (#loStudioHeld)
 function suspendStudio(){ const D = state.draft; if (!D) return; D.held = true; try { Picker.close('optimizer'); } catch {} $('loEditor').classList.add('hidden'); document.documentElement.classList.remove('lo-studio-open'); heldNote(); }
@@ -1655,13 +1706,34 @@ function drawEditor(){
   const D = state.draft; if (!D) return;
   StudioView.draw(D);   // Task 05H: the Loadout Studio workspace (studioview.js); ids and data-le* hooks unchanged
 }
+// socket positions differ between armor pieces: each planned mod takes a socket of its own kind on the new piece. With
+// none it keeps its place, and the Studio says it does not fit
+function moveMods(plugs, sockets, catOf){
+  if (!sockets) return plugs;
+  const used = new Set();
+  return plugs.map(p => {
+    const c = catOf(p.hash), fits = i => i != null && !used.has(i) && !!sockets[i] && catOf(sockets[i]) === c;
+    let i = !c ? -1 : fits(p.socket) ? p.socket : sockets.findIndex((h, k) => fits(k));
+    if (i < 0) i = p.socket;
+    used.add(i);
+    return { socket: i, hash: p.hash };
+  });
+}
 // one exact copy into a slot (the selection sheet's pick; the old inline picker's data-lechoose did the same)
 function chooseCopy(slot, r){
   if (!r || !state.draft) return;
   state.draft.pick = null;
   edit(lo => {
     if (slot === 'subclass'){ lo.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], plugCat); lo.known.subclass = state.snap.sockets[r.id] ? (lo.subclass.sorted ? 'read' : 'partial') : 'partial'; return; }
-    lo.items = lo.items.filter(x => x.slot !== slot).concat(L.itemRef({ slot, hash: r.hash, id: r.id, equip: true, sockets: state.snap.sockets[r.id] || null, cls: r.cls }, L.FORM.OWNED));
+    // desired perks asked for this item (an import, a template) are intent, not the copy's current perks: they stay
+    // 05L: another armor piece keeps the mods you planned on its sockets (the Studio says when one does not fit)
+    const was = lo.items.find(x => x.slot === slot && x.equip !== false);
+    // a plug whose definition is not loaded stays: it cannot be told apart from a mod, and nothing is cleared silently
+    const catOf = h => (((OptView.opt().full[h] || {}).plug || {}).plugCategoryIdentifier) || plugCat(h) || '';
+    const modPlug = p => !catOf(p.hash) || ['general', 'slot', 'activity'].includes(ModRules.plugKind(catOf(p.hash)));
+    const plugs = !was || !was.plugs ? null : was.hash === r.hash ? was.plugs : L.ARMOR_SLOTS.includes(slot) ? moveMods(was.plugs.filter(modPlug), state.snap.sockets[r.id], catOf) : null;
+    const keep = plugs && (was.hash === r.hash || plugs.length) ? { plugs } : null;
+    lo.items = lo.items.filter(x => x.slot !== slot).concat(L.itemRef(Object.assign({ slot, hash: r.hash, id: r.id, equip: true, sockets: state.snap.sockets[r.id] || null, cls: r.cls }, keep), L.FORM.OWNED));
     if (L.ARMOR_SLOTS.includes(slot)) lo.known.armor = 'manual'; else lo.known.weapons = 'manual';
   });
 }
@@ -1686,11 +1758,15 @@ $('loEditor').addEventListener('click', async e => {
     if (!auth.valid() || !owner || owner !== D.owner || (state.owner && owner !== state.owner)){ D.err = 'Sign in again before saving. The draft stays open.'; drawEditor(); return; }
     const v = L.validate(D.lo, state.snap);
     if (!v.ok && !confirm('This build has problems:\n' + v.issues.filter(i => i.level === 'error').map(i => '• ' + i.text).join('\n') + '\n\nSave it anyway?')) return;
+    // a template is a source: it is never updated, its draft becomes your own build with the copies you picked (05L)
+    const fromTpl = D.lo.form === L.FORM.TEMPLATE;
+    if (fromTpl && t.id === 'leUpdate') return;
     t.disabled = true; D.saving = true;
     try {
-      const lo = Object.assign({}, D.lo, { account: D.lo.account && D.lo.account.membershipId ? D.lo.account : state.acct ? { membershipType: state.acct.membershipType, membershipId: state.acct.membershipId } : null });
+      const acct = state.acct ? { membershipType: state.acct.membershipType, membershipId: state.acct.membershipId } : null;
+      const lo = fromTpl ? L.fromTemplate(D.lo, acct, D.base && D.base.id) : Object.assign({}, D.lo, { account: D.lo.account && D.lo.account.membershipId ? D.lo.account : acct });
       const saved = t.id === 'leUpdate' ? await L.store().save(owner, Object.assign(lo, { id: D.base.id }), { mode: 'update', baseRev: D.base.rev }) : await L.store().save(owner, lo, { mode: 'new' });
-      toast((t.id === 'leUpdate' ? 'Updated "' : 'Saved "') + saved.name + '"');
+      toast(t.id === 'leUpdate' ? 'Updated "' + saved.name + '"' : fromTpl && D.base ? 'Saved "' + saved.name + '" to My builds. The template is unchanged.' : 'Saved "' + saved.name + '"');
       closeEditor(true); await loadBuilds(acctTicket()); render();
       try { OptView.noteSaved(saved, t.id === 'leUpdate' ? 'update' : 'new'); } catch {}   // confirmation with a link, on the optimizer
     } catch (err){ D.saving = false; D.err = err.message; drawEditor(); }   // shown in the editor, next to the buttons (a notice would cover them)

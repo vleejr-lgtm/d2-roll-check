@@ -90,6 +90,24 @@ async def main():
             return ctx, pg, D
         dr = lambda pg, js: pg.evaluate("(() => { const lo = state.draft.lo; return " + js + "; })()")
 
+        # ---- 05L: sorting plugs once their definitions arrive is not an edit ----
+        ctx, pg, DLG = await page_for(1440)
+        late = dict(BUILD, name='Late sort', subclass={"hash": 1001, "id": "SUBW", "plugs": [{"socket": 0, "hash": 5001}, {"socket": 3, "hash": 5006}], "super": 5001, "aspects": [], "fragments": [], "other": [5006]})
+        await pg.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(late))
+        await pg.wait_for_selector('#ls-sub .ls-plug', timeout=15000); await pg.wait_for_timeout(300)
+        got = await pg.evaluate("[document.querySelector('.ls-dirty').textContent, state.draft.lo.subclass.fragments, state.draft.lo.subclass.other, state.draft.hist.length]")
+        check(got == ['No changes', [5006], [], 0], 'late definitions sort the fragment without making the draft look changed %s' % got)
+        await pg.click('#leCancel'); await pg.wait_for_timeout(100)
+        check(DLG['seen'] == [] and await pg.evaluate("!state.draft"), 'and Cancel closes without asking %s' % DLG['seen'])
+        await pg.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(late))
+        await pg.wait_for_selector('#ls-sub .ls-plug', timeout=15000); await pg.fill('#leName', 'Renamed'); await pg.evaluate("drawEditor()")
+        check(await pg.evaluate("document.querySelector('.ls-dirty').textContent") == 'Unsaved changes', 'a real edit still reads as unsaved')
+        await pg.click('#leUndo'); await pg.wait_for_timeout(100)
+        got = await pg.evaluate("[document.querySelector('.ls-dirty').textContent, state.draft.lo.subclass.fragments]")
+        check(got == ['No changes', [5006]], 'and Undo returns to no changes, still sorted %s' % got)
+        await pg.evaluate("closeEditor(true)")
+        await ctx.close()
+
         ctx, pg, DLG = await page_for(1440)
         await pg.click('#loMine [data-bact="edit"]'); await pg.wait_for_selector('#ls-sub')
         secs = await pg.evaluate("[...document.querySelectorAll('#loEditBox .ls-sec')].map(s => s.id)")
@@ -188,7 +206,8 @@ async def main():
         await pg.click('#leUndo'); await pg.click('#leUndo'); await pg.wait_for_timeout(100)
 
         # ---- mods ----
-        await pg.click('#ls-mods #leReadStats'); await pg.wait_for_function("OptView.opt().items && OptView.opt().mods.length", timeout=40000); await pg.wait_for_timeout(300)
+        if await pg.locator('#ls-mods #leReadStats').count(): await pg.click('#ls-mods #leReadStats')   # 05L: already read when the build has armor
+        await pg.wait_for_function("OptView.opt().items && OptView.opt().mods.length", timeout=40000); await pg.wait_for_timeout(300)
         await pg.click('#lsModAdd'); await pg.wait_for_selector('#lsModSheet .pk-o')
         await pg.click('#lsModSheet [data-pk="9120"]'); await pg.wait_for_timeout(100); await pg.click('#lsModSheet [data-pk="9101"]'); await pg.wait_for_timeout(100)
         await pg.keyboard.press('Escape')
@@ -221,6 +240,49 @@ async def main():
         check(await dr(pg, "[lo.mods, lo.known.mods]") == [[], 'manual'] and 'Explicitly no mods' in await pg.inner_text('#ls-mods'), 'Clear mods is an explicit empty plan, not "not specified"')
         await pg.click('#leUndo')
 
+        # ---- 05L mod conflicts: armor with too little energy for the plan; the wanted mods stay, suggestions are previews ----
+        mark = await dr(pg, "state.draft.hist.length")
+        await pg.evaluate("edit(lo => { lo.mods = [9101, 9120]; lo.known.mods = 'manual'; })")
+        check(await pg.locator('#lsAdvice').count() == 0, 'a plan that fits shows no conflict')
+        await pg.evaluate("(() => { for (const x of OptView.opt().items) { x.cap0 = x.energyCap; x.energyCap = 2; } OptView.invalidate && 0; drawEditor(); })()")
+        await pg.wait_for_selector('#lsAdvice'); adv = await pg.inner_text('#lsAdvice')
+        check('not enough energy' in adv and 'Nothing was removed' in adv, 'the reason is shown %s' % adv.replace(chr(10), ' | '))
+        snap = await dr(pg, "JSON.stringify([lo.mods, lo.items, state.draft.hist.length])")
+        await pg.hover('#lsAdvice [data-lsfix]'); await pg.evaluate("drawEditor()")
+        check(await dr(pg, "JSON.stringify([lo.mods, lo.items, state.draft.hist.length])") == snap, 'looking at the suggestions changes nothing')
+        await pg.evaluate("(() => { for (const x of OptView.opt().items) x.energyCap = 3; drawEditor(); })()")
+        fixes = await pg.evaluate("[...document.querySelectorAll('#lsAdvice [data-lsfix]')].map(b => b.dataset.lsfix)")
+        await pg.evaluate("(() => { for (const x of OptView.opt().items) x.energyCap = 2; drawEditor(); })()")
+        fixes2 = await pg.evaluate("[...document.querySelectorAll('#lsAdvice [data-lsfix]')].map(b => b.dataset.lsfix)")
+        check(fixes2 and all(f.startswith(('swap|', 'remove|')) for f in fixes2), 'suggestions: %s / %s' % (fixes, fixes2))
+        await pg.evaluate("(() => { for (const x of OptView.opt().items) x.energyCap = 4; drawEditor(); })()")
+        await pg.evaluate("edit(lo => { lo.mods = [9101, 9120, 9120, 9120, 9120, 9120]; })")
+        adv = await pg.inner_text('#lsAdvice'); h0 = await dr(pg, "state.draft.hist.length")
+        check('more general mods than sockets' in adv, 'six general mods: no socket for one %s' % adv.splitlines()[0])
+        await pg.click('#lsAdvice [data-lsfix="remove|9101|0"]'); await pg.wait_for_timeout(150)
+        check(await dr(pg, "[lo.mods, state.draft.hist.length]") == [[9120] * 5, h0 + 1] and await pg.locator('#lsAdvice').count() == 0, 'accepting removes only that mod, in one undoable step')
+        await pg.click('#leUndo'); await pg.wait_for_timeout(150)
+        check(await dr(pg, "lo.mods") == [9101, 9120, 9120, 9120, 9120, 9120] and await pg.locator('#lsAdvice').count() == 1, 'Undo restores the plan and the conflict')
+        await pg.evaluate("(() => { for (const x of OptView.opt().items) x.energyCap = x.cap0; drawEditor(); })()")
+        # a mod planned on one piece's socket survives swapping that piece
+        await pg.evaluate("edit(lo => { lo.mods = []; lo.items.find(x => x.slot === 'arms').plugs = [{ socket: 3, hash: 9101 }]; })")
+        other = await pg.evaluate("(() => { const cur = state.draft.lo.items.find(x => x.slot === 'arms'); const r = candidates('arms', 2).find(r => r.hash !== cur.hash && r.rar !== 6); return r && r.id; })()")
+        await pg.evaluate("id => chooseCopy('arms', recOf(id))", other); await pg.wait_for_timeout(200)
+        got = await dr(pg, "(x => [x.id, x.plugs])(lo.items.find(x => x.slot === 'arms'))")
+        check(got == [other, [{'socket': 3, 'hash': 9101}]], 'the planned socket mod stays when the piece changes %s' % got)
+        # the next piece has its slot mod socket in another position, and one planned plug has no definition yet
+        await pg.evaluate("edit(lo => { lo.items.find(x => x.slot === 'arms').plugs = [{ socket: 3, hash: 9101 }, { socket: 5, hash: 424242 }]; })")
+        third = await pg.evaluate("""(() => { const cur = state.draft.lo.items.find(x => x.slot === 'arms'); const r = candidates('arms', 2).find(r => r.hash !== cur.hash && r.rar !== 6) || recOf(cur.id);
+          const cat = ((OptView.opt().full[9101] || {}).plug || {}).plugCategoryIdentifier || plugCat(9101);
+          const list = state.snap.sockets[r.id].slice(), of = h => ((OptView.opt().full[h] || {}).plug || {}).plugCategoryIdentifier || plugCat(h);
+          const at = list.findIndex(h => of(h) === cat), to = at === 0 ? 1 : 0; const t = list[to]; list[to] = list[at]; list[at] = t; state.snap.sockets[r.id] = list;
+          chooseCopy('arms', r); return [r.id, to, at, cur.id]; })()""")
+        await pg.wait_for_timeout(200)
+        got = await dr(pg, "lo.items.find(x => x.slot === 'arms').plugs")
+        check(third[0] != third[3] and third[2] >= 0 and got == [{'socket': third[1], 'hash': 9101}, {'socket': 5, 'hash': 424242}], 'a planned mod moves to its own kind of socket; an unread plug is kept %s %s' % (third, got))
+        check(not writes, 'nothing sent by any of it')
+        await pg.evaluate("m => { while (state.draft.hist.length > m) document.getElementById('leUndo').click(); }", mark); await pg.wait_for_timeout(200)
+
         # ---- fashion ----
         await pg.wait_for_function("!document.querySelector('#ls-fash [data-lsfash=\"helmet:shader\"]').disabled", timeout=15000)
         await pg.click('#ls-fash [data-lsfash="helmet:shader"]'); await pg.wait_for_selector('#lsFashSheet .pk-o')
@@ -241,6 +303,7 @@ async def main():
         await pg.evaluate("id => chooseCopy('helmet', recOf(id))", alt)
         await pg.wait_for_function("state.draft.fashSig && state.draft.fashSig !== %s" % json.dumps(sig0), timeout=15000); await pg.wait_for_timeout(200)
         fi = await pg.inner_text('#ls-fash')
+        check(bool(__import__('re').search(r'Helmet, .+: (This (shader|ornament) does not fit|Not checked)', fi)), 'each fashion warning names its slot and cosmetic %r' % fi[:300])
         check('does not fit' in fi or 'Not checked' in fi, 'changing gear re-reads its sockets; the old plan is checked against the new piece (kept, flagged)')
         await pg.click('#leUndo'); await pg.wait_for_timeout(200)
         await pg.click('#lsFashClr'); await pg.wait_for_selector('.uic'); await pg.click('#uicOk'); await pg.wait_for_timeout(100)

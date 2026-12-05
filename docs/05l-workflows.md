@@ -1,0 +1,195 @@
+# 05L Loadout Studio, Optimizer and workflow corrections
+
+Status: draft pull request, not merged, no production deployment. Staging status is on the pull request. Not checked on a
+physical device or against live Bungie.
+Base: `main` at `78c613999e294d85f126d05d473203ac1fefdc4f`. Branch: `feature/loadout-studio-optimizer-workflows`.
+All automated checks use synthetic data and a fake Bungie. No in-game change was made.
+
+## What was wrong and why
+
+| Area | Cause | How sure |
+|---|---|---|
+| Resolve, Update, reopen: slots return to Needs review | The editor offered Update on an imported template. A template cannot hold exact copies, so saving dropped every binding while saying Updated, and replaced the template's wanted perks with the picked copy's sockets | Reproduced on the base with a test |
+| Subclass offered Vault, other character, drag and a power number | The generic item card treated a subclass as gear, and the requests were really sent | Reproduced |
+| A click on a perk or mod on the roll card changed the weapon | The click handler wrote at once | Reproduced |
+| Slot menu unreadable | The menu label had no text color (1.2:1 contrast). The same ratios are on `b3054d7`, so it predates 05K.1 | Reproduced |
+| Fragments shown as 0 / 0 slots, not counted by the optimizer | Plugs saved before their definitions were read were filed as "other" and never sorted again | Reproduced (module test) |
+| Studio asked about discarding an untouched draft | The same plugs, sorted while the Studio was open, counted as a change | Reproduced |
+| A planned armor mod disappeared when the piece was changed | Choosing another copy replaced the whole item entry | Reproduced |
+| An unreadable Bungie answer to a mod or perk change read as Failed | A gateway page was treated like Bungie's own refusal | Reproduced |
+| Over energy was only a disabled button | The click handler did not check energy again | Reproduced (forced button) |
+| Today could save yesterday's activity list as today's | The read started before the daily reset and was stamped with the day it arrived | Reproduced |
+| Imported templates ignored search, sort, archive and All classes | Only My builds was drawn again | Found in the code; the test was not run against the base |
+| Altar of Reflection listed as a Lost Sector | A description that mentions lost sectors matched | Inferred from synthetic definitions |
+| Currency card "3/3 Full" in red | Currency categories use every slot by design | Inferred from synthetic data |
+| Slot name, icon or color change reported Unconfirmed | Root cause not established. A read only Check again was added; nothing is resent | Open |
+| "Character equipment cannot be changed" | Not reproduced. Equip on Characters sends one request for the right copy and character in the test. Vault items offer "To <character>", not Equip; with changes off or an expired session nothing is sent. 05K.1 changed no equip, transfer or move code on that page | Open, owner check |
+
+**Why the earlier tests missed these:** no test saved a resolved template and reloaded it; subclass tests did not open the
+card; perk tests expected the click to write; no contrast assertion existed; subclass fixtures always had definitions;
+filter tests looked at My builds only; no test read an unreadable write answer or a read that crossed the daily reset.
+
+## Templates changed before this release (recovery)
+
+A template that was "updated" before this change may hold the picked copy's perks instead of the original wanted perks.
+Owned builds were not affected. Nothing stored is rewritten.
+
+- If the template was imported through **Import & migration**, the import journal still holds the original. Loadouts shows
+  "no longer matches what you imported" with **Add the original**, which adds a second template. The changed one stays.
+- Templates imported through the Loadouts **Import** dialog are not journaled. Importing the original DIM file or link
+  again is the way back.
+- The note also appears after a deliberate edit of items or perks, and says so.
+
+## Behavior now
+
+- Template drafts save as **Save as My Build** (new private build, template unchanged). The store refuses a template
+  carrying exact copies.
+- Studio mod conflicts name the slot and reason, keep the wanted mod, and offer a swap or removal that you accept
+  (one undoable edit). A planned armor mod stays when the piece changes and moves to the same kind of socket.
+- Roll card perks and mods: a click selects; **Apply** shows a confirmation, then sends and reads back. Over energy is
+  refused before the confirmation. An unreadable answer reads Unconfirmed. Armor Triage's mod Apply asks first too.
+- Armor Triage mod Apply (follow up): the plan is fixed at the confirmation and one run per piece is allowed. The piece is
+  read before anything is sent (a vault pull included); nothing is sent when its mods changed. A read back counts only
+  with the full socket list, and the result notice stays after the rescan. Each change is sent once and reads Verified only
+  when Bungie's answer or an item read (up to three, a moment apart) names the same instance id and hash and shows the new
+  mod. Only Bungie's own refusal reads Failed; a lost or unreadable answer, a read back that fails or names another copy,
+  a mod not shown yet, or an account change after the send reads Unconfirmed. The run stops at the first change that is
+  not Verified, lists what was not sent and never resends. Before this, Bungie's success answer alone read "Mods applied".
+- Several mods confirmed together are bound to the account that confirmed them.
+- Weapon detail: verdict, grades, rolls and protection stay in sight; the analysis is folded into named sections.
+- Inventory stacks show details on hover, keyboard focus or tap (view only).
+- A build with chosen armor reads armor stats when it is opened.
+- Today shows one card and one forecast; rotation calendars are under Destiny Resources. Home names today's sector.
+
+## Security, privacy and data integrity
+
+- No new endpoint, Bungie action type, outbound host, storage key, database table or permission. Authentication, Access,
+  MFA, passkey and write safeguards are unchanged. Live changes still go through the one dispatch guard.
+- Builds gain only `provenance.recoveredFrom` (a template added by Add the original). `provenance.fromTemplate` already
+  existed. The app worker stores both without a schema change. Portable exports and share links are unchanged.
+- The import journal is read only here, and only for the signed in account.
+- Independent review by the Opus advisor (before the unreadable answer fix, and of the finished diff). Its findings were
+  fixed: planned mods across pieces with different socket positions, unread plugs dropped on a swap, one account binding
+  for several mods, a refusal before sending reported as Failed, a definitions failure hiding the build list, and the
+  popover image address. Advice is not owner approval.
+
+## Performance (L23)
+
+Local Windows 11, headless Chromium only, base `78c6139` against the branch. Fixtures, constraints and cache state equal.
+
+| Measure | Base | Branch |
+|---|---|---|
+| Vault open to items, 250 ms per request, 9 samples | 346 to 353 ms | 345 to 364 ms |
+| Roll card: first item, second item, reopen, 3 runs | 349 to 355 / 234 to 240 / 222 to 239 ms | 344 to 372 / 234 to 253 / 224 to 243 ms |
+| Studio open p50 / p95, 30 samples, 1,524 items, 60 builds | 2.9 / 4.4 ms | 3.3 / 4.8 ms |
+| Build list render p50 / p95 | 7.7 / 9.2 ms | 7.8 / 9.3 ms |
+| Gear sheet warm p50 / p95 | 4.7 / 5.7 ms | 4.9 / 5.6 ms |
+| Search p50 / p95 | 0.7 / 1.1 ms | 0.7 / 1.0 ms |
+| Pick to summary p50 / p95 | 5.5 / 7.3 ms | 5.5 / 7.4 ms |
+| Cosmetics search p50 / p95 | 81.7 / 86.3 ms | 82.1 / 86.6 ms |
+
+New work, Node, 100 samples: mod conflict advice p50 0.27 / p95 0.54 ms; template compare against 200 journal writes
+p50 5.24 / p95 7.82 ms. The optimizer engine files are unchanged from the base, so results for equal requests are
+identical; a request differs only where fragments that were previously uncounted are now counted. Not measured: phones,
+other browsers, save and sync latency against a deployed worker.
+
+## Compatibility, rollback and release
+
+No schema, storage key, database or API change. Builds repaired for fragment sorting are only rewritten on the next
+Update, and the previous version reads them. Rollback is a revert of the pull request and a new Pages deployment;
+saved builds are not restored or rewritten. Release order: owner review, staging check, merge, Pages deployment, check of
+the live key fingerprint and the owner checks below.
+
+## Residual risks
+
+- A selected armor mod on the roll card stays selected while it is no longer unlocked; Apply reads your mods again and
+  refuses before the confirmation.
+- Armor Triage: a vault piece is pulled to the character before its mods are applied (named in the confirmation), and
+  the rescan after a Verified change can show the old mod for a moment because Bungie caches the profile read. The 20 s
+  write timeout is covered by the same classification as an unreadable answer, not by a timed test.
+- Add the original compares items and perks only.
+- Unconfirmed slot name, icon and color changes: cause unknown.
+
+## Traceability (L01 to L77)
+
+Done = a named check for this outcome passes locally (some are suites that were already on the base, read again for the
+row's outcome). Partial = part has evidence, the gap is named.
+
+| IDs | Status | Evidence and gap |
+|---|---|---|
+| L01 to L04 | Done | `e2e_opt_workflow`, `e2e_opt_source`, `e2e_hotfix_roundtrip` (existing) |
+| L05 | Done | `e2e_optimizer_worker` (cancel, newer run, account switch, no worker fallback, worker crash), `optimizer_tests` (no result with reasons), `e2e_opt_source` (late results are not applied). The optimizer never writes a build |
+| L06 | Done | `e2e_opt_workflow` (existing) |
+| L07, L08 | Done | `e2e_template_resolve` |
+| L09 | Done | `e2e_template_resolve` (double submit), `e2e_opt_source` (storage error) |
+| L10 | Done | `e2e_studio` (reason shown, wanted mod kept until you choose), `applylo_tests` |
+| L11 | Done | `studio_tests`, `e2e_studio` (alternative, removal, undo, energy, planned mod across a piece swap) |
+| L12 | Done | `optimizer_tests` (current, assumed and conditional values kept apart; no double counting). No artifact discount is applied |
+| L13 | Done | `loadout_tests` (repeated mods, empty apart from not read), `interop_tests` (backup and DIM round trips) |
+| L14 | Done | `e2e_loadouts` (stale revision), `e2e_opt_source` (saved in another tab), cloud `sync_tests` (deleted never comes back) |
+| L15 | Done | `e2e_opt_source`, `e2e_optimizer_worker` (account switch during search and at commit) |
+| L16 | Done | cloud `sync_tests` and `api_tests` (another account refused for push, pull and settings; signed out refused) |
+| L17 | Done | `e2e_cloud_app`, `e2e_cloud_robust` |
+| L18 | Done | `interop_tests` (round trips), `e2e_interop` (no ids in portable exports) |
+| L19 | Done | `e2e_opt_source` (a new read marks results out of date) |
+| L20 | Partial | `e2e_overflow`, popover at 360 px. No physical device or tablet device |
+| L21 | Done | Signed out gates in `e2e_loadouts`, `e2e_game_loadouts`; expired session in `e2e_account`; cloud `api_tests` |
+| L22 | Done | `e2e_template_resolve`, `e2e_hotfix_roundtrip` send nothing |
+| L23 | Partial | Table above. One machine and browser; no deployed sync timing |
+| L24 | Done | Each 05H item has a disposition below |
+| L25 | Done | `e2e_opt_workflow` (build stats apart from equipped; no made up totals) |
+| L26 | Done | `e2e_opt_localdefs` (identical records and results either way), `e2e_gamedata` (off and not eligible fall back to Bungie) |
+| L27 | Partial | Restore behavior unchanged and covered by the cloud suites. Automatic restore on a new device stays with the Cloudflare migration |
+| L28, L29 | Done | `e2e_studio`, `e2e_game_loadouts` |
+| L30 to L32 | Done | `e2e_template_resolve` |
+| L33 | Done | `e2e_template_resolve` (reload; conflicted save keeps the draft and writes nothing), `e2e_cloud_app` (binding kept through Update, sync, reload) |
+| L34 | Partial | Cause reproduced and fixed in local mode and covered in the local worker. Signed in staging is the owner's check |
+| L35, L36, L37 | Done | `studio_tests`, `e2e_template_resolve` |
+| L38 | Done | `e2e_eval`, `e2e_apply` |
+| L39, L40 | Done | `e2e_select_apply`, `e2e_apply`, `e2e_readonly_enforce` |
+| L41 | Done | `e2e_template_resolve`, `e2e_studio` |
+| L42 | Done | `docs/player-ui-ux-modernization.md` status corrected |
+| L43 | Done | `e2e_select_apply`, `e2e_mods` |
+| L44 | Done | `e2e_select_apply` (writes off, account switch also between two mods, lost and unreadable answers, refusal, over energy, missing socket, no longer unlocked), `apply_tests`; Armor Triage read back: `e2e_armor_mod_verify` |
+| L45 | Partial | Fashion warnings name the piece and cosmetic (`e2e_studio`). Whether the production warnings were legitimate cannot be checked without the real data |
+| L46 | Done | `e2e_today2` (late answer keeps the chosen character; a read from before the reset is not used) |
+| L47, L48 | Partial | `e2e_today2`. Real Bungie definitions of the reported activity are not verified |
+| L49, L50 | Done | `e2e_nav`, `e2e_overflow` |
+| L51 | Done | No production deploy, merge, live write, migration or settings change |
+| L52, L53 | Done | `e2e_capacity`, `e2e_vault`, `e2e_subclass` |
+| L54, L73 | Done | `e2e_subclass`: honest unavailable state. No subclass equip was added (Prompt 06) |
+| L55 | Partial | Supported Equip works in the test; the owner's report was not reproduced |
+| L56, L57 | Done | `e2e_char_inv` |
+| L58 | Done | `e2e_char_inv` (loading, unavailable description, sign out closes it and a late answer is ignored, narrow width) |
+| L59 | Done | Compared with the code before 05K.1: no equip, transfer or move change. Open report tracked under L55 |
+| L60 | Done | `e2e_game_loadouts` (default, hover, keyboard focus, disabled, destructive contrast) |
+| L61 | Done | `e2e_game_loadouts` (phone sheet, keyboard open, Escape and focus return, outside click, each returned slot). Touch hardware not tested |
+| L65, L66 | Done | `e2e_game_loadouts`, `gamelo_tests` (permitted and denied, stale review, account switch, double click, another tab, never resent) |
+| L62 to L64 | Done | `e2e_game_loadouts` |
+| L67 | Partial | Contrast predates 05K.1; the unconfirmed read back cause is not established |
+| L68 to L71 | Done | `e2e_nav`, `e2e_today2` (Home and Today agree) |
+| L72, L74, L75 | Partial | Page suites above drive the real handlers with a fake Bungie, local and local worker; slot writes include stale review, account switch, double click, lost connection and delayed confirmation. Not every state in every mode; cloud mode refuses in-game changes |
+| L76 | Done | Reproductions for the causes marked Reproduced above; the twelve files of the first focused list fail on the base. Inferred and open items have no failing baseline |
+| L77 | Done | Owner checklist below |
+
+## 05H items (L24)
+
+| Item | Disposition |
+|---|---|
+| Signed in production validation (docs/loadout-studio.md 11a, 11b, 12) | Deferred to the owner |
+| Real iOS Safari and Android Chrome | Deferred to the owner |
+| Live Prismatic subclass sockets, artifact tiers and points, exotic class item perk names | Deferred to the owner's signed in check; fixtures only |
+| Iron Battalion Robes energy case | The 12 / 11 refusal is correct behavior; live confirmation deferred to the owner |
+| Update a private build from results, templates to editable builds, keep unrelated data, mod and energy resolution, save apart from apply | Covered by L01 to L11 and L30 to L32 |
+| My Weapons gear tier plug name fallback never matches (`index.html` `buildItems`) | Follow up, not part of the 05L brief |
+
+## Owner checks (short)
+
+1. Open an imported template, resolve slots, Save as My Build, reload: the picks stay.
+2. If Loadouts says a template no longer matches its import, decide whether to add the original.
+3. On a weapon card, click a perk: nothing changes until Apply and the confirmation.
+4. Characters: click a subclass; there is no Vault or move button. Equip a weapon in orbit.
+5. Slot menu is readable. If a name or color change reads Unconfirmed, use Check again and note whether it ever updates.
+6. Today and Vault: no Altar of Reflection under Lost Sectors; no red Full on currencies.
+7. Studio Fashion: read the warnings now that they name the piece; say if one is wrong.
+8. Phone: inventory details by tap, weapon analysis sections.

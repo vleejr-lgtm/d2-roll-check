@@ -3,7 +3,12 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
-## 05K.1 Player UI/UX modernization (branch `feature/player-ui-ux-modernization`, draft PR, not merged, not deployed)
+## 05L Loadout and workflow corrections (branch `feature/loadout-studio-optimizer-workflows`, draft PR, not merged, not deployed)
+- Details, root causes, L01 to L77 traceability, gaps and owner checks: `docs/05l-workflows.md`.
+- Follow up pass (Dec 5): remaining acceptance rows, defects found on the way, performance table, advisor review.
+- Next: owner review. Prompt 06 not started.
+
+## 05K.1 Player UI/UX modernization (merged: PR 85, main `78c6139`, deployed to Pages Dec 4 2026)
 - Built on main `b3054d7`. Preserved phone patch ported, armor dismantle advice made consistent with protection, item
   panels as dialogs, Detailed / Compact / Grid, Tower and Today layout, score wording, Faster game data setting,
   manifest request with the cookie.

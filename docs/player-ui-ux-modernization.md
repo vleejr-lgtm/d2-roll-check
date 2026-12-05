@@ -1,6 +1,8 @@
 # 05K.1 Player UI/UX modernization
 
-Status: draft pull request. Not merged, not deployed, not checked on staging or on a physical phone.
+Status: merged (PR 85, main `78c613999e294d85f126d05d473203ac1fefdc4f`) and deployed to GitHub Pages on Dec 4 2026. The
+acceptance items below describe the state during the milestone; incomplete device and artwork checks remain open. No legal
+clearance is claimed for the artwork.
 
 - Base: `main` at `b3054d79f0a465329f51dcc266cc9768ce5faec4`.
 - Branch: `feature/player-ui-ux-modernization`. The exact tested head and its checks are recorded on the pull request.

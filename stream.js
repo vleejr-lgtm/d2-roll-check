@@ -557,7 +557,7 @@
   window.rollSrc = async (id, hash) => { if (!srcs.has(id)) await readRoll(id, hash); return srcs.get(id) || null; };
   // sign out or another account: nothing read for the previous account may show in a popup or the postmaster panel
   window.addEventListener('d2rc:account', () => {
-    profIC = null; rollCache.clear(); for (const k in profChar) delete profChar[k];
+    profIC = null; rollCache.clear(); PEND.clear(); for (const k in profChar) delete profChar[k];
     pm = null; try { pmButton(); if (!$('pmPanel').classList.contains('hidden')) pmRender(); } catch {}
     rpop.classList.add('hidden');
     try { renderStream(); } catch {}
@@ -665,6 +665,38 @@
     if (window.WeaponView && window.WeaponEval && WeaponEval.saved(x.id)) return WeaponView.summaryHtml(WeaponView.fromSaved(x.id, liveOf(x)));
     return '';
   }
+  /* 05L: a click on a perk or a mod only selects it. Nothing is sent until you press Apply and confirm the exact change.
+     Selections are per copy, for the account that made them, kept across redraws, never applied on close. */
+  const PEND = new Map();   // id -> { owner, hash, perks: { socketIndex: {h, n, from} }, mods: { socketIndex: {h, n, from, cost, was, material} } }
+  function pendOf(id, make, hash){
+    let p = PEND.get(id);
+    if (p && p.owner !== acctOwnerNow()){ PEND.delete(id); p = null; }
+    if (!p && make){ p = { owner: acctOwnerNow(), hash: +hash, perks: {}, mods: {} }; PEND.set(id, p); }
+    return p;
+  }
+  // drop what Bungie no longer offers or what the copy already has (a no-op is never sent)
+  function prunePend(x){
+    const p = pendOf(x.id); if (!p) return null;
+    for (const ix in p.perks){ const r = x.rows.find(r => r.ix === +ix); if (!r || r.act.h === p.perks[ix].h || !r.opts.some(o => o.h === p.perks[ix].h && o.can)) delete p.perks[ix]; }
+    for (const ix in p.mods){ const r = x.rows.find(r => r.ix === +ix); if (!r || r.act.h === p.mods[ix].h) delete p.mods[ix]; }
+    if (!Object.keys(p.perks).length && !Object.keys(p.mods).length){ PEND.delete(x.id); return null; }
+    return p;
+  }
+  function energyLine(x, mods){
+    const en = (srcs.get(x.id) || {}).ins, e = en && en.energy;
+    const list = Object.values(mods);
+    if (!e || !(e.energyCapacity >= 0) || !(e.energyUsed >= 0) || list.some(m => m.cost == null || m.was == null)) return { text: 'Energy after the change: not known from this read. Bungie refuses a mod that does not fit.', over: false };
+    const after = e.energyUsed + list.reduce((a, m) => a + m.cost - m.was, 0);
+    return { text: 'Energy ' + e.energyUsed + ' of ' + e.energyCapacity + ' now, ' + after + ' of ' + e.energyCapacity + ' after' + (after > e.energyCapacity ? ': does not fit' : ''), over: after > e.energyCapacity };
+  }
+  function pendHtml(x){
+    const p = prunePend(x); if (!p || cardsReadOnly()) return '';
+    const part = (kind, title, apply, reset, extra, off) => { const l = Object.values(p[kind]); if (!l.length) return '';
+      return '<div class="rp-pg" data-pendkind="' + kind + '"><b>' + title + ' (not applied)</b>' + l.map(c => '<div class="rp-pl"><span>' + esc(c.from) + '</span> <span aria-label="to">→</span> <b>' + esc(c.n) + '</b>' + (c.cost != null ? ' <small>' + c.cost + ' energy</small>' : '') + '</div>').join('') +
+        (extra ? '<small>' + esc(extra) + '</small>' : '') + '<div class="rp-pa"><button type="button" class="primary" data-pendapply="' + kind + '" data-pid="' + esc(x.id) + '"' + (off ? ' disabled' : '') + '>' + apply + '</button><button type="button" class="ghost" data-pendreset="' + kind + '" data-pid="' + esc(x.id) + '">' + reset + '</button></div></div>'; };
+    return (perksOn() ? part('perks', 'Selected perks', 'Apply selected perks in game', 'Reset to current perks') : '') +
+      (modChangesOn() ? part('mods', 'Selected mod' + (Object.keys(p.mods).length > 1 ? 's' : ''), 'Apply selected mod' + (Object.keys(p.mods).length > 1 ? 's' : ''), 'Reset to current mods', energyLine(x, p.mods).text, energyLine(x, p.mods).over) : '');
+  }
   function rollHtml(x){
     const frame = x.rows.filter(r => r.kind === 'frame'), perks = x.rows.filter(r => r.kind === 'perk'), mods = x.rows.filter(r => r.kind === 'mod');
     const swap = (r, o) => esc(x.id + '|' + r.ix + '|' + o.h + '|' + x.hash);
@@ -676,13 +708,15 @@
     const ro = cardsReadOnly(), perkEdit = !ro && perksOn(), modEdit = !ro && modChangesOn();
     const perkWhy = ro ? '\nRead only here: change perks in game or from My Weapons, Vault or Characters' : '\nIn-game changes are off for this account';
     const modWhy = ro ? 'Read only here: change mods in game or from Vault, Characters or Armor Triage' : window.gameWritesBlocked ? window.gameWritesBlocked : !auth.valid() ? 'Sign in to change mods' : 'In-game changes are off for this account: Settings, General, Allow In-Game Changes';
+    const sel = prunePend(x);
+    const picked = (r, o) => !!(sel && sel.perks[r.ix] && sel.perks[r.ix].h === o.h);
     const alt = (r, o) => isArmor
       ? '<span class="rp-alt ro" title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + '\nChange it in game: the app does not change armor ' + ((r.act.t || 'tuning').toLowerCase())) + '">' + pic(o) + '</span>'
-      : '<button class="rp-alt' + (o.enh ? ' enh' : '') + '"' + (o.can && perkEdit ? ' data-swap="' + swap(r, o) + '"' : ' disabled') + ' title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? (perkEdit ? '\nClick to switch to this perk' : perkWhy) : '\nNot selectable on this copy')) + '">' + pic(o) + '</button>';
+      : '<button type="button" class="rp-alt' + (o.enh ? ' enh' : '') + (picked(r, o) ? ' pend' : '') + '"' + (o.can && perkEdit ? ' data-swap="' + swap(r, o) + '" aria-pressed="' + picked(r, o) + '"' : ' disabled') + ' aria-label="' + esc(o.n) + '" title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? (perkEdit ? '\nClick to select it (nothing changes until Apply)' : perkWhy) : '\nNot selectable on this copy')) + '">' + pic(o) + '</button>';
     const anyPerk = !isArmor && perks.some(r => r.opts.length > 1), anyMod = mods.some(r => r.set);
     const hint = ro ? CARDS_RO_NOTE + ' '
-      : (anyPerk ? (perkEdit ? 'Click a perk on the right to switch to it. ' : 'Perk changes are off for this account. ') : '') +
-        (anyMod ? (modEdit ? 'Click a mod to change it. ' : 'Mod changes are off for this account. ') : '') + ((anyPerk && perkEdit) || (anyMod && modEdit) ? 'Works in orbit, a social space, or offline.' : '');
+      : (anyPerk ? (perkEdit ? 'Click a perk on the right to select it, then Apply. ' : 'Perk changes are off for this account. ') : '') +
+        (anyMod ? (modEdit ? 'Click a mod to choose another, then Apply. ' : 'Mod changes are off for this account. ') : '') + ((anyPerk && perkEdit) || (anyMod && modEdit) ? 'Works in orbit, a social space, or offline.' : '');
     return '<div class="rp" data-rollbox="' + esc(x.id) + '" data-rh="' + esc(x.hash) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
       moveBar(x.id) +
       evalSummary(x) +
@@ -695,14 +729,15 @@
       (perks.length ? '<div class="rp-cols">' + perks.map(r => '<div class="rp-col"><div class="rp-cur' + (r.act.enh ? ' enh' : '') + '" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>' +
           '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => alt(r, o)).join('') + (isArmor ? '<small class="rp-ro">Change in game</small>' : '') + '</div></div>').join('') + '</div>' : '') +
       (mods.length ? '<div class="rp-mods">' + mods.map(r => r.set && modEdit
-          ? '<button class="rp-mod edit' + (r.empty ? ' empty' : '') + '" data-modpick="' + esc(x.id + '|' + r.ix + '|' + r.set + '|' + x.hash) + '" title="' + esc((r.empty ? 'Empty mod slot' : r.act.n + (r.act.desc ? ': ' + r.act.desc : '')) + '\nClick to change') + '">' + (r.empty ? '<span class="rp-plus">+</span>' : pic(r.act)) + '</button>'
+          ? '<button class="rp-mod edit' + (r.empty ? ' empty' : '') + '" data-modpick="' + esc(x.id + '|' + r.ix + '|' + r.set + '|' + x.hash) + '" title="' + esc((r.empty ? 'Empty mod slot' : r.act.n + (r.act.desc ? ': ' + r.act.desc : '')) + '\nClick to choose') + '">' + (r.empty ? '<span class="rp-plus">+</span>' : pic(r.act)) + '</button>'
           : '<span class="rp-mod' + (r.set ? ' ro' : '') + '" title="' + esc((r.set && r.empty ? 'Empty mod slot' : r.act.n + (r.act.t ? ' (' + r.act.t + ')' : '') + (r.act.desc ? ': ' + r.act.desc : '')) + (r.set ? '\n' + modWhy : '')) + '">' + (r.set && r.empty ? '<span class="rp-plus">+</span>' : pic(r.act)) + '</span>').join('') + '</div>' + (anyMod && modEdit ? '<div class="rp-modlist hidden"></div>' : '') : '') +
+      (!x.vendor && !ro ? '<div class="rp-pend" aria-live="polite">' + pendHtml(x) + '</div>' : '') +
       (!x.vendor && (anyPerk || anyMod || (ro && perks.length)) ? '<div class="rp-hint' + (ro ? ' rp-ro-note' : '') + '">' + esc(hint.trim()) + '</div>' : x.vendor && perks.some(r => r.opts.length > 1) ? '<div class="rp-hint">Vendor roll: the other perks in each column are what this copy can switch to after you get it.</div>' : '') + '</div>';
   }
-  /* One perk click: the shared checked path (perkpanel.js PerkPanel.single, applyplan.js): only with perk changes turned on,
-     only your own copy on a character, only a free, selectable, reversible weapon perk, confirmed by Bungie. The click is
-     acknowledged at once; the column shows Validating, Applying, Verifying with Bungie, then Applied, Failed or
-     Unconfirmed. One change at a time per copy; other copies and other controls stay usable. */
+  /* Perks: a click selects (or clears) one perk per column. Apply goes through the shared checked path
+     (perkpanel.js PerkPanel.picks, applyplan.js): perk changes turned on, your own copy on a character, only free,
+     selectable, reversible weapon perks, a confirmation naming exactly what changes, a fresh read, one change at a time,
+     each confirmed by Bungie. One run per copy; other copies and other controls stay usable. */
   const perksOn = () => !!(window.PerkPanel && PerkPanel.on());
   const STAGE_TXT = { validating: 'Validating…', applying: 'Applying…', verifying: 'Verifying with Bungie…' };
   function colStatus(b, cls, text){
@@ -710,45 +745,76 @@
     let el = col.querySelector('.rp-st'); if (!el){ el = document.createElement('div'); el.className = 'rp-st'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); col.appendChild(el); }
     el.className = 'rp-st ' + (cls || ''); el.textContent = text;
   }
+  const cardsOf = id => [...document.querySelectorAll('[data-rollbox="' + CSS.escape(id) + '"]')];
+  // the selection drawn on every open card of this copy, without replacing the card
+  async function paintPend(id, hash){
+    const x = await readRoll(id, +hash).catch(() => null); if (!x) return;
+    const html = pendHtml(x), p = pendOf(id);
+    for (const box of cardsOf(id)){
+      box.querySelectorAll('[data-swap]').forEach(o => { const [, ix, plug] = o.dataset.swap.split('|'), on = !!(p && p.perks[ix] && p.perks[ix].h === +plug); o.classList.toggle('pend', on); o.setAttribute('aria-pressed', String(on)); });
+      box.querySelectorAll('[data-modset]').forEach(o => { const [, ix, plug] = o.dataset.modset.split('|'), on = !!(p && p.mods[ix] && p.mods[ix].h === +plug); o.classList.toggle('pend', on); o.setAttribute('aria-pressed', String(on)); });
+      const bar = box.querySelector('.rp-pend'); if (bar) bar.innerHTML = html;
+    }
+    if (rollFor && !rpop.classList.contains('hidden')) placeRoll(rollFor);
+  }
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-swap]'); if (!b) return;
-    e.stopPropagation();
+    e.stopPropagation(); e.preventDefault();
     const [id, ix, plug, hash] = b.dataset.swap.split('|'), box = b.closest('[data-rollbox]');
     if (box && box.classList.contains('rp-busy')) return;   // a change for this copy is already running
     if (cardsReadOnly()){ colStatus(b, 'bad', CARDS_RO_NOTE + ' Nothing was sent.'); return; }   // 05H readonly enforcement
-    if (!window.PerkPanel){ setStatus('Perk changes are not available on this page.', true); return; }
-    const colIx = box ? [...box.querySelectorAll('.rp-cols .rp-col')].indexOf(b.closest('.rp-col')) : -1;
-    if (box) box.classList.add('rp-busy'); b.classList.add('busy'); b.setAttribute('aria-busy', 'true');
-    colStatus(b, 'go', 'Validating…');
+    if (!perksOn()){ colStatus(b, 'bad', 'In-game changes are off for this account. Nothing was sent.'); return; }
+    const x = await readRoll(id, +hash).catch(() => null); const r = x && x.rows.find(r => r.ix === +ix); if (!r) return;
+    const o = r.opts.find(o => o.h === +plug), p = pendOf(id, true, hash);
+    if (!o || r.act.h === +plug || (p.perks[ix] && p.perks[ix].h === +plug)) delete p.perks[ix];
+    else p.perks[ix] = { h: +plug, n: o.n, from: r.act.n };
+    cardsOf(id).forEach(bx => bx.querySelectorAll('.rp-col .rp-st').forEach(s => { if (s.closest('.rp-col') === b.closest('.rp-col')) s.remove(); }));
+    paintPend(id, hash);
+  }, true);
+  const colOf = (box, ix) => { const o = box && box.querySelector('[data-swap*="|' + ix + '|"]'); return o ? [...box.querySelectorAll('.rp-cols .rp-col')].indexOf(o.closest('.rp-col')) : -1; };
+  async function applyPerksSel(id, btn){
+    const p = pendOf(id), box = btn.closest('[data-rollbox]');
+    if (!p || !Object.keys(p.perks).length || (box && box.classList.contains('rp-busy'))) return;
+    const picks = Object.entries(p.perks).map(([ix, c]) => ({ socketIndex: +ix, plugHash: c.h })), hash = p.hash;
+    const cols = picks.map(k => colOf(box, k.socketIndex));
+    const say = (cx, cls, text) => { for (const bx of cardsOf(id)){ const col = cx >= 0 ? bx.querySelectorAll('.rp-cols .rp-col')[cx] : null, a = col && col.querySelector('.rp-alts'); if (a) colStatus(a, cls, text); } };
+    if (cardsReadOnly() || !window.PerkPanel){ setStatus(cardsReadOnly() ? CARDS_RO_NOTE + ' Nothing was sent.' : 'Perk changes are not available on this page.', true); return; }
+    if (box) box.classList.add('rp-busy'); btn.disabled = true;
+    cols.forEach(c => say(c, 'go', 'Validating…'));
     let rep;
     try {
       const src = await rollSrc(id, +hash);
-      rep = await PerkPanel.single({ id, hash: +hash, socketIndex: +ix, plugHash: +plug, src, onStage: n => colStatus(b, 'go', STAGE_TXT[n] || 'Working…') });
-    } catch (err){ rep = { code: 'error', why: err.message, applied: [], unverified: [], failed: [] }; }
-    const name = (rep.applied[0] && rep.applied[0].to.name) || '';
-    const ok = rep.code === 'done', unsure = !!(rep.unverified && rep.unverified.length);
+      rep = await PerkPanel.picks({ id, hash: +hash, picks, src,
+        confirm: (plan, item) => uiConfirm({ title: 'Apply these perks in game?', ok: 'Apply', body: item.name + (item.charName ? ' on your ' + item.charName : '') + ': ' + plan.steps.filter(s => s.status === 'apply').map(s => s.from.name + ' → ' + s.to.name).join('; ') +
+          plan.steps.filter(s => s.status === 'blocked' || s.status === 'missing').map(s => '. Not sent: ' + s.want + ' (' + s.why + ')').join('') + '. Works in orbit, a social space, or offline.' }),
+        onStage: (n, x) => cols.forEach((c, k) => { if (!x || !x.step || x.step.socketIndex === picks[k].socketIndex) say(c, 'go', STAGE_TXT[n] || 'Working…'); }) });
+    } catch (err){ rep = { code: 'error', why: err.message + '. Check the weapon in game before trying again', applied: [], unverified: [], failed: [], calls: null }; }   // it may have been sent: never called "not sent"
+    cardsOf(id).forEach(bx => bx.classList.remove('rp-busy')); btn.disabled = false;
+    if (rep.code === 'cancel'){ cardsOf(id).forEach(bx => bx.querySelectorAll('.rp-col .rp-st').forEach(s => s.remove())); return; }
+    const has = (l, ix) => (l || []).find(s => s.socketIndex === ix);
     // refused by the checks before anything was sent (setting, account, vault, eligibility...): not a failure
-    const notSent = !ok && !unsure && !(rep.failed && rep.failed.length) && rep.calls !== undefined ? !rep.calls : ['refused', 'manual', 'optimal', 'busy', 'off', 'blocked', 'signin', 'account', 'token', 'vault', 'postmaster', 'nodata', 'mismatch'].includes(rep.code);
-    // the card may have been redrawn from Bungie's answer meanwhile (rollForget): show the result on the current one
-    const nb = document.querySelector('[data-rollbox="' + CSS.escape(id) + '"]') || box;
-    if (nb){
-      nb.classList.remove('rp-busy'); nb.querySelectorAll('.rp-alt.busy').forEach(x => { x.classList.remove('busy'); x.removeAttribute('aria-busy'); });
-      const col = colIx >= 0 ? nb.querySelectorAll('.rp-cols .rp-col')[colIx] : null, anchor = col && col.querySelector('.rp-alts');
-      if (anchor) colStatus(anchor, ok ? 'ok' : unsure ? 'warn' : notSent ? '' : 'bad',
-        ok ? 'Applied: ' + name : unsure ? 'Unconfirmed: ' + (rep.why || 'Bungie did not confirm it') : rep.code === 'optimal' ? rep.why : (notSent ? 'Not sent: ' : 'Failed: ') + (rep.why || 'not changed'));
-    }
-    if (ok) toast('Switched to ' + name + ' (confirmed by Bungie)');
-    else if (!unsure && !notSent) setStatus('Perk change failed: ' + rep.why, true);
+    const refused = rep.calls === 0;
+    picks.forEach((k, n) => {
+      const ap = has(rep.applied, k.socketIndex), un = has(rep.unverified, k.socketIndex), fl = has(rep.failed, k.socketIndex);
+      if (ap){ delete p.perks[k.socketIndex]; say(cols[n], 'ok', 'Applied: ' + ap.to.name); }
+      else if (un) say(cols[n], 'warn', 'Unconfirmed: ' + (un.why || rep.why || 'Bungie did not confirm it'));
+      else if (fl) say(cols[n], 'bad', 'Failed: ' + (fl.why || rep.why || 'not changed'));
+      else if (rep.calls === null) say(cols[n], 'warn', 'Unconfirmed: ' + rep.why);
+      else say(cols[n], '', rep.code === 'optimal' ? rep.why : 'Not sent: ' + (rep.why || 'not changed'));
+    });
+    paintPend(id, hash);
+    const names = (rep.applied || []).map(s => s.to.name).join(', ');
+    if (rep.code === 'done' && names) toast('Switched to ' + names + ' (confirmed by Bungie)');
+    else if (!(rep.unverified || []).length && !refused) setStatus((rep.calls === null ? 'Perk change unconfirmed: ' : 'Perk change failed: ') + rep.why, true);
+    else if (refused && rep.code !== 'optimal') setStatus('Not sent: ' + rep.why, true);
     // after a throttled change the copy is read once more (perkpanel.js, known issue KI-03A-1): when Bungie then shows
     // something else, the card was already redrawn from that read; the column says so instead of "Applied"
-    if (ok && rep.confirmed && rep.confirmed.then) rep.confirmed.then(c => {
+    if (rep.code === 'done' && rep.confirmed && rep.confirmed.then) rep.confirmed.then(c => {
       if (c !== 'differs') return;
-      const cb = document.querySelector('[data-rollbox="' + CSS.escape(id) + '"]');
-      const col = cb && colIx >= 0 ? cb.querySelectorAll('.rp-cols .rp-col')[colIx] : null, anchor = col && col.querySelector('.rp-alts');
-      if (anchor) colStatus(anchor, 'warn', 'Rechecked after a Bungie rate limit: the copy shows a different perk now. Check in game.');
-      setStatus('Rechecked ' + (name || 'the perk') + ' after a Bungie rate limit: the weapon now shows different perks than first reported. The card shows what Bungie shows now.', true);
+      cols.forEach(cx => say(cx, 'warn', 'Rechecked after a Bungie rate limit: the copy shows a different perk now. Check in game.'));
+      setStatus('Rechecked ' + (names || 'the perks') + ' after a Bungie rate limit: the weapon now shows different perks than first reported. The card shows what Bungie shows now.', true);
     }).catch(() => {});
-  }, true);
+  }
 
 
   // ---- mods: options are the account's unlocked plugs for that socket's plug set (profilePlugSets / characterPlugSets,
@@ -782,43 +848,65 @@
       const opts = hashes.map(h => { const d = defs[h] || {}, dp = d.displayProperties || {}; return { h, n: dp.name || '', i: dp.icon || '', desc: dp.description || '', cost: (((d.plug || {}).energyCost) || {}).energyCost, t: d.itemTypeDisplayName || '' }; })
         .filter(o => o.n && !/^Deprecated/i.test(o.n)).sort((a, b) => (/^Empty /i.test(a.n) ? -1 : /^Empty /i.test(b.n) ? 1 : a.n.localeCompare(b.n)));
       if (!opts.length){ list.innerHTML = '<div class="dim-lbl">No unlocked mods fit this slot.</div>'; return; }
+      // the installed mod's energy cost (0 for an empty slot, unknown when it is not among the options)
+      const curOpt = opts.find(o => o.h === cur.h), was = curOpt ? curOpt.cost || 0 : null;
       const draw = q => { const w = q.trim().toLowerCase();
         list.querySelector('.rp-modopts').innerHTML = opts.filter(o => !w || (o.n + ' ' + o.desc + ' ' + o.t).toLowerCase().includes(w)).map(o =>
-          '<button class="rp-modopt' + (o.h === cur.h ? ' cur' : '') + '" data-modset="' + esc(id + '|' + ix + '|' + o.h + '|' + hash) + '" title="' + esc(o.desc) + '">' + (o.i ? '<img decoding="async" src="' + img(o.i) + '" alt="">' : '<span class="rp-noimg"></span>') +
+          '<button type="button" class="rp-modopt' + (o.h === cur.h ? ' cur' : '') + (((pendOf(id) || { mods: {} }).mods[ix] || {}).h === o.h ? ' pend' : '') + '" data-modset="' + esc(id + '|' + ix + '|' + o.h + '|' + hash) + '" data-modname="' + esc(o.n) + '" data-cost="' + (o.cost != null ? o.cost : '') + '" data-was="' + (was != null ? was : '') + '" aria-pressed="' + (((pendOf(id) || { mods: {} }).mods[ix] || {}).h === o.h) + '" title="' + esc(o.desc) + '">' + (o.i ? '<img decoding="async" src="' + img(o.i) + '" alt="">' : '<span class="rp-noimg"></span>') +
           '<span><b>' + esc(o.n) + '</b><small>' + esc([o.t, o.cost != null ? o.cost + ' energy' : ''].filter(Boolean).join(' · ')) + '</small></span></button>').join('') || '<div class="dim-lbl">No match.</div>'; };
       list.innerHTML = '<input type="search" class="rp-modq" placeholder="Filter mods" autocomplete="off"><div class="rp-modopts"></div>';
       draw(''); list.querySelector('.rp-modq').oninput = ev => draw(ev.target.value);
       if (rollFor && !rpop.classList.contains('hidden')) placeRoll(rollFor);
     } catch (err){ list.innerHTML = '<div class="dim-lbl">' + esc(err.message) + '</div>'; }
   }, true);
+  // picking from the list only selects it (Empty Mod Socket included); picking the current mod clears the selection
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-modset]'); if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    const [id, ix, plug, hash] = b.dataset.modset.split('|');
+    if (modBusy.has(id)) return;
+    if (cardsReadOnly() || !modChangesOn()){ modSay(b.closest('[data-rollbox]'), 'bad', cardsReadOnly() ? CARDS_RO_NOTE + ' Nothing was sent.' : auth.valid() ? 'In-game changes are off for this account. Nothing was sent.' : 'Sign in first. Nothing was sent.'); return; }
+    const x = await readRoll(id, +hash).catch(() => null), r = x && x.rows.find(r => r.ix === +ix); if (!r) return;
+    const p = pendOf(id, true, hash);
+    if (r.act.h === +plug || (p.mods[ix] && p.mods[ix].h === +plug)) delete p.mods[ix];
+    else p.mods[ix] = { set: String(((b.closest('.rp-modlist') || { dataset: {} }).dataset.for || '').split('|')[2] || ''), h: +plug, n: b.dataset.modname || 'the selected mod', from: r.empty ? 'Empty slot' : r.act.n, cost: b.dataset.cost === '' ? null : +b.dataset.cost, was: b.dataset.was === '' ? null : +b.dataset.was };
+    paintPend(id, hash);
+  }, true);
+  const modSay = (box, cls, t) => { const l = box && (box.querySelector('.rp-pend') || box.querySelector('.rp-modlist')); if (!l) return; let el = box.querySelector('.rp-modst'); if (!el){ el = document.createElement('div'); el.setAttribute('role', 'status'); l.after(el); } el.className = 'rp-st rp-modst ' + cls; el.textContent = t; };
   /* Mod changes (weapon and armor mods): separate from recommended perk application and from the Apply god perks setting.
      Own safeguards: your own copy, the same account as when the list opened, a confirmation when the mod's definition says
      it costs materials, a bounded wait, and success only when Bungie shows the mod on the copy. One change per copy. */
   const modBusy = new Set();
-  document.addEventListener('click', async e => {
-    const b = e.target.closest('[data-modset]'); if (!b) return;
-    e.stopPropagation();
-    const [id, ix, plug, hash] = b.dataset.modset.split('|'), box = b.closest('[data-rollbox]');
-    if (modBusy.has(id)) return;
-    const say = (cls, t) => { const l = box && box.querySelector('.rp-modlist'); if (!l) return; let el = l.querySelector('.rp-st'); if (!el){ el = document.createElement('div'); el.className = 'rp-st'; el.setAttribute('role', 'status'); l.prepend(el); } el.className = 'rp-st ' + cls; el.textContent = t; };
+  // one selected mod, after the confirmation; true when Bungie shows it on the copy
+  async function writeMod(id, ix, plug, hash, box, run){
+    const b = box;
+    const say = (cls, t) => modSay(box && box.isConnected ? box : cardsOf(id)[0], cls, t);
     // 05H readonly enforcement: a read only page and Allow In-Game Changes come first (checked again right before the write)
     const OFF = 'In-game changes are off for this account. Nothing was sent.';
     if (cardsReadOnly()){ say('bad', CARDS_RO_NOTE + ' Nothing was sent.'); return; }
     if (!modChangesOn()){ say('bad', auth.valid() ? OFF : 'Sign in first. Nothing was sent.'); return; }
     if (!(auth.valid() && state.acct && state.gear && state.gear.get(id) && (typeof historyVisible !== 'function' || historyVisible()))){ say('bad', 'Sign in and read your own inventory first. Nothing was sent.'); return; }
-    const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = acctOwnerNow(), bind = { t: ticket, owner, bnet: mutIdentity() };
-    modBusy.add(id); b.classList.add('busy'); say('go', 'Validating…');
+    // several mods confirmed together share the binding taken at the confirmation, checked before each one
+    const bind = run || { t: typeof acctTicket === 'function' ? acctTicket() : null, owner: acctOwnerNow(), bnet: mutIdentity() };
+    const ticket = bind.t, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = bind.owner;
+    modBusy.add(id); say('go', 'Validating…');
+    let sent = false, refusal = false;
     try {
       const d = await ent('DestinyInventoryItemDefinition', +plug).catch(() => null), pl = (d && d.plug) || {};
-      if ((pl.insertionMaterialRequirementHash || pl.enabledMaterialRequirementHash) && !confirm('Inserting ' + ((d.displayProperties || {}).name || 'this mod') + ' may cost materials in game. Insert it?')){ say('', 'Cancelled. Nothing was sent.'); return; }
       const x = await readRoll(id, +hash);
       const cid = x.charId || (typeof selChar === 'function' && selChar()) || ((state.chars || [])[0] || {}).id;
       if ((ticket && !ticketLive(ticket)) || !state.acct || String(state.acct.membershipId) !== mid || acctOwnerNow() !== owner) throw new Error('The signed-in account changed. Nothing was sent.');
       // the setting may have changed while the confirmation or the read was open: checked last, right before the write
-      if (!modChangesOn(owner)){ b.classList.remove('busy'); say('bad', OFF); return; }
+      if (!modChangesOn(owner)){ say('bad', OFF); return false; }
       say('go', 'Applying…');
       let ans = null, err = null;
-      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000, once: true, bind }); } catch (e2){ err = e2; }   // single dispatch; an unclear answer is read back below
+      sent = true;
+      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000, once: true, bind }); }
+      catch (e2){
+        // refused here before it left (setting off, another account): nothing to read back
+        if (e2.readonly || e2.stale){ say('bad', 'Not sent: ' + e2.message); setStatus(e2.message, true); return false; }
+        err = e2;   // single dispatch; an unclear answer is read back below
+      }
       say('go', 'Verifying with Bungie…');
       const A = window.ApplyPlan;
       // Bungie's answer counts only when it names this exact copy itself (instance id and hash) with its sockets; else read it
@@ -830,14 +918,66 @@
       }
       const now = live && (live.sockets[+ix] || {}).h;
       if (now !== +plug){
-        if (err && !/timed out|Could not download/i.test(err.message)) throw err;
-        say('warn', 'Unconfirmed: Bungie does not show the new mod on this copy yet. Refresh before trying again.'); return;
+        if (err && !err.ambiguous && !/timed out|Could not download/i.test(err.message)){ refusal = true; throw err; }   // an unreadable answer is not a refusal
+        say('warn', 'Unconfirmed: Bungie does not show the new mod on this copy yet. Refresh before trying again.'); return false;
       }
       if (window.WeaponEval) WeaponEval.markStale(id, 'perks');
+      const p = pendOf(id); if (p) delete p.mods[ix];
       await rollForget(id, live);
+      say('ok', 'Applied: ' + (((d && d.displayProperties) || {}).name || 'the mod'));
       toast('Mod changed: ' + (((d && d.displayProperties) || {}).name || 'done') + ' (confirmed by Bungie)');
-    } catch (err){ b.classList.remove('busy'); say('bad', 'Failed: ' + err.message); setStatus('Mod change failed: ' + err.message + (/energy/i.test(err.message) ? '' : '\nMods change only in orbit, a social space, or offline, and the armor needs enough energy.'), true); }
+      return true;
+    } catch (err){
+      // 05L: after the write left, only Bungie's own refusal reads as Failed (a failed read back is not a failed write)
+      if (sent && !refusal){ say('warn', 'Unconfirmed: ' + err.message + '. Check the item before trying again.'); setStatus('Mod change unconfirmed: ' + err.message + '. Nothing is resent.', true); }
+      else { say('bad', 'Failed: ' + err.message); setStatus('Mod change failed: ' + err.message + (/energy/i.test(err.message) ? '' : '\nMods change only in orbit, a social space, or offline, and the armor needs enough energy.'), true); } }
     finally { modBusy.delete(id); }
+    return false;
+  }
+  async function applyModsSel(id, btn){
+    const p = pendOf(id), box = btn.closest('[data-rollbox]');
+    if (!p || !Object.keys(p.mods).length || modBusy.has(id)) return;
+    if (cardsReadOnly() || !modChangesOn()){ modSay(box, 'bad', cardsReadOnly() ? CARDS_RO_NOTE + ' Nothing was sent.' : 'In-game changes are off for this account. Nothing was sent.'); return; }
+    const list = Object.entries(p.mods), hash = p.hash, owner = p.owner;
+    const name = ((state.defs || {})[hash] || {}).n || 'this item', bind = actBind();
+    // 05L: a change that does not fit is never offered for confirmation, whatever state the button is in
+    const now = await readRoll(id, +hash).catch(() => null);
+    const en = now && energyLine(now, p.mods);
+    if (en && en.over){ modSay(box, 'bad', en.text + '. Nothing was sent.'); return; }
+    // still unlocked: read fresh at Apply, never the list drawn earlier
+    plugSetsJob = null;
+    const ps = await plugSets().catch(() => null);
+    if (!ps){ modSay(box, 'bad', 'Your unlocked mods could not be read. Nothing was sent.'); return; }
+    const cid = (now && now.charId) || (typeof selChar === 'function' && selChar()) || ((state.chars || [])[0] || {}).id;
+    const gone = list.find(([, c]) => c.set && !(ps.prof[c.set] || []).concat(((ps.chars[cid] || {}).plugs || {})[c.set] || []).some(o => o.plugItemHash === c.h && o.canInsert !== false && o.enabled !== false));
+    if (gone){ modSay(box, 'bad', gone[1].n + ' is not unlocked for this socket now. Nothing was sent.'); return; }
+    // material costs are read before the one confirmation
+    let costs = false;
+    for (const [, c] of list){ const d = await ent('DestinyInventoryItemDefinition', c.h).catch(() => null), pl = (d && d.plug) || {}; if (pl.insertionMaterialRequirementHash || pl.enabledMaterialRequirementHash) costs = true; }
+    if (!await uiConfirm({ title: list.length > 1 ? 'Apply these mods in game?' : 'Apply this mod in game?', ok: 'Apply', body: name + ': ' + list.map(([, c]) => c.from + ' → ' + c.n).join('; ') + (costs ? '. This may cost materials in game.' : '.') + ' Works in orbit, a social space, or offline.' })) return;
+    // the answer to the confirmation belongs to the account that opened it
+    try { actLive(bind); if (acctOwnerNow() !== owner) throw new Error(); }
+    catch { modSay(cardsOf(id)[0], 'bad', 'The signed-in account changed. Nothing was sent.'); setStatus('The signed-in account changed. Nothing was sent.', true); return; }
+    let first = true;
+    for (const [ix, c] of list){
+      if (!first) await sleep(600);   // Bungie allows about 2 socket changes a second
+      first = false;
+      if (!actOk(bind)){ modSay(cardsOf(id)[0] || box, 'bad', 'The signed-in account changed. Nothing more was sent.'); break; }
+      if (!await writeMod(id, +ix, c.h, hash, cardsOf(id)[0] || box, bind)) break;   // stop on anything not confirmed
+    }
+    paintPend(id, hash);
+  }
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-pendapply]'), r = e.target.closest('[data-pendreset]');
+    if (!a && !r) return;
+    e.stopPropagation(); e.preventDefault();
+    const el = a || r, id = el.dataset.pid;
+    if (a){ a.dataset.pendapply === 'perks' ? applyPerksSel(id, a) : applyModsSel(id, a); return; }
+    const p = pendOf(id); if (!p) return;
+    const box = r.closest('[data-rollbox]'); if (box && box.classList.contains('rp-busy')) return;
+    p[r.dataset.pendreset] = {};
+    box && box.querySelectorAll('.rp-modst').forEach(x => x.remove());
+    paintPend(id, p.hash);
   }, true);
   /* Allow In-Game Changes (or the perk switch it drives) changed here, in Settings or in another tab:
      every open roll card is drawn again, so an open mod list closes and editors follow the new setting. A change

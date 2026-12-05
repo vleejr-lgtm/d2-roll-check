@@ -59,6 +59,14 @@
     })().catch(e => { delete C.loading[k]; throw e; }));
   }
   const subModelNow = sc => sc && sc.hash ? C.sub[sc.hash + ':' + (sc.id || '')] || null : null;
+  // 05L: plugs filed before their definitions were read are sorted in the draft and in every copy it is compared with
+  // or can return to, together, so reading a definition never counts as an edit
+  function sortDraft(D){
+    if (!L.resortSubclass(D.lo.subclass, catFn)) return;
+    const sorted = json => { const o = JSON.parse(json); return L.resortSubclass(o.subclass, catFn) ? JSON.stringify(o) : json; };
+    D.saved = sorted(D.saved); D.hist = (D.hist || []).map(sorted); D.fut = (D.fut || []).map(sorted);
+    if (D.orig) L.resortSubclass(D.orig.subclass, catFn);
+  }
   function plugBtn(sock, cur, label){
     const n = cur ? nameOf(cur) || 'Unknown plug' : 'Not chosen';
     return '<button type="button" class="ls-plug' + (cur ? '' : ' empty') + '" data-lsplug="' + sock.index + '" aria-label="' + esc(label + ': ' + n + '. Change') + '" title="' + esc(cur ? n + (descOf(cur) ? ': ' + descOf(cur) : '') : label + ': choose') + '">' +
@@ -74,7 +82,8 @@
       return head + '<div class="dim-lbl ls-load">' + (D.subErr ? 'Could not read the subclass definition: ' + esc(D.subErr) : 'Reading the subclass options...') + '</div>'; }
     if (!m.sockets.length) return head + '<div class="dim-lbl">Bungie\'s definition lists no editable sockets for this subclass. Its plugs are kept as read.</div>';
     const by = {}; for (const p of sc.plugs || []) by[p.socket] = p.hash;
-    const chk = S().checkSubclass(sc, m, C.full), fx = S().statEffects([...(sc.fragments || []), ...(sc.aspects || [])], C.full, window.ModRules);
+    sortDraft(D);
+    const chk = S().checkSubclass(sc, m, C.full), fx = S().statEffects([...(chk.fragments || []), ...(chk.aspects || [])], C.full, window.ModRules);
     const fxs = STATS.filter(x => fx.perm[x]).map(x => (fx.perm[x] > 0 ? '+' : '') + fx.perm[x] + ' ' + x).concat(STATS.filter(x => fx.cond[x]).map(x => (fx.cond[x] > 0 ? '+' : '') + fx.cond[x] + ' ' + x + ' (conditional)'));
     const secs = S().sectionsOf(m).map(sec => {
       const cnt = sec.key === 'fragments' ? '<span class="ls-cnt' + (chk.capacity != null && chk.used > chk.capacity ? ' bad' : '') + '">' + (chk.used == null ? '?' : chk.used) + ' / ' + (chk.capacity == null ? '?' : chk.capacity) + ' slots</span>' : '';
@@ -207,7 +216,7 @@
   /* The planned stats of a draft count the draft's own fragments (through ModRules, the optimizer's rules), never the
      equipped character's. A fragment whose definition is not read yet leaves every fragment out, and the summary says so. */
   function draftStats(D){
-    const sc = D.lo.subclass, fr = (sc && sc.fragments) || [];
+    const sc = D.lo.subclass, fr = sc ? S().checkSubclass(sc, subModelNow(sc), C.full).fragments.filter(h => !S().isEmptyPlug(h, C.full)) : [];
     if (!fr.length) return { r: OV().evalBuild(D.lo, { modifiers: [] }), why: sc ? 'no fragments in this draft' : 'no subclass in this draft' };
     const defs = fr.map(h => C.full[h] || (OV().opt().full || {})[h]);
     if (defs.some(d => !d)) return { r: OV().evalBuild(D.lo, { modifiers: [] }), why: 'fragments not counted (definitions not read yet)' };
@@ -224,7 +233,43 @@
     const body = list == null ? '<div class="dim-lbl">Mods: ' + esc(KNOWN_W[lo.known.mods] || 'not specified') + ' (nothing planned; the pieces keep what they have)</div>'
       : list.length ? '<div class="ls-mods">' + list.map(chip).join('') + '</div><div class="dim-lbl">' + list.length + ' planned mod' + (list.length === 1 ? '' : 's') + ' (repeats kept). Desired mods that do not fit stay listed; nothing is dropped.</div>'
       : '<div class="dim-lbl">Explicitly no mods (an empty plan, not "not specified")</div>';
-    return head + body + (D.place ? placeHtml(D) : '');
+    return head + body + adviceHtml(D) + (D.place ? placeHtml(D) : '');
+  }
+  const FIT_WORD = { energy: 'there is not enough energy', 'general-sockets': 'there are more general mods than sockets', activity: 'no chosen piece takes this activity mod', 'cost-unknown': 'a mod\'s energy cost is not known', 'energy-unknown': 'a piece\'s energy is not known', 'no-piece': 'a mod has no piece for its slot', 'slot-sockets': 'one piece has too many slot mods', artifice: 'there are not enough artifice pieces', kind: 'one entry is not an armor mod' };
+  // 05L mod conflicts: shown whenever the plan does not fit; each suggestion is a preview until you press its button
+  function adviceHtml(D){
+    const lo = D.lo, out = [];
+    const nm = m => m.name || nameOf(m.hash) || 'Unknown mod', cost = m => m.cost == null ? '?' : m.cost;
+    const pp = Array.isArray(lo.mods) && lo.mods.length ? OV().planPieces(lo) : null, a = pp ? S().modAdvice(pp.mods, pp.pieces, pp.owned, window.ModRules) : null;
+    if (a){
+      const energy = left => left ? ' Energy left after: ' + left.map((v, i) => L.SLOT_LABEL[pp.pieces[i].slot] + ' ' + v).join(', ') + '.' : '';
+      const bad = a.mod && pp.mods.find(m => m.hash === a.mod);
+      out.push('<div class="warn">! These mods do not fit the chosen armor: ' + esc(FIT_WORD[a.reason] || a.reason) + (bad ? ' (' + esc(nm(bad)) + ')' : '') + '. Nothing was removed.' + (a.partial ? ' No single change is enough.' : '') + '</div>' +
+        a.options.map(o => '<div class="ls-fix"><span>' + esc(o.type === 'swap' ? 'Use ' + nm(o.to) + ' (' + cost(o.to) + ') instead of ' + nm(o.from) + ' (' + cost(o.from) + ').' : 'Remove ' + nm(o.from) + ' (' + cost(o.from) + ').') + esc(energy(o.left)) + '</span>' +
+          '<button class="ghost" type="button" data-lsfix="' + o.type + '|' + o.from.hash + '|' + (o.to ? o.to.hash : 0) + '">' + (o.type === 'swap' ? 'Use it' : 'Remove it') + '</button></div>').join(''));
+    }
+    // mods planned on one piece's own sockets (kept when you change the piece): each one that its socket cannot take
+    const R = state.alRead, AL = window.ApplyLoadout, O = OV().opt();
+    if (R && AL) for (const sl of ASLOTS){
+      const x = lo.items.find(i => i.slot === sl && i.equip !== false), lv = x && x.id && R.items[x.id], want = ((x && x.plugs) || []).filter(p => p.socket != null);
+      if (!lv || !lv.sockets || !want.length) continue;
+      const defs = Object.assign({}, O.full, C.full), isMod = h => ['general', 'slot', 'activity'].includes(window.ModRules.plugKind((((defs[h] || {}).plug) || {}).plugCategoryIdentifier || ''));
+      const mine = want.filter(p => isMod(p.hash)); if (!mine.length) continue;
+      const P = AL.modProjection(lv, mine, defs, { owned: R.owned });
+      const rows = P.decisions.filter(d => d.status === 'manual').map(d => ({ socket: d.socket, why: d.why }));
+      if (P.over) for (const p of mine) if (!rows.some(r => r.socket === p.socket)) rows.push({ socket: p.socket, why: (nameOf(p.hash) || 'Mod') + ': ' + P.bad });
+      for (const r of rows) out.push('<div class="ls-fix"><span class="warn">! ' + esc(L.SLOT_LABEL[sl] + ': ' + r.why) + '. It stays in the plan.</span><button class="ghost" type="button" data-lsfix="socket|' + sl + '|' + r.socket + '">Remove it</button></div>');
+    }
+    return out.length ? '<div class="le-issues ls-advice" id="lsAdvice">' + out.join('') + '</div>' : '';
+  }
+  // one accepted suggestion = one edit (Undo takes it back); only that mod changes
+  function applyFix(spec){
+    const [type, a, b] = spec.split('|');
+    edit(lo => {
+      if (type === 'socket'){ const it = lo.items.find(i => i.slot === a && i.equip !== false); if (!it || !it.plugs) return; it.plugs = it.plugs.filter(p => p.socket !== +b); if (!it.plugs.length) delete it.plugs; }
+      else { const list = (lo.mods || []).slice(), i = list.indexOf(+a); if (i < 0) return; if (type === 'swap') list[i] = +b; else list.splice(i, 1); lo.mods = list; }
+      lo.known.mods = 'manual';
+    });
   }
   function placeHtml(D){
     const O = OV().opt();
@@ -293,7 +338,7 @@
     const chk = S().checkFashion(by, sl => fitOf(lo, sl), defsProxy());
     return '<div class="ls-acts"><button class="ghost" type="button" id="lsFashEq">Use equipped fashion</button><button class="ghost" type="button" id="lsFashAll"' + (ASLOTS.some(s => (by[s] || []).some(h => kind(h) === 'shader')) ? '' : ' disabled') + '>Copy a shader to every piece</button><button class="ghost" type="button" id="lsFashClr"' + (Object.keys(by).length ? '' : ' disabled') + '>Clear planned fashion</button></div>' +
       '<div class="ls-fgrid" role="table" aria-label="Fashion per armor piece">' + ASLOTS.map(sl => '<div class="ls-frow" role="row"><span class="ls-prs" role="rowheader">' + esc(L.SLOT_LABEL[sl]) + '</span>' + cell(sl, 'shader') + cell(sl, 'ornament') + '</div>').join('') + '</div>' +
-      appliedHtml(lo) + (D.fashLoading && D.fashSig !== D.fashLoading ? '<div class="dim-lbl">Reading which shaders and ornaments each piece takes...</div>' : D.fashErr ? '<div class="dim-lbl">Could not read the sockets: ' + esc(D.fashErr) + '</div>' : '') + issuesHtml(chk.issues) +
+      appliedHtml(lo) + (D.fashLoading && D.fashSig !== D.fashLoading ? '<div class="dim-lbl">Reading which shaders and ornaments each piece takes...</div>' : D.fashErr ? '<div class="dim-lbl">Could not read the sockets: ' + esc(D.fashErr) + '</div>' : '') + issuesHtml(chk.issues.map(i => ({ level: i.level, text: (L.SLOT_LABEL[i.slot] || i.slot) + ', ' + (nameOf(i.hash) || 'unknown plug') + ': ' + i.text }))) +
       '<div class="dim-lbl">Planned fashion is saved with the build. Clearing it changes only the plan, never your gear. ' + (owned() ? '' : 'Which ones you own was not read, so availability shows as unknown.') + '</div>';
   }
   // what each piece wears now (the copy's own sockets in this read): weapons and armor, shader and ornament
@@ -420,8 +465,11 @@
     const statIn = n => { const t = lo.stats.targets[n] || {}; return '<div class="le-st"><b>' + statIconHtml(n) + esc(n) + '</b><label>Min<input type="number" min="0" max="200" step="5" data-lestat="' + esc(n) + '" value="' + (t.min != null ? t.min : '') + '" placeholder="any"></label>' +
       '<label>Max<input type="number" min="0" max="200" step="5" data-lestatmax="' + esc(n) + '" value="' + (t.max != null ? t.max : '') + '" placeholder="200"></label>' +
       '<label>Priority<select data-lestatpri="' + esc(n) + '"><option value="">–</option>' + [1, 2, 3, 4, 5, 6].map(i => '<option' + (t.priority === i ? ' selected' : '') + '>' + i + '</option>').join('') + '</select></label></div>'; };
-    const head = '<div class="ls-head"><div class="ls-ht"><h3 id="leTitle">' + (D.base ? 'Edit build: ' + esc(D.base.name) + ' <span class="dim-lbl">revision ' + D.base.rev + '</span>' : 'New build') + '</h3>' +
-      '<div class="dim-lbl">Loadout Studio · draft: nothing is saved or sent until you choose Save. ' + esc(SRC_WORD[lo.provenance.source] || '') + (lo.provenance.from && lo.provenance.from.readAt ? ', read ' + new Date(lo.provenance.from.readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '') + (lo.form === L.FORM.TEMPLATE ? '. Imported template: protects nothing until saved as your build.' : '.') + '</div></div>' +
+    // a template is never updated (it cannot keep your copies): its draft is saved as your own build
+    const tpl = lo.form === L.FORM.TEMPLATE;
+    const src = (SRC_WORD[lo.provenance.source] || '') + (lo.provenance.from && lo.provenance.from.readAt ? ', read ' + new Date(lo.provenance.from.readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+    const head = '<div class="ls-head"><div class="ls-ht"><h3 id="leTitle">' + (D.base && tpl ? 'From template: ' + esc(D.base.name) : D.base ? 'Edit build: ' + esc(D.base.name) + ' <span class="dim-lbl">revision ' + D.base.rev + '</span>' : 'New build') + '</h3>' +
+      '<div class="dim-lbl">Loadout Studio · draft: nothing is saved or sent until you choose Save.' + (src ? ' ' + esc(src) + '.' : '') + (tpl ? ' Imported template: it stays as it is. Save as My Build keeps the copies you pick in your own build, which then protects them.' : '') + '</div></div>' +
       '<div class="le-grid ls-id"><label>Name<input id="leName" maxlength="80" value="' + esc(lo.name) + '"></label><label>Class<select id="leCls">' + [2, 1, 0, 3].map(c => '<option value="' + c + '"' + (lo.cls === c ? ' selected' : '') + '>' + esc(clsName(c)) + (c === 3 ? ' (general template)' : '') + '</option>').join('') + '</select></label></div></div>';
     const nav = '<nav class="ls-nav" aria-label="Studio sections">' + SECTIONS.map(([k, t]) => '<a href="#ls-' + k + '" data-lsgo="' + k + '" class="chip">' + esc(t) + '</a>').join('') + '</nav>';
     const main = sec('sub', 'Subclass', subHtml(D)) +
@@ -434,8 +482,8 @@
     const foot = (D.err ? '<div class="le-err" id="leErr" role="alert">' + esc(D.err) + '</div>' : '') +
       '<div class="le-foot ls-bar"><button class="ghost" type="button" id="leUndo"' + (D.hist.length ? '' : ' disabled') + '>Undo</button><button class="ghost" type="button" id="leRedo"' + ((D.fut || []).length ? '' : ' disabled') + '>Redo</button><button class="ghost" type="button" id="leOpt" title="Search your armor for the goals of this draft">Open in optimizer</button><span class="spacer"></span>' +
       '<span class="ls-dirty dim-lbl" aria-live="polite">' + (JSON.stringify(lo) !== D.saved ? 'Unsaved changes' : 'No changes') + '</span><button class="ghost" type="button" id="leCancel">Cancel</button>' +
-      (D.base ? '<button class="ghost" type="button" id="leUpdate" title="Replace revision ' + D.base.rev + ' of this build">Update "' + esc(D.base.name) + '"</button>' : '') +
-      '<button class="primary" type="button" id="leSaveNew">Save as new build</button></div>';
+      (D.base && !tpl ? '<button class="ghost" type="button" id="leUpdate" title="Replace revision ' + D.base.rev + ' of this build">Update "' + esc(D.base.name) + '"</button>' : '') +
+      '<button class="primary" type="button" id="leSaveNew">' + (tpl ? 'Save as My Build' : 'Save as new build') + '</button></div>';
     return head + '<div class="ls-grid"><div class="ls-main">' + nav + main + '</div><aside class="ls-side">' + summaryHtml(D, v) + '</aside></div>' + foot;
   }
   // notices stay above the action bar, whatever height it wraps to (set on the notice stack, never on <html>)
@@ -473,6 +521,7 @@
     if (t.id === 'lsSubReset'){ const o = D.orig ? D.orig.subclass : null; if (JSON.stringify(o) === JSON.stringify(D.lo.subclass)) return true; ask('Reset the subclass section?', 'Back to how the draft started. Your changes in it are discarded; Undo brings them back.', 'Reset section', () => edit(lo => { lo.subclass = o ? JSON.parse(JSON.stringify(o)) : null; })); return true; }
     if ((x = q('[data-lsopt]'))){ const b = document.getElementById('leOpt'); if (b) b.click(); return true; }
     if (t.id === 'lsModAdd'){ openMods(D, t); return true; }
+    if ((x = q('[data-lsfix]'))){ applyFix(x.dataset.lsfix); return true; }
     if ((x = q('[data-lsmoddel]'))){ const i = +x.dataset.lsmoddel; edit(lo => { lo.mods = (lo.mods || []).filter((h, k) => k !== i); lo.known.mods = 'manual'; }); return true; }
     if (t.id === 'lsModClr'){ ask('Clear every planned mod?', 'An explicit "no mods" plan for this draft. Undo brings them back.', 'Clear mods', () => edit(lo => { lo.mods = []; lo.known.mods = 'manual'; })); return true; }
     if (t.id === 'lsPlaceTog'){ D.place = !D.place; drawEditor(); const b = document.getElementById('lsPlaceTog'); if (b) b.focus(); return true; }
