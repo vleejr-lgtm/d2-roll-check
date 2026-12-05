@@ -1722,4 +1722,84 @@ details.lsweek > summary .eyebrow{margin-right:8px}
 :root .pk-sheet{border-left-color:rgba(226,183,75,.30)}
 :root .uic-box h3, :root .dpanel .dname{color:var(--gold-hi)}
 /* a notice never sits on the Studio's action bar */
-html.lo-studio-open #noticeStack{bottom:76px}
+html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 96px) + 10px)}
+@media (max-width:640px){ body:has(#loOptimizer:not(.hidden)) #noticeStack{bottom:calc(var(--opbar, 76px) + 20px)} html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 128px) + 8px)} }
+
+/* ================= 05K.1 build crafting: Loadouts, Loadout Studio, Armor Optimizer ================= */
+:root .cls-ic{display:inline-flex; flex:none; color:var(--gold-hi)} :root .cls-ic svg{width:20px; height:20px}
+
+/* class selector */
+:root .lotabs{gap:10px}
+:root .lotab{height:52px; gap:10px; padding:5px 18px 5px 6px; background:var(--surface); border-color:var(--line); min-width:150px}
+:root .lotab img{width:40px; height:40px} :root .lotab .cls-ic svg{width:24px; height:24px} :root .lotab .cls-ic{color:var(--dim)}
+:root .lotab b{font-size:14px} :root .lotab .lotab-t{text-align:left}
+:root .lotab.on{background:linear-gradient(180deg,rgba(226,183,75,.22),rgba(226,183,75,.07))} :root .lotab.on .cls-ic{color:var(--gold-hi)}
+:root .lotab.cls{min-width:0}
+
+/* section hierarchy */
+:root #view-loadouts .sectionhead, :root .lo-view .sectionhead{padding-bottom:6px; border-bottom:1px solid var(--line)}
+
+/* build cards */
+:root .lorow{background:var(--surface); border-color:var(--line); box-shadow:inset 0 1px 0 rgba(255,255,255,.035); padding:0 16px 14px; overflow:hidden}
+:root .lorow-h{margin:0 -16px 12px; padding:10px 16px; border-bottom:1px solid var(--line); background:rgba(0,0,0,.2)}
+:root .lorow-h .lo-name{font-size:16px}
+:root .lorow.open{border-color:rgba(226,183,75,.34)}
+/* one lead action, the rest quiet, the destructive one last and red */
+:root .lorow-h .lo-acts{gap:2px; align-items:center}
+:root .lorow-h .lo-acts button{border-color:transparent; background:transparent; color:var(--dim)}
+:root .lorow-h .lo-acts button:hover{background:var(--panel3); color:var(--text)}
+:root .lorow-h .lo-acts button[data-bact="apply"], :root .lorow-h .lo-acts button[data-bact="edit"], :root .lorow-h .lo-acts button[data-bact="opt"]{border-color:var(--line2); background:var(--panel2); color:var(--text); margin-right:4px}
+:root .lorow-h .lo-acts button[data-bact="apply"]{border-color:var(--accent-line); color:var(--gold-hi)}
+:root .lorow-h .lo-acts button[data-bact="delete"], :root .lorow-h .lo-acts button[data-bact="del"]{color:var(--trash)}
+
+/* equipment slots */
+:root .lt .lt-i{border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,.45)}
+:root .lt.empty .lt-i, :root .lt.miss .lt-i{box-shadow:none; background:rgba(255,255,255,.02)}
+
+/* Studio: gold section tabs, titled surfaces, a calmer summary */
+:root .ls-nav{gap:2px; border-bottom:1px solid var(--line); padding:6px 0 0; margin-bottom:12px}
+:root .ls-nav a.chip{border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--dim); padding:8px 12px; min-height:36px}
+:root .ls-nav a.chip:hover{color:var(--text); border-bottom-color:var(--line3)}
+:root .ls-nav a.chip.on, :root .ls-nav a.chip[aria-current]{color:var(--gold-hi); border-bottom-color:var(--accent)}
+:root .ls-sec{background:var(--surface); border-color:var(--line)}
+:root .ls-sec h3, :root .ls-sec > h4{color:var(--gold-hi)}
+:root .ls-sum{background:var(--surface); border-color:rgba(226,183,75,.28)}
+:root .ls-sc{background:rgba(0,0,0,.22); align-items:center; text-align:center}
+:root .ls-sn{justify-content:center; max-width:100%}
+:root .ls-sc b{font-size:20px}
+:root .ls-notes textarea{background:rgba(0,0,0,.25); max-width:none; line-height:1.5}
+:root .le-stats{gap:8px}
+:root .le-st{display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid var(--line); border-radius:var(--radius-sm); background:rgba(0,0,0,.2); min-width:0}
+:root .le-st > b{display:flex; align-items:center; justify-content:center; gap:4px; padding-bottom:6px; border-bottom:1px solid var(--line); font-size:12.5px; color:var(--text)}
+:root .le-st input, :root .le-st select{width:100%; text-align:center}
+:root .le-foot.ls-bar{background:linear-gradient(180deg,#14161B,var(--bg)); border-top-color:rgba(226,183,75,.3)}
+:root .le-foot.ls-bar #leUpdate{max-width:min(360px,100%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
+/* Optimizer stat rows. The text input rules must not reach the range inputs: their border and padding boxed each track
+   and pushed the thumbs off the drawn line. */
+:root .op-dual input[type=range]{border:0; padding:0; border-radius:0; box-shadow:none; background:transparent}
+:root .op-stats{gap:0; border:1px solid var(--line); border-radius:var(--radius-sm); overflow:hidden}
+:root .op-st{border:0; border-bottom:1px solid var(--line); border-radius:0; background:transparent; padding:8px 10px 6px}
+:root .op-st:last-child{border-bottom:0}
+:root .op-st.op-drop{box-shadow:inset 0 0 0 1px var(--accent)}
+:root .op-st-h{font-size:13px}
+:root .op-mv{border-color:transparent; background:transparent; color:var(--faint)} :root .op-mv:hover:not(:disabled){background:var(--panel3); color:var(--text)}
+:root .op-st-r{grid-template-columns:48px minmax(0,1fr) 48px; gap:10px}
+:root .op-st-r input[type=number]{background:rgba(0,0,0,.25); border-color:var(--line); font-weight:700; padding:0 2px; appearance:textfield; -moz-appearance:textfield}
+:root .op-st-r input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none; margin:0}
+:root .op-st-r input[type=number]:focus{border-color:var(--accent)}
+:root .op-dual::before, :root .op-dual::after{height:3px}
+:root .op-dual input[type=range]::-webkit-slider-thumb{width:14px; height:14px; margin-top:7px; border-width:2px; background:#15171C}
+:root .op-dual input[type=range]::-moz-range-thumb{width:10px; height:10px; border-width:2px; background:#15171C}
+@media (pointer:coarse){ :root .op-dual input[type=range]::-webkit-slider-thumb{width:24px; height:24px; margin-top:2px} }
+
+/* Optimizer workspace and results */
+:root #loOptimizer .op-bar{border-color:rgba(226,183,75,.3); background:var(--surface)}
+:root .op-sec > summary{color:var(--gold-hi); font-size:13.5px}
+:root .op-eq .op-stl, :root .op-rs .op-stl, :root .op-res .op-stl{display:grid; grid-template-columns:repeat(auto-fit,minmax(76px,1fr)); gap:6px; width:100%}
+:root .op-stl > span{display:flex; flex-direction:column; align-items:center; padding:6px 4px; border:1px solid var(--line); border-radius:var(--radius-sm); background:rgba(0,0,0,.22); text-align:center; white-space:normal}
+:root .op-stl i{display:flex; align-items:center; justify-content:center; gap:2px; font-size:11.5px}
+:root .op-stl b{font-size:18px; line-height:1.25}
+:root .op-status{background:var(--surface)}
+/* the "now" and "max" notes take their own line on a phone, so the arrows stay beside the name */
+@media (max-width:640px){ :root .op-st-h > .op-now{order:9; margin-right:6px} :root .op-st-h::after{content:""; order:8; flex-basis:100%} :root .op-st-h{row-gap:0} }

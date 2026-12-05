@@ -810,7 +810,7 @@ const clsName = c => L.CLASS[c] || 'Any class';
 
 function renderTabs(){
   if (!state.snap){ $('loTabs').innerHTML = ''; return; }
-  $('loTabs').innerHTML = state.snap.chars.map(c => '<button type="button" class="lotab' + (c.id === state.sel ? ' on' : '') + '" data-loc="' + esc(c.id) + '">' + (c.emblem ? '<img src="' + img(c.emblem) + '" alt="">' : '') + '<span><b>' + esc(c.name) + '</b><span>' + c.light + ' Power</span></span></button>').join('') +
+  $('loTabs').innerHTML = state.snap.chars.map(c => '<button type="button" class="lotab' + (c.id === state.sel ? ' on' : '') + '" data-loc="' + esc(c.id) + '">' + (c.emblem ? '<img src="' + img(c.emblem) + '" alt="">' : '') + classIc(c.name) + '<span class="lotab-t"><b>' + esc(c.name) + '</b><span>' + c.light + ' Power</span></span></button>').join('') +
     '<label class="dim-lbl" title="Show every saved build, also those for another class and general templates (Any class)"><input type="checkbox" id="loAllCls"' + (state.allCls ? ' checked' : '') + '> All classes</label>';
 }
 function selChar0(){ return state.snap ? state.snap.chars.find(c => c.id === state.sel) || state.snap.chars[0] : null; }
@@ -964,11 +964,13 @@ function buildRow(b){
   if (b.notes) chips.push('<span class="lo-chip src" title="Open the card to read them">Notes</span>');
   // compact by default: header (name, class, source, protection, ownership), gear, stats, targets and mod count stay
   // visible; notes and the full setup open below. Actions stay in the header (room for Apply / Optimize later).
-  return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + (isOpen(k) ? ' open' : '') + '" data-build="' + esc(b.id) + '" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, b.name) + '<span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
+  return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + (isOpen(k) ? ' open' : '') + '" data-build="' + esc(b.id) + '" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, b.name) + classIc(['Titan', 'Hunter', 'Warlock'][b.cls]) + '<span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
     '<div class="lo-acts"><button class="ghost" type="button" data-bact="apply" title="Review the moves, equips and free changes for one of your characters, then confirm (nothing is sent before that)">Apply</button><button class="ghost" type="button" data-bact="opt" title="Open in the Armor Optimizer with its goals (your gear is searched; the build is not changed)">Optimize</button><button class="ghost" type="button" data-bact="cmp" aria-pressed="' + (state.cmp || []).includes(b.id) + '" title="Compare with another build, or with what is equipped">' + ((state.cmp || []).includes(b.id) ? 'Comparing' : 'Compare') + '</button><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
     '<div class="lo-body"><div>' + gearHtml(b) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
     '<div class="lo-more" id="' + esc(panelId(k)) + '" role="region" aria-label="' + esc('Details of ' + b.name) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · updated ' + fmtDate(b.updatedAt) + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
 }
+// the class symbol (the same drawing as Home); decorative, the class name is always written next to it
+function classIc(name){ const s = name && window.d2icon && window.d2icon(String(name).toLowerCase(), 'nicon'); return s ? '<i class="nic cls-ic" aria-hidden="true">' + s + '</i>' : ''; }
 if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { if (state.builds) renderMine(); updateFooter(); } catch {} });
 function renderMine(){
   const el = $('loMine');
