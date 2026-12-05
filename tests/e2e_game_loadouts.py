@@ -453,6 +453,28 @@ async def main():
         bx = await pg.evaluate("(r => [r.left, r.right, r.bottom, innerWidth, innerHeight])(document.querySelector('#loGameMenu').getBoundingClientRect())")
         check(bx[0] >= 0 and bx[1] <= bx[3] and bx[2] <= bx[4], 'phone: the menu is a sheet inside the screen %s' % bx)
         await pg.screenshot(path=OUT + 'gamelo_mobile_menu.png')
+        # 05L (L60): with editing on, each state on its own, the destructive item included
+        low = lambda: pg.evaluate(CONTRAST)
+        await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.keyboard.press('Escape')
+        await pg.click('#loGame [data-gmenu="0"]'); await pg.wait_for_selector('#loGameMenu')
+        d = await pg.eval_on_selector_all('#loGameMenu .gm-i', 'e=>e.map(x=>[x.dataset.gact, x.classList.contains("danger"), x.getAttribute("aria-disabled")==="true"])')
+        dz = [x[0] for x in d if x[1]]
+        check(dz == ['clear'] and not [x for x in d if x[0] == 'clear'][0][2], 'editing on: Clear is the one destructive item and is enabled %s' % d)
+        check(not [x for x in await low() if x[1] < 4.5], 'default state readable, destructive included %s' % await low())
+        colors = await pg.evaluate("[...document.querySelectorAll('#loGameMenu .gm-i:not([aria-disabled=\"true\"])')].map(x => [x.dataset.gact, getComputedStyle(x).color])")
+        check(len({c for a, c in colors if a == 'clear'} & {c for a, c in colors if a != 'clear'}) == 0, 'the destructive item looks different %s' % colors)
+        for a in ('equip', 'clear'):
+            await pg.hover('#loGameMenu [data-gact="%s"]' % a); await pg.wait_for_timeout(100)
+            check(not [x for x in await low() if x[1] < 4.5], 'hovered %s readable %s' % (a, await low()))
+            await pg.mouse.move(2, 2); await pg.focus('#loGameMenu [data-gact="%s"]' % a)
+            await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('ArrowUp'); await pg.wait_for_timeout(100)
+            check(await pg.evaluate("document.activeElement.dataset.gact") == a and not [x for x in await low() if x[1] < 4.5], 'keyboard focused %s readable %s' % (a, await low()))
+        off = [x[0] for x in d if x[2]]
+        if off:
+            await pg.hover('#loGameMenu [data-gact="%s"]' % off[0]); await pg.wait_for_timeout(100)
+            check(not [x for x in await low() if x[1] < 4.5], 'hovered disabled %s readable %s' % (off[0], await low()))
+        await pg.keyboard.press('Escape'); await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
+        await pg.click('#loGame [data-gmenu="0"]'); await pg.wait_for_selector('#loGameMenu')
         await pg.click('#loGameMenu [data-gact="ident"]'); await pg.wait_for_selector('#lgPreview')
         sw = await pg.evaluate("Math.max(document.scrollingElement.scrollWidth, document.querySelector('#loGameAct').scrollWidth) - innerWidth")
         check(sw <= 0, 'phone: the editor fits (%s)' % sw)
