@@ -106,7 +106,7 @@ async def main():
     shot = '/home/claude/tests/vault_parity_'
 
     # ---- 1. location chips: Everywhere, Vault, each character, Postmaster ----
-    where = await pg.eval_on_selector_all('#vWhere .chip', "e => e.map(x => [x.dataset.w, +x.querySelector('b').textContent])")
+    where = await pg.eval_on_selector_all('#vWhere option', "e => e.map(x => [x.dataset.w, +x.dataset.n])")
     W = dict(where)
     check(W.get('all') == TOTAL - 1 + 1, 'Everywhere counts every item (%s of %d)' % (W.get('all'), TOTAL))
     check(W.get('vault') == NW + NA, 'Vault counts the vault items only (%s)' % W.get('vault'))
@@ -114,7 +114,7 @@ async def main():
     check(W.get('pm') == 1, 'Postmaster counts its item apart (%s)' % W.get('pm'))
 
     # ---- 2. reachability past 200 over the whole inventory ----
-    await pg.click('[data-k="weapons"]'); await pg.wait_for_timeout(400)
+    await pg.select_option('#vKind select', 'weapons'); await pg.wait_for_timeout(400)
     cnt = await pg.inner_text('#vCount'); n0 = await pg.locator('.vit').count()
     check(n0 == 200 and ('of %d' % (NW + 3)) in cnt, 'Weapons: 200 drawn first, count says all %d (%s)' % (NW + 3, cnt))
     for _ in range(8):
@@ -153,7 +153,7 @@ async def main():
     await pg.fill('#vSearch', ''); await pg.wait_for_timeout(400)
 
     # ---- 4. armor: classifications, counts, filters, protection, loadouts, stale ----
-    await pg.click('[data-k="armor"]'); await pg.wait_for_timeout(600)
+    await pg.select_option('#vKind select', 'armor'); await pg.wait_for_timeout(600)
     check(await pg.is_visible('#vAf') and await pg.is_hidden('#vWf'), 'Armor selected: armor filters shown, weapon filters hidden')
     C = await pg.evaluate("Object.fromEntries([...document.querySelectorAll('#vAf [data-af^=\"verdict:\"]')].map(x => [x.dataset.af.split(':')[1], +(x.querySelector('b') || {}).textContent]))")
     print('armor chips', C)
@@ -182,7 +182,9 @@ async def main():
     if await pg.is_visible('#vAll'): await pg.click('#vAll'); await pg.wait_for_timeout(300)
     n_chip = await pg.locator('.vit').count()
     check(n_chip == n_th, 'chips Trash + Hunter give the same list as the search (%d)' % n_chip)
-    await pg.click('#vAf [data-afclear]'); await pg.wait_for_timeout(300)
+    # the active filters are listed once, above the list: remove the two armor ones there, What stays on Armor
+    for label in ('Trash', 'Hunter'):
+        await pg.click('#vActive .fb-pill:has-text("%s")' % label); await pg.wait_for_timeout(300)
     # rows: protected, loadout, stale, equipped
     await pg.fill('#vSearch', 'protected trash'); await pg.wait_for_timeout(500)
     if await pg.is_visible('#vAll'): await pg.click('#vAll'); await pg.wait_for_timeout(300)
@@ -214,13 +216,13 @@ async def main():
     ms = await pg.evaluate("(() => { const t = performance.now(); for (let k = 0; k < 3; k++){ fKind = 'all'; render(); } return (performance.now() - t) / 3; })()")
     print('full render over %d items: %.0f ms' % (TOTAL, ms))
     check(ms < 1500, 'filter, sort and draw over %d items stay responsive (%.0f ms per render)' % (TOTAL, ms))
-    await pg.click('[data-k="armor"]'); await pg.wait_for_timeout(300)
+    await pg.select_option('#vKind select', 'armor'); await pg.wait_for_timeout(300)
     await pg.fill('#vSearch', 'keep t5'); await pg.wait_for_timeout(500)
     await pg.screenshot(path=shot + 'armor_desktop.png')
     await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(400)
     check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'Vault armor view on mobile: no page side scroll')
     await pg.screenshot(path=shot + 'armor_mobile.png')
-    await pg.click('[data-k="weapons"]'); await pg.wait_for_timeout(400)
+    await pg.select_option('#vKind select', 'weapons'); await pg.wait_for_timeout(400)
     check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'Vault weapon view on mobile: no page side scroll')
     await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(300)
     await pg.fill('#vSearch', 'riptide'); await pg.wait_for_timeout(400); await pg.screenshot(path=shot + 'weapons_desktop.png')
@@ -229,7 +231,7 @@ async def main():
     await pg.fill('#vSearch', ''); await pg.wait_for_timeout(200)
     keep_lo = prof.pop('characterLoadouts')
     await pg.click('#btnScan'); await pg.wait_for_timeout(1500)
-    await pg.click('[data-k="armor"]'); await pg.wait_for_timeout(400); await pg.evaluate("document.querySelector('#vAf details').open = true")
+    await pg.select_option('#vKind select', 'armor'); await pg.wait_for_timeout(400); await pg.evaluate("document.querySelector('#vAf details').open = true")
     ca = await pg.evaluate("+document.querySelector('#vAf [data-af=\"flags:cleanup\"] b').textContent")
     lo = await pg.evaluate("+document.querySelector('#vAf [data-af=\"flags:loadout\"] b').textContent")
     check(ca == 0, 'no loadouts on this read: no armor cleanup candidates (%s)' % ca)
@@ -237,7 +239,7 @@ async def main():
     sv = await pg.evaluate("(() => { const i = state.items.find(x => x.id === %s); return [i.loadout, recOf(i).cl, recOf(i).pw]; })()" % json.dumps(loadout_ids[0]))
     check(sv[0] is None and sv[1] == 'review' and any('at the last read' in w for w in sv[2]), 'a loadout piece Armor Triage saw stays protected and says so (%s)' % sv[2])
     check(lo == 0, 'Saved loadout filter counts only this read (0 when unknown)')
-    await pg.click('[data-k="weapons"]'); await pg.wait_for_timeout(400); await pg.evaluate("document.querySelector('#vWf details').open = true")
+    await pg.select_option('#vKind select', 'weapons'); await pg.wait_for_timeout(400); await pg.evaluate("document.querySelector('#vWf details').open = true")
     cw = await pg.evaluate("+document.querySelector('#vWf [data-wf=\"flags:cleanup\"] b').textContent")
     check(cw == 0, 'no loadouts on this read: no weapon cleanup candidates either (%s)' % cw)
     tip = await pg.evaluate("(() => { const i = state.items.find(x => x.id === 'W4'); return recOf(i).pw.join(' | '); })()")
@@ -245,7 +247,7 @@ async def main():
     prof['characterLoadouts'] = keep_lo
     await pg.click('#btnScan'); await pg.wait_for_timeout(1500)
     cw2 = await pg.evaluate("+document.querySelector('#vWf [data-wf=\"flags:cleanup\"] b').textContent")
-    await pg.click('[data-k="armor"]'); await pg.wait_for_timeout(400)
+    await pg.select_option('#vKind select', 'armor'); await pg.wait_for_timeout(400)
     ca2 = await pg.evaluate("+document.querySelector('#vAf [data-af=\"flags:cleanup\"] b').textContent")
     check(ca2 == exp['cand'] and cw2 == exp_tr - 1, 'a read with loadouts restores normal eligibility (armor %s, weapons %s)' % (ca2, cw2))
 
@@ -253,12 +255,37 @@ async def main():
     await pg.evaluate("(() => { for (const k of ['verdicts:weapons', 'verdicts:armor']){ const m = JSON.parse(localStorage.getItem(k)); m.owner = 'B9:77'; localStorage.setItem(k, JSON.stringify(m)); } })()")
     await pg.evaluate("ls.set('acctOwner', 'B1:42')")
     await pg.goto(url); await pg.wait_for_selector('.vit', timeout=30000); await pg.wait_for_timeout(500)
-    await pg.click('[data-k="armor"]'); await pg.wait_for_timeout(400)
+    await pg.select_option('#vKind select', 'armor'); await pg.wait_for_timeout(400)
     nr = await pg.evaluate("+document.querySelector('#vAf [data-af=\"verdict:notrated\"] b').textContent")
     tx = await pg.inner_text('#vList')
     check(nr == NA + 3 and 'TRASH' not in tx, 'another account\'s saved armor results are not shown (all %d Not rated)' % nr)
-    await pg.click('[data-k="weapons"]'); await pg.wait_for_timeout(400)
+    await pg.select_option('#vKind select', 'weapons'); await pg.wait_for_timeout(400)
     check('GOD ROLL' not in await pg.inner_text('#vList'), 'another account\'s saved weapon results are not shown')
+    # ---- 7. 05K.1: switching location and category over and over moves nothing; zero results always offer a way back ----
+    where_js = "(() => ['#vSearch', '#vWhere select', '#vKind select', '#vSort'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y + scrollY), Math.round(r.width), Math.round(r.height)].join(','); }).join(' | '))()"
+    for vw, vh in ((1440, 1000), (390, 844)):
+      await pg.set_viewport_size({'width': vw, 'height': vh}); await pg.wait_for_timeout(300)
+      await pg.select_option('#vWhere select', 'all'); await pg.select_option('#vKind select', 'all'); await pg.wait_for_timeout(200)
+      first = await pg.evaluate(where_js); n_opts = await pg.evaluate("document.querySelectorAll('#vWhere option, #vKind option').length")
+      moved, wrong, over = [], [], 0
+      for _ in range(2):
+        for w in await pg.eval_on_selector_all('#vWhere option', 'e => e.map(x => x.value)'):
+          await pg.select_option('#vWhere select', w)
+          for k in await pg.eval_on_selector_all('#vKind option', 'e => e.filter(x => !x.disabled).map(x => x.value)'):
+            await pg.select_option('#vKind select', k)
+            now = await pg.evaluate(where_js)
+            if now != first: moved.append((w, k, now))
+            got = await pg.evaluate("[document.querySelector('#vWhere select').value, document.querySelector('#vKind select').value, localStorage.getItem('vaultWhere'), localStorage.getItem('vaultKind')]")
+            if got != [w, k, w, k]: wrong.append((w, k, got))
+            over = max(over, await pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'))
+      check(not moved and not wrong and over <= 0, 'at %dpx the search and selectors never move, keep the choice and nothing overflows (%s %s %s)' % (vw, moved[:1], wrong[:1], over))
+      check(n_opts == await pg.evaluate("document.querySelectorAll('#vWhere option, #vKind option').length"), 'every location and category stays listed')
+      await pg.select_option('#vKind select', 'all'); await pg.select_option('#vWhere select', 'vault'); await pg.fill('#vSearch', 'zzzznothing'); await pg.wait_for_timeout(500)
+      ways = await pg.eval_on_selector_all('#vList [data-fbway]', 'e => e.map(x => x.textContent)')
+      check('Clear search' in ways and 'Clear all' in ways, 'zero results offers the ways back (%s)' % ways)
+      await pg.click('#vList [data-fbway] >> text=Clear all'); await pg.wait_for_timeout(300)
+      back = await pg.evaluate("[document.querySelector('#vSearch').value, document.querySelector('#vWhere select').value, document.querySelector('#vKind select').value, document.querySelectorAll('#vList .vit').length > 0]")
+      check(back == ['', 'all', 'all', True], 'Clear all brings every item back (%s)' % back)
     check(not perr, 'no page errors %s' % perr[:2])
     await b.close()
   print('errors', errors)

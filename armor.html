@@ -96,6 +96,10 @@
   .verdictbox{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px}
   @media (max-width:1000px){ .dgrid{grid-template-columns:1fr} }
   .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 28px}
+  :root #toolbar{display:flex; flex-direction:column; gap:10px} :root #toolbar.hidden{display:none}
+  :root #toolbar .asel{grid-template-columns:minmax(200px,1fr) minmax(180px,260px)}
+  @media (max-width:640px){ :root #toolbar .asel{grid-template-columns:minmax(0,1fr)} :root #toolbar .flbl{width:100%} }
+  :root #grid > .fb-empty{grid-column:1 / -1}
   .frow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .flbl{width:74px;flex:none;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
   .chip.cls-0.on{border-color:#d9534f;color:#ff8a85} .chip.cls-1.on{border-color:#4aa3e8;color:#8cc8ff} .chip.cls-2.on{border-color:#e8b84a;color:#f0d08a}
@@ -120,7 +124,8 @@
   .getbox h4{margin:0 0 6px;font-size:13.5px} .getbox ul{margin:0;padding-left:18px} .getbox li{margin:3px 0}
   @media (max-width:1000px){ .fgrid{grid-template-columns:1fr} }
   .energy{display:flex;gap:10px;align-items:center;font-size:12.5px;color:var(--dim);margin-bottom:8px}
-  .ebar{display:flex;gap:3px} .ebar i{width:16px;height:8px;border:1px solid #556;border-radius:2px} .ebar i.on{background:#e6e9ee;border-color:#e6e9ee}
+  .energy>span{white-space:nowrap}
+  .ebar{display:flex;gap:3px;min-width:0} .ebar i{width:16px;height:8px;border:1px solid #556;border-radius:2px} .ebar i.on{background:#e6e9ee;border-color:#e6e9ee}   /* the segments narrow when the label leaves them less than full width */
   .modslots{display:flex;flex-wrap:wrap;gap:6px}
   .modslot{display:flex;gap:8px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 9px 5px 5px;color:var(--text);font:inherit;font-size:12.5px;cursor:pointer;text-align:left;max-width:240px}
   .modslot img{width:34px;height:34px;border-radius:3px;flex:none} .modslot small{display:block;color:var(--dim);font-size:11px}
@@ -232,7 +237,7 @@
   .dupn{display:inline-block; font-size:11px; font-weight:700; padding:0 6px; border-radius:999px; background:rgba(226,183,75,.14); color:#E2B74B; margin-left:2px}
 </style>
 <link rel="stylesheet" href="theme.css?v=__BUILD__">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
 <meta name="theme-color" content="#0D0F12">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
@@ -285,6 +290,7 @@
 <div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
 <main>
   <div id="status"></div>
+  <div class="phead"><div class="phead-t"><p class="eyebrow">Gear &amp; inventory</p><h2>Armor Triage</h2><span class="dim-lbl">Keep or trash every armor piece, and see what to farm next. Nothing changes in game on its own.</span></div></div>
   <div class="wgate hidden" id="aGate" role="status" aria-live="polite">
     <div><b id="aGateT"></b> <span class="dim-lbl" id="aGateP"></span></div>
     <div class="bar" id="aGateBar"><button class="primary" id="aGateBtn" type="button"></button></div>
@@ -324,19 +330,22 @@
 
   <section class="fsec" data-fold="list"><div class="foldhead fsechead"><span class="fcaret" aria-hidden="true">›</span><h3>Your armor</h3><span class="dim-lbl">filters, bulk actions and every piece</span><button type="button" class="ftog"></button></div>
   <div class="panel hidden" id="toolbar">
-    <div class="fgrid">
+    <div class="vsel asel">
+      <label class="fsel fsel-q"><span class="fb-lbl">Search armor</span><input id="filterText" type="search" placeholder="name, archetype, set, stat" autocomplete="off"></label>
+      <label class="fsel"><span class="fb-lbl">Sort by</span><select id="sort"><option value="verdict">Sort: verdict</option><option value="group">Sort: class, slot, archetype</option><option value="total">Sort: total stats</option><option value="tier">Sort: tier</option><option value="set">Sort: set</option></select></label>
+    </div>
       <div class="frow"><span class="flbl">Class</span><div class="chips" id="fCls"></div></div>
+      <div class="frow"><span class="flbl">Verdict</span><div class="chips" id="vChips"></div></div>
+    <details class="fmore" id="aMore"><summary>More filters <span class="wf-n" id="aMoreN"></span></summary>
+      <div class="fgrid">
       <div class="frow"><span class="flbl">Slot</span><div class="chips" id="fSlot"></div></div>
       <div class="frow"><span class="flbl">Rarity</span><div class="chips" id="fRar"></div></div>
-      <div class="frow"><span class="flbl">Set</span><div class="setpick" id="setPick"><div class="setchips" id="setChips"></div><input id="setInput" placeholder="Type or pick sets..." autocomplete="off"><button class="sx" id="setClear" title="Clear sets">×</button><div class="setlist hidden" id="setList"></div></div></div>
       <div class="frow"><span class="flbl">Type</span><div class="chips" id="fFeat"></div></div>
       <div class="frow"><span class="flbl">Archetype</span><div class="chips" id="fArch"></div></div>
-      <div class="frow"><span class="flbl">Verdict</span><div class="chips" id="vChips"></div></div>
-      <div class="frow"><span class="flbl">Search</span><input id="filterText" placeholder="name, archetype, set, stat" style="flex:1">
-        <select id="sort"><option value="verdict">Sort: verdict</option><option value="group">Sort: class, slot, archetype</option><option value="total">Sort: total stats</option><option value="tier">Sort: tier</option><option value="set">Sort: set</option></select>
-        <button class="ghost" id="fReset">Reset filters</button></div>
-    </div>
-    <div id="fCount" class="dim-lbl" style="margin:8px 0 10px"></div>
+      <div class="frow"><span class="flbl">Set</span><div class="setpick" id="setPick"><div class="setchips" id="setChips"></div><input id="setInput" placeholder="Type or pick sets..." autocomplete="off"><button class="sx" id="setClear" title="Clear sets">×</button><div class="setlist hidden" id="setList"></div></div></div>
+      </div>
+    </details>
+    <div class="fb-status"><span class="fb-count" id="fCount" role="status"></span><div class="fb-active" id="aActive"></div><button class="ghost" id="fReset">Reset filters</button></div>
     <div class="bar" style="margin:0">
       <button class="ghost needauth" id="btnPullTrash" title="Moves trash for the selected character's class to that character, up to 9 per slot, so you can dismantle it in game">⬇ Pull trash to character</button>
       <button class="ghost needauth" id="btnLockKeep">🔒 Lock all keepers</button>
@@ -959,6 +968,32 @@ function passes(i, ignoreVerdict){
     (!F.arch.size || F.arch.has(i.arch)) && (!F.sets.size || F.sets.has(i.set)) &&
     (!q || [i.name, i.arch, i.set, i.tert, i.slot, i.clsName].join(' ').toLowerCase().includes(q));
 }
+// what is narrowing the list, each removable, and the ways back when nothing is left
+const FNAME = { cls: v => CLASS[v], slot: v => v, rar: v => v === 'exotic' ? 'Exotic' : 'Legendary', feat: v => ({ new: 'Armor 3.0', old: 'Old armor', t5: 'Tier 5 only' })[v], arch: v => v, sets: v => v };
+const redrawF = () => { renderChips(); render(); };
+const clearText = () => { $('filterText').value = ''; redrawF(); };
+const allVerdicts = () => { state.vFilter = new Set(Object.keys(VLABEL)); redrawF(); };
+function armorActive(){
+  const out = [], q = $('filterText').value.trim(), nv = Object.keys(VLABEL).length;
+  if (q) out.push({ label: 'Search: ' + q, remove: clearText });
+  for (const k in F) for (const v of F[k]) out.push({ label: FNAME[k](v), remove: () => { F[k].delete(v); redrawF(); } });
+  if (state.vFilter.size < nv) out.push({ label: 'Verdicts: ' + state.vFilter.size + ' of ' + nv, remove: allVerdicts });
+  return out;
+}
+function renderActive(){
+  const n = F.slot.size + F.rar.size + F.feat.size + F.arch.size + F.sets.size;
+  $('aMoreN').textContent = n ? n + ' on' : '';
+  fbActive($('aActive'), armorActive(), () => $('fReset').click());
+  document.dispatchEvent(new Event('d2rc:fbsync'));
+}
+function emptyArmor(){
+  const ways = [], nv = Object.keys(VLABEL).length;
+  if ($('filterText').value.trim()) ways.push({ label: 'Clear search', run: clearText });
+  if (state.vFilter.size < nv) ways.push({ label: 'Show every verdict', run: allVerdicts });
+  if (Object.values(F).some(x => x.size)) ways.push({ label: 'Clear filters', run: () => { Object.values(F).forEach(x => x.clear()); redrawF(); } });
+  if (ways.length > 1) ways.push({ label: 'Clear all', run: () => $('fReset').click() });
+  fbEmpty($('grid'), 'No armor matches these filters.', ways);
+}
 $('sort').onchange = render;
 $('filterText').oninput = () => { renderChips(); render(); };
 
@@ -967,6 +1002,7 @@ function render(){
   const VO = { trash: 0, legacy: 1, review: 2, keep: 3 };
   let list = state.items.filter(i => passes(i));
   $('fCount').textContent = 'Showing ' + list.length + ' of ' + state.items.length + ' pieces';
+  renderActive();
   const grp = (a, b) => (a.cls - b.cls) || (SLOT_ORDER.indexOf(a.slot) - SLOT_ORDER.indexOf(b.slot)) || a.arch.localeCompare(b.arch) || better(a, b);
   list.sort(sort === 'total' ? (a, b) => b.total - a.total : sort === 'tier' ? (a, b) => better(a, b) : sort === 'group' ? grp : sort === 'set' ? (a, b) => (a.set || '~').localeCompare(b.set || '~') || grp(a, b) : (a, b) => (VO[a.v] - VO[b.v]) || grp(a, b));
   state.shown = list;
@@ -996,7 +1032,7 @@ function render(){
           (i.tert ? '<span class="pill">+' + esc(i.tert) + '</span>' : '') + (i.set ? '<span class="pill">' + esc(i.set) + '</span>' : '') +
           '<span class="pill">Total ' + i.total + '</span></div>' +
         '<div class="stats-sv">' + StatView.html(i.base, { defs: state.statDefs, src: p => 'https://www.bungie.net' + p, total: false, mark: cardMarks(i), label: 'Armor base stats' }) + '</div>' +
-        '<div class="reason' + (i.v === 'trash' && elOf(i).junk ? ' dismantle' : '') + '">' + esc(window.ArmorView ? ArmorView.whyFor(i.why, elOf(i).cl) : i.why) + '</div>' + elHtml(i) +
+        '<div class="reason' + (i.v === 'trash' && elOf(i).junk ? ' dismantle' : '') + '">' + esc(reasonOf(i)) + '</div>' + elHtml(i) +
         (note ? '<div class="mynote">📝 ' + esc(note) + '</div>' : '') +
       '</div>' +
       // footer: one tag menu, then compact actions
@@ -1011,6 +1047,7 @@ function render(){
       '</div>' +
       '</div>';
   }).join('') + (list.length > 600 ? '<div class="dim-lbl">Showing 600 of ' + list.length + '. Use the filters to narrow it down.</div>' : '') || '<div class="dim-lbl">Nothing to show.</div>';
+  if (state.items.length && !list.length) emptyArmor();
   wireTagBoxes($('grid'), render);
   $('grid').querySelectorAll('[data-pick]').forEach(cb => cb.onchange = () => { cb.checked ? state.picked.add(cb.dataset.pick) : state.picked.delete(cb.dataset.pick); cb.closest('.card').classList.toggle('picked', cb.checked); updateBulkBar(); });
   $('grid').querySelectorAll('[data-act]').forEach(b => b.onclick = () => runAction(b.dataset.act, b.dataset.id, b));
@@ -1039,6 +1076,8 @@ function elOf(i){
 }
 // your own tags always win and are never changed here; the suggested junk tag is only for a cleanup candidate
 function tagFor(i){ const s = tagStore(); if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); } return elOf(i).junk ? ['junk'] : []; }
+// the one reason every surface shows: the stored rule text, never "dismantle" for a piece that is not a cleanup candidate
+function reasonOf(i){ const e = elOf(i); return window.ArmorView ? ArmorView.whyFor(i.why, e.cl, e.prot) : i.why; }
 // Protected / Manual review / Cleanup candidate next to a Trash verdict (the verdict itself is unchanged)
 function elHtml(i){
   if (i.v !== 'trash') return '';
@@ -1203,7 +1242,7 @@ $('btnCsv').onclick = () => {
   for (const i of state.items){
     const tags = tagFor(i), note = noteFor(i.id);
     if (!tags.length && !note) continue;
-    rows.push([i.id, i.hash, i.name, primaryTag(tags), (note ? note + ' | ' : '') + (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Command Center armor: ' + i.v + '. ' + i.why + (i.v === 'trash' ? ' ' + elOf(i).clWhy : '')]);
+    rows.push([i.id, i.hash, i.name, primaryTag(tags), (note ? note + ' | ' : '') + (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Command Center armor: ' + i.v + '. ' + reasonOf(i) + (i.v === 'trash' ? ' ' + elOf(i).clWhy : '')]);
   }
   if (rows.length === 1){ toast('Nothing to export'); return; }
   const a = document.createElement('a');
@@ -1344,6 +1383,8 @@ applyFolds();
 /* ===================== armor detail view ===================== */
 function closeArmor(){ $('detail').classList.add('hidden'); }
 $('detail').addEventListener('click', e => { if (e.target.id === 'detail') closeArmor(); });
+dialogA11y($('detail'));
+invViewSwitch($('grid'));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeArmor(); });
 async function openArmor(i){
   if (!i) return;
@@ -1379,7 +1420,7 @@ function renderArmor(i, shot){
         (i.tert ? '<span class="pill">+' + esc(i.tert) + '</span>' : '') + (i.set ? '<span class="pill">Set: ' + esc(i.set) + '</span>' : '') + '<span class="pill">Total ' + i.total + '</span></div></div>' +
       '<button class="ghost dclose" id="dClose">✕</button></div>' +
     '<div class="dgrid"><div><h4>Stats <small>raw roll · blue = mods and masterwork</small></h4>' + statHtml + '</div>' +
-      '<div><div class="verdictbox"><b>' + VLABEL[i.v] + ':</b> ' + esc(i.why) + '</div>' +
+      '<div><div class="verdictbox"><b>' + VLABEL[i.v] + ':</b> ' + esc(reasonOf(i)) + elHtml(i) + '</div>' +
         '<h4>Mods <small>' + (modChangesOn() ? 'click a slot to change it' : 'read only') + '</small></h4><div id="dMods"><div class="dim-lbl">Loading mods...</div></div>' +
         '<h4 style="margin-top:16px">Compared with</h4>' + cmp + '</div>' +
       '<div class="dside"><div class="dim-lbl">DIM tag</div>' + tagBoxes(i.id, tagFor(i)) +

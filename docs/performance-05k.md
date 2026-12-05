@@ -76,7 +76,7 @@ Fixture account with 400 extra real plug hashes; the page's own `OptPerf` marks;
 | Candidate without the local copy | 15716 | 16430 | 336 | 492 |
 | Candidate with the local copy | **7809** | **8432** | 333 | 487 |
 
-Targets: warm under 3 s is met by all; cold under 15 s is met **only with the local copy**. Without it (Safari, Firefox, phones, limited connections) preparation is unchanged and just misses 15 s in this fixture. Optimizer results are identical either way (`tests/e2e_opt_localdefs.py`).
+Targets: warm under 3 s is met by all; cold under 15 s is met **only with the local copy**. These are local, simulated results; neither target is verified on a deployed site. Without it (Safari, Firefox, phones, limited connections) preparation is unchanged and just misses 15 s in this fixture. Optimizer results are identical either way (`tests/e2e_opt_localdefs.py`).
 
 ### Memory cost of building the local copy
 Browser private memory, all test browser processes, sampled every 100 ms, two runs each: baseline peaks 172 and 176 MB; candidate while building 390 and 435 MB (largest single process 322 and 368 MB against about 105 MB). **The build costs about 220 to 260 MB for a few seconds.** It therefore runs only where the browser reports at least 4 GB of device memory and is not a phone. The page's own heap is not affected (the work is in a worker).
@@ -104,8 +104,8 @@ Local, simulated, desktop. Nothing was measured on a phone, staging or productio
 
 | Target | Status | Condition |
 |---|---|---|
-| Optimizer usable under 15 s, cold | Met with the local copy (7.8 to 8.4 s). **Missed without it** (about 15.7 to 16.4 s) | Without it: Safari, Firefox, phones, data saver, cellular |
-| Optimizer usable under 3 s, warm | Met (under 0.6 s) | |
+| Optimizer usable under 15 s, cold | Local result only: met with the local copy (7.8 to 8.4 s), **missed without it** (about 15.7 to 16.4 s). **Not verified on a deployed site** | Without it: Safari, Firefox, phones, data saver, cellular |
+| Optimizer usable under 3 s, warm | Local result only (under 0.6 s). **Not verified on a deployed site**; the staging check did not confirm it | |
 | Optimizer output unchanged, with and without caches | Met (tested) | |
 | Local search and filter p95 within 50 ms, desktop | Vault: met up to 3,000 items (maximum of ten searches 43 ms) | My Weapons search not timed |
 | Same on a slow machine (4x CPU) | **Missed**: Vault 65 to 310 ms median | Roughly half the baseline |

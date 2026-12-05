@@ -61,6 +61,20 @@
   :root .vfree{font-size:11.5px; color:var(--dim)}
   :root .vsum{display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px} :root .vsum .hstat{flex:1; min-width:150px}
   :root .vtools{display:flex; flex-direction:column; gap:10px; padding:14px 16px}
+  :root #vTools:has(details[open]){position:static}
+  :root .vtools .fb-status{border-top:1px solid var(--line); padding-top:10px}
+  :root .vtools .vt-ftog{margin-left:auto}
+  :root .vtools .wfbar{margin:0}
+  :root .vtools .wf-active{display:none}
+  :root .vover{border:1px solid var(--line); border-radius:var(--radius); background:var(--surface)}
+  :root .vover > summary{display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; min-height:44px; padding:8px 16px; cursor:pointer; list-style:none}
+  :root .vover > summary::-webkit-details-marker{display:none}
+  :root .vover > summary::before{content:"▸"; color:var(--dim); font-size:11px}
+  :root .vover[open] > summary::before{content:"▾"}
+  :root .vover-t{font-weight:650}
+  :root .vover-g{display:flex; flex-wrap:wrap; gap:4px 12px; color:var(--dim); font-size:12.5px}
+  :root .vover-g .full{color:#FFB4B0; font-weight:700} :root .vover-g .warn{color:#E2B74B}
+  :root .vover[open]{padding-bottom:4px} :root .vover > .vsum, :root .vover > #vSpace{margin:0 12px 10px}
   :root .vrow{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
   :root .vrow #vSearch{flex:1; min-width:240px}
   :root .vrow .flbl{width:auto; min-width:64px}
@@ -87,7 +101,7 @@
   :root .shsignin b{color:var(--accent)}
 </style>
 <link rel="stylesheet" href="theme.css?v=__BUILD__">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
 <meta name="theme-color" content="#0D0F12">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
@@ -140,27 +154,33 @@
 <div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
 <main>
   <div id="status"></div>
-  <div class="sectionhead"><h2>Vault &amp; inventory</h2><span class="dim-lbl" id="lastScan"></span></div>
+  <div class="phead">
+    <div class="phead-t"><p class="eyebrow">Gear &amp; inventory</p><h2>Vault &amp; inventory</h2><span class="dim-lbl" id="lastScan"></span></div>
+    <button class="ghost" id="btnScan" title="Re-read your items from Bungie">↻ Refresh</button>
+  </div>
   <div class="shsignin hidden" id="vSignin"><span><b>Sign in to see your items.</b> Your vault and inventory are private, so Bungie only shares them when you're signed in.</span><button class="primary" id="vSigninBtn">Sign in with Bungie</button></div>
-  <div class="vsum" id="vSum"></div>
-  <div id="vSpace"></div>
+  <div class="mrow hidden" id="vGist" aria-label="Storage at a glance"></div>
+  <details class="vover hidden" id="vOver"><summary><span class="vover-t">Inventory, currencies &amp; materials</span><span class="vover-g">Engrams, materials and each character</span></summary>
+    <div class="vsum" id="vSum"></div>
+    <div id="vSpace"></div>
+  </details>
   <div class="panel vtools" id="vTools">
-    <div class="vrow">
-      <input id="vSearch" type="search" placeholder="Search: trash t5, god roll pvp, keep hand cannon, exotic, titan, locked" autocomplete="off">
-      <select id="vSort" title="Sort">
+    <div class="vsel">
+      <label class="fsel fsel-q"><span class="fb-lbl">Search inventory</span><input id="vSearch" type="search" placeholder="Search: trash t5, god roll pvp, keep hand cannon, exotic, titan, locked" autocomplete="off"></label>
+      <label class="fsel"><span class="fb-lbl" id="vWhereLbl">Location</span><span id="vWhere"><select aria-labelledby="vWhereLbl"></select></span></label>
+      <label class="fsel"><span class="fb-lbl" id="vKindLbl">Category</span><span id="vKind"><select aria-labelledby="vKindLbl"></select></span></label>
+      <label class="fsel"><span class="fb-lbl">Sort by</span><select id="vSort" title="Sort">
         <option value="type">Sort: type</option>
         <option value="name">Name A–Z</option>
         <option value="power">Power (high first)</option>
         <option value="rarity">Rarity</option>
         <option value="loc">Location</option>
-      </select>
-      <button class="ghost" id="btnScan" title="Re-read your items from Bungie">↻ Refresh</button>
+      </select></label>
     </div>
-    <div class="vrow"><span class="flbl">Where</span><div class="chips" id="vWhere"></div></div>
-    <div class="vrow"><span class="flbl">What</span><div class="chips" id="vKind"></div><span class="dim-lbl vcount" id="vCount"></span><button class="ghost vt-ftog" type="button" id="vFiltTog" aria-controls="vWf vAf" aria-expanded="true">Hide filters</button></div>
     <div id="vWf" class="wfbar" title="Weapon verdict and inventory filters. They show weapons only."></div>
     <div id="vAf" class="wfbar hidden" title="Armor Triage classification and inventory filters. They show armor only."></div>
     <div class="dim-lbl vhint" id="vHint"></div>
+    <div class="fb-status"><span class="fb-count" id="vCount" role="status"></span><div class="fb-active" id="vActive"></div><button class="ghost vt-ftog" type="button" id="vFiltTog" aria-controls="vWf vAf" aria-expanded="true">Hide filters</button></div>
   </div>
   <div id="vList"></div>
   <div class="vmore hidden" id="vMoreWrap"><button class="ghost" id="vMore">Show more</button><button class="ghost" id="vAll">Show all</button></div>
@@ -441,7 +461,7 @@ function renderWf(){
     }
   }
   const nA = fKind === 'all' ? scoped().filter(i => i.kind === 'armor' && i.id).length : 0;
-  $('vHint').textContent = fKind === 'all' && nA ? 'Pick Armor in What for the Armor Triage filters (classification, class, slot, tier, archetype, set, loadout). The filters above are for weapons.' : '';
+  $('vHint').textContent = fKind === 'all' && nA ? 'Choose Armor in Category for the Armor Triage filters (classification, class, slot, tier, archetype, set, loadout). The filters above are for weapons.' : '';
 }
 const VRANK = { god: 0, keep: 1, close: 2, review: 3, legacy: 3, trash: 4, notrated: 5 };
 function sorted(list){
@@ -464,9 +484,64 @@ function sorted(list){
     : fKind === 'armor' ? (a, b) => slotO(a) - slotO(b) || (a.cls ?? 9) - (b.cls ?? 9) || b.rar - a.rar || name(a, b)
     : (a, b) => ko(a) - ko(b) || a.type.localeCompare(b.type) || b.rar - a.rar || name(a, b));
 }
-function chips(el, opts, cur, attr, key, set){
-  el.innerHTML = opts.map(([k, l, n]) => '<span class="chip' + (cur === k ? ' on' : '') + '" ' + attr + '="' + esc(k) + '">' + esc(l) + (n != null ? '<b>' + n + '</b>' : '') + '</span>').join('');
-  el.querySelectorAll('[' + attr + ']').forEach(c => c.onclick = () => { set(c.getAttribute(attr)); ls.set(key, c.getAttribute(attr)); shown = PAGE_SIZE; render(); });
+// Location and Category: one labelled selector each. The select itself stays, only its options are redrawn, so focus
+// and position never move; every choice is listed, an empty category is disabled instead of removed.
+function selector(box, opts, cur, attr, set, offEmpty){
+  const sel = box.firstElementChild;
+  setOnce(sel, opts.map(([k, l, n]) => '<option value="' + esc(k) + '" ' + attr + '="' + esc(k) + '" data-n="' + n + '"' + (offEmpty && !n && cur !== k && k !== 'all' ? ' disabled' : '') + '>' + esc(l) + ' (' + n.toLocaleString() + ')</option>').join(''));
+  sel.value = cur;
+  sel.onchange = () => { set(sel.value); redraw(); };
+}
+// redraw only what changed, so icons are not re-created (they blinked on every filter change)
+function setOnce(el, html){ if (el._html !== html || (html && !el.firstChild)){ el._html = html; el.innerHTML = html; } }
+// one line for the folded overview: the numbers that matter, full or nearly full storage said in words
+function vaultGist(){
+  const tile = (k, val, sub, cls) => '<div class="mtile' + (cls ? ' ' + cls : '') + '"><span class="k">' + esc(k) + '</span><span class="v">' + esc(val) + '</span><span class="s">' + esc(sub) + '</span></div>';
+  const parts = [tile('Items', state.items.length.toLocaleString(), 'everywhere you own')];
+  for (const b of (state.space || []).filter(x => x.cap)){
+    const full = b.used >= b.cap, near = !full && b.used / b.cap >= .85;
+    parts.push(tile(b.name, b.used.toLocaleString() + '/' + b.cap.toLocaleString(), full ? 'Full' : near ? 'Almost full' : (b.cap - b.used).toLocaleString() + ' slots free', full ? 'full' : near ? 'warn' : ''));
+  }
+  // the postmaster is per character: the fullest one is the number that matters
+  const pm = state.chars.map(c => ({ name: c.name, n: state.items.filter(i => i.postmaster && i.charId === c.id).length })).sort((x, y) => y.n - x.n)[0];
+  if (pm){ const lvl = typeof pmLevel === 'function' ? pmLevel(pm.n) : '';
+    parts.push(tile('Postmaster', pm.n + '/21', pm.n ? pm.name + (lvl === 'full' ? ': full' : lvl ? ': almost full' : '') : 'Empty', lvl === 'full' ? 'full' : lvl ? 'warn' : '')); }
+  setOnce($('vGist'), parts.join(''));
+}
+// open or closed is remembered for this tab only (sessionStorage vOverview)
+$('vOver').open = sessionStorage.getItem('vOverview') === '1';
+$('vOver').addEventListener('toggle', () => sessionStorage.setItem('vOverview', $('vOver').open ? '1' : '0'));
+/* ---- what is on, and the ways back ---- */
+const kindName = k => (KINDS.find(x => x[0] === k) || [])[1] || 'All';
+const whereName = w => w === 'vault' ? 'Vault' : w === 'pm' ? 'Postmaster' : (state.chars.find(c => c.id === w) || {}).name || 'Another character';
+const redraw = () => { shown = PAGE_SIZE; render(); };
+function setWhere(v){ fWhere = v; invPick = ''; ls.set('vaultWhere', v); }
+function setKind(v){ fKind = v; ls.set('vaultKind', v); }
+function clearSearch(){ $('vSearch').value = ''; fText = ''; }
+function clearBar(view, st){ for (const k in st) delete st[k]; if (view) view.saveState(st); }
+// weapon and armor filters stay listed even when their bar is hidden: they still narrow what is shown
+function pills(view, st){ const out = []; if (!view) return out; for (const cat in st) for (const k of st[cat] || []) out.push({ label: view.labelOf(cat, k), remove: () => { st[cat].delete(k); if (!st[cat].size) delete st[cat]; view.saveState(st); redraw(); } }); return out; }
+function activeFilters(){
+  const a = [];
+  if (fText.trim()) a.push({ label: 'Search: ' + fText.trim(), remove: () => { clearSearch(); redraw(); } });
+  if (fWhere !== 'all') a.push({ label: 'Location: ' + whereName(fWhere), remove: () => { setWhere('all'); redraw(); } });
+  if (fKind !== 'all') a.push({ label: 'Category: ' + kindName(fKind), remove: () => { setKind('all'); redraw(); } });
+  return a.concat(fKind !== 'armor' ? pills(window.WeaponView, vwf) : pills(window.ArmorView, vaf));
+}
+function clearAll(){ clearSearch(); setWhere('all'); setKind('all'); clearBar(window.WeaponView, vwf); clearBar(window.ArmorView, vaf); redraw(); }
+function renderActive(){ fbActive($('vActive'), activeFilters(), clearAll); document.dispatchEvent(new Event('d2rc:fbsync')); }
+// an empty list says what excludes everything and offers each way back
+function emptyList(){
+  const armor = fKind === 'armor', view = armor ? window.ArmorView : window.WeaponView, st = armor ? vaf : vwf;
+  const on = Object.keys(st).length > 0, word = armor ? 'armor' : 'weapon', ways = [];
+  if (fText.trim()) ways.push({ label: 'Clear search', run: () => { clearSearch(); redraw(); } });
+  if (on) ways.push({ label: 'Clear ' + word + ' filters', run: () => { clearBar(view, st); redraw(); } });
+  if (fKind !== 'all') ways.push({ label: 'Show all categories', run: () => { setKind('all'); redraw(); } });
+  if (fWhere !== 'all') ways.push({ label: 'Look everywhere', run: () => { setWhere('all'); redraw(); } });
+  if (ways.length > 1) ways.push({ label: 'Clear all', run: clearAll });
+  const where = fWhere === 'all' ? 'anywhere' : fWhere === 'pm' ? 'in the postmaster' : fWhere === 'vault' ? 'in the vault' : 'on ' + whereName(fWhere);
+  const why = on ? ' ' + (armor ? 'Armor' : 'Weapon') + ' filters are on, so only matching ' + (armor ? 'armor' : 'weapons') + ' can show.' : '';
+  fbEmpty($('vList'), 'Nothing matches ' + (fKind === 'all' ? 'items' : kindName(fKind).toLowerCase()) + ' ' + where + (fText.trim() ? ' for "' + fText.trim() + '"' : '') + '.' + why, ways);
 }
 // armor goes only to a character of its class (class 3 = any class)
 const classOk = (i, cid) => i.kind !== 'armor' || i.cls == null || i.cls > 2 || (state.chars.find(c => c.id === cid) || {}).cls === i.cls;
@@ -502,30 +577,35 @@ function render(){
   const authed = auth.valid();
   $('vSignin').classList.toggle('hidden', authed);
   $('vTools').classList.toggle('hidden', !state.items.length);
+  $('vOver').classList.toggle('hidden', !state.items.length);
+  $('vGist').classList.toggle('hidden', !state.items.length);
+  $('btnScan').classList.toggle('hidden', !state.items.length);
   // 05H hotfix: the advanced filter bars fold (sessionStorage vFilt, this tab only); the button says how many are active
   { const fold = sessionStorage.getItem('vFilt') === '0', act = document.querySelectorAll('#vWf .chip.on, #vAf .chip.on').length, b = $('vFiltTog');
     $('vTools').classList.toggle('vt-folded', fold); if (b){ b.textContent = fold ? 'Filters' + (act ? ' (' + act + ' on)' : '') : 'Hide filters'; b.setAttribute('aria-expanded', String(!fold)); } }
-  if (!state.items.length){ $('vSum').innerHTML = ''; $('vSpace').innerHTML = ''; $('vList').innerHTML = ''; $('vMoreWrap').classList.add('hidden'); $('vCount').textContent = ''; curList = []; return; }
+  if (!state.items.length){ setOnce($('vSum'), ''); setOnce($('vSpace'), ''); setOnce($('vGist'), ''); $('vList').innerHTML = ''; $('vMoreWrap').classList.add('hidden'); $('vCount').textContent = ''; $('vActive').innerHTML = ''; curList = []; return; }
   const n = w => state.items.filter(i => i.where === w).length;
   const vaultGear = state.items.filter(i => i.where === 'vault' && (i.kind === 'weapons' || i.kind === 'armor')).length;
   const gen = (state.space || []).find(b => b.h === 138197802);
-  $('vSpace').innerHTML = spaceHtml() + invForChar();
-  $('vSum').innerHTML = [['Vault', n('vault'), gen && gen.cap ? (gen.cap - gen.used).toLocaleString() + ' of ' + gen.cap.toLocaleString() + ' vault slots free' : vaultGear + ' weapons and armor']].concat(state.chars.map(c => [c.name, n(c.id), [c.light ? 'Power ' + c.light : '', state.items.filter(i => i.where === c.id && i.equipped).length + ' equipped'].filter(Boolean).join(' · ')]))
+  setOnce($('vSpace'), spaceHtml() + invForChar());
+  vaultGist();
+  setOnce($('vSum'), [['Vault', n('vault'), gen && gen.cap ? (gen.cap - gen.used).toLocaleString() + ' of ' + gen.cap.toLocaleString() + ' vault slots free' : vaultGear + ' weapons and armor']].concat(state.chars.map(c => [c.name, n(c.id), [c.light ? 'Power ' + c.light : '', state.items.filter(i => i.where === c.id && i.equipped).length + ' equipped'].filter(Boolean).join(' · ')]))
     .concat([['Postmaster', n('pm'), n('pm') ? state.chars.map(c => { const k = state.items.filter(i => i.postmaster && i.charId === c.id).length; return c.name + ' ' + (typeof pmLabel === 'function' ? pmLabel(k) : k + '/21'); }).join(' · ') : 'Empty']])
-    .map(([k, v, s]) => '<div class="hstat' + (k === 'Postmaster' && v >= 18 ? ' gold' : '') + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="s">' + esc(s) + '</div></div>').join('');
-  chips($('vWhere'), [['all', 'Everywhere', state.items.length], ['vault', 'Vault', n('vault')]].concat(state.chars.map(c => [c.id, c.name, n(c.id)])).concat([['pm', 'Postmaster', n('pm')]]), fWhere, 'data-w', 'vaultWhere', v => { fWhere = v; invPick = ''; });
+    .map(([k, v, s]) => '<div class="hstat' + (k === 'Postmaster' && v >= 18 ? ' gold' : '') + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="s">' + esc(s) + '</div></div>').join(''));
+  selector($('vWhere'), [['all', 'Everywhere', state.items.length], ['vault', 'Vault', n('vault')]].concat(state.chars.map(c => [c.id, c.name, n(c.id)])).concat([['pm', 'Postmaster', n('pm')]]), fWhere, 'data-w', setWhere);
   const inWhere = state.items.filter(i => fWhere === 'all' || i.where === fWhere);
-  chips($('vKind'), [['all', 'All', inWhere.length]].concat(KINDS.map(([k, l]) => [k, l, inWhere.filter(i => i.kind === k).length]).filter(x => x[2] || x[0] === fKind)), fKind, 'data-k', 'vaultKind', v => fKind = v);
+  selector($('vKind'), [['all', 'All items', inWhere.length]].concat(KINDS.map(([k, l]) => [k, l, inWhere.filter(i => i.kind === k).length])), fKind, 'data-k', setKind, true);
   fillSort();
   renderWf();
   curList = sorted(filtered());
+  renderActive();
   drawList();
 }
 // draws the first `shown` rows of the current result (filters, search and sort already ran over everything)
 function drawList(){
   const list = curList, page = list.slice(0, shown);
   $('vCount').textContent = 'Showing ' + page.length + ' of ' + list.length + (list.length > page.length ? ' (scroll for more)' : '');
-  if (!list.length){ $('vList').innerHTML = '<div class="vempty">Nothing matches. Try fewer words, or set Where and What back to All.</div>'; $('vMoreWrap').classList.add('hidden'); return; }
+  if (!list.length){ emptyList(); $('vMoreWrap').classList.add('hidden'); return; }
   // group by kind when sorting by type, so the list reads like an inventory (armor by slot)
   if (curSort() === 'type'){
     const gk = i => fKind === 'armor' && window.ArmorView ? (ArmorView.SLOT_B[i.bucket] || 'Other armor') : i.kind;

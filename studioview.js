@@ -438,6 +438,14 @@
       '<button class="primary" type="button" id="leSaveNew">Save as new build</button></div>';
     return head + '<div class="ls-grid"><div class="ls-main">' + nav + main + '</div><aside class="ls-side">' + summaryHtml(D, v) + '</aside></div>' + foot;
   }
+  // notices stay above the action bar, whatever height it wraps to (set on the notice stack, never on <html>)
+  let barRO = null;
+  function liftNotices(bar){
+    const ns = document.getElementById('noticeStack'); if (!bar || !ns || !window.ResizeObserver) return;
+    if (barRO) barRO.disconnect();
+    barRO = new ResizeObserver(() => { const h = bar.getBoundingClientRect().height; if (h) ns.style.setProperty('--lsbar', Math.ceil(h) + 'px'); });
+    barRO.observe(bar);
+  }
   // a redraw keeps the scroll position of the workspace and the focused field
   function draw(D){
     const box = document.getElementById('loEditBox'), ed = document.getElementById('loEditor');
@@ -445,6 +453,7 @@
     const t0 = performance.now();
     box.innerHTML = html(D);
     if (ed) ed.scrollTop = sc;
+    liftNotices(box.querySelector('.ls-bar'));
     // the whole selection, not only the cursor: a redraw can land between selecting a field's text and typing over it
     if (fid){ const n = document.getElementById(fid); if (n && n !== document.activeElement){ n.focus({ preventScroll: true }); try { if (from != null) n.setSelectionRange(from, to, dir || 'none'); } catch {} } }
     D.perf = D.perf || []; D.perf.push(performance.now() - t0); if (D.perf.length > 100) D.perf.shift();

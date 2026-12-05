@@ -13,32 +13,48 @@
   if (window.self !== window.top) root.classList.add('in-frame');   // hidden labeler frames: no shell work
 
   const I = {
-    home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
-    today: '<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M8 2.5v4M16 2.5v4M3 10h18"/>',
-    activity: '<path d="M3 12h4l3 7 4-14 3 7h4"/>',
-    weapons: '<circle cx="12" cy="12" r="7.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
-    lookup: '<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.5-4.5"/>',
-    armor: '<path d="M12 3 4.5 6v6c0 4.4 3.2 7.8 7.5 9 4.3-1.2 7.5-4.6 7.5-9V6z"/>',
-    vault: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10.5a.5.5 0 0 0 .5.5h13a.5.5 0 0 0 .5-.5V9M10 13h4"/>',
-    character: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
-    postmaster: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
-    vendors: '<path d="M4 9 5.5 4h13L20 9M4 9h16v11H4zM9.5 20v-6h5v6"/>',
-    tower: '<path d="M12 2.5 6.5 8h11zM8 8v12M16 8v12M4.5 20.5h15M10.5 12h3"/>',
-    shaders: '<path d="M12 3s6.5 6.6 6.5 11a6.5 6.5 0 0 1-13 0C5.5 9.6 12 3 12 3z"/>',
     ext: '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
     dim: '<path d="M12 3v12M7 10l5 5 5-5M4 20.5h16"/>',
     migrate: '<path d="M12 15V3M7 8l5-5 5 5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>',
-    settings: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
     signin: '<path d="M14 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M9.5 17l5-5-5-5M14.5 12H3"/>',
     collapse: '<path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/>',
     menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
     user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5"/><circle cx="12" cy="12" r="9.5"/>',
     chevron: '<path d="m6 9 6 6 6-6"/>',
-    loadouts: '<rect x="3" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13" width="7.5" height="7.5" rx="1.5"/><path d="M17.25 13.5v7M13.75 17h7"/>',
-    optimizer: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><circle cx="16" cy="9.5" r="2"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'
   };
-  const icon = (k, cls) => '<svg class="' + (cls || 'sn-ic') + '" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + I[k] + '</svg>';
+  // 05K.1: solid game-flavoured symbols for navigation and the Home cards, one identity per destination. These are original
+  // drawings for this app (a rifle, crossed hammers, a helm...), not Bungie artwork or a third party set.
+  const P = d => '<path d="' + d + '"/>';
+  const F = {
+    home: '<path transform="scale(.375)" d="M2 8h16l14 26L46 8h16L40 54l-8 8-8-8ZM23 8h5l4 8 4-8h5L32 28Z"/>',
+    today: P('M7 2h2.4v2.5h5.2V2H17v2.5h3.5V21h-17V4.5H7zM5.5 9.5V19h13V9.5zM8 14l1.6-1.6 1.6 1.6 3.4-3.4 1.6 1.6-5 5z'),
+    activity: P('M11 1h2v3.1a8 8 0 0 1 6.9 6.9H23v2h-3.1a8 8 0 0 1-6.9 6.9V23h-2v-3.1A8 8 0 0 1 4.1 13H1v-2h3.1A8 8 0 0 1 11 4.1zM12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 3.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z'),
+    weapons: P('M1 9.2h3.4l1.2-1.2H14V6h2v2h6.5v1.6H23V11h-5.5v1.8h-4.2L12.2 15H10l.8-2.2H9L7.3 18H4.2l1.5-5.4H1z'),
+    lookup: P('M3.2 6 7 2.5l5 4.6-2 2.1 10.8 10.6-2.3 2.4L7.9 11.5 5.8 13.6 1.5 9.3z') + P('M20.8 6 17 2.5l-5 4.6 2 2.1-2.4 2.4 2.2 2.2 2.4-2.3 2.1 2.1 4.2-4.3zM9.6 13.4l2.2 2.2-5.9 6-2.3-2.4z'),
+    armor: P('M12 2c4.9 0 8.2 3.5 8.2 8.4V17l-3.4 4.4h-2.6v-6.2l3-1.7v-3.2L13 11.9V19h-2v-7.1l-4.2-1.6v3.2l3 1.7v6.2H7.2L3.8 17v-6.6C3.8 5.5 7.1 2 12 2z'),
+    vault: P('M12 1.8 21 7v10l-9 5.2L3 17V7zm0 2.6L6.2 7.7 12 11l5.8-3.3zM5 9.7v6.2l6 3.5v-6.3zm14 0-6 3.4v6.3l6-3.5z'),
+    character: P('M12 2.5 17.4 12H6.6zM6.4 13.2l5.2 9H1.2zM17.6 13.2l5.2 9H12.4z'),
+    postmaster: P('M12 1.5 22.5 12 12 22.5 1.5 12zm0 3.4L4.9 12l7.1 7.1 7.1-7.1zM12 8.4l3.6 3.6-3.6 3.6L8.4 12z'),
+    loadouts: P('M3 3h8v8H3zm2.2 2.2v3.6h3.6V5.2zM13 3h8v8h-8zm2.2 2.2v3.6h3.6V5.2zM3 13h8v8H3zm2.2 2.2v3.6h3.6v-3.6zM13 13h8v8h-8zm2.2 2.2v3.6h3.6v-3.6z'),
+    optimizer: P('M4 21V11l2.2-3.4L8.4 11v10zM9.8 21V6.2L12 2l2.2 4.2V21zM15.6 21V11l2.2-3.4L20 11v10zM2.5 22h19v1.2h-19z'),
+    vendors: P('M4.2 3h15.6L22 9.2a3 3 0 0 1-1.8 2.4V21H3.8v-9.4A3 3 0 0 1 2 9.2zM6.2 13v8h5.2v-8z'),
+    tower: P('M11.2 1h1.6v3.6L15 8v4.5h2.2V17h2.3v3.4H22V23H2v-2.6h2.5V17h2.3v-4.5H9V8l2.2-3.4zm-.4 9.5v10h2.4v-10z'),
+    shaders: P('M3 3h18v18H3zm2.2 2.2v11.3L16.5 5.2zM18.8 7.5 7.5 18.8h11.3z'),
+    settings: P('m10.3 2h3.4l.5 2.7 1.8.7 2.3-1.5 2.4 2.4-1.5 2.3.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.3-2.4 2.4-2.3-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.3 1.5-2.4-2.4 1.5-2.3-.7-1.8L1.4 14v-3.4L4 10.1l.7-1.8-1.5-2.3 2.4-2.4 2.3 1.5 1.9-.7zM12 8.3a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z'),
+    god: P('M6 2h12v2h4v3a5 5 0 0 1-4.6 5A6 6 0 0 1 13 15.9V18h3v4H8v-4h3v-2.1A6 6 0 0 1 6.6 12 5 5 0 0 1 2 7V4h4zM4 6v1a3 3 0 0 0 2 2.8V6zm14 0v3.8A3 3 0 0 0 20 7V6z'),
+    review: P('M3 3h18v18H3zm2.2 2.2v13.6h13.6V5.2zM7 12l1.7-1.7 2.3 2.3 4.3-4.3L17 10l-6 6z'),
+    trash: P('M9 2h6l1 2h5v2.4H3V4h5zM5 8h14l-1.2 14H6.2zm4 3v8h2v-8zm4 0v8h2v-8z'),
+    titan: P('M12 1.8 21 6v7c0 4.6-3.8 7.7-9 9.2C6.8 20.700 3 17.600 3 13V6zm0 4.4L6.8 8.700v4.100L12 9.600l5.200 3.200V8.700z'),
+    hunter: P('M12 2l6.500 9.200L12 8.600l-6.500 2.600zM12 11l9 10-9-4.4L3 21z'),
+    warlock: P('M12 3.500 15 10l-3 3.500L9 10zM1.500 6 9 12.500V20l-3.500-6.500zM22.500 6 15 12.500V20l3.500-6.500z'),
+    clock: P('M12 1.5a10.5 10.5 0 1 1 0 21 10.5 10.5 0 0 1 0-21zm0 2.4a8.1 8.1 0 1 0 0 16.2 8.1 8.1 0 0 0 0-16.2zm-1.2 2.6h2.4v5l3.7 2.2-1.2 2-4.9-2.9z'),
+    lost: P('M12 1.5 21.5 7v10L12 22.5 2.5 17V7zm0 2.8L5 8.4v7.2l7 4.1 7-4.1V8.4zM12 7l4.4 8.6h-2.7L12 12.1l-1.7 3.5H7.6z'),
+    alert: P('M12 2.5 23 21.5H1zm-1.2 6.8v6h2.4v-6zm0 7.6v2.4h2.4v-2.4z')
+  };
+  const icon = (k, cls) => F[k]
+    ? '<svg class="' + (cls || 'sn-ic') + '" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="currentColor" fill-rule="evenodd">' + F[k] + '</svg>'
+    : '<svg class="' + (cls || 'sn-ic') + '" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + I[k] + '</svg>';
   window.d2icon = icon;
 
   // Navigation hierarchy. act = runs a control that already exists on the page instead of navigating.
@@ -82,14 +98,30 @@
   };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+  const LEGAL = [
+    '© Bungie, Inc. All rights reserved. Destiny, the Destiny Logo, Bungie and the Bungie logo are among the trademarks of Bungie, Inc.',
+    'D2 Command Center is an independent, unofficial, non-commercial community companion application. It is not affiliated with, endorsed by, or sponsored by Bungie.',
+    'Decorative fan-concept artwork is unofficial and does not represent actual in-game locations or official Bungie artwork.'
+  ];
+
+  // the app's emblem (the same mark Command Operations uses)
+  const EMBLEM = '<svg class="sn-logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="snEg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE9A8"/><stop offset=".55" stop-color="#E8B93E"/><stop offset="1" stop-color="#C98F1E"/></linearGradient></defs><path fill="url(#snEg)" fill-rule="evenodd" d="M2 8h16l14 26L46 8h16L40 54l-8 8-8-8ZM23 8h5l4 8 4-8h5L32 28Z"/></svg>';
+
   function build(){
+    // symbols a page asks for by name (the Home cards), so a destination looks the same there and in the sidebar
+    document.querySelectorAll('[data-d2icon]').forEach(e => { if (!e.firstChild) e.innerHTML = icon(e.dataset.d2icon, 'nicon'); });
     if (root.classList.contains('in-frame') || document.getElementById('sidenav')) return;
     const header = document.querySelector('body > header'); if (!header) return;
+
+    // Bungie's required notice and the independence and artwork statements, on every player page. A sibling of the
+    // page footer, because the pages rewrite #sitefoot after each read.
+    const foot = document.getElementById('sitefoot');
+    if (foot) foot.insertAdjacentHTML('afterend', '<footer class="sitelegal" id="sitelegal">' + LEGAL.map(t => '<p>' + esc(t) + '</p>').join('') + '</footer>');
 
     /* ---- sidebar ---- */
     const aside = document.createElement('aside');
     aside.id = 'sidenav'; aside.className = 'sidenav'; aside.setAttribute('aria-label', 'Main navigation');
-    aside.innerHTML = '<div class="sn-top"><a class="sn-brand" href="index.html' + q + '#home" data-sntip="D2 Command Center"><span class="sn-logo" aria-hidden="true"></span><span class="sn-t">D2 Command Center</span></a></div>' +
+    aside.innerHTML = '<div class="sn-top"><a class="sn-brand" href="index.html' + q + '#home" data-sntip="D2 Command Center">' + EMBLEM + '<span class="sn-t"><b>D2 Command Center</b><small>Guardian operations</small></span></a></div>' +
       '<nav class="sn-nav">' + NAV.map(g => '<div class="sn-group"><div class="sn-h">' + esc(g.g) + '</div>' + g.items.map(it => {
         const inner = icon(it.k) + '<span class="sn-t">' + esc(it.t) + '</span>' + (it.ext ? icon('ext', 'sn-ext') : '') + (it.k === 'activity' || it.k === 'postmaster' ? '<b class="sn-badge hidden" data-snbadge="' + it.k + '"></b>' : '');
         const attrs = ' class="sn-a" data-snk="' + it.k + '" data-sntip="' + esc(it.t) + '"' + (it.id ? ' id="' + it.id + '"' : '') + (it.auth ? ' data-snauth="1"' : '');
@@ -164,7 +196,7 @@
     const was = root.classList.contains('sn-open');
     root.classList.toggle('sn-open', open); scrim.hidden = !open; burger.setAttribute('aria-expanded', String(open));
     // 05J: while the drawer is open the page behind it cannot be reached (focus, screen reader, scroll)
-    document.querySelectorAll('main, footer.sitefoot').forEach(el => { if (open) el.setAttribute('inert', ''); else el.removeAttribute('inert'); });
+    document.querySelectorAll('main, footer.sitefoot, footer.sitelegal').forEach(el => { if (open) el.setAttribute('inert', ''); else el.removeAttribute('inert'); });
     if (open !== was && typeof pageLock === 'function') pageLock(open);
     if (open){ const f = aside.querySelector('.sn-a.on') || aside.querySelector('.sn-a'); if (f) f.focus(); }
     else if (document.activeElement && aside.contains(document.activeElement)) burger.focus();

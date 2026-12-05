@@ -210,6 +210,10 @@ header button.ghost:hover,header a.navbtn:hover{color:var(--text)}
   border-top:1px solid var(--line); color:var(--faint); font-size:12.5px; line-height:1.8;
 }
 .sitefoot b{color:var(--dim); font-weight:600}
+/* legal notice under the page footer (shell.js); it takes over the footer's bottom space */
+footer.sitefoot:has(+ .sitelegal){padding-bottom:12px}
+.sitelegal{padding:0 var(--edge) 96px; color:var(--dim); font-size:11.5px; line-height:1.6; overflow-wrap:anywhere}
+.sitelegal p{margin:0 0 4px; max-width:110ch}
 
 
 /* ---------- Weapons: sticky two-row toolbar ---------- */
@@ -290,14 +294,6 @@ details.drawer > .drawer-body .drawer-row{flex-basis:100%; display:flex; gap:8px
 
 /* ---------- Home view (index.html#home) ---------- */
 #view-home{gap:36px!important}
-#view-home .hero{display:flex; justify-content:space-between; align-items:center; gap:24px; flex-wrap:wrap; position:relative; overflow:hidden;
-  background:radial-gradient(420px 180px at 0% 50%, rgba(226,183,75,.10), transparent 70%), linear-gradient(135deg, #151920 0%, #0F1319 100%);
-  border:1px solid var(--line); border-radius:var(--radius); padding:22px 24px}
-#view-home .hero-id{display:flex; align-items:center; gap:16px; min-width:0}
-#view-home .hero-emblem{flex:none; width:48px; height:48px; filter:drop-shadow(0 0 10px rgba(226,183,75,.18))}
-#view-home .hero h2{font-size:28px; font-weight:700; letter-spacing:-.02em; margin:0 0 8px}
-#view-home .hero p{margin:0}
-#view-home .quick{display:flex; gap:10px; flex-wrap:wrap}
 a.qbtn{text-decoration:none; height:40px; display:inline-flex; align-items:center; padding:0 18px; border-radius:var(--radius-sm); font-weight:600}
 a.qbtn.primary{background:var(--accent); color:var(--accent-ink)}
 a.qbtn.primary:hover{filter:brightness(1.08)}
@@ -318,8 +314,6 @@ a.hstat:hover{border-color:var(--line2)}
 .navcard{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:18px; text-decoration:none; color:var(--text); display:flex; flex-direction:column; gap:6px; transition:border-color .15s}
 .navcard:hover{border-color:var(--accent)}
 .navcard b{font-size:15px; display:inline-flex; align-items:center; gap:8px}
-.navcard .nicon{flex:none; color:#B89A52; opacity:.85; transition:color .15s, opacity .15s}
-.navcard:hover .nicon{color:#E2B74B; opacity:1}
 .navcard b::after{content:" →"; color:var(--accent)}
 .navcard span{font-size:13px; color:var(--dim); line-height:1.5}
 #view-home .two{display:grid; grid-template-columns:1.3fr 1fr; gap:28px}
@@ -757,6 +751,7 @@ main > section:not(.settings),#view-scan,#view-lookup{gap:14px}
   background:none; color:var(--text); padding:0 10px; font-size:13.5px; text-decoration:none}
 .has-shell header .acct-menu button:hover,.has-shell header .acct-menu a:hover{background:rgba(255,255,255,.06)}
 @media (max-width:1279px){ #btnStream .hb-lbl{display:none} }
+@media (min-width:900px){ .has-shell header select#charSel{max-width:260px} }
 @media (max-width:899px){ .acct-lbl,.hdr-g{display:none} .has-shell header select#charSel{max-width:150px} }
 @media (max-width:560px){
   .has-shell body > header{gap:6px; padding:0 10px}
@@ -798,8 +793,6 @@ button.ghost,a.ghost,a.navbtn{height:32px; padding:0 12px; font-size:13px; borde
 
 /* ---------- home ---------- */
 #view-home{gap:24px!important}
-#view-home .hero{background:var(--panel); padding:18px 20px}
-#view-home .hero h2{font-size:var(--fs-2xl); margin-bottom:6px}
 .hstat{padding:14px 16px} .hstat .v{font-size:24px}
 .navcard{padding:14px 16px}
 .feed .ev{padding:10px 14px}
@@ -842,7 +835,7 @@ button.ghost,a.ghost,a.navbtn{height:32px; padding:0 12px; font-size:13px; borde
 .vt-ftog{margin-left:auto}
 /* a picker sheet or a confirmation open: the page behind does not scroll (core.js pageLock). The width the scrollbar took
    is given back as padding, so with classic (space taking) scrollbars the page neither reflows nor shifts when it starts */
-html.page-lock{overflow:hidden; padding-right:var(--sbw, 0px)}
+html.page-lock{overflow:hidden}
 .sum b{font-size:20px}
 .sectionhead{margin-bottom:10px}
 /* tables read as one family */
@@ -956,7 +949,12 @@ html.page-lock{overflow:hidden; padding-right:var(--sbw, 0px)}
 .lktile img{width:40px; height:40px; border-radius:3px; flex:none}
 .lktile span{display:flex; flex-direction:column; min-width:0}
 .lktile small{color:var(--dim); font-size:12px; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
-.lkfilters{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px}
+.lkpanel{display:flex; flex-direction:column; gap:10px; margin-bottom:16px; padding:14px}
+.lkpanel .lkfilters, .lkpanel #lkMain, .lkpanel #lkAdv{display:flex; flex-direction:column; gap:8px; min-width:0}
+.lkpanel .fb-active:empty{display:none}
+.lkoff{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0; color:var(--faint); font-size:12px}
+:root .lkoff .chip.off{min-height:0; padding:2px 8px; border:1px dashed var(--line2); border-radius:var(--radius-xs); background:none; color:var(--faint); font-size:12px; cursor:default}
+:root .sethead .eyebrow{margin:0 0 4px; font-size:11px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:var(--accent)}
 .theory{margin:4px 0}
 /* Home tiles without data, or with old data: never shown as a plain zero */
 .hstat.pending .v{color:var(--faint); font-size:20px}
@@ -1182,8 +1180,6 @@ html.gc-ro .ctile[draggable="true"]{cursor:default}
   .hstats.clocks .v{font-size:17px}
   .hstat{padding:12px 14px} .hstat .v{font-size:24px}
   #view-home{gap:24px!important}
-  #view-home .hero{padding:16px}
-  #view-home .hero h2{font-size:22px}
 }
 .sitefoot{overflow-wrap:anywhere}
 .sitefoot code{overflow-wrap:anywhere; word-break:break-all}
@@ -1281,26 +1277,6 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
   :root .cmode{margin-left:0; flex:1 1 100%; width:100%}
 }
 
-/* 05J refinement: signed in Home keeps the Guardian artwork as a compact welcome banner. The whole picture is shown (contain, never cropped).
-   A two column grid (text left, artwork right) so the artwork can never sit under the text, whatever the font width; a fade joins it to the panel.
-   Signed out, the artwork is in the landing and this image is hidden. */
-#view-home .hero .hero-art{display:none}
-#view-home .hero.signed{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,min(42%,420px)); column-gap:20px; row-gap:12px; align-items:center; min-height:0; padding:18px 0 18px 20px; background:linear-gradient(90deg,var(--panel) 0 55%,#0E1013)}
-#view-home .hero.signed .hero-art{display:block; grid-column:2; grid-row:1 / span 2; align-self:stretch; justify-self:end; width:100%; height:auto; max-height:236px; aspect-ratio:1672/941; object-fit:contain; object-position:right center; pointer-events:none; margin:-18px 0;
-  -webkit-mask-image:linear-gradient(90deg,transparent,#000 22%); mask-image:linear-gradient(90deg,transparent,#000 22%)}
-#view-home .hero.signed .hero-id{grid-column:1; grid-row:1; min-width:0}
-#view-home .hero.signed .quick{grid-column:1; grid-row:2; min-width:0}
-@media (max-width:760px){
-  #view-home .hero.signed{grid-template-columns:minmax(0,1fr) minmax(0,38%); column-gap:12px; padding:14px 0 14px 14px; row-gap:10px}
-  #view-home .hero.signed .hero-art{grid-row:1; margin:-14px 0 -14px; max-height:none; align-self:start}
-  #view-home .hero.signed .quick{grid-column:1 / -1; padding-right:14px}
-  #view-home .hero.signed .hero-emblem{display:none}
-  #view-home .hero.signed h2{font-size:18px; margin-bottom:4px; line-height:1.2}
-  #view-home .hero.signed .hero-id p{font-size:12px; line-height:1.35}
-  #view-home .hero.signed .quick{display:flex; flex-wrap:nowrap; gap:8px}
-  #view-home .hero.signed .quick .qbtn{flex:1 1 0; min-width:0; padding:0 8px; font-size:13px; justify-content:center; text-align:center}
-}
-
 /* 05J item panel frame v2 (owner acceptance round, replaces the earlier patches). One frame for the roll card (#rollPop) and the
    Characters card (#cPop), built by core.js itemPanelFrame:
      .ip-top     the header: name and kind (and the roll card's icon row), always visible, with the close control inside it, so the
@@ -1340,3 +1316,498 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
 .credits{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--dim);max-width:75ch}
 .credits b{color:var(--text)}
 .setjump{row-gap:6px}
+
+/* ===== 05J phone widths: full item detail panels (measured by tests/e2e_mobile.py) ===== */
+/* "1fr" cannot shrink below its widest content (stat block, perk columns, comparison table): minmax(0,1fr) can */
+@media (max-width:1100px){ .dpanel .dgrid{grid-template-columns:minmax(0,1fr)} .dpanel .dgrid > *{min-width:0; max-width:100%} }
+.dpanel .dhead > div{min-width:0}
+.dpanel .dname, .dpanel .dstatus, .dpanel .dhead .meta{flex-wrap:wrap; overflow-wrap:break-word}
+@media (max-width:640px){
+  .dpanel .dgrid{padding:14px 12px; gap:18px}
+  .dpanel .dhead{padding:14px 56px 14px 12px; gap:10px; align-items:flex-start}
+  .dpanel .dhead > img{width:56px; height:56px; flex:none}
+  .dpanel .dname{font-size:18px; row-gap:6px}
+  .dpanel .pcols{flex-wrap:wrap; row-gap:14px}
+  .dpanel .pcol{padding:0 8px}
+  .dpanel input, .dpanel select, .dpanel textarea{max-width:100%; min-width:0}
+  .dpanel .dside .tagboxes, .dpanel .dside > *{min-width:0}
+  /* a table wider than the phone (comparison, "Why this roll?") scrolls inside its own box */
+  .dpanel table{display:block; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch}
+  .dpanel table.cmp th, .dpanel table.cmp td{padding:5px 4px}
+  /* the verdict column stays in view while the stats scroll under it */
+  .dpanel table.cmp th:last-child, .dpanel table.cmp td:last-child{position:sticky; right:0; background:var(--panel); box-shadow:-8px 0 10px -6px rgba(0,0,0,.7)}
+}
+
+/* the close button stays on screen while a full panel scrolls, on phones and on short (landscape) windows.
+   The blur would make the overlay the containing block of a fixed button, which then scrolls away with it. */
+@media (max-width:640px), (max-height:600px){
+  .modal{backdrop-filter:none}
+  .dpanel .dclose{position:fixed; top:12px; right:28px; z-index:6; min-width:44px; min-height:44px; box-shadow:0 4px 14px rgba(0,0,0,.5)}
+}
+
+/* ===== 05J phone header: two rows, so the page title stays readable beside every control ===== */
+@media (max-width:560px){
+  :root{--hdr:100px}                      /* two 44px rows; the header is exactly this tall, so stuck toolbars sit under it */
+  .sn-top{height:52px}                    /* the drawer's brand bar is not the header */
+  .has-shell body > header{flex-wrap:wrap!important; align-content:center; row-gap:2px; padding-top:2px; padding-bottom:2px; height:var(--hdr); box-sizing:border-box}
+  .has-shell body > header > *{order:5}
+  .has-shell body > header > .sn-burger{order:0}
+  .has-shell body > header > .hdr-title{order:1; flex:1 1 0; min-width:0}
+  .has-shell body > header > .acct{order:2; margin-left:auto}
+  .has-shell body > header > .spacer{order:3; display:block; flex:0 0 100%; height:0; margin:0}
+  .has-shell header select#charSel{order:4; flex:1 1 0; min-width:0; max-width:none}
+}
+
+/* ===== 05K.1 drawer: sized to the visible viewport, its last entry clear of the home indicator and browser toolbar ===== */
+@media (max-width:1023px){
+  .sidenav{bottom:auto; height:100vh; height:100dvh}
+  .sn-nav{overscroll-behavior:contain; padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px))}
+}
+
+/* 05K.1: only the box and its short name toggle a setting, never the whole explanation */
+.settings div.setcheck{display:flex; align-items:center; gap:8px; margin:12px 0 4px}
+.settings div.setcheck input{width:auto; max-width:none; flex:none}
+.settings div.setcheck label{display:inline; margin:0; color:var(--text); font-size:13px; cursor:pointer}
+@media (pointer:coarse){ .settings div.setcheck{min-height:44px} .settings div.setcheck input{width:22px; height:22px} .settings div.setcheck label{padding:11px 0} }
+
+
+/* 05K.1: card layouts (core.js invViewSwitch). Compact and Grid only hide prose and detail that the full item panel
+   shows; verdict, protection, equipped / postmaster, duplicate role and the card actions always stay. */
+.invseg{margin:0 0 10px; width:max-content; align-self:flex-start; justify-self:start}
+.invseg button{flex:0 0 auto}
+.invseg button[aria-pressed="true"]{background:var(--raise); color:var(--text); border-color:var(--accent-line)}
+.invseg:has(+ .grid:empty){display:none}
+.grid.iv-compact .card.wcard, .grid.iv-grid .card.wcard{contain-intrinsic-size:auto 200px; gap:6px}
+.grid.iv-compact .wcard .body > :is(.mg,.perks,.wv-rn,.pills,details.more){display:none}
+.grid.iv-compact .wcard .reason{display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.grid.iv-grid{grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr))}
+.grid.iv-grid .wcard .body > :not(.wv-badges, .eqbadge, .scoreline){display:none}
+.grid.iv-grid .wcard .ctitle{min-width:min(55%,120px)}
+.grid.iv-grid .wcard .cfoot{margin-top:auto}
+
+/* ---------- 05K.1 shared filters ----------
+   One hierarchy everywhere: search and sort first, then the primary scope (always every choice, never moving), then what
+   is on (removable), then secondary filters behind one disclosure. Gold marks only what is selected. */
+.fb-main{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+.fb-main input[type="search"], .fb-main input.fb-search{flex:1 1 260px; min-width:0; height:36px}
+.fb-main select, .fb-main > button, .fb-main > a{height:36px}
+.fb-row{display:grid; grid-template-columns:64px minmax(0,1fr); gap:10px; align-items:center}
+.fb-lbl{color:var(--dim); font-size:12.5px; font-weight:500}
+.fb-scope{display:flex; flex-wrap:wrap; gap:4px; min-width:0}
+.fb-scope .chip{display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; border-radius:var(--radius-sm); font:inherit; font-size:12.5px; line-height:1.25; background:var(--panel2); border:1px solid transparent; color:var(--dim); cursor:pointer}
+.fb-scope .chip b{margin:0; color:var(--faint); font-weight:650}
+.fb-scope .chip:hover{color:var(--text); border-color:var(--line2)}
+.fb-scope .chip.on{background:var(--accent-soft); border-color:var(--accent-line); color:var(--text)}
+.fb-scope .chip.on b{color:var(--accent)}
+.fb-scope .chip:disabled{opacity:.45; cursor:default; border-color:transparent; color:var(--dim)}
+.fb-status{display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; min-height:28px}
+.fb-status .fb-count{color:var(--dim); font-size:12.5px; margin-right:auto}
+.fb-active{display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-width:0}
+.fb-pill{display:inline-flex; align-items:center; gap:8px; min-height:28px; border-radius:var(--radius-sm); border:1px solid var(--accent-line); background:transparent; color:var(--text); cursor:pointer; white-space:normal; text-align:left; max-width:100%}
+.fb-pill span{color:var(--dim)}
+.fb-clear{height:28px}
+.fb-empty{text-align:center; padding:28px 16px; color:var(--dim)}
+.fb-empty p{margin:0 auto 12px; max-width:60ch; color:var(--text)}
+.fb-ways{display:flex; flex-wrap:wrap; gap:8px; justify-content:center}
+/* secondary filters: the shared weapon and armor bars */
+.wf-row .wf-chip{border-radius:var(--radius-sm); min-height:30px; display:inline-flex; align-items:center}
+.wf-more > summary, details.fmore > summary{list-style:none; display:inline-flex; align-items:center; gap:8px; min-height:32px; padding:4px 12px; border:1px solid var(--line2); border-radius:var(--radius-sm); color:var(--text); cursor:pointer; font-size:13px}
+.wf-more > summary::-webkit-details-marker, details.fmore > summary::-webkit-details-marker{display:none}
+.wf-more > summary::after, details.fmore > summary::after{content:"▾"; color:var(--dim); font-size:11px}
+.wf-more[open] > summary::after, details.fmore[open] > summary::after{content:"▴"}
+.wf-more > summary .dim-lbl{display:none}
+.wf-more[open] > summary, details.fmore[open] > summary{margin-bottom:10px}
+.wf-more[open] > .wf-row{display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 0; margin:0; border-top:1px solid var(--line)}
+.wf-more[open] > .wf-row > .wf-lbl{width:110px; flex:none}
+.wf-sel select{height:32px; max-width:100%}
+.fb-done, .fb-back{display:none}
+@media (max-width:640px){
+  .fb-main input[type="search"], .fb-main input.fb-search{flex-basis:100%}
+  .fb-main select{flex:1 1 140px; min-width:0}
+  .fb-main input, .fb-main select, .fb-main > button, .fb-main > a{height:40px}
+  .fb-row{grid-template-columns:minmax(0,1fr); gap:4px}
+  /* every choice stays on screen in a fixed three column grid: nothing scrolls sideways and nothing moves */
+  .fb-scope{display:grid; grid-template-columns:repeat(3,minmax(0,1fr))}
+  .fb-scope .chip{min-height:44px; padding:4px 6px; flex-direction:column; gap:0; white-space:normal; text-align:center; overflow-wrap:anywhere}
+  .wf-more > summary, details.fmore > summary{min-height:40px}
+  /* the same disclosure becomes a bottom sheet */
+  /* a blurred bar would become the sheet's containing block */
+  .toolbar{backdrop-filter:none; -webkit-backdrop-filter:none}
+  .fb-back{display:block; position:fixed; inset:0; z-index:69; background:rgba(0,0,0,.62)}
+  details.wf-more[open], details.fmore[open]{position:fixed; left:0; right:0; bottom:0; z-index:70; max-height:82dvh; overflow-y:auto; overscroll-behavior:contain; background:var(--panel); border-top:1px solid var(--line3); border-radius:var(--radius) var(--radius) 0 0; box-shadow:0 -12px 32px rgba(0,0,0,.45); padding:0 14px calc(14px + env(safe-area-inset-bottom,0px))}
+  details.wf-more[open] > summary, details.fmore[open] > summary{position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; width:100%; background:var(--panel); border:0; border-bottom:1px solid var(--line); border-radius:0; margin:0; min-height:48px; padding:0; font-weight:650; font-size:15px}
+  details[open] > .fb-done{display:block; position:sticky; bottom:0; width:100%; height:44px; margin-top:12px}
+  .wf-more[open] .wf-chip, details.fmore[open] .chip{min-height:40px}
+  html.fb-sheet-open #noticeStack{display:none}
+  /* a dropdown inside the sheet sits in its flow and scrolls with it, never cut off at the bottom edge */
+  :root details.fmore[open] .setlist{position:static; flex-basis:100%; max-height:240px; margin-top:6px}
+  details.fmore[open] .fgrid{display:block}
+}
+:root .setpick:focus-within{border-color:var(--accent)}
+:root .setchip{background:rgba(226,183,75,.14); color:var(--text)} :root .setopt.on{background:rgba(226,183,75,.14); color:var(--text)}
+
+/* ================= 05K.1 player visual system =================
+   Matched to the owner's approved direction and Command Operations: deep charcoal surfaces with a lit top edge, metallic
+   gold for brand, the active destination and primary actions, and a restrained tone per destination. */
+:root{--radius:10px; --line:rgba(255,255,255,.10); --surface:linear-gradient(180deg,#171A21,#101216); --gold-hi:#FFE9A8; --gold-lo:#C98F1E;
+  --tone-blue:76,147,255; --tone-gold:226,183,75; --tone-violet:155,125,246; --tone-green:63,208,138; --tone-red:240,120,115}
+.panel{background:var(--surface); box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
+.nic{display:inline-flex; flex:none; font-style:normal}
+
+/* shell */
+.sidenav{background:linear-gradient(180deg,#0E1014,#090A0C)}
+.sn-brand{letter-spacing:0; text-transform:none; gap:10px}
+.sn-brand .sn-logo{flex:none; width:30px; height:30px; margin:0 0 0 2px; transform:none; background:none; box-shadow:none; border-radius:0; filter:drop-shadow(0 0 8px rgba(226,183,75,.28))}
+.sn-brand .sn-t{display:flex; flex-direction:column; margin-left:0; line-height:1.25; min-width:0}
+.sn-brand .sn-t b{font-size:12.5px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; overflow:hidden; text-overflow:ellipsis}
+.sn-brand .sn-t small{font-size:10px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--dim)}
+.sn-a .sn-ic{color:#AEB7C4}
+.sn-a{border:1px solid transparent}
+.sn-a:hover .sn-ic{color:var(--text)}
+.sn-a.on{background:linear-gradient(180deg,#6B5428,#35290F); border-color:#A9832F; color:#FFF8E6; font-weight:650; box-shadow:0 0 16px rgba(226,183,75,.14), inset 0 1px 0 rgba(255,255,255,.1)}
+.sn-a.on .sn-ic{color:var(--gold-hi)}
+.sn-a.on::before{display:none}
+@media (min-width:1024px){ .sn-mini .sn-brand .sn-t{display:none} .sn-mini .sn-brand .sn-logo{margin:0} }
+
+/* Home: cinematic hero. The artwork carries its own title near the bottom: the frame is taller than the hero so that part is never in view */
+#view-home{gap:20px!important}
+#view-home .hero{position:relative; isolation:isolate; overflow:hidden; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-end; gap:14px; min-height:252px; padding:24px 28px 22px; border-bottom:1px solid rgba(226,183,75,.32); border-radius:var(--radius); background:#0B0C0F}
+#view-home .hero-bg{position:absolute; inset:0 0 0 26%; z-index:-1; overflow:hidden}
+#view-home .hero-art{position:absolute; top:0; left:0; width:100%; height:150%; object-fit:cover; object-position:center 30%; pointer-events:none}
+#view-home .hero-bg::after{content:""; position:absolute; inset:0; background:linear-gradient(90deg,#0B0C0F 0,rgba(11,12,15,.7) 20%,rgba(11,12,15,.06) 52%),linear-gradient(0deg,rgba(11,12,15,.82),rgba(11,12,15,0) 46%)}
+#view-home .hero-id{min-width:0; max-width:100%}
+#view-home .hero-eyebrow{margin:0 0 8px; font-size:11px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:var(--accent)}
+#view-home .hero-mark{margin:0; font-size:clamp(25px,3.5vw,48px); line-height:1.08; font-weight:900; font-style:italic; text-transform:uppercase; padding-right:.12em; background:linear-gradient(180deg,var(--gold-hi),#E8B93E 58%,var(--gold-lo)); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))}
+#view-home .hero-tag{margin:6px 0 0; font-size:14px; color:var(--text)}
+#view-home .hero h2{margin:10px 0 2px; font-size:15px; font-weight:650; letter-spacing:0}
+#view-home .hero:not(.signed) h2{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+#view-home .hero p.dim-lbl{margin:0; font-size:12.5px}
+#view-home .hero:not(.signed) p.dim-lbl{margin-top:8px; max-width:52ch}
+#view-home .quick{display:flex; gap:10px; flex-wrap:wrap}
+#view-home .quick .qbtn, #view-home .quick button{height:40px; gap:9px}
+#view-home .quick a.qbtn.primary, #view-home .quick button.primary{background:linear-gradient(180deg,#F3D277,#D9A93A); color:#1A1405; border:1px solid #E8C25C; font-weight:700}
+#view-home .quick a.qbtn.ghost{border-color:#8F7132; color:#F4D88D; background:rgba(11,12,15,.6)}
+#view-home .quick .nicon{width:18px; height:18px}
+.brand-hero{display:none}
+.landing-grid{grid-template-columns:minmax(0,1fr)!important}
+
+/* page head: where you are, what the page is, its one action */
+.phead{display:flex; justify-content:space-between; align-items:flex-end; gap:12px 20px; flex-wrap:wrap}
+.phead-t{min-width:0}
+.phead .dim-lbl{text-transform:none; letter-spacing:0; font-weight:400; white-space:normal; overflow-wrap:anywhere}
+.phead .eyebrow{margin:0 0 4px; font-size:11px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:var(--accent)}
+.phead h2{margin:0 0 4px; font-size:var(--fs-2xl); font-weight:700; letter-spacing:-.02em; text-transform:none; color:var(--text)}
+.phead > button, .phead > a{border-color:var(--accent-line); color:var(--gold-hi); height:36px}
+/* metric tiles: a number, what it counts, and what it means in words (colour is never the only signal) */
+.mrow{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px}
+.mtile{display:flex; flex-direction:column; gap:2px; min-width:0; padding:12px 14px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
+.mtile .k, .mtile .s{font-size:12px; color:var(--dim); overflow-wrap:anywhere}
+.mtile .v{font-size:24px; font-weight:700; letter-spacing:-.01em; font-variant-numeric:tabular-nums}
+.mtile.warn{border-color:rgba(var(--tone-gold),.45)} .mtile.warn .v, .mtile.warn .s{color:var(--accent)}
+.mtile.full{border-color:rgba(var(--tone-red),.5)} .mtile.full .v, .mtile.full .s{color:rgb(var(--tone-red))}
+/* labelled selectors beside the search box */
+.vsel{display:grid; grid-template-columns:minmax(200px,1fr) repeat(3,minmax(150px,200px)); gap:10px; align-items:end}
+.fsel{display:flex; flex-direction:column; gap:5px; min-width:0}
+.fsel > .fb-lbl{font-size:11.5px; font-weight:700}
+.fsel input, .fsel select{width:100%; min-width:0; height:38px}
+@media (max-width:1199px){ .vsel{grid-template-columns:repeat(3,minmax(0,1fr))} .vsel .fsel-q{grid-column:1 / -1} }
+@media (max-width:640px){
+  .mrow{grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
+  /* on a phone a tile is one line, so search stays near the top; the words stay where they carry a warning */
+  .mtile{flex-direction:row; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0 8px; padding:7px 11px}
+  .mtile .v{font-size:16px} .mtile .k, .mtile .s{font-size:11.5px}
+  .mtile .s{display:none; flex-basis:100%} .mtile.warn .s, .mtile.full .s{display:block}
+  .vsel{grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
+  .vsel .fsel:last-child{grid-column:1 / -1; flex-direction:row; align-items:center; gap:10px}
+  .vsel .fsel:last-child > .fb-lbl{flex:none}
+  .vtools .vhint{display:none}
+  .vover-g{display:none!important}
+  .fsel input, .fsel select{height:44px}
+}
+
+/* two columns: the work on the left, status on the right */
+#view-home .hlay{display:grid; grid-template-columns:minmax(0,1fr) minmax(268px,316px); gap:20px; align-items:start}
+#view-home .hmain{display:flex; flex-direction:column; gap:22px; min-width:0}
+#view-home .hrail{display:grid; gap:14px; min-width:0}
+#view-home .rail{min-width:0; padding:14px 16px 8px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius)}
+#view-home .rail h2{display:flex; align-items:center; gap:10px; margin:0 0 6px; font-size:16px; font-weight:700; letter-spacing:-.01em; text-transform:none; color:var(--text)}
+#view-home .rail h2 .nicon{width:20px; height:20px; color:var(--accent)}
+#view-home .rail > .dim-lbl{display:block; font-size:11.5px; margin:0 0 4px}
+#view-home .rail .homechars{display:block}
+#view-home .rail .homechars > .dim-lbl{padding:8px 0; font-size:12px}
+#view-home .rail .hchar{background:none; border:0; border-top:1px solid var(--line); border-radius:0; padding:8px 0}
+#view-home .rail .hchar::before{display:none}
+#view-home .rail .cls-ic{color:#D6DCE5} #view-home .rail .cls-ic svg{width:28px; height:28px}
+#view-home .rail .hchar > div:not(.hpow){min-width:0}
+#view-home .rail .hpow{margin-left:auto; font-size:15px; font-weight:700; color:var(--accent)}
+#view-home .hstats.rows{display:block}
+#view-home .hstats.rows .hstat{display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:12px; align-items:baseline; background:none; border:0; border-top:1px solid var(--line); border-radius:0; padding:8px 0; box-shadow:none}
+#view-home .hstats.rows .k{grid-column:1; grid-row:1; font-size:13px; color:var(--text)}
+#view-home .hstats.rows .v{grid-column:2; grid-row:1; font-size:15px; margin:0; text-align:right; letter-spacing:0; overflow-wrap:anywhere}
+#view-home .hstats.rows .v span{font-size:13px!important}
+#view-home .hstats.rows .s{grid-column:1 / -1; font-size:11.5px; overflow-wrap:anywhere}
+#view-home .rail .feed{background:none; border:0; border-radius:0}
+#view-home .rail .feed .ev{padding:8px 0; border-bottom:0; border-top:1px solid var(--line)}
+#view-home .rail .feed .empty{padding:10px 0; border-top:1px solid var(--line); font-size:12.5px}
+#view-home .rail .feed .ev .w{display:none}
+
+/* metric tiles */
+#view-home .glance{display:flex; flex-wrap:wrap; margin:0}
+#view-home #homeSigned{gap:10px}
+#view-home .glance .hstat{--t:var(--tone-blue); position:relative; flex:1 1 150px; min-width:0; padding:12px 10px 12px 48px; border:1px solid rgba(var(--t),.28); background:radial-gradient(130% 120% at 0 0,rgba(var(--t),.13),transparent 62%),var(--surface)}
+#view-home .glance .hstat:nth-child(2){--t:var(--tone-gold)} #view-home .glance .hstat:nth-child(4){--t:var(--tone-red)} #view-home .glance .hstat:nth-child(5){--t:var(--tone-green)}
+#view-home .glance .hstat > .nic{position:absolute; left:12px; top:50%; transform:translateY(-50%); color:rgb(var(--t))}
+#view-home .glance .hstat > .nic svg{width:26px; height:26px; filter:drop-shadow(0 0 7px rgba(var(--t),.5))}
+#view-home .glance .hstat .v{font-size:25px; font-variant-numeric:tabular-nums}
+#view-home .glance .hstat.pending .v, #view-home .glance .hstat.stale .v{font-size:19px}
+#view-home .glance .hstat.stale{border-style:dashed}
+
+/* destination cards */
+#view-home .navcards{grid-template-columns:repeat(auto-fill,minmax(214px,1fr))}
+#view-home .navcard{--t:var(--tone-blue); position:relative; min-height:128px; gap:5px; padding:14px 16px; border:1px solid rgba(var(--t),.3); background:radial-gradient(120% 130% at 0 0,rgba(var(--t),.17),transparent 60%),var(--surface); box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+#view-home .navcard.tone-gold{--t:var(--tone-gold)} #view-home .navcard.tone-violet{--t:var(--tone-violet)} #view-home .navcard.tone-green{--t:var(--tone-green)}
+#view-home .navcard:hover{border-color:rgba(var(--t),.75)}
+#view-home .navcard:focus-visible{outline:2px solid var(--gold-hi); outline-offset:2px}
+#view-home .navcard > .nic{color:rgb(var(--t)); margin-bottom:6px}
+#view-home .navcard > .nic svg{width:36px; height:36px; filter:drop-shadow(0 0 9px rgba(var(--t),.55))}
+#view-home .navcard::after{content:"›"; position:absolute; top:10px; right:14px; font-size:22px; line-height:1; color:var(--dim)}
+#view-home .navcard b::after{content:none}
+#view-home .navcard span{font-size:12.5px}
+
+/* a wide sidebar leaves too little for two columns below this */
+@media (max-width:1199px){
+  #view-home .hlay{grid-template-columns:minmax(0,1fr)}
+  #view-home .hrail{grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start}
+}
+@media (max-width:760px){
+  #view-home .hero{min-height:226px; padding:16px 16px 14px; gap:10px}
+  #view-home .hero-bg{inset:0}
+  #view-home .hero-bg::after{background:linear-gradient(90deg,rgba(11,12,15,.9),rgba(11,12,15,.38)),linear-gradient(0deg,rgba(11,12,15,.9),rgba(11,12,15,.05) 70%)}
+  #view-home .hero-eyebrow{font-size:9.5px; letter-spacing:.12em; margin-bottom:5px}
+  #view-home .hero-tag{font-size:12.5px; margin-top:4px}
+  #view-home .hero h2{margin-top:6px; font-size:14px}
+  #view-home .hero p.dim-lbl{font-size:11.5px; line-height:1.35}
+  #view-home .quick{width:100%; flex-wrap:nowrap; gap:8px}
+  #view-home .quick .qbtn, #view-home .quick button{flex:1 1 0; min-width:0; padding:0 8px; font-size:13px; justify-content:center}
+  #view-home .hrail{grid-template-columns:minmax(0,1fr)}
+  #view-home .glance{gap:8px}
+  #view-home .glance .hstat{flex-basis:calc(50% - 4px)}
+  #view-home .navcards{grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
+  #view-home .navcard{min-height:104px; padding:12px; justify-content:flex-start}
+  #view-home .navcard > .nic svg{width:28px; height:28px}
+  #view-home .navcard span{position:static; width:auto; height:auto; overflow:visible; clip:auto; white-space:normal; font-size:11.5px; line-height:1.4}
+}
+@media (max-width:360px){
+  #view-home .quick .nicon{display:none}
+  #view-home .glance .hstat{padding-left:44px} #view-home .glance .hstat > .nic{left:10px} #view-home .glance .hstat > .nic svg{width:24px; height:24px}
+}
+
+/* ---- 05K.1 cinematic landing banner (Today, Tower, Vendors; a short one on Loadouts and Shaders) ----
+   Decorative fan concept art with its own dark left side; every title and control is real text over it. */
+.cine{position:relative; isolation:isolate; overflow:hidden; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-end; gap:12px; min-height:188px; margin-bottom:14px; padding:20px 24px 16px; border-bottom:1px solid rgba(226,183,75,.32); border-radius:var(--radius); background:#0A0B0D}
+.cine > picture{position:absolute; top:0; right:0; bottom:0; left:24%; z-index:-2}
+.cine-art{display:block; width:100%; height:100%; object-fit:cover; object-position:center 38%; pointer-events:none}
+.cine-vendors .cine-art{object-position:center 30%} .cine-loadouts .cine-art{object-position:center 28%} .cine-shaders .cine-art{object-position:center 30%} .cine-tower .cine-art{object-position:center 48%}
+.cine::after{content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(90deg,#0A0B0D 24%,rgba(10,11,13,.62) 42%,rgba(10,11,13,.04) 70%),linear-gradient(0deg,rgba(10,11,13,.7),rgba(10,11,13,0) 52%)}
+.cine-t{min-width:0; max-width:100%}
+.cine-eyebrow{margin:0 0 6px; font-size:11px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:var(--accent)}
+:root .cine h2.cine-mark{margin:0; padding-right:.12em; font-size:clamp(28px,3.2vw,44px); line-height:1.05; font-weight:900; font-style:italic; text-transform:uppercase; background:linear-gradient(180deg,var(--gold-hi),#E8B93E 58%,var(--gold-lo)); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))}
+.cine-tag{margin:6px 0 0; font-size:13.5px; color:var(--text)}
+:root .cine .cine-bar{display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0; max-width:100%; text-shadow:0 1px 4px #000}
+:root .cine.mini{min-height:112px; flex-direction:row; flex-wrap:wrap; align-items:flex-end; justify-content:flex-start; gap:8px 20px; padding:14px 20px}
+.cine.mini > picture{left:40%}
+:root .cine.mini h2.cine-mark{font-size:clamp(22px,2.2vw,30px); text-transform:none}
+:root .cine.mini.plain{min-height:0; align-items:center; padding:0; border:0; background:none; margin-bottom:14px}
+.cine.plain > picture, .cine.plain .cine-eyebrow{display:none} .cine.plain::after{content:none}
+:root .cine.mini.plain h2.cine-mark{font-size:20px; font-style:normal; font-weight:700; background:none; color:var(--text); filter:none}
+@media (max-width:760px){
+  .cine{min-height:176px; padding:14px 14px 12px}
+  .cine > picture, .cine.mini > picture{left:0}
+  .cine::after{background:linear-gradient(90deg,rgba(10,11,13,.86),rgba(10,11,13,.3) 70%),linear-gradient(0deg,rgba(10,11,13,.92),rgba(10,11,13,.08) 70%)}
+  .cine-tag{font-size:12.5px}
+  :root .cine.mini{min-height:104px}
+}
+
+/* ---- Today ---- */
+:root #topinfo{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px}
+:root #topinfo .sum{display:grid; grid-template-columns:36px minmax(0,1fr); column-gap:12px; align-content:center; min-width:0; margin:0}
+#topinfo .sum .nic{grid-row:1 / span 3; align-self:center; display:flex; color:var(--accent)} #topinfo .sum .nic svg{width:34px; height:34px; filter:drop-shadow(0 0 8px rgba(226,183,75,.35))}
+#topinfo .sum > span, #topinfo .sum > b{grid-column:2; min-width:0; overflow-wrap:anywhere}
+:root #topinfo .sum b{font-size:19px !important}
+:root #toolbar .fgrid:has(#tSearch){grid-template-columns:minmax(0,1fr)}
+:root #lost .sect, :root #weekly .sect, :root #featured .sect, :root #challenges .sect, :root #allActs .sect{margin:26px 0 10px !important}
+#lost .sect .eyebrow, #weekly .sect .eyebrow, #featured .sect .eyebrow, #challenges .sect .eyebrow, #allActs .sect .eyebrow{flex-basis:100%; margin:0 0 -6px}
+.eyebrow{font-size:11px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:var(--accent)}
+:root #lost .lsbox{grid-template-columns:minmax(260px,44%) minmax(0,1fr); background:var(--surface); border:1px solid rgba(226,183,75,.34); border-radius:var(--radius)}
+:root #lost .lsbox.noart{grid-template-columns:minmax(0,1fr)}
+#lost .lsbox > .hero{min-height:220px; height:100%; background-position:center; background-size:cover}
+#lost .lsbox h3{font-size:24px; font-weight:800; letter-spacing:.01em}
+#lost .lsbox .vloc{color:var(--dim); font-size:12px; font-weight:700; letter-spacing:.12em; text-transform:uppercase}
+.lsconf-tag{display:inline-block; align-self:flex-start; font-size:11px; font-weight:700; color:#7FD9A8; background:rgba(63,179,127,.12); border:1px solid rgba(63,179,127,.4); border-radius:6px; padding:1px 7px}
+.lstag img{width:14px; height:14px; margin-right:4px; vertical-align:-2px}
+#lost .lsrow{grid-template-columns:84px minmax(0,1fr)}
+details.lsweek > summary .eyebrow{margin-right:8px}
+.lsdays{list-style:none; display:grid; grid-template-columns:repeat(auto-fill,minmax(148px,1fr)); gap:8px; margin:10px 0 0; padding:0}
+.lsdays li{display:flex; flex-direction:column; align-items:flex-start; gap:3px; min-width:0; padding:10px; background:var(--panel2); border:1px solid var(--line); border-top:2px solid rgba(226,183,75,.45); border-radius:var(--radius-sm); font-size:12.5px}
+.lsdays b{font-size:13.5px; line-height:1.25}
+.lsd-day{font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--accent)}
+.lsd-where{color:var(--dim)}
+.lsd-l{margin-top:5px; font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--faint)}
+.lsdays .dim-lbl{font-size:11.5px}
+:root #weekly .act, :root #featured .act, :root #challenges .act, :root #allActs .act{background:var(--surface)}
+.act .hero{background-size:cover; background-position:center}
+.act .hero:not(.noart)::after{content:""; position:absolute; inset:0; background:linear-gradient(0deg,rgba(11,12,15,.82),rgba(11,12,15,0) 60%)}
+.act .hero .ty{z-index:1; color:var(--gold-hi) !important; border:1px solid rgba(226,183,75,.4)} .act .hero .feat{z-index:1}
+@media (max-width:900px){
+  :root #topinfo{grid-template-columns:repeat(2,minmax(0,1fr))}
+  :root #lost .lsbox{grid-template-columns:minmax(0,1fr)}
+  #lost .lsbox > .hero{min-height:140px; height:140px}
+}
+@media (max-width:560px){
+  :root #topinfo .sum{grid-template-columns:minmax(0,1fr); padding:10px 12px}
+  #topinfo .sum .nic{display:none} #topinfo .sum > span, #topinfo .sum > b{grid-column:1}
+  .lsdays{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.lscols{display:grid; grid-template-columns:minmax(0,1fr); gap:10px 28px}
+#lost .lsbox.noart .lscols{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
+#lost .lsmore .lsrow{grid-template-columns:52px minmax(0,1fr)}
+@media (max-width:900px){ #lost .lsbox.noart .lscols{grid-template-columns:minmax(0,1fr)} }
+
+/* 05K.1 Settings: one surface per section under the page head */
+:root .settings.open{background:none; border:0; box-shadow:none; padding:0; max-width:980px; gap:14px; scroll-margin-top:80px}
+:root .settings .setgroup{background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:18px 20px; box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
+:root .settings .setgroup h3{color:var(--gold-hi)}
+:root .sethead{justify-content:space-between; align-items:flex-end}
+:root .sethead h2{font-size:var(--fs-2xl); letter-spacing:-.02em}
+@media (max-width:640px){ :root .settings .setgroup{padding:14px} }
+
+/* 05K.1 Characters: an equipment screen. Emblem, stats, then the gear columns on their own surfaces. */
+:root .ctab{background:var(--surface)} :root .ctab.on{background:linear-gradient(180deg,rgba(226,183,75,.2),rgba(226,183,75,.07))}
+:root .chero{min-height:118px; border-color:rgba(226,183,75,.28)}
+:root .chero .cname{font-size:28px}
+:root .cstats{width:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:8px; margin:0}
+:root .cstat{justify-content:center; padding:8px 6px; border:1px solid var(--line); border-radius:var(--radius-sm); background:rgba(0,0,0,.22); flex-wrap:wrap; text-align:center; font-size:12px; color:var(--dim)}
+:root .cstat b{width:100%; font-size:18px; color:var(--text)}
+:root .cgrid{gap:14px}
+:root .cgrid .ccol{background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:2px 14px; min-width:0}
+:root .cgrid.cextra{margin-top:14px}
+:root .cview-end, :root #cView > .acctinv{margin-top:16px}
+/* an empty postmaster is one line on a phone, not 21 empty boxes */
+@media (max-width:640px){ :root .cpm:not(:has(.ctile:not(.empty))) .cpm-row{display:none} }
+
+/* 05K.1 Vendors: Tower's vendor surfaces. Decision colours stay the page's own. */
+:root .vcard{background:var(--surface); box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
+:root .vgroup{margin-bottom:12px; padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface)}
+:root .vgroup:first-child{border-top:1px solid var(--line)}
+:root .vgroup .vcard{background:var(--panel2)}
+:root .vnav a{border-radius:var(--radius-sm); min-height:30px; display:inline-flex; align-items:center; gap:6px; background:var(--panel2)}
+:root .vnav a.on{background:var(--accent-soft); border-color:var(--accent-line)}
+:root .xurbox{border-color:rgba(226,183,75,.34)}
+
+/* 05K.1 Shaders: a collection gallery */
+:root .shgrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px}
+:root .shcard{background:var(--surface); border-radius:var(--radius)}
+:root .shcard.owned{border-color:rgba(63,208,138,.34)}
+:root .shcard:hover, :root .shcard:focus-visible{border-color:var(--accent); box-shadow:0 8px 22px rgba(0,0,0,.45)}
+@media (max-width:480px){ :root .shgrid{grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px} }
+
+/* 05K.1 Activity stream: a timeline, newest first. The rail sits inside each entry, because entries are paint contained. */
+:root #streamList .sev{position:relative; margin-bottom:0; padding-left:30px; border-width:0 0 1px; border-radius:0; background:none}
+:root #streamList .sev::before{content:""; position:absolute; left:10px; top:14px; width:9px; height:9px; border-radius:50%; background:var(--line3); z-index:1}
+:root #streamList .sev::after{content:""; position:absolute; left:14px; top:0; bottom:0; width:1px; background:var(--line2)}
+:root #streamList .sev.drop::before{background:var(--accent)}
+:root #streamList .sev.unseen{background:linear-gradient(90deg,rgba(47,211,200,.10),transparent 70%)}
+:root #streamList .sev.unseen::before{background:#2fd3c8; box-shadow:0 0 8px #2fd3c8}
+:root #streamList .sev.gone::before{background:var(--v-trash)}
+
+/* 05K.1 shared overlays: item details, the selection sheet, confirmations and roll cards share one edge and surface */
+:root .dpanel, :root .uic-box, :root .rollpop, :root .cpop{border-color:rgba(226,183,75,.30)}
+:root .dpanel, :root .uic-box{background:var(--surface); box-shadow:0 24px 60px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,233,168,.10)}
+:root .pk-sheet{border-left-color:rgba(226,183,75,.30)}
+:root .uic-box h3, :root .dpanel .dname{color:var(--gold-hi)}
+/* a notice never sits on the Studio's action bar */
+html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 96px) + 10px)}
+@media (max-width:640px){ body:has(#loOptimizer:not(.hidden)) #noticeStack{bottom:calc(var(--opbar, 76px) + 20px)} html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 128px) + 8px)} }
+
+/* ================= 05K.1 build crafting: Loadouts, Loadout Studio, Armor Optimizer ================= */
+:root .cls-ic{display:inline-flex; flex:none; color:var(--gold-hi)} :root .cls-ic svg{width:20px; height:20px}
+
+/* class selector */
+:root .lotabs{gap:10px}
+:root .lotab{height:52px; gap:10px; padding:5px 18px 5px 6px; background:var(--surface); border-color:var(--line); min-width:150px}
+:root .lotab img{width:40px; height:40px} :root .lotab .cls-ic svg{width:24px; height:24px} :root .lotab .cls-ic{color:var(--dim)}
+:root .lotab b{font-size:14px} :root .lotab .lotab-t{text-align:left}
+:root .lotab.on{background:linear-gradient(180deg,rgba(226,183,75,.22),rgba(226,183,75,.07))} :root .lotab.on .cls-ic{color:var(--gold-hi)}
+:root .lotab.cls{min-width:0}
+/* three classes share one phone row */
+@media (max-width:640px){ :root .lotabs{gap:6px} :root .lotabs .lotab:not(.cls){flex:1 1 28%; min-width:0; gap:6px; padding:5px 8px 5px 5px} :root .lotabs .lotab img{width:28px; height:28px} :root .lotabs .lotab .cls-ic svg{width:18px; height:18px} }
+@media (max-width:400px){ :root .lotabs .lotab img:has(+ .cls-ic){display:none} }
+
+/* section hierarchy */
+:root #view-loadouts .sectionhead, :root .lo-view .sectionhead{padding-bottom:6px; border-bottom:1px solid var(--line)}
+
+/* build cards */
+:root .lorow{background:var(--surface); border-color:var(--line); box-shadow:inset 0 1px 0 rgba(255,255,255,.035); padding:0 16px 14px; overflow:hidden}
+:root .lorow-h{margin:0 -16px 12px; padding:10px 16px; border-bottom:1px solid var(--line); background:rgba(0,0,0,.2)}
+:root .lorow-h .lo-name{font-size:16px}
+:root .lorow.open{border-color:rgba(226,183,75,.34)}
+/* one lead action, the rest quiet, the destructive one last and red */
+:root .lorow-h .lo-acts{gap:2px; align-items:center}
+:root .lorow-h .lo-acts button{border-color:transparent; background:transparent; color:var(--dim)}
+:root .lorow-h .lo-acts button:hover{background:var(--panel3); color:var(--text)}
+:root .lorow-h .lo-acts button[data-bact="apply"], :root .lorow-h .lo-acts button[data-bact="edit"], :root .lorow-h .lo-acts button[data-bact="opt"]{border-color:var(--line2); background:var(--panel2); color:var(--text); margin-right:4px}
+:root .lorow-h .lo-acts button[data-bact="apply"]{border-color:var(--accent-line); color:var(--gold-hi)}
+:root .lorow-h .lo-acts button[data-bact="delete"], :root .lorow-h .lo-acts button[data-bact="del"]{color:var(--trash)}
+
+/* equipment slots */
+:root .lt .lt-i{border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,.45)}
+:root .lt.empty .lt-i, :root .lt.miss .lt-i{box-shadow:none; background:rgba(255,255,255,.02)}
+
+/* Studio: gold section tabs, titled surfaces, a calmer summary */
+:root .ls-nav{gap:2px; border-bottom:1px solid var(--line); padding:6px 0 0; margin-bottom:12px}
+:root .ls-nav a.chip{border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--dim); padding:8px 12px; min-height:36px}
+:root .ls-nav a.chip:hover{color:var(--text); border-bottom-color:var(--line3)}
+:root .ls-nav a.chip.on, :root .ls-nav a.chip[aria-current]{color:var(--gold-hi); border-bottom-color:var(--accent)}
+:root .ls-sec{background:var(--surface); border-color:var(--line)}
+:root .ls-sec h3, :root .ls-sec > h4{color:var(--gold-hi)}
+:root .ls-sum{background:var(--surface); border-color:rgba(226,183,75,.28)}
+:root .ls-sc{background:rgba(0,0,0,.22); align-items:center; text-align:center}
+:root .ls-sn{justify-content:center; max-width:100%}
+:root .ls-sc b{font-size:20px}
+:root .ls-notes textarea{background:rgba(0,0,0,.25); max-width:none; line-height:1.5}
+:root .le-stats{gap:8px}
+:root .le-st{display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid var(--line); border-radius:var(--radius-sm); background:rgba(0,0,0,.2); min-width:0}
+:root .le-st > b{display:flex; align-items:center; justify-content:center; gap:4px; padding-bottom:6px; border-bottom:1px solid var(--line); font-size:12.5px; color:var(--text)}
+:root .le-st input, :root .le-st select{width:100%; text-align:center}
+:root .le-foot.ls-bar{background:linear-gradient(180deg,#14161B,var(--bg)); border-top-color:rgba(226,183,75,.3)}
+:root .le-foot.ls-bar #leUpdate{display:block; max-width:min(360px,100%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+@media (max-width:360px){ :root .le-foot.ls-bar button{font-size:12px; padding:0 4px; letter-spacing:0} }
+
+/* Optimizer stat rows. The text input rules must not reach the range inputs: their border and padding boxed each track
+   and pushed the thumbs off the drawn line. */
+:root .op-dual input[type=range]{border:0; padding:0; border-radius:0; box-shadow:none; background:transparent}
+:root .op-stats{gap:0; border:1px solid var(--line); border-radius:var(--radius-sm); overflow:hidden}
+:root .op-st{border:0; border-bottom:1px solid var(--line); border-radius:0; background:transparent; padding:8px 10px 6px}
+:root .op-st:last-child{border-bottom:0}
+:root .op-st.op-drop{box-shadow:inset 0 0 0 1px var(--accent)}
+:root .op-st-h{font-size:13px}
+:root .op-mv{border-color:transparent; background:transparent; color:var(--faint)} :root .op-mv:hover:not(:disabled){background:var(--panel3); color:var(--text)}
+:root .op-st-r{grid-template-columns:48px minmax(0,1fr) 48px; gap:10px}
+:root .op-st-r input[type=number]{background:rgba(0,0,0,.25); border-color:var(--line); font-weight:700; padding:0 2px; appearance:textfield; -moz-appearance:textfield}
+:root .op-st-r input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none; margin:0}
+:root .op-st-r input[type=number]:focus{border-color:var(--accent)}
+:root .op-dual::before, :root .op-dual::after{height:3px}
+:root .op-dual input[type=range]::-webkit-slider-thumb{width:14px; height:14px; margin-top:7px; border-width:2px; background:#15171C}
+:root .op-dual input[type=range]::-moz-range-thumb{width:10px; height:10px; border-width:2px; background:#15171C}
+@media (pointer:coarse){ :root .op-dual input[type=range]::-webkit-slider-thumb{width:24px; height:24px; margin-top:2px} }
+
+/* Optimizer workspace and results */
+:root #loOptimizer .op-bar{border-color:rgba(226,183,75,.3); background:var(--surface)}
+:root .op-sec > summary{color:var(--gold-hi); font-size:13.5px}
+:root .op-eq .op-stl, :root .op-rs .op-stl, :root .op-res .op-stl{display:grid; grid-template-columns:repeat(auto-fit,minmax(76px,1fr)); gap:6px; width:100%}
+:root .op-stl > span{display:flex; flex-direction:column; align-items:center; padding:6px 4px; border:1px solid var(--line); border-radius:var(--radius-sm); background:rgba(0,0,0,.22); text-align:center; white-space:normal}
+:root .op-stl i{display:flex; align-items:center; justify-content:center; gap:2px; font-size:11.5px}
+:root .op-stl b{font-size:18px; line-height:1.25}
+:root .op-status{background:var(--surface)}
+/* the "now" and "max" notes take their own line on a phone, so the arrows stay beside the name */
+@media (max-width:640px){ :root .op-st-h > .op-now{order:9; margin-right:6px} :root .op-st-h::after{content:""; order:8; flex-basis:100%} :root .op-st-h{row-gap:0} }

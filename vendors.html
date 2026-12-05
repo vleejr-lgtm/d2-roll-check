@@ -219,7 +219,7 @@
   .cbtn{display:inline-block;margin-top:6px;margin-right:6px;font-size:12px;color:#9fc6ef;text-decoration:none;border:1px solid var(--line);border-radius:4px;padding:2px 8px}
 </style>
 <link rel="stylesheet" href="theme.css?v=__BUILD__">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
 <meta name="theme-color" content="#0D0F12">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
@@ -269,12 +269,16 @@
 <div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
 <main>
   <div id="status"></div>
-  <div class="bar">
-    <button class="primary" id="btnScan">Load vendors</button>
-    <button class="ghost" id="btnRefresh2" title="Re-read vendors and your inventory from Bungie">↻ Refresh</button>
-    <label class="dim-lbl" title="Re-reads your inventory every 60 seconds for the Activity stream. Vendors reload by themselves when they rotate or Xûr arrives."><input type="checkbox" id="autoRefresh"> Auto-refresh</label>
-    <span class="dim-lbl" id="lastScan"></span>
-  </div>
+  <section class="cine cine-vendors" id="vCine">
+    <picture><source media="(max-width:760px)" srcset="assets/brand/banners/vendors-xur-mobile.webp?v=__BUILD__"><img class="cine-art" src="assets/brand/banners/vendors-xur-desktop.webp?v=__BUILD__" width="1650" height="550" alt="" decoding="async"></picture>
+    <div class="cine-t"><p class="cine-eyebrow">Vendor intelligence</p><h2 class="cine-mark">Vendors &amp; Xûr</h2><p class="cine-tag">What they sell, and whether it is worth it.</p></div>
+    <div class="bar cine-bar">
+      <button class="primary" id="btnScan">Load vendors</button>
+      <button class="ghost" id="btnRefresh2" title="Re-read vendors and your inventory from Bungie">↻ Refresh</button>
+      <label class="dim-lbl" title="Re-reads your inventory every 60 seconds for the Activity stream. Vendors reload by themselves when they rotate or Xûr arrives."><input type="checkbox" id="autoRefresh"> Auto-refresh</label>
+      <span class="dim-lbl" id="lastScan"></span>
+    </div>
+  </section>
 
   <div class="topinfo" id="topinfo"></div>
 
@@ -893,8 +897,9 @@ const passes = it => (it.kind === 'other' || state.show.has(it.v)) && state.kind
 function xurTimes(){ return xurWindow(); }
 function render(){
   const reset = nextUtc(2), xw = xurTimes(state.vend[state.vchar]);
-  $('topinfo').innerHTML = '<div class="sum"><span class="dim-lbl">Weekly reset</span><b>' + cd(reset) + '</b><span class="dim-lbl">' + fmtWhen(reset) + ' your time</span></div>' +
-    '<div class="sum"><span class="dim-lbl">' + (xw.here ? 'Xûr leaves in' : 'Xûr arrives in') + '</span><b>' + cd(xw.here ? xw.leaves : xw.arrives) + '</b><span class="dim-lbl">' + fmtWhen(xw.here ? xw.leaves : xw.arrives) + ' your time</span></div>';
+  const ni = n => '<i class="nic" aria-hidden="true">' + ((window.d2icon && window.d2icon(n, 'nicon')) || '') + '</i>';
+  $('topinfo').innerHTML = '<div class="sum">' + ni('today') + '<span class="dim-lbl">Weekly reset</span><b>' + cd(reset) + '</b><span class="dim-lbl">' + fmtWhen(reset) + ' your time</span></div>' +
+    '<div class="sum">' + ni('vendors') + '<span class="dim-lbl">' + (xw.here ? 'Xûr leaves in' : 'Xûr arrives in') + '</span><b>' + cd(xw.here ? xw.leaves : xw.arrives) + '</b><span class="dim-lbl">' + fmtWhen(xw.here ? xw.leaves : xw.arrives) + ' your time</span></div>';
   const v = state.vend[state.vchar];
   if (!v){ renderXur(null); $('corePanel').classList.add('hidden'); $('groups').innerHTML = ''; $('toolbar').classList.add('hidden'); return; }
   $('toolbar').classList.remove('hidden');

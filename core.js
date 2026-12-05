@@ -12,8 +12,116 @@ const entMem = new Map();
 let pageLocks = 0;
 function pageLock(on){
   const h = document.documentElement;
-  if (on){ if (pageLocks++ === 0){ h.style.setProperty('--sbw', Math.max(0, innerWidth - h.clientWidth) + 'px'); h.classList.add('page-lock'); } }
-  else if (pageLocks > 0 && --pageLocks === 0){ h.classList.remove('page-lock'); h.style.removeProperty('--sbw'); }
+  // the width goes straight into padding: a custom property on <html> is inherited and restyles every node (05K.1)
+  if (on){ if (pageLocks++ === 0){ const w = innerWidth - h.clientWidth; if (w > 0) h.style.paddingRight = w + 'px'; h.classList.add('page-lock'); } }
+  else if (pageLocks > 0 && --pageLocks === 0){ h.classList.remove('page-lock'); h.style.paddingRight = ''; }
+}
+// 05K.1: Detailed / Compact / Grid on the card pages. Style only: one class on the card grid, so switching never
+// re-renders, rescans or changes filters, picks or order. A display preference of this device (localStorage invView).
+function invViewSwitch(grid){
+  if (!grid) return;
+  const modes = [['detailed', 'Detailed'], ['compact', 'Compact'], ['grid', 'Grid']];
+  const bar = document.createElement('div');
+  bar.className = 'seg invseg'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Card layout');
+  bar.innerHTML = modes.map(m => '<button type="button" data-invview="' + m[0] + '">' + m[1] + '</button>').join('');
+  const apply = v => {
+    const on = modes.some(m => m[0] === v) ? v : 'detailed';
+    grid.classList.toggle('iv-compact', on === 'compact'); grid.classList.toggle('iv-grid', on === 'grid');
+    bar.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.invview === on)));
+  };
+  bar.addEventListener('click', e => {
+    const b = e.target.closest('[data-invview]'); if (!b) return;
+    try { localStorage.setItem('invView', b.dataset.invview); } catch {}
+    apply(b.dataset.invview);
+  });
+  let saved = null; try { saved = localStorage.getItem('invView'); } catch {}
+  grid.parentNode.insertBefore(bar, grid); apply(saved);
+}
+
+// 05K.1 shared filter presentation. Layout only: pages keep their own state, counts and matching.
+// The active filters as removable chips with one "Clear all". items: [{ label, remove() }]; clearAll() resets them all.
+const fbEsc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function fbActive(el, items, clearAll){
+  if (!el) return;
+  el.innerHTML = items.map((x, i) => '<button type="button" class="chip fb-pill" data-fbx="' + i + '" aria-label="Remove filter: ' + fbEsc(x.label) + '">' + fbEsc(x.label) + '<span aria-hidden="true">✕</span></button>').join('') +
+    (items.length ? '<button type="button" class="ghost fb-clear" data-fbclear>Clear all</button>' : '');
+  el.onclick = e => { const x = e.target.closest('[data-fbx]'); if (x){ items[+x.dataset.fbx].remove(); return; } if (e.target.closest('[data-fbclear]')) clearAll(); };
+}
+// A list with no results says so and offers the ways out. actions: [{ label, run() }]
+function fbEmpty(el, message, actions){
+  el.innerHTML = '<div class="fb-empty" role="status"><p>' + fbEsc(message) + '</p><div class="fb-ways">' + actions.map((a, i) => '<button type="button" class="ghost" data-fbway="' + i + '">' + fbEsc(a.label) + '</button>').join('') + '</div></div>';
+  el.querySelectorAll('[data-fbway]').forEach(b => b.onclick = () => actions[+b.dataset.fbway].run());
+}
+// "More filters" (details.wf-more / details.fmore) is an inline disclosure on a wide screen and a bottom sheet on a
+// phone: the same element, never a copy. This adds what a sheet needs: a backdrop that takes the taps, page scroll lock,
+// Escape, a Done button that stays in view, and focus back to the summary. Pages that redraw a bar fire d2rc:fbsync.
+(() => {
+  const SEL = 'details.wf-more, details.fmore';
+  const phone = () => matchMedia('(max-width: 640px)').matches;
+  let locked = false, wanted = false;   // on a phone the sheet opens only when the player taps for it
+  const openOne = () => phone() ? [...document.querySelectorAll(SEL)].find(d => d.open && d.getClientRects().length) : null;
+  const close = d => { wanted = false; d.open = false; sync(); const s = d.querySelector('summary'); if (s) s.focus({ preventScroll: true }); };
+  function sync(){
+    // a bar redrawn "open" because filters are on, or a wide layout shrunk, must not cover the page by itself
+    if (!phone()) wanted = false;
+    else if (!wanted) document.querySelectorAll(SEL).forEach(x => { if (x.open) x.open = false; });
+    const d = openOne();
+    document.querySelectorAll('.fb-back').forEach(b => { if (!d || b.nextElementSibling !== d) b.remove(); });
+    if (d){
+      // the backdrop is a sibling, so it shares the sheet's stacking order wherever the bar sits
+      if (!d.previousElementSibling || !d.previousElementSibling.classList.contains('fb-back')){
+        const back = document.createElement('div'); back.className = 'fb-back'; back.setAttribute('aria-hidden', 'true'); back.onclick = () => close(d); d.before(back);
+      }
+      if (!d.querySelector(':scope > .fb-done')){
+        const done = document.createElement('button'); done.type = 'button'; done.className = 'primary fb-done'; done.textContent = 'Done'; done.onclick = () => close(d); d.appendChild(done);
+      }
+    }
+    if (!!d !== locked){ locked = !!d; pageLock(locked); document.documentElement.classList.toggle('fb-sheet-open', locked); }
+  }
+  document.addEventListener('click', e => { const s = e.target.closest && e.target.closest('summary'); if (s && phone() && s.parentElement.matches(SEL)) wanted = !s.parentElement.open; }, true);
+  document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches(SEL)) sync(); }, true);
+  document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; const d = openOne(); if (d){ e.stopPropagation(); close(d); } }, true);
+  addEventListener('resize', sync);
+  document.addEventListener('d2rc:fbsync', sync);
+})();
+// 05K.1: shared behaviour for a full item panel that is shown and hidden by its "hidden" class (My Weapons, Lookup, Armor
+// Triage): announced as a dialog, focus moves in, Tab stays inside, the page behind does not scroll, and focus goes back to
+// what opened it. Closing stays with the page (Escape, the close button, the backdrop).
+function dialogA11y(el){
+  if (!el) return;
+  let open = false, back = null, key = '', pending = false, opener = '';
+  // what was clicked to open it: cards are not focusable, so the focused element alone cannot say
+  document.addEventListener('click', e => { if (open || !e.target.closest) return; const c = e.target.closest('[data-open]'); opener = c ? c.getAttribute('data-open') : ''; }, true);
+  // the content can be drawn after the panel is shown: move focus once the close button exists
+  const enter = () => { if (!open || above()) return; const c = el.querySelector('.dclose'); if (c && (pending || document.activeElement === document.body)){ pending = false; c.focus({ preventScroll: true }); } };
+  const focusables = () => [...el.querySelectorAll('button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')].filter(e => !e.disabled && e.getClientRects().length);
+  const above = () => document.querySelector('.uic, .pk-sheet, #acctPicker:not(.hidden)');
+  const sync = () => {
+    const now = !el.classList.contains('hidden');
+    if (now){ const n = el.querySelector('.dname'); el.setAttribute('aria-label', n ? n.textContent.trim().slice(0, 120) : 'Item details'); }
+    if (now === open){ enter(); return; }
+    open = now; pageLock(now);
+    if (now){
+      back = document.activeElement; key = opener; opener = '';
+      el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+      pending = true; setTimeout(enter, 0);
+    } else {
+      pending = false;
+      let to = key ? [...document.querySelectorAll('[data-open]')].find(e => e.getAttribute('data-open') === key && e.getClientRects().length) || null : null;
+      if (!to && back && back.isConnected && back !== document.body) to = back;
+      if (to && to.focus){ if (!to.matches('button, [href], input, select, textarea, summary, [tabindex]')) to.setAttribute('tabindex', '-1'); to.focus({ preventScroll: true }); }
+      back = null;
+    }
+  };
+  new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+  document.addEventListener('keydown', e => {
+    if (!open || e.key !== 'Tab' || above()) return;
+    const f = focusables(); if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (i < 0 && !el.contains(document.activeElement) && document.activeElement !== document.body) return;
+    if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)){ e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+  });
+  sync();
 }
 // one confirmation at a time: opening another cancels the open one through its own cleanup (it resolves false, its key
 // listener goes, its page lock is released, focus is not restored to a stale element) before the new one appears
@@ -67,8 +175,9 @@ function syncWords(){
   const when = y.lastSync ? ' Last sync ' + new Date(y.lastSync).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';
   if (!y.enabled) return { k: 'local', where: 'in this browser only, because cloud sync is off for this account', head: 'private, saved in this browser only: cloud sync is off for this account ', foot: 'this browser only, because cloud sync is off for this account.' };
   if ((y.conflicts || []).length) return { k: 'conflict', where: 'in this browser and your account (some builds changed on two devices and need a choice)', head: 'private; ' + y.conflicts.length + ' build' + (y.conflicts.length === 1 ? '' : 's') + ' changed on two devices and need a choice (nothing was overwritten)', foot: 'synced to your account with ' + y.conflicts.length + ' conflict(s) waiting for you.' };
+  if (y.status === 'reconnect') return { k: 'reconnect', where: 'in this browser (sign in again to sync)', head: 'private; saved here: sign in again so your changes can sync', foot: 'sign in again to sync. Edits stay in this browser until then.' + when };
   if (y.status === 'error') return { k: 'error', where: 'in this browser (the last cloud sync failed and will be retried)', head: 'private; the last cloud sync failed, your edits are kept in this browser and will be retried', foot: 'sync problem: edits stay in this browser until it succeeds.' + when };
-  if (off) return { k: 'offline', where: 'in this browser, and they sync when you are back online', head: 'private; offline: edits are saved here and sync when you are back online', foot: 'offline. Edits sync when the connection returns.' + when };
+  if (off || y.status === 'offline') return { k: 'offline', where: 'in this browser, and they sync when you are back online', head: 'private; offline: edits are saved here and sync when you are back online', foot: 'offline. Edits sync when the connection returns.' + when };
   if (y.status === 'pending' || y.status === 'syncing' || y.status === 'busy') return { k: 'pending', where: 'in this browser, saving to your account', head: 'private; saving to your account...', foot: 'sync in progress.' + when };
   return { k: 'synced', where: 'in this browser and your account, synced across your devices', head: 'private, synced to your account across your devices' + (y.lastSync ? ' (last sync ' + new Date(y.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')' : ''), foot: 'synced to your account, per Destiny account.' + when };
 }
@@ -446,9 +555,10 @@ function fillCharSel(p){
   state.activeChar = (live || state.chars[0] || {}).id;
   const a = state.chars.find(c => c.id === state.activeChar);
   const saved = ls.get('pullChar2') || 'auto';
-  $('charSel').innerHTML = '<option value="auto">Pull to: Auto (' + esc(a ? a.name : '?') + (live ? ', playing now' : ', last played') + ')</option>' +
+  $('charSel').innerHTML = '<option value="auto">Pull to: ' + esc(a ? a.name : '?') + ' (auto)</option>' +
     state.chars.map(c => '<option value="' + esc(c.id) + '">Pull to: ' + esc(c.name) + (c.light ? ' ' + c.light : '') + '</option>').join('');
   $('charSel').value = (saved !== 'auto' && state.chars.some(c => c.id === saved)) ? saved : 'auto';
+  $('charSel').title = 'Where Pull sends items. Auto follows the character you are on: ' + (a ? a.name : '?') + (live ? ', playing now.' : ', last played.');
 }
 async function setLock(i, v){ gcAssert(); await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }); i.locked = v; }
 async function transfer(i, toVault, charId){

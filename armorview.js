@@ -84,7 +84,12 @@
      Returns { lo: yes / no / unknown, pw: protection reasons, prot, flags, cl: candidate / review / no, clWhy, junk }.
      junk = the only case a junk tag may be suggested: a cleanup candidate. */
   // Armor Triage's reason starts "Dismantle this one." for Trash; that advice is shown only for a cleanup candidate
-  const whyFor = (why, cl) => cl === 'candidate' ? why || '' : String(why || '').replace(/^Dismantle this one\.\s*/, 'Weaker copy, not suggested for cleanup. ');
+  // A protected piece is also never told to be dismantled by any other reason (old exotics: "then dismantle this one").
+  const whyFor = (why, cl, prot) => {
+    if (cl === 'candidate') return why || '';
+    const s = String(why || '').replace(/^Dismantle this one\.\s*/, 'Weaker copy, not suggested for cleanup. ');
+    return prot === 'protected' ? s.replace(/, then dismantle this one\./, '.') : s;
+  };
   function eligibility(f){
     const tags = f.tags || [];
     const lo = f.loadout === true ? 'yes' : f.loadout === false ? 'no' : 'unknown';
@@ -115,7 +120,7 @@
     if (!r) return '';
     if (!r.rated) return '<div class="wv-badges"><span class="vbadge v-none sm" title="Armor Triage has not rated this piece yet: open Armor triage to rate it">NOT RATED</span>' + (r.prot === 'protected' ? '<span class="vbadge v-prot sm" title="' + esc(r.pw.join(', ')) + '">PROTECTED</span>' : '') + '</div>';
     const k = vkey(r), w = VWORD[k];
-    const parts = ['<span class="vbadge ' + w[3] + (opts.small ? ' sm' : '') + '" title="' + esc('Armor Triage: ' + w[2] + (r.why ? ': ' + r.why : '')) + '">' + w[0] + '</span>'];
+    const parts = ['<span class="vbadge ' + w[3] + (opts.small ? ' sm' : '') + '" title="' + esc('Armor Triage: ' + w[2] + (r.why ? ': ' + whyFor(r.why, r.cl, r.prot) : '')) + '">' + w[0] + '</span>'];
     if (r.prot === 'protected') parts.push('<span class="vbadge v-prot sm" title="' + esc(r.pw.join(', ')) + '">PROTECTED</span>');
     if (r.lo === 'yes'){ if (!opts.dedupe) parts.push('<span class="wv-chip" title="Used in a saved loadout">Loadout</span>'); }
     else if (r.lo === 'unknown' && k === 'trash' && !opts.dedupe) parts.push('<span class="wv-chip warn" title="Bungie did not share saved loadouts, so loadout use is unknown">Loadout use unknown</span>');
@@ -137,7 +142,7 @@
     const loWord = ({ yes: '', no: 'not in any saved loadout', unknown: 'saved loadout use unknown (Bungie did not share loadouts), never treated as safe' })[r.lo];
     const prot = r.pw.length ? esc(r.pw.join(', ')) + (r.lo === 'unknown' ? '; ' + esc(loWord) : '') : esc(loWord || '');
     return '<div class="wv-sum">' + badges(r, { small: true, dedupe: true }) +
-      (r.why ? '<div class="wv-why">' + esc(whyFor(r.why, r.cl)) + '</div>' : '') +
+      (r.why ? '<div class="wv-why">' + esc(whyFor(r.why, r.cl, r.prot)) + '</div>' : '') +
       line('Armor', esc(facts(r))) +
       line('Base stats', st ? st + (r.total ? ' <small>total ' + r.total + '</small>' : '') : '') +
       line('Masterwork', r.mw == null ? '' : r.mw ? 'Masterworked or modded' : 'Not masterworked or modded') +

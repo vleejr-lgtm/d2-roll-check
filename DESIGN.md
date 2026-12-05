@@ -278,6 +278,18 @@ One reusable chooser for gear, exotics, subclass abilities, aspects, fragments, 
 ### Stat strip
 Six stat cells in the fixed order Weapons, Health, Class, Grenade, Super, Melee: icon, bold number, and a small difference (+/-) when comparing. Planned, current and theoretical values are labelled, never mixed.
 
+## Player visual system (05K.1, awaiting owner approval)
+
+Where this section differs from the rules above, it wins.
+
+- Surfaces use the `--surface` gradient with a faint lit top edge; the panel radius is 10px. Gold hairlines mark overlays, open build cards and sticky action bars.
+- **Page heads:** `.phead` (gold eyebrow, title, one line) on functional pages. **Banners** (`.cine`) only on landing pages, decorative art with real text over it.
+- **Icons:** original line drawings shared by navigation and Home; Guardian class symbols next to the class name. Bungie manifest images stay for items, stats and vendors.
+- **Filters:** search first, the common choices visible, the rest under More filters (a bottom sheet on phones), removable active filters, Clear all, a way out of every empty result.
+- **Action rows on a card:** one lead action with a gold edge, a few bordered, the rest quiet text, destructive last in red.
+- **Dual-range row:** one divided list rather than a box per stat; 3px track, 14px thumbs (24px on touch). Text input rules never apply to range inputs.
+- **Notices** sit above any sticky bottom or action bar.
+
 ## Do's and Don'ts
 
 ### Do:

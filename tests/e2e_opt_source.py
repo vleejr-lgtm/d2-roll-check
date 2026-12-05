@@ -92,7 +92,7 @@ async def main():
         n1 = await runs()
         fresh = await pg.evaluate("OptView.opt().resultSig === OptView.sig(OptView.settings()) && OptView.settings().stats.Grenade.min === 30")
         check(n1 - n0 == 1 and fresh, 'three quick changes: one search, with the latest settings (%d)' % (n1 - n0))
-        await pg.click('#opRes .op-set >> nth=0'); await pg.wait_for_timeout(700)
+        await pg.click('#opRes .op-set >> nth=0', position={'x': 6, 'y': 6}); await pg.wait_for_timeout(700)
         check(await runs() == n1, 'no search for unrelated UI clicks')
         # ---- a search due while another view is shown runs on return ----
         nw0 = await runs()

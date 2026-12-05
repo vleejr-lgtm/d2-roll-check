@@ -75,6 +75,15 @@ async def main():
     card = await pg.text_content('.card[data-open="B2"]'); print('card B2:', card[:300])
     check('Trash' in card and 'PROTECTED' in card and 'Manual review' in card and 'Dismantle this one' not in card and 'not suggested for cleanup' in card, 'equipped Trash card: verdict Trash, PROTECTED, Manual review, no dismantle advice')
     cb = await pg.text_content('.card[data-open="B"]'); check('Cleanup candidate' in cb and 'Dismantle this one' in cb, 'the candidate card says Cleanup candidate (the dismantle advice stays there)')
+    # the detail panel and the badge tooltip say the same as the card (05K.1)
+    await pg.evaluate("openArmor(byId('B2'))")
+    await pg.wait_for_selector('#dbody .verdictbox'); vb = await pg.text_content('#dbody .verdictbox')
+    check('Dismantle this one' not in vb and 'not suggested for cleanup' in vb and 'PROTECTED' in vb and 'Manual review' in vb, 'equipped Trash detail panel: no dismantle advice, protection shown (%s)' % vb[:120])
+    await pg.click('#dClose')
+    tips = await pg.evaluate("ArmorView.badges({rated: true, v: 'trash', why: 'Dismantle this one. x', cl: 'review', prot: 'protected', pw: ['Locked'], lo: 'no', clWhy: ''})")
+    check('Dismantle this one' not in tips, 'the badge tooltip carries no dismantle advice for a protected piece')
+    leg = await pg.evaluate("ArmorView.whyFor('Old exotic. Get a new Tier 5 copy, then dismantle this one.', 'no', 'protected')")
+    check('dismantle' not in leg.lower(), 'a protected old exotic is not told to be dismantled (%s)' % leg)
     # DIM export: the same decision
     await pg.evaluate("(() => { window._csv = null; const o = URL.createObjectURL; URL.createObjectURL = b => { window._csv = b; return o.call(URL, b); }; return 1; })()")
     await pg.click('#btnCsv'); await pg.wait_for_timeout(300)
@@ -108,6 +117,18 @@ async def main():
     await pg.click('#btnScan'); await pg.wait_for_timeout(1500)
     R = await pg.evaluate(snap)
     check(R['B']['tag'] == ['junk'] and R['B']['cl'] == 'candidate', 'a successful refresh with loadouts restores the candidate')
+    # ---- 05K.1 card layouts: a style switch only; protection stays, nothing is redrawn, the choice is remembered ----
+    first = await pg.evaluate("(window.__c = document.querySelector('#grid .card'), document.querySelectorAll('#grid .card').length)")
+    for mode in ['compact', 'grid']:
+      await pg.click('[data-invview="%s"]' % mode)
+      v = await pg.evaluate("""(mode) => { const g = document.getElementById('grid'), c = g.querySelector('.card[data-open="B2"]'), shown = s => { const e = c.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
+        return { cls: g.classList.contains('iv-' + mode), n: g.querySelectorAll('.card').length, same: window.__c === g.querySelector('.card'), prot: shown('.aelig'), badge: shown('.badge'), eq: shown('.eqbadge'), lock: shown('[data-act="lock"]'), pills: shown('.pills'), reason: shown('.reason'), saved: localStorage.getItem('invView') }; }""", mode)
+      check(v['cls'] and v['n'] == first and v['same'] and v['saved'] == mode, '%s layout: same cards, not redrawn, remembered %s' % (mode, v))
+      check(v['prot'] and v['badge'] and v['eq'] and v['lock'] and not v['pills'], '%s layout keeps verdict, protection, equipped and actions %s' % (mode, v))
+      check(v['reason'] == (mode == 'compact'), '%s layout reason line %s' % (mode, v))
+    await pg.click('[data-invview="detailed"]')
+    check(await pg.evaluate("!document.getElementById('grid').matches('.iv-compact,.iv-grid')"), 'back to Detailed')
+
     # ---- account switch: the previous account's loadouts are gone with its items ----
     await pg.evaluate("accountReset('switch')")
     gone = await pg.evaluate("[state.loadouts, state.items.length]")
