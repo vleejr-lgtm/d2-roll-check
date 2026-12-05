@@ -1661,7 +1661,9 @@ function chooseCopy(slot, r){
   state.draft.pick = null;
   edit(lo => {
     if (slot === 'subclass'){ lo.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], plugCat); lo.known.subclass = state.snap.sockets[r.id] ? (lo.subclass.sorted ? 'read' : 'partial') : 'partial'; return; }
-    lo.items = lo.items.filter(x => x.slot !== slot).concat(L.itemRef({ slot, hash: r.hash, id: r.id, equip: true, sockets: state.snap.sockets[r.id] || null, cls: r.cls }, L.FORM.OWNED));
+    // desired perks asked for this item (an import, a template) are intent, not the copy's current perks: they stay
+    const was = lo.items.find(x => x.slot === slot && x.equip !== false), keep = was && was.hash === r.hash && was.plugs ? { plugs: was.plugs } : null;
+    lo.items = lo.items.filter(x => x.slot !== slot).concat(L.itemRef(Object.assign({ slot, hash: r.hash, id: r.id, equip: true, sockets: state.snap.sockets[r.id] || null, cls: r.cls }, keep), L.FORM.OWNED));
     if (L.ARMOR_SLOTS.includes(slot)) lo.known.armor = 'manual'; else lo.known.weapons = 'manual';
   });
 }
@@ -1686,11 +1688,15 @@ $('loEditor').addEventListener('click', async e => {
     if (!auth.valid() || !owner || owner !== D.owner || (state.owner && owner !== state.owner)){ D.err = 'Sign in again before saving. The draft stays open.'; drawEditor(); return; }
     const v = L.validate(D.lo, state.snap);
     if (!v.ok && !confirm('This build has problems:\n' + v.issues.filter(i => i.level === 'error').map(i => '• ' + i.text).join('\n') + '\n\nSave it anyway?')) return;
+    // a template is a source: it is never updated, its draft becomes your own build with the copies you picked (05L)
+    const fromTpl = D.lo.form === L.FORM.TEMPLATE;
+    if (fromTpl && t.id === 'leUpdate') return;
     t.disabled = true; D.saving = true;
     try {
-      const lo = Object.assign({}, D.lo, { account: D.lo.account && D.lo.account.membershipId ? D.lo.account : state.acct ? { membershipType: state.acct.membershipType, membershipId: state.acct.membershipId } : null });
+      const acct = state.acct ? { membershipType: state.acct.membershipType, membershipId: state.acct.membershipId } : null;
+      const lo = fromTpl ? L.fromTemplate(D.lo, acct, D.base && D.base.id) : Object.assign({}, D.lo, { account: D.lo.account && D.lo.account.membershipId ? D.lo.account : acct });
       const saved = t.id === 'leUpdate' ? await L.store().save(owner, Object.assign(lo, { id: D.base.id }), { mode: 'update', baseRev: D.base.rev }) : await L.store().save(owner, lo, { mode: 'new' });
-      toast((t.id === 'leUpdate' ? 'Updated "' : 'Saved "') + saved.name + '"');
+      toast(t.id === 'leUpdate' ? 'Updated "' + saved.name + '"' : fromTpl && D.base ? 'Saved "' + saved.name + '" to My builds. The template is unchanged.' : 'Saved "' + saved.name + '"');
       closeEditor(true); await loadBuilds(acctTicket()); render();
       try { OptView.noteSaved(saved, t.id === 'leUpdate' ? 'update' : 'new'); } catch {}   // confirmation with a link, on the optimizer
     } catch (err){ D.saving = false; D.err = err.message; drawEditor(); }   // shown in the editor, next to the buttons (a notice would cover them)

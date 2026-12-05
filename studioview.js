@@ -420,8 +420,10 @@
     const statIn = n => { const t = lo.stats.targets[n] || {}; return '<div class="le-st"><b>' + statIconHtml(n) + esc(n) + '</b><label>Min<input type="number" min="0" max="200" step="5" data-lestat="' + esc(n) + '" value="' + (t.min != null ? t.min : '') + '" placeholder="any"></label>' +
       '<label>Max<input type="number" min="0" max="200" step="5" data-lestatmax="' + esc(n) + '" value="' + (t.max != null ? t.max : '') + '" placeholder="200"></label>' +
       '<label>Priority<select data-lestatpri="' + esc(n) + '"><option value="">–</option>' + [1, 2, 3, 4, 5, 6].map(i => '<option' + (t.priority === i ? ' selected' : '') + '>' + i + '</option>').join('') + '</select></label></div>'; };
-    const head = '<div class="ls-head"><div class="ls-ht"><h3 id="leTitle">' + (D.base ? 'Edit build: ' + esc(D.base.name) + ' <span class="dim-lbl">revision ' + D.base.rev + '</span>' : 'New build') + '</h3>' +
-      '<div class="dim-lbl">Loadout Studio · draft: nothing is saved or sent until you choose Save. ' + esc(SRC_WORD[lo.provenance.source] || '') + (lo.provenance.from && lo.provenance.from.readAt ? ', read ' + new Date(lo.provenance.from.readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '') + (lo.form === L.FORM.TEMPLATE ? '. Imported template: protects nothing until saved as your build.' : '.') + '</div></div>' +
+    // a template is never updated (it cannot keep your copies): its draft is saved as your own build
+    const tpl = lo.form === L.FORM.TEMPLATE;
+    const head = '<div class="ls-head"><div class="ls-ht"><h3 id="leTitle">' + (D.base && tpl ? 'From template: ' + esc(D.base.name) : D.base ? 'Edit build: ' + esc(D.base.name) + ' <span class="dim-lbl">revision ' + D.base.rev + '</span>' : 'New build') + '</h3>' +
+      '<div class="dim-lbl">Loadout Studio · draft: nothing is saved or sent until you choose Save. ' + esc(SRC_WORD[lo.provenance.source] || '') + (lo.provenance.from && lo.provenance.from.readAt ? ', read ' + new Date(lo.provenance.from.readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '') + (tpl ? '. Imported template: it stays as it is. Save as My Build keeps the copies you pick in your own build, which then protects them.' : '.') + '</div></div>' +
       '<div class="le-grid ls-id"><label>Name<input id="leName" maxlength="80" value="' + esc(lo.name) + '"></label><label>Class<select id="leCls">' + [2, 1, 0, 3].map(c => '<option value="' + c + '"' + (lo.cls === c ? ' selected' : '') + '>' + esc(clsName(c)) + (c === 3 ? ' (general template)' : '') + '</option>').join('') + '</select></label></div></div>';
     const nav = '<nav class="ls-nav" aria-label="Studio sections">' + SECTIONS.map(([k, t]) => '<a href="#ls-' + k + '" data-lsgo="' + k + '" class="chip">' + esc(t) + '</a>').join('') + '</nav>';
     const main = sec('sub', 'Subclass', subHtml(D)) +
@@ -434,8 +436,8 @@
     const foot = (D.err ? '<div class="le-err" id="leErr" role="alert">' + esc(D.err) + '</div>' : '') +
       '<div class="le-foot ls-bar"><button class="ghost" type="button" id="leUndo"' + (D.hist.length ? '' : ' disabled') + '>Undo</button><button class="ghost" type="button" id="leRedo"' + ((D.fut || []).length ? '' : ' disabled') + '>Redo</button><button class="ghost" type="button" id="leOpt" title="Search your armor for the goals of this draft">Open in optimizer</button><span class="spacer"></span>' +
       '<span class="ls-dirty dim-lbl" aria-live="polite">' + (JSON.stringify(lo) !== D.saved ? 'Unsaved changes' : 'No changes') + '</span><button class="ghost" type="button" id="leCancel">Cancel</button>' +
-      (D.base ? '<button class="ghost" type="button" id="leUpdate" title="Replace revision ' + D.base.rev + ' of this build">Update "' + esc(D.base.name) + '"</button>' : '') +
-      '<button class="primary" type="button" id="leSaveNew">Save as new build</button></div>';
+      (D.base && !tpl ? '<button class="ghost" type="button" id="leUpdate" title="Replace revision ' + D.base.rev + ' of this build">Update "' + esc(D.base.name) + '"</button>' : '') +
+      '<button class="primary" type="button" id="leSaveNew">' + (tpl ? 'Save as My Build' : 'Save as new build') + '</button></div>';
     return head + '<div class="ls-grid"><div class="ls-main">' + nav + main + '</div><aside class="ls-side">' + summaryHtml(D, v) + '</aside></div>' + foot;
   }
   // notices stay above the action bar, whatever height it wraps to (set on the notice stack, never on <html>)
