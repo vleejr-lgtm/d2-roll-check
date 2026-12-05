@@ -33,7 +33,10 @@ async def main():
         b = await pw.chromium.launch(args=['--disable-web-security'])
         ctx = await b.new_context(viewport={'width': 1440, 'height': 1000})
         base = make_route(STATE)
+        PLUGS = {880001: ('Frag One', 'warlock.void.fragments'), 880002: ('Frag Two', 'shared.prism.fragments'), 880003: ('Aspect One', 'warlock.void.aspects')}
         async def route(rt):
+            m = [h for h in PLUGS if '/Manifest/DestinyInventoryItemDefinition/%d' % h in rt.request.url]
+            if m: return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {"displayProperties": {"name": PLUGS[m[0]][0]}, "plug": {"plugCategoryIdentifier": PLUGS[m[0]][1]}}}), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
             if '/Actions/' in rt.request.url: writes.append(rt.request.url); return await rt.abort()
             return await base(rt)
         await ctx.route('**/*', route)
@@ -109,6 +112,20 @@ async def main():
         o2 = (await by_name('My own build', 'owned'))[0]
         check(o2['id'] == own['id'] and o2['rev'] == own['rev'] + 1 and idx(o2)['kinetic'].get('id') == 'K9' and idx(o2)['helmet'].get('id') == HELM and o2['notes'] == 'keep me', 'owned build: same id, pick persisted, other fields kept')
         check(await review_slots() == [], 'owned build reopened: nothing needs review')
+        # ---- fragments saved before their definitions were read are counted again, and the next Update saves them ----
+        sc = {"hash": 3284755031, "super": None, "abilities": {}, "aspects": [], "fragments": [], "other": [880001, 880002, 880003]}
+        fid = await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize({ form: 'owned', name: 'Frag build', cls: 2, account: { membershipType: 3, membershipId: '42' }, items: [], subclass: %s }), { mode: 'new' }).then(() => Loadouts.store().list('%s')).then(l => l.find(x => x.name === 'Frag build').id)" % (OWNER, json.dumps(sc), OWNER))
+        await pg.reload(); await pg.wait_for_selector('[data-build="%s"] [data-lotoggle]' % fid, timeout=30000)
+        await pg.click('[data-build="%s"] [data-lotoggle]' % fid)
+        text = await pg.inner_text('[data-build="%s"]' % fid)
+        check('Fragments' in text and 'Frag One, Frag Two' in text, 'the card lists the fragments %r' % ('Fragments' in text))
+        mem = await pg.evaluate("(() => { const b = state.builds.find(x => x.id === '%s'); return [b.subclass.fragments, b.subclass.aspects, b.subclass.other] })()" % fid)
+        check(mem == [[880001, 880002], [880003], []], 'every consumer reads the same sorted subclass %s' % mem)
+        check((await by_name('Frag build', 'owned'))[0]['rev'] == 1, 'reading never rewrites the stored build')
+        await pg.click('[data-build="%s"] [data-bact="edit"]' % fid); await pg.wait_for_selector('#leUpdate')
+        await pg.fill('#loEditBox textarea', 'touched'); await pg.click('#leUpdate'); await pg.wait_for_function('!state.draft', timeout=15000)
+        f2 = (await by_name('Frag build', 'owned'))[0]
+        check(f2['rev'] == 2 and f2['subclass']['fragments'] == [880001, 880002] and f2['subclass']['other'] == [], 'Update saves the repair %s' % f2['subclass'])
         check(not writes, 'no Bungie write in any step %s' % writes)
         check(not perr, 'no page errors %s' % perr)
         await b.close()

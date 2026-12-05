@@ -995,6 +995,7 @@
     stopRun('new source build');
     O.s = B().fromBuild(b, settings()); O.result = null; O.cmp = []; O.cmpWith = null; O.page = PAGE; O.saved = null; O.resolving = null; O.resQ = '';
     let frags = null;
+    window.Loadouts.resortSubclass(b.subclass, h => (((O.full[h] || {}).plug) || {}).plugCategoryIdentifier || ((state.plugDefs || {})[h] || {}).c);
     const fr = (b.subclass && b.subclass.fragments) || [];
     if (fr.length){ const defs = fr.map(h => O.full[h]).filter(Boolean); frags = defs.length === fr.length ? MR().modifiersFromPlugs(defs, { cls: b.cls }) : null; if (!frags) O.s.subclass = 'equipped'; }
     const notes = B().fromBuildNotes(b);

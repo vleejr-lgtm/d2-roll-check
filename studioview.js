@@ -74,6 +74,7 @@
       return head + '<div class="dim-lbl ls-load">' + (D.subErr ? 'Could not read the subclass definition: ' + esc(D.subErr) : 'Reading the subclass options...') + '</div>'; }
     if (!m.sockets.length) return head + '<div class="dim-lbl">Bungie\'s definition lists no editable sockets for this subclass. Its plugs are kept as read.</div>';
     const by = {}; for (const p of sc.plugs || []) by[p.socket] = p.hash;
+    L.resortSubclass(sc, catFn);
     const chk = S().checkSubclass(sc, m, C.full), fx = S().statEffects([...(chk.fragments || []), ...(chk.aspects || [])], C.full, window.ModRules);
     const fxs = STATS.filter(x => fx.perm[x]).map(x => (fx.perm[x] > 0 ? '+' : '') + fx.perm[x] + ' ' + x).concat(STATS.filter(x => fx.cond[x]).map(x => (fx.cond[x] > 0 ? '+' : '') + fx.cond[x] + ' ' + x + ' (conditional)'));
     const secs = S().sectionsOf(m).map(sec => {

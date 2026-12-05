@@ -713,12 +713,21 @@ function ownedPlugs(p){
   if (pp) add(pp.plugs); if (cp) for (const c in cp) add(cp[c].plugs);
   return out;
 }
+// 05L: a build saved before its plug definitions were read keeps aspects and fragments under "other", so the card, the
+// optimizer and exports counted none. Sorted here once the definitions are known; the next Update saves it
+async function resortBuilds(list){
+  const hs = list.flatMap(b => (b.subclass && b.subclass.other) || []);
+  if (!hs.length) return;
+  await ensurePlugs(hs);
+  for (const b of list) L.resortSubclass(b.subclass, plugCat);
+}
 // the signed-in account's saved builds (IndexedDB loadouts:<owner>); a late answer for another account is dropped
 async function loadBuilds(t){
   const owner = ls.get('acctOwner') || '', seq = ++state.buildsSeq;
   if (!owner){ state.builds = null; return; }
   try {
     const list = await L.store().list(owner);
+    await resortBuilds(list);
     if (seq !== state.buildsSeq || (t && !ticketLive(t)) || (ls.get('acctOwner') || '') !== owner) return;
     state.builds = list; state.owner = owner; state.buildsErr = '';
   } catch (e){ if (seq === state.buildsSeq){ state.builds = null; state.buildsErr = e.message; } }

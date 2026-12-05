@@ -299,6 +299,15 @@
     s.sorted = sorted;
     return s;
   }
+  // 05L: plugs filed under "other" before their definitions were read move to aspects / fragments once the category is
+  // known (so the Studio, the optimizer and exports count them); nothing is dropped
+  function resortSubclass(sc, catOf){
+    if (!sc || !(sc.other || []).length) return false;
+    let n = 0;
+    sc.other = sc.other.filter(h => { const c = String((catOf && catOf(h)) || ''), k = /aspects?$/.test(c) ? 'aspects' : /fragments?$/.test(c) ? 'fragments' : null;
+      if (!k) return true; sc[k] = sc[k] || []; sc[k].push(h); n++; return false; });
+    return n > 0;
+  }
   const isArmorMod = c => /^enhancements\./.test(c || '') && !/exotic|artifice|tuning|ornament/.test(c);
   const isCosmetic = c => /shader|skins|ornament|transmog/.test(c || '');
   function modsFrom(lo, snap, plugCategoryOf){
@@ -628,7 +637,7 @@
 
   root.Loadouts = { SCHEMA, VERSION, MODEL, FORM, SLOTS, SLOT_OF, BUCKET_OF, SLOT_LABEL, WEAPON_SLOTS, ARMOR_SLOTS, CLASS, STATS, TAGS, FIELDS, STATUS,
     idStr, hashNum, newId, blank, normalize, migrate, clone, toTemplate, fromTemplate, templateHoldsCopies, exactIds, needsReview, itemRef,
-    snapshot, gameIds, fromEquipped, fromGameSlot, subclassFrom, validate,
+    snapshot, gameIds, fromEquipped, fromGameSlot, subclassFrom, resortSubclass, validate,
     makeStore, store, boot, protectedSet, has, namesFor, noteGame, gameHas, REASON, KEY, MIRROR };
   if (typeof module === 'object' && module.exports) module.exports = root.Loadouts;
 })(typeof window !== 'undefined' ? window : globalThis);

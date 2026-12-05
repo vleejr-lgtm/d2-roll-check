@@ -788,23 +788,24 @@
         confirm: (plan, item) => uiConfirm({ title: 'Apply these perks in game?', ok: 'Apply', body: item.name + (item.charName ? ' on your ' + item.charName : '') + ': ' + plan.steps.filter(s => s.status === 'apply').map(s => s.from.name + ' → ' + s.to.name).join('; ') +
           plan.steps.filter(s => s.status === 'blocked' || s.status === 'missing').map(s => '. Not sent: ' + s.want + ' (' + s.why + ')').join('') + '. Works in orbit, a social space, or offline.' }),
         onStage: (n, x) => cols.forEach((c, k) => { if (!x || !x.step || x.step.socketIndex === picks[k].socketIndex) say(c, 'go', STAGE_TXT[n] || 'Working…'); }) });
-    } catch (err){ rep = { code: 'error', why: err.message, applied: [], unverified: [], failed: [] }; }
+    } catch (err){ rep = { code: 'error', why: err.message + '. Check the weapon in game before trying again', applied: [], unverified: [], failed: [], calls: null }; }   // it may have been sent: never called "not sent"
     cardsOf(id).forEach(bx => bx.classList.remove('rp-busy')); btn.disabled = false;
     if (rep.code === 'cancel'){ cardsOf(id).forEach(bx => bx.querySelectorAll('.rp-col .rp-st').forEach(s => s.remove())); return; }
     const has = (l, ix) => (l || []).find(s => s.socketIndex === ix);
     // refused by the checks before anything was sent (setting, account, vault, eligibility...): not a failure
-    const refused = !rep.calls;
+    const refused = rep.calls === 0;
     picks.forEach((k, n) => {
       const ap = has(rep.applied, k.socketIndex), un = has(rep.unverified, k.socketIndex), fl = has(rep.failed, k.socketIndex);
       if (ap){ delete p.perks[k.socketIndex]; say(cols[n], 'ok', 'Applied: ' + ap.to.name); }
       else if (un) say(cols[n], 'warn', 'Unconfirmed: ' + (un.why || rep.why || 'Bungie did not confirm it'));
       else if (fl) say(cols[n], 'bad', 'Failed: ' + (fl.why || rep.why || 'not changed'));
+      else if (rep.calls === null) say(cols[n], 'warn', 'Unconfirmed: ' + rep.why);
       else say(cols[n], '', rep.code === 'optimal' ? rep.why : 'Not sent: ' + (rep.why || 'not changed'));
     });
     paintPend(id, hash);
     const names = (rep.applied || []).map(s => s.to.name).join(', ');
     if (rep.code === 'done' && names) toast('Switched to ' + names + ' (confirmed by Bungie)');
-    else if (!(rep.unverified || []).length && !refused) setStatus('Perk change failed: ' + rep.why, true);
+    else if (!(rep.unverified || []).length && !refused) setStatus((rep.calls === null ? 'Perk change unconfirmed: ' : 'Perk change failed: ') + rep.why, true);
     else if (refused && rep.code !== 'optimal') setStatus('Not sent: ' + rep.why, true);
     // after a throttled change the copy is read once more (perkpanel.js, known issue KI-03A-1): when Bungie then shows
     // something else, the card was already redrawn from that read; the column says so instead of "Applied"
@@ -886,7 +887,7 @@
     if (!modChangesOn()){ say('bad', auth.valid() ? OFF : 'Sign in first. Nothing was sent.'); return; }
     if (!(auth.valid() && state.acct && state.gear && state.gear.get(id) && (typeof historyVisible !== 'function' || historyVisible()))){ say('bad', 'Sign in and read your own inventory first. Nothing was sent.'); return; }
     const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = acctOwnerNow(), bind = { t: ticket, owner, bnet: mutIdentity() };
-    modBusy.add(id); b.classList.add('busy'); say('go', 'Validating…');
+    modBusy.add(id); say('go', 'Validating…');
     try {
       const d = await ent('DestinyInventoryItemDefinition', +plug).catch(() => null), pl = (d && d.plug) || {};
       const x = await readRoll(id, +hash);

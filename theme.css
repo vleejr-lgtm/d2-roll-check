@@ -1818,3 +1818,4 @@ html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 96px) + 10px)}
 .rp-pg{margin-top:8px; padding:8px; border:1px dashed var(--accent); border-radius:var(--radius-sm); font-size:var(--fs-xs); display:grid; gap:4px}
 .rp-pl{overflow-wrap:anywhere} .rp-pg small{color:var(--dim)}
 .rp-pa{display:flex; flex-wrap:wrap; gap:6px} .rp-pa button{font-size:var(--fs-xs)}
+.acctinv[open] > summary .vcur{display:none}   /* 05L: open, the currencies show once, in the panel */

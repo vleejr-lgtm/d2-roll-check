@@ -185,5 +185,9 @@ ok(!((d2.loadout || d2).parameters || {}).artifactUnlocks, 'no season: not expor
   ok(!raw.fragments.length && k.used === 5 && k.capacity === 5 && k.fragments.length === 5, 'unsorted plugs: counted from their sockets, 5 / 5', { used: k.used, cap: k.capacity });
   k = S.checkSubclass(raw, null, {});
   ok(k.used === null && k.capacity === null, 'no model and no definitions: unknown, never 0 / 0', { used: k.used, cap: k.capacity }); }
+// 05L: the repair step, so every reader of sc.fragments (optimizer, cards, exports) sees them
+{ const sc = L.subclassFrom(H.SUB, 'S1', [H.SUPER_A, H.ASP2, H.FR1, H.FR2], () => '');
+  const moved = L.resortSubclass(sc, cat);
+  ok(moved && sc.fragments.join() === [H.FR1, H.FR2].join() && sc.aspects.join() === String(H.ASP2) && sc.other.join() === String(H.SUPER_A) && !L.resortSubclass(sc, cat), 'resort: aspects and fragments leave "other" once known, once', sc); }
 console.log(pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

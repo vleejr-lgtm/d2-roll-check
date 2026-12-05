@@ -112,6 +112,21 @@ async def main():
     await pg.goto(url); await pg.evaluate("localStorage.setItem('acctOwner','B1:42')")
     await pg.goto(url); await pg.wait_for_selector('.vit', timeout=20000); await pg.wait_for_timeout(500)
 
+    # account switched while the confirmation is open: confirming must send nothing (perks and mods)
+    for kind in ('perks', 'mods'):
+        await open_card('W11')
+        if kind == 'perks':
+            if await on(SWAP) != 'true': await pg.click(SWAP); await pg.wait_for_timeout(400)
+        else:
+            await pg.click('#rollPop [data-modpick]'); await pg.wait_for_selector('#rollPop [data-modset]', timeout=15000)
+            await pg.click('#rollPop [data-modset*="|9031|"]'); await pg.wait_for_timeout(500)
+        await pg.click('#rollPop [data-pendapply="%s"]' % kind); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
+        await pg.evaluate("localStorage.setItem('acctOwner','77:5')")
+        await pg.click('#uicOk'); await pg.wait_for_timeout(2000)
+        check(not sent(), '%s: account switched while the confirmation was open: nothing sent %s' % (kind, sent()))
+        await pg.goto(url); await pg.evaluate("localStorage.setItem('acctOwner','B1:42')")
+        await pg.goto(url); await pg.wait_for_selector('.vit', timeout=20000); await pg.wait_for_timeout(500)
+
     # in-game changes off after selecting
     await open_card('W11'); await pg.click(SWAP); await pg.wait_for_timeout(400)
     await pg.evaluate("setGameChanges(ls.get('acctOwner'), false)"); await pg.wait_for_timeout(800)
