@@ -2,7 +2,11 @@
 
 # D2 Command Center (formerly D2 Roll Check)
 
-Unofficial Destiny 2 companion. Not affiliated with or endorsed by Bungie. The repository and site address are unchanged until the owner approves a cutover.
+D2 Command Center is an independent, unofficial, non-commercial community companion application. It is not affiliated with, endorsed by, or sponsored by Bungie. Decorative fan-concept artwork, including the banner above, is unofficial and does not represent actual in-game locations or official Bungie artwork.
+
+© Bungie, Inc. All rights reserved. Destiny, the Destiny Logo, Bungie and the Bungie logo are among the trademarks of Bungie, Inc.
+
+The repository and site address are unchanged until the owner approves a cutover.
 
 A local page that grades your Destiny 2 weapons against several community god roll lists. You can also open any weapon to see its perks and stats like godroll.tv, save your own god roll, and (signed in) lock, pull and apply perks in game.
 

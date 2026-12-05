@@ -98,6 +98,12 @@
   };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+  const LEGAL = [
+    '© Bungie, Inc. All rights reserved. Destiny, the Destiny Logo, Bungie and the Bungie logo are among the trademarks of Bungie, Inc.',
+    'D2 Command Center is an independent, unofficial, non-commercial community companion application. It is not affiliated with, endorsed by, or sponsored by Bungie.',
+    'Decorative fan-concept artwork is unofficial and does not represent actual in-game locations or official Bungie artwork.'
+  ];
+
   // the app's emblem (the same mark Command Operations uses)
   const EMBLEM = '<svg class="sn-logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="snEg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE9A8"/><stop offset=".55" stop-color="#E8B93E"/><stop offset="1" stop-color="#C98F1E"/></linearGradient></defs><path fill="url(#snEg)" fill-rule="evenodd" d="M2 8h16l14 26L46 8h16L40 54l-8 8-8-8ZM23 8h5l4 8 4-8h5L32 28Z"/></svg>';
 
@@ -106,6 +112,11 @@
     document.querySelectorAll('[data-d2icon]').forEach(e => { if (!e.firstChild) e.innerHTML = icon(e.dataset.d2icon, 'nicon'); });
     if (root.classList.contains('in-frame') || document.getElementById('sidenav')) return;
     const header = document.querySelector('body > header'); if (!header) return;
+
+    // Bungie's required notice and the independence and artwork statements, on every player page. A sibling of the
+    // page footer, because the pages rewrite #sitefoot after each read.
+    const foot = document.getElementById('sitefoot');
+    if (foot) foot.insertAdjacentHTML('afterend', '<footer class="sitelegal" id="sitelegal">' + LEGAL.map(t => '<p>' + esc(t) + '</p>').join('') + '</footer>');
 
     /* ---- sidebar ---- */
     const aside = document.createElement('aside');
@@ -185,7 +196,7 @@
     const was = root.classList.contains('sn-open');
     root.classList.toggle('sn-open', open); scrim.hidden = !open; burger.setAttribute('aria-expanded', String(open));
     // 05J: while the drawer is open the page behind it cannot be reached (focus, screen reader, scroll)
-    document.querySelectorAll('main, footer.sitefoot').forEach(el => { if (open) el.setAttribute('inert', ''); else el.removeAttribute('inert'); });
+    document.querySelectorAll('main, footer.sitefoot, footer.sitelegal').forEach(el => { if (open) el.setAttribute('inert', ''); else el.removeAttribute('inert'); });
     if (open !== was && typeof pageLock === 'function') pageLock(open);
     if (open){ const f = aside.querySelector('.sn-a.on') || aside.querySelector('.sn-a'); if (f) f.focus(); }
     else if (document.activeElement && aside.contains(document.activeElement)) burger.focus();

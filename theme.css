@@ -210,6 +210,10 @@ header button.ghost:hover,header a.navbtn:hover{color:var(--text)}
   border-top:1px solid var(--line); color:var(--faint); font-size:12.5px; line-height:1.8;
 }
 .sitefoot b{color:var(--dim); font-weight:600}
+/* legal notice under the page footer (shell.js); it takes over the footer's bottom space */
+footer.sitefoot:has(+ .sitelegal){padding-bottom:12px}
+.sitelegal{padding:0 var(--edge) 96px; color:var(--dim); font-size:11.5px; line-height:1.6; overflow-wrap:anywhere}
+.sitelegal p{margin:0 0 4px; max-width:110ch}
 
 
 /* ---------- Weapons: sticky two-row toolbar ---------- */

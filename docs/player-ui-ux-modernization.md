@@ -43,6 +43,12 @@ Status: draft pull request. Not merged, not deployed, not checked on staging or 
   the variant for the viewport is requested. Decorative only (empty alt), titles and controls are HTML. It is not Bungie
   art and not an accurate map. **Provenance review before public deployment is pending the owner; pushing this branch to
   the public repository already publishes the files.**
+- Dec 4 2026, owner decision: emblems resembling the Destiny logo were painted out of `tower-desktop`,
+  `shaders-desktop` and `shaders-mobile` (a script that fills from the surrounding pixels, with added grain; no
+  generative tool; no replacement symbol). Same names, sizes and byte limits. The other banners and the screenshots are
+  unchanged. Earlier versions remain in the public history.
+- The fan concept art is unofficial and still shows franchise scenery and characters. The footer notices state this and
+  non affiliation with Bungie; they grant no right, and no legal clearance or Bungie endorsement is claimed.
 - Home art `assets/brand/d2cc-guardians.webp` is unchanged from 05J (its rights note in `docs/brand-proofs/README.md`
   still stands).
 - Icons: original SVG drawings in `shell.js`. The two researched Destiny icon sets give no usable permission for Bungie's
@@ -165,7 +171,7 @@ and 390 px). Banner weight is 39 to 113 kB. Not measured on a phone or over a re
 |---|---|---|
 | Cloud sync restores itself on a new device (**not implemented**) | Consent is stored only in each browser and the server has no consent field. Owner decision, Dec 4 2026: deferred to the Cloudflare production migration milestone. 05K.1 adds no sync schema, endpoint, cross origin workaround or production architecture change. Existing sync, status wording, Needs attention notices, saved builds, notes, tags, consent choices and account isolation stay as they are | Design it in that milestone: a server consent record (schema migration and endpoints) or a one tap restore prompt; an opt out must hold on every device and empty local data must never overwrite cloud builds |
 | Lost Sector entrance map | No verified coordinates or art with usage rights | Verified source and permission |
-| Banner artwork provenance | AI generated fan concepts supplied by the owner | Owner review before public deployment |
+| Banner artwork provenance and rights | AI generated fan concepts supplied by the owner; generator and terms not recorded. Owner decided on Dec 4 2026 to remove only the logo like emblems and keep the rest | Fan art and trademark risks stay open, carried to later milestones |
 | Visual rows marked Partial | See the route matrix | Owner decision after screenshots |
 | Stylesheet missing, "Save as new build" unclickable | Not reproduced to a cause. Candidates, unproven: the test server's small listen backlog under load; in an unstamped local service worker build a failed `?v=` request can fall back to a cached page. No player report | A narrow follow up that logs the failed request. No change made |
 | Manifest behind Access | The attribute is in place and tested locally only | Approved staging deployment |
