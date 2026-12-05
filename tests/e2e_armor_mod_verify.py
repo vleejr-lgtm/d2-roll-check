@@ -35,8 +35,8 @@ def make(base):
             if mode == 'refuse': return await reply(rt, {"ErrorCode": 1676, "ErrorStatus": "Fixture", "Message": "Fixture says that socket cannot change here."})
             if mode == 'throttle': return await reply(rt, {"ErrorCode": 36, "ErrorStatus": "Fixture", "Message": "Too many requests."})
             if mode == 'delayed': S['pending'] = [2, b]; return await reply(rt, ok(0))
-            if mode in ('ok', 'garbled-landed', 'badread', 'othercopy', 'answer', 'slow'): apply_action(u, b)
-            if mode in ('badread', 'othercopy'): S['badread'] = mode
+            if mode in ('ok', 'garbled-landed', 'badread', 'othercopy', 'short', 'answer', 'slow'): apply_action(u, b)
+            if mode in ('badread', 'othercopy', 'short'): S['badread'] = mode
             if mode.startswith('garbled'): return await reply(rt, '<html>gateway</html>', 502, 'text/html')
             if mode == 'lost': return await rt.abort()
             if mode == 'slow': await asyncio.sleep(2.5)
@@ -47,6 +47,7 @@ def make(base):
             if S['badread'] == 'badread': return await reply(rt, '<html>gateway</html>', 502, 'text/html')
             r = item_resp(u.split('/Item/')[1].split('/')[0])
             if S['badread'] == 'othercopy': r = json.loads(json.dumps(r)); r['item']['data']['itemInstanceId'] = '999'
+            if S['badread'] == 'short': r = json.loads(json.dumps(r)); r['sockets']['data']['sockets'] = r['sockets']['data']['sockets'][:3]
             if S['pending']:
                 if S['pending'][0] > 0: S['pending'][0] -= 1
                 else: apply_action('InsertSocketPlugFree', S['pending'][1]); S['pending'] = None; r = item_resp(ARM)
@@ -120,6 +121,30 @@ async def main():
         st, t = await run(ONE, modes={1: 'throttle'})
         check(S['writes'] == [(3, 9000), (3, 9000)] and 'Verified' in st, 'an explicit throttle refusal is retried once, then Verified %s' % S['writes'])
 
+        st, t = await run(ONE, modes={1: 'short'})
+        check(len(S['writes']) == 1 and 'Unconfirmed' in st and 'Mods applied' not in st and 'verified by Bungie' not in t, 'a removal read back without that socket is Unconfirmed, never Verified (%s)' % st)
+
+        # an unclear result outlives the quiet rescan and the 6 s fade of ordinary notices
+        ctx, pg = await fresh(ONE, modes={1: 'never'})
+        await confirm(pg); await finish(pg); await pg.wait_for_timeout(8000)
+        kept = await pg.evaluate("(() => { const e = document.getElementById('status'); return [e.textContent, e.offsetParent !== null || getComputedStyle(e).display !== 'none']; })()")
+        check('Unconfirmed' in kept[0] and kept[1], 'the Unconfirmed notice is still shown after 8 s %s' % kept)
+        await ctx.close()
+
+        # a vault piece changed in game: checked before the pull, so nothing at all is sent
+        VAULT_PIECE = '3101000000'
+        ctx, pg = await fresh(ONE)
+        await pg.evaluate("id => { closeArmor(); openArmor(byId(id)); }", VAULT_PIECE); await pg.wait_for_selector('#dMods [data-slot="3"]', timeout=15000); await pg.wait_for_timeout(300)
+        await pg.click('#dMods [data-slot="3"]'); await pg.wait_for_selector('#mList [data-mod="9120"]', timeout=15000)
+        await pg.click('#mList [data-mod="9120"]'); await pg.wait_for_selector('#mApply', timeout=5000)
+        was = sockets[VAULT_PIECE]['sockets'][3]['plugHash']; sockets[VAULT_PIECE]['sockets'][3]['plugHash'] = 9111
+        n0 = len(W['actions'])
+        await confirm(pg); st, t = await finish(pg)
+        check(not S['writes'] and len(W['actions']) == n0 and where(VAULT_PIECE) == 'vault' and 'changed since you opened it' in st and 'Nothing was sent' in st,
+              'vault piece changed in game: no pull and no mod sent (%s)' % st)
+        sockets[VAULT_PIECE]['sockets'][3]['plugHash'] = was
+        await ctx.close()
+
         # the piece changed in game after it was opened: checked before the first write
         ctx, pg = await fresh(ONE)
         sockets[ARM]['sockets'][3]['plugHash'] = 9120
@@ -150,6 +175,7 @@ async def main():
         msg = await pg.evaluate("[document.getElementById('status').textContent, document.body.innerText]")
         check(len(S['writes']) == 1 and S['reads'] == 0, 'account switch after the first write: no read back with the other account and no second write %s reads %d' % (S['writes'], S['reads']))
         check('verified by Bungie' not in msg[1] and 'Mods applied' not in msg[1], 'account switch: nothing is reported as verified (%s)' % msg[0])
+        check('Powerhouse' not in msg[0], 'account switch: the notice names no piece of the other account (%s)' % msg[0])
         W['acct'] = 'A'
         await ctx.close()
         await b.close()

@@ -49,7 +49,8 @@ Owned builds were not affected. Nothing stored is rewritten.
 - Roll card perks and mods: a click selects; **Apply** shows a confirmation, then sends and reads back. Over energy is
   refused before the confirmation. An unreadable answer reads Unconfirmed. Armor Triage's mod Apply asks first too.
 - Armor Triage mod Apply (follow up): the plan is fixed at the confirmation and one run per piece is allowed. The piece is
-  read before the first write; nothing is sent when its mods changed. Each change is sent once and reads Verified only
+  read before anything is sent (a vault pull included); nothing is sent when its mods changed. A read back counts only
+  with the full socket list, and the result notice stays after the rescan. Each change is sent once and reads Verified only
   when Bungie's answer or an item read (up to three, a moment apart) names the same instance id and hash and shows the new
   mod. Only Bungie's own refusal reads Failed; a lost or unreadable answer, a read back that fails or names another copy,
   a mod not shown yet, or an account change after the send reads Unconfirmed. The run stops at the first change that is
@@ -103,7 +104,7 @@ the live key fingerprint and the owner checks below.
 
 - A selected armor mod on the roll card stays selected while it is no longer unlocked; Apply reads your mods again and
   refuses before the confirmation.
-- Armor Triage: a vault piece is still pulled to the character before the check read (named in the confirmation), and
+- Armor Triage: a vault piece is pulled to the character before its mods are applied (named in the confirmation), and
   the rescan after a Verified change can show the old mod for a moment because Bungie caches the profile read. The 20 s
   write timeout is covered by the same classification as an unreadable answer, not by a timed test.
 - Add the original compares items and perks only.
