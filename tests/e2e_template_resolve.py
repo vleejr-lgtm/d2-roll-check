@@ -112,6 +112,28 @@ async def main():
         o2 = (await by_name('My own build', 'owned'))[0]
         check(o2['id'] == own['id'] and o2['rev'] == own['rev'] + 1 and idx(o2)['kinetic'].get('id') == 'K9' and idx(o2)['helmet'].get('id') == HELM and o2['notes'] == 'keep me', 'owned build: same id, pick persisted, other fields kept')
         check(await review_slots() == [], 'owned build reopened: nothing needs review')
+        # ---- one filter for both lists: search, class, All classes, archive and sort redraw Imported templates too ----
+        for n, c, arch in (('Zeta Warlock tpl', 2, None), ('Alpha Titan tpl', 0, None), ('Any tpl', 3, None), ('Old tpl', 2, 1)):
+            await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' })" % (OWNER, json.dumps(dict({"form": "template", "name": n, "cls": c, "items": []}, **({"archivedAt": arch} if arch else {})))))
+        await pg.reload(); await pg.wait_for_selector('#loImported [data-build]', timeout=30000)
+        names = lambda sec: pg.evaluate("s => [...document.querySelectorAll(s + ' .lo-name')].map(x => x.textContent)", sec)
+        n = await names('#loImported')
+        check('Zeta Warlock tpl' in n and 'Any tpl' in n and 'Alpha Titan tpl' not in n and 'Old tpl' not in n, 'imported: class and archive filters on load, Any class kept %s' % n)
+        await pg.fill('#loQ', 'zeta')
+        n, m = await names('#loImported'), await names('#loMine')
+        check(n == ['Zeta Warlock tpl'] and m == [], 'search narrows both lists %s %s' % (n, m))
+        check(await pg.evaluate("document.activeElement.id") == 'loQ', 'the search box keeps focus')
+        await pg.fill('#loQ', '')
+        await pg.check('#loAllCls'); n = await names('#loImported')
+        check('Alpha Titan tpl' in n, 'All classes redraws templates %s' % n)
+        await pg.uncheck('#loAllCls'); n = await names('#loImported')
+        check('Alpha Titan tpl' not in n, 'unticking it hides the other class again %s' % n)
+        await pg.check('#loArch'); n = await names('#loImported')
+        check('Old tpl' in n, 'Show archived redraws templates %s' % n)
+        await pg.select_option('#loSort', 'name'); n = await names('#loImported')
+        check(n == sorted(n, key=str.lower) and len(n) > 2, 'sort redraws templates %s' % n)
+        await pg.uncheck('#loArch'); await pg.select_option('#loSort', 'recent')
+
         # ---- fragments saved before their definitions were read are counted again, and the next Update saves them ----
         sc = {"hash": 3284755031, "super": None, "abilities": {}, "aspects": [], "fragments": [], "other": [880001, 880002, 880003]}
         fid = await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize({ form: 'owned', name: 'Frag build', cls: 2, account: { membershipType: 3, membershipId: '42' }, items: [], subclass: %s }), { mode: 'new' }).then(() => Loadouts.store().list('%s')).then(l => l.find(x => x.name === 'Frag build').id)" % (OWNER, json.dumps(sc), OWNER))

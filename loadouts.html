@@ -996,6 +996,8 @@ function renderMine(){
   el.innerHTML = head + tools + (list.length ? list.map(buildRow).join('') : '<div class="lo-empty">' + (mine.length ? 'No build matches' + (hidden ? ' (' + hidden + ' hidden by the class, archive or search filter)' : '') + '.' : 'No saved builds yet. Save what you have equipped, copy an in-game loadout, start a blank build, or import one.') + '</div>') +
     (list.length && hidden ? '<div class="lo-why">' + hidden + ' more hidden by the class, archive or search filter.</div>' : '');
 }
+// one search, sort, archive and class filter covers both lists (05L: Imported templates kept showing the old filter)
+const renderLists = () => { renderMine(); renderImported(); };
 const sortFn = () => state.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.updatedAt - a.updatedAt;
 function renderImported(){
   const head = '<h3>Imported templates <span class="dim-lbl">portable builds (DIM, dim.gg, shared links, JSON). Definitions and desired perks only: they protect none of your gear.</span></h3>';
@@ -1055,11 +1057,11 @@ document.addEventListener('click', async e => {
   if (t.closest('#loNew')){ const c = selChar0(); openEditor(L.blank({ cls: c ? c.cls : 3, manifest: state.manVer, account: state.acct }), null); return; }
   const ba = t.closest('[data-bact]'); if (ba){ const row = ba.closest('[data-build]'), b = (state.builds || []).find(x => x.id === row.dataset.build); if (b) buildAction(ba.dataset.bact, b, ba); return; }
 });
-document.addEventListener('input', e => { if (e.target.id === 'loQ'){ state.q = e.target.value; const pos = e.target.selectionStart; renderMine(); const q = $('loQ'); if (q){ q.focus(); try { q.setSelectionRange(pos, pos); } catch {} } } });
+document.addEventListener('input', e => { if (e.target.id === 'loQ'){ state.q = e.target.value; const pos = e.target.selectionStart; renderLists(); const q = $('loQ'); if (q){ q.focus(); try { q.setSelectionRange(pos, pos); } catch {} } } });
 document.addEventListener('change', e => {
-  if (e.target.id === 'loSort'){ state.sort = e.target.value; ls.set('loSort', state.sort); renderMine(); }
-  else if (e.target.id === 'loArch'){ state.showArch = e.target.checked; renderMine(); }
-  else if (e.target.id === 'loAllCls'){ state.allCls = e.target.checked; ls.set('loAllCls', state.allCls ? '1' : '0'); renderMine(); }
+  if (e.target.id === 'loSort'){ state.sort = e.target.value; ls.set('loSort', state.sort); renderLists(); }
+  else if (e.target.id === 'loArch'){ state.showArch = e.target.checked; renderLists(); }
+  else if (e.target.id === 'loAllCls'){ state.allCls = e.target.checked; ls.set('loAllCls', state.allCls ? '1' : '0'); renderLists(); }
 });
 async function buildAction(a, b, btn){
   const owner = state.owner;
