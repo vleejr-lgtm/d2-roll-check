@@ -1543,6 +1543,12 @@ async function renderMods(i, shot){
     if (!modChangesOn(owner)){ setStatus(OFF + ' Nothing was sent.', true); renderMods(i, shot); return; }
     // checked again right before every write: the setting or the account may change while the run is going
     const still = () => { actLive(bind); if (acctOwnerNow() !== owner) throw new Error('The signed-in account changed. Nothing more was sent.'); if (!modChangesOn(owner)) throw new Error(OFF + ' Nothing more was sent.'); };
+    // 05L: one confirmation naming every change (and the pull, when the piece is not on a character); nothing was sent yet
+    const nameOf = h => (((M.defs[h] || {}).displayProperties) || {}).name || 'Empty';
+    if (!await uiConfirm({ title: changed.length > 1 ? 'Apply these mods in game?' : 'Apply this mod in game?', ok: 'Apply',
+      body: i.name + ': ' + changed.map(sl => nameOf(sl.cur) + ' → ' + (M.pend[sl.k] === sl.empty ? 'Empty' : nameOf(M.pend[sl.k]))).join('; ') + '.' +
+        (i.charId ? '' : ' The piece is pulled to your character first.') + ' Works in orbit, a social space, or offline.' })) return;
+    if (!$('mApply')) return;
     $('mApply').disabled = true; state.busy = true;
     try {
       still();

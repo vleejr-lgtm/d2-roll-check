@@ -1811,3 +1811,10 @@ html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 96px) + 10px)}
 :root .op-status{background:var(--surface)}
 /* the "now" and "max" notes take their own line on a phone, so the arrows stay beside the name */
 @media (max-width:640px){ :root .op-st-h > .op-now{order:9; margin-right:6px} :root .op-st-h::after{content:""; order:8; flex-basis:100%} :root .op-st-h{row-gap:0} }
+
+/* 05L: a selected perk or mod is only a selection until Apply */
+.rp-alt.pend{opacity:1; outline:2px dashed var(--accent); outline-offset:2px}
+.rp-modopt.pend{border-color:var(--accent); border-style:dashed}
+.rp-pg{margin-top:8px; padding:8px; border:1px dashed var(--accent); border-radius:var(--radius-sm); font-size:var(--fs-xs); display:grid; gap:4px}
+.rp-pl{overflow-wrap:anywhere} .rp-pg small{color:var(--dim)}
+.rp-pa{display:flex; flex-wrap:wrap; gap:6px} .rp-pa button{font-size:var(--fs-xs)}

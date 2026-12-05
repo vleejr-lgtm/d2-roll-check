@@ -308,7 +308,7 @@ const confirm = (want, cur, reusable) => { const lv = live({ cur, reusable }); r
   // every weapon perk change in the roll card goes through the shared checked path; only the mod list writes on its own
   const sj = fs.readFileSync(path.join(root, 'stream.js'), 'utf8');
   const swapH = sj.slice(sj.indexOf("const b = e.target.closest('[data-swap]')"), sj.indexOf('/* Mod changes'));
-  ok(swapH.length > 200 && swapH.includes('PerkPanel.single') && !/bungieAction|InsertSocketPlug/.test(swapH), 'roll card perk clicks: the shared checked path, no direct write');
+  ok(swapH.length > 200 && swapH.includes('PerkPanel.picks') && !/bungieAction|InsertSocketPlug/.test(swapH), 'roll card perk clicks: the shared checked path, no direct write');
   ok((sj.match(/InsertSocketPlugFree/g) || []).length === 1 && sj.indexOf('InsertSocketPlugFree') > sj.indexOf('/* Mod changes'), 'stream.js writes a socket only in the mod list (its own safeguards)');
   ok(/String\(ad\.itemInstanceId \|\| ''\) === String\(id\) && \+ad\.itemHash === \+hash/.test(sj), 'mod list: Bungie\'s answer counts only when it names this exact copy (instance id and hash), else the copy is read');
   ok(/role: null/.test(pp) && !/prev\.dr/.test(pp), 'a change off My Weapons never carries the last scan\'s duplicate role over');

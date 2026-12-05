@@ -100,6 +100,17 @@ async def main():
         await pg.wait_for_timeout(250)
       print('DIAG rp-st:', await pg.evaluate("[...document.querySelectorAll('.rp-st')].map(e=>e.textContent)"), '| status:', await pg.inner_text('#status'), '| pop hidden:', await pg.evaluate("document.getElementById('rollPop').classList.contains('hidden')"))
       return ''
+    async def apply_pick(sel, ok=True):
+      # 05L: a click selects; Apply in game, then the confirmation
+      await pg.click(sel); await pg.wait_for_selector('#rollPop [data-pendapply="perks"]', timeout=10000)
+      await pg.click('#rollPop [data-pendapply="perks"]')
+      for _ in range(40):
+        if await pg.locator('.uic #uicOk').count():
+          if ok: await pg.click('#uicOk')
+          return True
+        if await pg.evaluate("[...document.querySelectorAll('#rollPop .rp-st')].some(e => /Not sent|Failed|Unconfirmed|Sign|account/.test(e.textContent))"): return False
+        await pg.wait_for_timeout(150)
+      return False
     async def open_roll(i):
       await pg.evaluate("document.getElementById('rollPop') && document.getElementById('rollPop').classList.add('hidden')")
       await pg.click('[data-roll="%s"]' % i); await pg.wait_for_selector('#rollPop [data-rollbox="%s"]' % i, timeout=20000); await pg.wait_for_timeout(200)
@@ -154,32 +165,36 @@ async def main():
     await pg.click('#rollPop [data-ap="go"]'); await pg.wait_for_selector('#rollPop .aprep', timeout=20000)
     check(SRV['b']['cur'][3] == REC and SRV['b']['cur'][4] == OFA, 'restored after confirmation')
 
-    # ---- single perk click: stages, one call, confirmed by Bungie's answer ----
+    # ---- single perk: select, Apply, confirm; stages, one call, confirmed by Bungie's answer ----
     MODE['act_delay'] = 1.2
     await open_roll('b')
     nr, nc = len(reads), len(calls)
     sel = '#rollPop [data-swap*="|3|%d|"]' % FT
-    await pg.click(sel)
+    await pg.click(sel); await pg.wait_for_timeout(400)
+    check(len(calls) == nc, 'a perk click only selects: nothing sent')
+    await pg.click('#rollPop [data-pendapply="perks"]'); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
+    check(len(calls) == nc, 'nothing sent while the confirmation is open')
+    await pg.click('#uicOk')
     await pg.wait_for_timeout(250)
     stage = await pg.evaluate("(document.querySelector('#rollPop .rp-st')||{}).textContent||''")
-    check(stage in ('Validating…', 'Applying…', 'Verifying with Bungie…'), 'click acknowledged at once with a stage (%s)' % stage)
+    check(stage in ('Validating…', 'Applying…', 'Verifying with Bungie…'), 'Apply acknowledged at once with a stage (%s)' % stage)
     await pg.evaluate("document.querySelectorAll('#rollPop .rp-alt').forEach(x=>x.click())"); await pg.wait_for_timeout(100)
     res = await wait_result()
     check(res.startswith('Applied') and len(calls) - nc == 1, 'single click: Applied, one call even with clicks on other perks of the same copy (%s, %d)' % (res, len(calls) - nc))
-    check(len([r for r in reads[nr:] if r[0] == 'b' and '305' in r[1]]) == 0, 'single click: no read before or after (Bungie\'s answer confirms it)')
+    check(len([r for r in reads[nr:] if r[0] == 'b' and '305' in r[1]]) >= 1, 'Apply reads the copy first (the review and the run work from Bungie data)')
     check(SRV['b']['cur'][3] == FT, 'the copy has the clicked perk')
     MODE['act_delay'] = 0.15
     # timeout: Bungie never answers in time -> Unconfirmed, read again, nothing more sent
     await pg.evaluate("PerkPanel.TIMEOUT.write = 400"); MODE['act_delay'] = 1.0; MODE['ignore'] = True
     await open_roll('b'); nr, nc = len(reads), len(calls)
-    await pg.click('#rollPop [data-swap*="|4|%d|"]' % RS)
+    await apply_pick('#rollPop [data-swap*="|4|%d|"]' % RS)
     res = await wait_result()
     check(res.startswith('Unconfirmed') and len(calls) - nc == 1 and len([r for r in reads[nr:] if r[0] == 'b']) >= 1, 'timeout: Unconfirmed, the copy read again, no second write (%s)' % res)
     await pg.evaluate("PerkPanel.TIMEOUT.write = 20000"); MODE['act_delay'] = 0.15; MODE['ignore'] = False
     # account switched after the page read: refused
     await open_roll('b'); nc = len(calls)
     await pg.evaluate("localStorage.setItem('acctOwner', '77:5')")
-    await pg.click('#rollPop [data-swap*="|4|%d|"]' % RS)
+    await apply_pick('#rollPop [data-swap*="|4|%d|"]' % RS)
     await pg.wait_for_function("(()=>{const e=document.querySelector('#rollPop .rp-st'); return e && /Applied|Failed|Unconfirmed|Sign|account/.test(e.textContent)})()", timeout=20000)
     check(len(calls) == nc, 'account changed: the perk click sends nothing')
     await pg.evaluate("localStorage.setItem('acctOwner', '99:42')")
@@ -193,7 +208,7 @@ async def main():
     check('in the vault' in txt and 'Nothing moves on its own' in txt, 'vault copy: explained, Move buttons offered, nothing moves')
     check(await pg.locator('#rollPop [data-rmove]').count() >= 1, 'explicit Move to a character button available')
     check(len(calls) == nc and not [c for c in calls if 'Transfer' in c[0] or 'Pull' in c[0]], 'no transfer or pull was sent')
-    await pg.click('#rollPop [data-swap*="|3|%d|"]' % FT) if await pg.locator('#rollPop [data-swap*="|3|%d|"]' % FT).count() else None
+    if await pg.locator('#rollPop [data-swap*="|3|%d|"]' % FT).count(): await apply_pick('#rollPop [data-swap*="|3|%d|"]' % FT)
     await pg.wait_for_timeout(600)
     st = await pg.evaluate("(document.querySelector('#rollPop .rp-st')||{}).textContent||''")
     check(len(calls) == nc and ('vault' in st.lower() or st == ''), 'vault copy: a perk click is refused with the reason (%s)' % st)
