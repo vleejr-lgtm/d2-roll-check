@@ -5,6 +5,7 @@ Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Opera
 
 ## 05L Loadout and workflow corrections (branch `feature/loadout-studio-optimizer-workflows`, draft PR, not merged, not deployed)
 - Details, root causes, L01 to L77 traceability, gaps and owner checks: `docs/05l-workflows.md`.
+- Follow up pass (Dec 5): remaining acceptance rows, defects found on the way, performance table, advisor review.
 - Next: owner review. Prompt 06 not started.
 
 ## 05K.1 Player UI/UX modernization (merged: PR 85, main `78c6139`, deployed to Pages Dec 4 2026)
