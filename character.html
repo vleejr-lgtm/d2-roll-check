@@ -439,7 +439,7 @@ function verdictOf(i){
     // the shared Armor Triage record (armorview.js): same words, protection and cleanup state as the Vault and roll cards
     const rec = ArmorView.fromSaved(i.id, { hash: i.hash, name: i.name, rar: i.rar, tier: i.gearTier || 0, cls: i.cls, bucket: b, locked: !!i.locked, equipped: !!i.equipped, loadout: i.loadout }), t = ArmorView.tag(rec);
     if (t) return { tag: t.tag, cls: t.cls, label: t.label, arec: rec, low: t.low,
-      why: ArmorView.whyFor(rec.why, rec.cl) + (rec.prot === 'protected' && rec.v === 'trash' ? ' Protected: ' + rec.pw.join(', ') + '.' : '') + (rec.stale ? ' ' + rec.stale + ': rescan Armor triage.' : '') + (rec.cl === 'candidate' ? ' Cleanup candidate (manual review).' : '') };
+      why: ArmorView.whyFor(rec.why, rec.cl, rec.prot) + (rec.prot === 'protected' && rec.v === 'trash' ? ' Protected: ' + rec.pw.join(', ') + '.' : '') + (rec.stale ? ' ' + rec.stale + ': rescan Armor triage.' : '') + (rec.cl === 'candidate' ? ' Cleanup candidate (manual review).' : '') };
   }
   if (ARMOR_B.has(b) && M.a && M.a.m[i.id]){
     const [v, why, legacy, exotic] = M.a.m[i.id];

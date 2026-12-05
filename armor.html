@@ -996,7 +996,7 @@ function render(){
           (i.tert ? '<span class="pill">+' + esc(i.tert) + '</span>' : '') + (i.set ? '<span class="pill">' + esc(i.set) + '</span>' : '') +
           '<span class="pill">Total ' + i.total + '</span></div>' +
         '<div class="stats-sv">' + StatView.html(i.base, { defs: state.statDefs, src: p => 'https://www.bungie.net' + p, total: false, mark: cardMarks(i), label: 'Armor base stats' }) + '</div>' +
-        '<div class="reason' + (i.v === 'trash' && elOf(i).junk ? ' dismantle' : '') + '">' + esc(window.ArmorView ? ArmorView.whyFor(i.why, elOf(i).cl) : i.why) + '</div>' + elHtml(i) +
+        '<div class="reason' + (i.v === 'trash' && elOf(i).junk ? ' dismantle' : '') + '">' + esc(reasonOf(i)) + '</div>' + elHtml(i) +
         (note ? '<div class="mynote">📝 ' + esc(note) + '</div>' : '') +
       '</div>' +
       // footer: one tag menu, then compact actions
@@ -1039,6 +1039,8 @@ function elOf(i){
 }
 // your own tags always win and are never changed here; the suggested junk tag is only for a cleanup candidate
 function tagFor(i){ const s = tagStore(); if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); } return elOf(i).junk ? ['junk'] : []; }
+// the one reason every surface shows: the stored rule text, never "dismantle" for a piece that is not a cleanup candidate
+function reasonOf(i){ const e = elOf(i); return window.ArmorView ? ArmorView.whyFor(i.why, e.cl, e.prot) : i.why; }
 // Protected / Manual review / Cleanup candidate next to a Trash verdict (the verdict itself is unchanged)
 function elHtml(i){
   if (i.v !== 'trash') return '';
@@ -1203,7 +1205,7 @@ $('btnCsv').onclick = () => {
   for (const i of state.items){
     const tags = tagFor(i), note = noteFor(i.id);
     if (!tags.length && !note) continue;
-    rows.push([i.id, i.hash, i.name, primaryTag(tags), (note ? note + ' | ' : '') + (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Command Center armor: ' + i.v + '. ' + i.why + (i.v === 'trash' ? ' ' + elOf(i).clWhy : '')]);
+    rows.push([i.id, i.hash, i.name, primaryTag(tags), (note ? note + ' | ' : '') + (tags.length ? 'Tags: ' + tags.join(', ') + '. ' : '') + 'D2 Command Center armor: ' + i.v + '. ' + reasonOf(i) + (i.v === 'trash' ? ' ' + elOf(i).clWhy : '')]);
   }
   if (rows.length === 1){ toast('Nothing to export'); return; }
   const a = document.createElement('a');
@@ -1379,7 +1381,7 @@ function renderArmor(i, shot){
         (i.tert ? '<span class="pill">+' + esc(i.tert) + '</span>' : '') + (i.set ? '<span class="pill">Set: ' + esc(i.set) + '</span>' : '') + '<span class="pill">Total ' + i.total + '</span></div></div>' +
       '<button class="ghost dclose" id="dClose">✕</button></div>' +
     '<div class="dgrid"><div><h4>Stats <small>raw roll · blue = mods and masterwork</small></h4>' + statHtml + '</div>' +
-      '<div><div class="verdictbox"><b>' + VLABEL[i.v] + ':</b> ' + esc(i.why) + '</div>' +
+      '<div><div class="verdictbox"><b>' + VLABEL[i.v] + ':</b> ' + esc(reasonOf(i)) + elHtml(i) + '</div>' +
         '<h4>Mods <small>' + (modChangesOn() ? 'click a slot to change it' : 'read only') + '</small></h4><div id="dMods"><div class="dim-lbl">Loading mods...</div></div>' +
         '<h4 style="margin-top:16px">Compared with</h4>' + cmp + '</div>' +
       '<div class="dside"><div class="dim-lbl">DIM tag</div>' + tagBoxes(i.id, tagFor(i)) +
