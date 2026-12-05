@@ -1393,3 +1393,19 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
 .settings div.setcheck input{width:auto; max-width:none; flex:none}
 .settings div.setcheck label{display:inline; margin:0; color:var(--text); font-size:13px; cursor:pointer}
 @media (pointer:coarse){ .settings div.setcheck{min-height:44px} .settings div.setcheck input{width:22px; height:22px} .settings div.setcheck label{padding:11px 0} }
+
+
+/* 05K.1: card layouts (core.js invViewSwitch). Compact and Grid only hide prose and detail that the full item panel
+   shows; verdict, protection, equipped / postmaster, duplicate role and the card actions always stay. */
+.invseg{margin:0 0 10px; width:max-content; align-self:flex-start; justify-self:start}
+.invseg button{flex:0 0 auto}
+.invseg button[aria-pressed="true"]{background:var(--raise); color:var(--text); border-color:var(--accent-line)}
+.invseg:has(+ .grid:empty){display:none}
+.grid.iv-compact .card.wcard, .grid.iv-grid .card.wcard{contain-intrinsic-size:auto 200px; gap:6px}
+.grid.iv-compact .wcard .body > :is(.mg,.perks,.wv-rn,.pills,details.more){display:none}
+.grid.iv-compact .wcard .reason{display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.grid.iv-grid{grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr))}
+.grid.iv-grid .wcard .body > :not(.wv-badges, .eqbadge, .scoreline){display:none}
+.grid.iv-grid .wcard .ctitle{min-width:min(55%,120px)}
+.grid.iv-grid .wcard .cfoot{margin-top:auto}
+

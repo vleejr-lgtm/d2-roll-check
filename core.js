@@ -15,6 +15,28 @@ function pageLock(on){
   if (on){ if (pageLocks++ === 0){ h.style.setProperty('--sbw', Math.max(0, innerWidth - h.clientWidth) + 'px'); h.classList.add('page-lock'); } }
   else if (pageLocks > 0 && --pageLocks === 0){ h.classList.remove('page-lock'); h.style.removeProperty('--sbw'); }
 }
+// 05K.1: Detailed / Compact / Grid on the card pages. Style only: one class on the card grid, so switching never
+// re-renders, rescans or changes filters, picks or order. A display preference of this device (localStorage invView).
+function invViewSwitch(grid){
+  if (!grid) return;
+  const modes = [['detailed', 'Detailed'], ['compact', 'Compact'], ['grid', 'Grid']];
+  const bar = document.createElement('div');
+  bar.className = 'seg invseg'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Card layout');
+  bar.innerHTML = modes.map(m => '<button type="button" data-invview="' + m[0] + '">' + m[1] + '</button>').join('');
+  const apply = v => {
+    const on = modes.some(m => m[0] === v) ? v : 'detailed';
+    grid.classList.toggle('iv-compact', on === 'compact'); grid.classList.toggle('iv-grid', on === 'grid');
+    bar.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.invview === on)));
+  };
+  bar.addEventListener('click', e => {
+    const b = e.target.closest('[data-invview]'); if (!b) return;
+    try { localStorage.setItem('invView', b.dataset.invview); } catch {}
+    apply(b.dataset.invview);
+  });
+  let saved = null; try { saved = localStorage.getItem('invView'); } catch {}
+  grid.parentNode.insertBefore(bar, grid); apply(saved);
+}
+
 // 05K.1: shared behaviour for a full item panel that is shown and hidden by its "hidden" class (My Weapons, Lookup, Armor
 // Triage): announced as a dialog, focus moves in, Tab stays inside, the page behind does not scroll, and focus goes back to
 // what opened it. Closing stays with the page (Escape, the close button, the backdrop).

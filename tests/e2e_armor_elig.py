@@ -117,6 +117,18 @@ async def main():
     await pg.click('#btnScan'); await pg.wait_for_timeout(1500)
     R = await pg.evaluate(snap)
     check(R['B']['tag'] == ['junk'] and R['B']['cl'] == 'candidate', 'a successful refresh with loadouts restores the candidate')
+    # ---- 05K.1 card layouts: a style switch only; protection stays, nothing is redrawn, the choice is remembered ----
+    first = await pg.evaluate("(window.__c = document.querySelector('#grid .card'), document.querySelectorAll('#grid .card').length)")
+    for mode in ['compact', 'grid']:
+      await pg.click('[data-invview="%s"]' % mode)
+      v = await pg.evaluate("""(mode) => { const g = document.getElementById('grid'), c = g.querySelector('.card[data-open="B2"]'), shown = s => { const e = c.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
+        return { cls: g.classList.contains('iv-' + mode), n: g.querySelectorAll('.card').length, same: window.__c === g.querySelector('.card'), prot: shown('.aelig'), badge: shown('.badge'), eq: shown('.eqbadge'), lock: shown('[data-act="lock"]'), pills: shown('.pills'), reason: shown('.reason'), saved: localStorage.getItem('invView') }; }""", mode)
+      check(v['cls'] and v['n'] == first and v['same'] and v['saved'] == mode, '%s layout: same cards, not redrawn, remembered %s' % (mode, v))
+      check(v['prot'] and v['badge'] and v['eq'] and v['lock'] and not v['pills'], '%s layout keeps verdict, protection, equipped and actions %s' % (mode, v))
+      check(v['reason'] == (mode == 'compact'), '%s layout reason line %s' % (mode, v))
+    await pg.click('[data-invview="detailed"]')
+    check(await pg.evaluate("!document.getElementById('grid').matches('.iv-compact,.iv-grid')"), 'back to Detailed')
+
     # ---- account switch: the previous account's loadouts are gone with its items ----
     await pg.evaluate("accountReset('switch')")
     gone = await pg.evaluate("[state.loadouts, state.items.length]")
