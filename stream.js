@@ -869,7 +869,7 @@
     const x = await readRoll(id, +hash).catch(() => null), r = x && x.rows.find(r => r.ix === +ix); if (!r) return;
     const p = pendOf(id, true, hash);
     if (r.act.h === +plug || (p.mods[ix] && p.mods[ix].h === +plug)) delete p.mods[ix];
-    else p.mods[ix] = { h: +plug, n: b.dataset.modname || 'the selected mod', from: r.empty ? 'Empty slot' : r.act.n, cost: b.dataset.cost === '' ? null : +b.dataset.cost, was: b.dataset.was === '' ? null : +b.dataset.was };
+    else p.mods[ix] = { set: String(((b.closest('.rp-modlist') || { dataset: {} }).dataset.for || '').split('|')[2] || ''), h: +plug, n: b.dataset.modname || 'the selected mod', from: r.empty ? 'Empty slot' : r.act.n, cost: b.dataset.cost === '' ? null : +b.dataset.cost, was: b.dataset.was === '' ? null : +b.dataset.was };
     paintPend(id, hash);
   }, true);
   const modSay = (box, cls, t) => { const l = box && (box.querySelector('.rp-pend') || box.querySelector('.rp-modlist')); if (!l) return; let el = box.querySelector('.rp-modst'); if (!el){ el = document.createElement('div'); el.setAttribute('role', 'status'); l.after(el); } el.className = 'rp-st rp-modst ' + cls; el.textContent = t; };
@@ -944,6 +944,13 @@
     const now = await readRoll(id, +hash).catch(() => null);
     const en = now && energyLine(now, p.mods);
     if (en && en.over){ modSay(box, 'bad', en.text + '. Nothing was sent.'); return; }
+    // still unlocked: read fresh at Apply, never the list drawn earlier
+    plugSetsJob = null;
+    const ps = await plugSets().catch(() => null);
+    if (!ps){ modSay(box, 'bad', 'Your unlocked mods could not be read. Nothing was sent.'); return; }
+    const cid = (now && now.charId) || (typeof selChar === 'function' && selChar()) || ((state.chars || [])[0] || {}).id;
+    const gone = list.find(([, c]) => c.set && !(ps.prof[c.set] || []).concat(((ps.chars[cid] || {}).plugs || {})[c.set] || []).some(o => o.plugItemHash === c.h && o.canInsert !== false && o.enabled !== false));
+    if (gone){ modSay(box, 'bad', gone[1].n + ' is not unlocked for this socket now. Nothing was sent.'); return; }
     // material costs are read before the one confirmation
     let costs = false;
     for (const [, c] of list){ const d = await ent('DestinyInventoryItemDefinition', c.h).catch(() => null), pl = (d && d.plug) || {}; if (pl.insertionMaterialRequirementHash || pl.enabledMaterialRequirementHash) costs = true; }

@@ -42,7 +42,7 @@ async def main():
       elif '/Item/' in u and '/Profile/' in u:
         calls.append(('item', u.split('/Item/')[1].split('/')[0], u.split('components=')[1]))
         body=ok({"characterId":"c1","instance":{"data":dict({"primaryStat":{"value":550},"gearTier":5}, **({"energy":{"energyCapacity":2,"energyUsed":1}} if S.get('energy') else {}))},"stats":{"data":{"stats":{"4284893193":{"statHash":4284893193,"value":140},"1240592695":{"statHash":1240592695,"value":62},"155624089":{"statHash":155624089,"value":48}}}},
-          "sockets":{"data":{"sockets":[{"plugHash":9010,"isVisible":True},{"plugHash":9001 if not S['sw'] else 9011,"isVisible":True,"isEnabled":True},{"plugHash":9002,"isVisible":True},{"plugHash":9003,"isVisible":True},{"plugHash":9004,"isVisible":True},{"plugHash":9005,"isVisible":True},{"plugHash":9006,"isVisible":False},{"plugHash":9012,"isVisible":True},{"plugHash":9020 if not S.get('mod') else 9031,"isVisible":True}][:8 if S.get('nosocket') else 9]}},
+          "sockets":{"data":{"sockets":[{"plugHash":9010,"isVisible":True},{"plugHash":9001 if not S['sw'] else 9011,"isVisible":True,"isEnabled":True},{"plugHash":9002,"isVisible":True},{"plugHash":9003,"isVisible":True},{"plugHash":9004,"isVisible":True},{"plugHash":9005,"isVisible":True},{"plugHash":9006,"isVisible":False},{"plugHash":9012,"isVisible":True},{"plugHash":9020 if not S.get('mod') else 9031,"isVisible":True},{"plugHash":9020,"isVisible":True}][:8 if S.get('nosocket') else 10 if S.get('two') else 9]}},
           "reusablePlugs":{"data":{"plugs":{"1":[{"plugItemHash":9001,"canInsert":True,"enabled":True},{"plugItemHash":9011,"canInsert":True,"enabled":True}],"2":[{"plugItemHash":9002,"canInsert":True},{"plugItemHash":9013,"canInsert":False}]}}}})
       elif '/Manifest/DestinyInventoryItemDefinition/' in u:
         h=u.rstrip('/').split('/')[-1]
@@ -60,13 +60,13 @@ async def main():
            "9031":{"displayProperties":{"name":"Counterbalance Stock","icon":"/cb.png"},"itemTypeDisplayName":"Weapon Mod","plug":{"plugCategoryIdentifier":"v400.weapon.mod_guns"}},
            "9032":{"displayProperties":{"name":"Heavy Mod","icon":"/hm.png"},"itemTypeDisplayName":"Weapon Mod","plug":{"plugCategoryIdentifier":"v400.weapon.mod_guns","energyCost":{"energyCost":3}}},
            "9013":{"displayProperties":{"name":"Rampage","icon":"/p13.png"},"itemTypeDisplayName":"Trait","plug":{"plugCategoryIdentifier":"frames"}}}
-        body=ok(P.get(h, {"displayProperties":{"name":"Fatebringer","icon":"/f.png"},"itemTypeAndTierDisplayName":"Legendary Hand Cannon","sockets":{"socketCategories":[{"socketCategoryHash":4241085061,"socketIndexes":[1,2]}],"socketEntries":[{},{},{},{},{},{},{},{},{"reusablePlugSetHash":555}]}}))
+        body=ok(P.get(h, {"displayProperties":{"name":"Fatebringer","icon":"/f.png"},"itemTypeAndTierDisplayName":"Legendary Hand Cannon","sockets":{"socketCategories":[{"socketCategoryHash":4241085061,"socketIndexes":[1,2]}],"socketEntries":[{},{},{},{},{},{},{},{},{"reusablePlugSetHash":555},{"reusablePlugSetHash":555}]}}))
       elif '/Manifest/DestinyStatDefinition/' in u:
         h=u.rstrip('/').split('/')[-1]; body=ok({"4284893193":{"displayProperties":{"name":"Rounds Per Minute"}},"1240592695":{"displayProperties":{"name":"Range"}},"155624089":{"displayProperties":{"name":"Stability"}}}.get(h,{}))
       elif '/Manifest/DestinyInventoryBucketDefinition/' in u:
         h=u.rstrip('/').split('/')[-1]; body=ok({'1498876634':{'itemCount':3,'category':3},'138197802':{'itemCount':1300,'displayProperties':{'name':'General'}},'1469714392':{'itemCount':50,'displayProperties':{'name':'Consumables'}},'3313201758':{'itemCount':1,'displayProperties':{'name':'Modifications'}},'375726501':{'itemCount':10,'category':1,'displayProperties':{'name':'Engrams'}}}.get(h,{}))
       elif 'GetMembershipsForCurrentUser' in u: body=ok({"destinyMemberships":[{"membershipType":3,"membershipId":"42"}],"primaryMembershipId":"42"})
-      elif '/Profile/' in u and 'components=305' in u and '/Item/' not in u: calls.append(('plugsets','305')); body=ok({"profilePlugSets":{"data":{"plugs":{"555":[{"plugItemHash":9030,"canInsert":True,"enabled":True},{"plugItemHash":9031,"canInsert":True,"enabled":True},{"plugItemHash":9020,"canInsert":True,"enabled":True}] + ([{"plugItemHash":9032,"canInsert":True,"enabled":True}] if S.get('energy') else [])}}}})
+      elif '/Profile/' in u and 'components=305' in u and '/Item/' not in u: calls.append(('plugsets','305')); body=ok({"profilePlugSets":{"data":{"plugs":{"555":[{"plugItemHash":9030,"canInsert":True,"enabled":True},{"plugItemHash":9031,"canInsert":not S.get('locked'),"enabled":True},{"plugItemHash":9020,"canInsert":True,"enabled":True}] + ([{"plugItemHash":9032,"canInsert":True,"enabled":True}] if S.get('energy') else [])}}}})
       elif '/Profile/' in u: body=ok(prof)
       elif '/Actions/' in u:
         if 'InsertSocketPlugFree' in u:
@@ -74,6 +74,7 @@ async def main():
           if pbx['plug']['socketIndex']==8: S['mod']=True
           else: S['sw']=True
         calls.append((u.split('/Actions/Items/')[1], json.loads(rt.request.post_data))); body=ok(0)
+        if S.get('switch'): await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T2',exp:Date.now()+3600e3,bnetId:'B2'}))")
       elif u.endswith('.png'): return await rt.fulfill(body=b'')
       else: return await rt.continue_()
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
@@ -232,6 +233,21 @@ async def main():
     await pg.evaluate("window.rollForget && rollForget('W11'); window.dispatchEvent(new Event('d2rc:gamechanges'))"); await pg.wait_for_timeout(2500)
     check(not await pend() and not await pg.query_selector('#rollPop [data-pendapply="mods"]') and not sent(), 'a socket Bungie no longer shows: selection dropped, nothing sent')
     S['nosocket'] = False
+    # a mod that stopped being unlocked after it was selected: said at Apply, no confirmation, nothing sent
+    await fresh(); await pg.click('#rollPop [data-modset*="|9031|"]'); await pg.wait_for_timeout(500)
+    S['locked'] = True
+    await pg.click('#rollPop [data-pendapply="mods"]'); await pg.wait_for_timeout(1500)
+    said = await pg.evaluate("[...document.querySelectorAll('#rollPop .rp-modst')].map(x => x.textContent).join(' | ')")
+    check(not sent() and not await pg.query_selector('.uic #uicOk') and 'not unlocked' in said and 'Nothing was sent' in said and len(await pend()) == 1, 'no longer unlocked: refused before the confirmation, selection kept %r' % said)
+    S['locked'] = False
+    # two mods confirmed together: the account changes while the first is being sent, the second never leaves
+    S['two'] = True; await fresh()
+    await pg.click('#rollPop [data-modset*="|8|9031|"]'); await pg.wait_for_timeout(500)
+    await pg.click('#rollPop [data-modpick*="|9|555|"]'); await pg.wait_for_selector('#rollPop [data-modset*="|9|9030|"]', timeout=15000)
+    await pg.click('#rollPop [data-modset*="|9|9030|"]'); await pg.wait_for_timeout(500)
+    S['switch'] = True; said = await confirm_apply(); S['switch'] = False; S['two'] = False
+    check([c[1]['plug']['socketIndex'] for c in sent()] == [8], 'account changed after the first mod: exactly one write %s' % sent())
+    check('Nothing more was sent' in said or 'account changed' in said, 'and it says so %r' % said)
     check(not native, 'no browser confirm() dialog %s' % native)
     check(not perr, 'no page errors %s' % perr)
     await b.close()

@@ -95,12 +95,11 @@ the live key fingerprint and the owner checks below.
 
 ## Residual risks
 
-- A selected armor mod on the roll card stays selected if a later read no longer lists it in that socket's plug set
-  (perks are checked, mods are not). The Apply then reaches Bungie and is refused or read back.
+- A selected armor mod on the roll card stays selected while it is no longer unlocked; Apply reads your mods again and
+  refuses before the confirmation.
 - Armor Triage's own mod Apply still reports "Mods applied" from Bungie's answer without a read back (unchanged by 05L).
 - Add the original compares items and perks only.
 - Unconfirmed slot name, icon and color changes: cause unknown.
-- The several mods binding has no test of its own (no fixture with two editable mod sockets on the roll card).
 
 ## Traceability (L01 to L77)
 
@@ -138,7 +137,7 @@ pass; the row's exact outcomes were not re-verified for 05L. Partial = part has 
 | L41 | Done | `e2e_template_resolve`, `e2e_studio` |
 | L42 | Done | `docs/player-ui-ux-modernization.md` status corrected |
 | L43 | Done | `e2e_select_apply`, `e2e_mods` |
-| L44 | Done | `e2e_select_apply` (writes off, account switch, lost and unreadable answers, refusal, over energy, missing socket), `apply_tests` |
+| L44 | Done | `e2e_select_apply` (writes off, account switch also between two mods, lost and unreadable answers, refusal, over energy, missing socket, no longer unlocked), `apply_tests` |
 | L45 | Partial | Fashion warnings name the piece and cosmetic (`e2e_studio`). Whether the production warnings were legitimate cannot be checked without the real data |
 | L46 | Done | `e2e_today2` (late answer keeps the chosen character; a read from before the reset is not used) |
 | L47, L48 | Partial | `e2e_today2`. Real Bungie definitions of the reported activity are not verified |
@@ -155,7 +154,7 @@ pass; the row's exact outcomes were not re-verified for 05L. Partial = part has 
 | L62 to L64 | Done | `e2e_game_loadouts` |
 | L67 | Partial | Contrast predates 05K.1; the unconfirmed read back cause is not established |
 | L68 to L71 | Done | `e2e_nav`, `e2e_today2` (Home and Today agree) |
-| L72, L74, L75 | Done | Page suites above drive the real handlers with a fake Bungie, local and local worker; slot writes include stale review, account switch, double click, lost connection and delayed confirmation. Not every state in every mode; cloud mode refuses in-game changes |
+| L72, L74, L75 | Partial | Page suites above drive the real handlers with a fake Bungie, local and local worker; slot writes include stale review, account switch, double click, lost connection and delayed confirmation. Not every state in every mode; cloud mode refuses in-game changes |
 | L76 | Done | Reproductions for the causes marked Reproduced above; the twelve files of the first focused list fail on the base. Inferred and open items have no failing baseline |
 | L77 | Done | Owner checklist below |
 
