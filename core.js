@@ -1064,3 +1064,32 @@ async function loadIntel(force){
   applyIntel(doc);
   return c;
 }
+
+/* ---- Lost sector daily rotation (Today and Home share one answer) ----
+ One Expert/Master lost sector a day at the 17:00 UTC reset. Bungie lists it only for a character that cleared it, so the
+ day is otherwise projected from this fixed published cycle, re-anchored (lsAnchor) whenever Bungie shows the real one. */
+const LS_CYCLE = [
+  { n: 'Gilded Precept',      dest: 'Neomuna',        champs: ['Barrier', 'Unstoppable'], shields: ['Void', 'Solar'] },
+  { n: 'Thrilladrome',        dest: 'Neomuna',        champs: ['Barrier', 'Overload'],    shields: [] },
+  { n: 'The Broken Deep',     dest: 'The Pale Heart', champs: [],                         shields: [] },
+  { n: 'The Blooming Deep',   dest: 'The Pale Heart', champs: ['Overload', 'Unstoppable'], shields: [] },
+  { n: 'Bunker E15',          dest: 'Europa',         champs: ['Overload', 'Barrier'],    shields: ['Void'] },
+  { n: 'Perdition',           dest: 'Europa',         champs: [],                         shields: [] },
+  { n: 'Veles Labyrinth',     dest: 'Cosmodrome',     champs: ['Barrier', 'Unstoppable'], shields: ['Arc', 'Solar'] },
+  { n: 'Exodus Garden 2A',    dest: 'Cosmodrome',     champs: ['Overload', 'Barrier'],    shields: ['Void'] },
+  { n: "Aphelion's Rest",     dest: 'Dreaming City',  champs: ['Overload', 'Unstoppable'], shields: ['Void'] },
+  { n: 'Chamber of Starlight', dest: 'Dreaming City', champs: ['Overload', 'Unstoppable'], shields: ['Void', 'Solar'] },
+  { n: 'Hydroponics Delta',   dest: 'Neomuna',        champs: ['Barrier', 'Unstoppable'], shields: [] },
+];
+const LS_DEFAULT_ANCHOR = { day: Date.UTC(2025, 6, 6, 17), name: 'Veles Labyrinth', src: 'schedule' };
+const lsKey = n => String(n || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '');
+const lsIdx = n => LS_CYCLE.findIndex(x => lsKey(x.n) === lsKey(n));
+function lsAnchor(){ try { const a = JSON.parse(ls.get('lsAnchor') || 'null'); if (a && lsIdx(a.name) >= 0) return a; } catch {} return LS_DEFAULT_ANCHOR; }
+// rotation entry for the reset that starts at `resetMs`
+function lsProject(resetMs){ const a = lsAnchor(), d = Math.round((resetMs - a.day) / 864e5); return LS_CYCLE[(((lsIdx(a.name) + d) % LS_CYCLE.length) + LS_CYCLE.length) % LS_CYCLE.length]; }
+// today's lost sector as known without any request: seen on this account today, else the projection
+function lsNow(){
+  const d = new Date(), r = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 17), reset = r <= d.getTime() ? r : r - 864e5;
+  try { const c = JSON.parse(ls.get('lsToday') || 'null'); if (c && c.day === reset && c.list && c.list.length) return { names: c.list.map(g => g.name), projected: false }; } catch {}
+  return { names: [lsProject(reset).n], projected: true };
+}

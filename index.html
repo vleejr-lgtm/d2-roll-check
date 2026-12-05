@@ -397,7 +397,7 @@
         <div class="homechars" id="homeChars"></div>
       </section>
       <section class="rail" id="homeAttnBox">
-        <h2><i class="nic" data-d2icon="alert"></i>Needs attention</h2>
+        <h2><i class="nic" data-d2icon="alert"></i>Account status</h2>
         <span class="dim-lbl" id="homeAttnAt"></span>
         <div class="hstats rows" id="homeAttn"></div>
       </section>
@@ -996,6 +996,10 @@ function saveHomeSnapshot(p, chars){
         last: c.dateLastPlayed || '', pm: ((inv[c.characterId] || {}).items || []).filter(it => it.bucketHash === PM_BUCKET).length })),
       vault: prof.filter(it => it.bucketHash === 138197802).length };
     ls.set('homeChars', JSON.stringify(snap));
+    // 05L: the vault's size from the same bucket definition the Vault page uses (read once, cached)
+    ent('DestinyInventoryBucketDefinition', 138197802).then(b => {
+      const s = JSON.parse(ls.get('homeChars') || 'null'); if (!s || s.at !== snap.at || !(b && b.itemCount)) return;
+      s.vaultCap = b.itemCount; ls.set('homeChars', JSON.stringify(s)); renderHome(); }).catch(() => {});
   } catch {}
 }
 function buildItems(p){
@@ -2545,16 +2549,14 @@ function renderHome(){
   const pmMax = chars.reduce((m, c) => Math.max(m, c.pm || 0), 0);
   attn.push(chars.length ? homeStat('Postmaster', pmMax + '/21', (pmMax >= 21 ? 'full on a character' : pmMax >= 15 ? 'almost full' : 'most on one character') + age(hc.at), (pmMax >= 21 ? 'red' : pmMax >= 15 ? 'gold' : '') + staleCls(hc.at), 'vault.html?v=__BUILD__')
     : homeStat('Postmaster', pending === 'Not read yet' ? '—' : pending, 'not read yet', 'pending', 'vault.html?v=__BUILD__'));
-  attn.push(hc && hc.vault != null ? homeStat('Vault', n(hc.vault), 'items in the vault' + age(hc.at), staleCls(hc.at), 'vault.html?v=__BUILD__') : homeStat('Vault', '—', 'not read yet', 'pending', 'vault.html?v=__BUILD__'));
+  const vFull = hc && hc.vaultCap && hc.vault / hc.vaultCap;
+  attn.push(hc && hc.vault != null ? homeStat('Vault', n(hc.vault) + (hc.vaultCap ? '/' + n(hc.vaultCap) : ''), (vFull >= 1 ? 'full' : vFull >= .95 ? 'almost full' : hc.vaultCap ? 'slots used' : 'items in the vault') + age(hc.at), (vFull >= 1 ? 'red' : vFull >= .95 ? 'gold' : '') + staleCls(hc.at), 'vault.html?v=__BUILD__') : homeStat('Vault', '—', 'not read yet', 'pending', 'vault.html?v=__BUILD__'));
   const ts = homeRead('towerSummary');
   // vendor stock changes at the daily reset: a Tower read from before the last reset is out of date
   const lastReset = homeUtc(null) - 864e5, tsOld = ts && ts.at < lastReset;
   attn.push(ts ? homeStat('Tower vendors', tsOld ? '—' : ts.glow.length + '', tsOld ? 'last read before the daily reset (' + homeAgo(ts.at) + '): open the Tower' : ts.glow.length ? esc(ts.glow.slice(0, 3).map(g => g.n).join(', ')) + ' · ' + homeAgo(ts.at) : 'no vendor flagged · ' + homeAgo(ts.at), tsOld ? 'stale' : ts.glow.length ? 'gold' : '', 'tower.html?v=__BUILD__')
     : homeStat('Tower vendors', '—', 'not read yet: open the Tower', 'pending', 'tower.html?v=__BUILD__'));
-  const evRaw = homeRead('stream'), ev = evRaw || [];
-  const gods = ev.filter(e => e.kind !== 'info' && e.kind !== 'gone' && e.v === 'god').slice(0, 3);
-  attn.push(!evRaw ? homeStat('Recent god rolls', '—', 'no drop history yet: drops are logged from your next refresh', 'pending', '#weapons')
-    : homeStat('Recent god rolls', gods.length + '', gods.length ? esc(gods.map(g => g.name).join(', ')) : 'none among the drops logged so far', gods.length ? 'gold' : '', '#weapons'));
+  const ev = homeRead('stream') || [];   // 05L: recent drops are the feed below; the status rows don't repeat them
   $('homeAttn').innerHTML = attn.join('');
   homeSyncAttn();
   $('homeAttnAt').textContent = hc ? 'Account read ' + homeAgo(hc.at) : '';
@@ -2584,11 +2586,11 @@ function homeSyncAttn(){
 if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { homeSyncAttn(); } catch {} });
 function homeClocks(){
   const fri = homeUtc(5), lastFri = fri - 7 * 864e5, xur = Date.now() >= lastFri && Date.now() < lastFri + 4 * 864e5;
-  const lsd = homeRead('lsToday'), lsOk = lsd && lsd.day === homeUtc(null) - 864e5 && lsd.list && lsd.list.length;
+  const lsd = lsNow();   // the same answer Today gives (05L)
   $('homeClocks').innerHTML = homeStat('Daily reset', '<span data-hcd="' + homeUtc(null) + '">' + homeLeft(homeUtc(null)) + '</span>', '', '', 'today.html') +
     homeStat('Weekly reset', '<span data-hcd="' + homeUtc(2) + '">' + homeLeft(homeUtc(2)) + '</span>', '', '', 'today.html') +
     homeStat(xur ? 'Xûr leaves in' : 'Xûr arrives in', '<span data-hcd="' + (xur ? lastFri + 4 * 864e5 : fri) + '">' + homeLeft(xur ? lastFri + 4 * 864e5 : fri) + '</span>', '', 'gold', 'vendors.html') +
-    homeStat('Lost sector today', lsOk ? '<span style="font-size:17px">' + esc(lsd.list.map(g => g.name).join(' / ')) + '</span>' : '—', lsOk ? '' : 'open Today to see it', '', 'today.html');
+    homeStat('Lost sector today', '<span style="font-size:17px">' + esc(lsd.names.join(' / ')) + '</span>', lsd.projected ? '(projected)' : 'seen on your account', '', 'today.html');
 }
 $('homeSignin').onclick = () => $('btnAuth').click();
 document.querySelectorAll('#homeCards [data-homeact]').forEach(a => a.onclick = e => { e.preventDefault(); const b = $(a.dataset.homeact); if (b) b.click(); });

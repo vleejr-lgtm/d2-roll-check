@@ -668,26 +668,8 @@ function lostFromAccount(){
    Not confirmed for Monument of Triumph, so the page re-anchors itself (localStorage lsAnchor) every time Bungie shows
    the real lost sector on any of your characters, or when you pick today's from the list. Champions and shields are the
    last published Legend/Expert values; they can change by season. */
-const LS_CYCLE = [
-  { n: 'Gilded Precept',      dest: 'Neomuna',        champs: ['Barrier', 'Unstoppable'], shields: ['Void', 'Solar'] },
-  { n: 'Thrilladrome',        dest: 'Neomuna',        champs: ['Barrier', 'Overload'],    shields: [] },
-  { n: 'The Broken Deep',     dest: 'The Pale Heart', champs: [],                         shields: [] },
-  { n: 'The Blooming Deep',   dest: 'The Pale Heart', champs: ['Overload', 'Unstoppable'], shields: [] },
-  { n: 'Bunker E15',          dest: 'Europa',         champs: ['Overload', 'Barrier'],    shields: ['Void'] },
-  { n: 'Perdition',           dest: 'Europa',         champs: [],                         shields: [] },
-  { n: 'Veles Labyrinth',     dest: 'Cosmodrome',     champs: ['Barrier', 'Unstoppable'], shields: ['Arc', 'Solar'] },
-  { n: 'Exodus Garden 2A',    dest: 'Cosmodrome',     champs: ['Overload', 'Barrier'],    shields: ['Void'] },
-  { n: "Aphelion's Rest",     dest: 'Dreaming City',  champs: ['Overload', 'Unstoppable'], shields: ['Void'] },
-  { n: 'Chamber of Starlight', dest: 'Dreaming City', champs: ['Overload', 'Unstoppable'], shields: ['Void', 'Solar'] },
-  { n: 'Hydroponics Delta',   dest: 'Neomuna',        champs: ['Barrier', 'Unstoppable'], shields: [] },
-];
-const LS_DEFAULT_ANCHOR = { day: Date.UTC(2025, 6, 6, RESET_H), name: 'Veles Labyrinth', src: 'schedule' };
-const lsKey = n => String(n || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '');
-const lsIdx = n => LS_CYCLE.findIndex(x => lsKey(x.n) === lsKey(n));
-function lsAnchor(){ try { const a = JSON.parse(ls.get('lsAnchor') || 'null'); if (a && lsIdx(a.name) >= 0) return a; } catch {} return LS_DEFAULT_ANCHOR; }
+// the cycle, anchor and projection live in core.js (Home shows the same answer)
 function setLsAnchor(name, src){ if (lsIdx(name) < 0) return; const cur = lsAnchor(); if (cur.day === lastReset() && lsKey(cur.name) === lsKey(name) && cur.src === src) return; ls.set('lsAnchor', JSON.stringify({ day: lastReset(), name, src })); }
-// rotation entry for the reset that starts at `resetMs`
-function lsProject(resetMs){ const a = lsAnchor(), d = Math.round((resetMs - a.day) / 864e5); return LS_CYCLE[(((lsIdx(a.name) + d) % LS_CYCLE.length) + LS_CYCLE.length) % LS_CYCLE.length]; }
 const lsProjToday = () => lsProject(lastReset());
 const CHAMP_C = { Barrier: '#7fb2ff', Overload: '#c993ff', Unstoppable: '#ffb35c' }, SHIELD_C = { Void: '#b48cff', Arc: '#7fd6ff', Solar: '#ff9e57', Strand: '#5fe39a', Stasis: '#8fb6ff' };
 /* Icons come only from Bungie's data: damage types by their definition, champions from a modifier of that exact name.
