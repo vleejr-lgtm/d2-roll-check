@@ -1,0 +1,248 @@
+{
+ "schema": 1,
+ "sources": {
+  "manifest": {
+   "lastAttempt": "2026-12-05T15:43:42.549Z",
+   "status": "unchanged",
+   "note": "",
+   "name": "Bungie Destiny 2 manifest",
+   "type": "bungie-manifest",
+   "url": "https://www.bungie.net/Platform/Destiny2/Manifest/",
+   "enabled": true,
+   "trust": 1,
+   "activities": [],
+   "curator": "Bungie",
+   "license": {
+    "ok": true,
+    "name": "Bungie API terms of use",
+    "requires": "API key from the BUNGIE_API_KEY repo secret. Names and pools only."
+   },
+   "lastSuccess": "2026-12-05T15:43:42.549Z",
+   "version": "245114.26.10.13.2000-1-bnet.66137",
+   "validation": "passed",
+   "usingLastGood": false,
+   "category": "game-data",
+   "authorization": "authorized",
+   "modes": []
+  },
+  "voltron": {
+   "lastAttempt": "2026-12-05T15:43:42.549Z",
+   "status": "unchanged",
+   "note": "",
+   "name": "DIM Community (voltron)",
+   "type": "dim-wishlist",
+   "url": "https://raw.githubusercontent.com/48klocs/dim-wish-list-sources/master/voltron.txt",
+   "enabled": true,
+   "trust": 1,
+   "activities": [
+    "pve",
+    "pvp"
+   ],
+   "curator": "Many named curators (read from each pick's notes and section titles)",
+   "license": {
+    "ok": true,
+    "name": "MIT (48klocs/dim-wish-list-sources)",
+    "requires": "Keep curator names with their picks. Only derived picks are published, not the list."
+   },
+   "lastSuccess": "2026-12-05T15:43:42.549Z",
+   "etag": "W/\"7b80d98624fcde3241af0c85b233e219ded29917eaf9e70b5fa982d7fbd81ec9\"",
+   "version": "c3c17f47f67c",
+   "lines": 289968,
+   "bytes": 30125650,
+   "validation": "passed",
+   "usingLastGood": false,
+   "category": "curated-wishlist",
+   "authorization": "authorized",
+   "modes": [
+    "pve",
+    "pvp"
+   ],
+   "failStreak": 0
+  },
+  "aegis": {
+   "lastAttempt": "2026-12-05T15:43:42.549Z",
+   "status": "unchanged",
+   "note": "",
+   "name": "Aegis Endgame PvE",
+   "type": "dim-wishlist",
+   "url": "https://raw.githubusercontent.com/flossyboy/aegis-dim-wishlist/main/aegis_endgame_pve_dim_wishlist.txt",
+   "enabled": true,
+   "trust": 1,
+   "activities": [
+    "pve",
+    "pve.gm",
+    "pve.raid",
+    "pve.boss",
+    "pve.adds",
+    "pve.champ"
+   ],
+   "curator": "Aegis (Endgame Analysis)",
+   "license": {
+    "ok": true,
+    "name": "No license file. Published for DIM import",
+    "requires": "Credit Aegis. Only derived picks are published, not the list."
+   },
+   "lastSuccess": "2026-12-05T15:43:42.549Z",
+   "etag": "W/\"24ee9f08751ed8842a396db9d1415a108934ff9bada9cc68fe024b1426ab971e\"",
+   "version": "0d88e582564e",
+   "lines": 197949,
+   "bytes": 23810256,
+   "validation": "passed",
+   "usingLastGood": false,
+   "category": "curated-wishlist",
+   "authorization": "authorized",
+   "modes": [
+    "pve"
+   ],
+   "failStreak": 0
+  },
+  "gigpve": {
+   "lastAttempt": "2026-12-05T15:43:42.549Z",
+   "status": "unchanged",
+   "note": "",
+   "name": "Giggletwig Monument PvE",
+   "type": "dim-wishlist",
+   "url": "https://raw.githubusercontent.com/NewbieTeebee/DIM-Wishlists/main/monument-of-triumph/monument-pve.txt",
+   "enabled": true,
+   "trust": 1,
+   "activities": [
+    "pve"
+   ],
+   "curator": "Giggletwig",
+   "license": {
+    "ok": true,
+    "name": "No license file. Published for DIM import",
+    "requires": "Credit Giggletwig. Only derived picks are published, not the list."
+   },
+   "lastSuccess": "2026-12-05T15:43:42.549Z",
+   "etag": "W/\"8497cde8813772394ed302c545ab89044ce2573ddbe9f6efb43f72ac2110bd75\"",
+   "version": "25182439a38d",
+   "lines": 25,
+   "bytes": 6148,
+   "validation": "passed",
+   "usingLastGood": false,
+   "category": "curated-wishlist",
+   "authorization": "authorized",
+   "modes": [
+    "pve"
+   ],
+   "failStreak": 0
+  },
+  "gigpvp": {
+   "lastAttempt": "2026-12-05T15:43:42.549Z",
+   "status": "unchanged",
+   "note": "",
+   "name": "Giggletwig Monument PvP",
+   "type": "dim-wishlist",
+   "url": "https://raw.githubusercontent.com/NewbieTeebee/DIM-Wishlists/main/monument-of-triumph/monument-pvp.txt",
+   "enabled": true,
+   "trust": 1,
+   "activities": [
+    "pvp"
+   ],
+   "curator": "Giggletwig",
+   "license": {
+    "ok": true,
+    "name": "No license file. Published for DIM import",
+    "requires": "Credit Giggletwig. Only derived picks are published, not the list."
+   },
+   "lastSuccess": "2026-12-05T15:43:42.549Z",
+   "etag": "W/\"15920b05a432f73c776395b7c683a49cd19185ba62a846fa6eee926f2407af45\"",
+   "version": "06f0dcccfbd1",
+   "lines": 5,
+   "bytes": 1528,
+   "validation": "passed",
+   "usingLastGood": false,
+   "category": "curated-wishlist",
+   "authorization": "authorized",
+   "modes": [
+    "pvp"
+   ],
+   "failStreak": 0
+  },
+  "bungie-news": {
+   "lastAttempt": "2026-12-05T15:43:42.549Z",
+   "status": "updated",
+   "note": "",
+   "name": "Bungie news (patch notes watch)",
+   "type": "bungie-news",
+   "url": "https://www.bungie.net/Platform/Content/Rss/NewsArticles/0/",
+   "enabled": true,
+   "trust": 0,
+   "activities": [],
+   "curator": "Bungie",
+   "license": {
+    "ok": true,
+    "name": "Bungie API terms of use",
+    "requires": "Links only. Patch notes are flagged for a human, never turned into scoring rules."
+   },
+   "lastSuccess": "2026-12-05T15:43:42.549Z",
+   "version": "a548c08b28e5",
+   "validation": "passed",
+   "usingLastGood": false,
+   "category": "patch-notes",
+   "authorization": "authorized",
+   "modes": []
+  },
+  "clarity": {
+   "lastAttempt": "2026-12-05T15:43:42.549Z",
+   "status": "skipped",
+   "note": "Disabled: Written permission from the Clarity team. Set license.ok to true only after you have it.",
+   "name": "Clarity perk research",
+   "type": "clarity",
+   "url": "https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/live/descriptions/crayon.json",
+   "enabled": false,
+   "trust": 0,
+   "activities": [],
+   "curator": "Clarity team",
+   "license": {
+    "ok": false,
+    "name": "No license file. Use governed by d2clarity.com/partnerships",
+    "requires": "Written permission from the Clarity team. Set license.ok to true only after you have it."
+   },
+   "validation": "not checked",
+   "usingLastGood": false,
+   "category": "mechanics-research",
+   "authorization": "permission-required",
+   "modes": []
+  }
+ },
+ "lastAttempt": "2026-12-05T15:43:42.549Z",
+ "schedule": "17 */6 * * *",
+ "everyHours": 6,
+ "manifest": {
+  "version": "245114.26.10.13.2000-1-bnet.66137",
+  "checked": "2026-12-05T15:43:42.549Z",
+  "changed": "2026-11-29T01:48:50.468Z"
+ },
+ "stale": [],
+ "lastSuccess": "2026-12-05T15:43:42.549Z",
+ "snapshots": [
+  {
+   "version": "20261129-0148-31ac7b",
+   "at": "2026-11-29T01:48:50.468Z",
+   "file": "v/20261129-0148-31ac7b/intel.json",
+   "sha": "4f09ba1a6626",
+   "bytes": 2235682,
+   "counts": {
+    "weapons": 1913,
+    "curated": 1560,
+    "provisional": 116,
+    "none": 237,
+    "recs": 36428,
+    "invalid": 13,
+    "dupes": 172807,
+    "exotic": 146
+   },
+   "engine": {
+    "v": "2.0.0",
+    "mech": "mech-2026.11.1",
+    "rules": "rules-2026.11.1"
+   },
+   "manifest": "245114.26.10.13.2000-1-bnet.66137"
+  }
+ ],
+ "lastDataHash": "31ac7bdcfad8",
+ "lastPublished": "2026-11-29T01:48:50.468Z",
+ "version": "20261129-0148-31ac7b"
+}
