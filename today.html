@@ -621,8 +621,9 @@ const rewardNames = vr => (vr || []).flatMap(r => r.rewardItems || []).map(x => 
    Expert/Master/Legend difficulty (the others only have the normal version), usually with champion modifiers. */
 const LS_DIFF = /\b(grandmaster|master|legend|expert|advanced)\b/i;
 const DIFF_RANK = { advanced: 1, expert: 2, legend: 3, master: 4, grandmaster: 5 };
-// match on activity type, mode, name or description: catches Expert / Master / Legend world lost sectors, not only legacy hashes
-const isLostSector = h => { const a = T.act[h] || {}; return /lost sector/i.test([a.n, a.o, a.d, (T.mode[a.mode] || {}).n, (T.atype[a.at] || {}).n].join(' ')); };
+// match on positive evidence only (name, original name, mode or activity type): a description that merely mentions lost
+// sectors does not make an activity one (05L: "Altar of Reflection: Pact")
+const isLostSector = h => { const a = T.act[h] || {}; return /lost sector/i.test([a.n, a.o, (T.mode[a.mode] || {}).n, (T.atype[a.at] || {}).n].join(' ')); };
 const lsBase = h => { const a = T.act[h] || {}; return (a.o || a.n || '').replace(/^lost sector\s*:\s*/i, '').replace(/\s*[(:\-–]\s*(grandmaster|master|legend|expert|advanced|normal)\)?\s*$/i, '').replace(/\s*\((grandmaster|master|legend|expert|advanced|normal)\)/i, '').trim(); };
 const isChampMod = h => /champion|overload|unstoppable|barrier/i.test(((T.mod[h] || {}).n || '') + ' ' + ((T.mod[h] || {}).d || ''));
 function findLostSectors(c){
@@ -650,7 +651,6 @@ function lsCache(list){
   if (list){ if (list.length) ls.set('lsToday', JSON.stringify({ day: lastReset(), list })); return list; }
   try { const c = JSON.parse(ls.get('lsToday') || 'null'); return c && c.day === lastReset() ? c.list : null; } catch { return null; }
 }
-const LS_LINKS = '<div class="lslinks">Full daily rotation calendar: <a href="https://kyberscorner.com/destiny2/lost-sectors/" target="_blank" rel="noopener">Kyber\'s Corner ↗</a> · <a href="https://www.todayindestiny.com/" target="_blank" rel="noopener">TodayInDestiny ↗</a></div>';
 const slimLS = g => ({ name: g.name, hash: g.hash, diffs: g.diffs, mods: g.mods, rewards: g.rewards });
 // today's lost sector from every character you have: the selected one first, then the others; one card per lost sector
 function lostFromAccount(){
@@ -711,7 +711,6 @@ const lsArt = name => { for (const h in T.act){ if (isLostSector(h) && lsKey(lsB
 function lsProjectionHtml(c, chName){
   const today = lsProjToday(), a = lsAnchor(), calibrated = a.src !== 'schedule';
   const s = q(), match = !s || [today.n, today.dest, ...today.champs, ...today.shields, 'lost sector'].join(' ').toLowerCase().includes(s);
-  const days = Array.from({ length: 7 }, (_, i) => { const r = lastReset() + (i + 1) * 864e5; return { r, e: lsProject(r) }; });
   const wd = ms => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const art = lsArt(today.n);
   return (match ? '<div class="lsbox lsproj' + (art ? '' : ' noart') + '" data-lsproj="' + esc(today.n) + '">' + heroHtml(art) + '<div class="ab">' +
@@ -728,7 +727,14 @@ function lsProjectionHtml(c, chName){
         (calibrated ? 'Last confirmed: ' + esc(a.name) + ' on ' + esc(wd(a.day)) + (a.src === 'api' ? ' (seen on your account).' : ' (you picked it).') : 'Not yet confirmed on your account: sign in on a character that has it, or pick today\'s below.') + '</div></details>' +
       '<div class="lscal"><label class="dim-lbl" for="lsPick">Wrong one? Today it\'s</label> <select id="lsPick">' + LS_CYCLE.map(x => '<option' + (x === today ? ' selected' : '') + '>' + esc(x.n) + '</option>').join('') + '</select></div>' +
     '</div></div></div></div>' : '<div class="panel dim-lbl">Today\'s lost sector doesn\'t match the search.</div>') +
-    '<details class="panel lsweek" data-lsweek' + ((lsWeekOpen === null ? innerWidth > 760 : lsWeekOpen) ? ' open' : '') + '><summary class="lsf-title"><span class="eyebrow">Upcoming</span> Next 7 days <span class="dim-lbl">projected</span></summary><ol class="lsdays">' +
+    lsWeekHtml();
+}
+
+// the one 7 day forecast, under today's card whether it is confirmed or projected
+function lsWeekHtml(){
+  const days = Array.from({ length: 7 }, (_, i) => { const r = lastReset() + (i + 1) * 864e5; return { r, e: lsProject(r) }; });
+  const wd = ms => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return '<details class="panel lsweek" data-lsweek' + ((lsWeekOpen === null ? innerWidth > 760 : lsWeekOpen) ? ' open' : '') + '><summary class="lsf-title"><span class="eyebrow">Upcoming</span> Next 7 days <span class="dim-lbl">projected</span></summary><ol class="lsdays">' +
       days.map(({ r, e }) => '<li><span class="lsd-day">' + esc(wd(r)) + '</span><b>' + esc(e.n) + '</b><span class="lsd-where">' + esc(e.dest) + '</span>' +
         '<span class="lsd-l">Champions</span>' + tagList(e.champs, CHAMP_C, 'Not published') + '<span class="lsd-l">Shields</span>' + tagList(e.shields, SHIELD_C, 'Not published') + '</li>').join('') +
     '</ol><div class="dim-lbl" style="margin-top:8px">Each day starts at the reset on that date. Projected, so check a calendar if it matters.</div></details>';
@@ -752,14 +758,9 @@ function renderLost(){
   } else { const cached = lsCache(); if (cached && cached.length){ list = cached; note = 'Seen on your account earlier today.'; } }
   const head = '<div class="sect"><span class="eyebrow">Daily</span><h2>Lost Sector today</h2><span class="dim-lbl">Changes at the daily reset (17:00 UTC), in ' + cd(nextUtc(null)) + '.' + (note ? ' ' + esc(note) : '') + '</span></div>';
   if (!list || !list.length){
-    // nothing from Bungie: project today's from the rotation, and keep the list of what this character can run
-    const lsActs = c ? [...new Map((c.availableActivities || []).filter(a => a.isVisible !== false && isLostSector(a.activityHash)).map(a => [lsBase(a.activityHash) || actName(a.activityHash), a])).entries()] : [];
-    const byDest = {};
-    for (const [name, a] of lsActs){ const d = where(a.activityHash) || 'Other'; (byDest[d] = byDest[d] || []).push(name); }
+    // nothing from Bungie: project today's from the rotation
     el.innerHTML = head + lsProjectionHtml(c, chName) +
-      (lsActs.length ? '<details class="lsall"><summary>Lost sectors your ' + esc(chName) + ' can run (' + lsActs.length + ')</summary><div class="lsdest">' +
-        Object.keys(byDest).sort().map(d => '<div><b>' + esc(d) + '</b><span>' + byDest[d].map(esc).join(', ') + '</span></div>').join('') + '</div></details>' : '') +
-      (!c && !auth.valid() ? '<div class="dim-lbl" style="margin:6px 2px">Sign in with Bungie to confirm today\'s lost sector from your characters.</div>' : '') + LS_LINKS;
+      (!c && !auth.valid() ? '<div class="dim-lbl" style="margin:6px 2px">Sign in with Bungie to confirm today\'s lost sector from your characters.</div>' : '');
     const pick = $('lsPick');
     if (pick) pick.onchange = () => { setLsAnchor(pick.value, 'manual'); render(); };
   } else {
@@ -776,7 +777,7 @@ function renderLost(){
         ((a.d) ? '<div class="ad">' + esc(a.d) + '</div>' : '') +
         (other ? '<div><button class="ghost" data-switch="' + esc(other.id) + '">Switch to your ' + esc(other.name) + '</button></div>' : '') +
         '</div></div>';
-    }).join('') + (s && !shown.length ? '<div class="panel dim-lbl">Today\'s lost sector doesn\'t match the search.</div>' : '') + LS_LINKS;
+    }).join('') + (s && !shown.length ? '<div class="panel dim-lbl">Today\'s lost sector doesn\'t match the search.</div>' : '') + lsWeekHtml();
   }
   el.querySelectorAll('[data-switch]').forEach(b => b.onclick = () => { state.tchar = b.dataset.switch; ls.set('todayChar', state.tchar); render(); });
 }

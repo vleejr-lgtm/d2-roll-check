@@ -118,9 +118,14 @@ async def main():
     await pg.evaluate("() => { localStorage.removeItem('lsToday'); state.char.c1.availableActivities = state.char.c1.availableActivities.filter(a => ![LSX_, LSM_].includes(a.activityHash)); render(); }".replace('LSX_', str(LSX)).replace('LSM_', str(LSM)))
     await pg.wait_for_timeout(300)
     print('FALLBACK:', (await pg.inner_text('#lost')).replace('\n', ' | ')[:420])
-    await pg.click('#lost details.lsall summary'); await pg.wait_for_timeout(200)
-    print('FALLBACK list:', (await pg.inner_text('#lost .lsdest')).replace('\n', ' | '))
-    print('links:', await pg.eval_on_selector_all('#lost .lslinks a', 'els => els.map(e => e.href)'))
+    # 05L: one projected card and one 7 day forecast; no "lost sectors you can run" block or calendar links on the page
+    one = await pg.evaluate("[document.querySelectorAll('#lost .lsbox').length, document.querySelectorAll('#lost [data-lsweek]').length, !!document.querySelector('#lost .lsall'), !!document.querySelector('#lost .lslinks')]")
+    if one != [1, 1, False, False]: errs.append('05L fallback layout %s' % one)
+    cals = await pg.eval_on_selector_all('.sn-nav a', "els => els.map(e => e.href).filter(h => /kyberscorner|todayindestiny/.test(h))")
+    if len(cals) != 2: errs.append('05L rotation calendar links in the sidebar %s' % cals)
+    # an activity that only mentions lost sectors in its description is not a lost sector
+    bad = await pg.evaluate("() => { T.act[999001] = { n: 'Altar of Reflection: Pact', d: 'Clear the lost sector like trial.' }; T.act[999002] = { n: 'The Conflux: Expert', o: 'Lost Sector: The Conflux (Expert)' }; return [isLostSector(999001), isLostSector(999002)] }")
+    if bad != [False, True]: errs.append('05L lost sector match %s' % bad)
     await pg.evaluate('window.scrollTo(0,0)'); await pg.screenshot(path='/home/claude/tests/today_fallback.png')
     print('nav:', await pg.eval_on_selector_all('header .tabs a', 'els => els.map(e => e.textContent)'))
     print('errors', errs); await b.close()
