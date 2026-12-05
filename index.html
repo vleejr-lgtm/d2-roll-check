@@ -394,7 +394,6 @@
       <section class="rail" id="homeGuard">
         <h2><i class="nic" data-d2icon="character"></i>Guardian status</h2>
         <div class="homechars" id="homeChars"></div>
-        <a class="rail-row" id="homeSync" href="#settings"></a>
       </section>
       <section class="rail" id="homeAttnBox">
         <h2><i class="nic" data-d2icon="alert"></i>Needs attention</h2>
@@ -2482,7 +2481,6 @@ function renderHome(){
   $('homeLanding').classList.toggle('hidden', signed);
   $('homeSigned').classList.toggle('hidden', !signed);
   for (const id of ['homeFeedBox', 'homeGuard', 'homeAttnBox']) $(id).classList.toggle('hidden', !signed);
-  homeSyncRow();
   $('homeSignin').classList.toggle('hidden', signed);
   $('homeScan').classList.toggle('hidden', !signed);
   document.querySelectorAll('#homeCards [data-homeact="btnPM"]').forEach(a => a.classList.toggle('hidden', !signed));
@@ -2504,7 +2502,7 @@ function renderHome(){
   // characters
   const chars = (hc && hc.chars) || [];
   $('homeChars').innerHTML = (hc && Date.now() - hc.at > STALE ? '<div class="dim-lbl">Characters as of ' + homeAgo(hc.at) + '. They update when My Weapons reads your account.</div>' : '') + chars.map(c => '<div class="hchar" style="' + (c.bg ? '--bg:url(https://www.bungie.net' + esc(c.bg) + ')' : '') + '">' +
-    (c.emblem ? '<img src="https://www.bungie.net' + esc(c.emblem) + '" alt="">' : '') + '<div><b>' + esc(c.cls) + '</b><span>' + esc([c.race, c.last ? 'played ' + homeAgo(new Date(c.last).getTime()) : ''].filter(Boolean).join(' · ')) + '</span></div><div class="hpow">' + (c.light || '') + '</div></div>').join('') ||
+    (window.d2icon ? '<i class="nic cls-ic" aria-hidden="true">' + (window.d2icon(String(c.cls).toLowerCase(), 'nicon') || '') + '</i>' : '') + '<div><b>' + esc(c.cls) + '</b><span>' + esc([c.race, c.last ? 'played ' + homeAgo(new Date(c.last).getTime()) : ''].filter(Boolean).join(' · ')) + '</span></div><div class="hpow">' + (c.light || '') + '</div></div>').join('') ||
     '<div class="dim-lbl">' + (state.scanning ? 'Reading your characters...' : state.scanErr ? 'Couldn\'t read your characters: ' + esc(state.scanErr) : 'Your characters show here after the first read of your account.') + '</div>';
   // weapon and armor counts
   let w = null;
@@ -2538,6 +2536,7 @@ function renderHome(){
   attn.push(!evRaw ? homeStat('Recent god rolls', '—', 'no drop history yet: drops are logged from your next refresh', 'pending', '#weapons')
     : homeStat('Recent god rolls', gods.length + '', gods.length ? esc(gods.map(g => g.name).join(', ')) : 'none among the drops logged so far', gods.length ? 'gold' : '', '#weapons'));
   $('homeAttn').innerHTML = attn.join('');
+  homeSyncAttn();
   $('homeAttnAt').textContent = hc ? 'Account read ' + homeAgo(hc.at) : '';
   const recent = ev.filter(e => e.kind !== 'info').slice(0, 6);
   $('homeFeed').innerHTML = recent.length ? recent.map(e => e.kind === 'gone'
@@ -2545,15 +2544,24 @@ function renderHome(){
     : '<a class="ev" href="' + (e.page === 'armor' ? 'armor.html' : 'index.html') + '#open=' + esc(e.id) + '"><img src="' + (e.icon ? 'https://www.bungie.net' + esc(e.icon) : '') + '" alt=""><div class="t"><div class="n">' + esc(e.name) + '</div><div class="m">' + esc(e.extra || '') + '</div></div><span class="vb ' + esc(e.v) + '">' + esc(e.label) + '</span><div class="w">' + homeAgo(e.t) + '</div></a>'
   ).join('') : '<div class="empty">No drops yet. New weapon and armor drops show up here after a refresh.</div>';
 }
-// the real sync state (core.js syncWords), never a fixed label: this site may have no cloud sync at all
-function homeSyncRow(){
-  const el = $('homeSync'); if (!el) return;
-  const s = syncWords(), cloud = !!(window.D2RC_CONFIG || {}).cloud && !!window.D2RC_CLOUD;
-  const label = !cloud ? 'This browser only' : { checking: 'Checking…', local: 'Off', conflict: 'Needs a choice', error: 'Sync problem', offline: 'Offline', pending: 'Syncing…', synced: 'Synced' }[s.k] || 'This browser only';
-  el.innerHTML = '<span>Cloud Sync</span><strong class="sync-' + (cloud ? s.k : 'browser') + '">' + label + '</strong>';
-  el.title = 'Saved builds, tags and notes: ' + s.foot;
+/* Cloud Sync works quietly on Home (its state lives in the Account menu and Settings). It appears under Needs attention only
+   when something is waiting for you: a choice between two versions, a new sign-in, or cloud data that was reset. Failures
+   that retry by themselves and being offline are not listed. Only for the account the sync belongs to. */
+function homeSyncAttn(){
+  const box = $('homeAttn'); if (!box) return;
+  box.querySelectorAll('[data-syncattn]').forEach(e => e.remove());
+  const M = window.D2RC_CLOUD, y = M && M.sync, s = M && M.session;
+  if (!(window.D2RC_CONFIG || {}).cloud || !y || !s || !s.signedIn || s.owner !== localStorage.getItem('acctOwner') || !auth.valid()) return;
+  const n = (y.conflicts || []).length;
+  const say = y.status === 'reset' ? ['Stopped', 'cloud data was reset: choose what to do in Settings']
+    : !y.enabled ? null
+    : y.status === 'reconnect' ? ['Sign in', 'sign in again so your changes can sync']
+    : n ? [String(n), (n === 1 ? 'one change differs' : 'changes differ') + ' between devices: choose in Settings'] : null;
+  if (!say) return;
+  box.insertAdjacentHTML('afterbegin', homeStat('Cloud Sync', say[0], say[1], 'gold', '#settings-general'));
+  box.firstElementChild.setAttribute('data-syncattn', '');
 }
-if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { homeSyncRow(); } catch {} });
+if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { homeSyncAttn(); } catch {} });
 function homeClocks(){
   const fri = homeUtc(5), lastFri = fri - 7 * 864e5, xur = Date.now() >= lastFri && Date.now() < lastFri + 4 * 864e5;
   const lsd = homeRead('lsToday'), lsOk = lsd && lsd.day === homeUtc(null) - 864e5 && lsd.list && lsd.list.length;

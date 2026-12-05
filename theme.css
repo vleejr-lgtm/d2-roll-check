@@ -1523,12 +1523,9 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
 #view-home .rail .homechars > .dim-lbl{padding:8px 0; font-size:12px}
 #view-home .rail .hchar{background:none; border:0; border-top:1px solid var(--line); border-radius:0; padding:8px 0}
 #view-home .rail .hchar::before{display:none}
-#view-home .rail .hchar img{width:30px; height:30px}
+#view-home .rail .cls-ic{color:#D6DCE5} #view-home .rail .cls-ic svg{width:28px; height:28px}
 #view-home .rail .hchar > div:not(.hpow){min-width:0}
 #view-home .rail .hpow{margin-left:auto; font-size:15px; font-weight:700; color:var(--accent)}
-#view-home .rail-row{display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:40px; border-top:1px solid var(--line); color:var(--text); text-decoration:none; font-size:13px}
-#view-home .rail-row strong{text-align:right}
-.sync-synced{color:rgb(var(--tone-green))} .sync-error, .sync-conflict{color:rgb(var(--tone-red))} .sync-offline, .sync-pending{color:var(--accent)}
 #view-home .hstats.rows{display:block}
 #view-home .hstats.rows .hstat{display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:12px; align-items:baseline; background:none; border:0; border-top:1px solid var(--line); border-radius:0; padding:8px 0; box-shadow:none}
 #view-home .hstats.rows .k{grid-column:1; grid-row:1; font-size:13px; color:var(--text)}
