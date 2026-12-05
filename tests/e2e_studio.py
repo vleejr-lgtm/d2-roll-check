@@ -188,7 +188,8 @@ async def main():
         await pg.click('#leUndo'); await pg.click('#leUndo'); await pg.wait_for_timeout(100)
 
         # ---- mods ----
-        await pg.click('#ls-mods #leReadStats'); await pg.wait_for_function("OptView.opt().items && OptView.opt().mods.length", timeout=40000); await pg.wait_for_timeout(300)
+        if await pg.locator('#ls-mods #leReadStats').count(): await pg.click('#ls-mods #leReadStats')   # 05L: already read when the build has armor
+        await pg.wait_for_function("OptView.opt().items && OptView.opt().mods.length", timeout=40000); await pg.wait_for_timeout(300)
         await pg.click('#lsModAdd'); await pg.wait_for_selector('#lsModSheet .pk-o')
         await pg.click('#lsModSheet [data-pk="9120"]'); await pg.wait_for_timeout(100); await pg.click('#lsModSheet [data-pk="9101"]'); await pg.wait_for_timeout(100)
         await pg.keyboard.press('Escape')

@@ -1632,6 +1632,8 @@ function openEditor(lo, base){
   state.draft = { owner: state.owner || ls.get('acctOwner') || '', lo: d, base: base ? { id: base.id, rev: base.rev, name: base.name } : null, hist: [], saved: JSON.stringify(d), pick: null, pq: '', orig: JSON.parse(JSON.stringify(d)) };
   $('loEditor').classList.remove('hidden'); document.documentElement.classList.add('lo-studio-open'); $('loEditor').scrollTop = 0; drawEditor();
   const n = $('leName'); if (n) n.focus();
+  // 05L (L36): a build with chosen armor needs armor stats for its planned totals: read them once, without a visit to the optimizer
+  if (d.items.some(x => x.id && ['helmet', 'arms', 'chest', 'legs', 'class'].includes(x.slot)) && state.snap && !OptView.opt().items && !OptView.opt().loading && !state.statsAsked && !state.scanning){ state.statsAsked = true; state.wantStats = true; setTimeout(() => scan({ silent: true }), 0); }
 }
 // the Studio draft stays in memory (state.draft) while hidden; the Loadouts view shows a way back (#loStudioHeld)
 function suspendStudio(){ const D = state.draft; if (!D) return; D.held = true; try { Picker.close('optimizer'); } catch {} $('loEditor').classList.add('hidden'); document.documentElement.classList.remove('lo-studio-open'); heldNote(); }

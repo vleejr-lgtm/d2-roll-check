@@ -112,6 +112,9 @@ async def main():
         o2 = (await by_name('My own build', 'owned'))[0]
         check(o2['id'] == own['id'] and o2['rev'] == own['rev'] + 1 and idx(o2)['kinetic'].get('id') == 'K9' and idx(o2)['helmet'].get('id') == HELM and o2['notes'] == 'keep me', 'owned build: same id, pick persisted, other fields kept')
         check(await review_slots() == [], 'owned build reopened: nothing needs review')
+        await pg.wait_for_function('!!OptView.opt().items', timeout=30000)
+        summary = await pg.inner_text('#lsSum')
+        check('need armor stats' not in summary and ('304' in STATE['comps'][-1]), 'planned stats: armor stats are read without visiting the optimizer, with an honest line either way %r' % summary[-200:])
         # ---- one filter for both lists: search, class, All classes, archive and sort redraw Imported templates too ----
         for n, c, arch in (('Zeta Warlock tpl', 2, None), ('Alpha Titan tpl', 0, None), ('Any tpl', 3, None), ('Old tpl', 2, 1)):
             await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' })" % (OWNER, json.dumps(dict({"form": "template", "name": n, "cls": c, "items": []}, **({"archivedAt": arch} if arch else {})))))
