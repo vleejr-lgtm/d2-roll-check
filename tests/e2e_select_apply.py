@@ -28,6 +28,8 @@ async def main():
     native=[]; pg.on('dialog', lambda d: (native.append(d.message), asyncio.ensure_future(d.dismiss())))
     async def route(rt):
       u=rt.request.url
+      if S.get('answerlost') and '/Actions/' in u:
+        calls.append((u.split('/Actions/Items/')[1], json.loads(rt.request.post_data))); return await rt.abort()
       if S.get('lost') and '/Item/' in u and '/Profile/' in u: return await rt.abort()
       if S.get('drop') and '/Actions/' in u:
         calls.append((u.split('/Actions/Items/')[1], json.loads(rt.request.post_data))); S['lost'] = True; return await rt.abort()
@@ -186,6 +188,15 @@ async def main():
     said = await pg.evaluate("[...document.querySelectorAll('#rollPop .rp-modst')].map(x => x.textContent).join(' | ') + ' || ' + document.getElementById('status').textContent")
     check(len(sent()) == 1 and 'nconfirmed' in said and 'Failed' not in said and 'failed' not in said and 'Not sent' not in said, 'lost answer and read back: sent once, reported Unconfirmed %r (%d)' % (said, len(sent())))
     S['drop'] = S['lost'] = False
+    # only the answer is lost: the read back works and still shows the old mod. Unconfirmed, sent once
+    calls.clear(); S['answerlost'] = True
+    await pg.goto(url); await pg.wait_for_selector('.vit', timeout=20000); await pg.wait_for_timeout(500)
+    await open_card('W11'); await mod_list(); await pg.click('#rollPop [data-modset*="|9031|"]'); await pg.wait_for_timeout(500)
+    await pg.click('#rollPop [data-pendapply="mods"]'); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
+    await pg.click('#uicOk'); await pg.wait_for_timeout(4000)
+    said = await pg.evaluate("[...document.querySelectorAll('#rollPop .rp-modst')].map(x => x.textContent).join(' | ') + ' || ' + document.getElementById('status').textContent")
+    check(len(sent()) == 1 and 'nconfirmed' in said and 'Failed' not in said and 'failed' not in said, 'lost answer, old mod read back: sent once, reported Unconfirmed %r (%d)' % (said, len(sent())))
+    S['answerlost'] = False
     check(not native, 'no browser confirm() dialog %s' % native)
     check(not perr, 'no page errors %s' % perr)
     await b.close()
