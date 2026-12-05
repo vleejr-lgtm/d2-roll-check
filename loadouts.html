@@ -728,7 +728,7 @@ async function loadBuilds(t){
   if (!owner){ state.builds = null; return; }
   try {
     const list = await L.store().list(owner);
-    await resortBuilds(list);
+    await resortBuilds(list).catch(() => {});   // unread definitions leave the plugs unsorted, never hide the builds
     // 05L: templates that no longer match what was imported (read only; the journal is Import & migration's own record)
     const journal = await cacheGet('d2rcImport:' + owner);
     if (seq !== state.buildsSeq || (t && !ticketLive(t)) || (ls.get('acctOwner') || '') !== owner) return;
@@ -1706,6 +1706,19 @@ function drawEditor(){
   const D = state.draft; if (!D) return;
   StudioView.draw(D);   // Task 05H: the Loadout Studio workspace (studioview.js); ids and data-le* hooks unchanged
 }
+// socket positions differ between armor pieces: each planned mod takes a socket of its own kind on the new piece. With
+// none it keeps its place, and the Studio says it does not fit
+function moveMods(plugs, sockets, catOf){
+  if (!sockets) return plugs;
+  const used = new Set();
+  return plugs.map(p => {
+    const c = catOf(p.hash), fits = i => i != null && !used.has(i) && !!sockets[i] && catOf(sockets[i]) === c;
+    let i = !c ? -1 : fits(p.socket) ? p.socket : sockets.findIndex((h, k) => fits(k));
+    if (i < 0) i = p.socket;
+    used.add(i);
+    return { socket: i, hash: p.hash };
+  });
+}
 // one exact copy into a slot (the selection sheet's pick; the old inline picker's data-lechoose did the same)
 function chooseCopy(slot, r){
   if (!r || !state.draft) return;
@@ -1715,8 +1728,10 @@ function chooseCopy(slot, r){
     // desired perks asked for this item (an import, a template) are intent, not the copy's current perks: they stay
     // 05L: another armor piece keeps the mods you planned on its sockets (the Studio says when one does not fit)
     const was = lo.items.find(x => x.slot === slot && x.equip !== false);
-    const modPlug = p => { const full = OptView.opt().full[p.hash] || {}; return ['general', 'slot', 'activity'].includes(ModRules.plugKind(((full.plug || {}).plugCategoryIdentifier) || plugCat(p.hash) || '')); };
-    const plugs = !was || !was.plugs ? null : was.hash === r.hash ? was.plugs : L.ARMOR_SLOTS.includes(slot) ? was.plugs.filter(modPlug) : null;
+    // a plug whose definition is not loaded stays: it cannot be told apart from a mod, and nothing is cleared silently
+    const catOf = h => (((OptView.opt().full[h] || {}).plug || {}).plugCategoryIdentifier) || plugCat(h) || '';
+    const modPlug = p => !catOf(p.hash) || ['general', 'slot', 'activity'].includes(ModRules.plugKind(catOf(p.hash)));
+    const plugs = !was || !was.plugs ? null : was.hash === r.hash ? was.plugs : L.ARMOR_SLOTS.includes(slot) ? moveMods(was.plugs.filter(modPlug), state.snap.sockets[r.id], catOf) : null;
     const keep = plugs && (was.hash === r.hash || plugs.length) ? { plugs } : null;
     lo.items = lo.items.filter(x => x.slot !== slot).concat(L.itemRef(Object.assign({ slot, hash: r.hash, id: r.id, equip: true, sockets: state.snap.sockets[r.id] || null, cls: r.cls }, keep), L.FORM.OWNED));
     if (L.ARMOR_SLOTS.includes(slot)) lo.known.armor = 'manual'; else lo.known.weapons = 'manual';

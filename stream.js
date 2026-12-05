@@ -878,7 +878,7 @@
      it costs materials, a bounded wait, and success only when Bungie shows the mod on the copy. One change per copy. */
   const modBusy = new Set();
   // one selected mod, after the confirmation; true when Bungie shows it on the copy
-  async function writeMod(id, ix, plug, hash, box){
+  async function writeMod(id, ix, plug, hash, box, run){
     const b = box;
     const say = (cls, t) => modSay(box && box.isConnected ? box : cardsOf(id)[0], cls, t);
     // 05H readonly enforcement: a read only page and Allow In-Game Changes come first (checked again right before the write)
@@ -886,7 +886,9 @@
     if (cardsReadOnly()){ say('bad', CARDS_RO_NOTE + ' Nothing was sent.'); return; }
     if (!modChangesOn()){ say('bad', auth.valid() ? OFF : 'Sign in first. Nothing was sent.'); return; }
     if (!(auth.valid() && state.acct && state.gear && state.gear.get(id) && (typeof historyVisible !== 'function' || historyVisible()))){ say('bad', 'Sign in and read your own inventory first. Nothing was sent.'); return; }
-    const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = acctOwnerNow(), bind = { t: ticket, owner, bnet: mutIdentity() };
+    // several mods confirmed together share the binding taken at the confirmation, checked before each one
+    const bind = run || { t: typeof acctTicket === 'function' ? acctTicket() : null, owner: acctOwnerNow(), bnet: mutIdentity() };
+    const ticket = bind.t, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = bind.owner;
     modBusy.add(id); say('go', 'Validating…');
     let sent = false, refusal = false;
     try {
@@ -899,7 +901,12 @@
       say('go', 'Applying…');
       let ans = null, err = null;
       sent = true;
-      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000, once: true, bind }); } catch (e2){ err = e2; }   // single dispatch; an unclear answer is read back below
+      try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000, once: true, bind }); }
+      catch (e2){
+        // refused here before it left (setting off, another account): nothing to read back
+        if (e2.readonly || e2.stale){ say('bad', 'Not sent: ' + e2.message); setStatus(e2.message, true); return false; }
+        err = e2;   // single dispatch; an unclear answer is read back below
+      }
       say('go', 'Verifying with Bungie…');
       const A = window.ApplyPlan;
       // Bungie's answer counts only when it names this exact copy itself (instance id and hash) with its sockets; else read it
@@ -948,7 +955,8 @@
     for (const [ix, c] of list){
       if (!first) await sleep(600);   // Bungie allows about 2 socket changes a second
       first = false;
-      if (!await writeMod(id, +ix, c.h, hash, cardsOf(id)[0] || box)) break;   // stop on anything not confirmed
+      if (!actOk(bind)){ modSay(cardsOf(id)[0] || box, 'bad', 'The signed-in account changed. Nothing more was sent.'); break; }
+      if (!await writeMod(id, +ix, c.h, hash, cardsOf(id)[0] || box, bind)) break;   // stop on anything not confirmed
     }
     paintPend(id, hash);
   }

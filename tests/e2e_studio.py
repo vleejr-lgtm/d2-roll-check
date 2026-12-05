@@ -270,6 +270,16 @@ async def main():
         await pg.evaluate("id => chooseCopy('arms', recOf(id))", other); await pg.wait_for_timeout(200)
         got = await dr(pg, "(x => [x.id, x.plugs])(lo.items.find(x => x.slot === 'arms'))")
         check(got == [other, [{'socket': 3, 'hash': 9101}]], 'the planned socket mod stays when the piece changes %s' % got)
+        # the next piece has its slot mod socket in another position, and one planned plug has no definition yet
+        await pg.evaluate("edit(lo => { lo.items.find(x => x.slot === 'arms').plugs = [{ socket: 3, hash: 9101 }, { socket: 5, hash: 424242 }]; })")
+        third = await pg.evaluate("""(() => { const cur = state.draft.lo.items.find(x => x.slot === 'arms'); const r = candidates('arms', 2).find(r => r.hash !== cur.hash && r.rar !== 6) || recOf(cur.id);
+          const cat = ((OptView.opt().full[9101] || {}).plug || {}).plugCategoryIdentifier || plugCat(9101);
+          const list = state.snap.sockets[r.id].slice(), of = h => ((OptView.opt().full[h] || {}).plug || {}).plugCategoryIdentifier || plugCat(h);
+          const at = list.findIndex(h => of(h) === cat), to = at === 0 ? 1 : 0; const t = list[to]; list[to] = list[at]; list[at] = t; state.snap.sockets[r.id] = list;
+          chooseCopy('arms', r); return [r.id, to, at, cur.id]; })()""")
+        await pg.wait_for_timeout(200)
+        got = await dr(pg, "lo.items.find(x => x.slot === 'arms').plugs")
+        check(third[0] != third[3] and third[2] >= 0 and got == [{'socket': third[1], 'hash': 9101}, {'socket': 5, 'hash': 424242}], 'a planned mod moves to its own kind of socket; an unread plug is kept %s %s' % (third, got))
         check(not writes, 'nothing sent by any of it')
         await pg.evaluate("m => { while (state.draft.hist.length > m) document.getElementById('leUndo').click(); }", mark); await pg.wait_for_timeout(200)
 

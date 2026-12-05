@@ -982,7 +982,8 @@ const invPop = (() => {
     close(); at = el; pinned = pin; const my = ++seq, h = +el.dataset.inv, q = +el.dataset.q || 1, d = (state.defs || {})[h] || {};
     box = document.createElement('div'); box.className = 'invpop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Details of ' + (d.n || 'this item'));
     const draw = (def, err) => { const dp = (def || {}).displayProperties || {}, max = ((def || {}).inventory || {}).maxStackSize, name = d.n || dp.name || 'Unknown item';
-      box.innerHTML = '<div class="invpop-h">' + (d.i || dp.icon ? '<img src="https://www.bungie.net' + esc(d.i || dp.icon) + '" alt="">' : '') + '<div><b>' + esc(name) + '</b><span>' + esc(d.t || (def || {}).itemTypeDisplayName || 'Type unknown') + '</span></div><button type="button" class="ghost invpop-x" aria-label="Close details">✕</button></div>' +
+      const ic = String(d.i || dp.icon || '');
+      box.innerHTML = '<div class="invpop-h">' + (ic.charAt(0) === '/' ? '<img src="https://www.bungie.net' + esc(ic) + '" alt="">' : '') + '<div><b>' + esc(name) + '</b><span>' + esc(d.t || (def || {}).itemTypeDisplayName || 'Type unknown') + '</span></div><button type="button" class="ghost invpop-x" aria-label="Close details">✕</button></div>' +
         '<p>' + (def === undefined ? 'Loading the description…' : err || !def ? 'Description unavailable right now.' : esc(dp.description || (def || {}).flavorText || 'Bungie gives no description for this item.')) + '</p>' +
         '<dl><dt>In this stack</dt><dd>' + q.toLocaleString() + '</dd>' + (max > 1 ? '<dt>Stack holds</dt><dd>' + max.toLocaleString() + '</dd>' : '') + '</dl><div class="invpop-ro">View only. Nothing changes in game from here.</div>';
       place(); };
