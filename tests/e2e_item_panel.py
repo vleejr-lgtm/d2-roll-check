@@ -92,7 +92,7 @@ async def main():
             pg = await ctx.new_page(); await pg.goto(BASE + 'loadouts.html')
             await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}));")
             await pg.goto(BASE + 'character.html'); await pg.reload()
-            await pg.wait_for_selector('.ctile', timeout=30000); await pg.wait_for_timeout(500)
+            await pg.wait_for_selector('.ctile[data-item]', timeout=30000); await pg.wait_for_timeout(500)
             sel = '.ctile[data-item="%s"]' % INV
             if await pg.locator(sel).count() == 0: sel = '.ctile[data-item]'
             await pg.evaluate("s => { const e = document.querySelector(s); e.scrollIntoView({block:'center'}); e.click(); }", sel)

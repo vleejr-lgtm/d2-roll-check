@@ -6,6 +6,8 @@ Status: draft pull request. Not merged, not deployed, not checked on staging or 
 - Branch: `feature/player-ui-ux-modernization`. The exact tested head and its checks are recorded on the pull request.
 - No new framework, dependency, service, storage backend, schema or game write. No scoring, optimizer, sync, auth or
   protection rule changed.
+- New shipped files: ten banner images under `assets/brand/banners/` (see Artwork and icons).
+- New stored value besides `invView`: sessionStorage `vOverview` (Vault overview open or closed, this tab only).
 
 ## What changed
 
@@ -22,6 +24,31 @@ Status: draft pull request. Not merged, not deployed, not checked on staging or 
 | Web app manifest | Requested without cookies | `crossorigin="use-credentials"` |
 | Scroll lock | Restyled every node on the page | Plain padding |
 
+### Visual modernization (owner findings added during the milestone)
+
+| Area | After |
+|---|---|
+| Shell and Home | Original line icons shared by the sidebar and Home cards, gold active row, cinematic Home, Guardian status with class symbols. Home no longer shows a Cloud Sync row; sync appears under Needs attention only when action is needed |
+| Filtering | Shared pieces (`fbActive`, `fbEmpty`, a phone sheet for More filters): search first, removable active filters, Clear all, empty states with a way out. Same matching and counts |
+| Page heads | Compact eyebrow and title on functional pages; banners only on Today, Tower, Vendors, Loadouts and Shaders |
+| Characters | Emblem, stats and gear first; the account inventory follows the gear in One character view. An empty postmaster is one line on phones |
+| Import | Three step guide (choose, preview, import) that follows the preview state |
+| Settings | One surface per section |
+| Build crafting | Class symbols, card action hierarchy, Studio section tabs and stat goal tiles, result stat tiles, lighter dual sliders. The text input rules had been boxing the two range inputs and pushing the thumbs off the track |
+| Overlays | One edge and surface for item panels, confirmations, roll cards and the selection sheet. Notices stay above the Studio action bar and the optimizer toolbar (measured at six sizes) |
+
+## Artwork and icons
+
+- Banners: owner supplied fan concept art (the artwork package, not committed), copied as WebP, 39 to 113 kB each. Only
+  the variant for the viewport is requested. Decorative only (empty alt), titles and controls are HTML. It is not Bungie
+  art and not an accurate map. **Provenance review before public deployment is pending the owner; pushing this branch to
+  the public repository already publishes the files.**
+- Home art `assets/brand/d2cc-guardians.webp` is unchanged from 05J (its rights note in `docs/brand-proofs/README.md`
+  still stands).
+- Icons: original SVG drawings in `shell.js`. The two researched Destiny icon sets give no usable permission for Bungie's
+  marks (one is CC0 for its author's own rights only, one has no license), so neither is used. Bungie images that the
+  pages already load from the manifest (items, stats, vendors, activities) are unchanged.
+
 ## Component contracts
 
 - `dialogA11y(el)` (core.js): for a panel shown and hidden by the `hidden` class with `.dname` and `.dclose`. It never
@@ -34,19 +61,32 @@ Status: draft pull request. Not merged, not deployed, not checked on staging or 
 - Six stat row: `StatView.html` as before (Loadouts, Studio, Optimizer, Armor Triage, roll card). Characters still lists
   Bungie's character stats with its own markup.
 
-## Routes
+## Route by route visual matrix
 
-| Route | Change in this milestone |
-|---|---|
-| Home | None. Reviewed at 1400 px and 390 px |
-| My Weapons, Weapon Lookup | Dialog behavior, score wording, card layouts (My Weapons) |
-| Armor Triage | Safe advice wording, dialog behavior, card layouts |
-| Vault, Characters, Postmaster | Preserved phone rules; Characters passes protection into the armor wording. Their own layouts (rows, tiles) are unchanged |
-| Today | Layout |
-| Tower | Wide screen layout |
-| Vendors & Xûr, Shaders, Import | Manifest attribute only |
-| Loadouts, Optimizer | Manifest attribute and the cheaper scroll lock. Reviewed at 1440 px and 390 px, no layout change |
-| Settings | Faster game data |
+"Full": the page got its own layout work. "Partial": shared system plus targeted changes, with the gap named. Screenshots
+are synthetic and sent to the owner outside the repository.
+
+| Route | State | Changed | Not done |
+|---|---|---|---|
+| Home | Full | Hero, cards, icons, right rail | Official Bungie symbols |
+| Today | Full | Banner, summary row, Lost Sector spotlight, week strip, sections | Entrance map; reward art only where Bungie's data has it |
+| Tower | Full | Banner, summary tiles, search, map first layout, vendor cards, phone list first | No new vendor art |
+| Vendors & Xûr | Partial | Banner, summary tiles, vendor and card surfaces | The filter panel was not rebuilt on the shared pieces |
+| Activity Stream | Partial | Timeline rail, unread tint | Header and controls unchanged |
+| My Weapons | Partial | Page head, shared filters, card layouts | Cards keep their structure |
+| Weapon Lookup | Full | Head, search first, grouped filters, More filters, active filters | |
+| Armor Triage | Full | Head, search first filters, phone sheet | |
+| Vault | Full | Overview, search and filter layout, empty states | Rows stay a list |
+| Characters | Partial | Head, equipment first, stat tiles, slot surfaces | All + vault view only inherits the surfaces |
+| Postmaster | Partial | Inherits the shared panel | No own redesign |
+| Loadouts | Partial | Banner, class selector, card hierarchy, slots | Workflow unchanged (05L) |
+| Loadout Studio | Partial | Section tabs, titled surfaces, stat goals, notes, action bar | Stat icons not checked against live manifest data |
+| Armor Optimizer | Partial | Sliders, stat rows, result tiles, toolbar | Same layout and options |
+| Shaders | Partial | Banner, gallery cards | Detail dialog unchanged |
+| Import & migration | Full | Head and step guide | Preview tables unchanged |
+| DIM export | Partial | Page head | Panel unchanged |
+| Settings | Full | Section surfaces and head | Controls unchanged |
+| Command Operations | Not changed | Reference only | |
 
 ## Acceptance matrix
 
@@ -77,7 +117,16 @@ Status: draft pull request. Not merged, not deployed, not checked on staging or 
 | UX23 | Done (existing) | Account, sign-in and read only tests unchanged |
 | UX24 | Done for Armor Triage | Table below. Other pages not measured |
 | UX25 | Partial | Dialog focus and names tested. No contrast audit, zoom, reduced motion or device pass added here |
-| UX26 | Unchanged | No new shipped file, `pages.yml` and the key guard untouched. Rollback below |
+| UX26 | Unchanged | `pages.yml` already copies `assets/`; it and the key guard are untouched. Rollback below |
+| UX27 | Done in emulation | Shared filtering on desktop and phone: `e2e_overflow.py`, `e2e_parity.py`, `e2e_mobile.py` and the page tests |
+| UX28 | Partial, awaiting owner | Approved design direction applied; matrix above |
+| UX29 | Done with original drawings | See Artwork and icons |
+| UX30 | Done | Home Guardian status without Cloud Sync; `e2e_sync_words.py` |
+| UX31 | Done except the map | Today; `e2e_today.py`, `e2e_lost.py` |
+| UX32 | Done for the layout | Tower; engine and glow semantics untouched |
+| UX33 | Partial, awaiting owner | Site wide coverage; matrix above |
+| UX34 | Done, provenance open | Banner artwork |
+| UX35 | Done in emulation, awaiting owner | Build crafting refinement: Loadouts, Studio, optimizer and layout tests, populated fixtures |
 
 ## Performance
 
@@ -106,6 +155,8 @@ samples each for render, open and close, 3 for load. These are lab numbers, not 
 |---|---|---|
 | Cloud sync restores itself on a new device (**not implemented**) | Consent is stored only in each browser and the server has no consent field. Owner decision, Dec 4 2026: deferred to the Cloudflare production migration milestone. 05K.1 adds no sync schema, endpoint, cross origin workaround or production architecture change. Existing sync, status wording, Needs attention notices, saved builds, notes, tags, consent choices and account isolation stay as they are | Design it in that milestone: a server consent record (schema migration and endpoints) or a one tap restore prompt; an opt out must hold on every device and empty local data must never overwrite cloud builds |
 | Lost Sector entrance map | No verified coordinates or art with usage rights | Verified source and permission |
+| Banner artwork provenance | AI generated fan concepts supplied by the owner | Owner review before public deployment |
+| Visual rows marked Partial | See the route matrix | Owner decision after screenshots |
 | Stylesheet missing, "Save as new build" unclickable | Not reproduced to a cause. Candidates, unproven: the test server's small listen backlog under load; in an unstamped local service worker build a failed `?v=` request can fall back to a cached page. No player report | A narrow follow up that logs the failed request. No change made |
 | Manifest behind Access | The attribute is in place and tested locally only | Approved staging deployment |
 | Physical iPhone and a second mobile browser | Not available here | Owner |
@@ -132,4 +183,4 @@ samples each for render, open and close, 3 for load. These are lab numbers, not 
 ## Rollback
 
 Revert the pull request's commits (or the single merge result) and let Pages redeploy. No data migration, schema or
-stored value changes: `invView` is the only new key and older code ignores it.
+stored value changes: `invView` and sessionStorage `vOverview` are the only new keys and older code ignores them.
