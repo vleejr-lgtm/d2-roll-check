@@ -38,6 +38,10 @@ Not blind search and replace: schema ids, IndexedDB names (`d2rollcheck`, `loado
 
 Retiring old Pages hosting, the legacy browser OAuth path and obsolete Pages deployment workflows happens only after the owner approves it following successful production validation and a rollback window. GitHub Actions and repository security controls are never removed.
 
+## Migration backlog (deferred to the Cloudflare production migration milestone)
+
+- **Account level Cloud Sync consent and automatic restore on a new device** (deferred from 05K.1 by the owner, Dec 4 2026). Today consent is kept per browser and nothing restores by itself; Pages production keeps data in the browser only. The design must: record consent per account, keep an opt out on every device, restore only after authorization, never let empty local data overwrite cloud builds, keep accounts apart, and never say synced before the server confirms. A schema or endpoint change needs its own approval then.
+
 ## 4. Cleanup and compatibility audit (05J scope)
 
 | Item | Class | Notes |

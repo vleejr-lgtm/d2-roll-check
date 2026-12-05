@@ -68,7 +68,7 @@ Status: draft pull request. Not merged, not deployed, not checked on staging or 
 | UX12 | Done | `e2e_lost.py` and the Today tests |
 | UX13 | Text fallback only | No verified entrance coordinates or usable art. Blocked task below |
 | UX14 | Done for the layout | Tower tests; semantics unchanged |
-| UX15 | **Not done: owner decision** | Cloud sync design gate below |
+| UX15 | **Deferred, owner approved** (Dec 4 2026) | Account level consent and automatic restore on a new device move to the Cloudflare production migration milestone. Nothing of it is implemented; see Open items |
 | UX16, UX17 | Unchanged (existing behavior) | Existing cloud tests. No new onboarding |
 | UX18, UX19 | Done | `e2e_gamedata.py` |
 | UX20 | **Not tested** | Needs a physical iPhone |
@@ -104,7 +104,7 @@ samples each for render, open and close, 3 for load. These are lab numbers, not 
 
 | Item | Why | Needs |
 |---|---|---|
-| Cloud sync restores itself on a new device | Consent is stored only in each browser and the server has no consent field. Turning sync on because records exist would override an opt out made on another device | Owner choice: (A) a server consent record: a schema migration and two endpoints, full intent; (B) a one tap "restore here?" prompt using the existing preview and enable calls, no schema change. In B, check the download list is not empty (deleted ids count in the head) |
+| Cloud sync restores itself on a new device (**not implemented**) | Consent is stored only in each browser and the server has no consent field. Owner decision, Dec 4 2026: deferred to the Cloudflare production migration milestone. 05K.1 adds no sync schema, endpoint, cross origin workaround or production architecture change. Existing sync, status wording, Needs attention notices, saved builds, notes, tags, consent choices and account isolation stay as they are | Design it in that milestone: a server consent record (schema migration and endpoints) or a one tap restore prompt; an opt out must hold on every device and empty local data must never overwrite cloud builds |
 | Lost Sector entrance map | No verified coordinates or art with usage rights | Verified source and permission |
 | Stylesheet missing, "Save as new build" unclickable | Not reproduced to a cause. Candidates, unproven: the test server's small listen backlog under load; in an unstamped local service worker build a failed `?v=` request can fall back to a cached page. No player report | A narrow follow up that logs the failed request. No change made |
 | Manifest behind Access | The attribute is in place and tested locally only | Approved staging deployment |
@@ -126,7 +126,7 @@ samples each for render, open and close, 3 for load. These are lab numbers, not 
 - Reuse `dialogA11y`, `pageLock`, `uiConfirm`, the picker, `StatView`, `.seg`, and `invViewSwitch` for any card grid.
 - Keep actual stats and targets apart as now; do not total targets.
 - Build workflow, template lifecycle, mod and energy conflicts, artifact and slot round trips were not touched.
-- Sync consent is per browser until the design gate above is decided.
+- Sync consent stays per browser until the Cloudflare production migration milestone (owner deferral above).
 - Large compare tables and 600 card redraws are the known slow spots.
 
 ## Rollback
