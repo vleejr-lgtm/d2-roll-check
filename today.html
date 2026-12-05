@@ -257,6 +257,10 @@
   .diff{border:1px solid #6b5a22;border-radius:6px;padding:4px 10px;font-size:13px} .diff b{color:#ffd27a}
   .lsrw{display:flex;flex-wrap:wrap;gap:6px}
   @media (max-width:760px){ .lsbox{grid-template-columns:1fr} }
+  .act .hero.noart{height:auto;display:flex;gap:8px;align-items:center;padding:10px 12px 0;background:none} .act .hero.noart .ty,.act .hero.noart .feat{position:static}
+  .act .hero.noart .feat{margin-left:auto} .lsbox.noart{grid-template-columns:minmax(0,1fr)}
+  details.lsweek summary{cursor:pointer}
+  @media (max-width:640px){ table.lsw,.lsw tbody,.lsw tr,.lsw td{display:block} .lsw tr:first-child{display:none} .lsw tr{border-bottom:1px solid var(--line);padding:8px 0} .lsw td{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;padding:1px 0;border:0} .lsw td::before{content:attr(data-l);color:var(--dim)} }
   .topinfo a{color:#9fc6ef;text-decoration:none} .topinfo a:hover{text-decoration:underline}
   .lsbox.lsproj{display:block;grid-template-columns:none} .lsproj .ab{padding:14px 16px;max-width:none} .lsproj-tag{display:inline-block;align-self:flex-start;max-width:100%;overflow-wrap:anywhere;font-size:11px;font-weight:700;color:#E2B74B;background:rgba(226,183,75,.12);border:1px solid rgba(226,183,75,.35);border-radius:6px;padding:1px 7px;margin-bottom:6px}
   .lsrow{display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:baseline;margin:5px 0;font-size:13px} .lstags{display:flex;gap:5px;flex-wrap:wrap}
@@ -587,11 +591,14 @@ function chalHtml(list){
     return '<div class="chal' + (o.complete ? ' ok' : '') + '"><span>' + (o.complete ? '✓ ' : '') + esc(txt) + '</span><span>' + prog + '</span></div>';
   }).join('') + '</details>';
 }
+// 05K.1: no artwork = a compact header with the type, never a tall blank banner (also Bungie's own "missing" picture)
+const hasArt = p => !!p && !/missing_icon|placeholder/i.test(p);
+const heroHtml = (p, inner) => hasArt(p) ? '<div class="hero" style="background-image:url(\'' + img(p) + '\')">' + (inner || '') + '</div>' : inner ? '<div class="hero noart">' + inner + '</div>' : '';
 function actCard(h, extra = {}){
   const a = T.act[h] || {};
   const name = extra.title || actName(h) || 'Activity', type = extra.type || actType(h);
   const loc = where(h);
-  return '<div class="act' + (extra.done ? ' done' : '') + '"><div class="hero" style="background-image:url(\'' + img(extra.image || a.img) + '\')"><span class="ty">' + esc(type) + '</span>' + (extra.feat ? '<span class="feat">Featured</span>' : '') + '</div>' +
+  return '<div class="act' + (extra.done ? ' done' : '') + '">' + heroHtml(extra.image || a.img, '<span class="ty">' + esc(type) + '</span>' + (extra.feat ? '<span class="feat">Featured</span>' : '')) +
     '<div class="ab"><div class="an">' + (a.i ? '<img decoding="async" src="' + img(a.i) + '" alt="">' : '') + esc(name) + '</div>' +
     (extra.sub ? '<div class="meta">' + esc(extra.sub) + '</div>' : '') +
     ((extra.desc || a.d) ? '<div class="ad">' + esc(extra.desc || a.d) + '</div>' : '') +
@@ -693,17 +700,20 @@ function lsProjectionHtml(c, chName){
       '<div class="lsrow"><span class="dim-lbl">Champions</span>' + tagList(today.champs, CHAMP_C) + '</div>' +
       '<div class="lsrow"><span class="dim-lbl">Shields</span>' + tagList(today.shields, SHIELD_C) + '</div>' +
       '<div class="lsrow"><span class="dim-lbl">Drops</span><span>Solo Expert or Master clear: chance at an Exotic engram (Master has better odds), plus the lost sector\'s legendary weapons. Run Master for the best odds at Tier 5 gear.</span></div>' +
-      '<div class="ad">Lost sectors rotate once a day at the daily reset, 17:00 UTC (' + esc(new Date(nextUtc(null)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + ' your time). ' +
+      '<details class="ax lshow"><summary>How this is projected</summary><div class="ad">Lost sectors rotate once a day at the daily reset, 17:00 UTC (' + esc(new Date(nextUtc(null)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + ' your time). ' +
         'Bungie\'s API only lists the day\'s Expert and Master lost sector on a character that has already cleared that lost sector on normal in patrol, ' +
         (c ? 'and none of your characters list it today, ' : '') + 'so this card is projected from the rotation order. ' +
-        (calibrated ? 'Last confirmed: ' + esc(a.name) + ' on ' + esc(wd(a.day)) + (a.src === 'api' ? ' (seen on your account).' : ' (you picked it).') : 'Not yet confirmed on your account: sign in on a character that has it, or pick today\'s below.') + '</div>' +
+        (calibrated ? 'Last confirmed: ' + esc(a.name) + ' on ' + esc(wd(a.day)) + (a.src === 'api' ? ' (seen on your account).' : ' (you picked it).') : 'Not yet confirmed on your account: sign in on a character that has it, or pick today\'s below.') + '</div></details>' +
       '<div class="lscal"><label class="dim-lbl" for="lsPick">Wrong one? Today it\'s</label> <select id="lsPick">' + LS_CYCLE.map(x => '<option' + (x === today ? ' selected' : '') + '>' + esc(x.n) + '</option>').join('') + '</select></div>' +
     '</div></div>' : '<div class="panel dim-lbl">Today\'s lost sector doesn\'t match the search.</div>') +
-    '<div class="panel lsweek" role="region" aria-label="Next 7 days, scrolls sideways on narrow screens" tabindex="0"><div class="lsf-title">Next 7 days</div><table class="lsw"><tr><th>Day</th><th>Lost Sector</th><th>Where</th><th>Champions</th><th>Shields</th></tr>' +
-      days.map(({ r, e }) => '<tr><td>' + esc(wd(r)) + '</td><td><b>' + esc(e.n) + '</b></td><td>' + esc(e.dest) + '</td><td>' + (esc(e.champs.join(', ')) || '<span class="dim-lbl">?</span>') + '</td><td>' + (esc(e.shields.join(', ')) || '<span class="dim-lbl">?</span>') + '</td></tr>').join('') +
-    '</table><div class="dim-lbl" style="margin-top:6px">Each day starts at the reset shown. Projected, so check a calendar if it matters.</div></div>';
+    '<details class="panel lsweek" data-lsweek' + ((lsWeekOpen === null ? innerWidth > 760 : lsWeekOpen) ? ' open' : '') + '><summary class="lsf-title">Next 7 days <span class="dim-lbl">projected</span></summary><table class="lsw"><tr><th>Day</th><th>Lost Sector</th><th>Where</th><th>Champions</th><th>Shields</th></tr>' +
+      days.map(({ r, e }) => '<tr><td data-l="Day">' + esc(wd(r)) + '</td><td data-l="Lost Sector"><b>' + esc(e.n) + '</b></td><td data-l="Where">' + esc(e.dest) + '</td><td data-l="Champions">' + (esc(e.champs.join(', ')) || '<span class="dim-lbl">?</span>') + '</td><td data-l="Shields">' + (esc(e.shields.join(', ')) || '<span class="dim-lbl">?</span>') + '</td></tr>').join('') +
+    '</table><div class="dim-lbl" style="margin-top:6px">Each day starts at the reset shown. Projected, so check a calendar if it matters.</div></details>';
 }
 
+// the week's fold is remembered while the page is open, so a refresh does not reopen or close it
+let lsWeekOpen = null;
+document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('[data-lsweek]') && e.target.isConnected) lsWeekOpen = e.target.open; }, true);
 function renderLost(){
   const el = $('lost');
   if (state.cat !== 'all' && state.cat !== 'lost'){ el.innerHTML = ''; return; }
@@ -735,7 +745,7 @@ function renderLost(){
     el.innerHTML = head + shown.map(g => {
       const a = T.act[g.hash] || {}, loc = where(g.hash);
       const rw = g.rewards.map(h => (state.defs || {})[h]).filter(d => d && d.n);
-      return '<div class="lsbox"><div class="hero" style="background-image:url(\'' + img(a.img) + '\')"></div><div class="ab">' +
+      return '<div class="lsbox' + (hasArt(a.img) ? '' : ' noart') + '">' + heroHtml(a.img) + '<div class="ab">' +
         '<h3>' + esc(g.name) + '</h3>' + (loc ? '<div class="vloc" style="color:#9fe7ff">📍 ' + esc(loc) + '</div>' : '') +
         '<div class="diffs">' + g.diffs.map(d => '<span class="diff"><b>' + esc(d.label) + '</b>' + (d.light ? ' · Power ' + d.light : '') + '</span>').join('') + '</div>' +
         modsHtml(g.mods) +
@@ -818,7 +828,7 @@ function renderWeekly(){
     if (!catOk(msCats(m))) continue;
     if (!acts.length){
       if (!matches(0, [md.n, md.d])) continue;
-      cards.push('<div class="act"><div class="hero" style="background-image:url(\'' + img(md.img) + '\')"><span class="ty">Weekly</span></div><div class="ab"><div class="an">' + (md.i ? '<img decoding="async" src="' + img(md.i) + '" alt="">' : '') + esc(md.n || 'Milestone') + '</div>' +
+      cards.push('<div class="act">' + heroHtml(md.img, '<span class="ty">Weekly</span>') + '<div class="ab"><div class="an">' + (md.i ? '<img decoding="async" src="' + img(md.i) + '" alt="">' : '') + esc(md.n || 'Milestone') + '</div>' +
         (md.d ? '<div class="ad">' + esc(md.d) + '</div>' : '') + endsTxt(m.endDate) + '</div></div>');
       continue;
     }
