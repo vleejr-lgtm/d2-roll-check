@@ -158,6 +158,9 @@
   /* activity panel */
   :root .twside{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:12px; display:flex; flex-direction:column; gap:10px; max-height:calc(100vh - var(--hdr) - 40px); position:sticky; top:calc(var(--hdr) + 12px); min-width:0}
   @media (max-width:1180px){ :root .twside{position:static; max-height:none} }
+  /* 05K.1: side by side, the vendor list is as tall as the map column (it scrolls inside) instead of running past it and
+     leaving empty space under the map; never shorter than 560px. contain:size keeps the list from setting the row height */
+  @media (min-width:1181px){ :root .twlayout:not(.twfull) .twside{contain:size; align-self:stretch; min-height:560px; max-height:none; position:static} }
   :root .twside-h{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap} :root .twside-h b{font-size:14px}
   :root .twchips{display:flex; flex-wrap:wrap; gap:6px} :root .twchips button{height:26px; padding:0 10px; font-size:12px; border-radius:999px}
   :root .twchips button.on{border-color:var(--accent); color:var(--accent)} :root .twchips button i{font-style:normal; color:var(--faint); margin-left:4px}
