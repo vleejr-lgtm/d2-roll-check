@@ -374,8 +374,17 @@ function pauseOrRestore(st, r, src, at){
 
 /* ---------- validation before publishing (malicious or malformed content never reaches the site) ---------- */
 // Text that came from a wishlist (curator names, perk labels) is plain text only: no markup, no control characters,
-// bounded length. The browser escapes it too; this keeps the published file itself clean.
-const cleanText = (s, n) => String(s == null ? '' : s).replace(/[<>`]/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/javascript:/gi, '').trim().slice(0, n || 80);
+// no script or data URL schemes, bounded length. This is defence in depth for the published file: every page still
+// escapes the text and never uses it as a link. Removing one scheme can join the pieces around it into another
+// ("javasjavascript:cript:"), so it repeats until nothing changes. "data:" only goes when a media type or a comma
+// follows, so a name like "Raid data: week 2" stays as written. Text is cleaned, never rejected: one odd list line
+// must not stop publishing.
+const URL_SCHEME = /(?:javascript|vbscript):|data:\s*(?=[\w.+-]+\/|[,;])/gi;
+function cleanText(s, n){
+  let t = String(s == null ? '' : s).replace(/[<>`]/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ');
+  for (let was = null; was !== t;){ was = t; t = t.replace(URL_SCHEME, ''); }
+  return t.trim().slice(0, n || 80);
+}
 const ST_OK = new Set(['curated', 'provisional', 'none']);
 function validateSnapshot(doc){
   const bad = [];
