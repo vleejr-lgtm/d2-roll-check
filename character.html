@@ -549,7 +549,9 @@ function acctInvHtml(chars){
   const secs = (state.inv || []).filter(s => !s.owner || ids.has(s.owner));
   const filt = secs.length ? ' <input type="search" id="cInvQ" class="invq" placeholder="Filter inventory" autocomplete="off" value="' + esc(state.iq || '') + '">' : '';
   const nm = id => { const c = (state.full || []).find(x => x.id === id); return c ? c.name : ''; };
-  return '<details class="acctinv" id="cAcctInv"' + (ls.get('charInvOpen') === '0' ? '' : ' open') + '><summary class="acctinv-h"><b>Account inventory</b><span class="dim-lbl">currencies, capacity, consumables, materials and mods' +
+  // 05L: near the top and compact: closed until you open it, with your currencies in its one line
+  const money = (state.vmoney || []).map(m => '<span class="vcur" title="' + esc(m.n) + '">' + (m.i ? '<img decoding="async" src="' + img(m.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + m.q.toLocaleString() + '</b></span>').join('');
+  return '<details class="acctinv" id="cAcctInv"' + (ls.get('charInvOpen') === '1' ? ' open' : '') + '><summary class="acctinv-h"><b>Account inventory</b>' + money + '<span class="dim-lbl">capacity, consumables, materials and mods' +
     (multi ? ', engrams per character' : '') + '</span></summary>' + spaceHtml() + inventoryHtml(secs, multi ? nm : null, filt) + '</details>';
 }
 function wireAcctInv(){
@@ -589,9 +591,9 @@ function render(){
     '<div class="chero" style="' + (c.banner ? 'background-image:url(\'' + img(c.banner) + '\')' : '') + '"><div><div class="cname">' + esc(state.bnetName || c.name) + '</div><div class="csub">' + esc([c.race, c.name].filter(Boolean).join(' ')) + '</div></div>' +
       '<div class="cpow"><span>POWER</span><b>' + (c.light || '—') + '</b></div></div>' +
     (stats.length ? '<div class="panel cinfo"><div class="cstats">' + stats.map(s => '<span class="cstat" title="' + esc(s.n) + '">' + (s.i ? '<img decoding="async" src="' + img(s.i) + '" alt="">' : '') + esc(s.n) + ' <b>' + s.v + '</b></span>').join('') + '</div></div>' : '') +
-    staleLine() + pmHtml(c) + labelsBar(c) +
+    staleLine() + acctInvHtml([c]) + pmHtml(c) + labelsBar(c) +
     '<div class="cgrid"><div class="ccol">' + LEFT.map(s => slotHtml(s, c)).join('') + '</div><div class="ccol">' + RIGHT.map(s => slotHtml(s, c)).join('') + '</div></div>' +
-    '<div class="cgrid cextra"><div class="ccol">' + EXTRA.map(s => slotHtml(s, c)).join('') + '</div></div>' + acctInvHtml([c]);
+    '<div class="cgrid cextra"><div class="ccol">' + EXTRA.map(s => slotHtml(s, c)).join('') + '</div></div>';
   $('cView').querySelectorAll('[data-item]').forEach(t => t.onclick = e => openItem(t.dataset.item, t, c));
   $('cView').querySelectorAll('[data-fill]').forEach(t => t.onclick = () => openPicker(+t.dataset.fill, t, c));
   $('cView').querySelectorAll('[data-pm]').forEach(t => t.onclick = () => openPm(t.dataset.pm, t, c));

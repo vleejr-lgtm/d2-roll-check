@@ -72,6 +72,11 @@ async def main():
                           "localStorage.setItem('verdicts:weapons', JSON.stringify({at:Date.now(), m:{Kw1:['god','Matches a recommended roll','1/1',0], S1:['trash','No recommended perks','1/1',0]}})); localStorage.setItem('verdicts:armor', JSON.stringify({at:Date.now(), m:{V3:['keep','',0,0]}}))")
         await pg.goto(url); await pg.wait_for_selector('.ctile', timeout=15000); await pg.wait_for_timeout(500)
         n_prof = reqs.count('profile')
+        # 05L: near the top (before the gear), closed until opened with currencies in its line, and the choice is remembered
+        top = await pg.evaluate("(() => { const d = document.getElementById('cAcctInv'); return [d.open, !!d.querySelector('summary .vcur'), !!(d.compareDocumentPosition(document.querySelector('#cView .cgrid')) & 4)] })()")
+        check(top == [False, True, True], 'account inventory: above the gear, closed, currencies shown %s' % top)
+        await pg.click('#cAcctInv > summary'); await pg.wait_for_timeout(150)
+        check(await pg.evaluate("localStorage.getItem('charInvOpen')") == '1', 'opening is saved')
         await pg.screenshot(path='/home/claude/tests/char_inv_one_desktop.png', full_page=False)
         # ---- one character, each character ----
         for cid, cls in (('w1', 'Warlock'), ('h1', 'Hunter'), ('t1', 'Titan')):

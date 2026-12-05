@@ -23,7 +23,7 @@
   function body(b, st, maxOf, at, full){
     const cap = b.cap || 0, used = b.used, free = cap ? cap - used : null, list = rows(b, st, full);
     const stale = at && Date.now() - at > 6 * 3600e3;
-    const slots = cap ? '<b>' + N(used) + '</b> of <b>' + N(cap) + '</b> slots occupied' + (free <= 0 ? ' (full)' : ', ' + N(free) + ' free') : '<b>' + N(used) + '</b> slots occupied (total slots unknown)';
+    const slots = cap ? '<b>' + N(used) + '</b> of <b>' + N(cap) + '</b> slots occupied' + (free <= 0 ? (b.currency ? ' (one per currency)' : ' (full)') : ', ' + N(free) + ' free') : '<b>' + N(used) + '</b> slots occupied (total slots unknown)';
     const lim = r => { if (maxOf === null) return ''; const m = maxOf[r.h]; if (m == null) return 'no stack limit above 1 read'; return r.stacks === 1 && r.q >= m ? 'at stack limit ' + N(m) : 'stack limit ' + N(m); };
     return '<p class="cp-sum">' + slots + '</p>' +
       '<p class="cp-note">A slot holds one stack. Slots occupied and item quantities are separate: a category can use every slot while no stack is at its own limit.</p>' +
@@ -32,7 +32,7 @@
         '<span class="cp-nm">' + (r.n ? E(r.n) : 'Item not in the loaded definitions') + (r.stacks > 1 ? ' <small>' + r.stacks + ' stacks</small>' : '') + '</span>' +
         '<span class="cp-q"><b>' + N(r.q) + '</b><small>' + lim(r) + '</small></span></li>').join('') + '</ul>'
         : '<p class="cp-note">This read lists no stacks for this category' + (used ? ', although it counts ' + N(used) + ' occupied slots.' : '.') + '</p>') +
-      '<p class="cp-note">' + (free !== null && free <= 0 ? 'Using up or deleting one stack in game frees a slot. ' : '') + 'This app only reads this category. It does not spend, move or delete anything, and it does not check what happens to new items when a category is full.</p>' +
+      '<p class="cp-note">' + (free !== null && free <= 0 && !b.currency ? 'Using up or deleting one stack in game frees a slot. ' : '') + 'This app only reads this category. It does not spend, move or delete anything, and it does not check what happens to new items when a category is full.</p>' +
       '<p class="cp-src">From your last read, ' + new Date(at || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (stale ? '. Older than 6 hours: it may be out of date, refresh to update.' : '.') + '</p>';
   }
   let openKey = '';
