@@ -561,7 +561,7 @@ function wireAcctInv(){
 }
 function applyInvSearch(){
   const w = (state.iq || '').trim().toLowerCase();
-  document.querySelectorAll('#cAcctInv .inv-it:not(.empty)').forEach(e => e.classList.toggle('dimmed', !!w && !(e.title || '').toLowerCase().includes(w)));
+  document.querySelectorAll('#cAcctInv .inv-it:not(.empty)').forEach(e => e.classList.toggle('dimmed', !!w && !(e.title || e.getAttribute('aria-label') || '').toLowerCase().includes(w)));
 }
 // gear buckets drawn in the grids; character headers count these, the vault shows its real slot use
 const GEAR_B = () => new Set(ALL_SECS.flatMap(s => s[1].map(x => x[1])));

@@ -958,7 +958,8 @@ async function readInventory(p, charIds){
 function inventoryHtml(sections, charName, extra){
   if (!sections || !sections.length) return '';
   const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
-  const box = it => '<span class="inv-it r' + it.rar + '"' + (it.id ? ' data-roll="' + esc(it.id) + '" data-rh="' + it.h + '"' : '') + ' title="' + esc(it.n + (it.q > 1 ? ' ×' + it.q.toLocaleString() : '')) + '">' +
+  // 05L: every box can be reached by keyboard and tap. Instanced ones open the roll card, stacks the details popover
+  const box = it => '<span class="inv-it r' + it.rar + '" tabindex="0" role="button" aria-label="' + esc(it.n + (it.q > 1 ? ', ' + it.q.toLocaleString() : '')) + '"' + (it.id ? ' data-roll="' + esc(it.id) + '" data-rh="' + it.h + '"' : ' data-inv="' + it.h + '" data-q="' + it.q + '"') + '>' +
     (it.i ? '<img decoding="async" loading="lazy" src="' + img(it.i) + '" alt="">' : '') + (it.q > 1 ? '<b>' + it.q.toLocaleString() + '</b>' : '') + '</span>';
   return '<div class="panel invpanel"><div class="cslot-lbl inv-title">Inventory' + (extra || '') + '</div><div class="invgrid">' + sections.map(s => {
     const used = s.items.length, full = s.cap && used >= s.cap, warn = s.cap && used / s.cap >= .85;
@@ -967,6 +968,46 @@ function inventoryHtml(sections, charName, extra){
       '<div class="invrow">' + s.items.slice().sort((a, b) => b.rar - a.rar || b.q - a.q).map(box).join('') + '<span class="inv-it empty"></span>'.repeat(empties) + '</div></div>';
   }).join('') + '</div></div>';
 }
+
+/* ---- details of an inventory stack (05L): hover, keyboard focus or tap. Read only: name, type, Bungie's description,
+   how many you hold and the stack size when the definition gives one. ✕, Escape or a click outside closes it. ---- */
+const invPop = (() => {
+  let box = null, at = null, pinned = false, t = null, seq = 0;
+  const close = back => { clearTimeout(t); seq++; const a = at; if (box) box.remove(); box = null; at = null; pinned = false; if (back && a && a.isConnected){ quiet = true; a.focus(); quiet = false; } };
+  let quiet = false;
+  const place = () => { if (!box || !at) return; const r = at.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, W = document.documentElement.clientWidth;
+    box.style.left = Math.max(8, Math.min(W - w - 8, r.left)) + 'px'; box.style.top = Math.max(8, r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6) + 'px'; };
+  async function open(el, pin){
+    if (el === at){ pinned = pinned || pin; return; }
+    close(); at = el; pinned = pin; const my = ++seq, h = +el.dataset.inv, q = +el.dataset.q || 1, d = (state.defs || {})[h] || {};
+    box = document.createElement('div'); box.className = 'invpop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Details of ' + (d.n || 'this item'));
+    const draw = (def, err) => { const dp = (def || {}).displayProperties || {}, max = ((def || {}).inventory || {}).maxStackSize, name = d.n || dp.name || 'Unknown item';
+      box.innerHTML = '<div class="invpop-h">' + (d.i || dp.icon ? '<img src="https://www.bungie.net' + esc(d.i || dp.icon) + '" alt="">' : '') + '<div><b>' + esc(name) + '</b><span>' + esc(d.t || (def || {}).itemTypeDisplayName || 'Type unknown') + '</span></div><button type="button" class="ghost invpop-x" aria-label="Close details">✕</button></div>' +
+        '<p>' + (def === undefined ? 'Loading the description…' : err || !def ? 'Description unavailable right now.' : esc(dp.description || (def || {}).flavorText || 'Bungie gives no description for this item.')) + '</p>' +
+        '<dl><dt>In this stack</dt><dd>' + q.toLocaleString() + '</dd>' + (max > 1 ? '<dt>Stack holds</dt><dd>' + max.toLocaleString() + '</dd>' : '') + '</dl><div class="invpop-ro">View only. Nothing changes in game from here.</div>';
+      place(); };
+    document.body.appendChild(box); draw(undefined);
+    let def = null; try { def = await ent('DestinyInventoryItemDefinition', h); } catch {}
+    if (my === seq && box) draw(def, !def);
+  }
+  const itemOf = e => e.target && e.target.closest ? e.target.closest('[data-inv]') : null;
+  const inside = n => box && n && box.contains(n);
+  const leave = () => { clearTimeout(t); if (!pinned) t = setTimeout(() => close(), 300); };
+  document.addEventListener('mouseover', e => { const el = itemOf(e); if (el){ clearTimeout(t); if (!pinned) t = setTimeout(() => open(el, false), 140); } else if (inside(e.target)) clearTimeout(t); });
+  document.addEventListener('mouseout', e => { if ((itemOf(e) || inside(e.target)) && !inside(e.relatedTarget) && !(at && at.contains(e.relatedTarget))) leave(); });
+  document.addEventListener('focusin', e => { const el = itemOf(e); if (el && !quiet) open(el, false); else if (box && !inside(e.target) && e.target !== at) close(); });
+  document.addEventListener('click', e => { const el = itemOf(e);
+    if (el){ open(el, true); return; }
+    if (e.target.closest && e.target.closest('.invpop-x')){ close(true); return; }
+    if (box && !inside(e.target)) close(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && box){ close(true); return; }
+    const el = e.target && e.target.matches && e.target.matches('.inv-it[tabindex]') ? e.target : null;
+    if (el && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); el.click(); } });
+  addEventListener('scroll', () => { if (at && !at.isConnected) close(); else place(); }, true);
+  addEventListener('d2rc:account', () => close());
+  return { close };
+})();
 
 /* ---- Vault space, currencies and slot counts (Vault and Characters pages) ----
    One counting rule everywhere: a slot is one stack in a bucket (what Bungie's capacity counts), so the Vault holds
