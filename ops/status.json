@@ -1,0 +1,459 @@
+{
+ "schema": 1,
+ "ops": "1.0.0",
+ "at": "2026-12-05T12:43:18.850Z",
+ "mode": "integrity",
+ "overall": "degraded",
+ "label": "Degraded",
+ "versions": {
+  "app": "78c61399",
+  "main": "78c61399",
+  "engine": "2.0.0",
+  "mechanics": "mech-2026.11.1",
+  "rules": "rules-2026.11.1",
+  "manifest": "245114.26.10.13.2000-1-bnet.66137",
+  "bungieManifest": "245114.26.10.13.2000-1-bnet.66137",
+  "data": "20261129-0148-31ac7b",
+  "ops": "1.0.0"
+ },
+ "sync": {
+  "lastSuccess": "2026-12-05T01:02:07.302Z",
+  "lastPublished": "2026-11-29T01:48:50.468Z",
+  "lastAttempt": "2026-12-05T01:02:07.302Z",
+  "lastScheduled": "2026-12-05T01:01:59Z",
+  "schedule": "17 */6 * * *"
+ },
+ "next": {
+  "sync": "2026-12-05T18:17:00.000Z",
+  "health": "2026-12-05T18:41:00.000Z"
+ },
+ "components": [
+  {
+   "id": "bungie-api",
+   "name": "Bungie API",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "Answered in 172 ms",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "bungie-auth",
+   "name": "Bungie sign-in",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Sign-in page reachable (HTTP 302). Token exchange itself is only tested by a real sign-in.",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "source:voltron",
+   "name": "DIM Community (voltron)",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "289,968 rolls, last good 12 h ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "source:aegis",
+   "name": "Aegis Endgame PvE",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "197,949 rolls, last good 12 h ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "source:gigpve",
+   "name": "Giggletwig Monument PvE",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "25 rolls, last good 12 h ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "source:gigpvp",
+   "name": "Giggletwig Monument PvP",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "5 rolls, last good 12 h ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "source:bungie-news",
+   "name": "Bungie news (patch notes watch)",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "last good 12 h ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "source:clarity",
+   "name": "Clarity perk research",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "Not synced: waiting for permission (by design)",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "manifest",
+   "name": "Bungie manifest",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Data built from manifest 245114.26.10.13.2000-1-bnet.66137",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "freshness",
+   "name": "Community recommendations",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Last successful sync 12 h ago, last published 6 days ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "actions-sync",
+   "name": "Sync schedule (GitHub Actions)",
+   "status": "degraded",
+   "label": "Degraded",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 12 h ago (runs every 6 h)",
+   "category": "automation",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "actions-pages",
+   "name": "Site deploy (GitHub Actions)",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Last deploy success 6 h ago",
+   "category": "automation",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "regression",
+   "name": "Regression tests",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Unit suites pass on main; page tests success 5 days ago",
+   "category": "regression",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "site",
+   "name": "Website (GitHub Pages)",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Loaded in 337 ms, build 78c61399",
+   "category": "infrastructure",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "published",
+   "name": "Published data on the site",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Site serves the latest snapshot 20261129-0148-31ac7b",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "dataset",
+   "name": "Weapon and perk dataset",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "1,913 weapons, 36,428 validated picks, checksum and shape OK",
+   "category": "data-source",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "frontend",
+   "name": "Website scripts",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "10 pages loaded with no script errors",
+   "category": "regression",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "config",
+   "name": "Required configuration",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Required secrets present",
+   "category": "security",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "sandbox",
+   "name": "Sandbox changes",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Nothing waiting",
+   "category": "scoring-engine",
+   "checkedAt": "2026-12-05T12:43:18.850Z"
+  },
+  {
+   "id": "client",
+   "name": "Bungie answers in browsers",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "No recent report from a browser (Settings, Operations, Send to system health)",
+   "category": "data-source",
+   "checkedAt": "2026-11-29T21:51:02.555Z"
+  }
+ ],
+ "incidents": [
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "status": "degraded",
+   "label": "Degraded",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 12 h ago (runs every 6 h)",
+   "cause": "GitHub delays or drops scheduled runs under load (known GitHub behaviour)",
+   "certain": false,
+   "action": "None: the monitor starts a catch-up run.",
+   "firstSeen": "2026-12-05T12:43:18.850Z",
+   "lastSeen": "2026-12-05T12:43:18.850Z",
+   "count": 1,
+   "issue": 0
+  }
+ ],
+ "resolved": [
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 13 h ago (runs every 6 h)",
+   "firstSeen": "2026-12-02T03:31:32.277Z",
+   "resolvedAt": "2026-12-04T10:45:36.165Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 14 h ago (runs every 6 h)",
+   "firstSeen": "2026-11-30T14:39:58.475Z",
+   "resolvedAt": "2026-12-01T03:08:14.917Z"
+  },
+  {
+   "id": "regression",
+   "component": "Regression tests",
+   "summary": "The last scheduled page test run on main failed (2 days ago)",
+   "firstSeen": "2026-11-30T08:58:09.082Z",
+   "resolvedAt": "2026-11-30T14:39:58.475Z"
+  }
+ ],
+ "maintenance": [],
+ "recovery": [
+  {
+   "at": "2026-12-05T12:43:18.850Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-04T08:08:43.260Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-03T08:13:47.095Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-02T14:34:51.758Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-02T03:31:32.277Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-11-30T14:39:58.475Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  }
+ ],
+ "changes": {
+  "supported": [],
+  "validation": [],
+  "review": [
+   {
+    "what": "Bungie article: Destiny 2 Update 9.7.0.5",
+    "at": "2026-11-29T01:48:50.468Z",
+    "why": "Patch notes are read by a person; nothing changes scores on its own",
+    "link": "https://www.bungie.net/7/en/News/Article/destiny_2_update_9_7_0_5"
+   },
+   {
+    "what": "Bungie article: Destiny 2 Update 9.7.0.6",
+    "at": "2026-11-29T01:48:50.468Z",
+    "why": "Patch notes are read by a person; nothing changes scores on its own",
+    "link": "https://www.bungie.net/7/en/News/Article/destiny_2_update_9_7_0_6"
+   }
+  ]
+ },
+ "client": null,
+ "regression": {
+  "suites": {
+   "engine": true,
+   "intel": true,
+   "eval": true,
+   "apply": true,
+   "view": true,
+   "tower": true
+  },
+  "pageTests": {
+   "conclusion": "success",
+   "at": "2026-11-30T19:33:25Z"
+  }
+ },
+ "actions": {
+  "sync": {
+   "state": "active",
+   "last": [
+    {
+     "event": "schedule",
+     "status": "completed",
+     "conclusion": "success",
+     "created": "2026-12-05T01:01:59Z",
+     "updated": "2026-12-05T01:02:17Z",
+     "branch": "main",
+     "sha": "b3054d79f0a465329f51dcc266cc9768ce5faec4"
+    },
+    {
+     "event": "schedule",
+     "status": "completed",
+     "conclusion": "success",
+     "created": "2026-12-04T13:27:20Z",
+     "updated": "2026-12-04T13:27:37Z",
+     "branch": "main",
+     "sha": "e28a59100bb6e497b6c5bd43b6d6e123b08c1b69"
+    },
+    {
+     "event": "workflow_dispatch",
+     "status": "completed",
+     "conclusion": "success",
+     "created": "2026-12-04T08:08:47Z",
+     "updated": "2026-12-04T08:09:19Z",
+     "branch": "main",
+     "sha": "6194ca035443e313f63f55e050df556a012d3db8"
+    },
+    {
+     "event": "schedule",
+     "status": "completed",
+     "conclusion": "success",
+     "created": "2026-12-03T19:35:28Z",
+     "updated": "2026-12-03T19:36:45Z",
+     "branch": "main",
+     "sha": "6194ca035443e313f63f55e050df556a012d3db8"
+    },
+    {
+     "event": "workflow_dispatch",
+     "status": "completed",
+     "conclusion": "success",
+     "created": "2026-12-03T08:13:51Z",
+     "updated": "2026-12-03T08:14:15Z",
+     "branch": "main",
+     "sha": "6194ca035443e313f63f55e050df556a012d3db8"
+    }
+   ]
+  },
+  "pages": [
+   {
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "created": "2026-12-05T06:19:31Z",
+    "updated": "2026-12-05T06:19:49Z",
+    "branch": "main",
+    "sha": "78c613999e294d85f126d05d473203ac1fefdc4f"
+   },
+   {
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "created": "2026-12-05T00:42:02Z",
+    "updated": "2026-12-05T00:42:26Z",
+    "branch": "main",
+    "sha": "b3054d79f0a465329f51dcc266cc9768ce5faec4"
+   },
+   {
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "created": "2026-12-04T23:30:55Z",
+    "updated": "2026-12-04T23:31:18Z",
+    "branch": "main",
+    "sha": "bbec828a708974d7abb9c54d9ad74e42e45976bc"
+   }
+  ]
+ },
+ "notifications": {
+  "sent": {
+   "health": 0,
+   "clan": 0,
+   "skipped": ""
+  },
+  "recent": [
+   {
+    "at": "2026-12-04T10:45:36.165Z",
+    "id": "actions-sync",
+    "kind": "resolved",
+    "sev": "warning"
+   },
+   {
+    "at": "2026-12-04T08:08:43.260Z",
+    "id": "actions-sync",
+    "kind": "reminder",
+    "sev": "warning"
+   },
+   {
+    "at": "2026-12-02T14:34:51.758Z",
+    "id": "actions-sync",
+    "kind": "new",
+    "sev": "warning"
+   }
+  ]
+ }
+}
