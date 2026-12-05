@@ -1690,3 +1690,28 @@ details.lsweek > summary .eyebrow{margin-right:8px}
 :root .cview-end, :root #cView > .acctinv{margin-top:16px}
 /* an empty postmaster is one line on a phone, not 21 empty boxes */
 @media (max-width:640px){ :root .cpm:not(:has(.ctile:not(.empty))) .cpm-row{display:none} }
+
+/* 05K.1 Vendors: Tower's vendor surfaces. Decision colours stay the page's own. */
+:root .vcard{background:var(--surface); box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
+:root .vgroup{margin-bottom:12px; padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface)}
+:root .vgroup:first-child{border-top:1px solid var(--line)}
+:root .vgroup .vcard{background:var(--panel2)}
+:root .vnav a{border-radius:var(--radius-sm); min-height:30px; display:inline-flex; align-items:center; gap:6px; background:var(--panel2)}
+:root .vnav a.on{background:var(--accent-soft); border-color:var(--accent-line)}
+:root .xurbox{border-color:rgba(226,183,75,.34)}
+
+/* 05K.1 Shaders: a collection gallery */
+:root .shgrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px}
+:root .shcard{background:var(--surface); border-radius:var(--radius)}
+:root .shcard.owned{border-color:rgba(63,208,138,.34)}
+:root .shcard:hover, :root .shcard:focus-visible{border-color:var(--accent); box-shadow:0 8px 22px rgba(0,0,0,.45)}
+@media (max-width:480px){ :root .shgrid{grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px} }
+
+/* 05K.1 Activity stream: a timeline, newest first. The rail sits inside each entry, because entries are paint contained. */
+:root #streamList .sev{position:relative; margin-bottom:0; padding-left:30px; border-width:0 0 1px; border-radius:0; background:none}
+:root #streamList .sev::before{content:""; position:absolute; left:10px; top:14px; width:9px; height:9px; border-radius:50%; background:var(--line3); z-index:1}
+:root #streamList .sev::after{content:""; position:absolute; left:14px; top:0; bottom:0; width:1px; background:var(--line2)}
+:root #streamList .sev.drop::before{background:var(--accent)}
+:root #streamList .sev.unseen{background:linear-gradient(90deg,rgba(47,211,200,.10),transparent 70%)}
+:root #streamList .sev.unseen::before{background:#2fd3c8; box-shadow:0 0 8px #2fd3c8}
+:root #streamList .sev.gone::before{background:var(--v-trash)}
