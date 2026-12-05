@@ -144,7 +144,7 @@ async def main():
         o2 = (await by_name('My own build', 'owned'))[0]
         check(o2['id'] == own['id'] and o2['rev'] == own['rev'] + 1 and idx(o2)['kinetic'].get('id') == 'K9' and idx(o2)['helmet'].get('id') == HELM and o2['notes'] == 'keep me', 'owned build: same id, pick persisted, other fields kept')
         check(await review_slots() == [], 'owned build reopened: nothing needs review')
-        await pg.wait_for_function('!!OptView.opt().items', timeout=30000)
+        await pg.wait_for_function("!!OptView.opt().items && !document.getElementById('lsSum').textContent.includes('need armor stats')", timeout=30000)
         summary = await pg.inner_text('#lsSum')
         check('need armor stats' not in summary and any('304' in c for c in STATE['comps'][c0:]), 'planned stats: armor stats are read without visiting the optimizer, with an honest line either way %r %s' % (summary[-200:], STATE['comps'][c0:]))
         # ---- one filter for both lists: search, class, All classes, archive and sort redraw Imported templates too ----
