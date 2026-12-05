@@ -189,6 +189,8 @@ const confirm = (want, cur, reusable) => { const lv = live({ cur, reusable }); r
   { const e = new Error('In-game changes are disabled in staging. No changes were sent to Bungie.'); e.readonly = true; const c = A.classify(e);
     ok(c.code === 'blocked' && c.why === e.message && !/Bungie refused/.test(c.why), 'a change the app itself blocked is reported as blocked, never as Bungie refusing it'); }
   ok(A.classify(new Error('Access not permitted')).why.startsWith('Bungie refused the change'), 'a real Bungie refusal keeps its wording');
+  { const e = new Error('Bungie API returned HTTP 502. Check that your API key Origin Header matches https://x'); e.ambiguous = true; const c = A.classify(e);
+    ok(c.code === 'network' && !/refused/.test(c.why), 'an unreadable answer is an unknown outcome, not a refusal', c.why); }
   f = fake({ failAt: 1, failMsg: 'Throttled: too many requests' }); r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
   ok(r.code === 'rate' && /limiting/.test(r.why), 'rate limit: stop with a wait and retry note', r.why);
   f = fake({ failAt: 1, failMsg: 'Character must be in orbit or a social space' }); r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);

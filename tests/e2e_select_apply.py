@@ -31,14 +31,18 @@ async def main():
       if S.get('answerlost') and '/Actions/' in u:
         calls.append((u.split('/Actions/Items/')[1], json.loads(rt.request.post_data))); return await rt.abort()
       if S.get('lost') and '/Item/' in u and '/Profile/' in u: return await rt.abort()
+      if (S.get('garbled') or S.get('refuse')) and '/Actions/' in u:
+        calls.append((u.split('/Actions/Items/')[1], json.loads(rt.request.post_data)))
+        if S.get('garbled'): return await rt.fulfill(status=502, body='<html>Bad gateway</html>', headers={"access-control-allow-origin":"*","content-type":"text/html"})
+        return await rt.fulfill(body=json.dumps({"ErrorCode":1641,"Message":"Your character is in an activity."}), headers={"access-control-allow-origin":"*","content-type":"application/json"})
       if S.get('drop') and '/Actions/' in u:
         calls.append((u.split('/Actions/Items/')[1], json.loads(rt.request.post_data))); S['lost'] = True; return await rt.abort()
       if 'Destiny2/Manifest' in u and u.rstrip('/').endswith('Manifest'): body=ok({"version":"v1","jsonWorldComponentContentPaths":{"en":{"DestinyInventoryItemLiteDefinition":"/c/lite.json"}}})
       elif '/c/lite.json' in u: body=lite
       elif '/Item/' in u and '/Profile/' in u:
         calls.append(('item', u.split('/Item/')[1].split('/')[0], u.split('components=')[1]))
-        body=ok({"characterId":"c1","instance":{"data":{"primaryStat":{"value":550},"gearTier":5}},"stats":{"data":{"stats":{"4284893193":{"statHash":4284893193,"value":140},"1240592695":{"statHash":1240592695,"value":62},"155624089":{"statHash":155624089,"value":48}}}},
-          "sockets":{"data":{"sockets":[{"plugHash":9010,"isVisible":True},{"plugHash":9001 if not S['sw'] else 9011,"isVisible":True,"isEnabled":True},{"plugHash":9002,"isVisible":True},{"plugHash":9003,"isVisible":True},{"plugHash":9004,"isVisible":True},{"plugHash":9005,"isVisible":True},{"plugHash":9006,"isVisible":False},{"plugHash":9012,"isVisible":True},{"plugHash":9020 if not S.get('mod') else 9031,"isVisible":True}]}},
+        body=ok({"characterId":"c1","instance":{"data":dict({"primaryStat":{"value":550},"gearTier":5}, **({"energy":{"energyCapacity":2,"energyUsed":1}} if S.get('energy') else {}))},"stats":{"data":{"stats":{"4284893193":{"statHash":4284893193,"value":140},"1240592695":{"statHash":1240592695,"value":62},"155624089":{"statHash":155624089,"value":48}}}},
+          "sockets":{"data":{"sockets":[{"plugHash":9010,"isVisible":True},{"plugHash":9001 if not S['sw'] else 9011,"isVisible":True,"isEnabled":True},{"plugHash":9002,"isVisible":True},{"plugHash":9003,"isVisible":True},{"plugHash":9004,"isVisible":True},{"plugHash":9005,"isVisible":True},{"plugHash":9006,"isVisible":False},{"plugHash":9012,"isVisible":True},{"plugHash":9020 if not S.get('mod') else 9031,"isVisible":True}][:8 if S.get('nosocket') else 9]}},
           "reusablePlugs":{"data":{"plugs":{"1":[{"plugItemHash":9001,"canInsert":True,"enabled":True},{"plugItemHash":9011,"canInsert":True,"enabled":True}],"2":[{"plugItemHash":9002,"canInsert":True},{"plugItemHash":9013,"canInsert":False}]}}}})
       elif '/Manifest/DestinyInventoryItemDefinition/' in u:
         h=u.rstrip('/').split('/')[-1]
@@ -54,6 +58,7 @@ async def main():
            "9020":{"displayProperties":{"name":"Empty Mod Socket","icon":"/em.png"},"plug":{"plugCategoryIdentifier":"v400.weapon.mod_empty"}},
            "9030":{"displayProperties":{"name":"Backup Mag","icon":"/bm.png","description":"More ammo."},"itemTypeDisplayName":"Weapon Mod","plug":{"plugCategoryIdentifier":"v400.weapon.mod_magazine","energyCost":{"energyCost":0}}},
            "9031":{"displayProperties":{"name":"Counterbalance Stock","icon":"/cb.png"},"itemTypeDisplayName":"Weapon Mod","plug":{"plugCategoryIdentifier":"v400.weapon.mod_guns"}},
+           "9032":{"displayProperties":{"name":"Heavy Mod","icon":"/hm.png"},"itemTypeDisplayName":"Weapon Mod","plug":{"plugCategoryIdentifier":"v400.weapon.mod_guns","energyCost":{"energyCost":3}}},
            "9013":{"displayProperties":{"name":"Rampage","icon":"/p13.png"},"itemTypeDisplayName":"Trait","plug":{"plugCategoryIdentifier":"frames"}}}
         body=ok(P.get(h, {"displayProperties":{"name":"Fatebringer","icon":"/f.png"},"itemTypeAndTierDisplayName":"Legendary Hand Cannon","sockets":{"socketCategories":[{"socketCategoryHash":4241085061,"socketIndexes":[1,2]}],"socketEntries":[{},{},{},{},{},{},{},{},{"reusablePlugSetHash":555}]}}))
       elif '/Manifest/DestinyStatDefinition/' in u:
@@ -61,7 +66,7 @@ async def main():
       elif '/Manifest/DestinyInventoryBucketDefinition/' in u:
         h=u.rstrip('/').split('/')[-1]; body=ok({'1498876634':{'itemCount':3,'category':3},'138197802':{'itemCount':1300,'displayProperties':{'name':'General'}},'1469714392':{'itemCount':50,'displayProperties':{'name':'Consumables'}},'3313201758':{'itemCount':1,'displayProperties':{'name':'Modifications'}},'375726501':{'itemCount':10,'category':1,'displayProperties':{'name':'Engrams'}}}.get(h,{}))
       elif 'GetMembershipsForCurrentUser' in u: body=ok({"destinyMemberships":[{"membershipType":3,"membershipId":"42"}],"primaryMembershipId":"42"})
-      elif '/Profile/' in u and 'components=305' in u and '/Item/' not in u: calls.append(('plugsets','305')); body=ok({"profilePlugSets":{"data":{"plugs":{"555":[{"plugItemHash":9030,"canInsert":True,"enabled":True},{"plugItemHash":9031,"canInsert":True,"enabled":True},{"plugItemHash":9020,"canInsert":True,"enabled":True}]}}}})
+      elif '/Profile/' in u and 'components=305' in u and '/Item/' not in u: calls.append(('plugsets','305')); body=ok({"profilePlugSets":{"data":{"plugs":{"555":[{"plugItemHash":9030,"canInsert":True,"enabled":True},{"plugItemHash":9031,"canInsert":True,"enabled":True},{"plugItemHash":9020,"canInsert":True,"enabled":True}] + ([{"plugItemHash":9032,"canInsert":True,"enabled":True}] if S.get('energy') else [])}}}})
       elif '/Profile/' in u: body=ok(prof)
       elif '/Actions/' in u:
         if 'InsertSocketPlugFree' in u:
@@ -197,6 +202,36 @@ async def main():
     said = await pg.evaluate("[...document.querySelectorAll('#rollPop .rp-modst')].map(x => x.textContent).join(' | ') + ' || ' + document.getElementById('status').textContent")
     check(len(sent()) == 1 and 'nconfirmed' in said and 'Failed' not in said and 'failed' not in said, 'lost answer, old mod read back: sent once, reported Unconfirmed %r (%d)' % (said, len(sent())))
     S['answerlost'] = False
+    async def fresh():
+        S['mod'] = False; calls.clear()
+        await pg.goto(url); await pg.wait_for_selector('.vit', timeout=20000); await pg.wait_for_timeout(500)
+        await open_card('W11'); await mod_list()
+    async def confirm_apply():
+        await pg.click('#rollPop [data-pendapply="mods"]'); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
+        await pg.click('#uicOk'); await pg.wait_for_timeout(4000)
+        return await pg.evaluate("[...document.querySelectorAll('#rollPop .rp-modst')].map(x => x.textContent).join(' | ') + ' || ' + document.getElementById('status').textContent")
+    # 05L L44: an answer that cannot be read (gateway page) is an unknown outcome, never "Failed"
+    await fresh(); await pg.click('#rollPop [data-modset*="|9031|"]'); await pg.wait_for_timeout(500)
+    S['garbled'] = True; said = await confirm_apply(); S['garbled'] = False
+    check(len(sent()) == 1 and 'nconfirmed' in said and 'Failed' not in said and 'failed' not in said, 'unreadable answer: sent once, reported Unconfirmed %r (%d)' % (said, len(sent())))
+    # Bungie's own refusal reads Failed, is not resent, and keeps the selection
+    await fresh(); await pg.click('#rollPop [data-modset*="|9031|"]'); await pg.wait_for_timeout(500)
+    S['refuse'] = True; said = await confirm_apply(); S['refuse'] = False
+    check(len(sent()) == 1 and 'Failed: Your character is in an activity.' in said and 'nconfirmed' not in said and len(await pend()) == 1, 'a refusal reads Failed, sent once, selection kept %r (%d)' % (said, len(sent())))
+    # over energy: said so, the button is off, and nothing is sent even if it is turned back on
+    S['energy'] = True; await fresh(); await pg.click('#rollPop [data-modset*="|9032|"]'); await pg.wait_for_timeout(700)
+    t = await pend()
+    check(len(t) == 1 and 'does not fit' in t[0] and await pg.is_disabled('#rollPop [data-pendapply="mods"]'), 'over energy: said and Apply is off %s' % t)
+    await pg.evaluate("(() => { const b = document.querySelector('#rollPop [data-pendapply=\"mods\"]'); b.disabled = false; b.click(); })()"); await pg.wait_for_timeout(1500)
+    check(not sent() and not await pg.query_selector('.uic #uicOk'), 'over energy: no confirmation and nothing sent even with the button forced on')
+    S['energy'] = False
+    # the socket is gone in the next read: the selection is dropped, nothing to apply
+    await fresh(); await pg.click('#rollPop [data-modset*="|9031|"]'); await pg.wait_for_timeout(500)
+    check(len(await pend()) == 1, 'a selection is pending before the socket goes away')
+    S['nosocket'] = True
+    await pg.evaluate("window.rollForget && rollForget('W11'); window.dispatchEvent(new Event('d2rc:gamechanges'))"); await pg.wait_for_timeout(2500)
+    check(not await pend() and not await pg.query_selector('#rollPop [data-pendapply="mods"]') and not sent(), 'a socket Bungie no longer shows: selection dropped, nothing sent')
+    S['nosocket'] = False
     check(not native, 'no browser confirm() dialog %s' % native)
     check(not perr, 'no page errors %s' % perr)
     await b.close()

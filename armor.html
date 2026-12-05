@@ -1564,7 +1564,7 @@ async function renderMods(i, shot){
         await sleep(600);   // Bungie allows about 2 socket changes per second
       }
       setStatus('Mods applied to ' + i.name + '.'); toast('Mods applied');
-    } catch (e){ setStatus(i.name + ': ' + e.message + '\nMod changes only work in orbit, a social space, or offline.', true); }
+    } catch (e){ setStatus(i.name + ': ' + (e.ambiguous ? 'Unconfirmed: the answer from Bungie was lost or unreadable. The change may have landed, so check the piece before trying again.' : e.message) + '\nMod changes only work in orbit, a social space, or offline.', true); }
     finally { state.busy = false; }
     // re-read stats from Bungie, then reopen this piece
     const id = i.id; delete MODS[id];

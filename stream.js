@@ -911,7 +911,7 @@
       }
       const now = live && (live.sockets[+ix] || {}).h;
       if (now !== +plug){
-        if (err && !/timed out|Could not download/i.test(err.message)){ refusal = true; throw err; }
+        if (err && !err.ambiguous && !/timed out|Could not download/i.test(err.message)){ refusal = true; throw err; }   // an unreadable answer is not a refusal
         say('warn', 'Unconfirmed: Bungie does not show the new mod on this copy yet. Refresh before trying again.'); return false;
       }
       if (window.WeaponEval) WeaponEval.markStale(id, 'perks');
@@ -933,6 +933,10 @@
     if (cardsReadOnly() || !modChangesOn()){ modSay(box, 'bad', cardsReadOnly() ? CARDS_RO_NOTE + ' Nothing was sent.' : 'In-game changes are off for this account. Nothing was sent.'); return; }
     const list = Object.entries(p.mods), hash = p.hash, owner = p.owner;
     const name = ((state.defs || {})[hash] || {}).n || 'this item', bind = actBind();
+    // 05L: a change that does not fit is never offered for confirmation, whatever state the button is in
+    const now = await readRoll(id, +hash).catch(() => null);
+    const en = now && energyLine(now, p.mods);
+    if (en && en.over){ modSay(box, 'bad', en.text + '. Nothing was sent.'); return; }
     // material costs are read before the one confirmation
     let costs = false;
     for (const [, c] of list){ const d = await ent('DestinyInventoryItemDefinition', c.h).catch(() => null), pl = (d && d.plug) || {}; if (pl.insertionMaterialRequirementHash || pl.enabledMaterialRequirementHash) costs = true; }
