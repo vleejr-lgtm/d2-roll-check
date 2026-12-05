@@ -1477,6 +1477,40 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
 .brand-hero{display:none}
 .landing-grid{grid-template-columns:minmax(0,1fr)!important}
 
+/* page head: where you are, what the page is, its one action */
+.phead{display:flex; justify-content:space-between; align-items:flex-end; gap:12px 20px; flex-wrap:wrap}
+.phead-t{min-width:0}
+.phead .dim-lbl{text-transform:none; letter-spacing:0; font-weight:400}
+.phead .eyebrow{margin:0 0 4px; font-size:11px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:var(--accent)}
+.phead h2{margin:0 0 4px; font-size:var(--fs-2xl); font-weight:700; letter-spacing:-.02em; text-transform:none; color:var(--text)}
+.phead > button, .phead > a{border-color:var(--accent-line); color:var(--gold-hi); height:36px}
+/* metric tiles: a number, what it counts, and what it means in words (colour is never the only signal) */
+.mrow{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px}
+.mtile{display:flex; flex-direction:column; gap:2px; min-width:0; padding:12px 14px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
+.mtile .k, .mtile .s{font-size:12px; color:var(--dim); overflow-wrap:anywhere}
+.mtile .v{font-size:24px; font-weight:700; letter-spacing:-.01em; font-variant-numeric:tabular-nums}
+.mtile.warn{border-color:rgba(var(--tone-gold),.45)} .mtile.warn .v, .mtile.warn .s{color:var(--accent)}
+.mtile.full{border-color:rgba(var(--tone-red),.5)} .mtile.full .v, .mtile.full .s{color:rgb(var(--tone-red))}
+/* labelled selectors beside the search box */
+.vsel{display:grid; grid-template-columns:minmax(200px,1fr) repeat(3,minmax(150px,200px)); gap:10px; align-items:end}
+.fsel{display:flex; flex-direction:column; gap:5px; min-width:0}
+.fsel > .fb-lbl{font-size:11.5px; font-weight:700}
+.fsel input, .fsel select{width:100%; min-width:0; height:38px}
+@media (max-width:1199px){ .vsel{grid-template-columns:repeat(3,minmax(0,1fr))} .vsel .fsel-q{grid-column:1 / -1} }
+@media (max-width:640px){
+  .mrow{grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
+  /* on a phone a tile is one line, so search stays near the top; the words stay where they carry a warning */
+  .mtile{flex-direction:row; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0 8px; padding:7px 11px}
+  .mtile .v{font-size:16px} .mtile .k, .mtile .s{font-size:11.5px}
+  .mtile .s{display:none; flex-basis:100%} .mtile.warn .s, .mtile.full .s{display:block}
+  .vsel{grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
+  .vsel .fsel:last-child{grid-column:1 / -1; flex-direction:row; align-items:center; gap:10px}
+  .vsel .fsel:last-child > .fb-lbl{flex:none}
+  .vtools .vhint{display:none}
+  .vover-g{display:none!important}
+  .fsel input, .fsel select{height:44px}
+}
+
 /* two columns: the work on the left, status on the right */
 #view-home .hlay{display:grid; grid-template-columns:minmax(0,1fr) minmax(268px,316px); gap:20px; align-items:start}
 #view-home .hmain{display:flex; flex-direction:column; gap:22px; min-width:0}

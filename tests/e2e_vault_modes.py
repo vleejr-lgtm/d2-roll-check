@@ -74,9 +74,9 @@ async def main():
     for q in ['hand cannon','exotic','t5','vault rocket','postmaster','locked','zzz']:
       await pg.fill('#vSearch', q); await pg.wait_for_timeout(250); print('search', repr(q), await names())
     await pg.fill('#vSearch',''); await pg.wait_for_timeout(250)
-    await pg.click('[data-w="c1"]'); await pg.wait_for_timeout(150); print('c1:', await names())
-    await pg.click('[data-k="armor"]'); await pg.wait_for_timeout(150); print('c1 armor:', await names())
-    await pg.click('[data-w="all"]'); await pg.click('[data-k="all"]')
+    await pg.select_option('#vWhere select', 'c1'); await pg.wait_for_timeout(150); print('c1:', await names())
+    await pg.select_option('#vKind select', 'armor'); await pg.wait_for_timeout(150); print('c1 armor:', await names())
+    await pg.select_option('#vWhere select', 'all'); await pg.select_option('#vKind select', 'all')
     await pg.select_option('#vSort','power'); await pg.wait_for_timeout(150); print('by power:', (await names())[:4])
     await pg.select_option('#vSort','type')
     print('V1 row:', (await pg.inner_text('.vit:has([data-id="V1"])')).replace('\n',' | '))
