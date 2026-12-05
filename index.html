@@ -1550,6 +1550,7 @@ async function openDetail(item, hash){
 }
 function closeDetail(){ $('detail').classList.add('hidden'); D.item = null; }
 $('detail').addEventListener('click', e => { if (e.target.id === 'detail') closeDetail(); });
+dialogA11y($('detail'));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
 
 function godPicks(hash){

@@ -1381,3 +1381,9 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
   .has-shell body > header > .spacer{order:3; display:block; flex:0 0 100%; height:0; margin:0}
   .has-shell header select#charSel{order:4; flex:1 1 0; min-width:0; max-width:none}
 }
+
+/* ===== 05K.1 drawer: sized to the visible viewport, its last entry clear of the home indicator and browser toolbar ===== */
+@media (max-width:1023px){
+  .sidenav{bottom:auto; height:100vh; height:100dvh}
+  .sn-nav{overscroll-behavior:contain; padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px))}
+}

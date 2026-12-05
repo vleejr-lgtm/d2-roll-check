@@ -15,6 +15,45 @@ function pageLock(on){
   if (on){ if (pageLocks++ === 0){ h.style.setProperty('--sbw', Math.max(0, innerWidth - h.clientWidth) + 'px'); h.classList.add('page-lock'); } }
   else if (pageLocks > 0 && --pageLocks === 0){ h.classList.remove('page-lock'); h.style.removeProperty('--sbw'); }
 }
+// 05K.1: shared behaviour for a full item panel that is shown and hidden by its "hidden" class (My Weapons, Lookup, Armor
+// Triage): announced as a dialog, focus moves in, Tab stays inside, the page behind does not scroll, and focus goes back to
+// what opened it. Closing stays with the page (Escape, the close button, the backdrop).
+function dialogA11y(el){
+  if (!el) return;
+  let open = false, back = null, key = '', pending = false, opener = '';
+  // what was clicked to open it: cards are not focusable, so the focused element alone cannot say
+  document.addEventListener('click', e => { if (open || !e.target.closest) return; const c = e.target.closest('[data-open]'); opener = c ? c.getAttribute('data-open') : ''; }, true);
+  // the content can be drawn after the panel is shown: move focus once the close button exists
+  const enter = () => { if (!open || above()) return; const c = el.querySelector('.dclose'); if (c && (pending || document.activeElement === document.body)){ pending = false; c.focus({ preventScroll: true }); } };
+  const focusables = () => [...el.querySelectorAll('button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')].filter(e => !e.disabled && e.getClientRects().length);
+  const above = () => document.querySelector('.uic, .pk-sheet, #acctPicker:not(.hidden)');
+  const sync = () => {
+    const now = !el.classList.contains('hidden');
+    if (now){ const n = el.querySelector('.dname'); el.setAttribute('aria-label', n ? n.textContent.trim().slice(0, 120) : 'Item details'); }
+    if (now === open){ enter(); return; }
+    open = now; pageLock(now);
+    if (now){
+      back = document.activeElement; key = opener; opener = '';
+      el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+      pending = true; setTimeout(enter, 0);
+    } else {
+      pending = false;
+      let to = key ? [...document.querySelectorAll('[data-open]')].find(e => e.getAttribute('data-open') === key && e.getClientRects().length) || null : null;
+      if (!to && back && back.isConnected && back !== document.body) to = back;
+      if (to && to.focus){ if (!to.matches('button, [href], input, select, textarea, summary, [tabindex]')) to.setAttribute('tabindex', '-1'); to.focus({ preventScroll: true }); }
+      back = null;
+    }
+  };
+  new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+  document.addEventListener('keydown', e => {
+    if (!open || e.key !== 'Tab' || above()) return;
+    const f = focusables(); if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (i < 0 && !el.contains(document.activeElement) && document.activeElement !== document.body) return;
+    if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)){ e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+  });
+  sync();
+}
 // one confirmation at a time: opening another cancels the open one through its own cleanup (it resolves false, its key
 // listener goes, its page lock is released, focus is not restored to a stale element) before the new one appears
 let uicOpen = null;
