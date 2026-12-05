@@ -158,7 +158,7 @@ async def main():
     check(await pg.evaluate("document.querySelectorAll('.card img.imgfail').length > 0 && ![...document.querySelectorAll('.card img')].some(i => i.complete && i.naturalWidth === 0 && !i.classList.contains('imgfail'))"), 'unavailable weapon images show the placeholder, never a broken image')
     # an info notice hides on the next tap
     await pg.evaluate("setStatus('Info that should not cover controls')"); await pg.wait_for_timeout(200)
-    await pg.mouse.click(700, 300); await pg.wait_for_timeout(200)
+    await pg.click('#view-scan .phead h2'); await pg.wait_for_timeout(200)
     check(await pg.evaluate("!document.querySelector('#noticeStack .statusbox').classList.contains('live')"), 'info notice hides on the next tap (errors stay)')
     # ---- DIM Export view: the shared evaluation, read only ----
     await pg.evaluate("location.hash = '#dim'"); await pg.wait_for_timeout(500)

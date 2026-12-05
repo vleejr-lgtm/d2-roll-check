@@ -20,6 +20,13 @@
   :root .scount{background:#2fd3c8;color:#04201e;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
   :root #mgMain{display:flex;flex-direction:column;gap:var(--s4)}
   :root .im-lead{margin:0;max-width:86ch;color:var(--dim)}
+  :root .im-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;counter-reset:imstep}
+  :root .im-steps li{counter-increment:imstep;display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:10px;align-items:center;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+  :root .im-steps li::before{content:counter(imstep);grid-row:span 2;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:1px solid var(--line3);color:var(--dim);font-weight:700}
+  :root .im-steps span{color:var(--dim);font-size:12px}
+  :root #mgMain:has(#mgPreview.hidden) .im-steps li:nth-child(1),:root #mgMain:has(#mgPreview:not(.hidden)) .im-steps li:nth-child(2){border-color:var(--accent-line)}
+  :root #mgMain:has(#mgPreview.hidden) .im-steps li:nth-child(1)::before,:root #mgMain:has(#mgPreview:not(.hidden)) .im-steps li:nth-child(2)::before{border-color:var(--accent);color:var(--gold-hi);background:var(--accent-soft)}
+  @media (max-width:640px){:root .im-steps{grid-template-columns:minmax(0,1fr);gap:6px}}
   :root .im-panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;min-width:0}
   :root .im-panel h3{margin:0 0 8px;font-size:var(--fs-md,15px)}
   :root .im-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -125,6 +132,8 @@
 <main>
   <div id="status"></div>
   <div id="mgMain">
+    <div class="phead"><div class="phead-t"><p class="eyebrow">Account &amp; tools</p><h2>Import &amp; migration</h2></div></div>
+    <ol class="im-steps" aria-label="How an import works"><li><b>Choose files</b><span>Read on this device</span></li><li><b>Check the preview</b><span>Pick what comes in</span></li><li><b>Import</b><span>Can be undone</span></li></ol>
     <p class="im-lead" id="mgLead">Bring your data over from Destiny Item Manager, or move it between browsers. Files are read here and never uploaded. Nothing changes in game: an import only adds to what this app keeps, after you check it, and can be undone.</p>
     <div class="im-panel hidden" id="mgSignin"><div class="im-row"><span><b>Signed out.</b> You can check what a file holds. Sign in to compare it with your gear and import it.</span><button class="ghost" type="button" id="mgSigninBtn">Sign in with Bungie</button></div></div>
 

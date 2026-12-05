@@ -256,7 +256,7 @@
     <button class="tab" data-view="lookup">Look up a weapon</button>
   </div>
   <section class="settings" id="settings" aria-labelledby="setTitle">
-    <div class="sethead"><h2 id="setTitle">Settings</h2>
+    <div class="sethead"><div class="phead-t"><p class="eyebrow">Account &amp; tools</p><h2 id="setTitle">Settings</h2></div>
       <nav class="setjump" aria-label="Settings sections"><a href="#settings-general">Account</a><a href="#settings-cloud">Cloud Sync</a><a href="#settings-intel">Weapon Recommendations</a><a href="#settings-data">Data &amp; Privacy</a><a href="#settings-about">About &amp; Credits</a></nav></div>
     <div class="setgroup" id="setGeneral" data-setgroup="general">
       <h3>Account</h3>
@@ -414,6 +414,7 @@
   </section>
 
   <section id="view-scan" class="hidden">
+    <div class="phead"><div class="phead-t"><p class="eyebrow">Gear &amp; inventory</p><h2>My Weapons</h2><span class="dim-lbl">Every copy you own, graded against the community lists. Nothing changes in game on its own.</span></div></div>
     <div class="wgate hidden" id="wGate">
       <div><b>Sign in to load your weapons.</b> <span class="dim-lbl">Your account loads on its own once you're signed in, read only. Pull, lock and perk changes happen only when you click them.</span></div>
       <div class="bar"><button class="primary" id="wGateSignin" type="button">Sign in with Bungie</button><a class="ghost btnlike" href="#lookup">Open Weapon Lookup</a></div>
@@ -458,7 +459,7 @@
   </section>
 
   <section id="view-dim" class="hidden">
-    <div class="sectionhead"><h2>DIM export</h2><span class="dim-lbl">Your weapons as DIM tags, notes and searches. Read only: nothing here locks, unlocks or moves an item.</span></div>
+    <div class="phead"><div class="phead-t"><p class="eyebrow">Account &amp; tools</p><h2>DIM export</h2><span class="dim-lbl">Your weapons as DIM tags, notes and searches. Read only: nothing here locks, unlocks or moves an item.</span></div></div>
     <div id="dimGate" class="wgate hidden"></div>
     <div id="dimSummary" class="dimsum"></div>
     <div class="dimbar hidden" id="dimbar">
@@ -490,16 +491,22 @@
   </section>
 
   <section id="view-lookup" class="hidden">
-    <div class="bar">
-      <input id="lookupText" placeholder="Weapon name, e.g. Fatebringer" style="min-width:min(320px,100%)">
-      <div class="chips lkfilters" id="lkFilters" title="Filters for weapon definitions (public data, no inventory)"></div>
-      <select id="lookupMode">
-        <option value="all">PvE + PvP</option>
-        <option value="pve">PvE only</option>
-        <option value="pvp">PvP only</option>
-      </select>
+    <div class="phead"><div class="phead-t"><p class="eyebrow">Gear &amp; inventory</p><h2>Weapon Lookup</h2><span class="dim-lbl lkpublic">Anyone can use Weapon Lookup, no sign-in needed. Picking perks here previews a roll and never changes a weapon.</span></div></div>
+    <div class="panel lkpanel">
+      <div class="fb-main">
+        <input type="search" id="lookupText" placeholder="Weapon name, e.g. Fatebringer" aria-label="Search weapons by name" autocomplete="off">
+        <select id="lookupMode" aria-label="Roll lists to use">
+          <option value="all">PvE + PvP</option>
+          <option value="pve">PvE only</option>
+          <option value="pvp">PvP only</option>
+        </select>
+      </div>
+      <div class="lkfilters" id="lkFilters" title="Filters for weapon definitions (public data, no inventory)">
+        <div id="lkMain"></div>
+        <details class="fmore" id="lkMore"><summary>More filters <span class="wf-n" id="lkMoreN"></span></summary><div id="lkAdv"></div></details>
+      </div>
+      <div class="fb-active" id="lkActive"></div>
     </div>
-    <p class="dim-lbl lkpublic">Anyone can use Weapon Lookup, no sign-in needed. Picking perks here previews a roll and never changes a weapon.</p>
     <div class="lookup-results" id="lookupResults"></div>
     <div id="lookupHome"></div>
     <div id="lookupRolls"></div>
@@ -2122,10 +2129,22 @@ function lkPass(h){
   return true;
 }
 function renderLkFilters(){
-  $('lkFilters').innerHTML = LK_F.map(([g, l, items]) => '<span class="wf-lbl">' + l + '</span>' + items.map(([k, t]) => '<button type="button" class="chip' + (state.lk[g] && state.lk[g].has(k) ? ' on' : '') + '" data-lkf="' + g + ':' + k + '">' + esc(t) + '</button>').join('')).join('') +
-    LK_OFF.map(t => '<button type="button" class="chip off" disabled title="' + t + ' is not in the weapon data this page keeps, so it is not offered as a filter.">' + t + ' (not available)</button>').join('');
+  const on = (g, k) => !!(state.lk[g] && state.lk[g].has(k));
+  const row = ([g, l, items]) => '<div class="fb-row"><span class="fb-lbl">' + l + '</span><div class="fb-scope" role="group" aria-label="' + l + '">' +
+    items.map(([k, t]) => '<button type="button" class="chip' + (on(g, k) ? ' on' : '') + '" aria-pressed="' + on(g, k) + '" data-lkf="' + g + ':' + k + '">' + esc(t) + '</button>').join('') + '</div></div>';
+  $('lkMain').innerHTML = LK_F.slice(0, 2).map(row).join('') +
+    '<p class="lkoff">Not available here: ' + LK_OFF.map(t => '<button type="button" class="chip off" disabled title="' + t + ' is not in the weapon data this page keeps, so it is not offered as a filter.">' + t + '</button>').join('') + '</p>';
+  $('lkAdv').innerHTML = LK_F.slice(2).map(row).join('');
+  const more = LK_F.slice(2).reduce((n, [g]) => n + ((state.lk[g] && state.lk[g].size) || 0), 0);
+  $('lkMoreN').textContent = more ? '(' + more + ' on)' : '';
+  const act = [];
+  LK_F.forEach(([g, l, items]) => items.forEach(([k, t]) => { if (on(g, k)) act.push({ label: l + ': ' + t, remove: () => { state.lk[g].delete(k); lkChanged(); } }); }));
+  fbActive($('lkActive'), act, () => { state.lk = {}; lkChanged(); });
+  document.dispatchEvent(new Event('d2rc:fbsync'));
 }
-$('lkFilters').addEventListener('click', e => { const b = e.target.closest('[data-lkf]'); if (!b) return; const [g, k] = b.dataset.lkf.split(':'); const s = state.lk[g] || (state.lk[g] = new Set()); s.has(k) ? s.delete(k) : s.add(k); renderLkFilters(); lookup(); renderLookupHome(); });
+function lkChanged(){ renderLkFilters(); lookup(); renderLookupHome(); }
+$('lkFilters').addEventListener('click', e => { const b = e.target.closest('[data-lkf]'); if (!b) return; const key = b.dataset.lkf, [g, k] = key.split(':'); const s = state.lk[g] || (state.lk[g] = new Set()); s.has(k) ? s.delete(k) : s.add(k); lkChanged();
+  const again = $('lkFilters').querySelector('[data-lkf="' + key + '"]'); if (again) again.focus({ preventScroll: true }); });
 renderLkFilters();
 const lkActive = () => Object.values(state.lk).some(s => s && s.size);
 function lookup(){
