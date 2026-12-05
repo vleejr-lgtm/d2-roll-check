@@ -90,6 +90,11 @@ def act(path, b):
             for y in W['items'].values():
                 if y['where'] == cid and y['eq'] and y['b'] == x['b']: y['eq'] = False
             x['where'] = cid; x['eq'] = True
+# 05L: contrast of every menu label against the surface actually behind it (WCAG AA 4.5:1 for this size)
+CONTRAST = r"""() => { const rgb = s => { const m = (s.match(/[\d.]+/g) || []).map(Number); return { c: m.slice(0, 3), a: m.length > 3 ? m[3] : 1 }; };
+  const lum = c => { const f = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
+  const bg = el => { for (; el; el = el.parentElement){ const b = rgb(getComputedStyle(el).backgroundColor); if (b.a > .9) return b.c; } return [10, 11, 13]; };
+  return [...document.querySelectorAll('#loGameMenu .gm-i, #loGameMenu .gm-w')].map(el => { const a = lum(rgb(getComputedStyle(el).color).c), b = lum(bg(el)); return [el.textContent.slice(0, 24), Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100]; }); }"""
 ok = lambda r: {"ErrorCode": 1, "Response": r}
 errors = []
 def check(c, m):
@@ -125,6 +130,7 @@ async def route(rt):
         b = json.loads(rt.request.post_data or '{}'); W['actions'].append([u.split('/Platform')[1], b]); n = len(W['actions'])
         f = W['fail'].get(n)
         if f == 'abort': return await rt.abort()
+        if f == 'lag': W['pending'] = (u.split('/Platform')[1], b); return await rt.fulfill(body=json.dumps(ok(0)), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         if f: body = {"ErrorCode": f[0], "ErrorStatus": "Fixture", "Message": f[1], "ThrottleSeconds": f[2] if len(f) > 2 else 0}
         else: act(u.split('/Platform')[1], b); body = ok(0)
     elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=PNG, headers={'content-type': 'image/png'})
@@ -182,6 +188,10 @@ async def main():
         check(not dis['build'][1] and not dis['share'][1] and not dis['details'][1], 'local actions stay available (details, save as build, share)')
         check(dis['prepare'][1] and 'Nothing to move' in dis['prepare'][2] and 'Overwrite' in dis['snapshot'][2], 'prepare: nothing to move on slot 1; occupied slot says Overwrite')
         check(await pg.locator('#loGameAct:not(.hidden)').count() == 0, 'a disabled action opens nothing')
+        low = [x for x in await pg.evaluate(CONTRAST) if x[1] < 4.5]
+        check(not low, 'every slot menu label and disabled reason is readable (4.5:1) %s' % low)
+        await pg.hover('#loGameMenu .gm-i >> nth=0'); await pg.wait_for_timeout(100)
+        check(not [x for x in await pg.evaluate(CONTRAST) if x[1] < 4.5], 'readable while hovered and focused too')
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(100)
         check(await pg.locator('#loGameMenu').count() == 0, 'Esc closes the menu')
         await pg.screenshot(path=OUT + 'gamelo_desktop_off.png', full_page=True)
@@ -288,6 +298,21 @@ async def main():
         await menu(0, 'ident'); await pg.wait_for_selector('#lgPreview'); await pg.click('[data-lgname="91"]'); await review(); await go()
         check(not W['actions'] and 'Another tab' in await pg.inner_text('#lgReport'), 'another tab holds the account lock: nothing sent')
         await pg2.evaluate("window.__free()"); await pg2.close(); await pg.click('#lgDone')
+
+        # ---- 05L: Bungie accepts the edit but the profile still reads as before: Check again only reads ----
+        W['actions'].clear(); W['fail'] = {1: 'lag'}
+        await menu(0, 'ident'); await pg.wait_for_selector('#lgPreview'); await pg.click('[data-lgname="94"]'); await review(); await go()
+        rep = ' '.join((await pg.inner_text('#lgBox')).split())
+        check(acts() == ['UpdateLoadoutIdentifiers'] and 'Unconfirmed' in rep and 'reads as before' in rep.replace('shows the slot as before', 'reads as before'), 'accepted but not visible yet: Unconfirmed, sent once ' + rep[:200])
+        check(await pg.locator('#lgCheck').count() == 1, 'a read only Check again is offered')
+        if await pg.locator('#lgCheck').count():
+            r0 = len([u for u in W['reqs'] if '/Profile/' in u])
+            await pg.click('#lgCheck'); await pg.wait_for_function("!state.gl.checking", timeout=15000)
+            check(acts() == ['UpdateLoadoutIdentifiers'] and len([u for u in W['reqs'] if '/Profile/' in u]) == r0 + 1 and 'Unconfirmed' in await pg.inner_text('#lgBox'), 'Check again: one read, nothing sent, still Unconfirmed')
+            act(*W['pending'])   # Bungie's profile catches up
+            await pg.click('#lgCheck'); await pg.wait_for_function("state.gl.rep.code === 'verified'", timeout=15000)
+            check(acts() == ['UpdateLoadoutIdentifiers'] and 'Verified' in await pg.inner_text('#lgReport') and await pg.locator('#lgCheck').count() == 0, 'a later Check again confirms it from the read; nothing was ever resent')
+        await pg.click('#lgDone'); await pg.wait_for_function("!state.scanning"); W['fail'] = {}
 
         # ---- save current gear to an empty slot ----
         W['actions'].clear()

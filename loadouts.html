@@ -126,10 +126,10 @@
   :root .glock .gs-n{width:36px; height:36px; display:flex; align-items:center; justify-content:center; border-radius:4px; background:rgba(255,255,255,.03); font-size:12px}
   :root .gl-foot{margin-top:6px}
   :root .gmenu-pop{position:absolute; z-index:40; right:0; top:calc(100% + 4px); width:300px; max-width:calc(100vw - 24px); background:var(--panel2); border:1px solid var(--line3); border-radius:var(--radius-sm); box-shadow:0 10px 30px rgba(0,0,0,.5); padding:4px}
-  :root .gmenu-pop .gm-i{display:flex; flex-direction:column; align-items:flex-start; width:100%; height:auto; min-height:32px; padding:6px 10px; text-align:left; border:0; background:transparent; white-space:normal}
+  :root .gmenu-pop .gm-i{display:flex; flex-direction:column; align-items:flex-start; width:100%; height:auto; min-height:32px; padding:6px 10px; text-align:left; border:0; background:transparent; color:var(--text); white-space:normal}
   :root .gmenu-pop .gm-i:hover:not([aria-disabled="true"]), :root .gmenu-pop .gm-i:focus-visible{background:var(--raise)}
-  :root .gmenu-pop .gm-i[aria-disabled="true"]{color:var(--faint); cursor:not-allowed}
-  :root .gmenu-pop .gm-w{font-size:11px; color:var(--faint); white-space:normal}
+  :root .gmenu-pop .gm-i[aria-disabled="true"]{color:var(--dim); cursor:not-allowed}
+  :root .gmenu-pop .gm-w{font-size:11px; color:var(--dim); white-space:normal}
   :root .gmenu-pop .gm-i.danger:not([aria-disabled="true"]){color:#f08a84}
   :root .gmenu-pop hr{border:0; border-top:1px solid var(--line); margin:4px 0}
   :root #loGameAct .lo-box{background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius); width:min(860px, 100%); padding:18px 20px; margin:auto 0}
@@ -1430,6 +1430,23 @@ async function glGo(direct){
    timeout, which may have reached Bungie; only an explicit throttle refusal code is tried again, never past 10 s). */
 const glWrite = (path, body) => bungieAction(path, body, { timeout: 20000, once: true });
 // after a run: sanitized summary and counts, protection kept on an unconfirmed overwrite or clear, one read
+// 05L: after an unconfirmed change, read again on request (read only, at most 10 times a report; nothing is ever resent)
+function glCanCheck(X){ const r = X.rep; return !!(r && r.review && r.calls && (r.code === 'unconfirmed' || r.code === 'partial') && (X.checks || 0) < 10); }
+async function glCheck(){
+  const X = state.gl; if (!X || X.phase !== 'report' || X.checking || !glCanCheck(X)) return;
+  X.checking = true; X.checkErr = ''; drawGl();
+  try {
+    const v = GL.verify(X.rep.review, await glFresh(X)); if (state.gl !== X) return;
+    X.rep.rows = v.rows; X.rep.after = v.state;
+    if (v.state === 'verified'){ X.rep.code = 'verified'; X.rep.why = 'Done and confirmed by a later read. Nothing was resent.'; state.glHoldSkip = false; scan({ force: true, silent: true }); }
+    else if (v.state === 'unknown') X.checkErr = v.why;
+  } catch (e){
+    if (state.gl !== X) return;
+    if (e.stale){ closeGl(true); setStatus('The signed-in account changed. Nothing was sent.', true); return; }
+    X.checkErr = 'Could not read: ' + e.message;
+  }
+  X.checks = (X.checks || 0) + 1; X.checked = Date.now(); X.checking = false; drawGl();
+}
 function glAfter(rep, X){
   rep.kind = rep.kind || X.op.kind;
   const cls = ((state.snap && state.snap.chars.find(c => c.id === X.op.cid)) || {}).cls;
@@ -1543,7 +1560,8 @@ function drawGl(){
     const P = X.rep;
     h += '<div class="la-sum" id="lgReport"><span class="st st-' + (GL_ST[P.code] || 'warn') + '">' + esc(GL.STATUS[P.code] || P.code) + '</span><span>' + esc(P.why) + '</span></div>' + glRowsHtml(P.rows);
     if (P.code !== 'verified' && P.calls && (X.rv.kind === 'clear' || X.rv.kind === 'snapshot') && X.rv.slot && !X.rv.slot.empty) h += '<div class="dim-lbl" id="lgHold">The gear this slot held stays protected from cleanup and bulk unlock until a later read of the slot shows what happened.</div>';
-    h += '<div class="lo-ed-foot">' + (P.code !== 'verified' ? '<button class="ghost" type="button" id="lgAgain" title="Reads again and shows a new review. Nothing is resent on its own.">Review again</button>' : '') + '<button class="primary" type="button" id="lgDone">Done</button><span class="dim-lbl">Only what Bungie shows after the change counts.</span></div>';
+    h += (glCanCheck(X) ? '<div class="dim-lbl">Bungie can take a few minutes to show a change. Check again only reads.' + (X.checked ? ' Last checked ' + esc(new Date(X.checked).toLocaleTimeString()) + ': ' + (X.checkErr ? esc(X.checkErr) : 'not confirmed yet.') : '') + '</div>' : '');
+    h += '<div class="lo-ed-foot">' + (glCanCheck(X) ? '<button class="ghost" type="button" id="lgCheck"' + (X.checking ? ' disabled' : '') + '>' + (X.checking ? 'Reading…' : 'Check again') + '</button>' : '') + (P.code !== 'verified' ? '<button class="ghost" type="button" id="lgAgain" title="Reads again and shows a new review. Nothing is resent on its own.">Review again</button>' : '') + '<button class="primary" type="button" id="lgDone">Done</button><span class="dim-lbl">Only what Bungie shows after the change counts.</span></div>';
     el.innerHTML = h; return;
   }
   el.innerHTML = h;
@@ -1559,7 +1577,8 @@ document.addEventListener('click', e => {
   if (t.closest('#lgReview')){ X.direct = false; glReview(); return; }
   if (t.closest('#lgGo')){ glGo(); return; }
   if (t.closest('#lgBackup')){ glBackup(); return; }
-  if (t.closest('#lgBack') || t.closest('#lgAgain')){ X.rv = null; X.rep = null; X.phase = 'setup'; X.err = ''; if (t.closest('#lgAgain')) glReview(); else drawGl(); return; }
+  if (t.closest('#lgCheck')){ glCheck(); return; }
+  if (t.closest('#lgBack') || t.closest('#lgAgain')){ X.rv = null; X.rep = null; X.checks = 0; X.checked = 0; X.phase = 'setup'; X.err = ''; if (t.closest('#lgAgain')) glReview(); else drawGl(); return; }
   if (t.closest('#lgCancel') || t.closest('#lgDone')){ closeGl(); return; }
 });
 document.addEventListener('change', e => {
