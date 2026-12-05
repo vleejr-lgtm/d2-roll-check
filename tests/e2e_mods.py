@@ -78,7 +78,9 @@ async def main():
     await pg.screenshot(path='mods.png')
     await pg.click('#mApply'); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
     print('confirm:', ' '.join((await pg.inner_text('.uic')).split()), '| calls before OK:', len(calls))
+    assert not calls, 'selecting armor mods and opening the confirmation send nothing: %s' % calls   # 05L (L43)
     await pg.click('#uicOk'); await pg.wait_for_timeout(4000)
+    assert [c for c in calls if c[1].get('plug')], 'after OK the chosen mods are sent'
     for c in calls: print('CALL', c[0], c[1].get('plug'), c[1].get('transferToVault'))
     print('errors', errs); await b.close()
 asyncio.run(main())

@@ -111,7 +111,10 @@ async def main():
         vis = await pg.evaluate("() => ['lost','weekly','featured','challenges','allActs'].filter(id => document.getElementById(id).innerHTML.trim()).map(id => id + ':' + document.querySelectorAll('#' + id + ' .act, #' + id + ' .lsbox').length)")
         print('CAT', cat, '->', vis, '| scrollY', await pg.evaluate('Math.round(scrollY)'))
     await pg.click('#tCat .chip:has-text("All")'); await pg.wait_for_timeout(300)
+    card = await pg.inner_text('#lost .lsbox')
     await pg.click('#tChar .chip:has-text("Titan")'); await pg.wait_for_timeout(300)
+    strip = lambda t: [x for x in t.split(chr(10)) if x.strip() and not x.startswith('Switch to your')]   # only the switch button is per character
+    assert strip(await pg.inner_text('#lost .lsbox')) == strip(card), '05L (L46): switching character keeps the one global lost sector card'
     print('TITAN LOST:', (await pg.inner_text('#lost')).replace('\n', ' | ')[:330])
     await pg.click('#lost [data-switch]'); await pg.wait_for_timeout(300)
     print('after switch, char chip on:', await pg.inner_text('#tChar .chip.on'))

@@ -71,7 +71,8 @@ async def main():
         check(await review_slots() == ['chest'], 'draft: only the slot not resolved needs review')
         bar = await pg.evaluate("[!!document.getElementById('leUpdate'), (document.getElementById('leSaveNew') || {}).textContent]")
         check(bar == [False, 'Save as My Build'], 'a template offers no Update (it cannot keep your copies); the save is Save as My Build %s' % bar)
-        await pg.click('#leSaveNew'); await pg.wait_for_function('!state.draft', timeout=15000)
+        await pg.evaluate("(() => { const b = document.getElementById('leSaveNew'); b.click(); b.click(); })()")   # 05L (L09): a double submit
+        await pg.wait_for_function('!state.draft', timeout=15000); await pg.wait_for_timeout(800)
         mine = await by_name('PvP template', 'owned')
         check(len(mine) == 1, 'exactly one private build created %d' % len(mine))
         if mine:
