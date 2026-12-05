@@ -423,6 +423,7 @@
   :root .ls-pr, :root .ls-frow{display:grid; grid-template-columns:80px 60px minmax(0, 1fr) auto; gap:8px; align-items:center; padding:6px 8px; background:var(--panel2); border:1px solid var(--line); border-radius:var(--radius-sm)}
   :root .ls-frow{grid-template-columns:80px minmax(0, 1fr) minmax(0, 1fr)}
   :root .ls-prs{font-size:12px; color:var(--dim); font-weight:600}
+  :root .ls-fix{display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:6px} :root .ls-fix > span{flex:1 1 220px; min-width:0}
   :root .ls-prm{display:flex; flex-wrap:wrap; gap:4px; min-width:0}
   :root .ls-pre{font-size:12px; font-weight:700; white-space:nowrap} :root .ls-pre.bad{color:var(--trash)}
   :root .ls-prx{grid-column:1 / -1; font-size:12px; color:var(--v-review)}
@@ -1712,7 +1713,11 @@ function chooseCopy(slot, r){
   edit(lo => {
     if (slot === 'subclass'){ lo.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], plugCat); lo.known.subclass = state.snap.sockets[r.id] ? (lo.subclass.sorted ? 'read' : 'partial') : 'partial'; return; }
     // desired perks asked for this item (an import, a template) are intent, not the copy's current perks: they stay
-    const was = lo.items.find(x => x.slot === slot && x.equip !== false), keep = was && was.hash === r.hash && was.plugs ? { plugs: was.plugs } : null;
+    // 05L: another armor piece keeps the mods you planned on its sockets (the Studio says when one does not fit)
+    const was = lo.items.find(x => x.slot === slot && x.equip !== false);
+    const modPlug = p => { const full = OptView.opt().full[p.hash] || {}; return ['general', 'slot', 'activity'].includes(ModRules.plugKind(((full.plug || {}).plugCategoryIdentifier) || plugCat(p.hash) || '')); };
+    const plugs = !was || !was.plugs ? null : was.hash === r.hash ? was.plugs : L.ARMOR_SLOTS.includes(slot) ? was.plugs.filter(modPlug) : null;
+    const keep = plugs && (was.hash === r.hash || plugs.length) ? { plugs } : null;
     lo.items = lo.items.filter(x => x.slot !== slot).concat(L.itemRef(Object.assign({ slot, hash: r.hash, id: r.id, equip: true, sockets: state.snap.sockets[r.id] || null, cls: r.cls }, keep), L.FORM.OWNED));
     if (L.ARMOR_SLOTS.includes(slot)) lo.known.armor = 'manual'; else lo.known.weapons = 'manual';
   });

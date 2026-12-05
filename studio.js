@@ -228,7 +228,28 @@
     return o;
   }
 
-  root.Studio = { VERSION, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
+  /* 05L mod conflicts: when the planned mods do not fit the chosen pieces, every SINGLE change that makes them fit (a
+     cheaper owned mod doing the same job, or removing one), checked with ModRules.fit. Where a mod goes between pieces
+     is already fit()'s choice, so relocation needs no suggestion. Nothing is changed here. null = the plan fits. */
+  function modAdvice(planned, pieces, owned, rules){
+    const M = rules || root.ModRules;
+    const first = M.fit(pieces, planned);
+    if (first.ok) return null;
+    const statKey = m => (m.stats || []).map(s => s.stat).sort().join();
+    const sameJob = (a, b) => a.kind === b.kind && (a.slot || '') === (b.slot || '') && (a.tag || '') === (b.tag || '') && (a.kind === 'general' ? !!statKey(a) && statKey(a) === statKey(b) : !!a.name && a.name === b.name);
+    const options = [], removals = [], seen = new Set();
+    planned.forEach((m, i) => {
+      if (seen.has(m.hash)) return; seen.add(m.hash);
+      const swaps = (owned || []).filter(o => o.hash !== m.hash && o.unlocked === true && o.cost != null && m.cost != null && o.cost < m.cost && sameJob(m, o)).sort((a, b) => b.cost - a.cost);
+      for (const o of swaps){ const r = M.fit(pieces, planned.map((x, k) => k === i ? o : x)); if (r.ok){ options.push({ type: 'swap', from: m, to: o, left: r.left }); break; } }
+      const r = M.fit(pieces, planned.filter((x, k) => k !== i));
+      removals.push({ type: 'remove', from: m, left: r.ok ? r.left : null, fits: r.ok });
+    });
+    const fixes = options.concat(removals.filter(r => r.fits));
+    return { reason: first.reason, mod: first.mod || null, options: fixes.length ? fixes : removals, partial: !fixes.length };
+  }
+
+  root.Studio = { VERSION, modAdvice, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
     artifactModel, fromLive, checkArtifact, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Studio;
 })(typeof window !== 'undefined' ? window : globalThis);

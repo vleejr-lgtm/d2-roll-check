@@ -189,5 +189,16 @@ ok(!((d2.loadout || d2).parameters || {}).artifactUnlocks, 'no season: not expor
 { const sc = L.subclassFrom(H.SUB, 'S1', [H.SUPER_A, H.ASP2, H.FR1, H.FR2], () => '');
   const moved = L.resortSubclass(sc, cat);
   ok(moved && sc.fragments.join() === [H.FR1, H.FR2].join() && sc.aspects.join() === String(H.ASP2) && sc.other.join() === String(H.SUPER_A) && !L.resortSubclass(sc, cat), 'resort: aspects and fragments leave "other" once known, once', sc); }
+// 05L: mod conflict advice (single changes checked with ModRules.fit; nothing is applied)
+{ const stat = (hash, name, cost, s, v, unlocked) => ({ hash, name, kind: 'general', slot: null, tag: null, cost, stats: [{ stat: s, value: v }], conditional: [], unlocked });
+  const major = stat(1, 'Mobility Mod', 3, 'Health', 10, true), minor = stat(2, 'Minor Mobility Mod', 1, 'Health', 5, true), locked = stat(3, 'Locked cheap', 0, 'Health', 5, false), other = stat(4, 'Other stat', 1, 'Melee', 5, true);
+  const slotMod = { hash: 5, name: 'Siphon', kind: 'slot', slot: 'helmet', tag: null, cost: 3, stats: [], conditional: [], unlocked: true };
+  const pieces = e => ['helmet', 'arms', 'chest', 'legs', 'class'].map((slot, i) => ({ slot, energy: e[i], activityTag: null, artifice: false }));
+  ok(S.modAdvice([major, slotMod], pieces([10, 10, 10, 10, 10]), [], MR) === null, 'mod advice: a plan that fits has none');
+  const a = S.modAdvice([major, slotMod], pieces([4, 2, 2, 2, 2]), [major, minor, locked, other], MR);
+  ok(a && a.reason === 'energy' && !a.partial && a.options.some(o => o.type === 'swap' && o.from.hash === 1 && o.to.hash === 2) && a.options.some(o => o.type === 'remove'), 'mod advice: the owned cheaper mod of the same stat is offered, and removal', a && a.options.map(o => [o.type, o.from.hash, o.to && o.to.hash]));
+  ok(!a.options.some(o => o.to && (o.to.hash === 3 || o.to.hash === 4)), 'never a locked mod or another stat');
+  const none = S.modAdvice([slotMod, major, major], pieces([0, 0, 0, 0, 0]), [], MR);
+  ok(none && none.partial && none.options.length === 2, 'no single change enough: says so and offers removals', none); }
 console.log(pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

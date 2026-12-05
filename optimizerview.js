@@ -1257,6 +1257,13 @@
     }
     return { mods: ids.flatMap(id => (O.plugged && O.plugged[id]) || []), unknown: [] };
   }
+  // 05L: the five chosen pieces and planned mods in ModRules shapes, for mod conflict advice (null = not all five read)
+  function planPieces(lo){
+    if (!O.items) return null;
+    const ids = B().armorIds(lo), items = ASLOTS.map(sl => O.items.find(x => x.id === ids[sl]));
+    if (items.some(x => !x)) return null;
+    return { mods: plannedMods(lo).mods, owned: O.mods, pieces: items.map((it, k) => ({ slot: ASLOTS[k], energy: MR().capacity(it, false), activityTag: it.activityTag || null, artifice: !!it.artifice })) };
+  }
   function evalBuild(lo, o){
     if (!O.items) return null;
     const ids = B().armorIds(lo);
@@ -1320,5 +1327,5 @@
       '<div class="dim-lbl">Stats calculated with the optimizer rules from this read. Diffs are the second minus the first.</div></div>';
   }
 
-  window.OptView = { workersHtml, opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, checkOf, charChanged, baseline, improved, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
+  window.OptView = { workersHtml, opt, draw, ingest, busy, cancel, clear, fromBuildOpen, cardStats, editorHtml, compareHtml, evalBuild, settings, request, go, equippedAll, resultCheck, checkOf, charChanged, baseline, improved, planPieces, invalidate, modReport, noteSaved, baseEval, powerNote, ready, sig };
 })();

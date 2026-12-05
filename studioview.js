@@ -233,7 +233,43 @@
     const body = list == null ? '<div class="dim-lbl">Mods: ' + esc(KNOWN_W[lo.known.mods] || 'not specified') + ' (nothing planned; the pieces keep what they have)</div>'
       : list.length ? '<div class="ls-mods">' + list.map(chip).join('') + '</div><div class="dim-lbl">' + list.length + ' planned mod' + (list.length === 1 ? '' : 's') + ' (repeats kept). Desired mods that do not fit stay listed; nothing is dropped.</div>'
       : '<div class="dim-lbl">Explicitly no mods (an empty plan, not "not specified")</div>';
-    return head + body + (D.place ? placeHtml(D) : '');
+    return head + body + adviceHtml(D) + (D.place ? placeHtml(D) : '');
+  }
+  const FIT_WORD = { energy: 'there is not enough energy', 'general-sockets': 'there are more general mods than sockets', activity: 'no chosen piece takes this activity mod', 'cost-unknown': 'a mod\'s energy cost is not known', 'energy-unknown': 'a piece\'s energy is not known', 'no-piece': 'a mod has no piece for its slot', 'slot-sockets': 'one piece has too many slot mods', artifice: 'there are not enough artifice pieces', kind: 'one entry is not an armor mod' };
+  // 05L mod conflicts: shown whenever the plan does not fit; each suggestion is a preview until you press its button
+  function adviceHtml(D){
+    const lo = D.lo, out = [];
+    const nm = m => m.name || nameOf(m.hash) || 'Unknown mod', cost = m => m.cost == null ? '?' : m.cost;
+    const pp = Array.isArray(lo.mods) && lo.mods.length ? OV().planPieces(lo) : null, a = pp ? S().modAdvice(pp.mods, pp.pieces, pp.owned, window.ModRules) : null;
+    if (a){
+      const energy = left => left ? ' Energy left after: ' + left.map((v, i) => L.SLOT_LABEL[pp.pieces[i].slot] + ' ' + v).join(', ') + '.' : '';
+      const bad = a.mod && pp.mods.find(m => m.hash === a.mod);
+      out.push('<div class="warn">! These mods do not fit the chosen armor: ' + esc(FIT_WORD[a.reason] || a.reason) + (bad ? ' (' + esc(nm(bad)) + ')' : '') + '. Nothing was removed.' + (a.partial ? ' No single change is enough.' : '') + '</div>' +
+        a.options.map(o => '<div class="ls-fix"><span>' + esc(o.type === 'swap' ? 'Use ' + nm(o.to) + ' (' + cost(o.to) + ') instead of ' + nm(o.from) + ' (' + cost(o.from) + ').' : 'Remove ' + nm(o.from) + ' (' + cost(o.from) + ').') + esc(energy(o.left)) + '</span>' +
+          '<button class="ghost" type="button" data-lsfix="' + o.type + '|' + o.from.hash + '|' + (o.to ? o.to.hash : 0) + '">' + (o.type === 'swap' ? 'Use it' : 'Remove it') + '</button></div>').join(''));
+    }
+    // mods planned on one piece's own sockets (kept when you change the piece): each one that its socket cannot take
+    const R = state.alRead, AL = window.ApplyLoadout, O = OV().opt();
+    if (R && AL) for (const sl of ASLOTS){
+      const x = lo.items.find(i => i.slot === sl && i.equip !== false), lv = x && x.id && R.items[x.id], want = ((x && x.plugs) || []).filter(p => p.socket != null);
+      if (!lv || !lv.sockets || !want.length) continue;
+      const defs = Object.assign({}, O.full, C.full), isMod = h => ['general', 'slot', 'activity'].includes(window.ModRules.plugKind((((defs[h] || {}).plug) || {}).plugCategoryIdentifier || ''));
+      const mine = want.filter(p => isMod(p.hash)); if (!mine.length) continue;
+      const P = AL.modProjection(lv, mine, defs, { owned: R.owned });
+      const rows = P.decisions.filter(d => d.status === 'manual').map(d => ({ socket: d.socket, why: d.why }));
+      if (P.over) for (const p of mine) if (!rows.some(r => r.socket === p.socket)) rows.push({ socket: p.socket, why: (nameOf(p.hash) || 'Mod') + ': ' + P.bad });
+      for (const r of rows) out.push('<div class="ls-fix"><span class="warn">! ' + esc(L.SLOT_LABEL[sl] + ': ' + r.why) + '. It stays in the plan.</span><button class="ghost" type="button" data-lsfix="socket|' + sl + '|' + r.socket + '">Remove it</button></div>');
+    }
+    return out.length ? '<div class="le-issues ls-advice" id="lsAdvice">' + out.join('') + '</div>' : '';
+  }
+  // one accepted suggestion = one edit (Undo takes it back); only that mod changes
+  function applyFix(spec){
+    const [type, a, b] = spec.split('|');
+    edit(lo => {
+      if (type === 'socket'){ const it = lo.items.find(i => i.slot === a && i.equip !== false); if (!it || !it.plugs) return; it.plugs = it.plugs.filter(p => p.socket !== +b); if (!it.plugs.length) delete it.plugs; }
+      else { const list = (lo.mods || []).slice(), i = list.indexOf(+a); if (i < 0) return; if (type === 'swap') list[i] = +b; else list.splice(i, 1); lo.mods = list; }
+      lo.known.mods = 'manual';
+    });
   }
   function placeHtml(D){
     const O = OV().opt();
@@ -484,6 +520,7 @@
     if (t.id === 'lsSubReset'){ const o = D.orig ? D.orig.subclass : null; if (JSON.stringify(o) === JSON.stringify(D.lo.subclass)) return true; ask('Reset the subclass section?', 'Back to how the draft started. Your changes in it are discarded; Undo brings them back.', 'Reset section', () => edit(lo => { lo.subclass = o ? JSON.parse(JSON.stringify(o)) : null; })); return true; }
     if ((x = q('[data-lsopt]'))){ const b = document.getElementById('leOpt'); if (b) b.click(); return true; }
     if (t.id === 'lsModAdd'){ openMods(D, t); return true; }
+    if ((x = q('[data-lsfix]'))){ applyFix(x.dataset.lsfix); return true; }
     if ((x = q('[data-lsmoddel]'))){ const i = +x.dataset.lsmoddel; edit(lo => { lo.mods = (lo.mods || []).filter((h, k) => k !== i); lo.known.mods = 'manual'; }); return true; }
     if (t.id === 'lsModClr'){ ask('Clear every planned mod?', 'An explicit "no mods" plan for this draft. Undo brings them back.', 'Clear mods', () => edit(lo => { lo.mods = []; lo.known.mods = 'manual'; })); return true; }
     if (t.id === 'lsPlaceTog'){ D.place = !D.place; drawEditor(); const b = document.getElementById('lsPlaceTog'); if (b) b.focus(); return true; }
