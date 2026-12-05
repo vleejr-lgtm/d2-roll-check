@@ -149,6 +149,16 @@ samples each for render, open and close, 3 for load. These are lab numbers, not 
   (the synthetic worst case puts all pieces in one group). Long tasks occur in both builds at 1,500 and up.
 - Memory, phone CPU and network were not measured.
 
+Measured again at the end of the visual work, same desktop, `main` base against this branch:
+
+| What | Before | After |
+|---|---|---|
+| Vault redraw, 798 item synthetic account, 200 rows drawn, 40 samples, p50 / p95 ms | 9.3 / 14.2 | 7.5 / 10.4 |
+| Studio and selection sheet targets (`tests/perf_studio.py`, 20 samples) | all met | all met |
+
+Landing pages request exactly one banner, the one for the viewport (Today, Tower, Vendors, Shaders, Loadouts at 1440 px
+and 390 px). Banner weight is 39 to 113 kB. Not measured on a phone or over a real network.
+
 ## Open items
 
 | Item | Why | Needs |

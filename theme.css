@@ -1735,6 +1735,9 @@ html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 96px) + 10px)}
 :root .lotab b{font-size:14px} :root .lotab .lotab-t{text-align:left}
 :root .lotab.on{background:linear-gradient(180deg,rgba(226,183,75,.22),rgba(226,183,75,.07))} :root .lotab.on .cls-ic{color:var(--gold-hi)}
 :root .lotab.cls{min-width:0}
+/* three classes share one phone row */
+@media (max-width:640px){ :root .lotabs{gap:6px} :root .lotabs .lotab:not(.cls){flex:1 1 28%; min-width:0; gap:6px; padding:5px 8px 5px 5px} :root .lotabs .lotab img{width:28px; height:28px} :root .lotabs .lotab .cls-ic svg{width:18px; height:18px} }
+@media (max-width:400px){ :root .lotabs .lotab img:has(+ .cls-ic){display:none} }
 
 /* section hierarchy */
 :root #view-loadouts .sectionhead, :root .lo-view .sectionhead{padding-bottom:6px; border-bottom:1px solid var(--line)}
@@ -1773,7 +1776,7 @@ html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 96px) + 10px)}
 :root .le-st > b{display:flex; align-items:center; justify-content:center; gap:4px; padding-bottom:6px; border-bottom:1px solid var(--line); font-size:12.5px; color:var(--text)}
 :root .le-st input, :root .le-st select{width:100%; text-align:center}
 :root .le-foot.ls-bar{background:linear-gradient(180deg,#14161B,var(--bg)); border-top-color:rgba(226,183,75,.3)}
-:root .le-foot.ls-bar #leUpdate{max-width:min(360px,100%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+:root .le-foot.ls-bar #leUpdate{display:block; max-width:min(360px,100%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 
 /* Optimizer stat rows. The text input rules must not reach the range inputs: their border and padding boxed each track
    and pushed the thumbs off the drawn line. */
