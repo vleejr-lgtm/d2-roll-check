@@ -453,6 +453,21 @@ async def main():
         bx = await pg.evaluate("(r => [r.left, r.right, r.bottom, innerWidth, innerHeight])(document.querySelector('#loGameMenu').getBoundingClientRect())")
         check(bx[0] >= 0 and bx[1] <= bx[3] and bx[2] <= bx[4], 'phone: the menu is a sheet inside the screen %s' % bx)
         await pg.screenshot(path=OUT + 'gamelo_mobile_menu.png')
+        # 05L (L61): dismissal and focus, and every returned slot (empty ones too) gets a menu that fits the screen
+        await pg.keyboard.press('Escape')
+        check(await pg.locator('#loGameMenu').count() == 0 and await pg.evaluate("document.activeElement.dataset.gmenu") == '0', 'Escape closes the menu and returns focus to its slot')
+        await pg.focus('#loGame [data-gmenu="0"]'); await pg.keyboard.press('Enter'); await pg.wait_for_selector('#loGameMenu')
+        check(await pg.evaluate("!!document.activeElement.closest('#loGameMenu')"), 'keyboard opens the menu with focus inside it')
+        await pg.evaluate("document.querySelector('#loGame').parentElement.click()")
+        check(await pg.locator('#loGameMenu').count() == 0, 'a click outside closes it')
+        every = await pg.eval_on_selector_all('#loGame [data-gmenu]', 'e => e.map(x => x.dataset.gmenu)')
+        fit = []
+        for i in every:
+            await pg.click('#loGame [data-gmenu="%s"]' % i); await pg.wait_for_selector('#loGameMenu')
+            fit.append(await pg.evaluate("i => { const r = document.querySelector('#loGameMenu').getBoundingClientRect(); return document.querySelector('#loGameMenu').getAttribute('aria-label') === 'Slot ' + (+i + 1) && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }", i))
+            await pg.keyboard.press('Escape')
+        check(len(every) >= 3 and all(fit), 'phone: each of the %d slots opens its own menu inside the screen %s' % (len(every), fit))
+        await pg.click('#loGame [data-gmenu="0"]'); await pg.wait_for_selector('#loGameMenu')
         # 05L (L60): with editing on, each state on its own, the destructive item included
         low = lambda: pg.evaluate(CONTRAST)
         await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.keyboard.press('Escape')

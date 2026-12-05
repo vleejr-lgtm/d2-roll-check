@@ -103,29 +103,33 @@ the live key fingerprint and the owner checks below.
 
 ## Traceability (L01 to L77)
 
-Done = a named check for this outcome passes locally. Existing = suites that were already on the base cover the area and
-pass; the row's exact outcomes were not re-verified for 05L. Partial = part has evidence, the gap is named.
+Done = a named check for this outcome passes locally (some are suites that were already on the base, read again for the
+row's outcome). Partial = part has evidence, the gap is named.
 
 | IDs | Status | Evidence and gap |
 |---|---|---|
 | L01 to L04 | Done | `e2e_opt_workflow`, `e2e_opt_source`, `e2e_hotfix_roundtrip` (existing) |
-| L05 | Existing | `e2e_optimizer_worker`, `e2e_opt_source` |
+| L05 | Done | `e2e_optimizer_worker` (cancel, newer run, account switch, no worker fallback, worker crash), `optimizer_tests` (no result with reasons), `e2e_opt_source` (late results are not applied). The optimizer never writes a build |
 | L06 | Done | `e2e_opt_workflow` (existing) |
 | L07, L08 | Done | `e2e_template_resolve` |
 | L09 | Done | `e2e_template_resolve` (double submit), `e2e_opt_source` (storage error) |
-| L10 | Existing | `e2e_studio`, `applylo_tests` |
+| L10 | Done | `e2e_studio` (reason shown, wanted mod kept until you choose), `applylo_tests` |
 | L11 | Done | `studio_tests`, `e2e_studio` (alternative, removal, undo, energy, planned mod across a piece swap) |
-| L12 to L16 | Existing | `optimizer_tests`, `studio_tests`, `loadout_tests`, `e2e_opt_source`, cloud tests |
+| L12 | Done | `optimizer_tests` (current, assumed and conditional values kept apart; no double counting). No artifact discount is applied |
+| L13 | Done | `loadout_tests` (repeated mods, empty apart from not read), `interop_tests` (backup and DIM round trips) |
+| L14 | Done | `e2e_loadouts` (stale revision), `e2e_opt_source` (saved in another tab), cloud `sync_tests` (deleted never comes back) |
+| L15 | Done | `e2e_opt_source`, `e2e_optimizer_worker` (account switch during search and at commit) |
+| L16 | Done | cloud `sync_tests` and `api_tests` (another account refused for push, pull and settings; signed out refused) |
 | L17 | Done | `e2e_cloud_app`, `e2e_cloud_robust` |
-| L18 | Existing | `e2e_interop` |
+| L18 | Done | `interop_tests` (round trips), `e2e_interop` (no ids in portable exports) |
 | L19 | Done | `e2e_opt_source` (a new read marks results out of date) |
 | L20 | Partial | `e2e_overflow`, popover at 360 px. No physical device or tablet device |
-| L21 | Existing | Signed out gates |
+| L21 | Done | Signed out gates in `e2e_loadouts`, `e2e_game_loadouts`; expired session in `e2e_account`; cloud `api_tests` |
 | L22 | Done | `e2e_template_resolve`, `e2e_hotfix_roundtrip` send nothing |
 | L23 | Partial | Table above. One machine and browser; no deployed sync timing |
 | L24 | Done | Each 05H item has a disposition below |
 | L25 | Done | `e2e_opt_workflow` (build stats apart from equipped; no made up totals) |
-| L26 | Existing | `e2e_opt_localdefs`, `e2e_gamedata` |
+| L26 | Done | `e2e_opt_localdefs` (identical records and results either way), `e2e_gamedata` (off and not eligible fall back to Bungie) |
 | L27 | Partial | Restore behavior unchanged and covered by the cloud suites. Automatic restore on a new device stays with the Cloudflare migration |
 | L28, L29 | Done | `e2e_studio`, `e2e_game_loadouts` |
 | L30 to L32 | Done | `e2e_template_resolve` |
@@ -150,7 +154,8 @@ pass; the row's exact outcomes were not re-verified for 05L. Partial = part has 
 | L58 | Done | `e2e_char_inv` (loading, unavailable description, sign out closes it and a late answer is ignored, narrow width) |
 | L59 | Done | Compared with the code before 05K.1: no equip, transfer or move change. Open report tracked under L55 |
 | L60 | Done | `e2e_game_loadouts` (default, hover, keyboard focus, disabled, destructive contrast) |
-| L61, L65, L66 | Existing | `e2e_game_loadouts`, `gamelo_tests` |
+| L61 | Done | `e2e_game_loadouts` (phone sheet, keyboard open, Escape and focus return, outside click, each returned slot). Touch hardware not tested |
+| L65, L66 | Done | `e2e_game_loadouts`, `gamelo_tests` (permitted and denied, stale review, account switch, double click, another tab, never resent) |
 | L62 to L64 | Done | `e2e_game_loadouts` |
 | L67 | Partial | Contrast predates 05K.1; the unconfirmed read back cause is not established |
 | L68 to L71 | Done | `e2e_nav`, `e2e_today2` (Home and Today agree) |
