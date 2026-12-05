@@ -126,16 +126,27 @@ async def main():
 
         # ---- owned private build: Resolve -> Update -> leave -> reload ----
         own = (await by_name('My own build', 'owned'))[0]
+        # L33: a save refused because the build changed elsewhere says so, writes nothing and keeps your pick in the draft
+        await reopen(own['id'])
+        await resolve('kinetic', 'K9')
+        await pg.evaluate("Loadouts.store().get('%s','%s').then(b => Loadouts.store().save('%s', b, { mode: 'update', baseRev: b.rev }))" % (OWNER, own['id'], OWNER))
+        await pg.click('#leUpdate'); await pg.wait_for_function('!!state.draft && !!state.draft.err', timeout=15000)
+        now = (await by_name('My own build', 'owned'))[0]
+        draft = await pg.evaluate("[state.draft.err, (state.draft.lo.items.find(x => x.slot === 'kinetic') || {}).id, state.draft.dirty === false]")
+        toasts = await pg.evaluate("[...document.querySelectorAll('.toast')].map(x => x.textContent).join(' ')")
+        check('changed since you opened it' in draft[0] and draft[1] == 'K9' and now['rev'] == own['rev'] + 1 and idx(now)['kinetic'].get('id') != 'K9' and 'Updated' not in toasts, 'conflicted save: refused, no success message, stored build unchanged, pick kept in the draft %s' % draft)
+        own = now
         await reopen(own['id'])
         await resolve('kinetic', 'K9')
         await pg.click('#leUpdate'); await pg.wait_for_function('!state.draft', timeout=15000)
+        c0 = len(STATE['comps'])
         await reopen(own['id'])
         o2 = (await by_name('My own build', 'owned'))[0]
         check(o2['id'] == own['id'] and o2['rev'] == own['rev'] + 1 and idx(o2)['kinetic'].get('id') == 'K9' and idx(o2)['helmet'].get('id') == HELM and o2['notes'] == 'keep me', 'owned build: same id, pick persisted, other fields kept')
         check(await review_slots() == [], 'owned build reopened: nothing needs review')
         await pg.wait_for_function('!!OptView.opt().items', timeout=30000)
         summary = await pg.inner_text('#lsSum')
-        check('need armor stats' not in summary and ('304' in STATE['comps'][-1]), 'planned stats: armor stats are read without visiting the optimizer, with an honest line either way %r' % summary[-200:])
+        check('need armor stats' not in summary and any('304' in c for c in STATE['comps'][c0:]), 'planned stats: armor stats are read without visiting the optimizer, with an honest line either way %r %s' % (summary[-200:], STATE['comps'][c0:]))
         # ---- one filter for both lists: search, class, All classes, archive and sort redraw Imported templates too ----
         for n, c, arch in (('Zeta Warlock tpl', 2, None), ('Alpha Titan tpl', 0, None), ('Any tpl', 3, None), ('Old tpl', 2, 1)):
             await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' })" % (OWNER, json.dumps(dict({"form": "template", "name": n, "cls": c, "items": []}, **({"archivedAt": arch} if arch else {})))))
