@@ -64,6 +64,7 @@ async def main():
     await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
     await pg.goto(url); await pg.wait_for_selector('.vit', timeout=15000); await pg.wait_for_timeout(300)
     print('status:', await pg.inner_text('#status'))
+    await pg.click('#vOver > summary'); await pg.wait_for_timeout(150)
     print('space:', (await pg.inner_text('#vSpace')).replace('\n',' | '))
     print('sum:', (await pg.inner_text('#vSum')).replace('\n',' | '))
     print('where:', (await pg.inner_text('#vWhere')).replace('\n',' '), '| what:', (await pg.inner_text('#vKind')).replace('\n',' '))

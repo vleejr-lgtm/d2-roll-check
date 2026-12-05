@@ -38,6 +38,52 @@ function invViewSwitch(grid){
   grid.parentNode.insertBefore(bar, grid); apply(saved);
 }
 
+// 05K.1 shared filter presentation. Layout only: pages keep their own state, counts and matching.
+// The active filters as removable chips with one "Clear all". items: [{ label, remove() }]; clearAll() resets them all.
+const fbEsc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function fbActive(el, items, clearAll){
+  if (!el) return;
+  el.innerHTML = items.map((x, i) => '<button type="button" class="chip fb-pill" data-fbx="' + i + '" aria-label="Remove filter: ' + fbEsc(x.label) + '">' + fbEsc(x.label) + '<span aria-hidden="true">✕</span></button>').join('') +
+    (items.length ? '<button type="button" class="ghost fb-clear" data-fbclear>Clear all</button>' : '');
+  el.onclick = e => { const x = e.target.closest('[data-fbx]'); if (x){ items[+x.dataset.fbx].remove(); return; } if (e.target.closest('[data-fbclear]')) clearAll(); };
+}
+// A list with no results says so and offers the ways out. actions: [{ label, run() }]
+function fbEmpty(el, message, actions){
+  el.innerHTML = '<div class="fb-empty" role="status"><p>' + fbEsc(message) + '</p><div class="fb-ways">' + actions.map((a, i) => '<button type="button" class="ghost" data-fbway="' + i + '">' + fbEsc(a.label) + '</button>').join('') + '</div></div>';
+  el.querySelectorAll('[data-fbway]').forEach(b => b.onclick = () => actions[+b.dataset.fbway].run());
+}
+// "More filters" (details.wf-more / details.fmore) is an inline disclosure on a wide screen and a bottom sheet on a
+// phone: the same element, never a copy. This adds what a sheet needs: a backdrop that takes the taps, page scroll lock,
+// Escape, a Done button that stays in view, and focus back to the summary. Pages that redraw a bar fire d2rc:fbsync.
+(() => {
+  const SEL = 'details.wf-more, details.fmore';
+  const phone = () => matchMedia('(max-width: 640px)').matches;
+  let locked = false, wanted = false;   // on a phone the sheet opens only when the player taps for it
+  const openOne = () => phone() ? [...document.querySelectorAll(SEL)].find(d => d.open && d.getClientRects().length) : null;
+  const close = d => { wanted = false; d.open = false; sync(); const s = d.querySelector('summary'); if (s) s.focus({ preventScroll: true }); };
+  function sync(){
+    // a bar redrawn "open" because filters are on, or a wide layout shrunk, must not cover the page by itself
+    if (!phone()) wanted = false;
+    else if (!wanted) document.querySelectorAll(SEL).forEach(x => { if (x.open) x.open = false; });
+    const d = openOne();
+    document.querySelectorAll('.fb-back').forEach(b => { if (!d || b.nextElementSibling !== d) b.remove(); });
+    if (d){
+      // the backdrop is a sibling, so it shares the sheet's stacking order wherever the bar sits
+      if (!d.previousElementSibling || !d.previousElementSibling.classList.contains('fb-back')){
+        const back = document.createElement('div'); back.className = 'fb-back'; back.setAttribute('aria-hidden', 'true'); back.onclick = () => close(d); d.before(back);
+      }
+      if (!d.querySelector(':scope > .fb-done')){
+        const done = document.createElement('button'); done.type = 'button'; done.className = 'primary fb-done'; done.textContent = 'Done'; done.onclick = () => close(d); d.appendChild(done);
+      }
+    }
+    if (!!d !== locked){ locked = !!d; pageLock(locked); document.documentElement.classList.toggle('fb-sheet-open', locked); }
+  }
+  document.addEventListener('click', e => { const s = e.target.closest && e.target.closest('summary'); if (s && phone() && s.parentElement.matches(SEL)) wanted = !s.parentElement.open; }, true);
+  document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches(SEL)) sync(); }, true);
+  document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; const d = openOne(); if (d){ e.stopPropagation(); close(d); } }, true);
+  addEventListener('resize', sync);
+  document.addEventListener('d2rc:fbsync', sync);
+})();
 // 05K.1: shared behaviour for a full item panel that is shown and hidden by its "hidden" class (My Weapons, Lookup, Armor
 // Triage): announced as a dialog, focus moves in, Tab stays inside, the page behind does not scroll, and focus goes back to
 // what opened it. Closing stays with the page (Escape, the close button, the backdrop).

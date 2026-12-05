@@ -232,7 +232,8 @@ async def main():
     await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
     check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'Vault on mobile: no page side scroll')
     await pg.screenshot(path='/home/claude/tests/parity_vault_mobile.png'); await pg.set_viewport_size({'width': 1400, 'height': 1000})
-    await pg.click('#vWf [data-wfclear]')
+    await pg.click('#vActive [data-fbclear]'); await pg.wait_for_timeout(250)
+    check(await pg.locator('#vActive .fb-pill').count() == 0 and await pg.locator('#vWf [data-wf="lock:locked"].on').count() == 0, 'Clear all removes every active Vault filter')
     # ---- public Weapon Lookup: no owned verdict, filters it cannot offer are labelled ----
     ctx2 = await b.new_context(); p2 = await ctx2.new_page(); await p2.route('**/*', route)
     await p2.goto(url); await p2.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k')")

@@ -17,6 +17,7 @@ SETUP = """() => { state.defs = { 11: {n:'Glimmer Credit', i:'/c.png'}, 12: {n:'
   {h:777, name:'Currency', used:3, cap:3, holds:'', stacks:[{h:11,q:1},{h:12,q:1},{h:13,q:250}]},
   {h:778, name:'Consumables', used:2, cap:0, holds:'', stacks:[{h:21,q:5},{h:21,q:7}]},
   {h:779, name:'Modifications', used:0, cap:50, holds:'', stacks:[]}];
+ document.getElementById('vOver').classList.remove('hidden'); document.getElementById('vOver').open = true;
  document.getElementById('vSpace').innerHTML = spaceHtml(); }"""
 with sync_playwright() as pw:
     b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(args=['--disable-web-security'] if os.environ.get('BROWSER', 'chromium') == 'chromium' else [])

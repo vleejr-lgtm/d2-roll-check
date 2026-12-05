@@ -65,6 +65,7 @@ async def main():
     await pg.evaluate("localStorage.setItem('verdicts:weapons', JSON.stringify({at:Date.now(), m:{V1:['god','x','',0,{pve:[92,100,100,2,0],pvp:[38,50,50,0,0],aegis:'A'}]}}))")
     await pg.goto(url); await pg.wait_for_selector('.vit', timeout=15000); await pg.wait_for_timeout(300)
     print('status:', await pg.inner_text('#status'))
+    await pg.click('#vOver > summary'); await pg.wait_for_timeout(150)
     print('space:', (await pg.inner_text('#vSpace')).replace('\n',' | '))
     print('sum:', (await pg.inner_text('#vSum')).replace('\n',' | '))
     print('where:', (await pg.inner_text('#vWhere')).replace('\n',' '), '| what:', (await pg.inner_text('#vKind')).replace('\n',' '))

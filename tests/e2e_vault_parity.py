@@ -182,7 +182,9 @@ async def main():
     if await pg.is_visible('#vAll'): await pg.click('#vAll'); await pg.wait_for_timeout(300)
     n_chip = await pg.locator('.vit').count()
     check(n_chip == n_th, 'chips Trash + Hunter give the same list as the search (%d)' % n_chip)
-    await pg.click('#vAf [data-afclear]'); await pg.wait_for_timeout(300)
+    # the active filters are listed once, above the list: remove the two armor ones there, What stays on Armor
+    for label in ('Trash', 'Hunter'):
+        await pg.click('#vActive .fb-pill:has-text("%s")' % label); await pg.wait_for_timeout(300)
     # rows: protected, loadout, stale, equipped
     await pg.fill('#vSearch', 'protected trash'); await pg.wait_for_timeout(500)
     if await pg.is_visible('#vAll'): await pg.click('#vAll'); await pg.wait_for_timeout(300)
