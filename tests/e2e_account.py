@@ -6,6 +6,8 @@ import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver   # a real http origin: tabs share storage events like the hosted site
 from playwright.async_api import async_playwright
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import local_only
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 W, Hs, C, G, S, M = 101, 102, 103, 104, 105, 106
 statn = {W: "Weapons", Hs: "Health", C: "Class", G: "Grenade", S: "Super", M: "Melee"}
@@ -64,8 +66,7 @@ async def main():
                 else: body = ok(PROF['E'] if ctl['empty'] else PROF.get(mid, PROF['42']))
             elif '/Actions/' in u: log.append(('action', u)); body = ok(0)
             elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=b'')
-            elif 'bungie.net' in u or 'githubusercontent' in u: return await rt.abort()
-            else: return await rt.continue_()
+            else: return await local_only(rt)
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         def cnt(kind, val=None): return sum(1 for k, v in log if k == kind and (val is None or v == val))
         async def ctx_page(token='TA', exp='Date.now()+3600e3', extra='', w=1400, h=1000):

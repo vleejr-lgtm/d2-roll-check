@@ -1,7 +1,8 @@
 # The host rules test routing relies on (tools/ops/netguard.py): lookalike and mentioned hosts are not the real one.
-import os, sys
+import asyncio, os, sys
+from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
-from netguard import host_of, on_host, is_local
+from netguard import host_of, on_host, is_local, local_only
 
 errors = []
 def check(c, m):
@@ -19,4 +20,26 @@ for u in ['file:///home/claude/x.html', 'data:image/png;base64,AA', 'blob:http:/
     check(is_local(u), 'stays on this machine: ' + u)
 for u in ['https://www.bungie.net/', 'http://127.0.0.1.evil.example/', 'http://evil.example/?127.0.0.1', 'http://localhost.evil.example/', 'http://127.0.0.1@evil.example/', 'ftp://127.0.0.1/', 'wss://evil.example/']:
     check(not is_local(u), 'would leave this machine: ' + u)
+
+# in a real browser: a route ending in local_only lets the local page load and nothing leave the machine
+async def browser():
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import localserver
+    srv, base = localserver.start()
+    async with async_playwright() as p:
+        b = await p.chromium.launch(args=['--disable-web-security'])
+        pg = await b.new_page()
+        finished = []
+        pg.on('requestfinished', lambda r: finished.append(r.url))
+        await pg.route('**/*', local_only)
+        r = await pg.goto(base + 'manifest.webmanifest')
+        check(r.ok, 'the local server still loads')
+        for u in ['https://www.bungie.net/x', 'https://evilbungie.net/x', 'https://bungie.net.invalid/x', 'https://other.invalid/?127.0.0.1']:
+            got = await pg.evaluate("u => fetch(u).then(() => 'loaded', () => 'blocked')", u)
+            check(got == 'blocked', 'blocked: ' + u)
+        check(all(is_local(u) for u in finished), 'nothing left the machine %s' % [u for u in finished if not is_local(u)])
+        await b.close()
+    srv.shutdown()
+
+asyncio.run(browser())
 print('errors', errors)

@@ -3,15 +3,18 @@
 
 Opens each public page signed out in headless Chromium and records uncaught script errors (pageerror). Bungie is never
 called: every bungie.net request is answered with Bungie's own maintenance message, so the check also covers the
-pages' API error handling, costs no Bungie quota and never touches an account. Other requests (the site itself, the
-published data on GitHub) load normally. No sign-in, no storage of anything personal.
+pages' API error handling, costs no Bungie quota and never touches an account. Only the site itself and its published data on
+GitHub load; a request to any other host is blocked. No sign-in, no storage of anything personal.
 
 Usage: python tools/ops/smoke.py <out.json> [base url]"""
 import asyncio, json, sys
+from netguard import host_of, is_local, on_host
 from playwright.async_api import async_playwright
 
 BASE = sys.argv[2] if len(sys.argv) > 2 else 'https://vleejr-lgtm.github.io/d2-roll-check/'
 PAGES = ['index.html', 'index.html#lookup', 'index.html#settings', 'today.html', 'vendors.html', 'armor.html', 'vault.html', 'character.html', 'tower.html', 'shaders.html']
+# besides this machine, the only hosts that really load: the site itself and its published data
+LOAD = {host_of(BASE), 'raw.githubusercontent.com'}
 MAINT = json.dumps({'ErrorCode': 5, 'ErrorStatus': 'SystemDisabled', 'Message': 'This system is temporarily disabled for maintenance (ops smoke check).', 'ThrottleSeconds': 0, 'Response': None})
 
 async def main():
@@ -25,9 +28,11 @@ async def main():
             pg = await ctx.new_page()
             errs = []
             async def route(rt):
-                if 'bungie.net' in rt.request.url:
+                if on_host(rt.request.url, 'bungie.net'):
                     return await rt.fulfill(status=503, body=MAINT, headers={'content-type': 'application/json', 'access-control-allow-origin': '*'})
-                return await rt.continue_()
+                if is_local(rt.request.url) or host_of(rt.request.url) in LOAD:
+                    return await rt.continue_()
+                return await rt.abort()
             await pg.route('**/*', route)
             pg.on('pageerror', lambda e: errs.append(str(e)[:300]))
             try:

@@ -13,6 +13,8 @@ import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from playwright.async_api import async_playwright
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import local_only
 
 SUB, K, E, P, HELM, ARMS, CHEST, LEGS, CLS, VAULT = 3284755031, 1498876634, 2465295065, 953998645, 3448274439, 3551918588, 14239492, 20886954, 1585787867, 138197802
 BUCKETS = [SUB, K, E, P, HELM, ARMS, CHEST, LEGS, CLS]
@@ -126,8 +128,7 @@ async def route(rt):
         if f: body = {"ErrorCode": f[0], "ErrorStatus": "Fixture", "Message": f[1], "ThrottleSeconds": f[2] if len(f) > 2 else 0}
         else: act(u.split('/Platform')[1], b); body = ok(0)
     elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=PNG, headers={'content-type': 'image/png'})
-    elif 'bungie.net' in u or 'githubusercontent' in u: return await rt.abort()
-    else: return await rt.continue_()
+    else: return await local_only(rt)
     await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
 
 import base64

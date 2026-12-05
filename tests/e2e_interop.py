@@ -61,9 +61,9 @@ async def main():
         b = await pw.chromium.launch(args=['--disable-web-security'])
         async def route(rt):
             u = rt.request.url
-            if '127.0.0.1' in u: return await rt.continue_()
+            if is_local(u): return await rt.continue_()
             STATE['reqs'].append(u)
-            if 'api.destinyitemmanager.com' in u:
+            if host_of(u) == 'api.destinyitemmanager.com':
                 STATE['dimHeaders'].append({k.lower(): v for k, v in rt.request.headers.items()})
                 if STATE['dim'] == 'down': return await rt.abort()
                 if STATE['dim'] == '404': return await rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"})
@@ -79,7 +79,6 @@ async def main():
             elif '/Profile/' in u and '/Item/' not in u: body = ok(profile())
             elif '/Actions/' in u: body = ok(0)
             elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=b'')
-            elif 'bungie.net' in u or 'githubusercontent' in u: return await rt.abort()
             else: return await rt.abort()
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
 

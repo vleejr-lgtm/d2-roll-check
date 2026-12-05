@@ -9,6 +9,8 @@ import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from playwright.async_api import async_playwright
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import local_only, is_local
 
 SUB, K, E, P, HELM, ARMS, CHEST, LEGS, CLS = 3284755031, 1498876634, 2465295065, 953998645, 3448274439, 3551918588, 14239492, 20886954, 1585787867
 lite = {}
@@ -62,7 +64,7 @@ async def main():
         perr = []
         async def route(rt):
             u = rt.request.url
-            if '127.0.0.1' in u: return await rt.continue_()
+            if is_local(u): return await rt.continue_()
             STATE['reqs'].append(u)
             if '/Manifest/DestinyInventoryItemDefinition/' in u:
                 h = int(u.rstrip('/').split('/')[-1]); n, c = PLUG.get(h, ('Plug %d' % h, ''))
@@ -83,8 +85,7 @@ async def main():
             elif '/Item/' in u: body = ok({})
             elif '/Actions/' in u: body = ok(0)
             elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=b'')
-            elif 'bungie.net' in u or 'githubusercontent' in u: return await rt.abort()
-            else: return await rt.continue_()
+            else: return await local_only(rt)
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         await ctx.route('**/*', route)
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: perr.append(str(e)))
