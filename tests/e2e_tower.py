@@ -293,8 +293,9 @@ async def main():
     await m.add_init_script("localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T', exp: Date.now()+3600e3})); localStorage.removeItem('towerChar');")
     await m.emulate_media(reduced_motion='reduce')
     await m.goto('file:///home/claude/godroll-checker/tower.html'); await m.wait_for_selector('.twpin', timeout=20000); await m.wait_for_timeout(400)
-    lay = await m.evaluate("(() => { const v = document.getElementById('twView').getBoundingClientRect(), s = document.getElementById('twSide').getBoundingClientRect(); return [s.top >= v.bottom - 1, document.documentElement.scrollWidth <= innerWidth + 1]; })()")
-    check(lay[0] and lay[1], 'mobile: activity panel below the map, no sideways scroll %s' % lay)
+    # 05K.1: a phone shows the vendors (attention first) before the map; the list scrolls inside its own height
+    lay = await m.evaluate("(() => { const v = document.getElementById('twView').getBoundingClientRect(), s = document.getElementById('twSide').getBoundingClientRect(); return [v.top >= s.bottom - 1, document.documentElement.scrollWidth <= innerWidth + 1, document.getElementById('twList').clientHeight <= innerHeight / 2]; })()")
+    check(all(lay), 'mobile: vendor list above the map and short enough to reach it, no sideways scroll %s' % lay)
     anim = await m.eval_on_selector('.twpin.st-action .ray', "e => getComputedStyle(e).animationName")
     check(anim == 'none', 'reduced motion: no glow animation (%s)' % anim)
     over = await m.evaluate("""(() => { const ps = [...document.querySelectorAll('.twpin:not(.unlisted)')].map(p => p.getBoundingClientRect()); let n = 0;

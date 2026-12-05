@@ -317,8 +317,8 @@
 <div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
 <main>
   <div id="status"></div>
-  <section class="cine" id="todayCine">
-    <img class="cine-art" id="todayArt" src="assets/brand/d2cc-guardians.webp" alt="" aria-hidden="true" decoding="async">
+  <section class="cine cine-today" id="todayCine">
+    <picture><source media="(max-width:760px)" srcset="assets/brand/banners/today-mobile.webp?v=__BUILD__"><img class="cine-art" id="todayArt" src="assets/brand/banners/today-desktop.webp?v=__BUILD__" width="1650" height="550" alt="" decoding="async"></picture>
     <div class="cine-t"><p class="cine-eyebrow">Activity intelligence</p><h2 class="cine-mark">Today</h2><p class="cine-tag">Resets, rotations and what you can play.</p></div>
     <div class="bar cine-bar">
       <button class="primary" id="btnScan">Load today</button>
@@ -839,17 +839,7 @@ function render(){
       const p = lsProjToday(); return '<div class="sum" title="Projected from the daily rotation">' + ni('lost') + '<span class="dim-lbl">Lost Sector today (projected)</span><b style="font-size:16px">' + esc(p.n) + '</b><span class="dim-lbl">' + esc(p.dest) + '</span></div>'; })() +
     '<div class="sum">' + ni('vendors') + '<span class="dim-lbl">' + (xw.here ? 'Xûr leaves in' : 'Xûr arrives in') + '</span><b>' + cd(xw.here ? xw.leaves : xw.arrives) + '</b><span class="dim-lbl"><a href="vendors.html?v=__BUILD__">Vendors &amp; Xûr →</a></span></div>';
   renderLost(); renderWeekly(); renderChar(); renderCats();
-  bannerArt(); loadElementIcons();
-}
-// the banner shows this week's first activity picture when Bungie has one; the repository art stays if it doesn't load
-function bannerArt(){
-  const el = $('todayArt'), p = Object.values(state.pub || {}).sort((a, b) => (a.order || 0) - (b.order || 0))
-    .map(m => (T.act[((m.activities || [])[0] || {}).activityHash] || {}).img).find(hasArt);
-  if (!el || !p || el.dataset.p === p) return;
-  el.dataset.p = p;
-  const pre = new Image();
-  pre.onload = () => { if (el.dataset.p === p && pre.naturalWidth > 200){ el.src = pre.src; el.classList.add('live'); } };
-  pre.src = 'https://www.bungie.net' + p;
+  loadElementIcons();
 }
 function renderWeekly(){
   const el = $('weekly');

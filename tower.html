@@ -230,6 +230,37 @@
   :root .twst.ok{color:#8fe3ac; border-color:#2f6b4a} :root .twst.no{color:#f0a09b; border-color:#7a3a36} :root .twst.rw{color:#1a1300; background:var(--accent); border-color:var(--accent)}
   @media (max-width:700px){ :root .twview{padding:16px} :root .twpin .tlbl{display:none}
     :root .twpanel{left:8px!important; right:8px; top:auto!important; bottom:8px; width:auto; max-height:72vh; border-radius:12px 12px 8px 8px} }
+  /* 05K.1 command center layout */
+  :root .cine.cine-tower{min-height:136px; gap:6px; padding-top:12px; padding-bottom:10px; margin-bottom:10px}
+  :root .cine.cine-tower h2.cine-mark{font-size:clamp(26px,2.4vw,34px)}
+  :root .cine.cine-tower .cine-eyebrow{margin-bottom:2px} :root .cine.cine-tower .cine-tag{margin-top:2px}
+  :root .twsum{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:10px}
+  :root .twtools{margin-bottom:10px; padding:8px 14px}
+  :root .twsum.hidden{display:none}
+  :root .twsc{display:grid; grid-template-columns:34px minmax(0,1fr); column-gap:12px; align-content:center; min-width:0; padding:7px 14px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius)}
+  :root .twsc .nic{grid-row:1 / span 3; align-self:center; display:flex; color:rgb(var(--tone,226,183,75))} :root .twsc .nic svg{width:32px; height:32px; filter:drop-shadow(0 0 8px rgba(var(--tone,226,183,75),.4))}
+  :root .twsc > :not(.nic){grid-column:2; min-width:0; overflow-wrap:anywhere}
+  :root .twsc .l{font-size:12px; color:var(--dim)} :root .twsc b{font-size:19px; line-height:1.15} :root .twsc .n{font-size:11.5px; color:var(--faint)}
+  :root .twsc.t-green{--tone:var(--tone-green)} :root .twsc.t-blue{--tone:var(--tone-blue)} :root .twsc.t-violet{--tone:var(--tone-violet)}
+  :root .twsum.stale .twsc{border-style:dashed; opacity:.8}
+  @media (min-width:1181px){ :root .twlayout:not(.twfull){grid-template-columns:minmax(0,1fr) 330px; gap:14px} }
+  :root .twview{border-color:rgba(226,183,75,.26)}
+  :root .twlegend{gap:6px 12px; font-size:11.5px}
+  :root .twside{background:var(--surface)}
+  :root .twq{width:100%; min-width:0; height:34px; flex:none}
+  :root .twrowv{position:relative; grid-template-columns:36px minmax(0,1fr); background:var(--surface); flex:none}
+  :root .twrowv::before{content:""; position:absolute; left:0; top:8px; bottom:8px; width:3px; border-radius:2px; background:var(--line3)}
+  :root .twrowv img{width:36px; height:44px}
+  :root .twrowv .nm .role{flex-basis:100%; order:3}
+  :root .twrowv.st-action::before{background:#57f59a} :root .twrowv.st-new::before{background:#3fcfff} :root .twrowv.st-block::before{background:#f2a93b}
+  :root .twrowv.st-unknown::before{background:repeating-linear-gradient(180deg,#9aa4b2 0 4px,transparent 4px 7px)}
+  :root .twrowv.st-action{background:linear-gradient(90deg,rgba(87,245,154,.12),rgba(87,245,154,.02))} :root .twrowv.st-new{background:linear-gradient(90deg,rgba(63,207,255,.12),rgba(63,207,255,.02))} :root .twrowv.st-block{background:linear-gradient(90deg,rgba(242,169,59,.10),rgba(242,169,59,.02))}
+  @media (min-width:1181px){ :root .twlayout:not(.twfull) .twside{min-height:520px} }
+  @media (max-width:900px){ :root .twsum{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  @media (max-width:700px){
+    :root .twlayout:not(.twfull) .twside{order:-1} :root .twlayout:not(.twfull) .twlist{max-height:46vh}
+    :root .twsc{grid-template-columns:minmax(0,1fr); padding:10px 12px} :root .twsc .nic{display:none} :root .twsc > :not(.nic){grid-column:1}
+  }
   @keyframes twbreathe{0%,100%{opacity:.5; transform:translate(-50%,-50%) scale(.9)} 50%{opacity:1; transform:translate(-50%,-50%) scale(1.08)}}
   @keyframes twrays{0%,100%{opacity:.3; transform:translate(-50%,-50%) scale(.92)} 50%{opacity:1; transform:translate(-50%,-50%) scale(1.1)}}
   @keyframes twripple{0%{opacity:.95; transform:translate(-50%,-50%) scale(.8)} 70%{opacity:.15} 100%{opacity:0; transform:translate(-50%,-50%) scale(1.35)}}
@@ -288,8 +319,13 @@
 <div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
 <main>
   <div id="status"></div>
-  <div class="sectionhead"><h2>Tower</h2><span class="dim-lbl" id="lastScan"></span></div>
+  <section class="cine cine-tower" id="twCine">
+    <picture><source media="(max-width:760px)" srcset="assets/brand/banners/tower-mobile.webp?v=__BUILD__"><img class="cine-art" src="assets/brand/banners/tower-desktop.webp?v=__BUILD__" width="1650" height="550" alt="" decoding="async"></picture>
+    <div class="cine-t"><p class="cine-eyebrow">Vendor intelligence</p><h2 class="cine-mark">Tower</h2><p class="cine-tag">Who needs you, what they sell and why.</p></div>
+    <div class="cine-bar"><span class="dim-lbl" id="lastScan"></span></div>
+  </section>
   <div class="shsignin hidden" id="twSignin"><span><b>Signed out.</b> Sign in with Bungie to see the Tower vendors, what they sell and why their pins glow.</span><button class="primary" id="twSigninBtn">Sign in with Bungie</button></div>
+  <div class="twsum hidden" id="twSum" aria-label="Tower summary"></div>
   <div class="panel twtools">
     <label class="twchar" title="Vendor rewards and rank are per character. Bungie doesn't say which character you're playing right now, so Auto uses the one played most recently.">Character
       <select id="twChar"><option value="auto">Auto (last played)</option></select></label>
@@ -316,6 +352,7 @@
     </div>
     <aside class="twside" id="twSide" aria-label="Vendor activity">
       <div class="twside-h"><b>Vendor activity</b><span class="dim-lbl" id="twFresh"></span></div>
+      <input type="search" id="twQ" class="twq" placeholder="Search vendors, roles or reasons" aria-label="Search vendors" autocomplete="off">
       <div class="twchips" id="twFilter" role="group" aria-label="Filter vendors"></div>
       <div class="twlist" id="twList"></div>
     </aside>
@@ -602,6 +639,22 @@ const FILTERS = [['all', 'All vendors', () => true],
   ['idle', 'No signal', v => v.state === 'idle'], ['unknown', 'Unknown', v => v.state === 'unknown'], ['away', 'Not here', v => v.state === 'away'],
   ['reward', '· Rewards ready', v => v.reasons.some(r => (r.k === 'action' || r.k === 'new') && /^(rank|rw|fr|na|engrams|cap)/.test(r.key))], ['spend', '· Currency exchanges', v => v.reasons.some(r => (r.k === 'advice' || r.k === 'block') && r.cur)]];
 let twFilter = ls.get('towerFilter') || 'all'; if (!FILTERS.some(f => f[0] === twFilter)) twFilter = 'all';
+// the four numbers are the engine's own: nothing is estimated here, and no data reads as a dash, never as zero
+function drawSum(){
+  const box = $('twSum'), v = state.vend, have = auth.valid() && v.length && state.lastScan;
+  box.classList.toggle('hidden', !auth.valid() || !v.length);
+  box.classList.toggle('stale', !!state.stale);
+  const ni = n => '<i class="nic" aria-hidden="true">' + ((window.d2icon && window.d2icon(n, 'nicon')) || '') + '</i>';
+  const card = (tone, icon, label, n, note) => '<div class="twsc ' + tone + '">' + ni(icon) + '<span class="l">' + label + '</span><b>' + (have ? n : '–') + '</b><span class="n">' + note + '</span></div>';
+  const count = fn => v.filter(fn).length, away = count(x => x.state === 'away'), unk = count(x => x.state === 'unknown');
+  const when = state.stale ? 'from the last good read' : 'in this read';
+  box.innerHTML = card('', 'vendors', 'Vendors', v.length, [away ? away + ' not here' : '', unk ? unk + ' unknown' : ''].filter(Boolean).join(' · ') || when) +
+    card('t-green', 'alert', 'Need attention', count(x => x.glow), 'confirmed or inferred') +
+    card('t-violet', 'god', 'Claimable rewards', v.reduce((n, x) => n + ((x.classes && x.classes.claimableRewards) || 0), 0), when) +
+    card('t-blue', 'review', 'With advisories', count(x => x.advisory), 'app notes, not game glows');
+}
+const twQuery = () => $('twQ').value.trim().toLowerCase();
+const twFound = v => { const s = twQuery(); return !s || [v.name, v.role || '', STATE_TXT[v.state], ...v.reasons.map(r => r.t)].join(' ').toLowerCase().includes(s); };
 function drawSide(){
   const f = FILTERS.find(x => x[0] === twFilter) || FILTERS[0];
   let sep = false;
@@ -619,7 +672,7 @@ function drawSide(){
       (c.cleared.length ? ' (' + esc([...new Set(c.cleared.map(x => x.why))].join(', ')) + ')' : '') + (c.added.length ? ' (' + esc(c.added.map(x => x.text).slice(0, 2).join('; ')) + ')' : '') +
       (c.resetConfirmed ? ' · rank reset confirmed by Bungie' : '') + '</li>').join('') + '</ul>' : '';
   chg.classList.toggle('hidden', !cl.length);
-  const list = state.vend.filter(f[2]).sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
+  const list = state.vend.filter(f[2]).filter(twFound).sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
   const cur = v => { const hs = [...new Set(v.reasons.filter(r => r.cur).map(r => r.cur))]; return hs.map(h => (state.bal.have[h] || 0).toLocaleString() + ' ' + nameOf(h)).join(', '); };
   $('twList').innerHTML = list.length ? list.map(v => {
     const rs = v.reasons.slice(0, 3).map(r => '<span class="rs ' + (r.k === 'block' || r.k === 'advice' ? 'w' : r.k === 'new' ? 'n' : 'g') + '">' + (RICON[r.k] || '✦ ') + esc(r.t) + '</span>').join('') +
@@ -629,8 +682,10 @@ function drawSide(){
     return '<button class="twrowv st-' + v.state + (v.glow ? ' glow' : '') + (v.state === 'block' ? ' block' : '') + (openVh === v.vh ? ' on' : '') + '" data-vh="' + v.vh + '">' + (v.mapIcon || v.icon ? '<img decoding="async" src="' + img(v.mapIcon || v.icon) + '" alt="">' : '<span></span>') +
       '<div><div class="nm"><b>' + esc(v.name) + '</b><span class="role">' + esc(v.role || '') + '</span><span class="twbadge ' + v.state + '">' + esc(STATE_TXT[v.state]) + '</span></div>' + rs +
       (money ? '<span class="rs">You hold ' + esc(money) + '</span>' : '') + cmp + '</div></button>';
-  }).join('') : '<div class="twnone">' + (state.vend.length ? 'No vendor matches this filter.' : '') + '</div>';
+  }).join('') : '<div class="twnone">' + (state.vend.length ? 'No vendor matches ' + (twQuery() ? 'that search' : 'this filter') + '. <button class="ghost" id="twQClear">Show all vendors</button>' : '') + '</div>';
 }
+$('twQ').addEventListener('input', () => drawSide());
+$('twList').addEventListener('click', e => { if (e.target.closest('#twQClear')){ $('twQ').value = ''; twFilter = 'all'; ls.set('towerFilter', twFilter); drawSide(); } });
 $('twFilter').addEventListener('click', e => { const b = e.target.closest('[data-twf]'); if (!b) return; twFilter = b.dataset.twf; ls.set('towerFilter', twFilter); drawSide(); });
 function render(){
   const authed = auth.valid();
@@ -638,7 +693,7 @@ function render(){
   const map = $('twMap'); map.classList.toggle('arranging', arranging); map.classList.toggle('shot', !!mapImg);
   map.style.backgroundImage = mapImg ? 'url("' + mapImg + '")' : '';
   if (!map.querySelector('svg.twlabels')) $('twPins').insertAdjacentHTML('beforebegin', MAP_SVG);
-  applyZoom(); applyMotion(); drawMarks(); drawPins(); drawSide();
+  applyZoom(); applyMotion(); drawMarks(); drawPins(); drawSum(); drawSide();
   const glowing = state.vend.filter(v => v.glow);
   $('twCount').textContent = state.vend.length ? glowing.length + ' of ' + state.vend.length + ' vendors need attention' : '';
   const c = (state.chars || []).find(x => x.id === state.cid);

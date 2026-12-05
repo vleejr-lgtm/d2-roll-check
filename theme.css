@@ -1593,21 +1593,30 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
   #view-home .glance .hstat{padding-left:44px} #view-home .glance .hstat > .nic{left:10px} #view-home .glance .hstat > .nic svg{width:24px; height:24px}
 }
 
-/* ---- 05K.1 cinematic landing banner (Today, Tower) ---- */
-.cine{position:relative; isolation:isolate; overflow:hidden; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-end; gap:12px; min-height:172px; margin-bottom:14px; padding:20px 24px 16px; border-bottom:1px solid rgba(226,183,75,.32); border-radius:var(--radius); background:#0B0C0F}
-.cine-art{position:absolute; top:0; right:0; z-index:-2; width:74%; height:150%; object-fit:cover; object-position:center 30%; pointer-events:none}
-.cine-art.live{height:100%; object-position:center}
-.cine::after{content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(90deg,#0B0C0F 26%,rgba(11,12,15,.72) 44%,rgba(11,12,15,.12) 72%),linear-gradient(0deg,rgba(11,12,15,.88),rgba(11,12,15,0) 62%)}
+/* ---- 05K.1 cinematic landing banner (Today, Tower, Vendors; a short one on Loadouts and Shaders) ----
+   Decorative fan concept art with its own dark left side; every title and control is real text over it. */
+.cine{position:relative; isolation:isolate; overflow:hidden; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-end; gap:12px; min-height:188px; margin-bottom:14px; padding:20px 24px 16px; border-bottom:1px solid rgba(226,183,75,.32); border-radius:var(--radius); background:#0A0B0D}
+.cine > picture{position:absolute; top:0; right:0; bottom:0; left:24%; z-index:-2}
+.cine-art{display:block; width:100%; height:100%; object-fit:cover; object-position:center 38%; pointer-events:none}
+.cine-vendors .cine-art{object-position:center 30%} .cine-loadouts .cine-art{object-position:center 28%} .cine-shaders .cine-art{object-position:center 30%} .cine-tower .cine-art{object-position:center 48%}
+.cine::after{content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(90deg,#0A0B0D 24%,rgba(10,11,13,.62) 42%,rgba(10,11,13,.04) 70%),linear-gradient(0deg,rgba(10,11,13,.7),rgba(10,11,13,0) 52%)}
 .cine-t{min-width:0; max-width:100%}
 .cine-eyebrow{margin:0 0 6px; font-size:11px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:var(--accent)}
 :root .cine h2.cine-mark{margin:0; padding-right:.12em; font-size:clamp(28px,3.2vw,44px); line-height:1.05; font-weight:900; font-style:italic; text-transform:uppercase; background:linear-gradient(180deg,var(--gold-hi),#E8B93E 58%,var(--gold-lo)); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))}
 .cine-tag{margin:6px 0 0; font-size:13.5px; color:var(--text)}
 :root .cine .cine-bar{display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0; max-width:100%; text-shadow:0 1px 4px #000}
+:root .cine.mini{min-height:112px; flex-direction:row; flex-wrap:wrap; align-items:flex-end; justify-content:flex-start; gap:8px 20px; padding:14px 20px}
+.cine.mini > picture{left:40%}
+:root .cine.mini h2.cine-mark{font-size:clamp(22px,2.2vw,30px); text-transform:none}
+:root .cine.mini.plain{min-height:0; align-items:center; padding:0; border:0; background:none; margin-bottom:14px}
+.cine.plain > picture, .cine.plain .cine-eyebrow{display:none} .cine.plain::after{content:none}
+:root .cine.mini.plain h2.cine-mark{font-size:20px; font-style:normal; font-weight:700; background:none; color:var(--text); filter:none}
 @media (max-width:760px){
-  .cine{min-height:150px; padding:14px 14px 12px}
-  .cine-art{width:100%; height:170%; opacity:.8}
-  .cine::after{background:linear-gradient(90deg,rgba(11,12,15,.92),rgba(11,12,15,.4)),linear-gradient(0deg,rgba(11,12,15,.94),rgba(11,12,15,.1) 75%)}
+  .cine{min-height:176px; padding:14px 14px 12px}
+  .cine > picture, .cine.mini > picture{left:0}
+  .cine::after{background:linear-gradient(90deg,rgba(10,11,13,.86),rgba(10,11,13,.3) 70%),linear-gradient(0deg,rgba(10,11,13,.92),rgba(10,11,13,.08) 70%)}
   .cine-tag{font-size:12.5px}
+  :root .cine.mini{min-height:104px}
 }
 
 /* ---- Today ---- */

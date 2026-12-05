@@ -527,7 +527,7 @@
 <div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
 <main>
   <div id="status"></div>
-  <div class="lohead"><h2 id="loTitle">Loadouts</h2><span class="acctchip hidden" id="loAcct"></span><span class="spacer"></span><span class="dim-lbl" id="lastScan"></span></div>
+  <div class="lohead cine mini cine-loadouts" id="loHead"><picture><source media="(max-width:760px)" srcset="assets/brand/banners/loadouts-mobile.webp?v=__BUILD__"><img class="cine-art" loading="lazy" src="assets/brand/banners/loadouts-desktop.webp?v=__BUILD__" width="1650" height="550" alt="" decoding="async"></picture><div class="cine-t"><p class="cine-eyebrow">Build crafting</p><h2 id="loTitle" class="cine-mark">Loadouts</h2></div><div class="cine-bar"><span class="acctchip hidden" id="loAcct"></span><span class="dim-lbl" id="lastScan"></span></div></div>
   <div class="shsignin hidden" id="loGate"><span id="loGateText"></span><button class="primary" id="loGateBtn">Sign in with Bungie</button></div>
   <div id="loView">
     <div class="lotabs" id="loTabs"></div>
@@ -1008,6 +1008,7 @@ function render(){
   const v = view(), opt = v === 'optimizer';
   $('loShareView').classList.toggle('hidden', v !== 'share');
   $('loTitle').textContent = v === 'share' ? 'Shared build' : v === 'optimizer' ? 'Armor Optimizer' : 'Loadouts';
+  $('loHead').classList.toggle('plain', v === 'optimizer' || v === 'share');   // the art is for the build list; the workspaces keep a plain line
   if (v === 'share'){ $('loView').classList.add('hidden'); $('loOptimizer').classList.add('hidden'); $('loGate').classList.add('hidden'); document.title = 'D2 Command Center · Shared build'; loadShare(); renderShare(); return; }
   $('loView').classList.toggle('hidden', opt); $('loOptimizer').classList.toggle('hidden', !opt);
   heldNote();
