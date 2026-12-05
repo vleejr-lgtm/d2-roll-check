@@ -176,5 +176,14 @@ const noSeason = L.normalize(Object.assign({}, lo, { artifact: { hash: 7001, unl
 const d2 = IO.toDim(noSeason, {});
 ok(!((d2.loadout || d2).parameters || {}).artifactUnlocks, 'no season: not exported to DIM (DIM needs it) and reported as a loss');
 
+// 05L: a draft whose plugs were sorted before their definitions were read has them in "other": the sockets still say
+// which are aspects and fragments (the reported "0 / 0 slots" with five fragments); without a model it is unknown, never 0
+{ let s = L.subclassFrom(H.SUB, 'S1', [], cat);
+  for (const [i, h] of [[5, H.ASP2], [6, H.ASP3], [7, H.FR1], [8, H.FR2], [9, H.FR3], [10, H.FR4], [11, H.FR5]]) s = S.setPlug(s, i, h, cat, L);
+  const raw = L.subclassFrom(H.SUB, 'S1', s.plugs.reduce((a, p) => { a[p.socket] = p.hash; return a; }, []), () => '');
+  let k = S.checkSubclass(raw, M, defs);
+  ok(!raw.fragments.length && k.used === 5 && k.capacity === 5 && k.fragments.length === 5, 'unsorted plugs: counted from their sockets, 5 / 5', { used: k.used, cap: k.capacity });
+  k = S.checkSubclass(raw, null, {});
+  ok(k.used === null && k.capacity === null, 'no model and no definitions: unknown, never 0 / 0', { used: k.used, cap: k.capacity }); }
 console.log(pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

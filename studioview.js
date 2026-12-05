@@ -74,7 +74,7 @@
       return head + '<div class="dim-lbl ls-load">' + (D.subErr ? 'Could not read the subclass definition: ' + esc(D.subErr) : 'Reading the subclass options...') + '</div>'; }
     if (!m.sockets.length) return head + '<div class="dim-lbl">Bungie\'s definition lists no editable sockets for this subclass. Its plugs are kept as read.</div>';
     const by = {}; for (const p of sc.plugs || []) by[p.socket] = p.hash;
-    const chk = S().checkSubclass(sc, m, C.full), fx = S().statEffects([...(sc.fragments || []), ...(sc.aspects || [])], C.full, window.ModRules);
+    const chk = S().checkSubclass(sc, m, C.full), fx = S().statEffects([...(chk.fragments || []), ...(chk.aspects || [])], C.full, window.ModRules);
     const fxs = STATS.filter(x => fx.perm[x]).map(x => (fx.perm[x] > 0 ? '+' : '') + fx.perm[x] + ' ' + x).concat(STATS.filter(x => fx.cond[x]).map(x => (fx.cond[x] > 0 ? '+' : '') + fx.cond[x] + ' ' + x + ' (conditional)'));
     const secs = S().sectionsOf(m).map(sec => {
       const cnt = sec.key === 'fragments' ? '<span class="ls-cnt' + (chk.capacity != null && chk.used > chk.capacity ? ' bad' : '') + '">' + (chk.used == null ? '?' : chk.used) + ' / ' + (chk.capacity == null ? '?' : chk.capacity) + ' slots</span>' : '';
@@ -207,7 +207,7 @@
   /* The planned stats of a draft count the draft's own fragments (through ModRules, the optimizer's rules), never the
      equipped character's. A fragment whose definition is not read yet leaves every fragment out, and the summary says so. */
   function draftStats(D){
-    const sc = D.lo.subclass, fr = (sc && sc.fragments) || [];
+    const sc = D.lo.subclass, fr = sc ? S().checkSubclass(sc, subModelNow(sc), C.full).fragments.filter(h => !S().isEmptyPlug(h, C.full)) : [];
     if (!fr.length) return { r: OV().evalBuild(D.lo, { modifiers: [] }), why: sc ? 'no fragments in this draft' : 'no subclass in this draft' };
     const defs = fr.map(h => C.full[h] || (OV().opt().full || {})[h]);
     if (defs.some(d => !d)) return { r: OV().evalBuild(D.lo, { modifiers: [] }), why: 'fragments not counted (definitions not read yet)' };
