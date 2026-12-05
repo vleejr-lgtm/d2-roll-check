@@ -14,6 +14,8 @@ horizontal overflow. Screenshots tests/out/opt_*.png (copied to docs/screenshots
 import json, asyncio, os, sys, random, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import host_of, on_host, is_local
 from playwright.async_api import async_playwright
 
 STATH = {'Weapons': 2996146975, 'Health': 392767087, 'Class': 1943323491, 'Grenade': 1735777505, 'Super': 144602215, 'Melee': 4244567218}
@@ -451,9 +453,9 @@ async def main():
 
         # ---- read only ----
         acts = [u for u in STATE['reqs'] if '/Actions/' in u]
-        hosts = sorted(set(u.split('/')[2] for u in STATE['reqs']))
+        hosts = sorted(set(host_of(u) for u in STATE['reqs']))
         check(not acts, 'no item action request at all')
-        check(all(h.endswith('bungie.net') for h in hosts), 'only bungie.net reads %s' % hosts)
+        check(all(on_host(u, 'bungie.net') for u in STATE['reqs']), 'only bungie.net reads %s' % hosts)
         check(not perr, 'no page errors %s' % perr[:3])
         await b.close()
     srv.shutdown()

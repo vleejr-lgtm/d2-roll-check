@@ -11,6 +11,8 @@ dialogs, no item action at all, desktop and phone screenshots."""
 import json, asyncio, os, sys, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import host_of, on_host, is_local
 from playwright.async_api import async_playwright
 
 FX = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'interop')
@@ -278,7 +280,8 @@ async def main():
             return r0.right <= innerWidth + 1 ? out : ['box ' + Math.round(r0.right)].concat(out); })()""")
         check(not wide, 'import dialog fits a phone %s' % wide)
         check(not any('/Actions/' in u for u in STATE['reqs']), 'no item action request in the whole run')
-        check(not any(u.startswith('http') and '127.0.0.1' not in u and 'bungie.net' not in u and 'api.destinyitemmanager.com/loadout_share?shareId=' not in u for u in STATE['reqs']), 'no request to any other host %s' % [u for u in STATE['reqs'] if 'bungie' not in u and 'destinyitemmanager' not in u][:3])
+        other = [u for u in STATE['reqs'] if not (is_local(u) or on_host(u, 'bungie.net') or (host_of(u) == 'api.destinyitemmanager.com' and '/loadout_share?shareId=' in u))]
+        check(not other, 'no request to any other host %s' % other[:3])
         check(not perr, 'no page errors %s' % perr[:3])
         await b.close()
     srv.shutdown()
