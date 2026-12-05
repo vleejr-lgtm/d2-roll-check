@@ -333,26 +333,22 @@
 
   <section id="view-home" class="hidden">
     <div class="hero" id="homeHero">
-      <img class="hero-art" src="assets/brand/d2cc-guardians.webp" width="1672" height="941" decoding="async" alt="" aria-hidden="true">
+      <div class="hero-bg" aria-hidden="true"><img class="hero-art" src="assets/brand/d2cc-guardians.webp" width="1672" height="941" decoding="async" alt=""></div>
       <div class="hero-id">
-        <svg class="hero-emblem" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
-          <circle cx="24" cy="24" r="23" fill="#11151B" stroke="rgba(226,183,75,.35)" stroke-width="1"/>
-          <path d="M24 9 37 16.5v15L24 39 11 31.5v-15Z" fill="none" stroke="#E2B74B" stroke-width="1.6" stroke-linejoin="round"/>
-          <path d="M24 15 31 24 24 33 17 24Z" fill="rgba(226,183,75,.18)" stroke="#E2B74B" stroke-width="1.4" stroke-linejoin="round"/>
-          <path d="M24 9v6M24 33v6M11 16.5l6 7.5M37 16.5l-6 7.5" stroke="#E2B74B" stroke-width="1" stroke-linecap="round" opacity=".55"/>
-          <circle cx="24" cy="24" r="2.2" fill="#E2B74B"/>
-        </svg>
-        <div>
-          <h2 id="homeGreet">Welcome back, Guardian</h2>
-          <p class="dim-lbl" id="homeConn"></p>
-        </div>
+        <p class="hero-eyebrow">Guardian operations / player dashboard</p>
+        <p class="hero-mark">D2 Command Center</p>
+        <p class="hero-tag">Your Guardian. Your Arsenal. Your Command.</p>
+        <h2 id="homeGreet">Welcome back, Guardian</h2>
+        <p class="dim-lbl" id="homeConn"></p>
       </div>
       <div class="quick">
         <button class="primary hidden" id="homeSignin" type="button">Sign in with Bungie</button>
-        <a class="qbtn primary" id="homeScan" href="#weapons">My Weapons</a>
-        <a class="qbtn ghost" href="#lookup">Weapon Lookup</a>
+        <a class="qbtn primary" id="homeScan" href="#weapons"><i class="nic" data-d2icon="weapons"></i>My Weapons</a>
+        <a class="qbtn ghost" href="#lookup"><i class="nic" data-d2icon="lookup"></i>Weapon Lookup</a>
       </div>
     </div>
+    <div class="hlay">
+    <div class="hmain">
     <div id="homeLanding" class="hidden">
       <div class="landing-grid">
       <div class="landing">
@@ -372,41 +368,49 @@
       </div>
     </div>
     <div id="homeSigned">
-    <div class="homechars" id="homeChars"></div>
-    <div>
       <div class="sectionhead"><h2>At a glance</h2><span class="dim-lbl" id="homeAt"></span></div>
-      <div class="hstats" id="homeStats"></div>
+      <div class="hstats glance" id="homeStats"></div>
     </div>
     <div>
-      <div class="sectionhead"><h2>Needs attention</h2><span class="dim-lbl" id="homeAttnAt"></span></div>
-      <div class="hstats" id="homeAttn"></div>
-    </div>
-    </div>
-    <div>
-      <div class="sectionhead"><h2>Jump to</h2></div>
+      <div class="sectionhead"><h2>Your arsenal</h2><span class="dim-lbl">Choose a workspace</span></div>
       <div class="navcards" id="homeCards">
-        <a class="navcard" href="#weapons"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="5.5"/><path d="M9 1.5v3.5M9 13v3.5M1.5 9H5M13 9h3.5"/><circle cx="9" cy="9" r="1" fill="currentColor" stroke="none"/></svg>My Weapons</b><span>Your weapons graded god roll, close or trash, with pull, lock and perk swaps.</span></a>
-        <a class="navcard" href="#lookup"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="7.5" r="5"/><path d="m11.2 11.2 5 5"/></svg>Weapon Lookup</b><span>Recommended rolls for any weapon, before you farm it. No sign-in needed.</span></a>
-        <a class="navcard" href="armor.html?v=__BUILD__"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 1.8 15 4v5c0 3.6-2.6 6.2-6 7.2C5.6 15.2 3 12.6 3 9V4Z"/><path d="m6.3 9 1.9 1.9 3.6-3.8"/></svg>Armor Triage</b><span>Keep or trash every armor piece, and what to farm next.</span></a>
-        <a class="navcard" href="vault.html?v=__BUILD__"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="14" height="12" rx="2"/><circle cx="9" cy="9" r="2.6"/><path d="M9 6.4V5M9 13v-1.4M11.6 9H13M5 9h1.4"/></svg>Vault</b><span>Vault, characters and postmaster in one list, with search and quick moves.</span></a>
-        <a class="navcard" href="character.html?v=__BUILD__"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="5.2" r="2.7"/><path d="M3.5 16c.4-3.3 2.6-5.3 5.5-5.3s5.1 2 5.5 5.3"/></svg>Characters</b><span>Each character like the in-game screen. Equip, move, or fill a slot from the vault.</span></a>
-        <a class="navcard" href="#" data-homeact="btnPM"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5 9 2.5l6.5 4v8h-13Z"/><path d="M2.5 6.5 9 10.5l6.5-4"/></svg>Postmaster</b><span>Lost items on every character, and pull them in one click.</span></a>
-        <a class="navcard" href="tower.html?v=__BUILD__"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2 4 4v4.5C4 12 6.2 14.6 9 16c2.8-1.4 5-4 5-7.5V4L9 2Z"/><circle cx="9" cy="8" r="2"/></svg>Tower</b><span>Why a vendor glows, what you can't collect yet, and every loot pool.</span></a>
-        <a class="navcard" href="vendors.html?v=__BUILD__"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5h12l-1 9H4Z"/><path d="M6.2 6.5V5a2.8 2.8 0 0 1 5.6 0v1.5"/></svg>Vendors &amp; Xûr</b><span>What's worth buying this week, Zavala, Shaxx and Xûr.</span></a>
-        <a class="navcard" href="#" data-homeact="btnStream"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9h3l2-5 4 10 2-5h3"/></svg>Activity Stream</b><span>New drops and dismantles as each refresh finds them.</span></a>
-        <a class="navcard" href="today.html?v=__BUILD__"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="13" height="12" rx="2"/><path d="M2.5 7.5h13M6 1.8v3.2M12 1.8v3.2"/><path d="M9 10v2.3l1.5 1"/></svg>Today</b><span>Lost sector, weekly rotations, featured activities and challenges.</span></a>
-        <a class="navcard" href="shaders.html?v=__BUILD__"><b><svg class="nicon" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2c3.9 0 7 2.8 7 6.3 0 2-1.6 3.2-3.3 3.2h-1.4c-.9 0-1.5.8-1.2 1.6l.3.8c.4 1.1-.4 2.1-1.5 2.1C5 16 2 12.9 2 9c0-3.9 3.1-7 7-7Z"/><circle cx="5.8" cy="8.2" r=".9" fill="currentColor" stroke="none"/><circle cx="8.6" cy="5.4" r=".9" fill="currentColor" stroke="none"/><circle cx="12" cy="6.4" r=".9" fill="currentColor" stroke="none"/></svg>Shaders</b><span>Every shader, which ones you own and where to get the rest.</span></a>
+        <a class="navcard tone-blue" href="#weapons"><i class="nic" data-d2icon="weapons"></i><b>My Weapons</b><span>Your weapons graded god roll, close or trash, with pull, lock and perk swaps.</span></a>
+        <a class="navcard tone-gold" href="#lookup"><i class="nic" data-d2icon="lookup"></i><b>Weapon Lookup</b><span>Recommended rolls for any weapon, before you farm it. No sign-in needed.</span></a>
+        <a class="navcard tone-violet" href="armor.html?v=__BUILD__"><i class="nic" data-d2icon="armor"></i><b>Armor Triage</b><span>Keep or trash every armor piece, and what to farm next.</span></a>
+        <a class="navcard tone-green" href="vault.html?v=__BUILD__"><i class="nic" data-d2icon="vault"></i><b>Vault</b><span>Vault, characters and postmaster in one list, with search and quick moves.</span></a>
+        <a class="navcard tone-gold" href="character.html?v=__BUILD__"><i class="nic" data-d2icon="character"></i><b>Characters</b><span>Each character like the in-game screen. Equip, move, or fill a slot from the vault.</span></a>
+        <a class="navcard tone-violet" href="#" data-homeact="btnPM"><i class="nic" data-d2icon="postmaster"></i><b>Postmaster</b><span>Lost items on every character, and pull them in one click.</span></a>
+        <a class="navcard tone-blue" href="loadouts.html?v=__BUILD__#loadouts"><i class="nic" data-d2icon="loadouts"></i><b>Loadouts</b><span>Your equipped gear, saved builds and imported templates.</span></a>
+        <a class="navcard tone-green" href="loadouts.html?v=__BUILD__#optimizer"><i class="nic" data-d2icon="optimizer"></i><b>Armor Optimizer</b><span>Find armor combinations that reach your stat goals.</span></a>
+        <a class="navcard tone-violet" href="today.html?v=__BUILD__"><i class="nic" data-d2icon="today"></i><b>Today</b><span>Lost sector, weekly rotations, featured activities and challenges.</span></a>
+        <a class="navcard tone-blue" href="tower.html?v=__BUILD__"><i class="nic" data-d2icon="tower"></i><b>Tower</b><span>Why a vendor glows, what you can't collect yet, and every loot pool.</span></a>
+        <a class="navcard tone-gold" href="#" data-homeact="btnStream"><i class="nic" data-d2icon="activity"></i><b>Activity Stream</b><span>New drops and dismantles as each refresh finds them.</span></a>
+        <a class="navcard tone-green" href="shaders.html?v=__BUILD__"><i class="nic" data-d2icon="shaders"></i><b>Shaders</b><span>Every shader, which ones you own and where to get the rest.</span></a>
+        <a class="navcard tone-violet" href="vendors.html?v=__BUILD__"><i class="nic" data-d2icon="vendors"></i><b>Vendors &amp; Xûr</b><span>What's worth buying this week, Zavala, Shaxx and Xûr.</span></a>
       </div>
     </div>
-    <div class="two" id="homeLower">
-      <div id="homeFeedBox">
-        <div class="sectionhead"><h2>Recent drops</h2><span class="dim-lbl">From the 📡 Activity stream</span></div>
+    </div>
+    <aside class="hrail" id="homeLower" aria-label="Guardian status and alerts">
+      <section class="rail" id="homeGuard">
+        <h2><i class="nic" data-d2icon="character"></i>Guardian status</h2>
+        <div class="homechars" id="homeChars"></div>
+        <a class="rail-row" id="homeSync" href="#settings"></a>
+      </section>
+      <section class="rail" id="homeAttnBox">
+        <h2><i class="nic" data-d2icon="alert"></i>Needs attention</h2>
+        <span class="dim-lbl" id="homeAttnAt"></span>
+        <div class="hstats rows" id="homeAttn"></div>
+      </section>
+      <section class="rail">
+        <h2><i class="nic" data-d2icon="refresh"></i>Reset clocks</h2>
+        <div class="hstats clocks rows" id="homeClocks"></div>
+      </section>
+      <section class="rail" id="homeFeedBox">
+        <h2><i class="nic" data-d2icon="activity"></i>Recent drops</h2>
+        <span class="dim-lbl">From the Activity stream</span>
         <div class="feed" id="homeFeed"></div>
-      </div>
-      <div>
-        <div class="sectionhead"><h2>Clocks</h2></div>
-        <div class="hstats clocks" id="homeClocks"></div>
-      </div>
+      </section>
+    </aside>
     </div>
   </section>
 
@@ -2477,7 +2481,8 @@ function renderHome(){
   const signed = auth.valid(), hc = homeRead('homeChars');
   $('homeLanding').classList.toggle('hidden', signed);
   $('homeSigned').classList.toggle('hidden', !signed);
-  $('homeFeedBox').classList.toggle('hidden', !signed);
+  for (const id of ['homeFeedBox', 'homeGuard', 'homeAttnBox']) $(id).classList.toggle('hidden', !signed);
+  homeSyncRow();
   $('homeSignin').classList.toggle('hidden', signed);
   $('homeScan').classList.toggle('hidden', !signed);
   document.querySelectorAll('#homeCards [data-homeact="btnPM"]').forEach(a => a.classList.toggle('hidden', !signed));
@@ -2499,7 +2504,7 @@ function renderHome(){
   // characters
   const chars = (hc && hc.chars) || [];
   $('homeChars').innerHTML = (hc && Date.now() - hc.at > STALE ? '<div class="dim-lbl">Characters as of ' + homeAgo(hc.at) + '. They update when My Weapons reads your account.</div>' : '') + chars.map(c => '<div class="hchar" style="' + (c.bg ? '--bg:url(https://www.bungie.net' + esc(c.bg) + ')' : '') + '">' +
-    (c.emblem ? '<img src="https://www.bungie.net' + esc(c.emblem) + '" alt="">' : '') + '<div><b>' + esc(c.cls) + '</b><span>' + esc(c.race) + (c.last ? ' · played ' + homeAgo(new Date(c.last).getTime()) : '') + '</span></div><div class="hpow">' + (c.light || '') + '</div></div>').join('') ||
+    (c.emblem ? '<img src="https://www.bungie.net' + esc(c.emblem) + '" alt="">' : '') + '<div><b>' + esc(c.cls) + '</b><span>' + esc([c.race, c.last ? 'played ' + homeAgo(new Date(c.last).getTime()) : ''].filter(Boolean).join(' · ')) + '</span></div><div class="hpow">' + (c.light || '') + '</div></div>').join('') ||
     '<div class="dim-lbl">' + (state.scanning ? 'Reading your characters...' : state.scanErr ? 'Couldn\'t read your characters: ' + esc(state.scanErr) : 'Your characters show here after the first read of your account.') + '</div>';
   // weapon and armor counts
   let w = null;
@@ -2516,6 +2521,7 @@ function renderHome(){
     homeStat('Close or review', w ? n((wc.close || 0) + (wc.review || 0)) : '—', w ? n(wc.keep) + ' more to keep' : '', 'blue' + ws, '#weapons') +
     homeStat('Trash', w ? n(wc.trash) : '—', w ? 'you decide what to dismantle' : '', 'red' + ws, '#weapons') +
     homeStat('Armor keepers', a ? n(ac.keep) : '—', a ? n(ac.trash) + ' trash · ' + n(ac.legacy) + ' get newer' + age(a.at) : 'not read yet: open Armor triage', 'green' + (a ? staleCls(a.at) : ' pending'), 'armor.html');
+  if (window.d2icon) $('homeStats').querySelectorAll('.hstat').forEach((t, i) => t.insertAdjacentHTML('afterbegin', '<i class="nic">' + window.d2icon(['weapons', 'god', 'review', 'trash', 'armor'][i], 'nicon') + '</i>'));
   // needs attention: postmaster, vault, Tower vendors
   const attn = [];
   const pmMax = chars.reduce((m, c) => Math.max(m, c.pm || 0), 0);
@@ -2539,6 +2545,15 @@ function renderHome(){
     : '<a class="ev" href="' + (e.page === 'armor' ? 'armor.html' : 'index.html') + '#open=' + esc(e.id) + '"><img src="' + (e.icon ? 'https://www.bungie.net' + esc(e.icon) : '') + '" alt=""><div class="t"><div class="n">' + esc(e.name) + '</div><div class="m">' + esc(e.extra || '') + '</div></div><span class="vb ' + esc(e.v) + '">' + esc(e.label) + '</span><div class="w">' + homeAgo(e.t) + '</div></a>'
   ).join('') : '<div class="empty">No drops yet. New weapon and armor drops show up here after a refresh.</div>';
 }
+// the real sync state (core.js syncWords), never a fixed label: this site may have no cloud sync at all
+function homeSyncRow(){
+  const el = $('homeSync'); if (!el) return;
+  const s = syncWords(), cloud = !!(window.D2RC_CONFIG || {}).cloud && !!window.D2RC_CLOUD;
+  const label = !cloud ? 'This browser only' : { checking: 'Checking…', local: 'Off', conflict: 'Needs a choice', error: 'Sync problem', offline: 'Offline', pending: 'Syncing…', synced: 'Synced' }[s.k] || 'This browser only';
+  el.innerHTML = '<span>Cloud Sync</span><strong class="sync-' + (cloud ? s.k : 'browser') + '">' + label + '</strong>';
+  el.title = 'Saved builds, tags and notes: ' + s.foot;
+}
+if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { homeSyncRow(); } catch {} });
 function homeClocks(){
   const fri = homeUtc(5), lastFri = fri - 7 * 864e5, xur = Date.now() >= lastFri && Date.now() < lastFri + 4 * 864e5;
   const lsd = homeRead('lsToday'), lsOk = lsd && lsd.day === homeUtc(null) - 864e5 && lsd.list && lsd.list.length;

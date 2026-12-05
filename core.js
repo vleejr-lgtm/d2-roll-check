@@ -554,9 +554,10 @@ function fillCharSel(p){
   state.activeChar = (live || state.chars[0] || {}).id;
   const a = state.chars.find(c => c.id === state.activeChar);
   const saved = ls.get('pullChar2') || 'auto';
-  $('charSel').innerHTML = '<option value="auto">Pull to: Auto (' + esc(a ? a.name : '?') + (live ? ', playing now' : ', last played') + ')</option>' +
+  $('charSel').innerHTML = '<option value="auto">Pull to: ' + esc(a ? a.name : '?') + ' (auto)</option>' +
     state.chars.map(c => '<option value="' + esc(c.id) + '">Pull to: ' + esc(c.name) + (c.light ? ' ' + c.light : '') + '</option>').join('');
   $('charSel').value = (saved !== 'auto' && state.chars.some(c => c.id === saved)) ? saved : 'auto';
+  $('charSel').title = 'Where Pull sends items. Auto follows the character you are on: ' + (a ? a.name : '?') + (live ? ', playing now.' : ', last played.');
 }
 async function setLock(i, v){ gcAssert(); await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }); i.locked = v; }
 async function transfer(i, toVault, charId){
