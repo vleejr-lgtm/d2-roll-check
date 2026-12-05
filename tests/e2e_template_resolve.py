@@ -62,6 +62,26 @@ async def main():
         async def review_slots():
             return await pg.evaluate("[...document.querySelectorAll('#ls-weap .le-slot, #ls-arm .le-slot')].filter(s => s.querySelector('.ls-rev')).map(s => s.querySelector('[data-lepick]').dataset.lepick)")
         idx = lambda lo: {x['slot']: x for x in lo['items']}
+        # ---- recovery: a template changed before 05L, whose original is in the import journal, gets the original back as
+        # a NEW template; the changed one stays byte for byte, and one without a journal record is not offered anything
+        await pg.evaluate("""async (a) => { const [owner, tpl] = a, S = Loadouts.store();
+            const orig = Loadouts.normalize(Object.assign({}, tpl, { name: 'Journaled' }));
+            const saved = await S.save(owner, orig, { mode: 'new' });
+            const damaged = JSON.parse(JSON.stringify(saved)); damaged.items[0].plugs = [{ socket: 0, hash: 111 }, { socket: 1, hash: 222 }];
+            await S.save(owner, damaged, { mode: 'update', baseRev: saved.rev });
+            await cacheSet('d2rcImport:' + owner, { owner, txns: [{ id: 'imp1', state: 'committed', writes: [{ type: 'build', id: saved.id, after: saved }] }] }); }""", [OWNER, TPL])
+        await pg.reload(); await pg.wait_for_selector('#loImported [data-loorig]', timeout=30000)
+        before = json.dumps((await by_name('Journaled', 'template'))[0], sort_keys=True)
+        check(await pg.locator('[data-loorig]').count() == 1, 'only the journaled template that differs is offered recovery')
+        await pg.click('[data-loorig]'); await pg.wait_for_selector('[data-loorig]', state='detached', timeout=10000); await pg.wait_for_timeout(300)
+        rec = await by_name('Journaled (as imported)', 'template')
+        check(len(rec) == 1 and idx(rec[0])['kinetic']['plugs'] == [{'socket': 1, 'hash': 7777}], 'the original wanted perks are back as one new template %s' % (rec and idx(rec[0])['kinetic']))
+        check(json.dumps((await by_name('Journaled', 'template'))[0], sort_keys=True) == before, 'the changed template is untouched')
+        await pg.reload(); await pg.wait_for_selector('#loImported [data-bact="edit"]', timeout=30000)
+        check(await pg.locator('[data-loorig]').count() == 0, 'it is not offered again after the original was added')
+        for x in (await by_name('Journaled', 'template')) + (await by_name('Journaled (as imported)', 'template')):
+            await pg.evaluate("(a) => Loadouts.store().remove(a[0], a[1], a[2])", [OWNER, x['id'], x['rev']])
+        await pg.reload(); await pg.wait_for_selector('#loImported [data-bact="edit"]', timeout=30000)
         await pg.reload(); await pg.wait_for_selector('#loImported [data-bact="edit"]', timeout=30000)
         tpl = (await by_name('PvP template', 'template'))[0]
 

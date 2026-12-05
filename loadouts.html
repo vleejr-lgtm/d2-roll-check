@@ -728,7 +728,10 @@ async function loadBuilds(t){
   try {
     const list = await L.store().list(owner);
     await resortBuilds(list);
+    // 05L: templates that no longer match what was imported (read only; the journal is Import & migration's own record)
+    const journal = await cacheGet('d2rcImport:' + owner);
     if (seq !== state.buildsSeq || (t && !ticketLive(t)) || (ls.get('acctOwner') || '') !== owner) return;
+    state.differs = window.LoadoutIO && journal && journal.owner === owner ? LoadoutIO.differsFromImport(list, journal) : [];
     state.builds = list; state.owner = owner; state.buildsErr = '';
   } catch (e){ if (seq === state.buildsSeq){ state.builds = null; state.buildsErr = e.message; } }
 }
@@ -1004,6 +1007,7 @@ function renderImported(){
   if (!auth.valid() || !state.builds){ $('loImported').innerHTML = head + '<div class="lo-empty">Sign in to import builds. A shared build link opens without signing in.</div>'; return; }
   const all = state.builds.filter(b => b.form === L.FORM.TEMPLATE), list = all.filter(buildMatches).sort(sortFn());
   $('loImported').innerHTML = head + '<div class="lo-tools"><button class="ghost" type="button" id="loImportBtn2">Import build</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="imported">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="imported">Collapse all</button></span>' + '<span class="dim-lbl">Imports are kept apart from your own builds and the in-game slots, and are never synchronized with them.</span></div>' +
+    (state.differs || []).filter(d => all.some(b => b.id === d.id)).map(d => '<div class="lo-why" data-lorecover="' + esc(d.id) + '"><span><b>' + esc(all.find(b => b.id === d.id).name) + '</b> no longer matches what you imported. If you did not change its items or perks yourself, add the imported original as another template. The saved one is not changed.</span> <button class="ghost" type="button" data-loorig="' + esc(d.id) + '">Add the original</button></div>').join('') +
     (list.length ? list.map(buildRow).join('') : '<div class="lo-empty">' + (all.length ? 'No template matches the class, archive or search filter.' : 'No imported templates yet.') + '</div>');
 }
 // Armor Optimizer (Task 05D): optimizerview.js draws it; the first visit asks for the larger read with stats
@@ -1055,6 +1059,7 @@ document.addEventListener('click', async e => {
   if (t.closest('#leReadStats')){ state.wantStats = true; state.statsAsked = true; scan({ force: true }); return; }
   if (t.closest('#loBackupBtn')){ backupAll(); return; }
   if (t.closest('#loNew')){ const c = selChar0(); openEditor(L.blank({ cls: c ? c.cls : 3, manifest: state.manVer, account: state.acct }), null); return; }
+  const og = t.closest('[data-loorig]'); if (og){ addOriginal(og); return; }
   const ba = t.closest('[data-bact]'); if (ba){ const row = ba.closest('[data-build]'), b = (state.builds || []).find(x => x.id === row.dataset.build); if (b) buildAction(ba.dataset.bact, b, ba); return; }
 });
 document.addEventListener('input', e => { if (e.target.id === 'loQ'){ state.q = e.target.value; const pos = e.target.selectionStart; renderLists(); const q = $('loQ'); if (q){ q.focus(); try { q.setSelectionRange(pos, pos); } catch {} } } });
@@ -1063,6 +1068,19 @@ document.addEventListener('change', e => {
   else if (e.target.id === 'loArch'){ state.showArch = e.target.checked; renderLists(); }
   else if (e.target.id === 'loAllCls'){ state.allCls = e.target.checked; ls.set('loAllCls', state.allCls ? '1' : '0'); renderLists(); }
 });
+// 05L recovery: one NEW template holding the imported original; nothing existing is written
+async function addOriginal(btn){
+  const owner = state.owner, d = (state.differs || []).find(x => x.id === btn.dataset.loorig);
+  if (!d || !owner || owner !== (ls.get('acctOwner') || '')){ setStatus('The signed-in account changed. Reload the page.', true); return; }
+  btn.disabled = true;
+  try {
+    const c = L.clone(d.original, { name: (d.original.name + ' (as imported)').slice(0, 80) });
+    c.provenance = Object.assign({}, c.provenance, { recoveredFrom: d.id });
+    await L.store().save(owner, c, { mode: 'new' });
+    toast('Added "' + c.name + '" to Imported templates');
+    await loadBuilds(acctTicket()); render();
+  } catch (e){ setStatus(e.message, true); btn.disabled = false; }
+}
 async function buildAction(a, b, btn){
   const owner = state.owner;
   if (!owner || owner !== (ls.get('acctOwner') || '')){ setStatus('The signed-in account changed. Reload the page.', true); return; }

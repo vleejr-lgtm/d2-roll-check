@@ -732,7 +732,26 @@
     return t;
   }
 
-  root.LoadoutIO = { FORMAT, VERSION, REF, LIMITS, DIM_HOSTS, DIM_API, DIM_APP, STAT_HASH, STAT_OF, STATUS_WORD,
+  /* 05L recovery: before 05L, updating a template could replace its wanted perks with a picked copy's sockets. Builds
+     made by Import & migration keep their original in the import journal (d2rcImport:<owner>). This lists the templates
+     whose items or subclass now differ from that original, so the original can be ADDED as another template. Pure: it
+     reads, and changes neither the saved template nor the journal. A template you edited yourself is listed too. */
+  function differsFromImport(builds, journal){
+    const L = Lo(), out = [];
+    const sig = b => { const plugs = a => (a || []).map(p => p.socket + ':' + p.hash).sort();
+      return JSON.stringify([(b.items || []).map(x => [x.slot, x.hash, x.equip !== false, plugs(x.plugs)]).sort(), b.subclass ? [b.subclass.hash, plugs(b.subclass.plugs)] : null]); };
+    const txns = ((journal || {}).txns || []).filter(t => t.state === 'committed');
+    for (const b of builds || []){
+      if (b.form !== L.FORM.TEMPLATE || !(b.rev > 1) || (builds || []).some(x => x.provenance && x.provenance.recoveredFrom === b.id)) continue;
+      let w = null; for (const t of txns){ w = (t.writes || []).find(x => x.type === 'build' && x.id === b.id && x.after); if (w) break; }
+      if (!w) continue;
+      let original; try { original = L.normalize(w.after); } catch { continue; }
+      if (original.form === L.FORM.TEMPLATE && sig(original) !== sig(L.normalize(b))) out.push({ id: b.id, original });
+    }
+    return out;
+  }
+
+  root.LoadoutIO = { FORMAT, differsFromImport, VERSION, REF, LIMITS, DIM_HOSTS, DIM_API, DIM_APP, STAT_HASH, STAT_OF, STATUS_WORD,
     safeParse, scrubSecrets, privacyFindings, dimGGId, classifyLink, fetchDimShare,
     fromDim, fromNative, fromObject, parseText, sortSubclass, resolve, toSave, fingerprint, duplicates,
     portable, exportBuild, exportBuilds, exportBackup, toDim, dimLink, sharePayload, encodeShare, decodeShare, discordText, mdSafe };
