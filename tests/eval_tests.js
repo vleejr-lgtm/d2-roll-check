@@ -110,7 +110,7 @@ ok(pvpGood.verdict === 'god' && pvpGood.bestFor && /PvP|Trials|Control|Compet|Du
 ok(pvpGood.pve && pvpGood.pvp && pvpGood.pve.grade !== pvpGood.pvp.grade, 'separate PvE and PvP grades', [pvpGood.pve && pvpGood.pve.grade, pvpGood.pvp && pvpGood.pvp.grade]);
 
 console.log('5. meta strength apart from roll quality');
-const WLa = parse(cart(902, [1], [3], 11, 20, 'pandapaxxy (PvE): x |tags:pve').replace('//notes:', '//notes:') + 'dimwishlist:item=902&perks=1,3,11,20#notes:Aegis S tier|tags:pve\n', 'Community');
+const WLa = parse(cart(902, [1], [3], 11, 20, 'pandapaxxy (PvE): x |tags:pve') + 'dimwishlist:item=902&perks=1,3,11,20#notes:Aegis S tier|tags:pve\n', 'Community');
 const s1 = W.evaluate(it(Object.assign({ copies: 3 }, weak)), C());
 ok(!('aegis' in (s1.pve || {})) && typeof s1.meta === 'object', 'meta reported in its own block');
 const sA = W.evaluate(it({ hash: 902, name: 'Test Pulse', type: 'Pulse Rifle', id: 'SAME', ...roll('Arrowhead Brake', 'Accurized Rounds', 'Rapid Hit', 'Kill Clip') }), C());
@@ -186,7 +186,7 @@ const ex = W.evaluate(it({ tier: 6, name: 'Exo', ...roll('Outlaw') }), C());
 ok(ex.exotic && ex.verdict === 'notrated' && ex.protection.why.includes('Exotic'), 'exotic: not rated as a roll, protected', [ex.verdict, ex.protection]);
 const cp = W.compact(ach);
 ok(cp.v === 'god' && cp.g === 'achievable' && cp.ch.length === 2 && cp.ev === W.VERSION, 'compact copy keeps verdict, kind, changes and version', cp);
-for (const v of Object.keys(W.VERDICTS)) ok(new RegExp('>' + W.VERDICTS[v].label.replace(' ', ' ') + '<').test(W.badge(v)), 'badge for ' + v + ' has its text label');
+for (const v of Object.keys(W.VERDICTS)) ok(new RegExp('>' + W.VERDICTS[v].label + '<').test(W.badge(v)), 'badge for ' + v + ' has its text label');
 ok(Object.keys(W.VERDICTS).join() === 'god,keep,close,review,trash,notrated', 'six verdicts');
 
 console.log('11b. verdict, score and grades explained when they disagree');
