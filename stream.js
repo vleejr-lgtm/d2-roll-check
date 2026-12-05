@@ -888,6 +888,7 @@
     if (!(auth.valid() && state.acct && state.gear && state.gear.get(id) && (typeof historyVisible !== 'function' || historyVisible()))){ say('bad', 'Sign in and read your own inventory first. Nothing was sent.'); return; }
     const ticket = typeof acctTicket === 'function' ? acctTicket() : null, mt = state.acct.membershipType, mid = String(state.acct.membershipId), owner = acctOwnerNow(), bind = { t: ticket, owner, bnet: mutIdentity() };
     modBusy.add(id); say('go', 'Validating…');
+    let sent = false, refusal = false;
     try {
       const d = await ent('DestinyInventoryItemDefinition', +plug).catch(() => null), pl = (d && d.plug) || {};
       const x = await readRoll(id, +hash);
@@ -897,6 +898,7 @@
       if (!modChangesOn(owner)){ say('bad', OFF); return false; }
       say('go', 'Applying…');
       let ans = null, err = null;
+      sent = true;
       try { ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: +ix, socketArrayType: 0, plugItemHash: +plug }, itemId: id, characterId: cid, membershipType: mt }, { timeout: 20000, once: true, bind }); } catch (e2){ err = e2; }   // single dispatch; an unclear answer is read back below
       say('go', 'Verifying with Bungie…');
       const A = window.ApplyPlan;
@@ -909,7 +911,7 @@
       }
       const now = live && (live.sockets[+ix] || {}).h;
       if (now !== +plug){
-        if (err && !/timed out|Could not download/i.test(err.message)) throw err;
+        if (err && !/timed out|Could not download/i.test(err.message)){ refusal = true; throw err; }
         say('warn', 'Unconfirmed: Bungie does not show the new mod on this copy yet. Refresh before trying again.'); return false;
       }
       if (window.WeaponEval) WeaponEval.markStale(id, 'perks');
@@ -918,7 +920,10 @@
       say('ok', 'Applied: ' + (((d && d.displayProperties) || {}).name || 'the mod'));
       toast('Mod changed: ' + (((d && d.displayProperties) || {}).name || 'done') + ' (confirmed by Bungie)');
       return true;
-    } catch (err){ say('bad', 'Failed: ' + err.message); setStatus('Mod change failed: ' + err.message + (/energy/i.test(err.message) ? '' : '\nMods change only in orbit, a social space, or offline, and the armor needs enough energy.'), true); }
+    } catch (err){
+      // 05L: after the write left, only Bungie's own refusal reads as Failed (a failed read back is not a failed write)
+      if (sent && !refusal){ say('warn', 'Unconfirmed: ' + err.message + '. Check the item before trying again.'); setStatus('Mod change unconfirmed: ' + err.message + '. Nothing is resent.', true); }
+      else { say('bad', 'Failed: ' + err.message); setStatus('Mod change failed: ' + err.message + (/energy/i.test(err.message) ? '' : '\nMods change only in orbit, a social space, or offline, and the armor needs enough energy.'), true); } }
     finally { modBusy.delete(id); }
     return false;
   }

@@ -391,7 +391,7 @@
     const x = io(host, conf); x.stage = (name, i) => { if (o.onStage && name !== 'done') o.onStage(name, i); };
     let rep; const thr0 = thrNow(), seq = bump(o.id);
     try { rep = await A().execute({ single: true, pre, want, opts: optsOf(host) }, x); }
-    catch (e){ rep = Object.assign(fail(A().classify(e).why), { code: 'error' }); }
+    catch (e){ rep = Object.assign(fail(A().classify(e).why), { code: 'error', calls: null }); }   // a write may have left: never "not sent"
     await settle(host, rep);
     // monitoring and the confirming read after a throttled change run after the card has its answer (not awaited)
     Object.defineProperty(rep, 'confirmed', { value: track(host, rep, { thr0, seq, via: 'single', read: x.read, wait: o.confirmWait }), enumerable: false });
@@ -425,7 +425,7 @@
     if (o.confirm && !await o.confirm(plan, { name: host.item.name, charName: ch ? ch.name : '' })) return fail('Cancelled. Nothing was sent.', 'cancel');
     let rep; const thr0 = thrNow(), seq = bump(o.id);
     try { rep = await A().execute({ plan, want, opts }, x); }
-    catch (e){ rep = fail(A().classify(e).why, 'error'); }
+    catch (e){ rep = Object.assign(fail(A().classify(e).why, 'error'), { calls: null }); }   // a write may have left: never "not sent"
     await settle(host, rep);
     Object.defineProperty(rep, 'confirmed', { value: track(host, rep, { thr0, seq, via: 'single', read: x.read, wait: o.confirmWait }), enumerable: false });
     return rep;

@@ -28,6 +28,9 @@ async def main():
     native=[]; pg.on('dialog', lambda d: (native.append(d.message), asyncio.ensure_future(d.dismiss())))
     async def route(rt):
       u=rt.request.url
+      if S.get('lost') and '/Item/' in u and '/Profile/' in u: return await rt.abort()
+      if S.get('drop') and '/Actions/' in u:
+        calls.append((u.split('/Actions/Items/')[1], json.loads(rt.request.post_data))); S['lost'] = True; return await rt.abort()
       if 'Destiny2/Manifest' in u and u.rstrip('/').endswith('Manifest'): body=ok({"version":"v1","jsonWorldComponentContentPaths":{"en":{"DestinyInventoryItemLiteDefinition":"/c/lite.json"}}})
       elif '/c/lite.json' in u: body=lite
       elif '/Item/' in u and '/Profile/' in u:
@@ -173,6 +176,16 @@ async def main():
     got=[(c[0].strip('/'), c[1].get('itemId'), c[1]['plug']['socketIndex'], c[1]['plug']['plugItemHash']) for c in sent()]
     check(got == [('InsertSocketPlugFree','W11',8,9031)], 'confirmed: exactly one InsertSocketPlugFree with the chosen mod %s' % got)
     check(not await pend() and await pg.is_visible('#rollPop'), 'selection cleared after Bungie shows it')
+    # the write leaves and both its answer and the read back are lost: Unconfirmed, never "Failed" or "Not sent", never resent
+    S['mod'] = False; calls.clear()
+    await pg.goto(url); await pg.wait_for_selector('.vit', timeout=20000); await pg.wait_for_timeout(500)
+    await open_card('W11'); await mod_list(); await pg.click('#rollPop [data-modset*="|9031|"]'); await pg.wait_for_timeout(500)
+    await pg.click('#rollPop [data-pendapply="mods"]'); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
+    S['drop'] = True
+    await pg.click('#uicOk'); await pg.wait_for_timeout(3000)
+    said = await pg.evaluate("[...document.querySelectorAll('#rollPop .rp-modst')].map(x => x.textContent).join(' | ') + ' || ' + document.getElementById('status').textContent")
+    check(len(sent()) == 1 and 'nconfirmed' in said and 'Failed' not in said and 'failed' not in said and 'Not sent' not in said, 'lost answer and read back: sent once, reported Unconfirmed %r (%d)' % (said, len(sent())))
+    S['drop'] = S['lost'] = False
     check(not native, 'no browser confirm() dialog %s' % native)
     check(not perr, 'no page errors %s' % perr)
     await b.close()
