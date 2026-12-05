@@ -51,6 +51,9 @@ with sync_playwright() as pw:
     for name, s in (('synced', S('synced')), ('saving', S('pending')), ('offline', S('offline')), ('a retried failure', S('error')), ('sync turned off', S('local', False))):
         check(attn(s) == [], 'nothing under Needs attention when %s' % name)
     check(attn(S('conflict', conflicts=1), owner='9:9') == [] and attn(S('conflict', conflicts=1), signed=False) == [], 'never for another account or signed out')
+    # cloud mode keeps a marker in auth, never a token: the row must still appear with it
+    p.evaluate("() => localStorage.setItem('auth', JSON.stringify({token:'cloud-session', exp:Date.now()+36e5, bnetId:'1', cloud:1}))")
+    check(len(attn(S('reconnect'))) == 1, 'Needs attention works with the cloud mode sign-in marker')
     check(p.evaluate("document.getElementById('homeSync') === null && !/Cloud Sync/.test(document.getElementById('homeChars').parentElement.textContent)"), 'Guardian status has no sync row')
     check(not errs, 'no page errors %s' % errs[:2])
     b.close()

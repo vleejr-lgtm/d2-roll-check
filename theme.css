@@ -1430,7 +1430,12 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
   details[open] > .fb-done{display:block; position:sticky; bottom:0; width:100%; height:44px; margin-top:12px}
   .wf-more[open] .wf-chip, details.fmore[open] .chip{min-height:40px}
   html.fb-sheet-open #noticeStack{display:none}
+  /* a dropdown inside the sheet sits in its flow and scrolls with it, never cut off at the bottom edge */
+  :root details.fmore[open] .setlist{position:static; flex-basis:100%; max-height:240px; margin-top:6px}
+  details.fmore[open] .fgrid{display:block}
 }
+:root .setpick:focus-within{border-color:var(--accent)}
+:root .setchip{background:rgba(226,183,75,.14); color:var(--text)} :root .setopt.on{background:rgba(226,183,75,.14); color:var(--text)}
 
 /* ================= 05K.1 player visual system =================
    Matched to the owner's approved direction and Command Operations: deep charcoal surfaces with a lit top edge, metallic
