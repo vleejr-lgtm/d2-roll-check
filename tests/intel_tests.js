@@ -198,6 +198,20 @@ const J = f => JSON.parse(fs.readFileSync(path.join(DATA, 'intel', f), 'utf8'));
     ok(f.filter(n => n.status === 'to review').length === 2 && f.filter(n => n.status === 'excluded').length === 40, 'other games\' articles never push Destiny notes off the list', f.length);
   }
 
+  console.log('text from wishlists is cleaned, never rejected (CodeQL js/incomplete-url-scheme-check)');
+  {
+    const c = (s, n) => S.cleanText(s, n || 300);
+    const left = /(?:javascript|vbscript):|data:\s*(?=[\w.+-]+\/|[,;])|[<>`\u0000-\u001f\u007f]/i;
+    const hostile = ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'javasjavascript:cript:alert(1)', 'javajavasjavascript:cript:script:alert(1)', 'javasdata:text/html,cript:alert(1)',
+      'jav<ascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'data: text/html;base64,AAAA', 'data:,x', 'dadata:,ta:,x', 'vbscript:msgbox', 'vbvbscript:script:x',
+      'x javascript:javascript:y', 'java\u0000script:x', '<img src=x onerror=alert(1)>', '`${alert(1)}`', 'a\r\nb\u007f'];
+    for (const s of hostile){ const out = c(s); ok(!left.test(out) && c(out) === out, 'cleaned and stable: ' + JSON.stringify(s), out); }
+    ok(c('javasjavascript:cript:alert(1)') === 'alert(1)', 'a nested scheme does not survive one pass');
+    for (const s of ['Aegis: Endgame PvE', 'Raid data: week 2', 'Metadata: v2', 'Mr. Data', 'JavaScript Jones', "O'Brien \"The Roll\"", '@everyone', 'Team A/B: PvP', 'Frenzy + Kill Clip'])
+      ok(c(s) === s, 'an ordinary name stays as written: ' + s, c(s));
+    ok(S.cleanText('x'.repeat(200), 60).length === 60 && S.cleanText(null) === '' && S.cleanText(undefined) === '', 'length stays bounded and a missing name is empty');
+  }
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   fs.rmSync(tmp, { recursive: true, force: true });
   process.exit(fail ? 1 : 0);
