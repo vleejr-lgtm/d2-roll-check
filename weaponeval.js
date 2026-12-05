@@ -621,12 +621,15 @@
         ((r.upgrade || []).length && opts.owned !== false ? '<div class="ev-roll up"><span class="ev-k">Optional upgrade</span>' + r.upgrade.map(n => '<span class="pk miss">' + esc(n) + '</span>').join('') + '<small>best possible roll, another copy; this one already has a complete recommended roll</small></div>' : '') + '</div>';
     }
     const m = r.meta;
-    h += '<div class="ev-f"><span><b>Weapon standing</b> (not this roll): ' + (m.aegis ? 'Aegis ' + esc(m.aegis) + ' · ' : '') + m.pveCurators + ' PvE and ' + m.pvpCurators + ' PvP curators cover it' + (m.itemTier ? ' · item Tier ' + m.itemTier : '') + '</span>' +
+    // 05L: protection, saved loadouts and cleanup stay in sight; standing, confidence detail and versions are folded
+    h += '<div class="ev-f">' +
       (r.id ? '<span><b>Saved loadouts</b>: ' + ({ yes: 'used in a saved loadout (protected)', no: 'not in any saved loadout', unknown: 'unknown (Bungie did not share loadouts for this read), never treated as safe' })[r.protection.loadout || 'unknown'] + '</span>' : '') +
       (r.protection.why.length ? '<span><b>Protection</b>: ' + esc(r.protection.status === 'protected' ? 'Protected' : 'Flagged') + ' (' + esc(r.protection.why.join(', ')) + ')</span>' : '') +
       (r.cleanupWhy ? '<span><b>Cleanup</b>: ' + esc(r.cleanupWhy) + '</span>' : '') +
+      '</div><details class="ev-more" data-sec="score"><summary>How this was scored</summary><div class="ev-f">' +
+      '<span><b>Weapon standing</b> (not this roll): ' + (m.aegis ? 'Aegis ' + esc(m.aegis) + ' · ' : '') + m.pveCurators + ' PvE and ' + m.pvpCurators + ' PvP curators cover it' + (m.itemTier ? ' · item Tier ' + m.itemTier : '') + '</span>' +
       (r.confWhy.length ? '<span><b>Confidence</b>: ' + esc(r.confWhy.join('; ')) + '</span>' : '') +
-      '<span class="dim-lbl">Evaluation ' + esc(r.v) + ' · ' + esc(r.weights) + ' · ' + esc(r.stats) + ' · engine ' + esc(r.engine) + ' · ' + esc(r.mech) + ' · ' + esc(r.rules) + (r.sandbox ? ' · data ' + esc(r.sandbox) : '') + '</span></div></div>';
+      '<span class="dim-lbl">Evaluation ' + esc(r.v) + ' · ' + esc(r.weights) + ' · ' + esc(r.stats) + ' · engine ' + esc(r.engine) + ' · ' + esc(r.mech) + ' · ' + esc(r.rules) + (r.sandbox ? ' · data ' + esc(r.sandbox) : '') + '</span></div></details></div>';
     return h;
   }
 

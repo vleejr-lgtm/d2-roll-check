@@ -1543,7 +1543,7 @@ function calcStats(selection){
 }
 
 async function openDetail(item, hash){
-  D.item = item; D.preview = {}; D.extra = {}; D.data = null; D.roll = null; D.rolls = null;
+  D.item = item; D.preview = {}; D.extra = {}; D.data = null; D.roll = null; D.rolls = null; D.whyOpen = [];
   if (item && window.PerkPanel) PerkPanel.reset(item.id);   // a fresh panel unless a change for this copy is running
   $('detail').classList.remove('hidden');
   $('dbody').innerHTML = '<div class="dloading">Loading perks and stats from Bungie...</div>';
@@ -1594,12 +1594,15 @@ function renderDetail(){
     const lbl = new Map(columns.flatMap(c => c.opts.map(h => [normName(plugName(h)), plugName(h).replace(/^Enhanced\s+/i, '')])));
     const ctx = Object.assign(v2ctx(), { pool, label: k => lbl.get(k) || k });
     const prof = $('mode').value === 'pvp' ? 'pvp' : 'pve';
+    if (!renderDetail.whyWired){ renderDetail.whyWired = true; document.addEventListener('toggle', e => { const d = e.target; if (!D || !d.classList || !d.classList.contains('ev-more')) return; const s = new Set(D.whyOpen || []); s[d.open ? 'add' : 'delete'](d.dataset.sec); D.whyOpen = [...s]; }, true); }
     try {
       const prep = RollEngine.prepare(def.hash, state.wl, nameOf, h => (state.defs[h] || {}).t);
       if (prep){ const br = RollEngine.bestRolls(prep, RollEngine.validate(prep, pool).recs, Object.assign({ id: prof }, RollEngine.PROFILES[prof]), ownHave, 3);
         br.rolls.forEach((x, i) => { const tgt = i === 0 ? v2best : v2alt; [x.a, x.b].filter(Boolean).forEach(k => tgt.add(k)); ['b', 'm', 'o'].forEach(c => (x.cols[c] || []).forEach((o, j) => (i === 0 && j === 0 ? v2best : v2alt).add(o.k))); }); }
       liveEv = window.WeaponEval ? WeaponEval.evaluate(it2, ctx) : null;
       whyHtml = (liveEv ? WeaponEval.whyHtml(liveEv, k => lbl.get(k) || k, { owned: !!item, preview: !!item && Object.keys(D.preview).some(k => normName(plugName(D.preview[k])) !== normName(plugName(D.base[k]))) }) : '') + RollEngine.whyHtml(it2, ctx, window.WeaponEval ? { detail: true } : undefined);
+      // 05L: the sections you opened stay open when the panel is drawn again (a perk click), for this weapon only
+      (D.whyOpen || []).forEach(s => { whyHtml = whyHtml.replace('data-sec="' + s + '"', 'data-sec="' + s + '" open'); });
     } catch (e){ console.warn('roll engine v2', e); }
   }
   const mine = myRolls()[normName(def.displayProperties.name)];
