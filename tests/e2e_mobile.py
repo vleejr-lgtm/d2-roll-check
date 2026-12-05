@@ -191,6 +191,7 @@ async def main():
                 h = await pg.evaluate(HEADER)
                 check(h['title'] and not h['cut'] and not h['off'] and h['doc'] <= 1, 'header %s %d: title whole, controls on screen' % (page, w), h)
                 check(h['brandBar'] in (None, 52), 'the drawer brand bar keeps its height on %s %d' % (page, w), h['brandBar'])
+                check(await pg.evaluate("(document.querySelector('link[rel=manifest]') || {}).crossOrigin") == 'use-credentials', 'the manifest is asked for with the sign-in cookie on %s' % page)
             if os.environ.get('SHOTS'):
                 await pg.goto(ROOT + 'vault.html'); await pg.wait_for_timeout(500)
                 await pg.evaluate("document.body.insertAdjacentHTML('beforeend', '<div style=\"height:1500px\"></div>'); window.scrollTo(0, 400)"); await pg.wait_for_timeout(300)
