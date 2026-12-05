@@ -1777,6 +1777,7 @@ html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 96px) + 10px)}
 :root .le-st input, :root .le-st select{width:100%; text-align:center}
 :root .le-foot.ls-bar{background:linear-gradient(180deg,#14161B,var(--bg)); border-top-color:rgba(226,183,75,.3)}
 :root .le-foot.ls-bar #leUpdate{display:block; max-width:min(360px,100%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+@media (max-width:360px){ :root .le-foot.ls-bar button{font-size:12px; padding:0 4px; letter-spacing:0} }
 
 /* Optimizer stat rows. The text input rules must not reach the range inputs: their border and padding boxed each track
    and pushed the thumbs off the drawn line. */
