@@ -1676,3 +1676,17 @@ details.lsweek > summary .eyebrow{margin-right:8px}
 :root .sethead{justify-content:space-between; align-items:flex-end}
 :root .sethead h2{font-size:var(--fs-2xl); letter-spacing:-.02em}
 @media (max-width:640px){ :root .settings .setgroup{padding:14px} }
+
+/* 05K.1 Characters: an equipment screen. Emblem, stats, then the gear columns on their own surfaces. */
+:root .ctab{background:var(--surface)} :root .ctab.on{background:linear-gradient(180deg,rgba(226,183,75,.2),rgba(226,183,75,.07))}
+:root .chero{min-height:118px; border-color:rgba(226,183,75,.28)}
+:root .chero .cname{font-size:28px}
+:root .cstats{width:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:8px; margin:0}
+:root .cstat{justify-content:center; padding:8px 6px; border:1px solid var(--line); border-radius:var(--radius-sm); background:rgba(0,0,0,.22); flex-wrap:wrap; text-align:center; font-size:12px; color:var(--dim)}
+:root .cstat b{width:100%; font-size:18px; color:var(--text)}
+:root .cgrid{gap:14px}
+:root .cgrid .ccol{background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:2px 14px; min-width:0}
+:root .cgrid.cextra{margin-top:14px}
+:root .cview-end, :root #cView > .acctinv{margin-top:16px}
+/* an empty postmaster is one line on a phone, not 21 empty boxes */
+@media (max-width:640px){ :root .cpm:not(:has(.ctile:not(.empty))) .cpm-row{display:none} }

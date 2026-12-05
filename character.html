@@ -204,7 +204,7 @@
 <div id="authBanner" class="authbanner hidden"><span id="authBannerText"></span><button class="primary" id="authBannerBtn">Sign in again</button></div>
 <main>
   <div id="status"></div>
-  <div class="sectionhead"><h2>Character</h2><div class="cmode" id="cMode"><button data-m="one">One character</button><button data-m="all">All + vault</button></div><span class="dim-lbl" id="lastScan"></span></div>
+  <div class="phead"><div class="phead-t"><p class="eyebrow">Gear &amp; inventory</p><h2>Character</h2><span class="dim-lbl" id="lastScan"></span></div><div class="cmode" id="cMode"><button data-m="one">One character</button><button data-m="all">All + vault</button></div></div>
   <div class="shsignin hidden" id="cSignin"><span><b>Sign in to see your characters.</b> Bungie only shares inventories when you're signed in.</span><button class="primary" id="cSigninBtn">Sign in with Bungie</button></div>
   <div class="ctabs" id="cTabs"></div>
   <div id="cView"></div>
@@ -583,11 +583,10 @@ function render(){
   $('cView').innerHTML =
     '<div class="chero" style="' + (c.banner ? 'background-image:url(\'' + img(c.banner) + '\')' : '') + '"><div><div class="cname">' + esc(state.bnetName || c.name) + '</div><div class="csub">' + esc([c.race, c.name].filter(Boolean).join(' ')) + '</div></div>' +
       '<div class="cpow"><span>POWER</span><b>' + (c.light || '—') + '</b></div></div>' +
-    '<div class="panel cinfo">' + (stats.length ? '<div class="cstats">' + stats.map(s => '<span class="cstat" title="' + esc(s.n) + '">' + (s.i ? '<img decoding="async" src="' + img(s.i) + '" alt="">' : '') + esc(s.n) + ' <b>' + s.v + '</b></span>').join('') + '</div>' : '') +
-      '</div>' + staleLine() + acctInvHtml([c]) +
-    pmHtml(c) + labelsBar(c) +
+    (stats.length ? '<div class="panel cinfo"><div class="cstats">' + stats.map(s => '<span class="cstat" title="' + esc(s.n) + '">' + (s.i ? '<img decoding="async" src="' + img(s.i) + '" alt="">' : '') + esc(s.n) + ' <b>' + s.v + '</b></span>').join('') + '</div></div>' : '') +
+    staleLine() + pmHtml(c) + labelsBar(c) +
     '<div class="cgrid"><div class="ccol">' + LEFT.map(s => slotHtml(s, c)).join('') + '</div><div class="ccol">' + RIGHT.map(s => slotHtml(s, c)).join('') + '</div></div>' +
-    '<div class="cgrid cextra"><div class="ccol">' + EXTRA.map(s => slotHtml(s, c)).join('') + '</div></div>';
+    '<div class="cgrid cextra"><div class="ccol">' + EXTRA.map(s => slotHtml(s, c)).join('') + '</div></div>' + acctInvHtml([c]);
   $('cView').querySelectorAll('[data-item]').forEach(t => t.onclick = e => openItem(t.dataset.item, t, c));
   $('cView').querySelectorAll('[data-fill]').forEach(t => t.onclick = () => openPicker(+t.dataset.fill, t, c));
   $('cView').querySelectorAll('[data-pm]').forEach(t => t.onclick = () => openPm(t.dataset.pm, t, c));
