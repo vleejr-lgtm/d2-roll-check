@@ -213,10 +213,10 @@
     for (const [slot, list] of Object.entries(bySlot || {})){
       const socks = sockOf ? sockOf(slot) : null;
       for (const h of list || []){ const c = catOf((defs || {})[h]), k = /shader/.test(c) ? 'shader' : /skins|ornament|transmog/.test(c) ? 'ornament' : null;
-        if (!k && (defs || {})[h]) issues.push({ level: 'warn', slot, text: 'Not a shader or ornament (kept)' });
+        if (!k && (defs || {})[h]) issues.push({ level: 'warn', slot, hash: h, text: 'Not a shader or ornament (kept)' });
         const fit = socks && (k === 'ornament' ? socks.ornamentHashes : k === 'shader' ? socks.shaderHashes : undefined);
-        if (k && fit && !fit.partial && !fit.has(h)) issues.push({ level: 'error', slot, text: 'This ' + k + ' does not fit the chosen piece (kept until you change it)' });
-        else if (k && (!fit || (fit.partial && !fit.has(h)))) issues.push({ level: 'warn', slot, text: 'Not checked: which ' + k + 's this piece takes was not read' }); }
+        if (k && fit && !fit.partial && !fit.has(h)) issues.push({ level: 'error', slot, hash: h, text: 'This ' + k + ' does not fit the chosen piece (kept until you change it)' });
+        else if (k && (!fit || (fit.partial && !fit.has(h)))) issues.push({ level: 'warn', slot, hash: h, text: 'Not checked: which ' + k + 's this piece takes was not read' }); }
     }
     return { ok: !issues.some(i => i.level === 'error'), issues };
   }

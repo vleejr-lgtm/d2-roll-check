@@ -241,6 +241,7 @@ async def main():
         await pg.evaluate("id => chooseCopy('helmet', recOf(id))", alt)
         await pg.wait_for_function("state.draft.fashSig && state.draft.fashSig !== %s" % json.dumps(sig0), timeout=15000); await pg.wait_for_timeout(200)
         fi = await pg.inner_text('#ls-fash')
+        check(bool(__import__('re').search(r'Helmet, .+: (This (shader|ornament) does not fit|Not checked)', fi)), 'each fashion warning names its slot and cosmetic %r' % fi[:300])
         check('does not fit' in fi or 'Not checked' in fi, 'changing gear re-reads its sockets; the old plan is checked against the new piece (kept, flagged)')
         await pg.click('#leUndo'); await pg.wait_for_timeout(200)
         await pg.click('#lsFashClr'); await pg.wait_for_selector('.uic'); await pg.click('#uicOk'); await pg.wait_for_timeout(100)
