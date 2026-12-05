@@ -1639,7 +1639,7 @@ async function renderMods(i, shot){
     }
     finally { state.busy = false; modRun.delete(id); }
     // another account signed in meanwhile: it never sees this account's piece
-    const say = () => { if (actOk(bind)) setStatus(note, bad); else setStatus('The signed-in account changed during a mod change. Check that account's armor in game.', true); };
+    const say = () => { if (actOk(bind)) setStatus(note, bad); else setStatus('The signed-in account changed during a mod change. Check the armor on that account in game.', true); };
     say();
     if (!bad && actOk(bind)) toast('Mods applied (verified by Bungie)');
     // re-read stats from Bungie, then reopen this piece
