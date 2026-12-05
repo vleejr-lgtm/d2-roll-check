@@ -561,7 +561,13 @@ function fillCharSel(p){
   $('charSel').title = 'Where Pull sends items. Auto follows the character you are on: ' + (a ? a.name : '?') + (live ? ', playing now.' : ', last played.');
 }
 async function setLock(i, v){ gcAssert(); await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }); i.locked = v; }
+// a subclass belongs to its character: no page may transfer it, whatever control (or script) asked
+function assertTransferable(i){
+  const d = ((typeof state === 'object' && state.defs) || {})[i && i.hash] || {};
+  if (i && [i.b, i.defB, d.b].includes(3284755031)) throw new Error('A subclass cannot be moved. Change it in game, or apply a saved build with it from Loadouts.');
+}
 async function transfer(i, toVault, charId){
+  assertTransferable(i);
   gcAssert();   // before Make room too: nothing moves while in-game changes are off
   const bind = actBind();   // Make room, then the move: both for the account that started it
   const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
@@ -588,6 +594,7 @@ async function pullFromPostmaster(i){
   i.postmaster = false; i.loc = (state.chars.find(c => c.id === i.charId) || {}).name || 'Character';
 }
 async function pullTo(i, target){
+  assertTransferable(i);
   gcAssert();
   const bind = actBind();   // up to three moves: each one only for the account that started the pull
   if (i.postmaster){ await pullFromPostmaster(i); actLive(bind); }
