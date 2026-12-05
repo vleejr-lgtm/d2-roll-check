@@ -3,6 +3,14 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05K.1 Player UI/UX modernization (branch `feature/player-ui-ux-modernization`, draft PR, not merged, not deployed)
+- Built on main `b3054d7`. Preserved phone patch ported, armor dismantle advice made consistent with protection, item
+  panels as dialogs, Detailed / Compact / Grid, Tower and Today layout, score wording, Faster game data setting,
+  manifest request with the cookie.
+- Open, needs the owner: cloud sync auto restore on a new device (design choice), Lost Sector entrance map (no verified
+  coordinates or art), physical iPhone check, staging acceptance.
+- Details, acceptance matrix and 05L handoff: `docs/player-ui-ux-modernization.md`.
+
 ## 05J.1 Operations reliability (merged: PR #82, `e28a591`, Dec 4 2026; issue #81 closed the same day)
 - Owner reported: production deployment, security checks and operational recovery passed.
 - Issue #81: GitHub created only part of the scheduled runs (sync about 6 of 20 slots, monitor 10 of 23, Nov 29 to Dec 4).
