@@ -1583,7 +1583,7 @@ function renderDetail(){
       if (prep){ const br = RollEngine.bestRolls(prep, RollEngine.validate(prep, pool).recs, Object.assign({ id: prof }, RollEngine.PROFILES[prof]), ownHave, 3);
         br.rolls.forEach((x, i) => { const tgt = i === 0 ? v2best : v2alt; [x.a, x.b].filter(Boolean).forEach(k => tgt.add(k)); ['b', 'm', 'o'].forEach(c => (x.cols[c] || []).forEach((o, j) => (i === 0 && j === 0 ? v2best : v2alt).add(o.k))); }); }
       liveEv = window.WeaponEval ? WeaponEval.evaluate(it2, ctx) : null;
-      whyHtml = (liveEv ? WeaponEval.whyHtml(liveEv, k => lbl.get(k) || k, { owned: !!item }) : '') + RollEngine.whyHtml(it2, ctx, window.WeaponEval ? { detail: true } : undefined);
+      whyHtml = (liveEv ? WeaponEval.whyHtml(liveEv, k => lbl.get(k) || k, { owned: !!item, preview: !!item && Object.keys(D.preview).some(k => normName(plugName(D.preview[k])) !== normName(plugName(D.base[k]))) }) : '') + RollEngine.whyHtml(it2, ctx, window.WeaponEval ? { detail: true } : undefined);
     } catch (e){ console.warn('roll engine v2', e); }
   }
   const mine = myRolls()[normName(def.displayProperties.name)];
@@ -1658,7 +1658,8 @@ function renderDetail(){
       '<div><div class="dname">' + esc(def.displayProperties.name) + (r ? ' <span class="badge ' + r.verdict + '">' + LABEL[r.verdict] + (r.mlabel ? '<span class="bmode"> · ' + r.mlabel + '</span>' : '') + '</span>' : '') + '</div>' +
       '<div class="meta">' + metaBits.map(esc).join(' · ') + '</div>' +
       '<div class="dstatus"><span class="where' + (item ? '' : ' none') + '">' + esc(where) + '</span>' +
-        (r ? '<span class="dim-lbl">' + esc(r.reason) + (item.score != null ? ' · Score ' + item.score : '') + (item.aegis ? ' · Aegis ' + item.aegis : '') + '</span>' : '') + '</div>' +
+        // 05K.1: this line is about the copy as it is (never the preview), and its score is the best this copy can reach
+        (r ? '<span class="dim-lbl">' + (changed.length || extraChanged ? '<b class="dcopy">Your copy, not the preview:</b> ' : '') + esc(r.reason) + (item.score != null ? (r.v2 ? ' · Best score on this copy ' : ' · Score ') + item.score : '') + (item.aegis ? ' · Aegis ' + item.aegis : '') + '</span>' : '') + '</div>' +
       '</div><button class="ghost dclose" id="dClose">✕</button></div>' +
     '<div class="dgrid"><div class="dstats"><h4>Stats' + (changed.length || extraChanged ? ' <small>(preview)</small>' : '') + '</h4>' + statHtml + '</div>' +
       '<div class="dperks"><h4>Perks <small>click to preview · ✓ selected' + (item ? ' · bright = on this copy' : '') + (v2best.size ? ' · <span class="lg2 best">gold ring</span> best · <span class="lg2 alt">blue ring</span> alternative' : ' · 👍 list pick') + ' · ★ my god roll</small>' +
