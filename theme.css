@@ -1387,3 +1387,9 @@ html[data-armor-view="expired"] #aGate #aGateOr{flex:1 0 100%; margin:0; font-si
   .sidenav{bottom:auto; height:100vh; height:100dvh}
   .sn-nav{overscroll-behavior:contain; padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px))}
 }
+
+/* 05K.1: only the box and its short name toggle a setting, never the whole explanation */
+.settings div.setcheck{display:flex; align-items:center; gap:8px; margin:12px 0 4px}
+.settings div.setcheck input{width:auto; max-width:none; flex:none}
+.settings div.setcheck label{display:inline; margin:0; color:var(--text); font-size:13px; cursor:pointer}
+@media (pointer:coarse){ .settings div.setcheck{min-height:44px} .settings div.setcheck input{width:22px; height:22px} .settings div.setcheck label{padding:11px 0} }

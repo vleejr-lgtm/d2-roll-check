@@ -313,9 +313,8 @@
       <h3>Data &amp; Privacy</h3>
       <p class="dim-lbl" id="setPrivacy">Your sign-in, tags, notes and saved builds stay in this browser. Your browser talks to Bungie directly, and nothing about your inventory is sent anywhere else.</p>
       <div class="bar"><button class="ghost" id="setClearAcct" title="Removes saved verdicts, drops and character picks for the signed-in account. Tags and notes stay.">Clear my cached account data</button><a class="ghost btnlike" href="migrate.html?v=__BUILD__" title="Bring data over from DIM, or move it between browsers">Import &amp; migration</a></div>
-      <label>Faster game data</label>
-      <label class="setcheck"><input type="checkbox" id="localDefsOn"> Keep a trimmed copy of Bungie's public perk and mod data in this browser</label>
-      <p class="dim-lbl" id="localDefsHelp">It lets the Armor Optimizer start sooner. It is built only on a computer that reports at least 4 GB of memory (Chrome or Edge). Turning it off removes the copy. Your builds, tags, notes and settings are not part of it.</p>
+      <div class="setcheck"><input type="checkbox" id="localDefsOn" aria-describedby="localDefsHelp"> <label for="localDefsOn">Faster game data</label></div>
+      <p class="dim-lbl" id="localDefsHelp">Keeps a trimmed copy of Bungie's public perk and mod data in this browser, so the Armor Optimizer starts sooner. It is built only on a computer that reports at least 4 GB of memory (Chrome or Edge); phones do not download it. This setting stays on this device. Your builds, tags, notes and settings are not part of the copy.</p>
       <div class="bar"><button class="ghost" id="localDefsClear">Remove the copy</button><span class="dim-lbl" id="localDefsState" role="status"></span></div>
     </div>
     <div class="bar setsave"><button class="primary" id="btnSave">Save</button></div>
@@ -2444,17 +2443,23 @@ async function syncLocalDefs(){
   const siteOff = SITE_CFG.localDefs === false;
   $('localDefsOn').checked = !siteOff && !localDefsOff();
   $('localDefsOn').disabled = siteOff;
-  const have = await cacheGet('defLocal'), able = await mayBuildDefs();
+  const have = await cacheGet('defLocal'), able = await mayBuildDefs(), failed = !have && await cacheGet('defLocalFail');
   $('localDefsClear').disabled = !have;
   $('localDefsState').textContent = siteOff ? (have ? 'Turned off for this site. The saved copy is not used.' : 'Turned off for this site.') :
-    have ? 'A copy is saved.' : localDefsOff() ? 'Off. No copy is saved.' : able ? 'No copy yet. It is made when a page first needs it.' : 'Not used on this browser or device.';
+    have ? 'A copy is saved.' : localDefsOff() ? 'Off. No copy is saved.' : !able ? 'Not used on this browser or device.' :
+    failed ? 'The copy could not be built last time. Pages work without it, and it is tried again later.' : 'No copy yet. It is made when a page first needs it.';
 }
 async function removeLocalDefs(){
   $('localDefsClear').disabled = true; $('localDefsState').textContent = 'Removing...';
   if (gameData) await gameData.clearLocal();
   await syncLocalDefs();
 }
-$('localDefsOn').onchange = () => {
+$('localDefsOn').onchange = async () => {
+  // removing a saved copy cannot be undone at once (it is rebuilt only when a page next needs it), so ask first
+  if (!$('localDefsOn').checked && await cacheGet('defLocal') &&
+      !await uiConfirm({ title: 'Turn off faster game data?', body: 'The saved copy is removed from this browser. If you turn it on again, it is rebuilt only when a page next needs it. Your builds, tags, notes and settings stay.', ok: 'Turn off and remove', cancel: 'Keep it', danger: true })){
+    $('localDefsOn').checked = true; return;
+  }
   try { if ($('localDefsOn').checked) localStorage.removeItem('localDefs'); else localStorage.setItem('localDefs', '0'); }
   catch { setStatus('This browser would not save the choice.', true); }
   if (localDefsOff()) removeLocalDefs(); else syncLocalDefs();
