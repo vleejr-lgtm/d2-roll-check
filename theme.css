@@ -1715,3 +1715,11 @@ details.lsweek > summary .eyebrow{margin-right:8px}
 :root #streamList .sev.unseen{background:linear-gradient(90deg,rgba(47,211,200,.10),transparent 70%)}
 :root #streamList .sev.unseen::before{background:#2fd3c8; box-shadow:0 0 8px #2fd3c8}
 :root #streamList .sev.gone::before{background:var(--v-trash)}
+
+/* 05K.1 shared overlays: item details, the selection sheet, confirmations and roll cards share one edge and surface */
+:root .dpanel, :root .uic-box, :root .rollpop, :root .cpop{border-color:rgba(226,183,75,.30)}
+:root .dpanel, :root .uic-box{background:var(--surface); box-shadow:0 24px 60px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,233,168,.10)}
+:root .pk-sheet{border-left-color:rgba(226,183,75,.30)}
+:root .uic-box h3, :root .dpanel .dname{color:var(--gold-hi)}
+/* a notice never sits on the Studio's action bar */
+html.lo-studio-open #noticeStack{bottom:76px}
