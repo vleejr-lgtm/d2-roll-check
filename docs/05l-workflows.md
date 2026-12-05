@@ -48,6 +48,12 @@ Owned builds were not affected. Nothing stored is rewritten.
   (one undoable edit). A planned armor mod stays when the piece changes and moves to the same kind of socket.
 - Roll card perks and mods: a click selects; **Apply** shows a confirmation, then sends and reads back. Over energy is
   refused before the confirmation. An unreadable answer reads Unconfirmed. Armor Triage's mod Apply asks first too.
+- Armor Triage mod Apply (follow up): the plan is fixed at the confirmation and one run per piece is allowed. The piece is
+  read before the first write; nothing is sent when its mods changed. Each change is sent once and reads Verified only
+  when Bungie's answer or an item read (up to three, a moment apart) names the same instance id and hash and shows the new
+  mod. Only Bungie's own refusal reads Failed; a lost or unreadable answer, a read back that fails or names another copy,
+  a mod not shown yet, or an account change after the send reads Unconfirmed. The run stops at the first change that is
+  not Verified, lists what was not sent and never resends. Before this, Bungie's success answer alone read "Mods applied".
 - Several mods confirmed together are bound to the account that confirmed them.
 - Weapon detail: verdict, grades, rolls and protection stay in sight; the analysis is folded into named sections.
 - Inventory stacks show details on hover, keyboard focus or tap (view only).
@@ -97,7 +103,9 @@ the live key fingerprint and the owner checks below.
 
 - A selected armor mod on the roll card stays selected while it is no longer unlocked; Apply reads your mods again and
   refuses before the confirmation.
-- Armor Triage's own mod Apply still reports "Mods applied" from Bungie's answer without a read back (unchanged by 05L).
+- Armor Triage: a vault piece is still pulled to the character before the check read (named in the confirmation), and
+  the rescan after a Verified change can show the old mod for a moment because Bungie caches the profile read. The 20 s
+  write timeout is covered by the same classification as an unreadable answer, not by a timed test.
 - Add the original compares items and perks only.
 - Unconfirmed slot name, icon and color changes: cause unknown.
 
@@ -141,7 +149,7 @@ row's outcome). Partial = part has evidence, the gap is named.
 | L41 | Done | `e2e_template_resolve`, `e2e_studio` |
 | L42 | Done | `docs/player-ui-ux-modernization.md` status corrected |
 | L43 | Done | `e2e_select_apply`, `e2e_mods` |
-| L44 | Done | `e2e_select_apply` (writes off, account switch also between two mods, lost and unreadable answers, refusal, over energy, missing socket, no longer unlocked), `apply_tests` |
+| L44 | Done | `e2e_select_apply` (writes off, account switch also between two mods, lost and unreadable answers, refusal, over energy, missing socket, no longer unlocked), `apply_tests`; Armor Triage read back: `e2e_armor_mod_verify` |
 | L45 | Partial | Fashion warnings name the piece and cosmetic (`e2e_studio`). Whether the production warnings were legitimate cannot be checked without the real data |
 | L46 | Done | `e2e_today2` (late answer keeps the chosen character; a read from before the reset is not used) |
 | L47, L48 | Partial | `e2e_today2`. Real Bungie definitions of the reported activity are not verified |
