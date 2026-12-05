@@ -148,6 +148,14 @@ async def main():
             await until(pg, "document.querySelector('#cloudPanel .cl-state').textContent === 'Synced'")
             await pg.screenshot(path=os.path.join(HERE, 'out', 'cloud_settings_desktop.png'), full_page=False)
 
+            # 05L (L33): a slot resolved to an exact copy and saved with Update syncs as the same build, with the binding
+            await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'), b = (await Loadouts.store().list(o))[0]; b.items = b.items.concat({ slot: 'arms', hash: 111, id: '%s', res: 'exact', equip: true }); await Loadouts.store().save(o, b, { mode: 'update', baseRev: b.rev }); })()" % ITEMS[0])
+            for _ in range(80):
+                rows = ask("sql SELECT body FROM records WHERE kind = 'build' AND deleted = 0")
+                if rows and ITEMS[0] in rows[0]['body']: break
+                await asyncio.sleep(0.25)
+            check(len(rows) == 1 and ITEMS[0] in rows[0]['body'] and ITEMS[1] in rows[0]['body'], 'the updated build is the same cloud record with both exact copies', len(rows))
+
             # a tag on an owned copy follows after the player's own change
             await pg.goto(app + '/vault.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.engine')
             await pg.evaluate("bungie('/Destiny2/3/Profile/100001/?components=102,201,205')")
@@ -187,6 +195,11 @@ async def main():
             names = await pp.evaluate("(async () => (await Loadouts.store().list('100:100001')).map(b => b.name))()")
             prot = await pp.evaluate("Loadouts.protectedSet().ids.has('%s')" % ITEMS[1])
             check(names == ['Desktop raid'] and prot, 'the phone receives the build and protects its copy', [names, prot])
+            bind = "(async () => (await Loadouts.store().list('100:100001'))[0].items.map(x => [x.slot, x.id, x.res]).sort())()"
+            want = [['arms', ITEMS[0], 'exact'], ['helmet', ITEMS[1], 'exact']]
+            got = await pp.evaluate(bind)
+            await pp.reload(); await until(pp, 'window.D2RC_CLOUD && window.Loadouts')
+            check(got == want and await pp.evaluate(bind) == want, 'the second device keeps the exact copies, also after a reload', got)
             check(await pp.evaluate("JSON.parse(localStorage.getItem('tags'))['%s'].join()" % ITEMS[0]) == 'keep', 'and the tag')
             await pp.wait_for_timeout(300)
             check(await pp.evaluate("document.scrollingElement.scrollWidth <= window.innerWidth + 1"), 'phone: no sideways scrolling on Settings')
