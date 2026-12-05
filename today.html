@@ -511,6 +511,7 @@ async function scan(opts = {}){
       const acct = await getAccount();
       const t = acctTicket();
       if (!opts.silent) setStatus('Reading what your characters can play...');
+      const asked = lastReset();   // the day this answer describes, even when it arrives after the next reset
       const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,200,201,204,205,300');
       if (!ticketLive(t)) throw staleAccount();
       const chars = (p.characters && p.characters.data) || {};
@@ -520,6 +521,7 @@ async function scan(opts = {}){
       trackDrops(p);
       const acts = (p.characterActivities && p.characterActivities.data) || {};
       for (const c of state.chars) state.char[c.id] = acts[c.id] || null;
+      state.charDay = asked;
       await loadObjectives(Object.values(state.char).flatMap(c => ((c && c.availableActivities) || []).flatMap(a => (a.challenges || []).map(x => x.objective && x.objective.objectiveHash))));
       if (!state.tchar || !state.chars.some(c => c.id === state.tchar)) state.tchar = ls.get('todayChar') && state.chars.some(c => c.id === ls.get('todayChar')) ? ls.get('todayChar') : state.activeChar;
     }
@@ -654,6 +656,7 @@ function lsCache(list){
 const slimLS = g => ({ name: g.name, hash: g.hash, diffs: g.diffs, mods: g.mods, rewards: g.rewards });
 // today's lost sector from every character you have: the selected one first, then the others; one card per lost sector
 function lostFromAccount(){
+  if (state.charDay !== lastReset()) return [];   // activities read before the last reset say nothing about today
   const order = [state.tchar, ...(state.chars || []).map(x => x.id).filter(id => id !== state.tchar)].filter(id => id && state.char[id]);
   const seen = new Map();
   for (const id of order) for (const g of findLostSectors(state.char[id])) if (!seen.has(g.name)) seen.set(g.name, { g: slimLS(g), on: id });
