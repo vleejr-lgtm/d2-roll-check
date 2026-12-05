@@ -4,6 +4,9 @@
 # glow animations not restarted by a refresh, refresh failure keeps the last good state, mobile layout, reduced motion.
 import re, json, asyncio, datetime, subprocess, os
 from playwright.async_api import async_playwright
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import on_host
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
 r = subprocess.run(['node', os.path.join(HERE, 'tower_tests.js')], capture_output=True, text=True)
@@ -101,7 +104,7 @@ async def main():
       u = rt.request.url
       if u.startswith('file://'): return await rt.continue_()
       if u.endswith('/broken.png'): return await rt.fulfill(status=404, body='')
-      if u.endswith('.png') and 'bungie.net' in u: return await rt.fulfill(status=200, content_type='image/png', body=PIN)
+      if u.endswith('.png') and on_host(u, 'bungie.net'): return await rt.fulfill(status=200, content_type='image/png', body=PIN)
       body = ok({})
       if 'Destiny2/Manifest' in u and u.rstrip('/').endswith('Manifest'): body = ok({"version": "tw2", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json"}}})
       elif u.endswith('/c/lite.json'): body = lite

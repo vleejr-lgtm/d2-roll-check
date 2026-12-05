@@ -4,6 +4,9 @@ Bungie world. TransferItem, EquipItem and InsertSocketPlugFree change it like Bu
 answers from it. Every request is recorded; scripted failures, slow answers and no-op answers per action number.
 Fixtures only: nothing here talks to Bungie."""
 import json, asyncio, os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import local_only
 _here = os.path.dirname(os.path.abspath(__file__))
 _src = open(os.path.join(_here, 'e2e_build_creator.py'), encoding='utf-8').read().split('\nasync def main():')[0]
 exec(compile(_src, 'e2e_build_creator.py (fixture part)', 'exec'), globals())
@@ -91,8 +94,7 @@ def make_route(LOG):
                 if not W['noop'].get(n): apply_action(u, b)
                 body = ok(0)
         elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=b'')
-        elif 'bungie.net' in u or 'githubusercontent' in u: return await rt.abort()
-        else: return await rt.continue_()
+        else: return await local_only(rt)
         await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     return route
 errors = []

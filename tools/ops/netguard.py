@@ -26,3 +26,8 @@ def is_local(url):
     if scheme in ('file', 'data', 'blob', 'about'):
         return True
     return scheme in ('http', 'https', 'ws', 'wss') and host_of(url) in LOCAL_HOSTS
+
+
+async def local_only(route):
+    """The last step of a Playwright route in a test: only what stays on this machine goes through."""
+    return await (route.continue_() if is_local(route.request.url) else route.abort())

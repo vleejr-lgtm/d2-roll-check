@@ -4,6 +4,10 @@ the vault count is the vault slot count everywhere, switching modes or character
 refreshes once, sign out clears the page, failed and partial reads are labelled, labels stay on their item."""
 import json, asyncio
 from playwright.async_api import async_playwright
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import local_only
 lite = {}
 def d(h, n, t, it, tier, b, c=3): lite[str(h)] = {"displayProperties": {"name": n, "icon": "/i%d.png" % h}, "itemTypeDisplayName": t, "itemType": it, "inventory": {"tierType": tier, "bucketTypeHash": b}, "classType": c}
 K, E, P, G, H, SUB = 1498876634, 2465295065, 953998645, 4023194814, 3448274439, 3284755031
@@ -59,8 +63,7 @@ async def main():
                 else: body = ok(profile(mode['prof'] == 'partial'))
             elif '/Actions/' in u: reqs.append('action:' + u.split('/Actions/Items/')[1].strip('/')); body = ok(0)
             elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=b'')
-            elif 'bungie.net' in u or 'githubusercontent' in u: return await rt.abort()
-            else: return await rt.continue_()
+            else: return await local_only(rt)
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         await pg.route('**/*', route)
         url = 'file:///home/claude/godroll-checker/character.html'

@@ -6,6 +6,8 @@ import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver   # a real http origin: tabs share storage events like the hosted site
 from playwright.async_api import async_playwright
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import local_only
 W, G, S = 101, 104, 105
 HELM = 3448274439
 lite = {"1": {"displayProperties": {"name": "Alpha Helm", "icon": "/a.png"}, "itemTypeDisplayName": "Helmet", "itemType": 2, "inventory": {"tierType": 5, "bucketTypeHash": HELM}, "classType": 0},
@@ -52,8 +54,7 @@ async def main():
                     ev = asyncio.Event(); ctl['evs'].append(ev); await ev.wait()
                 body = ok(prof('A', ctl['a_items']) if mid == '42' else prof('B', [2]))
             elif u.endswith('.png'): return await rt.fulfill(body=b'')
-            elif 'bungie.net' in u or 'githubusercontent' in u: return await rt.abort()
-            else: return await rt.continue_()
+            else: return await local_only(rt)
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         def release(): ctl['hold'] = None; [e.set() for e in ctl['evs']]; ctl['evs'] = []
         ctx = await b.new_context(viewport={'width': 1400, 'height': 1000}); await ctx.route('**/*', route)

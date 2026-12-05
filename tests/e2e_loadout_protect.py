@@ -5,6 +5,10 @@
 # and an unreadable build list blocks cleanup (unknown, never safe).
 import json, asyncio
 from playwright.async_api import async_playwright
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import local_only
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 errors = []
 def check(c, m):
@@ -46,8 +50,7 @@ async def main():
       elif '/Profile/' in u: body = ok(prof())
       elif '/Actions/' in u: REQS.append(u); body = ok(0)
       elif u.endswith('.png'): return await rt.fulfill(body=b'')
-      elif 'bungie.net' in u or 'githubusercontent' in u: return await rt.abort()
-      else: return await rt.continue_()
+      else: return await local_only(rt)
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     await pg.route('**/*', route)
     A = 'file:///home/claude/godroll-checker/armor.html'

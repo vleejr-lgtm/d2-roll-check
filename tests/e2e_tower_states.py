@@ -4,6 +4,10 @@
 # duplicate messages and stays inside the viewport; no browser tooltip over an open panel; desktop and mobile map fit.
 import asyncio
 from playwright.async_api import async_playwright
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import local_only
 errors = []
 def check(c, m):
     print('OK ' if c else 'BAD', m)
@@ -41,7 +45,7 @@ async def main():
         b = await p.chromium.launch()
         async def page(w, h, motion='no-preference'):
             pg = await b.new_page(viewport={'width': w, 'height': h}, reduced_motion=motion)
-            await pg.route('**/*', lambda rt: rt.abort() if 'bungie.net' in rt.request.url or 'githubusercontent' in rt.request.url else rt.continue_())
+            await pg.route('**/*', local_only)
             errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
             await pg.goto('file:///home/claude/godroll-checker/tower.html'); await pg.wait_for_timeout(400)
             print('fixture:', await pg.evaluate(SETUP)); await pg.wait_for_timeout(600)

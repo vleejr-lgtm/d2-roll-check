@@ -5,6 +5,10 @@
 # clears the last account's cached results, and old links plus back/forward still work. Bungie is mocked.
 import re, json, asyncio
 from playwright.async_api import async_playwright
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import is_local
 H = 437854391
 defs = {str(H): {"displayProperties": {"name": "Action Item", "icon": "/x.png"}, "itemTypeDisplayName": "Trace Rifle", "itemType": 3, "inventory": {"tierType": 5}},
         "555": {"displayProperties": {"name": "Junk Gun", "icon": "/x.png"}, "itemTypeDisplayName": "Hand Cannon", "itemType": 3, "inventory": {"tierType": 5}}}
@@ -45,7 +49,7 @@ async def main():
             elif '/Actions/' in u: calls.append(('action', u)); body = ok(0)
             elif 'voltron' in u: return await rt.fulfill(body=wl, headers={"access-control-allow-origin": "*"})
             elif 'githubusercontent' in u and '/intel' not in u and 'intel-data' not in u: return await rt.fulfill(body='', headers={"access-control-allow-origin": "*"})   # other god roll lists: empty
-            elif 'bungie.net' in u or 'githubusercontent' in u or 'github.io' in u or u.endswith('.png'): return await rt.fulfill(status=404, body='')
+            elif u.endswith('.png') or not is_local(u): return await rt.fulfill(status=404, body='')
             else: return await rt.continue_()
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         ctx = await b.new_context(viewport={'width': 1400, 'height': 1000})
