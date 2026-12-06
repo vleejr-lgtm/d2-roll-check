@@ -416,10 +416,15 @@
     const p = (async () => {
       const itemHs = Object.keys(state.defs || {}).filter(h => state.defs[h].b === ART_B && state.defs[h].n).map(Number);
       if (itemHs.length){ try { await full(itemHs); } catch (e){ /* names from the lite table still list them */ } }
+      // one download shared by every caller: C.seasons is set only when it is complete (an empty array used to look like "loaded" to a second call that
+      // started while the first still waited, which then built the families with no season data and cached them)
       if (!C.seasons){
-        C.seasons = []; const path = (state.manPaths || {}).DestinySeasonDefinition;
-        if (path){ try { const all = await (await net('https://www.bungie.net' + path, 'season definitions')).json(); C.seasons = Object.keys(all).map(k => all[k]).map(x => ({ hash: x.hash, number: x.seasonNumber, start: x.startDate, end: x.endDate, name: dpOf(x).name || '', artifactItemHash: x.artifactItemHash })); } catch (e){ C.seasons = []; } }
-        if (!C.seasons.length){ try { const sh = [...new Set(itemHs.map(h => (C.full[h] || {}).seasonHash).filter(Boolean))]; const got = sh.length ? await entMany('DestinySeasonDefinition', sh) : {}; C.seasons = Object.keys(got).map(k => got[k]).filter(Boolean).map(x => ({ hash: x.hash, number: x.seasonNumber, start: x.startDate, end: x.endDate, name: dpOf(x).name || '', artifactItemHash: x.artifactItemHash })); } catch (e){ C.seasons = []; } }
+        if (!C.seasonsP) C.seasonsP = (async () => { let ss = [];
+          const path = (state.manPaths || {}).DestinySeasonDefinition;
+          if (path){ try { const all = await (await net('https://www.bungie.net' + path, 'season definitions')).json(); ss = Object.keys(all).map(k => all[k]).map(x => ({ hash: x.hash, number: x.seasonNumber, start: x.startDate, end: x.endDate, name: dpOf(x).name || '', artifactItemHash: x.artifactItemHash })); } catch (e){ ss = []; } }
+          if (!ss.length){ try { const sh = [...new Set(itemHs.map(h => (C.full[h] || {}).seasonHash).filter(Boolean))]; const got = sh.length ? await entMany('DestinySeasonDefinition', sh) : {}; ss = Object.keys(got).map(k => got[k]).filter(Boolean).map(x => ({ hash: x.hash, number: x.seasonNumber, start: x.startDate, end: x.endDate, name: dpOf(x).name || '', artifactItemHash: x.artifactItemHash })); } catch (e){ ss = []; } }
+          C.seasons = ss; })();
+        await C.seasonsP;
       }
       const items = itemHs.map(h => { const d = C.full[h] || {}, dd = state.defs[h] || {}; return { hash: h, name: dpOf(d).name || dd.n || '', seasonHash: d.seasonHash || 0, sockets: !!(d.sockets && (d.sockets.socketEntries || []).length), index: d.index || 0, desc: dpOf(d).description || '' }; });
       const shared = [...new Set(itemHs.map(h => ((C.full[h] || {}).preview || {}).artifactHash).filter(Boolean))];

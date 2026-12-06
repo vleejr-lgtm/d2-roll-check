@@ -75,6 +75,7 @@ EXTRA[7300] = {"hash": 7300, "index": 9100, "seasonHash": 3333, "preview": {"art
     {"reusablePlugSetHash": 9811, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9811, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9812, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9803, "singleInitialItemHash": 8399}]}}
 for h, n in ((851, 'Socket Perk One'), (852, 'Socket Perk Two'), (861, 'Socket Perk Three'), (862, 'Socket Perk Four')): EXTRA[h] = pd(h, n, 'artifact_perks')
 PLUGSETS.update({9811: [8300, 851, 852], 9812: [8300, 851, 852, 861, 862]})
+SLOW = {'seasons': 0}
 SEASONS = {"3333": {"hash": 3333, "seasonNumber": 24, "startDate": "2024-06-04T17:00:00Z", "endDate": "2024-10-08T17:00:00Z", "artifactItemHash": 7300, "displayProperties": {"name": "Socket Season"}}, "5555": {"hash": 5555, "seasonNumber": 28, "startDate": "2025-12-02T17:00:00Z", "endDate": "2099-01-01T17:00:00Z", "artifactItemHash": 7101, "displayProperties": {"name": "Fixture Season"}},
            "4444": {"hash": 4444, "seasonNumber": 20, "startDate": "2023-02-28T17:00:00Z", "endDate": "2023-05-23T17:00:00Z", "artifactItemHash": 7200, "displayProperties": {"name": "Older Season"}}}
 for h, n, c in ((8300, 'Empty Artifact Mod', 'artifact_perks'), (831, 'Item Perk One', 'artifact_perks'), (832, 'Item Perk Two', 'artifact_perks'), (841, 'Item Perk Three', 'artifact_perks'), (842, 'Item Perk Four', 'artifact_perks'), (8399, 'Reset Perks', 'artifact_reset')):
@@ -112,7 +113,9 @@ async def main():
                     if FAILSETS[0]: return await rt.fulfill(status=500, body='nope')
                     h = int(u.rstrip('/').split('/')[-1]); return await rt.fulfill(body=json.dumps(ok_({"hash": h, "reusablePlugItems": [{"plugItemHash": x} for x in PLUGSETS.get(h, [])]})), headers=HDR)
                 if u.rstrip('/').endswith('/Destiny2/Manifest'): return await rt.fulfill(body=json.dumps(ok_({"version": "v9", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json", "DestinyEquipableItemSetDefinition": "/c/sets.json", "DestinyArtifactDefinition": "/c/art.json", "DestinySeasonDefinition": "/c/seasons.json"}}})), headers=HDR)
-                if u.endswith('/c/seasons.json'): return await rt.fulfill(body=json.dumps(SEASONS), headers=HDR)
+                if u.endswith('/c/seasons.json'):
+                    if SLOW['seasons']: await asyncio.sleep(SLOW['seasons'])   # a slow season download (regression test below)
+                    return await rt.fulfill(body=json.dumps(SEASONS), headers=HDR)
                 if u.endswith('/c/art.json'): return await rt.fulfill(body=json.dumps({"7001": dict(ART, index=100), "7999": ROW}), headers=HDR)
                 if '/Manifest/DestinyArtifactDefinition/' in u: return await rt.fulfill(body=json.dumps(ok_(ART)), headers=HDR)
                 if '/Profile/' in u and 'components=104,202' in u: artreads.append(u); return await rt.fulfill(body=json.dumps(ok_(ARTREAD)), headers=HDR)
@@ -212,6 +215,7 @@ async def main():
         await pg.click('#lsArtSheet .pk-o[data-pk="862"]'); await pg.wait_for_timeout(150)
         check(await dr(pg, "lo.artifact.unlocked.map(String).sort().join()") == '851,852,862', 'the freed socket takes a different perk (reselection)')
         await pg.set_viewport_size({'width': 390, 'height': 800}); await pg.wait_for_timeout(300)
+        await pg.add_style_tag(content='*{letter-spacing:.06em !important; word-spacing:.25em !important}'); await pg.wait_for_timeout(200)   # CI has no Inter or Segoe: its wider text must not overflow either
         ov = await pg.evaluate("(() => { const s = document.getElementById('lsArtSheet'); const l = s.querySelector('.pk-list'); return [s.scrollWidth <= s.clientWidth + 1, l.scrollWidth <= l.clientWidth + 1, document.documentElement.scrollWidth <= window.innerWidth + 1]; })()")
         check(ov == [True, True, True], 'phone width: the artifact perk sheet does not overflow sideways %s' % ov)
         await pg.screenshot(path='/home/claude/tests/artifact_sheet_phone.png')
@@ -266,6 +270,25 @@ async def main():
         # a DIM import carries perk hashes and a season number but no artifact: kept as saved, flagged for review, never dropped
         await pg.evaluate("(() => { state.draft.lo.artifact = { unlocked: [801, 802], season: 24 }; drawEditor(); })()"); await pg.wait_for_timeout(500)
         txt = await pg.inner_text('#ls-art'); check('but no artifact' in txt and 'needs review' in txt and await dr(pg, "lo.artifact.unlocked.length") == 2, 'a DIM style plan (perks and a season, no artifact) is flagged for review and kept %r' % txt[-280:])
+        # ---- regression (CI failure on 7d9749e): two artifact reads that overlap a slow season download. The second used to see an EMPTY season list as
+        # "loaded", build the artifact list without season data and cache it: no season label, and the running artifact unnamed ("Artifact 7100") ----
+        ctx2, pg2, DLG2 = await page_for(1440)
+        SLOW['seasons'] = 1.2
+        try:
+            await pg2.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(BUILD)); await pg2.wait_for_selector('#lsArtCur', timeout=15000)
+            ARTREAD['profileProgression']['data']['seasonalArtifact']['artifactHash'] = 7999
+            ARTREAD['characterProgressions']['data']['w1']['seasonalArtifact'].update({"artifactHash": 7999, "tiers": [{"tierHash": 71, "items": [{"itemHash": 801, "isActive": True}]}]})
+            await pg2.click('#lsArtPick')   # first read starts (no live data yet) and waits on the slow download
+            await pg2.wait_for_timeout(150)
+            await pg2.click('#lsArtCur')    # second read starts while the first still waits
+            await pg2.wait_for_function("state.draft.lo.artifact && state.draft.lo.artifact.hash === 7100", timeout=20000); await pg2.wait_for_timeout(2500)
+            await pg2.keyboard.press('Escape'); await pg2.wait_for_timeout(300)   # the first read's picker sheet opened by itself once its download finished
+            await pg2.click('#lsArtPick'); await pg2.wait_for_selector('#lsArtPickSheet .pk-o', timeout=15000)
+            rowsR = await pg2.evaluate("[...document.querySelectorAll('#lsArtPickSheet .pk-o')].map(o => o.textContent)")
+            check(rowsR and 'Season 28' in rowsR[0] and 'Current Artifact' in rowsR[0] and 'Item Artifact' in rowsR[0], 'overlapping artifact reads on a slow season download still name the season and the artifact %r' % (rowsR[0][:120] if rowsR else rowsR))
+        finally:
+            SLOW['seasons'] = 0
+        await ctx2.close()
         # ---- DIM file -> LoadoutIO -> Studio -> Save as new -> Update -> reload (owner requirement): the imported plan (four perks, a season, no artifact record)
         # is flagged for review and kept exactly as imported at every step; no step drops, adds or reorders a perk ----
         dimart = await pg.evaluate("(() => { const e = LoadoutIO.fromDim({ name: 'DIM artifact', classType: 1, equipped: [], unequipped: [], parameters: { artifactUnlocks: { unlockedItemHashes: [851, 852, 861, 862], seasonNumber: 24 } } }, { account: null }, { source: 'paste', format: 'dimjson', trust: false }); return { art: e.tpl.artifact, known: e.tpl.known.artifact }; })()")

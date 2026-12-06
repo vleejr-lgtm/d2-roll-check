@@ -393,3 +393,8 @@ Owner decision: hide the 14 tier 1 and 2 perks of the current artifact if they c
 | L133 | Regression: unavailable vs progression locked vs placement locked | Passed in tests | `studio_tests.js` (all three states side by side), `e2e_studio.py` |
 | L134 | Live read contradicting the sockets is flagged, never hidden | Passed in tests (fixture) | warning with the count; no real account read |
 | L135 | Owner decision recorded | Done | this section; diagnostic trace and all three flaky test investigations stay open |
+
+### CI findings on the model correction commit (Dec 6 2026)
+- **Real regression, fixed:** the new locked-perk reason line could not wrap (buttons inherit `white-space: nowrap`), so on a 390 px phone with CI's wider fonts the perk list scrolled sideways (`[True, False, True]`). `.pk-why` now wraps. The phone check now runs with wider letter and word spacing permanently, so local runs see what CI sees.
+- **Real race, fixed:** `ensureFamilies` set `C.seasons = []` before awaiting the season download, so a second artifact read that started meanwhile (Use current artifact right after opening the picker) treated the empty list as loaded and built the artifact list without seasons: no "Season 28", and the running artifact unnamed ("Artifact 7100"). One shared download promise now. Regression test: `e2e_studio.py` delays the season file and starts two overlapping reads; it fails (timeout) on the unfixed code and passes on the fix.
+- Heavy parallel runs (8 at once on one machine) still time out at fixed 15 s waits in `e2e_studio.py` and `e2e_template_resolve.py`; at the suite's own concurrency (4) both pass. Recorded with the other flake investigations, which stay open.
