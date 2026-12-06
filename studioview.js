@@ -426,8 +426,8 @@
       const res = S().artifactFamilies({ items, seasons: C.seasons, shared, live: lh || null, now: Date.now() });
       res.shared = shared; res.items = items;
       // the older definition table: a row that no artifact item points at is an artifact of its own (older format, point tiers)
-      if (!C.artAll){ const path = (state.manPaths || {}).DestinyArtifactDefinition; C.artAll = {}; if (path){ try { C.artAll = await (await net('https://www.bungie.net' + path, 'artifact definitions')).json(); } catch (e){ C.artAll = {}; } } for (const h in C.artAll) C.artDef[h] = Object.assign({ hash: +h }, C.artAll[h]); }
-      res.legacy = Object.keys(C.artAll || {}).map(Number).filter(h => !shared.includes(h) && !res.families.some(f => f.hashes.includes(h)));
+      if (!C.artAll){ const path = (state.manPaths || {}).DestinyArtifactDefinition; C.artAll = {}; if (path){ try { C.artAll = await (await net('https://www.bungie.net' + path, 'artifact definitions')).json(); } catch (e){ C.artAll = {}; } } for (const h in C.artAll){ if (!shared.includes(+h)) C.artDef[h] = Object.assign({ hash: +h }, C.artAll[h]); } }   // a shared row is resolved through the artifact it covers (loadArt)
+      res.legacy = Object.keys(C.artAll || {}).map(Number).filter(h => !shared.includes(h) && !res.families.some(f => f.hashes.includes(h)));   // a shared row is listed only through the artifact it covers
       C.fam = { lh, res }; return res;
     })();
     C.famP = { lh, p };
@@ -435,11 +435,21 @@
   }
   async function loadArt(hash){
     if (!hash) return null;
-    const res = await ensureFamilies(state.draft).catch(() => null), f = res && S().familyOf(res.families, hash);
+    const res = await ensureFamilies(state.draft).catch(() => null);
+    let f = res && S().familyOf(res.families, hash);
+    if (!f && res && res.shared.includes(Number(hash))) f = res.current;   // the one record every artifact points at: the running season's artifact
     if (f){
       if (f.source !== 'socketed'){ const d = { hash: +hash, displayProperties: dpOf(C.full[f.pick]) ? { name: f.name, icon: dpOf(C.full[f.pick]).icon, description: dpOf(C.full[f.pick]).description } : { name: f.name }, tiers: [], noPerks: true, family: f.key, aliases: f.hashes }; f.hashes.forEach(x => { C.artDef[x] = d; }); return d; }
-      let d = C.artDef[f.perkHash]; if (!d || !d.itemArtifact) d = await loadArtItem(f.perkHash);
-      if (!d) return null; d.family = f.key; d.aliases = f.hashes; d.famName = f.name; d.season = f.season; f.hashes.forEach(x => { C.artDef[x] = d; }); return d;
+      let d = C.artDef[f.perkHash]; if (!d || !d.family){
+        const sock = await loadArtItem(f.perkHash); if (!sock) return null;
+        // the current artifact's full tree is the shared definition row when it covers this artifact's perks (point tiers); otherwise the sockets
+        const perks = S().socketTiers(sock.item, C.sets, C.full).tiers.flatMap(t => t.perks), rowH = (res.shared || []).find(h => C.artAll && C.artAll[h] && S().rowCovers(C.artAll[h], perks));
+        if (rowH){ const row = C.artAll[rowH]; await full(row.tiers.flatMap(t => (t.items || []).map(x => x.itemHash)));
+          d = Object.assign({}, row, { hash: rowH, displayProperties: sock.displayProperties, item: sock.item, itemArtifact: false, rowTree: true, rule: 'points' }); d.aliases = f.hashes.concat(rowH); }
+        else d = sock;
+      }
+      d.family = f.key; d.famName = f.name; d.season = f.season; d.aliases = d.aliases && d.aliases.length ? d.aliases : f.hashes;
+      f.hashes.concat(d.aliases).forEach(x => { C.artDef[x] = d; }); return d;
     }
     const lite = (state.defs || {})[hash], isItem = !!(lite && lite.b === ART_B);
     if (!isItem && !C.artDef[hash]) await full([hash], 'DestinyArtifactDefinition');
@@ -480,7 +490,7 @@
     if (h && !def && !D.artLoading){ D.artLoading = true; loadArt(h).then(() => { D.artLoading = false; if (live(D)) drawEditor(); }).catch(e => { D.artLoading = false; D.artErr = e.message; if (live(D)) drawEditor(); }); }
     const m = modelOf(D, def), chk = artCheck(D);
     const perks = a && a.unlocked ? a.unlocked : [];
-    const max = m && m.max != null ? m.max : null, cap = m && m.capacity != null ? m.capacity : null;
+    const cap = m && m.capacity != null ? m.capacity : null, max = m && m.max != null ? m.max : cap;
     const isCur = !!(f && res && res.current === f);
     const nm = def ? (def.famName || dpOf(def).name || 'Artifact ' + (def.hash || '')) : a ? (a.hash ? 'Artifact ' + a.hash : 'Artifact perks') : 'No artifact planned';
     return '<div class="ls-row"><span class="ls-art">' + (dpOf(def).icon ? '<img src="' + img(dpOf(def).icon) + '" alt="">' : '') + '</span><div class="ls-i"><b>' + esc(nm) + '</b>' + (isCur ? ' <span class="ls-cur">Current Artifact</span>' : '') +
@@ -489,7 +499,7 @@
       (perks.length ? '<div class="ls-mods">' + perks.map(x => { const act = m && m.active ? m.active.includes(x) : null; return '<span class="ls-mod" title="' + esc(nameOf(x) + (descOf(x) ? ': ' + descOf(x) : '')) + '">' + (iconOf(x) ? '<img src="' + iconOf(x) + '" alt="" loading="lazy">' : '') + '<span>' + esc(nameOf(x) || 'Unknown perk') + '</span><i>' + (act === true ? 'active in game now' : act === false ? 'planned, not active' : 'planned') + '</i></span>'; }).join('') + '</div>' : '') +
       (def && def.noPerks ? '<div class="dim-lbl">Bungie\'s definitions list no perks for this artifact, so there is nothing to choose. An earlier plan is kept.</div>' : '') +
       (D.artLoading ? '<div class="dim-lbl">Reading the artifact definition...</div>' : D.artErr ? '<div class="dim-lbl">' + esc(D.artErr) + '</div>' : '') + issuesHtml(chk.issues) +
-      '<div class="dim-lbl ls-artwhy">' + esc(m && m.rule === 'sockets' ? 'This artifact has ' + m.max + ' perk sockets (' + m.tiers.map(t => t.slots).join(' + ') + ' by tier). Bungie publishes no point requirement for it; a perk of an earlier tier can sit in a later tier\'s socket. ' : '') + (m && m.rule === 'live' ? 'Bungie shows more active perks than the definition of this artifact lists sockets for, so only the points earned limit the plan. ' : '') + 'Bungie sends progress only for the current artifact. Choose artifact lists every artifact once; a plan for an earlier one is kept and checked against the perks of that artifact.</div>' +
+      '<div class="dim-lbl ls-artwhy">' + esc(m && m.rule === 'sockets' ? 'This artifact has ' + m.max + ' perk sockets (' + m.tiers.map(t => t.slots).join(' + ') + ' by tier). Bungie publishes no point requirement for it; a perk of an earlier tier can sit in a later tier\'s socket. ' : '') + (def && def.rowTree ? 'This is the full tree from the game definition: five tiers, each needs points used in the tiers before it' + (cap != null ? '; ' + cap + ' points earned on this account. ' : '; points earned not read yet, so the total is not limited here. ') : '') + (m && m.rule === 'live' ? 'Bungie shows more active perks than the definition of this artifact lists sockets for, so only the points earned limit the plan. ' : '') + 'Bungie sends progress only for the current artifact. Choose artifact lists every artifact once; a plan for an earlier one is kept and checked against the perks of that artifact.</div>' +
       '<div class="ls-note"><b>Saved for planning.</b> Bungie\'s API has no way for an app to change artifact perks, so choose them in game (Director, Seasonal Artifact). Planned perks are your plan; only "active in game now" comes from Bungie. ' + (lv ? 'Live: ' + (lv.pointsAcquired != null ? lv.pointsAcquired + ' points earned' : 'points not read') + ', from the ' + (lv.source === 'character' ? 'selected character' : 'account') + ' read.' : 'Current perks not read yet.') + '</div>';
   }
   function openArtPerks(D, back){
@@ -501,7 +511,7 @@
         return { key: p.hash, icon: p.icon ? img(p.icon) : '', name: p.name || 'Unknown perk', desc: p.desc, group: 'Tier ' + (t.index + 1) + (t.slots ? ' · ' + t.slots + ' socket' + (t.slots === 1 ? '' : 's') : '') + (t.req ? ' · needs ' + t.req + ' earlier' : ''),
           meta: p.active ? 'Active in game now' : p.active === false ? 'Planned, not active in game' : s.state === 'selected' ? 'Planned' : '', state: s.state === 'unavailable' ? 'unavail' : s.state === 'locked' ? 'locked' : (m.source === 'live' || m.rule === 'sockets') ? '' : 'unknown', why: s.why }; })); };
     const ha = P().open({ id: 'lsArtSheet', qId: 'lsArtQ', title: dpOf(def).name || 'Artifact perks', sub: (m0.max != null ? 'Choose up to ' + m0.max + ' perks (one per socket). ' : '') + (m0.capacity != null ? m0.capacity + ' points earned on this account.' : 'Points not read.') + ' Planned perks are not what is active in game.', items: opts, multi: true, layout: 'grid', returnFocus: back, selected: sel(),
-      foot: () => { const m = mdl(), c = S().checkArtifact(D.lo.artifact, m); return '<b>' + sel().length + (m.max != null ? ' / ' + m.max : '') + ' perks selected</b>' + (D.artNote ? ' · ' + esc(D.artNote) : '') + (c.ok ? '' : ' · ' + esc(c.issues.filter(i => i.level === 'error').map(i => i.text).join('; '))); },
+      foot: () => { const m = mdl(), c = S().checkArtifact(D.lo.artifact, m); return '<b>' + sel().length + (m.max != null ? ' / ' + m.max : m.capacity != null ? ' / ' + m.capacity : '') + ' perks selected</b>' + (D.artNote ? ' · ' + esc(D.artNote) : '') + (c.ok ? '' : ' · ' + esc(c.issues.filter(i => i.level === 'error').map(i => i.text).join('; '))); },
       onPick(o){ if (!live(D)) return true; const k = +o.key, has = sel().includes(String(k)); D.artNote = '';
         if (!has){ const st = S().perkStates(D.lo.artifact, mdl())[k]; if (st && st.state !== 'available'){ D.artNote = (st.why || 'Not available') + '. Nothing changed.'; ha.update({ selected: sel(), items: opts }); return true; } }
         edit(lo => { const cur = Object.assign({ hash: h, unlocked: [] }, lo.artifact || {}); if (!cur.hash) cur.hash = h; cur.unlocked = cur.unlocked.includes(k) ? cur.unlocked.filter(x => x !== k) : cur.unlocked.concat(k); lo.artifact = cur; lo.known.artifact = 'manual'; });

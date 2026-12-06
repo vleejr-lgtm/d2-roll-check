@@ -32,6 +32,21 @@ for (const nm of ["Hunter's Journal", 'Encrypted Data Disk', 'Implement of Curio
   const txt = [model.about].concat(all.map(h => I[h].displayProperties.description)).join(' ');
   ok(!/[\uE000-\uF8FF]/.test(S.cleanText(txt)) && !/\[[A-Za-z' ]+\]/.test(S.cleanText(txt)), nm + ': description has no bracket tokens or private use glyphs after cleaning', S.cleanText(model.about));
 }
+// the one shared definition row is the CURRENT artifact's whole tree: five point tiers, its last three tiers are the socketed copy's perks
+const ROWS = rd('DestinyArtifactDefinition.json'), rowH = shared[0], row = ROWS[rowH];
+ok(shared.length === 1 && !!row, 'every artifact item points at one shared definition row', shared);
+const cover = R.families.filter(f => f.source === 'socketed').map(f => [f.name, S.rowCovers(row, S.socketTiers(I[f.perkHash], PS, I).tiers.flatMap(t => t.perks))]);
+ok(cover.filter(x => x[1]).map(x => x[0]).join() === 'Encrypted Data Disk' && cover.length >= 7, 'the row covers the current artifact only (' + cover.filter(x => x[1]).map(x => x[0]).join() + '); the other ' + (cover.length - 1) + ' socketed artifacts keep their socket tiers', cover);
+const rt = row.tiers.map(t => t.items.length + '@' + t.minimumUnlockPointsUsedRequirement).join(' ');
+ok(rt === '7@0 7@3 7@5 7@7 7@10', 'the current tree: five tiers with the point requirements 0/3/5/7/10 (perks per tier@points ' + rt + ')');
+{ const defm = Object.assign({}, row, { hash: row.hash }), pd = {}; row.tiers.forEach(t => t.items.forEach(x => { pd[x.itemHash] = I[x.itemHash]; }));
+  const M = S.artifactModel(defm, pd, { artifactHash: rowH, pointsAcquired: 12, tiers: [] }), pick = (n, t) => row.tiers[t].items.slice(0, n).map(x => x.itemHash);
+  const plan12 = [].concat(pick(3, 0), pick(3, 1), pick(2, 2), pick(2, 3), pick(2, 4));
+  ok(M.capacity === 12 && S.checkArtifact({ hash: rowH, unlocked: plan12 }, M).ok, 'a 12 perk plan that meets the prerequisites is valid (12 points earned)', S.checkArtifact({ hash: rowH, unlocked: plan12 }, M).issues);
+  ok(!S.checkArtifact({ hash: rowH, unlocked: plan12.concat(pick(1, 4).map(() => row.tiers[4].items[6].itemHash)) }, M).ok, 'a 13th perk is refused with 12 points earned');
+  ok(S.checkArtifact({ hash: rowH, unlocked: pick(1, 4) }, M).issues.some(i => /Tier 5 needs 10/.test(i.text)), 'a tier 5 perk without ten earlier perks is flagged');
+  ok(!S.checkArtifact({ hash: rowH, unlocked: pick(3, 0).concat(pick(2, 1)) }, M).issues.length, 'tier 1 and 2 perks (not in any artifact socket) are on this artifact');
+  const cur = S.artifactFamilies({ items, seasons, shared, live: rowH, now: process.env.D2RC_NOW || Date.now() }); ok(cur.current.name === 'Encrypted Data Disk', 'the live shared hash resolves to the artifact that row covers'); }
 const none = R.families.filter(f => f.source === 'none'); ok(none.length > 0 && none.every(f => f.season), none.length + ' earlier artifacts have no perk data in the manifest: listed, not plannable, e.g. ' + none.slice(0, 2).map(f => f.name).join(', '));
 const scep = R.families.find(f => f.name === 'Ascendant Scepter'); ok(scep && scep.season.number === 20, 'Ascendant Scepter (one record carries the wrong season hash) is season 20', scep && scep.season);
 const seen = (items.filter(i => /[\uE000-\uF8FF]/.test((I[i.hash].displayProperties || {}).description || ''))).length; console.log('info: artifact items whose description holds private use glyphs:', seen);

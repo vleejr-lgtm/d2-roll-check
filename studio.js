@@ -269,6 +269,13 @@
     const left = []; for (const h of chosen) if (!tryPlace(h, [])) left.push(h);
     return { ok: !left.length, left };
   }
+  // the shared DestinyArtifactDefinition row holds the CURRENT artifact's whole tree (5 point tiers, 0/3/5/7/10): its perk items are
+  // created right after the current artifact's item records and its last three tiers are exactly that artifact's socket sets.
+  // True when every perk of the socketed copy is in the row: then the row, not the three socket groups, is that artifact's tree.
+  function rowCovers(row, perkHashes){
+    const have = new Set((((row || {}).tiers) || []).flatMap(t => (t.items || []).map(x => x.itemHash))), need = (perkHashes || []).filter(Boolean);
+    return !!need.length && need.every(h => have.has(h));
+  }
   // the socketed model in the shape artifactModel returns (so the page and checkArtifact have one way to read either)
   function socketModel(item, plugSets, perkDefs, live, extra){
     const st = socketTiers(item, plugSets, perkDefs), cap = live && Number.isInteger(live.pointsAcquired) && live.pointsAcquired > 0 ? live.pointsAcquired : null;
@@ -358,6 +365,6 @@
   }
 
   root.Studio = { VERSION, modAdvice, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
-    artifactModel, fromLive, checkArtifact, cleanText, artifactFamilies, familyOf, socketTiers, socketModel, placeable, perkStates, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
+    artifactModel, fromLive, checkArtifact, cleanText, artifactFamilies, familyOf, rowCovers, socketTiers, socketModel, placeable, perkStates, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Studio;
 })(typeof window !== 'undefined' ? window : globalThis);

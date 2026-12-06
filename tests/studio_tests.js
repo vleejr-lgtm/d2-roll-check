@@ -202,6 +202,9 @@ console.log('4b. artifact families, socket tiers and limits (05L artifact remedi
   ok(S.checkArtifact({ hash: 4001, unlocked: [t1[0]] }, AMs).issues.some(i => /another artifact/.test(i.text)), 'a plan for a different artifact is kept and says so');
   const bad = { hash: 1004, unlocked: [t1[0], 424242, ...t1.slice(1)] }, before = JSON.stringify(bad), chk = S.checkArtifact(bad, AMs);
   ok(chk.issues.some(i => /not on this artifact/.test(i.text) && /needs review/.test(i.text)) && JSON.stringify(bad) === before, 'a perk the artifact does not have is flagged for review and the plan is not changed');
+  // the shared definition row is the current artifact's whole tree when it holds all of the socketed copy's perks
+  const row = { tiers: [{ items: [{ itemHash: 7001 }, { itemHash: 7002 }], minimumUnlockPointsUsedRequirement: 0 }, { items: [{ itemHash: 7003 }].concat(t1.map(h => ({ itemHash: h }))), minimumUnlockPointsUsedRequirement: 3 }, { items: t2.concat(t3).map(h => ({ itemHash: h })), minimumUnlockPointsUsedRequirement: 5 }] };
+  ok(S.rowCovers(row, t1.concat(t2, t3)) && !S.rowCovers(row, t1.concat(t2, t3, [99999])) && !S.rowCovers(row, []) && !S.rowCovers(null, t1), 'the shared row covers an artifact only when it holds every one of its socket perks');
   const liveS = { artifactHash: 1004, pointsAcquired: 5, pointsUsed: 2, tiers: [{ tierHash: 1, isUnlocked: true, items: [{ itemHash: t1[0], isActive: true }, { itemHash: t1[1], isActive: false }] }] };
   const AMl = S.socketModel(item, plugSets, pdefs, liveS, {});
   ok(AMl.tiers[0].perks.find(p => p.hash === t1[0]).active === true && AMl.tiers[0].perks.find(p => p.hash === t1[1]).active === false && AMl.capacity === 5, 'planned and active in game stay apart; points earned come from Bungie');
