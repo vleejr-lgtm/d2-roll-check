@@ -1737,7 +1737,7 @@ function closeEditor(force){
 function edit(fn){ const D = state.draft; D.err = ''; D.hist.push(JSON.stringify(D.lo)); if (D.hist.length > 50) D.hist.shift(); D.fut = []; fn(D.lo); drawEditor(); }
 const recOf = id => id && state.snap ? state.snap.items[id] || null : null;
 // 05L: two copies of the same item look alike (same name, often the same power): the last four digits of the instance id tell them apart
-function dupTag(r){ if (!r || !state.snap || !r.id) return ''; const n = state.snap.dupN || (state.snap.dupN = Object.values(state.snap.items).reduce((m, x) => (m[x.hash] = (m[x.hash] || 0) + 1, m), {})); return n[r.hash] > 1 ? 'copy ...' + String(r.id).slice(-4) : ''; }
+function dupTag(r){ if (!r || !state.snap || !r.id) return ''; const all = Object.values(state.snap.items), c = state.snap.dupN; const n = c && c.len === all.length ? c.map : (state.snap.dupN = { len: all.length, map: all.reduce((m, x) => (m[x.hash] = (m[x.hash] || 0) + 1, m), {}) }).map; return n[r.hash] > 1 ? 'copy ...' + String(r.id).slice(-4) : ''; }
 function slotLine(lo, slot){
   if (slot === 'subclass'){
     const sc = lo.subclass, d = sc && sc.hash ? (state.defs || {})[sc.hash] || {} : null;
@@ -1823,7 +1823,7 @@ $('loEditor').addEventListener('click', async e => {
   const tg = t.closest('[data-letag]'); if (tg){ const n = tg.dataset.letag; edit(lo => { lo.tags = lo.tags.includes(n) ? lo.tags.filter(x => x !== n) : lo.tags.concat(n).slice(0, 12); }); return; }
   const pk = t.closest('[data-lepick]'); if (pk){ D.pick = D.pick === pk.dataset.lepick ? null : pk.dataset.lepick; D.pq = ''; D.focusPick = true; drawEditor(); D.focusPick = false; return; }
   const cl = t.closest('[data-leclear]'); if (cl){ const s = cl.dataset.leclear; edit(lo => { if (s === 'subclass') lo.subclass = null; else lo.items = lo.items.filter(x => x.slot !== s); }); return; }
-  const ch = t.closest('[data-lechoose]'); if (ch){ const r = recOf(ch.dataset.lechoose); if (r && D.pick) chooseCopy(D.pick, r); return; }
+  const ch = t.closest('[data-lechoose]'); if (ch){ const r = recOf(ch.dataset.lechoose); if (r && D.pick) Promise.resolve(chooseCopy(D.pick, r)).catch(err => { D.err = err.message; drawEditor(); }); return; }
   if (t.id === 'leUndo'){ const prev = D.hist.pop(); if (prev){ (D.fut = D.fut || []).push(JSON.stringify(D.lo)); D.lo = JSON.parse(prev); drawEditor(); } return; }
   if (t.id === 'leRedo'){ const next = (D.fut || []).pop(); if (next){ D.hist.push(JSON.stringify(D.lo)); D.lo = JSON.parse(next); drawEditor(); } return; }
   // 05H hotfix: the draft is kept (unsaved changes included) while the optimizer searches with it; Use This Armor or

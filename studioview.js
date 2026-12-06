@@ -125,7 +125,15 @@
     const x = D.lo.items.find(i => i.slot === slot && i.equip !== false), r = x && recOf(x.id); if (!r) return html;
     const n = (x.plugs || []).filter(p => p.socket != null).length, w = WSLOTS.includes(slot);
     const b = '<button class="ghost" type="button" data-lssock="' + slot + '" title="' + (w ? 'Plan perks this copy can select (draft only)' : 'Plan mods for this piece (draft only)') + '">' + (w ? 'Perks' : 'Mods') + (n ? ' (' + n + ' planned)' : '') + '</button>';
-    const i = html.lastIndexOf('</div>'); return html.slice(0, i) + b + html.slice(i);
+    const st = w ? [] : stalePerks(x, r);
+    const note = st.length ? '<div class="dim-lbl ls-stale" role="status">Planned perks this copy does not have: ' + esc(st.map(p => nameOf(p.hash) || 'unknown perk').join(', ')) + '. <button class="ghost" type="button" data-lsdropstale="' + slot + '">Remove from this draft</button></div>' : '';
+    const i = html.lastIndexOf('</div>'); return html.slice(0, i) + b + html.slice(i) + note;
+  }
+  // 05L: an exact armor copy whose planned plugs include an intrinsic or exotic perk it does not have (a build saved before a
+  // replacement kept the old copy's perks, or an import planned them): shown, never removed by itself
+  function stalePerks(x, r){
+    const have = state.snap && state.snap.sockets && state.snap.sockets[x.id] || [];
+    return (x.plugs || []).filter(p => p.hash && p.socket != null && have[p.socket] !== p.hash && catFn(p.hash) && !['general', 'slot', 'activity'].includes(window.ModRules.plugKind(catFn(p.hash))));
   }
   async function openSockets(D, slot, back){
     const x = D.lo.items.find(i => i.slot === slot && i.equip !== false), r = x && recOf(x.id); if (!r) return;
@@ -190,7 +198,7 @@
       filters: [{ key: '', label: 'All' }].concat(want ? [{ key: 'm', label: 'Matching', test: o => o.match }] : []).concat([{ key: 'e', label: 'Equipped', test: o => o.loc === 'Equipped' }, { key: 'c', label: 'On characters', test: o => o.loc !== 'Vault' }, { key: 'v', label: 'Vault', test: o => o.loc === 'Vault' }]),
       // an unresolved reference (template or a copy not in this read) opens on its matching copies; a chosen copy opens on all
       filter: want && !recOf(x.id) && opts.some(o => o.match) ? 'm' : '',
-      onPick(o){ if (live(D)) chooseCopy(slot, recOf(o.key)); } });
+      onPick(o){ if (live(D)) Promise.resolve(chooseCopy(slot, recOf(o.key))).catch(err => { if (live(D)){ D.err = err.message; drawEditor(); } }); } });
   }
   const subclassSlot = s => s === 'subclass';
   // fill empty slots from what the build's class has equipped: local draft change with undo, never overwrites a choice
@@ -551,6 +559,7 @@
     if ((x = q('[data-lsplug]'))){ openPlug(D, +x.dataset.lsplug, x); return true; }
     if ((x = q('[data-lsunplug]'))){ const i = +x.dataset.lsunplug; edit(lo => { lo.subclass = S().setPlug(lo.subclass, i, 0, catFn, L); lo.known.subclass = 'manual'; }); return true; }
     if ((x = q('[data-lssock]'))){ openSockets(D, x.dataset.lssock, x); return true; }
+    if ((x = q('[data-lsdropstale]'))){ const sl = x.dataset.lsdropstale; edit(lo => { const it = lo.items.find(i => i.slot === sl && i.equip !== false), r = it && recOf(it.id); if (!it || !r) return; const bad = new Set(stalePerks(it, r).map(p => p.socket + ':' + p.hash)); it.plugs = (it.plugs || []).filter(p => !bad.has(p.socket + ':' + p.hash)); if (!it.plugs.length) delete it.plugs; }); return true; }
     if ((x = q('[data-lsgo]'))){ e.preventDefault(); const s = document.getElementById('ls-' + x.dataset.lsgo); if (s){ s.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); const h = s.querySelector('h4'); if (h){ h.tabIndex = -1; h.focus({ preventScroll: true }); } } return true; }
     if (t.id === 'leFillEq'){ fillEquipped(D); return true; }
     if (t.id === 'lsSubEq'){ useEquippedSub(D); return true; }

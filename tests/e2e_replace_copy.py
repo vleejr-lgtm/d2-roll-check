@@ -57,7 +57,7 @@ async def main():
         await pg.wait_for_selector('#loEquipped .lt', timeout=30000)
         async def scenario(NAME, EXTRA_FIELDS, CLASS_PLUGS=None):
             items = [{"slot": s, "hash": find(EXTRA[s]['A'])[1][1], "id": EXTRA[s]['A'], "res": "exact", "equip": True} for s in ALL]
-            if CLASS_PLUGS: [x.update(plugs=CLASS_PLUGS) for x in items if x['slot'] == 'class']
+            if CLASS_PLUGS: [x.update(plugs=CLASS_PLUGS) for x in items if x['slot'] == 'class']; [x.update(plugs=[{"socket": 1, "hash": 7777}]) for x in items if x['slot'] == 'kinetic']
             BUILD = {"form": "owned", "name": NAME, "cls": 2, "account": {"membershipType": 3, "membershipId": "42"}, "items": items, "notes": "keep", **EXTRA_FIELDS}
             await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' })" % (OWNER, json.dumps(BUILD)))
             async def rec():
@@ -102,6 +102,8 @@ async def main():
             if CLASS_PLUGS:
                 cl = [x for x in r['items'] if x['slot'] == 'class'][0]
                 check([p['hash'] for p in cl.get('plugs', [])] == [9101], 'the replaced copy does not inherit the old copy exotic perk plugs; the planned mod stays %s' % cl.get('plugs'))
+                kn = [x for x in r['items'] if x['slot'] == 'kinetic'][0]
+                check(kn.get('plugs') == [{'socket': 1, 'hash': 7777}], 'weapons: the perk plan is intent and stays with the other copy of the same weapon %s' % kn.get('plugs'))
                 await reopen(False)
                 card = await pg.evaluate("document.querySelector('[data-build=\"%s\"]').textContent" % bid)
                 check('Spirit of the Stag' not in card and 'Spirit of the Star-Eater' not in card, 'the saved build card no longer lists the old copy perks as wanted')
@@ -137,6 +139,27 @@ async def main():
         await scenario("VERNON PVP - optimized", {"pinned": [EXTRA[s]["A"] for s in SLOTS_A], "exotic": {"armor": find(EXTRA["class"]["A"])[1][1], "weapon": None},
             "optimizer": {"v": 1, "exoticPerks": [9101, 9102], "requiredMods": [9120], "order": ["Grenade", "Weapons"], "objective": "priority"},
             "provenance": {"source": "optimizer"}, "stats": {"targets": {"Grenade": {"min": 40, "priority": 1}}}})
+        # ---- a build stored before this fix: copy B with the old copy's perk plugs. Nothing is rewritten on its own; the Studio
+        # says so on the slot and removing them is a draft change that Save Changes then stores ----
+        old = {"form": "owned", "name": "VERNON PVP - stored before the fix", "cls": 2, "account": {"membershipType": 3, "membershipId": "42"},
+               "items": [{"slot": "class", "hash": find(EXTRA['class']['B'])[1][1], "id": EXTRA['class']['B'], "res": "exact", "equip": True,
+                          "plugs": [{"socket": 3, "hash": 9101}, {"socket": 0, "hash": 9801}, {"socket": 1, "hash": 9802}]}]}
+        await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' })" % (OWNER, json.dumps(old)))
+        await pg.evaluate("loadBuilds(acctTicket()).then(() => render())")
+        oid = [x for x in await pg.evaluate("Loadouts.store().list('%s')" % OWNER) if x['name'] == old['name']][0]['id']
+        before = [x for x in await pg.evaluate("Loadouts.store().list('%s')" % OWNER) if x['id'] == oid][0]
+        await pg.wait_for_selector('[data-build="%s"] [data-bact="edit"]' % oid); await pg.click('[data-build="%s"] [data-bact="edit"]' % oid); await pg.wait_for_selector('#ls-arm')
+        await pg.wait_for_selector('[data-lsdropstale="class"]', timeout=15000)
+        note = await pg.inner_text('#ls-arm .ls-stale')
+        check('Spirit of the Stag' in note and 'does not have' in note, 'the Studio shows the planned perks this copy does not have %r' % note)
+        check([x for x in await pg.evaluate("Loadouts.store().list('%s')" % OWNER) if x['id'] == oid][0] == before, 'nothing is changed in the stored build by showing it')
+        await pg.click('[data-lsdropstale="class"]'); await pg.wait_for_timeout(300)
+        dr = await pg.evaluate("state.draft.lo.items[0].plugs")
+        check(dr == [{'socket': 3, 'hash': 9101}] and await pg.locator('[data-lsdropstale]').count() == 0, 'Remove from this draft keeps the planned mod and only changes the draft %s' % dr)
+        check([x for x in await pg.evaluate("Loadouts.store().list('%s')" % OWNER) if x['id'] == oid][0] == before, 'the stored build is still unchanged before Save')
+        await pg.click('#leUpdate'); await pg.wait_for_function('!state.draft', timeout=15000); await pg.wait_for_timeout(300)
+        aft = [x for x in await pg.evaluate("Loadouts.store().list('%s')" % OWNER) if x['id'] == oid][0]
+        check(aft['rev'] == 2 and aft['items'][0]['id'] == EXTRA['class']['B'] and aft['items'][0]['plugs'] == [{'socket': 3, 'hash': 9101}], 'Save Changes stores it: revision 2, same copy, mod only')
         check(not writes, 'no Bungie write %s' % writes[:2])
         await b.close()
     srv.shutdown()
