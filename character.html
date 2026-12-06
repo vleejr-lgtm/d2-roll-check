@@ -148,6 +148,8 @@
   :root .dtogb .dn.auto{margin-left:0; color:var(--accent, #E2B74B)}
   :root .dtog.closed{padding-bottom:0}
   :root .dall{display:inline-flex; gap:6px}
+  :root .invhead[role=button]{cursor:pointer} :root .invhead .invch{color:var(--accent, #E2B74B); width:14px; flex:none; display:inline-block} :root .invhead[role=button]:focus-visible{outline:2px solid var(--accent, #E2B74B); outline-offset:1px}
+  :root .invsec.invclosed > :not(.invhead){display:none}
   :root .dtools{display:flex; gap:12px; align-items:center; margin:4px 0 10px; flex-wrap:wrap}
   :root .dtools input{width:280px; max-width:100%}
   :root .dshow{margin-left:0}
@@ -566,8 +568,21 @@ function acctInvHtml(chars){
   return '<details class="acctinv" id="cAcctInv"' + (ls.get('charInvOpen') === '1' ? ' open' : '') + '><summary class="acctinv-h"><b>Account inventory</b>' + money + '<span class="dim-lbl">capacity, consumables, materials and mods' +
     (multi ? ', engrams per character' : '') + '</span></summary>' + spaceHtml() + inventoryHtml(secs, multi ? nm : null, filt) + '</details>';
 }
+// the sections inside the account inventory (Consumables, Modifications, Material, Engrams per character...) fold on their own: key inv:<name>, same storage as the rest
+const invKey = h => 'inv:' + (h.querySelector('span') ? h.querySelector('span').textContent : '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+function wireInvSections(){
+  document.querySelectorAll('#cAcctInv .invsec').forEach(sec => {
+    const h = sec.querySelector('.invhead'); if (!h || h.dataset.wired) return; h.dataset.wired = '1';
+    const k = invKey(h), set = () => { const open = aoSaved(k); sec.classList.toggle('invclosed', !open); h.setAttribute('aria-expanded', open); const c = h.querySelector('.invch'); if (c) c.textContent = open ? '▾' : '▸'; };
+    h.dataset.ik = k; h.setAttribute('role', 'button'); h.tabIndex = 0; h.querySelector('span').insertAdjacentHTML('afterbegin', '<span class="invch" aria-hidden="true"></span> ');
+    h.onclick = e => { if (e.target.closest('input, a')) return; aoToggle(k); set(); };
+    h.onkeydown = e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); aoToggle(k); set(); } };
+    set();
+  });
+}
 function wireAcctInv(){
   const d = $('cAcctInv'); if (d) d.ontoggle = () => ls.set('charInvOpen', d.open ? '1' : '0');
+  wireInvSections();
   const q = $('cInvQ'); if (q) q.oninput = () => { state.iq = q.value; applyInvSearch(); };
   applyInvSearch();
 }
@@ -642,6 +657,7 @@ function aoToggle(k){ const o = aoRead(); if (o[k] === 0) delete o[k]; else o[k]
 function aoAll(open){
   const o = {};
   if (!open){ o['sec:Postmaster'] = 0; for (const [s, bs] of ALL_SECS){ o['sec:' + s] = 0; for (const [, b] of bs) o['b:' + b] = 0; } }
+  if (!open) document.querySelectorAll('#cAcctInv .invhead[data-ik]').forEach(h => { o[h.dataset.ik] = 0; });
   aoWrite(o); ls.set('charInvOpen', open ? '1' : '0');
 }
 let allShow = ls.get('charAllShow') || 'all';

@@ -152,6 +152,10 @@ ok(AM2.tiers[1].perks.find(p => p.hash === 811).active === true && AM2.tiers[1].
   ok(S.checkArtifact({ hash: 7001, unlocked: all8 }, noLive).issues.some(i => i.level === 'error' && new RegExp(all8.length + ' perks planned, this artifact takes 4 until your points earned are read').test(i.text)), 'points not read: more perks than the socket count is an error');
   const st4 = S.perkStates({ hash: 7001, unlocked: all8.slice(0, 4) }, noLive), left = all8.slice(4);
   ok(left.every(h => st4[h].state === 'locked' && /All 4 perk sockets are used/.test(st4[h].why)), 'points not read: at the socket count every other perk is locked with the reason');
+  const pts12 = Object.assign(S.artifactModel(ART, apd, null), { capacity: 12, max: 5 }), p15 = pts12.tiers.flatMap(t => t.perks.map(p => p.hash));
+  ok(S.limitOf(pts12).n === 5 && S.limitOf(pts12).why === 'sockets' && S.limitOf(Object.assign({}, pts12, { capacity: 3 })).n === 3, 'the current artifact: points earned can only lower the cap, the perk socket count is never exceeded (12 points, 5 sockets: 5)');
+  ok(S.checkArtifact({ hash: 7001, unlocked: p15.slice(0, 6) }, pts12).issues.some(i => i.level === 'error' && /6 perks planned, this artifact takes 5/.test(i.text)), 'six perks on a five socket artifact with twelve points is an error');
+  ok(Object.values(S.perkStates({ hash: 7001, unlocked: p15.slice(0, 5) }, pts12)).filter(x => x.state === 'available').length === 0, 'at the cap nothing else is available');
   ok(S.tidy('smashes [Stasis] Stasis crystal, StrandStrand, Doki Doki, Something Something') === 'smashes Stasis crystal, Strand, Doki Doki, Something Something', 'tidy collapses an icon token followed by its own name only; a real repeated name stays');
 }
 console.log('4b. artifact families, socket tiers and limits (05L artifact remediation; structure copied from the real manifest, invented hashes)');

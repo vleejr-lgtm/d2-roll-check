@@ -168,6 +168,14 @@
   // sel: { hash, unlocked: [perk hashes] }. A perk in tier t needs `req` points used in the tiers before it (definitions that
   // publish it); a socketed artifact (model.rule === 'sockets') has N perk sockets per tier and a perk only fits a socket of a
   // tier that offers it. Nothing is removed: a plan that breaks a rule is flagged for review, never silently changed.
+  // the most perks a plan may hold: a socketed artifact = its perk sockets (DIM); the current artifact's point tree = the points earned,
+  // never more than the perk sockets the item lists (DIM caps every socketed artifact at its socket count; points only lower it)
+  function limitOf(model){
+    if (!model) return { n: null, why: '' };
+    const c = model.capacity != null ? model.capacity : null, m = model.max != null ? model.max : null;
+    if (c != null && (m == null || c <= m)) return { n: c, why: 'points' };
+    return m != null ? { n: m, why: 'sockets' } : { n: null, why: '' };
+  }
   function checkArtifact(sel, model){
     const issues = [];
     if (!sel || !Array.isArray(sel.unlocked)) return { ok: true, issues, count: 0 };
@@ -179,14 +187,13 @@
     else {
       const foreign = sel.unlocked.filter(h => model && model.tiers.length && !where.has(h));
       if (foreign.length) issues.push({ level: 'warn', text: foreign.length + ' perk' + (foreign.length === 1 ? ' is' : 's are') + ' not on this artifact (kept, needs review)' });
-      if (model && model.capacity != null && sel.unlocked.length > model.capacity) issues.push({ level: 'error', text: sel.unlocked.length + ' perks chosen, ' + model.capacity + ' points earned on this account' });
-      // points earned unknown (no live read): the perk socket count is the limit, as in DIM, never "no limit" (model.max is set by the page for a point tree)
-      else if (model && model.capacity == null && model.rule !== 'sockets' && model.max != null && sel.unlocked.length > model.max) issues.push({ level: 'error', text: sel.unlocked.length + ' perks planned, this artifact takes ' + model.max + ' until your points earned are read' });
+      const lim = limitOf(model);
+      if (model && model.rule !== 'sockets' && lim.n != null && sel.unlocked.length > lim.n) issues.push({ level: 'error', text: lim.why === 'points' ? sel.unlocked.length + ' perks chosen, ' + lim.n + ' points earned on this account' : sel.unlocked.length + ' perks planned, this artifact takes ' + lim.n + (model.capacity == null ? ' until your points earned are read' : '') });
       if (model && model.rule === 'sockets'){
         // the rule DIM applies to every artifact it plans (ArtifactPlugDrawer): one flat pool, the limit is the number of perk
         // sockets the item definition lists, and a perk fits only a socket whose plug set offers it (placeable)
         const known = sel.unlocked.filter((h, i, l) => where.has(h) && l.indexOf(h) === i);
-        if (model.max != null && known.length > model.max) issues.push({ level: 'error', text: known.length + ' perks planned, this artifact takes ' + model.max });
+        if (lim.n != null && known.length > lim.n) issues.push({ level: 'error', text: lim.why === 'points' ? known.length + ' perks chosen, ' + lim.n + ' points earned on this account' : known.length + ' perks planned, this artifact takes ' + lim.n });
         else { const pl = placeable(known, model.tiers); if (!pl.ok){ const t = where.get(pl.left[0]); issues.push({ level: 'error', text: ((t && t.perks.find(x => x.hash === pl.left[0])) || {}).name ? 'No free perk socket for ' + t.perks.find(x => x.hash === pl.left[0]).name : 'A planned perk has no free perk socket' }); } }
       }
       const hidden = model ? sel.unlocked.filter(h => { const t = where.get(h), p = t && t.perks.find(x => x.hash === h); return p && p.visible === false; }) : [];
@@ -318,7 +325,7 @@
     for (const t of (model && model.tiers) || []) for (const p of t.perks){
       if (chosen.includes(p.hash)){ out[p.hash] = { state: 'selected', why: '' }; continue; }
       if (p.visible === false){ out[p.hash] = { state: 'unavailable', why: 'Bungie does not show this perk for this character' }; continue; }
-      if (model && (model.rule === 'sockets' || model.capacity == null) && model.max != null && chosen.filter(h => where0.has(h)).length >= model.max){ out[p.hash] = { state: 'locked', why: 'All ' + model.max + ' perk sockets are used' + (model.rule === 'sockets' ? '' : ' (points earned not read yet)') + '. Deselect a perk to choose another.' }; continue; }
+      const lim0 = limitOf(model); if (lim0.n != null && chosen.filter(h => where0.has(h)).length >= lim0.n){ out[p.hash] = { state: 'locked', why: lim0.why === 'points' ? 'All ' + lim0.n + ' points earned are used. Deselect a perk to choose another.' : 'All ' + lim0.n + ' perk sockets are used' + (model.rule === 'sockets' || model.capacity != null ? '' : ' (points earned not read yet)') + '. Deselect a perk to choose another.' }; continue; }
       const next = checkArtifact({ hash: sel && sel.hash, unlocked: chosen.concat(p.hash) }, model).issues.filter(i => i.level === 'error').map(i => i.text).filter(x => !base.includes(x));
       out[p.hash] = next.length ? { state: 'locked', why: 'Cannot add: ' + next[0].charAt(0).toLowerCase() + next[0].slice(1) } : { state: 'available', why: '' };
     }
@@ -389,6 +396,6 @@
   }
 
   root.Studio = { VERSION, modAdvice, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
-    artifactModel, fromLive, checkArtifact, cleanText, tidy, artifactFamilies, eligibility, familyOf, rowCovers, socketTiers, socketModel, placeable, perkStates, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
+    artifactModel, fromLive, checkArtifact, limitOf, cleanText, tidy, artifactFamilies, eligibility, familyOf, rowCovers, socketTiers, socketModel, placeable, perkStates, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Studio;
 })(typeof window !== 'undefined' ? window : globalThis);

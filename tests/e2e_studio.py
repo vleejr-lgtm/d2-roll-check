@@ -56,8 +56,8 @@ for h, n, t in ((9501, 'Gilded Fixture Shader', 'Shader'), (9601, 'Fixture Helm 
 lite["7100"] = {"displayProperties": {"name": "Item Artifact", "icon": "/i7100.png"}, "itemTypeDisplayName": "Artifact", "itemType": 0, "inventory": {"tierType": 5, "bucketTypeHash": 1506418338}, "classType": 3}
 # real manifest shape (2026-12): per artifact one socketed copy, one or two copies without sockets (same name), nameless placeholders,
 # every record pointing at one shared artifact definition (7999), seasons that link their artifact and carry dates
-EXTRA[7100] = {"hash": 7100, "index": 9000, "seasonHash": 5555, "preview": {"artifactHash": 7999}, "displayProperties": {"name": "Item Artifact", "icon": "/i7100.png", "description": "Works best with:\nElements: [Solar] [Kill]\nWeapons: [Bow] [Sword] "}, "sockets": {"socketCategories": [{"socketIndexes": [0, 1]}, {"socketIndexes": [2]}, {"socketIndexes": [3]}], "socketEntries": [
-    {"reusablePlugSetHash": 9801, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9801, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9802, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9803, "singleInitialItemHash": 8399}]}}
+EXTRA[7100] = {"hash": 7100, "index": 9000, "seasonHash": 5555, "preview": {"artifactHash": 7999}, "displayProperties": {"name": "Item Artifact", "icon": "/i7100.png", "description": "Works best with:\nElements: [Solar] [Kill]\nWeapons: [Bow] [Sword] "}, "sockets": {"socketCategories": [{"socketIndexes": [0, 1]}, {"socketIndexes": [2, 3]}, {"socketIndexes": [4]}, {"socketIndexes": [5]}], "socketEntries": [
+    {"reusablePlugSetHash": 9801, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9801, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9802, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9802, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9802, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9803, "singleInitialItemHash": 8399}]}}
 lite["7101"] = {"displayProperties": {"name": "Item Artifact", "icon": "/i7100.png"}, "itemTypeDisplayName": "Seasonal Artifact", "itemType": 0, "inventory": {"tierType": 5, "bucketTypeHash": 1506418338}, "classType": 3}
 EXTRA[7101] = {"hash": 7101, "index": 8000, "seasonHash": 5555, "preview": {"artifactHash": 7999}, "displayProperties": {"name": "Item Artifact", "icon": "/i7100.png"}}
 lite["7102"] = {"displayProperties": {"name": "", "icon": ""}, "itemTypeDisplayName": "", "itemType": 0, "inventory": {"tierType": 5, "bucketTypeHash": 1506418338}, "classType": 3}
@@ -167,8 +167,8 @@ async def main():
         check(groups == ['Current artifact'], 'one group, no "No perk data" or "Older definition format" sections %s' % groups)
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(150)
         # the page's own index keeps an artifact item of the character equipment, in the artifact bucket, with its hash (what ownedArt reads)
-        ix = await pg.evaluate("(() => { const r = ApplyLoadout.index({ characters: { data: {} }, characterEquipment: { data: { w1: { items: [{ itemHash: 7300, itemInstanceId: 'ART9', bucketHash: 1506418338 }] } } } }); return r.items.ART9 && [r.items.ART9.bucket, r.items.ART9.hash]; })()")
-        check(ix == [1506418338, 7300] and await pg.evaluate("!!(state.alRead && state.alRead.items)"), 'ApplyLoadout.index keeps artifact bucket items (bucket and hash), and the page read is in state.alRead %s' % ix)
+        ix = await pg.evaluate("(() => { const r = ApplyLoadout.index({ characters: { data: {} }, characterEquipment: { data: { w1: { items: [{ itemHash: 7300, itemInstanceId: 'ART9', bucketHash: 1506418338 }] } } } }); const r2 = ApplyLoadout.index({ characters: { data: {} }, characterInventories: { data: { w1: { items: [{ itemHash: 7200, bucketHash: 1506418338 }] } } } }); return r.items.ART9 && [r.items.ART9.bucket, r.items.ART9.hash, [...r2.artifactHashes][0]]; })()")
+        check(ix == [1506418338, 7300, 7200] and await pg.evaluate("!!(state.alRead && state.alRead.items)"), 'ApplyLoadout.index keeps artifact bucket items (bucket and hash; one with no instance id still counts as held), and the page read is in state.alRead %s' % ix)
         # the account holds an earlier artifact (DIM lists the artifact items of the inventory): it becomes usable; ownership and usability are shown apart
         await pg.evaluate("state.alRead.items['ART1'] = { id: 'ART1', hash: 7300, charId: 'w1', bucket: 1506418338, equipped: true }")
         await pg.click('#lsArtPick'); await pg.wait_for_selector('#lsArtPickSheet .pk-o', timeout=15000)
@@ -196,6 +196,11 @@ async def main():
         check(await dr(pg, "lo.artifact.unlocked.map(String).sort().join()") == '851,852' and not await pg.query_selector('#lsArtSheet .pk-o.st-locked'), 'deselecting frees a socket at once: every other perk is available again')
         await pg.click('#lsArtSheet .pk-o[data-pk="862"]'); await pg.wait_for_timeout(150)
         check(await dr(pg, "lo.artifact.unlocked.map(String).sort().join()") == '851,852,862', 'the freed socket takes a different perk (reselection)')
+        await pg.set_viewport_size({'width': 390, 'height': 800}); await pg.wait_for_timeout(300)
+        ov = await pg.evaluate("(() => { const s = document.getElementById('lsArtSheet'); const l = s.querySelector('.pk-list'); return [s.scrollWidth <= s.clientWidth + 1, l.scrollWidth <= l.clientWidth + 1, document.documentElement.scrollWidth <= window.innerWidth + 1]; })()")
+        check(ov == [True, True, True], 'phone width: the artifact perk sheet does not overflow sideways %s' % ov)
+        await pg.screenshot(path='/home/claude/tests/artifact_sheet_phone.png')
+        await pg.set_viewport_size({'width': 1440, 'height': 900}); await pg.wait_for_timeout(300)
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(200)
         # save as new, read it back, reload the page, read it back again (persistence)
         await pg.fill('#leName', 'Artifact limit saved'); await pg.click('#leSaveNew')

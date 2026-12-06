@@ -494,7 +494,7 @@
     if (h && !def && !D.artLoading){ D.artLoading = true; loadArt(h).then(() => { D.artLoading = false; if (live(D)) drawEditor(); }).catch(e => { D.artLoading = false; D.artErr = e.message; if (live(D)) drawEditor(); }); }
     const m = modelOf(D, def), chk = artCheck(D);
     const perks = a && a.unlocked ? a.unlocked : [];
-    const cap = m && m.capacity != null ? m.capacity : null, max = m ? (m.rule === 'sockets' ? m.max : cap != null ? cap : m.max) : null;
+    const cap = m && m.capacity != null ? m.capacity : null, max = m ? S().limitOf(m).n : null;
     const isCur = !!(f && res && res.current === f);
     const nm = def ? (def.famName || dpOf(def).name || 'Artifact ' + (def.hash || '')) : a ? (a.hash ? 'Artifact ' + a.hash : 'Artifact perks') : 'No artifact planned';
     return '<div class="ls-row"><span class="ls-art">' + (dpOf(def).icon ? '<img src="' + img(dpOf(def).icon) + '" alt="">' : '') + '</span><div class="ls-i"><b>' + esc(nm) + '</b>' + (isCur ? ' <span class="ls-cur">Current Artifact</span>' : '') +
@@ -515,14 +515,14 @@
         return { key: p.hash, icon: p.icon ? img(p.icon) : '', name: p.name || 'Unknown perk', desc: p.desc, group: m.rule === 'sockets' ? 'Artifact Perk (' + sel().length + (m.max != null ? '/' + m.max : '') + ')' : 'Tier ' + (t.index + 1) + (t.req ? ' · needs ' + t.req + ' earlier' : ''),
           meta: p.active ? 'Active in game now' : p.active === false ? 'Planned, not active in game' : s.state === 'selected' ? 'Planned' : '', state: s.state === 'unavailable' ? 'unavail' : s.state === 'locked' ? 'locked' : (m.source === 'live' || m.rule === 'sockets') ? '' : 'unknown', why: s.why }; })); };
     const ha = P().open({ id: 'lsArtSheet', qId: 'lsArtQ', title: dpOf(def).name || 'Artifact perks', sub: (m0.rule === 'sockets' ? (m0.max != null ? 'Choose up to ' + m0.max + ' perks, the number of perk sockets this artifact has. ' : '') : '') + (m0.capacity != null ? m0.capacity + ' points earned on this account.' : (m0.rule === 'sockets' ? '' : 'Points not read.')) + ' Planned perks are not what is active in game.', items: opts, multi: true, layout: 'grid', returnFocus: back, selected: sel(),
-      foot: () => { const m = mdl(), c = S().checkArtifact(D.lo.artifact, m); return '<b>' + sel().length + ((m.rule === 'sockets' ? m.max : m.capacity != null ? m.capacity : m.max) != null ? ' / ' + (m.rule === 'sockets' ? m.max : m.capacity != null ? m.capacity : m.max) : '') + ' perks selected</b>' + (D.artNote ? ' · ' + esc(D.artNote) : '') + (c.ok ? '' : ' · ' + esc(c.issues.filter(i => i.level === 'error').map(i => i.text).join('; '))); },
+      foot: () => { const m = mdl(), c = S().checkArtifact(D.lo.artifact, m); return '<b>' + sel().length + (S().limitOf(m).n != null ? ' / ' + S().limitOf(m).n : '') + ' perks selected</b>' + (D.artNote ? ' · ' + esc(D.artNote) : '') + (c.ok ? '' : ' · ' + esc(c.issues.filter(i => i.level === 'error').map(i => i.text).join('; '))); },
       onPick(o){ if (!live(D)) return true; const k = +o.key, has = sel().includes(String(k)); D.artNote = '';
         if (!has){ const st = S().perkStates(D.lo.artifact, mdl())[k]; if (st && st.state !== 'available'){ D.artNote = (st.why || 'Not available') + '. Nothing changed.'; ha.update({ selected: sel(), items: opts }); return true; } }
         edit(lo => { const cur = Object.assign({ hash: h, unlocked: [] }, lo.artifact || {}); if (!cur.hash) cur.hash = h; cur.unlocked = cur.unlocked.includes(k) ? cur.unlocked.filter(x => x !== k) : cur.unlocked.concat(k); lo.artifact = cur; lo.known.artifact = 'manual'; });
         ha.update({ selected: sel(), items: opts }); return true; } });
   }
   // the artifact items the account holds (DIM: the artifact bucket of the character), from the page's one read; null = not read
-  function ownedArt(){ const r = state.alRead; if (!r || !r.items) return null; return Object.values(r.items).filter(x => x && x.bucket === ART_B).map(x => +x.hash); }
+  function ownedArt(){ const r = state.alRead; if (!r || !r.items) return null; return [...new Set(Object.values(r.items).filter(x => x && x.bucket === ART_B).map(x => +x.hash).concat([...(r.artifactHashes || [])]))]; }
   function eligible(res){ return S().eligibility(res, ownedArt()); }
   async function openArtPick(D, back){
     const res = await ensureFamilies(D).catch(() => null); if (!live(D)) return;
