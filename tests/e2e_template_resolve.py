@@ -151,6 +151,16 @@ async def main():
         for n, c, arch in (('Zeta Warlock tpl', 2, None), ('Alpha Titan tpl', 0, None), ('Any tpl', 3, None), ('Old tpl', 2, 1)):
             await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' })" % (OWNER, json.dumps(dict({"form": "template", "name": n, "cls": c, "items": []}, **({"archivedAt": arch} if arch else {})))))
         await pg.reload(); await pg.wait_for_selector('#loImported [data-build]', timeout=30000)
+        # the page redraws the lists a few times after the read lands (the armor stats read finishes and calls render()); a fill that
+        # lands in the middle of such a redraw types into the box being replaced. Wait for the page to go quiet, a real wait on state, not a fixed sleep.
+        await pg.evaluate("window.__rmN = 0; const o = window.renderMine; window.renderMine = function(){ window.__rmN++; return o.apply(this, arguments); }")
+        last, quiet = -1, 0
+        for _ in range(100):
+            cur = await pg.evaluate("window.__rmN")
+            quiet = quiet + 1 if cur == last else 0
+            last = cur
+            if quiet >= 4: break
+            await pg.wait_for_timeout(100)
         names = lambda sec: pg.evaluate("s => [...document.querySelectorAll(s + ' .lo-name')].map(x => x.textContent)", sec)
         n = await names('#loImported')
         check('Zeta Warlock tpl' in n and 'Any tpl' in n and 'Alpha Titan tpl' not in n and 'Old tpl' not in n, 'imported: class and archive filters on load, Any class kept %s' % n)

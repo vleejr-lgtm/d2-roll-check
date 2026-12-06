@@ -352,9 +352,17 @@ Reported: with hundreds of weapons in one vault slot the page scrolls far while 
 
 
 
-### template_resolve flake: root cause (Dec 6 2026)
-Reproduced locally (4 of 8 parallel runs) and in CI: after typing in the Loadouts search box, a later `renderMine()` (cloud change, late build read) rebuilt `#loQ` and dropped focus and caret. A real product bug, not a test race. Fix: `renderMine` restores focus and selection when the box was focused. Test unchanged (no assertion weakened); 8 of 8 pass under the same load.
+### template_resolve flake (Dec 6 2026): two causes found, investigation stays open until the owner closes 05L
+Counting `renderMine` calls after the reload (scratch copy of the test, not committed) showed 2 to 5 redraws after `#loImported [data-build]` appears, the last ones within 10 to 20 ms of the test's `fill`. The trigger: after the profile read, `OptView.ingest(...)` resolves and `render()` runs again (`loadouts.html` `render` after the stats read), which rebuilds the lists.
+- Symptom 1, focus: the redraw replaced `#loQ` and dropped focus and caret mid typing. **Product fix:** `renderMine` restores focus and selection. A person typing could hit this.
+- Symptom 2, "search narrows both lists" (first CI failure): Playwright's atomic `fill` can land in the box a redraw is replacing, so the value is lost and the lists stay unfiltered. A person typing key by key updates `state.q` on every key, so this is a test race on a late settle redraw. **Test fix:** before the search steps the test waits until the page's `renderMine` has been quiet for 400 ms (a wait on page state, no fixed sleep). No assertion was changed or removed.
+- Evidence: 8 of 8 clean parallel runs before and after; before the focus fix 4 of 8 failed. A heavier 12 parallel run timed out at unrelated earlier steps (machine load). Not proven: that these are the only late redraw paths.
 
 ### Other intermittent CI failures seen on 9302343 (Dec 6 2026, open, tests not weakened)
 - `e2e_cloud_app.py`: failed twice on the first CI run (first on "no page errors", then on "a failed server sign-out reports the failure and keeps the session"); the CI log kept only TLS handshake noise, no page error text. Passed on a re-run of the failed job, passes 6 of 6 under local parallel load and in the cloud group. Not in the 05L diff's code path (loadouts.html only changed). Status: not reproduced, cause unknown.
-- `e2e_char_all.py`: crashed once in the re-run (click on a vault tile timed out, "element was detached from the DOM, retrying"), passed on the retry. 24 of 24 local parallel runs pass. The Characters page redraws on search changes since the collapsible sections work; a redraw racing that click is the suspect, unproven. Status: open; if it repeats, capture the redraw trigger.
+- `e2e_char_all.py`: crashed once in the re-run (click on a vault tile timed out, "element was detached from the DOM, retrying"), passed on the retry. 24 of 24 local parallel runs pass. The Characters page redraws on search changes since the collapsible sections work; a redraw racing that click is the suspect, unproven. Redraw sources on that page are bounded (one `storage` event per label save, a rescan after 60 s, one `autoLabel` pass 1.5 s after load); no loop was found. Status: open; if it repeats, capture the redraw trigger.
+
+### Artifact tests added after the advisor review (Dec 6 2026)
+- Cloud Sync round trip (`tests/e2e_cloud_app.py`): an artifact plan of ten perks (over any limit) saved with Update reaches the cloud record unchanged, arrives on a second device with the same hashes, season and "chosen by hand" mark, and survives a reload there.
+- DIM file to Studio (`tests/e2e_studio.py`): a DIM loadout with artifact perks and a season goes through `LoadoutIO.fromDim` (perks and season kept, marked manual), opens in the Studio flagged for review with all four perks, Save as new keeps it exactly, Update (Save changes) keeps the same plan and build and moves the revision once, and a reload shows the same.
+- Still not covered: a real DIM backup file through the whole importer UI, a physical phone, the live tier shape (component 202) on a real account.

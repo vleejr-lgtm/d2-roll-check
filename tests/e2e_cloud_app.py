@@ -156,6 +156,17 @@ async def main():
                 await asyncio.sleep(0.25)
             check(len(rows) == 1 and ITEMS[0] in rows[0]['body'] and ITEMS[1] in rows[0]['body'], 'the updated build is the same cloud record with both exact copies', len(rows))
 
+            # 05L (artifact round trip, owner requirement): an artifact plan saved with Update syncs as is: same hashes, same selection,
+            # nothing added or dropped, and a plan over the artifact's limit stays exactly as saved (flagged for review elsewhere, never altered)
+            ART = "{ hash: 7100, season: 28, unlocked: [801, 802, 811, 812, 831, 832, 841, 842, 851, 852] }"
+            await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'), b = (await Loadouts.store().list(o))[0]; b.artifact = %s; b.known = Object.assign({}, b.known, { artifact: 'manual' }); await Loadouts.store().save(o, b, { mode: 'update', baseRev: b.rev }); })()" % ART)
+            for _ in range(80):
+                rows = ask("sql SELECT body FROM records WHERE kind = 'build' AND deleted = 0")
+                if rows and '851' in rows[0]['body']: break
+                await asyncio.sleep(0.25)
+            cloud_art = json.loads(rows[0]['body']).get('artifact') if rows else None
+            check(bool(cloud_art) and cloud_art.get('hash') == 7100 and cloud_art.get('season') == 28 and [int(x) for x in cloud_art.get('unlocked', [])] == [801, 802, 811, 812, 831, 832, 841, 842, 851, 852], 'the artifact plan reaches the cloud record unchanged (ten perks, over any limit, kept as saved)', cloud_art)
+
             # 05L (replacement acceptance failure): another copy of the SAME item in a slot, saved with Update, is what the cloud
             # keeps and what a reload (which pulls) shows; the older copy never comes back
             NEWC = '6917529000000000703'
@@ -222,7 +233,11 @@ async def main():
             got = await pp.evaluate(bind)
             await pp.reload(); await until(pp, 'window.D2RC_CLOUD && window.Loadouts')
             check(got == want and await pp.evaluate(bind) == want, 'the second device keeps the exact copies, also after a reload', got)
+            artq = "(async () => { const a = (await Loadouts.store().list('100:100001'))[0].artifact; return a && JSON.stringify([a.hash, a.season, (a.unlocked || []).map(Number)]); })()"
+            wantart = '[7100,28,[801,802,811,812,831,832,841,842,851,852]]'
+            check(await pp.evaluate(artq) == wantart and await pp.evaluate("(async () => (await Loadouts.store().list('100:100001'))[0].known.artifact)()") == 'manual', 'the second device receives the artifact plan unchanged, and the plan still says it was chosen by hand', await pp.evaluate(artq))
             check(await pp.evaluate("JSON.parse(localStorage.getItem('tags'))['%s'].join()" % ITEMS[0]) == 'keep', 'and the tag')
+            check(await pp.evaluate(artq) == wantart, 'the artifact plan is still there after a reload (it was read back from this device, not only held in memory)')
             await pp.wait_for_timeout(300)
             check(await pp.evaluate("document.scrollingElement.scrollWidth <= window.innerWidth + 1"), 'phone: no sideways scrolling on Settings')
             await pp.evaluate("document.querySelector('#cloudPanel').scrollIntoView()")
