@@ -1863,3 +1863,5 @@ details.ev-why[open]>summary.ev-h::before{transform:rotate(90deg)}
 :root .ls-how[open]>summary::before{transform:rotate(90deg)}
 
 .ls-cur{display:inline-block; margin-left:8px; padding:1px 8px; border-radius:var(--radius-xs); background:rgba(226,183,75,.14); color:var(--accent); border:1px solid rgba(226,183,75,.4); font-size:var(--fs-xs); font-weight:600; vertical-align:middle; white-space:nowrap}
+/* 05L: artifact perk descriptions are read in full (the perk sheet never clamps them) */
+#lsArtSheet .pk-d{-webkit-line-clamp:unset; display:block; overflow:visible}

@@ -35,9 +35,9 @@
   }
   function optHtml(o, i){
     const sel = P.sel.has(String(o.key)), st = o.state || '';
-    const lbl = o.name + (o.meta ? ', ' + o.meta : '') + (sel ? ', selected' : '') + (st === 'locked' ? ', locked' : st === 'unknown' ? ', unlock unknown' : st === 'unavail' ? ', not available' : '') + (o.why ? '. ' + o.why : '');
+    const lbl = o.name + (o.meta ? ', ' + o.meta : '') + (sel ? ', selected' : '') + (st === 'locked' ? ', locked' : st === 'unknown' ? ', unlock unknown' : st === 'unavail' ? ', not available' : '') + (o.why ? '. ' + o.why : '') + (o.desc ? '. ' + o.desc : '');
     return '<button type="button" class="pk-o' + (sel ? ' on' : '') + (st ? ' st-' + st : '') + (o.cls ? ' ' + esc(o.cls) : '') + '" data-pk="' + esc(o.key) + '" data-pki="' + i + '" tabindex="-1" role="option" aria-selected="' + sel + '" aria-label="' + esc(lbl) + '"' +
-      (P.cfg.attrs ? ' ' + P.cfg.attrs(o) : '') + (o.why ? ' title="' + esc(o.why) + '"' : '') + '>' + iconHtml(o) +
+      (P.cfg.attrs ? ' ' + P.cfg.attrs(o) : '') + (o.why || o.desc ? ' title="' + esc((o.why ? o.why + (o.desc ? ' · ' : '') : '') + (o.desc || '')) + '"' : '') + '>' + iconHtml(o) +
       '<span class="pk-t"><b>' + esc(o.name) + '</b>' + (o.desc ? '<span class="pk-d">' + esc(o.desc) + '</span>' : '') + (o.meta ? '<span class="pk-m">' + esc(o.meta) + '</span>' : '') + '</span>' +
       (o.right != null && o.right !== '' ? '<span class="pk-r">' + esc(o.right) + '</span>' : '') +
       (sel ? '<span class="pk-chk" aria-hidden="true">✓</span>' : '') + '</button>';

@@ -24,11 +24,11 @@ for (const nm of ["Hunter's Journal", 'Encrypted Data Disk', 'Implement of Curio
   const model = S.socketModel(I[f.perkHash], PS, I, null);
   const per = model.tiers.map(t => t.perks.length), all = model.tiers.flatMap(t => t.perks.map(p => p.hash));
   ok(per.join('/') === '7/7/7' && new Set(all).size === 21, nm + ': three tiers of 7 distinct perks, none repeated (' + per.join('/') + ')');
-  ok(model.socketMax === 7 && model.max === null && model.tiers.map(t => t.slots).join('/') === '2/3/2' && model.cumulative, nm + ': 2/3/2 sockets listed (7), no enforced maximum, cumulative plug sets');
+  ok(model.socketMax === 7 && model.max === 7 && model.tiers.map(t => t.slots).join('/') === '2/3/2' && model.cumulative, nm + ': 2/3/2 sockets listed (7), limit 7 = the perk sockets, cumulative plug sets');
   const t1 = model.tiers[0].perks.map(p => p.hash), t3 = model.tiers[2].perks.map(p => p.hash);
   ok(S.checkArtifact({ hash: f.pick, unlocked: t1.slice(0, 7) }, model).ok, nm + ': all 7 tier 1 perks fit the 7 sockets (a tier 1 perk can sit in any tier)');
-  ok(S.checkArtifact({ hash: f.pick, unlocked: t3.slice(0, 3) }, model).issues.some(i => i.level === 'warn' && /lists only 2 sockets/.test(i.text)), nm + ': 3 tier 3 perks give a hint only (no rule from Bungie)');
-  ok(S.checkArtifact({ hash: f.pick, unlocked: all.slice(0, 8) }, model).ok && S.checkArtifact({ hash: f.pick, unlocked: all.slice(0, 8) }, model).issues.some(i => i.level === 'warn'), nm + ': 8 perks give a hint only; nothing is enforced for an artifact the shared row does not cover');
+  ok(S.checkArtifact({ hash: f.pick, unlocked: t3.slice(0, 3) }, model).issues.some(i => i.level === 'error' && /No free perk socket/.test(i.text)), nm + ': 3 perks only the last socket group offers: no free socket (error)');
+  ok(!S.checkArtifact({ hash: f.pick, unlocked: all.slice(0, 8) }, model).ok && S.checkArtifact({ hash: f.pick, unlocked: all.slice(0, 8) }, model).issues.some(i => i.level === 'error'), nm + ': 8 perks are an error (the limit is the perk sockets, as in DIM)');
   const txt = [model.about].concat(all.map(h => I[h].displayProperties.description)).join(' ');
   ok(!/[\uE000-\uF8FF]/.test(S.cleanText(txt)) && !/\[[A-Za-z' ]+\]/.test(S.cleanText(txt)), nm + ': description has no bracket tokens or private use glyphs after cleaning', S.cleanText(model.about));
 }
@@ -52,5 +52,25 @@ const scep = R.families.find(f => f.name === 'Ascendant Scepter'); ok(scep && sc
 const seen = (items.filter(i => /[\uE000-\uF8FF]/.test((I[i.hash].displayProperties || {}).description || ''))).length; console.log('info: artifact items whose description holds private use glyphs:', seen);
 const live = S.artifactFamilies({ items, seasons, shared, live: shared[0], now: process.env.D2RC_NOW || Date.now() });
 ok(live.current === live.running && live.liveHow === 'shared', 'a live read that reports the one shared definition hash resolves to the running season');
+// DIM (ArtifactPlugDrawer.tsx) read as a reference: the limit is the number of sockets that have a plug set (the reset socket 1383699646 left out),
+// a perk fits while plugCounts[perk] > selected perks whose count is not larger. Every socketed artifact must agree with our model, whatever its count.
+{
+  const dimMax = it => ((it.sockets || {}).socketEntries || []).filter(e => e.reusablePlugSetHash && e.socketTypeHash !== 1383699646).length;
+  const rows = [];
+  for (const f of R.families.filter(x => x.source === 'socketed')){
+    const it = I[f.perkHash], model = S.socketModel(it, PS, I, null), dm = dimMax(it);
+    const counts = {}; for (const e of it.sockets.socketEntries) if (e.reusablePlugSetHash && e.socketTypeHash !== 1383699646) for (const x of (PS[e.reusablePlugSetHash] || {}).reusablePlugItems || []) counts[x.plugItemHash] = (counts[x.plugItemHash] || 0) + 1;
+    const perks = model.tiers.flatMap(t => t.perks.map(p => p.hash)); let agree = true;
+    for (let k = 0; k < 40 && agree; k++){   // random plans: DIM's count rule and our placement must say the same
+      const sel = perks.filter(() => Math.random() < 0.3);
+      const dimAllowed = sel.length <= dm && sel.every(h => counts[h] >= sel.filter(s => counts[s] <= counts[h]).length);
+      agree = dimAllowed === S.checkArtifact({ hash: it.hash, unlocked: sel }, model).ok; }
+    rows.push(f.name + ' limit ' + model.max); ok(model.max === dm && agree, f.name + ': limit ' + model.max + ' = DIM socket count ' + dm + ', our placement agrees with the DIM count rule on random plans');
+  }
+  console.log('info: limits by artifact: ' + rows.join(' | '));
+}
+{ const e0 = S.eligibility(R, []), e1 = S.eligibility(R, R.families.filter(f => ["Hunter's Journal", "Implement of Curiosity", "Acolyte's Staff"].includes(f.name)).flatMap(f => f.hashes));
+  ok(e0.list.length === 1 && e0.list[0].name === 'Encrypted Data Disk', 'real manifest, empty inventory: only the current artifact is usable (' + R.families.length + ' exist in the manifest)');
+  ok(e1.list.map(f => f.name).join() === "Encrypted Data Disk,Implement of Curiosity,Hunter's Journal", 'real manifest, inventory holding three: the two with perk sockets are usable, the one without perk data is not; newest first', e1.list.map(f => f.name)); }
 console.log('errors', bad ? ['failed ' + bad] : []);
 process.exit(bad ? 1 : 0);

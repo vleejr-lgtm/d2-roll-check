@@ -180,11 +180,14 @@
       const foreign = sel.unlocked.filter(h => model && model.tiers.length && !where.has(h));
       if (foreign.length) issues.push({ level: 'warn', text: foreign.length + ' perk' + (foreign.length === 1 ? ' is' : 's are') + ' not on this artifact (kept, needs review)' });
       if (model && model.capacity != null && sel.unlocked.length > model.capacity) issues.push({ level: 'error', text: sel.unlocked.length + ' perks chosen, ' + model.capacity + ' points earned on this account' });
+      // points earned unknown (no live read): the perk socket count is the limit, as in DIM, never "no limit" (model.max is set by the page for a point tree)
+      else if (model && model.capacity == null && model.rule !== 'sockets' && model.max != null && sel.unlocked.length > model.max) issues.push({ level: 'error', text: sel.unlocked.length + ' perks planned, this artifact takes ' + model.max + ' until your points earned are read' });
       if (model && model.rule === 'sockets'){
-        // a hint only: Bungie publishes no limit or placement rule for this artifact (see socketModel)
+        // the rule DIM applies to every artifact it plans (ArtifactPlugDrawer): one flat pool, the limit is the number of perk
+        // sockets the item definition lists, and a perk fits only a socket whose plug set offers it (placeable)
         const known = sel.unlocked.filter((h, i, l) => where.has(h) && l.indexOf(h) === i);
-        if (model.socketMax != null && known.length > model.socketMax) issues.push({ level: 'warn', text: known.length + ' perks chosen; the definition of this artifact lists ' + model.socketMax + ' perk sockets (Bungie publishes no limit for it, so this is a hint)' });
-        else { const pl = placeable(known, model.tiers); if (!pl.ok){ const t = where.get(pl.left[0]); issues.push({ level: 'warn', text: 'Tier ' + ((t ? t.index : 0) + 1) + ' lists only ' + ((t && t.slots) || 0) + ' socket' + (t && t.slots === 1 ? '' : 's') + ' for ' + (((t && t.perks.find(x => x.hash === pl.left[0])) || {}).name || 'this perk') + ' and the later tiers (a hint: Bungie publishes no placement rule for this artifact)' }); } }
+        if (model.max != null && known.length > model.max) issues.push({ level: 'error', text: known.length + ' perks planned, this artifact takes ' + model.max });
+        else { const pl = placeable(known, model.tiers); if (!pl.ok){ const t = where.get(pl.left[0]); issues.push({ level: 'error', text: ((t && t.perks.find(x => x.hash === pl.left[0])) || {}).name ? 'No free perk socket for ' + t.perks.find(x => x.hash === pl.left[0]).name : 'A planned perk has no free perk socket' }); } }
       }
       const hidden = model ? sel.unlocked.filter(h => { const t = where.get(h), p = t && t.perks.find(x => x.hash === h); return p && p.visible === false; }) : [];
       if (hidden.length) issues.push({ level: 'warn', text: hidden.length + ' perk' + (hidden.length === 1 ? ' is' : 's are') + ' not shown by Bungie for this character (kept, needs review)' });
@@ -208,9 +211,13 @@
   // Bungie writes icon glyphs as [Solar] / [Kill] tokens and uses new lines: show words, not brackets or boxes
   function cleanText(t){
     if (t == null) return '';
-    return String(t).replace(PUA, '').replace(/\{var:\d+\}/g, '').replace(/\]\s*\[/g, '], [').replace(/\[([^\[\]\n]{1,32})\]/g, '$1')
+    return dedupeIcon(String(t)).replace(PUA, '').replace(/\{var:\d+\}/g, '').replace(/\]\s*\[/g, '], [').replace(/\[([^\[\]\n]{1,32})\]/g, '$1')
       .replace(/\r/g, '').split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).reduce((a, x) => { if (a.length && /:$/.test(a[a.length - 1])) a[a.length - 1] += ' ' + x; else a.push(x); return a; }, []).join(' \u00B7 ').replace(/\s+,/g, ',').trim();
   }
+  // lighter than cleanText (keeps line breaks and brackets): an element word an icon token repeats (StasisStasis, Strand Strand)
+  // an icon token that is followed by its own name: "[Stasis] Stasis crystal", "Strand<glyph>Strand" (only these; a real repeated name such as "Something Something" stays)
+  const dedupeIcon = s => s.replace(/\[([A-Z][a-z]+)\]\s*[-]*\s*\1\b/g, '$1').replace(/([A-Z][a-z]+)[-]+\s*\1\b/g, '$1');
+  const tidy = s => s == null ? s : dedupeIcon(String(s)).replace(PUA, '');
   const norm = n => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   // items: [{ hash, name, seasonHash, sockets: bool, index }] artifact bucket items; seasons: [{ hash, number, start, end, name, artifactItemHash }]
   // shared: preview.artifactHash values seen on the items; live: the artifactHash Bungie reports for the account (or null)
@@ -239,6 +246,21 @@
     for (const f of list){ f.current = f === cur; f.currentHow = f === cur ? (liveFam ? 'live' : 'season') : ''; f.liveMismatch = !!(liveFam && run && liveFam !== run && f === liveFam); }
     list.sort((a, b) => (b.season ? b.season.number : -1) - (a.season ? a.season.number : -1) || (a.season && b.season ? +new Date(b.season.start || 0) - +new Date(a.season.start || 0) : 0) || a.name.localeCompare(b.name));
     return { families: list, current: cur, running: run, liveHow };
+  }
+  /* Which artifacts a plan may be made for (05L). DIM (inventory/selectors.ts availableArtifactsSelector) offers the artifact items the
+     account really holds (bucket 1506418338, itemCanBeInLoadout); the CURRENT season's artifact comes from the season dates or Bungie's
+     live answer. Nothing else is offered: not the manifest's catalog, not an artifact without perk sockets. Usable now is not the same as
+     owned: the current artifact is usable even when the read shows no copy ("owned: false"); an earlier one is usable only through a copy
+     the account holds ("owned: true"). ownedHashes null = the inventory was not read (then only the current artifact is offered). */
+  function eligibility(res, ownedHashes){
+    const own = ownedHashes ? new Set(ownedHashes.map(Number)) : null, list = [];
+    for (const f of (res && res.families) || []){
+      f.owned = !!(own && f.hashes.some(h => own.has(h)));
+      f.usable = f.source === 'socketed' && (!!f.current || f.owned);
+      f.usableWhy = !f.usable ? '' : f.current ? 'current' : 'inventory';
+      if (f.usable) list.push(f);
+    }
+    return { list: list.sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0) || (b.season ? b.season.number : 0) - (a.season ? a.season.number : 0)), known: !!own };
   }
   function familyOf(fams, hash){ const h = num(hash); return h ? (fams || []).find(f => f.hashes.includes(h) || f.aliases && f.aliases.includes(h)) || null : null; }
 
@@ -284,17 +306,19 @@
       perks: t.perks.map(h => { const d = (perkDefs || {})[h]; let li = null; for (const lt of (live && live.tiers) || []){ li = (lt.items || []).find(y => y.itemHash === h) || li; }
         return { hash: h, name: dp(d).name || '', icon: dp(d).icon || '', desc: cleanText(dp(d).description), known: !!d, active: live ? (li ? !!li.isActive : false) : null, visible: li ? li.isVisible !== false : null }; }) }));
     const act = live ? tiers.flatMap(t => t.perks.filter(p => p.active).map(p => p.hash)) : null;
-    // Bungie publishes no perk limit and no point rule for an artifact the shared row does not cover: the socket count is what the
-    // definition lists (a hint, never a rule: for Encrypted Data Disk the same shape sits inside a five tier tree with 12 active perks)
+    // Bungie publishes no limit for an artifact the shared row does not cover; DIM (ArtifactPlugDrawer) uses the perk socket count
+    // as the limit and the plug sets as what fits where, and so do we. The CURRENT artifact keeps its own tree and live points (rowTree).
     return Object.assign({ hash: num(item && item.hash), name: dp(item).name || '', icon: dp(item).icon || '', about: cleanText(dp(item).description), tiers, capacity: cap, used: live && Number.isInteger(live.pointsUsed) ? live.pointsUsed : null,
-      active: act, source: live ? 'live' : 'definition', rule: 'sockets', max: null, socketMax: st.max, cumulative: st.cumulative }, extra || {});
+      active: act, source: live ? 'live' : 'definition', rule: 'sockets', max: st.max || null, socketMax: st.max, cumulative: st.cumulative }, extra || {});
   }
   // which perks the plan can take now: 'selected' | 'available' | 'locked' (with why) | 'unavailable' (Bungie hides it)
   function perkStates(sel, model){
+    const where0 = new Set(((model && model.tiers) || []).flatMap(t => t.perks.map(p => p.hash)));
     const out = {}, chosen = (sel && Array.isArray(sel.unlocked) ? sel.unlocked : []).map(Number), base = checkArtifact(sel || { unlocked: [] }, model).issues.filter(i => i.level === 'error').map(i => i.text);
     for (const t of (model && model.tiers) || []) for (const p of t.perks){
       if (chosen.includes(p.hash)){ out[p.hash] = { state: 'selected', why: '' }; continue; }
       if (p.visible === false){ out[p.hash] = { state: 'unavailable', why: 'Bungie does not show this perk for this character' }; continue; }
+      if (model && (model.rule === 'sockets' || model.capacity == null) && model.max != null && chosen.filter(h => where0.has(h)).length >= model.max){ out[p.hash] = { state: 'locked', why: 'All ' + model.max + ' perk sockets are used' + (model.rule === 'sockets' ? '' : ' (points earned not read yet)') + '. Deselect a perk to choose another.' }; continue; }
       const next = checkArtifact({ hash: sel && sel.hash, unlocked: chosen.concat(p.hash) }, model).issues.filter(i => i.level === 'error').map(i => i.text).filter(x => !base.includes(x));
       out[p.hash] = next.length ? { state: 'locked', why: 'Cannot add: ' + next[0].charAt(0).toLowerCase() + next[0].slice(1) } : { state: 'available', why: '' };
     }
@@ -365,6 +389,6 @@
   }
 
   root.Studio = { VERSION, modAdvice, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
-    artifactModel, fromLive, checkArtifact, cleanText, artifactFamilies, familyOf, rowCovers, socketTiers, socketModel, placeable, perkStates, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
+    artifactModel, fromLive, checkArtifact, cleanText, tidy, artifactFamilies, eligibility, familyOf, rowCovers, socketTiers, socketModel, placeable, perkStates, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Studio;
 })(typeof window !== 'undefined' ? window : globalThis);

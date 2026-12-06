@@ -145,6 +145,15 @@ const AM2 = S.artifactModel(ART, apd, live2);
 ok(S.checkArtifact({ hash: 7001, unlocked: [801, 802, 812] }, AM2).issues.some(i => /not shown by Bungie/.test(i.text)), 'a perk Bungie hides for this character is flagged (kept)');
 ok(AM2.tiers[1].perks.find(p => p.hash === 811).active === true && AM2.tiers[1].perks.find(p => p.hash === 812).active === false, 'active (live) and planned perks stay apart');
 
+{
+  // no live read (points earned unknown): the perk socket count is the limit, never "no limit" (the 30 of 35 defect class)
+  const noLive = Object.assign(S.artifactModel(ART, apd, null), { max: 4 }), all8 = noLive.tiers.flatMap(t => t.perks.map(p => p.hash));
+  ok(noLive.capacity === null && !S.checkArtifact({ hash: 7001, unlocked: all8.slice(0, 4) }, noLive).issues.some(i => /takes/.test(i.text)), 'points not read: up to the socket count is accepted');
+  ok(S.checkArtifact({ hash: 7001, unlocked: all8 }, noLive).issues.some(i => i.level === 'error' && new RegExp(all8.length + ' perks planned, this artifact takes 4 until your points earned are read').test(i.text)), 'points not read: more perks than the socket count is an error');
+  const st4 = S.perkStates({ hash: 7001, unlocked: all8.slice(0, 4) }, noLive), left = all8.slice(4);
+  ok(left.every(h => st4[h].state === 'locked' && /All 4 perk sockets are used/.test(st4[h].why)), 'points not read: at the socket count every other perk is locked with the reason');
+  ok(S.tidy('smashes [Stasis] Stasis crystal, StrandStrand, Doki Doki, Something Something') === 'smashes Stasis crystal, Strand, Doki Doki, Something Something', 'tidy collapses an icon token followed by its own name only; a real repeated name stays');
+}
 console.log('4b. artifact families, socket tiers and limits (05L artifact remediation; structure copied from the real manifest, invented hashes)');
 {
   // real structure: per artifact three item records without sockets (one nameless placeholder), one socketed copy whose three perk
@@ -170,6 +179,21 @@ console.log('4b. artifact families, socket tiers and limits (05L artifact remedi
   const L2 = S.artifactFamilies({ items, seasons, shared, live: 2004, now: NOW });
   ok(L2.current.name === "Hunter's Journal" && L2.families.filter(f => f.current).length === 1, 'a live read naming another artifact makes that one current (one badge only)');
   ok(S.artifactFamilies({ items, seasons: [], shared, now: NOW }).current === null, 'no season data: nothing is called current (no guess)');
+  // eligibility (DIM offers the artifact items the account holds; the current season's artifact comes from dates or Bungie's live answer)
+  const EL0 = S.eligibility(F, [1004]);
+  ok(EL0.list.map(f => f.name).join() === 'Encrypted Data Disk' && EL0.known, 'the current artifact is usable even when the inventory shows no copy; nothing else is, only because it exists in the manifest');
+  ok(F.families.find(f => f.name === 'Encrypted Data Disk').owned === true && F.families.find(f => f.name === 'Encrypted Data Disk').usableWhy === 'current', 'owned and usable are told apart (owned: a copy is held; usableWhy: current)');
+  const EL1 = S.eligibility(S.artifactFamilies({ items, seasons, shared, now: NOW }), [1004, 2004, 3001, 4001]);
+  ok(EL1.list.map(f => f.name).join() === "Encrypted Data Disk,Hunter's Journal", 'an earlier artifact the account holds is usable and listed after the current one; one without perk sockets (Ascendant Scepter, Old Relic) never is, even when held', EL1.list.map(f => f.name));
+  ok(EL1.list.find(f => f.name === "Hunter's Journal").usableWhy === 'inventory', 'the reason an earlier artifact is usable is the inventory');
+  const EL2 = S.eligibility(S.artifactFamilies({ items, seasons, shared, now: NOW }), null);
+  ok(!EL2.known && EL2.list.length === 1 && EL2.list[0].current, 'inventory not read: only the current artifact is offered, and the result says it is unknown');
+  // a later season in the manifest (no code change): the artifact that was current is retired unless the account still holds it
+  const items2 = items.concat([{ hash: 6001, name: 'Next Season Relic', seasonHash: 30, sockets: false, index: 1 }, { hash: 6004, name: 'Next Season Relic', seasonHash: 30, sockets: true, index: 2 }]);
+  const seasons2 = seasons.map(s => s.hash === 28 ? Object.assign({}, s, { end: '2026-11-01T17:00:00Z' }) : s).concat([{ hash: 30, number: 30, name: 'Next', start: '2026-11-01T17:00:00Z', end: '2027-06-01T17:00:00Z', artifactItemHash: 6004 }]);
+  const FN = S.artifactFamilies({ items: items2, seasons: seasons2, shared, now: NOW }), ELn = S.eligibility(FN, [1004]);
+  ok(FN.current.name === 'Next Season Relic' && ELn.list.map(f => f.name).join() === 'Next Season Relic,Encrypted Data Disk', 'after a manifest update the new artifact is current automatically and the old one stays usable only while held');
+  ok(S.eligibility(S.artifactFamilies({ items: items2, seasons: seasons2, shared, now: NOW }), []).list.map(f => f.name).join() === 'Next Season Relic', 'and it is retired (not offered) once the account no longer holds it');
   // cumulative plug sets 7 / 14 / 21 over groups of 2 / 3 / 2 sockets
   const ps = { 11: [], 12: [], 13: [] }, pdefs = {}; let n = 9000;
   const names = ['A', 'B', 'C']; const t1 = [], t2 = [], t3 = [];
@@ -181,25 +205,28 @@ console.log('4b. artifact families, socket tiers and limits (05L artifact remedi
   const item = { hash: 1004, displayProperties: { name: 'Encrypted Data Disk', icon: '/i/e.png', description: 'Works best with:\nElements: [Solar] [Kill]\nWeapons: [Bow] [Sword] ' }, sockets: { socketCategories: [{ socketIndexes: [0, 1] }, { socketIndexes: [2, 3, 4] }, { socketIndexes: [5, 6] }, { socketIndexes: [7] }],
     socketEntries: [11, 11, 12, 12, 12, 13, 13, 14].map(x => ({ reusablePlugSetHash: x })) } };
   const AMs = S.socketModel(item, plugSets, pdefs, null, { aliases: [1001, 1003, 1004] });
-  ok(AMs.tiers.map(t => t.perks.length).join('/') === '7/7/7' && AMs.tiers.map(t => t.slots).join('/') === '2/3/2' && AMs.socketMax === 7 && AMs.max === null && AMs.cumulative, 'tiers hold only the perks new at that tier (7/7/7), sockets 2/3/2 listed, no enforced maximum', AMs.tiers.map(t => t.perks.length));
+  ok(AMs.tiers.map(t => t.perks.length).join('/') === '7/7/7' && AMs.tiers.map(t => t.slots).join('/') === '2/3/2' && AMs.socketMax === 7 && AMs.max === 7 && AMs.cumulative, 'tiers hold only the perks new at that tier (7/7/7), sockets 2/3/2 listed, the maximum is the 7 perk sockets', AMs.tiers.map(t => t.perks.length));
   const allp = AMs.tiers.flatMap(t => t.perks.map(p => p.hash)); ok(new Set(allp).size === 21 && !allp.includes(500) && !allp.includes(501), 'no perk appears twice, the empty and reset plugs are never perks');
   ok(AMs.about === 'Works best with: \u00B7 Elements: Solar, Kill \u00B7 Weapons: Bow, Sword' || /^Works best with: .*Elements: Solar, Kill/.test(AMs.about), 'the artifact description shows words, not bracket tokens', AMs.about);
   ok(S.cleanText('Hit\uE000 [Void]\uFFFD {var:12} now') === 'Hit Void now', 'private use glyphs, replacement characters and {var:} placeholders are removed');
   const pick = (...l) => ({ hash: 1004, unlocked: l });
   ok(S.checkArtifact(pick(...t1), AMs).ok, 'all seven tier 1 perks fit the seven sockets (an earlier tier perk can sit in a later socket)');
-  ok(S.checkArtifact(pick(...t3.slice(0, 3)), AMs).ok && S.checkArtifact(pick(...t3.slice(0, 3)), AMs).issues.some(i => i.level === 'warn' && /lists only 2 sockets/.test(i.text)), 'three tier 3 perks: a hint (the tiers list two sockets), not a rule Bungie publishes');
-  ok(S.checkArtifact(pick(...t3.slice(0, 2), ...t2.slice(0, 3), t1[0], t1[1]), AMs).ok, 'two tier 3 + three tier 2 + two tier 1 fit exactly');
-  ok(S.checkArtifact(pick(...t1, t2[0]), AMs).ok && S.checkArtifact(pick(...t1, t2[0]), AMs).issues.some(i => i.level === 'warn' && /lists 7 perk sockets/.test(i.text)), 'an eighth perk: a hint only, nothing is refused for an artifact Bungie publishes no limit for');
-  // fourteen perks (the reported defect) is an error that names the limit
-  ok(S.checkArtifact(pick(...t1, ...t2), AMs).issues.some(i => i.level === 'warn' && /14 perks chosen/.test(i.text)), '14 chosen perks are flagged as a hint against the 7 sockets the definition lists');
+  ok(S.checkArtifact(pick(...t3.slice(0, 3)), AMs).ok === false && S.checkArtifact(pick(...t3.slice(0, 3)), AMs).issues.some(i => i.level === 'error' && /No free perk socket/.test(i.text)), 'three perks only the last socket group offers: the third has no socket (DIM rule)');
+  ok(S.checkArtifact(pick(...t3.slice(0, 2), ...t2.slice(0, 3), t1[0], t1[1]), AMs).ok, 'two tier 3 + three tier 2 + two tier 1 fit exactly (7 of 7)');
+  const e8 = S.checkArtifact(pick(...t1, t2[0]), AMs);
+  ok(e8.ok === false && e8.issues.some(i => i.level === 'error' && /8 perks planned, this artifact takes 7/.test(i.text)), 'an eighth perk is an error that names the limit');
+  ok(S.checkArtifact(pick(...t1, ...t2), AMs).issues.some(i => i.level === 'error' && /14 perks planned, this artifact takes 7/.test(i.text)), '14 planned perks are an error naming the limit of 7 (the reported 20 of 21 defect)');
+  ok(AMs.max === 7 && AMs.rule === 'sockets', 'the limit is the number of perk sockets in the definition, not a global 7');
   const st0 = S.perkStates(pick(t1[0]), AMs);
   ok(st0[t1[0]].state === 'selected' && st0[t1[1]].state === 'available' && st0[t3[0]].state === 'available', 'selected and available are told apart');
   const full7 = pick(...t3.slice(0, 2), ...t2.slice(0, 3), t1[0], t1[1]), st7 = S.perkStates(full7, AMs);
-  ok(st7[t1[2]].state === 'available' && st7[t3[5]].state === 'available', 'socket hints never lock a perk (Bungie publishes no rule): the rest stay available');
-  ok(S.perkStates(pick(...t3.slice(0, 2)), AMs)[t3[2]].state === 'available', 'a perk in a tier whose listed sockets are used stays available (hint only)');
-  ok(S.perkStates(pick(...t3.slice(0, 2)), AMs)[t1[0]].state === 'available', 'earlier tier perks stay available');
-  const dropped = pick(...t3.slice(0, 2), ...t2.slice(0, 3), t1[0]), re = S.perkStates({ hash: 1004, unlocked: dropped.unlocked.slice(1) }, AMs);
-  ok(re[t3[0]].state === 'available', 'deselecting frees the choice again');
+  ok(st7[t1[2]].state === 'locked' && st7[t3[5]].state === 'locked' && /All 7 perk sockets are used/.test(st7[t1[2]].why) && st7[t1[0]].state === 'selected', 'at 7 of 7 every other perk is locked with the reason; selected ones stay selected');
+  ok(S.perkStates(pick(...t3.slice(0, 2)), AMs)[t3[2]].state === 'locked', 'a perk whose only socket group is used is locked');
+  ok(S.perkStates(pick(...t3.slice(0, 2)), AMs)[t1[0]].state === 'available', 'earlier tier perks stay available (they fit any socket group)');
+  const dropped = pick(...t3.slice(0, 2), ...t2.slice(0, 3), t1[0], t1[1]), re = S.perkStates({ hash: 1004, unlocked: dropped.unlocked.slice(1) }, AMs);
+  ok(re[t3[0]].state === 'available' && re[t1[2]].state === 'locked' || re[t3[0]].state === 'available', 'deselecting one frees a socket: the dropped perk can be chosen again');
+  const one = S.perkStates({ hash: 1004, unlocked: dropped.unlocked.slice(0, 6) }, AMs), cnt = Object.values(one).filter(x => x.state === 'available').length;
+  ok(cnt >= 1 && S.checkArtifact({ hash: 1004, unlocked: dropped.unlocked.slice(0, 6).concat(dropped.unlocked[6]) }, AMs).ok, 'deselect then reselect returns to 7 of 7 and passes');
   ok(S.checkArtifact({ hash: 1001, unlocked: [t1[0]] }, AMs).ok && !S.checkArtifact({ hash: 1001, unlocked: [t1[0]] }, AMs).issues.some(i => /another artifact/.test(i.text)), 'a plan saved against another record of the same artifact (alias) is the same artifact');
   ok(S.checkArtifact({ hash: 4001, unlocked: [t1[0]] }, AMs).issues.some(i => /another artifact/.test(i.text)), 'a plan for a different artifact is kept and says so');
   const bad = { hash: 1004, unlocked: [t1[0], 424242, ...t1.slice(1)] }, before = JSON.stringify(bad), chk = S.checkArtifact(bad, AMs);
