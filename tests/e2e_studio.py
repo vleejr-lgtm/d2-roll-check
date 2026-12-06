@@ -172,7 +172,7 @@ async def main():
         perks = await pg.evaluate("[...document.querySelectorAll('#lsArtSheet .pk-o')].map(o => o.dataset.pk)")
         grp = await pg.evaluate("[...document.querySelectorAll('#lsArtSheet .pk-g')].map(g => g.textContent)")
         check(sorted(perks) == ['851', '852', '861', '862'] and len(grp) == 2 and grp[0].startswith('Tier 1') and '2 sockets' in grp[0] and grp[1].startswith('Tier 2') and '1 socket' in grp[1], 'a historical artifact: perks from its plug sets, each once, in the tier that first offers it, with its sockets; the empty plug and the reset socket are not perks %s %s' % (perks, grp))
-        foot = await pg.inner_text('#lsArtSheet .pk-foot-x'); check('0 perks selected' in foot and 'definition lists 3 sockets' in foot, 'no maximum is enforced; the counter shows what the definition lists %r' % foot)
+        foot = await pg.inner_text('#lsArtSheet .pk-foot-x'); check('0 perks selected' in foot and 'Historical plan, unvalidated' in foot and 'definition lists 3 sockets' in foot, 'no maximum is enforced; the counter shows what the definition lists %r' % foot)
         sub = await pg.inner_text('#lsArtSheet .pk-sub'); check('publish no perk limit or point rule' in sub and 'not what is active in game' in sub, 'the sheet says Bungie publishes no limit, and that planned is not active %r' % sub)
         for k in ('852', '861', '851', '862'): await pg.click('#lsArtSheet .pk-o[data-pk="%s"]' % k); await pg.wait_for_timeout(150)
         check(await dr(pg, "lo.artifact.unlocked.map(String).sort().join()") == '851,852,861,862', 'a fourth perk is allowed (only a hint): %s' % await dr(pg, "lo.artifact.unlocked"))
