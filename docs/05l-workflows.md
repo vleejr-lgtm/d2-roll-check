@@ -350,3 +350,7 @@ Reported: with hundreds of weapons in one vault slot the page scrolls far while 
 | L126 | Nearly full vault: collapsed sections draw no tiles | Passed in tests (synthetic) | same |
 | L127 | Search, badges, equipped, popover, drag and drop kept | `e2e_char_all.py`, `e2e_char_inv.py`, `e2e_char_collapse.py` pass; drop onto a collapsed slot is not possible by design | |
 
+
+
+### template_resolve flake: root cause (Dec 6 2026)
+Reproduced locally (4 of 8 parallel runs) and in CI: after typing in the Loadouts search box, a later `renderMine()` (cloud change, late build read) rebuilt `#loQ` and dropped focus and caret. A real product bug, not a test race. Fix: `renderMine` restores focus and selection when the box was focused. Test unchanged (no assertion weakened); 8 of 8 pass under the same load.

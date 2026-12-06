@@ -1033,6 +1033,11 @@ function classIc(name){ const s = name && window.d2icon && window.d2icon(String(
 if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { if (state.builds) renderMine(); updateFooter(); } catch {} });
 function renderMine(){
   const el = $('loMine');
+  // a redraw (cloud change, late read) replaces the search box: keep focus and caret if the user is typing in it
+  const qa = document.activeElement, keepQ = qa && qa.id === 'loQ' ? { s: qa.selectionStart, e: qa.selectionEnd } : null;
+  try { renderMine0(el); } finally { if (keepQ){ const q = $('loQ'); if (q && document.activeElement !== q){ q.focus(); try { q.setSelectionRange(keepQ.s, keepQ.e); } catch {} } } }
+}
+function renderMine0(el){
   const head = '<h3>My builds <span class="dim-lbl">' + esc(syncWords().head) + '</span></h3>';
   const tools = '<div class="lo-tools"><input type="search" id="loQ" placeholder="Search names, tags, notes, items" autocomplete="off" value="' + esc(state.q) + '">' +
     '<select id="loSort" aria-label="Sort builds"><option value="recent"' + (state.sort === 'recent' ? ' selected' : '') + '>Sort: recent</option><option value="name"' + (state.sort === 'name' ? ' selected' : '') + '>Sort: name</option></select>' +
