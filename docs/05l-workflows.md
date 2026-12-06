@@ -193,3 +193,15 @@ row's outcome). Partial = part has evidence, the gap is named.
 6. Today and Vault: no Altar of Reflection under Lost Sectors; no red Full on currencies.
 7. Studio Fashion: read the warnings now that they name the piece; say if one is wrong.
 8. Phone: inventory details by tap, weapon analysis sections.
+
+## Mutation audit (Select, Preview, Apply, Verify)
+
+Every place that names a Bungie write path (`/Destiny2/Actions/`) is listed in `tests/mutation_audit_tests.js` with its class. A write path added anywhere else fails that test until it is classified. All of them pass through `core.js bungie()`, which refuses the call while Allow In-Game Changes is off for the signed-in account.
+
+| Class | Where | Rule |
+|---|---|---|
+| Reviewed (select, preview, one apply, read back) | `applyloadout.js` (Apply loadouts), `gameloadouts.js` (in-game slots), `perkpanel.js` (perk panel), `stream.js` mod Apply (roll card, `PEND`), `armor.html` mod Apply | Selecting changes only a local draft. A confirmation names the account, character and copy. One write at a time, `once: true`, read back, Unconfirmed when Bungie does not show the change. |
+| Direct, one named button or gesture on one item | `core.js` `setLock`, `transfer`, `pullFromPostmaster`; `character.html` Equip button and drop on a slot; `armor.html` / `index.html` `unequip` (swap in a non exotic copy) | A click on a button that names the action, or a deliberate drop. Never from a selection, filter, load, import, refresh or hover. A subclass is refused (`assertTransferable`). |
+| Postmaster | `stream.js` Pull, Vault, Pull all (asks first) | Named buttons; bulk runs ask first and stop on the first failure or when changes are switched off. |
+
+Borderline, documented and left as is: a drop onto an equipped tile on Characters moves and equips in one gesture; `unequip` swaps in another copy and says so. Both are single, named, reversible actions and the owner can see the result at once. Milestone 06 (universal equipment management, universal subclass editor) should move them behind the same preview as the perk and mod writes (`docs/prompt-06-equipment-management-requirements.md`, section 5).
