@@ -1859,5 +1859,5 @@ details.ev-why[open]>summary.ev-h::before{transform:rotate(90deg)}
 :root .ls-how{margin:8px 0 0}
 :root .ls-how>summary{cursor:pointer;color:var(--dim);font-size:var(--fs-xs);list-style:none}
 :root .ls-how>summary::-webkit-details-marker{display:none}
-:root .ls-how>summary::before{content:'A  ';display:inline-block;transition:transform var(--t)}
+:root .ls-how>summary::before{content:'\203A \A0';display:inline-block;transition:transform var(--t)}
 :root .ls-how[open]>summary::before{transform:rotate(90deg)}

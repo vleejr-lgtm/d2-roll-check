@@ -221,9 +221,12 @@ Borderline, documented and left as is: a drop onto an equipped tile on Character
 | L86 Armor Triage lets you inspect mods and preview a choice with in-game changes off; only sending is blocked | Passed | `e2e_armor_preview.py`, `e2e_apply.py` |
 | L87 Outside navigation links keep their whole name; Today rotations are the same for every character | Passed | `e2e_nav_labels.py`, `e2e_today2.py` |
 | L88 Every Bungie write path is classified | Passed | `mutation_audit_tests.js` (`e2e_mutation_audit.py`) |
-| L89 Loadout Studio redesign | Not restructured: the Studio is already compact and icon driven (Task 05H); screenshots at 1440 and 390 px were reviewed and no layout defect was found. A phone could fold the planned stats panel by default; left for the owner to decide | screenshots (not committed) |
+| L89 Loadout Studio redesign | Partly done, honestly bounded: the Studio was already compact and icon driven (05H); this round folds the planned stats explanation (`.ls-how`), groups subclass sockets, collapses the Why and Curator sections and keeps every ID and data hook (diff against `abdf0f0`: none removed). A phone still shows the stats panel before the section tabs; not changed | element id diff, `e2e_studio.py`, screenshots (not committed) |
 | L90 Earlier Unconfirmed slot name, icon and color operation | Not established: no live write is possible here; the read back classification is covered by `e2e_game_loadouts.py` | |
 
 Staging (the app worker build) refuses every in-game change, so no Apply flow can be tried there. L45 (real fashion data), L47 and L48 stay Partial until the owner checks them signed in.
 
 Note: the older findings matrix in `docs/acceptance-traceability-05j-05k-05l-p06.md` is separate; the 05L rows are the ones above (L01 to L90).
+
+## Performance re-check (second round, local Windows, Chromium)
+Roll card hover to roll (first, second item, reopen) 865 / 347 / 238 ms against 863 / 347 / 239 ms on `abdf0f0`; Vault page open to items 359 ms; `tests/perf_studio.py` targets all met (search render p95 90.7 ms for 1,200 cosmetics). `tests/perf_move.py` fails the same way on `abdf0f0` (its mocked move is refused by the Allow In-Game Changes guard), so no move number was taken.
