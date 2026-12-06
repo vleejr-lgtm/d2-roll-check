@@ -306,6 +306,9 @@
   async function loadFashion(D){
     const ids = window.BuildOpt.armorIds(D.lo), hs = ASLOTS.map(s => { const x = D.lo.items.find(i => i.slot === s && i.equip !== false); return x ? x.hash : null; }).filter(Boolean);
     await full(hs);
+    // 05L: which socket is a shader or an ornament socket is read from the plug each socket starts with; Bungie names the
+    // default plugs "Restore Defaults" (the lite table cannot say), so their full definitions are read first
+    await full(hs.flatMap(h => ((((C.full[h] || {}).sockets || {}).socketEntries) || []).filter(e => e.singleInitialItemHash && (e.reusablePlugSetHash || e.randomizedPlugSetHash)).map(e => e.singleInitialItemHash)));
     const sets = hs.flatMap(h => S().fashionSockets(C.full[h], defsProxy())).map(s => s.plugSet).filter(Boolean);
     await full(sets, 'DestinyPlugSetDefinition');
     return ids;
@@ -326,19 +329,28 @@
     return { shaderHashes: of('shader'), ornamentHashes: of('ornament') };
   }
   function fashSocks(lo, slot){ const x = lo.items.find(i => i.slot === slot && i.equip !== false); return x && C.full[x.hash] ? S().fashionSockets(C.full[x.hash], defsProxy()) : null; }
+  // 05L: one line per slot and kind of problem (a shader and an ornament with the same issue are one sentence, not two)
+  function fashIssues(list){
+    const g = new Map();
+    for (const i of list){ const fit = /does not fit/.test(i.text), nc = /^Not checked/.test(i.text), kind = /ornament/.test(i.text) ? 'ornament' : /shader/.test(i.text) ? 'shader' : '', key = i.slot + '|' + i.level + '|' + (fit ? 'fit' : nc ? 'nc' : i.text);
+      if (!g.has(key)) g.set(key, { level: i.level, slot: i.slot, fit, nc, text: i.text, names: [], kinds: new Set() });
+      const e = g.get(key); e.names.push(nameOf(i.hash) || 'unknown plug'); if (kind) e.kinds.add(kind); }
+    return [...g.values()].map(e => ({ level: e.level, text: (L.SLOT_LABEL[e.slot] || e.slot) + ', ' + e.names.join(' and ') + ': ' +
+      (e.fit ? 'does not fit this piece (kept until you change it)' : e.nc ? 'Not checked: which ' + (e.kinds.size > 1 ? 'shaders and ornaments' : [...e.kinds][0] + 's') + ' this piece takes was not read' : e.text) }));
+  }
   function fashionHtml(D){
     const lo = D.lo, by = (lo.cosmetics && lo.cosmetics.bySlot) || {}, any = ASLOTS.some(s => lo.items.some(i => i.slot === s && i.equip !== false));
     // the sockets are read for the armor the draft has now; another piece in a slot reads again (never the old piece's sockets)
     const sig = ASLOTS.map(s => { const x = lo.items.find(i => i.slot === s && i.equip !== false); return x ? x.hash : 0; }).join(',');
     if (any && D.fashSig !== sig && D.fashLoading !== sig){ D.fashLoading = sig; D.fashErr = ''; loadFashion(D).then(() => { if (D.fashLoading === sig){ D.fashSig = sig; D.fashLoading = null; } if (live(D)) drawEditor(); }).catch(e => { if (D.fashLoading === sig) D.fashLoading = null; D.fashErr = e.message; if (live(D)) drawEditor(); }); }
     const kind = h => S().kindOf(h, defsProxy());
-    const cell = (sl, k) => { const h = (by[sl] || []).find(x => kind(x) === k), socks = fashSocks(lo, sl), has = socks ? socks.some(s => s.kind === k) : null;
+    const cell = (sl, k) => { const h = (by[sl] || []).find(x => kind(x) === k), socks = fashSocks(lo, sl), has = socks && !(D.fashLoading) ? socks.some(s => s.kind === k) : null;
       return '<button type="button" class="ls-fash' + (h ? '' : ' empty') + '" data-lsfash="' + sl + ':' + k + '"' + (has === false ? ' disabled title="This piece has no ' + k + ' socket"' : '') + ' aria-label="' + esc(L.SLOT_LABEL[sl] + ' ' + k + ': ' + (h ? nameOf(h) : 'not planned')) + '">' +
         (h && iconOf(h) ? '<img src="' + iconOf(h) + '" alt="" loading="lazy">' : '<span class="ls-pi" aria-hidden="true"></span>') + '<span><span class="ls-pl">' + (k === 'shader' ? 'Shader' : 'Ornament') + '</span><b>' + esc(h ? nameOf(h) || 'Unknown plug' : 'Not planned') + '</b></span></button>'; };
     const chk = S().checkFashion(by, sl => fitOf(lo, sl), defsProxy());
     return '<div class="ls-acts"><button class="ghost" type="button" id="lsFashEq">Use equipped fashion</button><button class="ghost" type="button" id="lsFashAll"' + (ASLOTS.some(s => (by[s] || []).some(h => kind(h) === 'shader')) ? '' : ' disabled') + '>Copy a shader to every piece</button><button class="ghost" type="button" id="lsFashClr"' + (Object.keys(by).length ? '' : ' disabled') + '>Clear planned fashion</button></div>' +
       '<div class="ls-fgrid" role="table" aria-label="Fashion per armor piece">' + ASLOTS.map(sl => '<div class="ls-frow" role="row"><span class="ls-prs" role="rowheader">' + esc(L.SLOT_LABEL[sl]) + '</span>' + cell(sl, 'shader') + cell(sl, 'ornament') + '</div>').join('') + '</div>' +
-      appliedHtml(lo) + (D.fashLoading && D.fashSig !== D.fashLoading ? '<div class="dim-lbl">Reading which shaders and ornaments each piece takes...</div>' : D.fashErr ? '<div class="dim-lbl">Could not read the sockets: ' + esc(D.fashErr) + '</div>' : '') + issuesHtml(chk.issues.map(i => ({ level: i.level, text: (L.SLOT_LABEL[i.slot] || i.slot) + ', ' + (nameOf(i.hash) || 'unknown plug') + ': ' + i.text }))) +
+      appliedHtml(lo) + (D.fashLoading && D.fashSig !== D.fashLoading ? '<div class="dim-lbl">Reading which shaders and ornaments each piece takes...</div>' : D.fashErr ? '<div class="dim-lbl">Could not read the sockets: ' + esc(D.fashErr) + '</div>' : '') + issuesHtml(fashIssues(chk.issues)) +
       '<div class="dim-lbl">Planned fashion is saved with the build. Clearing it changes only the plan, never your gear. ' + (owned() ? '' : 'Which ones you own was not read, so availability shows as unknown.') + '</div>';
   }
   // what each piece wears now (the copy's own sockets in this read): weapons and armor, shader and ornament

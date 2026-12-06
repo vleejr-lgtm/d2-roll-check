@@ -43,8 +43,13 @@ ART = {"hash": 7001, "displayProperties": {"name": "Tablet of Ruin", "icon": "/i
        {"tierHash": 2, "minimumUnlockPointsUsedRequirement": 2, "items": [{"itemHash": 811}, {"itemHash": 812}]}, {"tierHash": 3, "minimumUnlockPointsUsedRequirement": 4, "items": [{"itemHash": 821}]}]}
 ARTREAD = {"profileProgression": {"data": {"seasonalArtifact": {"artifactHash": 7001, "pointsAcquired": 4}}},
            "characterProgressions": {"data": {"w1": {"seasonalArtifact": {"artifactHash": 7001, "pointsUsed": 2, "tiers": [{"tierHash": 1, "items": [{"itemHash": 801, "isActive": True}, {"itemHash": 802, "isActive": True}]}, {"tierHash": 2, "items": []}]}}}}}
+# 05L: Bungie names the default shader and default ornament plugs "Restore Defaults" (no shader or ornament word); the
+# armor sockets still start with them, so what a socket takes must not depend on that text
+lite["9500"] = {"displayProperties": {"name": "Default Shader", "icon": "/i9500.png"}, "itemTypeDisplayName": "Restore Defaults", "itemType": 19, "inventory": {"tierType": 2, "bucketTypeHash": 0}, "classType": 3}
+lite["9600"] = {"displayProperties": {"name": "Default Ornament", "icon": "/i9600.png"}, "itemTypeDisplayName": "Restore Defaults", "itemType": 19, "inventory": {"tierType": 2, "bucketTypeHash": 0}, "classType": 3}
+EXTRA[9500] = pd(9500, 'Default Shader', 'shader')
 # shaders and ornaments are in Bungie's lite manifest (names, icons, type) like every item
-for h, n, t in ((9501, 'Gilded Fixture Shader', 'Shader'), (9600, 'Default Ornament', 'Armor Ornament'), (9601, 'Fixture Helm Ornament', 'Armor Ornament')):
+for h, n, t in ((9501, 'Gilded Fixture Shader', 'Shader'), (9601, 'Fixture Helm Ornament', 'Armor Ornament')):
     lite[str(h)] = {"displayProperties": {"name": n, "icon": "/i%d.png" % h}, "itemTypeDisplayName": t, "itemType": 19, "inventory": {"tierType": 5, "bucketTypeHash": 0}, "classType": 3}
 # 05L: a current artifact is an equippable item (artifact bucket) whose sockets list the perks through plug sets; the
 # DestinyArtifactDefinition table (7001 above) only has an older one. 8300 is the empty plug, 8399 the reset socket.
@@ -55,6 +60,7 @@ for h, n, c in ((8300, 'Empty Artifact Mod', 'artifact_perks'), (831, 'Item Perk
     EXTRA[h] = pd(h, n, c)
 PLUGSETS.update({9801: [8300, 831, 832], 9802: [8300, 841, 842], 9803: [8399]})
 STATE = {'reqs': [], 'comps': [], 'profiles': 0}
+DELAY = [0]
 ok_ = lambda b: {"ErrorCode": 1, "ErrorStatus": "Success", "Message": "Ok", "Response": b}
 HDR = {"access-control-allow-origin": "*", "content-type": "application/json"}
 
@@ -80,6 +86,7 @@ async def main():
                         d['sockets']['socketEntries'] = [e for e in d['sockets']['socketEntries'] if e.get('singleInitialItemHash') != 9500] + ([{"singleInitialItemHash": 9500, "reusablePlugSetHash": 9700}, {"singleInitialItemHash": 9600, "reusablePlugSetHash": 9701}] if h == HELM_H else [{"singleInitialItemHash": 9500, "reusablePlugSetHash": 9702}])
                         return await rt.fulfill(body=json.dumps(ok_(d)), headers=HDR)
                 if '/Manifest/DestinyPlugSetDefinition/' in u:
+                    if DELAY[0]: await asyncio.sleep(DELAY[0])
                     h = int(u.rstrip('/').split('/')[-1]); return await rt.fulfill(body=json.dumps(ok_({"hash": h, "reusablePlugItems": [{"plugItemHash": x} for x in PLUGSETS.get(h, [])]})), headers=HDR)
                 if u.rstrip('/').endswith('/Destiny2/Manifest'): return await rt.fulfill(body=json.dumps(ok_({"version": "v9", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json", "DestinyEquipableItemSetDefinition": "/c/sets.json", "DestinyArtifactDefinition": "/c/art.json"}}})), headers=HDR)
                 if u.endswith('/c/art.json'): return await rt.fulfill(body=json.dumps({"7001": dict(ART, index=100)}), headers=HDR)
@@ -125,6 +132,27 @@ async def main():
         await pg.keyboard.press('Escape')
         ARTREAD['profileProgression']['data']['seasonalArtifact']['artifactHash'] = 7001
         ARTREAD['characterProgressions']['data']['w1']['seasonalArtifact'].update({"artifactHash": 7001, "tiers": [{"tierHash": 1, "items": [{"itemHash": 801, "isActive": True}, {"itemHash": 802, "isActive": True}]}, {"tierHash": 2, "items": []}]})
+        await ctx.close()
+
+        # ---- 05L: a plug set that has not arrived yet is unknown, never "does not fit" ----
+        ctx, pg, DLG = await page_for(1440)
+        DELAY[0] = 1.5; REQ = []; pg.on('request', lambda r: REQ.append(r.url.split('bungie.net')[-1][:70]) if 'Manifest' in r.url else None)
+        fb = dict(BUILD, name='Fashion race', cosmetics={"bySlot": {"helmet": [9501, 9601]}})
+        # Bungie lists only some options for the copy (component 310); the plug set, not yet loaded, has the rest
+        await pg.evaluate("(() => { const id = '%s'; const o = {}; for (let i = 0; i < 40; i++) o[i] = [{ h: 9600, can: true }]; state.alRead.items[id].reusable = o; })()" % ARM['helmet'])
+        await pg.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(fb))
+        await pg.wait_for_selector('#ls-fash .ls-fash', timeout=15000); await pg.wait_for_timeout(500)
+        seen = []
+        for _ in range(40):
+            seen.append(await pg.inner_text('#ls-fash'))
+            if not await pg.evaluate("!!state.draft.fashLoading"): break
+            await pg.wait_for_timeout(150)
+        bad = [t for t in seen if 'does not fit' in t]
+        check(len(seen) > 3 and not bad, 'while the plug sets are still loading, no piece is declared incompatible (%d samples) %r' % (len(seen), (bad or [''])[0][-260:]))
+        await pg.wait_for_function("!state.draft.fashLoading && state.draft.fashSig", timeout=20000); await pg.wait_for_timeout(300)
+        late_t = await pg.inner_text('#ls-fash')
+        check('does not fit' not in late_t, 'once loaded, a shader and ornament the piece really takes are not flagged %r' % late_t[-260:])
+        DELAY[0] = 0
         await ctx.close()
 
         # ---- 05L: sorting plugs once their definitions arrive is not an edit ----
@@ -340,7 +368,7 @@ async def main():
         await pg.evaluate("id => chooseCopy('helmet', recOf(id))", alt)
         await pg.wait_for_function("state.draft.fashSig && state.draft.fashSig !== %s" % json.dumps(sig0), timeout=15000); await pg.wait_for_timeout(200)
         fi = await pg.inner_text('#ls-fash')
-        check(bool(__import__('re').search(r'Helmet, .+: (This (shader|ornament) does not fit|Not checked)', fi)), 'each fashion warning names its slot and cosmetic %r' % fi[:300])
+        check(bool(__import__('re').search(r'Helmet, .+: (does not fit this piece|Not checked)', fi)), 'each fashion warning names its slot and cosmetic %r' % fi[:300])
         check('does not fit' in fi or 'Not checked' in fi, 'changing gear re-reads its sockets; the old plan is checked against the new piece (kept, flagged)')
         await pg.click('#leUndo'); await pg.wait_for_timeout(200)
         await pg.click('#lsFashClr'); await pg.wait_for_selector('.uic'); await pg.click('#uicOk'); await pg.wait_for_timeout(100)
