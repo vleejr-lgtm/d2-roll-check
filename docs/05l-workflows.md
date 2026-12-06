@@ -354,3 +354,7 @@ Reported: with hundreds of weapons in one vault slot the page scrolls far while 
 
 ### template_resolve flake: root cause (Dec 6 2026)
 Reproduced locally (4 of 8 parallel runs) and in CI: after typing in the Loadouts search box, a later `renderMine()` (cloud change, late build read) rebuilt `#loQ` and dropped focus and caret. A real product bug, not a test race. Fix: `renderMine` restores focus and selection when the box was focused. Test unchanged (no assertion weakened); 8 of 8 pass under the same load.
+
+### Other intermittent CI failures seen on 9302343 (Dec 6 2026, open, tests not weakened)
+- `e2e_cloud_app.py`: failed twice on the first CI run (first on "no page errors", then on "a failed server sign-out reports the failure and keeps the session"); the CI log kept only TLS handshake noise, no page error text. Passed on a re-run of the failed job, passes 6 of 6 under local parallel load and in the cloud group. Not in the 05L diff's code path (loadouts.html only changed). Status: not reproduced, cause unknown.
+- `e2e_char_all.py`: crashed once in the re-run (click on a vault tile timed out, "element was detached from the DOM, retrying"), passed on the retry. 24 of 24 local parallel runs pass. The Characters page redraws on search changes since the collapsible sections work; a redraw racing that click is the suspect, unproven. Status: open; if it repeats, capture the redraw trigger.
