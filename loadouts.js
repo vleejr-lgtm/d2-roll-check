@@ -253,7 +253,7 @@
       const pm = it.bucketHash === 215593132;
       const bucket = d.b || it.bucketHash;
       const r = { id, hash: it.itemHash, name: d.n || '', icon: d.i || '', type: d.t || '', it: d.it, rar: d.tier || 0, cls: d.c != null ? d.c : 3, bucket, slot: SLOT_OF[bucket] || null,
-        charId: cid || null, equipped: !!eq, postmaster: pm, locked: !!(it.state & 1), power: ins.primaryStat ? ins.primaryStat.value : 0, tier: ins.gearTier || 0,
+        charId: cid || null, equipped: !!eq, postmaster: pm, locked: !!(it.state & 1), power: bucket === 3284755031 ? 0 : ins.primaryStat ? ins.primaryStat.value : 0, tier: ins.gearTier || 0,
         set: sets[it.itemHash] || '', loc: pm ? 'Postmaster (' + charName(cid) + ')' : cid ? charName(cid) + (eq ? ' (equipped)' : '') : 'Vault', defKnown: !!defs[it.itemHash] };
       out.items[id] = r;
       if (sockC && sockC[id]) out.sockets[id] = (sockC[id].sockets || []).map(s => s && s.plugHash ? s.plugHash : null);

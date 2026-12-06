@@ -37,7 +37,7 @@
         const pm = it.bucketHash === PM;
         out.push({ kind, id: it.itemInstanceId, hash: it.itemHash, name: d.n, icon: d.i, type: d.t, tier: d.tier,
           charId: cid || null, equipped: !!eq, locked: !!(it.state & 1), postmaster: pm, loc: pm ? 'Postmaster (' + where + ')' : where,
-          power: inst.primaryStat ? inst.primaryStat.value : 0, gearTier: inst.gearTier || 0, loadout: window.WeaponEval && WeaponEval.inLoadout ? WeaponEval.inLoadout(LO, it.itemInstanceId) : (LO.known ? LO.ids.has(String(it.itemInstanceId)) : null) });
+          power: it.bucketHash === 3284755031 || !inst.primaryStat ? 0 : inst.primaryStat.value, gearTier: inst.gearTier || 0, loadout: window.WeaponEval && WeaponEval.inLoadout ? WeaponEval.inLoadout(LO, it.itemInstanceId) : (LO.known ? LO.ids.has(String(it.itemInstanceId)) : null) });
       }
     };
     if (p.profileInventory && p.profileInventory.data) add(p.profileInventory.data.items, null, false);
@@ -252,7 +252,7 @@
         items: all.filter(it => it.bucketHash === PM).map(it => ({ id: it.itemInstanceId || '0', hash: it.itemHash, qty: it.quantity || 1 })),
         // what's in this character's inventory (not equipped), so a full bucket can be emptied into the vault
         inv: all.filter(it => it.bucketHash !== PM).map(it => ({ id: it.itemInstanceId || '0', hash: it.itemHash, qty: it.quantity || 1, bucket: it.bucketHash,
-          locked: !!(it.state & 1), power: ((insts[it.itemInstanceId] || {}).primaryStat || {}).value || 0 })) };
+          locked: !!(it.state & 1), power: it.bucketHash === 3284755031 ? 0 : ((insts[it.itemInstanceId] || {}).primaryStat || {}).value || 0 })) };
     }) };
     pmButton(); pmWarn(); if (!$('pmPanel').classList.contains('hidden')) pmRender();
   }
@@ -582,7 +582,7 @@
       rows.push({ ix, act, opts: kind === 'perk' ? opts : [], kind, set: editable ? set : 0, empty: /^Empty /i.test(act.n) });
     });
     const st = Object.values(stats).filter(x => x.statHash !== POWER_STAT_H).map(x => ({ h: x.statHash, n: statNames[x.statHash] || '', v: x.value })).filter(x => x.n);
-    return { id, hash, charId: src.charId, vendor: !!src.vendor, split: src.split || null, name: head.name, icon: head.icon, type: head.type, power: ins.primaryStat ? ins.primaryStat.value : 0, tier: ins.gearTier || 0, rows, stats: st };
+    return { id, hash, charId: src.charId, vendor: !!src.vendor, split: src.split || null, name: head.name, icon: head.icon, type: head.type, power: /subclass/i.test(head.type || '') || !ins.primaryStat ? 0 : ins.primaryStat.value, tier: ins.gearTier || 0, rows, stats: st };
   }
   async function fullRoll(id, hash, src, hashes){
     const [plugs, item] = await Promise.all([
