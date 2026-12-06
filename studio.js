@@ -149,8 +149,8 @@
   // minimumUnlockPointsUsedRequirement)
   function artifactModel(def, perkDefs, live){
     const tiers = (((def || {}).tiers) || []).map((t, i) => ({ index: i, hash: t.tierHash, req: Number.isInteger(t.minimumUnlockPointsUsedRequirement) ? t.minimumUnlockPointsUsedRequirement : null,
-      perks: (t.items || []).map(x => { const d = (perkDefs || {})[x.itemHash]; const lt = live && (live.tiers || [])[i], li = lt && (lt.items || []).find(y => y.itemHash === x.itemHash);
-        return { hash: x.itemHash, name: dp(d).name || '', icon: dp(d).icon || '', desc: dp(d).description || '', known: !!d, active: li ? !!li.isActive : null, visible: li ? li.isVisible !== false : null }; }) }));
+      perks: (t.items || []).map(x => { const d = (perkDefs || {})[x.itemHash]; let li = null; for (const lt of (live && live.tiers) || []){ li = (lt.items || []).find(y => y.itemHash === x.itemHash) || li; }
+        return { hash: x.itemHash, name: dp(d).name || '', icon: dp(d).icon || '', desc: cleanText(dp(d).description), known: !!d, active: li ? !!li.isActive : null, visible: li ? li.isVisible !== false : null }; }) }));
     // 05H hotfix: pointsAcquired, else the point progression's level; a value below the perks already active is not the
     // real capacity (Bungie answered 0 with 12 active perks): unknown instead of "0 earned"
     const activeN = live ? (live.tiers || []).reduce((a, t) => a + (t.items || []).filter(x => x.isActive).length, 0) : 0;
@@ -181,9 +181,10 @@
       if (foreign.length) issues.push({ level: 'warn', text: foreign.length + ' perk' + (foreign.length === 1 ? ' is' : 's are') + ' not on this artifact (kept, needs review)' });
       if (model && model.capacity != null && sel.unlocked.length > model.capacity) issues.push({ level: 'error', text: sel.unlocked.length + ' perks chosen, ' + model.capacity + ' points earned on this account' });
       if (model && model.rule === 'sockets'){
+        // a hint only: Bungie publishes no limit or placement rule for this artifact (see socketModel)
         const known = sel.unlocked.filter((h, i, l) => where.has(h) && l.indexOf(h) === i);
-        if (model.max != null && known.length > model.max) issues.push({ level: 'error', text: known.length + ' perks chosen, this artifact has ' + model.max + ' perk sockets' });
-        else { const pl = placeable(known, model.tiers); if (!pl.ok){ const t = where.get(pl.left[0]); issues.push({ level: 'error', text: 'No free socket for ' + (((t && t.perks.find(x => x.hash === pl.left[0])) || {}).name || 'a perk') + ': tier ' + ((t ? t.index : 0) + 1) + ' perks fit only the sockets of tier ' + ((t ? t.index : 0) + 1) + ' and later (' + known.length + ' chosen)' }); } }
+        if (model.socketMax != null && known.length > model.socketMax) issues.push({ level: 'warn', text: known.length + ' perks chosen; the definition of this artifact lists ' + model.socketMax + ' perk sockets (Bungie publishes no limit for it, so this is a hint)' });
+        else { const pl = placeable(known, model.tiers); if (!pl.ok){ const t = where.get(pl.left[0]); issues.push({ level: 'warn', text: 'Tier ' + ((t ? t.index : 0) + 1) + ' lists only ' + ((t && t.slots) || 0) + ' socket' + (t && t.slots === 1 ? '' : 's') + ' for ' + (((t && t.perks.find(x => x.hash === pl.left[0])) || {}).name || 'this perk') + ' and the later tiers (a hint: Bungie publishes no placement rule for this artifact)' }); } }
       }
       const hidden = model ? sel.unlocked.filter(h => { const t = where.get(h), p = t && t.perks.find(x => x.hash === h); return p && p.visible === false; }) : [];
       if (hidden.length) issues.push({ level: 'warn', text: hidden.length + ' perk' + (hidden.length === 1 ? ' is' : 's are') + ' not shown by Bungie for this character (kept, needs review)' });
@@ -283,11 +284,10 @@
       perks: t.perks.map(h => { const d = (perkDefs || {})[h]; let li = null; for (const lt of (live && live.tiers) || []){ li = (lt.items || []).find(y => y.itemHash === h) || li; }
         return { hash: h, name: dp(d).name || '', icon: dp(d).icon || '', desc: cleanText(dp(d).description), known: !!d, active: live ? (li ? !!li.isActive : false) : null, visible: li ? li.isVisible !== false : null }; }) }));
     const act = live ? tiers.flatMap(t => t.perks.filter(p => p.active).map(p => p.hash)) : null;
-    // Bungie shows more perks active than the definition has sockets (an earlier read showed 12): the definition's socket count is then
-    // not the rule for this account's artifact, and only the points earned limit the plan (never a limit Bungie's own data contradicts)
-    const contradicted = !!(act && act.length > st.max);
+    // Bungie publishes no perk limit and no point rule for an artifact the shared row does not cover: the socket count is what the
+    // definition lists (a hint, never a rule: for Encrypted Data Disk the same shape sits inside a five tier tree with 12 active perks)
     return Object.assign({ hash: num(item && item.hash), name: dp(item).name || '', icon: dp(item).icon || '', about: cleanText(dp(item).description), tiers, capacity: cap, used: live && Number.isInteger(live.pointsUsed) ? live.pointsUsed : null,
-      active: act, source: live ? 'live' : 'definition', rule: contradicted ? 'live' : 'sockets', max: contradicted ? null : st.max, maxSource: contradicted ? 'points earned (Bungie shows more active perks than the definition has sockets)' : 'perk sockets in the definition', socketMax: st.max, cumulative: st.cumulative }, extra || {});
+      active: act, source: live ? 'live' : 'definition', rule: 'sockets', max: null, socketMax: st.max, cumulative: st.cumulative }, extra || {});
   }
   // which perks the plan can take now: 'selected' | 'available' | 'locked' (with why) | 'unavailable' (Bungie hides it)
   function perkStates(sel, model){

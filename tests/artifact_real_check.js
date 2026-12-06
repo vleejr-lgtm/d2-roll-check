@@ -24,11 +24,11 @@ for (const nm of ["Hunter's Journal", 'Encrypted Data Disk', 'Implement of Curio
   const model = S.socketModel(I[f.perkHash], PS, I, null);
   const per = model.tiers.map(t => t.perks.length), all = model.tiers.flatMap(t => t.perks.map(p => p.hash));
   ok(per.join('/') === '7/7/7' && new Set(all).size === 21, nm + ': three tiers of 7 distinct perks, none repeated (' + per.join('/') + ')');
-  ok(model.max === 7 && model.tiers.map(t => t.slots).join('/') === '2/3/2' && model.cumulative, nm + ': 2/3/2 perk sockets, max 7, cumulative plug sets');
+  ok(model.socketMax === 7 && model.max === null && model.tiers.map(t => t.slots).join('/') === '2/3/2' && model.cumulative, nm + ': 2/3/2 sockets listed (7), no enforced maximum, cumulative plug sets');
   const t1 = model.tiers[0].perks.map(p => p.hash), t3 = model.tiers[2].perks.map(p => p.hash);
   ok(S.checkArtifact({ hash: f.pick, unlocked: t1.slice(0, 7) }, model).ok, nm + ': all 7 tier 1 perks fit the 7 sockets (a tier 1 perk can sit in any tier)');
-  ok(!S.checkArtifact({ hash: f.pick, unlocked: t3.slice(0, 3) }, model).ok, nm + ': 3 tier 3 perks do not fit the 2 tier 3 sockets');
-  ok(!S.checkArtifact({ hash: f.pick, unlocked: all.slice(0, 8) }, model).ok, nm + ': 8 perks exceed the 7 sockets');
+  ok(S.checkArtifact({ hash: f.pick, unlocked: t3.slice(0, 3) }, model).issues.some(i => i.level === 'warn' && /lists only 2 sockets/.test(i.text)), nm + ': 3 tier 3 perks give a hint only (no rule from Bungie)');
+  ok(S.checkArtifact({ hash: f.pick, unlocked: all.slice(0, 8) }, model).ok && S.checkArtifact({ hash: f.pick, unlocked: all.slice(0, 8) }, model).issues.some(i => i.level === 'warn'), nm + ': 8 perks give a hint only; nothing is enforced for an artifact the shared row does not cover');
   const txt = [model.about].concat(all.map(h => I[h].displayProperties.description)).join(' ');
   ok(!/[\uE000-\uF8FF]/.test(S.cleanText(txt)) && !/\[[A-Za-z' ]+\]/.test(S.cleanText(txt)), nm + ': description has no bracket tokens or private use glyphs after cleaning', S.cleanText(model.about));
 }
