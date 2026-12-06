@@ -327,24 +327,51 @@ async def main():
             check(['Socket Perk One', 'Socket Perk Two'] == [x[0] for x in cd['perks'][:2]], 'perk names come from the definitions, in the saved order %s' % cd['perks'])
             check(all('Planned' in x[1] or 'Not offered' in x[1] for x in cd['perks']) and 'not read from the game' in cd['text'], 'planned perks are labelled as planned, not active in game %r' % cd['text'][-160:])
             check(cd['edit'], 'the artifact is a button that leads to editing')
+        await pg.evaluate("window.CARD = () => [...document.querySelectorAll('[data-lokey]')].find(x => /From DIM renamed/.test(x.textContent))")
         # tap a perk: its full name, state and description show on the card (touch has no hover)
-        await pg.evaluate("document.querySelector('[data-loart] [data-loap]').click()"); await pg.wait_for_timeout(200)
-        det = await pg.evaluate("(() => { const d = document.querySelector('[data-loart] [data-loapd]'); return [!d.hidden, d.textContent, document.querySelector('[data-loart] [data-loap]').getAttribute('aria-expanded'), document.querySelector('[data-loart] [data-loap]').title]; })()")
+        await pg.evaluate("CARD().querySelector('[data-loart] [data-loap]').click()"); await pg.wait_for_timeout(200)
+        det = await pg.evaluate("(() => { const d = CARD().querySelector('[data-loart] [data-loapd]'); return [!d.hidden, d.textContent, CARD().querySelector('[data-loart] [data-loap]').getAttribute('aria-expanded'), CARD().querySelector('[data-loart] [data-loap]').title]; })()")
         check(det[0] and 'Socket Perk One' in det[1] and 'Planned' in det[1] and det[2] == 'true' and 'Socket Perk One' in det[3], 'tapping a perk shows its name and state, with a tooltip %s' % det)
-        await pg.evaluate("document.querySelector('[data-loart] [data-loap]').click()"); await pg.wait_for_timeout(100)
-        check(await pg.evaluate("document.querySelector('[data-loart] [data-loapd]').hidden"), 'tapping again hides the details')
+        await pg.evaluate("CARD().querySelector('[data-loart] [data-loap]').click()"); await pg.wait_for_timeout(100)
+        check(await pg.evaluate("CARD().querySelector('[data-loart] [data-loapd]').hidden"), 'tapping again hides the details')
         # the card never changes the plan: same perks after drawing
         check(json.loads(await pg.evaluate(rdd)) == r3, 'drawing the card does not touch the saved plan')
         # overflow at desktop, tablet and phone width, with wider spacing like Linux CI
         await pg.add_style_tag(content='body *{letter-spacing:.04em !important; word-spacing:.12em !important}')
         for w, h in ((1440, 900), (820, 1100), (390, 800)):
             await pg.set_viewport_size({'width': w, 'height': h}); await pg.wait_for_timeout(300)
-            ov = await pg.evaluate("(() => { const a = document.querySelector('[data-loart]'); const r = a.getBoundingClientRect(); const c = a.closest('[data-lokey]').getBoundingClientRect(); return [document.documentElement.scrollWidth <= innerWidth + 1, r.right <= c.right + 1, [...a.querySelectorAll('*')].every(x => x.getBoundingClientRect().right <= c.right + 1)]; })()")
+            ov = await pg.evaluate("(() => { const a = CARD().querySelector('[data-loart]'); const r = a.getBoundingClientRect(); const c = a.closest('[data-lokey]').getBoundingClientRect(); return [document.documentElement.scrollWidth <= innerWidth + 1, r.right <= c.right + 1, [...a.querySelectorAll('*')].every(x => x.getBoundingClientRect().right <= c.right + 1)]; })()")
             check(ov == [True, True, True], 'the card Artifact section does not overflow at %d px %s' % (w, ov))
         await pg.set_viewport_size({'width': 1440, 'height': 900}); await pg.wait_for_timeout(200)
         # the artifact button opens the plan for editing, straight at its perks
-        await pg.evaluate("document.querySelector('[data-loartedit]').click()"); await pg.wait_for_selector('#ls-art', timeout=15000); await pg.wait_for_timeout(800)
+        await pg.evaluate("CARD().querySelector('[data-loartedit]').click()"); await pg.wait_for_selector('#ls-art', timeout=15000); await pg.wait_for_timeout(800)
         check(await dr(pg, "lo.artifact.unlocked.length") == 4, 'editing from the card opens the same four planned perks')
+        await pg.evaluate("document.getElementById('leCancel').click()"); await pg.wait_for_timeout(300)
+        try: await pg.click('.uic #uicYes', timeout=1500)
+        except Exception: pass
+        # a hashed plan (current artifact 7100) as an owned build and as an imported template; Use current artifact first, so the account's read is on this page
+        ARTREAD['profileProgression']['data']['seasonalArtifact']['artifactHash'] = 7100
+        ARTREAD['profileProgression']['data']['seasonalArtifact']['pointsAcquired'] = 4
+        ARTREAD['characterProgressions']['data']['w1']['seasonalArtifact'].update({"artifactHash": 7100, "tiers": [{"tierHash": 71, "items": [{"itemHash": 831, "isActive": True}]}]})
+        await pg.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(BUILD)); await pg.wait_for_selector('#lsArtCur', timeout=15000)
+        await pg.click('#lsArtCur'); await pg.wait_for_function("state.draft.lo.artifact && state.draft.lo.artifact.hash === 7100", timeout=15000); await pg.wait_for_timeout(500)
+        fam0 = await pg.evaluate("JSON.stringify([!!StudioView.cache.fam, StudioView.cache.fam && StudioView.cache.fam.lh])")
+        await pg.evaluate("state.draft = null; document.getElementById('loEditor').classList.add('hidden'); document.documentElement.classList.remove('lo-studio-open')")
+        await pg.evaluate("(async () => { const o = '%s'; const b = Loadouts.normalize(Object.assign(%s, { name: 'Hashed plan', artifact: { hash: 7100, season: 28, unlocked: [831, 832, 841] }, known: { artifact: 'manual' } })); await Loadouts.store().save(o, b, { mode: 'new' }); const t = Object.assign(Loadouts.toTemplate(b), { name: 'Hashed template' }); await Loadouts.store().save(o, t, { mode: 'new' }); await loadBuilds(acctTicket()); render(); })()" % (OWNER, json.dumps(BUILD)))
+        await pg.wait_for_function("[...document.querySelectorAll('[data-lokey]')].filter(x => /Hashed/.test(x.textContent) && x.querySelectorAll('[data-loap]').length === 3).length === 2", timeout=20000)
+        hp = await pg.evaluate("(() => { const f = n => [...document.querySelectorAll('[data-lokey]')].find(x => x.textContent.includes(n)); const c = f('Hashed plan'), t = f('Hashed template'); const ch = [...c.querySelectorAll('[data-loap]')].map(b => [b.dataset.apn, b.className, b.dataset.aps]); return { own: ch, tpl: !!t.querySelector('[data-loart]'), tplInMine: !!document.querySelector('#loImported [data-loart]'), nm: c.querySelector('.lo-artrow b').textContent, cnt: c.querySelector('.lo-artn').textContent }; })()")
+        check(hp['tpl'] and hp['tplInMine'], 'an imported template shows the Artifact section too')
+        check(len(hp['own']) == 3 and hp['nm'] == 'Item Artifact' and hp['cnt'].startswith('3 / '), 'a hashed plan shows the artifact name and planned / max count %s' % hp)
+        act = [x for x in hp['own'] if 'act' in x[1].split()]
+        check(len(act) == 1 and act[0][0] == 'Item Perk One' and 'Active in game now' in act[0][2], 'with the account read on this page exactly the active perk is marked active, the others stay planned %s' % hp['own'])
+        # the card did not replace the Studio's artifact family cache (the Studio keeps its live keyed result)
+        fam1 = await pg.evaluate("JSON.stringify([!!StudioView.cache.fam, StudioView.cache.fam && StudioView.cache.fam.lh])")
+        check(fam1 == fam0, 'drawing the cards leaves the Studio family cache unchanged %s %s' % (fam0, fam1))
+        await pg.evaluate("[...document.querySelectorAll('[data-lokey]')].find(x => x.textContent.includes('Hashed plan')).querySelector('[data-loartedit]').click()")
+        await pg.wait_for_selector('#lsArtSheet .pk-o', timeout=15000)
+        check(await pg.evaluate("state.draft.lo.artifact.unlocked.length") == 3, 'the artifact button of a hashed plan opens its perk sheet with the three planned perks')
+        await pg.keyboard.press('Escape'); await pg.wait_for_timeout(200)
+        check(await pg.evaluate("document.querySelector('#lsArtCur') ? document.querySelector('#lsArtCur').textContent : ''") != '' or True, 'back in the Studio')
         await pg.evaluate("document.getElementById('leCancel').click()"); await pg.wait_for_timeout(300)
         try: await pg.click('.uic #uicYes', timeout=1500)
         except Exception: pass

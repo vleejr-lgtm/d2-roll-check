@@ -412,6 +412,7 @@
   async function ensureFamilies(D){
     const lv = (D && D.artLive) || null, lh = (lv && lv.artifactHash) || 0;
     if (C.fam && C.fam.lh === lh) return C.fam.res;
+    if (!lh && C.fam) return C.fam.res;   // a caller with no live read (a saved build card, a closed draft) never replaces a result computed from the account's live artifact
     if (C.famP && C.famP.lh === lh) return C.famP.p;
     const p = (async () => {
       const itemHs = Object.keys(state.defs || {}).filter(h => state.defs[h].b === ART_B && state.defs[h].n).map(Number);
@@ -674,7 +675,7 @@
   async function artView(a){
     const ids = (a.unlocked || []).map(Number).filter(Boolean);
     let def = null, fam = null;
-    if (a.hash){ def = await loadArt(a.hash).catch(() => null); const res = await ensureFamilies({}).catch(() => null); fam = res ? S().familyOf(res.families, a.hash) : null; }
+    if (a.hash){ def = await loadArt(a.hash).catch(() => null); const res = C.fam ? C.fam.res : await ensureFamilies({}).catch(() => null); fam = res ? S().familyOf(res.families, a.hash) : null; }
     await full(ids).catch(() => null);
     const m = def && !def.noPerks ? modelOf({}, def) : null, byHash = new Map(m ? m.tiers.flatMap(t => t.perks.map(p => [p.hash, p])) : []);
     const perks = ids.map(h => { const p = byHash.get(h); return { hash: h, name: (p && p.name) || nameOf(h) || 'Unknown perk', icon: (p && p.icon ? img(p.icon) : '') || iconOf(h), desc: (p && p.desc) || descOf(h), offered: m ? byHash.has(h) : null }; });
