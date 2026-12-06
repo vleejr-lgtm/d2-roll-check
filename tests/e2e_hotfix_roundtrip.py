@@ -118,7 +118,7 @@ async def main():
         up = [r for r in await recs() if r['id'] == bid][0]
         check(up['rev'] == 2 and up['notes'] == 'keep these notes' and up['artifact']['unlocked'] == [801, 802] and up['cosmetics'] == {'bySlot': {'helmet': [9500]}} and up['subclass']['super'] == 5001 and [x for x in up['items'] if x['slot'] == 'kinetic'][0]['plugs'] == [{'socket': 1, 'hash': 7777}],
               'Update Current Build: revision 2, everything but the armor kept')
-        check('Exotic: ' in prop and 'nothing' in prop.lower(), 'its preview names the exotic and says it is a plan, not a change in game %r' % prop[:200])
+        check('Exotic: ' in prop and 'not saved yet' in prop, 'its preview names the exotic and says it is a plan, not a change in game %r' % prop[:200])
         await pg.evaluate("location.hash = '#loadouts'"); await pg.wait_for_timeout(200)
         await pg.click('[data-build="%s"] [data-bact="opt"]' % bid); await pg.wait_for_function(settled, timeout=40000)
         await pg.click('#opRes [data-opsave="1"]'); await pg.wait_for_selector('#ls-arm')

@@ -551,3 +551,9 @@ If the advisor is unavailable, explicitly report that limitation before proceedi
 - The approved Command Operations dashboard is the visual reference for branding, emblem, navigation, typography, cards, spacing and artwork.
 - Preserve player functionality, element IDs, data hooks, storage keys and layout requirements.
 - Verify UI changes in rendered screenshots at desktop and phone widths using the repository's own test fixtures.
+
+## 05L second round notes (additive; docs/05l-workflows.md, docs/loadout-studio.md 11c)
+- Update Current Build and write stat goals open the Studio with the proposal as an unsaved draft (`openProposal`, `state.draft.proposal`); the store still checks revision and account at save. `autoStats()` calculates planned stats in `render()` and labels them Achievable now or Theoretical.
+- Subclass: `loadouts.html subGroups` groups sockets (incl. Prismatic Transcendence); a subclass never shows power. Artifact picker reads items in bucket 1506418338. Fashion issues are suppressed while plug sets load or failed (`D.fashErrSig` stops retries).
+- Weapon "Why this roll" and "Curator detail by activity" are folded (`details.ev-more[data-sec="why"|"curator"]`). Armor Triage inspects and previews mods with in-game changes off (only sending is blocked). Outside navigation links wrap and carry aria-label and title. `vendSales` rows may carry field `c`.
+- Every Bungie write path is classified in `tests/mutation_audit_tests.js`; a new write path in an unlisted file fails it. Run it with `python tests/run_all.py mutation_audit`.

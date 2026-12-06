@@ -225,3 +225,5 @@ Borderline, documented and left as is: a drop onto an equipped tile on Character
 | L90 Earlier Unconfirmed slot name, icon and color operation | Not established: no live write is possible here; the read back classification is covered by `e2e_game_loadouts.py` | |
 
 Staging (the app worker build) refuses every in-game change, so no Apply flow can be tried there. L45 (real fashion data), L47 and L48 stay Partial until the owner checks them signed in.
+
+Note: the older findings matrix in `docs/acceptance-traceability-05j-05k-05l-p06.md` is separate; the 05L rows are the ones above (L01 to L90).

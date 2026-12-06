@@ -20,7 +20,7 @@ GEOM = r"""() => {
   const items = [...m.querySelectorAll('.gm-i')].map(el => { if (m.scrollHeight > m.clientHeight + 1) el.scrollIntoView({ block: 'nearest' }); const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
     const hit = document.elementFromPoint(x, y); return { id: el.dataset.gact, ok: !!hit && (hit === el || el.contains(hit)), inView: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight }; });
   const lab = [...m.querySelectorAll('.gm-i')].map(el => { const b = el.getBoundingClientRect(); return b.left; });
-  return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, side, pin, vw: innerWidth, vh: innerHeight, items };
+  return { sh: m.scrollHeight, ch: m.clientHeight, left: r.left, right: r.right, top: r.top, bottom: r.bottom, side, pin, vw: innerWidth, vh: innerHeight, items };
 }"""
 
 async def main():
@@ -50,6 +50,7 @@ async def main():
                 if g['right'] > g['pin'] + 0.5: why.append('under the pinned panel (right %.0f, panel %.0f)' % (g['right'], g['pin']))
                 if g['right'] > g['vw'] + 0.5 or g['left'] < -0.5: why.append('outside the window')
                 if g['top'] < 0 or g['bottom'] > g['vh'] + 0.5: why.append('cut off vertically (%.0f to %.0f of %d)' % (g['top'], g['bottom'], g['vh']))
+                if g['sh'] > g['ch'] + 1 and g['ch'] < 300: why.append('scrolls inside a menu only %d px tall' % g['ch'])
                 miss = [x['id'] for x in g['items'] if not x['ok']]
                 if miss: why.append('covered items %s' % miss)
                 if why: bad.append((i, why))

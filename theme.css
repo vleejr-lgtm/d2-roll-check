@@ -1854,3 +1854,10 @@ details.ev-why[open]>summary.ev-h::before{transform:rotate(90deg)}
 /* 05L: an outside link keeps its whole name (it wraps instead of being cut off); the full name is also its accessible name */
 .sidenav .sn-a[target="_blank"] .sn-t{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}
 .sidenav .sn-a[target="_blank"]{height:auto;min-height:32px;padding-top:4px;padding-bottom:4px}
+
+/* 05L: Studio summary keeps the numbers first, the explanation folded */
+:root .ls-how{margin:8px 0 0}
+:root .ls-how>summary{cursor:pointer;color:var(--dim);font-size:var(--fs-xs);list-style:none}
+:root .ls-how>summary::-webkit-details-marker{display:none}
+:root .ls-how>summary::before{content:'A  ';display:inline-block;transition:transform var(--t)}
+:root .ls-how[open]>summary::before{transform:rotate(90deg)}

@@ -61,6 +61,7 @@ for h, n, c in ((8300, 'Empty Artifact Mod', 'artifact_perks'), (831, 'Item Perk
 PLUGSETS.update({9801: [8300, 831, 832], 9802: [8300, 841, 842], 9803: [8399]})
 STATE = {'reqs': [], 'comps': [], 'profiles': 0}
 DELAY = [0]
+FAILSETS = [False]
 ok_ = lambda b: {"ErrorCode": 1, "ErrorStatus": "Success", "Message": "Ok", "Response": b}
 HDR = {"access-control-allow-origin": "*", "content-type": "application/json"}
 
@@ -87,6 +88,7 @@ async def main():
                         return await rt.fulfill(body=json.dumps(ok_(d)), headers=HDR)
                 if '/Manifest/DestinyPlugSetDefinition/' in u:
                     if DELAY[0]: await asyncio.sleep(DELAY[0])
+                    if FAILSETS[0]: return await rt.fulfill(status=500, body='nope')
                     h = int(u.rstrip('/').split('/')[-1]); return await rt.fulfill(body=json.dumps(ok_({"hash": h, "reusablePlugItems": [{"plugItemHash": x} for x in PLUGSETS.get(h, [])]})), headers=HDR)
                 if u.rstrip('/').endswith('/Destiny2/Manifest'): return await rt.fulfill(body=json.dumps(ok_({"version": "v9", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json", "DestinyEquipableItemSetDefinition": "/c/sets.json", "DestinyArtifactDefinition": "/c/art.json"}}})), headers=HDR)
                 if u.endswith('/c/art.json'): return await rt.fulfill(body=json.dumps({"7001": dict(ART, index=100)}), headers=HDR)
@@ -153,6 +155,19 @@ async def main():
         late_t = await pg.inner_text('#ls-fash')
         check('does not fit' not in late_t, 'once loaded, a shader and ornament the piece really takes are not flagged %r' % late_t[-260:])
         DELAY[0] = 0
+        await ctx.close()
+
+        # ---- 05L: when the plug sets cannot be read, nothing is declared incompatible and the read is not retried in a loop ----
+        ctx, pg, DLG = await page_for(1440)
+        FAILSETS[0] = True; REQ = []; pg.on('request', lambda r: REQ.append(r.url) if 'DestinyPlugSetDefinition' in r.url else None)
+        await pg.evaluate("(() => { const id = '%s'; const o = {}; for (let i = 0; i < 40; i++) o[i] = [{ h: 9600, can: true }]; state.alRead.items[id].reusable = o; })()" % ARM['helmet'])
+        await pg.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(dict(BUILD, name='Fashion fail', cosmetics={"bySlot": {"helmet": [9501, 9601]}})))
+        await pg.wait_for_selector('#ls-fash .ls-fash', timeout=15000); await pg.wait_for_timeout(2500)
+        n1 = len(REQ); await pg.wait_for_timeout(1500)
+        ft = await pg.inner_text('#ls-fash')
+        check('does not fit' not in ft, 'plug sets unreadable: no piece is called incompatible %r' % ft[-220:])
+        check(len(REQ) == n1 and n1 < 30, 'plug sets unreadable: not retried in a loop (%d requests, none new after waiting)' % n1)
+        FAILSETS[0] = False
         await ctx.close()
 
         # ---- 05L: sorting plugs once their definitions arrive is not an edit ----
@@ -278,7 +293,7 @@ async def main():
         await pg.keyboard.press('Escape')
         mods = await dr(pg, "lo.mods")
         check(mods == [9120, 9120, 9101], 'mods added in the draft, repeats kept %s' % mods)
-        sm = await pg.inner_text('#lsSum .ls-sumsrc')
+        sm = await pg.evaluate("document.querySelector('#lsSum .ls-sumsrc').textContent")
         check('fragments of this draft' in sm, 'planned stats count the draft\'s own fragments, labelled (%s)' % sm[:120])
         await pg.evaluate("edit(lo => { lo.mods = Array(40).fill(9120); })"); await pg.click('#lsModAdd'); await pg.wait_for_selector('#lsModSheet .pk-o')
         await pg.click('#lsModSheet [data-pk="9101"]'); await pg.wait_for_timeout(150); await pg.keyboard.press('Escape')
