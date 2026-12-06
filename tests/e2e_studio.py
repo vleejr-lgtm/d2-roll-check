@@ -46,6 +46,14 @@ ARTREAD = {"profileProgression": {"data": {"seasonalArtifact": {"artifactHash": 
 # shaders and ornaments are in Bungie's lite manifest (names, icons, type) like every item
 for h, n, t in ((9501, 'Gilded Fixture Shader', 'Shader'), (9600, 'Default Ornament', 'Armor Ornament'), (9601, 'Fixture Helm Ornament', 'Armor Ornament')):
     lite[str(h)] = {"displayProperties": {"name": n, "icon": "/i%d.png" % h}, "itemTypeDisplayName": t, "itemType": 19, "inventory": {"tierType": 5, "bucketTypeHash": 0}, "classType": 3}
+# 05L: a current artifact is an equippable item (artifact bucket) whose sockets list the perks through plug sets; the
+# DestinyArtifactDefinition table (7001 above) only has an older one. 8300 is the empty plug, 8399 the reset socket.
+lite["7100"] = {"displayProperties": {"name": "Item Artifact", "icon": "/i7100.png"}, "itemTypeDisplayName": "Artifact", "itemType": 0, "inventory": {"tierType": 5, "bucketTypeHash": 1506418338}, "classType": 3}
+EXTRA[7100] = {"hash": 7100, "index": 9000, "seasonHash": 0, "displayProperties": {"name": "Item Artifact", "icon": "/i7100.png"}, "sockets": {"socketEntries": [
+    {"reusablePlugSetHash": 9801, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9801, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9802, "singleInitialItemHash": 8300}, {"reusablePlugSetHash": 9803, "singleInitialItemHash": 8399}]}}
+for h, n, c in ((8300, 'Empty Artifact Mod', 'artifact_perks'), (831, 'Item Perk One', 'artifact_perks'), (832, 'Item Perk Two', 'artifact_perks'), (841, 'Item Perk Three', 'artifact_perks'), (842, 'Item Perk Four', 'artifact_perks'), (8399, 'Reset Perks', 'artifact_reset')):
+    EXTRA[h] = pd(h, n, c)
+PLUGSETS.update({9801: [8300, 831, 832], 9802: [8300, 841, 842], 9803: [8399]})
 STATE = {'reqs': [], 'comps': [], 'profiles': 0}
 ok_ = lambda b: {"ErrorCode": 1, "ErrorStatus": "Success", "Message": "Ok", "Response": b}
 HDR = {"access-control-allow-origin": "*", "content-type": "application/json"}
@@ -73,6 +81,8 @@ async def main():
                         return await rt.fulfill(body=json.dumps(ok_(d)), headers=HDR)
                 if '/Manifest/DestinyPlugSetDefinition/' in u:
                     h = int(u.rstrip('/').split('/')[-1]); return await rt.fulfill(body=json.dumps(ok_({"hash": h, "reusablePlugItems": [{"plugItemHash": x} for x in PLUGSETS.get(h, [])]})), headers=HDR)
+                if u.rstrip('/').endswith('/Destiny2/Manifest'): return await rt.fulfill(body=json.dumps(ok_({"version": "v9", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json", "DestinyEquipableItemSetDefinition": "/c/sets.json", "DestinyArtifactDefinition": "/c/art.json"}}})), headers=HDR)
+                if u.endswith('/c/art.json'): return await rt.fulfill(body=json.dumps({"7001": dict(ART, index=100)}), headers=HDR)
                 if '/Manifest/DestinyArtifactDefinition/' in u: return await rt.fulfill(body=json.dumps(ok_(ART)), headers=HDR)
                 if '/Profile/' in u and 'components=104,202' in u: artreads.append(u); return await rt.fulfill(body=json.dumps(ok_(ARTREAD)), headers=HDR)
                 return await base(rt)
@@ -89,6 +99,33 @@ async def main():
             await pg.wait_for_selector('#loMine [data-bact="edit"]')
             return ctx, pg, D
         dr = lambda pg, js: pg.evaluate("(() => { const lo = state.draft.lo; return " + js + "; })()")
+
+        # ---- 05L: the current artifact is an item with perk sockets, not only a row of the older definition table ----
+        ctx, pg, DLG = await page_for(1440)
+        for k in ('profileProgression', 'characterProgressions'):
+            pass
+        ARTREAD['profileProgression']['data']['seasonalArtifact']['artifactHash'] = 7100
+        ARTREAD['characterProgressions']['data']['w1']['seasonalArtifact'].update({"artifactHash": 7100, "tiers": [{"tierHash": 9801, "items": [{"itemHash": 831, "isActive": True}]}]})
+        await pg.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(BUILD))
+        await pg.wait_for_selector('#lsArtCur', timeout=15000)
+        await pg.click('#lsArtCur'); await pg.wait_for_function("state.draft.lo.artifact && state.draft.lo.artifact.hash === 7100", timeout=15000); await pg.wait_for_timeout(500)
+        txt = await pg.inner_text('#ls-art')
+        check('Item Artifact' in txt and 'Reading the artifact definition' not in txt, 'Use current artifact: an item artifact is named and loaded (not "Artifact 7100") %r' % txt[:120])
+        await pg.click('#lsArtEdit'); await pg.wait_for_selector('#lsArtSheet .pk-o', timeout=15000)
+        perks = await pg.evaluate("[...document.querySelectorAll('#lsArtSheet .pk-o')].map(o => o.dataset.pk)")
+        grp = await pg.evaluate("[...document.querySelectorAll('#lsArtSheet .pk-g')].map(g => g.textContent)")
+        check(sorted(perks) == ['831', '832', '841', '842'] and len(grp) == 2, 'perks come from the plug sets of the artifact item, one group per set; the empty plug and the reset socket are not perks %s %s' % (perks, grp))
+        await pg.keyboard.press('Escape'); await pg.wait_for_timeout(150)
+        await pg.click('#lsArtPick'); await pg.wait_for_selector('#lsArtPickSheet .pk-o', timeout=15000)
+        rows = await pg.evaluate("[...document.querySelectorAll('#lsArtPickSheet .pk-o')].map(o => [o.dataset.pk, o.textContent])")
+        ids = [r[0] for r in rows]
+        check(ids[:1] == ['7100'] and '7001' in ids and 'Current artifact' in rows[0][1], 'the picker lists the item artifact first as current, and the older table entry too %s' % [(r[0], r[1][:60]) for r in rows])
+        old = [r for r in rows if r[0] == '7001'][0][1]
+        check('older or inactive' not in old and 'Earlier artifact' in old, 'an earlier artifact says it can still be planned, no "inactive" claim %r' % old[:100])
+        await pg.keyboard.press('Escape')
+        ARTREAD['profileProgression']['data']['seasonalArtifact']['artifactHash'] = 7001
+        ARTREAD['characterProgressions']['data']['w1']['seasonalArtifact'].update({"artifactHash": 7001, "tiers": [{"tierHash": 1, "items": [{"itemHash": 801, "isActive": True}, {"itemHash": 802, "isActive": True}]}, {"tierHash": 2, "items": []}]})
+        await ctx.close()
 
         # ---- 05L: sorting plugs once their definitions arrive is not an edit ----
         ctx, pg, DLG = await page_for(1440)
@@ -311,10 +348,10 @@ async def main():
         await pg.click('#leUndo'); await pg.wait_for_timeout(100)
 
         # ---- artifact ----
-        pre_profiles = STATE['profiles']
+        pre_profiles = STATE['profiles']; n_reads0 = len(artreads)
         await pg.click('#lsArtCur'); await pg.wait_for_function("state.draft.lo.artifact && state.draft.lo.artifact.hash === 7001", timeout=15000); await pg.wait_for_timeout(300)
         art = await dr(pg, "[lo.artifact.unlocked, lo.known.artifact]")
-        check(art == [[801, 802], 'read'] and len(artreads) == 1 and STATE['profiles'] == pre_profiles, 'Use current artifact: one read of 104 and 202 after the click; active perks planned %s' % art)
+        check(art == [[801, 802], 'read'] and len(artreads) == n_reads0 + 1 and STATE['profiles'] == pre_profiles, 'Use current artifact: one read of 104 and 202 after the click; active perks planned %s' % art)
         txt = await pg.inner_text('#ls-art')
         check('Tablet of Ruin' in txt and 'Saved for planning' in txt and 'of 4 points earned' in txt, 'artifact name, points earned, Saved for planning / choose in game')
         await pg.click('#lsArtEdit'); await pg.wait_for_selector('#lsArtSheet .pk-o')
