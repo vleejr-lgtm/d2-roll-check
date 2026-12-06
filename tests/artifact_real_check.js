@@ -39,14 +39,22 @@ const cover = R.families.filter(f => f.source === 'socketed').map(f => [f.name, 
 ok(cover.filter(x => x[1]).map(x => x[0]).join() === 'Encrypted Data Disk' && cover.length >= 7, 'the row covers the current artifact only (' + cover.filter(x => x[1]).map(x => x[0]).join() + '); the other ' + (cover.length - 1) + ' socketed artifacts keep their socket tiers', cover);
 const rt = row.tiers.map(t => t.items.length + '@' + t.minimumUnlockPointsUsedRequirement).join(' ');
 ok(rt === '7@0 7@3 7@5 7@7 7@10', 'the current tree: five tiers with the point requirements 0/3/5/7/10 (perks per tier@points ' + rt + ')');
-{ const defm = Object.assign({}, row, { hash: row.hash }), pd = {}; row.tiers.forEach(t => t.items.forEach(x => { pd[x.itemHash] = I[x.itemHash]; }));
-  const M = S.artifactModel(defm, pd, { artifactHash: rowH, pointsAcquired: 12, tiers: [] }), pick = (n, t) => row.tiers[t].items.slice(0, n).map(x => x.itemHash);
-  const plan12 = [].concat(pick(3, 0), pick(3, 1), pick(2, 2), pick(2, 3), pick(2, 4));
-  ok(M.capacity === 12 && S.checkArtifact({ hash: rowH, unlocked: plan12 }, M).ok, 'a 12 perk plan that meets the prerequisites is valid (12 points earned)', S.checkArtifact({ hash: rowH, unlocked: plan12 }, M).issues);
-  ok(!S.checkArtifact({ hash: rowH, unlocked: plan12.concat(pick(1, 4).map(() => row.tiers[4].items[6].itemHash)) }, M).ok, 'a 13th perk is refused with 12 points earned');
-  ok(S.checkArtifact({ hash: rowH, unlocked: pick(1, 4) }, M).issues.some(i => /Tier 5 needs 10/.test(i.text)), 'a tier 5 perk without ten earlier perks is flagged');
-  ok(!S.checkArtifact({ hash: rowH, unlocked: pick(3, 0).concat(pick(2, 1)) }, M).issues.length, 'tier 1 and 2 perks (not in any artifact socket) are on this artifact');
-  const cur = S.artifactFamilies({ items, seasons, shared, live: rowH, now: process.env.D2RC_NOW || Date.now() }); ok(cur.current.name === 'Encrypted Data Disk', 'the live shared hash resolves to the artifact that row covers'); }
+// owner decision Dec 6 2026 (a model CORRECTION, not a loosened check): the old point tree cannot describe what is selectable. Its tiers 1 and 2
+// (14 perks) are offered by no plug set of any socket in the manifest, and its prerequisites (3, 5, 7, 10 earlier perks) cannot be met without them.
+{ const cur = R.families.find(f => f.name === 'Encrypted Data Disk'), it = I[cur.perkHash], model = S.socketModel(it, PS, I, null, { aliases: cur.hashes.concat(rowH) });
+  const rowT = row.tiers.map(t => t.items.map(x => x.itemHash)), rowOnly = rowT[0].concat(rowT[1]), offered = new Set(model.tiers.flatMap(t => t.perks.map(p => p.hash)));
+  const everyOffer = new Set(); for (const e of Object.values(PS)) for (const x of e.reusablePlugItems || []) everyOffer.add(x.plugItemHash);
+  ok(rowOnly.length === 14 && rowOnly.every(h => !everyOffer.has(h)), 'the 14 tier 1 and 2 perks of the shared row appear in no plug set of any socket (' + rowOnly.length + ' perks)');
+  ok(offered.size === 21 && rowOnly.every(h => !offered.has(h)) && rowT[2].concat(rowT[3], rowT[4]).every(h => offered.has(h)), 'the current artifact offers exactly 21 perks = the row tiers 3 to 5; none of the 14 is offered');
+  ok(model.max === 7 && model.rule === 'sockets', 'the current artifact is a flat socket pool with limit 7 (the perk sockets), like every other artifact (DIM: Artifact Perk 7/7)');
+  const three = rowT[2].slice(0, 3), rowModel = (() => { const pd = {}; row.tiers.forEach(t => t.items.forEach(x => { pd[x.itemHash] = I[x.itemHash]; })); return S.artifactModel(Object.assign({}, row, { hash: rowH }), pd, { artifactHash: rowH, pointsAcquired: 12, tiers: [] }); })();
+  ok(S.checkArtifact({ hash: rowH, unlocked: three }, rowModel).issues.some(i => i.level === 'error' && /Tier 3 needs 5/.test(i.text)) && S.checkArtifact({ hash: cur.pick, unlocked: three }, model).ok, 'the contradiction that made the old model wrong: three tier 3 perks fail the row prerequisites (needs 5 earlier perks) yet fit three sockets');
+  const dimOK = sel => sel.length <= 7, plan7 = [...offered].slice(0, 7), plan8 = [...offered].slice(0, 8);
+  ok(S.checkArtifact({ hash: cur.pick, unlocked: plan7 }, model).ok === dimOK(plan7) && S.checkArtifact({ hash: cur.pick, unlocked: plan8 }, model).ok === dimOK(plan8), 'seven offered perks are valid, eight are not: the same answer as the DIM count rule');
+  const saved = { hash: rowH, unlocked: rowOnly.slice(0, 2).concat([...offered].slice(0, 3)) }, cs = S.checkArtifact(saved, model);
+  ok(cs.ok && cs.issues.some(i => i.level === 'warn' && /not offered by any perk socket/.test(i.text)), 'a saved plan with row only perks (under the shared hash) is kept, flagged for review and not blocked');
+  const st = S.perkStates({ hash: cur.pick, unlocked: [...offered].slice(0, 7) }, model);
+  ok(Object.keys(st).length === 21 && Object.values(st).filter(x => x.state === 'locked').length === 14 && Object.values(st).filter(x => x.state === 'selected').length === 7, 'at 7 of 7 the other 14 offered perks stay visible and locked, the 7 chosen stay selected'); }
 const none = R.families.filter(f => f.source === 'none'); ok(none.length > 0 && none.every(f => f.season), none.length + ' earlier artifacts have no perk data in the manifest: listed, not plannable, e.g. ' + none.slice(0, 2).map(f => f.name).join(', '));
 const scep = R.families.find(f => f.name === 'Ascendant Scepter'); ok(scep && scep.season.number === 20, 'Ascendant Scepter (one record carries the wrong season hash) is season 20', scep && scep.season);
 const seen = (items.filter(i => /[\uE000-\uF8FF]/.test((I[i.hash].displayProperties || {}).description || ''))).length; console.log('info: artifact items whose description holds private use glyphs:', seen);

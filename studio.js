@@ -186,7 +186,7 @@
     if (model && sel.hash && model.hash && !mine) issues.push({ level: 'warn', text: 'Saved for another artifact (kept as it is, not checked against this one)' });
     else {
       const foreign = sel.unlocked.filter(h => model && model.tiers.length && !where.has(h));
-      if (foreign.length) issues.push({ level: 'warn', text: foreign.length + ' perk' + (foreign.length === 1 ? ' is' : 's are') + ' not on this artifact (kept, needs review)' });
+      if (foreign.length) issues.push({ level: 'warn', text: foreign.length + ' planned perk' + (foreign.length === 1 ? ' is' : 's are') + ' not offered by any perk socket of this artifact in the current game (kept as saved, needs review)' });
       const lim = limitOf(model);
       if (model && model.rule !== 'sockets' && lim.n != null && sel.unlocked.length > lim.n) issues.push({ level: 'error', text: lim.why === 'points' ? sel.unlocked.length + ' perks chosen, ' + lim.n + ' points earned on this account' : sel.unlocked.length + ' perks planned, this artifact takes ' + lim.n + (model.capacity == null ? ' until your points earned are read' : '') });
       if (model && model.rule === 'sockets'){
@@ -196,6 +196,7 @@
         if (lim.n != null && known.length > lim.n) issues.push({ level: 'error', text: lim.why === 'points' ? known.length + ' perks chosen, ' + lim.n + ' points earned on this account' : known.length + ' perks planned, this artifact takes ' + lim.n });
         else { const pl = placeable(known, model.tiers); if (!pl.ok){ const t = where.get(pl.left[0]); issues.push({ level: 'error', text: ((t && t.perks.find(x => x.hash === pl.left[0])) || {}).name ? 'No free perk socket for ' + t.perks.find(x => x.hash === pl.left[0]).name : 'A planned perk has no free perk socket' }); } }
       }
+      if (model && model.liveOther && model.liveOther.length) issues.push({ level: 'warn', text: 'Bungie reports ' + model.liveOther.length + ' active perk' + (model.liveOther.length === 1 ? '' : 's') + ' that no perk socket of this artifact offers; they are not shown in the picker (needs review)' });
       const hidden = model ? sel.unlocked.filter(h => { const t = where.get(h), p = t && t.perks.find(x => x.hash === h); return p && p.visible === false; }) : [];
       if (hidden.length) issues.push({ level: 'warn', text: hidden.length + ' perk' + (hidden.length === 1 ? ' is' : 's are') + ' not shown by Bungie for this character (kept, needs review)' });
       if (model && model.rule !== 'sockets') for (const h of sel.unlocked){ const t = where.get(h); if (!t || t.req == null || !t.req) continue;
@@ -313,10 +314,12 @@
       perks: t.perks.map(h => { const d = (perkDefs || {})[h]; let li = null; for (const lt of (live && live.tiers) || []){ li = (lt.items || []).find(y => y.itemHash === h) || li; }
         return { hash: h, name: dp(d).name || '', icon: dp(d).icon || '', desc: cleanText(dp(d).description), known: !!d, active: live ? (li ? !!li.isActive : false) : null, visible: li ? li.isVisible !== false : null }; }) }));
     const act = live ? tiers.flatMap(t => t.perks.filter(p => p.active).map(p => p.hash)) : null;
+    // a live read that reports a perk active which no socket of this artifact offers contradicts the sockets: never hidden, flagged instead
+    const offeredAll = new Set(tiers.flatMap(t => t.perks.map(p => p.hash))), liveOther = live ? [...new Set(((live.tiers) || []).flatMap(lt => (lt.items || []).filter(y => y.isActive && !offeredAll.has(y.itemHash)).map(y => y.itemHash)))] : [];
     // Bungie publishes no limit for an artifact the shared row does not cover; DIM (ArtifactPlugDrawer) uses the perk socket count
-    // as the limit and the plug sets as what fits where, and so do we. The CURRENT artifact keeps its own tree and live points (rowTree).
+    // as the limit and the plug sets as what fits where, and so do we. The CURRENT artifact keeps its own tree and live points (it is a flat pool too: see loadArt in studioview.js).
     return Object.assign({ hash: num(item && item.hash), name: dp(item).name || '', icon: dp(item).icon || '', about: cleanText(dp(item).description), tiers, capacity: cap, used: live && Number.isInteger(live.pointsUsed) ? live.pointsUsed : null,
-      active: act, source: live ? 'live' : 'definition', rule: 'sockets', max: st.max || null, socketMax: st.max, cumulative: st.cumulative }, extra || {});
+      active: act, liveOther, source: live ? 'live' : 'definition', rule: 'sockets', max: st.max || null, socketMax: st.max, cumulative: st.cumulative }, extra || {});
   }
   // which perks the plan can take now: 'selected' | 'available' | 'locked' (with why) | 'unavailable' (Bungie hides it)
   function perkStates(sel, model){

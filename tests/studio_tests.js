@@ -134,7 +134,7 @@ const over = S.checkArtifact({ hash: 7001, unlocked: [801, 802, 803, 804, 811, 8
 ok(!over.ok && over.issues.some(i => /8 perks chosen, 7 points/.test(i.text)), 'more perks than points earned is an error', over.issues);
 const old = S.checkArtifact({ hash: 6001, season: 25, unlocked: [501, 502] }, AM);
 ok(old.ok && old.issues.some(i => /another artifact/.test(i.text)), 'a build saved for last season\'s artifact is kept as it is (no substitution, no clearing)');
-ok(S.checkArtifact({ hash: 7001, unlocked: [801, 999] }, AM).issues.some(i => /not on this artifact/.test(i.text)), 'an unknown perk is kept and flagged');
+ok(S.checkArtifact({ hash: 7001, unlocked: [801, 999] }, AM).issues.some(i => /not offered by any perk socket of this artifact in the current game/.test(i.text)), 'an unknown perk is kept and flagged');
 ok(S.checkArtifact(null, AM).ok, 'no artifact plan is fine');
 const zero = JSON.parse(JSON.stringify(live)); zero.pointsAcquired = 0;
 ok(S.artifactModel(ART, apd, zero).capacity === null, '0 points earned with perks active is not a capacity (unknown, never "0 earned")');
@@ -234,7 +234,7 @@ console.log('4b. artifact families, socket tiers and limits (05L artifact remedi
   ok(S.checkArtifact({ hash: 1001, unlocked: [t1[0]] }, AMs).ok && !S.checkArtifact({ hash: 1001, unlocked: [t1[0]] }, AMs).issues.some(i => /another artifact/.test(i.text)), 'a plan saved against another record of the same artifact (alias) is the same artifact');
   ok(S.checkArtifact({ hash: 4001, unlocked: [t1[0]] }, AMs).issues.some(i => /another artifact/.test(i.text)), 'a plan for a different artifact is kept and says so');
   const bad = { hash: 1004, unlocked: [t1[0], 424242, ...t1.slice(1)] }, before = JSON.stringify(bad), chk = S.checkArtifact(bad, AMs);
-  ok(chk.issues.some(i => /not on this artifact/.test(i.text) && /needs review/.test(i.text)) && JSON.stringify(bad) === before, 'a perk the artifact does not have is flagged for review and the plan is not changed');
+  ok(chk.issues.some(i => /not offered by any perk socket of this artifact in the current game/.test(i.text) && /needs review/.test(i.text)) && JSON.stringify(bad) === before, 'a perk the artifact does not have is flagged for review and the plan is not changed');
   // the shared definition row is the current artifact's whole tree when it holds all of the socketed copy's perks
   const row = { tiers: [{ items: [{ itemHash: 7001 }, { itemHash: 7002 }], minimumUnlockPointsUsedRequirement: 0 }, { items: [{ itemHash: 7003 }].concat(t1.map(h => ({ itemHash: h }))), minimumUnlockPointsUsedRequirement: 3 }, { items: t2.concat(t3).map(h => ({ itemHash: h })), minimumUnlockPointsUsedRequirement: 5 }] };
   ok(S.rowCovers(row, t1.concat(t2, t3)) && !S.rowCovers(row, t1.concat(t2, t3, [99999])) && !S.rowCovers(row, []) && !S.rowCovers(null, t1), 'the shared row covers an artifact only when it holds every one of its socket perks');
@@ -242,6 +242,21 @@ console.log('4b. artifact families, socket tiers and limits (05L artifact remedi
   const AMl = S.socketModel(item, plugSets, pdefs, liveS, {});
   ok(AMl.tiers[0].perks.find(p => p.hash === t1[0]).active === true && AMl.tiers[0].perks.find(p => p.hash === t1[1]).active === false && AMl.capacity === 5, 'planned and active in game stay apart; points earned come from Bungie');
   ok(S.checkArtifact(pick(...t1.slice(0, 6)), AMl).issues.some(i => i.level === 'error' && /5 points earned/.test(i.text)), 'points earned (live) cap the plan too');
+  // owner decision (Dec 6 2026, DIM and the real manifest): perks only the old shared row lists (7001 to 7003 here: tier 1 and 2 of the old tree) are in no
+  // socket plug set, so they are NEVER offered; perks a socket offers stay offered when progression or placement locks them, with the reason
+  const rowOnly = [7001, 7002, 7003], liveR = { artifactHash: 1004, pointsAcquired: 2, pointsUsed: 0, tiers: [{ tierHash: 1, items: [{ itemHash: t1[0], isActive: true }, { itemHash: 7001, isActive: true }] }] };
+  const AMr = S.socketModel(item, plugSets, pdefs, liveR, { aliases: [1001, 1003, 1004, 7999] }), offered = AMr.tiers.flatMap(t => t.perks.map(p => p.hash));
+  ok(offered.length === 21 && rowOnly.every(h => !offered.includes(h)), 'unavailable: row only perks are never offered (21 socket perks, none of the 3 row only ones)');
+  const stR = S.perkStates(pick(t1[0], t1[1]), AMr);
+  ok(rowOnly.every(h => stR[h] === undefined) && Object.keys(stR).length === 21, 'no state is even made for a row only perk, so no picker can list it');
+  ok(stR[t1[2]].state === 'locked' && /All 2 points earned are used/.test(stR[t1[2]].why) && stR[t3[6]].state === 'locked' && stR[t1[0]].state === 'selected', 'progression locked: a socket perk stays offered, locked, with the points reason, while the points are used');
+  ok(S.perkStates(pick(t1[0]), AMr)[t1[2]].state === 'available' && S.perkStates(pick(t1[0], t1[1]), AMr)[t1[1]].state === 'selected', 'and it frees up when a perk is deselected (1 of 2 used: available again)');
+  const placed = S.perkStates(pick(t3[0], t3[1]), AMs);
+  ok(placed[t3[2]].state === 'locked' && /Cannot add/.test(placed[t3[2]].why) && placed[t1[0]].state === 'available', 'placement locked: a perk whose only socket group is full is locked with the reason, earlier perks stay available');
+  const savedRow = { hash: 1004, unlocked: [7001, 7002, t1[0], t1[1]] }, beforeRow = JSON.stringify(savedRow), cR = S.checkArtifact(savedRow, AMr);
+  ok(cR.ok && JSON.stringify(savedRow) === beforeRow && cR.issues.some(i => i.level === 'warn' && /2 planned perks are not offered by any perk socket of this artifact in the current game \(kept as saved, needs review\)/.test(i.text)), 'a saved plan with row only perks: kept exactly, flagged for review at warn level, not counted against the limit (2 socket perks, 2 points: valid)', cR.issues);
+  ok(cR.issues.some(i => /Bungie reports 1 active perk that no perk socket of this artifact offers/.test(i.text)), 'a live read that reports a row only perk active is flagged as a contradiction, never silently hidden');
+  ok(S.checkArtifact({ hash: 7999, unlocked: [t1[0]] }, AMr).ok && !S.checkArtifact({ hash: 7999, unlocked: [t1[0]] }, AMr).issues.some(i => /another artifact/.test(i.text)), 'the shared row hash stays an alias of this artifact: a saved plan or live read that carries it is not "another artifact"');
 }
 console.log('5. fashion: shader and ornament sockets, ownership, compatibility');
 Object.assign(defs, { 9500: plug(9500, 'Default Shader', 'shader'), 9501: plug(9501, 'Gilded Shader', 'shader'), 9600: plug(9600, 'Default Ornament', 'armor_skins_empty'), 9601: plug(9601, 'Fancy Helm Ornament', 'armor_skins_warlock_head'), 9602: plug(9602, 'Other Helm Ornament', 'armor_skins_warlock_head') });

@@ -1111,7 +1111,9 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .pk-o:hover{background:var(--panel3); border-color:var(--line2)}
 .pk-o:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
 .pk-o.on{border-color:var(--accent-line); background:var(--accent-soft)}
-.pk-o.st-locked,.pk-o.st-unavail{opacity:.55} .pk-o.st-unavail{cursor:not-allowed}
+.pk-o.st-locked,.pk-o.st-unavail{opacity:.55} .pk-o.st-unavail,.pk-o.st-locked:not(.on){cursor:not-allowed}
+.pk-lk{flex:none; color:var(--accent); display:inline-flex; align-items:center}
+.pk-why{color:var(--dim); font-size:var(--fs-xs); line-height:1.35; overflow-wrap:anywhere}
 .pk-o.st-unknown .pk-m::after{content:" · Unlock unknown"; color:var(--faint)}
 .pk-ic{width:40px; height:40px; flex:none; border-radius:var(--radius-xs); background:var(--panel3); object-fit:cover}
 .pk-ic.pk-noimg{border:1px dashed var(--line3); background:transparent}

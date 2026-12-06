@@ -442,11 +442,12 @@
       if (f.source !== 'socketed'){ const d = { hash: +hash, displayProperties: dpOf(C.full[f.pick]) ? { name: f.name, icon: dpOf(C.full[f.pick]).icon, description: dpOf(C.full[f.pick]).description } : { name: f.name }, tiers: [], noPerks: true, family: f.key, aliases: f.hashes }; f.hashes.forEach(x => { C.artDef[x] = d; }); return d; }
       let d = C.artDef[f.perkHash]; if (!d || !d.family){
         const sock = await loadArtItem(f.perkHash); if (!sock) return null;
-        // the current artifact's full tree is the shared definition row when it covers this artifact's perks (point tiers); otherwise the sockets
+        // 05L (owner decision, DIM): every socketed artifact, the current one included, is a flat pool of the perks its sockets offer, the limit is
+        // its perk socket count. The shared definition row (five point tiers 0/3/5/7/10) is the old tree: its tiers 3 to 5 are exactly this artifact's
+        // 21 socket perks, tiers 1 and 2 are offered by no socket and its prerequisites cannot be met without them. The row is kept only as an alias
+        // (a saved plan or live read carrying the shared hash is still this artifact); its perks are never offered.
         const perks = S().socketTiers(sock.item, C.sets, C.full).tiers.flatMap(t => t.perks), rowH = (res.shared || []).find(h => C.artAll && C.artAll[h] && S().rowCovers(C.artAll[h], perks));
-        if (rowH){ const row = C.artAll[rowH]; await full(row.tiers.flatMap(t => (t.items || []).map(x => x.itemHash)));
-          d = Object.assign({}, row, { hash: rowH, displayProperties: sock.displayProperties, item: sock.item, itemArtifact: false, rowTree: true, rule: 'points' }); d.aliases = f.hashes.concat(rowH); }
-        else d = sock;
+        d = rowH ? Object.assign({}, sock, { aliases: f.hashes.concat(rowH) }) : sock;
       }
       d.family = f.key; d.famName = f.name; d.season = f.season; d.aliases = d.aliases && d.aliases.length ? d.aliases : f.hashes;
       f.hashes.concat(d.aliases).forEach(x => { C.artDef[x] = d; }); return d;
@@ -503,19 +504,22 @@
       (perks.length ? '<div class="ls-mods">' + perks.map(x => { const act = m && m.active ? m.active.includes(x) : null; return '<span class="ls-mod" title="' + esc(nameOf(x) + (descOf(x) ? ': ' + descOf(x) : '')) + '">' + (iconOf(x) ? '<img src="' + iconOf(x) + '" alt="" loading="lazy">' : '') + '<span>' + esc(nameOf(x) || 'Unknown perk') + '</span><i>' + (act === true ? 'active in game now' : act === false ? 'planned, not active' : 'planned') + '</i></span>'; }).join('') + '</div>' : '') +
       (def && def.noPerks ? '<div class="dim-lbl">Bungie\'s definitions list no perks for this artifact, so there is nothing to choose. An earlier plan is kept.</div>' : '') +
       (D.artLoading ? '<div class="dim-lbl">Reading the artifact definition...</div>' : D.artErr ? '<div class="dim-lbl">' + esc(D.artErr) + '</div>' : '') + issuesHtml(chk.issues) +
-      '<div class="dim-lbl ls-artwhy">' + esc(m && m.rule === 'sockets' ? 'This artifact takes up to ' + m.max + ' perks, one per perk socket, the same limit DIM uses. Only this artifact is limited this way; the current artifact follows its own point tiers. ' : '') + (def && def.rowTree ? 'This is the full tree from the game definition: five tiers, each needs points used in the tiers before it' + (cap != null ? '; ' + cap + ' points earned on this account. ' : '; points earned not read yet, so the total is not limited here. ') : '') + 'Bungie sends progress only for the current artifact. Choose artifact lists every artifact once; a plan for an earlier one is kept and checked against the perks of that artifact.</div>' +
+      '<div class="dim-lbl ls-artwhy">' + esc(m && m.rule === 'sockets' ? 'This artifact takes up to ' + m.max + ' perks, one per perk socket, the same limit DIM uses. Every artifact is limited this way, the current one too. Points earned can lower the limit. ' : '') + 'Bungie sends progress only for the current artifact. Choose artifact lists every artifact once; a plan for an earlier one is kept and checked against the perks of that artifact.</div>' +
       '<div class="ls-note"><b>Saved for planning.</b> Bungie\'s API has no way for an app to change artifact perks, so choose them in game (Director, Seasonal Artifact). Planned perks are your plan; only "active in game now" comes from Bungie. ' + (lv ? 'Live: ' + (lv.pointsAcquired != null ? lv.pointsAcquired + ' points earned' : 'points not read') + ', from the ' + (lv.source === 'character' ? 'selected character' : 'account') + ' read.' : 'Current perks not read yet.') + '</div>';
   }
   function openArtPerks(D, back){
     const a = D.lo.artifact, h = a && a.hash, def = h && C.artDef[h]; if (!def || def.noPerks) return;
     const mdl = () => modelOf(D, def), m0 = mdl();
     const sel = () => ((D.lo.artifact && D.lo.artifact.unlocked) || []).map(String);
+    // the counter counts only perks a socket offers (the limit check does the same); a saved perk no socket offers stays in the plan, outside the count
+    const cnt = () => { const o = new Set(mdl().tiers.flatMap(t => t.perks.map(p => String(p.hash)))); return sel().filter(k => o.has(k)).length; };
     const opts = () => { const m = mdl(), st = S().perkStates(D.lo.artifact, m);
-      return m.tiers.flatMap(t => t.perks.map(p => { const s = st[p.hash] || { state: 'available', why: '' };
-        return { key: p.hash, icon: p.icon ? img(p.icon) : '', name: p.name || 'Unknown perk', desc: p.desc, group: m.rule === 'sockets' ? 'Artifact Perk (' + sel().length + (m.max != null ? '/' + m.max : '') + ')' : 'Tier ' + (t.index + 1) + (t.req ? ' · needs ' + t.req + ' earlier' : ''),
+      // only perks a socket offers and Bungie shows for this character; an unavailable one stays in a saved plan (chips, needs review) but is never offered
+      return m.tiers.flatMap(t => t.perks.filter(p => (st[p.hash] || {}).state !== 'unavailable').map(p => { const s = st[p.hash] || { state: 'available', why: '' };
+        return { key: p.hash, icon: p.icon ? img(p.icon) : '', name: p.name || 'Unknown perk', desc: p.desc, group: m.rule === 'sockets' ? 'Artifact Perk (' + cnt() + (m.max != null ? '/' + m.max : '') + ')' : 'Tier ' + (t.index + 1) + (t.req ? ' · needs ' + t.req + ' earlier' : ''),
           meta: p.active ? 'Active in game now' : p.active === false ? 'Planned, not active in game' : s.state === 'selected' ? 'Planned' : '', state: s.state === 'unavailable' ? 'unavail' : s.state === 'locked' ? 'locked' : (m.source === 'live' || m.rule === 'sockets') ? '' : 'unknown', why: s.why }; })); };
     const ha = P().open({ id: 'lsArtSheet', qId: 'lsArtQ', title: dpOf(def).name || 'Artifact perks', sub: (m0.rule === 'sockets' ? (m0.max != null ? 'Choose up to ' + m0.max + ' perks, the number of perk sockets this artifact has. ' : '') : '') + (m0.capacity != null ? m0.capacity + ' points earned on this account.' : (m0.rule === 'sockets' ? '' : 'Points not read.')) + ' Planned perks are not what is active in game.', items: opts, multi: true, layout: 'grid', returnFocus: back, selected: sel(),
-      foot: () => { const m = mdl(), c = S().checkArtifact(D.lo.artifact, m); return '<b>' + sel().length + (S().limitOf(m).n != null ? ' / ' + S().limitOf(m).n : '') + ' perks selected</b>' + (D.artNote ? ' · ' + esc(D.artNote) : '') + (c.ok ? '' : ' · ' + esc(c.issues.filter(i => i.level === 'error').map(i => i.text).join('; '))); },
+      foot: () => { const m = mdl(), c = S().checkArtifact(D.lo.artifact, m); return '<b>' + cnt() + (S().limitOf(m).n != null ? ' / ' + S().limitOf(m).n : '') + ' perks selected</b>' + (D.artNote ? ' · ' + esc(D.artNote) : '') + (c.ok ? '' : ' · ' + esc(c.issues.filter(i => i.level === 'error').map(i => i.text).join('; '))); },
       onPick(o){ if (!live(D)) return true; const k = +o.key, has = sel().includes(String(k)); D.artNote = '';
         if (!has){ const st = S().perkStates(D.lo.artifact, mdl())[k]; if (st && st.state !== 'available'){ D.artNote = (st.why || 'Not available') + '. Nothing changed.'; ha.update({ selected: sel(), items: opts }); return true; } }
         edit(lo => { const cur = Object.assign({ hash: h, unlocked: [] }, lo.artifact || {}); if (!cur.hash) cur.hash = h; cur.unlocked = cur.unlocked.includes(k) ? cur.unlocked.filter(x => x !== k) : cur.unlocked.concat(k); lo.artifact = cur; lo.known.artifact = 'manual'; });
