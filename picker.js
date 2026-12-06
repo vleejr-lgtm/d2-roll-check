@@ -40,7 +40,7 @@
     const lbl = o.name + (o.meta ? ', ' + o.meta : '') + (sel ? ', selected' : '') + (st === 'locked' ? ', locked' : st === 'unknown' ? ', unlock unknown' : st === 'unavail' ? ', not available' : '') + (o.why ? '. ' + o.why : '') + (o.desc ? '. ' + o.desc : '');
     return '<button type="button" class="pk-o' + (sel ? ' on' : '') + (st ? ' st-' + st : '') + (o.cls ? ' ' + esc(o.cls) : '') + '" data-pk="' + esc(o.key) + '" data-pki="' + i + '" tabindex="-1" role="option" aria-selected="' + sel + '"' + (st === 'locked' && !sel ? ' aria-disabled="true"' : '') + ' aria-label="' + esc(lbl) + '"' +
       (P.cfg.attrs ? ' ' + P.cfg.attrs(o) : '') + (o.why || o.desc ? ' title="' + esc((o.why ? o.why + (o.desc ? ' · ' : '') : '') + (o.desc || '')) + '"' : '') + '>' + iconHtml(o) +
-      '<span class="pk-t"><b>' + esc(o.name) + '</b>' + (o.desc ? '<span class="pk-d">' + esc(o.desc) + '</span>' : '') + (o.meta ? '<span class="pk-m">' + esc(o.meta) + '</span>' : '') + (st === 'locked' && o.why ? '<span class="pk-why">' + esc(o.why) + '</span>' : '') + '</span>' +
+      '<span class="pk-t"><b>' + esc(o.name) + '</b>' + (o.desc ? '<span class="pk-d">' + esc(o.desc) + '</span>' : '') + (o.meta ? '<span class="pk-m">' + esc(o.meta) + '</span>' : '') + (st === 'locked' && o.why && !o.quiet ? '<span class="pk-why">' + esc(o.why) + '</span>' : '') + '</span>' +
       (st === 'locked' ? LOCK : '') + (o.right != null && o.right !== '' ? '<span class="pk-r">' + esc(o.right) + '</span>' : '') +
       (sel ? '<span class="pk-chk" aria-hidden="true">✓</span>' : '') + '</button>';
   }

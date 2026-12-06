@@ -76,6 +76,18 @@
   :root .lo-grp{display:flex; flex-direction:column; gap:4px}
   :root .lo-grp > .lbl{font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint)}
   :root .lo-grp > .tiles{display:flex; gap:6px}
+  :root .lo-art{min-width:0}
+  :root .lo-artrow{display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; min-width:0}
+  :root .lo-artbtn{display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%; background:transparent; border:0; padding:2px 4px; height:auto; color:var(--text); font:inherit; white-space:normal; text-align:left}
+  :root button.lo-artbtn{cursor:pointer; border-radius:var(--radius-xs)} :root button.lo-artbtn:hover{background:var(--panel3)}
+  :root .lo-arti{width:32px; height:32px; border-radius:var(--radius-xs); flex:none}
+  :root .lo-artn,.lo-artcur{font-size:var(--fs-xs); color:var(--dim)} :root .lo-artcur{color:var(--accent)}
+  :root .lo-artperks{display:flex; flex-wrap:wrap; gap:4px; min-width:0}
+  :root .lo-ap{width:34px; height:34px; padding:0; display:inline-flex; align-items:center; justify-content:center; background:var(--panel3); border:1px solid var(--line2); border-radius:var(--radius-xs)}
+  :root .lo-ap img{width:28px; height:28px; border-radius:3px} :root .lo-ap-i{font-size:10px; color:var(--dim)}
+  :root .lo-ap.act{border-color:var(--accent)} :root .lo-ap.off{border-style:dashed; opacity:.75} :root .lo-ap[aria-expanded=true]{background:var(--raise)}
+  :root .lo-apd{font-size:var(--fs-xs); background:var(--panel2); border:1px solid var(--line2); border-radius:var(--radius-xs); padding:6px 8px; overflow-wrap:anywhere; white-space:normal}
+  :root .lo-aps{color:var(--dim)} :root .lo-artnote{font-size:var(--fs-xs); color:var(--faint); overflow-wrap:anywhere}
   :root .lt{position:relative; width:56px; flex:none; display:flex; flex-direction:column; align-items:center; gap:2px}
   :root .lt .lt-i{position:relative; width:52px; height:52px; border-radius:4px; border:2px solid #3a4150; background:#0A0C0F; overflow:hidden}
   :root .lt .lt-i img{width:100%; height:100%; display:block}
@@ -795,7 +807,7 @@ function subGroups(s){
   return rows ? '<div class="lo-sub" aria-label="Subclass choices">' + rows + '</div>' : '';
 }
 // the gear of one build (or snapshot) grouped like the in-game screen
-function gearHtml(lo){
+function gearHtml(lo, o){
   const by = {}; for (const x of lo.items) if (x.equip !== false && x.slot !== 'unplaced') by[x.slot] = x;
   const recOf = x => x && x.id && state.snap ? state.snap.items[x.id] || null : null;
   const t = slot => { const x = by[slot]; if (!x) return tile(null, slot); const r = recOf(x); if (r) return tile(r, slot);
@@ -805,6 +817,7 @@ function gearHtml(lo){
   return '<div class="lo-gear"><div class="lo-grp"><span class="lbl">Subclass</span><div class="tiles">' + subTile(lo.subclass, plugList(lo.subclass)) + '</div>' + subGroups(lo.subclass) + '</div>' +
     '<div class="lo-grp"><span class="lbl">Weapons</span><div class="tiles">' + L.WEAPON_SLOTS.map(t).join('') + '</div></div>' +
     '<div class="lo-grp"><span class="lbl">Armor</span><div class="tiles">' + L.ARMOR_SLOTS.map(t).join('') + '</div></div>' +
+    (o && o.artEdit ? StudioView.cardArt(lo, { edit: o.artEdit, ready: artReady }) : '') +
     (unplaced.length ? '<div class="lo-grp"><span class="lbl">Not found</span><div class="tiles">' + unplaced.map(() => tile(null, 'unplaced', { miss: true, label: 'Missing', title: 'Referenced copy not in this read (dismantled, or not sent by Bungie)' })).join('') + '</div></div>' : '') + '</div>';
 }
 const KNOWN_WORD = { read: '', manual: '', empty: 'none', partial: 'partly read', unavailable: 'not read', unsupported: 'not supported yet' };
@@ -1025,7 +1038,7 @@ function buildRow(b){
   // visible; notes and the full setup open below. Actions stay in the header (room for Apply / Optimize later).
   return '<article class="lorow' + (b.archivedAt ? ' arch' : '') + (isOpen(k) ? ' open' : '') + '" data-build="' + esc(b.id) + '" data-lokey="' + esc(k) + '"><div class="lorow-h">' + chev(k, b.name) + classIc(['Titan', 'Hunter', 'Warlock'][b.cls]) + '<span class="lo-name">' + esc(b.name) + '</span>' + chips.join('') + '<span class="spacer"></span>' +
     '<div class="lo-acts"><button class="ghost" type="button" data-bact="apply" title="Review the moves, equips and free changes for one of your characters, then confirm (nothing is sent before that)">Apply</button><button class="ghost" type="button" data-bact="opt" title="Open in the Armor Optimizer with its goals (your gear is searched; the build is not changed)">Optimize</button><button class="ghost" type="button" data-bact="cmp" aria-pressed="' + (state.cmp || []).includes(b.id) + '" title="Compare with another build, or with what is equipped">' + ((state.cmp || []).includes(b.id) ? 'Comparing' : 'Compare') + '</button><button class="ghost" type="button" data-bact="edit">Edit</button><button class="ghost" type="button" data-bact="export" title="Portable JSON, DIM, share link, Discord text">Export</button><button class="ghost" type="button" data-bact="dup">Duplicate</button><button class="ghost" type="button" data-bact="arch">' + (b.archivedAt ? 'Restore' : 'Archive') + '</button><button class="ghost" type="button" data-bact="del">Delete</button></div></div>' +
-    '<div class="lo-body"><div>' + gearHtml(b) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
+    '<div class="lo-body"><div>' + gearHtml(b, { artEdit: b.id }) + '</div><div>' + statsHtml(b) + factsHtml(b) + '</div></div>' +
     '<div class="lo-more" id="' + esc(panelId(k)) + '" role="region" aria-label="' + esc('Details of ' + b.name) + '">' + detailsHtml(b, { meta: '<div class="lo-meta">Saved build · updated ' + fmtDate(b.updatedAt) + (mods ? ' · ' + mods + ' armor mod' + (mods === 1 ? '' : 's') : '') + '</div>' }) + '</div></article>';
 }
 // the class symbol (the same drawing as Home); decorative, the class name is always written next to it
@@ -1053,6 +1066,8 @@ function renderMine0(el){
 }
 // one search, sort, archive and class filter covers both lists (05L: Imported templates kept showing the old filter)
 const renderLists = () => { renderMine(); renderImported(); };
+// a card's artifact names and descriptions arrive after the first draw: redraw the lists once, not once per card
+let artTimer = 0; function artReady(){ clearTimeout(artTimer); artTimer = setTimeout(() => { if (!document.querySelector('#loEditor:not(.hidden)')) renderLists(); }, 60); }
 const sortFn = () => state.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.updatedAt - a.updatedAt;
 function renderImported(){
   const head = '<h3>Imported templates <span class="dim-lbl">portable builds (DIM, dim.gg, shared links, JSON). Definitions and desired perks only: they protect none of your gear.</span></h3>';
@@ -1108,6 +1123,12 @@ document.addEventListener('click', async e => {
   const gs = t.closest('[data-gslot]'); if (gs){ const i = +gs.dataset.gslot; state.openSlot = state.openSlot && state.openSlot.i === i && state.openSlot.cid === state.sel ? null : { cid: state.sel, i }; renderGame(); return; }
   if (t.closest('#loSaveEq')){ const c = selChar0(); openEditor(L.fromEquipped(state.snap, c.id, { plugCategoryOf: plugCat, statName, account: state.acct }), null); return; }
   const gsave = t.closest('[data-gsave]'); if (gsave){ const c = selChar0(); try { openEditor(L.fromGameSlot(state.snap, c.id, +gsave.dataset.gsave, { plugCategoryOf: plugCat, account: state.acct, name: gameName(state.snap.game[c.id][+gsave.dataset.gsave]) }), null); } catch (err){ setStatus(err.message, true); } return; }
+  const ap = t.closest('[data-loap]');
+  if (ap){ const box = ap.closest('[data-loart]'), d = box && box.querySelector('[data-loapd]'); if (d){ const open = ap.getAttribute('aria-expanded') !== 'true';
+      box.querySelectorAll('[data-loap]').forEach(x => x.setAttribute('aria-expanded', 'false'));
+      if (open){ ap.setAttribute('aria-expanded', 'true'); d.innerHTML = '<b>' + esc(ap.dataset.apn) + '</b> <span class="lo-aps">' + esc(ap.dataset.aps) + '</span>' + (ap.dataset.apd ? '<div>' + esc(ap.dataset.apd) + '</div>' : ''); d.hidden = false; } else { d.hidden = true; d.innerHTML = ''; } } return; }
+  const ae = t.closest('[data-loartedit]');
+  if (ae){ const b = (state.builds || []).find(x => x.id === ae.dataset.loartedit); if (b){ openEditor(b, b); StudioView.editArt(); } return; }
   const tg = t.closest('[data-lotoggle]');
   if (tg){ const card = tg.closest('[data-lokey]'), k = tg.dataset.lotoggle, on = !isOpen(k); setOpen(k, on); if (card){ card.classList.toggle('open', on); tg.setAttribute('aria-expanded', String(on)); tg.setAttribute('aria-label', (on ? 'Hide' : 'Show') + ' details of ' + ((card.querySelector('.lo-name') || {}).textContent || 'this build')); } return; }
   const fa = t.closest('[data-loall]');

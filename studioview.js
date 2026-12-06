@@ -522,8 +522,8 @@
       // only perks a socket offers and Bungie shows for this character; an unavailable one stays in a saved plan (chips, needs review) but is never offered
       return m.tiers.flatMap(t => t.perks.filter(p => (st[p.hash] || {}).state !== 'unavailable').map(p => { const s = st[p.hash] || { state: 'available', why: '' };
         return { key: p.hash, icon: p.icon ? img(p.icon) : '', name: p.name || 'Unknown perk', desc: p.desc, group: m.rule === 'sockets' ? 'Artifact Perk (' + cnt() + (m.max != null ? '/' + m.max : '') + ')' : 'Tier ' + (t.index + 1) + (t.req ? ' · needs ' + t.req + ' earlier' : ''),
-          meta: p.active ? 'Active in game now' : p.active === false ? 'Planned, not active in game' : s.state === 'selected' ? 'Planned' : '', state: s.state === 'unavailable' ? 'unavail' : s.state === 'locked' ? 'locked' : (m.source === 'live' || m.rule === 'sockets') ? '' : 'unknown', why: s.why }; })); };
-    const ha = P().open({ id: 'lsArtSheet', qId: 'lsArtQ', title: dpOf(def).name || 'Artifact perks', sub: (m0.rule === 'sockets' ? (m0.max != null ? 'Choose up to ' + m0.max + ' perks, the number of perk sockets this artifact has. ' : '') : '') + (m0.capacity != null ? m0.capacity + ' points earned on this account.' : (m0.rule === 'sockets' ? '' : 'Points not read.')) + ' Planned perks are not what is active in game.', items: opts, multi: true, layout: 'grid', returnFocus: back, selected: sel(),
+          meta: p.active ? 'Active in game now' : p.active === false ? 'Planned, not active in game' : s.state === 'selected' ? 'Planned' : '', quiet: true, state: s.state === 'unavailable' ? 'unavail' : s.state === 'locked' ? 'locked' : (m.source === 'live' || m.rule === 'sockets') ? '' : 'unknown', why: s.why }; })); };
+    const ha = P().open({ id: 'lsArtSheet', qId: 'lsArtQ', title: dpOf(def).name || 'Artifact perks', sub: (m0.rule === 'sockets' ? (m0.max != null ? 'Choose up to ' + m0.max + ' perks, the number of perk sockets this artifact has. ' : '') : '') + (m0.capacity != null ? m0.capacity + ' points earned on this account.' : (m0.rule === 'sockets' ? '' : 'Points not read.')) + ' Planned perks are not what is active in game. A padlock means the perk cannot be added now (all points are used, or its socket is taken): deselect one first. Hover or focus a locked perk for its reason.', items: opts, multi: true, layout: 'grid', returnFocus: back, selected: sel(),
       foot: () => { const m = mdl(), c = S().checkArtifact(D.lo.artifact, m); return '<b>' + cnt() + (S().limitOf(m).n != null ? ' / ' + S().limitOf(m).n : '') + ' perks selected</b>' + (D.artNote ? ' · ' + esc(D.artNote) : '') + (c.ok ? '' : ' · ' + esc(c.issues.filter(i => i.level === 'error').map(i => i.text).join('; '))); },
       onPick(o){ if (!live(D)) return true; const k = +o.key, has = sel().includes(String(k)); D.artNote = '';
         if (!has){ const st = S().perkStates(D.lo.artifact, mdl())[k]; if (st && st.state !== 'available'){ D.artNote = (st.why || 'Not available') + '. Nothing changed.'; ha.update({ selected: sel(), items: opts }); return true; } }
@@ -666,6 +666,53 @@
     if (t.id === 'lsArtReset'){ const o = D.orig ? D.orig.artifact : null; ask('Reset the artifact plan?', 'Back to how the draft started. Undo brings your changes back.', 'Reset', () => edit(lo => { lo.artifact = o ? JSON.parse(JSON.stringify(o)) : null; if (!o) lo.known.artifact = 'unsupported'; })); return true; }
     return false;
   }
-  window.StudioView = { html, draw, onClick, loadSub, openGear, cache: C, artLoaded: D => { const a = D.lo.artifact; return !a || !a.hash || !!C.artDef[a.hash]; }, ensureArt: async D => { const a = D.lo.artifact; if (a && a.hash) await loadArt(a.hash).catch(() => null); }, artIssues: D => artCheck(D).issues.filter(i => i.level === 'error'), perf: () => { const D = state.draft; return D && D.perf ? D.perf.slice() : []; } };
+  /* ---------------- the Artifact section of a saved build card (05L, DIM parity) ---------------- */
+  // Everything a card needs to show an artifact plan without opening the Studio: the artifact (name, icon, limit) and each planned perk (name, icon,
+  // full description). Read once per plan from the same definitions the Studio uses, kept in memory; a card draws a plain line until it is ready.
+  const AC = {};
+  const artKey = a => (a.hash || 0) + ':' + (a.season || 0) + ':' + (a.unlocked || []).join(',');
+  async function artView(a){
+    const ids = (a.unlocked || []).map(Number).filter(Boolean);
+    let def = null, fam = null;
+    if (a.hash){ def = await loadArt(a.hash).catch(() => null); const res = await ensureFamilies({}).catch(() => null); fam = res ? S().familyOf(res.families, a.hash) : null; }
+    await full(ids).catch(() => null);
+    const m = def && !def.noPerks ? modelOf({}, def) : null, byHash = new Map(m ? m.tiers.flatMap(t => t.perks.map(p => [p.hash, p])) : []);
+    const perks = ids.map(h => { const p = byHash.get(h); return { hash: h, name: (p && p.name) || nameOf(h) || 'Unknown perk', icon: (p && p.icon ? img(p.icon) : '') || iconOf(h), desc: (p && p.desc) || descOf(h), offered: m ? byHash.has(h) : null }; });
+    return { name: (fam && fam.name) || (def && (def.famName || dpOf(def).name)) || '', icon: def && dpOf(def).icon ? img(dpOf(def).icon) : '', season: (fam && fam.season && fam.season.number) || a.season || null,
+      max: m ? S().limitOf(m).n : null, current: !!(fam && fam.current), usable: fam ? fam.usable !== false : null, perks, model: m, def };
+  }
+  // the perks Bungie says are active, only when this page has already read the account's artifact (Use current artifact); otherwise null = not read
+  function activeNow(v){ const lv = C.art[(ls.get('acctOwner') || '') + ':' + state.sel]; if (!lv || !v || !v.def) return null; const own = liveFor({ artLive: lv }, v.def); return own ? new Set((own.tiers || []).flatMap(t => (t.items || []).filter(x => x.isActive).map(x => x.itemHash))) : null; }
+  const initials = n => esc(String(n || '?').trim().slice(0, 2).toUpperCase());
+  // o.edit = the saved build's id when the card may offer the direct path to editing; o.ready = redraw callback
+  function cardArt(lo, o){
+    o = o || {}; const a = lo && lo.artifact; if (!a || (!(a.unlocked || []).length && !a.hash)) return '';
+    const key = artKey(a), n = (a.unlocked || []).length; let e = AC[key];
+    if (!e){ e = AC[key] = { st: 'loading' }; artView(a).then(v => { AC[key] = { st: 'ready', v }; if (o.ready) o.ready(); }).catch(() => { AC[key] = { st: 'err' }; if (o.ready) o.ready(); }); }
+    const open = (o.edit ? '<button type="button" class="lo-artbtn" data-loartedit="' + esc(o.edit) + '" title="Edit the planned artifact perks" aria-label="Edit planned artifact perks">' : '<span class="lo-artbtn">');
+    const close = o.edit ? '</button>' : '</span>';
+    if (e.st !== 'ready'){
+      return '<div class="lo-grp lo-art" data-loart><span class="lbl">Artifact</span><div class="lo-artrow">' + open + '<b>' + (e.st === 'err' ? 'Artifact' : 'Artifact (reading...)') + '</b><span class="lo-artn">' + n + ' perk' + (n === 1 ? '' : 's') + ' planned</span>' + close + '</div>' +
+        '<div class="lo-artnote">Planned perks. ' + (e.st === 'err' ? 'Their names could not be read now; the plan itself is kept.' : 'Reading their names and descriptions.') + '</div></div>';
+    }
+    const v = e.v, act = activeNow(v), offeredN = v.perks.filter(p => p.offered !== false).length, off = v.perks.length - offeredN;
+    const count = v.max != null ? offeredN + ' / ' + v.max : String(v.perks.length);
+    const chips = v.perks.map(p => { const on = act ? act.has(p.hash) : null, st = p.offered === false ? 'Not offered by any perk socket of this artifact (kept as saved, needs review)' : on === true ? 'Active in game now' : on === false ? 'Planned, not active in game' : 'Planned';
+      return '<button type="button" class="lo-ap' + (p.offered === false ? ' off' : on === true ? ' act' : '') + '" data-loap="' + p.hash + '" data-apn="' + esc(p.name) + '" data-aps="' + esc(st) + '" data-apd="' + esc(p.desc || '') + '" title="' + esc(p.name + ' (' + st + ')' + (p.desc ? ': ' + p.desc : '')) + '" aria-label="' + esc(p.name + '. ' + st + '.' + (p.desc ? ' ' + p.desc : '')) + '" aria-expanded="false">' +
+        (p.icon ? '<img src="' + p.icon + '" alt="" loading="lazy" decoding="async">' : '<span class="lo-ap-i" aria-hidden="true">' + initials(p.name) + '</span>') + '</button>'; }).join('');
+    const nm = v.name || (v.season ? 'Artifact, season ' + v.season : 'Artifact');
+    return '<div class="lo-grp lo-art" data-loart><span class="lbl">Artifact</span><div class="lo-artrow">' + open +
+      (v.icon ? '<img class="lo-arti" src="' + v.icon + '" alt="" decoding="async">' : '') + '<b>' + esc(nm) + '</b>' + (v.current ? '<span class="lo-artcur">Current</span>' : '') + '<span class="lo-artn" title="Perks planned / the most this artifact takes">' + count + ' perk' + (v.perks.length === 1 ? '' : 's') + '</span>' + close +
+      '<span class="lo-artperks">' + chips + '</span></div>' +
+      '<div class="lo-apd" data-loapd role="status" aria-live="polite" hidden></div>' +
+      '<div class="lo-artnote">' + (act ? 'Gold border = active in game now (read from Bungie). Others are planned.' : 'Planned perks, not read from the game; choose them in game.') + (v.usable === false ? ' This artifact is not usable in the current game: needs review.' : '') + (off ? ' ' + off + ' planned perk' + (off === 1 ? ' is' : 's are') + ' not offered by any perk socket (kept, needs review).' : '') + '</div></div>';
+  }
+  // the direct path from a card: open the planned perks of the draft the page just opened for this build (or the artifact choice when the plan names no artifact)
+  async function editArt(D){
+    D = D || state.draft; if (!D) return; const a = D.lo.artifact, h = a && a.hash;
+    if (h){ await loadArt(h).catch(() => null); if (live(D)){ const b = document.getElementById('lsArtEdit'); if (b){ b.scrollIntoView({ block: 'center' }); return openArtPerks(D, b); } } }
+    const sec = document.getElementById('ls-art'); if (sec){ sec.scrollIntoView({ block: 'center' }); const b = document.getElementById('lsArtPick'); if (b) b.focus(); }
+  }
+  window.StudioView = { cardArt, editArt, html, draw, onClick, loadSub, openGear, cache: C, artLoaded: D => { const a = D.lo.artifact; return !a || !a.hash || !!C.artDef[a.hash]; }, ensureArt: async D => { const a = D.lo.artifact; if (a && a.hash) await loadArt(a.hash).catch(() => null); }, artIssues: D => artCheck(D).issues.filter(i => i.level === 'error'), perf: () => { const D = state.draft; return D && D.perf ? D.perf.slice() : []; } };
   addEventListener('d2rc:account', () => { try { if (P()) P().close('account'); } catch {} for (const k of ['sub', 'art']) C[k] = {}; });
 })();

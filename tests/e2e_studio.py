@@ -155,8 +155,9 @@ async def main():
         foot = await pg.inner_text('#lsArtSheet .pk-foot-x'); check('0 / 2 perks selected' in foot, 'the counter shows selected / the limit (2 points earned here) %r' % foot)
         await pg.click('#lsArtSheet .pk-o[data-pk="831"]'); await pg.click('#lsArtSheet .pk-o[data-pk="832"]'); await pg.wait_for_timeout(200)
         check(await dr(pg, "lo.artifact.unlocked.map(String).sort().join()") == '801,831,832', 'two socket perks planned; the live seeded row only perk 801 stays in the plan, outside the count')
-        locked = await pg.evaluate("[...document.querySelectorAll('#lsArtSheet .pk-o.st-locked')].map(o => [o.dataset.pk, !!o.querySelector('.pk-lk'), (o.querySelector('.pk-why') || {}).textContent || '', o.getAttribute('aria-disabled')]).sort()")
-        check([x[0] for x in locked] == ['841', '842'] and all(x[1] and 'points earned are used' in x[2] and x[3] == 'true' for x in locked), 'progression locked perks stay visible with a lock icon, the requirement written out and aria-disabled %s' % locked)
+        locked = await pg.evaluate("[...document.querySelectorAll('#lsArtSheet .pk-o.st-locked')].map(o => [o.dataset.pk, !!o.querySelector('.pk-lk'), o.getAttribute('title') || '', o.getAttribute('aria-disabled')]).sort()")
+        check([x[0] for x in locked] == ['841', '842'] and all(x[1] and 'points earned are used' in x[2] and x[3] == 'true' for x in locked), 'progression locked perks stay visible with a lock icon, the requirement in the tooltip and aria-disabled %s' % locked)
+        check(await pg.evaluate("document.querySelectorAll('#lsArtSheet .pk-why').length") == 0 and 'padlock' in await pg.inner_text('#lsArtSheet .pk-sub') and all('points earned are used' in (x[2] or '') for x in locked) and await pg.evaluate("[...document.querySelectorAll('#lsArtSheet .pk-o.st-locked')].every(o => /locked/.test(o.getAttribute('aria-label')) && /points earned are used/.test(o.getAttribute('aria-label')))"), 'the lock reason is one shared line plus each perk tooltip and accessible name, not repeated on every card')
         await pg.click('#lsArtSheet .pk-o[data-pk="841"]', force=True); await pg.wait_for_timeout(150)   # a real click on a disabled option: refused, with the reason
         check(await dr(pg, "lo.artifact.unlocked.length") == 3 and 'points earned' in await pg.inner_text('#lsArtSheet .pk-foot-x'), 'a third perk is refused: the points earned are the limit, nothing changed')
         await pg.click('#lsArtSheet .pk-o[data-pk="832"]'); await pg.wait_for_timeout(150)
@@ -219,6 +220,11 @@ async def main():
         ov = await pg.evaluate("(() => { const s = document.getElementById('lsArtSheet'); const l = s.querySelector('.pk-list'); return [s.scrollWidth <= s.clientWidth + 1, l.scrollWidth <= l.clientWidth + 1, document.documentElement.scrollWidth <= window.innerWidth + 1]; })()")
         check(ov == [True, True, True], 'phone width: the artifact perk sheet does not overflow sideways %s' % ov)
         await pg.screenshot(path='/home/claude/tests/artifact_sheet_phone.png')
+        # every card keeps its own text, icon, check and lock inside it, and cards never overlap, at phone, tablet and desktop widths (wide spacing stays on)
+        for w, h in ((390, 800), (820, 1100), (1440, 900)):
+            await pg.set_viewport_size({'width': w, 'height': h}); await pg.wait_for_timeout(300)
+            cards = await pg.evaluate("(() => { const out = []; const os = [...document.querySelectorAll('#lsArtSheet .pk-o')]; const rs = os.map(o => o.getBoundingClientRect()); let bad = 0, over = 0, clip = 0; os.forEach((o, i) => { const r = rs[i]; if (o.scrollWidth > o.clientWidth + 1) bad++; [...o.querySelectorAll('*')].forEach(x => { const q = x.getBoundingClientRect(); if (q.width && (q.right > r.right + 1 || q.left < r.left - 1)) bad++; }); const d = o.querySelector('.pk-d'); if (d && d.scrollHeight > d.clientHeight + 1) clip++; for (let j = i + 1; j < os.length; j++){ const t = rs[j]; if (r.left < t.right - 1 && t.left < r.right - 1 && r.top < t.bottom - 1 && t.top < r.bottom - 1) over++; } }); return [os.length, bad, over, clip]; })()")
+            check(cards[0] >= 4 and cards[1] == 0 and cards[2] == 0 and cards[3] == 0, 'perk sheet at %d px: contents stay inside their cards, no overlap, no clipped description %s' % (w, cards))
         await pg.set_viewport_size({'width': 1440, 'height': 900}); await pg.wait_for_timeout(300)
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(200)
         # save as new, read it back, reload the page, read it back again (persistence)
@@ -311,6 +317,37 @@ async def main():
         await pg.reload(); await pg.wait_for_function("window.Loadouts && Loadouts.store", timeout=20000); await pg.wait_for_timeout(500)
         r3 = json.loads(await pg.evaluate(rdd))
         check(r3 == r2, 'after a reload the plan is the same %s' % r3)
+        # ---- the saved build card shows the artifact itself (DIM parity): no Studio needed to see which perks are saved ----
+        await pg.evaluate("location.hash = '#loadouts'"); await pg.wait_for_selector('[data-lokey] [data-loart]', timeout=20000); await pg.wait_for_timeout(900)
+        cd = await pg.evaluate("(() => { const c = [...document.querySelectorAll('[data-lokey]')].find(x => /From DIM renamed/.test(x.textContent)); const a = c && c.querySelector('[data-loart]'); if (!a) return null; const g = c.querySelector('.lo-gear'); const grps = [...g.querySelectorAll(':scope > .lo-grp')].map(x => (x.querySelector('.lbl') || {}).textContent); return { grps, perks: [...a.querySelectorAll('[data-loap]')].map(b => [b.dataset.apn, b.dataset.aps, !!b.querySelector('img') || !!b.querySelector('.lo-ap-i')]), text: a.textContent, edit: !!a.querySelector('[data-loartedit]') }; })()")
+        check(cd is not None, 'the saved build card has an Artifact section')
+        if cd:
+            check(cd['grps'].index('Artifact') == cd['grps'].index('Armor') + 1, 'the Artifact section sits right below Armor %s' % cd['grps'])
+            check(len(cd['perks']) == 4 and all(x[2] for x in cd['perks']), 'every planned perk has an icon (or initials) on the card %s' % cd['perks'])
+            check(['Socket Perk One', 'Socket Perk Two'] == [x[0] for x in cd['perks'][:2]], 'perk names come from the definitions, in the saved order %s' % cd['perks'])
+            check(all('Planned' in x[1] or 'Not offered' in x[1] for x in cd['perks']) and 'not read from the game' in cd['text'], 'planned perks are labelled as planned, not active in game %r' % cd['text'][-160:])
+            check(cd['edit'], 'the artifact is a button that leads to editing')
+        # tap a perk: its full name, state and description show on the card (touch has no hover)
+        await pg.evaluate("document.querySelector('[data-loart] [data-loap]').click()"); await pg.wait_for_timeout(200)
+        det = await pg.evaluate("(() => { const d = document.querySelector('[data-loart] [data-loapd]'); return [!d.hidden, d.textContent, document.querySelector('[data-loart] [data-loap]').getAttribute('aria-expanded'), document.querySelector('[data-loart] [data-loap]').title]; })()")
+        check(det[0] and 'Socket Perk One' in det[1] and 'Planned' in det[1] and det[2] == 'true' and 'Socket Perk One' in det[3], 'tapping a perk shows its name and state, with a tooltip %s' % det)
+        await pg.evaluate("document.querySelector('[data-loart] [data-loap]').click()"); await pg.wait_for_timeout(100)
+        check(await pg.evaluate("document.querySelector('[data-loart] [data-loapd]').hidden"), 'tapping again hides the details')
+        # the card never changes the plan: same perks after drawing
+        check(json.loads(await pg.evaluate(rdd)) == r3, 'drawing the card does not touch the saved plan')
+        # overflow at desktop, tablet and phone width, with wider spacing like Linux CI
+        await pg.add_style_tag(content='body *{letter-spacing:.04em !important; word-spacing:.12em !important}')
+        for w, h in ((1440, 900), (820, 1100), (390, 800)):
+            await pg.set_viewport_size({'width': w, 'height': h}); await pg.wait_for_timeout(300)
+            ov = await pg.evaluate("(() => { const a = document.querySelector('[data-loart]'); const r = a.getBoundingClientRect(); const c = a.closest('[data-lokey]').getBoundingClientRect(); return [document.documentElement.scrollWidth <= innerWidth + 1, r.right <= c.right + 1, [...a.querySelectorAll('*')].every(x => x.getBoundingClientRect().right <= c.right + 1)]; })()")
+            check(ov == [True, True, True], 'the card Artifact section does not overflow at %d px %s' % (w, ov))
+        await pg.set_viewport_size({'width': 1440, 'height': 900}); await pg.wait_for_timeout(200)
+        # the artifact button opens the plan for editing, straight at its perks
+        await pg.evaluate("document.querySelector('[data-loartedit]').click()"); await pg.wait_for_selector('#ls-art', timeout=15000); await pg.wait_for_timeout(800)
+        check(await dr(pg, "lo.artifact.unlocked.length") == 4, 'editing from the card opens the same four planned perks')
+        await pg.evaluate("document.getElementById('leCancel').click()"); await pg.wait_for_timeout(300)
+        try: await pg.click('.uic #uicYes', timeout=1500)
+        except Exception: pass
         await pg.evaluate("state.draft = null"); await pg.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(BUILD)); await pg.wait_for_selector('#lsArtCur', timeout=15000)
         # an artifact whose definitions list no perks: nothing to choose, a planned perk is kept and flagged
         await pg.evaluate("(() => { state.draft.lo.artifact = { hash: 7200, unlocked: [831] }; drawEditor(); })()"); await pg.wait_for_timeout(700)

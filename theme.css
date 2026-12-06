@@ -1106,7 +1106,7 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .pk-list.pk-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); align-content:start}
 .pk-g{grid-column:1/-1; font-size:var(--fs-xs); font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--dim); padding:10px 2px 2px}
 .pk-list > *{min-width:0}
-.pk-o{min-width:0; display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; text-align:left; color:var(--text); background:var(--panel2);
+.pk-o{white-space:normal; overflow-wrap:anywhere; min-width:0; display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; text-align:left; color:var(--text); background:var(--panel2);
   border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; font:inherit; transition:background var(--t), border-color var(--t)}
 .pk-o:hover{background:var(--panel3); border-color:var(--line2)}
 .pk-o:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
@@ -1866,4 +1866,6 @@ details.ev-why[open]>summary.ev-h::before{transform:rotate(90deg)}
 
 .ls-cur{display:inline-block; margin-left:8px; padding:1px 8px; border-radius:var(--radius-xs); background:rgba(226,183,75,.14); color:var(--accent); border:1px solid rgba(226,183,75,.4); font-size:var(--fs-xs); font-weight:600; vertical-align:middle; white-space:nowrap}
 /* 05L: artifact perk descriptions are read in full (the perk sheet never clamps them) */
-#lsArtSheet .pk-d{-webkit-line-clamp:unset; display:block; overflow:visible}
+#lsArtSheet .pk-d{-webkit-line-clamp:unset; display:block; overflow:visible; overflow-wrap:anywhere}
+#lsArtSheet .pk-list.pk-grid{grid-template-columns:repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap:8px}
+#lsArtSheet .pk-o{align-items:flex-start; padding:8px 10px; overflow:hidden} #lsArtSheet .pk-o .pk-lk{margin-top:2px}
