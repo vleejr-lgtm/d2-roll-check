@@ -97,6 +97,18 @@ async def main():
             stats1 = await stats_row()
             check(stats1 != stats0 and len(stats1) == 6, 'draft: planned stats recalculated for the replacement armor %s -> %s' % (stats0, stats1))
             await pg.click('#leUpdate'); await pg.wait_for_function('!state.draft', timeout=15000); await pg.wait_for_timeout(500)
+            # temporary diagnostic trace: every step names the same copy, and carries nothing private
+            tr = await pg.evaluate("JSON.parse(D2Trace.dump())")
+            evs = {e['ev']: e for e in tr['events']}
+            tail = lambda i: str(i)[-6:]
+            check({'pick', 'draft-after-pick', 'save-click', 'save-returned', 'store-readback', 'after-render'} <= set(evs), 'trace has every step %s' % sorted(evs))
+            lastp = [e for e in tr['events'] if e['ev'] == 'pick'][-1]
+            sc = [e for e in tr['events'] if e['ev'] == 'save-click'][-1]
+            rb = [e for e in tr['events'] if e['ev'] == 'store-readback'][-1]
+            cl_of = lambda e, k: [x for x in e['d'][k] if x['slot'] == lastp['d']['slot']][0]['id']
+            check(cl_of(sc, 'items') == cl_of(rb, 'items') and rb['d']['matchesDraft'], 'trace: the draft sent to storage and the stored read back name the same copy')
+            blob = await pg.evaluate("D2Trace.dump()")
+            check('"T"' not in blob and 'token' not in blob.lower() and OWNER.split(':')[0] not in blob.replace('"snapItems"', ''), 'trace holds no token or owner id')
             r = await rec()
             check(r['rev'] == 2 and all(ids(r)[s] == (EXTRA[s]['B'], 'exact') for s in ALL), 'stored: revision 2 with copy B in every slot %s' % {s: ids(r)[s] for s in ALL if ids(r)[s][0] != EXTRA[s]['B']})
             if CLASS_PLUGS:

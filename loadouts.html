@@ -1037,7 +1037,7 @@ function renderMine(){
   const tools = '<div class="lo-tools"><input type="search" id="loQ" placeholder="Search names, tags, notes, items" autocomplete="off" value="' + esc(state.q) + '">' +
     '<select id="loSort" aria-label="Sort builds"><option value="recent"' + (state.sort === 'recent' ? ' selected' : '') + '>Sort: recent</option><option value="name"' + (state.sort === 'name' ? ' selected' : '') + '>Sort: name</option></select>' +
     '<label class="dim-lbl"><input type="checkbox" id="loArch"' + (state.showArch ? ' checked' : '') + '> Show archived</label><button class="ghost" type="button" id="loNew">New blank build</button>' +
-    '<button class="ghost" type="button" id="loImportBtn" title="DIM loadouts and links, dim.gg links, D2 Command Center builds and backups">Import build</button><button class="ghost" type="button" id="loBackupBtn" title="Every build, with private references to your own item instances">Back up all (private)</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="mine">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="mine">Collapse all</button></span>' + '</div>';
+    '<button class="ghost" type="button" id="loImportBtn" title="DIM loadouts and links, dim.gg links, D2 Command Center builds and backups">Import build</button><button class="ghost" type="button" id="loTraceBtn" title="Temporary: copies a short record of your last copy choices and saves (last six digits of ids, no token, no account id)">Copy diagnostic trace</button><button class="ghost" type="button" id="loBackupBtn" title="Every build, with private references to your own item instances">Back up all (private)</button>' + '<span class="lo-foldall"><button class="ghost" type="button" data-loall="open" data-loscope="mine">Expand all</button><button class="ghost" type="button" data-loall="close" data-loscope="mine">Collapse all</button></span>' + '</div>';
   if (state.buildsErr){ el.innerHTML = head + '<div class="lo-empty">Your saved builds could not be read: ' + esc(state.buildsErr) + '. Gear in them stays protected; nothing was deleted.</div>'; return; }
   if (!state.builds){ el.innerHTML = head + '<div class="lo-empty">Loading your saved builds...</div>'; return; }
   const mine = state.builds.filter(b => b.form !== L.FORM.TEMPLATE);   // templates are listed under Imported templates
@@ -1112,6 +1112,7 @@ document.addEventListener('click', async e => {
   if (t.closest('#loImportBtn') || t.closest('#loImportBtn2')){ openImport(); return; }
   if (t.closest('#loCmpClose')){ state.cmp = []; render(); return; }
   if (t.closest('#leReadStats')){ state.wantStats = true; state.statsAsked = true; scan({ force: true }); return; }
+  if (t.closest('#loTraceBtn')){ copyText(Trace.dump(), 'Diagnostic trace copied'); return; }
   if (t.closest('#loBackupBtn')){ backupAll(); return; }
   if (t.closest('#loNew')){ const c = selChar0(); openEditor(L.blank({ cls: c ? c.cls : 3, manifest: state.manVer, account: state.acct }), null); return; }
   const og = t.closest('[data-loorig]'); if (og){ addOriginal(og); return; }
@@ -1735,6 +1736,42 @@ function closeEditor(force){
   state.draft = null; $('loEditor').classList.add('hidden'); $('loEditBox').innerHTML = ''; document.documentElement.classList.remove('lo-studio-open'); try { Picker.close('editor closed'); } catch {} heldNote(); return true;
 }
 function edit(fn){ const D = state.draft; D.err = ''; D.hist.push(JSON.stringify(D.lo)); if (D.hist.length > 50) D.hist.shift(); D.fut = []; fn(D.lo); drawEditor(); }
+// 05L (second replacement acceptance failure): TEMPORARY read only trace. Records, per step, which copy was picked, held in the
+// draft, sent to storage, read back from storage, held in the page's list and drawn on the card. Only the last six digits of an
+// instance id, item hashes, power and counters are written: no token, account id, name or cookie. In memory plus sessionStorage
+// `loTrace` (this tab, cleared with the tab). Nothing here changes a build, a lock or a setting.
+const Trace = (function(){
+  const KEY = 'loTrace', MAX = 80; let buf = [];
+  try { buf = JSON.parse(sessionStorage.getItem(KEY) || '[]'); if (!Array.isArray(buf)) buf = []; } catch { buf = []; }
+  const id6 = id => id == null ? null : String(id).slice(-6);
+  const ref = x => x ? { slot: x.slot, hash: x.hash, id: id6(x.id), res: x.res, eq: x.equip !== false, plugs: x.plugs ? x.plugs.length : 0 } : null;
+  const items = lo => lo && Array.isArray(lo.items) ? lo.items.map(ref) : null;
+  const power = id => { const r = state.snap && state.snap.items && state.snap.items[id]; return r ? r.power : null; };
+  function log(ev, data){
+    const e = { n: (buf.length ? buf[buf.length - 1].n : 0) + 1, t: new Date().toISOString().slice(11, 23), ev };
+    try { e.d = JSON.parse(JSON.stringify(data || {})); } catch { e.d = {}; }
+    buf.push(e); if (buf.length > MAX) buf.splice(0, buf.length - MAX);
+    try { sessionStorage.setItem(KEY, JSON.stringify(buf)); } catch {}
+  }
+  function env(){
+    const v = new Set(), srcs = [...document.scripts].map(x => x.src).filter(Boolean);
+    srcs.forEach(u => { const m = /[?&]v=([^&]+)/.exec(u); v.add(m ? m[1] : 'none'); });
+    return { page: location.pathname.split('/').pop() + location.hash.split('=')[0], assetVersions: [...v], scripts: srcs.length,
+      studioview: !!window.StudioView, cloudScripts: !!window.CloudSync, swController: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
+      signedIn: !!auth.valid(), snap: !!state.snap, snapItems: state.snap ? Object.keys(state.snap.items).length : 0, builds: state.builds ? state.builds.length : null,
+      draft: !!state.draft, ua: navigator.userAgent.replace(/\s*\(.*?\)\s*/g, ' ').slice(0, 80) };
+  }
+  function dom(bid){
+    const a = document.querySelector('[data-build="' + String(bid).replace(/"/g, '') + '"]'); if (!a) return null;
+    return [...a.querySelectorAll('.lt')].map(t => ((t.querySelector('.lt-s') || {}).textContent || '') + ' | ' + (t.getAttribute('title') || '').replace(/\s+/g, ' ').slice(0, 90));
+  }
+  function dump(){ return JSON.stringify({ trace: 1, at: new Date().toISOString(), env: env(), events: buf }, null, 1); }
+  function clear(){ buf = []; try { sessionStorage.removeItem(KEY); } catch {} }
+  return { log, ref, items, id6, power, dom, dump, clear, env };
+})();
+window.D2Trace = Trace;
+['pageshow', 'visibilitychange', 'online', 'offline'].forEach(n => addEventListener(n, () => Trace.log('page-' + n, { vis: document.visibilityState, build: state.builds ? state.builds.map(b => b.id.slice(-4) + ':r' + b.rev).join(',') : null })));
+addEventListener('storage', e => { if (e.key && /^(loIds|loOpen|auth|acctOwner|cloud)/.test(e.key)) Trace.log('storage-event', { key: e.key.split(':')[0] }); });
 const recOf = id => id && state.snap ? state.snap.items[id] || null : null;
 // 05L: two copies of the same item look alike (same name, often the same power): the last four digits of the instance id tell them apart
 function dupTag(r){ if (!r || !state.snap || !r.id) return ''; const all = Object.values(state.snap.items), c = state.snap.dupN; const n = c && c.len === all.length ? c.map : (state.snap.dupN = { len: all.length, map: all.reduce((m, x) => (m[x.hash] = (m[x.hash] || 0) + 1, m), {}) }).map; return n[r.hash] > 1 ? 'copy ...' + String(r.id).slice(-4) : ''; }
@@ -1791,6 +1828,7 @@ async function chooseCopy(slot, r){
   if (!r || !state.draft) return;
   const D0 = state.draft;
   D0.pick = null;
+  Trace.log('pick', { slot, selected: { id: Trace.id6(r.id), hash: r.hash, power: r.power }, draftBefore: Trace.ref(D0.lo.items.find(x => x.slot === slot && x.equip !== false)) });
   // the planned plugs of the copy being replaced need their definitions to tell a planned mod from a perk that only
   // describes that copy (05L replacement acceptance failure); never decided on an unknown plug when it can be read first
   const old = D0.lo.items.find(x => x.slot === slot && x.equip !== false);
@@ -1814,6 +1852,7 @@ async function chooseCopy(slot, r){
     lo.items = lo.items.filter(x => x.slot !== slot).concat(L.itemRef(Object.assign({ slot, hash: r.hash, id: r.id, equip: true, sockets: state.snap.sockets[r.id] || null, cls: r.cls }, keep), L.FORM.OWNED));
     if (L.ARMOR_SLOTS.includes(slot)) lo.known.armor = 'manual'; else lo.known.weapons = 'manual';
   });
+  { const d = state.draft && state.draft.lo.items.find(x => x.slot === slot && x.equip !== false); Trace.log('draft-after-pick', { slot, draft: Trace.ref(d), sameAsSelected: !!d && String(d.id) === String(r.id), draftIsCurrent: state.draft === D0 }); }
 }
 $('loEditor').addEventListener('click', async e => {
   const D = state.draft; if (!D) return;
@@ -1843,9 +1882,14 @@ $('loEditor').addEventListener('click', async e => {
     try {
       const acct = state.acct ? { membershipType: state.acct.membershipType, membershipId: state.acct.membershipId } : null;
       const lo = fromTpl ? L.fromTemplate(D.lo, acct, D.base && D.base.id) : Object.assign({}, D.lo, { account: D.lo.account && D.lo.account.membershipId ? D.lo.account : acct });
+      Trace.log('save-click', { mode: t.id === 'leUpdate' ? 'update' : 'new', baseRev: D.base ? D.base.rev : null, buildTail: D.base ? D.base.id.slice(-4) : null, form: lo.form, items: Trace.items(lo), drawn: D.base ? Trace.dom(D.base.id) : null });
       const saved = t.id === 'leUpdate' ? await L.store().save(owner, Object.assign(lo, { id: D.base.id }), { mode: 'update', baseRev: D.base.rev }) : await L.store().save(owner, lo, { mode: 'new' });
+      Trace.log('save-returned', { rev: saved.rev, items: Trace.items(saved) });
+      try { const back = await L.store().get(owner, saved.id); Trace.log('store-readback', { rev: back && back.rev, items: Trace.items(back), matchesDraft: !!back && JSON.stringify(Trace.items(back)) === JSON.stringify(Trace.items(lo)) }); } catch (e2){ Trace.log('store-readback-failed', { why: String(e2.message).slice(0, 80) }); }
       toast(t.id === 'leUpdate' ? 'Updated "' + saved.name + '"' : fromTpl && D.base ? 'Saved "' + saved.name + '" to My builds. The template is unchanged.' : 'Saved "' + saved.name + '"');
       closeEditor(true); await loadBuilds(acctTicket()); render();
+      { const sb = (state.builds || []).find(b => b.id === saved.id); Trace.log('after-render', { inList: Trace.items(sb), rev: sb && sb.rev, drawn: Trace.dom(saved.id) });
+        setTimeout(() => { const sb2 = (state.builds || []).find(b => b.id === saved.id); Trace.log('after-3s', { inList: Trace.items(sb2), rev: sb2 && sb2.rev, drawn: Trace.dom(saved.id) }); }, 3000); }
       try { OptView.noteSaved(saved, t.id === 'leUpdate' ? 'update' : 'new'); } catch {}   // confirmation with a link, on the optimizer
     } catch (err){ D.saving = false; D.err = err.message; drawEditor(); }   // shown in the editor, next to the buttons (a notice would cover them)
   }

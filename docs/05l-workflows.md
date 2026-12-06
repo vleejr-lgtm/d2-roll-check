@@ -240,3 +240,9 @@ Note: the older findings matrix in `docs/acceptance-traceability-05j-05k-05l-p06
 
 ## Performance re-check (second round, local Windows, Chromium)
 Roll card hover to roll (first, second item, reopen) 865 / 347 / 238 ms against 863 / 347 / 239 ms on `abdf0f0`; Vault page open to items 359 ms; `tests/perf_studio.py` targets all met (search render p95 90.7 ms for 1,200 cosmetics). `tests/perf_move.py` fails the same way on `abdf0f0` (its mocked move is refused by the Allow In-Game Changes guard), so no move number was taken.
+
+## Second replacement failure (ace4b15-1): not reproduced, temporary diagnostic added
+
+The owner still sees the old Solipsism after saving a replacement. The picker, draft, Save Changes, stored build, saved card, Studio after navigation or reload and planned stats all follow the chosen copy in every fixture (several copies of one hash, all slots, owned and optimizer shaped builds, desktop Cloud Sync path). Not covered by any test: a second device or tab holding an older revision, a real DIM import end to end, real Bungie data. No cause is established and no further fix is made.
+
+Temporary read only trace (`loadouts.html`, `window.D2Trace`, button `#loTraceBtn` "Copy diagnostic trace", sessionStorage `loTrace`, this tab only): per step it records the picked copy, the draft after the pick, the draft sent to Save, what the store returns and reads back, what the page list holds, and what the card draws (now and 3 seconds later), plus asset versions, service worker presence and page events (pageshow, visibility, storage). Only the last six digits of an instance id, item hashes, power and counters; no token, account id, cookie or name. It changes nothing. Test: `tests/e2e_replace_copy.py`. Remove it when the cause is known.
