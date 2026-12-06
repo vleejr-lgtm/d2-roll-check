@@ -95,6 +95,16 @@ async def main():
     await pg.fill('#tSearch', 'arc threat'); await pg.wait_for_timeout(400)
     print('SEARCH arc threat -> weekly cards:', await pg.locator('#weekly .act').count(), '| featured:', await pg.locator('#featured .act').count(), '| groups:', await pg.eval_on_selector_all('#allActs summary', 'els => els.map(e => e.textContent)'))
     await pg.fill('#tSearch', ''); await pg.wait_for_timeout(300)
+    # 05L acceptance 11: the day's global rotations do not change with the character (character parts may)
+    async def glob():
+      return await pg.evaluate("() => ({ weekly: [...document.querySelectorAll('#weekly .act')].map(a => a.innerText.split('\\n')[0].trim()), lost: (document.getElementById('lost').innerText.split('\\n').find(l => /Conflux|Bunker|Lost Sector/i.test(l)) || '').trim(), altar: /Altar of Reflection/i.test(document.getElementById('lost').innerText) })")
+    chips = await pg.eval_on_selector_all('#tChar .chip', 'els => els.map(e => e.textContent.replace(/[0-9]+/g, "").trim())')
+    seen = []
+    for i in range(len(chips)):
+      await pg.locator('#tChar .chip').nth(i).click(); await pg.wait_for_timeout(350); seen.append(await glob())
+    if len(seen) < 2 or any(x['weekly'] != seen[0]['weekly'] or x['lost'] != seen[0]['lost'] for x in seen) or any(x['altar'] for x in seen) or not seen[0]['weekly']:
+      errs.append('05L the weekly rotations or the lost sector changed with the character, or Altar of Reflection shows as a lost sector %s' % seen)
+    else: print('ok   weekly rotations and the lost sector are the same on every character; Altar of Reflection is not a lost sector', chips)
     # signed out later the same day: the cached lost sector still shows
     await pg.evaluate("() => localStorage.removeItem('auth')"); await pg.goto(url)
     try: await pg.wait_for_selector('#weekly .act', timeout=8000)
