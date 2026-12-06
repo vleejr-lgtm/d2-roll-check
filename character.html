@@ -550,7 +550,7 @@ function acctInvHtml(chars){
   const filt = secs.length ? ' <input type="search" id="cInvQ" class="invq" placeholder="Filter inventory" autocomplete="off" value="' + esc(state.iq || '') + '">' : '';
   const nm = id => { const c = (state.full || []).find(x => x.id === id); return c ? c.name : ''; };
   // 05L: near the top and compact: closed until you open it, with your currencies in its one line
-  const money = (state.vmoney || []).map(m => '<span class="vcur" title="' + esc(m.n) + '">' + (m.i ? '<img decoding="async" src="' + img(m.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + m.q.toLocaleString() + '</b></span>').join('');
+  const money = (state.vmoney || []).map(m => currencyChip(m, false)).join('');
   return '<details class="acctinv" id="cAcctInv"' + (ls.get('charInvOpen') === '1' ? ' open' : '') + '><summary class="acctinv-h"><b>Account inventory</b>' + money + '<span class="dim-lbl">capacity, consumables, materials and mods' +
     (multi ? ', engrams per character' : '') + '</span></summary>' + spaceHtml() + inventoryHtml(secs, multi ? nm : null, filt) + '</details>';
 }

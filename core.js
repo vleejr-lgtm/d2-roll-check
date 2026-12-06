@@ -985,7 +985,7 @@ const invPop = (() => {
       const ic = String(d.i || dp.icon || '');
       box.innerHTML = '<div class="invpop-h">' + (ic.charAt(0) === '/' ? '<img src="https://www.bungie.net' + esc(ic) + '" alt="">' : '') + '<div><b>' + esc(name) + '</b><span>' + esc(d.t || (def || {}).itemTypeDisplayName || 'Type unknown') + '</span></div><button type="button" class="ghost invpop-x" aria-label="Close details">✕</button></div>' +
         '<p>' + (def === undefined ? 'Loading the description…' : err || !def ? 'Description unavailable right now.' : esc(dp.description || (def || {}).flavorText || 'Bungie gives no description for this item.')) + '</p>' +
-        '<dl><dt>In this stack</dt><dd>' + q.toLocaleString() + '</dd>' + (max > 1 ? '<dt>Stack holds</dt><dd>' + max.toLocaleString() + '</dd>' : '') + '</dl><div class="invpop-ro">View only. Nothing changes in game from here.</div>';
+        '<dl><dt>In this stack</dt><dd>' + q.toLocaleString() + '</dd>' + (max > 1 ? '<dt>Stack holds</dt><dd>' + max.toLocaleString() + '</dd>' : '') + '<dt>Where to use</dt><dd class="invpop-use">' + esc(useWhereText(h)) + '</dd></dl><div class="invpop-ro">View only. Nothing changes in game from here.</div>';
       place(); };
     document.body.appendChild(box); draw(undefined);
     let def = null; try { def = await ent('DestinyInventoryItemDefinition', h); } catch {}
@@ -998,12 +998,12 @@ const invPop = (() => {
   document.addEventListener('mouseout', e => { if ((itemOf(e) || inside(e.target)) && !inside(e.relatedTarget) && !(at && at.contains(e.relatedTarget))) leave(); });
   document.addEventListener('focusin', e => { const el = itemOf(e); if (el && !quiet) open(el, false); else if (box && !inside(e.target) && e.target !== at) close(); });
   document.addEventListener('click', e => { const el = itemOf(e);
-    if (el){ open(el, true); return; }
+    if (el){ if (el.closest('summary')) e.preventDefault(); open(el, true); return; }
     if (e.target.closest && e.target.closest('.invpop-x')){ close(true); return; }
     if (box && !inside(e.target)) close(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && box){ close(true); return; }
-    const el = e.target && e.target.matches && e.target.matches('.inv-it[tabindex]') ? e.target : null;
+    const el = e.target && e.target.matches && e.target.matches('.inv-it[tabindex], .vcur[tabindex]') ? e.target : null;
     if (el && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); el.click(); } });
   addEventListener('scroll', () => { if (at && !at.isConnected) close(); else place(); }, true);
   addEventListener('d2rc:account', () => close());
@@ -1036,14 +1036,40 @@ async function readSpace(p){
   state.vmoney = (((p.profileCurrencies || {}).data || {}).items || []).map(c => { const d = state.defs[c.itemHash] || {}; return { h: c.itemHash, n: d.n || 'Currency', i: d.i || '', q: c.quantity || 0 }; })
     .filter(c => c.q > 0);
 }
+/* 05L: one wording for a capacity meter. A category of currencies uses every slot by design (one per currency), so it is
+   "slots occupied", never a red "Full". For everything else a full category matters (new items go to the postmaster). */
+function capWord(b){
+  const free = b.cap ? b.cap - b.used : null;
+  if (b.currency) return { txt: 'slots occupied', lvl: '', full: false, near: false, free };
+  if (!b.cap) return { txt: '', lvl: '', full: false, near: false, free };
+  const full = b.used >= b.cap, near = !full && b.used / b.cap >= .85;
+  return { txt: full ? 'Full' : near ? 'Almost full' : free.toLocaleString() + ' free', lvl: full ? 'full' : near ? 'warn' : '', full, near, free };
+}
+/* Where a currency or material is used: only what Bungie's own vendor data says. vendors.html saves, per vendor, the
+   currencies its sales cost (vendSales field c). Nothing is guessed: no read = unknown, a read with no match says so. */
+function useWhere(h){
+  let v = null; try { v = JSON.parse(ls.get('vendSales') || 'null'); } catch {}
+  const list = v && Array.isArray(v.vendors) ? v.vendors : null;
+  if (!list || !list.some(x => Array.isArray(x.c))) return { known: false };
+  const now = Date.now();
+  return { known: true, at: v.at || 0, vendors: [...new Set(list.filter(x => (!x.due || Date.parse(x.due) > now) && (x.c || []).includes(Number(h))).map(x => x.n))] };
+}
+function useWhereText(h){
+  const u = useWhere(h);
+  if (!u.known) return 'Not checked yet. Open Vendors & Xûr once to read which vendors take it.';
+  const when = u.at ? ' (vendor read from ' + new Date(u.at).toLocaleDateString([], { month: 'short', day: 'numeric' }) + ')' : '';
+  return u.vendors.length ? 'Spent at ' + u.vendors.slice(0, 8).join(', ') + (u.vendors.length > 8 ? ' and ' + (u.vendors.length - 8) + ' more' : '') + when : 'No vendor in your last vendor read takes it' + when;
+}
+// a currency in the money strip: opens the same details as an inventory stack (name, Bungie's description, where to use)
+const currencyChip = (c, withName) => '<span class="vcur" tabindex="0" role="button" data-inv="' + c.h + '" data-q="' + c.q + '" aria-label="' + esc(c.n + ', ' + c.q.toLocaleString() + '. Details') + '" title="' + esc(c.n + ': select for details') + '">' +
+  (c.i ? '<img decoding="async" src="' + img(c.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + c.q.toLocaleString() + '</b>' + (withName ? '<span class="dim-lbl">' + esc(c.n) + '</span>' : '') + '</span>';
 function spaceHtml(){
   const sp = state.space || [], money = state.vmoney || [];
   if (!sp.length && !money.length) return '';
-  const meter = b => { const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0, free = b.cap ? b.cap - b.used : null;
-    const lvl = b.currency ? '' : pct >= 95 ? 'full' : pct >= 85 ? 'warn' : '';
-    return '<div class="vcap ' + lvl + '" role="button" tabindex="0" aria-haspopup="dialog" data-capdetail="' + b.h + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots used, ' + free + ' free' : ' slots used') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && free <= 0 && !b.currency ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
-      (b.currency ? '<div class="vfree">Currencies</div>' : b.cap ? '<div class="vbar"><i style="width:' + pct + '%"></i></div><div class="vfree">' + (free > 0 ? free.toLocaleString() + ' free' : 'Full') + '</div>' : '') + '</div>'; };
-  return '<div class="panel vspace">' + (money.length ? '<div class="vmoney">' + money.map(c => '<span class="vcur" title="' + esc(c.n) + '">' + (c.i ? '<img decoding="async" src="' + img(c.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + c.q.toLocaleString() + '</b><span class="dim-lbl">' + esc(c.n) + '</span></span>').join('') + '</div>' : '') +
+  const meter = b => { const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0, w = capWord(b);
+    return '<div class="vcap ' + w.lvl + '" role="button" tabindex="0" aria-haspopup="dialog" data-capdetail="' + b.h + '" aria-label="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap : '') + ' slots occupied. Details') + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots occupied' + (b.currency ? '' : ', ' + w.free + ' free') : ' slots occupied') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && w.full ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
+      (b.currency ? '<div class="vfree">' + (b.cap ? b.used.toLocaleString() + '/' + b.cap.toLocaleString() + ' ' : '') + w.txt + '</div>' : b.cap ? '<div class="vbar"><i style="width:' + pct + '%"></i></div><div class="vfree">' + w.txt + '</div>' : '') + '<div class="vcap-d">Details</div></div>'; };
+  return '<div class="panel vspace">' + (money.length ? '<div class="vmoney">' + money.map(c => currencyChip(c, true)).join('') + '<span class="dim-lbl vmoney-h">Select a currency or a meter for details</span></div>' : '') +
     (sp.length ? '<div class="vcaps">' + sp.map(meter).join('') + '</div>' : '') + '</div>';
 }
 

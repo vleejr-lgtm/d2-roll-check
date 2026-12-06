@@ -34,7 +34,7 @@ with sync_playwright() as pw:
         check(d.count() == 1 and '3 of 3 slots occupied' in txt, '%d: Currency says 3 of 3 slots occupied' % w)
         # 05L: three currencies in three slots is normal, never "Full"
         mt = m.inner_text()
-        check('Full' not in mt and '(full)' not in txt and 'frees a slot' not in txt and 'Currencies' in mt and 'full' not in (m.get_attribute('class') or ''), '%d: a currency category is not reported as full %r' % (w, mt))
+        check('Full' not in mt and '(full)' not in txt and 'frees a slot' not in txt and '3/3 slots occupied' in mt and 'full' not in (m.get_attribute('class') or ''), '%d: a currency category is not reported as full %r' % (w, mt))
         # and the read itself marks it: only categories whose every stack is a currency
         marks = p.evaluate("async () => { const keep = state.space; state.defs = Object.assign(state.defs || {}, { 901: {n:'G', t:'', it:1}, 902: {n:'M', t:'Material', it:9} }); entMany = async () => ({}); await readSpace({ profileInventory: { data: { items: [{itemHash:901, bucketHash:1469714392}, {itemHash:902, bucketHash:3313201758}] } } }); const r = state.space.map(b => [b.h, b.currency]); state.space = keep; return r }")
         check(dict(marks) == {1469714392: True, 3313201758: False}, '%d: readSpace marks currency only categories %s' % (w, marks))
