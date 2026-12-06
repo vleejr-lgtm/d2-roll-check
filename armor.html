@@ -1544,10 +1544,11 @@ async function renderMods(i, shot){
   }
   if (!$('dMods')) return;
   if (!M.slots.length){ box.innerHTML = '<div class="dim-lbl">No mod slots found on this piece.</div>'; return; }
-  // Allow In-Game Changes off (or signed out): the mods are shown, nothing can be staged or applied
-  const live = modChangesOn();
-  if (!live){ M.pend = {}; M.open = null; }
-  const hs = box.previousElementSibling && box.previousElementSibling.querySelector('small'); if (hs) hs.textContent = live ? 'click a slot to change it' : 'read only';
+  // 05L: with Allow In-Game Changes off the mods can still be inspected and a choice previewed; only sending it is blocked.
+  // Signed out nothing can be read, so the slots stay disabled. A preview is never an applied change.
+  const live = modChangesOn(), browse = live || auth.valid();
+  if (!browse){ M.pend = {}; M.open = null; }
+  const hs = box.previousElementSibling && box.previousElementSibling.querySelector('small'); if (hs) hs.textContent = live ? 'click a slot to change it' : browse ? 'preview only: nothing is sent' : 'sign in to see options';
   const plugOf = sl => M.pend[sl.k] || sl.cur;
   const cap = i.energyCap || (i.tier >= 4 ? 11 : 10);
   const used = M.slots.reduce((a, sl) => a + modCost(M.defs[plugOf(sl)]), 0);
@@ -1559,13 +1560,13 @@ async function renderMods(i, shot){
   let html = '<div class="energy"><span>Energy ' + used + '/' + cap + '</span><div class="ebar">' + Array.from({ length: cap }, (_, n) => '<i class="' + (n < used ? 'on' : '') + '"></i>').join('') + '</div></div>' +
     '<div class="modslots">' + M.slots.map(sl => {
       const d = M.defs[plugOf(sl)] || {}, dp = d.displayProperties || {}, isNew = M.pend[sl.k] && M.pend[sl.k] !== sl.cur;
-      return '<button class="modslot' + (M.open === sl.k ? ' open' : '') + (isNew ? ' new' : '') + '" data-slot="' + sl.k + '"' + (live ? '' : ' disabled') + ' title="' + esc(sl.label + (live ? '' : '\nRead only: ' + (auth.valid() ? 'in-game changes are off for this account (Settings, General)' : 'sign in to change mods'))) + '">' +
+      return '<button class="modslot' + (M.open === sl.k ? ' open' : '') + (isNew ? ' new' : '') + '" data-slot="' + sl.k + '"' + (browse ? '' : ' disabled') + ' title="' + esc(sl.label + (live ? '' : browse ? '\nPreview only: in-game changes are off for this account, so a choice is not sent' : '\nSign in to see the options')) + '">' +
         (dp.icon ? '<img decoding="async" src="https://www.bungie.net' + esc(dp.icon) + '" alt="">' : '') + '<span>' + esc(dp.name || 'Empty') + '<small>' + (modCost(d) ? modCost(d) + ' energy' : esc(sl.label)) + '</small></span></button>';
     }).join('') + '</div>' +
-    (live ? '' : '<div class="dim-lbl" id="mOff" role="status">' + (auth.valid() ? 'In-game changes are off for this account. Mods are shown read only.' : 'Sign in to change mods.') + '</div>');
-  if (changed.length) html += '<div class="modchanges">' + changed.length + ' change' + (changed.length > 1 ? 's' : '') + ' staged' + (deltaTxt ? ' · ' + esc(deltaTxt) : '') +
+    (live ? '' : '<div class="dim-lbl" id="mOff" role="status">' + (browse ? 'In-game changes are off for this account. You can look at the mods and preview a choice; nothing is sent and nothing is applied.' : 'Sign in to see mod options.') + '</div>');
+  if (changed.length) html += '<div class="modchanges">' + changed.length + ' change' + (changed.length > 1 ? 's' : '') + (live ? ' staged' : ' previewed, not applied') + (deltaTxt ? ' · ' + esc(deltaTxt) : '') +
     (used > cap ? ' · <b style="color:var(--trash)">over energy by ' + (used - cap) + '</b>' : '') + '</div>' +
-    '<div class="bar" style="margin:6px 0 0"><button class="primary needauth" id="mApply"' + (used > cap || modRun.has(i.id) ? ' disabled' : '') + '>Apply mods in game</button><button class="ghost" id="mReset">Undo changes</button>' +
+    '<div class="bar" style="margin:6px 0 0"><button class="primary needauth" id="mApply"' + (!live || used > cap || modRun.has(i.id) ? ' disabled' : '') + (live ? '' : ' title="In-game changes are off for this account: this is a preview, nothing is sent"') + '>Apply mods in game</button><button class="ghost" id="mReset">' + (live ? 'Undo changes' : 'Clear preview') + '</button>' +
     '<span class="dim-lbl">Works in orbit, a social space, or offline. Vault pieces are pulled to your character first.</span></div>';
   if (M.open !== null){
     const sl = M.slots.find(x => x.k === M.open);

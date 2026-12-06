@@ -307,7 +307,7 @@ async def main():
         await pg.wait_for_timeout(1500); await detail()
         await pg.evaluate(OFF_JS); await pg.wait_for_timeout(500)
         ro = await pg.evaluate("[document.querySelector('#dMods [data-slot=\"3\"]').disabled, !!document.getElementById('mOff'), !!document.getElementById('mApply'), document.querySelector('#dMods').previousElementSibling.querySelector('small').textContent]")
-        check(ro[0] and ro[1] and not ro[2] and ro[3] == 'read only', 'Armor Triage, setting off: the open piece turns read only at once %s' % ro)
+        check((not ro[0]) and ro[1] and not ro[2] and ro[3] == 'preview only: nothing is sent', 'Armor Triage, setting off: the open piece turns to preview only at once (05L: still inspectable, nothing can be sent) %s' % ro)
         # bulk run with the setting off: refused before anything; on, then turned off after the first write: stops there
         await pg.evaluate("closeArmor(); state.picked = new Set(['3104000000', '3204000000'])")
         s4 = SENT()
