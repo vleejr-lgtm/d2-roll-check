@@ -991,7 +991,7 @@ function detailsHtml(lo, o){
   // every piece, equipped and carried, with what this read says about it
   const items = lo.items.map(x => {
     const r = x.id && state.snap ? state.snap.items[x.id] : null, d = (state.defs || {})[x.hash] || {};
-    const facts = r ? [r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', r.loc, r.locked ? 'locked' : ''] : [x.res === 'exact' ? 'not in this read' : x.res === 'definition' || lo.form === L.FORM.TEMPLATE ? 'any copy' : x.res];
+    const facts = r ? [r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', dupTag(r), r.loc, r.locked ? 'locked' : ''] : [x.res === 'exact' ? 'not in this read' : x.res === 'definition' || lo.form === L.FORM.TEMPLATE ? 'any copy' : x.res];
     const want = (x.plugs || []).filter(p => p.hash).map(p => nm(p.hash));
     return '<li><b>' + esc(L.SLOT_LABEL[x.slot] || x.slot) + '</b> ' + esc((r && r.name) || d.n || 'Unknown item') + (x.equip === false ? ' <span class="m">(carried, not equipped)</span>' : '') +
       ' <span class="m">' + esc(facts.filter(Boolean).join(' · ')) + (want.length ? ' · wanted: ' + esc(want.slice(0, 8).join(', ')) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span></li>';
@@ -1736,6 +1736,8 @@ function closeEditor(force){
 }
 function edit(fn){ const D = state.draft; D.err = ''; D.hist.push(JSON.stringify(D.lo)); if (D.hist.length > 50) D.hist.shift(); D.fut = []; fn(D.lo); drawEditor(); }
 const recOf = id => id && state.snap ? state.snap.items[id] || null : null;
+// 05L: two copies of the same item look alike (same name, often the same power): the last four digits of the instance id tell them apart
+function dupTag(r){ if (!r || !state.snap || !r.id) return ''; const n = state.snap.dupN || (state.snap.dupN = Object.values(state.snap.items).reduce((m, x) => (m[x.hash] = (m[x.hash] || 0) + 1, m), {})); return n[r.hash] > 1 ? 'copy ...' + String(r.id).slice(-4) : ''; }
 function slotLine(lo, slot){
   if (slot === 'subclass'){
     const sc = lo.subclass, d = sc && sc.hash ? (state.defs || {})[sc.hash] || {} : null;
@@ -1746,7 +1748,7 @@ function slotLine(lo, slot){
   const x = lo.items.find(i => i.slot === slot && i.equip !== false), r = x && recOf(x.id);
   const d = x && !r && x.hash ? (state.defs || {})[x.hash] || {} : null;
   const name = r ? r.name : d ? (d.n || 'Unknown item') + (x.res === 'exact' ? ' (not in this read)' : '') : 'Empty';
-  const meta = r ? [r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : ''].filter(Boolean).join(' · ') : x ? (x.res === 'exact' ? 'Copy not found' : x.res === 'definition' ? 'Any copy' : 'Needs review') : 'Nothing chosen';
+  const meta = r ? [r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', dupTag(r)].filter(Boolean).join(' · ') : x ? (x.res === 'exact' ? 'Copy not found' : x.res === 'definition' ? 'Any copy' : 'Needs review') : 'Nothing chosen';
   return '<div class="le-slot">' + (r ? tile(r, slot) : tile(null, slot, x ? { miss: true } : null)) + '<div class="le-i"><b title="' + esc(name) + '">' + esc(name) + '</b><span>' + esc(meta) + '</span>' + (r ? '<span title="' + esc(r.loc) + '">' + esc(r.loc) + '</span>' : '') + '</div>' +
     '<button class="ghost" type="button" data-lepick="' + slot + '">' + (x ? 'Change' : 'Choose') + '</button>' + (x ? '<button class="ghost" type="button" data-leclear="' + slot + '" aria-label="Clear ' + esc(L.SLOT_LABEL[slot]) + '">✕</button>' : '') + '</div>';
 }
@@ -1785,9 +1787,14 @@ function moveMods(plugs, sockets, catOf){
   });
 }
 // one exact copy into a slot (the selection sheet's pick; the old inline picker's data-lechoose did the same)
-function chooseCopy(slot, r){
+async function chooseCopy(slot, r){
   if (!r || !state.draft) return;
-  state.draft.pick = null;
+  const D0 = state.draft;
+  D0.pick = null;
+  // the planned plugs of the copy being replaced need their definitions to tell a planned mod from a perk that only
+  // describes that copy (05L replacement acceptance failure); never decided on an unknown plug when it can be read first
+  const old = D0.lo.items.find(x => x.slot === slot && x.equip !== false);
+  if (old && old.plugs && old.plugs.some(p => p.hash && !plugCat(p.hash) && !(((OptView.opt().full || {})[p.hash] || {}).plug))){ await ensurePlugs(old.plugs.map(p => p.hash)); if (state.draft !== D0) return; }
   edit(lo => {
     if (slot === 'subclass'){ lo.subclass = L.subclassFrom(r.hash, r.id, state.snap.sockets[r.id], plugCat); lo.known.subclass = state.snap.sockets[r.id] ? (lo.subclass.sorted ? 'read' : 'partial') : 'partial'; return; }
     // desired perks asked for this item (an import, a template) are intent, not the copy's current perks: they stay
@@ -1796,8 +1803,14 @@ function chooseCopy(slot, r){
     // a plug whose definition is not loaded stays: it cannot be told apart from a mod, and nothing is cleared silently
     const catOf = h => (((OptView.opt().full[h] || {}).plug || {}).plugCategoryIdentifier) || plugCat(h) || '';
     const modPlug = p => !catOf(p.hash) || ['general', 'slot', 'activity'].includes(ModRules.plugKind(catOf(p.hash)));
-    const plugs = !was || !was.plugs ? null : was.hash === r.hash ? was.plugs : L.ARMOR_SLOTS.includes(slot) ? moveMods(was.plugs.filter(modPlug), state.snap.sockets[r.id], catOf) : null;
-    const keep = plugs && (was.hash === r.hash || plugs.length) ? { plugs } : null;
+    // 05L (replacement acceptance failure): another exact copy of the SAME armor definition (two Solipsism) must not inherit what
+    // the old copy had on its intrinsic and exotic perk sockets: those perks describe that copy, they are not something to
+    // change on this one, and carrying them made the build still say "Spirit of the Stag + Star-Eater". Planned mods move over.
+    // A definition or template slot (no exact copy before) keeps every desired plug, as the import asked.
+    const swapCopy = !!(was && was.id && was.id !== r.id && was.res === 'exact');
+    const armor = L.ARMOR_SLOTS.includes(slot);
+    const plugs = !was || !was.plugs ? null : armor && (was.hash !== r.hash || swapCopy) ? moveMods(was.plugs.filter(modPlug), state.snap.sockets[r.id], catOf) : was.hash === r.hash ? was.plugs : null;
+    const keep = plugs && ((was.hash === r.hash && !(armor && swapCopy)) || plugs.length) ? { plugs } : null;
     lo.items = lo.items.filter(x => x.slot !== slot).concat(L.itemRef(Object.assign({ slot, hash: r.hash, id: r.id, equip: true, sockets: state.snap.sockets[r.id] || null, cls: r.cls }, keep), L.FORM.OWNED));
     if (L.ARMOR_SLOTS.includes(slot)) lo.known.armor = 'manual'; else lo.known.weapons = 'manual';
   });

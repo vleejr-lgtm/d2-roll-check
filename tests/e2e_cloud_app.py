@@ -156,6 +156,28 @@ async def main():
                 await asyncio.sleep(0.25)
             check(len(rows) == 1 and ITEMS[0] in rows[0]['body'] and ITEMS[1] in rows[0]['body'], 'the updated build is the same cloud record with both exact copies', len(rows))
 
+            # 05L (replacement acceptance failure): another copy of the SAME item in a slot, saved with Update, is what the cloud
+            # keeps and what a reload (which pulls) shows; the older copy never comes back
+            NEWC = '6917529000000000703'
+            await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'), b = (await Loadouts.store().list(o))[0]; b.items = b.items.filter(x => x.slot !== 'helmet').concat({ slot: 'helmet', hash: 222, id: '%s', res: 'exact', equip: true }); await Loadouts.store().save(o, b, { mode: 'update', baseRev: b.rev }); })()" % NEWC)
+            for _ in range(80):
+                rows = ask("sql SELECT body FROM records WHERE kind = 'build' AND deleted = 0")
+                if rows and NEWC in rows[0]['body']: break
+                await asyncio.sleep(0.25)
+            hel = lambda body: [x['id'] for x in json.loads(body)['items'] if x['slot'] == 'helmet']
+            check(len(rows) == 1 and hel(rows[0]['body']) == [NEWC], 'the replacement copy is what the cloud keeps (same hash, other instance)', rows and hel(rows[0]['body']))
+            for how in ('reload', 'again'):
+                await pg.goto(app + '/loadouts.html'); await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.engine"); await asyncio.sleep(2.5)
+                loc = await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'), b = (await Loadouts.store().list(o))[0]; return { rev: b.rev, helmet: b.items.filter(x => x.slot === 'helmet').map(x => x.id), conflicts: Object.keys((D2RC_CLOUD.sync && D2RC_CLOUD.sync.conflicts) || {}).length }; })()")
+                check(loc['helmet'] == [NEWC] and not loc['conflicts'], 'after a %s and a pull the build still holds the replacement copy' % how, loc)
+
+            await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'), b = (await Loadouts.store().list(o))[0]; b.items = b.items.filter(x => x.slot !== 'helmet').concat({ slot: 'helmet', hash: 222, id: '%s', res: 'exact', equip: true }); await Loadouts.store().save(o, b, { mode: 'update', baseRev: b.rev }); })()" % ITEMS[1])
+            for _ in range(80):
+                rows = ask("sql SELECT body FROM records WHERE kind = 'build' AND deleted = 0")
+                if rows and hel(rows[0]['body']) == [ITEMS[1]]: break
+                await asyncio.sleep(0.25)
+            check(hel(rows[0]['body']) == [ITEMS[1]], 'and back to the first copy (the fixture for the checks that follow)')
+
             # a tag on an owned copy follows after the player's own change
             await pg.goto(app + '/vault.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.engine')
             await pg.evaluate("bungie('/Destiny2/3/Profile/100001/?components=102,201,205')")

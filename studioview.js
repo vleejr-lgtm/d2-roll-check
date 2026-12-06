@@ -182,7 +182,7 @@
     const opts = list.map(r => { const v = verdictTag(r), inLo = WeaponEval.inLoadout(state.loadouts, r.id);
       const perks = (state.snap.sockets[r.id] || []).map(h => (state.plugDefs[h] || {})).filter(p => p.n && /frames|barrels|magazines|traits|perks|intrinsics/.test(p.c || '')).map(p => p.n).slice(0, 5);
       return { key: r.id, icon: r.icon ? img(r.icon) : '', name: r.name, group: want && r.hash === want ? 'Matching copies of the planned item' : (subclassSlot(slot) ? 'Subclasses' : 'Other items'),
-        desc: perks.length ? perks.join(' · ') : r.type, meta: [r.type, r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', v ? v.label : '', r.locked ? 'Locked' : '', inLo === true ? 'In a saved loadout' : inLo === null ? 'Loadout use unknown' : '', r.loc].filter(Boolean).join(' · '),
+        desc: perks.length ? perks.join(' · ') : r.type, meta: [r.type, r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', dupTag(r), v ? v.label : '', r.locked ? 'Locked' : '', inLo === true ? 'In a saved loadout' : inLo === null ? 'Loadout use unknown' : '', r.loc].filter(Boolean).join(' · '),
         right: r.equipped ? 'Equipped' : '', hay: [r.type, loc(r), r.loc, v ? v.label : ''].join(' '), loc: loc(r), match: !!(want && r.hash === want) }; })
       .sort((a, b) => (b.match - a.match));
     P().open({ id: 'lePick', qId: 'lePickQ', title: 'Choose ' + L.SLOT_LABEL[slot], sub: list.length + ' in this read for ' + clsName(D.lo.cls) + '. Every copy you own, on characters and in the vault. Nothing is moved.', items: opts, returnFocus: back,
