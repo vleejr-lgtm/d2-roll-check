@@ -607,7 +607,8 @@
       t += '<ul class="ev-r">' + (r.why || []).slice(0, 4).map(x => '<li>' + esc(x.t) + '</li>').join('') + '</ul>' + '<div class="ev-rolls">' + rollLine('Best possible', r.theoretical, 'th') + '</div>';
       return t + '<div class="ev-f"><span><b>Weapon standing</b>: ' + (r.meta.aegis ? 'Aegis ' + esc(r.meta.aegis) + ' · ' : '') + r.meta.pveCurators + ' PvE and ' + r.meta.pvpCurators + ' PvP curators cover it</span><span class="dim-lbl">Evaluation ' + esc(r.v) + ' · ' + esc(r.weights) + ' · engine ' + esc(r.engine) + '</span></div></div>';
     }
-    let h = '<div class="ev-why"><div class="ev-h"><b>Why this roll?</b>' + (opts.preview ? '<span class="ev-sub">for your preview</span>' : '') + badge(r.verdict, { mode: r.bestFor && r.verdict !== 'notrated' ? r.bestFor : '' }) + (r.god ? '<span class="ev-sub">' + (r.god === 'selected' ? 'selected now' : 'select the perks below') + '</span>' : '') + protectBadge(r) + '</div>';
+    // 05L: the whole panel is folded until asked; its header line (verdict, god roll note, protection badge) stays in sight
+    let h = '<details class="ev-why ev-more" data-sec="why"><summary class="ev-h"><b>Why this roll?</b>' + (opts.preview ? '<span class="ev-sub">for your preview</span>' : '') + badge(r.verdict, { mode: r.bestFor && r.verdict !== 'notrated' ? r.bestFor : '' }) + (r.god ? '<span class="ev-sub">' + (r.god === 'selected' ? 'selected now' : 'select the perks below') + '</span>' : '') + protectBadge(r) + '</summary>';
     if (r.personal && r.personal.override) h += '<div class="ev-you">Your call: <b>' + esc((VERDICTS[r.personal.override] || {}).text || r.personal.override) + '</b> <small>shown next to the computed verdict, which is unchanged</small></div>';
     if (!r.exotic && r.verdict !== 'notrated' && (r.confidence === 'low' || r.confidence === 'none')) h += '<div class="ev-low">Low confidence' + (r.verdict === 'trash' ? ': this Trash verdict is not enough to dismantle on. Check the reasons and protection first.' : ': few curators or missing data behind this verdict.') + '</div>';
     if (!r.exotic) h += '<div class="ev-grades">' + g('pve') + g('pvp') + '<span class="ev-g"><b>Confidence</b> ' + esc(r.confidence) + '</span><span class="ev-g"><b>Type</b> ' + esc(REC[r.recType] || r.recType) + '</span></div>';
@@ -629,7 +630,7 @@
       '</div><details class="ev-more" data-sec="score"><summary>How this was scored</summary><div class="ev-f">' +
       '<span><b>Weapon standing</b> (not this roll): ' + (m.aegis ? 'Aegis ' + esc(m.aegis) + ' · ' : '') + m.pveCurators + ' PvE and ' + m.pvpCurators + ' PvP curators cover it' + (m.itemTier ? ' · item Tier ' + m.itemTier : '') + '</span>' +
       (r.confWhy.length ? '<span><b>Confidence</b>: ' + esc(r.confWhy.join('; ')) + '</span>' : '') +
-      '<span class="dim-lbl">Evaluation ' + esc(r.v) + ' · ' + esc(r.weights) + ' · ' + esc(r.stats) + ' · engine ' + esc(r.engine) + ' · ' + esc(r.mech) + ' · ' + esc(r.rules) + (r.sandbox ? ' · data ' + esc(r.sandbox) : '') + '</span></div></details></div>';
+      '<span class="dim-lbl">Evaluation ' + esc(r.v) + ' · ' + esc(r.weights) + ' · ' + esc(r.stats) + ' · engine ' + esc(r.engine) + ' · ' + esc(r.mech) + ' · ' + esc(r.rules) + (r.sandbox ? ' · data ' + esc(r.sandbox) : '') + '</span></div></details></details>';
     return h;
   }
 

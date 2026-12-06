@@ -467,7 +467,7 @@
     if (r.verdict === 'exotic') return '<div class="why2"><p class="dim-lbl">Exotic: fixed perks, not scored against rolls.</p></div>';
     const vtxt = { keep: 'Keep', review: 'Review', dismantle: 'Dismantle candidate' }[r.verdict] || 'Review';
     // opts.detail: shown under the unified summary (weaponeval.js), which owns the verdict; this part is the curator detail
-    let html = opts.detail ? '<div class="why2"><div class="why-h"><b>Curator detail by activity</b></div>'
+    let html = opts.detail ? '<div class="why2"><details class="ev-more why-cur" data-sec="curator"><summary class="why-h"><b>Curator detail by activity</b></summary>'
       : '<div class="why2"><div class="why-h"><b>Why this roll?</b><span class="wv ' + r.verdict + '">' + vtxt + (r.god ? ' · god roll' : '') + '</span></div>' +
       '<ul class="why-r">' + r.reasons.map(x => '<li>' + h(x) + '</li>').join('') + '</ul>';
     // 05L: under the unified summary each part is a folded section; nothing is removed
@@ -517,7 +517,7 @@
       '<span><b>Sources</b>: ' + h(((ctx.wl && ctx.wl.sources) || []).join(', ')) + (ctx.fresh ? ' · lists from ' + h(ctx.fresh) : '') + ' · mechanics ' + MECH_VERSION + ' (estimate)</span>' +
       (r.protect.length ? '<span><b>Protected</b>: ' + h(r.protect.join(', ')) + '</span>' : '') + '<span class="dim-lbl">Engine ' + VERSION + '. Scores: 45% match to a curated roll, 30% curator agreement on the trait pair, 25% mechanics fit (estimate).</span></div>';
     end();
-    return html + '</div>';
+    return html + (opts.detail ? '</details></div>' : '</div>');
   }
 
   window.RollEngine = { VERSION, MECH_VERSION, RULES_VERSION, SOURCES, PROFILES, MECH, RULES, enabled, norm, curatorOf, roleText, colOf, prepare, validate, rate, split, bestRolls, mechScore, whyHtml,

@@ -91,15 +91,21 @@ async def main():
     await pg.click('.card[data-open="b"] .name'); await pg.wait_for_selector('.ev-why', timeout=20000)
     # 05L (L38): compact by default; the full analysis is folded, stays open through a redraw, and nothing is lost
     secs = await pg.evaluate("[...document.querySelectorAll('.why2wrap details.ev-more')].map(d => [d.dataset.sec, d.open, d.querySelector('summary').textContent])")
-    assert {s[0] for s in secs} >= {'score', 'activity', 'alts', 'sources'} and not any(s[1] for s in secs), secs
+    assert {s[0] for s in secs} >= {'why', 'curator', 'score', 'activity', 'alts', 'sources'} and not any(s[1] for s in secs), secs
+    # 05L (acceptance 8): Why this roll and the curator detail are folded by default; the header line (verdict, protection) stays
+    shown = await pg.inner_text('.why2wrap')
+    assert 'Why this roll?' in shown and 'Curator detail by activity' in shown and 'Confidence' not in shown and 'Backed by' not in shown and 'Weapon standing' not in shown, shown
+    assert await pg.evaluate("!!document.querySelector('.ev-why > summary .vbadge, .ev-why > summary .ev-badge, .ev-why > summary [class*=badge]')"), 'the verdict badge stays in the folded header'
+    await pg.click('.ev-why > summary'); await pg.click('.why2wrap details[data-sec=curator] > summary')
+    await pg.wait_for_function("(D.whyOpen || []).length === 2")
     shown = await pg.inner_text('.why2wrap')
     assert 'PVE' in shown and 'Confidence' in shown and 'Evaluation eval' not in shown and 'Backed by' not in shown, shown
     for s in ('score', 'activity'):
         await pg.click('.why2wrap details[data-sec=%s] > summary' % s)
-    await pg.wait_for_function("(D.whyOpen || []).length === 2")   # the toggle event is queued by the browser
+    await pg.wait_for_function("(D.whyOpen || []).length === 4")   # the toggle event is queued by the browser
     await pg.evaluate("renderDetail()")
     opened = await pg.evaluate("[...document.querySelectorAll('.why2wrap details.ev-more[open]')].map(d => d.dataset.sec).sort()")
-    assert opened == ['activity', 'score'], opened
+    assert opened == ['activity', 'curator', 'score', 'why'], opened
     for s in ('alts', 'sources'):
         await pg.click('.why2wrap details[data-sec=%s] > summary' % s)
     why = (await pg.inner_text('.ev-why')).replace(chr(10), ' | ')
