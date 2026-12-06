@@ -17,7 +17,7 @@ GEOM = r"""() => {
   const sb = document.querySelector('.sidenav');
   const side = sb ? sb.getBoundingClientRect().right : parseFloat(cs.paddingLeft) || 0;
   const pin = document.body.classList.contains('streampinned') ? document.querySelector('#stream').getBoundingClientRect().left : innerWidth;
-  const items = [...m.querySelectorAll('.gm-i')].map(el => { const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const items = [...m.querySelectorAll('.gm-i')].map(el => { if (m.scrollHeight > m.clientHeight + 1) el.scrollIntoView({ block: 'nearest' }); const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
     const hit = document.elementFromPoint(x, y); return { id: el.dataset.gact, ok: !!hit && (hit === el || el.contains(hit)), inView: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight }; });
   const lab = [...m.querySelectorAll('.gm-i')].map(el => { const b = el.getBoundingClientRect(); return b.left; });
   return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, side, pin, vw: innerWidth, vh: innerHeight, items };

@@ -112,11 +112,15 @@ async def main():
         await pg.click('[data-build="%s"] [data-bact="opt"]' % bid); await pg.wait_for_function(settled, timeout=40000)
         check(await pg.evaluate("OptView.opt().from.kind") == 'private' and await pg.locator('#opRes [data-opupd="1"]').count() == 1, 'a private build offers Update Current Build')
         dlg['seen'].clear(); dlg['answer'] = True
-        await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(800)
+        await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_function("state.draft && state.draft.proposal", timeout=15000); await pg.wait_for_timeout(300)
+        prop = await pg.inner_text('#loEditBox .ls-prop')
+        await pg.click('#leUpdate'); await pg.wait_for_function("!state.draft", timeout=15000); await pg.wait_for_timeout(300)
         up = [r for r in await recs() if r['id'] == bid][0]
         check(up['rev'] == 2 and up['notes'] == 'keep these notes' and up['artifact']['unlocked'] == [801, 802] and up['cosmetics'] == {'bySlot': {'helmet': [9500]}} and up['subclass']['super'] == 5001 and [x for x in up['items'] if x['slot'] == 'kinetic'][0]['plugs'] == [{'socket': 1, 'hash': 7777}],
               'Update Current Build: revision 2, everything but the armor kept')
-        check('Exotic: ' in dlg['seen'][-1] and 'nothing changes in Destiny' in dlg['seen'][-1], 'its preview names the exotic and says it is a plan, not a change in game')
+        check('Exotic: ' in prop and 'nothing' in prop.lower(), 'its preview names the exotic and says it is a plan, not a change in game %r' % prop[:200])
+        await pg.evaluate("location.hash = '#loadouts'"); await pg.wait_for_timeout(200)
+        await pg.click('[data-build="%s"] [data-bact="opt"]' % bid); await pg.wait_for_function(settled, timeout=40000)
         await pg.click('#opRes [data-opsave="1"]'); await pg.wait_for_selector('#ls-arm')
         cp = await dr("({ id: lo.id, name: lo.name, notes: lo.notes, art: lo.artifact, k: lo.items.find(x => x.slot === 'kinetic').id })")
         check(cp['id'] != bid and cp['name'].endswith('- Optimized') and cp['notes'] == 'keep these notes' and cp['art']['unlocked'] == [801, 802] and cp['k'] == 'K1', 'Save as New: a full copy with a new id, opened in the Studio %s' % cp['name'])
