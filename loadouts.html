@@ -874,7 +874,40 @@ function renderGame(){
       : slots.length + ' slot' + (slots.length === 1 ? '' : 's') + ' unlocked' + (S.max != null ? ' of ' + S.max : '')) +
     (S.max == null ? ' (the total could not be read from the manifest, so locked slots are not shown)' : '') + '. Equipped status compares this read with each slot' + (snap.socketsKnown ? ', perks and mods included' : '') + '.</div>';
   el.innerHTML = head + '<div class="gslots">' + tiles.join('') + '</div>' + foot + (open >= 0 && slots[open] ? gameDetail(c, slots[open]) : '');
+  if (menuAt >= 0) placeGameMenu();
 }
+/* 05L (acceptance 7): the slot menu is placed from measured bounds. It stays right of the sidebar, left of the pinned
+   Activity panel, inside the window and below the sticky header, flips above its button when there is no room below,
+   and scrolls inside itself when neither side fits. Phones use the bottom sheet from the stylesheet. */
+function placeGameMenu(){
+  const m = $('loGameMenu'); if (!m || !state.gmenu) return;
+  const btn = document.querySelector('[data-gmenu="' + state.gmenu.i + '"]'), op = m.offsetParent;
+  if (!btn || !op) return;
+  m.style.left = m.style.top = m.style.right = m.style.width = m.style.maxHeight = m.style.overflow = '';
+  if (matchMedia('(max-width:640px)').matches) return;
+  const sn = document.querySelector('.sidenav'), pn = $('stream');
+  const minL = Math.max(0, sn ? sn.getBoundingClientRect().right : 0) + 8;
+  const maxR = (document.body.classList.contains('streampinned') && pn && !pn.classList.contains('hidden') ? pn.getBoundingClientRect().left : innerWidth) - 8;
+  const hdr = (document.querySelector('header') || { getBoundingClientRect: () => ({ bottom: 0 }) }).getBoundingClientRect().bottom;
+  const top0 = Math.max(0, hdr) + 8, bot0 = innerHeight - 8, b = btn.getBoundingClientRect();
+  m.style.right = 'auto'; m.style.left = '0'; m.style.top = '0';
+  const avail = Math.max(160, maxR - minL);
+  if (m.offsetWidth > avail) m.style.width = avail + 'px';
+  const w = m.offsetWidth, h = m.offsetHeight;
+  let vl = Math.min(Math.max(b.right - w, minL), Math.max(minL, maxR - w));
+  const below = bot0 - (b.bottom + 4), above = (b.top - 4) - top0;
+  let vt, mh = 0;
+  if (h <= below) vt = b.bottom + 4;
+  else if (h <= above) vt = b.top - 4 - h;
+  else if (below >= above){ vt = b.bottom + 4; mh = Math.max(120, below); }
+  else { mh = Math.max(120, above); vt = b.top - 4 - mh; }
+  if (mh){ m.style.maxHeight = mh + 'px'; m.style.overflow = 'auto'; }
+  const r = op.getBoundingClientRect();
+  m.style.left = Math.round(vl - r.left - op.clientLeft) + 'px'; m.style.top = Math.round(vt - r.top - op.clientTop) + 'px';
+}
+addEventListener('resize', () => { if (state.gmenu) placeGameMenu(); });
+addEventListener('scroll', () => { if (state.gmenu) placeGameMenu(); }, { passive: true });
+
 function glMatchTip(s){
   const n = k => (s.items || []).filter(x => x.where === k).length;
   return { equipped: 'Everything in this slot is equipped on this character as saved', equippedNoPlugs: 'Everything is equipped (perks and mods not compared: not in this read)', plugs: 'Equipped, but some perks, mods or subclass plugs differ from what the slot saved',
