@@ -781,6 +781,19 @@ function subTile(s, plugs){
   return '<span class="lt r' + (d.tier || 0) + '" title="' + esc(tip) + '"' + (r ? ' data-roll="' + esc(r.id) + '" data-rh="' + r.hash + '"' : '') + '><span class="lt-i">' + (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '') + '</span><span class="lt-s">Subclass</span></span>';
 }
 function plugList(s){ if (!s) return []; return [s.super, s.abilities.classAbility, s.abilities.movement, s.abilities.melee, s.abilities.grenade].concat(s.aspects || [], s.fragments || []).filter(Boolean); }
+// 05L: the subclass choices of a build grouped the way the game groups them (read only, one shared renderer); a group
+// with nothing chosen is not drawn, a plug kept without a socket (Transcendence on Prismatic) is grouped by its category
+function subGroups(s){
+  if (!s || !s.hash) return '';
+  const nm = h => (state.plugDefs[h] || {}).n || '', ic = h => (state.plugDefs[h] || {}).i || '';
+  const ab = s.abilities || {}, extra = (s.other || []).filter(Boolean);
+  const trans = extra.filter(h => /transcendence$/.test(plugCat(h))), prism = extra.filter(h => /prism_grenade$/.test(plugCat(h))), rest = extra.filter(h => !trans.includes(h) && !prism.includes(h));
+  const groups = [['Super', [s.super]], ['Class ability', [ab.classAbility]], ['Movement', [ab.movement]], ['Melee', [ab.melee]], ['Grenade', [ab.grenade]], ['Transcendence', trans], ['Transcendence grenade', prism],
+    ['Aspects', s.aspects || []], ['Fragments', s.fragments || []], ['Other', rest]];
+  const rows = groups.map(([t, hs]) => { const list = hs.filter(h => h && nm(h) && !/^Empty /i.test(nm(h)));
+    return list.length ? '<div class="lo-sg"><span class="lbl">' + esc(t) + '</span><span class="lo-sgl">' + list.map(h => (ic(h) ? '<img decoding="async" src="' + img(ic(h)) + '" alt="" title="' + esc(nm(h)) + '">' : '') + esc(nm(h))).join(', ') + '</span></div>' : ''; }).join('');
+  return rows ? '<div class="lo-sub" aria-label="Subclass choices">' + rows + '</div>' : '';
+}
 // the gear of one build (or snapshot) grouped like the in-game screen
 function gearHtml(lo){
   const by = {}; for (const x of lo.items) if (x.equip !== false && x.slot !== 'unplaced') by[x.slot] = x;
@@ -789,7 +802,7 @@ function gearHtml(lo){
     if (lo.form === L.FORM.TEMPLATE || x.res === 'definition'){ const d = (state.defs || {})[x.hash] || {}; return tile({ id: '', hash: x.hash, name: d.n || 'Unknown item', icon: d.i, rar: d.tier, type: d.t, loc: 'Any copy (definition only)' }, slot); }
     return tile(null, slot, { miss: true, title: (L.SLOT_LABEL[slot] || '') + ': this copy is not in the current read (' + (x.res === 'exact' ? 'not found' : x.res) + ')' }); };
   const unplaced = lo.items.filter(x => x.slot === 'unplaced');
-  return '<div class="lo-gear"><div class="lo-grp"><span class="lbl">Subclass</span><div class="tiles">' + subTile(lo.subclass, plugList(lo.subclass)) + '</div></div>' +
+  return '<div class="lo-gear"><div class="lo-grp"><span class="lbl">Subclass</span><div class="tiles">' + subTile(lo.subclass, plugList(lo.subclass)) + '</div>' + subGroups(lo.subclass) + '</div>' +
     '<div class="lo-grp"><span class="lbl">Weapons</span><div class="tiles">' + L.WEAPON_SLOTS.map(t).join('') + '</div></div>' +
     '<div class="lo-grp"><span class="lbl">Armor</span><div class="tiles">' + L.ARMOR_SLOTS.map(t).join('') + '</div></div>' +
     (unplaced.length ? '<div class="lo-grp"><span class="lbl">Not found</span><div class="tiles">' + unplaced.map(() => tile(null, 'unplaced', { miss: true, label: 'Missing', title: 'Referenced copy not in this read (dismantled, or not sent by Bungie)' })).join('') + '</div></div>' : '') + '</div>';

@@ -26,7 +26,7 @@
   const catOf = d => String(((d && d.plug) || {}).plugCategoryIdentifier || '');
   const KEYS = [
     ['super', 'Super', /\.supers?$/], ['classAbility', 'Class ability', /class_abilities$/], ['movement', 'Movement', /movement$/],
-    ['melee', 'Melee', /melee$/], ['grenade', 'Grenade', /grenades$/], ['aspects', 'Aspects', /aspects?$/], ['fragments', 'Fragments', /fragments?$/]
+    ['melee', 'Melee', /melee$/], ['grenade', 'Grenade', /grenades$/], ['transcendence', 'Transcendence', /transcendence$/], ['prismGrenade', 'Transcendence grenade', /prism_grenade$/], ['aspects', 'Aspects', /aspects?$/], ['fragments', 'Fragments', /fragments?$/]
   ];
   const ORDER = KEYS.map(k => k[0]).concat('other');
   const EMPTY = 2166136261;   // the unset plug Bungie uses in loadout slots

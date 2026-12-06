@@ -38,8 +38,8 @@ console.log('1. subclass sections from the definition, in the game order, unlock
 const owned = new Set([H.SUPER_A, H.CA, H.MOV, H.MEL, H.GRE, H.ASP2, H.ASP3, H.FR1, H.FR2, H.FR3]);
 const M = S.subclassModel(subDef, { defs, plugSets: sets, owned });
 const keys = S.sectionsOf(M).map(s => s.key);
-ok(JSON.stringify(keys) === JSON.stringify(['super', 'classAbility', 'movement', 'melee', 'grenade', 'aspects', 'fragments', 'other']), 'every category, Super first, Prismatic style extras as "other" with Bungie\'s type name', keys);
-ok(M.sockets.find(s => s.key === 'other').label === 'transcendence', 'an extra socket is labelled by Bungie\'s own type name');
+ok(JSON.stringify(keys) === JSON.stringify(['super', 'classAbility', 'movement', 'melee', 'grenade', 'transcendence', 'aspects', 'fragments']), 'every category, Super first, Transcendence its own group (05L)', keys);
+ok(M.sockets.find(s => s.key === 'transcendence').label === 'Transcendence', 'the Transcendence group has its own label');
 ok(M.sockets.filter(s => s.key === 'aspects').length === 2 && M.sockets.filter(s => s.key === 'fragments').length === 5, 'two aspect sockets, five fragment sockets, as the definition lists them');
 const sup = M.sockets.find(s => s.key === 'super').options;
 ok(sup.find(o => o.hash === H.SUPER_A).unlocked === true && sup.find(o => o.hash === H.SUPER_B).unlocked === false, 'unlocked from the account\'s plug sets; one it does not own is locked');
@@ -51,6 +51,18 @@ const M4 = S.subclassModel(subDef, { defs, plugSets: sets, owned: new Set([H.CA]
 ok(M4.sockets.find(s => s.key === 'grenade').options[0].unlocked === null, 'a plug set the read does not list: unlock unknown, not locked');
 ok(M4.sockets.find(s => s.key === 'super').options.find(o => o.hash === H.SUPER_B).unlocked === true && M4.sockets.find(s => s.key === 'classAbility').options[0].unlocked === true, 'a plug in the copy now, or in a listed plug set, is unlocked');
 ok(S.subclassModel({ hash: 1 }, {}).sockets.length === 0 && S.subclassModel({ hash: 1 }, {}).known === false, 'missing definition: no sections, marked unknown');
+
+// 05L: Prismatic Transcendence has no plug set (a single initial plug); its Prismatic grenade likewise
+{
+  const dd = (n, cat) => ({ displayProperties: { name: n, icon: '/i.png' }, itemTypeDisplayName: 'x', plug: { plugCategoryIdentifier: cat } });
+  const pdefs = { 7001: dd('Gamblers Dodge', 'hunter.prism.class_abilities'), 7002: dd('Transcendence', 'hunter.prism.transcendence'), 7003: dd('Hailfire Spike', 'hunter.prism.prism_grenade'), 7004: dd('Silence and Squall', 'hunter.prism.supers') };
+  const pdef = { hash: 5, displayProperties: { name: 'Prismatic Hunter' }, sockets: { socketEntries: [{ singleInitialItemHash: 7004 }, { singleInitialItemHash: 7001 }, { singleInitialItemHash: 7002 }, { singleInitialItemHash: 7003 }, { singleInitialItemHash: 0 }] } };
+  const PM = S.subclassModel(pdef, { defs: pdefs, plugSets: {}, owned: null });
+  const keys = PM.sockets.map(s => s.key);
+  ok(keys.includes('transcendence') && keys.includes('prismGrenade'), 'Prismatic: Transcendence and its grenade are their own groups, not "other"', keys);
+  ok(PM.sockets.find(s => s.key === 'transcendence').options.length === 1 && PM.sockets.find(s => s.key === 'transcendence').options[0].unlocked === null, 'a socket with no plug set lists its one plug, unlock unknown');
+  ok(keys.indexOf('super') < keys.indexOf('transcendence') && keys.indexOf('transcendence') < keys.indexOf('prismGrenade'), 'group order: Super, ..., Transcendence, Transcendence grenade', keys);
+}
 
 console.log('2. aspects and fragments: capacity follows the aspects, nothing removed for you');
 ok(S.fragmentCapacity([H.ASP2, H.ASP3], defs) === 5 && S.fragmentCapacity([H.ASP2], defs) === 2, 'capacity = sum of the aspects\' slot counts (from the definitions)');
