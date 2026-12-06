@@ -1861,3 +1861,5 @@ details.ev-why[open]>summary.ev-h::before{transform:rotate(90deg)}
 :root .ls-how>summary::-webkit-details-marker{display:none}
 :root .ls-how>summary::before{content:'\203A \A0';display:inline-block;transition:transform var(--t)}
 :root .ls-how[open]>summary::before{transform:rotate(90deg)}
+
+.ls-cur{display:inline-block; margin-left:8px; padding:1px 8px; border-radius:var(--radius-xs); background:rgba(226,183,75,.14); color:var(--accent); border:1px solid rgba(226,183,75,.4); font-size:var(--fs-xs); font-weight:600; vertical-align:middle; white-space:nowrap}

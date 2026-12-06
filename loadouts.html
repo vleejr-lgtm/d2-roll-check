@@ -1874,6 +1874,7 @@ $('loEditor').addEventListener('click', async e => {
     const owner = ls.get('acctOwner') || '';
     if (!auth.valid() || !owner || owner !== D.owner || (state.owner && owner !== state.owner)){ D.err = 'Sign in again before saving. The draft stays open.'; drawEditor(); return; }
     const v = L.validate(D.lo, state.snap);
+    try { if (!StudioView.artLoaded(D)){ D.saving = true; try { await StudioView.ensureArt(D); } finally { D.saving = false; } } for (const x of StudioView.artIssues(D)) v.issues.push({ level: 'error', text: 'Artifact: ' + x.text }); v.ok = !v.issues.some(i => i.level === 'error'); } catch {}   // 05L: the artifact plan is checked against its own definition before it is saved
     if (!v.ok && !(await uiConfirm({ title: 'This build has problems', body: v.issues.filter(i => i.level === 'error').map(i => '\u2022 ' + i.text).join('\n') + '\n\nSave it anyway?', ok: 'Save anyway' }))) return;
     // a template is a source: it is never updated, its draft becomes your own build with the copies you picked (05L)
     const fromTpl = D.lo.form === L.FORM.TEMPLATE;

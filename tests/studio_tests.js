@@ -143,6 +143,72 @@ const AM2 = S.artifactModel(ART, apd, live2);
 ok(S.checkArtifact({ hash: 7001, unlocked: [801, 802, 812] }, AM2).issues.some(i => /not shown by Bungie/.test(i.text)), 'a perk Bungie hides for this character is flagged (kept)');
 ok(AM2.tiers[1].perks.find(p => p.hash === 811).active === true && AM2.tiers[1].perks.find(p => p.hash === 812).active === false, 'active (live) and planned perks stay apart');
 
+console.log('4b. artifact families, socket tiers and limits (05L artifact remediation; structure copied from the real manifest, invented hashes)');
+{
+  // real structure: per artifact three item records without sockets (one nameless placeholder), one socketed copy whose three perk
+  // groups (2, 3, 2 sockets) use CUMULATIVE plug sets (7, 14, 21 perks); season records link artifactItemHash and carry dates
+  const mkItems = (name, base, seasonHash, socketed) => [{ hash: base + 1, name, seasonHash, sockets: false, index: 10 }, { hash: base + 2, name: '', seasonHash: 0, sockets: false, index: 11 }, { hash: base + 3, name, seasonHash, sockets: false, index: 12 }].concat(socketed ? [{ hash: base + 4, name, seasonHash, sockets: true, index: 9000 - base }] : []);
+  const items = [].concat(mkItems('Encrypted Data Disk', 1000, 28, true), mkItems("Hunter's Journal", 2000, 24, true), mkItems('Ascendant Scepter', 3000, 18, false), mkItems('Old Relic', 4000, 3, false), mkItems('Tablet of Ruin', 5000, 26, true));
+  items.push({ hash: 3099, name: 'Ascendant Scepter', seasonHash: 18, sockets: false, index: 5 });   // one record of a season carries the wrong season hash
+  const seasons = [{ hash: 3, number: 3, name: 'Season of Old', start: '2018-12-04T17:00:00Z', end: '2019-03-05T17:00:00Z', artifactItemHash: 4001 }, { hash: 18, number: 18, name: 'Plunder', start: '2022-08-23T17:00:00Z', end: '2022-12-06T17:00:00Z', artifactItemHash: 0 },
+    { hash: 20, number: 20, name: 'Defiance', start: '2023-02-28T17:00:00Z', end: '2023-05-23T17:00:00Z', artifactItemHash: 3001 }, { hash: 24, number: 24, name: 'Echoes', start: '2024-06-04T17:00:00Z', end: '2024-10-08T17:00:00Z', artifactItemHash: 2001 },
+    { hash: 26, number: 26, name: 'Heresy', start: '2025-02-04T17:00:00Z', end: '2025-07-15T17:00:00Z', artifactItemHash: 5001 }, { hash: 28, number: 28, name: 'Monument', start: '2025-12-02T17:00:00Z', end: '2099-01-01T17:00:00Z', artifactItemHash: 1001 }];
+  const NOW = '2026-12-06T00:00:00Z', shared = [777];
+  const F = S.artifactFamilies({ items, seasons, shared, now: NOW });
+  ok(F.families.length === 5 && new Set(F.families.map(f => f.name)).size === 5, 'one entry per artifact (nameless placeholders and the variant records are not entries)', F.families.map(f => f.name));
+  ok(F.families.map(f => f.season && f.season.number).join() === '28,26,24,20,3', 'newest first by season number, not by item index (the items run the other way)', F.families.map(f => f.name + ':' + (f.season && f.season.number)));
+  ok(F.current && F.current.name === 'Encrypted Data Disk' && F.current.currentHow === 'season' && F.families[0] === F.current, 'the current artifact is the season running now, and first');
+  ok(F.families.filter(f => f.current).length === 1, 'exactly one entry is current');
+  const scep = F.families.find(f => f.name === 'Ascendant Scepter');
+  ok(scep && scep.season.number === 20 && scep.hashes.length === 3, 'a record with the wrong season hash is still one entry, the season is the one that names it', scep && scep.season);
+  ok(F.families.find(f => f.name === "Hunter's Journal").source === 'socketed' && F.families.find(f => f.name === 'Old Relic').source === 'none', 'only artifacts with perk sockets have perk data');
+  ok(S.familyOf(F.families, 1001) === F.current && S.familyOf(F.families, 1003) === F.current && S.familyOf(F.families, 1004) === F.current, 'every variant record resolves to its one entry (saved plans keep working)');
+  const L1 = S.artifactFamilies({ items, seasons, shared, live: 777, now: NOW });
+  ok(L1.current.name === 'Encrypted Data Disk' && L1.liveHow === 'shared' && L1.current.currentHow === 'live', 'a live read that reports the one shared definition resolves to the running season');
+  const L2 = S.artifactFamilies({ items, seasons, shared, live: 2004, now: NOW });
+  ok(L2.current.name === "Hunter's Journal" && L2.families.filter(f => f.current).length === 1, 'a live read naming another artifact makes that one current (one badge only)');
+  ok(S.artifactFamilies({ items, seasons: [], shared, now: NOW }).current === null, 'no season data: nothing is called current (no guess)');
+  // cumulative plug sets 7 / 14 / 21 over groups of 2 / 3 / 2 sockets
+  const ps = { 11: [], 12: [], 13: [] }, pdefs = {}; let n = 9000;
+  const names = ['A', 'B', 'C']; const t1 = [], t2 = [], t3 = [];
+  for (let k = 0; k < 7; k++){ t1.push(++n); t2.push(++n); t3.push(++n); }
+  [].concat(t1, t2, t3).forEach((h, i) => { pdefs[h] = plug(h, 'Perk ' + h, 'artifact_perks'); });
+  pdefs[500] = plug(500, 'Empty Artifact Mod', 'artifact_perks'); pdefs[501] = plug(501, 'Reset Artifact', 'artifact_reset');
+  const setItems = l => ({ reusablePlugItems: [{ plugItemHash: 500 }].concat(l.map(h => ({ plugItemHash: h }))) });
+  const plugSets = { 11: setItems(t1), 12: setItems(t1.concat(t2)), 13: setItems(t1.concat(t2, t3)), 14: { reusablePlugItems: [{ plugItemHash: 501 }, { plugItemHash: 500 }] } };
+  const item = { hash: 1004, displayProperties: { name: 'Encrypted Data Disk', icon: '/i/e.png', description: 'Works best with:\nElements: [Solar] [Kill]\nWeapons: [Bow] [Sword] ' }, sockets: { socketCategories: [{ socketIndexes: [0, 1] }, { socketIndexes: [2, 3, 4] }, { socketIndexes: [5, 6] }, { socketIndexes: [7] }],
+    socketEntries: [11, 11, 12, 12, 12, 13, 13, 14].map(x => ({ reusablePlugSetHash: x })) } };
+  const AMs = S.socketModel(item, plugSets, pdefs, null, { aliases: [1001, 1003, 1004] });
+  ok(AMs.tiers.map(t => t.perks.length).join('/') === '7/7/7' && AMs.tiers.map(t => t.slots).join('/') === '2/3/2' && AMs.max === 7 && AMs.cumulative, 'tiers hold only the perks new at that tier (7/7/7), sockets 2/3/2, max 7 from the sockets', AMs.tiers.map(t => t.perks.length));
+  const allp = AMs.tiers.flatMap(t => t.perks.map(p => p.hash)); ok(new Set(allp).size === 21 && !allp.includes(500) && !allp.includes(501), 'no perk appears twice, the empty and reset plugs are never perks');
+  ok(AMs.about === 'Works best with: \u00B7 Elements: Solar, Kill \u00B7 Weapons: Bow, Sword' || /^Works best with: .*Elements: Solar, Kill/.test(AMs.about), 'the artifact description shows words, not bracket tokens', AMs.about);
+  ok(S.cleanText('Hit\uE000 [Void]\uFFFD {var:12} now') === 'Hit Void now', 'private use glyphs, replacement characters and {var:} placeholders are removed');
+  const pick = (...l) => ({ hash: 1004, unlocked: l });
+  ok(S.checkArtifact(pick(...t1), AMs).ok, 'all seven tier 1 perks fit the seven sockets (an earlier tier perk can sit in a later socket)');
+  ok(!S.checkArtifact(pick(...t3.slice(0, 3)), AMs).ok && S.checkArtifact(pick(...t3.slice(0, 3)), AMs).issues.some(i => /No free socket/.test(i.text)), 'three tier 3 perks do not fit the two tier 3 sockets');
+  ok(S.checkArtifact(pick(...t3.slice(0, 2), ...t2.slice(0, 3), t1[0], t1[1]), AMs).ok, 'two tier 3 + three tier 2 + two tier 1 fit exactly');
+  ok(!S.checkArtifact(pick(...t1, t2[0]), AMs).ok && S.checkArtifact(pick(...t1, t2[0]), AMs).issues.some(i => /7 perk sockets/.test(i.text)), 'an eighth perk is refused: the maximum is the artifact\'s own socket count');
+  // fourteen perks (the reported defect) is an error that names the limit
+  ok(S.checkArtifact(pick(...t1, ...t2), AMs).issues.some(i => i.level === 'error' && /14 perks chosen, this artifact has 7/.test(i.text)), '14 chosen perks are flagged against the limit of 7');
+  const st0 = S.perkStates(pick(t1[0]), AMs);
+  ok(st0[t1[0]].state === 'selected' && st0[t1[1]].state === 'available' && st0[t3[0]].state === 'available', 'selected and available are told apart');
+  const full7 = pick(...t3.slice(0, 2), ...t2.slice(0, 3), t1[0], t1[1]), st7 = S.perkStates(full7, AMs);
+  ok(st7[t1[2]].state === 'locked' && /perk sockets/.test(st7[t1[2]].why) && st7[t3[5]].state === 'locked', 'with every socket used, the rest are locked and say why', st7[t1[2]]);
+  ok(S.perkStates(pick(...t3.slice(0, 2)), AMs)[t3[2]].state === 'locked' && /free socket/i.test(S.perkStates(pick(...t3.slice(0, 2)), AMs)[t3[2]].why), 'a tier whose sockets are taken locks its perks while earlier tier perks stay available');
+  ok(S.perkStates(pick(...t3.slice(0, 2)), AMs)[t1[0]].state === 'available', 'earlier tier perks stay available');
+  const dropped = pick(...t3.slice(0, 2), ...t2.slice(0, 3), t1[0]), re = S.perkStates({ hash: 1004, unlocked: dropped.unlocked.slice(1) }, AMs);
+  ok(re[t3[0]].state === 'available', 'deselecting frees the choice again');
+  ok(S.checkArtifact({ hash: 1001, unlocked: [t1[0]] }, AMs).ok && !S.checkArtifact({ hash: 1001, unlocked: [t1[0]] }, AMs).issues.some(i => /another artifact/.test(i.text)), 'a plan saved against another record of the same artifact (alias) is the same artifact');
+  ok(S.checkArtifact({ hash: 4001, unlocked: [t1[0]] }, AMs).issues.some(i => /another artifact/.test(i.text)), 'a plan for a different artifact is kept and says so');
+  const bad = { hash: 1004, unlocked: [t1[0], 424242, ...t1.slice(1)] }, before = JSON.stringify(bad), chk = S.checkArtifact(bad, AMs);
+  ok(chk.issues.some(i => /not on this artifact/.test(i.text) && /needs review/.test(i.text)) && JSON.stringify(bad) === before, 'a perk the artifact does not have is flagged for review and the plan is not changed');
+  const liveS = { artifactHash: 1004, pointsAcquired: 5, pointsUsed: 2, tiers: [{ tierHash: 1, isUnlocked: true, items: [{ itemHash: t1[0], isActive: true }, { itemHash: t1[1], isActive: false }] }] };
+  const AMl = S.socketModel(item, plugSets, pdefs, liveS, {});
+  ok(AMl.tiers[0].perks.find(p => p.hash === t1[0]).active === true && AMl.tiers[0].perks.find(p => p.hash === t1[1]).active === false && AMl.capacity === 5, 'planned and active in game stay apart; points earned come from Bungie');
+  const many = S.socketModel(item, plugSets, pdefs, { artifactHash: 1004, pointsAcquired: 12, tiers: [{ items: t1.concat(t2.slice(0, 3)).map(h => ({ itemHash: h, isActive: true })) }] }, {});
+  ok(many.rule === 'live' && many.max === null && many.capacity === 12 && S.checkArtifact(pick(...t1, ...t2.slice(0, 3)), many).ok, 'when Bungie shows more active perks than the definition has sockets, the socket count is not imposed (points earned limit the plan)');
+  ok(S.checkArtifact(pick(...t1.slice(0, 6)), AMl).issues.some(i => i.level === 'error' && /5 points earned/.test(i.text)), 'points earned (live) cap the plan too');
+}
 console.log('5. fashion: shader and ornament sockets, ownership, compatibility');
 Object.assign(defs, { 9500: plug(9500, 'Default Shader', 'shader'), 9501: plug(9501, 'Gilded Shader', 'shader'), 9600: plug(9600, 'Default Ornament', 'armor_skins_empty'), 9601: plug(9601, 'Fancy Helm Ornament', 'armor_skins_warlock_head'), 9602: plug(9602, 'Other Helm Ornament', 'armor_skins_warlock_head') });
 const helm = { hash: 42001, sockets: { socketEntries: [{ singleInitialItemHash: 61000 }, { singleInitialItemHash: 9600, reusablePlugSetHash: 9701 }, { singleInitialItemHash: 9500, reusablePlugSetHash: 9700 }] } };

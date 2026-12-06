@@ -249,3 +249,33 @@ Temporary read only trace (`loadouts.html`, `window.D2Trace`, button `#loTraceBt
 
 ### Owner acceptance result (staging `b3eb69f-1`, Cloud Sync on)
 Passed for L91 to L96: the owner changed between several Solipsism copies (Osmiomancy + Harmony, Necrotic + Swarm); the saved build shows the intended perks and stats and the choice persists after a refresh. The yellow REVIEW badge is the exotic armor classification, not a save failure. **The root cause of the second failure remains unconfirmed** (the temporary trace was added, the owner retest then passed; the stale-perk correction is the only code change that touches this path). Before production readiness: remove the temporary trace (`D2Trace`, `#loTraceBtn`, its test checks) and keep the regression tests and the stale-perk correction. PR #86 stays a draft.
+
+## Artifact system remediation (owner acceptance, staging `b3eb69f-1`)
+
+Owner found on staging: duplicate artifact entries, wrong newest first order, no current artifact, malformed symbols, the same perk in several tiers, twin highlighting, 14 selectable perks, no visible tier rules. Causes, established from Bungie's real manifest (version 245114.26.10.13, read only, tables kept outside the repository):
+
+1. **Duplicates.** Each season has three records in the artifact bucket (two to three item copies WITHOUT sockets with the same name, one nameless placeholder) and, from Episode: Echoes on, one copy WITH the perk sockets. 77 items, 28 nameless, 21 artifact names. The picker listed every named record. Fix: one family per artifact (`Studio.artifactFamilies`); the socketed copy is the perk source, every other record is an alias, so a saved plan on any record resolves.
+2. **Order.** The picker sorted by item `index`; the socketed copies run 16611 (Encrypted Data Disk) to 16623 (NPA Repulsion Regulator), the reverse of release. Fix: season number and dates from `DestinySeasonDefinition`, linked through `season.artifactItemHash`. One record (Ascendant Scepter) carries another season's hash, so the season that names the artifact decides, not the item.
+3. **Current.** The picker only marked current after "Use current artifact". Bungie's own `preview.artifactHash` of all 21 artifact items is one shared definition (`DestinyArtifactDefinition` holds one row), so a live read cannot name a season by itself. Current = the season whose dates contain now (Monument of Triumph, season 28, end date 2099 placeholder, Encrypted Data Disk); a live read that names an item hash of one family overrides it; a live read that names the shared record resolves to the running season. No season data = nothing is called current.
+4. **Tiers, 14 perks, twin highlight, wrong tiers.** The three perk plug sets are cumulative: 7, then 14, then 21 perks. The page treated each set as a tier, so a perk appeared in up to three tiers, shared one key (selecting it highlighted its twins) and 21 + 14 + 7 = 42 entries allowed 14 picks. Fix: a perk belongs to the first tier that offers it (7 / 7 / 7, 21 perks, none repeated).
+5. **Limit and prerequisites.** The artifact item has three groups of perk sockets (2, 3, 2): at most 7 perks. A perk of an earlier tier can sit in a later tier's socket, a later tier's perk only in its own and later sockets, so "tier 3 has two sockets" is the visible rule. **Bungie publishes no point requirement for these artifacts.** The older `minimumUnlockPointsUsedRequirement` (0, 3, 5, 7, 10) exists only in the shared `DestinyArtifactDefinition` row, whose tier 1 and 2 perks belong to older seasons and whose tiers 3 to 5 equal the Encrypted Data Disk sets: it is kept as an "older definition format" row (point tiers, unchanged rules) and never used for a socketed artifact. A live read adds Bungie's points earned (cap) and active perks.
+6. **Symbols.** Artifact descriptions hold private use glyphs (U+E000 range) around `[Solar]`, `[Kill]`, `[Bow]` tokens, and line breaks: three items carry the glyphs. `Studio.cleanText` removes the glyphs, `{var:}` placeholders and the brackets: "Works best with: Elements: Solar, Kill, Strand · Weapons: Bow, Sword". Perk descriptions come from the sandbox perk when the plug has none.
+
+Behavior now: picker (current first with a **Current Artifact** badge, then newest first; artifacts with no perk data listed as not plannable; the older definition last); perk sheet (tier groups with socket counts, `n / max perks selected`, available, selected, locked with the reason, unavailable; selecting a locked perk changes nothing and says why; deselecting is always allowed); the build's perk chips say "active in game now" or "planned, not active"; Save lists artifact errors in the existing "This build has problems" confirmation. A plan that breaks a rule or names perks the artifact does not have is flagged "needs review" and is never changed or deleted. Artifact changes stay read only: planning only.
+
+| Row | Requirement | Result | Evidence |
+|---|---|---|---|
+| L97 | One entry per artifact, no variant duplicates | Passed | `studio_tests.js` 4b, `e2e_studio.py` picker, real manifest: 21 families from 77 items |
+| L98 | Newest first by release | Passed | season number (unit, page, real manifest) |
+| L99 | Current artifact identified and badged first | Passed (season dates); live override unit and page tested | owner to confirm on staging |
+| L100 | Malformed symbols | Passed | `cleanText`, page picker, real descriptions (3 with glyphs) |
+| L101 | Perk tree: each perk once, correct tier | Passed | 7/7/7 on Hunter's Journal, Encrypted Data Disk, Implement of Curiosity (real) |
+| L102 | Maximum selection per artifact | Passed | 7 perk sockets (definition); points earned when read |
+| L103 | Tier rules enforced and visible | Passed (sockets); no Bungie point rule exists for socketed artifacts | locked state with reason |
+| L104 | Selected / max counter, four states | Passed | page test |
+| L105 | Deselect keeps rules valid | Passed | page test |
+| L106 | Validate before saving | Passed | Save confirmation names the artifact problem |
+| L107 | Saved builds and historical plans preserved; invalid plans flagged | Passed | alias, no perk data, shared record, invalid plan tests |
+| L108 | Planned vs active in game; read only | Passed | chips and note; no write path |
+
+Limits: the current artifact's live tier shape (`202` item lists, `tierHash` values) has not been seen on a real account in this work: if Bungie reports tiers of a different kind than the socket groups, the owner's staging read will show it (Use current artifact). The earlier seasons (20 and before, 22) list no perks in the manifest, so they can only be named. `tests/artifact_real_check.js` (set `D2RC_MANIFEST_DIR`) re-checks all of this against a fresh manifest.
