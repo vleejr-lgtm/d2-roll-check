@@ -205,3 +205,23 @@ Every place that names a Bungie write path (`/Destiny2/Actions/`) is listed in `
 | Postmaster | `stream.js` Pull, Vault, Pull all (asks first) | Named buttons; bulk runs ask first and stop on the first failure or when changes are switched off. |
 
 Borderline, documented and left as is: a drop onto an equipped tile on Characters moves and equips in one gesture; `unequip` swaps in another copy and says so. Both are single, named, reversible actions and the owner can see the result at once. Milestone 06 (universal equipment management, universal subclass editor) should move them behind the same preview as the perk and mod writes (`docs/prompt-06-equipment-management-requirements.md`, section 5).
+
+## Owner acceptance corrections, second round (L78 and later)
+
+| Row | Status | Evidence |
+|---|---|---|
+| L78 Subclass power is never shown as 0 or a number (Loadouts data, roll cards) | Passed | `loadouts.js`, `stream.js`; `e2e_loadout_cards.py`, `e2e_subclass.py` |
+| L79 Subclass sockets grouped (super, class, movement, melee, grenade, aspects, fragments, Prismatic Transcendence and its grenade); saved selections stay when a socket has no plug set | Passed | `studio.js KEYS`, `loadouts.html subGroups`; `studio_tests.js`, `e2e_loadout_cards.py` |
+| L80 Artifact picker lists the current artifact's items (bucket 1506418338) with their perk sockets | Passed (synthetic data); real manifest checked by reading its tables | `studioview.js loadArtItem / openArtPick`; `e2e_studio.py` |
+| L81 Fashion: default shader and ornament plugs ("Restore Defaults") are not reported as incompatible; warnings name the piece | Passed (reproduced, then fixed) | `studioview.js loadFashion / fashIssues`; `e2e_studio.py` |
+| L82 Update Current Build opens the Studio with the proposal as an unsaved draft; no native confirm; stale revision and account checks kept | Passed | `loadouts.html openProposal`, `optimizerview.js`; `e2e_opt_source.py`, `e2e_opt_workflow.py` |
+| L83 Stats are calculated on their own, labelled Achievable now or Theoretical | Passed | `loadouts.html autoStats`, `optimizerview.js cardStats`; `e2e_loadouts.py`, `e2e_build_creator.py` |
+| L84 Resolve then Update clears Needs review, also after navigation and a browser reload | Passed | `e2e_template_resolve.py` |
+| L85 Why this roll and Curator detail are folded by default; verdict and protection stay in the header line | Passed | `e2e_eval.py` |
+| L86 Armor Triage lets you inspect mods and preview a choice with in-game changes off; only sending is blocked | Passed | `e2e_armor_preview.py`, `e2e_apply.py` |
+| L87 Outside navigation links keep their whole name; Today rotations are the same for every character | Passed | `e2e_nav_labels.py`, `e2e_today2.py` |
+| L88 Every Bungie write path is classified | Passed | `mutation_audit_tests.js` (`e2e_mutation_audit.py`) |
+| L89 Loadout Studio redesign | Not restructured: the Studio is already compact and icon driven (Task 05H); screenshots at 1440 and 390 px were reviewed and no layout defect was found. A phone could fold the planned stats panel by default; left for the owner to decide | screenshots (not committed) |
+| L90 Earlier Unconfirmed slot name, icon and color operation | Not established: no live write is possible here; the read back classification is covered by `e2e_game_loadouts.py` | |
+
+Staging (the app worker build) refuses every in-game change, so no Apply flow can be tried there. L45 (real fashion data), L47 and L48 stay Partial until the owner checks them signed in.
