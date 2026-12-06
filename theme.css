@@ -1841,3 +1841,8 @@ html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 96px) + 10px)}
 .lo-sg .lbl{flex:0 0 auto;min-width:92px;color:var(--faint)}
 .lo-sgl{min-width:0;overflow-wrap:anywhere}
 .lo-sgl img{width:14px;height:14px;vertical-align:-3px;margin-right:3px;border-radius:3px}
+
+/* 05L: optimizer proposal inside the Studio */
+.ls-prop{margin:8px 0;border:1px solid var(--line2);border-radius:var(--radius);background:var(--panel2);padding:8px 12px}
+.ls-prop summary{cursor:pointer;color:var(--accent);font-weight:600}
+.ls-prop pre{margin:8px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:var(--fs-sm);color:var(--text);max-height:240px;overflow:auto}

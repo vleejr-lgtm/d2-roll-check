@@ -1710,6 +1710,17 @@ function resumeStudio(msg){
   if (msg) toast(msg);
   const a = $('ls-arm'); if (a) a.scrollIntoView({ block: 'start' });
 }
+// 05L: a proposal from the optimizer (Update Current Build, write stat goals) opens the Studio with the proposed build as an
+// UNSAVED draft over the stored one: same id and revision as the base, the stored build as the saved baseline, so every
+// proposed change shows as unsaved. Nothing is written until Update Current Build or Save as New is chosen.
+function openProposal(next, base, proposal){
+  if (state.draft && JSON.stringify(state.draft.lo) !== state.draft.saved){ setStatus('Finish or cancel the open draft first. Nothing was changed.', true); return false; }
+  openEditor(next, base);
+  const D = state.draft, b0 = L.normalize(base);
+  D.saved = JSON.stringify(b0); D.orig = JSON.parse(JSON.stringify(b0)); D.proposal = proposal; drawEditor();
+  return true;
+}
+window.openProposal = openProposal;
 function closeEditor(force){
   const D = state.draft; if (!D){ $('loEditor').classList.add('hidden'); return true; }
   if (!force && JSON.stringify(D.lo) !== D.saved && !confirm('Discard the changes to this draft?')) return false;
@@ -1803,7 +1814,7 @@ $('loEditor').addEventListener('click', async e => {
     const owner = ls.get('acctOwner') || '';
     if (!auth.valid() || !owner || owner !== D.owner || (state.owner && owner !== state.owner)){ D.err = 'Sign in again before saving. The draft stays open.'; drawEditor(); return; }
     const v = L.validate(D.lo, state.snap);
-    if (!v.ok && !confirm('This build has problems:\n' + v.issues.filter(i => i.level === 'error').map(i => '• ' + i.text).join('\n') + '\n\nSave it anyway?')) return;
+    if (!v.ok && !(await uiConfirm({ title: 'This build has problems', body: v.issues.filter(i => i.level === 'error').map(i => '\u2022 ' + i.text).join('\n') + '\n\nSave it anyway?', ok: 'Save anyway' }))) return;
     // a template is a source: it is never updated, its draft becomes your own build with the copies you picked (05L)
     const fromTpl = D.lo.form === L.FORM.TEMPLATE;
     if (fromTpl && t.id === 'leUpdate') return;

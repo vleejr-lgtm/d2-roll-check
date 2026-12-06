@@ -800,7 +800,7 @@
     return { extra, subclass: sub };
   }
   function savedHtml(){ const v = O.saved; return '<div class="op-saved" id="opSaved" role="status">' + esc((v.kind === 'update' ? 'Updated "' : 'Saved "') + v.name + '" (revision ' + v.rev + '). Nothing changed in game.') + ' <button class="ghost" type="button" data-opgoto="' + esc(v.id) + '">Open in Loadouts</button></div>'; }
-  function noteSaved(b, kind){ if (!b) return; O.saved = { id: b.id, name: b.name, rev: b.rev, kind: kind || 'new' }; if (view() === 'optimizer') draw(); }
+  function noteSaved(b, kind){ if (!b) return; if (kind === 'update' && O.from && O.from.id === b.id){ O.from.rev = b.rev; try { O.from.build = JSON.parse(JSON.stringify(b)); } catch (e){ /* kept as it was */ } O.from.picks = {}; } O.saved = { id: b.id, name: b.name, rev: b.rev, kind: kind || 'new' }; if (view() === 'optimizer') draw(); }
   // the preview shown before Update Current Build: old and new armor, stats, power, mods, tuning and assumptions
   function updatePreview(b, set){
     const s = settings(), be = baseOk(), old = {}; for (const x of b.items) if (ASLOTS.includes(x.slot) && x.equip !== false) old[x.slot] = x;
@@ -839,9 +839,10 @@
     edit(lo => { const m = B().mergeResult(lo, set, s, { sockets: state.snap.sockets || {}, keepMods: modReport(f).keep }); for (const k of Object.keys(m)) lo[k] = m[k]; });
     resumeStudio('Result #' + set.rank + ' is in the draft (armor, exotic, mods and goals). Not saved yet: Undo takes it back.');
   }
-  // Update Current Build: this result's armor goes into the private source build (same id, next revision) after the
-  // preview and your confirmation. The account, the build and its revision are checked again in storage right before
-  // the write: a newer revision (another tab) stops it, never last write wins. Templates are never updated here.
+  // Update Current Build (05L): this result's armor, exotic, mods and goals go into an UNSAVED Studio draft of the private source
+  // build (same id, same revision). The preview is shown in the Studio; nothing is written until Update Current Build (the
+  // Studio's own save: account, build and revision checked again in storage at commit, never last write wins) or Save as New.
+  // Templates are never updated here.
   async function updateFromResult(rank){
     const set = setByRank(rank), f = O.from; if (!set || !f || O.saving) return;
     if (f.kind !== 'private'){ setStatus(f.kind === 'template' ? 'An imported template holds item definitions, not your copies: updating it with this armor would lose which copies the result uses. Use Save as My Build; the template stays as it is.' : 'This source is not a saved build. Use Save as New.', true); return; }
@@ -851,21 +852,11 @@
     const b = (state.builds || []).find(x => x.id === f.id);
     if (!b){ setStatus('That build is gone. Use Save as New.', true); return; }
     if (b.rev !== f.rev){ setStatus('"' + b.name + '" changed since you opened it (now revision ' + b.rev + '). Nothing was saved. Open it in the optimizer again, or use Save as New.', true); return; }
-    if (!confirm(updatePreview(b, set))) return;
-    O.saving = true;
-    try {
-      if (owner() !== own0 || owner() !== state.owner || O.from !== f) throw new Error('The signed-in account or the source build changed. Nothing was saved.');
-      const cur = (await L.store().list(own0)).find(x => x.id === f.id);
-      if (!cur) throw new Error('That build is gone. Nothing was saved. Use Save as New.');
-      if (cur.rev !== f.rev) throw Object.assign(new Error('"' + cur.name + '" changed since you opened it (now revision ' + cur.rev + '). Nothing was saved. Open it again from Loadouts, or use Save as New.'), { stale: true });
-      const s = settings(), nb = L.normalize(B().mergeResult(L.normalize(cur), set, s, { sockets: state.snap.sockets || {}, keepMods: modReport(f).keep }));
-      if (owner() !== own0) throw new Error('The signed-in account changed. Nothing was saved.');
-      const saved = await L.store().save(own0, nb, { mode: 'update', baseRev: f.rev });
-      if (O.from === f){ f.rev = saved.rev; f.build = JSON.parse(JSON.stringify(saved)); f.picks = {}; }
-      O.saved = { id: saved.id, name: saved.name, rev: saved.rev, kind: 'update' };
-      toast('Updated "' + saved.name + '" to revision ' + saved.rev); await loadBuilds(acctTicket()); draw();
-    } catch (e){ setStatus(e.message, true); if (e.stale) try { await loadBuilds(acctTicket()); } catch {} }
-    finally { O.saving = false; }
+    const c = checkOf(set); if (c.stale){ setStatus(c.why + '. Nothing was changed.', true); return; }
+    const s = settings();
+    let nb; try { nb = L.normalize(B().mergeResult(L.normalize(b), set, s, { sockets: state.snap.sockets || {}, keepMods: modReport(f).keep })); } catch (e){ setStatus('Could not prepare the update: ' + e.message, true); return; }
+    const text = updatePreview(b, set).replace(/^Update "[^"]*" \(revision [^)]*\) with result #\d+\?\n\n/, '').replace(/\n\nWeapons and their perks[\s\S]*$/, '\n\nWeapons and their perks, subclass and fragments, artifact, fashion, name, notes and tags stay as they are.');
+    window.openProposal(nb, b, { rank: set.rank, text, source: 'result' });   // the Studio is drawn over the page
   }
   // Apply a result: the page's 05E pipeline (preflight, confirmation, read back). The result's stats are checked again first.
   function applyResult(rank){
@@ -1020,10 +1011,8 @@
     const b = (state.builds || []).find(x => x.id === f.id);
     if (!b){ setStatus('That build is gone.', true); return; }
     if (b.rev !== f.rev){ setStatus('The build changed since you opened it (revision ' + b.rev + '). Open it in the optimizer again.', true); return; }
-    if (!confirm('Write these stat goals and optimizer choices into "' + b.name + '" (revision ' + b.rev + ')? Its gear, name and notes stay as they are. Nothing changes in game.')) return;
-    try { const saved = await L.store().save(state.owner, Object.assign(L.normalize(b), B().buildFields(settings(), { template: b.form === 'template' })), { mode: 'update', baseRev: b.rev });
-      O.from.rev = saved.rev; toast('Updated "' + saved.name + '"'); await loadBuilds(acctTicket()); draw(); }
-    catch (e){ setStatus(e.message, true); }
+    const nb = Object.assign(L.normalize(b), B().buildFields(settings(), { template: b.form === 'template' }));
+    window.openProposal(nb, b, { rank: 0, text: 'Stat goals and optimizer choices: the current search settings are written into "' + b.name + '" (revision ' + b.rev + ').\n\nIts gear, name and notes stay as they are. Nothing changes in game.', source: 'goals' });
   }
   function saveSettingsBuild(){
     const s = settings(), lo = L.blank({ cls: s.cls, manifest: state.manVer, account: state.acct ? { membershipType: state.acct.membershipType, membershipId: String(state.acct.membershipId) } : null, name: 'Goals: ' + B().nameFor({ stats: Object.fromEntries(STATS.map(x => [x, { total: s.stats[x].min }])) }, s).replace(/^Optimized: /, '') });

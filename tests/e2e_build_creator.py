@@ -335,9 +335,10 @@ async def main():
         s = await pg.evaluate("OptView.settings()")
         check(s['stats']['Grenade']['min'] == 150 and s['order'][0] == 'Grenade' and s['stats']['Melee']['ignore'] and 'Grenade build' in await pg.inner_text('#opCtl'), 'Optimize on a build restores its goals and choices')
         await pg.fill('[data-opmin="Weapons"]', '50'); await pg.dispatch_event('[data-opmin="Weapons"]', 'change')
-        await pg.click('#opUpdBuild'); await pg.wait_for_timeout(600)
+        await pg.click('#opUpdBuild'); await pg.wait_for_function('state.draft && state.draft.proposal', timeout=15000); pv = await pg.inner_text('#loEditBox .ls-prop') + await pg.inner_text('#leTitle')
+        await pg.click('#leUpdate'); await pg.wait_for_function('!state.draft', timeout=15000); await pg.wait_for_timeout(600)
         bl = await pg.evaluate("(state.builds || []).map(b => [b.name, b.rev, b.stats.targets.Weapons && b.stats.targets.Weapons.min, b.items.length])")
-        check(bl == [['Grenade build', 2, 50, 8]] and any('revision 1' in m for m in dialogs['seen']), 'explicit revision update after a confirmation, gear kept %s' % bl)
+        check(bl == [['Grenade build', 2, 50, 8]] and 'revision 1' in pv, 'explicit revision update from an unsaved draft, gear kept %s' % bl)
         orig = await pg.evaluate("JSON.stringify(state.builds[0])")
         # 05H: the Advanced section opens by itself while it holds set or mod goals; open it only when it is closed
         if not await pg.evaluate("document.querySelector('[data-opsec=up]').open"): await pg.click('[data-opsec="up"] > summary')

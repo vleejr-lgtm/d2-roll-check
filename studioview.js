@@ -518,9 +518,10 @@
     const foot = (D.err ? '<div class="le-err" id="leErr" role="alert">' + esc(D.err) + '</div>' : '') +
       '<div class="le-foot ls-bar"><button class="ghost" type="button" id="leUndo"' + (D.hist.length ? '' : ' disabled') + '>Undo</button><button class="ghost" type="button" id="leRedo"' + ((D.fut || []).length ? '' : ' disabled') + '>Redo</button><button class="ghost" type="button" id="leOpt" title="Search your armor for the goals of this draft">Open in optimizer</button><span class="spacer"></span>' +
       '<span class="ls-dirty dim-lbl" aria-live="polite">' + (JSON.stringify(lo) !== D.saved ? 'Unsaved changes' : 'No changes') + '</span><button class="ghost" type="button" id="leCancel">Cancel</button>' +
-      (D.base && !tpl ? '<button class="ghost" type="button" id="leUpdate" title="Replace revision ' + D.base.rev + ' of this build">Update "' + esc(D.base.name) + '"</button>' : '') +
-      '<button class="primary" type="button" id="leSaveNew">' + (tpl ? 'Save as My Build' : 'Save as new build') + '</button></div>';
-    return head + '<div class="ls-grid"><div class="ls-main">' + nav + main + '</div><aside class="ls-side">' + summaryHtml(D, v) + '</aside></div>' + foot;
+      (D.base && !tpl ? '<button class="primary" type="button" id="leUpdate" title="Replace revision ' + D.base.rev + ' of &quot;' + esc(D.base.name) + '&quot; with this draft. Nothing changes in game.">' + (D.proposal ? 'Update Current Build' : 'Save Changes') + '</button>' : '') +
+      '<button class="' + (D.base && !tpl ? 'ghost' : 'primary') + '" type="button" id="leSaveNew">' + (tpl ? 'Save as My Build' : D.base ? 'Save as New' : 'Save as new build') + '</button></div>';
+    const prop = D.proposal ? '<details class="ls-prop" open><summary>Proposed from the optimizer' + (D.proposal.rank ? ' (result #' + esc(D.proposal.rank) + ')' : '') + ': not saved yet</summary><pre>' + esc(D.proposal.text) + '</pre><div class="dim-lbl">The build on file is revision ' + esc(D.base ? D.base.rev : '') + '. Nothing is saved until you choose Update Current Build or Save as New. Cancel leaves it as it is.</div></details>' : '';
+    return head + prop + '<div class="ls-grid"><div class="ls-main">' + nav + main + '</div><aside class="ls-side">' + summaryHtml(D, v) + '</aside></div>' + foot;
   }
   // notices stay above the action bar, whatever height it wraps to (set on the notice stack, never on <html>)
   let barRO = null;
