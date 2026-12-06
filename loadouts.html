@@ -816,7 +816,7 @@ function statsHtml(lo, live){
   if (snap && snap.values && Object.keys(snap.values).length){
     h += '<div class="lo-stats">' + StatView.html(snap.values, { defs: state.statDefs, src: img }) +
       '<span class="src">' + (live ? 'From Bungie, equipped now (character stats Bungie calculated, nothing added here)' : 'Equipped snapshot from Bungie, ' + new Date(snap.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '. Not the current stats.') + '</span></div>';
-  } else if (!live){ const calc = OptView.cardStats(lo); h += calc || '<div class="lo-stats"><span class="src">Effective stats: not calculated yet. Open the Armor Optimizer or Compare to read armor stats; no totals are shown until then.</span></div>'; }
+  } else if (!live){ const calc = OptView.cardStats(lo); h += calc || '<div class="lo-stats"><span class="src">' + (state.scanning || OptView.opt().loading || !state.statsAsked ? 'Planned stats: being read from Bungie; no totals are shown until then.' : 'Planned stats: not calculated. Bungie sent no armor stats for this read, so no totals are shown.') + '</span></div>'; }
   const tgs = Object.entries(tg).filter(([, v]) => v && v.min != null);
   if (tgs.length) h += '<div class="lo-chips">' + tgs.map(([k, v]) => '<span class="lo-chip" title="Your target, not a calculated value">' + esc(k) + ' ≥ ' + v.min + '</span>').join('') + '</div>';
   return h;
@@ -1085,7 +1085,15 @@ function render(){
   $('loGateBtn').textContent = !ok ? 'Sign in with Bungie' : 'Try again'; $('loGateBtn').classList.toggle('hidden', ok && !state.scanErr);
   $('loAcct').classList.toggle('hidden', !ok || !state.me); if (ok && state.me) $('loAcct').innerHTML = accountChipHtml();
   if (!ok || !state.snap){ ['loTabs', 'loEquipped', 'loGame', 'loMine', 'loImported'].forEach(id => $(id).innerHTML = ''); if (!ok) renderImported(); return; }
-  renderTabs(); renderEquipped(); renderGame(); renderCompare(); renderMine(); renderImported();
+  renderTabs(); renderEquipped(); renderGame(); renderCompare(); renderMine(); renderImported(); autoStats();
+}
+// 05L: the stats of saved builds are calculated on their own. The one larger read (armor stats, components 304 and 310) happens
+// once per page load, in the background, as soon as a listed build has armor; the result is cached by the optimizer for the account.
+function autoStats(){
+  const ARM_ = ['helmet', 'arms', 'chest', 'legs', 'class'];
+  if (!auth.valid() || !state.snap || state.statsAsked || state.scanning || OptView.opt().items || OptView.opt().loading) return;
+  if (!(state.builds || []).some(b => !b.archived && (b.items || []).some(x => x.id && ARM_.includes(x.slot)))) return;
+  state.statsAsked = true; state.wantStats = true; setTimeout(() => scan({ silent: true }), 0);
 }
 
 /* ===================== actions (all local, nothing sent to Bungie; Apply is the reviewed exception below) ===================== */

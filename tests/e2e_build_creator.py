@@ -324,6 +324,12 @@ async def main():
 
         # ---- build to optimizer with settings, update the revision only when asked ----
         await pg.goto(URL + '#loadouts'); await pg.wait_for_selector('#loMine [data-bact="opt"]', timeout=20000)
+        # 05L: a fresh page, no optimizer, no Compare, no editor: the saved build's stats are read and calculated on their own
+        pg3 = await pg.context.new_page(); await pg3.goto(URL + '#loadouts'); await pg3.wait_for_selector('#loMine [data-bact="opt"]', timeout=30000)
+        await pg3.wait_for_function("document.querySelector('#loMine .lorow .lo-stats .st')", timeout=30000)
+        badge = await pg3.inner_text('#loMine .lorow .lo-stats .st')
+        check(badge in ('Achievable now', 'Theoretical') and await pg3.evaluate("location.hash") == '#loadouts', 'saved build stats appear on their own on a new page, labelled %r' % badge)
+        await pg3.close()
         await pg.wait_for_function("OptView.opt().items", timeout=20000)
         card = await pg.inner_text('#loMine .lorow')
         check('Planned stats, calculated with the optimizer rules' in card, 'build card shows its calculated planned stats %s' % card[:60])

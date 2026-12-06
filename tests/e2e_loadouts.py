@@ -182,7 +182,7 @@ async def main():
         shown = await pg.eval_on_selector_all('#loMine .lo-name', 'e=>e.map(x=>x.textContent)')
         check(shown == ['Solar Well'], 'Warlock tab hides the Hunter build %s' % shown)
         await pg.check('#loAllCls'); await pg.wait_for_timeout(100)
-        check('Effective stats: not calculated' in await pg.inner_text('#loMine'), 'a build without a snapshot shows no stat totals (not calculated)')
+        check('Planned stats: ' in await pg.inner_text('#loMine') and 'no totals are shown' in await pg.inner_text('#loMine'), 'a build without a snapshot shows no stat totals (not calculated)')
         await pg.uncheck('#loAllCls')
         await pg.check('#loAllCls'); await pg.wait_for_timeout(100)
         shown = await pg.eval_on_selector_all('#loMine .lo-name', 'e=>e.map(x=>x.textContent)')
