@@ -259,6 +259,24 @@ async def main():
         check(n() == 2 and await pg.locator('#holdNotice').is_hidden(), 'allowing sends nothing by itself and clears the notice')
         r = await pg.evaluate(SEND, again)
         check(r == ['ok'] and n() == 3, 'then one new attempt is sent once')
+        # a stacked transfer to the vault follows the same rule
+        await clean(); stack = ['TransferItem', {'itemReferenceHash': 600, 'stackSize': 5, 'transferToVault': True, 'itemId': '0', 'characterId': 'c1'}, None]
+        W['fail'] = {1: 'abort'}; await pg.evaluate(SEND, stack); W['fail'] = {}
+        for mail in (True, False, True):
+            W['mail'] = mail; await full()
+        r = await pg.evaluate(SEND, stack)
+        check(n() == 1 and r[0] == 'error', 'stacked transfer: reads with or without the stack release nothing (%d requests)' % n())
+        await pg.click('#holdNotice [data-holdreview]'); await pg.wait_for_selector('#uicOk')
+        body = await pg.inner_text('#uicBody')
+        check('Move 5' in body and 'Enhancement Core' in body and 'vault' in body, 'the dialog names the stacked move: %s' % body[:90])
+        await pg.click('#uicNo'); await pg.wait_for_timeout(300)
+        r = await pg.evaluate(SEND, stack)
+        check(n() == 1 and r[0] == 'error', 'stacked transfer kept blocked: nothing sent')
+        await pg.click('#holdNotice [data-holdreview]'); await pg.click('#uicOk'); await pg.wait_for_timeout(300)
+        r = await pg.evaluate(SEND, stack); await pg.wait_for_timeout(500)
+        check(r == ['ok'] and n() == 2, 'after allowing it, the stacked transfer goes out exactly once (%d requests)' % n())
+        kept = await pg.evaluate("Object.keys(localStorage).filter(k => k.startsWith('writeHold:')).length")
+        check(kept == 0, 'a successful write leaves no record behind')
 
         # in-game slot writes name no item, so nothing is held here (slots have their own hold)
         await clean(); W['fail'] = {1: 'abort'}

@@ -403,7 +403,7 @@ const ACTION_RETRY = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);
    outcome open (no connection, no readable answer, the time limit, an UNKNOWN_OUTCOME code) is never resent: the error
    carries e.ambiguous and that item is held until a later read has shown it. Message text decides nothing here. */
 /* The block on one item: localStorage writeHold:<owner>|i:<itemId>, or writeHold:<owner>|h:<itemHash>:<characterId> for a
-   stack. { st: 'pending' | 'unknown', at, op, b (the request's item fields), name, read }.
+   stack. { st: 'pending' | 'unknown', at, op, b (the request's item fields), h (item hash), read }.
    pending = saved before the request leaves, so nothing else can write to that item while it is in flight, in this tab or
    another. unknown = Bungie never said what happened. A record is removed only by a success, a clear refusal, a read that
    SHOWS what was asked for (a read that is merely newer proves nothing, and a stacked quantity is never proof), or the
@@ -429,13 +429,9 @@ function holdKey(owner, b){
 }
 function holdRecord(path, body){
   const b = {}; ['itemId', 'characterId', 'itemReferenceHash', 'stackSize', 'transferToVault', 'state', 'plug'].forEach(k => { if (body[k] !== undefined) b[k] = body[k]; });
-  let name = '';
-  try {
-    const id = String(body.itemId), x = (state.gear && state.gear.get(id)) || (id !== '0' && typeof byId === 'function' ? byId(id) : null);
-    const d = state.defs && state.defs[body.itemReferenceHash];
-    name = (x && x.name) || (d && d.n) || '';
-  } catch {}
-  return { st: 'pending', at: Date.now(), op: path.split('/').filter(Boolean).pop(), b, name };
+  let h = body.itemReferenceHash;
+  if (h == null) try { const id = String(body.itemId), x = (state.gear && state.gear.get(id)) || (typeof byId === 'function' ? byId(id) : null); h = x && x.hash; } catch {}
+  return { st: 'pending', at: Date.now(), op: path.split('/').filter(Boolean).pop(), b, h };
 }
 // does this read show what the write asked for? itemId = the answer is a single item read
 function holdShown(r, res, itemId){
@@ -493,7 +489,9 @@ function holdList(){
   return writeHold.keys().filter(k => k.startsWith(o + '|')).map(k => [k, writeHold.get(k)]).filter(x => x[1] && x[1].st === 'unknown').sort((a, b) => a[1].at - b[1].at);
 }
 function holdWhat(r){
-  const b = r.b, name = r.name || 'an item', qty = String(b.itemId) === '0' && b.stackSize ? b.stackSize + ' × ' : '';
+  const b = r.b; let name = 'an item';
+  try { const d = state.defs && state.defs[r.h]; if (d && d.n) name = d.n; } catch {}
+  const qty = String(b.itemId) === '0' && b.stackSize ? b.stackSize + ' × ' : '';
   let on = ''; try { const c = (state.chars || []).find(x => x.id === b.characterId); if (c) on = ' (' + c.name + ')'; } catch {}
   const what = r.op === 'SetLockState' ? (b.state ? 'Lock ' : 'Unlock ') + name : r.op === 'EquipItem' ? 'Equip ' + name
     : r.op === 'TransferItem' ? 'Move ' + qty + name + (b.transferToVault ? ' to the vault' : ' to a character')
