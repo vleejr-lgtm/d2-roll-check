@@ -393,6 +393,13 @@ function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0;
 // Bungie error codes that are an explicit throttle refusal (the action was not run): ThrottleLimitExceeded and its
 // Minutes / Momentarily / Seconds forms, PerEndpoint, PerApplication, PerApplicationAuthenticated, PerUser, ThrottledByGameServer
 const ACTION_RETRY = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);
+// a write answered with an UNKNOWN_OUTCOME code: thrown at once, flagged for read back, never resent
+function stopIfUnknown(e){
+  if (!UNKNOWN_OUTCOME.has(e.code)) return;
+  e.ambiguous = true; e.bungie = e.message;
+  e.message = 'Bungie could not say whether this change happened (error ' + e.code + '). It was not sent again. Refresh to see what you have now.';
+  throw e;
+}
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
   const bind = (opts && opts.bind) || actBind();   // the initiating account (a caller may pass the one its run started with)
@@ -407,16 +414,11 @@ async function bungieAction(path, body, opts){
     try { return await bungie(path, body, false, opts); }
     catch (e){
       if (e.readonly || e.stale) throw e;
+      stopIfUnknown(e);   // first: the code decides, so no handler below (they match on wording) can resend it
       if (/timed out/.test(e.message)){ e.ambiguous = true; throw e; }
       if (/Could not download/.test(e.message)){
         if (once){ e.ambiguous = true; throw e; }
-        try { actLive(bind); return await bungie(path, body, true, opts); } catch (e2){ if (e2.stale) throw e2; e = e2; }
-      }
-      // unknown outcome (also when it answers the plain body fallback): before any retry, whatever the message says
-      if (UNKNOWN_OUTCOME.has(e.code)){
-        e.ambiguous = true; e.bungie = e.message;
-        e.message = 'Bungie could not say whether this change happened (error ' + e.code + '). It was not sent again. Refresh to see what you have now.';
-        throw e;
+        try { actLive(bind); return await bungie(path, body, true, opts); } catch (e2){ if (e2.stale) throw e2; stopIfUnknown(e2); e = e2; }
       }
       if (once){
         if (n < 3 && ACTION_RETRY.has(e.code) && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
