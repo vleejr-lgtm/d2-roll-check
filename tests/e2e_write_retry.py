@@ -177,6 +177,12 @@ async def main():
         r = await pg.evaluate(SEND, ['PullFromPostmaster', {'itemReferenceHash': 601, 'stackSize': 3, 'itemId': '0', 'characterId': 'c1'}, None])
         check(r == ['ok'] and n() == 2, 'a different stacked item is not affected')
 
+        # in-game slot writes name no item, so nothing is held here (slots have their own hold)
+        await clean(); W['fail'] = {1: 'abort'}
+        slot = "() => bungieAction('/Destiny2/Actions/Loadouts/ClearLoadout/', {loadoutIndex: %d, characterId: 'c1', membershipType: 3}, {once: true}).then(() => 'ok', e => e.held ? 'held' : 'unknown')"
+        a = await pg.evaluate(slot % 0); c = await pg.evaluate(slot % 1)
+        check([a, c] == ['unknown', 'ok'] and n() == 2 and await pg.evaluate("writeHold.size") == 0, 'an unknown slot write holds nothing and does not block another slot (%s %s)' % (a, c))
+
         # ---- callers: Postmaster panel, Make room, two step moves ----
         await pg.evaluate("window.D2RC_TIMEOUT_SCALE = 0")
         async def pm(button, full=False):
