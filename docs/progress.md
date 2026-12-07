@@ -3,6 +3,10 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## Project Deep Scan: Bungie API and Manifest audit (issue 87, docs only branch `docs/deep-scan-87`, draft PR, nothing implemented)
+- Read only research, owner approved the feature areas for planning. Findings, coverage matrix, unsupported list and a dependency ordered proposal: `docs/deep-scan-api-audit.md`. Milestone register: `docs/master-roadmap.md`. Evidence tables: `docs/evidence/deep-scan/`.
+- Awaiting advisor and owner review. No milestone numbers assigned, no code, no deployment, 05L unaffected.
+
 ## 05K.1 Player UI/UX modernization (branch `feature/player-ui-ux-modernization`, draft PR, not merged, not deployed)
 - Built on main `b3054d7`. Preserved phone patch ported, armor dismantle advice made consistent with protection, item
   panels as dialogs, Detailed / Compact / Grid, Tower and Today layout, score wording, Faster game data setting,
