@@ -191,10 +191,14 @@ Common to every slice: read only unless stated; account isolation and signed out
 
 ## 11. Decisions requested from the owner
 
-1. Approve the proposed homes (section 5) and the order (section 7), and assign milestone numbers.
-2. Decide DS-4 (quest tracking write): in or out of the 06 write framework.
-3. Decide whether the older posts need a full reading, or whether the keyword search is enough. Error code 38 was decided and fixed (source record section 5).
-4. Allow a one time read only probe of the live components on your own account to turn unverified shapes into evidence.
-5. Confirm the written question to Bungie goes out before any slice stores data server side.
+None of these blocks merging the research documents. Error code 38 was decided and fixed (source record section 5).
+
+| # | Decision | Recommendation | Until decided |
+|---|---|---|---|
+| 1 | Live read only probe of the unverified components, once, on your own account | Authorize it as the first step of DS-0, not before. Run only when the app shows no unconfirmed change notice (probe script draft) | Live shapes, and cells marked unverified, stay unverified |
+| 2 | Written question to Bungie about stored and redistributed API data | Send it. First resolve the two bracketed owner notes in the draft, pick the channel and sender | DS-5, DS-6 and extended 07 stay blocked for server side storage and redistribution; the answer is also wanted before milestone 08 puts the server into production (section 7, step 0) |
+| 3 | Full reading of posts from Oct 2025 to mid May 2026 | Skip it and accept the keyword search; the second research deliverable in issue 87 can then be ticked with the limit stated | That deliverable stays unticked |
+| 4 | Roadmap placement: homes (section 5), order (section 7), milestone numbers | Approve homes and order; assign numbers only when a slice is scheduled. Confirm the order against the private Secret Sauce and Clean House records | No numbers; the fourth research deliverable stays unticked |
+| 5 | DS-4, quest tracking write and `EquipItems` batch | Defer. Each is a new write that the write guard does not cover as it stands (section 8) | Not part of milestone 06 |
 
 See also: `docs/deep-scan-source-record-2.md` (second pass), `docs/deep-scan-ci-test-evidence.md` (test failure evidence, outside this scope), `docs/deep-scan-live-probe-script-DRAFT.md` (not run), `docs/deep-scan-05l-artifact-correction-plan.md`, `docs/deep-scan-05g-artifact-loadout-risk.md` (read only review of native loadout actions and the artifact), `docs/deep-scan-change-log.md` (dated change log and impact), `docs/deep-scan-live-probe-plan.md` (plan only, not executed), `docs/deep-scan-bungie-question-DRAFT.md` (not sent).
