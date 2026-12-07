@@ -10,6 +10,9 @@ is not deployed. Dated Dec 1 2026.
 - Your browser asks Bungie.net for your data, GitHub for published roll data and community wishlists, any wishlist
   address you add, and DIM's public share server when you paste a DIM share link and press Read.
 - GitHub (which hosts the site) and those services see your network address and requests under their own terms.
+- If Bungie never says whether a change to an item happened, the browser keeps a small record (account, character and
+  item ids) so it is not sent twice. It stays through sign out and Clear my cached account data until you review it or
+  the change shows. Clearing the site's browser data removes it.
 - Remove it all by signing out, using Settings, Clear my cached account data, and clearing the site's browser data.
   Tags, notes and saved builds stay until you remove them.
 

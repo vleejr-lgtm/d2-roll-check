@@ -114,9 +114,17 @@ Discrepancies and open points (not documented by Bungie, so the app does not ass
   refused. The context is checked twice (opt-in, sign-in with at least 5 minutes left, account ticket and owner).
 - One write per confirmed operation: `bungieAction(path, body, {timeout: 20000, once: true})` (`glWrite`). Sent once, 20 s
   bound. In `once` mode a timeout, a failed connection or an unreadable answer is never resent (the error carries
-  `e.ambiguous` and the caller reads back); only an answer with an explicit throttle code (31, 35, 36, 37, 38, 51, 54,
+  `e.ambiguous` and the caller reads back); only an answer with an explicit throttle code (31, 35, 36, 37, 51, 54,
   56, 57, 1672) is tried again, at most 3 times and never when Bungie asks for more than 10 s. A message that only says
-  "try again" without such a code is not retried.
+  "try again" without such a code is not retried. Error 38 (`ExternalServiceUnknown`) is not a throttle: no caller
+  resends a write answered with it, and it carries `e.ambiguous`, so only the read back can confirm the change. The
+  code is checked before any handler that matches on wording, and again on the fallback's answer.
+- Since the write retry hotfix every caller follows the same rule (item moves, locks, equips and Postmaster pulls too):
+  one send, retried only for the throttle codes (35 only with a stated wait). Unknown outcomes also cover codes 3, 20,
+  27, 1618, 1651, 1652 and 1688. The item is then blocked (localStorage `writeHold:*`, saved
+  before the request, so it also covers the time in flight, other tabs and reloads). A refresh never lifts it: only a read
+  that shows the change on that exact copy, or the player's reviewed confirmation. Bulk and Postmaster runs stop there,
+  and Make room sends again only on Bungie's code 1642.
 - Read back decides: up to three reads (0, 1.5 s, 3 s). Verified only when the slot shows what was asked (and, for
   identifiers, the gear unchanged; for equip, every still owned copy equipped with the saved plugs) and no other slot of
   the character changed. Partly done, Failed, Unconfirmed are reported separately. Never resent, never retried on its
@@ -188,9 +196,8 @@ imported mods, Original build comparison, safe save) is unchanged.
   section 2 need the live checklist below.
 - EquipLoadout behavior with copies in the vault or Postmaster is the game's; the app reports what the read back shows.
 - Pre-merge review (Nov 30): the 05E Apply path, Prepare equip included, now sends its writes with `once` too (see
-  section 13). Callers outside Loadouts (the Apply god perks panel, page Pull / Vault / Lock, the Postmaster) keep the
-  older `bungieAction` behavior (one plain body resend after a failed connection, retries on "try again" messages).
-  They are not part of 05G; a follow-up can switch them to `once` where a read back follows.
+  section 13). Callers outside Loadouts then kept the older `bungieAction` behavior (one plain body resend after a failed
+  connection, retries on "try again" messages). The write retry hotfix removed both for every caller (section 5).
 - The operations monitor does not read the slot change counts from the report (section 8).
 - Identifier choices come from the manifest; if Bungie ever restricts some choices per account, the app would only learn
   it from the read back.

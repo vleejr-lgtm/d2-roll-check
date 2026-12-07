@@ -46,7 +46,7 @@ webhooks); this PR adds one workflow, one branch of status files and a few hundr
   check, the unit suites (under 2 s), the live site smoke check and the secret scan.
 - **Browser side** (what only a signed-in browser can see): `core.js` records every Bungie answer by endpoint class
   (`read:profile`, `read:item`, `action:InsertSocketPlugFree`, ...): count, latency samples, errors, timeouts, throttled
-  answers (ErrorCode 36, 37, 38, 51, 1672 or a throttle message), the `ThrottleSeconds` Bungie asked for, and retries by
+  answers (ErrorCode 36, 37, 51, 1672 or a throttle message; 38 `ExternalServiceUnknown` counts as an error), the `ThrottleSeconds` Bungie asked for, and retries by
   `bungieAction`. Never a path, an id, a token or a payload. Perk runs are counted by outcome. Kept 7 days.
 - **Joining them**: Settings, Developer diagnostics, This browser has *Copy report*. To have the monitor evaluate it, run
   *Operations monitor* on GitHub in report mode and paste it as the browser report. The runner sanitizes it and

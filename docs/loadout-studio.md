@@ -229,7 +229,7 @@ the token to carry a nonempty Bungie id equal to `acctOwner`'s (`mutIdentity`, f
 the token and its expiry, and the read side `historyVisible` / `ticketLive` stay tolerant of a missing id), so the
 previous account's setting never authorizes a new token, or a token with no id, before this tab resolves it; the
 binding (`actBind`) carries that id and `actLive` requires it unchanged. `bungieAction` takes `actBind()` (`acctTicket` + `acctOwner`) at its start, or the
-caller's `opts.bind`, and checks it (`actLive`) before every attempt, so a throttle retry or a plain body resend is never
+caller's `opts.bind`, and checks it (`actLive`) before every attempt, so a throttle retry (the only kind there is) is never
 sent after a sign out or for another account (a renewal of the same account continues). Multi-step runs take one
 binding at their start and check it before each step: `transfer` (Make room, then the move), `pullFromPostmaster`,
 `pullTo` (up to three moves), `bulkRun`, `bulkLock` (taken before its confirmation), `pmPull`, Armor Triage mods and

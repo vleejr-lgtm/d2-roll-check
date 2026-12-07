@@ -75,7 +75,7 @@ Mocked Bungie, reads 250 ms, socket changes 800 ms (`tests/perf_perk.py`, 400 we
 | Duplicate requests | roll reads share one promise per copy (`rollCache`) | not a cause |
 
 ### What changed
-- **No fixed sleeps**: changes are spaced at least 500 ms apart from the previous start (Bungie allows about 2 a second); `bungieAction` still retries a throttled answer.
+- **No fixed sleeps**: changes are spaced at least 500 ms apart from the previous start (Bungie allows about 2 a second); `bungieAction` still retries a refusal carrying a throttle code, and nothing else.
 - **Bungie's answer is the read back only when it is authoritative for this copy**: the answer to `InsertSocketPlugFree` carries the item. It confirms a step only when the answer's own item data names this exact instance id and weapon hash (never filled in from what was expected), it carries the full socket list, and that socket shows the new plug. Anything less (no item identity, another instance or hash, a partial or missing socket list, the old plug, an error, a timeout) and the copy is read separately (up to 3 reads). The mod list uses the same rule. Success is never HTTP success alone.
 - **Bounded waits**: reads give up after 15 s, changes after 20 s (`bungie(path, body, plain, { timeout })`, AbortController). A timed out change is never retried automatically; the copy is read and the step is **Unconfirmed** (network errors too), and nothing more is sent.
 - **Stages**: Validating, Applying (n of m), Verifying with Bungie, then Applied, Failed or Unconfirmed, on the panel and on the clicked perk's column. The click is acknowledged at once.
