@@ -39,7 +39,7 @@ async def main():
           for (let i = 0; i < 20; i++){ const a = performance.now(); btn.click(); await new Promise(r => requestAnimationFrame(() => r())); t.push(performance.now() - a); } return t; })()''')
         out['fold_toggle'] = {'p50': pct(ft, 50), 'p95': pct(ft, 95)} if ft else {'note': 'no section toggle on this fixture'}
         sheet = await pg.evaluate('''(async () => { const items = Array.from({ length: 120 }, (_, i) => ({ key: 800000 + i, name: 'Artifact perk ' + i, desc: 'A long perk description. '.repeat(14), icon: '', group: i % 2 ? 'Unlocked' : 'Locked' }));
-          const o = []; for (let k = 0; k < 12; k++){ const a = performance.now(); Picker.open({ id: 'perfArt', title: 'Artifact', items, layout: 'grid' }); await new Promise(r => requestAnimationFrame(() => r())); o.push(performance.now() - a); Picker.close('perf'); } return o; })()''')
+          const o = []; for (let k = 0; k < 12; k++){ const a = performance.now(); Picker.open({ id: 'lsArtSheet', title: 'Artifact', items, layout: 'grid' }); await new Promise(r => requestAnimationFrame(() => r())); o.push(performance.now() - a); Picker.close('perf'); } return o; })()''')
         out['artifact_sheet_long_desc'] = {'p50': pct(sheet, 50), 'p95': pct(sheet, 95)}
         out['page_errors'] = perr[:3]
         await b.close()

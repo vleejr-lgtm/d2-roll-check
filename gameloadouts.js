@@ -91,6 +91,7 @@
     clear: 'This also removes the artifact perk selection saved in the slot.',
     plan: 'Your build\'s artifact perks are a plan in this app. The slot saves the artifact perks that are selected in game right now, not the planned ones.',
     unsure: 'Some items in this slot could not be identified in this read, so the app cannot rule out that this also affects your artifact perk selection.',
+    unsureRead: 'Not confirmed: this read cannot identify every item in the slot, so it cannot show whether your artifact perk selection changed. Check the artifact in game.',
     unconfirmed: 'Not confirmed: this read cannot show which artifact perks are selected. Check the artifact in game.' };
   // what a character has equipped now (from ApplyLoadout.index: items with charId / equipped / bucket)
   function equippedOf(read, cid){
@@ -261,7 +262,7 @@
       state = idEq(rv.want) && gearSame ? 'verified' : same ? 'unchanged' : 'different';
     } else if (rv.kind === 'clear'){
       rows.push({ what: 'Slot empty', ok: g.empty });
-      if (rv.artifact || rv.artUnsure) rows.push({ what: 'Artifact perk selection', ok: null, why: ART_WORD.unconfirmed });
+      if (rv.artifact) rows.push({ what: 'Artifact perk selection', ok: null, why: ART_WORD.unconfirmed }); else if (rv.artUnsure) rows.push({ what: 'Unidentified items', ok: null, why: ART_WORD.unsureRead });
       state = g.empty ? 'verified' : same ? 'unchanged' : 'different';
     } else if (rv.kind === 'snapshot'){
       const ids = new Set(g.items.filter(x => x.id).map(x => x.id));
@@ -272,7 +273,7 @@
       const extra = [...ids].filter(id => !Object.values(eq).includes(id)).length;   // saved items that were not equipped (the equipped artifact is one of the equipped ids)
       if (extra) rows.push({ what: extra + ' saved item' + (extra === 1 ? '' : 's') + ' that were not equipped', ok: false });
       rows.push({ what: 'Name, icon and color', ok: idEq(rv.want) });
-      if (rv.artifact || rv.artUnsure) rows.push({ what: 'Artifact perk selection', ok: null, why: ART_WORD.unconfirmed });
+      if (rv.artifact) rows.push({ what: 'Artifact perk selection', ok: null, why: ART_WORD.unconfirmed }); else if (rv.artUnsure) rows.push({ what: 'Unidentified items', ok: null, why: ART_WORD.unsureRead });
       state = got === core.length && !extra && idEq(rv.want) ? 'verified' : same ? 'unchanged' : got ? 'partial' : 'different';
     } else {   // equip: every item still in the inventory is equipped on this character; plugs compared where read
       const cur = equippedOf(R, rv.cid), eqIds = new Set(Object.values(cur));
@@ -290,7 +291,7 @@
       }
       const before = rv.view && rv.view.items ? rv.view.items.filter(x => x.where === 'equipped').length : 0;
       state = n && ok === n && !plugBad ? 'verified' : ok === before && !plugBad ? 'unchanged' : ok ? 'partial' : 'different';
-      if (rv.artifact || rv.artUnsure) rows.push({ what: 'Artifact perk selection', ok: null, why: ART_WORD.unconfirmed });
+      if (rv.artifact) rows.push({ what: 'Artifact perk selection', ok: null, why: ART_WORD.unconfirmed }); else if (rv.artUnsure) rows.push({ what: 'Unidentified items', ok: null, why: ART_WORD.unsureRead });
       if (state === 'verified' && plugUnknown) rows.push({ what: 'Perks, mods and subclass setup', ok: null, why: 'Not compared (socket data not in the read)' });
       if (plugBad) rows.push({ what: 'Perks, mods or subclass setup', ok: false, why: plugBad + ' item' + (plugBad === 1 ? '' : 's') + ' equipped with other plugs than the loadout saved' });
     }
@@ -357,7 +358,7 @@
       }
       rep.rows = v ? v.rows : [];
       rep.after = v ? v.state : 'unknown';
-      if (v && v.state === 'verified'){ rep.code = 'verified'; rep.why = err ? 'Bungie reported an error, but the read back shows it done.' : 'Done and confirmed by the read back.'; if (rv.artifact || rv.artUnsure){ rep.artifactUnconfirmed = true; rep.why = 'The slot reads back as asked. The artifact perk selection is Unconfirmed: ' + ART_WORD.unconfirmed; } }   // 05L: never a bare Verified when the artifact part cannot be read back
+      if (v && v.state === 'verified'){ rep.code = 'verified'; rep.why = err ? 'Bungie reported an error, but the read back shows it done.' : 'Done and confirmed by the read back.'; if (rv.artifact){ rep.artifactUnconfirmed = true; rep.why = 'The slot reads back as asked. The artifact perk selection is Unconfirmed: ' + ART_WORD.unconfirmed; } else if (rv.artUnsure){ rep.unsureUnconfirmed = true; rep.why = 'The slot reads back as asked. Some items could not be identified: ' + ART_WORD.unsureRead; } }   // 05L: never a bare Verified when the artifact part cannot be read back
       else if (!v || v.state === 'unknown'){ rep.code = 'unconfirmed'; rep.why = (cls ? cls.why + '. ' : '') + 'The slot could not be read back. Refresh before doing anything else: nothing is resent.'; }
       else if (v.state === 'partial'){ rep.code = 'partial'; rep.why = (cls ? cls.why + '. ' : '') + 'Only part of it shows in the read back. Check it in game.'; }
       else if (v.state === 'different'){ rep.code = 'unconfirmed'; rep.why = 'The slot changed, but not as asked (or something else changed at the same time). Check it in game: nothing is resent.'; }

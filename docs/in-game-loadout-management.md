@@ -68,7 +68,7 @@ Discrepancies and open points (not documented by Bungie, so the app does not ass
 | Subclass abilities, aspects, fragments, weapon perks, armor mods, cosmetics | In details when the plug definitions load (05A rules); plugs compared with the equipped copy | Never directly. Saved as they are on the equipped gear |
 | Ghost, emblem, ship, sparrow | Counted, not drawn as slots | Never directly |
 | Locked slots | Up to `loadoutCountPerCharacter` | Never |
-| Artifact | Named when the read lists it. Whether 206 carries it, and whether Equip, Save or Clear changes its perk selection, is **not verified** (05L, Dec 2026): the page warns before each, and the read back reports the artifact perk selection as Unconfirmed, never Verified | Never directly |
+| Artifact | Named when the read lists it. Whether 206 carries it, and whether Equip, Save or Clear changes its perk selection, is **not verified** (05L, Dec 2026): the page warns before each, and the read back reports the artifact perk selection as Unconfirmed, never Verified. An item the read cannot identify (missing or unplaced) is never called the artifact: it gets a generic uncertainty sentence and an "Unidentified items" Unconfirmed row | Never directly |
 
 ## 4. The page
 
