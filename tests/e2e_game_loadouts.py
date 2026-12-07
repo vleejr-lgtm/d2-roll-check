@@ -6,7 +6,8 @@ equipped and transfer status, same class characters), the per slot menu with dis
 identifier editor (Bungie's choices only, live preview, cancel, metadata only change, exact body with string ids, read
 back), stale review, account switch and short sign-in mid review, snapshot to an empty slot, overwrite needing its own
 confirmation and a private backup, clear with backup, equip (vault item, read back), activity refusal, rate limit,
-network failure (sent once, unconfirmed, protection held until a later read), double click, cross-tab lock, Prepare equip
+network failure (sent once, unconfirmed, protection held until a later read), Bungie error 38 (never resent, not a
+throttle, Unconfirmed unless the read back shows the change), double click, cross-tab lock, Prepare equip
 through Apply (transfers only), Save as build, Share / DIM export privacy, desktop and phone layout. Screenshots
 tests/out/gamelo_*.png (docs/screenshots/05g/)."""
 import json, asyncio, os, sys
@@ -96,6 +97,8 @@ CONTRAST = r"""() => { const rgb = s => { const m = (s.match(/[\d.]+/g) || []).m
   const bg = el => { for (; el; el = el.parentElement){ const b = rgb(getComputedStyle(el).backgroundColor); if (b.a > .9) return b.c; } return [10, 11, 13]; };
   return [...document.querySelectorAll('#loGameMenu .gm-i, #loGameMenu .gm-w')].map(el => { const a = lum(rgb(getComputedStyle(el).color).c), b = lum(bg(el)); return [el.textContent.slice(0, 24), Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100]; }); }"""
 ok = lambda r: {"ErrorCode": 1, "Response": r}
+# fixture wording on purpose: it holds "try again", which the wording based retry for callers without once would match
+UNKNOWN38 = 'An external service returned an unknown error. Please try again later.'
 errors = []
 def check(c, m):
     print(('ok   ' if c else 'FAIL ') + m)
@@ -131,7 +134,8 @@ async def route(rt):
         f = W['fail'].get(n)
         if f == 'abort': return await rt.abort()
         if f == 'lag': W['pending'] = (u.split('/Platform')[1], b); return await rt.fulfill(body=json.dumps(ok(0)), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
-        if f: body = {"ErrorCode": f[0], "ErrorStatus": "Fixture", "Message": f[1], "ThrottleSeconds": f[2] if len(f) > 2 else 0}
+        if f == 'applied38': act(u.split('/Platform')[1], b); body = {"ErrorCode": 38, "ErrorStatus": "ExternalServiceUnknown", "Message": UNKNOWN38}
+        elif f: body = {"ErrorCode": f[0], "ErrorStatus": "Fixture", "Message": f[1], "ThrottleSeconds": f[2] if len(f) > 2 else 0}
         else: act(u.split('/Platform')[1], b); body = ok(0)
     elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=PNG, headers={'content-type': 'image/png'})
     else: return await local_only(rt)
@@ -437,6 +441,81 @@ async def main():
         reset(); W['fail'] = {1: 'abort'}
         r4 = await pg.evaluate(BA % (iid(151), W1, ''))
         check(len(W['actions']) == 2, 'other callers unchanged: the old plain body fallback still runs without once (%d requests)' % len(W['actions']))
+
+        # ---- Bungie error 38 (ExternalServiceUnknown) is not a throttle: the write may have happened, never resent ----
+        MSG = "bungieAction('/Destiny2/Actions/Items/TransferItem/', {itemReferenceHash: 2005, stackSize: 1, transferToVault: false, itemId: '%s', characterId: '%s', membershipType: 3}, {timeout: 20000%s}).then(() => 'ok', e => [e.ambiguous === true, e.code || 0, e.message])"
+        send = lambda once=True: pg.evaluate(MSG % (iid(151), W1, ', once: true' if once else ''))
+        always = lambda f: {i: f for i in range(1, 9)}
+        reset(); W['fail'] = always((38, UNKNOWN38, 0))
+        r = await send()
+        check(len(W['actions']) == 1 and r[:2] == [True, 38], '38 once: sent once, flagged ambiguous (%d requests, %s)' % (len(W['actions']), r[:2]))
+        reset(); W['fail'] = always((38, 'ExternalServiceUnknown', 0))
+        r = await send(False)
+        check(len(W['actions']) == 1 and r[:2] == [True, 38], '38 other callers: sent once, flagged ambiguous (%d requests, %s)' % (len(W['actions']), r[:2]))
+        reset(); W['fail'] = always((38, UNKNOWN38, 0))
+        r = await send(False)
+        check(len(W['actions']) == 1 and r[:2] == [True, 38], '38 other callers, message saying try again: still sent once (%d requests)' % len(W['actions']))
+        said = r[2].lower()
+        check('not sent again' in said and not any(x in said for x in ('try again', 'thrott', 'too many', 'too quickly', 'timed out', 'no room')), '38: the player is told it is unknown and was not sent again: %s' % r[2])
+        reset(); W['fail'] = always((38, UNKNOWN38, 2))
+        r = await send()
+        check(len(W['actions']) == 1, '38 with ThrottleSeconds: still not resent (%d requests)' % len(W['actions']))
+        reset(); W['fail'] = {1: 'abort', 2: (38, UNKNOWN38, 0), 3: (38, UNKNOWN38, 0), 4: (38, UNKNOWN38, 0)}
+        r = await send(False)
+        check(len(W['actions']) == 2 and r[:2] == [True, 38], '38 answering the old plain body fallback: nothing further sent (%d requests, %s)' % (len(W['actions']), r[:2]))
+        # the code decides, not the wording: text another handler matches must not reach that handler
+        for words in ('Could not download the response. Please try again later.', 'The request timed out. Please try again later.'):
+            for once in (False, True):
+                reset(); W['fail'] = always((38, words, 0))
+                r = await send(once)
+                who = '38 "%s"%s' % (words.split('.')[0], ', once' if once else ', other callers')
+                check(len(W['actions']) == 1, '%s: exactly one write request (%d)' % (who, len(W['actions'])))
+                check(r[:2] == [True, 38] and 'not sent again' in r[2], '%s: unknown outcome, worded as error 38 %s' % (who, r))
+        # genuine throttle codes (Bungie did not run the action) are still tried again
+        for code in (31, 35, 36, 37, 51, 54, 56, 57, 1672):
+            reset(); W['fail'] = {1: (code, 'Throttled', 0)}
+            r = await send()
+            check(r == 'ok' and len(W['actions']) == 2, 'throttle code %d: tried again, then done (%d requests)' % (code, len(W['actions'])))
+        reset(); W['fail'] = always((36, 'Throttled', 0))
+        r = await send()
+        check(len(W['actions']) == 4 and r[:2] == [False, 36], 'a lasting throttle stops after 3 retries (%d requests)' % len(W['actions']))
+        reset(); W['fail'] = {1: (36, 'Throttled', 30)}
+        r = await send()
+        check(len(W['actions']) == 1 and r[:2] == [False, 36], 'a throttle asking more than 10 s is not retried')
+        reset(); W['fail'] = {1: (36, 'Too many requests, try again', 0)}
+        r = await send(False)
+        check(r == 'ok' and len(W['actions']) == 2, 'other callers: a throttle is still tried again')
+        # operations telemetry: 38 is an error, 36 is a throttle
+        TEL = "(() => { opsFlush(); const d = Object.values(JSON.parse(localStorage.getItem('opsTelemetry')).days)[0]['action:TransferItem']; return [d.n, d.err, d.thr, d.rt]; })()"
+        reset(); W['fail'] = always((38, UNKNOWN38, 0)); await pg.evaluate("opsClear()")
+        await send(); t = await pg.evaluate(TEL)
+        check(t == [1, 1, 0, 0], 'telemetry: 38 counted as one error, no throttle, no retry [n, err, thr, rt] %s' % t)
+        reset(); W['fail'] = always((38, 'Too many requests', 5)); await pg.evaluate("opsClear()")
+        await send(); t = await pg.evaluate(TEL)
+        check(t[1:3] == [1, 0], 'telemetry: 38 is not a throttle whatever its text or ThrottleSeconds say %s' % t)
+        reset(); W['fail'] = {1: (36, 'Throttled', 0)}; await pg.evaluate("opsClear()")
+        await send(); t = await pg.evaluate(TEL)
+        check(t == [2, 0, 1, 1], 'telemetry: 36 stays a throttle with its retry %s' % t)
+        # reviewed slot change answered 38: only the read back decides
+        reset(); await fresh(); await pg.evaluate(ON); W['actions'].clear(); W['fail'] = always((38, UNKNOWN38, 0))
+        await menu(0, 'ident'); await pg.wait_for_selector('#lgPreview'); await pg.click('[data-lgname="96"]'); await review(); await go()
+        rep = await pg.inner_text('#lgBox')
+        check(acts() == ['UpdateLoadoutIdentifiers'] and 'Unconfirmed' in rep, '38 and the read back shows no change: Unconfirmed, sent once %s' % acts())
+        await pg.click('#lgDone'); await pg.wait_for_function("!state.scanning")
+        reset(); await fresh(); await pg.evaluate(ON); W['actions'].clear(); W['fail'] = {1: 'applied38'}
+        await menu(0, 'ident'); await pg.wait_for_selector('#lgPreview'); await pg.click('[data-lgname="96"]'); await review(); await go()
+        rep = await pg.inner_text('#lgBox')
+        check(acts() == ['UpdateLoadoutIdentifiers'] and 'Verified' in rep, '38 and the read back shows the change: Verified from the read, sent once %s' % acts())
+        await pg.click('#lgDone'); await pg.wait_for_function("!state.scanning")
+        # the same for a transfer inside a reviewed Apply run (Prepare equip)
+        reset(); await fresh(); await pg.evaluate(ON); W['actions'].clear(); W['fail'] = always((38, UNKNOWN38, 0))
+        await pg.evaluate("localStorage.setItem('applyLoadouts', JSON.stringify({v: 1, owners: {'B1:42': 1}})); render()")
+        await menu(1, 'prepare'); await pg.wait_for_selector('#loApply:not(.hidden) #laPrep')
+        await pg.click('#laReview'); await pg.wait_for_selector('#laOk', timeout=10000)
+        await pg.check('#laOk'); await pg.click('#laGo'); await pg.wait_for_selector('#laReport', timeout=30000); await pg.wait_for_timeout(200)
+        lr = await pg.inner_text('#laBox')
+        check(acts() == ['TransferItem'] and 'Unconfirmed' in lr and await pg.locator('#laEquipGl').count() == 0, 'prepare answered 38: transfer sent once, Unconfirmed, no Equip offered %s' % acts())
+        W['fail'] = {}; await pg.evaluate("closeApply(true); opsClear()")
         reset(); await fresh(); W['actions'].clear()
 
         # ---- the 05F follow-up: a same class character switch makes optimizer results out of date ----
