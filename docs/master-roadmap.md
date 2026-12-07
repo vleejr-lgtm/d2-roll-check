@@ -25,7 +25,7 @@ Rules: no milestone number is assigned without the owner; proposals are labelled
 | Secret Sauce | Pre launch IP, provenance and monetization limits. Two owner stated gates, recorded here for the first time (they were not in this file before): **07A** before migration 08, **08A** after the migration and before final readiness 09 | In the pipeline | private record |
 | Clean House | Scope recorded privately, owner to confirm | In the pipeline | private record |
 | Exotic Class Item Intelligence v1 | Cited research, verified combinations, confidence ratings | Proposed, held outside 05L | private proposal |
-| **Deep Scan** | Bungie API and Manifest intelligence audit | **Research delivered with stated gaps, awaiting owner review** | `docs/deep-scan-api-audit.md`, issue 87 |
+| **Deep Scan** | Bungie API and Manifest intelligence audit | **Research delivered with stated gaps, awaiting advisor and owner review** | `docs/deep-scan-api-audit.md`, issue 87 |
 
 ## Project Deep Scan (issue 87)
 

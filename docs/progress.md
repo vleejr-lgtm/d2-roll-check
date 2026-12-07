@@ -5,7 +5,7 @@ Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Opera
 
 ## Project Deep Scan: Bungie API and Manifest audit (issue 87, docs only branch `docs/deep-scan-87`, draft PR 88, nothing implemented)
 - Read only research, owner approved the feature areas for planning. Findings, coverage matrix, unsupported list and a dependency ordered proposal: `docs/deep-scan-api-audit.md`. Milestone register: `docs/master-roadmap.md`.
-- Dec 7 2026: reconciled with main `177923a` after the 05L release. Awaiting owner review. No milestone numbers assigned, no code, no deployment; the live probe is not run and the Bungie question is not sent.
+- Dec 7 2026: reconciled with main `177923a` after the 05L release. Awaiting advisor and owner review. No milestone numbers assigned, no code, no deployment; the live probe is not run and the Bungie question is not sent.
 
 ## 05L Loadout and workflow corrections (released: PR 86, main `8f57f22`; release record PR 89, main `177923a`)
 - Details, root causes, traceability, release record and carried limitations: `docs/05l-workflows.md`.

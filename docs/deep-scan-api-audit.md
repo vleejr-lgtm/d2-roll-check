@@ -1,6 +1,6 @@
 # Project Deep Scan: Bungie API and Manifest intelligence audit
 
-Status: **research delivered with the gaps in section 10, proposal only, awaiting owner review.** Refreshed Dec 7 2026: 05L has since been released (main `177923a`). Nothing here is implemented, scheduled or numbered. Issue: https://github.com/vleejr-lgtm/d2-roll-check/issues/87 . Read only research: no write call was sent, no game state changed, no credential printed, nothing deployed, 05L (PR 86) untouched.
+Status: **research delivered with the gaps in section 10, proposal only, awaiting advisor and owner review.** Refreshed Dec 7 2026: 05L has since been released (main `177923a`). Nothing here is implemented, scheduled or numbered. Issue: https://github.com/vleejr-lgtm/d2-roll-check/issues/87 . Read only research: no write call was sent, no game state changed, no credential printed, nothing deployed, 05L (PR 86) untouched.
 
 Raw evidence in this folder: `docs/evidence/deep-scan/manifest-tables.csv` (all 98 manifest tables: definition counts, size, how often our code names the table, sampled top level fields) and `docs/evidence/deep-scan/openapi-endpoints.csv` (every path in Bungie's published OpenAPI with the scope its spec lists). Bungie's definition contents are not stored in the repo (see section 9).
 
