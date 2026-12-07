@@ -33,7 +33,7 @@ Crucible (with Crucible Ops, Competitive, Trials, Iron Banner), Shooting Range, 
 
 ## 3. Older posts (keyword search only)
 
-57 posts dated Oct 2025 to mid May 2026 were searched for loadouts, vault and inventory capacity, postmaster, Guardian Rank, commendations, crafting, Collections, clan rewards, Fireteam Finder, companion app and Bungie.net. The matching lines were read; the rest of those posts was not. Findings worth keeping: 300 vault slots added in 9.5.0 (Dec 2 2025; the app reads capacity from the manifest); crafting for Dead Man's Tale no longer depends on expansion ownership (9.5.5.2); one This Week in Destiny notes that emblem grants show on Bungie.net and third party sites only after an in game login. Nothing found changes a finding in the audit. A full reading of these posts remains optional: 9.7.0 supersedes most of what they describe.
+Starting at Oct 2025 is a scope choice (the Renegades period, around the last spec change in Dec 2025). It is not where the news feed ends: the feed pages back past 2023, and older posts were not looked at. 57 posts dated Oct 2025 to mid May 2026 were searched for loadouts, vault and inventory capacity, postmaster, Guardian Rank, commendations, crafting, Collections, clan rewards, Fireteam Finder, companion app and Bungie.net. The matching lines were read; the rest of those posts was not. Findings worth keeping: 300 vault slots added in 9.5.0 (Dec 2 2025; the app reads capacity from the manifest); crafting for Dead Man's Tale no longer depends on expansion ownership (9.5.5.2); one This Week in Destiny notes that emblem grants show on Bungie.net and third party sites only after an in game login. Nothing found changes a finding in the audit. A full reading of these posts remains optional: 9.7.0 supersedes most of what they describe.
 
 ## 4. Corrections to the first pass
 
@@ -45,7 +45,7 @@ Crucible (with Crucible Ops, Competitive, Trials, Iron Banner), Shooting Range, 
 
 ## 5. Error codes: one finding for the owner
 
-The spec names the throttle codes 31, 35, 36, 37, 51, 54, 55, 56, 57 and 1672. **Code 38 is `ExternalServiceUnknown`, not a throttle.** `core.js` lists 38 in `ACTION_RETRY` (so a reviewed game write answered with 38 is sent again) and in `OPS_THROTTLE` (so it is counted as a throttle). `docs/in-game-loadout-management.md` calls 38 a throttle code. Whether Bungie ever returns 38 after applying a write is unknown. **No code was changed.** The probe script also treats 38 as throttled, which is harmless there because any error stops the run. `OPS_THROTTLE` also leaves out 31, 35 and 54 to 57.
+The spec names the throttle codes 31, 35, 36, 37, 51, 54, 55, 56, 57 and 1672. **Code 38 is `ExternalServiceUnknown`, not a throttle.** `core.js` lists 38 in `ACTION_RETRY` (so a reviewed game write answered with 38 is sent again) and in `OPS_THROTTLE` (so it is counted as a throttle). `docs/in-game-loadout-management.md` calls 38 a throttle code. Whether Bungie ever returns 38 after applying a write is unknown. History: 38 entered `OPS_THROTTLE` with the operations work (`76b2841`) and `ACTION_RETRY` with 05G (`50f2f4a`). Neither commit message records a live answer with 38, and no test was found that sends 38. **No code was changed.** The probe script also treats 38 as throttled, which is harmless there because any error stops the run. `OPS_THROTTLE` also leaves out 31, 35 and 54 to 57.
 
 ## 6. Terms and privacy sources
 
