@@ -1,0 +1,229 @@
+"""Write safety: no game change is ever sent again on its own (core.js bungieAction), for every caller: locks, moves,
+equips, Postmaster pulls and stacks. Fixtures only, no live Bungie request; every request is routed and anything else is
+refused. The fixture turns Allow In-Game Changes on inside the test browser, which the dispatch guard needs.
+Covers: failed connection, unreadable and code-less answers, a hung request, unknown outcome codes and misleading
+wording (one request each), the published throttle codes with their waits, an account change during a wait, the hold
+that asks for a refresh before the same item is changed again, and the callers: Postmaster panel (Pull all, Vault),
+Make room, stacked quantities, two step moves and bulk runs."""
+import json, asyncio, os, sys, base64, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import localserver
+from playwright.async_api import async_playwright
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import local_only
+
+KIN, CONS, PM, VAULT = 1498876634, 1469714392, 215593132, 138197802
+PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+lite = {}
+def d(h, n, it, tier, b): lite[str(h)] = {"displayProperties": {"name": n, "icon": "/g.png"}, "itemType": it, "inventory": {"tierType": tier, "bucketTypeHash": b}, "classType": 3}
+d(500, "Mail Gun", 3, 5, KIN); d(501, "Locked Gun", 3, 6, KIN); d(502, "Good Gun", 3, 5, KIN); d(503, "Junk Gun", 3, 3, KIN)
+d(600, "Enhancement Core", 0, 3, CONS); d(601, "Alloy", 0, 3, CONS)
+W = {}
+def reset():
+    W.clear(); W.update({'actions': [], 'fail': {}, 'mail': True, 'full': False, 'noprofile': False})
+reset()
+def profile():
+    inv = [{"itemHash": 501, "itemInstanceId": "K1", "bucketHash": KIN, "state": 1}, {"itemHash": 502, "itemInstanceId": "K2", "bucketHash": KIN}, {"itemHash": 503, "itemInstanceId": "K3", "bucketHash": KIN}]
+    if not W['full']: inv = inv[:2]
+    if W['mail']: inv += [{"itemHash": 600, "bucketHash": PM, "quantity": 5}, {"itemHash": 600, "bucketHash": PM, "quantity": 3}, {"itemHash": 500, "itemInstanceId": "PM1", "bucketHash": PM, "quantity": 1}]
+    return {"profileInventory": {"data": {"items": []}},
+        "characters": {"data": {"c1": {"characterId": "c1", "classType": 1, "light": 2000, "dateLastPlayed": "2026-11-25T00:00:00Z"}, "c2": {"characterId": "c2", "classType": 2, "light": 1990, "dateLastPlayed": "2026-11-01T00:00:00Z"}}},
+        "characterInventories": {"data": {"c1": {"items": inv}, "c2": {"items": []}}},
+        "characterEquipment": {"data": {"c1": {"items": [{"itemHash": 502, "itemInstanceId": "EQ1", "bucketHash": KIN}]}, "c2": {"items": []}}},
+        "itemComponents": {"instances": {"data": {}}}, "profileCollectibles": {"data": {"collectibles": {}}}, "characterCollectibles": {"data": {}}}
+ok = lambda r: {"ErrorCode": 1, "Response": r}
+HDR = {"access-control-allow-origin": "*", "content-type": "application/json"}
+errors = []
+def check(c, m):
+    print(('ok   ' if c else 'FAIL ') + m)
+    if not c: errors.append(m)
+async def route(rt):
+    u = rt.request.url
+    if '127.0.0.1' in u: return await rt.continue_()
+    if '/Actions/' in u:
+        b = json.loads(rt.request.post_data or '{}'); name = u.rstrip('/').split('/')[-1]; W['actions'].append((name, b))
+        f = W['fail'].get(len(W['actions']), W['fail'].get('all'))
+        if f == 'abort': return await rt.abort()
+        if f == 'html': return await rt.fulfill(status=502, body='<html>Bad gateway</html>', headers={"access-control-allow-origin": "*", "content-type": "text/html"})
+        if f == 'empty': return await rt.fulfill(body='{}', headers=HDR)
+        if f == 'null': return await rt.fulfill(body='null', headers=HDR)
+        if f == 'hang': await asyncio.sleep(3); return await rt.abort()
+        body = {"ErrorCode": f[0], "ErrorStatus": "Fixture", "Message": f[1], "ThrottleSeconds": f[2] if len(f) > 2 else 0} if f else ok(0)
+    elif '/Manifest/DestinyInventoryBucketDefinition/' in u:
+        h = u.rstrip('/').split('/')[-1]; body = ok({str(KIN): {'itemCount': 4, 'category': 3}, str(CONS): {'itemCount': 50, 'category': 1}}.get(h, {}))
+    elif '/Manifest/Destiny' in u: body = ok({})
+    elif 'Destiny2/Manifest' in u: body = ok({"version": "v9", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json", "DestinyCollectibleDefinition": "/c/coll.json"}}})
+    elif '/c/lite.json' in u: body = lite
+    elif '/c/coll.json' in u: body = {}
+    elif 'GetMembershipsForCurrentUser' in u: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "42"}], "primaryMembershipId": "42", "bungieNetUser": {"membershipId": "B1"}})
+    elif '/Item/' in u: body = ok({"item": {"data": {"itemHash": 501}}, "instance": {"data": {}}})
+    elif '/Profile/' in u:
+        body = {"ErrorCode": 5, "Message": "Bungie is down for maintenance"} if W['noprofile'] else ok(profile())
+    elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=PNG, headers={'content-type': 'image/png'})
+    else: return await local_only(rt)
+    await rt.fulfill(body=json.dumps(body), headers=HDR)
+
+# one write through bungieAction; the answer as [state, code, ambiguous, message, details]
+SEND = """([name, body, opts]) => bungieAction('/Destiny2/Actions/Items/' + name + '/', Object.assign({membershipType: 3}, body), opts || undefined)
+  .then(() => ['ok'], e => ['error', e.code || 0, e.ambiguous === true, e.message, e.details || '', e.stale === true])"""
+KINDS = [('SetLockState', {'state': True, 'itemId': 'K1', 'characterId': 'c1'}),
+         ('TransferItem', {'itemReferenceHash': 502, 'stackSize': 1, 'transferToVault': True, 'itemId': 'K2', 'characterId': 'c1'}),
+         ('EquipItem', {'itemId': 'K2', 'characterId': 'c1'}),
+         ('PullFromPostmaster', {'itemReferenceHash': 600, 'stackSize': 5, 'itemId': '0', 'characterId': 'c1'})]
+LOCK = KINDS[0]
+READ = "bungie('/Destiny2/3/Profile/%s/?components=102,200,201,204,205,300').then(() => 1, () => 0)"
+
+async def main():
+    srv, BASE = localserver.start()
+    async with async_playwright() as pw:
+        b = await pw.chromium.launch(args=['--disable-web-security'])
+        ctx = await b.new_context(viewport={'width': 1440, 'height': 1000})
+        await ctx.route('**/*', route)
+        perr = []
+        pg = await ctx.new_page(); pg.on('pageerror', lambda e: perr.append(str(e)))
+        pg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
+        async def open_page(name='shaders.html'):
+            await pg.goto(BASE + name); await pg.wait_for_function("typeof bungieAction === 'function'")
+            await pg.evaluate("localStorage.clear(); sessionStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
+            await pg.goto(BASE + name)
+            await pg.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000); await pg.wait_for_timeout(700)
+        async def clean():
+            reset(); await pg.evaluate("typeof writeHold === 'object' && writeHold.clear()")
+        async def send(kind=LOCK, opts=None, fail=None):
+            await clean()
+            if fail is not None: W['fail'] = {'all': fail}
+            return await pg.evaluate(SEND, [kind[0], kind[1], opts])
+        n = lambda: len(W['actions'])
+        await open_page()
+        await pg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")   # localhost only: the 30 s write bound becomes 600 ms
+
+        # ---- a lost or unreadable answer: one request, for every kind of write ----
+        for kind in KINDS:
+            r = await send(kind, fail='abort')
+            check(n() == 1 and r[:3] == ['error', 0, True], '%s, connection lost: one request, outcome unknown (%d requests)' % (kind[0], n()))
+            check('not sent again' in r[3] and 'refresh' in r[3].lower() and 'nothing was changed' not in r[4].lower(), '%s, connection lost: says so and never claims nothing changed: %s' % (kind[0], r[3]))
+        for how in ('html', 'empty', 'null', 'hang'):
+            r = await send(fail=how)
+            check(n() == 1 and r[2] is True and 'not sent again' in r[3], '%s answer: one request, outcome unknown (%d requests) %s' % (how, n(), r[3][:80]))
+        for code in (3, 20, 27, 38, 1618, 1651, 1652, 1688):
+            r = await send(fail=(code, 'Something failed. Please try again.', 0))
+            check(n() == 1 and r[:3] == ['error', code, True], 'unknown outcome code %d: one request, flagged (%d requests)' % (code, n()))
+        # wording alone never repeats a write
+        for words in ('Please try again later.', 'You are doing that too quickly.', 'Too many requests.', 'Request throttled.', 'Could not download the response.', 'It timed out.'):
+            r = await send(fail=(1601, words, 0))
+            check(n() == 1 and r[:3] == ['error', 1601, False], 'code 1601 "%s": one request, a plain refusal (%d requests)' % (words, n()))
+
+        # ---- published throttle refusals are still retried, with the asked wait ----
+        for code in (31, 36, 37, 51, 54, 56, 57, 1672):
+            await clean(); W['fail'] = {1: (code, 'Throttled', 0)}
+            r = await pg.evaluate(SEND, [LOCK[0], LOCK[1], None])
+            check(r == ['ok'] and n() == 2, 'throttle code %d: tried again, then done (%d requests)' % (code, n()))
+        r = await send(fail=(36, 'Throttled', 0))
+        check(n() == 4 and r[:3] == ['error', 36, False], 'a lasting throttle stops after 3 retries (%d requests)' % n())
+        await clean(); W['fail'] = {1: (36, 'Throttled', 2)}; t0 = time.time()
+        r = await pg.evaluate(SEND, [LOCK[0], LOCK[1], None]); took = time.time() - t0
+        check(r == ['ok'] and n() == 2 and took >= 2, 'ThrottleSeconds 2 is waited out (%.2f s)' % took)
+        await clean(); W['fail'] = {1: (37, 'Throttled', 0)}; t0 = time.time()
+        r = await pg.evaluate(SEND, [LOCK[0], LOCK[1], None]); took = time.time() - t0
+        check(r == ['ok'] and took >= 1, 'code 37 (seconds) with no wait given waits at least 1 s (%.2f s)' % took)
+        r = await send(fail=(36, 'Throttled', 30))
+        check(n() == 1 and r[1] == 36, 'a throttle asking more than 10 s is not retried')
+        r = await send(fail=(35, 'Throttled', 0))
+        check(n() == 1 and r[:3] == ['error', 35, False], 'code 35 (minutes) with no wait given is not retried (%d requests)' % n())
+        await clean(); W['fail'] = {1: (35, 'Throttled', 2)}
+        r = await pg.evaluate(SEND, [LOCK[0], LOCK[1], None])
+        check(r == ['ok'] and n() == 2, 'code 35 with a stated 2 s wait is retried after it')
+        W['fail'] = {}
+        r = await pg.evaluate(SEND, [LOCK[0], LOCK[1], None])
+        check(r == ['ok'], 'a throttle leaves nothing held')
+        # the account changes while a throttle is being waited out
+        await clean(); W['fail'] = {1: (36, 'Throttled', 2)}
+        job = asyncio.ensure_future(pg.evaluate(SEND, [LOCK[0], LOCK[1], None]))
+        for _ in range(100):
+            if n(): break
+            await asyncio.sleep(0.05)
+        await pg.evaluate("localStorage.setItem('acctOwner', 'B2:77')")
+        r = await job
+        check(n() == 1 and r[0] == 'error' and r[5] is True, 'account changed during the wait: the retry is not sent (%d requests)' % n())
+        await pg.evaluate("localStorage.setItem('acctOwner', 'B1:42')")
+
+        # ---- the same item is not changed again until it has been read ----
+        r = await send(fail='abort'); W['fail'] = {}
+        move = ['TransferItem', {'itemReferenceHash': 501, 'stackSize': 1, 'transferToVault': True, 'itemId': 'K1', 'characterId': 'c1'}, None]
+        r = await pg.evaluate(SEND, move)
+        check(n() == 1 and r[0] == 'error' and r[2] is False and 'refresh' in r[3].lower(), 'held: another change to that item is not sent (%d requests) %s' % (n(), r[3:4]))
+        r = await pg.evaluate(SEND, ['SetLockState', {'state': True, 'itemId': 'K2', 'characterId': 'c1'}, None])
+        check(r == ['ok'] and n() == 2, 'another item is not affected')
+        await pg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K1/?components=300')")
+        r = await pg.evaluate(SEND, move)
+        check(n() == 2 and r[0] == 'error', 'a single item read does not release an ordinary write')
+        await pg.evaluate(READ % '77')
+        r = await pg.evaluate(SEND, move)
+        check(n() == 2, 'a read of another account releases nothing')
+        W['noprofile'] = True; await pg.evaluate(READ % '42'); W['noprofile'] = False
+        r = await pg.evaluate(SEND, move)
+        check(n() == 2, 'a failed read releases nothing')
+        await pg.evaluate(READ % '42')
+        r = await pg.evaluate(SEND, move)
+        check(r == ['ok'] and n() == 3, 'after a refresh the change can be made again')
+        await send(opts={'once': True}, fail='abort'); W['fail'] = {}
+        await pg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K1/?components=300')")
+        r = await pg.evaluate(SEND, [LOCK[0], LOCK[1], {'once': True}])
+        check(r == ['ok'] and n() == 2, 'a reviewed run is released by its own item read back')
+        # stacks are told apart by item hash and character
+        await send(KINDS[3], fail='abort'); W['fail'] = {}
+        r = await pg.evaluate(SEND, ['PullFromPostmaster', {'itemReferenceHash': 600, 'stackSize': 3, 'itemId': '0', 'characterId': 'c1'}, None])
+        check(n() == 1 and r[0] == 'error', 'held: the other stack of the same item waits for a refresh (%d requests)' % n())
+        r = await pg.evaluate(SEND, ['PullFromPostmaster', {'itemReferenceHash': 601, 'stackSize': 3, 'itemId': '0', 'characterId': 'c1'}, None])
+        check(r == ['ok'] and n() == 2, 'a different stacked item is not affected')
+
+        # ---- callers: Postmaster panel, Make room, two step moves ----
+        await pg.evaluate("window.D2RC_TIMEOUT_SCALE = 0")
+        async def pm(button, full=False):
+            await clean(); W['full'] = full
+            await open_page(); await clean(); W['full'] = full
+            await pg.evaluate("setStatus('')")
+            await pg.click('#btnPM'); await pg.wait_for_timeout(500)
+            W['actions'].clear()
+        stacks = lambda: [(a[0], a[1]['itemReferenceHash'], a[1].get('stackSize')) for a in W['actions']]
+        await pm('all'); W['fail'] = {'all': 'abort'}
+        await pg.click('[data-pmall="c1"]'); await pg.wait_for_timeout(3000)
+        st = await pg.inner_text('#status')
+        check(stacks() == [('PullFromPostmaster', 600, 5)], 'Pull all, connection lost on the first stack: one request, the run stops %s' % stacks())
+        check('refresh' in st.lower() and 'Nothing more was sent' in st, 'Pull all says it stopped and to refresh: %s' % st[:200])
+        check(await pg.locator('#pmList .pmrow').count() == 3, 'nothing is shown as pulled')
+        await pm('vault'); W['fail'] = {2: 'abort'}
+        await pg.click('[data-pmallv="c1"]'); await pg.wait_for_timeout(3000)
+        check(stacks() == [('PullFromPostmaster', 600, 5), ('TransferItem', 600, 5)], 'All to vault, lost on the stacked transfer: not resent, the run stops %s' % stacks())
+        # a real no room refusal still makes room and pulls; wording alone does not
+        await pm('room'); W['fail'] = {1: (1642, 'There are no item slots available to transfer this item.', 0)}
+        await pg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await pg.wait_for_timeout(2500)
+        check([a[0] for a in W['actions']] == ['PullFromPostmaster', 'TransferItem', 'PullFromPostmaster'], 'Bungie refuses for no room (1642): one item moved aside, pulled again %s' % stacks())
+        for code, words in ((1601, 'There are no item slots available.'), (38, 'There are no item slots available.')):
+            await pm('words'); W['fail'] = {1: (code, words, 0)}
+            await pg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await pg.wait_for_timeout(2500)
+            check(len(W['actions']) == 1, 'code %d worded as no room: no Make room, no second pull %s' % (code, stacks()))
+        await pm('makeroom', full=True); W['fail'] = {1: 'abort'}
+        await pg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await pg.wait_for_timeout(2500)
+        check([a[0] for a in W['actions']] == ['TransferItem'], 'Make room lost its connection: the pull is not sent and nothing is repeated %s' % stacks())
+        # two step move between characters: a lost first step ends the move
+        await open_page(); await clean(); W['fail'] = {'all': 'abort'}
+        r = await pg.evaluate("pullTo({id:'K2', hash:502, name:'Good Gun', charId:'c1'}, 'c2').then(() => 'ok', e => e.message)")
+        check(len(W['actions']) == 1 and W['actions'][0][1]['transferToVault'] is True and 'not sent again' in r, 'move to another character, first step lost: second step never sent %s' % stacks())
+
+        # ---- bulk runs stop at the first unknown outcome ----
+        for page, call in (('index.html', "bulkRun('Locking', async i => { await setLock(i, true); })"),
+                           ('armor.html', "bulkRun('Locking', state.items, async i => { await setLock(i, true); })"),
+                           ('index.html', "bulkLock(() => true, 'god rolls')")):
+            await open_page(page); await clean(); W['fail'] = {'all': 'abort'}
+            await pg.evaluate("window.render = () => {}; state.items = ['K1','K2','K3'].map((id, k) => ({id, hash: 501 + k, name: 'Gun ' + k, charId: 'c1', locked: false})); state.picked = new Set(['K1','K2','K3']); setStatus('')")
+            await pg.evaluate(call)
+            await pg.wait_for_timeout(600)
+            st = await pg.inner_text('#status')
+            check(len(W['actions']) == 1 and 'Nothing more was sent' in st, '%s %s: stops after one lost request (%d requests) %s' % (page, call[:8], len(W['actions']), st[:120]))
+        check(not perr, 'no page errors %s' % perr)
+        await b.close()
+    srv.shutdown()
+    print('errors', errors)
+
+asyncio.run(main())
