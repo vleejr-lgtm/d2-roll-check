@@ -468,7 +468,7 @@ F1 to F8 supersede the "owner to retest" and "owner retest pending" notes in row
 ### Cleanup and flaky test dispositions (Dec 7 2026)
 
 - **Diagnostic trace removed.** `window.D2Trace`, the `#loTraceBtn` "Copy diagnostic trace" button, its click handler, the sessionStorage `loTrace` key, the page event listeners and every call (pick, draft, save, read back, render) are gone from `loadouts.html`; the init stage logging that fed it is gone too. `tests/e2e_replace_copy.py` keeps every behavior check (copy B in every slot, revision 2, perks, stats) and drops only the trace assertions. The cloud layer's `D2RC_CLOUD.diag()` (stage names and counts only, no ids) stays in `cloud/cloudmode.js` as a console aid only; nothing in the page or the tests reads it now. The element ID `loTraceBtn` is the one ID removed, on the owner's instruction.
-- **`template_resolve`: proposed disposition, close as fixed with a stated limit (owner to confirm; the earlier record keeps it open until the owner closes 05L).** Product fix (focus and selection restored when the list redraws) plus a test wait on a settled page; 8 of 8 clean parallel runs after, 4 of 8 failed before. Not proven that no other late redraw path exists. Passed in every full run and in CI on the exact head.
+- **`template_resolve`: closed as fixed (owner, Dec 7 2026), with a stated limit.** Product fix (focus and selection restored when the list redraws) plus a test wait on a settled page; 8 of 8 clean parallel runs after, 4 of 8 failed before. Not proven that no other late redraw path exists. Passed in every full run and in CI on the exact head.
 - **`e2e_cloud_app.py`: open, monitored, not a release blocker.** Failed once on "no page errors" in a local full run on `6c91a22` and passed on the automatic retry; six parallel runs afterwards all passed. Cause still unknown. The test now carries the page error text in its errors line so the next failure names it. Not in the code path any 05L change touches beyond the page scripts it loads.
 - **`e2e_char_all.py`: open, monitored, not a release blocker.** One detached element timeout on a vault tile click on an earlier head; no repeat in the last three full runs or in CI on the final heads. The suspect (a redraw racing the click) is unproven.
 - Rule kept: no test was weakened; a repeat of either open flake on a runner is reported with its captured text.
@@ -481,3 +481,33 @@ F1 to F8 supersede the "owner to retest" and "owner retest pending" notes in row
 - `e2e_cloud_app.py` and `e2e_char_all.py` flakes (above).
 - Artifact limits for non current artifacts stay labelled unvalidated.
 
+## Release record (Dec 7 2026)
+
+**05L is released.** PR 86 was approved and squash merged into `main` as `8f57f22` (merged 07:54 UTC). The tree of `8f57f22` is identical to the accepted head `aa8a448`.
+
+| Check | Result |
+|---|---|
+| Deploy site on `8f57f22` | success |
+| Security checks on `8f57f22` | success |
+| Page tests on the accepted head `aa8a448` | 142 tests, 0 failed (page tests run on pull requests and weekly, not on the merge push) |
+| Production files at https://vleejr-lgtm.github.io/d2-roll-check/ | all 43 HTML, JS, CSS and manifest files equal `main` after the build stamp `8f57f22b` is applied |
+| Temporary diagnostic trace | no `D2Trace`, `loTraceBtn`, `loTrace` or "Copy diagnostic trace" in any served file |
+| Production `config.js` | key fingerprint `d546160c4f8e` (production), no cloud mode |
+| Signed out smoke check (Bungie answered with a stand in, nothing sent) | 10 pages of `tools/ops/smoke.py` plus Loadouts, Armor Optimizer and Import: no script errors |
+| Staging | `aa8a448`, version `b3d4c66d-78b4-4a36-ad26-1c4f259a5f24`; final acceptance passed (owner) |
+
+Production is the browser only site. The app worker (Cloud Sync, server sign in) is on staging only and was not deployed to production by this release.
+
+### Carried forward after release
+
+- **F9, native in game Equip review: not screenshot verified.** Production is the first place outside localhost where it can be opened. Open the Equip review on a real slot, read the sentences and cancel at the dialog before the first native Equip, Save or Clear. The review is read only until confirmed. This note is not an authorization for a game write.
+- `e2e_cloud_app.py` and `e2e_char_all.py`: monitored. A repeat is reported with its captured text.
+- `e2e_loadouts_init.py` (WebKit): **cause found, test setup, not the product** (see Release PR CI finding below). The test fix is not made yet.
+- Never run: live Bungie writes by us, the second device conflict test, the live Deep Scan probe.
+- Artifact limits for non current artifacts stay labelled unvalidated.
+
+### Release PR CI finding (PR 89, Dec 7 2026)
+
+`e2e_loadouts_init.py` failed once in WebKit on this record's own CI run and passed on the automatic retry. The first failing check was that the test's held profile request was never seen. Cause: the test contexts do not block service workers. The app registers `sw.js` on https and it takes control of the page (`skipWaiting`, `clients.claim`); once it does, Playwright's WebKit route no longer sees the page's requests, so the request reaches the local worker and the page draws normally. A scratch probe (not committed) showed it: with the service worker in control the route missed the request 6 of 6 times and the page drew content; with `service_workers='block'` the route caught it 6 of 6 times. `sw.js` itself ignores `/api`, so the product is unaffected.
+
+This corrects the earlier "slow shared runner" explanation in the CI notes for the new WebKit tests: longer waits do not address this. The fix (block service workers in that test's contexts) is a test only change, not made here. Whether `e2e_cloud_app.py` shares the cause is not established; it stays monitored.
