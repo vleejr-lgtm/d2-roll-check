@@ -534,6 +534,12 @@ function heldError(r){
     : 'Not sent: Bungie never confirmed an earlier change to this item. Check it, then use Review on the notice to allow it again.');
   e.held = true; return e;
 }
+// the same test bungieAction makes, for a move that would first move something else aside (Make room)
+function assertFree(i, charId){
+  const key = holdKey(acctOwnerNow(), { itemId: i.id, itemReferenceHash: i.hash, characterId: charId });
+  const r = sending.has(key) ? { st: 'pending' } : writeHold.get(key);
+  if (r) throw heldError(r);
+}
 // the one wording for an open outcome. Reviewed (once) runs keep their message: they read back and report.
 function unconfirmed(e, once){
   e.ambiguous = true;
@@ -758,6 +764,7 @@ function assertTransferable(i){
 async function transfer(i, toVault, charId){
   assertTransferable(i);
   gcAssert();   // before Make room too: nothing moves while in-game changes are off
+  assertFree(i, charId);   // nor when this item is blocked or already being sent
   const bind = actBind();   // Make room, then the move: both for the account that started it
   const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
   if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); return; }
@@ -771,6 +778,7 @@ async function transfer(i, toVault, charId){
 }
 async function pullFromPostmaster(i){
   gcAssert();
+  assertFree(i, i.charId);
   const bind = actBind();
   // stream.js (Postmaster panel) frees a slot first by moving an unlocked item to the vault when the slot is full
   const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind }); };
@@ -785,6 +793,7 @@ async function pullFromPostmaster(i){
 async function pullTo(i, target){
   assertTransferable(i);
   gcAssert();
+  assertFree(i, i.charId || target);
   const bind = actBind();   // up to three moves: each one only for the account that started the pull
   if (i.postmaster){ await pullFromPostmaster(i); actLive(bind); }
   if (i.charId === target) return;

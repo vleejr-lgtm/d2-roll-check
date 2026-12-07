@@ -472,6 +472,7 @@
       try {
         const bucket = await destBucket(it.hash);
         if (toVault && NO_VAULT.has(bucket)) throw new Error('NoRoom: ' + (bucket === 375726501 ? 'engrams' : 'this') + ' can\'t go to the vault (use Pull instead)');
+        assertFree(it, cid);   // a blocked item moves nothing aside
         // empty a slot first when we can already see the bucket is full
         const pre = await ensureRoom(cid, it.hash, it.id !== '0', false);
         if (pre.err) throw noRoom(pre);
@@ -809,7 +810,7 @@
       const ap = has(rep.applied, k.socketIndex), un = has(rep.unverified, k.socketIndex), fl = has(rep.failed, k.socketIndex);
       if (ap){ delete p.perks[k.socketIndex]; say(cols[n], 'ok', 'Applied: ' + ap.to.name); }
       else if (un) say(cols[n], 'warn', 'Unconfirmed: ' + (un.why || rep.why || 'Bungie did not confirm it'));
-      else if (fl) say(cols[n], 'bad', 'Failed: ' + (fl.why || rep.why || 'not changed'));
+      else if (fl){ const why = fl.why || rep.why || 'not changed'; say(cols[n], 'bad', /^Not sent/.test(why) ? why : 'Failed: ' + why); }
       else if (rep.calls === null) say(cols[n], 'warn', 'Unconfirmed: ' + rep.why);
       else say(cols[n], '', rep.code === 'optimal' ? rep.why : 'Not sent: ' + (rep.why || 'not changed'));
     });
@@ -941,6 +942,7 @@
     } catch (err){
       // 05L: after the write left, only Bungie's own refusal reads as Failed (a failed read back is not a failed write)
       if (sent && !refusal){ say('warn', 'Unconfirmed: ' + err.message + '. Check the item before trying again.'); setStatus('Mod change unconfirmed: ' + err.message + '. Nothing is resent.', true); }
+      else if (err.held){ say('bad', err.message); setStatus(err.message, true); }   // blocked: nothing was sent, nothing failed
       else { say('bad', 'Failed: ' + err.message); setStatus('Mod change failed: ' + err.message + (/energy/i.test(err.message) ? '' : '\nMods change only in orbit, a social space, or offline, and the armor needs enough energy.'), true); } }
     finally { modBusy.delete(id); }
     return false;

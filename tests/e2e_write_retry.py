@@ -313,6 +313,20 @@ async def main():
         await pm('makeroom', full=True); W['fail'] = {1: 'abort'}
         await pg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await pg.wait_for_timeout(2500)
         check([a[0] for a in W['actions']] == ['TransferItem'], 'Make room lost its connection: the pull is not sent and nothing is repeated %s' % stacks())
+        # a blocked or in flight item moves nothing aside: Make room never runs for a move that will be refused
+        await pm('blockedroom', full=True)
+        await pg.evaluate("writeHold.set(localStorage.getItem('acctOwner') + '|i:PM1', {st: 'unknown', at: Date.now(), op: 'PullFromPostmaster', b: {itemId: 'PM1'}})")
+        await pg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await pg.wait_for_timeout(2000)
+        check(len(W['actions']) == 0, 'Postmaster panel, blocked item and a full slot: no request at all %s' % stacks())
+        r = await pg.evaluate("pullFromPostmaster({id:'PM1', hash:500, name:'Mail Gun', charId:'c1', qty:1}).then(() => 'ok', e => e.message)")
+        check(len(W['actions']) == 0 and 'Not sent' in r, 'pullFromPostmaster, blocked item: no request at all %s' % stacks())
+        for name, call in (('pullTo', "pullTo({id:'V9', hash:500, name:'Vault Gun', charId:null}, 'c1')"), ('transfer', "transfer({id:'V9', hash:500, name:'Vault Gun'}, false, 'c1')")):
+            await pm(name, full=True)   # a fresh page each time: the slot must really be full
+            await pg.evaluate("writeHold.set(localStorage.getItem('acctOwner') + '|i:V9', {st: 'pending', at: Date.now(), op: 'TransferItem', b: {itemId: 'V9'}})")
+            r = await pg.evaluate(call + ".then(() => 'ok', e => e.message)")
+            check(len(W['actions']) == 0 and 'Not sent' in r, '%s, item in flight and a full slot: nothing moved aside %s' % (name, stacks()))
+        await clean()
+
         # two step move between characters: a lost first step ends the move
         await open_page(); await clean(); W['fail'] = {'all': 'abort'}
         r = await pg.evaluate("pullTo({id:'K2', hash:502, name:'Good Gun', charId:'c1'}, 'c2').then(() => 'ok', e => e.message)")
