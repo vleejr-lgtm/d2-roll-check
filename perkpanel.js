@@ -391,12 +391,45 @@
     const x = io(host, conf); x.stage = (name, i) => { if (o.onStage && name !== 'done') o.onStage(name, i); };
     let rep; const thr0 = thrNow(), seq = bump(o.id);
     try { rep = await A().execute({ single: true, pre, want, opts: optsOf(host) }, x); }
-    catch (e){ rep = Object.assign(fail(A().classify(e).why), { code: 'error' }); }
+    catch (e){ rep = Object.assign(fail(A().classify(e).why), { code: 'error', calls: null }); }   // a write may have left: never "not sent"
     await settle(host, rep);
     // monitoring and the confirming read after a throttled change run after the card has its answer (not awaited)
     Object.defineProperty(rep, 'confirmed', { value: track(host, rep, { thr0, seq, via: 'single', read: x.read, wait: o.confirmWait }), enumerable: false });
     return rep;
   }
 
-  window.PerkPanel = { on, mount, redraw, reset, ctxFor, forgetLists, hostFor, cardLine, single, reEvaluate, explain, state: st, TIMEOUT, WATCH, track, consistent };
+  /* 05L: the perks you selected on a card. Reads the copy, shows exactly what would change (o.confirm), then runs the
+     same confirmed plan as Apply god perks: fresh read, same signature or nothing is sent, one change at a time, read back. */
+  async function picks(o){
+    // o: { id, hash, picks: [{socketIndex, plugHash}], src, confirm(plan, item) -> Promise<bool>, onStage(name, info) }
+    const fail = (why, code) => ({ code: code || 'refused', why, calls: 0, applied: [], unverified: [], failed: [], notTried: [], manual: [], unchanged: [] });
+    if (!on()) return fail('Perk changes are off for this account.', 'off');
+    if (!(typeof auth === 'object' && auth.valid() && state.acct)) return fail('Sign in with Bungie first.', 'signin');
+    if (A().busy(o.id)) return fail('A perk change for this weapon is already running.', 'busy');
+    o.onStage && o.onStage('validating');
+    const host = await hostFor(o.id, o.hash, o.src);
+    if (!host.own()) return fail('Sign in and read your own inventory first.', 'account');
+    const conf = confNow(), x = io(host, conf);
+    x.stage = (name, i) => { if (o.onStage && name !== 'done') o.onStage(name, i); };
+    let plan, want, opts;
+    try {
+      const live = await x.read(), cx = x.context(live);
+      if (!cx.ok) return fail(cx.why, cx.code);
+      await needDefs(host, live);
+      want = o.picks.map(k => { const name = ((((host.defs[k.plugHash] || {}).displayProperties) || {}).name || (state.defs[k.plugHash] || {}).n || '');
+        return { socketIndex: +k.socketIndex, plugHash: +k.plugHash, key: nrm(name), role: 'pick', name: name.replace(/^Enhanced\s+/i, '') }; });
+      opts = optsOf(host); plan = A().build(live, want, opts);
+      if (!plan.apply) return Object.assign(fail(plan.optimal ? 'Already selected. Nothing was sent.' : ((plan.steps.find(s => s.why && s.status !== 'unchanged') || {}).why || 'Not a change the app can make') + '. Nothing was sent.', plan.optimal ? 'optimal' : 'manual'), { manual: plan.steps.filter(s => s.status !== 'unchanged') });
+    } catch (e){ const c = A().classify(e); return fail(c.why + ' Nothing was changed.', c.code); }
+    const ch = (state.chars || []).find(c => c.id === plan.charId);
+    if (o.confirm && !await o.confirm(plan, { name: host.item.name, charName: ch ? ch.name : '' })) return fail('Cancelled. Nothing was sent.', 'cancel');
+    let rep; const thr0 = thrNow(), seq = bump(o.id);
+    try { rep = await A().execute({ plan, want, opts }, x); }
+    catch (e){ rep = Object.assign(fail(A().classify(e).why, 'error'), { calls: null }); }   // a write may have left: never "not sent"
+    await settle(host, rep);
+    Object.defineProperty(rep, 'confirmed', { value: track(host, rep, { thr0, seq, via: 'single', read: x.read, wait: o.confirmWait }), enumerable: false });
+    return rep;
+  }
+
+  window.PerkPanel = { on, mount, redraw, reset, ctxFor, forgetLists, hostFor, cardLine, single, picks, reEvaluate, explain, state: st, TIMEOUT, WATCH, track, consistent };
 })();

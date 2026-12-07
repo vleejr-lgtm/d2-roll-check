@@ -143,7 +143,8 @@ function uiConfirm(o){
       if (!replaced && back && back.isConnected && back.focus) back.focus({ preventScroll: true }); resolve(v); };
     uicOpen = done;
     const key = e => { if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Tab'){ const f = [w.querySelector('#uicNo'), ok]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? 1 : 1)) % 2].focus(); } };
-    w.addEventListener('click', e => { if (e.target === w) done(false); else if (e.target.id === 'uicOk') done(true); else if (e.target.id === 'uicNo') done(false); });
+    // a click in the dialog is never an "outside click" for the card or menu that opened it
+    w.addEventListener('click', e => { e.stopPropagation(); if (e.target === w) done(false); else if (e.target.id === 'uicOk') done(true); else if (e.target.id === 'uicNo') done(false); });
     const hold = e => { if (!e.target.closest('.uic-body')) e.preventDefault(); };   // the page behind never scrolls from here
     w.addEventListener('wheel', hold, { passive: false }); w.addEventListener('touchmove', hold, { passive: false });
     document.addEventListener('keydown', key, true);
@@ -161,7 +162,23 @@ function toast(msg){
 }
 async function copyText(text, msg){ try { await navigator.clipboard.writeText(text); toast(msg || 'Copied'); } catch { prompt('Copy this:', text); } }
 let idbConn = null;
-function idb(){ if (idbConn) return idbConn; idbConn = new Promise((res, rej) => { const r = indexedDB.open('d2rollcheck', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { const db = r.result; db.onversionchange = () => { db.close(); idbConn = null; }; db.onclose = () => { idbConn = null; }; res(db); }; r.onerror = () => { idbConn = null; rej(r.error); }; }); return idbConn; }
+/* 05L: every wait that ends a page's loading is bounded. timeoutMs scales a limit down on localhost only (tests set
+   window.D2RC_TIMEOUT_SCALE); withTimeout rejects with a plain sentence and e.timeout = true, the work itself keeps going
+   and its late answer is dropped by the caller. Some mobile browsers leave a storage open or a request pending for good. */
+function timeoutMs(ms){ const sc = typeof window !== 'undefined' ? window.D2RC_TIMEOUT_SCALE : 0; return typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && sc > 0 && sc <= 1 ? Math.max(40, Math.round(ms * sc)) : ms; }
+function withTimeout(p, ms, msg){ let t; return Promise.race([Promise.resolve(p), new Promise((_, rej) => { t = setTimeout(() => { const e = new Error(msg || 'It took too long. Check your connection, then try again.'); e.timeout = true; rej(e); }, timeoutMs(ms)); })]).finally(() => clearTimeout(t)); }
+function idb(){
+  if (idbConn) return idbConn;
+  idbConn = new Promise((res, rej) => {
+    let over = false; const r = indexedDB.open('d2rollcheck', 1);
+    // a browser that never answers the open (or is blocked by another tab) must not hold every cache and store call forever
+    const tm = setTimeout(() => { over = true; idbConn = null; const e = new Error('The browser storage did not open in time.'); e.timeout = true; rej(e); }, timeoutMs(10000));
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => { const db = r.result; if (over){ try { db.close(); } catch {} return; } clearTimeout(tm); db.onversionchange = () => { db.close(); idbConn = null; }; db.onclose = () => { idbConn = null; }; res(db); };
+    r.onerror = () => { clearTimeout(tm); if (!over){ idbConn = null; rej(r.error); } };
+  });
+  return idbConn;
+}
 async function cacheGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } }
 async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
 /* 05J: what the page says about where builds live follows the real mode, never a fixed claim.
@@ -171,6 +188,9 @@ function syncWords(){
   const cfg = window.D2RC_CONFIG || {}, M = window.D2RC_CLOUD;
   if (!cfg.cloud || !M) return { k: 'browser', where: 'in this browser', head: 'private, saved in this browser for this Destiny account only (no cloud sync)', foot: 'this browser only, per Destiny account. Not synchronized anywhere.' };
   const y = M.sync, off = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (!y && M.sessionErr) return { k: 'unavailable', where: 'in this browser (the app server could not be reached, so sync status is unavailable)', head: 'private, saved in this browser; cloud sync status unavailable right now', foot: 'cloud sync status unavailable: the app server did not answer. Saved builds stay in this browser and nothing is lost.' };
+  if (!y && M.session && !M.session.signedIn) return { k: 'local', where: 'in this browser only (not signed in)', head: 'private, saved in this browser only: sign in to sync', foot: 'this browser only. Sign in to sync across your devices.' };
+  if (y && y.status === 'unavailable') return { k: 'unavailable', where: 'in this browser (sync status could not be read here)', head: 'private, saved in this browser; sync status could not be read in this browser', foot: 'cloud sync status unavailable: this browser did not open its saved data in time. Reload to try again.' };
   if (!y) return { k: 'checking', where: 'in this browser (checking cloud sync)', head: 'private; checking cloud sync status', foot: 'checking sync status' };
   const when = y.lastSync ? ' Last sync ' + new Date(y.lastSync).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';
   if (!y.enabled) return { k: 'local', where: 'in this browser only, because cloud sync is off for this account', head: 'private, saved in this browser only: cloud sync is off for this account ', foot: 'this browser only, because cloud sync is off for this account.' };
@@ -223,7 +243,7 @@ async function bungie(path, body, plainBody, opts){
   const headers = { 'X-API-Key': key };
   if (body && !plainBody) headers['Content-Type'] = 'application/json';
   if (auth.valid()) headers.Authorization = 'Bearer ' + auth.get().token;
-  const ms = opts && opts.timeout, ctl = ms && typeof AbortController === 'function' ? new AbortController() : null;
+  const ms = opts && opts.timeout != null ? opts.timeout : (!body && !/\/Destiny2\/Actions\//.test(path) ? timeoutMs(45000) : 0), ctl = ms && typeof AbortController === 'function' ? new AbortController() : null;
   const tm = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
   let r; const t0 = Date.now(), cls = opsClass(path);
   try { r = await net('https://www.bungie.net/Platform' + path, 'Bungie API (' + path.split('/').slice(0, 3).join('/') + ')', { method: body ? 'POST' : 'GET', headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined }); }
@@ -561,7 +581,13 @@ function fillCharSel(p){
   $('charSel').title = 'Where Pull sends items. Auto follows the character you are on: ' + (a ? a.name : '?') + (live ? ', playing now.' : ', last played.');
 }
 async function setLock(i, v){ gcAssert(); await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }); i.locked = v; }
+// a subclass belongs to its character: no page may transfer it, whatever control (or script) asked
+function assertTransferable(i){
+  const d = ((typeof state === 'object' && state.defs) || {})[i && i.hash] || {};
+  if (i && [i.b, i.defB, d.b].includes(3284755031)) throw new Error('A subclass cannot be moved. Change it in game, or apply a saved build with it from Loadouts.');
+}
 async function transfer(i, toVault, charId){
+  assertTransferable(i);
   gcAssert();   // before Make room too: nothing moves while in-game changes are off
   const bind = actBind();   // Make room, then the move: both for the account that started it
   const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
@@ -588,6 +614,7 @@ async function pullFromPostmaster(i){
   i.postmaster = false; i.loc = (state.chars.find(c => c.id === i.charId) || {}).name || 'Character';
 }
 async function pullTo(i, target){
+  assertTransferable(i);
   gcAssert();
   const bind = actBind();   // up to three moves: each one only for the account that started the pull
   if (i.postmaster){ await pullFromPostmaster(i); actLive(bind); }
@@ -950,7 +977,8 @@ async function readInventory(p, charIds){
 function inventoryHtml(sections, charName, extra){
   if (!sections || !sections.length) return '';
   const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
-  const box = it => '<span class="inv-it r' + it.rar + '"' + (it.id ? ' data-roll="' + esc(it.id) + '" data-rh="' + it.h + '"' : '') + ' title="' + esc(it.n + (it.q > 1 ? ' ×' + it.q.toLocaleString() : '')) + '">' +
+  // 05L: every box can be reached by keyboard and tap. Instanced ones open the roll card, stacks the details popover
+  const box = it => '<span class="inv-it r' + it.rar + '" tabindex="0" role="button" aria-label="' + esc(it.n + (it.q > 1 ? ', ' + it.q.toLocaleString() : '')) + '"' + (it.id ? ' data-roll="' + esc(it.id) + '" data-rh="' + it.h + '"' : ' data-inv="' + it.h + '" data-q="' + it.q + '"') + '>' +
     (it.i ? '<img decoding="async" loading="lazy" src="' + img(it.i) + '" alt="">' : '') + (it.q > 1 ? '<b>' + it.q.toLocaleString() + '</b>' : '') + '</span>';
   return '<div class="panel invpanel"><div class="cslot-lbl inv-title">Inventory' + (extra || '') + '</div><div class="invgrid">' + sections.map(s => {
     const used = s.items.length, full = s.cap && used >= s.cap, warn = s.cap && used / s.cap >= .85;
@@ -959,6 +987,47 @@ function inventoryHtml(sections, charName, extra){
       '<div class="invrow">' + s.items.slice().sort((a, b) => b.rar - a.rar || b.q - a.q).map(box).join('') + '<span class="inv-it empty"></span>'.repeat(empties) + '</div></div>';
   }).join('') + '</div></div>';
 }
+
+/* ---- details of an inventory stack (05L): hover, keyboard focus or tap. Read only: name, type, Bungie's description,
+   how many you hold and the stack size when the definition gives one. ✕, Escape or a click outside closes it. ---- */
+const invPop = (() => {
+  let box = null, at = null, pinned = false, t = null, seq = 0;
+  const close = back => { clearTimeout(t); seq++; const a = at; if (box) box.remove(); box = null; at = null; pinned = false; if (back && a && a.isConnected){ quiet = true; a.focus(); quiet = false; } };
+  let quiet = false;
+  const place = () => { if (!box || !at) return; const r = at.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, W = document.documentElement.clientWidth;
+    box.style.left = Math.max(8, Math.min(W - w - 8, r.left)) + 'px'; box.style.top = Math.max(8, r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6) + 'px'; };
+  async function open(el, pin){
+    if (el === at){ pinned = pinned || pin; return; }
+    close(); at = el; pinned = pin; const my = ++seq, h = +el.dataset.inv, q = +el.dataset.q || 1, d = (state.defs || {})[h] || {};
+    box = document.createElement('div'); box.className = 'invpop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Details of ' + (d.n || 'this item'));
+    const draw = (def, err) => { const dp = (def || {}).displayProperties || {}, max = ((def || {}).inventory || {}).maxStackSize, name = d.n || dp.name || 'Unknown item';
+      const ic = String(d.i || dp.icon || '');
+      box.innerHTML = '<div class="invpop-h">' + (ic.charAt(0) === '/' ? '<img src="https://www.bungie.net' + esc(ic) + '" alt="">' : '') + '<div><b>' + esc(name) + '</b><span>' + esc(d.t || (def || {}).itemTypeDisplayName || 'Type unknown') + '</span></div><button type="button" class="ghost invpop-x" aria-label="Close details">✕</button></div>' +
+        '<p>' + (def === undefined ? 'Loading the description…' : err || !def ? 'Description unavailable right now.' : esc(dp.description || (def || {}).flavorText || 'Bungie gives no description for this item.')) + '</p>' +
+        '<dl><dt>In this stack</dt><dd>' + q.toLocaleString() + '</dd>' + (max > 1 ? '<dt>Stack holds</dt><dd>' + max.toLocaleString() + '</dd>' : '') + '<dt>Where to use</dt><dd class="invpop-use">' + esc(useWhereText(h)) + '</dd></dl><div class="invpop-ro">View only. Nothing changes in game from here.</div>';
+      place(); };
+    document.body.appendChild(box); draw(undefined);
+    let def = null; try { def = await ent('DestinyInventoryItemDefinition', h); } catch {}
+    if (my === seq && box) draw(def, !def);
+  }
+  const itemOf = e => e.target && e.target.closest ? e.target.closest('[data-inv]') : null;
+  const inside = n => box && n && box.contains(n);
+  const leave = () => { clearTimeout(t); if (!pinned) t = setTimeout(() => close(), 300); };
+  document.addEventListener('mouseover', e => { const el = itemOf(e); if (el){ clearTimeout(t); if (!pinned) t = setTimeout(() => open(el, false), 140); } else if (inside(e.target)) clearTimeout(t); });
+  document.addEventListener('mouseout', e => { if ((itemOf(e) || inside(e.target)) && !inside(e.relatedTarget) && !(at && at.contains(e.relatedTarget))) leave(); });
+  document.addEventListener('focusin', e => { const el = itemOf(e); if (el && !quiet) open(el, false); else if (box && !inside(e.target) && e.target !== at) close(); });
+  document.addEventListener('click', e => { const el = itemOf(e);
+    if (el){ if (el.closest('summary')) e.preventDefault(); open(el, true); return; }
+    if (e.target.closest && e.target.closest('.invpop-x')){ close(true); return; }
+    if (box && !inside(e.target)) close(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && box){ close(true); return; }
+    const el = e.target && e.target.matches && e.target.matches('.inv-it[tabindex], .vcur[tabindex]') ? e.target : null;
+    if (el && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); el.click(); } });
+  addEventListener('scroll', () => { if (at && !at.isConnected) close(); else place(); }, true);
+  addEventListener('d2rc:account', () => close());
+  return { close };
+})();
 
 /* ---- Vault space, currencies and slot counts (Vault and Characters pages) ----
    One counting rule everywhere: a slot is one stack in a bucket (what Bungie's capacity counts), so the Vault holds
@@ -975,7 +1044,9 @@ async function readSpace(p){
   const hashes = Object.keys(used).map(Number);
   let defs = {};
   try { defs = await entMany('DestinyInventoryBucketDefinition', hashes); } catch {}
-  state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h), stacks: stacks[h] || [] }; })
+  state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h), stacks: stacks[h] || [],
+    // 05L: a category holding only currencies uses every slot by design; that is not "Full"
+    currency: !!(held[h] || []).length && held[h].every(ih => ((state.defs || {})[ih] || {}).it === 1) }; })
     .filter(b => b.cap > 1 || VAULT_LABEL[b.h])
     .sort((a, b) => (a.h === 138197802 ? -1 : b.h === 138197802 ? 1 : b.used - a.used));
   state.spaceAt = Date.now();
@@ -984,14 +1055,40 @@ async function readSpace(p){
   state.vmoney = (((p.profileCurrencies || {}).data || {}).items || []).map(c => { const d = state.defs[c.itemHash] || {}; return { h: c.itemHash, n: d.n || 'Currency', i: d.i || '', q: c.quantity || 0 }; })
     .filter(c => c.q > 0);
 }
+/* 05L: one wording for a capacity meter. A category of currencies uses every slot by design (one per currency), so it is
+   "slots occupied", never a red "Full". For everything else a full category matters (new items go to the postmaster). */
+function capWord(b){
+  const free = b.cap ? b.cap - b.used : null;
+  if (b.currency) return { txt: 'slots occupied', lvl: '', full: false, near: false, free };
+  if (!b.cap) return { txt: '', lvl: '', full: false, near: false, free };
+  const full = b.used >= b.cap, near = !full && b.used / b.cap >= .85;
+  return { txt: full ? 'Full' : near ? 'Almost full' : free.toLocaleString() + ' free', lvl: full ? 'full' : near ? 'warn' : '', full, near, free };
+}
+/* Where a currency or material is used: only what Bungie's own vendor data says. vendors.html saves, per vendor, the
+   currencies its sales cost (vendSales field c). Nothing is guessed: no read = unknown, a read with no match says so. */
+function useWhere(h){
+  let v = null; try { v = JSON.parse(ls.get('vendSales') || 'null'); } catch {}
+  const list = v && Array.isArray(v.vendors) ? v.vendors : null;
+  if (!list || !list.some(x => Array.isArray(x.c))) return { known: false };
+  const now = Date.now();
+  return { known: true, at: v.at || 0, vendors: [...new Set(list.filter(x => (!x.due || Date.parse(x.due) > now) && (x.c || []).includes(Number(h))).map(x => x.n))] };
+}
+function useWhereText(h){
+  const u = useWhere(h);
+  if (!u.known) return 'Not checked yet. Open Vendors & Xûr once to read which vendors take it.';
+  const when = u.at ? ' (vendor read from ' + new Date(u.at).toLocaleDateString([], { month: 'short', day: 'numeric' }) + ')' : '';
+  return u.vendors.length ? 'Spent at ' + u.vendors.slice(0, 8).join(', ') + (u.vendors.length > 8 ? ' and ' + (u.vendors.length - 8) + ' more' : '') + when : 'No vendor in your last vendor read takes it' + when;
+}
+// a currency in the money strip: opens the same details as an inventory stack (name, Bungie's description, where to use)
+const currencyChip = (c, withName) => '<span class="vcur" tabindex="0" role="button" data-inv="' + c.h + '" data-q="' + c.q + '" aria-label="' + esc(c.n + ', ' + c.q.toLocaleString() + '. Details') + '" title="' + esc(c.n + ': select for details') + '">' +
+  (c.i ? '<img decoding="async" src="' + img(c.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + c.q.toLocaleString() + '</b>' + (withName ? '<span class="dim-lbl">' + esc(c.n) + '</span>' : '') + '</span>';
 function spaceHtml(){
   const sp = state.space || [], money = state.vmoney || [];
   if (!sp.length && !money.length) return '';
-  const meter = b => { const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0, free = b.cap ? b.cap - b.used : null;
-    const lvl = pct >= 95 ? 'full' : pct >= 85 ? 'warn' : '';
-    return '<div class="vcap ' + lvl + '" role="button" tabindex="0" aria-haspopup="dialog" data-capdetail="' + b.h + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots used, ' + free + ' free' : ' slots used') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && free <= 0 ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
-      (b.cap ? '<div class="vbar"><i style="width:' + pct + '%"></i></div><div class="vfree">' + (free > 0 ? free.toLocaleString() + ' free' : 'Full') + '</div>' : '') + '</div>'; };
-  return '<div class="panel vspace">' + (money.length ? '<div class="vmoney">' + money.map(c => '<span class="vcur" title="' + esc(c.n) + '">' + (c.i ? '<img decoding="async" src="' + img(c.i) + '" alt="" onerror="this.remove()">' : '') + '<b>' + c.q.toLocaleString() + '</b><span class="dim-lbl">' + esc(c.n) + '</span></span>').join('') + '</div>' : '') +
+  const meter = b => { const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0, w = capWord(b);
+    return '<div class="vcap ' + w.lvl + '" role="button" tabindex="0" aria-haspopup="dialog" data-capdetail="' + b.h + '" aria-label="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap : '') + ' slots occupied. Details') + '" title="' + esc(b.name + ': ' + b.used + (b.cap ? ' of ' + b.cap + ' slots occupied' + (b.currency ? '' : ', ' + w.free + ' free') : ' slots occupied') + (b.holds ? '\nHolds: ' + b.holds : '') + (b.cap && w.full ? '\nFull: new items of this kind go to your postmaster until you use or delete one.' : '')) + '"><div class="vcap-top"><span>' + esc(b.name) + '</span><b>' + b.used.toLocaleString() + (b.cap ? '<span class="dim-lbl">/' + b.cap.toLocaleString() + '</span>' : '') + '</b></div>' +
+      (b.currency ? '<div class="vfree">' + (b.cap ? b.used.toLocaleString() + '/' + b.cap.toLocaleString() + ' ' : '') + w.txt + '</div>' : b.cap ? '<div class="vbar"><i style="width:' + pct + '%"></i></div><div class="vfree">' + w.txt + '</div>' : '') + '<div class="vcap-d">Details</div></div>'; };
+  return '<div class="panel vspace">' + (money.length ? '<div class="vmoney">' + money.map(c => currencyChip(c, true)).join('') + '<span class="dim-lbl vmoney-h">Select a currency or a meter for details</span></div>' : '') +
     (sp.length ? '<div class="vcaps">' + sp.map(meter).join('') + '</div>' : '') + '</div>';
 }
 
@@ -1053,4 +1150,33 @@ async function loadIntel(force){
   try { await cacheSet('intel', c); } catch {}
   applyIntel(doc);
   return c;
+}
+
+/* ---- Lost sector daily rotation (Today and Home share one answer) ----
+ One Expert/Master lost sector a day at the 17:00 UTC reset. Bungie lists it only for a character that cleared it, so the
+ day is otherwise projected from this fixed published cycle, re-anchored (lsAnchor) whenever Bungie shows the real one. */
+const LS_CYCLE = [
+  { n: 'Gilded Precept',      dest: 'Neomuna',        champs: ['Barrier', 'Unstoppable'], shields: ['Void', 'Solar'] },
+  { n: 'Thrilladrome',        dest: 'Neomuna',        champs: ['Barrier', 'Overload'],    shields: [] },
+  { n: 'The Broken Deep',     dest: 'The Pale Heart', champs: [],                         shields: [] },
+  { n: 'The Blooming Deep',   dest: 'The Pale Heart', champs: ['Overload', 'Unstoppable'], shields: [] },
+  { n: 'Bunker E15',          dest: 'Europa',         champs: ['Overload', 'Barrier'],    shields: ['Void'] },
+  { n: 'Perdition',           dest: 'Europa',         champs: [],                         shields: [] },
+  { n: 'Veles Labyrinth',     dest: 'Cosmodrome',     champs: ['Barrier', 'Unstoppable'], shields: ['Arc', 'Solar'] },
+  { n: 'Exodus Garden 2A',    dest: 'Cosmodrome',     champs: ['Overload', 'Barrier'],    shields: ['Void'] },
+  { n: "Aphelion's Rest",     dest: 'Dreaming City',  champs: ['Overload', 'Unstoppable'], shields: ['Void'] },
+  { n: 'Chamber of Starlight', dest: 'Dreaming City', champs: ['Overload', 'Unstoppable'], shields: ['Void', 'Solar'] },
+  { n: 'Hydroponics Delta',   dest: 'Neomuna',        champs: ['Barrier', 'Unstoppable'], shields: [] },
+];
+const LS_DEFAULT_ANCHOR = { day: Date.UTC(2025, 6, 6, 17), name: 'Veles Labyrinth', src: 'schedule' };
+const lsKey = n => String(n || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '');
+const lsIdx = n => LS_CYCLE.findIndex(x => lsKey(x.n) === lsKey(n));
+function lsAnchor(){ try { const a = JSON.parse(ls.get('lsAnchor') || 'null'); if (a && lsIdx(a.name) >= 0) return a; } catch {} return LS_DEFAULT_ANCHOR; }
+// rotation entry for the reset that starts at `resetMs`
+function lsProject(resetMs){ const a = lsAnchor(), d = Math.round((resetMs - a.day) / 864e5); return LS_CYCLE[(((lsIdx(a.name) + d) % LS_CYCLE.length) + LS_CYCLE.length) % LS_CYCLE.length]; }
+// today's lost sector as known without any request: seen on this account today, else the projection
+function lsNow(){
+  const d = new Date(), r = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 17), reset = r <= d.getTime() ? r : r - 864e5;
+  try { const c = JSON.parse(ls.get('lsToday') || 'null'); if (c && c.day === reset && c.list && c.list.length) return { names: c.list.map(g => g.name), projected: false }; } catch {}
+  return { names: [lsProject(reset).n], projected: true };
 }

@@ -47,6 +47,8 @@
     const s = M.session, y = M.sync;
     if (!s) return ['Cloud not reached', 'warn'];
     if (!s.signedIn) return ['Signed out', 'off'];
+    if (!y) return ['Checking sync', 'warn'];
+    if (y && y.status === 'unavailable') return ['Sync status unavailable', 'warn'];   // 05L: not read yet, never shown as off
     if (!y || !y.enabled) return y && y.status === 'reset' ? STATE.reset : STATE.local;
     return STATE[y.status] || [y.status, 'warn'];
   }
@@ -97,9 +99,13 @@
   }
   function syncHtml(){
     const s = M.session; if (!s || !s.signedIn) return '';
-    const y = M.sync || { enabled: false, conflicts: [], localOnly: [], removed: [] };
+    // 05L: until the saved sync state is read, sync is neither on nor off: no control that turns it on is drawn
+    if (!M.sync) return '<h4>Sync ' + chip() + '</h4><p class="dim-lbl" id="clChecking">Checking the saved sync state...</p>';
+    const y = M.sync;
     let h = '<h4>Sync ' + chip() + '</h4>';
     if (!s.owner) return h + '<p class="dim-lbl">Pick a Destiny account first (open My Weapons).</p>';
+    // 05L: the browser did not open its saved sync state in time: sync is neither on nor off as far as this page knows, so no control that turns it on or off is offered
+    if (y.status === 'unavailable') return h + '<p class="dim-lbl" id="clUnavailable">The saved sync state could not be read in this browser right now, so nothing is changed. Your builds stay where they are. Reload the page to try again.</p>';
     if (y.status === 'reset') h += '<div class="iwarn"><p>The cloud data of this account was deleted. Nothing was removed here and nothing is sent until you turn sync on again and choose what to upload.</p></div>';
     if (y.error && y.enabled) h += '<p class="dim-lbl" id="clError">' + esc(y.error) + '</p>';
     h += '<label class="setcheck"><input type="checkbox" id="clSearches"' + (M.searchesOn(s.owner) ? ' checked' : '') + '> Also sync saved searches kept from an import</label>';
@@ -167,6 +173,7 @@
     throw new Error(e || 'HTTP ' + r.status);
   }
   async function preview(){
+    if (M.sync && M.sync.status === 'unavailable') return;
     const y = await M.engine.preview();
     const reset = M.sync && M.sync.status === 'reset';
     const by = list => { const m = {}; for (const x of list){ const k = x.key.slice(0, x.key.indexOf('/')); (m[k] = m[k] || []).push(x); } return m; };

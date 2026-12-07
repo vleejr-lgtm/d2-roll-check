@@ -83,15 +83,21 @@ async def main():
         acts = await pg.eval_on_selector_all('#opRes .op-set:not(.closest) .lo-acts button', 'e=>e.map(x=>x.textContent)')
         check(all(a in acts for a in ('Compare original', 'Compare equipped', 'Update Current Build', 'Save as New', 'Apply')), 'actions on a result from a build %s' % sorted(set(acts)))
 
-        # ---- Update loadout: confirmation, revision, everything else kept ----
-        dialogs['answer'] = False
-        await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(300)
+        # ---- Update loadout (05L): an unsaved Studio draft, saved only by Update Current Build; revision, everything else kept ----
+        async def propose():
+            await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_function("state.draft && state.draft.proposal", timeout=15000); await pg.wait_for_timeout(300)
+        n0 = len(dialogs['seen'])
+        await propose()
+        check((await builds())[0]['rev'] == 1 and len(dialogs['seen']) == n0, 'Update opens a draft: nothing saved, no native dialog')
+        dialogs['answer'] = False; await pg.click('#leCancel'); await pg.wait_for_timeout(300)
+        dialogs['answer'] = True; await pg.click('#leCancel'); await pg.wait_for_function('!state.draft', timeout=8000)
         check((await builds())[0]['rev'] == 1, 'Update cancelled: nothing saved')
-        dialogs['answer'] = True
         res_ids = await pg.evaluate("OptView.opt().result.sets.find(x => x.rank === 1).items.map(x => [x.slot, x.id])")
-        await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(700)
+        await propose()
+        pv = await pg.inner_text('#loEditBox .ls-prop'); pt = await pg.inner_text('#leTitle')
+        await pg.click('#leUpdate'); await pg.wait_for_function('!state.draft', timeout=15000); await pg.wait_for_timeout(500)
         bl = await builds(); bd = bl[0]
-        check('revision 1' in dialogs['seen'][-1] and 'subclass and fragments, artifact, fashion, name, notes and tags stay' in dialogs['seen'][-1] and 'Exotic: ' in dialogs['seen'][-1] and 'nothing changes in Destiny' in dialogs['seen'][-1] and 'Armor:' in dialogs['seen'][-1] and 'Stats:' in dialogs['seen'][-1] and 'Average armor power' in dialogs['seen'][-1], 'confirmation previews old and new armor, stats and power, names the revision and what stays')
+        check('revision 1' in pt and 'subclass and fragments, artifact, fashion, name, notes and tags stay' in pv and 'Exotic: ' in pv and 'Armor:' in pv and 'Stats:' in pv and 'Average armor power' in pv and 'nothing is saved until' in pv.lower(), 'the proposal previews old and new armor, stats and power; nothing saved until Update Current Build %r' % pv[:120])
         arm = {x[0]: x[1] for x in bd['items'] if x[0] in ARM}
         check(bd['rev'] == 2 and arm == dict(res_ids), 'updated to revision 2 with the result armor %s' % bd['items'])
         check([x[1] for x in bd['items'] if x[0] in ('kinetic', 'energy', 'power')] == ['K1', 'E1', 'P1'] and bd['sub'] == 'SUBW' and bd['name'] == 'Base Warlock' and bd['notes'] == BUILD['notes'], 'weapons, subclass, name and notes kept')
@@ -101,7 +107,7 @@ async def main():
         n_seen = len(dialogs['seen'])
         await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(500)
         bl = await builds()
-        check(bl[0]['rev'] == 3 and bl[0]['name'] == 'Renamed elsewhere' and len(dialogs['seen']) == n_seen and 'changed since you opened it' in await pg.inner_text('#status'), 'stale revision refused without asking, nothing overwritten')
+        check(not await pg.evaluate('!!state.draft') and bl[0]['rev'] == 3 and bl[0]['name'] == 'Renamed elsewhere' and len(dialogs['seen']) == n_seen and 'changed since you opened it' in await pg.inner_text('#status'), 'stale revision refused without asking, nothing overwritten')
 
         # ---- Save as new keeps the original and the build's weapons and subclass ----
         await pg.click('#opRes [data-opsave="1"]'); await pg.wait_for_selector('#leName')

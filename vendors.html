@@ -678,7 +678,9 @@ async function loadVendors(cid){
     const ic = (r.itemComponents || {})[vh] || {};
     const sk = (ic.sockets || {}).data || {}, st = (ic.stats || {}).data || {}, ins = (ic.instances || {}).data || {}, rp = (ic.reusablePlugs || {}).data || {};
     const sales = ((((r.sales || {}).data || {})[vh] || {}).saleItems) || {};
-    if (!hiddenV) salesLog.push({ n: dp.name || 'Vendor', due: vc.nextRefreshDate || null, h: [...new Set(Object.values(sales).map(x => x.itemHash))] });
+    if (!hiddenV) salesLog.push({ n: dp.name || 'Vendor', due: vc.nextRefreshDate || null, h: [...new Set(Object.values(sales).map(x => x.itemHash))],
+      // 05L: the currencies this vendor's sales cost (Bungie's own costs), so Vault and Characters can say where a currency is used
+      c: [...new Set(Object.values(sales).flatMap(x => (x.costs || []).map(k => k.itemHash)).filter(Boolean))] });
     const isXur = XUR_HASHES.has(vh) || isXurName(dp.name);
     const core = coreOf(vh, dp.name);
     const weeklyOf = n => /vanguard|nightfall|strike|ops/i.test(n || '') && !/crucible/i.test(n || '') ? 'zavala' : /crucible|shaxx|pvp|trials|iron banner/i.test(n || '') ? 'shaxx' : null;

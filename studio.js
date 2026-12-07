@@ -26,7 +26,7 @@
   const catOf = d => String(((d && d.plug) || {}).plugCategoryIdentifier || '');
   const KEYS = [
     ['super', 'Super', /\.supers?$/], ['classAbility', 'Class ability', /class_abilities$/], ['movement', 'Movement', /movement$/],
-    ['melee', 'Melee', /melee$/], ['grenade', 'Grenade', /grenades$/], ['aspects', 'Aspects', /aspects?$/], ['fragments', 'Fragments', /fragments?$/]
+    ['melee', 'Melee', /melee$/], ['grenade', 'Grenade', /grenades$/], ['transcendence', 'Transcendence', /transcendence$/], ['prismGrenade', 'Transcendence grenade', /prism_grenade$/], ['aspects', 'Aspects', /aspects?$/], ['fragments', 'Fragments', /fragments?$/]
   ];
   const ORDER = KEYS.map(k => k[0]).concat('other');
   const EMPTY = 2166136261;   // the unset plug Bungie uses in loadout slots
@@ -105,15 +105,21 @@
   function checkSubclass(sc, model, defs){
     const issues = [];
     if (!sc || !sc.hash) return { ok: true, issues, capacity: null, used: 0 };
-    const cap = fragmentCapacity(sc.aspects, defs), used = fragmentCost(sc.fragments, defs);
-    const chosenN = (sc.fragments || []).filter(h => !isEmptyPlug(h, defs)).length;
+    // 05L: the socket a plug sits in says what it is, even when it was sorted before its definition was read; with no
+    // model, an unsorted plug without a definition makes the count unknown (never 0)
+    const onSock = key => (sc.plugs || []).filter(p => model && (model.sockets.find(k => k.index === p.socket) || {}).key === key).map(p => p.hash);
+    const pickOf = (key, arr) => { const s = onSock(key); return s.length ? s : (arr || []); };
+    const aspects = pickOf('aspects', sc.aspects), fragments = pickOf('fragments', sc.fragments);
+    const blind = !(model && model.sockets.length) && (sc.other || []).some(h => !(defs || {})[h]);
+    const cap = blind && !aspects.length ? null : fragmentCapacity(aspects, defs), used = blind && !fragments.length ? null : fragmentCost(fragments, defs);
+    const chosenN = fragments.filter(h => !isEmptyPlug(h, defs)).length;
     if (!sc.super) issues.push({ level: 'warn', key: 'super', text: 'No Super chosen' });
     // 05H hotfix: empty sockets (Prismatic shows "Empty Fragment Socket" in each free one) are neither chosen nor duplicates
-    const realA = (sc.aspects || []).filter(h => !isEmptyPlug(h, defs)), realF = (sc.fragments || []).filter(h => !isEmptyPlug(h, defs));
+    const realA = aspects.filter(h => !isEmptyPlug(h, defs)), realF = fragments.filter(h => !isEmptyPlug(h, defs));
     const dupA = realA.filter((h, i, l) => l.indexOf(h) !== i), dupF = realF.filter((h, i, l) => l.indexOf(h) !== i);
     if (dupA.length) issues.push({ level: 'error', key: 'aspects', text: 'The same aspect is chosen twice' });
     if (dupF.length) issues.push({ level: 'error', key: 'fragments', text: 'The same fragment is chosen twice' });
-    if (cap == null && (sc.aspects || []).some(h => !isEmptyPlug(h, defs))) issues.push({ level: 'warn', key: 'fragments', text: 'Fragment slots unknown: an aspect\'s definition has no slot count' });
+    if (cap == null && realA.length) issues.push({ level: 'warn', key: 'fragments', text: 'Fragment slots unknown: an aspect\'s definition has no slot count' });
     else if (cap != null && used != null && used > cap) issues.push({ level: 'error', key: 'fragments', text: used + ' fragments chosen for ' + cap + ' slots: remove ' + (used - cap) + ' or choose aspects with more slots (kept until you choose)' });
     if (model && model.sockets.length){
       const all = new Map(model.sockets.flatMap(s => s.options.map(o => [o.hash, o])));
@@ -122,7 +128,7 @@
       if (locked.length) issues.push({ level: 'warn', key: 'locked', text: locked.length + ' choice' + (locked.length === 1 ? ' is' : 's are') + ' not unlocked on this account' });
       if (foreign.length) issues.push({ level: 'warn', key: 'foreign', text: foreign.length + ' choice' + (foreign.length === 1 ? ' does' : 's do') + ' not belong to this subclass (kept, unresolved)' });
     }
-    return { ok: !issues.some(i => i.level === 'error'), issues, capacity: cap, used, chosen: chosenN };
+    return { ok: !issues.some(i => i.level === 'error'), issues, capacity: cap, used, chosen: chosenN, aspects, fragments };
   }
   // the stat changes these plugs make, through the optimizer's own rules (ModRules.modFromDef): permanent and conditional
   // apart; a plug whose definition is missing is listed as unknown, never as zero
@@ -143,8 +149,8 @@
   // minimumUnlockPointsUsedRequirement)
   function artifactModel(def, perkDefs, live){
     const tiers = (((def || {}).tiers) || []).map((t, i) => ({ index: i, hash: t.tierHash, req: Number.isInteger(t.minimumUnlockPointsUsedRequirement) ? t.minimumUnlockPointsUsedRequirement : null,
-      perks: (t.items || []).map(x => { const d = (perkDefs || {})[x.itemHash]; const lt = live && (live.tiers || [])[i], li = lt && (lt.items || []).find(y => y.itemHash === x.itemHash);
-        return { hash: x.itemHash, name: dp(d).name || '', icon: dp(d).icon || '', desc: dp(d).description || '', known: !!d, active: li ? !!li.isActive : null, visible: li ? li.isVisible !== false : null }; }) }));
+      perks: (t.items || []).map(x => { const d = (perkDefs || {})[x.itemHash]; let li = null; for (const lt of (live && live.tiers) || []){ li = (lt.items || []).find(y => y.itemHash === x.itemHash) || li; }
+        return { hash: x.itemHash, name: dp(d).name || '', icon: dp(d).icon || '', desc: cleanText(dp(d).description), known: !!d, active: li ? !!li.isActive : null, visible: li ? li.isVisible !== false : null }; }) }));
     // 05H hotfix: pointsAcquired, else the point progression's level; a value below the perks already active is not the
     // real capacity (Bungie answered 0 with 12 active perks): unknown instead of "0 earned"
     const activeN = live ? (live.tiers || []).reduce((a, t) => a + (t.items || []).filter(x => x.isActive).length, 0) : 0;
@@ -159,25 +165,174 @@
     if (!pp && !cp) return null;
     return Object.assign({}, pp || {}, cp || {}, { artifactHash: (cp && cp.artifactHash) || (pp && pp.artifactHash) || null, source: cp ? 'character' : 'profile' });
   }
-  // sel: { hash, unlocked: [perk hashes] }. A perk in tier t needs `req` points used in the tiers before it.
+  // sel: { hash, unlocked: [perk hashes] }. A perk in tier t needs `req` points used in the tiers before it (definitions that
+  // publish it); a socketed artifact (model.rule === 'sockets') has N perk sockets per tier and a perk only fits a socket of a
+  // tier that offers it. Nothing is removed: a plan that breaks a rule is flagged for review, never silently changed.
+  // the most perks a plan may hold: a socketed artifact = its perk sockets (DIM); the current artifact's point tree = the points earned,
+  // never more than the perk sockets the item lists (DIM caps every socketed artifact at its socket count; points only lower it)
+  function limitOf(model){
+    if (!model) return { n: null, why: '' };
+    const c = model.capacity != null ? model.capacity : null, m = model.max != null ? model.max : null;
+    if (c != null && (m == null || c <= m)) return { n: c, why: 'points' };
+    return m != null ? { n: m, why: 'sockets' } : { n: null, why: '' };
+  }
   function checkArtifact(sel, model){
     const issues = [];
     if (!sel || !Array.isArray(sel.unlocked)) return { ok: true, issues, count: 0 };
     const where = new Map(); for (const t of (model && model.tiers) || []) for (const p of t.perks) where.set(p.hash, t);
     const dup = sel.unlocked.filter((h, i, l) => l.indexOf(h) !== i);
     if (dup.length) issues.push({ level: 'error', text: 'A perk is listed twice' });
-    if (model && sel.hash && model.hash && sel.hash !== model.hash) issues.push({ level: 'warn', text: 'Saved for another artifact (kept as it is, not checked against this one)' });
+    const mine = model && sel.hash && model.hash && (sel.hash === model.hash || (model.aliases || []).includes(Number(sel.hash)));
+    if (model && sel.hash && model.hash && !mine) issues.push({ level: 'warn', text: 'Saved for another artifact (kept as it is, not checked against this one)' });
     else {
       const foreign = sel.unlocked.filter(h => model && model.tiers.length && !where.has(h));
-      if (foreign.length) issues.push({ level: 'warn', text: foreign.length + ' perk' + (foreign.length === 1 ? ' is' : 's are') + ' not on this artifact (kept, unresolved)' });
-      if (model && model.capacity != null && sel.unlocked.length > model.capacity) issues.push({ level: 'error', text: sel.unlocked.length + ' perks chosen, ' + model.capacity + ' points earned on this account' });
+      if (foreign.length) issues.push({ level: 'warn', text: foreign.length + ' planned perk' + (foreign.length === 1 ? ' is' : 's are') + ' not offered by any perk socket of this artifact in the current game (kept as saved, needs review)' });
+      const lim = limitOf(model);
+      if (model && model.rule !== 'sockets' && lim.n != null && sel.unlocked.length > lim.n) issues.push({ level: 'error', text: lim.why === 'points' ? sel.unlocked.length + ' perks chosen, ' + lim.n + ' points earned on this account' : sel.unlocked.length + ' perks planned, this artifact takes ' + lim.n + (model.capacity == null ? ' until your points earned are read' : '') });
+      if (model && model.rule === 'sockets'){
+        // the rule DIM applies to every artifact it plans (ArtifactPlugDrawer): one flat pool, the limit is the number of perk
+        // sockets the item definition lists, and a perk fits only a socket whose plug set offers it (placeable)
+        const known = sel.unlocked.filter((h, i, l) => where.has(h) && l.indexOf(h) === i);
+        if (lim.n != null && known.length > lim.n) issues.push({ level: 'error', text: lim.why === 'points' ? known.length + ' perks chosen, ' + lim.n + ' points earned on this account' : known.length + ' perks planned, this artifact takes ' + lim.n });
+        else { const pl = placeable(known, model.tiers); if (!pl.ok){ const t = where.get(pl.left[0]); issues.push({ level: 'error', text: ((t && t.perks.find(x => x.hash === pl.left[0])) || {}).name ? 'No free perk socket for ' + t.perks.find(x => x.hash === pl.left[0]).name : 'A planned perk has no free perk socket' }); } }
+      }
+      if (model && model.liveOther && model.liveOther.length) issues.push({ level: 'warn', text: 'Bungie reports ' + model.liveOther.length + ' active perk' + (model.liveOther.length === 1 ? '' : 's') + ' that no perk socket of this artifact offers; they are not shown in the picker (needs review)' });
       const hidden = model ? sel.unlocked.filter(h => { const t = where.get(h), p = t && t.perks.find(x => x.hash === h); return p && p.visible === false; }) : [];
-      if (hidden.length) issues.push({ level: 'warn', text: hidden.length + ' perk' + (hidden.length === 1 ? ' is' : 's are') + ' not shown by Bungie for this character (kept)' });
-      for (const h of sel.unlocked){ const t = where.get(h); if (!t || t.req == null || !t.req) continue;
+      if (hidden.length) issues.push({ level: 'warn', text: hidden.length + ' perk' + (hidden.length === 1 ? ' is' : 's are') + ' not shown by Bungie for this character (kept, needs review)' });
+      if (model && model.rule !== 'sockets') for (const h of sel.unlocked){ const t = where.get(h); if (!t || t.req == null || !t.req) continue;
         const before = sel.unlocked.filter(x => { const u = where.get(x); return u && u.index < t.index; }).length;
         if (before < t.req){ issues.push({ level: 'error', text: 'Tier ' + (t.index + 1) + ' needs ' + t.req + ' perks in earlier tiers (' + before + ' chosen)' }); break; } }
     }
     return { ok: !issues.some(i => i.level === 'error'), issues, count: sel.unlocked.length };
+  }
+
+  /* ---------------- artifact families, socket tiers, limits (05L artifact remediation) ----------------
+     Bungie's manifest holds several records per seasonal artifact: placeholder items with no name, item copies with no
+     sockets (two to three per season), ONE copy with the perk sockets (Episode: Echoes on), and one shared
+     DestinyArtifactDefinition that every artifact item points at (preview.artifactHash). Chronology is the season
+     (DestinySeasonDefinition.seasonNumber / startDate, found through season.artifactItemHash), never the item index.
+     The perk sockets of a socketed artifact come in three groups (2, 3 and 2 sockets) whose plug sets are CUMULATIVE
+     (7, 14, 21 perks): a perk's tier is the first group that offers it, and a perk of an earlier tier can sit in a
+     later group's socket. Nothing here is a number Bungie did not publish: the limit is the socket count, and a point
+     requirement exists only where a definition carries minimumUnlockPointsUsedRequirement. */
+  const PUA = /[\uE000-\uF8FF\uFFFD\u200B-\u200D\u2060\uFEFF]/g;
+  // Bungie writes icon glyphs as [Solar] / [Kill] tokens and uses new lines: show words, not brackets or boxes
+  function cleanText(t){
+    if (t == null) return '';
+    return dedupeIcon(String(t)).replace(PUA, '').replace(/\{var:\d+\}/g, '').replace(/\]\s*\[/g, '], [').replace(/\[([^\[\]\n]{1,32})\]/g, '$1')
+      .replace(/\r/g, '').split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).reduce((a, x) => { if (a.length && /:$/.test(a[a.length - 1])) a[a.length - 1] += ' ' + x; else a.push(x); return a; }, []).join(' \u00B7 ').replace(/\s+,/g, ',').trim();
+  }
+  // lighter than cleanText (keeps line breaks and brackets): an element word an icon token repeats (StasisStasis, Strand Strand)
+  // an icon token that is followed by its own name: "[Stasis] Stasis crystal", "Strand<glyph>Strand" (only these; a real repeated name such as "Something Something" stays)
+  const dedupeIcon = s => s.replace(/\[([A-Z][a-z]+)\]\s*[-]*\s*\1\b/g, '$1').replace(/([A-Z][a-z]+)[-]+\s*\1\b/g, '$1');
+  const tidy = s => s == null ? s : dedupeIcon(String(s)).replace(PUA, '');
+  const norm = n => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // items: [{ hash, name, seasonHash, sockets: bool, index }] artifact bucket items; seasons: [{ hash, number, start, end, name, artifactItemHash }]
+  // shared: preview.artifactHash values seen on the items; live: the artifactHash Bungie reports for the account (or null)
+  function artifactFamilies(o){
+    const items = ((o && o.items) || []).filter(x => x && num(x.hash) && norm(x.name)), seasons = (o && o.seasons) || [], shared = new Set(((o && o.shared) || []).map(Number)), live = num(o && o.live);
+    const now = o && o.now != null ? +new Date(o.now) : Date.now();
+    const sBy = new Map(seasons.map(x => [Number(x.hash), x])), fam = new Map();
+    for (const it of items){ const k = norm(it.name); (fam.get(k) || fam.set(k, { key: k, name: it.name, hashes: [], items: [] }).get(k)).items.push(it); }
+    for (const f of fam.values()){
+      f.hashes = f.items.map(x => Number(x.hash));
+      // the season that names this artifact as its own (authoritative); else the season most copies carry
+      let se = seasons.find(x => x.artifactItemHash && f.hashes.includes(Number(x.artifactItemHash))) || null;
+      if (!se){ const v = new Map(); for (const it of f.items){ const x = sBy.get(Number(it.seasonHash)); if (x) v.set(x, (v.get(x) || 0) + 1); } const top = [...v.entries()].sort((a, b) => b[1] - a[1]); if (top.length && (top.length === 1 || top[0][1] > top[1][1])) se = top[0][0]; }
+      f.season = se ? { hash: se.hash, number: se.number, start: se.start || null, end: se.end || null, name: se.name || '' } : null;
+      const perk = f.items.filter(x => x.sockets).sort((a, b) => (b.index || 0) - (a.index || 0))[0] || null;
+      f.perkHash = perk ? Number(perk.hash) : null; f.source = perk ? 'socketed' : 'none';
+      f.pick = f.perkHash || Number((f.items.find(x => x.desc) || f.items[0]).hash);
+    }
+    const list = [...fam.values()];
+    // the current artifact: the season that is running now (dates), the latest one when several overlap
+    const run = list.filter(f => f.season && f.season.start && f.season.end && +new Date(f.season.start) <= now && now < +new Date(f.season.end)).sort((a, b) => b.season.number - a.season.number)[0] || null;
+    // Bungie's live answer: an item hash of one family, or the one shared definition (then the running season decides)
+    let liveFam = live ? list.find(f => f.hashes.includes(live)) || null : null, liveHow = liveFam ? 'item' : null;
+    if (!liveFam && live && shared.has(live) && run){ liveFam = run; liveHow = 'shared'; }
+    const cur = liveFam || run;
+    for (const f of list){ f.current = f === cur; f.currentHow = f === cur ? (liveFam ? 'live' : 'season') : ''; f.liveMismatch = !!(liveFam && run && liveFam !== run && f === liveFam); }
+    list.sort((a, b) => (b.season ? b.season.number : -1) - (a.season ? a.season.number : -1) || (a.season && b.season ? +new Date(b.season.start || 0) - +new Date(a.season.start || 0) : 0) || a.name.localeCompare(b.name));
+    return { families: list, current: cur, running: run, liveHow };
+  }
+  /* Which artifacts a plan may be made for (05L). DIM (inventory/selectors.ts availableArtifactsSelector) offers the artifact items the
+     account really holds (bucket 1506418338, itemCanBeInLoadout); the CURRENT season's artifact comes from the season dates or Bungie's
+     live answer. Nothing else is offered: not the manifest's catalog, not an artifact without perk sockets. Usable now is not the same as
+     owned: the current artifact is usable even when the read shows no copy ("owned: false"); an earlier one is usable only through a copy
+     the account holds ("owned: true"). ownedHashes null = the inventory was not read (then only the current artifact is offered). */
+  function eligibility(res, ownedHashes){
+    const own = ownedHashes ? new Set(ownedHashes.map(Number)) : null, list = [];
+    for (const f of (res && res.families) || []){
+      f.owned = !!(own && f.hashes.some(h => own.has(h)));
+      f.usable = f.source === 'socketed' && (!!f.current || f.owned);
+      f.usableWhy = !f.usable ? '' : f.current ? 'current' : 'inventory';
+      if (f.usable) list.push(f);
+    }
+    return { list: list.sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0) || (b.season ? b.season.number : 0) - (a.season ? a.season.number : 0)), known: !!own };
+  }
+  function familyOf(fams, hash){ const h = num(hash); return h ? (fams || []).find(f => f.hashes.includes(h) || f.aliases && f.aliases.includes(h)) || null : null; }
+
+  // item: the socketed artifact item; plugSets: { hash: DestinyPlugSetDefinition }; perkDefs: { hash: plug item definition }
+  // returns tiers (a perk once, in the first group that offers it), the sockets per group and which groups offer which perk
+  function socketTiers(item, plugSets, perkDefs){
+    const ent = (((item || {}).sockets || {}).socketEntries) || [], cats = (((item || {}).sockets || {}).socketCategories) || [];
+    const isPerk = h => { const d = (perkDefs || {})[h]; return !!d && /artifact_perks/.test(catOf(d)) && !/reset/.test(catOf(d)) && !/^Empty /i.test(dp(d).name || ''); };
+    const groups = [];
+    // no socket categories in the definition: the sockets that share a plug set are one group
+    const cs = cats.length ? cats : [...new Set(ent.map(e => e.reusablePlugSetHash).filter(Boolean))].map(ps => ({ socketIndexes: ent.map((e, i) => e.reusablePlugSetHash === ps ? i : -1).filter(i => i >= 0) }));
+    for (const c of cs){
+      const sets = [...new Set((c.socketIndexes || []).map(i => (ent[i] || {}).reusablePlugSetHash).filter(Boolean))]; if (!sets.length) continue;
+      const offered = [...new Set(sets.flatMap(sh => (((plugSets || {})[sh] || {}).reusablePlugItems || []).map(x => x.plugItemHash)))].filter(isPerk);
+      if (!offered.length) continue;
+      groups.push({ plugSet: sets[0], slots: (c.socketIndexes || []).length, offered });
+    }
+    groups.sort((a, b) => a.offered.length - b.offered.length);
+    const seen = new Set();
+    const tiers = groups.map((g, i) => { const mine = g.offered.filter(h => !seen.has(h)); mine.forEach(h => seen.add(h)); return { index: i, hash: g.plugSet, slots: g.slots, offered: g.offered, perks: mine }; });
+    const cumulative = tiers.every((t, i) => !i || tiers[i - 1].offered.every(h => t.offered.includes(h)));
+    return { tiers, max: tiers.reduce((a, t) => a + t.slots, 0), cumulative };
+  }
+  // can the chosen perks all sit in a socket? (each tier offers a set of perks and has N sockets: a small matching)
+  function placeable(chosen, tiers){
+    const slot = []; tiers.forEach((t, i) => { for (let k = 0; k < t.slots; k++) slot.push(i); });
+    const owner = new Array(slot.length).fill(null), offers = h => tiers.map((t, i) => t.offered.includes(h) ? i : -1).filter(i => i >= 0);
+    const tryPlace = (h, seen) => { for (let s = 0; s < slot.length; s++){ if (seen[s] || !offers(h).includes(slot[s])) continue; seen[s] = true; if (owner[s] === null || tryPlace(owner[s], seen)){ owner[s] = h; return true; } } return false; };
+    const left = []; for (const h of chosen) if (!tryPlace(h, [])) left.push(h);
+    return { ok: !left.length, left };
+  }
+  // the shared DestinyArtifactDefinition row holds the CURRENT artifact's whole tree (5 point tiers, 0/3/5/7/10): its perk items are
+  // created right after the current artifact's item records and its last three tiers are exactly that artifact's socket sets.
+  // True when every perk of the socketed copy is in the row: then the row, not the three socket groups, is that artifact's tree.
+  function rowCovers(row, perkHashes){
+    const have = new Set((((row || {}).tiers) || []).flatMap(t => (t.items || []).map(x => x.itemHash))), need = (perkHashes || []).filter(Boolean);
+    return !!need.length && need.every(h => have.has(h));
+  }
+  // the socketed model in the shape artifactModel returns (so the page and checkArtifact have one way to read either)
+  function socketModel(item, plugSets, perkDefs, live, extra){
+    const st = socketTiers(item, plugSets, perkDefs), cap = live && Number.isInteger(live.pointsAcquired) && live.pointsAcquired > 0 ? live.pointsAcquired : null;
+    const tiers = st.tiers.map(t => ({ index: t.index, hash: t.hash, req: null, slots: t.slots, offered: t.offered,
+      perks: t.perks.map(h => { const d = (perkDefs || {})[h]; let li = null; for (const lt of (live && live.tiers) || []){ li = (lt.items || []).find(y => y.itemHash === h) || li; }
+        return { hash: h, name: dp(d).name || '', icon: dp(d).icon || '', desc: cleanText(dp(d).description), known: !!d, active: live ? (li ? !!li.isActive : false) : null, visible: li ? li.isVisible !== false : null }; }) }));
+    const act = live ? tiers.flatMap(t => t.perks.filter(p => p.active).map(p => p.hash)) : null;
+    // a live read that reports a perk active which no socket of this artifact offers contradicts the sockets: never hidden, flagged instead
+    const offeredAll = new Set(tiers.flatMap(t => t.perks.map(p => p.hash))), liveOther = live ? [...new Set(((live.tiers) || []).flatMap(lt => (lt.items || []).filter(y => y.isActive && !offeredAll.has(y.itemHash)).map(y => y.itemHash)))] : [];
+    // Bungie publishes no limit for an artifact the shared row does not cover; DIM (ArtifactPlugDrawer) uses the perk socket count
+    // as the limit and the plug sets as what fits where, and so do we. The CURRENT artifact keeps its own tree and live points (it is a flat pool too: see loadArt in studioview.js).
+    return Object.assign({ hash: num(item && item.hash), name: dp(item).name || '', icon: dp(item).icon || '', about: cleanText(dp(item).description), tiers, capacity: cap, used: live && Number.isInteger(live.pointsUsed) ? live.pointsUsed : null,
+      active: act, liveOther, source: live ? 'live' : 'definition', rule: 'sockets', max: st.max || null, socketMax: st.max, cumulative: st.cumulative }, extra || {});
+  }
+  // which perks the plan can take now: 'selected' | 'available' | 'locked' (with why) | 'unavailable' (Bungie hides it)
+  function perkStates(sel, model){
+    const where0 = new Set(((model && model.tiers) || []).flatMap(t => t.perks.map(p => p.hash)));
+    const out = {}, chosen = (sel && Array.isArray(sel.unlocked) ? sel.unlocked : []).map(Number), base = checkArtifact(sel || { unlocked: [] }, model).issues.filter(i => i.level === 'error').map(i => i.text);
+    for (const t of (model && model.tiers) || []) for (const p of t.perks){
+      if (chosen.includes(p.hash)){ out[p.hash] = { state: 'selected', why: '' }; continue; }
+      if (p.visible === false){ out[p.hash] = { state: 'unavailable', why: 'Bungie does not show this perk for this character' }; continue; }
+      const lim0 = limitOf(model); if (lim0.n != null && chosen.filter(h => where0.has(h)).length >= lim0.n){ out[p.hash] = { state: 'locked', why: lim0.why === 'points' ? 'All ' + lim0.n + ' points earned are used. Deselect a perk to choose another.' : 'All ' + lim0.n + ' perk sockets are used' + (model.rule === 'sockets' || model.capacity != null ? '' : ' (points earned not read yet)') + '. Deselect a perk to choose another.' }; continue; }
+      const next = checkArtifact({ hash: sel && sel.hash, unlocked: chosen.concat(p.hash) }, model).issues.filter(i => i.level === 'error').map(i => i.text).filter(x => !base.includes(x));
+      out[p.hash] = next.length ? { state: 'locked', why: 'Cannot add: ' + next[0].charAt(0).toLowerCase() + next[0].slice(1) } : { state: 'available', why: '' };
+    }
+    return out;
   }
 
   /* ---------------- fashion ---------------- */
@@ -207,10 +362,10 @@
     for (const [slot, list] of Object.entries(bySlot || {})){
       const socks = sockOf ? sockOf(slot) : null;
       for (const h of list || []){ const c = catOf((defs || {})[h]), k = /shader/.test(c) ? 'shader' : /skins|ornament|transmog/.test(c) ? 'ornament' : null;
-        if (!k && (defs || {})[h]) issues.push({ level: 'warn', slot, text: 'Not a shader or ornament (kept)' });
+        if (!k && (defs || {})[h]) issues.push({ level: 'warn', slot, hash: h, text: 'Not a shader or ornament (kept)' });
         const fit = socks && (k === 'ornament' ? socks.ornamentHashes : k === 'shader' ? socks.shaderHashes : undefined);
-        if (k && fit && !fit.partial && !fit.has(h)) issues.push({ level: 'error', slot, text: 'This ' + k + ' does not fit the chosen piece (kept until you change it)' });
-        else if (k && (!fit || (fit.partial && !fit.has(h)))) issues.push({ level: 'warn', slot, text: 'Not checked: which ' + k + 's this piece takes was not read' }); }
+        if (k && fit && !fit.partial && !fit.has(h)) issues.push({ level: 'error', slot, hash: h, text: 'This ' + k + ' does not fit the chosen piece (kept until you change it)' });
+        else if (k && (!fit || (fit.partial && !fit.has(h)))) issues.push({ level: 'warn', slot, hash: h, text: 'Not checked: which ' + k + 's this piece takes was not read' }); }
     }
     return { ok: !issues.some(i => i.level === 'error'), issues };
   }
@@ -222,7 +377,28 @@
     return o;
   }
 
-  root.Studio = { VERSION, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
-    artifactModel, fromLive, checkArtifact, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
+  /* 05L mod conflicts: when the planned mods do not fit the chosen pieces, every SINGLE change that makes them fit (a
+     cheaper owned mod doing the same job, or removing one), checked with ModRules.fit. Where a mod goes between pieces
+     is already fit()'s choice, so relocation needs no suggestion. Nothing is changed here. null = the plan fits. */
+  function modAdvice(planned, pieces, owned, rules){
+    const M = rules || root.ModRules;
+    const first = M.fit(pieces, planned);
+    if (first.ok) return null;
+    const statKey = m => (m.stats || []).map(s => s.stat).sort().join();
+    const sameJob = (a, b) => a.kind === b.kind && (a.slot || '') === (b.slot || '') && (a.tag || '') === (b.tag || '') && (a.kind === 'general' ? !!statKey(a) && statKey(a) === statKey(b) : !!a.name && a.name === b.name);
+    const options = [], removals = [], seen = new Set();
+    planned.forEach((m, i) => {
+      if (seen.has(m.hash)) return; seen.add(m.hash);
+      const swaps = (owned || []).filter(o => o.hash !== m.hash && o.unlocked === true && o.cost != null && m.cost != null && o.cost < m.cost && sameJob(m, o)).sort((a, b) => b.cost - a.cost);
+      for (const o of swaps){ const r = M.fit(pieces, planned.map((x, k) => k === i ? o : x)); if (r.ok){ options.push({ type: 'swap', from: m, to: o, left: r.left }); break; } }
+      const r = M.fit(pieces, planned.filter((x, k) => k !== i));
+      removals.push({ type: 'remove', from: m, left: r.ok ? r.left : null, fits: r.ok });
+    });
+    const fixes = options.concat(removals.filter(r => r.fits));
+    return { reason: first.reason, mod: first.mod || null, options: fixes.length ? fixes : removals, partial: !fixes.length };
+  }
+
+  root.Studio = { VERSION, modAdvice, KEYS: KEYS.map(k => ({ key: k[0], label: k[1] })), ORDER, keyOfCat, subclassModel, sectionsOf, fragmentCapacity, fragmentCost, setPlug, checkSubclass, statEffects,
+    artifactModel, fromLive, checkArtifact, limitOf, cleanText, tidy, artifactFamilies, eligibility, familyOf, rowCovers, socketTiers, socketModel, placeable, perkStates, fashionSockets, fashionOptions, checkFashion, setFashion, kindOf, chosenOf, placeOnSockets, isEmptyPlug };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Studio;
 })(typeof window !== 'undefined' ? window : globalThis);

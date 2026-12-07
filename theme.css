@@ -843,6 +843,7 @@ html.page-lock{overflow:hidden}
 
 /* ---------- roll engine v2: Why this roll? ---------- */
 .why2wrap{margin-top:14px}
+.ev-more{border-top:1px solid var(--line); padding-top:6px} .ev-more>summary{cursor:pointer; font-size:13px; font-weight:600; color:var(--text); padding:6px 0; min-height:32px} .ev-more>summary:hover{color:var(--accent)} .ev-more[open]>summary{margin-bottom:6px}
 .why2{border:1px solid var(--line2); border-radius:var(--radius); background:var(--panel2); padding:12px 14px; display:flex; flex-direction:column; gap:10px}
 .why-h{display:flex; align-items:center; gap:10px} .why-h b{font-size:var(--fs-lg)}
 .wv{font-size:11px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; padding:2px 8px; border-radius:var(--radius-xs); border:1px solid}
@@ -1105,12 +1106,14 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .pk-list.pk-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); align-content:start}
 .pk-g{grid-column:1/-1; font-size:var(--fs-xs); font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--dim); padding:10px 2px 2px}
 .pk-list > *{min-width:0}
-.pk-o{min-width:0; display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; text-align:left; color:var(--text); background:var(--panel2);
+.pk-o{white-space:normal; overflow-wrap:anywhere; min-width:0; display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; text-align:left; color:var(--text); background:var(--panel2);
   border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; font:inherit; transition:background var(--t), border-color var(--t)}
 .pk-o:hover{background:var(--panel3); border-color:var(--line2)}
 .pk-o:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
 .pk-o.on{border-color:var(--accent-line); background:var(--accent-soft)}
-.pk-o.st-locked,.pk-o.st-unavail{opacity:.55} .pk-o.st-unavail{cursor:not-allowed}
+.pk-o.st-locked,.pk-o.st-unavail{opacity:.55} .pk-o.st-unavail,.pk-o.st-locked:not(.on){cursor:not-allowed}
+.pk-lk{flex:none; color:var(--accent); display:inline-flex; align-items:center}
+.pk-why{color:var(--dim); font-size:var(--fs-xs); line-height:1.35; overflow-wrap:anywhere; white-space:normal}
 .pk-o.st-unknown .pk-m::after{content:" · Unlock unknown"; color:var(--faint)}
 .pk-ic{width:40px; height:40px; flex:none; border-radius:var(--radius-xs); background:var(--panel3); object-fit:cover}
 .pk-ic.pk-noimg{border:1px dashed var(--line3); background:transparent}
@@ -1118,6 +1121,8 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .pk-t b{font-size:var(--fs-md); font-weight:600; overflow-wrap:anywhere}
 .pk-d{color:var(--dim); font-size:var(--fs-sm); line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
 .pk-o:focus-visible .pk-d,.pk-o.on .pk-d{-webkit-line-clamp:unset; display:block}
+/* 05L (iPhone finding): a touch screen has no hover, so a description is never cut to two lines there; a card grows to its text and never overlaps the next */
+@media (hover:none), (pointer:coarse), (max-width:640px){ .pk-d{-webkit-line-clamp:unset; display:block; overflow:visible} .pk-o{height:auto; align-items:flex-start} .pk-ic{margin-top:2px} .pk-lk,.pk-chk{margin-top:2px} }
 .pk-m{color:var(--faint); font-size:var(--fs-xs)}
 .pk-r{flex:none; font-weight:700; font-size:var(--fs-sm); color:var(--dim); white-space:nowrap}
 .pk-chk{flex:none; color:var(--accent); font-weight:700}
@@ -1811,3 +1816,70 @@ html.lo-studio-open #noticeStack{bottom:calc(var(--lsbar, 96px) + 10px)}
 :root .op-status{background:var(--surface)}
 /* the "now" and "max" notes take their own line on a phone, so the arrows stay beside the name */
 @media (max-width:640px){ :root .op-st-h > .op-now{order:9; margin-right:6px} :root .op-st-h::after{content:""; order:8; flex-basis:100%} :root .op-st-h{row-gap:0} }
+
+/* 05L: a selected perk or mod is only a selection until Apply */
+.rp-alt.pend{opacity:1; outline:2px dashed var(--accent); outline-offset:2px}
+.rp-modopt.pend{border-color:var(--accent); border-style:dashed}
+.rp-pg{margin-top:8px; padding:8px; border:1px dashed var(--accent); border-radius:var(--radius-sm); font-size:var(--fs-xs); display:grid; gap:4px}
+.rp-pl{overflow-wrap:anywhere} .rp-pg small{color:var(--dim)}
+.rp-pa{display:flex; flex-wrap:wrap; gap:6px} .rp-pa button{font-size:var(--fs-xs)}
+.acctinv[open] > summary .vcur{display:none}   /* 05L: open, the currencies show once, in the panel */
+/* 05L: inventory stack details */
+.inv-it[tabindex]{cursor:pointer} .inv-it[tabindex]:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.invpop{position:fixed; z-index:900; width:min(320px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow:auto; background:var(--panel3); border:1px solid var(--line3); border-radius:var(--radius); padding:12px; box-shadow:0 10px 30px rgba(0,0,0,.5); font-size:13px; color:var(--text)}
+.invpop-h{display:flex; gap:10px; align-items:flex-start} .invpop-h img{width:44px; height:44px; border-radius:var(--radius-xs)} .invpop-h > div{flex:1; min-width:0; display:flex; flex-direction:column} .invpop-h span, .invpop dt, .invpop-ro{color:var(--dim); font-size:12px}
+.invpop p{margin:8px 0; white-space:pre-line} .invpop dl{display:grid; grid-template-columns:auto 1fr; gap:2px 10px; margin:0 0 6px} .invpop dd{margin:0}
+
+/* 05L: capacity and currency details */
+.vcap{cursor:pointer} .vcap-d{margin-top:4px; font-size:11px; color:var(--dim); text-decoration:underline dotted; text-underline-offset:3px} .vcap:hover .vcap-d, .vcap:focus-visible .vcap-d, .mtile[data-capdetail]:hover .vcap-d{color:var(--accent)}
+.mtile[data-capdetail]{cursor:pointer} .mtile[data-capdetail]:focus-visible{outline:2px solid var(--accent); outline-offset:2px} .mtile .vcap-d{margin-top:0}
+.vcur[data-inv]{cursor:pointer; border-radius:var(--radius-xs); padding:2px 4px} .vcur[data-inv]:hover{background:var(--raise)} .vcur[data-inv]:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+.vmoney-h{align-self:center; margin-left:auto}
+.cp-d, .cp-w{display:block; margin-top:2px; font-size:12px; color:var(--dim); overflow-wrap:anywhere} .cp-d{display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden} .cp-w b{color:var(--text); font-weight:600}
+.invpop-use{color:var(--text)}
+.mtile.cur .s{display:block !important}
+
+/* 05L: grouped read only subclass choices */
+.lo-sub{display:grid;gap:2px;margin-top:6px;font-size:var(--fs-xs);color:var(--dim);min-width:0}
+.lo-sg{display:flex;gap:6px;align-items:baseline;min-width:0}
+.lo-sg .lbl{flex:0 0 auto;min-width:92px;color:var(--faint)}
+.lo-sgl{min-width:0;overflow-wrap:anywhere}
+.lo-sgl img{width:14px;height:14px;vertical-align:-3px;margin-right:3px;border-radius:3px}
+
+/* 05L: optimizer proposal inside the Studio */
+.ls-prop{margin:8px 0;border:1px solid var(--line2);border-radius:var(--radius);background:var(--panel2);padding:8px 12px}
+.ls-prop summary{cursor:pointer;color:var(--accent);font-weight:600}
+.ls-prop pre{margin:8px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:var(--fs-sm);color:var(--text);max-height:240px;overflow:auto}
+/* 05L: the Why this roll panel and its curator detail are folded until asked; the header line stays in sight */
+details.ev-why>summary.ev-h{cursor:pointer;list-style:none}
+details.ev-why>summary.ev-h::-webkit-details-marker{display:none}
+details.ev-why>summary.ev-h::before{content:"›";display:inline-block;margin-right:6px;color:var(--faint);transition:transform var(--t)}
+details.ev-why[open]>summary.ev-h::before{transform:rotate(90deg)}
+/* 05L: an outside link keeps its whole name (it wraps instead of being cut off); the full name is also its accessible name */
+.sidenav .sn-a[target="_blank"] .sn-t{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}
+.sidenav .sn-a[target="_blank"]{height:auto;min-height:32px;padding-top:4px;padding-bottom:4px}
+
+/* 05L: Studio summary keeps the numbers first, the explanation folded */
+:root .ls-how{margin:8px 0 0}
+:root .ls-how>summary{cursor:pointer;color:var(--dim);font-size:var(--fs-xs);list-style:none}
+:root .ls-how>summary::-webkit-details-marker{display:none}
+:root .ls-how>summary::before{content:'\203A \A0';display:inline-block;transition:transform var(--t)}
+:root .ls-how[open]>summary::before{transform:rotate(90deg)}
+
+.ls-cur{display:inline-block; margin-left:8px; padding:1px 8px; border-radius:var(--radius-xs); background:rgba(226,183,75,.14); color:var(--accent); border:1px solid rgba(226,183,75,.4); font-size:var(--fs-xs); font-weight:600; vertical-align:middle; white-space:nowrap}
+/* 05L: artifact perk descriptions are read in full (the perk sheet never clamps them) */
+#lsArtSheet .pk-d{-webkit-line-clamp:unset; display:block; overflow:visible; overflow-wrap:anywhere}
+#lsArtSheet .pk-list.pk-grid{grid-template-columns:repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap:8px}
+#lsArtSheet .pk-o{align-items:flex-start; padding:8px 10px; overflow:visible; height:auto} #lsArtSheet .pk-o .pk-lk{margin-top:2px}
+
+/* ---- 05L iPhone findings ---- */
+@media (max-width:1099px){ #streamPin{display:none} :root body.streampinned{padding-right:0} }
+/* Loadouts, phone: the shell header slides away while scrolling down and returns when scrolling up; the character tabs stay in reach */
+@media (max-width:760px){
+  html.lo-page header{transition:transform .18s var(--ease, ease)}
+  html.lo-page:not(.lo-studio-open).lo-hdr-c header:not(:focus-within){transform:translateY(-100%)}
+  html.lo-page #loTabs{position:sticky; top:var(--hdr); z-index:15; background:var(--bg); padding:6px 0; margin-bottom:10px; transition:top .18s var(--ease, ease)}
+  html.lo-page:not(.lo-studio-open).lo-hdr-c #loTabs{top:0}
+  html.lo-page [data-build], html.lo-page .lorow{scroll-margin-top:calc(var(--hdr) + 96px)}
+}
+@media (max-width:760px) and (prefers-reduced-motion:reduce){ html.lo-page header, html.lo-page #loTabs{transition:none} }

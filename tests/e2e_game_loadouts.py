@@ -90,6 +90,11 @@ def act(path, b):
             for y in W['items'].values():
                 if y['where'] == cid and y['eq'] and y['b'] == x['b']: y['eq'] = False
             x['where'] = cid; x['eq'] = True
+# 05L: contrast of every menu label against the surface actually behind it (WCAG AA 4.5:1 for this size)
+CONTRAST = r"""() => { const rgb = s => { const m = (s.match(/[\d.]+/g) || []).map(Number); return { c: m.slice(0, 3), a: m.length > 3 ? m[3] : 1 }; };
+  const lum = c => { const f = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
+  const bg = el => { for (; el; el = el.parentElement){ const b = rgb(getComputedStyle(el).backgroundColor); if (b.a > .9) return b.c; } return [10, 11, 13]; };
+  return [...document.querySelectorAll('#loGameMenu .gm-i, #loGameMenu .gm-w')].map(el => { const a = lum(rgb(getComputedStyle(el).color).c), b = lum(bg(el)); return [el.textContent.slice(0, 24), Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100]; }); }"""
 ok = lambda r: {"ErrorCode": 1, "Response": r}
 errors = []
 def check(c, m):
@@ -125,6 +130,7 @@ async def route(rt):
         b = json.loads(rt.request.post_data or '{}'); W['actions'].append([u.split('/Platform')[1], b]); n = len(W['actions'])
         f = W['fail'].get(n)
         if f == 'abort': return await rt.abort()
+        if f == 'lag': W['pending'] = (u.split('/Platform')[1], b); return await rt.fulfill(body=json.dumps(ok(0)), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         if f: body = {"ErrorCode": f[0], "ErrorStatus": "Fixture", "Message": f[1], "ThrottleSeconds": f[2] if len(f) > 2 else 0}
         else: act(u.split('/Platform')[1], b); body = ok(0)
     elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=PNG, headers={'content-type': 'image/png'})
@@ -182,6 +188,10 @@ async def main():
         check(not dis['build'][1] and not dis['share'][1] and not dis['details'][1], 'local actions stay available (details, save as build, share)')
         check(dis['prepare'][1] and 'Nothing to move' in dis['prepare'][2] and 'Overwrite' in dis['snapshot'][2], 'prepare: nothing to move on slot 1; occupied slot says Overwrite')
         check(await pg.locator('#loGameAct:not(.hidden)').count() == 0, 'a disabled action opens nothing')
+        low = [x for x in await pg.evaluate(CONTRAST) if x[1] < 4.5]
+        check(not low, 'every slot menu label and disabled reason is readable (4.5:1) %s' % low)
+        await pg.hover('#loGameMenu .gm-i >> nth=0'); await pg.wait_for_timeout(100)
+        check(not [x for x in await pg.evaluate(CONTRAST) if x[1] < 4.5], 'readable while hovered and focused too')
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(100)
         check(await pg.locator('#loGameMenu').count() == 0, 'Esc closes the menu')
         await pg.screenshot(path=OUT + 'gamelo_desktop_off.png', full_page=True)
@@ -288,6 +298,21 @@ async def main():
         await menu(0, 'ident'); await pg.wait_for_selector('#lgPreview'); await pg.click('[data-lgname="91"]'); await review(); await go()
         check(not W['actions'] and 'Another tab' in await pg.inner_text('#lgReport'), 'another tab holds the account lock: nothing sent')
         await pg2.evaluate("window.__free()"); await pg2.close(); await pg.click('#lgDone')
+
+        # ---- 05L: Bungie accepts the edit but the profile still reads as before: Check again only reads ----
+        W['actions'].clear(); W['fail'] = {1: 'lag'}
+        await menu(0, 'ident'); await pg.wait_for_selector('#lgPreview'); await pg.click('[data-lgname="94"]'); await review(); await go()
+        rep = ' '.join((await pg.inner_text('#lgBox')).split())
+        check(acts() == ['UpdateLoadoutIdentifiers'] and 'Unconfirmed' in rep and 'reads as before' in rep.replace('shows the slot as before', 'reads as before'), 'accepted but not visible yet: Unconfirmed, sent once ' + rep[:200])
+        check(await pg.locator('#lgCheck').count() == 1, 'a read only Check again is offered')
+        if await pg.locator('#lgCheck').count():
+            r0 = len([u for u in W['reqs'] if '/Profile/' in u])
+            await pg.click('#lgCheck'); await pg.wait_for_function("!state.gl.checking", timeout=15000)
+            check(acts() == ['UpdateLoadoutIdentifiers'] and len([u for u in W['reqs'] if '/Profile/' in u]) == r0 + 1 and 'Unconfirmed' in await pg.inner_text('#lgBox'), 'Check again: one read, nothing sent, still Unconfirmed')
+            act(*W['pending'])   # Bungie's profile catches up
+            await pg.click('#lgCheck'); await pg.wait_for_function("state.gl.rep.code === 'verified'", timeout=15000)
+            check(acts() == ['UpdateLoadoutIdentifiers'] and 'Verified' in await pg.inner_text('#lgReport') and await pg.locator('#lgCheck').count() == 0, 'a later Check again confirms it from the read; nothing was ever resent')
+        await pg.click('#lgDone'); await pg.wait_for_function("!state.scanning"); W['fail'] = {}
 
         # ---- save current gear to an empty slot ----
         W['actions'].clear()
@@ -428,6 +453,43 @@ async def main():
         bx = await pg.evaluate("(r => [r.left, r.right, r.bottom, innerWidth, innerHeight])(document.querySelector('#loGameMenu').getBoundingClientRect())")
         check(bx[0] >= 0 and bx[1] <= bx[3] and bx[2] <= bx[4], 'phone: the menu is a sheet inside the screen %s' % bx)
         await pg.screenshot(path=OUT + 'gamelo_mobile_menu.png')
+        # 05L (L61): dismissal and focus, and every returned slot (empty ones too) gets a menu that fits the screen
+        await pg.keyboard.press('Escape')
+        check(await pg.locator('#loGameMenu').count() == 0 and await pg.evaluate("document.activeElement.dataset.gmenu") == '0', 'Escape closes the menu and returns focus to its slot')
+        await pg.focus('#loGame [data-gmenu="0"]'); await pg.keyboard.press('Enter'); await pg.wait_for_selector('#loGameMenu')
+        check(await pg.evaluate("!!document.activeElement.closest('#loGameMenu')"), 'keyboard opens the menu with focus inside it')
+        await pg.evaluate("document.querySelector('#loGame').parentElement.click()")
+        check(await pg.locator('#loGameMenu').count() == 0, 'a click outside closes it')
+        every = await pg.eval_on_selector_all('#loGame [data-gmenu]', 'e => e.map(x => x.dataset.gmenu)')
+        fit = []
+        for i in every:
+            await pg.click('#loGame [data-gmenu="%s"]' % i); await pg.wait_for_selector('#loGameMenu')
+            fit.append(await pg.evaluate("i => { const r = document.querySelector('#loGameMenu').getBoundingClientRect(); return document.querySelector('#loGameMenu').getAttribute('aria-label') === 'Slot ' + (+i + 1) && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }", i))
+            await pg.keyboard.press('Escape')
+        check(len(every) >= 3 and all(fit), 'phone: each of the %d slots opens its own menu inside the screen %s' % (len(every), fit))
+        await pg.click('#loGame [data-gmenu="0"]'); await pg.wait_for_selector('#loGameMenu')
+        # 05L (L60): with editing on, each state on its own, the destructive item included
+        low = lambda: pg.evaluate(CONTRAST)
+        await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.keyboard.press('Escape')
+        await pg.click('#loGame [data-gmenu="0"]'); await pg.wait_for_selector('#loGameMenu')
+        d = await pg.eval_on_selector_all('#loGameMenu .gm-i', 'e=>e.map(x=>[x.dataset.gact, x.classList.contains("danger"), x.getAttribute("aria-disabled")==="true"])')
+        dz = [x[0] for x in d if x[1]]
+        check(dz == ['clear'] and not [x for x in d if x[0] == 'clear'][0][2], 'editing on: Clear is the one destructive item and is enabled %s' % d)
+        check(not [x for x in await low() if x[1] < 4.5], 'default state readable, destructive included %s' % await low())
+        colors = await pg.evaluate("[...document.querySelectorAll('#loGameMenu .gm-i:not([aria-disabled=\"true\"])')].map(x => [x.dataset.gact, getComputedStyle(x).color])")
+        check(len({c for a, c in colors if a == 'clear'} & {c for a, c in colors if a != 'clear'}) == 0, 'the destructive item looks different %s' % colors)
+        for a in ('equip', 'clear'):
+            await pg.hover('#loGameMenu [data-gact="%s"]' % a); await pg.wait_for_timeout(100)
+            check(not [x for x in await low() if x[1] < 4.5], 'hovered %s readable %s' % (a, await low()))
+            await pg.mouse.move(2, 2); await pg.focus('#loGameMenu [data-gact="%s"]' % a)
+            await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('ArrowUp'); await pg.wait_for_timeout(100)
+            check(await pg.evaluate("document.activeElement.dataset.gact") == a and not [x for x in await low() if x[1] < 4.5], 'keyboard focused %s readable %s' % (a, await low()))
+        off = [x[0] for x in d if x[2]]
+        if off:
+            await pg.hover('#loGameMenu [data-gact="%s"]' % off[0]); await pg.wait_for_timeout(100)
+            check(not [x for x in await low() if x[1] < 4.5], 'hovered disabled %s readable %s' % (off[0], await low()))
+        await pg.keyboard.press('Escape'); await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
+        await pg.click('#loGame [data-gmenu="0"]'); await pg.wait_for_selector('#loGameMenu')
         await pg.click('#loGameMenu [data-gact="ident"]'); await pg.wait_for_selector('#lgPreview')
         sw = await pg.evaluate("Math.max(document.scrollingElement.scrollWidth, document.querySelector('#loGameAct').scrollWidth) - innerWidth")
         check(sw <= 0, 'phone: the editor fits (%s)' % sw)

@@ -58,6 +58,7 @@
     const ic = (p && p.itemComponents) || {}, inst = (ic.instances || {}).data || {}, sk = (ic.sockets || {}).data || {}, rp = (ic.reusablePlugs || {}).data || {};
     for (const cid in ((p && p.characters && p.characters.data) || {})){ const c = p.characters.data[cid]; out.chars[str(cid)] = { id: str(cid), cls: c.classType }; }
     const add = (it, cid, eq) => {
+      if (+it.bucketHash === 1506418338) (out.artifactHashes = out.artifactHashes || new Set()).add(+it.itemHash);   // the artifact bucket, instanced or not: which artifacts this account holds (Studio eligibility)
       if (!cid && it.bucketHash === VAULT) out.vault++;
       if (cid && !eq) (out.counts[cid] = out.counts[cid] || {})[it.bucketHash] = ((out.counts[cid] || {})[it.bucketHash] || 0) + 1;
       if (!it.itemInstanceId) return;

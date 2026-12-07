@@ -152,7 +152,10 @@ async def main():
         hs = await pg.inner_text('#homeStats'); ha = await pg.inner_text('#homeAttn'); hc = await pg.inner_text('#homeChars')
         await pg.screenshot(path='/home/claude/tests/nav_home_first.png', full_page=True)
         check('Unavailable' in hs and 'Hunter' not in hc and '\n0\n' not in '\n' + hs + '\n' and 'Not read yet' not in hs, 'first sign-in with Bungie failing: Weapons says Unavailable, no zeros, no old characters')
-        check('not read yet' in ha and 'no drop history' in ha, 'Needs attention says "not read yet", never zero, for data this account never had')
+        check('not read yet' in ha and 'Recent god rolls' not in ha, 'Account status says "not read yet", never zero, for data this account never had')
+        # 05L: Home names today's lost sector without visiting Today, and says when it is a projection
+        cl = await pg.inner_text('#homeClocks')
+        check('(projected)' in cl and 'open Today' not in cl and 'Account status' in await pg.inner_text('#homeAttnBox'), '05L: Home lost sector projected by name, status block renamed %r' % cl.replace(chr(10), ' '))
         ctl['fail_profile'] = False
         ctl['members'] = 'cross'; await pg.evaluate("sessionStorage.removeItem('acctMe')")
         await pg.goto(URL + '#weapons'); await pg.reload(); await pg.wait_for_selector('.card', timeout=30000)

@@ -11,7 +11,7 @@ Settings, General: **Let this browser change perks on my weapons** (`#applyPerks
 | Card `Apply perks` (`data-act="apply"`) | Sent `InsertSocketPlugFree` straight away for every `swap` perk, pulled a vault copy to a character first (a transfer), no confirmation, no re-read, success = HTTP success | Opens the copy's detail with the Apply god perks panel. Nothing is sent from the card |
 | Bulk actions `#bulkApply` | Same, for every selected weapon | One weapon at a time: with exactly one selected it opens that copy's panel, otherwise it says so. No bulk perk changes |
 | Detail `#dApply` (your own perk grid picks) | Direct writes, auto pull | The same checked flow (fresh read, confirm, read back) with your picks as the plan |
-| Roll popup perk buttons (stream.js `[data-swap]`) | One click, one perk, then re-read | Unchanged (an existing inventory action on a single explicit click) |
+| Roll popup perk buttons (stream.js `[data-swap]`) | One click, one perk, then re-read | Unchanged then. Changed in 05L: a click only selects, Apply asks for confirmation (`PerkPanel.picks`), `docs/05l-workflows.md` |
 
 IDs and `data-*` hooks are unchanged. `applyPerks(i)` keeps its name and now only opens the panel.
 

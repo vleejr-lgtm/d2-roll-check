@@ -33,13 +33,22 @@
   function iconHtml(o){
     return o.icon ? '<img class="pk-ic" src="' + esc(o.icon) + '" alt="" loading="lazy" decoding="async" onerror="this.classList.add(\'pk-noimg\')">' : '<span class="pk-ic pk-noimg" aria-hidden="true"></span>';
   }
+  // a small drawn padlock for an option that is visible but cannot be chosen right now (the reason is written next to it)
+  const LOCK = '<span class="pk-lk" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg></span>';
+  // 05L (iPhone finding): a card is never shorter than its text. Measured once drawn, again after the fonts load: a card whose text
+  // overflows it (a browser that sized the card before the text wrapped) grows to what the text needs. Nothing changes when it fits.
+  function fitCards(box){
+    const run = () => { for (const o of box.querySelectorAll('.pk-o')){ const need = o.scrollHeight; if (need > o.clientHeight + 1) o.style.minHeight = need + 'px'; } };
+    run(); if (root.requestAnimationFrame) root.requestAnimationFrame(run);
+    if (root.document && root.document.fonts && root.document.fonts.ready) root.document.fonts.ready.then(run).catch(() => {});
+  }
   function optHtml(o, i){
     const sel = P.sel.has(String(o.key)), st = o.state || '';
-    const lbl = o.name + (o.meta ? ', ' + o.meta : '') + (sel ? ', selected' : '') + (st === 'locked' ? ', locked' : st === 'unknown' ? ', unlock unknown' : st === 'unavail' ? ', not available' : '') + (o.why ? '. ' + o.why : '');
-    return '<button type="button" class="pk-o' + (sel ? ' on' : '') + (st ? ' st-' + st : '') + (o.cls ? ' ' + esc(o.cls) : '') + '" data-pk="' + esc(o.key) + '" data-pki="' + i + '" tabindex="-1" role="option" aria-selected="' + sel + '" aria-label="' + esc(lbl) + '"' +
-      (P.cfg.attrs ? ' ' + P.cfg.attrs(o) : '') + (o.why ? ' title="' + esc(o.why) + '"' : '') + '>' + iconHtml(o) +
-      '<span class="pk-t"><b>' + esc(o.name) + '</b>' + (o.desc ? '<span class="pk-d">' + esc(o.desc) + '</span>' : '') + (o.meta ? '<span class="pk-m">' + esc(o.meta) + '</span>' : '') + '</span>' +
-      (o.right != null && o.right !== '' ? '<span class="pk-r">' + esc(o.right) + '</span>' : '') +
+    const lbl = o.name + (o.meta ? ', ' + o.meta : '') + (sel ? ', selected' : '') + (st === 'locked' ? ', locked' : st === 'unknown' ? ', unlock unknown' : st === 'unavail' ? ', not available' : '') + (o.why ? '. ' + o.why : '') + (o.desc ? '. ' + o.desc : '');
+    return '<button type="button" class="pk-o' + (sel ? ' on' : '') + (st ? ' st-' + st : '') + (o.cls ? ' ' + esc(o.cls) : '') + '" data-pk="' + esc(o.key) + '" data-pki="' + i + '" tabindex="-1" role="option" aria-selected="' + sel + '"' + (st === 'locked' && !sel ? ' aria-disabled="true"' : '') + ' aria-label="' + esc(lbl) + '"' +
+      (P.cfg.attrs ? ' ' + P.cfg.attrs(o) : '') + (o.why || o.desc ? ' title="' + esc((o.why ? o.why + (o.desc ? ' · ' : '') : '') + (o.desc || '')) + '"' : '') + '>' + iconHtml(o) +
+      '<span class="pk-t"><b>' + esc(o.name) + '</b>' + (o.desc ? '<span class="pk-d">' + esc(o.desc) + '</span>' : '') + (o.meta ? '<span class="pk-m">' + esc(o.meta) + '</span>' : '') + (st === 'locked' && o.why && !o.quiet ? '<span class="pk-why">' + esc(o.why) + '</span>' : '') + '</span>' +
+      (st === 'locked' ? LOCK : '') + (o.right != null && o.right !== '' ? '<span class="pk-r">' + esc(o.right) + '</span>' : '') +
       (sel ? '<span class="pk-chk" aria-hidden="true">✓</span>' : '') + '</button>';
   }
   function groupHead(g){ return '<div class="pk-g" role="presentation">' + esc(g) + '</div>'; }
@@ -54,7 +63,7 @@
     const capped = to >= MAXDOM && to < list.length;
     box.insertAdjacentHTML('beforeend', h + (capped ? '<div class="pk-cap" role="status">Showing the first ' + MAXDOM + ' of ' + list.length + '. Search or use a filter to reach the others.</div>'
       : to < list.length ? '<div class="pk-more" aria-hidden="true">' + (list.length - to) + ' more</div>' : ''));
-    P.shown = to;
+    P.shown = to; fitCards(box);
     const m = box.querySelector('.pk-more'); if (m && P.io) P.io.observe(m);
   }
   function drawList(keepScroll){

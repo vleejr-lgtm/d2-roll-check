@@ -467,13 +467,19 @@
     if (r.verdict === 'exotic') return '<div class="why2"><p class="dim-lbl">Exotic: fixed perks, not scored against rolls.</p></div>';
     const vtxt = { keep: 'Keep', review: 'Review', dismantle: 'Dismantle candidate' }[r.verdict] || 'Review';
     // opts.detail: shown under the unified summary (weaponeval.js), which owns the verdict; this part is the curator detail
-    let html = opts.detail ? '<div class="why2"><div class="why-h"><b>Curator detail by activity</b></div>'
+    let html = opts.detail ? '<div class="why2"><details class="ev-more why-cur" data-sec="curator"><summary class="why-h"><b>Curator detail by activity</b></summary>'
       : '<div class="why2"><div class="why-h"><b>Why this roll?</b><span class="wv ' + r.verdict + '">' + vtxt + (r.god ? ' · god roll' : '') + '</span></div>' +
       '<ul class="why-r">' + r.reasons.map(x => '<li>' + h(x) + '</li>').join('') + '</ul>';
+    // 05L: under the unified summary each part is a folded section; nothing is removed
+    const fold = (sec, title) => { if (opts.detail) html += '<details class="ev-more" data-sec="' + sec + '"><summary>' + title + '</summary>'; };
+    const end = () => { if (opts.detail) html += '</details>'; };
     if (ids.length){
+      fold('activity', 'Recommended rolls by activity');
       html += '<p class="dim-lbl why-scale">Curator match: how closely the perks follow curator picks (0 to 100). A different measure from the roll score above, which also weighs perk mechanics and stats.</p>' +
         '<table class="why-t"><tr><th>Activity</th><th title="Curator match with the perks this copy can select">Best here</th><th title="Curator match with the perks selected right now">Selected</th><th>Confidence</th><th>Backed by</th></tr>' +
         ids.map(id => { const p = r.profiles[id], c = CONF[p.conf]; return '<tr class="' + (id.includes('.') ? 'sub' : 'main') + '"><td>' + h(p.label) + (p.fallback ? ' <i title="No curator tagged a roll for this activity, so general ' + (p.mode === 'pve' ? 'PvE' : 'PvP') + ' picks are used">≈</i>' : '') + '</td><td><b>' + p.score + '</b></td><td>' + (p.selected ?? '–') + '</td><td><span class="cf ' + c[1] + '">' + c[0] + '</span></td><td>' + p.best.support + ' of ' + p.curators + '</td></tr>'; }).join('') + '</table>';
+      end();
+      fold('alts', 'Best and alternative rolls');
       // best complete rolls per main activity
       for (const id of opts.rolls || ['pve', 'pve.boss', 'pve.adds', 'pvp', 'pvp.3v3']){
         if (!r.profiles[id]) continue;
@@ -491,7 +497,10 @@
             (ms.unknown.length ? '<div class="syn est">Mechanics not tagged yet: ' + ms.unknown.map(k => h(lab(k))).join(', ') + '</div>' : '') + '</div>';
         }).join('') + '</div>';
       }
+      end();
     }
+    const adv = r.provisional || (r.changed && r.changed.length);
+    if (adv) fold('advanced', 'Advanced curator analysis');
     if (r.provisional){
       html += '<div class="why-est"><div class="why-rh">Engine estimate <span class="estb" title="Ranked by the mechanics model ' + h(r.provisional.mech) + ' only. No curator has rated this weapon yet.">not a community pick</span></div>' +
         Object.entries(r.provisional.p).map(([id, list]) => '<div class="why-c"><span class="rk">' + h((PROFILES[id] || {}).label || id) + '</span>' +
@@ -500,12 +509,15 @@
     if (r.changed && r.changed.length){
       html += '<div class="why-chg"><div class="why-rh">What changed</div><ul class="why-r">' + r.changed.slice(0, 4).map(c => '<li><span class="dim-lbl">' + h((c.at || '').slice(0, 10)) + '</span> ' + h(c.why) + (c.before ? ' <span class="dim-lbl">Before: ' + h(c.before) + '</span>' : '') + '</li>').join('') + '</ul></div>';
     }
+    if (adv) end();
     const st = r.standing || {};
+    fold('sources', 'Methodology and data sources');
     html += '<div class="why-f"><span><b>Weapon standing</b> (not this roll): ' + (st.aegis ? 'Aegis ' + h(st.aegis) + ' tier · ' : '') + st.pveCurators + ' PvE and ' + st.pvpCurators + ' PvP curators recommend it</span>' +
       '<span><b>Data</b>: ' + r.recCount + ' distinct recommendations from ' + r.lines + ' list lines' + (r.dupes ? ' (' + r.dupes + ' duplicates merged)' : '') + (r.checked ? ', checked against the perk pool' + (r.invalid ? ' (' + r.invalid + ' impossible dropped)' : '') : '') + (r.borrowed ? ', borrowed from another version of this weapon' : '') + '</span>' +
       '<span><b>Sources</b>: ' + h(((ctx.wl && ctx.wl.sources) || []).join(', ')) + (ctx.fresh ? ' · lists from ' + h(ctx.fresh) : '') + ' · mechanics ' + MECH_VERSION + ' (estimate)</span>' +
-      (r.protect.length ? '<span><b>Protected</b>: ' + h(r.protect.join(', ')) + '</span>' : '') + '<span class="dim-lbl">Engine ' + VERSION + '. Scores: 45% match to a curated roll, 30% curator agreement on the trait pair, 25% mechanics fit (estimate).</span></div></div>';
-    return html;
+      (r.protect.length ? '<span><b>Protected</b>: ' + h(r.protect.join(', ')) + '</span>' : '') + '<span class="dim-lbl">Engine ' + VERSION + '. Scores: 45% match to a curated roll, 30% curator agreement on the trait pair, 25% mechanics fit (estimate).</span></div>';
+    end();
+    return html + (opts.detail ? '</details></div>' : '</div>');
   }
 
   window.RollEngine = { VERSION, MECH_VERSION, RULES_VERSION, SOURCES, PROFILES, MECH, RULES, enabled, norm, curatorOf, roleText, colOf, prepare, validate, rate, split, bestRolls, mechScore, whyHtml,
