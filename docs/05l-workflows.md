@@ -502,6 +502,12 @@ Production is the browser only site. The app worker (Cloud Sync, server sign in)
 
 - **F9, native in game Equip review: not screenshot verified.** Production is the first place outside localhost where it can be opened. Open the Equip review on a real slot, read the sentences and cancel at the dialog before the first native Equip, Save or Clear. The review is read only until confirmed. This note is not an authorization for a game write.
 - `e2e_cloud_app.py` and `e2e_char_all.py`: monitored. A repeat is reported with its captured text.
-- `e2e_loadouts_init.py` (WebKit): passed on retry once on a slow runner before its waits were raised; a repeat is treated as a possible product defect.
+- `e2e_loadouts_init.py` (WebKit): **cause found, test setup, not the product** (see Release PR CI finding below). The test fix is not made yet.
 - Never run: live Bungie writes by us, the second device conflict test, the live Deep Scan probe.
 - Artifact limits for non current artifacts stay labelled unvalidated.
+
+### Release PR CI finding (PR 89, Dec 7 2026)
+
+`e2e_loadouts_init.py` failed once in WebKit on this record's own CI run and passed on the automatic retry. The first failing check was that the test's held profile request was never seen. Cause: the test contexts do not block service workers. The app registers `sw.js` on https and it takes control of the page (`skipWaiting`, `clients.claim`); once it does, Playwright's WebKit route no longer sees the page's requests, so the request reaches the local worker and the page draws normally. A scratch probe (not committed) showed it: with the service worker in control the route missed the request 6 of 6 times and the page drew content; with `service_workers='block'` the route caught it 6 of 6 times. `sw.js` itself ignores `/api`, so the product is unaffected.
+
+This corrects the earlier "slow shared runner" explanation in the CI notes for the new WebKit tests: longer waits do not address this. The fix (block service workers in that test's contexts) is a test only change, not made here. Whether `e2e_cloud_app.py` shares the cause is not established; it stays monitored.
