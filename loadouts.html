@@ -76,6 +76,12 @@
   :root .lo-grp{display:flex; flex-direction:column; gap:4px}
   :root .lo-grp > .lbl{font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint)}
   :root .lo-grp > .tiles{display:flex; gap:6px}
+  :root .lo-sec{display:inline-flex; align-items:center; gap:6px; padding:0; min-height:24px; background:none; border:0; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; cursor:pointer}
+  :root .lo-sec:focus-visible{outline:2px solid var(--accent, #E2B74B); outline-offset:2px; border-radius:3px}
+  :root .lo-secc{display:inline-block; transition:transform .14s; transform:rotate(90deg)}
+  :root .lo-grp.sec-c .lo-secc{transform:none}
+  :root .lo-grp.sec-c > :not(.lbl){display:none}
+  @media (pointer:coarse){ :root .lo-sec{min-height:40px; min-width:44px} }
   :root .lo-art{min-width:0}
   :root .lo-artrow{display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; min-width:0}
   :root .lo-artbtn{display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%; background:transparent; border:0; padding:2px 4px; height:auto; color:var(--text); font:inherit; white-space:normal; text-align:left}
@@ -671,6 +677,19 @@ async function loadStatDefs(snap){
 const statName = h => ((state.statDefs[h] || {}).displayProperties || {}).name || StatView.norm(h).name;
 const plugCat = h => (state.plugDefs[h] || {}).c || '';
 
+/* 05L (iPhone finding): on a phone the shell header slides away while you scroll down and returns when you scroll up (CSS in theme.css,
+   class lo-hdr-c). Nothing in the page flow changes, so the content never jumps; the character tabs are sticky and stay in reach. */
+(function(){
+  const root = document.documentElement; root.classList.add('lo-page');
+  const mq = matchMedia('(max-width: 760px)'); let last = scrollY, queued = false;
+  function upd(){
+    queued = false; const y = scrollY, d = y - last;
+    if (!mq.matches || y < 40){ root.classList.remove('lo-hdr-c'); last = y; return; }
+    if (d > 10){ root.classList.add('lo-hdr-c'); last = y; } else if (d < -10){ root.classList.remove('lo-hdr-c'); last = y; }
+  }
+  addEventListener('scroll', () => { if (!queued){ queued = true; requestAnimationFrame(upd); } }, { passive: true });
+  if (mq.addEventListener) mq.addEventListener('change', upd);
+})();
 /* ===================== read ===================== */
 $('loGateBtn').onclick = () => { if (!auth.valid()) $('btnAuth').click(); else scan({ force: true }); };
 const trStage = (ev, ms) => { try { Trace.log('scan-stage', { stage: ev, ms: ms == null ? undefined : ms, cloud: /(timeout|fail)$/.test(ev) && window.D2RC_CLOUD && D2RC_CLOUD.diag ? D2RC_CLOUD.diag() : undefined }); } catch {} };
@@ -820,10 +839,20 @@ function gearHtml(lo, o){
     if (lo.form === L.FORM.TEMPLATE || x.res === 'definition'){ const d = (state.defs || {})[x.hash] || {}; return tile({ id: '', hash: x.hash, name: d.n || 'Unknown item', icon: d.i, rar: d.tier, type: d.t, loc: 'Any copy (definition only)' }, slot); }
     return tile(null, slot, { miss: true, title: (L.SLOT_LABEL[slot] || '') + ': this copy is not in the current read (' + (x.res === 'exact' ? 'not found' : x.res) + ')' }); };
   const unplaced = lo.items.filter(x => x.slot === 'unplaced');
-  return '<div class="lo-gear"><div class="lo-grp"><span class="lbl">Subclass</span><div class="tiles">' + subTile(lo.subclass, plugList(lo.subclass)) + '</div>' + subGroups(lo.subclass) + '</div>' +
-    '<div class="lo-grp"><span class="lbl">Weapons</span><div class="tiles">' + L.WEAPON_SLOTS.map(t).join('') + '</div></div>' +
-    '<div class="lo-grp"><span class="lbl">Armor</span><div class="tiles">' + L.ARMOR_SLOTS.map(t).join('') + '</div></div>' +
-    (o && o.artEdit ? StudioView.cardArt(lo, { edit: o.artEdit, ready: artReady }) : '') +
+  // 05L (iPhone finding): on a saved build each section folds on its own (Subclass, Weapons, Armor, Artifact). The choice is kept per account and
+  // build in the same store as the whole card (loOpen, key c:<build id>:<section>, present = folded). Other cards have no toggles.
+  const sec = (name, id) => {
+    if (!(o && o.artEdit)) return { cls: '', lbl: '<span class="lbl">' + esc(name) + '</span>' };
+    const k = 'c:' + o.artEdit + ':' + id, f = isOpen(k);
+    return { cls: f ? ' sec-c' : '', lbl: '<span class="lbl"><button class="lo-sec" type="button" data-losec="' + esc(k) + '" aria-expanded="' + !f + '" aria-label="' + esc((f ? 'Show ' : 'Hide ') + name.toLowerCase() + ' of this build') + '"><span class="lo-secc" aria-hidden="true">›</span>' + esc(name) + '</button></span>' };
+  };
+  const sS = sec('Subclass', 'sub'), sW = sec('Weapons', 'wep'), sA = sec('Armor', 'arm');
+  let art = o && o.artEdit ? StudioView.cardArt(lo, { edit: o.artEdit, ready: artReady }) : '';
+  if (art){ const sR = sec('Artifact', 'art'); art = art.replace('<div class="lo-grp lo-art"', '<div class="lo-grp lo-art' + sR.cls + '"').replace('<span class="lbl">Artifact</span>', sR.lbl); }
+  return '<div class="lo-gear"><div class="lo-grp' + sS.cls + '">' + sS.lbl + '<div class="tiles">' + subTile(lo.subclass, plugList(lo.subclass)) + '</div>' + subGroups(lo.subclass) + '</div>' +
+    '<div class="lo-grp' + sW.cls + '">' + sW.lbl + '<div class="tiles">' + L.WEAPON_SLOTS.map(t).join('') + '</div></div>' +
+    '<div class="lo-grp' + sA.cls + '">' + sA.lbl + '<div class="tiles">' + L.ARMOR_SLOTS.map(t).join('') + '</div></div>' +
+    art +
     (unplaced.length ? '<div class="lo-grp"><span class="lbl">Not found</span><div class="tiles">' + unplaced.map(() => tile(null, 'unplaced', { miss: true, label: 'Missing', title: 'Referenced copy not in this read (dismantled, or not sent by Bungie)' })).join('') + '</div></div>' : '') + '</div>';
 }
 const KNOWN_WORD = { read: '', manual: '', empty: 'none', partial: 'partly read', unavailable: 'not read', unsupported: 'not supported yet' };
@@ -1135,6 +1164,8 @@ document.addEventListener('click', async e => {
       if (open){ ap.setAttribute('aria-expanded', 'true'); d.innerHTML = '<b>' + esc(ap.dataset.apn) + '</b> <span class="lo-aps">' + esc(ap.dataset.aps) + '</span>' + (ap.dataset.apd ? '<div>' + esc(ap.dataset.apd) + '</div>' : ''); d.hidden = false; } else { d.hidden = true; d.innerHTML = ''; } } return; }
   const ae = t.closest('[data-loartedit]');
   if (ae){ const b = (state.builds || []).find(x => x.id === ae.dataset.loartedit); if (b){ openEditor(b, b); StudioView.editArt(); } return; }
+  const sg = t.closest('[data-losec]');
+  if (sg){ const k = sg.dataset.losec, f = !isOpen(k), grp = sg.closest('.lo-grp'); setOpen(k, f); if (grp) grp.classList.toggle('sec-c', f); sg.setAttribute('aria-expanded', String(!f)); sg.setAttribute('aria-label', sg.getAttribute('aria-label').replace(/^(Show|Hide)/, f ? 'Show' : 'Hide')); return; }
   const tg = t.closest('[data-lotoggle]');
   if (tg){ const card = tg.closest('[data-lokey]'), k = tg.dataset.lotoggle, on = !isOpen(k); setOpen(k, on); if (card){ card.classList.toggle('open', on); tg.setAttribute('aria-expanded', String(on)); tg.setAttribute('aria-label', (on ? 'Hide' : 'Show') + ' details of ' + ((card.querySelector('.lo-name') || {}).textContent || 'this build')); } return; }
   const fa = t.closest('[data-loall]');

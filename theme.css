@@ -1120,7 +1120,9 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .pk-t{flex:1; min-width:0; display:flex; flex-direction:column; gap:1px}
 .pk-t b{font-size:var(--fs-md); font-weight:600; overflow-wrap:anywhere}
 .pk-d{color:var(--dim); font-size:var(--fs-sm); line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
-.pk-o:focus-visible .pk-d,.pk-o.on .pk-d{-webkit-line-clamp:unset; display:block}
+.pk-o:hover .pk-d,.pk-o:focus-visible .pk-d,.pk-o.on .pk-d{-webkit-line-clamp:unset; display:block}
+/* 05L (iPhone finding): a touch screen has no hover, so a description is never cut to two lines there; a card grows to its text and never overlaps the next */
+@media (hover:none), (pointer:coarse), (max-width:640px){ .pk-d{-webkit-line-clamp:unset; display:block; overflow:visible} .pk-o{height:auto; align-items:flex-start} .pk-ic{margin-top:2px} .pk-lk,.pk-chk{margin-top:2px} }
 .pk-m{color:var(--faint); font-size:var(--fs-xs)}
 .pk-r{flex:none; font-weight:700; font-size:var(--fs-sm); color:var(--dim); white-space:nowrap}
 .pk-chk{flex:none; color:var(--accent); font-weight:700}
@@ -1868,4 +1870,16 @@ details.ev-why[open]>summary.ev-h::before{transform:rotate(90deg)}
 /* 05L: artifact perk descriptions are read in full (the perk sheet never clamps them) */
 #lsArtSheet .pk-d{-webkit-line-clamp:unset; display:block; overflow:visible; overflow-wrap:anywhere}
 #lsArtSheet .pk-list.pk-grid{grid-template-columns:repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap:8px}
-#lsArtSheet .pk-o{align-items:flex-start; padding:8px 10px; overflow:hidden} #lsArtSheet .pk-o .pk-lk{margin-top:2px}
+#lsArtSheet .pk-o{align-items:flex-start; padding:8px 10px; overflow:visible; height:auto} #lsArtSheet .pk-o .pk-lk{margin-top:2px}
+
+/* ---- 05L iPhone findings ---- */
+@media (max-width:1099px){ #streamPin{display:none} :root body.streampinned{padding-right:0} }
+/* Loadouts, phone: the shell header slides away while scrolling down and returns when scrolling up; the character tabs stay in reach */
+@media (max-width:760px){
+  html.lo-page header{transition:transform .18s var(--ease, ease)}
+  html.lo-page:not(.lo-studio-open).lo-hdr-c header:not(:focus-within){transform:translateY(-100%)}
+  html.lo-page #loTabs{position:sticky; top:var(--hdr); z-index:15; background:var(--bg); padding:6px 0; margin-bottom:10px; transition:top .18s var(--ease, ease)}
+  html.lo-page:not(.lo-studio-open).lo-hdr-c #loTabs{top:0}
+  html.lo-page [data-build], html.lo-page .lorow{scroll-margin-top:calc(var(--hdr) + 96px)}
+}
+@media (max-width:760px) and (prefers-reduced-motion:reduce){ html.lo-page header, html.lo-page #loTabs{transition:none} }

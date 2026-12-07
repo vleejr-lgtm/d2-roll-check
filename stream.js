@@ -216,9 +216,13 @@
   window.renderStream = renderStream;
 
   $('btnStream').onclick = () => { const s = $('stream'); s.classList.toggle('hidden'); if (!s.classList.contains('hidden') && !document.body.classList.contains('streampinned')){ const pp = $('pmPanel'); if (pp) pp.classList.add('hidden'); } if (!s.classList.contains('hidden')) renderStream(); ls.set('streamSeen', String(Date.now())); setTimeout(renderStream, 50); };
-  function setPinned(on){
+  // 05L (iPhone finding): below 1100 px there is no room beside the page (the pinned width is 0 there), so the panel is an overlay that
+  // closes with its X, a tap outside or Escape, and never narrows the page. The saved pin choice is kept for wide screens.
+  const noPin = () => window.innerWidth < 1100;
+  function setPinned(on, keepSaved){
+    if (on && noPin()){ document.body.classList.remove('streampinned'); $('streamPin').textContent = '📌 Pin'; $('streamPin').classList.remove('on'); if (!keepSaved){ $('stream').classList.remove('hidden'); ls.set('streamSeen', String(Date.now())); renderStream(); } return; }
     document.body.classList.toggle('streampinned', on);
-    ls.set('streamPinned', on ? '1' : '0');
+    if (!keepSaved) ls.set('streamPinned', on ? '1' : '0');
     $('streamPin').textContent = on ? '📌 Unpin' : '📌 Pin';
     $('streamPin').classList.toggle('on', on);
     if (on){ $('stream').classList.remove('hidden'); ls.set('streamSeen', String(Date.now())); renderStream(); }
@@ -226,7 +230,10 @@
   window.setPinned = setPinned;
   $('streamPin').onclick = () => setPinned(!document.body.classList.contains('streampinned'));
   $('streamClose').onclick = () => { $('stream').classList.add('hidden'); setPinned(false); };
-  if (ls.get('streamPinned') === '1') setPinned(true);
+  if (ls.get('streamPinned') === '1') setPinned(true, true);
+  addEventListener('resize', () => { const pinned = document.body.classList.contains('streampinned'); if (noPin() && pinned) setPinned(true, true); else if (!noPin() && !pinned && ls.get('streamPinned') === '1') setPinned(true, true); });
+  document.addEventListener('pointerdown', e => { const st = $('stream'); if (!noPin() || st.classList.contains('hidden') || document.body.classList.contains('streampinned')) return; const t = e.target; if (st.contains(t) || (t.closest && (t.closest('#btnStream') || t.closest('#snBurger')))) return; st.classList.add('hidden'); }, true);
+  document.addEventListener('keydown', e => { const st = $('stream'); if (e.key === 'Escape' && noPin() && !st.classList.contains('hidden') && !document.querySelector('.pk-root, #loEditor:not(.hidden)')){ st.classList.add('hidden'); const b = $('btnStream'); if (b) b.focus(); } });
   $('streamClear').onclick = () => { save([]); renderStream(); };
   $('streamMute').checked = ls.get('streamMute') === '1';
   $('streamMute').onchange = () => ls.set('streamMute', $('streamMute').checked ? '1' : '0');
