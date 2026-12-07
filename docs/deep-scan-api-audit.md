@@ -1,6 +1,6 @@
 # Project Deep Scan: Bungie API and Manifest intelligence audit
 
-Status: **research delivered with the gaps in section 10, proposal only, awaiting advisor and owner review.** Refreshed Dec 7 2026: 05L has since been released (main `177923a`). Nothing here is implemented, scheduled or numbered. Issue: https://github.com/vleejr-lgtm/d2-roll-check/issues/87 . Read only research: no write call was sent, no game state changed, no credential printed, nothing deployed, 05L (PR 86) untouched. A second pass on Dec 7 2026 (`docs/deep-scan-source-record-2.md`) corrects findings 4 and 8 and adds access, privacy, caching and eligibility per capability.
+Status: **research delivered with the gaps in section 10, proposal only, awaiting advisor and owner review.** Refreshed Dec 7 2026: 05L has since been released (main `177923a`), followed by the write safety hotfixes PR 90 (`ec01601`) and PR 91 (`10b83af`). Nothing here is implemented, scheduled or numbered. Issue: https://github.com/vleejr-lgtm/d2-roll-check/issues/87 . Read only research: no write call was sent, no game state changed, no credential printed, nothing deployed, 05L (PR 86) untouched. A second pass on Dec 7 2026 (`docs/deep-scan-source-record-2.md`) corrects findings 4 and 8 and adds access, privacy, caching and eligibility per capability.
 
 Raw evidence in this folder: `docs/evidence/deep-scan/manifest-tables.csv` (all 98 manifest tables: definition counts, size, how often our code names the table, sampled top level fields) and `docs/evidence/deep-scan/openapi-endpoints.csv` (every path in Bungie's published OpenAPI with the scope its spec lists). Bungie's definition contents are not stored in the repo (see section 9).
 
@@ -14,7 +14,7 @@ Raw evidence in this folder: `docs/evidence/deep-scan/manifest-tables.csv` (all 
 | Platform help index | https://www.bungie.net/platform/destiny2/help/ | Dec 6 2026 | Endpoint index only. Lists two endpoints the public spec lacks (section 2) |
 | Bungie API issue tracker | https://github.com/Bungie-net/api/issues , first page of open and closed | Dec 6 2026 | Titles and dates only; close comments not read. A closed issue is not proof of a fix |
 | Bungie news and help center | Read in the built-in browser (read only, no sign in): the news list (`/7/en/News`, Destiny filter), two announcement articles, and help center articles found by searching "API" (Companion Guide, 9.7.0 support guide, account policy, server and update status) | Dec 6 2026 | A fetch helper could not read these pages (script rendered, 403); the browser could. At this first pass patch note and TWID bodies were not read. A later pass read much of them from Bungie's news feed, including the 9.7.0 notes by section: see `docs/deep-scan-change-log.md` section 1 for what was and was not read |
-| Our code | Endpoint paths, `components=` lists and table names found by `git grep` on `origin/main` (`78c6139`; rechecked Dec 7 2026 on `177923a`, which includes 05L: same components, same action endpoints, and the same 27 manifest tables named in shipped code) | Dec 6 2026 | Name matches are a rough consumer count (comments count too) |
+| Our code | Endpoint paths, `components=` lists and table names found by `git grep` on `origin/main` (`78c6139`; rechecked Dec 7 2026 on `177923a`, which includes 05L: same components, same action endpoints, and the same 27 manifest tables named in shipped code; rechecked again on `10b83af` after PR 90 and PR 91: the same 9 action endpoints, 27 tables and component lists) | Dec 6 2026 | Name matches are a rough consumer count (comments count too) |
 
 Rule used throughout: a static definition (the manifest says it exists) is kept apart from live availability (a character or profile read says it applies to this account now). No live account response was read in this audit, so every live shape below is **unverified** unless shipped code already relies on it.
 
@@ -170,7 +170,7 @@ Common to every slice: read only unless stated; account isolation and signed out
 - DS-2: catalyst and pattern lists match the manifest roots; owned state from 800 and records; unknown stays unknown.
 - DS-3: only today's modifiers and tiers from the live character read; projections labelled; no duration shown when the text is unset.
 - 07: stored history bounded and deletable; nothing about other players beyond what a PGCR shows publicly.
-- DS-4: no tracking change without consent, bound to account and character, read back, Unconfirmed on timeout.
+- DS-4: no tracking change without consent, bound to account and character, read back, Unconfirmed on timeout. Since PR 91 a write through `bungieAction()` is sent once and blocks its item on an unknown outcome, keyed on `itemId` or `itemReferenceHash`: an `EquipItems` batch (a list of ids) has neither and would not be guarded, and quest tracking has no automatic way to lift a block. Both need their own rule and tests.
 - DS-6: alerts shown as Bungie sent them; a missing source says so.
 
 ## 9. Privacy, rate and redistribution
@@ -193,7 +193,7 @@ Common to every slice: read only unless stated; account isolation and signed out
 
 1. Approve the proposed homes (section 5) and the order (section 7), and assign milestone numbers.
 2. Decide DS-4 (quest tracking write): in or out of the 06 write framework.
-3. Decide whether the older posts need a full reading, or whether the keyword search is enough. Also decide what to do about error code 38 (source record section 5).
+3. Decide whether the older posts need a full reading, or whether the keyword search is enough. Error code 38 was decided and fixed (source record section 5).
 4. Allow a one time read only probe of the live components on your own account to turn unverified shapes into evidence.
 5. Confirm the written question to Bungie goes out before any slice stores data server side.
 

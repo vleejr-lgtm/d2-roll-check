@@ -20,7 +20,9 @@ Refuses to run unless the host is `https://localhost`, you are signed in, Allow 
 
 **The one exception to "every request goes through `bungie()`"** (the probe plan names it too): one `GET` of the manifest's public `DestinyLoadoutConstantsDefinition` file, matched by an exact path pattern, with no key, no cookies and no redirects, a 2 MB limit, to read one integer between 1 and 100: the slot limit.
 
-Side effects of `bungie()`, reviewed in the code: `opsNote` adds counts to the existing `opsTelemetry` localStorage record (endpoint class, duration, outcome; never a path, id or payload; kept 7 days), and on the manifest call `gameData.noteManifest` keeps the content paths in memory only. The script itself writes nothing and sends nothing off the page.
+Side effects of `bungie()`, reviewed in the code: `opsNote` adds counts to the existing `opsTelemetry` localStorage record (endpoint class, duration, outcome; never a path, id or payload; kept 7 days), and on the manifest call `gameData.noteManifest` keeps the content paths in memory only. Since PR 91 a successful profile or item read also updates any saved unconfirmed-change record (`writeHold:*` localStorage): it can lift a block when the read shows the change, or mark it ready for review. So run the probe only when the page shows no unconfirmed-change notice. The script itself writes nothing and sends nothing off the page.
+
+Rechecked Dec 7 2026 on `10b83af`: the script text is unchanged, its 65 offline tests pass (they use a stand-in for `bungie()`, so they do not exercise current `core.js`), and the functions it relies on keep their signatures.
 
 ## Review checklist for the owner
 

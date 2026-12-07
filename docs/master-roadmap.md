@@ -1,6 +1,6 @@
 # Master roadmap and task tracking
 
-One place that lists every milestone and tracked project, its state, and where its details live. It records scope and status only; each milestone document stays the source of truth for its own rows. Dated Dec 6 2026, statuses refreshed Dec 7 2026. Update this file in the same change that opens, advances or closes a milestone.
+One place that lists every milestone and tracked project, its state, and where its details live. It records scope and status only; each milestone document stays the source of truth for its own rows. Dated Dec 6 2026, statuses refreshed Dec 7 2026 (through main `10b83af`). Update this file in the same change that opens, advances or closes a milestone.
 
 Rules: no milestone number is assigned without the owner; proposals are labelled Proposed; nothing marked Proposed may be started before owner approval; Deep Scan slices reuse existing features instead of duplicating them.
 
@@ -13,7 +13,8 @@ Rules: no milestone number is assigned without the owner; proposals are labelled
 | 05J.1 | Operations reliability | Merged (PR 82) | `docs/operations.md` |
 | 05K | Game data delivery and caching | Merged | `docs/performance-05k.md` |
 | 05K.1 | Player UI/UX modernization | Merged (PR 85, main `78c6139`) | `docs/player-ui-ux-modernization.md` |
-| 05L | Loadout Studio, optimizer, workflows | **Released** (PR 86, main `8f57f22`; record PR 89). Native Equip review not screenshot verified; `e2e_cloud_app.py` and `e2e_char_all.py` monitored | `docs/05l-workflows.md` |
+| 05L | Loadout Studio, optimizer, workflows | **Released** (PR 86, main `8f57f22`; record PR 89). Native Equip review not screenshot verified; `e2e_char_all.py` monitored (`e2e_cloud_app.py` sign-out step fixed in PR 91) | `docs/05l-workflows.md` |
+| Hotfix, no number | Write safety: error 38, send once, block unknown outcomes | **Released** Dec 7 2026 (PR 90 `ec01601`, PR 91 `10b83af`). Remaining limits listed in PR 91 | PR 90, PR 91 |
 | 05L.1 | Studio redesign | Proposed. 05L has closed; not started, needs owner approval | private proposal, not yet committed |
 | 05M | Release findings backlog (build stamp, strict deploys, staging key storage) | Requirements only | `docs/05m-backlog.md` |
 | API Security Hardening | Credential and data handling for the Bungie API (details private) | Owner approved, before milestone 08 | private record |
@@ -38,7 +39,7 @@ Owner approved all feature areas for planning only. The audit is read only and p
 | DS-2 | Collections, catalysts, crafting patterns, sources | shaders.html, Exotic Class Item Intelligence v1 | DS-0 | Proposed |
 | DS-3 | Activity readiness, farming, build validation, vendor recommendations, Portal, featured quests | Today, vendors.html, roll engine, loadout model | DS-0, DS-2 | Proposed |
 | 07 extended | PGCR, weapon usage, trends, PvE history | milestone 07 | terms answer, retention design | Proposed |
-| DS-4 | Quest tracking write, `EquipItems` batch | milestone 06 write framework | 06, owner decision | Proposed. Any write is built only inside milestone 06's security framework (`WRITES_ENABLED` false, Allow In-Game Changes, review, read back) and stays disabled until the owner approves it explicitly |
+| DS-4 | Quest tracking write, `EquipItems` batch | milestone 06 write framework | 06, owner decision | Proposed. Any write is built only inside milestone 06's security framework (`WRITES_ENABLED` false, Allow In-Game Changes, review, read back) and stays disabled until the owner approves it explicitly. Must also fit the PR 91 write guard (audit section 8) |
 | DS-5 | Profiles, commendations, lore | Home, lookup | DS-0, redistribution answer | Proposed |
 | DS-6 | Alerts, news, manifest diff, API usage | ops monitor, `manifest-operations.md` | API Security Hardening | Proposed |
 | Pending number | Clan Command Center | formerly listed as 08 | Cloudflare production migration (08), API Security Hardening, Preview endpoint verification | Unchanged scope |
@@ -66,7 +67,7 @@ Destiny 2 Update 9.7.0 (Monument of Triumph, June 9 2026) is Bungie's final live
 
 ## 05L follow through
 
-Deep Scan changed no code. Its one 05L release safety finding (`docs/deep-scan-05g-artifact-loadout-risk.md`) was addressed in PR 86 before release: approved warnings on native in-game loadout actions and an Unconfirmed read back for the artifact perk selection. What Bungie's live data carries is still unverified (status note at the top of `docs/deep-scan-05l-artifact-correction-plan.md`). The temporary diagnostic trace was removed before release.
+Deep Scan changed no code. Its error code 38 finding was fixed by PR 90. Its one 05L release safety finding (`docs/deep-scan-05g-artifact-loadout-risk.md`) was addressed in PR 86 before release: approved warnings on native in-game loadout actions and an Unconfirmed read back for the artifact perk selection. What Bungie's live data carries is still unverified (status note at the top of `docs/deep-scan-05l-artifact-correction-plan.md`). The temporary diagnostic trace was removed before release.
 
 ## Milestone 08 and Clan Command Center (owner approved Dec 6 2026)
 

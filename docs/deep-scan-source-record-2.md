@@ -47,7 +47,12 @@ Starting at Oct 2025 is a scope choice (the Renegades period, around the last sp
 
 The spec names the throttle codes 31, 35, 36, 37, 51, 54, 55, 56, 57 and 1672. **Code 38 is `ExternalServiceUnknown`, not a throttle.** `core.js` lists 38 in `ACTION_RETRY` (so a reviewed game write answered with 38 is sent again) and in `OPS_THROTTLE` (so it is counted as a throttle). `docs/in-game-loadout-management.md` calls 38 a throttle code. Whether Bungie ever returns 38 after applying a write is unknown. History: 38 entered `OPS_THROTTLE` with the operations work (`76b2841`) and `ACTION_RETRY` with 05G (`50f2f4a`). Neither commit message records a live answer with 38, and no test was found that sends 38. **No code was changed.** The probe script also treats 38 as throttled, which is harmless there because any error stops the run. `OPS_THROTTLE` also leaves out 31, 35 and 54 to 57.
 
-**Update, 7 December 2026 (security finding, write safety).** The owner classed this as a priority write safety hotfix, separate from 05M and this PR. The fix is in draft [PR 90](https://github.com/vleejr-lgtm/d2-roll-check/pull/90): no caller resends a write answered with 38, the outcome stays unknown until a read shows it, and telemetry counts 38 as an error. It is not merged or deployed, so production still has the behavior described above. The paragraph above records the state when this research was done. Further retry risks found by that audit are listed in the PR for the owner.
+**Resolved, 7 December 2026.** The paragraph above records the code as it was when this research was done; it no longer describes `core.js`. The owner classed it as a write safety priority, separate from 05M and this PR, and two hotfixes were merged and deployed that day:
+
+- [PR 90](https://github.com/vleejr-lgtm/d2-roll-check/pull/90), main `ec01601`: no caller resends a write answered with 38, and telemetry counts 38 as an error.
+- [PR 91](https://github.com/vleejr-lgtm/d2-roll-check/pull/91), main `10b83af`: every game write is sent once and retried only on throttle codes. A write with an unknown outcome blocks that item until a read shows the change or the player allows it. In-game loadout slot writes name no item and keep their own 05G hold instead.
+
+Still true on `10b83af`: `OPS_THROTTLE` leaves out 31, 35 and 54 to 57, and 55 is not retried. Both pull requests record their remaining limits. Production was checked signed out with mocked Bungie answers only, so no live write behavior is verified.
 
 ## 6. Terms and privacy sources
 
@@ -111,4 +116,4 @@ Bungie will remove the Destiny 2 Twitch extension and private messages on Bungie
 
 ## 9. What remains
 
-Needs the owner: the live probe, the Bungie question, the code 38 finding, and whether the older posts need a full reading. Needs a game write, not requested: what native Equip and Snapshot do to the artifact.
+Needs the owner: the live probe, the Bungie question, and whether the older posts need a full reading (the code 38 finding is resolved, section 5). Needs a game write, not requested: what native Equip and Snapshot do to the artifact.

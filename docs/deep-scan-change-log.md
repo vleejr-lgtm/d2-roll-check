@@ -91,3 +91,13 @@ These are impact notes for planning, not tasks. Each names the file or rule it w
 - Nothing above was tested against live Bungie responses. The change log says what Bungie wrote; the impact column says what we expect.
 - Patch notes list intent, not hash level data. Which plug, perk or item hashes changed needs a manifest comparison, which is a read only task for DS-0.
 - Articles older than Oct 2025 and the Marathon content were not covered; they do not affect Destiny 2 data.
+
+## 6. Changes in this repository since the audit
+
+Not Bungie changes. Listed because they change what the audit says about our code.
+
+| Date | Change | Effect on this research |
+|---|---|---|
+| Dec 7 2026 | [PR 89](https://github.com/vleejr-lgtm/d2-roll-check/pull/89), `177923a`: 05L release record | Statuses refreshed |
+| Dec 7 2026 | [PR 90](https://github.com/vleejr-lgtm/d2-roll-check/pull/90), `ec01601`, deployed: error 38 is never resent or counted as a throttle | Resolves the finding in source record section 5 |
+| Dec 7 2026 | [PR 91](https://github.com/vleejr-lgtm/d2-roll-check/pull/91), `10b83af`, deployed: writes sent once; an item with an unknown outcome is blocked until seen or allowed | Adds a constraint for DS-4 (audit section 8) and a side effect for the probe (probe script, "What it does"). Endpoints, components and tables unchanged |
