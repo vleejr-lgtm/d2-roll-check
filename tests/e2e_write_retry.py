@@ -4,7 +4,9 @@ refused. The fixture turns Allow In-Game Changes on inside the test browser, whi
 Covers: failed connection, unreadable and code-less answers, a hung request, unknown outcome codes and misleading
 wording (one request each), the published throttle codes with their waits, an account change during a wait, the hold
 that asks for a refresh before the same item is changed again, and the callers: Postmaster panel (Pull all, Vault),
-Make room, stacked quantities, two step moves and bulk runs."""
+Make room, stacked quantities, two step moves and bulk runs. Also: a second write while the first is in flight, delayed
+Bungie data (a read that still shows the old state releases nothing), automatic refresh, reload and a second tab, stacks
+that only the player can release, and the review dialog."""
 import json, asyncio, os, sys, base64, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
@@ -20,17 +22,20 @@ d(500, "Mail Gun", 3, 5, KIN); d(501, "Locked Gun", 3, 6, KIN); d(502, "Good Gun
 d(600, "Enhancement Core", 0, 3, CONS); d(601, "Alloy", 0, 3, CONS)
 W = {}
 def reset():
-    W.clear(); W.update({'actions': [], 'fail': {}, 'mail': True, 'full': False, 'noprofile': False})
+    W.clear(); W.update({'actions': [], 'fail': {}, 'mail': True, 'full': False, 'noprofile': False, 'k2': 'char', 'k2lock': 0, 'plug': 10})
 reset()
 def profile():
     inv = [{"itemHash": 501, "itemInstanceId": "K1", "bucketHash": KIN, "state": 1}, {"itemHash": 502, "itemInstanceId": "K2", "bucketHash": KIN}, {"itemHash": 503, "itemInstanceId": "K3", "bucketHash": KIN}]
     if not W['full']: inv = inv[:2]
+    # what Bungie's data shows for K2 (Good Gun): still on the character, or in the vault; locked or not
+    k2 = dict(inv[1], state=W['k2lock']); inv[1] = k2; vault = []
+    if W['k2'] == 'vault': inv.pop(1); vault = [dict(k2, bucketHash=VAULT)]
     if W['mail']: inv += [{"itemHash": 600, "bucketHash": PM, "quantity": 5}, {"itemHash": 600, "bucketHash": PM, "quantity": 3}, {"itemHash": 500, "itemInstanceId": "PM1", "bucketHash": PM, "quantity": 1}]
-    return {"profileInventory": {"data": {"items": []}},
+    return {"profileInventory": {"data": {"items": vault}},
         "characters": {"data": {"c1": {"characterId": "c1", "classType": 1, "light": 2000, "dateLastPlayed": "2026-11-25T00:00:00Z"}, "c2": {"characterId": "c2", "classType": 2, "light": 1990, "dateLastPlayed": "2026-11-01T00:00:00Z"}}},
         "characterInventories": {"data": {"c1": {"items": inv}, "c2": {"items": []}}},
         "characterEquipment": {"data": {"c1": {"items": [{"itemHash": 502, "itemInstanceId": "EQ1", "bucketHash": KIN}]}, "c2": {"items": []}}},
-        "itemComponents": {"instances": {"data": {}}}, "profileCollectibles": {"data": {"collectibles": {}}}, "characterCollectibles": {"data": {}}}
+        "itemComponents": {"instances": {"data": {}}, "sockets": {"data": {"K2": {"sockets": [{"plugHash": W['plug']}]}}}}, "profileCollectibles": {"data": {"collectibles": {}}}, "characterCollectibles": {"data": {}}}
 ok = lambda r: {"ErrorCode": 1, "Response": r}
 HDR = {"access-control-allow-origin": "*", "content-type": "application/json"}
 errors = []
@@ -48,6 +53,7 @@ async def route(rt):
         if f == 'empty': return await rt.fulfill(body='{}', headers=HDR)
         if f == 'null': return await rt.fulfill(body='null', headers=HDR)
         if f == 'hang': await asyncio.sleep(3); return await rt.abort()
+        if f == 'slow': await asyncio.sleep(2); f = None
         body = {"ErrorCode": f[0], "ErrorStatus": "Fixture", "Message": f[1], "ThrottleSeconds": f[2] if len(f) > 2 else 0} if f else ok(0)
     elif '/Manifest/DestinyInventoryBucketDefinition/' in u:
         h = u.rstrip('/').split('/')[-1]; body = ok({str(KIN): {'itemCount': 4, 'category': 3}, str(CONS): {'itemCount': 50, 'category': 1}}.get(h, {}))
@@ -56,7 +62,9 @@ async def route(rt):
     elif '/c/lite.json' in u: body = lite
     elif '/c/coll.json' in u: body = {}
     elif 'GetMembershipsForCurrentUser' in u: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "42"}], "primaryMembershipId": "42", "bungieNetUser": {"membershipId": "B1"}})
-    elif '/Item/' in u: body = ok({"item": {"data": {"itemHash": 501}}, "instance": {"data": {}}})
+    elif '/Item/' in u:
+        iid = u.split('/Item/')[1].split('/')[0]
+        body = ok({"characterId": "c1", "item": {"data": {"itemHash": 501, "itemInstanceId": iid, "bucketHash": KIN, "state": W['k2lock']}}, "instance": {"data": {"isEquipped": False}}, "sockets": {"data": {"sockets": [{"plugHash": W['plug']}]}}})
     elif '/Profile/' in u:
         body = {"ErrorCode": 5, "Message": "Bungie is down for maintenance"} if W['noprofile'] else ok(profile())
     elif u.endswith('.png') or u.endswith('.jpg'): return await rt.fulfill(body=PNG, headers={'content-type': 'image/png'})
@@ -147,35 +155,109 @@ async def main():
         check(n() == 1 and r[0] == 'error' and r[5] is True, 'account changed during the wait: the retry is not sent (%d requests)' % n())
         await pg.evaluate("localStorage.setItem('acctOwner', 'B1:42')")
 
-        # ---- the same item is not changed again until it has been read ----
-        r = await send(fail='abort'); W['fail'] = {}
-        move = ['TransferItem', {'itemReferenceHash': 501, 'stackSize': 1, 'transferToVault': True, 'itemId': 'K1', 'characterId': 'c1'}, None]
-        r = await pg.evaluate(SEND, move)
-        check(n() == 1 and r[0] == 'error' and r[2] is False and 'refresh' in r[3].lower(), 'held: another change to that item is not sent (%d requests) %s' % (n(), r[3:4]))
-        r = await pg.evaluate(SEND, ['SetLockState', {'state': True, 'itemId': 'K2', 'characterId': 'c1'}, None])
+        # ---- an unknown outcome blocks that item; a refresh alone never lifts it ----
+        held = "() => writeHold.size"
+        full = lambda: pg.evaluate(READ % '42')
+        vault2 = ['TransferItem', {'itemReferenceHash': 502, 'stackSize': 1, 'transferToVault': True, 'itemId': 'K2', 'characterId': 'c1'}, None]
+        lock2 = ['SetLockState', {'state': True, 'itemId': 'K2', 'characterId': 'c1'}, None]
+        await send(KINDS[1], fail='abort'); W['fail'] = {}
+        r = await pg.evaluate(SEND, lock2)
+        check(n() == 1 and r[0] == 'error' and r[2] is False and 'never confirmed' in r[3], 'held: another change to that item is not sent (%d requests) %s' % (n(), r[3:4]))
+        r = await pg.evaluate(SEND, ['SetLockState', {'state': True, 'itemId': 'K1', 'characterId': 'c1'}, None])
         check(r == ['ok'] and n() == 2, 'another item is not affected')
-        await pg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K1/?components=300')")
-        r = await pg.evaluate(SEND, move)
-        check(n() == 2 and r[0] == 'error', 'a single item read does not release an ordinary write')
-        await pg.evaluate(READ % '77')
-        r = await pg.evaluate(SEND, move)
-        check(n() == 2, 'a read of another account releases nothing')
-        W['noprofile'] = True; await pg.evaluate(READ % '42'); W['noprofile'] = False
-        r = await pg.evaluate(SEND, move)
-        check(n() == 2, 'a failed read releases nothing')
-        await pg.evaluate(READ % '42')
-        r = await pg.evaluate(SEND, move)
-        check(r == ['ok'] and n() == 3, 'after a refresh the change can be made again')
-        await send(opts={'once': True}, fail='abort'); W['fail'] = {}
-        await pg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K1/?components=300')")
-        r = await pg.evaluate(SEND, [LOCK[0], LOCK[1], {'once': True}])
-        check(r == ['ok'] and n() == 2, 'a reviewed run is released by its own item read back')
-        # stacks are told apart by item hash and character
-        await send(KINDS[3], fail='abort'); W['fail'] = {}
-        r = await pg.evaluate(SEND, ['PullFromPostmaster', {'itemReferenceHash': 600, 'stackSize': 3, 'itemId': '0', 'characterId': 'c1'}, None])
-        check(n() == 1 and r[0] == 'error', 'held: the other stack of the same item waits for a refresh (%d requests)' % n())
+        # delayed data: Bungie still shows the old place, however often it is read
+        for _ in range(3): await full()
+        await pg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K2/?components=300,305,307')")
+        r = await pg.evaluate(SEND, vault2)
+        check(n() == 2 and r[0] == 'error', 'delayed data: three full reads and an item read still showing the old place release nothing (%d requests)' % n())
+        await pg.evaluate("scan({ silent: true })"); await pg.wait_for_timeout(1200)
+        r = await pg.evaluate(SEND, vault2)
+        check(n() == 2 and r[0] == 'error', 'automatic refresh releases nothing (%d requests)' % n())
+        W['noprofile'] = True; await full(); W['noprofile'] = False
+        W['k2'] = 'vault'; await pg.evaluate(READ % '77')
+        check(await pg.evaluate(held) == 1, 'a failed read, and a read of another account, release nothing')
+        await full()
+        check(await pg.evaluate(held) == 0, 'verified: once Bungie shows the item in the vault the block lifts')
+        for name, kind, knob, value in (('lock', lock2, 'k2lock', 1),
+                ('mod or perk', ['InsertSocketPlugFree', {'plug': {'socketIndex': 0, 'socketArrayType': 0, 'plugItemHash': 11}, 'itemId': 'K2', 'characterId': 'c1'}, {'once': True}], 'plug', 11)):
+            await clean(); W['fail'] = {'all': 'abort'}
+            await pg.evaluate(SEND, kind); W['fail'] = {}
+            await full(); await pg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K2/?components=300,305,307')")
+            check(await pg.evaluate(held) == 1, '%s: old data releases nothing, also for a reviewed run' % name)
+            W[knob] = value; await full()
+            check(await pg.evaluate(held) == 0, '%s: released once Bungie shows what was asked for' % name)
+
+        # ---- a second write while the first is still in flight ----
+        for how, note in (('slow', 'still waiting for an answer'), ((36, 'Throttled', 2), 'waiting out a throttle')):
+            await clean(); W['fail'] = {1: how}
+            job = asyncio.ensure_future(pg.evaluate(SEND, lock2))
+            for _ in range(100):
+                if n(): break
+                await asyncio.sleep(0.05)
+            r = await pg.evaluate(SEND, vault2)
+            check(r[0] == 'error' and 'still being sent' in r[3] and n() == 1, 'in flight (%s): a second write to the item is not sent (%d requests) %s' % (note, n(), r[3:4]))
+            other = await ctx.new_page(); await other.goto(BASE + 'shaders.html')
+            await other.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+            before = n(); r2 = await other.evaluate(SEND, vault2) if before == 1 else ['skipped', '', '', '']
+            check(r2[0] in ('error', 'skipped') and n() == before, 'in flight (%s): nor from a second tab %s' % (note, r2[:1] + r2[3:4]))
+            await other.close()
+            done = await job
+            check(done == ['ok'] and await pg.evaluate(held) == 0, 'in flight (%s): the first write finishes and leaves nothing blocked' % note)
+
+        # ---- the block survives a reload and shows in a second tab ----
+        await send(KINDS[1], fail='abort'); W['fail'] = {}
+        await pg.goto(BASE + 'shaders.html')
+        await pg.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000); await pg.wait_for_timeout(500)
+        r = await pg.evaluate(SEND, lock2)
+        check(r[0] == 'error' and 'never confirmed' in r[3] and n() == 1, 'after a reload the item is still blocked (%d requests)' % n())
+        other = await ctx.new_page(); await other.goto(BASE + 'vault.html')
+        await other.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+        r = await other.evaluate(SEND, lock2)
+        check(r[0] == 'error' and n() == 1, 'and in a second tab')
+        await other.close()
+        # a page closed while the write is in flight leaves it blocked
+        await clean(); W['fail'] = {1: 'slow'}
+        other = await ctx.new_page(); await other.goto(BASE + 'shaders.html')
+        await other.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+        await other.evaluate("a => { (" + SEND + ")(a); }", lock2)
+        for _ in range(100):
+            if n(): break
+            await asyncio.sleep(0.05)
+        await other.close(); await asyncio.sleep(2.5); W['fail'] = {}
+        r = await pg.evaluate(SEND, vault2)
+        check(r[0] == 'error' and n() == 1, 'a tab closed mid write leaves the item blocked (%d requests) %s' % (n(), r[3:4]))
+
+        # ---- storage that cannot keep the record: nothing is sent ----
+        await clean()
+        await pg.evaluate("() => { window.__set = Storage.prototype.setItem; Storage.prototype.setItem = function(k, v){ if (String(k).startsWith('writeHold:')) throw new Error('full'); return window.__set.call(this, k, v); }; }")
+        r = await pg.evaluate(SEND, lock2)
+        check(r[0] == 'error' and n() == 0 and 'nothing was sent' in r[3].lower(), 'the safety record cannot be saved: nothing is sent %s' % r[3:4])
+        await pg.evaluate("() => { Storage.prototype.setItem = window.__set; }")
+
+        # ---- stacks: only the player releases them, after a refresh and a warning ----
+        await open_page(); await clean(); W['fail'] = {'all': 'abort'}
+        await pg.evaluate(SEND, KINDS[3]); W['fail'] = {}
+        await pg.wait_for_selector('#holdNotice [data-holdreview]', timeout=5000)
+        await pg.click('#holdNotice [data-holdreview]'); await pg.wait_for_timeout(300)
+        check(await pg.locator('#uicOk').count() == 0 and 'refresh' in (await pg.inner_text('#status')).lower(), 'review before any refresh: asks for a refresh first, offers no release')
+        again = ['PullFromPostmaster', {'itemReferenceHash': 600, 'stackSize': 3, 'itemId': '0', 'characterId': 'c1'}, None]
+        for mail in (True, False):
+            W['mail'] = mail; await full()
+        W['mail'] = True
+        r = await pg.evaluate(SEND, again)
+        check(n() == 1 and r[0] == 'error', 'stack: full reads, with or without the stack in the data, release nothing (%d requests)' % n())
         r = await pg.evaluate(SEND, ['PullFromPostmaster', {'itemReferenceHash': 601, 'stackSize': 3, 'itemId': '0', 'characterId': 'c1'}, None])
         check(r == ['ok'] and n() == 2, 'a different stacked item is not affected')
+        await pg.click('#holdNotice [data-holdreview]'); await pg.wait_for_selector('#uicOk')
+        body = await pg.inner_text('#uicBody')
+        check('Enhancement Core' in body and '5' in body and 'twice' in body and 'in game' in body, 'the dialog names the item, the amount and the risk: %s' % body)
+        await pg.click('#uicNo'); await pg.wait_for_timeout(300)
+        r = await pg.evaluate(SEND, again)
+        check(n() == 2 and r[0] == 'error', 'keep blocked: nothing released, nothing sent')
+        await pg.click('#holdNotice [data-holdreview]'); await pg.click('#uicOk'); await pg.wait_for_timeout(300)
+        check(n() == 2 and await pg.locator('#holdNotice').is_hidden(), 'allowing sends nothing by itself and clears the notice')
+        r = await pg.evaluate(SEND, again)
+        check(r == ['ok'] and n() == 3, 'then one new attempt is sent once')
 
         # in-game slot writes name no item, so nothing is held here (slots have their own hold)
         await clean(); W['fail'] = {1: 'abort'}
