@@ -1181,7 +1181,7 @@ async function bulkRun(label, list, fn){
     try { const r = await fn(i); if (r === 'skip') skipped++; else done++; } catch (e){ if (isGoneError(e)){ gone++; state.items = state.items.filter(x => x.id !== i.id); state.picked.delete(i.id); } else { failed++; console.warn(label, i.name, e.message); if (e.ambiguous){ unsure = true; break; } } }
   }
   } finally { state.busy = false; }
-  setStatus((unsure ? 'Stopped: Bungie did not confirm a change. Nothing more was sent. Refresh before doing it again. ' : '') + (stop ? 'Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent. ' : '') + label + ': ' + done + ' done' + (skipped ? ', ' + skipped + ' skipped' : '') + (gone ? ', ' + gone + ' already dismantled (removed from list)' : '') + (failed ? ', ' + failed + ' failed (F12 console has details)' : '') + '.', !!failed);
+  setStatus((unsure ? 'Stopped: Bungie did not confirm a change. Nothing more was sent. Check it before doing it again. ' : '') + (stop ? 'Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent. ' : '') + label + ': ' + done + ' done' + (skipped ? ', ' + skipped + ' skipped' : '') + (gone ? ', ' + gone + ' already dismantled (removed from list)' : '') + (failed ? ', ' + failed + ' failed (F12 console has details)' : '') + '.', !!failed);
   render();
 }
 const picked = () => state.items.filter(i => state.picked.has(i.id));

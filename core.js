@@ -244,7 +244,7 @@ async function bungie(path, body, plainBody, opts){
   if (body && !plainBody) headers['Content-Type'] = 'application/json';
   if (auth.valid()) headers.Authorization = 'Bearer ' + auth.get().token;
   // every game write is bounded too (30 s when the caller gives none): a hung request must end in a message
-  const write = /\/Destiny2\/Actions\//.test(path), since = holdSeq;
+  const write = /\/Destiny2\/Actions\//.test(path), since = Date.now();
   const ms = opts && opts.timeout != null ? opts.timeout : write ? timeoutMs(30000) : !body ? timeoutMs(45000) : 0, ctl = ms && typeof AbortController === 'function' ? new AbortController() : null;
   const tm = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
   let r; const t0 = Date.now(), cls = opsClass(path);
@@ -402,36 +402,146 @@ const ACTION_RETRY = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);
    A write is sent again only when Bungie refuses it with one of the ACTION_RETRY throttle codes. Anything that leaves the
    outcome open (no connection, no readable answer, the time limit, an UNKNOWN_OUTCOME code) is never resent: the error
    carries e.ambiguous and that item is held until a later read has shown it. Message text decides nothing here. */
-// writeHold: account + exact copy, or account + stacked item + character. In memory, per tab: a reload reads everything again.
-const writeHold = new Map();
-let holdSeq = 0;
+/* The block on one item: localStorage writeHold:<owner>|i:<itemId>, or writeHold:<owner>|h:<itemHash>:<characterId> for a
+   stack. { st: 'pending' | 'unknown', at, op, b (the request's item fields), name, read }.
+   pending = saved before the request leaves, so nothing else can write to that item while it is in flight, in this tab or
+   another. unknown = Bungie never said what happened. A record is removed only by a success, a clear refusal, a read that
+   SHOWS what was asked for (a read that is merely newer proves nothing, and a stacked quantity is never proof), or the
+   player in the review dialog. It is kept across reloads, tabs, sign out and account switches. */
+const HOLD = 'writeHold:';
+const sending = new Set();
+const writeHold = {
+  keys(){ const out = []; for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (k && k.startsWith(HOLD)) out.push(k.slice(HOLD.length)); } return out; },
+  get size(){ return this.keys().length; },
+  get(k){
+    const v = localStorage.getItem(HOLD + k); if (v == null) return null;
+    try { const r = JSON.parse(v); if (r && r.b) return r; } catch {}
+    return { st: 'unknown', at: 0, op: '', b: {} };   // unreadable: still a block
+  },
+  set(k, r){ localStorage.setItem(HOLD + k, JSON.stringify(r)); },
+  delete(k){ localStorage.removeItem(HOLD + k); drawHolds(); },
+  clear(){ this.keys().forEach(k => localStorage.removeItem(HOLD + k)); drawHolds(); }
+};
 function holdKey(owner, b){
   if (!b) return '';
   if (b.itemId != null && String(b.itemId) !== '0') return owner + '|i:' + b.itemId;
   return b.itemReferenceHash != null ? owner + '|h:' + b.itemReferenceHash + ':' + b.characterId : '';
 }
-// a profile read with the inventories, started after the failure, releases that membership's holds; a reviewed (once)
-// write is also released by the read back of its own item
+function holdRecord(path, body){
+  const b = {}; ['itemId', 'characterId', 'itemReferenceHash', 'stackSize', 'transferToVault', 'state', 'plug'].forEach(k => { if (body[k] !== undefined) b[k] = body[k]; });
+  let name = '';
+  try {
+    const id = String(body.itemId), x = (state.gear && state.gear.get(id)) || (id !== '0' && typeof byId === 'function' ? byId(id) : null);
+    const d = state.defs && state.defs[body.itemReferenceHash];
+    name = (x && x.name) || (d && d.n) || '';
+  } catch {}
+  return { st: 'pending', at: Date.now(), op: path.split('/').filter(Boolean).pop(), b, name };
+}
+// does this read show what the write asked for? itemId = the answer is a single item read
+function holdShown(r, res, itemId){
+  const b = r.b, id = String(b.itemId || ''), cid = String(b.characterId);
+  if (!id || id === '0' || (itemId && itemId !== id)) return false;   // a stack: a quantity proves nothing
+  if (r.op === 'InsertSocketPlugFree'){
+    const so = itemId ? res.sockets && res.sockets.data : res.itemComponents && res.itemComponents.sockets && res.itemComponents.sockets.data && res.itemComponents.sockets.data[id];
+    const s = so && so.sockets && b.plug && so.sockets[b.plug.socketIndex];
+    return !!s && s.plugHash === b.plug.plugItemHash;
+  }
+  const locked = x => !!x && x.state != null && !!(x.state & 1) === b.state;
+  if (itemId){
+    if (r.op === 'SetLockState') return locked(res.item && res.item.data);
+    if (r.op === 'EquipItem') return String(res.characterId) === cid && !!(res.instance && res.instance.data && res.instance.data.isEquipped);
+    return false;
+  }
+  const find = list => ((list && list.items) || []).find(x => String(x.itemInstanceId) === id);
+  const vault = find(res.profileInventory && res.profileInventory.data), inVault = !!vault && vault.bucketHash === 138197802;
+  const inv = res.characterInventories.data, eq = (res.characterEquipment && res.characterEquipment.data) || {};
+  const carried = find(inv[cid]), onChar = !!carried && carried.bucketHash !== 215593132, worn = !!find(eq[cid]);
+  if (r.op === 'SetLockState') return locked(vault || Object.values(inv).concat(Object.values(eq)).map(find).find(Boolean));
+  if (r.op === 'EquipItem') return worn;
+  if (r.op === 'TransferItem') return b.transferToVault ? inVault : onChar || worn;
+  if (r.op === 'PullFromPostmaster') return onChar || inVault;
+  return false;
+}
+// a read started after the outcome became unknown: lift the block only when the read shows the change
 function releaseHolds(path, since, res){
   const m = path.match(/\/Profile\/(\d+)\/(?:Item\/([^\/?]+)\/)?\?components=([\d,]+)/); if (!m || !res) return;
   const parts = m[3].split(',');
   const full = !m[2] && ['102', '201', '205'].every(c => parts.includes(c)) && !!(res.characterInventories && res.characterInventories.data);
-  for (const [k, h] of writeHold){
-    if (h.seq > since || !k.split('|')[0].endsWith(':' + m[1])) continue;
-    if (full || (m[2] && h.once && k.endsWith('|i:' + m[2]))) writeHold.delete(k);
+  if (!full && !m[2]) return;
+  for (const k of writeHold.keys()){
+    if (!k.split('|')[0].endsWith(':' + m[1])) continue;
+    const r = writeHold.get(k); if (!r || r.st !== 'unknown' || since < r.at) continue;
+    if (holdShown(r, res, m[2])) writeHold.delete(k);
+    else if (full && !r.read){ r.read = 1; try { writeHold.set(k, r); } catch {} }   // only lets the player review it
   }
+  drawHolds();
 }
-function heldError(){
-  const e = new Error('Not sent: Bungie never confirmed an earlier change to this item. Refresh first, then check it before doing this again.');
+// a pending record whose page is gone (closed or reloaded mid request) is an unknown outcome
+function orphaned(k, r){ r.st = 'unknown'; r.at = Date.now(); try { writeHold.set(k, r); } catch {} }
+async function sweepHolds(){
+  if (!writeHold.size) return drawHolds();
+  let live = null;
+  try { if (navigator.locks && navigator.locks.query) live = new Set(((await navigator.locks.query()).held || []).map(l => l.name)); } catch {}
+  for (const k of writeHold.keys()){
+    const r = writeHold.get(k); if (!r || r.st !== 'pending' || sending.has(k)) continue;
+    if (live ? !live.has('d2rc-write:' + k) : Date.now() - r.at > 200000) orphaned(k, r);   // 200 s: longer than any retried write
+  }
+  drawHolds();
+}
+function holdList(){
+  const o = typeof auth === 'object' && auth.valid() ? acctOwnerNow() : ''; if (!o) return [];
+  return writeHold.keys().filter(k => k.startsWith(o + '|')).map(k => [k, writeHold.get(k)]).filter(x => x[1] && x[1].st === 'unknown').sort((a, b) => a[1].at - b[1].at);
+}
+function holdWhat(r){
+  const b = r.b, name = r.name || 'an item', qty = String(b.itemId) === '0' && b.stackSize ? b.stackSize + ' × ' : '';
+  let on = ''; try { const c = (state.chars || []).find(x => x.id === b.characterId); if (c) on = ' (' + c.name + ')'; } catch {}
+  const what = r.op === 'SetLockState' ? (b.state ? 'Lock ' : 'Unlock ') + name : r.op === 'EquipItem' ? 'Equip ' + name
+    : r.op === 'TransferItem' ? 'Move ' + qty + name + (b.transferToVault ? ' to the vault' : ' to a character')
+    : r.op === 'PullFromPostmaster' ? 'Pull ' + qty + name + ' from the Postmaster' : r.op === 'InsertSocketPlugFree' ? 'Change a perk or mod on ' + name : 'A change to ' + name;
+  return what + on;
+}
+// the one notice for blocked items, and the one way the player lifts a block
+function drawHolds(){
+  if (typeof document === 'undefined' || !document.body) return;
+  const n = holdList().length; let el = document.getElementById('holdNotice');
+  if (!n){ if (el) el.hidden = true; return; }
+  if (!el){
+    el = document.createElement('div'); el.id = 'holdNotice'; el.setAttribute('role', 'status');
+    el.innerHTML = '<span></span><button type="button" class="ghost" data-holdreview>Review</button>';
+    el.onclick = e => { if (e.target.closest('[data-holdreview]')) reviewHold(); };
+  }
+  const box = document.getElementById('noticeStack') || document.body; if (el.parentNode !== box) box.appendChild(el);
+  el.firstChild.textContent = n === 1 ? 'Bungie never confirmed 1 change. That item is blocked.' : 'Bungie never confirmed ' + n + ' changes. Those items are blocked.';
+  el.hidden = false;
+}
+async function reviewHold(){
+  const x = holdList()[0]; if (!x) return drawHolds();
+  const [k, r] = x;
+  if (!r.read){ setStatus('Refresh first, then review: your inventory has not been read since that change.', true); return; }
+  const when = r.at ? ', sent ' + new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const ok = await uiConfirm({ title: 'Allow another change?', ok: 'I checked, allow it', cancel: 'Keep it blocked', danger: true,
+    body: holdWhat(r) + when + '. Bungie never said whether it happened, and what the app reads can be behind. Check it in game first. If it did happen and you send it again, a stacked item can move twice. Allowing sends nothing by itself.' });
+  const now = writeHold.get(k);
+  if (ok && now && now.at === r.at) writeHold.delete(k);
+  drawHolds();
+}
+if (typeof window === 'object' && window.addEventListener && typeof document === 'object'){
+  window.addEventListener('load', () => setTimeout(sweepHolds, 0));
+  window.addEventListener('storage', e => { if (e.key && e.key.startsWith(HOLD)) drawHolds(); });
+  window.addEventListener('d2rc:account', () => drawHolds());
+  setInterval(() => { if (writeHold.size) sweepHolds(); }, 20e3);
+}
+function heldError(r){
+  const e = new Error(r && r.st === 'pending' ? 'Not sent: a change to this item is still being sent. Wait for it to finish.'
+    : 'Not sent: Bungie never confirmed an earlier change to this item. Check it, then use Review on the notice to allow it again.');
   e.held = true; return e;
 }
-// the one place an open outcome is recorded and worded. Reviewed (once) runs keep their message: they read back and report.
-function unconfirmed(e, key, once){
+// the one wording for an open outcome. Reviewed (once) runs keep their message: they read back and report.
+function unconfirmed(e, once){
   e.ambiguous = true;
-  if (key) writeHold.set(key, { seq: ++holdSeq, once });
   if (UNKNOWN_OUTCOME.has(e.code)){ e.bungie = e.message; e.message = 'Bungie could not say whether this change happened (error ' + e.code + '). It was not sent again. Refresh to see what you have now.'; }
   else if (!once) e.message = 'No clear answer came back from Bungie, so this change may or may not have happened. It was not sent again. Refresh to see what you have now.';
-  e.details = 'The request may have reached Bungie. Until the app has read your inventory again, it will not change that item.';
+  e.details = 'The request may have reached Bungie. Changes to that item stay blocked until the app can see this one happened, or you allow them again.';
   lastNet = { msg: e.message, more: e.details };   // a download's details say nothing was changed: not true of a write
   return e;
 }
@@ -445,14 +555,35 @@ function throttleWait(e, n){
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
   const bind = (opts && opts.bind) || actBind();   // the initiating account (a caller may pass the one its run started with)
-  const once = !!(opts && opts.once), key = holdKey(bind.owner, body);
+  const key = holdKey(bind.owner, body);
+  if (!key) return writeAttempts(path, body, opts, bind);   // in-game slot writes name no item; they have their own hold
+  if (sending.has(key)) throw heldError({ st: 'pending' });
+  sending.add(key);
+  const locks = typeof navigator === 'object' && navigator.locks;
+  const guarded = async () => {
+    const old = writeHold.get(key);
+    if (old){ if (old.st === 'pending' && locks){ orphaned(key, old); drawHolds(); } throw heldError(old); }   // we hold the lock, so nobody is sending it
+    const rec = holdRecord(path, body);
+    try { writeHold.set(key, rec); }
+    catch { throw new Error('Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.'); }
+    try { const res = await writeAttempts(path, body, opts, bind); writeHold.delete(key); return res; }
+    catch (e){
+      if (e.ambiguous){ orphaned(key, rec); drawHolds(); }   // if it cannot be saved, the pending record stays and still blocks
+      else writeHold.delete(key);
+      throw e;
+    }
+  };
+  try {
+    return await (locks ? locks.request('d2rc-write:' + key, { ifAvailable: true }, lock => { if (!lock) throw heldError({ st: 'pending' }); return guarded(); }) : guarded());
+  } finally { sending.delete(key); }
+}
+async function writeAttempts(path, body, opts, bind){
   for (let n = 0; ; n++){
     actLive(bind);   // before every attempt: a retry is never sent for another account (or after a sign out)
-    if (writeHold.has(key)) throw heldError();
     try { return await bungie(path, body, false, opts); }
     catch (e){
       if (e.readonly || e.stale) throw e;
-      if (e.lost || e.ambiguous || UNKNOWN_OUTCOME.has(e.code)) throw unconfirmed(e, key, once);
+      if (e.lost || e.ambiguous || UNKNOWN_OUTCOME.has(e.code)) throw unconfirmed(e, !!(opts && opts.once));
       const ms = throttleWait(e, n);
       if (ms < 0) throw e;
       opsRetry(opsClass(path)); await sleep(ms);

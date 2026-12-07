@@ -188,6 +188,7 @@ async def main():
             check(await pg.evaluate(held) == 0, '%s: released once Bungie shows what was asked for' % name)
 
         # ---- a second write while the first is still in flight ----
+        await pg.evaluate("window.D2RC_TIMEOUT_SCALE = 0")   # the normal 30 s bound: the slow answer arrives in 2 s
         for how, note in (('slow', 'still waiting for an answer'), ((36, 'Throttled', 2), 'waiting out a throttle')):
             await clean(); W['fail'] = {1: how}
             job = asyncio.ensure_future(pg.evaluate(SEND, lock2))

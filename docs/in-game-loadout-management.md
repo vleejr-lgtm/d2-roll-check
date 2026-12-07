@@ -121,8 +121,10 @@ Discrepancies and open points (not documented by Bungie, so the app does not ass
   code is checked before any handler that matches on wording, and again on the fallback's answer.
 - Since the write retry hotfix every caller follows the same rule (item moves, locks, equips and Postmaster pulls too):
   one send, retried only for the throttle codes (35 only with a stated wait). Unknown outcomes also cover codes 3, 20,
-  27, 1618, 1651, 1652 and 1688. The item is then held (`writeHold`, in memory, per tab) until a later profile read, bulk
-  and Postmaster runs stop there, and Make room sends again only on Bungie's code 1642.
+  27, 1618, 1651, 1652 and 1688. The item is then blocked (localStorage `writeHold:*`, saved
+  before the request, so it also covers the time in flight, other tabs and reloads). A refresh never lifts it: only a read
+  that shows the change on that exact copy, or the player's reviewed confirmation. Bulk and Postmaster runs stop there,
+  and Make room sends again only on Bungie's code 1642.
 - Read back decides: up to three reads (0, 1.5 s, 3 s). Verified only when the slot shows what was asked (and, for
   identifiers, the gear unchanged; for equip, every still owned copy equipped with the saved plugs) and no other slot of
   the character changed. Partly done, Failed, Unconfirmed are reported separately. Never resent, never retried on its
