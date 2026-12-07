@@ -16,23 +16,24 @@
     const money = {}; for (const c of st.vmoney || []) money[c.h] = c.q;
     const by = new Map();
     for (const s of b.stacks || []){ const x = by.get(s.h) || { h: s.h, q: 0, stacks: 0 }; x.q += s.q; x.stacks++; by.set(s.h, x); }
-    return [...by.values()].map(x => { const d = (st.defs || {})[x.h] || {}, f = ((full || {})[x.h] || {}).displayProperties || {}; return { h: x.h, n: d.n || f.name || '', i: d.i || (f.hasIcon === false ? '' : f.icon) || '', q: money[x.h] != null && x.stacks === 1 ? money[x.h] : x.q, stacks: x.stacks }; })
+    return [...by.values()].map(x => { const d = (st.defs || {})[x.h] || {}, f = ((full || {})[x.h] || {}).displayProperties || {}; return { h: x.h, n: d.n || f.name || '', desc: f.description || '', i: d.i || (f.hasIcon === false ? '' : f.icon) || '', q: money[x.h] != null && x.stacks === 1 ? money[x.h] : x.q, stacks: x.stacks }; })
       .sort((a, b) => b.q - a.q);
   }
   // maxOf: null = limits not read yet, {} = read (an item missing from it has no limit above 1). full = the manifest definitions read after the click (names and icons the lite table lacks)
   function body(b, st, maxOf, at, full){
     const cap = b.cap || 0, used = b.used, free = cap ? cap - used : null, list = rows(b, st, full);
     const stale = at && Date.now() - at > 6 * 3600e3;
-    const slots = cap ? '<b>' + N(used) + '</b> of <b>' + N(cap) + '</b> slots occupied' + (free <= 0 ? ' (full)' : ', ' + N(free) + ' free') : '<b>' + N(used) + '</b> slots occupied (total slots unknown)';
+    const slots = cap ? '<b>' + N(used) + '</b> of <b>' + N(cap) + '</b> slots occupied' + (free <= 0 ? (b.currency ? ' (one per currency)' : ' (full)') : ', ' + N(free) + ' free') : '<b>' + N(used) + '</b> slots occupied (total slots unknown)';
     const lim = r => { if (maxOf === null) return ''; const m = maxOf[r.h]; if (m == null) return 'no stack limit above 1 read'; return r.stacks === 1 && r.q >= m ? 'at stack limit ' + N(m) : 'stack limit ' + N(m); };
     return '<p class="cp-sum">' + slots + '</p>' +
-      '<p class="cp-note">A slot holds one stack. Slots occupied and item quantities are separate: a category can use every slot while no stack is at its own limit.</p>' +
+      '<p class="cp-note">A slot holds one stack. Slots occupied and item quantities are separate: a category can use every slot while no stack is at its own limit. These counts cover the whole account (the Inventory section lists the same items by place, a stack of thousands being one box).</p>' +
       (list.length ? '<ul class="cp-list">' + list.map(r =>
         '<li class="cp-it"><span class="cp-ic">' + (r.i ? '<img decoding="async" loading="lazy" src="' + IMG(r.i) + '" alt="">' : '') + '</span>' +
-        '<span class="cp-nm">' + (r.n ? E(r.n) : 'Item not in the loaded definitions') + (r.stacks > 1 ? ' <small>' + r.stacks + ' stacks</small>' : '') + '</span>' +
+        '<span class="cp-nm">' + (r.n ? E(r.n) : 'Item not in the loaded definitions') + (r.stacks > 1 ? ' <small>' + r.stacks + ' stacks</small>' : '') +
+        (r.desc ? '<small class="cp-d">' + E(r.desc) + '</small>' : '') + (typeof useWhereText === 'function' ? '<small class="cp-w"><b>Where to use:</b> ' + E(useWhereText(r.h)) + '</small>' : '') + '</span>' +
         '<span class="cp-q"><b>' + N(r.q) + '</b><small>' + lim(r) + '</small></span></li>').join('') + '</ul>'
         : '<p class="cp-note">This read lists no stacks for this category' + (used ? ', although it counts ' + N(used) + ' occupied slots.' : '.') + '</p>') +
-      '<p class="cp-note">' + (free !== null && free <= 0 ? 'Using up or deleting one stack in game frees a slot. ' : '') + 'This app only reads this category. It does not spend, move or delete anything, and it does not check what happens to new items when a category is full.</p>' +
+      '<p class="cp-note">' + (free !== null && free <= 0 && !b.currency ? 'Using up or deleting one stack in game frees a slot. ' : '') + 'This app only reads this category. It does not spend, move or delete anything, and it does not check what happens to new items when a category is full.</p>' +
       '<p class="cp-src">From your last read, ' + new Date(at || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (stale ? '. Older than 6 hours: it may be out of date, refresh to update.' : '.') + '</p>';
   }
   let openKey = '';

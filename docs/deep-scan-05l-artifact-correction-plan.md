@@ -1,5 +1,10 @@
 # 05L release safety: native loadout actions and the artifact (proposed fixtures, wording and plan)
 
+> **Status Dec 7 2026: historical plan. 05L is released (main `8f57f22`).** The text below is kept as written on Dec 6 and its sequence no longer applies.
+> Shipped: the artifact bucket is named; the approved sentences show before Equip, Save, Overwrite and Clear; the artifact perk selection reads back as Unconfirmed; fixtures are in `tests/gamelo_tests.js`.
+> Changed from the plan (owner condition): the artifact sentences show only when the read positively identifies an artifact. A missing or unrecognized item gets a generic uncertainty sentence instead.
+> Still open: whether component 206 carries the artifact on a live account (probe not run), what Equip and Snapshot do to the selected perks (needs separately approved game writes), and a look at the native Equip review on a real slot.
+
 **Proposal only. Prepared outside PR 86, which stays at head `2d695c5` while the owner finishes staging acceptance.** Nothing here is applied, no game action is invoked, and no live account is touched. Part of PR 88 (docs only). Background and evidence: `docs/deep-scan-05g-artifact-loadout-risk.md`. The shape of the unknown is read by the probe script draft, which is also not run.
 
 Owner decision Dec 6 2026: this is a 05L release safety requirement. After the owner finishes staging acceptance, the owner authorizes the verified correction, then regression and CI run and staging is redeployed.

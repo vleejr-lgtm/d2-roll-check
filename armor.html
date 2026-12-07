@@ -1448,6 +1448,54 @@ function renderArmor(i, shot){
 const MOD_SKIP = /ornament|shader|masterwork|archetype|transmog|memento|tracker|catalyst|intrinsic|cosmetic|deprecated/i;
 const modCost = d => (d && d.plug && d.plug.energyCost && d.plug.energyCost.energyCost) || 0;
 const MODS = {};   // per item id: { slots, defs, pend, open, query }
+const modRun = new Set();   // pieces with a mod run in progress: one at a time per piece
+const MOD_WAITS = [0, 1200, 2500];   // item reads after a change (as applyplan.js): Bungie can answer from a cache for a moment
+// one item read that names this exact copy (instance id and hash) with its sockets; null for anything else
+async function modRead(mt, mid, id, hash){
+  const r = await bungie('/Destiny2/' + mt + '/Profile/' + mid + '/Item/' + id + '/?components=300,304,305,307,310', null, false, { timeout: 15000 });
+  const live = ApplyPlan.liveFrom(r, '');
+  return live.id === String(id) && live.hash === +hash && live.hasSockets ? live : null;
+}
+/* One reviewed mod change, sent once. Verified only when Bungie shows the new plug on this exact copy; Failed only for
+   Bungie's own refusal with the old plug still readable; Not sent when it never left; anything else is Unconfirmed.
+   step = { k, from, to, empty }; before = the check read: a later read counts only with the same sockets. Nothing is ever resent. Returns { status, why, plug (the socket as Bungie shows it) } */
+async function modWrite(i, step, mt, mid, bind, check, before){
+  const plugIn = live => (live.sockets[step.k] || {}).h || step.empty;
+  // this exact copy, with the whole socket list: a missing socket must never read as an empty (removed) one
+  const own = live => !!live && live.id === String(i.id) && live.hash === +i.hash && live.hasSockets && live.sockets.length === before.sockets.length && !!live.sockets[step.k];
+  let ans = null, err = null;
+  try {
+    check();
+    ans = await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: step.k, socketArrayType: 0, plugItemHash: step.to }, itemId: i.id, characterId: i.charId, membershipType: mt }, { timeout: 20000, once: true, bind });   // single dispatch (05H hotfix)
+  } catch (e){
+    // refused before it left the browser (setting off, another account): nothing to read back
+    if (e.readonly || e.stale || e.local) return { status: 'Not sent', why: e.message };
+    err = e;
+  }
+  const gone = { status: 'Unconfirmed', why: 'The signed-in account changed before Bungie could confirm it.' };
+  if (!actOk(bind)) return gone;
+  const refused = !!err && !err.ambiguous && err.code > 1;   // Bungie's own refusal; a lost or unreadable answer is not one
+  // Bungie's own answer counts only when it names this exact copy with its sockets
+  let live = !err && ans && ans.item ? ApplyPlan.liveFrom(ans.item, '') : null;
+  if (live && !(own(live) && plugIn(live) === step.to)) live = null;
+  let readErr = null;
+  if (!live) for (const w of MOD_WAITS){
+    if (w) await sleep(w);
+    if (!actOk(bind)) return gone;
+    let r = null;
+    try { r = await modRead(mt, mid, i.id, i.hash); readErr = null; } catch (e){ readErr = e; }
+    if (r && !own(r)) r = null;
+    if (!actOk(bind)) return gone;
+    if (!r){ live = null; continue; }
+    live = r;
+    if (refused || plugIn(r) !== step.from) break;
+  }
+  const now = live ? plugIn(live) : null;
+  if (now === step.to) return { status: 'Verified', why: '', plug: now };
+  if (refused && live) return { status: 'Failed', why: err.message, plug: now };
+  return { status: 'Unconfirmed', why: !live ? (readErr ? 'The piece could not be read back from Bungie.' : 'Bungie did not return this piece when read back.')
+    : (err ? 'The answer from Bungie was lost or unreadable, and Bungie does not show the new mod yet.' : 'Bungie accepted it but does not show the new mod yet.'), plug: now };
+}
 async function loadMods(i){
   if (MODS[i.id]) return MODS[i.id];
   const def = await ent('DestinyInventoryItemDefinition', i.hash);
@@ -1496,10 +1544,11 @@ async function renderMods(i, shot){
   }
   if (!$('dMods')) return;
   if (!M.slots.length){ box.innerHTML = '<div class="dim-lbl">No mod slots found on this piece.</div>'; return; }
-  // Allow In-Game Changes off (or signed out): the mods are shown, nothing can be staged or applied
-  const live = modChangesOn();
-  if (!live){ M.pend = {}; M.open = null; }
-  const hs = box.previousElementSibling && box.previousElementSibling.querySelector('small'); if (hs) hs.textContent = live ? 'click a slot to change it' : 'read only';
+  // 05L: with Allow In-Game Changes off the mods can still be inspected and a choice previewed; only sending it is blocked.
+  // Signed out nothing can be read, so the slots stay disabled. A preview is never an applied change.
+  const live = modChangesOn(), browse = live || auth.valid();
+  if (!browse){ M.pend = {}; M.open = null; }
+  const hs = box.previousElementSibling && box.previousElementSibling.querySelector('small'); if (hs) hs.textContent = live ? 'click a slot to change it' : browse ? 'preview only: nothing is sent' : 'sign in to see options';
   const plugOf = sl => M.pend[sl.k] || sl.cur;
   const cap = i.energyCap || (i.tier >= 4 ? 11 : 10);
   const used = M.slots.reduce((a, sl) => a + modCost(M.defs[plugOf(sl)]), 0);
@@ -1511,13 +1560,13 @@ async function renderMods(i, shot){
   let html = '<div class="energy"><span>Energy ' + used + '/' + cap + '</span><div class="ebar">' + Array.from({ length: cap }, (_, n) => '<i class="' + (n < used ? 'on' : '') + '"></i>').join('') + '</div></div>' +
     '<div class="modslots">' + M.slots.map(sl => {
       const d = M.defs[plugOf(sl)] || {}, dp = d.displayProperties || {}, isNew = M.pend[sl.k] && M.pend[sl.k] !== sl.cur;
-      return '<button class="modslot' + (M.open === sl.k ? ' open' : '') + (isNew ? ' new' : '') + '" data-slot="' + sl.k + '"' + (live ? '' : ' disabled') + ' title="' + esc(sl.label + (live ? '' : '\nRead only: ' + (auth.valid() ? 'in-game changes are off for this account (Settings, General)' : 'sign in to change mods'))) + '">' +
+      return '<button class="modslot' + (M.open === sl.k ? ' open' : '') + (isNew ? ' new' : '') + '" data-slot="' + sl.k + '"' + (browse ? '' : ' disabled') + ' title="' + esc(sl.label + (live ? '' : browse ? '\nPreview only: in-game changes are off for this account, so a choice is not sent' : '\nSign in to see the options')) + '">' +
         (dp.icon ? '<img decoding="async" src="https://www.bungie.net' + esc(dp.icon) + '" alt="">' : '') + '<span>' + esc(dp.name || 'Empty') + '<small>' + (modCost(d) ? modCost(d) + ' energy' : esc(sl.label)) + '</small></span></button>';
     }).join('') + '</div>' +
-    (live ? '' : '<div class="dim-lbl" id="mOff" role="status">' + (auth.valid() ? 'In-game changes are off for this account. Mods are shown read only.' : 'Sign in to change mods.') + '</div>');
-  if (changed.length) html += '<div class="modchanges">' + changed.length + ' change' + (changed.length > 1 ? 's' : '') + ' staged' + (deltaTxt ? ' · ' + esc(deltaTxt) : '') +
+    (live ? '' : '<div class="dim-lbl" id="mOff" role="status">' + (browse ? 'In-game changes are off for this account. You can look at the mods and preview a choice; nothing is sent and nothing is applied.' : 'Sign in to see mod options.') + '</div>');
+  if (changed.length) html += '<div class="modchanges">' + changed.length + ' change' + (changed.length > 1 ? 's' : '') + (live ? ' staged' : ' previewed, not applied') + (deltaTxt ? ' · ' + esc(deltaTxt) : '') +
     (used > cap ? ' · <b style="color:var(--trash)">over energy by ' + (used - cap) + '</b>' : '') + '</div>' +
-    '<div class="bar" style="margin:6px 0 0"><button class="primary needauth" id="mApply"' + (used > cap ? ' disabled' : '') + '>Apply mods in game</button><button class="ghost" id="mReset">Undo changes</button>' +
+    '<div class="bar" style="margin:6px 0 0"><button class="primary needauth" id="mApply"' + (!live || used > cap || modRun.has(i.id) ? ' disabled' : '') + (live ? '' : ' title="In-game changes are off for this account: this is a preview, nothing is sent"') + '>Apply mods in game</button><button class="ghost" id="mReset">' + (live ? 'Undo changes' : 'Clear preview') + '</button>' +
     '<span class="dim-lbl">Works in orbit, a social space, or offline. Vault pieces are pulled to your character first.</span></div>';
   if (M.open !== null){
     const sl = M.slots.find(x => x.k === M.open);
@@ -1541,29 +1590,64 @@ async function renderMods(i, shot){
     if (!auth.valid()){ setStatus('Sign in with Bungie first (top right).', true); return; }
     const OFF = 'In-game changes are off for this account.', owner = acctOwnerNow(), bind = actBind();
     if (!modChangesOn(owner)){ setStatus(OFF + ' Nothing was sent.', true); renderMods(i, shot); return; }
+    if (modRun.has(i.id)) return;
     // checked again right before every write: the setting or the account may change while the run is going
-    const still = () => { actLive(bind); if (acctOwnerNow() !== owner) throw new Error('The signed-in account changed. Nothing more was sent.'); if (!modChangesOn(owner)) throw new Error(OFF + ' Nothing more was sent.'); };
-    $('mApply').disabled = true; state.busy = true;
+    const still = () => { try { actLive(bind); if (acctOwnerNow() !== owner) throw new Error('The signed-in account changed.'); if (!modChangesOn(owner)) throw new Error(OFF); } catch (e){ e.local = true; throw e; } };
+    // the plan is fixed here: what the confirmation names is what gets sent, whatever is picked or redrawn later
+    const nameOf = h => (((M.defs[h] || {}).displayProperties) || {}).name || 'Empty';
+    const plan = changed.map(sl => ({ k: sl.k, from: sl.cur, to: M.pend[sl.k], empty: sl.empty,
+      fromName: nameOf(sl.cur), toName: M.pend[sl.k] === sl.empty ? 'Empty' : nameOf(M.pend[sl.k]), cost: modCost(M.defs[M.pend[sl.k]]) - modCost(M.defs[sl.cur]) }));
+    // 05L: one confirmation naming every change (and the pull, when the piece is not on a character); nothing was sent yet
+    if (!await uiConfirm({ title: plan.length > 1 ? 'Apply these mods in game?' : 'Apply this mod in game?', ok: 'Apply',
+      body: i.name + ': ' + plan.map(p => p.fromName + ' → ' + p.toName).join('; ') + '.' +
+        (i.charId ? '' : ' The piece is pulled to your character first.') + ' Works in orbit, a social space, or offline.' })) return;
+    if (!$('mApply') || modRun.has(i.id)) return;
+    $('mApply').disabled = true; state.busy = true; modRun.add(i.id);
+    const id = i.id, HINT = '\nMod changes only work in orbit, a social space, or offline.';
+    // free energy first: apply the changes that lower cost before the ones that raise it
+    const order = plan.slice().sort((a, b) => a.cost - b.cost);
+    const label = p => p.to === p.empty ? 'Removing ' + p.fromName : p.toName;
+    let verified = 0, stop = null, note = '', bad = true;
     try {
       still();
+      const mt = state.acct.membershipType, mid = String(state.acct.membershipId);
+      // read the copy before anything is sent (a vault pull included): it must still hold what the confirmation named
+      setStatus('Checking ' + i.name + '...');
+      const before = await modRead(mt, mid, id, i.hash).catch(() => null);
+      if (!before) throw new Error('The piece could not be read from Bungie before applying. Nothing was sent.');
+      if (order.some(p => !before.sockets[p.k] || (before.sockets[p.k].h || p.empty) !== p.from)) throw new Error('The mods on this piece changed since you opened it. Nothing was sent.');
+      still();
       if (!i.charId){ setStatus('Pulling ' + i.name + ' to your character first...'); await pullTo(i, selChar()); await sleep(300); }
-      // free energy first: apply the changes that lower cost before the ones that raise it
-      const order = changed.slice().sort((a, b) => (modCost(M.defs[M.pend[a.k]]) - modCost(M.defs[a.cur])) - (modCost(M.defs[M.pend[b.k]]) - modCost(M.defs[b.cur])));
-      let n = 0;
-      for (const sl of order){
-        setStatus('Applying mods to ' + i.name + ': ' + (++n) + ' of ' + order.length + '...');
-        still();
-        await bungieAction('/Destiny2/Actions/Items/InsertSocketPlugFree/', { plug: { socketIndex: sl.k, socketArrayType: 0, plugItemHash: M.pend[sl.k] }, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { timeout: 20000, once: true, bind });   // single dispatch (05H hotfix)
-        sl.cur = M.pend[sl.k]; if (i.sockets[sl.k]) i.sockets[sl.k].plugHash = sl.cur; delete M.pend[sl.k];
-        await sleep(600);   // Bungie allows about 2 socket changes per second
+      for (const p of order){
+        setStatus('Applying mods to ' + i.name + ': ' + (verified + 1) + ' of ' + order.length + '...');
+        if (verified) await sleep(600);   // Bungie allows about 2 socket changes per second
+        // anything unexpected after a send may have left is Unconfirmed, never "not sent"
+        const res = await modWrite(i, p, mt, mid, bind, still, before).catch(e => ({ status: 'Unconfirmed', why: e.message }));
+        if (res.plug != null && actOk(bind)){ const sl = M.slots.find(x => x.k === p.k); if (sl) sl.cur = res.plug; if (i.sockets[p.k]) i.sockets[p.k].plugHash = res.plug; }
+        if (res.status !== 'Verified'){ stop = Object.assign({ name: label(p) }, res); break; }
+        verified++;
       }
-      setStatus('Mods applied to ' + i.name + '.'); toast('Mods applied');
-    } catch (e){ setStatus(i.name + ': ' + e.message + '\nMod changes only work in orbit, a social space, or offline.', true); }
-    finally { state.busy = false; }
+      if (stop){
+        const rest = order.slice(verified + 1).map(label);
+        note = i.name + ': ' + verified + ' of ' + order.length + ' verified. ' + stop.name + ': ' + stop.status + '. ' + stop.why.replace(/\.$/, '') + '.' +
+          (rest.length ? ' Not sent: ' + rest.join(', ') + '.' : '') + (stop.status === 'Unconfirmed' ? ' Nothing is resent: check the piece before trying again.' : '') + HINT;
+      } else {
+        note = 'Mods applied to ' + i.name + '. Verified: Bungie shows ' + (order.length > 1 ? 'all ' + order.length + ' changes.' : 'the change.'); bad = false;
+      }
+    } catch (e){
+      // only steps before the first write can land here (the check read, the pull)
+      note = i.name + ': ' + e.message.replace(/\.$/, '') + '.' + (/Nothing was sent/.test(e.message) ? '' : ' No mod was sent.') + HINT;
+    }
+    finally { state.busy = false; modRun.delete(id); }
+    // another account signed in meanwhile: it never sees this account's piece
+    const say = () => { if (actOk(bind)) setStatus(note, bad); else setStatus('The signed-in account changed during a mod change. Check the armor on that account in game.', true); };
+    say();
+    if (!bad && actOk(bind)) toast('Mods applied (verified by Bungie)');
     // re-read stats from Bungie, then reopen this piece
-    const id = i.id; delete MODS[id];
+    delete MODS[id];
     await scan({ silent: true });
-    const fresh = byId(id); if (fresh && !$('detail').classList.contains('hidden')) openArmor(fresh);
+    const fresh = byId(id); if (fresh && modsOpen && modsOpen.i.id === id && !$('detail').classList.contains('hidden')) openArmor(fresh);
+    if (actOk(bind)) say();   // the quiet rescan rewrites the status line: an unclear result stays until dismissed
   };
 }
 

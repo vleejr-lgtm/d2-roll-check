@@ -1,5 +1,7 @@
 # Deep Scan: read only live component probe plan
 
+> Dec 7 2026: written before the 05L release. Before any authorized run, check the script's preconditions against current main and run its offline tests again.
+
 **Status: PLAN ONLY. NOT EXECUTED. Do not run until the owner authorizes in writing in chat.** Owner decision Dec 6 2026: the plan is provisionally acceptable; the run waits until 05L staging acceptance is finished and the owner has reviewed the exact script. Part of PR 88 (issue 87), research only.
 
 The exact script (revision 2, after owner review) is drafted in `docs/deep-scan-live-probe-script-DRAFT.md` with offline tests (not run). The owner authorizes the exact revised text separately. The probe verifies response shapes only; it cannot prove the effects of native loadout writes.

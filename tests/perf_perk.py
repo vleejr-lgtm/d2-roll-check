@@ -121,6 +121,7 @@ async def main():
     await pg.wait_for_selector('#cPop [data-swap*="|3|%d|"]' % FT, timeout=30000)
     LOG.clear(); t0=time.time()
     await pg.click('#cPop [data-swap*="|3|%d|"]' % FT)
+    await pg.click('#cPop [data-pendapply="perks"]'); await pg.wait_for_selector('.uic #uicOk'); t0=time.time(); await pg.click('#uicOk')
     done = "(()=>{const b=document.querySelector('[data-rollbox=\"%s\"]'); return b && [...b.querySelectorAll('.rp-cur b')].some(x=>/Fourth Time/.test(x.textContent))})()" % sid
     await pg.wait_for_function(done, timeout=60000)
     t1=time.time(); report('single perk switch (roll card)', t0, t1)

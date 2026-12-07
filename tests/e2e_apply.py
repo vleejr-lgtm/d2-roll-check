@@ -135,6 +135,8 @@ async def main():
     print('explanation:', opt, ev['sel'], ev['pick'])
     check(len(opt) == 1 and ev['sel'] >= ev['pick'] and ('roll score %d against %d' % (ev['sel'], ev['pick'])) in opt[0], 'optional only with the selected roll score at least the curated pick (%s vs %s), both numbers named' % (ev['sel'], ev['pick']))
     check('Reconstruction + One for All' in opt[0] and ('%d with the curated perks, %d with yours' % (ev['v2'], ev['v2sel'])) in opt[0], 'names the selected perks and the curator match measure from the table')
+    await pg.click('.why2wrap details[data-sec=curator] > summary')   # 05L: the curator detail is folded until asked
+    await pg.click('.why2wrap details[data-sec=activity] > summary')
     check('instead of farming' not in why and 'Curator match: how closely' in await pg.inner_text('#dbody'), 'no contradicting advice; the table says which measure it shows')
     await pg.click('#dClose')
     # turn it on in Settings, General (05H hotfix: the one Allow In-Game Changes box)

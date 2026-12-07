@@ -79,6 +79,19 @@ async def main():
         })()""")
         check(fb['ok'] and fb['workers'] == 1 and fb['maxGap'] < 150, 'single thread fallback: same result in small slices (worst gap %d ms)' % fb['maxGap'])
 
+        # ---- a worker that crashes (05L L05): an error result, the others stopped, nothing cached, the next run works ----
+        crash = await pg.evaluate("""(async () => {
+          ArmorOptimizer._cache.clear();
+          const Real = window.Worker; let made = 0, killed = 0;
+          window.Worker = class { constructor(){ made++; setTimeout(() => this.onerror && this.onerror({ message: 'boom' }), 20); } postMessage(){} terminate(){ killed++; } };
+          const r = await ArmorOptimizer.run(REQ(300, 9), { workers: 2 });
+          const cached = ArmorOptimizer._cache.size;
+          window.Worker = Real;
+          const again = await ArmorOptimizer.run(REQ(300, 9), { workers: 2 });
+          return { status: r.status, errors: r.errors, made, killed, cached, again: again.status };
+        })()""")
+        check(crash['status'] == 'error' and 'boom' in str(crash['errors']) and crash['killed'] >= crash['made'] and not crash['cached'] and crash['again'] in ('optimal', 'infeasible'), 'worker crash: reported, stopped, not cached, the next run works %s' % crash)
+
         # ---- cancel, newer run, account switch: synchronized on the worker lifecycle, never on a timer ----
         # Every Worker the engine creates and every terminate() it calls is recorded. Runs are cancelled at a known
         # point: right after starting (workers created, no message yet), on the first progress message (actively

@@ -1,6 +1,6 @@
 # Master roadmap and task tracking
 
-One place that lists every milestone and tracked project, its state, and where its details live. It records scope and status only; each milestone document stays the source of truth for its own rows. Dated Dec 6 2026. Update this file in the same change that opens, advances or closes a milestone.
+One place that lists every milestone and tracked project, its state, and where its details live. It records scope and status only; each milestone document stays the source of truth for its own rows. Dated Dec 6 2026, statuses refreshed Dec 7 2026. Update this file in the same change that opens, advances or closes a milestone.
 
 Rules: no milestone number is assigned without the owner; proposals are labelled Proposed; nothing marked Proposed may be started before owner approval; Deep Scan slices reuse existing features instead of duplicating them.
 
@@ -8,13 +8,13 @@ Rules: no milestone number is assigned without the owner; proposals are labelled
 
 | Id | Name | State | Details |
 |---|---|---|---|
-| 05I | App worker, cloud sync, admin dashboard | Draft PR 79, local and staging only, not deployed to production | `docs/05i-staging-handoff.md` |
-| 05J | D2 Command Center UI | Draft PR 80, staging acceptance | `docs/05j-staging-validation-checklist.md` |
+| 05I | App worker, cloud sync, admin dashboard | Merged (PR 79). The app worker is on staging only, not deployed to production | `docs/05i-staging-handoff.md` |
+| 05J | D2 Command Center UI | Merged (PR 80) | `docs/05j-staging-validation-checklist.md` |
 | 05J.1 | Operations reliability | Merged (PR 82) | `docs/operations.md` |
 | 05K | Game data delivery and caching | Merged | `docs/performance-05k.md` |
 | 05K.1 | Player UI/UX modernization | Merged (PR 85, main `78c6139`) | `docs/player-ui-ux-modernization.md` |
-| 05L | Loadout Studio, optimizer, workflows | Draft PR 86, staging owner acceptance in progress, not merged, not in production | `docs/05l-workflows.md` |
-| 05L.1 | Studio redesign | Proposed, held until 05L closes | private proposal, to be committed after 05L |
+| 05L | Loadout Studio, optimizer, workflows | **Released** (PR 86, main `8f57f22`; record PR 89). Native Equip review not screenshot verified; `e2e_cloud_app.py` and `e2e_char_all.py` monitored | `docs/05l-workflows.md` |
+| 05L.1 | Studio redesign | Proposed. 05L has closed; not started, needs owner approval | private proposal, not yet committed |
 | 05M | Release findings backlog (build stamp, strict deploys, staging key storage) | Requirements only | `docs/05m-backlog.md` |
 | API Security Hardening | Credential and data handling for the Bungie API (details private) | Owner approved, before milestone 08 | private record |
 | 06 | Universal Equipment Management | Requirements only, `WRITES_ENABLED` stays false | `docs/prompt-06-equipment-management-requirements.md` |
@@ -25,7 +25,7 @@ Rules: no milestone number is assigned without the owner; proposals are labelled
 | Secret Sauce | Pre launch IP, provenance and monetization limits. Two owner stated gates, recorded here for the first time (they were not in this file before): **07A** before migration 08, **08A** after the migration and before final readiness 09 | In the pipeline | private record |
 | Clean House | Scope recorded privately, owner to confirm | In the pipeline | private record |
 | Exotic Class Item Intelligence v1 | Cited research, verified combinations, confidence ratings | Proposed, held outside 05L | private proposal |
-| **Deep Scan** | Bungie API and Manifest intelligence audit | **Research complete, awaiting advisor and owner review** | `docs/deep-scan-api-audit.md`, issue 87 |
+| **Deep Scan** | Bungie API and Manifest intelligence audit | **Research delivered with stated gaps, awaiting owner review** | `docs/deep-scan-api-audit.md`, issue 87 |
 
 ## Project Deep Scan (issue 87)
 
@@ -64,9 +64,9 @@ Their content lives in the private Secret Sauce record; this file records only w
 
 Destiny 2 Update 9.7.0 (Monument of Triumph, June 9 2026) is Bungie's final live service content update; Bungie says the API and Companion App remain available and supported, and on Sep 17 2026 announced the return of vaulted campaigns, destinations and raids. Expect a stable API and manifest with occasional restorations, not new features. Details and sources: `docs/deep-scan-api-audit.md`, finding 0.
 
-## 05L guardrail
+## 05L follow through
 
-Deep Scan changes no code, no deployment and nothing in PR 86. One 05L release safety finding is documented in `docs/deep-scan-05g-artifact-loadout-risk.md`, with fixtures, wording and a plan in `docs/deep-scan-05l-artifact-correction-plan.md` (proposal only, PR 86 stays at `2d695c5`, no game writes). The three flaky test investigations and the diagnostic trace cleanup stay open. 05L acceptance continues unchanged; its diagnostic trace and the three flaky test investigations stay open.
+Deep Scan changed no code. Its one 05L release safety finding (`docs/deep-scan-05g-artifact-loadout-risk.md`) was addressed in PR 86 before release: approved warnings on native in-game loadout actions and an Unconfirmed read back for the artifact perk selection. What Bungie's live data carries is still unverified (status note at the top of `docs/deep-scan-05l-artifact-correction-plan.md`). The temporary diagnostic trace was removed before release.
 
 ## Milestone 08 and Clan Command Center (owner approved Dec 6 2026)
 

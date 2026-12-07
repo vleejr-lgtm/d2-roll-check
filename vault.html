@@ -496,11 +496,11 @@ function selector(box, opts, cur, attr, set, offEmpty){
 function setOnce(el, html){ if (el._html !== html || (html && !el.firstChild)){ el._html = html; el.innerHTML = html; } }
 // one line for the folded overview: the numbers that matter, full or nearly full storage said in words
 function vaultGist(){
-  const tile = (k, val, sub, cls) => '<div class="mtile' + (cls ? ' ' + cls : '') + '"><span class="k">' + esc(k) + '</span><span class="v">' + esc(val) + '</span><span class="s">' + esc(sub) + '</span></div>';
+  const tile = (k, val, sub, cls, cap) => '<div class="mtile' + (cls ? ' ' + cls : '') + '"' + (cap ? ' role="button" tabindex="0" aria-haspopup="dialog" data-capdetail="' + cap + '" aria-label="' + esc(k + ': ' + val + ' ' + sub + '. Details') + '"' : '') + '><span class="k">' + esc(k) + '</span><span class="v">' + esc(val) + '</span><span class="s">' + esc(sub) + '</span>' + (cap ? '<span class="vcap-d">Details</span>' : '') + '</div>';
   const parts = [tile('Items', state.items.length.toLocaleString(), 'everywhere you own')];
   for (const b of (state.space || []).filter(x => x.cap)){
-    const full = b.used >= b.cap, near = !full && b.used / b.cap >= .85;
-    parts.push(tile(b.name, b.used.toLocaleString() + '/' + b.cap.toLocaleString(), full ? 'Full' : near ? 'Almost full' : (b.cap - b.used).toLocaleString() + ' slots free', full ? 'full' : near ? 'warn' : ''));
+    const w = capWord(b);   // 05L: currencies read "slots occupied", never a red Full
+    parts.push(tile(b.name, b.used.toLocaleString() + '/' + b.cap.toLocaleString(), b.currency ? 'slots occupied' : w.full ? 'Full' : w.near ? 'Almost full' : (b.cap - b.used).toLocaleString() + ' slots free', b.currency ? 'cur' : w.lvl, b.h));
   }
   // the postmaster is per character: the fullest one is the number that matters
   const pm = state.chars.map(c => ({ name: c.name, n: state.items.filter(i => i.postmaster && i.charId === c.id).length })).sort((x, y) => y.n - x.n)[0];

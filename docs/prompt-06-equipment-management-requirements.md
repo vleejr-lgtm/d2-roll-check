@@ -54,3 +54,7 @@ The Settings page no longer has an Equipment Management section or an Allow In-G
 - **An accessible player write authorization off switch** exists on the equipment surfaces and the account menu: keyboard reachable, labelled in plain words, visible state ("In-game changes: Off / On"), one control to turn every write off immediately, per account, surviving sign out. Turning it on needs an explicit confirmation naming what becomes possible.
 - **Gate:** production writes (`WRITES_ENABLED` in the app worker, and the browser side switches) stay off until both items above are built, tested (including keyboard and screen reader checks) and approved. Staging stays write disabled.
 - Until then the legacy rating method stays collapsed under Advanced in Weapon Recommendations (owner decision, Dec 3 2026).
+
+## 8. Added by the 05L mutation audit
+- Two direct actions do not yet follow Select, Preview, Apply, Verify: a drop onto an equipped tile on Characters (moves and equips in one gesture) and `unequip` (swaps in another copy). Milestone 06 moves both behind the shared preview and a read back.
+- Universal subclass editor: one editor for every surface (Loadouts, Characters, roll card) with the same grouping as the Studio (super, abilities, aspects, fragments, Prismatic Transcendence), reviewed before any write; direct subclass switching is not offered today (Loadouts Apply is the reviewed path).

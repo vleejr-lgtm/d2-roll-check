@@ -18,7 +18,7 @@
   const lite = h => ((typeof state !== 'undefined' && state.defs) || {})[h] || null;   // the page's lite manifest (a top level const, not a window property)
   const nameOf = h => (C.full[h] && (C.full[h].displayProperties || {}).name) || (lite(h) || {}).n || (state.plugDefs[h] || {}).n || '';
   const iconOf = h => { const p = (C.full[h] && (C.full[h].displayProperties || {}).icon) || (lite(h) || {}).i || (state.plugDefs[h] || {}).i; return p ? img(p) : ''; };
-  const descOf = h => (C.full[h] && (C.full[h].displayProperties || {}).description) || '';
+  const descOf = h => S().tidy((C.full[h] && (C.full[h].displayProperties || {}).description) || '');
   // a lite definition in the shape studio.js reads (plug category from the item type text) when no full definition is loaded
   const pseudo = h => { if (C.full[h]) return C.full[h]; const d = lite(h); if (!d) return null; const t = d.t || '';
     return { hash: h, displayProperties: { name: d.n, icon: d.i }, itemTypeDisplayName: t, plug: { plugCategoryIdentifier: /shader/i.test(t) ? 'shader' : /ornament/i.test(t) ? 'armor_skins' : '' } }; };
@@ -26,7 +26,7 @@
   const MAX_MODS = 40;
   // the app's confirmation; the change runs only if the same draft is still open when you answer
   const ask = (title, body, ok, fn) => { const D0 = state.draft; uiConfirm({ title, body, ok }).then(yes => { if (yes && state.draft === D0) fn(); }); };
-  const dpOf = d => (d && d.displayProperties) || {};   // a definition without display properties never breaks a redraw
+  const dpOf = d => { const p = (d && d.displayProperties) || {}; return p.description ? Object.assign({}, p, { description: S().tidy(p.description) }) : p; };   // a definition without display properties never breaks a redraw
   const live = D => state.draft === D && (ls.get('acctOwner') || '') === D.owner;
   // plug category: the full definitions the Studio loaded first, then the page's own (plugs from the read)
   const catFn = h => (C.full[h] && C.full[h].plug && C.full[h].plug.plugCategoryIdentifier) || plugCat(h);
@@ -59,6 +59,14 @@
     })().catch(e => { delete C.loading[k]; throw e; }));
   }
   const subModelNow = sc => sc && sc.hash ? C.sub[sc.hash + ':' + (sc.id || '')] || null : null;
+  // 05L: plugs filed before their definitions were read are sorted in the draft and in every copy it is compared with
+  // or can return to, together, so reading a definition never counts as an edit
+  function sortDraft(D){
+    if (!L.resortSubclass(D.lo.subclass, catFn)) return;
+    const sorted = json => { const o = JSON.parse(json); return L.resortSubclass(o.subclass, catFn) ? JSON.stringify(o) : json; };
+    D.saved = sorted(D.saved); D.hist = (D.hist || []).map(sorted); D.fut = (D.fut || []).map(sorted);
+    if (D.orig) L.resortSubclass(D.orig.subclass, catFn);
+  }
   function plugBtn(sock, cur, label){
     const n = cur ? nameOf(cur) || 'Unknown plug' : 'Not chosen';
     return '<button type="button" class="ls-plug' + (cur ? '' : ' empty') + '" data-lsplug="' + sock.index + '" aria-label="' + esc(label + ': ' + n + '. Change') + '" title="' + esc(cur ? n + (descOf(cur) ? ': ' + descOf(cur) : '') : label + ': choose') + '">' +
@@ -74,7 +82,8 @@
       return head + '<div class="dim-lbl ls-load">' + (D.subErr ? 'Could not read the subclass definition: ' + esc(D.subErr) : 'Reading the subclass options...') + '</div>'; }
     if (!m.sockets.length) return head + '<div class="dim-lbl">Bungie\'s definition lists no editable sockets for this subclass. Its plugs are kept as read.</div>';
     const by = {}; for (const p of sc.plugs || []) by[p.socket] = p.hash;
-    const chk = S().checkSubclass(sc, m, C.full), fx = S().statEffects([...(sc.fragments || []), ...(sc.aspects || [])], C.full, window.ModRules);
+    sortDraft(D);
+    const chk = S().checkSubclass(sc, m, C.full), fx = S().statEffects([...(chk.fragments || []), ...(chk.aspects || [])], C.full, window.ModRules);
     const fxs = STATS.filter(x => fx.perm[x]).map(x => (fx.perm[x] > 0 ? '+' : '') + fx.perm[x] + ' ' + x).concat(STATS.filter(x => fx.cond[x]).map(x => (fx.cond[x] > 0 ? '+' : '') + fx.cond[x] + ' ' + x + ' (conditional)'));
     const secs = S().sectionsOf(m).map(sec => {
       const cnt = sec.key === 'fragments' ? '<span class="ls-cnt' + (chk.capacity != null && chk.used > chk.capacity ? ' bad' : '') + '">' + (chk.used == null ? '?' : chk.used) + ' / ' + (chk.capacity == null ? '?' : chk.capacity) + ' slots</span>' : '';
@@ -116,7 +125,15 @@
     const x = D.lo.items.find(i => i.slot === slot && i.equip !== false), r = x && recOf(x.id); if (!r) return html;
     const n = (x.plugs || []).filter(p => p.socket != null).length, w = WSLOTS.includes(slot);
     const b = '<button class="ghost" type="button" data-lssock="' + slot + '" title="' + (w ? 'Plan perks this copy can select (draft only)' : 'Plan mods for this piece (draft only)') + '">' + (w ? 'Perks' : 'Mods') + (n ? ' (' + n + ' planned)' : '') + '</button>';
-    const i = html.lastIndexOf('</div>'); return html.slice(0, i) + b + html.slice(i);
+    const st = w ? [] : stalePerks(x, r);
+    const note = st.length ? '<div class="dim-lbl ls-stale" role="status">Planned perks this copy does not have: ' + esc(st.map(p => nameOf(p.hash) || 'unknown perk').join(', ')) + '. <button class="ghost" type="button" data-lsdropstale="' + slot + '">Remove from this draft</button></div>' : '';
+    const i = html.lastIndexOf('</div>'); return html.slice(0, i) + b + html.slice(i) + note;
+  }
+  // 05L: an exact armor copy whose planned plugs include an intrinsic or exotic perk it does not have (a build saved before a
+  // replacement kept the old copy's perks, or an import planned them): shown, never removed by itself
+  function stalePerks(x, r){
+    const have = state.snap && state.snap.sockets && state.snap.sockets[x.id] || [];
+    return (x.plugs || []).filter(p => p.hash && p.socket != null && have[p.socket] !== p.hash && catFn(p.hash) && !['general', 'slot', 'activity'].includes(window.ModRules.plugKind(catFn(p.hash))));
   }
   async function openSockets(D, slot, back){
     const x = D.lo.items.find(i => i.slot === slot && i.equip !== false), r = x && recOf(x.id); if (!r) return;
@@ -173,7 +190,7 @@
     const opts = list.map(r => { const v = verdictTag(r), inLo = WeaponEval.inLoadout(state.loadouts, r.id);
       const perks = (state.snap.sockets[r.id] || []).map(h => (state.plugDefs[h] || {})).filter(p => p.n && /frames|barrels|magazines|traits|perks|intrinsics/.test(p.c || '')).map(p => p.n).slice(0, 5);
       return { key: r.id, icon: r.icon ? img(r.icon) : '', name: r.name, group: want && r.hash === want ? 'Matching copies of the planned item' : (subclassSlot(slot) ? 'Subclasses' : 'Other items'),
-        desc: perks.length ? perks.join(' · ') : r.type, meta: [r.type, r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', v ? v.label : '', r.locked ? 'Locked' : '', inLo === true ? 'In a saved loadout' : inLo === null ? 'Loadout use unknown' : '', r.loc].filter(Boolean).join(' · '),
+        desc: perks.length ? perks.join(' · ') : r.type, meta: [r.type, r.power ? r.power + ' power' : '', r.tier ? 'Tier ' + r.tier : '', dupTag(r), v ? v.label : '', r.locked ? 'Locked' : '', inLo === true ? 'In a saved loadout' : inLo === null ? 'Loadout use unknown' : '', r.loc].filter(Boolean).join(' · '),
         right: r.equipped ? 'Equipped' : '', hay: [r.type, loc(r), r.loc, v ? v.label : ''].join(' '), loc: loc(r), match: !!(want && r.hash === want) }; })
       .sort((a, b) => (b.match - a.match));
     P().open({ id: 'lePick', qId: 'lePickQ', title: 'Choose ' + L.SLOT_LABEL[slot], sub: list.length + ' in this read for ' + clsName(D.lo.cls) + '. Every copy you own, on characters and in the vault. Nothing is moved.', items: opts, returnFocus: back,
@@ -181,7 +198,7 @@
       filters: [{ key: '', label: 'All' }].concat(want ? [{ key: 'm', label: 'Matching', test: o => o.match }] : []).concat([{ key: 'e', label: 'Equipped', test: o => o.loc === 'Equipped' }, { key: 'c', label: 'On characters', test: o => o.loc !== 'Vault' }, { key: 'v', label: 'Vault', test: o => o.loc === 'Vault' }]),
       // an unresolved reference (template or a copy not in this read) opens on its matching copies; a chosen copy opens on all
       filter: want && !recOf(x.id) && opts.some(o => o.match) ? 'm' : '',
-      onPick(o){ if (live(D)) chooseCopy(slot, recOf(o.key)); } });
+      onPick(o){ if (live(D)) Promise.resolve(chooseCopy(slot, recOf(o.key))).catch(err => { if (live(D)){ D.err = err.message; drawEditor(); } }); } });
   }
   const subclassSlot = s => s === 'subclass';
   // fill empty slots from what the build's class has equipped: local draft change with undo, never overwrites a choice
@@ -207,7 +224,7 @@
   /* The planned stats of a draft count the draft's own fragments (through ModRules, the optimizer's rules), never the
      equipped character's. A fragment whose definition is not read yet leaves every fragment out, and the summary says so. */
   function draftStats(D){
-    const sc = D.lo.subclass, fr = (sc && sc.fragments) || [];
+    const sc = D.lo.subclass, fr = sc ? S().checkSubclass(sc, subModelNow(sc), C.full).fragments.filter(h => !S().isEmptyPlug(h, C.full)) : [];
     if (!fr.length) return { r: OV().evalBuild(D.lo, { modifiers: [] }), why: sc ? 'no fragments in this draft' : 'no subclass in this draft' };
     const defs = fr.map(h => C.full[h] || (OV().opt().full || {})[h]);
     if (defs.some(d => !d)) return { r: OV().evalBuild(D.lo, { modifiers: [] }), why: 'fragments not counted (definitions not read yet)' };
@@ -224,7 +241,43 @@
     const body = list == null ? '<div class="dim-lbl">Mods: ' + esc(KNOWN_W[lo.known.mods] || 'not specified') + ' (nothing planned; the pieces keep what they have)</div>'
       : list.length ? '<div class="ls-mods">' + list.map(chip).join('') + '</div><div class="dim-lbl">' + list.length + ' planned mod' + (list.length === 1 ? '' : 's') + ' (repeats kept). Desired mods that do not fit stay listed; nothing is dropped.</div>'
       : '<div class="dim-lbl">Explicitly no mods (an empty plan, not "not specified")</div>';
-    return head + body + (D.place ? placeHtml(D) : '');
+    return head + body + adviceHtml(D) + (D.place ? placeHtml(D) : '');
+  }
+  const FIT_WORD = { energy: 'there is not enough energy', 'general-sockets': 'there are more general mods than sockets', activity: 'no chosen piece takes this activity mod', 'cost-unknown': 'a mod\'s energy cost is not known', 'energy-unknown': 'a piece\'s energy is not known', 'no-piece': 'a mod has no piece for its slot', 'slot-sockets': 'one piece has too many slot mods', artifice: 'there are not enough artifice pieces', kind: 'one entry is not an armor mod' };
+  // 05L mod conflicts: shown whenever the plan does not fit; each suggestion is a preview until you press its button
+  function adviceHtml(D){
+    const lo = D.lo, out = [];
+    const nm = m => m.name || nameOf(m.hash) || 'Unknown mod', cost = m => m.cost == null ? '?' : m.cost;
+    const pp = Array.isArray(lo.mods) && lo.mods.length ? OV().planPieces(lo) : null, a = pp ? S().modAdvice(pp.mods, pp.pieces, pp.owned, window.ModRules) : null;
+    if (a){
+      const energy = left => left ? ' Energy left after: ' + left.map((v, i) => L.SLOT_LABEL[pp.pieces[i].slot] + ' ' + v).join(', ') + '.' : '';
+      const bad = a.mod && pp.mods.find(m => m.hash === a.mod);
+      out.push('<div class="warn">! These mods do not fit the chosen armor: ' + esc(FIT_WORD[a.reason] || a.reason) + (bad ? ' (' + esc(nm(bad)) + ')' : '') + '. Nothing was removed.' + (a.partial ? ' No single change is enough.' : '') + '</div>' +
+        a.options.map(o => '<div class="ls-fix"><span>' + esc(o.type === 'swap' ? 'Use ' + nm(o.to) + ' (' + cost(o.to) + ') instead of ' + nm(o.from) + ' (' + cost(o.from) + ').' : 'Remove ' + nm(o.from) + ' (' + cost(o.from) + ').') + esc(energy(o.left)) + '</span>' +
+          '<button class="ghost" type="button" data-lsfix="' + o.type + '|' + o.from.hash + '|' + (o.to ? o.to.hash : 0) + '">' + (o.type === 'swap' ? 'Use it' : 'Remove it') + '</button></div>').join(''));
+    }
+    // mods planned on one piece's own sockets (kept when you change the piece): each one that its socket cannot take
+    const R = state.alRead, AL = window.ApplyLoadout, O = OV().opt();
+    if (R && AL) for (const sl of ASLOTS){
+      const x = lo.items.find(i => i.slot === sl && i.equip !== false), lv = x && x.id && R.items[x.id], want = ((x && x.plugs) || []).filter(p => p.socket != null);
+      if (!lv || !lv.sockets || !want.length) continue;
+      const defs = Object.assign({}, O.full, C.full), isMod = h => ['general', 'slot', 'activity'].includes(window.ModRules.plugKind((((defs[h] || {}).plug) || {}).plugCategoryIdentifier || ''));
+      const mine = want.filter(p => isMod(p.hash)); if (!mine.length) continue;
+      const P = AL.modProjection(lv, mine, defs, { owned: R.owned });
+      const rows = P.decisions.filter(d => d.status === 'manual').map(d => ({ socket: d.socket, why: d.why }));
+      if (P.over) for (const p of mine) if (!rows.some(r => r.socket === p.socket)) rows.push({ socket: p.socket, why: (nameOf(p.hash) || 'Mod') + ': ' + P.bad });
+      for (const r of rows) out.push('<div class="ls-fix"><span class="warn">! ' + esc(L.SLOT_LABEL[sl] + ': ' + r.why) + '. It stays in the plan.</span><button class="ghost" type="button" data-lsfix="socket|' + sl + '|' + r.socket + '">Remove it</button></div>');
+    }
+    return out.length ? '<div class="le-issues ls-advice" id="lsAdvice">' + out.join('') + '</div>' : '';
+  }
+  // one accepted suggestion = one edit (Undo takes it back); only that mod changes
+  function applyFix(spec){
+    const [type, a, b] = spec.split('|');
+    edit(lo => {
+      if (type === 'socket'){ const it = lo.items.find(i => i.slot === a && i.equip !== false); if (!it || !it.plugs) return; it.plugs = it.plugs.filter(p => p.socket !== +b); if (!it.plugs.length) delete it.plugs; }
+      else { const list = (lo.mods || []).slice(), i = list.indexOf(+a); if (i < 0) return; if (type === 'swap') list[i] = +b; else list.splice(i, 1); lo.mods = list; }
+      lo.known.mods = 'manual';
+    });
   }
   function placeHtml(D){
     const O = OV().opt();
@@ -261,6 +314,9 @@
   async function loadFashion(D){
     const ids = window.BuildOpt.armorIds(D.lo), hs = ASLOTS.map(s => { const x = D.lo.items.find(i => i.slot === s && i.equip !== false); return x ? x.hash : null; }).filter(Boolean);
     await full(hs);
+    // 05L: which socket is a shader or an ornament socket is read from the plug each socket starts with; Bungie names the
+    // default plugs "Restore Defaults" (the lite table cannot say), so their full definitions are read first
+    await full(hs.flatMap(h => ((((C.full[h] || {}).sockets || {}).socketEntries) || []).filter(e => e.singleInitialItemHash && (e.reusablePlugSetHash || e.randomizedPlugSetHash)).map(e => e.singleInitialItemHash)));
     const sets = hs.flatMap(h => S().fashionSockets(C.full[h], defsProxy())).map(s => s.plugSet).filter(Boolean);
     await full(sets, 'DestinyPlugSetDefinition');
     return ids;
@@ -281,19 +337,28 @@
     return { shaderHashes: of('shader'), ornamentHashes: of('ornament') };
   }
   function fashSocks(lo, slot){ const x = lo.items.find(i => i.slot === slot && i.equip !== false); return x && C.full[x.hash] ? S().fashionSockets(C.full[x.hash], defsProxy()) : null; }
+  // 05L: one line per slot and kind of problem (a shader and an ornament with the same issue are one sentence, not two)
+  function fashIssues(list){
+    const g = new Map();
+    for (const i of list){ const fit = /does not fit/.test(i.text), nc = /^Not checked/.test(i.text), kind = /ornament/.test(i.text) ? 'ornament' : /shader/.test(i.text) ? 'shader' : '', key = i.slot + '|' + i.level + '|' + (fit ? 'fit' : nc ? 'nc' : i.text);
+      if (!g.has(key)) g.set(key, { level: i.level, slot: i.slot, fit, nc, text: i.text, names: [], kinds: new Set() });
+      const e = g.get(key); e.names.push(nameOf(i.hash) || 'unknown plug'); if (kind) e.kinds.add(kind); }
+    return [...g.values()].map(e => ({ level: e.level, text: (L.SLOT_LABEL[e.slot] || e.slot) + ', ' + e.names.join(' and ') + ': ' +
+      (e.fit ? 'does not fit this piece (kept until you change it)' : e.nc ? 'Not checked: which ' + (e.kinds.size > 1 ? 'shaders and ornaments' : [...e.kinds][0] + 's') + ' this piece takes was not read' : e.text) }));
+  }
   function fashionHtml(D){
     const lo = D.lo, by = (lo.cosmetics && lo.cosmetics.bySlot) || {}, any = ASLOTS.some(s => lo.items.some(i => i.slot === s && i.equip !== false));
     // the sockets are read for the armor the draft has now; another piece in a slot reads again (never the old piece's sockets)
     const sig = ASLOTS.map(s => { const x = lo.items.find(i => i.slot === s && i.equip !== false); return x ? x.hash : 0; }).join(',');
-    if (any && D.fashSig !== sig && D.fashLoading !== sig){ D.fashLoading = sig; D.fashErr = ''; loadFashion(D).then(() => { if (D.fashLoading === sig){ D.fashSig = sig; D.fashLoading = null; } if (live(D)) drawEditor(); }).catch(e => { if (D.fashLoading === sig) D.fashLoading = null; D.fashErr = e.message; if (live(D)) drawEditor(); }); }
+    if (any && D.fashSig !== sig && D.fashLoading !== sig && D.fashErrSig !== sig){ D.fashLoading = sig; D.fashErr = ''; loadFashion(D).then(() => { if (D.fashLoading === sig){ D.fashSig = sig; D.fashLoading = null; } if (live(D)) drawEditor(); }).catch(e => { if (D.fashLoading === sig) D.fashLoading = null; D.fashErr = e.message; D.fashErrSig = sig; if (live(D)) drawEditor(); }); }
     const kind = h => S().kindOf(h, defsProxy());
-    const cell = (sl, k) => { const h = (by[sl] || []).find(x => kind(x) === k), socks = fashSocks(lo, sl), has = socks ? socks.some(s => s.kind === k) : null;
+    const cell = (sl, k) => { const h = (by[sl] || []).find(x => kind(x) === k), socks = fashSocks(lo, sl), has = socks && !(D.fashLoading) ? socks.some(s => s.kind === k) : null;
       return '<button type="button" class="ls-fash' + (h ? '' : ' empty') + '" data-lsfash="' + sl + ':' + k + '"' + (has === false ? ' disabled title="This piece has no ' + k + ' socket"' : '') + ' aria-label="' + esc(L.SLOT_LABEL[sl] + ' ' + k + ': ' + (h ? nameOf(h) : 'not planned')) + '">' +
         (h && iconOf(h) ? '<img src="' + iconOf(h) + '" alt="" loading="lazy">' : '<span class="ls-pi" aria-hidden="true"></span>') + '<span><span class="ls-pl">' + (k === 'shader' ? 'Shader' : 'Ornament') + '</span><b>' + esc(h ? nameOf(h) || 'Unknown plug' : 'Not planned') + '</b></span></button>'; };
     const chk = S().checkFashion(by, sl => fitOf(lo, sl), defsProxy());
     return '<div class="ls-acts"><button class="ghost" type="button" id="lsFashEq">Use equipped fashion</button><button class="ghost" type="button" id="lsFashAll"' + (ASLOTS.some(s => (by[s] || []).some(h => kind(h) === 'shader')) ? '' : ' disabled') + '>Copy a shader to every piece</button><button class="ghost" type="button" id="lsFashClr"' + (Object.keys(by).length ? '' : ' disabled') + '>Clear planned fashion</button></div>' +
       '<div class="ls-fgrid" role="table" aria-label="Fashion per armor piece">' + ASLOTS.map(sl => '<div class="ls-frow" role="row"><span class="ls-prs" role="rowheader">' + esc(L.SLOT_LABEL[sl]) + '</span>' + cell(sl, 'shader') + cell(sl, 'ornament') + '</div>').join('') + '</div>' +
-      appliedHtml(lo) + (D.fashLoading && D.fashSig !== D.fashLoading ? '<div class="dim-lbl">Reading which shaders and ornaments each piece takes...</div>' : D.fashErr ? '<div class="dim-lbl">Could not read the sockets: ' + esc(D.fashErr) + '</div>' : '') + issuesHtml(chk.issues) +
+      appliedHtml(lo) + (D.fashLoading && D.fashSig !== D.fashLoading ? '<div class="dim-lbl">Reading which shaders and ornaments each piece takes...</div>' : D.fashErr ? '<div class="dim-lbl">Could not read the sockets: ' + esc(D.fashErr) + '</div>' : '') + issuesHtml(fashIssues(D.fashSig === sig && !D.fashLoading ? chk.issues : chk.issues.filter(i => !/does not fit/.test(i.text)))) +
       '<div class="dim-lbl">Planned fashion is saved with the build. Clearing it changes only the plan, never your gear. ' + (owned() ? '' : 'Which ones you own was not read, so availability shows as unknown.') + '</div>';
   }
   // what each piece wears now (the copy's own sockets in this read): weapons and armor, shader and ornament
@@ -325,12 +390,80 @@
   }
 
   /* ---------------- artifact ---------------- */
+  // 05L: current artifacts are equippable items in the artifact bucket whose sockets list the perks (plug sets); the
+  // DestinyArtifactDefinition table only holds older ones. Either becomes one shape: tiers of perk items.
+  const ART_B = 1506418338;
+  // 05L artifact remediation: one entry per artifact (families), the perk source is the one socketed copy, every other record of the
+  // artifact stays an alias so a saved plan that points at any of them still resolves. Chronology and "current" come from the seasons.
+  async function loadArtItem(hash){
+    await full([hash]); const it = C.full[hash]; if (!it || !it.sockets) return null;
+    const order = [], seen = new Set();
+    for (const e of it.sockets.socketEntries || []){ const ps = e.reusablePlugSetHash; if (ps && !seen.has(ps)){ seen.add(ps); order.push(ps); } }
+    if (!order.length) return null;
+    await full(order, 'DestinyPlugSetDefinition');
+    await full(order.flatMap(ps => ((C.sets[ps] || {}).reusablePlugItems || []).map(x => x.plugItemHash)));
+    const st = S().socketTiers(it, C.sets, C.full); if (!st.tiers.length) return null;
+    // the description of a perk lives on its sandbox perk when the plug has none: one read of the definitions, shown cleaned
+    try { const need = st.tiers.flatMap(t => t.perks).filter(h => !dpOf(C.full[h]).description && ((C.full[h] || {}).perks || []).length); const ph = [...new Set(need.flatMap(h => C.full[h].perks.map(x => x.perkHash)))];
+      if (ph.length){ const got = await entMany('DestinySandboxPerkDefinition', ph); for (const h of need){ const d = C.full[h], pk = d.perks.map(x => dpOf((got || {})[x.perkHash]).description).filter(Boolean)[0]; if (pk) d.displayProperties = Object.assign({}, d.displayProperties, { description: pk }); } } } catch (e){ /* descriptions are a label only */ }
+    return (C.artDef[hash] = { hash: +hash, displayProperties: it.displayProperties || {}, itemArtifact: true, item: it, tiers: st.tiers.map(t => ({ tierHash: t.hash })), seasonHash: it.seasonHash || 0, index: it.index || 0, rule: 'sockets' });
+  }
+  // every artifact the game definitions know, as families (see studio.js artifactFamilies)
+  async function ensureFamilies(D){
+    const lv = (D && D.artLive) || null, lh = (lv && lv.artifactHash) || 0;
+    if (C.fam && C.fam.lh === lh) return C.fam.res;
+    if (!lh && C.fam) return C.fam.res;   // a caller with no live read (a saved build card, a closed draft) never replaces a result computed from the account's live artifact
+    if (C.famP && C.famP.lh === lh) return C.famP.p;
+    const p = (async () => {
+      const itemHs = Object.keys(state.defs || {}).filter(h => state.defs[h].b === ART_B && state.defs[h].n).map(Number);
+      if (itemHs.length){ try { await full(itemHs); } catch (e){ /* names from the lite table still list them */ } }
+      // one download shared by every caller: C.seasons is set only when it is complete (an empty array used to look like "loaded" to a second call that
+      // started while the first still waited, which then built the families with no season data and cached them)
+      if (!C.seasons){
+        if (!C.seasonsP) C.seasonsP = (async () => { let ss = [];
+          const path = (state.manPaths || {}).DestinySeasonDefinition;
+          if (path){ try { const all = await (await net('https://www.bungie.net' + path, 'season definitions')).json(); ss = Object.keys(all).map(k => all[k]).map(x => ({ hash: x.hash, number: x.seasonNumber, start: x.startDate, end: x.endDate, name: dpOf(x).name || '', artifactItemHash: x.artifactItemHash })); } catch (e){ ss = []; } }
+          if (!ss.length){ try { const sh = [...new Set(itemHs.map(h => (C.full[h] || {}).seasonHash).filter(Boolean))]; const got = sh.length ? await entMany('DestinySeasonDefinition', sh) : {}; ss = Object.keys(got).map(k => got[k]).filter(Boolean).map(x => ({ hash: x.hash, number: x.seasonNumber, start: x.startDate, end: x.endDate, name: dpOf(x).name || '', artifactItemHash: x.artifactItemHash })); } catch (e){ ss = []; } }
+          C.seasons = ss; })();
+        await C.seasonsP;
+      }
+      const items = itemHs.map(h => { const d = C.full[h] || {}, dd = state.defs[h] || {}; return { hash: h, name: dpOf(d).name || dd.n || '', seasonHash: d.seasonHash || 0, sockets: !!(d.sockets && (d.sockets.socketEntries || []).length), index: d.index || 0, desc: dpOf(d).description || '' }; });
+      const shared = [...new Set(itemHs.map(h => ((C.full[h] || {}).preview || {}).artifactHash).filter(Boolean))];
+      const res = S().artifactFamilies({ items, seasons: C.seasons, shared, live: lh || null, now: Date.now() });
+      res.shared = shared; res.items = items;
+      // the older definition table: a row that no artifact item points at is an artifact of its own (older format, point tiers)
+      if (!C.artAll){ const path = (state.manPaths || {}).DestinyArtifactDefinition; C.artAll = {}; if (path){ try { C.artAll = await (await net('https://www.bungie.net' + path, 'artifact definitions')).json(); } catch (e){ C.artAll = {}; } } for (const h in C.artAll){ if (!shared.includes(+h)) C.artDef[h] = Object.assign({ hash: +h }, C.artAll[h]); } }   // a shared row is resolved through the artifact it covers (loadArt)
+      res.legacy = Object.keys(C.artAll || {}).map(Number).filter(h => !shared.includes(h) && !res.families.some(f => f.hashes.includes(h)));   // a shared row is listed only through the artifact it covers
+      C.fam = { lh, res }; return res;
+    })();
+    C.famP = { lh, p };
+    try { return await p; } finally { if (C.famP && C.famP.p === p) C.famP = null; }
+  }
   async function loadArt(hash){
     if (!hash) return null;
-    await full([hash], 'DestinyArtifactDefinition');
-    const d = C.artDef[hash]; if (!d) return null;
-    const hs = (d.tiers || []).flatMap(t => (t.items || []).map(x => x.itemHash));
-    await full(hs);
+    const res = await ensureFamilies(state.draft).catch(() => null);
+    let f = res && S().familyOf(res.families, hash);
+    if (!f && res && res.shared.includes(Number(hash))) f = res.current;   // the one record every artifact points at: the running season's artifact
+    if (f){
+      if (f.source !== 'socketed'){ const d = { hash: +hash, displayProperties: dpOf(C.full[f.pick]) ? { name: f.name, icon: dpOf(C.full[f.pick]).icon, description: dpOf(C.full[f.pick]).description } : { name: f.name }, tiers: [], noPerks: true, family: f.key, aliases: f.hashes }; f.hashes.forEach(x => { C.artDef[x] = d; }); return d; }
+      let d = C.artDef[f.perkHash]; if (!d || !d.family){
+        const sock = await loadArtItem(f.perkHash); if (!sock) return null;
+        // 05L (owner decision, DIM): every socketed artifact, the current one included, is a flat pool of the perks its sockets offer, the limit is
+        // its perk socket count. The shared definition row (five point tiers 0/3/5/7/10) is the old tree: its tiers 3 to 5 are exactly this artifact's
+        // 21 socket perks, tiers 1 and 2 are offered by no socket and its prerequisites cannot be met without them. The row is kept only as an alias
+        // (a saved plan or live read carrying the shared hash is still this artifact); its perks are never offered.
+        const perks = S().socketTiers(sock.item, C.sets, C.full).tiers.flatMap(t => t.perks), rowH = (res.shared || []).find(h => C.artAll && C.artAll[h] && S().rowCovers(C.artAll[h], perks));
+        d = rowH ? Object.assign({}, sock, { aliases: f.hashes.concat(rowH) }) : sock;
+      }
+      d.family = f.key; d.famName = f.name; d.season = f.season; d.aliases = d.aliases && d.aliases.length ? d.aliases : f.hashes;
+      f.hashes.concat(d.aliases).forEach(x => { C.artDef[x] = d; }); return d;
+    }
+    const lite = (state.defs || {})[hash], isItem = !!(lite && lite.b === ART_B);
+    if (!isItem && !C.artDef[hash]) await full([hash], 'DestinyArtifactDefinition');
+    let d = C.artDef[hash];
+    if (!d) d = await loadArtItem(hash);
+    if (!d) return null;
+    if (!d.itemArtifact){ const hs = (d.tiers || []).flatMap(t => (t.items || []).map(x => x.itemHash)); await full(hs); }
     return d;
   }
   async function readLiveArt(D){
@@ -342,51 +475,80 @@
     C.art[(ls.get('acctOwner') || '') + ':' + (c && c.id)] = lv;
     return lv;
   }
+  // the model the page and the checks read: a socketed artifact (tiers are the sockets), a definition with point tiers, or none
+  function liveFor(D, def){ const lv = D && D.artLive; if (!lv || !def) return null; const al = def.aliases || [def.hash], res = C.fam && C.fam.res;
+    if (al.includes(lv.artifactHash)) return lv;
+    if (res && res.shared.includes(lv.artifactHash) && res.current && al.some(x => res.current.hashes.includes(x))) return lv;   // Bungie reports its one shared record: the running season decides
+    return null; }
+  function modelOf(D, def){
+    if (!def || def.noPerks) return null; const lv = liveFor(D, def);
+    return def.itemArtifact ? S().socketModel(def.item, C.sets, C.full, lv, { aliases: def.aliases || [], season: def.season || null }) : Object.assign(S().artifactModel(def, C.full, lv), { aliases: def.aliases || [], max: def.item ? (S().socketTiers(def.item, C.sets, C.full).max || null) : null });
+  }
+  function artCheck(D){ const a = D.lo.artifact; if (!a || !a.hash){ const r0 = S().checkArtifact(a, null); if (a && a.unlocked && a.unlocked.length){ r0.issues.push({ level: 'warn', text: 'This plan has ' + a.unlocked.length + ' perk' + (a.unlocked.length === 1 ? '' : 's') + (a.season ? ' for season ' + a.season : '') + ' but no artifact (an import such as DIM names only the season). It is kept as saved and needs review: choose the artifact to check it.' }); r0.review = true; } return r0; } const def = C.artDef[a.hash]; const r = S().checkArtifact(a, modelOf(D, def));
+    if (def && def.noPerks && a.unlocked && a.unlocked.length) r.issues.push({ level: 'warn', text: 'Bungie\'s definitions list no perks for this artifact: the ' + a.unlocked.length + ' planned perk' + (a.unlocked.length === 1 ? '' : 's') + ' are kept and need review' });
+    const fr = C.fam && C.fam.res, ff = fr && a.hash ? S().familyOf(fr.families, a.hash) : null;
+    if (ff){ const el = eligible(fr); if (!ff.usable){   // kept as saved, flagged: a retired artifact is never deleted, and its perk limits are not enforced as errors
+        r.issues = r.issues.map(x => x.level === 'error' ? Object.assign({}, x, { level: 'warn' }) : x); r.ok = true;
+        r.issues.push({ level: 'warn', text: ff.name + ' is not usable in the current game' + (el.known ? '' : ' (or your inventory was not read)') + '. The plan is kept as saved and needs review: choose a usable artifact to replace it.' }); r.review = true; } }
+    if (a.hash && C.fam && C.fam.res && C.fam.res.shared.includes(Number(a.hash))) r.issues.push({ level: 'warn', text: 'This plan points at the one artifact record Bungie shares between seasons, not at a season. It is kept; choose the artifact again to tie it to one' });
+    return r; }
   function artHtml(D){
-    const a = D.lo.artifact, lv = D.artLive || null, h = (a && a.hash) || (lv && lv.artifactHash) || null;
+    const a = D.lo.artifact, lv = D.artLive || null;
+    if (!C.fam && !D.artFamLoading){ D.artFamLoading = true; ensureFamilies(D).then(() => { D.artFamLoading = false; if (live(D)) drawEditor(); }).catch(() => { D.artFamLoading = false; }); }
+    const res = C.fam ? C.fam.res : null;
+    const h = (a && a.hash) || null, f = res && h ? S().familyOf(res.families, h) : null;
     const def = h ? C.artDef[h] : null;
     if (h && !def && !D.artLoading){ D.artLoading = true; loadArt(h).then(() => { D.artLoading = false; if (live(D)) drawEditor(); }).catch(e => { D.artLoading = false; D.artErr = e.message; if (live(D)) drawEditor(); }); }
-    const m = def ? S().artifactModel(def, C.full, lv && lv.artifactHash === h ? lv : null) : null;
-    const chk = S().checkArtifact(a, m);
+    const m = modelOf(D, def), chk = artCheck(D);
     const perks = a && a.unlocked ? a.unlocked : [];
-    const cap = m && m.capacity != null ? m.capacity : null;
-    return '<div class="ls-row"><span class="ls-art">' + (dpOf(def).icon ? '<img src="' + img(dpOf(def).icon) + '" alt="">' : '') + '</span><div class="ls-i"><b>' + esc(def ? dpOf(def).name || 'Artifact ' + (def.hash || '') : a ? (a.hash ? 'Artifact ' + a.hash : 'Artifact perks') : 'No artifact planned') + '</b>' +
-        '<span class="dim-lbl">' + esc(a ? perks.length + ' perk' + (perks.length === 1 ? '' : 's') + ' planned' + (cap != null ? ' of ' + cap + ' points earned' : '') + (a.season ? ' · season ' + a.season : '') + (a.hash && lv && lv.artifactHash && lv.artifactHash !== a.hash ? ' · not the current artifact' : '') : 'Not specified') + '</span></div>' +
-        '<button class="ghost" type="button" id="lsArtCur">Use current artifact</button><button class="ghost" type="button" id="lsArtPick">' + (a ? 'Change artifact' : 'Choose artifact') + '</button>' + (h ? '<button class="ghost" type="button" id="lsArtEdit">Edit perks</button>' : '') + (a ? '<button class="ghost" type="button" id="lsArtReset">Reset</button>' : '') + '</div>' +
-      (perks.length ? '<div class="ls-mods">' + perks.map(x => { const act = m && m.active ? m.active.includes(x) : null; return '<span class="ls-mod" title="' + esc(nameOf(x) + (descOf(x) ? ': ' + descOf(x) : '')) + '">' + (iconOf(x) ? '<img src="' + iconOf(x) + '" alt="" loading="lazy">' : '') + '<span>' + esc(nameOf(x) || 'Unknown perk') + '</span><i>' + (act === true ? 'active now' : act === false ? 'planned' : '') + '</i></span>'; }).join('') + '</div>' : '') +
+    const cap = m && m.capacity != null ? m.capacity : null, max = m ? S().limitOf(m).n : null;
+    const isCur = !!(f && res && res.current === f);
+    const nm = def ? (def.famName || dpOf(def).name || 'Artifact ' + (def.hash || '')) : a ? (a.hash ? 'Artifact ' + a.hash : 'Artifact perks') : 'No artifact planned';
+    return '<div class="ls-row"><span class="ls-art">' + (dpOf(def).icon ? '<img src="' + img(dpOf(def).icon) + '" alt="">' : '') + '</span><div class="ls-i"><b>' + esc(nm) + '</b>' + (isCur ? ' <span class="ls-cur">Current Artifact</span>' : '') +
+        '<span class="dim-lbl">' + esc(a ? perks.length + (max != null ? ' / ' + max : '') + ' perk' + (perks.length === 1 && max == null ? '' : 's') + ' planned' + (cap != null ? ' · ' + cap + ' points earned' : '') + (f && f.season ? ' · season ' + f.season.number + (f.season.name ? ' ' + f.season.name : '') : a.season ? ' · season ' + a.season : '') + (a.hash && !isCur && res && res.current ? (f && eligible(res) && f.usable ? ' · also usable now (in your inventory)' : ' · not usable now, needs review') : '') : 'Not specified') + '</span></div>' +
+        '<button class="ghost" type="button" id="lsArtCur">Use current artifact</button><button class="ghost" type="button" id="lsArtPick">' + (a ? 'Change artifact' : 'Choose artifact') + '</button>' + (h && !(def && def.noPerks) ? '<button class="ghost" type="button" id="lsArtEdit">Edit perks</button>' : '') + (a ? '<button class="ghost" type="button" id="lsArtReset">Reset</button>' : '') + '</div>' +
+      (perks.length ? '<div class="ls-mods">' + perks.map(x => { const act = m && m.active ? m.active.includes(x) : null; return '<span class="ls-mod" title="' + esc(nameOf(x) + (descOf(x) ? ': ' + descOf(x) : '')) + '">' + (iconOf(x) ? '<img src="' + iconOf(x) + '" alt="" loading="lazy">' : '') + '<span>' + esc(nameOf(x) || 'Unknown perk') + '</span><i>' + (act === true ? 'active in game now' : act === false ? 'planned, not active' : 'planned') + '</i></span>'; }).join('') + '</div>' : '') +
+      (def && def.noPerks ? '<div class="dim-lbl">Bungie\'s definitions list no perks for this artifact, so there is nothing to choose. An earlier plan is kept.</div>' : '') +
       (D.artLoading ? '<div class="dim-lbl">Reading the artifact definition...</div>' : D.artErr ? '<div class="dim-lbl">' + esc(D.artErr) + '</div>' : '') + issuesHtml(chk.issues) +
-      '<div class="dim-lbl ls-artwhy">Bungie sends progress only for the current artifact. Choose artifact lists every artifact in the game definitions; one that is not current is kept for planning and is not checked.</div>' +
-      '<div class="ls-note"><b>Saved for planning.</b> Bungie\'s API has no way for an app to change artifact perks, so choose them in game (Director, Seasonal Artifact). ' + (lv ? 'Live: ' + (lv.pointsAcquired != null ? lv.pointsAcquired + ' points earned' : 'points not read') + ', from the ' + (lv.source === 'character' ? 'selected character' : 'account') + ' read.' : 'Current perks not read yet.') + '</div>';
+      '<div class="dim-lbl ls-artwhy">' + esc(m && m.rule === 'sockets' ? 'This artifact takes up to ' + m.max + ' perks, one per perk socket, the same limit DIM uses. Every artifact is limited this way, the current one too. Points earned can lower the limit. ' : '') + 'Bungie sends progress only for the current artifact. Choose artifact lists every artifact once; a plan for an earlier one is kept and checked against the perks of that artifact.</div>' +
+      '<div class="ls-note"><b>Saved for planning.</b> Bungie\'s API has no way for an app to change artifact perks, so choose them in game (Director, Seasonal Artifact). Planned perks are your plan; only "active in game now" comes from Bungie. ' + (lv ? 'Live: ' + (lv.pointsAcquired != null ? lv.pointsAcquired + ' points earned' : 'points not read') + ', from the ' + (lv.source === 'character' ? 'selected character' : 'account') + ' read.' : 'Current perks not read yet.') + '</div>';
   }
   function openArtPerks(D, back){
-    const a = D.lo.artifact, lv = D.artLive, h = (a && a.hash) || (lv && lv.artifactHash), def = C.artDef[h]; if (!def) return;
-    const m = S().artifactModel(def, C.full, lv && lv.artifactHash === h ? lv : null);
-    // live (this account): Active now = chosen in game today; not visible = Bungie hides it for this character (not offered).
-    // Without a live read every perk is "unlock unknown"; a plan is never shown as active
-    const opts = () => m.tiers.flatMap(t => t.perks.map(p => ({ key: p.hash, icon: p.icon ? img(p.icon) : '', name: p.name || 'Unknown perk', desc: p.desc, group: 'Tier ' + (t.index + 1) + (t.req ? ' · needs ' + t.req + ' earlier' : ''),
-      meta: p.active ? 'Active now in game' : p.active === false ? 'Not active in game' : '', state: p.visible === false ? 'unavail' : m.source === 'live' ? '' : 'unknown', why: p.visible === false ? 'Bungie does not show this perk for this character' : '' })));
+    const a = D.lo.artifact, h = a && a.hash, def = h && C.artDef[h]; if (!def || def.noPerks) return;
+    const mdl = () => modelOf(D, def), m0 = mdl();
     const sel = () => ((D.lo.artifact && D.lo.artifact.unlocked) || []).map(String);
-    const ha = P().open({ id: 'lsArtSheet', qId: 'lsArtQ', title: (def.displayProperties || {}).name || 'Artifact perks', sub: 'Planned perks. ' + (m.capacity != null ? m.capacity + ' points earned on this account.' : 'Points not read.'), items: opts, multi: true, layout: 'grid', returnFocus: back, selected: sel(),
-      foot: () => { const c = S().checkArtifact(D.lo.artifact, m); return sel().length + ' chosen' + (m.capacity != null ? ' of ' + m.capacity : '') + (c.ok ? '' : ' · ' + c.issues.filter(i => i.level === 'error').map(i => i.text).join('; ')); },
-      onPick(o){ if (!live(D)) return true; const k = +o.key;
+    // the counter counts only perks a socket offers (the limit check does the same); a saved perk no socket offers stays in the plan, outside the count
+    const cnt = () => { const o = new Set(mdl().tiers.flatMap(t => t.perks.map(p => String(p.hash)))); return sel().filter(k => o.has(k)).length; };
+    const opts = () => { const m = mdl(), st = S().perkStates(D.lo.artifact, m);
+      // only perks a socket offers and Bungie shows for this character; an unavailable one stays in a saved plan (chips, needs review) but is never offered
+      return m.tiers.flatMap(t => t.perks.filter(p => (st[p.hash] || {}).state !== 'unavailable').map(p => { const s = st[p.hash] || { state: 'available', why: '' };
+        return { key: p.hash, icon: p.icon ? img(p.icon) : '', name: p.name || 'Unknown perk', desc: p.desc, group: m.rule === 'sockets' ? 'Artifact Perk (' + cnt() + (m.max != null ? '/' + m.max : '') + ')' : 'Tier ' + (t.index + 1) + (t.req ? ' · needs ' + t.req + ' earlier' : ''),
+          meta: p.active ? 'Active in game now' : p.active === false ? 'Planned, not active in game' : s.state === 'selected' ? 'Planned' : '', quiet: true, state: s.state === 'unavailable' ? 'unavail' : s.state === 'locked' ? 'locked' : (m.source === 'live' || m.rule === 'sockets') ? '' : 'unknown', why: s.why }; })); };
+    const ha = P().open({ id: 'lsArtSheet', qId: 'lsArtQ', title: dpOf(def).name || 'Artifact perks', sub: (m0.rule === 'sockets' ? (m0.max != null ? 'Choose up to ' + m0.max + ' perks, the number of perk sockets this artifact has. ' : '') : '') + (m0.capacity != null ? m0.capacity + ' points earned on this account.' : (m0.rule === 'sockets' ? '' : 'Points not read.')) + ' Planned perks are not what is active in game. A padlock means the perk cannot be added now (all points are used, or its socket is taken): deselect one first. Tap a locked perk for details.', items: opts, multi: true, layout: 'grid', returnFocus: back, selected: sel(),
+      foot: () => { const m = mdl(), c = S().checkArtifact(D.lo.artifact, m); return '<b>' + cnt() + (S().limitOf(m).n != null ? ' / ' + S().limitOf(m).n : '') + ' perks selected</b>' + (D.artNote ? ' · ' + esc(D.artNote) : '') + (c.ok ? '' : ' · ' + esc(c.issues.filter(i => i.level === 'error').map(i => i.text).join('; '))); },
+      onPick(o){ if (!live(D)) return true; const k = +o.key, has = sel().includes(String(k)); D.artNote = '';
+        if (!has){ const st = S().perkStates(D.lo.artifact, mdl())[k]; if (st && st.state !== 'available'){ D.artNote = (st.why || 'Not available') + '. Nothing changed.'; ha.update({ selected: sel(), items: opts }); return true; } }
         edit(lo => { const cur = Object.assign({ hash: h, unlocked: [] }, lo.artifact || {}); if (!cur.hash) cur.hash = h; cur.unlocked = cur.unlocked.includes(k) ? cur.unlocked.filter(x => x !== k) : cur.unlocked.concat(k); lo.artifact = cur; lo.known.artifact = 'manual'; });
-        ha.update({ selected: sel() }); return true; } });
+        ha.update({ selected: sel(), items: opts }); return true; } });
   }
+  // the artifact items the account holds (DIM: the artifact bucket of the character), from the page's one read; null = not read
+  function ownedArt(){ const r = state.alRead; if (!r || !r.items) return null; return [...new Set(Object.values(r.items).filter(x => x && x.bucket === ART_B).map(x => +x.hash).concat([...(r.artifactHashes || [])]))]; }
+  function eligible(res){ return S().eligibility(res, ownedArt()); }
   async function openArtPick(D, back){
-    if (!C.artAll){
-      const path = (state.manPaths || {}).DestinyArtifactDefinition;
-      if (!path){ D.err = 'The artifact list is not in this manifest.'; drawEditor(); return; }
-      try { C.artAll = await (await net('https://www.bungie.net' + path, 'artifact definitions')).json(); } catch (e){ D.err = 'Could not read the artifact list: ' + e.message; drawEditor(); return; }
-      for (const h in C.artAll) C.artDef[h] = Object.assign({ hash: +h }, C.artAll[h]);
-    }
-    const lv = D.artLive, cur = D.lo.artifact && D.lo.artifact.hash;
-    const opts = Object.keys(C.artAll).map(Number).map(h => { const d = C.artAll[h], dp = d.displayProperties || {};
-      return { key: h, icon: dp.icon ? img(dp.icon) : '', name: dp.name || 'Artifact ' + h, desc: dp.description || '', meta: lv && lv.artifactHash === h ? 'Current artifact' : cur === h ? 'Planned in this build' : 'Not the current artifact (older or inactive)', group: lv && lv.artifactHash === h ? 'Current' : 'Other artifacts' }; })
-      .sort((a, b) => (a.group === 'Current' ? -1 : 0) - (b.group === 'Current' ? -1 : 0));
-    P().open({ id: 'lsArtPickSheet', qId: 'lsArtPickQ', title: 'Choose an artifact', sub: 'From the current game definitions. Perks for another artifact are kept but not checked.', items: opts, returnFocus: back, selected: cur ? [String(cur)] : [],
-      onPick(o){ if (!live(D)) return; const h = +o.key;
-        const go = () => { edit(lo => { lo.artifact = D.lo.artifact && D.lo.artifact.hash === h ? lo.artifact : { hash: h, unlocked: [] }; lo.known.artifact = 'manual'; }); loadArt(h).then(() => { if (live(D)) drawEditor(); }); };
-        if (D.lo.artifact && D.lo.artifact.unlocked && D.lo.artifact.unlocked.length && D.lo.artifact.hash !== h) ask('Plan a different artifact?', 'The perks planned for the current one are cleared from this draft. Undo brings them back.', 'Change artifact', go); else go(); } });
+    const res = await ensureFamilies(D).catch(() => null); if (!live(D)) return;
+    if (!res || !res.families.length){ D.err = 'The artifact list is not in this manifest.'; drawEditor(); return; }
+    const el = eligible(res), cur = D.lo.artifact && D.lo.artifact.hash, curF = cur ? S().familyOf(res.families, cur) : null, mine = f => !!(cur && (f.hashes.includes(Number(cur))));
+    const when = f => f.season ? 'Season ' + f.season.number + (f.season.name ? ' · ' + f.season.name : '') + (f.season.start ? ' · ' + new Date(f.season.start).getUTCFullYear() : '') : '';
+    const rows = el.list.map(f => { const d = C.full[f.pick] || {};
+      return { key: f.pick, icon: dpOf(d).icon ? img(dpOf(d).icon) : '', name: f.name, desc: S().cleanText(dpOf(d).description), right: f.current ? 'Current Artifact' : '', hay: f.hashes.join(' '),
+        meta: [f.current ? 'Current artifact' : 'Usable now · in your inventory', when(f), f.current && el.known && !f.owned ? 'not in your inventory read' : '', mine(f) ? 'planned in this build' : ''].filter(Boolean).join(' · '),
+        group: f.current ? 'Current artifact' : 'Also usable now' }; });
+    const note = (curF && !curF.usable ? curF.name + ' is not usable now. Your plan for it is kept, and needs review. ' : '') + (el.known ? '' : 'Your inventory was not read, so only the current artifact is listed. ') + 'The current artifact is first.';
+    if (!rows.length){ D.err = 'No usable artifact was found in the game data.'; drawEditor(); return; }
+    P().open({ id: 'lsArtPickSheet', qId: 'lsArtPickQ', title: 'Choose an artifact', sub: note, items: rows, returnFocus: back, selected: cur && curF && curF.usable ? [String(curF.pick)] : [],
+      onPick(o){ if (!live(D)) return; const h = +o.key, same = curF && S().familyOf(res.families, h) === curF;
+        const go = () => { edit(lo => { lo.artifact = D.lo.artifact && (D.lo.artifact.hash === h || same) ? lo.artifact : { hash: h, unlocked: [] }; lo.known.artifact = 'manual'; }); loadArt(h).then(() => { if (live(D)) drawEditor(); }); };
+        if (D.lo.artifact && D.lo.artifact.unlocked && D.lo.artifact.unlocked.length && D.lo.artifact.hash !== h && !same) ask('Plan a different artifact?', 'The perks planned for the other artifact are cleared from this draft. Undo brings them back.', 'Change artifact', go); else go(); } });
   }
 
   /* ---------------- summary, sections, issues ---------------- */
@@ -394,7 +556,7 @@
   function readiness(D, v){
     const lo = D.lo, errs = v.issues.filter(i => i.level === 'error').length;
     const sub = lo.subclass ? S().checkSubclass(lo.subclass, subModelNow(lo.subclass), C.full) : { ok: true, issues: [] };
-    const art = S().checkArtifact(lo.artifact, null);
+    const art = artCheck(D);
     const bad = errs + sub.issues.filter(i => i.level === 'error').length + art.issues.filter(i => i.level === 'error').length;
     const needs = lo.items.some(x => !recOf(x.id));
     return bad ? { k: 'bad', w: 'Needs changes' } : needs ? { k: 'warn', w: 'Needs review' } : { k: 'ok', w: 'Ready to save' };
@@ -409,7 +571,7 @@
       const d = lite(x.hash) || {}; return '<span class="lt r' + (d.tier || 0) + ' ls-rev" title="' + esc((d.n || '') + ': needs review') + '"><span class="lt-i">' + (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '') + '<span class="ls-revb">Review</span></span><span class="lt-s">' + esc(L.SLOT_LABEL[s]) + '</span></span>'; }).join('');
     return '<div class="ls-sum" id="lsSum" aria-label="Build summary"><div class="ls-rd ' + rd.k + '" role="status">' + esc(rd.w) + '</div>' +
       '<div class="ls-stats">' + STATS.map(cell).join('') + '</div>' +
-      '<div class="dim-lbl ls-sumsrc">' + (r && r.ok ? 'Planned stats (optimizer rules, this read, current upgrades, ' + esc(ds.why) + '; conditional bonuses not counted). Goals are your targets, "now" is what is equipped.' : r && !r.none ? 'Planned stats not calculated: ' + esc(r.reason) : O.items ? 'Pick armor to calculate planned stats.' : 'Planned stats need armor stats from Bungie.') + '</div>' +
+      '<details class="ls-how"><summary>How these are calculated</summary><div class="dim-lbl ls-sumsrc">' + (r && r.ok ? 'Planned stats (optimizer rules, this read, current upgrades, ' + esc(ds.why) + '; conditional bonuses not counted). Goals are your targets, "now" is what is equipped.' : r && !r.none ? 'Planned stats not calculated: ' + esc(r.reason) : O.items ? 'Pick armor to calculate planned stats.' : 'Planned stats need armor stats from Bungie.') + '</div></details>' +
       '<div class="ls-gear">' + gear + '</div><div class="le-issues">' + v.issues.map(i => '<div class="' + i.level + '">' + (i.level === 'error' ? '✕ ' : '! ') + esc(i.text) + '</div>').join('') + '<div class="dim-lbl">' + esc(v.note) + '</div></div></div>';
   }
   function statIconHtml(x){ const h = window.ModRules && ModRules.RULES.statHash[x], d = h && state.statDefs && state.statDefs[h], p = d && d.displayProperties && d.displayProperties.icon; return p ? '<img class="op-si" src="' + img(p) + '" alt="" aria-hidden="true" onerror="this.hidden=true">' : ''; }
@@ -420,8 +582,11 @@
     const statIn = n => { const t = lo.stats.targets[n] || {}; return '<div class="le-st"><b>' + statIconHtml(n) + esc(n) + '</b><label>Min<input type="number" min="0" max="200" step="5" data-lestat="' + esc(n) + '" value="' + (t.min != null ? t.min : '') + '" placeholder="any"></label>' +
       '<label>Max<input type="number" min="0" max="200" step="5" data-lestatmax="' + esc(n) + '" value="' + (t.max != null ? t.max : '') + '" placeholder="200"></label>' +
       '<label>Priority<select data-lestatpri="' + esc(n) + '"><option value="">–</option>' + [1, 2, 3, 4, 5, 6].map(i => '<option' + (t.priority === i ? ' selected' : '') + '>' + i + '</option>').join('') + '</select></label></div>'; };
-    const head = '<div class="ls-head"><div class="ls-ht"><h3 id="leTitle">' + (D.base ? 'Edit build: ' + esc(D.base.name) + ' <span class="dim-lbl">revision ' + D.base.rev + '</span>' : 'New build') + '</h3>' +
-      '<div class="dim-lbl">Loadout Studio · draft: nothing is saved or sent until you choose Save. ' + esc(SRC_WORD[lo.provenance.source] || '') + (lo.provenance.from && lo.provenance.from.readAt ? ', read ' + new Date(lo.provenance.from.readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '') + (lo.form === L.FORM.TEMPLATE ? '. Imported template: protects nothing until saved as your build.' : '.') + '</div></div>' +
+    // a template is never updated (it cannot keep your copies): its draft is saved as your own build
+    const tpl = lo.form === L.FORM.TEMPLATE;
+    const src = (SRC_WORD[lo.provenance.source] || '') + (lo.provenance.from && lo.provenance.from.readAt ? ', read ' + new Date(lo.provenance.from.readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+    const head = '<div class="ls-head"><div class="ls-ht"><h3 id="leTitle">' + (D.base && tpl ? 'From template: ' + esc(D.base.name) : D.base ? 'Edit build: ' + esc(D.base.name) + ' <span class="dim-lbl">revision ' + D.base.rev + '</span>' : 'New build') + '</h3>' +
+      '<div class="dim-lbl">Loadout Studio · draft: nothing is saved or sent until you choose Save.' + (src ? ' ' + esc(src) + '.' : '') + (tpl ? ' Imported template: it stays as it is. Save as My Build keeps the copies you pick in your own build, which then protects them.' : '') + '</div></div>' +
       '<div class="le-grid ls-id"><label>Name<input id="leName" maxlength="80" value="' + esc(lo.name) + '"></label><label>Class<select id="leCls">' + [2, 1, 0, 3].map(c => '<option value="' + c + '"' + (lo.cls === c ? ' selected' : '') + '>' + esc(clsName(c)) + (c === 3 ? ' (general template)' : '') + '</option>').join('') + '</select></label></div></div>';
     const nav = '<nav class="ls-nav" aria-label="Studio sections">' + SECTIONS.map(([k, t]) => '<a href="#ls-' + k + '" data-lsgo="' + k + '" class="chip">' + esc(t) + '</a>').join('') + '</nav>';
     const main = sec('sub', 'Subclass', subHtml(D)) +
@@ -434,9 +599,10 @@
     const foot = (D.err ? '<div class="le-err" id="leErr" role="alert">' + esc(D.err) + '</div>' : '') +
       '<div class="le-foot ls-bar"><button class="ghost" type="button" id="leUndo"' + (D.hist.length ? '' : ' disabled') + '>Undo</button><button class="ghost" type="button" id="leRedo"' + ((D.fut || []).length ? '' : ' disabled') + '>Redo</button><button class="ghost" type="button" id="leOpt" title="Search your armor for the goals of this draft">Open in optimizer</button><span class="spacer"></span>' +
       '<span class="ls-dirty dim-lbl" aria-live="polite">' + (JSON.stringify(lo) !== D.saved ? 'Unsaved changes' : 'No changes') + '</span><button class="ghost" type="button" id="leCancel">Cancel</button>' +
-      (D.base ? '<button class="ghost" type="button" id="leUpdate" title="Replace revision ' + D.base.rev + ' of this build">Update "' + esc(D.base.name) + '"</button>' : '') +
-      '<button class="primary" type="button" id="leSaveNew">Save as new build</button></div>';
-    return head + '<div class="ls-grid"><div class="ls-main">' + nav + main + '</div><aside class="ls-side">' + summaryHtml(D, v) + '</aside></div>' + foot;
+      (D.base && !tpl ? '<button class="primary" type="button" id="leUpdate" title="Replace revision ' + D.base.rev + ' of &quot;' + esc(D.base.name) + '&quot; with this draft. Nothing changes in game.">' + (D.proposal ? 'Update Current Build' : 'Save Changes') + '</button>' : '') +
+      '<button class="' + (D.base && !tpl ? 'ghost' : 'primary') + '" type="button" id="leSaveNew">' + (tpl ? 'Save as My Build' : D.base ? 'Save as New' : 'Save as new build') + '</button></div>';
+    const prop = D.proposal ? '<details class="ls-prop" open><summary>Proposed from the optimizer' + (D.proposal.rank ? ' (result #' + esc(D.proposal.rank) + ')' : '') + ': not saved yet</summary><pre>' + esc(D.proposal.text) + '</pre><div class="dim-lbl">The build on file is revision ' + esc(D.base ? D.base.rev : '') + '. Nothing is saved until you choose Update Current Build or Save as New. Cancel leaves it as it is.</div></details>' : '';
+    return head + prop + '<div class="ls-grid"><div class="ls-main">' + nav + main + '</div><aside class="ls-side">' + summaryHtml(D, v) + '</aside></div>' + foot;
   }
   // notices stay above the action bar, whatever height it wraps to (set on the notice stack, never on <html>)
   let barRO = null;
@@ -466,6 +632,7 @@
     if ((x = q('[data-lsplug]'))){ openPlug(D, +x.dataset.lsplug, x); return true; }
     if ((x = q('[data-lsunplug]'))){ const i = +x.dataset.lsunplug; edit(lo => { lo.subclass = S().setPlug(lo.subclass, i, 0, catFn, L); lo.known.subclass = 'manual'; }); return true; }
     if ((x = q('[data-lssock]'))){ openSockets(D, x.dataset.lssock, x); return true; }
+    if ((x = q('[data-lsdropstale]'))){ const sl = x.dataset.lsdropstale; edit(lo => { const it = lo.items.find(i => i.slot === sl && i.equip !== false), r = it && recOf(it.id); if (!it || !r) return; const bad = new Set(stalePerks(it, r).map(p => p.socket + ':' + p.hash)); it.plugs = (it.plugs || []).filter(p => !bad.has(p.socket + ':' + p.hash)); if (!it.plugs.length) delete it.plugs; }); return true; }
     if ((x = q('[data-lsgo]'))){ e.preventDefault(); const s = document.getElementById('ls-' + x.dataset.lsgo); if (s){ s.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); const h = s.querySelector('h4'); if (h){ h.tabIndex = -1; h.focus({ preventScroll: true }); } } return true; }
     if (t.id === 'leFillEq'){ fillEquipped(D); return true; }
     if (t.id === 'lsSubEq'){ useEquippedSub(D); return true; }
@@ -473,6 +640,7 @@
     if (t.id === 'lsSubReset'){ const o = D.orig ? D.orig.subclass : null; if (JSON.stringify(o) === JSON.stringify(D.lo.subclass)) return true; ask('Reset the subclass section?', 'Back to how the draft started. Your changes in it are discarded; Undo brings them back.', 'Reset section', () => edit(lo => { lo.subclass = o ? JSON.parse(JSON.stringify(o)) : null; })); return true; }
     if ((x = q('[data-lsopt]'))){ const b = document.getElementById('leOpt'); if (b) b.click(); return true; }
     if (t.id === 'lsModAdd'){ openMods(D, t); return true; }
+    if ((x = q('[data-lsfix]'))){ applyFix(x.dataset.lsfix); return true; }
     if ((x = q('[data-lsmoddel]'))){ const i = +x.dataset.lsmoddel; edit(lo => { lo.mods = (lo.mods || []).filter((h, k) => k !== i); lo.known.mods = 'manual'; }); return true; }
     if (t.id === 'lsModClr'){ ask('Clear every planned mod?', 'An explicit "no mods" plan for this draft. Undo brings them back.', 'Clear mods', () => edit(lo => { lo.mods = []; lo.known.mods = 'manual'; })); return true; }
     if (t.id === 'lsPlaceTog'){ D.place = !D.place; drawEditor(); const b = document.getElementById('lsPlaceTog'); if (b) b.focus(); return true; }
@@ -487,16 +655,65 @@
       return true; }
     if (t.id === 'lsFashClr'){ ask('Clear the planned fashion?', 'This changes the plan only, never your gear. Undo brings it back.', 'Clear fashion', () => edit(lo => { lo.cosmetics = null; lo.known.cosmetics = 'unsupported'; })); return true; }
     if (t.id === 'lsArtCur'){ t.disabled = true; t.textContent = 'Reading...';
-      readLiveArt(D).then(lv => { if (!live(D)) return; D.artLive = lv; if (!lv){ D.err = 'Bungie sent no artifact progress for this account.'; drawEditor(); return; }
+      readLiveArt(D).then(async lv => { if (!live(D)) return; D.artLive = lv; if (!lv){ D.err = 'Bungie sent no artifact progress for this account.'; drawEditor(); return; }
+        const res = await ensureFamilies(D).catch(() => null); if (!live(D)) return;
+        const f = res ? (S().familyOf(res.families, lv.artifactHash) || (res.shared.includes(lv.artifactHash) ? res.current : null)) : null, hash = f ? f.pick : lv.artifactHash;
         const cur = (lv.tiers || []).flatMap(t2 => (t2.items || []).filter(i => i.isActive).map(i => i.itemHash));
-        edit(lo => { lo.artifact = { hash: lv.artifactHash, unlocked: cur, season: lo.artifact && lo.artifact.hash === lv.artifactHash ? lo.artifact.season : undefined }; if (lo.artifact.season === undefined) delete lo.artifact.season; lo.known.artifact = 'read'; });
-        loadArt(lv.artifactHash).then(() => { if (live(D)) drawEditor(); }); })
+        edit(lo => { lo.artifact = { hash, unlocked: cur, season: lo.artifact && lo.artifact.hash === hash ? lo.artifact.season : undefined }; if (lo.artifact.season === undefined) delete lo.artifact.season; lo.known.artifact = 'read'; });
+        loadArt(hash).then(() => { if (live(D)) drawEditor(); }); })
         .catch(err => { D.err = 'Could not read the artifact: ' + err.message; if (live(D)) drawEditor(); }); return true; }
     if (t.id === 'lsArtPick'){ openArtPick(D, t); return true; }
     if (t.id === 'lsArtEdit'){ const h = (D.lo.artifact && D.lo.artifact.hash) || (D.artLive && D.artLive.artifactHash); if (!h) return true; loadArt(h).then(() => { if (live(D)) openArtPerks(D, t); }); return true; }
     if (t.id === 'lsArtReset'){ const o = D.orig ? D.orig.artifact : null; ask('Reset the artifact plan?', 'Back to how the draft started. Undo brings your changes back.', 'Reset', () => edit(lo => { lo.artifact = o ? JSON.parse(JSON.stringify(o)) : null; if (!o) lo.known.artifact = 'unsupported'; })); return true; }
     return false;
   }
-  window.StudioView = { html, draw, onClick, loadSub, openGear, cache: C, perf: () => { const D = state.draft; return D && D.perf ? D.perf.slice() : []; } };
+  /* ---------------- the Artifact section of a saved build card (05L, DIM parity) ---------------- */
+  // Everything a card needs to show an artifact plan without opening the Studio: the artifact (name, icon, limit) and each planned perk (name, icon,
+  // full description). Read once per plan from the same definitions the Studio uses, kept in memory; a card draws a plain line until it is ready.
+  const AC = {};
+  const artKey = a => (a.hash || 0) + ':' + (a.season || 0) + ':' + (a.unlocked || []).join(',');
+  async function artView(a){
+    const ids = (a.unlocked || []).map(Number).filter(Boolean);
+    let def = null, fam = null;
+    if (a.hash){ def = await loadArt(a.hash).catch(() => null); const res = C.fam ? C.fam.res : await ensureFamilies({}).catch(() => null); fam = res ? S().familyOf(res.families, a.hash) : null; }
+    await full(ids).catch(() => null);
+    const m = def && !def.noPerks ? modelOf({}, def) : null, byHash = new Map(m ? m.tiers.flatMap(t => t.perks.map(p => [p.hash, p])) : []);
+    const perks = ids.map(h => { const p = byHash.get(h); return { hash: h, name: (p && p.name) || nameOf(h) || 'Unknown perk', icon: (p && p.icon ? img(p.icon) : '') || iconOf(h), desc: (p && p.desc) || descOf(h), offered: m ? byHash.has(h) : null }; });
+    return { name: (fam && fam.name) || (def && (def.famName || dpOf(def).name)) || '', icon: def && dpOf(def).icon ? img(dpOf(def).icon) : '', season: (fam && fam.season && fam.season.number) || a.season || null,
+      max: m ? S().limitOf(m).n : null, current: !!(fam && fam.current), usable: fam ? fam.usable !== false : null, perks, model: m, def };
+  }
+  // the perks Bungie says are active, only when this page has already read the account's artifact (Use current artifact); otherwise null = not read
+  function activeNow(v){ const lv = C.art[(ls.get('acctOwner') || '') + ':' + state.sel]; if (!lv || !v || !v.def) return null; const own = liveFor({ artLive: lv }, v.def); return own ? new Set((own.tiers || []).flatMap(t => (t.items || []).filter(x => x.isActive).map(x => x.itemHash))) : null; }
+  const initials = n => esc(String(n || '?').trim().slice(0, 2).toUpperCase());
+  // o.edit = the saved build's id when the card may offer the direct path to editing; o.ready = redraw callback
+  function cardArt(lo, o){
+    o = o || {}; const a = lo && lo.artifact; if (!a || (!(a.unlocked || []).length && !a.hash)) return '';
+    const key = artKey(a), n = (a.unlocked || []).length; let e = AC[key];
+    if (!e){ e = AC[key] = { st: 'loading' }; artView(a).then(v => { AC[key] = { st: 'ready', v }; if (o.ready) o.ready(); }).catch(() => { AC[key] = { st: 'err' }; if (o.ready) o.ready(); }); }
+    const open = (o.edit ? '<button type="button" class="lo-artbtn" data-loartedit="' + esc(o.edit) + '" title="Edit the planned artifact perks" aria-label="Edit planned artifact perks">' : '<span class="lo-artbtn">');
+    const close = o.edit ? '</button>' : '</span>';
+    if (e.st !== 'ready'){
+      return '<div class="lo-grp lo-art" data-loart><span class="lbl">Artifact</span><div class="lo-artrow">' + open + '<b>' + (e.st === 'err' ? 'Artifact' : 'Artifact (reading...)') + '</b><span class="lo-artn">' + n + ' perk' + (n === 1 ? '' : 's') + ' planned</span>' + close + '</div>' +
+        '<div class="lo-artnote">Planned perks. ' + (e.st === 'err' ? 'Their names could not be read now; the plan itself is kept.' : 'Reading their names and descriptions.') + '</div></div>';
+    }
+    const v = e.v, act = activeNow(v), offeredN = v.perks.filter(p => p.offered !== false).length, off = v.perks.length - offeredN;
+    const count = v.max != null ? offeredN + ' / ' + v.max : String(v.perks.length);
+    const chips = v.perks.map(p => { const on = act ? act.has(p.hash) : null, st = p.offered === false ? 'Not offered by any perk socket of this artifact (kept as saved, needs review)' : on === true ? 'Active in game now' : on === false ? 'Planned, not active in game' : 'Planned';
+      return '<button type="button" class="lo-ap' + (p.offered === false ? ' off' : on === true ? ' act' : '') + '" data-loap="' + p.hash + '" data-apn="' + esc(p.name) + '" data-aps="' + esc(st) + '" data-apd="' + esc(p.desc || '') + '" title="' + esc(p.name + ' (' + st + ')' + (p.desc ? ': ' + p.desc : '')) + '" aria-label="' + esc(p.name + '. ' + st + '.' + (p.desc ? ' ' + p.desc : '')) + '" aria-expanded="false">' +
+        (p.icon ? '<img src="' + p.icon + '" alt="" loading="lazy" decoding="async">' : '<span class="lo-ap-i" aria-hidden="true">' + initials(p.name) + '</span>') + '</button>'; }).join('');
+    const nm = v.name || (v.season ? 'Artifact, season ' + v.season : 'Artifact');
+    return '<div class="lo-grp lo-art" data-loart><span class="lbl">Artifact</span><div class="lo-artrow">' + open +
+      (v.icon ? '<img class="lo-arti" src="' + v.icon + '" alt="" decoding="async">' : '') + '<b>' + esc(nm) + '</b>' + (v.current ? '<span class="lo-artcur">Current</span>' : '') + '<span class="lo-artn" title="Perks planned / the most this artifact takes">' + count + ' perk' + (v.perks.length === 1 ? '' : 's') + '</span>' + close +
+      '<span class="lo-artperks">' + chips + '</span></div>' +
+      '<div class="lo-apd" data-loapd role="status" aria-live="polite" hidden></div>' +
+      '<div class="lo-artnote">' + (act ? 'Gold border = active in game now (read from Bungie). Others are planned.' : 'Planned perks, not read from the game; choose them in game.') + (v.usable === false ? ' This artifact is not usable in the current game: needs review.' : '') + (off ? ' ' + off + ' planned perk' + (off === 1 ? ' is' : 's are') + ' not offered by any perk socket (kept, needs review).' : '') + '</div></div>';
+  }
+  // the direct path from a card: open the planned perks of the draft the page just opened for this build (or the artifact choice when the plan names no artifact)
+  async function editArt(D){
+    D = D || state.draft; if (!D) return; const a = D.lo.artifact, h = a && a.hash;
+    if (h){ await loadArt(h).catch(() => null); if (live(D)){ const b = document.getElementById('lsArtEdit'); if (b){ b.scrollIntoView({ block: 'center' }); return openArtPerks(D, b); } } }
+    const sec = document.getElementById('ls-art'); if (sec){ sec.scrollIntoView({ block: 'center' }); const b = document.getElementById('lsArtPick'); if (b) b.focus(); }
+  }
+  window.StudioView = { cardArt, editArt, html, draw, onClick, loadSub, openGear, cache: C, artLoaded: D => { const a = D.lo.artifact; return !a || !a.hash || !!C.artDef[a.hash]; }, ensureArt: async D => { const a = D.lo.artifact; if (a && a.hash) await loadArt(a.hash).catch(() => null); }, artIssues: D => artCheck(D).issues.filter(i => i.level === 'error'), perf: () => { const D = state.draft; return D && D.perf ? D.perf.slice() : []; } };
   addEventListener('d2rc:account', () => { try { if (P()) P().close('account'); } catch {} for (const k of ['sub', 'art']) C[k] = {}; });
 })();

@@ -48,8 +48,13 @@ async def main():
       elif 'sets.json' in u: body={"77":{"displayProperties":{"name":"Techsec"},"setItems":[1]},"78":{"displayProperties":{"name":"AION Adapter"},"setItems":[10,11]},"79":{"displayProperties":{"name":"Reverie Dawn"},"setItems":[20]}}
       elif 'GetMembershipsForCurrentUser' in u: body=ok({'destinyMemberships':[{'membershipType':3,'membershipId':'42'}],'primaryMembershipId':'42'})
       elif 'SearchDestinyPlayerByBungieName' in u: body=ok([{"membershipType":3,"membershipId":"42","crossSaveOverride":0}])
+      elif '/Item/' in u:   # the single item read: Apply checks the copy first and reads each change back
+        iid=u.split('/Item/')[1].split('/')[0]; h=next(x['itemHash'] for x in items if x['itemInstanceId']==iid)
+        body=ok({"item":{"data":{"itemHash":h,"itemInstanceId":iid}},"sockets":{"data":sk[iid]}})
       elif '/Profile/' in u: body=ok(prof)
-      elif '/Actions/' in u: calls.append((u.split('/Actions/')[1], json.loads(rt.request.post_data))); body=ok(0)
+      elif '/Actions/' in u:
+        a=json.loads(rt.request.post_data); calls.append((u.split('/Actions/')[1], a)); body=ok(0)
+        if a.get('plug'): sk[a['itemId']]['sockets'][a['plug']['socketIndex']]['plugHash']=a['plug']['plugItemHash']
       elif u.endswith('.png'): return await rt.fulfill(body=b'')
       else: return await rt.continue_()
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
@@ -76,7 +81,13 @@ async def main():
     await pg.click('.mopt[data-mod="972"]')
     print('staged:', await pg.inner_text('.modchanges'), '|', await pg.inner_text('.energy'))
     await pg.screenshot(path='mods.png')
-    await pg.click('#mApply'); await pg.wait_for_timeout(4000)
+    await pg.click('#mApply'); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
+    print('confirm:', ' '.join((await pg.inner_text('.uic')).split()), '| calls before OK:', len(calls))
+    assert not calls, 'selecting armor mods and opening the confirmation send nothing: %s' % calls   # 05L (L43)
+    await pg.click('#uicOk'); await pg.wait_for_timeout(4000)
+    assert [c for c in calls if c[1].get('plug')], 'after OK the chosen mods are sent'
     for c in calls: print('CALL', c[0], c[1].get('plug'), c[1].get('transferToVault'))
+    st=await pg.inner_text('#status'); print('after apply:', st)
+    assert 'Verified: Bungie shows all 2 changes' in st, 'both mods read back from Bungie before Verified: %s' % st
     print('errors', errs); await b.close()
 asyncio.run(main())

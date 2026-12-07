@@ -1,5 +1,7 @@
 # Deep Scan: does 9.7.0 change what native EquipLoadout and SnapshotLoadout do? (read only review)
 
+> **Status Dec 7 2026:** the review below describes `2d695c5`. The wording and read back corrections were released with 05L (main `8f57f22`); the live shape and the effect of native writes remain unverified. See the status note in `docs/deep-scan-05l-artifact-correction-plan.md`.
+
 Research only. Dated Dec 6 2026. Part of PR 88. Code reviewed at PR 86 head `2d695c5` (line numbers refer to that commit, not to main). **No game action was invoked, no request was sent to Bungie, and nothing in PR 86 was changed.** This is a code and documentation review.
 
 ## 1. The claim

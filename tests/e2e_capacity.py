@@ -14,7 +14,7 @@ SETUP = """() => { state.defs = { 11: {n:'Glimmer Credit', i:'/c.png'}, 12: {n:'
  state.vmoney = [{h:11,n:'Glimmer Credit',i:'',q:48210},{h:12,n:'Dark Matter Ingot',i:'',q:3}];
  state.spaceAt = Date.now();
  state.space = [
-  {h:777, name:'Currency', used:3, cap:3, holds:'', stacks:[{h:11,q:1},{h:12,q:1},{h:13,q:250}]},
+  {h:777, name:'Currency', currency:true, used:3, cap:3, holds:'', stacks:[{h:11,q:1},{h:12,q:1},{h:13,q:250}]},
   {h:778, name:'Consumables', used:2, cap:0, holds:'', stacks:[{h:21,q:5},{h:21,q:7}]},
   {h:779, name:'Modifications', used:0, cap:50, holds:'', stacks:[]}];
  document.getElementById('vOver').classList.remove('hidden'); document.getElementById('vOver').open = true;
@@ -32,6 +32,12 @@ with sync_playwright() as pw:
         m.focus(); p.keyboard.press('Enter'); p.wait_for_timeout(200)
         d = p.locator('.cp[role=dialog]' if w < 641 else '#cpInline'); txt = d.inner_text()
         check(d.count() == 1 and '3 of 3 slots occupied' in txt, '%d: Currency says 3 of 3 slots occupied' % w)
+        # 05L: three currencies in three slots is normal, never "Full"
+        mt = m.inner_text()
+        check('Full' not in mt and '(full)' not in txt and 'frees a slot' not in txt and '3/3 slots occupied' in mt and 'full' not in (m.get_attribute('class') or ''), '%d: a currency category is not reported as full %r' % (w, mt))
+        # and the read itself marks it: only categories whose every stack is a currency
+        marks = p.evaluate("async () => { const keep = state.space; state.defs = Object.assign(state.defs || {}, { 901: {n:'G', t:'', it:1}, 902: {n:'M', t:'Material', it:9} }); entMany = async () => ({}); await readSpace({ profileInventory: { data: { items: [{itemHash:901, bucketHash:1469714392}, {itemHash:902, bucketHash:3313201758}] } } }); const r = state.space.map(b => [b.h, b.currency]); state.space = keep; return r }")
+        check(dict(marks) == {1469714392: True, 3313201758: False}, '%d: readSpace marks currency only categories %s' % (w, marks))
         check('Glimmer Credit' in txt and '48,210' in txt and 'Dark Matter Ingot' in txt and 'Salvage' in txt, '%d: names and current quantities (currency amounts from the currency read)' % w)
         check('250' in txt and 'does not spend' in txt, '%d: stack quantity and read only statement' % w)
         check('stack limit' not in txt, '%d: no stack limit claimed when definitions were not read' % w)

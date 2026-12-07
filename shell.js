@@ -78,7 +78,9 @@
       { k: 'vendors', t: 'Vendors & Xûr', href: 'vendors.html' + q, page: 'vendors.html' },
       { k: 'tower', t: 'Tower', href: 'tower.html' + q, page: 'tower.html' },
       { k: 'shaders', t: 'Shaders', href: 'shaders.html' + q, page: 'shaders.html' },
-      { k: 'ext', t: 'D2ArmorPicker', href: 'https://d2armorpicker.com/', ext: true } ] },
+      { k: 'ext', t: 'D2ArmorPicker', href: 'https://d2armorpicker.com/', ext: true },
+      { k: 'ext', t: "Rotations: Kyber's Corner", href: 'https://kyberscorner.com/destiny2/lost-sectors/', ext: true },
+      { k: 'ext', t: 'Rotations: TodayInDestiny', href: 'https://www.todayindestiny.com/', ext: true } ] },
     { g: 'Account & Tools', items: [
       { k: 'migrate', t: 'Import & migration', href: 'migrate.html' + q, page: 'migrate.html' },
       { k: 'dim', t: 'DIM export', href: 'index.html' + q + '#dim', page: 'index.html', hash: '#dim' },
@@ -124,7 +126,7 @@
     aside.innerHTML = '<div class="sn-top"><a class="sn-brand" href="index.html' + q + '#home" data-sntip="D2 Command Center">' + EMBLEM + '<span class="sn-t"><b>D2 Command Center</b><small>Guardian operations</small></span></a></div>' +
       '<nav class="sn-nav">' + NAV.map(g => '<div class="sn-group"><div class="sn-h">' + esc(g.g) + '</div>' + g.items.map(it => {
         const inner = icon(it.k) + '<span class="sn-t">' + esc(it.t) + '</span>' + (it.ext ? icon('ext', 'sn-ext') : '') + (it.k === 'activity' || it.k === 'postmaster' ? '<b class="sn-badge hidden" data-snbadge="' + it.k + '"></b>' : '');
-        const attrs = ' class="sn-a" data-snk="' + it.k + '" data-sntip="' + esc(it.t) + '"' + (it.id ? ' id="' + it.id + '"' : '') + (it.auth ? ' data-snauth="1"' : '');
+        const attrs = ' class="sn-a" data-snk="' + it.k + '" data-sntip="' + esc(it.t) + '"' + (it.id ? ' id="' + it.id + '"' : '') + (it.auth ? ' data-snauth="1"' : '') + (it.ext ? ' aria-label="' + esc(it.t + ' (opens in a new tab)') + '" title="' + esc(it.t) + '"' : '');
         return it.act ? '<button type="button"' + attrs + ' data-snact="' + it.act + '">' + inner + '</button>'
           : '<a' + attrs + ' href="' + it.href + '"' + (it.ext ? ' target="_blank" rel="noopener"' : '') + (it.settings ? ' data-snset="1"' : '') + '>' + inner + '</a>';
       }).join('') + '</div>').join('') + '</nav>' +

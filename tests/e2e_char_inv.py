@@ -50,6 +50,11 @@ async def main():
             if not cond: errs.append(what)
         async def route(rt):
             u = rt.request.url
+            if mode.get('def') and '/Manifest/DestinyInventoryItemDefinition/' in u:
+                await asyncio.sleep(1.5)
+                if mode['def'] == 'fail': body = {"ErrorCode": 5, "Message": "Bungie is down for maintenance"}
+                else: body = ok({"displayProperties": {"name": "Late item", "description": "LATE ANSWER TEXT"}})
+                return await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
             if '/Manifest/DestinyInventoryBucketDefinition/' in u:
                 h = int(u.rstrip('/').split('/')[-1]); cap, cat, n = BUCKETS.get(h, (10, 3, ''))
                 body = ok({"itemCount": cap, "category": cat, "displayProperties": {"name": n}})
@@ -72,6 +77,11 @@ async def main():
                           "localStorage.setItem('verdicts:weapons', JSON.stringify({at:Date.now(), m:{Kw1:['god','Matches a recommended roll','1/1',0], S1:['trash','No recommended perks','1/1',0]}})); localStorage.setItem('verdicts:armor', JSON.stringify({at:Date.now(), m:{V3:['keep','',0,0]}}))")
         await pg.goto(url); await pg.wait_for_selector('.ctile', timeout=15000); await pg.wait_for_timeout(500)
         n_prof = reqs.count('profile')
+        # 05L: near the top (before the gear), closed until opened with currencies in its line, and the choice is remembered
+        top = await pg.evaluate("(() => { const d = document.getElementById('cAcctInv'); return [d.open, !!d.querySelector('summary .vcur'), !!(d.compareDocumentPosition(document.querySelector('#cView .cgrid')) & 4)] })()")
+        check(top == [False, True, True], 'account inventory: above the gear, closed, currencies shown %s' % top)
+        await pg.click('#cAcctInv > summary'); await pg.wait_for_timeout(150)
+        check(await pg.evaluate("localStorage.getItem('charInvOpen')") == '1', 'opening is saved')
         await pg.screenshot(path='/home/claude/tests/char_inv_one_desktop.png', full_page=False)
         # ---- one character, each character ----
         for cid, cls in (('w1', 'Warlock'), ('h1', 'Hunter'), ('t1', 'Titan')):
@@ -93,9 +103,37 @@ async def main():
         # ---- currencies and inventory filter ----
         check('125,987' in await pg.inner_text('#cAcctInv'), 'currency shown in the account inventory')
         await pg.fill('#cInvQ', 'upgrade'); await pg.wait_for_timeout(100)
-        dim = await pg.eval_on_selector_all('#cAcctInv .inv-it:not(.empty)', 'e=>e.map(x=>[x.title, x.classList.contains("dimmed")])')
+        dim = await pg.eval_on_selector_all('#cAcctInv .inv-it:not(.empty)', 'e=>e.map(x=>[x.title || x.getAttribute("aria-label"), x.classList.contains("dimmed")])')
         check(any(t.startswith('Upgrade') and not dm for t, dm in dim) and any(t.startswith('Enhancement') and dm for t, dm in dim), 'inventory filter dims non matching items')
         await pg.fill('#cInvQ', ''); await pg.wait_for_timeout(100)
+        # ---- 05L (L57, L58): stack details on hover, keyboard and tap; read only ----
+        sent = len([r for r in reqs if str(r).startswith('action:')])
+        stack = '#cAcctInv .inv-it[data-inv][aria-label^="Upgrade"]'
+        pop = lambda: pg.evaluate("(() => { const p = document.querySelector('.invpop'); if (!p) return null; const r = p.getBoundingClientRect(); return { t: p.innerText, inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, n: document.querySelectorAll('.invpop').length } })()")
+        await pg.hover(stack); await pg.wait_for_selector('.invpop dl'); await pg.wait_for_timeout(300); g = await pop()
+        check(g and 'Upgrade' in g['t'] and 'In this stack' in g['t'] and 'View only' in g['t'] and g['inside'] and g['n'] == 1, 'hover shows name, quantity and that it is view only, on screen %s' % g)
+        await pg.mouse.move(2, 2); await pg.wait_for_selector('.invpop', state='detached', timeout=3000)
+        await pg.focus(stack); await pg.wait_for_selector('.invpop')
+        await pg.keyboard.press('Escape')
+        check(await pop() is None and await pg.evaluate("document.activeElement.matches('.inv-it[data-inv]')"), 'keyboard: focus opens, Escape closes and focus stays on the item')
+        await pg.keyboard.press('Enter'); await pg.wait_for_selector('.invpop'); await pg.mouse.move(2, 2); await pg.wait_for_timeout(500)
+        check(await pop() is not None, 'opened by Enter it stays until closed')
+        await pg.click('.invpop-x'); check(await pop() is None, 'the close button closes it')
+        await pg.click(stack); await pg.wait_for_selector('.invpop'); await pg.mouse.click(3, 500)
+        check(await pop() is None, 'a click outside closes it')
+        await pg.set_viewport_size({'width': 360, 'height': 700}); await pg.locator(stack).scroll_into_view_if_needed(); await pg.click(stack); await pg.wait_for_selector('.invpop dl'); await pg.wait_for_timeout(200); g = await pop()
+        check(g and g['inside'], 'narrow screen: the details stay on screen %s' % (g and g['inside']))
+        await pg.keyboard.press('Escape'); await pg.set_viewport_size({'width': 1440, 'height': 1100})
+        check(len([r for r in reqs if str(r).startswith('action:')]) == sent, 'looking at details sends nothing')
+        # 05L L58: a definition that cannot be read says loading, then unavailable, and keeps what the read does know
+        other = '#cAcctInv .inv-it[data-inv]:not([aria-label^="Upgrade"])'
+        await pg.evaluate("(async () => { const k = [+document.querySelector('%s').dataset.inv]; for (const h of k) await idb().then(db => new Promise(r => { const t = db.transaction(db.objectStoreNames[0], 'readwrite'); t.objectStore(db.objectStoreNames[0]).delete('ent:DestinyInventoryItemDefinition/' + h); t.oncomplete = r; })); })()" % other.replace("'", "\'"))
+        mode['def'] = 'fail'
+        await pg.locator(other).first.click(); await pg.wait_for_selector('.invpop dl'); g = await pop()
+        check(g and 'Loading the description' in g['t'] and 'In this stack' in g['t'], 'a slow definition says it is loading %s' % (g and g['t']))
+        await pg.wait_for_timeout(2500); g = await pop()
+        check(g and 'Description unavailable right now' in g['t'] and 'In this stack' in g['t'] and 'View only' in g['t'], 'an unreadable definition is said so, nothing is made up %s' % (g and g['t']))
+        await pg.keyboard.press('Escape'); mode['def'] = None
         # ---- labels in one character ----
         await pg.click('#cTabs [data-c="w1"]'); await pg.wait_for_timeout(150)
         tags_one = await pg.eval_on_selector_all('[data-item="Kw1"] .vt, [data-item="S1"] .vt', 'e=>e.map(x=>x.innerText)')
@@ -140,7 +178,14 @@ async def main():
         await pg.screenshot(path='/home/claude/tests/char_inv_one_mobile.png', full_page=False)
         await pg.set_viewport_size({'width': 1440, 'height': 1100}); await pg.wait_for_timeout(200)
         # ---- sign out clears everything ----
-        await pg.evaluate("document.getElementById('btnAuth').click()"); await pg.wait_for_timeout(300)
+        # 05L L58: details open and still loading when the account goes away: closed, and the late answer shows nothing
+        mode['def'] = 'slow'
+        last = pg.locator('#cAcctInv .inv-it[data-inv]').last
+        await last.evaluate("el => idb().then(db => new Promise(r => { const t = db.transaction(db.objectStoreNames[0], 'readwrite'); t.objectStore(db.objectStoreNames[0]).delete('ent:DestinyInventoryItemDefinition/' + el.dataset.inv); t.oncomplete = r; }))")
+        await last.evaluate("el => el.click()"); await pg.wait_for_selector('.invpop')
+        check('Loading the description' in await pg.inner_text('.invpop'), 'details are still loading when the account goes away')
+        await pg.evaluate("document.getElementById('btnAuth').click()"); await pg.wait_for_timeout(2500); mode['def'] = None
+        check(await pg.locator('.invpop').count() == 0 and 'LATE ANSWER TEXT' not in await pg.inner_text('body'), 'sign out closes the details and a late answer does not bring them back')
         check(await pg.locator('.ctile').count() == 0 and await pg.locator('#cAcctInv').count() == 0, 'sign out removes characters, vault and inventory')
         check(await pg.evaluate("!state.full.length && !state.vault.length && !state.inv"), 'sign out empties the page state')
         # ---- empty answer: no characters ----

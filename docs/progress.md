@@ -3,11 +3,14 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
-## Project Deep Scan: Bungie API and Manifest audit (issue 87, docs only branch `docs/deep-scan-87`, draft PR, nothing implemented)
-- Read only research, owner approved the feature areas for planning. Findings, coverage matrix, unsupported list and a dependency ordered proposal: `docs/deep-scan-api-audit.md`. Milestone register: `docs/master-roadmap.md`. Evidence tables: `docs/evidence/deep-scan/`.
-- Awaiting advisor and owner review. No milestone numbers assigned, no code, no deployment, 05L unaffected.
+## Project Deep Scan: Bungie API and Manifest audit (issue 87, docs only branch `docs/deep-scan-87`, draft PR 88, nothing implemented)
+- Read only research, owner approved the feature areas for planning. Findings, coverage matrix, unsupported list and a dependency ordered proposal: `docs/deep-scan-api-audit.md`. Milestone register: `docs/master-roadmap.md`.
+- Dec 7 2026: reconciled with main `177923a` after the 05L release. Awaiting owner review. No milestone numbers assigned, no code, no deployment; the live probe is not run and the Bungie question is not sent.
 
-## 05K.1 Player UI/UX modernization (branch `feature/player-ui-ux-modernization`, draft PR, not merged, not deployed)
+## 05L Loadout and workflow corrections (released: PR 86, main `8f57f22`; release record PR 89, main `177923a`)
+- Details, root causes, traceability, release record and carried limitations: `docs/05l-workflows.md`.
+
+## 05K.1 Player UI/UX modernization (merged: PR 85, main `78c6139`, deployed to Pages Dec 4 2026)
 - Built on main `b3054d7`. Preserved phone patch ported, armor dismantle advice made consistent with protection, item
   panels as dialogs, Detailed / Compact / Grid, Tower and Today layout, score wording, Faster game data setting,
   manifest request with the cookie.

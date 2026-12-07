@@ -155,37 +155,50 @@ async def main():
         check(pw[0] == eqmin and pw[1] >= eqmin, 'one click minimum power from the equipped lowest piece; results respect it %s' % pw)
         await pg.evaluate("document.querySelector('#opPow [data-oppow=\"0\"]').click()"); await pg.wait_for_timeout(900); await settle()
 
-        # ---- Update Current Build ----
+        # ---- Update Current Build (05L: an unsaved Studio draft, no native confirm; saved only by Update Current Build) ----
         before = await rec(BID)
-        D['answer'] = False; await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(400)
-        prev = D['seen'][-1]
-        check(await rec(BID) == before, 'Update cancelled: build byte for byte unchanged')
-        check('VERNON PVP - Fixture' in prev and 'Armor:' in prev and 'Stats:' in prev and 'Average armor power' in prev and 'Mods:' in prev, 'preview names the build, old and new armor, stats, power and mods')
-        D['answer'] = True
+        async def propose():
+            await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_function("state.draft && state.draft.proposal", timeout=15000); await pg.wait_for_timeout(300)
+        n_dlg = len(D['seen'])
+        await propose()
+        prev = await pg.inner_text('#loEditBox .ls-prop')
+        info = await pg.evaluate("({ base: state.draft.base, dirty: document.querySelector('.ls-dirty').textContent, upd: document.getElementById('leUpdate').textContent, cls: document.getElementById('leUpdate').className, sn: document.getElementById('leSaveNew').textContent, snc: document.getElementById('leSaveNew').className })")
+        check(len(D['seen']) == n_dlg and await rec(BID) == before, 'Update Current Build opens the Studio: no native dialog, nothing written')
+        check(info['base']['id'] == BID and info['base']['rev'] == 1 and info['dirty'] == 'Unsaved changes', 'the draft keeps the build id and revision and shows the proposed changes as unsaved %s' % info)
+        check(info['upd'] == 'Update Current Build' and 'primary' in info['cls'] and info['sn'] == 'Save as New' and 'ghost' in info['snc'], 'Update Current Build is the primary action, Save as New secondary %s' % info)
+        check('VERNON PVP - Fixture' in await pg.inner_text('#leTitle') and 'Armor:' in prev and 'Stats:' in prev and 'Average armor power' in prev and 'Mods:' in prev, 'the proposal names the build, old and new armor, stats, power and mods')
+        # cancel leaves the stored build as it is (the discard question is answered both ways)
+        D['answer'] = False; await pg.click('#leCancel'); await pg.wait_for_timeout(300)
+        check(await pg.evaluate("!!state.draft") and await rec(BID) == before, 'Cancel, then keep editing: the draft is still open and the build unchanged')
+        D['answer'] = True; await pg.click('#leCancel'); await pg.wait_for_function('!state.draft', timeout=8000)
+        check(await rec(BID) == before, 'Cancel and discard: build byte for byte unchanged')
         # save failure
         ids0 = await pg.evaluate("[...Loadouts.protectedSet().ids].sort()")
+        await propose()
         await pg.evaluate("(() => { const st = Loadouts.store(), s = st.save; st.save = function(){ st.save = s; return Promise.reject(new Error('Fixture: browser storage error')); }; })()")
-        await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(600)
-        check(await rec(BID) == before and 'Fixture: browser storage error' in await pg.inner_text('#status') and await pg.evaluate("[...Loadouts.protectedSet().ids].sort()") == ids0, 'save failure: build and protection unchanged, error shown')
+        await pg.click('#leUpdate'); await pg.wait_for_function("state.draft && state.draft.err", timeout=8000)
+        check(await rec(BID) == before and 'Fixture: browser storage error' in await pg.inner_text('#leErr') and await pg.evaluate("[...Loadouts.protectedSet().ids].sort()") == ids0 and await pg.evaluate("!!state.draft"), 'save failure: draft stays open with the error, build and protection unchanged')
         await pg2.goto(URL + '#loadouts'); await pg2.wait_for_function("window.Loadouts && Loadouts.store", timeout=20000)
-        # account switch at commit (another tab signs in to another account while the confirmation is open)
-        async def acct_switch(): await pg2.evaluate("localStorage.setItem('acctOwner', 'B2:77')")
-        D['before'] = acct_switch
-        await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(600)
-        check(await rec(BID) == before and 'Nothing was saved' in await pg.inner_text('#status'), 'account switch at commit: nothing saved')
+        # account switch before the save (another tab signs in to another account)
+        await pg2.evaluate("localStorage.setItem('acctOwner', 'B2:77')")
+        await pg.click('#leUpdate'); await pg.wait_for_function("state.draft && /Sign in again/.test(state.draft.err || '')", timeout=8000)
+        check(await rec(BID) == before, 'account switch before saving: nothing saved, the draft stays')
         await pg.evaluate("localStorage.setItem('acctOwner', '%s')" % OWNER)
+        D['answer'] = True; await pg.click('#leCancel'); await pg.wait_for_function('!state.draft', timeout=8000)
         # cross-tab conflict at commit
-        async def other_tab():
-            await pg2.evaluate("Loadouts.store().list('%s').then(l => { const x = l.find(b => b.id === '%s'); x.name = 'Renamed elsewhere'; return Loadouts.store().save('%s', x, { mode: 'update', baseRev: x.rev }); })" % (OWNER, BID, OWNER))
-        D['before'] = other_tab
-        await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(800)
+        await propose()
+        await pg2.evaluate("Loadouts.store().list('%s').then(l => { const x = l.find(b => b.id === '%s'); x.name = 'Renamed elsewhere'; return Loadouts.store().save('%s', x, { mode: 'update', baseRev: x.rev }); })" % (OWNER, BID, OWNER))
+        await pg.wait_for_timeout(300)
+        await pg.click('#leUpdate'); await pg.wait_for_function("state.draft && state.draft.err", timeout=8000)
         r2 = json.loads(await rec(BID))
-        check(r2['rev'] == 2 and r2['name'] == 'Renamed elsewhere' and 'changed since you opened it' in await pg.inner_text('#status'), 'another tab saved while confirming: stopped at commit, no last write wins (rev %d)' % r2['rev'])
+        check(r2['rev'] == 2 and r2['name'] == 'Renamed elsewhere' and await pg.evaluate("!!state.draft"), 'another tab saved first: stopped at commit, no last write wins (rev %d), the draft stays: %s' % (r2['rev'], await pg.inner_text('#leErr')))
+        D['answer'] = True; await pg.click('#leCancel'); await pg.wait_for_function('!state.draft', timeout=8000)
         # success after reopening
         await pg.goto(URL + '#loadouts'); await pg.wait_for_selector('#loMine [data-bact="opt"]', timeout=20000)
         await pg.click('#loMine [data-bact="opt"]'); await settle()
         res = await pg.evaluate("(() => { const s = OptView.opt().result.sets.find(x => x.rank === 1); return { ids: s.items.map(x => [x.slot, x.id]), pl: (s.placement || []).map(p => p.slot + ':' + p.hash).sort() } })()")
-        await pg.click('#opRes [data-opupd="1"]'); await pg.wait_for_timeout(800)
+        await propose()
+        await pg.click('#leUpdate'); await pg.wait_for_function('!state.draft', timeout=15000); await pg.wait_for_timeout(500)
         r3 = json.loads(await rec(BID))
         arm = {x['slot']: x['id'] for x in r3['items'] if x['slot'] in ARM}
         pl = sorted(x['slot'] + ':' + str(p['hash']) for x in r3['items'] if x['slot'] in ARM for p in (x.get('plugs') or []))

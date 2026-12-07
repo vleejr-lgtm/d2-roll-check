@@ -1,6 +1,6 @@
 # Project Deep Scan: Bungie API and Manifest intelligence audit
 
-Status: **research complete, proposal only, awaiting advisor and owner review.** Nothing here is implemented, scheduled or numbered. Issue: https://github.com/vleejr-lgtm/d2-roll-check/issues/87 . Read only research: no write call was sent, no game state changed, no credential printed, nothing deployed, 05L (PR 86) untouched.
+Status: **research delivered with the gaps in section 10, proposal only, awaiting owner review.** Refreshed Dec 7 2026: 05L has since been released (main `177923a`). Nothing here is implemented, scheduled or numbered. Issue: https://github.com/vleejr-lgtm/d2-roll-check/issues/87 . Read only research: no write call was sent, no game state changed, no credential printed, nothing deployed, 05L (PR 86) untouched.
 
 Raw evidence in this folder: `docs/evidence/deep-scan/manifest-tables.csv` (all 98 manifest tables: definition counts, size, how often our code names the table, sampled top level fields) and `docs/evidence/deep-scan/openapi-endpoints.csv` (every path in Bungie's published OpenAPI with the scope its spec lists). Bungie's definition contents are not stored in the repo (see section 9).
 
@@ -13,8 +13,8 @@ Raw evidence in this folder: `docs/evidence/deep-scan/manifest-tables.csv` (all 
 | API docs site and README changelog | https://bungie-net.github.io/multi/index.html , https://github.com/Bungie-net/api (Updates list, FAQ) | Dec 6 2026 | The docs page was read in part (first 40 of 165 thousand characters verbatim) by a fetch helper; schema pages for difficulty tiers and the character activities component were not opened. The cross check against `openapi.json` covers schema facts |
 | Platform help index | https://www.bungie.net/platform/destiny2/help/ | Dec 6 2026 | Endpoint index only. Lists two endpoints the public spec lacks (section 2) |
 | Bungie API issue tracker | https://github.com/Bungie-net/api/issues , first page of open and closed | Dec 6 2026 | Titles and dates only; close comments not read. A closed issue is not proof of a fix |
-| Bungie news and help center | Read in the built-in browser (read only, no sign in): the news list (`/7/en/News`, Destiny filter), two announcement articles, and help center articles found by searching "API" (Companion Guide, 9.7.0 support guide, account policy, server and update status) | Dec 6 2026 | A fetch helper could not read these pages (script rendered, 403); the browser could. Individual patch notes and TWID bodies were **not read**, only their titles and dates. The 9.7.0 patch notes were not opened |
-| Our code | Endpoint paths, `components=` lists and table names found by `git grep` on `origin/main` (`78c6139`, shipped code only, not the unmerged 05L branch) | Dec 6 2026 | Name matches are a rough consumer count (comments count too) |
+| Bungie news and help center | Read in the built-in browser (read only, no sign in): the news list (`/7/en/News`, Destiny filter), two announcement articles, and help center articles found by searching "API" (Companion Guide, 9.7.0 support guide, account policy, server and update status) | Dec 6 2026 | A fetch helper could not read these pages (script rendered, 403); the browser could. At this first pass patch note and TWID bodies were not read. A later pass read much of them from Bungie's news feed, including the 9.7.0 notes by section: see `docs/deep-scan-change-log.md` section 1 for what was and was not read |
+| Our code | Endpoint paths, `components=` lists and table names found by `git grep` on `origin/main` (`78c6139`; rechecked Dec 7 2026 on `177923a`, which includes 05L: same components, same action endpoints, and the same 27 manifest tables named in shipped code) | Dec 6 2026 | Name matches are a rough consumer count (comments count too) |
 
 Rule used throughout: a static definition (the manifest says it exists) is kept apart from live availability (a character or profile read says it applies to this account now). No live account response was read in this audit, so every live shape below is **unverified** unless shipped code already relies on it.
 
@@ -122,7 +122,7 @@ Statuses: Implemented, Partial, Planned (already in a milestone), Missing, Unsup
 | 17 | Quest tracking | none | 202 quests | Missing, write | DS-4 | `SetQuestTrackedState`, inside milestone 06 write framework. Owner decision |
 | 18 | Guardian profiles, commendations | SocialCommendation 16, nodes 5 | 1400, 100 | Missing | DS-5 | Signed in account only unless the player allows lookups |
 | 19 | Lore encyclopedia | Lore 3,514 (6.2 MB) | none | Missing | DS-5 | Fetch from Bungie in the browser; never stored in repo or worker |
-| 20 | News, alerts, maintenance | none | `GlobalAlerts`, `Content/Rss/NewsArticles`, `Settings` | Partial (ops monitor and intel registry read them, players see nothing) | DS-6, extends ops monitor | No known issues feed; maintenance is a help center web page (finding 5). Patch notes: titles and dates readable in the news list, bodies not read |
+| 20 | News, alerts, maintenance | none | `GlobalAlerts`, `Content/Rss/NewsArticles`, `Settings` | Partial (ops monitor and intel registry read them, players see nothing) | DS-6, extends ops monitor | No known issues feed; maintenance is a help center web page (finding 5). Patch notes: text readable in the news feed, partly read (`docs/deep-scan-change-log.md`) |
 | 21 | API usage monitoring | none | `ApiUsage` (owner token) | Partial (browser local `opsTelemetry`) | DS-6 after API Security Hardening | Needs a server side token holder |
 | 22 | Manifest change intelligence | all tables | Manifest endpoint | Partial (`manifest-operations.md`, `tools/manifest`) | DS-6 | Admin only; counts and names, never copies of definitions |
 | 23 | Featured quests and items | `featuredItemsListHash`, `questItemTraitToFeaturedQuestImagePath` (4) | 202 quests | Missing | DS-3 | Behaviour unverified |
@@ -182,17 +182,19 @@ Common to every slice: read only unless stated; account isolation and signed out
 
 ## 10. Open items, not verified
 
-- Patch note and TWID bodies, dev blog posts and most help articles were not read; only the news list (titles, dates) and the help articles named in section 1 were. 9.7.0 patch notes in particular are unread.
+- Some patch note sections, TWIDs before May 2026 and most help articles were not read; the exact list is in `docs/deep-scan-change-log.md` section 1.
 - No live response was read for components 104, 202, 204, 700, 900, 1100, 1300, 1400 or the Orders and difficulty tier fields.
 - Spec version `2.21.9` is the last published; later in game changes are unknown.
 - Whether `ClaimReward` and `Triumphs/Reward` accept any third party token: not tested and not to be tested.
 - Tracker close comments were not read. No official rate limit source found.
+- Account eligibility (which expansions or entitlements an account needs for a capability) was not studied per capability; section 9 covers privacy settings only.
+- Privacy, caching and rate notes are given generally (sections 8 and 9), not row by row in the matrix.
 
 ## 11. Decisions requested from the owner
 
 1. Approve the proposed homes (section 5) and the order (section 7), and assign milestone numbers.
 2. Decide DS-4 (quest tracking write): in or out of the 06 write framework.
-3. Decide whether patch notes should be read in full for a gear change audit (a browser pass is possible; nothing stops it).
+3. Decide whether the unread patch note sections and older TWIDs (change log section 1) are needed, or whether the pass done so far is enough.
 4. Allow a one time read only probe of the live components on your own account to turn unverified shapes into evidence.
 5. Confirm the written question to Bungie goes out before any slice stores data server side.
 
