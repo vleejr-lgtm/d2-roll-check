@@ -463,6 +463,14 @@ async def main():
         reset(); W['fail'] = {1: 'abort', 2: (38, UNKNOWN38, 0), 3: (38, UNKNOWN38, 0), 4: (38, UNKNOWN38, 0)}
         r = await send(False)
         check(len(W['actions']) == 2 and r[:2] == [True, 38], '38 answering the old plain body fallback: nothing further sent (%d requests, %s)' % (len(W['actions']), r[:2]))
+        # the code decides, not the wording: text another handler matches must not reach that handler
+        for words in ('Could not download the response. Please try again later.', 'The request timed out. Please try again later.'):
+            for once in (False, True):
+                reset(); W['fail'] = always((38, words, 0))
+                r = await send(once)
+                who = '38 "%s"%s' % (words.split('.')[0], ', once' if once else ', other callers')
+                check(len(W['actions']) == 1, '%s: exactly one write request (%d)' % (who, len(W['actions'])))
+                check(r[:2] == [True, 38] and 'not sent again' in r[2], '%s: unknown outcome, worded as error 38 %s' % (who, r))
         # genuine throttle codes (Bungie did not run the action) are still tried again
         for code in (31, 35, 36, 37, 51, 54, 56, 57, 1672):
             reset(); W['fail'] = {1: (code, 'Throttled', 0)}
