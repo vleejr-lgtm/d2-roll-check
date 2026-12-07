@@ -3,10 +3,12 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
-## 05L Loadout and workflow corrections (branch `feature/loadout-studio-optimizer-workflows`, draft PR, not merged, not deployed)
-- Details, root causes, L01 to L77 traceability, gaps and owner checks: `docs/05l-workflows.md`.
-- Follow up pass (Dec 5): remaining acceptance rows, defects found on the way, performance table, advisor review.
-- Next: owner review. Prompt 06 not started.
+## Project Deep Scan: Bungie API and Manifest audit (issue 87, docs only branch `docs/deep-scan-87`, draft PR 88, nothing implemented)
+- Read only research, owner approved the feature areas for planning. Findings, coverage matrix, unsupported list and a dependency ordered proposal: `docs/deep-scan-api-audit.md`. Milestone register: `docs/master-roadmap.md`.
+- Dec 7 2026: reconciled with main `10b83af` after the 05L release and the write safety hotfixes (PR 90, PR 91, both merged and deployed). Awaiting owner review. No milestone numbers assigned, no code, no deployment; the live probe is not run and the Bungie question is not sent.
+
+## 05L Loadout and workflow corrections (released: PR 86, main `8f57f22`; release record PR 89, main `177923a`)
+- Details, root causes, traceability, release record and carried limitations: `docs/05l-workflows.md`.
 
 ## 05K.1 Player UI/UX modernization (merged: PR 85, main `78c6139`, deployed to Pages Dec 4 2026)
 - Built on main `b3054d7`. Preserved phone patch ported, armor dismantle advice made consistent with protection, item
