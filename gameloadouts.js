@@ -26,8 +26,8 @@
   const STATUS = { verified: 'Verified', partial: 'Partly done', failed: 'Failed', unconfirmed: 'Unconfirmed', stale: 'Changed since review', refused: 'Not sent', blocked: 'Not sent', busy: 'Not sent', done: 'Verified' };
   // equipment buckets an in-game loadout holds that this app reads (subclass, weapons, armor). Others (ghost and
   // cosmetics) are compared when they are present in both, never required.
-  const CORE = { 3284755031: 'subclass', 1498876634: 'kinetic', 2465295065: 'energy', 953998645: 'power', 3448274439: 'helmet', 3551918588: 'arms', 14239492: 'chest', 20886954: 'legs', 1585787867: 'class' };
-  const LABEL = { subclass: 'Subclass', kinetic: 'Kinetic', energy: 'Energy', power: 'Power', helmet: 'Helmet', arms: 'Arms', chest: 'Chest', legs: 'Legs', class: 'Class item' };
+  const CORE = { 3284755031: 'subclass', 1498876634: 'kinetic', 2465295065: 'energy', 953998645: 'power', 3448274439: 'helmet', 3551918588: 'arms', 14239492: 'chest', 20886954: 'legs', 1585787867: 'class', 1506418338: 'artifact' };
+  const LABEL = { subclass: 'Subclass', kinetic: 'Kinetic', energy: 'Energy', power: 'Power', helmet: 'Helmet', arms: 'Arms', chest: 'Chest', legs: 'Legs', class: 'Class item', artifact: 'Artifact' };
   const str = v => v == null ? '' : String(v);
   // same rule as loadouts.js idStr: Bungie sends digits (kept as strings, 64 bit); a number past 2^53 lost its precision
   // and never identifies anything; 0 means nothing in that position
@@ -83,6 +83,14 @@
   // everything that identifies a slot's contents: the review is bound to it
   const fingerprint = g => !g ? 'none' : [g.index, g.nameHash, g.colorHash, g.iconHash].concat(g.items.map(x => x.id + ':' + x.plugs.filter(h => h && h !== EMPTY_PLUG).join('.'))).join('|');
   const identOf = g => g ? { nameHash: g.nameHash, iconHash: g.iconHash, colorHash: g.colorHash } : null;
+  // the exact sentences shown before Equip, Save, Overwrite and Clear when the slot holds the artifact (or that cannot be ruled out); owner approved wording
+  const ART_WORD = {
+    equip: 'This slot also includes the artifact. Equipping it may change which artifact perks are selected on this character.',
+    snapshot: 'This also saves your current artifact perk selection in the slot.',
+    overwrite: 'This replaces the slot\'s saved artifact perk selection with your current one. It cannot be undone in game.',
+    clear: 'This also removes the artifact perk selection saved in the slot.',
+    plan: 'Your build\'s artifact perks are a plan in this app. The slot saves the artifact perks that are selected in game right now, not the planned ones.',
+    unconfirmed: 'Not confirmed: this read cannot show which artifact perks are selected. Check the artifact in game.' };
   // what a character has equipped now (from ApplyLoadout.index: items with charId / equipped / bucket)
   function equippedOf(read, cid){
     const out = {};
@@ -158,7 +166,13 @@
     out.slot = g; out.fp = fingerprint(g); out.before = identOf(g);
     const view = slotView(g, { read: R, cid });
     out.view = view;
+    /* 05L release safety (deep scan, owner approved): a slot may carry the artifact. Whether Equip, Save or Clear changes the artifact's perk
+       selection is not established, so the warning is shown whenever the slot holds the artifact or that cannot be ruled out (an entry the
+       read cannot place), and the read back never reports the artifact's perk selection as verified (see verify). */
+    const artIn = view.items.some(x => x.slot === 'artifact') || view.items.some(x => x.where === 'missing' || (x.where !== 'unknown' && !x.slot));
+
     const eq = equippedOf(R, cid); out.eqFp = eqFp(eq); out.equipped = eq;
+    out.artifact = op.kind === 'snapshot' ? !!eq.artifact || (!g.empty && artIn) : op.kind === 'ident' ? false : artIn;   // the page adds a line to the confirmation
     if (op.kind === 'ident'){
       const want = Object.assign(identOf(g), op.ident || {});
       const v = identOk(C, want); if (!v.ok) return fail(v.why);
@@ -174,6 +188,7 @@
       const v = identOk(C, want); if (!v.ok) return fail(v.why);
       out.want = want;
       if (!g.empty && !op.overwrite) return fail('Slot ' + (k + 1) + ' already holds a loadout. Overwriting it needs its own confirmation');
+      if (out.artifact) notes.push(g.empty ? ART_WORD.snapshot : ART_WORD.overwrite);
       if (!g.empty) notes.push('Overwrites what slot ' + (k + 1) + ' holds now (' + view.items.length + ' item' + (view.items.length === 1 ? '' : 's') + '). This cannot be undone in game');
       const core = Object.keys(eq).filter(s => LABEL[s]);
       if (!core.includes('subclass')) issues.push('No subclass is equipped on this character in this read');
@@ -181,6 +196,7 @@
       if (op.expect){
         // a build applied with 05E: each listed copy must be what is equipped now, or nothing is saved
         for (const [s, id] of Object.entries(op.expect)) if (eq[s] !== str(id)) issues.push((LABEL[s] || s) + ': the build\'s copy is not equipped (the apply did not finish this slot)');
+        if (out.artifact) notes.push(ART_WORD.plan);
         notes.push('Weapon perks, mods, subclass setup and cosmetics are saved as they are on the equipped gear now. Fields the app could not apply or read are not guaranteed');
       }
       out.expect = op.expect || null;
@@ -191,11 +207,13 @@
       const away = view.items.filter(x => x.where === 'vault' || x.where === 'other');
       if (away.length) notes.push(away.length + ' item' + (away.length === 1 ? ' is' : 's are') + ' in the vault or on another character. The game may move or skip ' + (away.length === 1 ? 'it' : 'them') + '; Prepare equip moves them first if you want to be sure');
       if (view.items.some(x => x.where === 'postmaster')) notes.push('Something is in the Postmaster: the game cannot equip it from there');
+      if (out.artifact) notes.push(ART_WORD.equip);
       if (view.match === 'equipped') notes.push('Everything in this slot already reads as equipped');
       notes.push('Works only in orbit, a social space or offline. Bungie refuses it during most activities');
     } else if (op.kind === 'clear'){
       if (g.empty) return fail('This slot is already empty');
       notes.push('Removes the name, icon, color and the ' + view.items.length + ' saved item' + (view.items.length === 1 ? '' : 's') + ' from slot ' + (k + 1) + '. It cannot be undone in game: restoring means equipping the gear and saving it again');
+      if (out.artifact) notes.push(ART_WORD.clear);
       notes.push('Your items stay in your inventory. Nothing is dismantled, and your private builds are not touched');
     }
     if (issues.length) { out.sig = sigOf(out); return out; }
@@ -240,16 +258,18 @@
       state = idEq(rv.want) && gearSame ? 'verified' : same ? 'unchanged' : 'different';
     } else if (rv.kind === 'clear'){
       rows.push({ what: 'Slot empty', ok: g.empty });
+      if (rv.artifact) rows.push({ what: 'Artifact perk selection', ok: null, why: ART_WORD.unconfirmed });
       state = g.empty ? 'verified' : same ? 'unchanged' : 'different';
     } else if (rv.kind === 'snapshot'){
       const ids = new Set(g.items.filter(x => x.id).map(x => x.id));
       const eq = rv.equipped || {};
-      const core = Object.keys(eq).filter(s => LABEL[s]);
+      const core = Object.keys(eq).filter(s => LABEL[s] && s !== 'artifact');   // the artifact entry is reported apart (below): its perk selection cannot be read back here
       let got = 0;
       for (const s of core){ const ok = ids.has(eq[s]); if (ok) got++; rows.push({ what: LABEL[s], ok }); }
-      const extra = [...ids].filter(id => !Object.values(eq).includes(id)).length;   // saved items that were not equipped
+      const extra = [...ids].filter(id => !Object.values(eq).includes(id)).length;   // saved items that were not equipped (the equipped artifact is one of the equipped ids)
       if (extra) rows.push({ what: extra + ' saved item' + (extra === 1 ? '' : 's') + ' that were not equipped', ok: false });
       rows.push({ what: 'Name, icon and color', ok: idEq(rv.want) });
+      if (rv.artifact) rows.push({ what: 'Artifact perk selection', ok: null, why: ART_WORD.unconfirmed });
       state = got === core.length && !extra && idEq(rv.want) ? 'verified' : same ? 'unchanged' : got ? 'partial' : 'different';
     } else {   // equip: every item still in the inventory is equipped on this character; plugs compared where read
       const cur = equippedOf(R, rv.cid), eqIds = new Set(Object.values(cur));
@@ -267,6 +287,7 @@
       }
       const before = rv.view && rv.view.items ? rv.view.items.filter(x => x.where === 'equipped').length : 0;
       state = n && ok === n && !plugBad ? 'verified' : ok === before && !plugBad ? 'unchanged' : ok ? 'partial' : 'different';
+      if (rv.artifact) rows.push({ what: 'Artifact perk selection', ok: null, why: ART_WORD.unconfirmed });
       if (state === 'verified' && plugUnknown) rows.push({ what: 'Perks, mods and subclass setup', ok: null, why: 'Not compared (socket data not in the read)' });
       if (plugBad) rows.push({ what: 'Perks, mods or subclass setup', ok: false, why: plugBad + ' item' + (plugBad === 1 ? '' : 's') + ' equipped with other plugs than the loadout saved' });
     }
@@ -398,7 +419,7 @@
       rows: (rep.rows || []).slice(0, 20).map(r => ({ k: rep.kind, slot: '', name: String(r.what || '').slice(0, 60), r: r.ok ? 'applied' : r.ok === false ? 'failed' : 'skip', w: String(r.why || '').slice(0, 160) })) };
   }
 
-  const api = { VERSION, KEY, HOLD, EMPTY_PLUG, READBACK_WAITS, TOKEN_START, REVIEW_MAX, ENDPOINT, OP_WORD, STATUS, CORE, LABEL,
+  const api = { VERSION, KEY, HOLD, EMPTY_PLUG, READBACK_WAITS, TOKEN_START, REVIEW_MAX, ENDPOINT, OP_WORD, STATUS, CORE, LABEL, ART_WORD,
     enabled, setEnabled, prepareTargets, constants, identOk, readGame, fingerprint, identOf, equippedOf, slotView, strip, review, sigOf, request, verify, classify, execute, busy,
     hold, held, settle, summary };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GameLoadouts = api;

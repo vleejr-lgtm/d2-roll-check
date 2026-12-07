@@ -1695,7 +1695,7 @@ function drawGl(){
     if (R.notes.length) h += '<ul class="li-list" id="lgNotes">' + R.notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
     const can = R.canRun && on;
     const what = { equip: 'Equip slot ' + (R.index + 1) + ' on my ' + (c ? c.name : 'character'), ident: 'Change the name, icon and color of slot ' + (R.index + 1) + ' on my ' + (c ? c.name : 'character'), snapshot: (R.slot && !R.slot.empty ? 'Overwrite' : 'Save my equipped gear to') + ' slot ' + (R.index + 1) + ' on my ' + (c ? c.name : 'character'), clear: 'Clear slot ' + (R.index + 1) + ' on my ' + (c ? c.name : 'character') + '. I understand this cannot be undone in game' }[R.kind];
-    h += '<label class="setcheck la-ok"><input type="checkbox" id="lgOk"' + (can ? '' : ' disabled') + '> ' + esc(what) + '</label>' +
+    h += '<label class="setcheck la-ok"><input type="checkbox" id="lgOk"' + (can ? '' : ' disabled') + '> ' + esc(what + (R.artifact ? ', including the artifact perk selection' : '')) + '</label>' +
       '<div class="lo-ed-foot"><button class="primary" type="button" id="lgGo" disabled>' + esc(GL_GO[R.kind] + (R.kind === 'snapshot' || R.kind === 'clear' ? ' ' + (R.index + 1) : '')) + '</button><button class="ghost" type="button" id="lgBack">Back</button><button class="ghost" type="button" id="lgCancel">Cancel</button>' +
       '<span class="dim-lbl">' + (!on ? 'Turned off for this account.' : !R.canRun ? 'Fix what is listed first.' : 'Read again right before sending; if anything differs, nothing is sent and you confirm again.') + '</span></div>';
     el.innerHTML = h; return;

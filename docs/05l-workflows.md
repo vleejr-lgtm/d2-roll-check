@@ -411,3 +411,40 @@ Owner decision: hide the 14 tier 1 and 2 perks of the current artifact if they c
 - "Active in game" appears only when this page already read the account's artifact (Use current artifact); otherwise every perk says Planned and the note says it was not read from the game.
 - Open: no physical phone test; live 104 / 202 shape still unverified on a real account; the trace and the three flaky test investigations stay open. Artifact acceptance is not marked passed until the owner retests.
 - Advisor review fixes (same day): the card no longer downgrades the Studio's family cache (`ensureFamilies` with no live read returns an existing result; regression test compares the cache before and after cards draw), imported templates are covered by a page check, a hashed plan shows the artifact name, the count and exactly the active perk when the account's read is on the page, and its button opens the perk sheet. Tap, overflow and edit checks are scoped to the card they name.
+
+## Physical iPhone acceptance and mobile corrections (Dec 6 2026, after staging `2d695c5-1`)
+
+### Owner verified on a physical iPhone (Chrome, staging `2d695c5-1`)
+
+These rows are the owner's own results. Nothing here was tested by the assistant on a device.
+
+| Row | Check | Result |
+|---|---|---|
+| P1 | Bungie sign-in and Loadouts initialization after clearing stale browser data | Owner verified |
+| P2 | Cloud Sync on and showing Synced | Owner verified |
+| P3 | Desktop cloud builds restored on the iPhone | Owner verified |
+| P4 | Saved build cards show subclass, weapons, armor, stats and artifact | Owner verified |
+| P5 | Implement of Curiosity shows all seven planned artifact perks | Owner verified |
+| P6 | Tapping a perk icon shows name, planned status and full description | Owner verified |
+| P7 | The artifact editor opens; 7 of 7 limit, gold highlights, lock icons | Owner verified |
+| P8 | A changed artifact perk was saved, the page refreshed, the change persisted | Owner verified |
+| P9 | The fixed Done button is visible in the mobile artifact selector | Owner verified |
+
+Not tested and **not marked passed**: any live Bungie write, a second device sync conflict test, the original indefinite loading failure after a fix (it needs a retest on the corrected build).
+
+### New findings from the same session (rows P10 to P14)
+
+| Row | Finding | Root cause and change | Tests |
+|---|---|---|---|
+| P10 | Loadouts showed "Reading your characters..." and "Saved builds: checking sync status" for a long time (owner, `2d695c5-1`, also after clearing browser data with Cloud Sync off) | Reproduced in WebKit and Chromium: one request that never answers leaves both lines on screen. `/api/session` had no time limit, and every account read waits for it (`D2RC_CLOUD.ready`), so the profile read never started and the sync status never resolved. The profile read, the browser storage open and the sync status read had no limit either. This does not prove which of these happened on the owner's phone; stale site data and a storage open that never answers are other ways to reach the same screen. Change: reads in the app server client stop after 15 s (posts are never cut short), a failed session check ends the wait for account reads with a plain sentence and never reads as signed out, the storage open stops after 10 s and retries on the next use, the sync status read stops after 8 s and shows "unavailable" (never "checking"), Bungie reads stop after 45 s by default, and `scan()` ends every step with an error and Try again (account 60 s, profile 70 s, definitions 90 s, names 60 s, builds 30 s). A late answer is dropped, a player retry skips the short memory of the last failure, and a resume or the network returning retries the session check. Nothing writes, nothing is deleted, sign-in and Cloud Sync defaults are unchanged. Diagnostics: stage names and times only in the trace (`scan-stage`, `D2RC_CLOUD.diag()`), no token, id or address | `tests/e2e_loadouts_init.py` (hung session, hung profile, storage never opens; Chromium and WebKit; written first and failing on `2d695c5`) |
+| P11 | Too much scrolling on a phone | On phones the shell header slides away on scroll down and returns on scroll up (transform only, the page never jumps), the character tabs are sticky, build cards scroll to a position under both bars. Each saved build folds Subclass, Weapons, Armor and Artifact on their own; the whole card control is unchanged. Folded sections are kept per account and build in the same `loOpen` store (key `c:<build id>:<section>`, no new storage key). Desktop unchanged | `tests/e2e_mobile_loadouts.py` (390, 820, 1440; touch size, reload, other build, other account, focus) |
+| P12 | Some artifact perk descriptions looked cut off on a phone | The perk sheet cut descriptions to two lines wherever hover is not available, and a card never grew to a browser that measured it before the text wrapped. Now: no clamp without hover (and on small screens), cards grow to their text, a card that overflows grows to fit after drawing and after fonts load, the instruction reads "Tap a locked perk for details." **Not reproduced**: the clipping did not appear in Playwright WebKit or Chromium on the old code, so the fix is defensive and the owner must retest on the phone | `tests/e2e_mobile_picker.py` (390 and 320 px, long text, lock and Done in view; desktop keeps the short form until hover) |
+| P13 | A pinned Activity Stream squeezed Loadouts into a narrow column on a phone | The page's own rule added 390 px of padding whenever the saved pin choice was on, whatever the width. Below 1100 px the stream is now an overlay (X, tap outside or Escape closes it, no Pin button, a saved pin choice is kept for wide screens and never narrows the page) | same test |
+| P14 | Native in-game loadout actions and the artifact (Deep Scan release safety item, owner approved wording) | `gameloadouts.js`: the artifact bucket is named; Equip, Save, Overwrite and Clear show the approved sentence when the slot holds the artifact or an entry cannot be placed (conservative); the confirmation line adds "including the artifact perk selection"; every read back reports the artifact perk selection as **Unconfirmed** (never Verified) because this read cannot show it. Edit name, icon and color is unchanged. No new write path; no live comparison was run | `tests/gamelo_tests.js` (125 checks) |
+
+### Still open
+
+- Retest on a physical iPhone: Loadouts initialization on the corrected build, artifact card text, header, section folds, Activity Stream.
+- Desktop acceptance of the corrected build.
+- The live probe and any Bungie write stay unauthorized. The exact warning strings are approved in principle and are confirmed at acceptance.
+- The Copy diagnostic trace is removed before production readiness. The three flaky test investigations (`template_resolve`, `e2e_cloud_app.py`, `e2e_char_all.py`) stay open.

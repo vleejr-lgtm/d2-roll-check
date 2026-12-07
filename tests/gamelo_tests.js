@@ -305,6 +305,40 @@ async function rev(Wd, op){ const f = await Wd.read(); const r = G.review(Object
     ok(st.max === 20 && st.manifestMax === 10 && st.overManifest && st.slots.length === 20 && !st.slots.some(x => x.state === 'locked'), 'more slots than the manifest count: Bungie\'s 20 are used, none drawn locked', { max: st.max, n: st.slots.length });
     const st2 = G.strip({ known: true, chars: { C1: g.chars.C1.slice(0, 4) } }, 'C1', { known: true, count: 10 }, {});
     ok(st2.max === 10 && !st2.overManifest && st2.slots.filter(x => x.state === 'locked').length === 6, 'fewer slots than the manifest: the rest drawn locked as before'); }
+
+  // 05L release safety (deep scan, owner approved wording and reporting rule): the artifact in a slot
+  sec('artifact in a slot: wording, naming and the read back never says the artifact perk selection is verified');
+  { const ART = 1506418338, ART_ID = '9000000000000000777';
+    const withArtifact = (Wd, o) => { o = o || {};
+      Wd.items[ART_ID] = { id: ART_ID, hash: 7001, bucket: ART, where: W1, eq: true, sockets: [71, 72] };
+      if (o.hideFromRead){ const prof = Wd.profile; Wd.profile = opts => { const p = prof(opts); p.characterEquipment.data[W1].items = p.characterEquipment.data[W1].items.filter(x => x.itemInstanceId !== ART_ID); return p; }; }
+      Wd.slots[W1][0].items.push({ itemInstanceId: ART_ID, plugItemHashes: [71, 72] });
+      const w = Wd.write;
+      Wd.write = async (pth, body) => { await w(pth, body); if (pth.split('/')[4] === 'SnapshotLoadout' && String(body.characterId) === W1) Wd.slots[W1][body.loadoutIndex].items.push({ itemInstanceId: ART_ID, plugItemHashes: [71, 72] }); };
+      return Wd; };
+    const ARTW = G.ART_WORD, has = (r, t) => r.notes.includes(t);
+    ok(G.CORE[ART] === 'artifact' && G.LABEL.artifact === 'Artifact', 'the artifact bucket is named');
+    ok(ARTW.equip === 'This slot also includes the artifact. Equipping it may change which artifact perks are selected on this character.' && ARTW.snapshot === 'This also saves your current artifact perk selection in the slot.' &&
+       ARTW.overwrite === "This replaces the slot's saved artifact perk selection with your current one. It cannot be undone in game." && ARTW.clear === 'This also removes the artifact perk selection saved in the slot.' &&
+       ARTW.plan === "Your build's artifact perks are a plan in this app. The slot saves the artifact perks that are selected in game right now, not the planned ones.", 'the approved sentences are exact');
+    let Wd = withArtifact(world()), r, rep;
+    { const f = await Wd.read(); const v = G.slotView(f.game.chars[W1][0], { read: f.read, cid: W1 }); ok(v.items.some(x => x.slot === 'artifact') && v.missing === 0, 'an artifact entry the read lists is named Artifact and not missing', v.items.map(x => x.slot)); }
+    r = await rev(Wd, { kind: 'equip', cid: W1, index: 0 }); ok(r.artifact === true && has(r, ARTW.equip), 'Equip names the artifact');
+    r = await rev(Wd, { kind: 'clear', cid: W1, index: 0 }); ok(r.artifact === true && has(r, ARTW.clear), 'Clear names the artifact');
+    r = await rev(Wd, { kind: 'snapshot', cid: W1, index: 0, overwrite: true, ident: { nameHash: 12 } }); ok(r.artifact === true && has(r, ARTW.overwrite) && !has(r, ARTW.snapshot), 'Overwrite names the artifact');
+    r = await rev(Wd, { kind: 'snapshot', cid: W1, index: 2, ident: { nameHash: 13, iconHash: 22, colorHash: 31 } }); ok(r.artifact === true && has(r, ARTW.snapshot), 'Save to an empty slot names the artifact (an artifact is equipped)');
+    r = await rev(Wd, { kind: 'ident', cid: W1, index: 0, ident: { nameHash: 12 } }); ok(r.artifact === false && !r.notes.some(n => /artifact/i.test(n)), 'Edit name, icon and color has no artifact sentence');
+    Wd = withArtifact(world()); r = await rev(Wd, { kind: 'snapshot', cid: W1, index: 2, ident: { nameHash: 13, iconHash: 22, colorHash: 31 } }); rep = await G.execute(r, io(Wd));
+    ok(rep.code === 'verified' && rep.rows.some(x => x.what === 'Artifact perk selection' && x.ok === null && /Not confirmed/.test(x.why)), 'Snapshot: the rest verified, the artifact perk selection Unconfirmed', JSON.stringify(rep.rows.map(x => [x.what, x.ok])));
+    Wd = withArtifact(world()); r = await rev(Wd, { kind: 'equip', cid: W1, index: 0 }); rep = await G.execute(r, io(Wd));
+    ok(rep.rows.some(x => x.what === 'Artifact perk selection' && x.ok === null), 'Equip: the artifact perk selection Unconfirmed', JSON.stringify(rep.rows.map(x => [x.what, x.ok])));
+    Wd = withArtifact(world()); r = await rev(Wd, { kind: 'clear', cid: W1, index: 0 }); rep = await G.execute(r, io(Wd));
+    ok(rep.rows.some(x => x.what === 'Artifact perk selection' && x.ok === null), 'Clear: the artifact perk selection Unconfirmed', JSON.stringify(rep.rows.map(x => [x.what, x.ok])));
+    Wd = withArtifact(world(), { hideFromRead: true }); r = await rev(Wd, { kind: 'equip', cid: W1, index: 0 });
+    ok(r.artifact === true && has(r, ARTW.equip), 'an entry the read cannot place keeps the warning (conservative)', JSON.stringify(r.notes));
+    Wd = world(); r = await rev(Wd, { kind: 'equip', cid: W1, index: 0 }); ok(r.artifact === false && !r.notes.some(n => /artifact/i.test(n)), 'no artifact data: no artifact sentence');
+    r = await rev(Wd, { kind: 'snapshot', cid: W1, index: 2, ident: { nameHash: 13, iconHash: 22, colorHash: 31 } }); rep = await G.execute(r, io(Wd));
+    ok(!rep.rows.some(x => x.what === 'Artifact perk selection'), 'no artifact data: no artifact row'); }
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
