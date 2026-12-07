@@ -428,7 +428,7 @@ async def main():
         check(acts() == ['TransferItem'] and not await pg.is_checked('#laOk'), 'Review the rest: a fresh plan that needs a new confirmation, nothing resent')
         W['fail'] = {}; await pg.evaluate("closeApply(true)")
         # core.js bungieAction once: only explicit throttle codes are tried again; a lost answer is never resent
-        BA = "bungieAction('/Destiny2/Actions/Items/TransferItem/', {itemReferenceHash: 2005, stackSize: 1, transferToVault: false, itemId: '%s', characterId: '%s', membershipType: 3}, {timeout: 20000%s}).then(() => 'ok', e => [e.ambiguous === true, e.code || 0])"
+        BA = "(typeof writeHold === 'object' && writeHold.clear(), bungieAction('/Destiny2/Actions/Items/TransferItem/', {itemReferenceHash: 2005, stackSize: 1, transferToVault: false, itemId: '%s', characterId: '%s', membershipType: 3}, {timeout: 20000%s}).then(() => 'ok', e => [e.ambiguous === true, e.code || 0]))"
         reset(); W['fail'] = {1: 'abort'}
         r1 = await pg.evaluate(BA % (iid(151), W1, ', once: true'))
         check(len(W['actions']) == 1 and r1 == [True, 0], 'once: a lost connection is not resent, flagged ambiguous %s %s' % (r1, acts()))
@@ -440,10 +440,10 @@ async def main():
         check(len(W['actions']) == 1 and r3 == [False, 1600], 'once: "try again" in a message without a throttle code is not retried %s' % r3)
         reset(); W['fail'] = {1: 'abort'}
         r4 = await pg.evaluate(BA % (iid(151), W1, ''))
-        check(len(W['actions']) == 2, 'other callers unchanged: the old plain body fallback still runs without once (%d requests)' % len(W['actions']))
+        check(len(W['actions']) == 1 and r4[0] is True, 'other callers: a lost connection is not resent either (%d requests)' % len(W['actions']))
 
         # ---- Bungie error 38 (ExternalServiceUnknown) is not a throttle: the write may have happened, never resent ----
-        MSG = "bungieAction('/Destiny2/Actions/Items/TransferItem/', {itemReferenceHash: 2005, stackSize: 1, transferToVault: false, itemId: '%s', characterId: '%s', membershipType: 3}, {timeout: 20000%s}).then(() => 'ok', e => [e.ambiguous === true, e.code || 0, e.message])"
+        MSG = "(typeof writeHold === 'object' && writeHold.clear(), bungieAction('/Destiny2/Actions/Items/TransferItem/', {itemReferenceHash: 2005, stackSize: 1, transferToVault: false, itemId: '%s', characterId: '%s', membershipType: 3}, {timeout: 20000%s}).then(() => 'ok', e => [e.ambiguous === true, e.code || 0, e.message]))"
         send = lambda once=True: pg.evaluate(MSG % (iid(151), W1, ', once: true' if once else ''))
         always = lambda f: {i: f for i in range(1, 9)}
         reset(); W['fail'] = always((38, UNKNOWN38, 0))
@@ -460,9 +460,6 @@ async def main():
         reset(); W['fail'] = always((38, UNKNOWN38, 2))
         r = await send()
         check(len(W['actions']) == 1, '38 with ThrottleSeconds: still not resent (%d requests)' % len(W['actions']))
-        reset(); W['fail'] = {1: 'abort', 2: (38, UNKNOWN38, 0), 3: (38, UNKNOWN38, 0), 4: (38, UNKNOWN38, 0)}
-        r = await send(False)
-        check(len(W['actions']) == 2 and r[:2] == [True, 38], '38 answering the old plain body fallback: nothing further sent (%d requests, %s)' % (len(W['actions']), r[:2]))
         # the code decides, not the wording: text another handler matches must not reach that handler
         for words in ('Could not download the response. Please try again later.', 'The request timed out. Please try again later.'):
             for once in (False, True):
@@ -472,7 +469,7 @@ async def main():
                 check(len(W['actions']) == 1, '%s: exactly one write request (%d)' % (who, len(W['actions'])))
                 check(r[:2] == [True, 38] and 'not sent again' in r[2], '%s: unknown outcome, worded as error 38 %s' % (who, r))
         # genuine throttle codes (Bungie did not run the action) are still tried again
-        for code in (31, 35, 36, 37, 51, 54, 56, 57, 1672):
+        for code in (31, 36, 37, 51, 54, 56, 57, 1672):   # 35 (minutes) needs a stated wait: tests/e2e_write_retry.py
             reset(); W['fail'] = {1: (code, 'Throttled', 0)}
             r = await send()
             check(r == 'ok' and len(W['actions']) == 2, 'throttle code %d: tried again, then done (%d requests)' % (code, len(W['actions'])))

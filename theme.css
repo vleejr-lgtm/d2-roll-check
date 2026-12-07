@@ -1883,3 +1883,9 @@ details.ev-why[open]>summary.ev-h::before{transform:rotate(90deg)}
   html.lo-page [data-build], html.lo-page .lorow{scroll-margin-top:calc(var(--hdr) + 96px)}
 }
 @media (max-width:760px) and (prefers-reduced-motion:reduce){ html.lo-page header, html.lo-page #loTabs{transition:none} }
+
+/* unconfirmed changes (core.js drawHolds): stays until each one is resolved */
+#holdNotice{display:flex; align-items:center; gap:10px; max-width:min(420px, calc(100vw - 32px)); padding:10px 12px; background:var(--panel2); border:1px solid var(--v-review); border-radius:var(--radius); box-shadow:0 10px 30px rgba(0,0,0,.45); color:var(--text); font-size:13px; pointer-events:auto}
+#holdNotice[hidden]{display:none}
+#holdNotice button{flex:none}
+body>#holdNotice{position:fixed; right:20px; bottom:20px; z-index:1000}

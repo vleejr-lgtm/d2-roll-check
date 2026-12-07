@@ -194,6 +194,15 @@ async def main():
     said = await pg.evaluate("[...document.querySelectorAll('#rollPop .rp-modst')].map(x => x.textContent).join(' | ') + ' || ' + document.getElementById('status').textContent")
     check(len(sent()) == 1 and 'nconfirmed' in said and 'Failed' not in said and 'failed' not in said and 'Not sent' not in said, 'lost answer and read back: sent once, reported Unconfirmed %r (%d)' % (said, len(sent())))
     S['drop'] = S['lost'] = False
+    # never confirmed: the same copy takes no further write, also after a reload
+    calls.clear()
+    await pg.goto(url); await pg.wait_for_selector('.vit', timeout=20000); await pg.wait_for_timeout(500)
+    await open_card('W11'); await mod_list(); await pg.click('#rollPop [data-modset*="|9031|"]'); await pg.wait_for_timeout(500)
+    await pg.click('#rollPop [data-pendapply="mods"]'); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
+    await pg.click('#uicOk'); await pg.wait_for_timeout(2500)
+    said = await pg.evaluate("[...document.querySelectorAll('#rollPop .rp-modst')].map(x => x.textContent).join(' | ') + ' || ' + document.getElementById('status').textContent")
+    check(len(sent()) == 0 and 'never confirmed' in said and await pg.locator('#holdNotice [data-holdreview]').count() == 1, 'an unconfirmed copy is not written again: nothing sent, review offered %r' % said[:160])
+    await pg.evaluate("writeHold.clear()")   # the next scenarios are independent
     # only the answer is lost: the read back works and still shows the old mod. Unconfirmed, sent once
     calls.clear(); S['answerlost'] = True
     await pg.goto(url); await pg.wait_for_selector('.vit', timeout=20000); await pg.wait_for_timeout(500)
@@ -206,6 +215,7 @@ async def main():
     async def fresh():
         S['mod'] = False; calls.clear()
         await pg.goto(url); await pg.wait_for_selector('.vit', timeout=20000); await pg.wait_for_timeout(500)
+        await pg.evaluate("writeHold.clear()")
         await open_card('W11'); await mod_list()
     async def confirm_apply():
         await pg.click('#rollPop [data-pendapply="mods"]'); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
