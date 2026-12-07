@@ -162,7 +162,23 @@ function toast(msg){
 }
 async function copyText(text, msg){ try { await navigator.clipboard.writeText(text); toast(msg || 'Copied'); } catch { prompt('Copy this:', text); } }
 let idbConn = null;
-function idb(){ if (idbConn) return idbConn; idbConn = new Promise((res, rej) => { const r = indexedDB.open('d2rollcheck', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { const db = r.result; db.onversionchange = () => { db.close(); idbConn = null; }; db.onclose = () => { idbConn = null; }; res(db); }; r.onerror = () => { idbConn = null; rej(r.error); }; }); return idbConn; }
+/* 05L: every wait that ends a page's loading is bounded. timeoutMs scales a limit down on localhost only (tests set
+   window.D2RC_TIMEOUT_SCALE); withTimeout rejects with a plain sentence and e.timeout = true, the work itself keeps going
+   and its late answer is dropped by the caller. Some mobile browsers leave a storage open or a request pending for good. */
+function timeoutMs(ms){ const sc = typeof window !== 'undefined' ? window.D2RC_TIMEOUT_SCALE : 0; return typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && sc > 0 && sc <= 1 ? Math.max(40, Math.round(ms * sc)) : ms; }
+function withTimeout(p, ms, msg){ let t; return Promise.race([Promise.resolve(p), new Promise((_, rej) => { t = setTimeout(() => { const e = new Error(msg || 'It took too long. Check your connection, then try again.'); e.timeout = true; rej(e); }, timeoutMs(ms)); })]).finally(() => clearTimeout(t)); }
+function idb(){
+  if (idbConn) return idbConn;
+  idbConn = new Promise((res, rej) => {
+    let over = false; const r = indexedDB.open('d2rollcheck', 1);
+    // a browser that never answers the open (or is blocked by another tab) must not hold every cache and store call forever
+    const tm = setTimeout(() => { over = true; idbConn = null; const e = new Error('The browser storage did not open in time.'); e.timeout = true; rej(e); }, timeoutMs(10000));
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => { const db = r.result; if (over){ try { db.close(); } catch {} return; } clearTimeout(tm); db.onversionchange = () => { db.close(); idbConn = null; }; db.onclose = () => { idbConn = null; }; res(db); };
+    r.onerror = () => { clearTimeout(tm); if (!over){ idbConn = null; rej(r.error); } };
+  });
+  return idbConn;
+}
 async function cacheGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } }
 async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
 /* 05J: what the page says about where builds live follows the real mode, never a fixed claim.
@@ -172,6 +188,9 @@ function syncWords(){
   const cfg = window.D2RC_CONFIG || {}, M = window.D2RC_CLOUD;
   if (!cfg.cloud || !M) return { k: 'browser', where: 'in this browser', head: 'private, saved in this browser for this Destiny account only (no cloud sync)', foot: 'this browser only, per Destiny account. Not synchronized anywhere.' };
   const y = M.sync, off = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (!y && M.sessionErr) return { k: 'unavailable', where: 'in this browser (the app server could not be reached, so sync status is unavailable)', head: 'private, saved in this browser; cloud sync status unavailable right now', foot: 'cloud sync status unavailable: the app server did not answer. Saved builds stay in this browser and nothing is lost.' };
+  if (!y && M.session && !M.session.signedIn) return { k: 'local', where: 'in this browser only (not signed in)', head: 'private, saved in this browser only: sign in to sync', foot: 'this browser only. Sign in to sync across your devices.' };
+  if (y && y.status === 'unavailable') return { k: 'unavailable', where: 'in this browser (sync status could not be read here)', head: 'private, saved in this browser; sync status could not be read in this browser', foot: 'cloud sync status unavailable: this browser did not open its saved data in time. Reload to try again.' };
   if (!y) return { k: 'checking', where: 'in this browser (checking cloud sync)', head: 'private; checking cloud sync status', foot: 'checking sync status' };
   const when = y.lastSync ? ' Last sync ' + new Date(y.lastSync).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';
   if (!y.enabled) return { k: 'local', where: 'in this browser only, because cloud sync is off for this account', head: 'private, saved in this browser only: cloud sync is off for this account ', foot: 'this browser only, because cloud sync is off for this account.' };
@@ -224,7 +243,7 @@ async function bungie(path, body, plainBody, opts){
   const headers = { 'X-API-Key': key };
   if (body && !plainBody) headers['Content-Type'] = 'application/json';
   if (auth.valid()) headers.Authorization = 'Bearer ' + auth.get().token;
-  const ms = opts && opts.timeout, ctl = ms && typeof AbortController === 'function' ? new AbortController() : null;
+  const ms = opts && opts.timeout != null ? opts.timeout : (!body && !/\/Destiny2\/Actions\//.test(path) ? timeoutMs(45000) : 0), ctl = ms && typeof AbortController === 'function' ? new AbortController() : null;
   const tm = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
   let r; const t0 = Date.now(), cls = opsClass(path);
   try { r = await net('https://www.bungie.net/Platform' + path, 'Bungie API (' + path.split('/').slice(0, 3).join('/') + ')', { method: body ? 'POST' : 'GET', headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined }); }

@@ -673,22 +673,28 @@ const plugCat = h => (state.plugDefs[h] || {}).c || '';
 
 /* ===================== read ===================== */
 $('loGateBtn').onclick = () => { if (!auth.valid()) $('btnAuth').click(); else scan({ force: true }); };
+const trStage = (ev, ms) => { try { Trace.log('scan-stage', { stage: ev, ms: ms == null ? undefined : ms, cloud: /(timeout|fail)$/.test(ev) && window.D2RC_CLOUD && D2RC_CLOUD.diag ? D2RC_CLOUD.diag() : undefined }); } catch {} };
 async function scan(opts = {}){
   if (state.scanning) return;
   if (!auth.valid()){ render(); return; }
   state.scanning = true; render();
+  if (window.D2RC_CLOUD && D2RC_CLOUD.retryNow) D2RC_CLOUD.retryNow();
+  // 05L (iPhone finding): every step that can wait on the network or the browser's storage has an end. A step that does not answer ends the
+  // read with a plain error and Try again, never "Reading your characters..." for good. The step's late answer is ignored.
+  const STEP = 'The app did not get an answer in time. Check your connection, then use Try again. Your saved builds are untouched.';
+  const step = (name, p, ms) => { const t1 = Date.now(); trStage(name + '-start'); return withTimeout(p, ms, STEP).then(v => { trStage(name + '-ok', Date.now() - t1); return v; }, e => { trStage(name + (e && e.timeout ? '-timeout' : '-fail'), Date.now() - t1); throw e; }); };
   try {
     const _pf = window.OptPerf, _t0 = _pf ? _pf.now() : 0;
     const defsP = loadDefs(); defsP.catch(() => {});
-    const acct = await getAccount();
+    const acct = await step('account', getAccount(), 60000);
     const t = acctTicket();
     if (!opts.silent) setStatus('Reading your characters and in-game loadouts...');
-    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + components());
+    const p = await step('profile', bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + components()), 70000);
     if (_pf) _pf.span('inventoryMs', _pf.now() - _t0);
-    const _td = _pf ? _pf.now() : 0; await defsP; if (_pf) _pf.span('manifestMs', _pf.now() - _td);
+    const _td = _pf ? _pf.now() : 0; await step('definitions', defsP, 90000); if (_pf) _pf.span('manifestMs', _pf.now() - _td);
     if (!ticketLive(t)) throw staleAccount();
     const snap = L.snapshot(p, { defs: state.defs, sets: state.sets, manifest: state.manVer });
-    await Promise.all([loadGameDefs(snap), loadStatDefs(snap), loadGameManifest()]);   // small: slot names, colors, icons, stat names, allowed loadout identifiers
+    await step('names', Promise.all([loadGameDefs(snap), loadStatDefs(snap), loadGameManifest()]), 60000);   // small: slot names, colors, icons, stat names, allowed loadout identifiers
     if (!ticketLive(t)) throw staleAccount();
     // one snapshot for every section: drawn together, never mixed with an older read
     state.snap = snap; state.lastScan = Date.now(); state.scanErr = '';
@@ -704,7 +710,7 @@ async function scan(opts = {}){
     if (!state.chars.some(c => c.id === state.sel)) state.sel = (state.chars[0] || {}).id || '';
     fillCharSel(p); updateAuthUi();
     try { if (window.rollCapture) window.rollCapture(p); } catch {}   // roll cards from this read (no extra request)
-    await loadBuilds(t);
+    await step('builds', loadBuilds(t), 30000);
     if (!opts.silent) setStatus('');
     resumePendingShare();
     // plug names and kinds (subclass aspects, fragments, armor mods) load after the first draw, then redraw in place

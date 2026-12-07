@@ -14,7 +14,12 @@
   const MARK = 'cloud-session', NO_WRITES = 'In-game changes are disabled in staging. No changes were sent to Bungie.';
   const api = root.CloudApi.createApi();
   const orig = { signOut: root.signOut, chooseAccount: root.chooseAccount, pickDestinyAccount: root.pickDestinyAccount };
-  const M = root.D2RC_CLOUD = { api, session: null, engine: null, sync: null, applied: 0 };
+  const M = root.D2RC_CLOUD = { api, session: null, engine: null, sync: null, applied: 0, sessionErr: null };
+  const tms = ms => typeof root.timeoutMs === 'function' ? root.timeoutMs(ms) : ms;
+  // 05L: where this page's start-up is, for the diagnostic trace: stage names and times only, never a token, id or address
+  const stages = [], t0 = Date.now();
+  const mark = n => { stages.push({ s: n, ms: Date.now() - t0 }); if (stages.length > 30) stages.shift(); };
+  M.diag = () => ({ stages: stages.slice(), session: M.session ? (M.session.signedIn ? 'signed-in' : 'signed-out') : 'none', sessionErr: M.sessionErr ? M.sessionErr.why : null, sync: M.sync ? M.sync.status || 'ok' : null, engine: !!M.engine });
   const listeners = new Set();
   M.onChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
   const emit = () => { for (const fn of listeners){ try { fn(M); } catch (e){ console.warn('cloud listener', e); } } };
@@ -44,12 +49,23 @@
     emit();
   }
   async function refresh(){
+    mark('session-start');
     const s = await api.session();
+    mark('session-ok'); M.sessionErr = null;
     apply(s);
     return s;
   }
   M.refresh = refresh;
-  M.ready = () => ready || (ready = refresh().catch(e => { ready = null; M.session = null; emit(); throw e; }));
+  // a failed check is remembered for a few seconds, so a page that asks many times does not wait many times; every failure ends the wait
+  // a player's own retry (Try again, Refresh) never waits behind the short memory of the last failure
+  M.retryNow = () => { if (M.sessionErr) M.sessionErr.at = 0; };
+  M.ready = () => {
+    if (ready) return ready;
+    if (M.sessionErr && Date.now() - M.sessionErr.at < 4000) return Promise.reject(M.sessionErr.err);
+    return ready = refresh().then(s => { M.sessionErr = null; return s; }).catch(e => {
+      ready = null; M.session = null; M.sessionErr = { at: Date.now(), why: e && e.timeout ? 'timeout' : 'unreachable', err: e }; mark('session-fail-' + M.sessionErr.why); emit(); throw e;
+    });
+  };
 
   /* ---------- Bungie ---------- */
   // the worker's named read for a path of the signed-in account, or null for public data
@@ -73,14 +89,23 @@
   };
   root.bungie = async function(path, body, plainBody, opts){
     if (body || /\/Destiny2\/Actions\//.test(path)){ const e = new Error(NO_WRITES); e.readonly = true; throw e; }
-    try { await M.ready(); } catch { /* the public read below still works */ }
+    let down = null;
+    try { await M.ready(); } catch (e) { down = e; /* a public read below still works */ }
+    // a read of the player's own account needs the session: say so, plainly, instead of waiting or reading as someone signed out
+    if (down && /^\/(User\/GetMembershipsForCurrentUser\/|Destiny2\/\d+\/Profile\/\d+\/)/.test(path)){
+      const e = new Error('The app server did not answer, so your sign-in could not be checked. Check your connection, then try again.'); e.cloudDown = true; e.timeout = !!down.timeout; throw e;
+    }
     const named = route(path);
+    const ms = opts && opts.timeout != null ? opts.timeout : 45000;
     if (!named){
-      const r = await root.net('https://www.bungie.net/Platform' + path, 'Bungie API', { headers: { 'X-API-Key': C.apiKey }, cache: 'no-store' });
+      const ctl = typeof AbortController === 'function' ? new AbortController() : null, tm = ctl ? setTimeout(() => ctl.abort(), tms(ms)) : 0;
+      let r; try { r = await root.net('https://www.bungie.net/Platform' + path, 'Bungie API', { headers: { 'X-API-Key': C.apiKey }, cache: 'no-store', signal: ctl ? ctl.signal : undefined }); }
+      catch (e){ if (ctl && ctl.signal.aborted) throw new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s'); throw e; }
+      finally { clearTimeout(tm); }
       let j; try { j = await r.json(); } catch { throw new Error('Bungie API returned HTTP ' + r.status); }
       return unwrap(j);
     }
-    const r = await api.get(named);
+    let r; try { r = await api.get(named, ms); } catch (e){ if (e && e.timeout) throw new Error('The app server did not answer in time. Check your connection, then try again.'); throw e; }
     const d = r.data || {};
     if (d.error === 'signin_required'){ apply({ signedIn: false }); const e = new Error('Sign in again to continue.'); e.stale = true; throw e; }
     if (d.error === 'reauth_required'){ if (M.session) M.session.provider = 'reauth_required'; emit(); throw new Error('Bungie needs you to sign in again. Your saved builds stay on this device.'); }
@@ -172,7 +197,15 @@
     engineOwner = owner; M.kv = kv;
     M.engine = root.CloudSync.createSync({ owner, api, kv, adapters,
       alive: () => get('acctOwner') === owner && !!(M.session && M.session.signedIn && M.session.owner === owner) });
-    M.sync = await M.engine.status().catch(e => ({ status: 'error', error: e.message, enabled: false, conflicts: [], localOnly: [], removed: [] }));
+    // 05L: reading the saved sync state waits on the browser's storage; if that never answers the footer says so and the page goes on
+    const eng = M.engine, real = eng.status().catch(e => ({ status: 'error', error: e.message, enabled: false, conflicts: [], localOnly: [], removed: [] }));
+    mark('status-start');
+    const first = await Promise.race([real, new Promise(r => setTimeout(() => r(null), tms(8000)))]);
+    if (first){ M.sync = first; mark('status-ok'); }
+    else {
+      M.sync = { status: 'unavailable', error: 'storage', enabled: false, conflicts: [], localOnly: [], removed: [] }; mark('status-timeout');
+      real.then(late => { if (M.engine === eng && M.sync && M.sync.status === 'unavailable'){ M.sync = late; mark('status-late'); emit(); if (late.enabled) schedule(1500); } });
+    }
     emit();
     if (M.sync.enabled) schedule(1500);
   }
@@ -212,8 +245,9 @@
   root.document.addEventListener('visibilitychange', () => {
     if (root.document.hidden) return;
     if (M.session && M.session.signedIn) refresh().then(() => schedule(200)).catch(() => {});
+    else if (M.sessionErr) M.ready().then(() => schedule(200)).catch(() => {});
   });
-  root.addEventListener('online', () => schedule(500));
+  root.addEventListener('online', () => { schedule(500); if (M.sessionErr && !M.session) M.ready().then(() => schedule(200)).catch(() => {}); });
   root.addEventListener('d2rc:loadouts', e => { if (!e.detail || e.detail.why !== 'sync') schedule(); });
   // tags, notes and preferences are written by the pages: look after the player does something
   const looked = () => { const now = watched(); if (now !== snapshot){ snapshot = now; schedule(); } };
