@@ -447,9 +447,35 @@ Not tested and **not marked passed**: any live Bungie write, a second device syn
 
 - `page-tests` first failed only because the runner had no WebKit (`tests.yml` now installs it). On the first exact-head runs two WebKit tests passed only on the automatic retry. `e2e_mobile_loadouts.py`: the phone header and tabs were sampled in the middle of their short CSS transition (and once before the page had scrolled); the test now reads the settled state. `e2e_loadouts_init.py`: the failing run took 142 s against 90 s when it passed, with the first failure in the Try again step and the next scenario fetching nothing; this points at a slow shared runner, but a product cause was not excluded. The test waits for the page up to 60 s instead of 25 s. If it fails again on a runner, treat it as a possible real defect, not a flake, and read `D2RC_CLOUD.diag()` stage names from the trace. Both passed locally in Chromium and WebKit on every run (more than ten).
 
-### Still open
+### Final owner acceptance (Dec 7 2026, staging `6c91a22`, physical iPhone and desktop)
 
-- Retest on a physical iPhone: Loadouts initialization on the corrected build, artifact card text, header, section folds, Activity Stream.
-- Desktop acceptance of the corrected build.
-- The live probe and any Bungie write stay unauthorized. The exact warning strings are approved in principle and are confirmed at acceptance.
-- The Copy diagnostic trace is removed before production readiness. The three flaky test investigations (`template_resolve`, `e2e_cloud_app.py`, `e2e_char_all.py`) stay open.
+| Id | Behavior | Result | Evidence |
+|---|---|---|---|
+| F1 | iPhone Loadouts initializes and shows the cloud-restored builds | Owner verified | owner, physical iPhone |
+| F2 | Mobile header (compact on scroll down, back on scroll up) and the independently collapsible Subclass, Weapons, Armor and Artifact sections | Owner verified | owner, physical iPhone |
+| F3 | Artifact perk descriptions display fully, no clipping (closes P12) | Owner verified | owner, physical iPhone |
+| F4 | Artifact editor, 7/7 limit and Done button | Owner verified | owner, physical iPhone |
+| F5 | A saved artifact change persists after a refresh | Owner verified | owner, physical iPhone |
+| F6 | Activity Stream opens as a mobile overlay and does not narrow Loadouts | Owner verified | owner, physical iPhone (no further screenshots requested) |
+| F7 | Desktop Loadouts layout, saved build cards and Studio | Owner verified | owner, desktop |
+| F8 | Saved build Apply opens its read only review entry and performs no game write | Owner verified | owner, desktop screenshot of the saved build Apply review. Staging refuses every in game change, so nothing could be written |
+| F9 | Native in game slot Equip review: artifact sentence on an identified artifact, generic sentence on an unidentified item, neither on ordinary gear | **Automated only. Not screenshot verified** | `tests/gamelo_tests.js` (131 checks on fixtures). The F8 screenshot is the saved build Apply dialog, a different feature, and is not evidence for this row |
+
+**Evidence gap (F9) and advice.** Fixtures cannot show which buckets Bungie's live loadout data (component 206) lists, so the one risk left is cosmetic: an ordinary slot showing the generic uncertainty sentence. The review dialog is read only and nothing is sent until the confirmation, so this is not a merge blocker. Recommended: one look at the Equip review on a real in game slot, cancelling at the dialog, after the production deploy and before the first native Equip, Save or Clear is run. No live game write is authorized and none was run.
+
+### Cleanup and flaky test dispositions (Dec 7 2026)
+
+- **Diagnostic trace removed.** `window.D2Trace`, the `#loTraceBtn` "Copy diagnostic trace" button, its click handler, the sessionStorage `loTrace` key, the page event listeners and every call (pick, draft, save, read back, render) are gone from `loadouts.html`; the init stage logging that fed it is gone too. `tests/e2e_replace_copy.py` keeps every behavior check (copy B in every slot, revision 2, perks, stats) and drops only the trace assertions. The cloud layer's own stage names (`D2RC_CLOUD.diag()`, stage names and counts only, no ids) stay because the init error path and its tests use them.
+- **`template_resolve`: closed as fixed with a stated limit.** Product fix (focus and selection restored when the list redraws) plus a test wait on a settled page; 8 of 8 clean parallel runs after, 4 of 8 failed before. Not proven that no other late redraw path exists. Passed in every full run and in CI on the exact head.
+- **`e2e_cloud_app.py`: open, monitored, not a release blocker.** Failed once on "no page errors" in a local full run on `6c91a22` and passed on the automatic retry; six parallel runs afterwards all passed. Cause still unknown. The test now carries the page error text in its errors line so the next failure names it. Not in the code path any 05L change touches beyond the page scripts it loads.
+- **`e2e_char_all.py`: open, monitored, not a release blocker.** One detached element timeout on a vault tile click on an earlier head; no repeat in the last three full runs or in CI on the final heads. The suspect (a redraw racing the click) is unproven.
+- Rule kept: no test was weakened; a repeat of either open flake on a runner is reported with its captured text.
+
+### Remaining limitations
+
+- F9 above (native Equip warning not screenshot verified).
+- Live Bungie writes, the second device conflict test and the live probe were never run and stay unauthorized.
+- Whether the owner's original init hang was the unanswered session request is not proven; the page now ends in content or a plain error with Try again either way.
+- `e2e_cloud_app.py` and `e2e_char_all.py` flakes (above).
+- Artifact limits for non current artifacts stay labelled unvalidated.
+

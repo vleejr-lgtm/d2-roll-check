@@ -121,8 +121,6 @@ async def main():
                 await c.route(re.compile(r'/api/bungie/profile'), hang2)
                 pg = await open_page(c)
                 done = await until(pg, BTN + ' && !/^Reading your characters/.test(' + TXT + ')', 25)
-                if not hung: print('   reqs', [r for r in pg.reqs if 'bungie' in r])
-                if not hung: print('   debug', await pg.evaluate("JSON.stringify({gate: document.getElementById('loGateText').textContent, d: window.D2RC_CLOUD && D2RC_CLOUD.diag(), t: JSON.parse(sessionStorage.getItem('loTrace')||'[]').map(e=>e.d&&e.d.stage)})"))
                 check(hung, name + ': the profile request really was left unanswered')
                 check(done, name + ': profile never answers: the page ends in an error with Try again', await pg.evaluate(TXT))
                 await c.unroute(re.compile(r'/api/bungie/profile'))

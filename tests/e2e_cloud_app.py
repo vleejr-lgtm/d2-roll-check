@@ -9,7 +9,7 @@ REPO = os.path.dirname(HERE)
 errs = []
 def check(c, m, x=None):
     print(('  ok   ' if c else '  FAIL ') + m + ('' if c or x is None else '  ' + str(x)[:500]))
-    if not c: errs.append(m)
+    if not c: errs.append(m + ('' if x is None else ' ' + str(x)[:300]))   # the detail travels in the errors line too, so a CI log that keeps only that line still names the page error
 ITEMS = ['6917529000000000701', '6917529000000000702']
 PROFILE = {"characters": {"data": {"100501": {"characterId": "100501", "classType": 1, "light": 2000, "dateLastPlayed": "2026-11-30T00:00:00Z", "raceHash": 1, "emblemPath": "/e.png"}}},
   "profileInventory": {"data": {"items": [{"itemHash": 111, "itemInstanceId": ITEMS[0], "bucketHash": 138197802, "location": 2}]}},
