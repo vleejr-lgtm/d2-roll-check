@@ -354,7 +354,7 @@
       }
       rep.rows = v ? v.rows : [];
       rep.after = v ? v.state : 'unknown';
-      if (v && v.state === 'verified'){ rep.code = 'verified'; rep.why = err ? 'Bungie reported an error, but the read back shows it done.' : 'Done and confirmed by the read back.'; }
+      if (v && v.state === 'verified'){ rep.code = 'verified'; rep.why = err ? 'Bungie reported an error, but the read back shows it done.' : 'Done and confirmed by the read back.'; if (rv.artifact){ rep.artifactUnconfirmed = true; rep.why = 'The slot reads back as asked. The artifact perk selection is Unconfirmed: ' + ART_WORD.unconfirmed; } }   // 05L: never a bare Verified when the artifact part cannot be read back
       else if (!v || v.state === 'unknown'){ rep.code = 'unconfirmed'; rep.why = (cls ? cls.why + '. ' : '') + 'The slot could not be read back. Refresh before doing anything else: nothing is resent.'; }
       else if (v.state === 'partial'){ rep.code = 'partial'; rep.why = (cls ? cls.why + '. ' : '') + 'Only part of it shows in the read back. Check it in game.'; }
       else if (v.state === 'different'){ rep.code = 'unconfirmed'; rep.why = 'The slot changed, but not as asked (or something else changed at the same time). Check it in game: nothing is resent.'; }

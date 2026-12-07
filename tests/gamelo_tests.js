@@ -329,7 +329,7 @@ async function rev(Wd, op){ const f = await Wd.read(); const r = G.review(Object
     r = await rev(Wd, { kind: 'snapshot', cid: W1, index: 2, ident: { nameHash: 13, iconHash: 22, colorHash: 31 } }); ok(r.artifact === true && has(r, ARTW.snapshot), 'Save to an empty slot names the artifact (an artifact is equipped)');
     r = await rev(Wd, { kind: 'ident', cid: W1, index: 0, ident: { nameHash: 12 } }); ok(r.artifact === false && !r.notes.some(n => /artifact/i.test(n)), 'Edit name, icon and color has no artifact sentence');
     Wd = withArtifact(world()); r = await rev(Wd, { kind: 'snapshot', cid: W1, index: 2, ident: { nameHash: 13, iconHash: 22, colorHash: 31 } }); rep = await G.execute(r, io(Wd));
-    ok(rep.code === 'verified' && rep.rows.some(x => x.what === 'Artifact perk selection' && x.ok === null && /Not confirmed/.test(x.why)), 'Snapshot: the rest verified, the artifact perk selection Unconfirmed', JSON.stringify(rep.rows.map(x => [x.what, x.ok])));
+    ok(rep.code === 'verified' && rep.artifactUnconfirmed === true && /Unconfirmed/.test(rep.why) && rep.rows.some(x => x.what === 'Artifact perk selection' && x.ok === null && /Not confirmed/.test(x.why)), 'Snapshot: the rest verified, the artifact perk selection Unconfirmed', JSON.stringify(rep.rows.map(x => [x.what, x.ok])));
     Wd = withArtifact(world()); r = await rev(Wd, { kind: 'equip', cid: W1, index: 0 }); rep = await G.execute(r, io(Wd));
     ok(rep.rows.some(x => x.what === 'Artifact perk selection' && x.ok === null), 'Equip: the artifact perk selection Unconfirmed', JSON.stringify(rep.rows.map(x => [x.what, x.ok])));
     Wd = withArtifact(world()); r = await rev(Wd, { kind: 'clear', cid: W1, index: 0 }); rep = await G.execute(r, io(Wd));

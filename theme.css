@@ -1120,7 +1120,7 @@ img.imgfail{background:var(--panel3); object-fit:contain}
 .pk-t{flex:1; min-width:0; display:flex; flex-direction:column; gap:1px}
 .pk-t b{font-size:var(--fs-md); font-weight:600; overflow-wrap:anywhere}
 .pk-d{color:var(--dim); font-size:var(--fs-sm); line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
-.pk-o:hover .pk-d,.pk-o:focus-visible .pk-d,.pk-o.on .pk-d{-webkit-line-clamp:unset; display:block}
+.pk-o:focus-visible .pk-d,.pk-o.on .pk-d{-webkit-line-clamp:unset; display:block}
 /* 05L (iPhone finding): a touch screen has no hover, so a description is never cut to two lines there; a card grows to its text and never overlaps the next */
 @media (hover:none), (pointer:coarse), (max-width:640px){ .pk-d{-webkit-line-clamp:unset; display:block; overflow:visible} .pk-o{height:auto; align-items:flex-start} .pk-ic{margin-top:2px} .pk-lk,.pk-chk{margin-top:2px} }
 .pk-m{color:var(--faint); font-size:var(--fs-xs)}

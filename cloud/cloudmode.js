@@ -198,13 +198,13 @@
     M.engine = root.CloudSync.createSync({ owner, api, kv, adapters,
       alive: () => get('acctOwner') === owner && !!(M.session && M.session.signedIn && M.session.owner === owner) });
     // 05L: reading the saved sync state waits on the browser's storage; if that never answers the footer says so and the page goes on
-    const eng = M.engine, real = eng.status().catch(e => ({ status: 'error', error: e.message, enabled: false, conflicts: [], localOnly: [], removed: [] }));
+    const eng = M.engine, real = eng.status().catch(e => ({ status: 'unavailable', error: 'storage', enabled: false, conflicts: [], localOnly: [], removed: [] }));   // unreadable is not "off": nothing offers to turn sync on
     mark('status-start');
     const first = await Promise.race([real, new Promise(r => setTimeout(() => r(null), tms(8000)))]);
     if (first){ M.sync = first; mark('status-ok'); }
     else {
       M.sync = { status: 'unavailable', error: 'storage', enabled: false, conflicts: [], localOnly: [], removed: [] }; mark('status-timeout');
-      real.then(late => { if (M.engine === eng && M.sync && M.sync.status === 'unavailable'){ M.sync = late; mark('status-late'); emit(); if (late.enabled) schedule(1500); } });
+      real.then(late => { if (late.status !== 'unavailable' && M.engine === eng && M.sync && M.sync.status === 'unavailable'){ M.sync = late; mark('status-late'); emit(); if (late.enabled) schedule(1500); } });
     }
     emit();
     if (M.sync.enabled) schedule(1500);
@@ -217,7 +217,7 @@
     return get('acctOwner') === engineOwner;
   }
   M.run = async function(){
-    if (!M.engine) return M.sync;
+    if (!M.engine || (M.sync && M.sync.status === 'unavailable')) return M.sync;   // 05L: nothing runs on a sync state this page could not read
     if (running){ again = true; return M.sync; }
     running = true;
     try {

@@ -91,6 +91,10 @@ async def main():
                 await pg.evaluate("document.getElementById('btnStream').click()"); await pg.wait_for_timeout(250)
                 vis = await pg.evaluate("[!document.getElementById('stream').classList.contains('hidden'), document.querySelector('main').getBoundingClientRect().width, getComputedStyle(document.getElementById('streamPin')).display]")
                 check(vis[0] and abs(vis[1] - w0) <= 1 and vis[2] == 'none', tag + '%d px: the Activity Stream opens over the page, no pin button %s' % (vw, vis))
+                # a roll popover, a confirmation dialog and a notice opened over the stream do not close it when tapped
+                for sel in ('rollpop', 'uic', 'pmpanel'):
+                    await pg.evaluate("(c => { const d = document.createElement('div'); d.className = c; d.id = 'probe_' + c; d.textContent = 'x'; document.body.appendChild(d); d.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); d.remove(); })('" + sel + "')")
+                    check(await pg.evaluate("!document.getElementById('stream').classList.contains('hidden')"), tag + '%d px: a tap inside .%s does not close the stream' % (vw, sel))
                 await pg.evaluate("document.getElementById('streamClose').click()")
                 check(await pg.evaluate("document.getElementById('stream').classList.contains('hidden') && document.querySelector('main').getBoundingClientRect().width") is not False, tag + '%d px: X closes it' % vw)
                 w2 = await pg.evaluate("document.querySelector('main').getBoundingClientRect().width")

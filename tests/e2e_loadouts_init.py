@@ -135,6 +135,26 @@ async def main():
                 check(done, name + ': storage never opens: the footer leaves "checking sync status"', (await pg.evaluate(FOOT))[:200])
                 g = await pg.evaluate(TXT)
                 check(await until(pg, BTN, 25) or await until(pg, TABS, 1), name + ': storage never opens: content or an error with Try again, never a wait without end', g)
+                # the storage hang must not look like "sync is off": no control that turns sync on is offered
+                st = await pg.evaluate("D2RC_CLOUD.sync && D2RC_CLOUD.sync.status")
+                check(st == 'unavailable', name + ': storage never opens: the sync state is "unavailable", not off', st)
+                await pg.goto(app + '/index.html#settings-general'); await until(pg, "!!document.getElementById('cloudPanel')", 20)
+                await until(pg, "!!document.getElementById('clUnavailable')", 25)
+                pan = await pg.evaluate("({ un: !!document.getElementById('clUnavailable'), turnon: !!document.querySelector('[data-cl=\"preview\"]') })")
+                check(pan['un'] and not pan['turnon'], name + ': storage never opens: Cloud Sync says it could not be read and offers no Turn on', pan)
+                await c.close()
+                # a slow first download of the item names: Try again joins it, the file is fetched once, the page then draws
+                c = await fresh(); pg = None; lite = []
+                async def slow_lite(rt):
+                    lite.append(1)
+                    await asyncio.sleep(14)
+                    await bungie(rt)
+                await c.route(re.compile(r'/common/lite\.json'), slow_lite)
+                pg = await open_page(c)
+                check(await until(pg, BTN + ' && /in time/.test(' + TXT + ')', 25), name + ': slow item names: the page ends in an error with Try again')
+                await pg.evaluate("document.getElementById('loGateBtn').click()")
+                ok2 = await until(pg, TABS, 30)
+                check(ok2 and len(lite) == 1, name + ': slow item names: Try again joined the same download (fetched %d time) and the page drew' % len(lite))
                 await c.close()
             await wb.close(); await cb.close()
     finally:

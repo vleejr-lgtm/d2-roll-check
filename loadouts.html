@@ -684,11 +684,12 @@ const plugCat = h => (state.plugDefs[h] || {}).c || '';
   const mq = matchMedia('(max-width: 760px)'); let last = scrollY, queued = false;
   function upd(){
     queued = false; const y = scrollY, d = y - last;
-    if (!mq.matches || y < 40){ root.classList.remove('lo-hdr-c'); last = y; return; }
+    if (!mq.matches || y < 40 || location.hash === '#optimizer' || /^#share=/.test(location.hash)){ root.classList.remove('lo-hdr-c'); last = y; return; }   // the Optimizer has its own sticky bar under the header
     if (d > 10){ root.classList.add('lo-hdr-c'); last = y; } else if (d < -10){ root.classList.remove('lo-hdr-c'); last = y; }
   }
   addEventListener('scroll', () => { if (!queued){ queued = true; requestAnimationFrame(upd); } }, { passive: true });
   if (mq.addEventListener) mq.addEventListener('change', upd);
+  addEventListener('hashchange', upd);
 })();
 /* ===================== read ===================== */
 $('loGateBtn').onclick = () => { if (!auth.valid()) $('btnAuth').click(); else scan({ force: true }); };
@@ -1706,7 +1707,7 @@ function drawGl(){
   }
   if (X.phase === 'report' && X.rep){
     const P = X.rep;
-    h += '<div class="la-sum" id="lgReport"><span class="st st-' + (GL_ST[P.code] || 'warn') + '">' + esc(GL.STATUS[P.code] || P.code) + '</span><span>' + esc(P.why) + '</span></div>' + glRowsHtml(P.rows);
+    h += '<div class="la-sum" id="lgReport"><span class="st st-' + (GL_ST[P.code] || 'warn') + '">' + esc(P.artifactUnconfirmed ? 'Verified, artifact perks Unconfirmed' : (GL.STATUS[P.code] || P.code)) + '</span><span>' + esc(P.why) + '</span></div>' + glRowsHtml(P.rows);
     if (P.code !== 'verified' && P.calls && (X.rv.kind === 'clear' || X.rv.kind === 'snapshot') && X.rv.slot && !X.rv.slot.empty) h += '<div class="dim-lbl" id="lgHold">The gear this slot held stays protected from cleanup and bulk unlock until a later read of the slot shows what happened.</div>';
     h += (glCanCheck(X) ? '<div class="dim-lbl">Bungie can take a few minutes to show a change. Check again only reads.' + (X.checked ? ' Last checked ' + esc(new Date(X.checked).toLocaleTimeString()) + ': ' + (X.checkErr ? esc(X.checkErr) : 'not confirmed yet.') : '') + '</div>' : '');
     h += '<div class="lo-ed-foot">' + (glCanCheck(X) ? '<button class="ghost" type="button" id="lgCheck"' + (X.checking ? ' disabled' : '') + '>' + (X.checking ? 'Reading…' : 'Check again') + '</button>' : '') + (P.code !== 'verified' ? '<button class="ghost" type="button" id="lgAgain" title="Reads again and shows a new review. Nothing is resent on its own.">Review again</button>' : '') + '<button class="primary" type="button" id="lgDone">Done</button><span class="dim-lbl">Only what Bungie shows after the change counts.</span></div>';

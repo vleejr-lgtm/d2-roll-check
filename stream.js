@@ -232,8 +232,8 @@
   $('streamClose').onclick = () => { $('stream').classList.add('hidden'); setPinned(false); };
   if (ls.get('streamPinned') === '1') setPinned(true, true);
   addEventListener('resize', () => { const pinned = document.body.classList.contains('streampinned'); if (noPin() && pinned) setPinned(true, true); else if (!noPin() && !pinned && ls.get('streamPinned') === '1') setPinned(true, true); });
-  document.addEventListener('pointerdown', e => { const st = $('stream'); if (!noPin() || st.classList.contains('hidden') || document.body.classList.contains('streampinned')) return; const t = e.target; if (st.contains(t) || (t.closest && (t.closest('#btnStream') || t.closest('#snBurger')))) return; st.classList.add('hidden'); }, true);
-  document.addEventListener('keydown', e => { const st = $('stream'); if (e.key === 'Escape' && noPin() && !st.classList.contains('hidden') && !document.querySelector('.pk-root, #loEditor:not(.hidden)')){ st.classList.add('hidden'); const b = $('btnStream'); if (b) b.focus(); } });
+  document.addEventListener('pointerdown', e => { const st = $('stream'); if (!noPin() || st.classList.contains('hidden') || document.body.classList.contains('streampinned')) return; const t = e.target; if (st.contains(t) || (t.closest && (t.closest('#btnStream') || t.closest('#snBurger') || t.closest('.rollpop, .uic, .pk-root, .modal, .pmpanel, #noticeStack, .toast, .cpop')))) return; st.classList.add('hidden'); }, true);
+  document.addEventListener('keydown', e => { const st = $('stream'); if (e.key === 'Escape' && noPin() && !st.classList.contains('hidden') && !document.querySelector('.pk-root, .uic, #rollPop:not(.hidden), #pmPanel:not(.hidden), #loEditor:not(.hidden)')){ st.classList.add('hidden'); const b = $('btnStream'); if (b) b.focus(); } });
   $('streamClear').onclick = () => { save([]); renderStream(); };
   $('streamMute').checked = ls.get('streamMute') === '1';
   $('streamMute').onchange = () => ls.set('streamMute', $('streamMute').checked ? '1' : '0');

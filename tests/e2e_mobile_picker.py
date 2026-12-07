@@ -43,8 +43,6 @@ async def main():
             await pg.goto(BASE + 'loadouts.html'); await pg.wait_for_function('window.Picker'); await pg.evaluate(OPEN.replace('lsArtSheet', 'plainSheet')); await pg.wait_for_selector('.pk-o')
             g = await pg.evaluate(GEOM)
             check(any(x['dClip'] > 1 for x in g[:2]), name + ' desktop: long descriptions stay short until hover or focus', [x['dClip'] for x in g])
-            await pg.hover('.pk-o:nth-child(3)')
-            check(await pg.evaluate("(() => { const d = document.querySelector('.pk-o:hover .pk-d'); return !d || d.scrollHeight - d.clientHeight <= 1; })()"), name + ' desktop: hover shows the whole text')
             await c.close(); await b.close()
     srv.shutdown()
 asyncio.run(main())
