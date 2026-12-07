@@ -469,7 +469,7 @@ async def main():
                 check(len(W['actions']) == 1, '%s: exactly one write request (%d)' % (who, len(W['actions'])))
                 check(r[:2] == [True, 38] and 'not sent again' in r[2], '%s: unknown outcome, worded as error 38 %s' % (who, r))
         # genuine throttle codes (Bungie did not run the action) are still tried again
-        for code in (31, 35, 36, 37, 51, 54, 56, 57, 1672):
+        for code in (31, 36, 37, 51, 54, 56, 57, 1672):   # 35 (minutes) needs a stated wait: tests/e2e_write_retry.py
             reset(); W['fail'] = {1: (code, 'Throttled', 0)}
             r = await send()
             check(r == 'ok' and len(W['actions']) == 2, 'throttle code %d: tried again, then done (%d requests)' % (code, len(W['actions'])))

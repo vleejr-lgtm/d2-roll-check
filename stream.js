@@ -411,7 +411,7 @@
     const x = cands[0];
     try {
       await bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: x.hash, stackSize: x.qty, transferToVault: true, itemId: x.id, characterId: ch.id, membershipType: state.acct.membershipType });
-    } catch (e){ return { err: NO_ROOM.test(e.message || '') ? 'your vault is full too' : 'couldn\'t move ' + pmDef(x.hash).n + ' to the vault (' + e.message + ')' }; }
+    } catch (e){ return { err: NO_ROOM.test(e.message || '') ? 'your vault is full too' : 'couldn\'t move ' + pmDef(x.hash).n + ' to the vault (' + e.message + ')', ambiguous: !!e.ambiguous }; }
     ch.inv = ch.inv.filter(y => y !== x);
     const g = x.id !== '0' && state.gear && state.gear.get(x.id); if (g){ g.charId = null; g.loc = 'Vault'; }
     const own = x.id !== '0' && typeof byId === 'function' ? byId(x.id) : null; if (own){ own.charId = null; own.loc = 'Vault'; if ('where' in own) own.where = 'vault'; }
@@ -442,7 +442,8 @@
     pmButton(); if (!$('pmPanel').classList.contains('hidden')) pmRender(); }
   // the item cards on Weapons, Armor and Vault pull from the postmaster through this too
   window.pmEnsureRoom = (cid, hash, instanced, force) => ensureRoom(cid, hash, instanced, force);
-  window.pmIsNoRoom = e => NO_ROOM.test((e && e.message) || '');
+  // only Bungie's own refusal (1642 DestinyNoRoomInDestination) makes room and sends again; wording never does
+  window.pmIsNoRoom = e => !!e && !e.ambiguous && e.code === 1642;
   // Character page postmaster card: send one item to the vault through the same path
   window.pmToVault = (cid, id, hash, btn) => { const ch = pm && pm.chars.find(c => c.id === cid); if (!ch) return Promise.resolve();
     const ix = ch.items.findIndex(x => x.hash === hash && (!id || x.id === id)); if (ix < 0) return Promise.resolve();
@@ -462,8 +463,10 @@
     pmBusy = true; btn.disabled = true; btn.textContent = '…';
     let ok = 0, vaulted = 0; const fails = [], moved = [];
     const pull = it => bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: it.hash, stackSize: it.qty, itemId: it.id, characterId: cid, membershipType: state.acct.membershipType });
-    let stopped = false;
+    let stopped = false, unsure = false;   // unsure: a change was not confirmed, so the run ends there
+    const noRoom = r => Object.assign(new Error('NoRoom: ' + r.err), { ambiguous: !!r.ambiguous });
     for (const it of items){
+      if (unsure) break;
       // the setting (or the account) can change during a long run: checked again before every item; nothing more is sent
       if (!gameChangesOn() || !actOk(bind)){ stopped = true; break; }
       try {
@@ -471,13 +474,13 @@
         if (toVault && NO_VAULT.has(bucket)) throw new Error('NoRoom: ' + (bucket === 375726501 ? 'engrams' : 'this') + ' can\'t go to the vault (use Pull instead)');
         // empty a slot first when we can already see the bucket is full
         const pre = await ensureRoom(cid, it.hash, it.id !== '0', false);
-        if (pre.err) throw new Error('NoRoom: ' + pre.err);
+        if (pre.err) throw noRoom(pre);
         if (pre.moved){ moved.push(pre.moved); await new Promise(res => setTimeout(res, 300)); }
         try { await pull(it); }
         catch (e){
-          if (!NO_ROOM.test(e.message || '') || !makeRoomOn()) throw e;
+          if (!window.pmIsNoRoom(e) || !makeRoomOn()) throw e;
           const r = await ensureRoom(cid, it.hash, it.id !== '0', true);
-          if (r.err) throw new Error('NoRoom: ' + r.err);
+          if (r.err) throw noRoom(r);
           if (r.moved) moved.push(r.moved);
           await new Promise(res => setTimeout(res, 300));
           await pull(it);
@@ -490,7 +493,7 @@
             ch.inv = ch.inv.filter(x => !(x.id === it.id && x.hash === it.hash)); vaulted++;
             const gv = it.id !== '0' && state.gear && state.gear.get(it.id); if (gv){ gv.charId = null; gv.loc = 'Vault'; }
             const ov = it.id !== '0' && typeof byId === 'function' ? byId(it.id) : null; if (ov){ ov.charId = null; ov.postmaster = false; ov.loc = 'Vault'; if ('where' in ov) ov.where = 'vault'; }
-          } catch (e){ fails.push(pmDef(it.hash).n + ': pulled to your ' + ch.name + ' but couldn\'t go on to the vault (' + (NO_ROOM.test(e.message || '') ? 'vault full' : e.message) + ')'); }
+          } catch (e){ unsure = !!e.ambiguous; fails.push(pmDef(it.hash).n + ': pulled to your ' + ch.name + ' but couldn\'t go on to the vault (' + (NO_ROOM.test(e.message || '') ? 'vault full' : e.message) + ')'); }
           continue;
         }
         const g = it.id !== '0' && state.gear && state.gear.get(it.id); if (g){ g.postmaster = false; g.loc = ch.name; }
@@ -499,6 +502,7 @@
         const m = e.message || '';
         const why = /^NoRoom: /.test(m) ? m.slice(8) : NO_ROOM.test(m) ? 'no room on your ' + ch.name + (makeRoomOn() ? '' : ' (turn on "Make room" to move something to the vault)') : /cannot|not allowed|NotTransferrable/i.test(m) ? 'can\'t be pulled (pick it up in game)' : m;
         fails.push(pmDef(it.hash).n + ': ' + why);
+        unsure = !!e.ambiguous;
       }
       await new Promise(r => setTimeout(r, 250));
     }
@@ -506,7 +510,7 @@
     if (stopped) setStatus('Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent' + (ok ? ' (' + ok + ' done before that)' : '') + '.', true);
     if (toVault && vaulted) toast('Sent ' + vaulted + ' item' + (vaulted > 1 ? 's' : '') + ' from the postmaster to the vault');
     else if (ok && !toVault) toast('Pulled ' + ok + ' item' + (ok > 1 ? 's' : '') + ' to your ' + ch.name + (moved.length ? ', moved ' + moved.length + ' to the vault to make room' : ''));
-    if (fails.length) setStatus((moved.length ? 'Moved to the vault to make room: ' + moved.join(', ') + '\n' : '') + 'Some items stayed in the postmaster:\n' + fails.slice(0, 6).join('\n') + (fails.length > 6 ? '\n+' + (fails.length - 6) + ' more' : ''), true);
+    if (fails.length) setStatus((unsure ? 'Stopped: Bungie did not confirm a change. Nothing more was sent. Refresh before doing it again.\n' : '') + (moved.length ? 'Moved to the vault to make room: ' + moved.join(', ') + '\n' : '') + 'Some items stayed in the postmaster:\n' + fails.slice(0, 6).join('\n') + (fails.length > 6 ? '\n+' + (fails.length - 6) + ' more' : ''), true);
     else if (moved.length) setStatus('Moved to the vault to make room: ' + moved.join(', '));
     if ((ok || moved.length) && typeof render === 'function') try { render(); } catch {}
   }

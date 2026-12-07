@@ -119,12 +119,10 @@ Discrepancies and open points (not documented by Bungie, so the app does not ass
   "try again" without such a code is not retried. Error 38 (`ExternalServiceUnknown`) is not a throttle: no caller
   resends a write answered with it, and it carries `e.ambiguous`, so only the read back can confirm the change. The
   code is checked before any handler that matches on wording, and again on the fallback's answer.
-- Open risks outside `once` mode (item moves, locks, equips, Postmaster pulls), left for an owner decision
-  ([PR 90](https://github.com/vleejr-lgtm/d2-roll-check/pull/90)); neither applies to a 38 answer:
-  - Network retry: after a failed connection ("Could not download") the same write is sent a second time with a plain
-    body. If the first request reached Bungie, it is replayed; for a stack this could move more than was asked.
-  - Message retry: an answer whose message matches "thrott", "too many", "too quickly" or "try again" is sent again up
-    to 3 times whatever its code, so an error that is not a throttle can be replayed.
+- Since the write retry hotfix every caller follows the same rule (item moves, locks, equips and Postmaster pulls too):
+  one send, retried only for the throttle codes (35 only with a stated wait). Unknown outcomes also cover codes 3, 20,
+  27, 1618, 1651, 1652 and 1688. The item is then held (`writeHold`, in memory, per tab) until a later profile read, bulk
+  and Postmaster runs stop there, and Make room sends again only on Bungie's code 1642.
 - Read back decides: up to three reads (0, 1.5 s, 3 s). Verified only when the slot shows what was asked (and, for
   identifiers, the gear unchanged; for equip, every still owned copy equipped with the saved plugs) and no other slot of
   the character changed. Partly done, Failed, Unconfirmed are reported separately. Never resent, never retried on its
@@ -196,9 +194,8 @@ imported mods, Original build comparison, safe save) is unchanged.
   section 2 need the live checklist below.
 - EquipLoadout behavior with copies in the vault or Postmaster is the game's; the app reports what the read back shows.
 - Pre-merge review (Nov 30): the 05E Apply path, Prepare equip included, now sends its writes with `once` too (see
-  section 13). Callers outside Loadouts (the Apply god perks panel, page Pull / Vault / Lock, the Postmaster) keep the
-  older `bungieAction` behavior (one plain body resend after a failed connection, retries on "try again" messages).
-  They are not part of 05G; a follow-up can switch them to `once` where a read back follows.
+  section 13). Callers outside Loadouts then kept the older `bungieAction` behavior (one plain body resend after a failed
+  connection, retries on "try again" messages). The write retry hotfix removed both for every caller (section 5).
 - The operations monitor does not read the slot change counts from the report (section 8).
 - Identifier choices come from the manifest; if Bungie ever restricts some choices per account, the app would only learn
   it from the read back.

@@ -243,20 +243,24 @@ async function bungie(path, body, plainBody, opts){
   const headers = { 'X-API-Key': key };
   if (body && !plainBody) headers['Content-Type'] = 'application/json';
   if (auth.valid()) headers.Authorization = 'Bearer ' + auth.get().token;
-  const ms = opts && opts.timeout != null ? opts.timeout : (!body && !/\/Destiny2\/Actions\//.test(path) ? timeoutMs(45000) : 0), ctl = ms && typeof AbortController === 'function' ? new AbortController() : null;
+  // every game write is bounded too (30 s when the caller gives none): a hung request must end in a message
+  const write = /\/Destiny2\/Actions\//.test(path), since = holdSeq;
+  const ms = opts && opts.timeout != null ? opts.timeout : write ? timeoutMs(30000) : !body ? timeoutMs(45000) : 0, ctl = ms && typeof AbortController === 'function' ? new AbortController() : null;
   const tm = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
   let r; const t0 = Date.now(), cls = opsClass(path);
   try { r = await net('https://www.bungie.net/Platform' + path, 'Bungie API (' + path.split('/').slice(0, 3).join('/') + ')', { method: body ? 'POST' : 'GET', headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined }); }
-  catch (e){ const to = !!(ctl && ctl.signal.aborted); opsNote(cls, Date.now() - t0, to ? 'timeout' : 'network'); if (to) throw new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s'); throw e; }
+  catch (e){ const to = !!(ctl && ctl.signal.aborted); opsNote(cls, Date.now() - t0, to ? 'timeout' : 'network'); const err = to ? new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s') : e; err.lost = to ? 'timeout' : 'network'; throw err; }
   finally { clearTimeout(tm); }
   // no readable answer (a gateway error page, a cut connection): for a write the outcome is unknown (e.ambiguous)
-  let j; try { j = await r.json(); } catch { opsNote(cls, Date.now() - t0, 'http'); const e = new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); e.ambiguous = true; e.http = r.status; throw e; }
+  let j; try { j = await r.json(); } catch { j = null; }
+  if (!j || typeof j.ErrorCode !== 'number'){ opsNote(cls, Date.now() - t0, 'http'); const e = new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); e.ambiguous = true; e.http = r.status; throw e; }
   // how long Bungie asked us to wait: ThrottleSeconds in the answer, or a Retry-After header (seconds) when sent
   const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
   const unk = UNKNOWN_OUTCOME.has(j.ErrorCode);   // not a throttle, whatever its text or ThrottleSeconds say
   opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : !unk && (OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '')) ? 'throttled' : 'error', unk ? 0 : wait);
   if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
   if (gameData && path === '/Destiny2/Manifest/') gameData.noteManifest(j.Response);   // the content file paths, for gamedata.js
+  if (!body && writeHold.size) releaseHolds(path, since, j.Response);
   return j.Response;
 }
 /* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----
@@ -268,9 +272,10 @@ async function bungie(path, body, plainBody, opts){
 const OPS_KEY = 'opsTelemetry', OPS_DAYS = 7;
 // Bungie throttle error codes: ThrottleLimitExceeded*, PerEndpointRequestThrottleExceeded, DestinyThrottledByGameServer
 const OPS_THROTTLE = new Set([36, 37, 51, 1672]);
-// 38 ExternalServiceUnknown (Bungie's published PlatformErrorCodes): something behind Bungie failed and the answer does not
-// say whether a write ran. It is not a throttle refusal: a write answered with it is never resent.
-const UNKNOWN_OUTCOME = new Set([38]);
+// Answers that do not say whether a write ran (names in Bungie's published PlatformErrorCodes): 3 UnhandledException,
+// 20 UnhandledHttpException, 27 ExternalServiceTimeout, 38 ExternalServiceUnknown, 1618 DestinyUnexpectedError, 1651 and
+// 1652 DestinyShardRelay timeouts, 1688 DestinyDirectBabelClientTimeout. Not throttle refusals: never resent.
+const UNKNOWN_OUTCOME = new Set([3, 20, 27, 38, 1618, 1651, 1652, 1688]);
 function opsClass(path){
   const p = String(path || '');
   let m = p.match(/\/Actions\/Items\/([A-Za-z]+)\//); if (m) return 'action:' + m[1];
@@ -393,41 +398,64 @@ function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0;
 // Bungie error codes that are an explicit throttle refusal (the action was not run): ThrottleLimitExceeded and its
 // Minutes / Momentarily / Seconds forms, PerEndpoint, PerApplication, PerApplicationAuthenticated, PerUser, ThrottledByGameServer
 const ACTION_RETRY = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);
-// a write answered with an UNKNOWN_OUTCOME code: thrown at once, flagged for read back, never resent
-function stopIfUnknown(e){
-  if (!UNKNOWN_OUTCOME.has(e.code)) return;
-  e.ambiguous = true; e.bungie = e.message;
-  e.message = 'Bungie could not say whether this change happened (error ' + e.code + '). It was not sent again. Refresh to see what you have now.';
-  throw e;
+/* ---- game writes: sent once ----
+   A write is sent again only when Bungie refuses it with one of the ACTION_RETRY throttle codes. Anything that leaves the
+   outcome open (no connection, no readable answer, the time limit, an UNKNOWN_OUTCOME code) is never resent: the error
+   carries e.ambiguous and that item is held until a later read has shown it. Message text decides nothing here. */
+// writeHold: account + exact copy, or account + stacked item + character. In memory, per tab: a reload reads everything again.
+const writeHold = new Map();
+let holdSeq = 0;
+function holdKey(owner, b){
+  if (!b) return '';
+  if (b.itemId != null && String(b.itemId) !== '0') return owner + '|i:' + b.itemId;
+  return b.itemReferenceHash != null ? owner + '|h:' + b.itemReferenceHash + ':' + b.characterId : '';
+}
+// a profile read with the inventories, started after the failure, releases that membership's holds; a reviewed (once)
+// write is also released by the read back of its own item
+function releaseHolds(path, since, res){
+  const m = path.match(/\/Profile\/(\d+)\/(?:Item\/([^\/?]+)\/)?\?components=([\d,]+)/); if (!m || !res) return;
+  const parts = m[3].split(',');
+  const full = !m[2] && ['102', '201', '205'].every(c => parts.includes(c)) && !!(res.characterInventories && res.characterInventories.data);
+  for (const [k, h] of writeHold){
+    if (h.seq > since || !k.split('|')[0].endsWith(':' + m[1])) continue;
+    if (full || (m[2] && h.once && k.endsWith('|i:' + m[2]))) writeHold.delete(k);
+  }
+}
+function heldError(){
+  const e = new Error('Not sent: Bungie never confirmed an earlier change to this item. Refresh first, then check it before doing this again.');
+  e.held = true; return e;
+}
+// the one place an open outcome is recorded and worded. Reviewed (once) runs keep their message: they read back and report.
+function unconfirmed(e, key, once){
+  e.ambiguous = true;
+  if (key) writeHold.set(key, { seq: ++holdSeq, once });
+  if (UNKNOWN_OUTCOME.has(e.code)){ e.bungie = e.message; e.message = 'Bungie could not say whether this change happened (error ' + e.code + '). It was not sent again. Refresh to see what you have now.'; }
+  else if (!once) e.message = 'No clear answer came back from Bungie, so this change may or may not have happened. It was not sent again. Refresh to see what you have now.';
+  e.details = 'The request may have reached Bungie. Until the app has read your inventory again, it will not change that item.';
+  lastNet = { msg: e.message, more: e.details };   // a download's details say nothing was changed: not true of a write
+  return e;
+}
+// milliseconds to wait before sending a throttled write again, or -1 for never. 35 is Bungie's "minutes" throttle.
+function throttleWait(e, n){
+  if (n >= 3 || !ACTION_RETRY.has(e.code)) return -1;
+  const asked = e.wait || (e.code === 35 ? 60 : 0);
+  if (asked > 10) return -1;   // the player decides, no long silent wait
+  return Math.max(350 * (n + 1), asked * 1000, e.code === 37 ? 1000 : 0);
 }
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
   const bind = (opts && opts.bind) || actBind();   // the initiating account (a caller may pass the one its run started with)
-  // Bungie throttles item moves when they come too fast: wait a moment and try again instead of failing
-  // (lets multi-step moves run back to back with no fixed pauses). A timeout is never retried: the write may have landed.
-  // opts.once (reviewed runs: Apply loadouts, in-game loadout slots): the write is sent once. A failed connection or a
-  // lost answer is never resent (it may have reached Bungie: e.ambiguous, the caller reads back); only an answer
-  // carrying one of the ACTION_RETRY codes is tried again.
-  const once = !!(opts && opts.once);
+  const once = !!(opts && opts.once), key = holdKey(bind.owner, body);
   for (let n = 0; ; n++){
     actLive(bind);   // before every attempt: a retry is never sent for another account (or after a sign out)
+    if (writeHold.has(key)) throw heldError();
     try { return await bungie(path, body, false, opts); }
     catch (e){
       if (e.readonly || e.stale) throw e;
-      stopIfUnknown(e);   // first: the code decides, so no handler below (they match on wording) can resend it
-      if (/timed out/.test(e.message)){ e.ambiguous = true; throw e; }
-      if (/Could not download/.test(e.message)){
-        if (once){ e.ambiguous = true; throw e; }
-        try { actLive(bind); return await bungie(path, body, true, opts); } catch (e2){ if (e2.stale) throw e2; stopIfUnknown(e2); e = e2; }
-      }
-      if (once){
-        if (n < 3 && ACTION_RETRY.has(e.code) && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
-        throw e;
-      }
-      // a throttled refusal (Bungie did not apply it) is retried at most 3 times, waiting at least what Bungie asked for;
-      // when Bungie asks for more than 10 s the error goes back to the player instead of a long silent wait
-      if (n < 3 && /thrott|too many|too quickly|try again/i.test(e.message || '') && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
-      throw e;
+      if (e.lost || e.ambiguous || UNKNOWN_OUTCOME.has(e.code)) throw unconfirmed(e, key, once);
+      const ms = throttleWait(e, n);
+      if (ms < 0) throw e;
+      opsRetry(opsClass(path)); await sleep(ms);
     }
   }
 }
@@ -606,7 +634,7 @@ async function transfer(i, toVault, charId){
   if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); return; }
   // to a character: when that slot is full, stream.js first moves the lowest rarity, lowest power unlocked item there to the vault
   const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force);
-    if (r.err) throw new Error('No room for ' + i.name + ': ' + r.err + '.'); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
+    if (r.err) throw Object.assign(new Error('No room for ' + i.name + ': ' + r.err + '.'), { ambiguous: !!r.ambiguous }); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
   await room(false);
   try { await go(); }
   catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }
@@ -618,7 +646,7 @@ async function pullFromPostmaster(i){
   // stream.js (Postmaster panel) frees a slot first by moving an unlocked item to the vault when the slot is full
   const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind }); };
   const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(i.charId, i.hash, !!i.id && i.id !== '0', force);
-    if (r.err) throw new Error(i.name + ' stayed in the postmaster: ' + r.err + '.'); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
+    if (r.err) throw Object.assign(new Error(i.name + ' stayed in the postmaster: ' + r.err + '.'), { ambiguous: !!r.ambiguous }); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
   await room(false);
   try { await go(); }
   catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }

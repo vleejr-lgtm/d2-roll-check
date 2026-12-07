@@ -1171,17 +1171,17 @@ async function unequip(i){
 
 function updateBulkBar(){ const n = state.picked.size; $('bulkbar').classList.toggle('hidden', !n); $('bulkCount').textContent = n + ' selected'; }
 async function bulkRun(label, list, fn){
-  let done = 0, failed = 0, skipped = 0, gone = 0, stop = false;
+  let done = 0, failed = 0, skipped = 0, gone = 0, stop = false, unsure = false;
   const bind = actBind();   // the account that started the run
   state.busy = true;
   try {
   for (const i of list){
     if (!gameChangesOn() || !actOk(bind)){ stop = true; break; }   // turned off, signed out or another account during the run: nothing more is sent
     setStatus(label + ': ' + (done + failed + skipped + 1) + ' of ' + list.length + ' (' + i.name + ')...');
-    try { const r = await fn(i); if (r === 'skip') skipped++; else done++; } catch (e){ if (isGoneError(e)){ gone++; state.items = state.items.filter(x => x.id !== i.id); state.picked.delete(i.id); } else { failed++; console.warn(label, i.name, e.message); } }
+    try { const r = await fn(i); if (r === 'skip') skipped++; else done++; } catch (e){ if (isGoneError(e)){ gone++; state.items = state.items.filter(x => x.id !== i.id); state.picked.delete(i.id); } else { failed++; console.warn(label, i.name, e.message); if (e.ambiguous){ unsure = true; break; } } }
   }
   } finally { state.busy = false; }
-  setStatus((stop ? 'Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent. ' : '') + label + ': ' + done + ' done' + (skipped ? ', ' + skipped + ' skipped' : '') + (gone ? ', ' + gone + ' already dismantled (removed from list)' : '') + (failed ? ', ' + failed + ' failed (F12 console has details)' : '') + '.', !!failed);
+  setStatus((unsure ? 'Stopped: Bungie did not confirm a change. Nothing more was sent. Refresh before doing it again. ' : '') + (stop ? 'Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent. ' : '') + label + ': ' + done + ' done' + (skipped ? ', ' + skipped + ' skipped' : '') + (gone ? ', ' + gone + ' already dismantled (removed from list)' : '') + (failed ? ', ' + failed + ' failed (F12 console has details)' : '') + '.', !!failed);
   render();
 }
 const picked = () => state.items.filter(i => state.picked.has(i.id));
