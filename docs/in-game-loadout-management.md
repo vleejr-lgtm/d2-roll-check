@@ -114,9 +114,10 @@ Discrepancies and open points (not documented by Bungie, so the app does not ass
   refused. The context is checked twice (opt-in, sign-in with at least 5 minutes left, account ticket and owner).
 - One write per confirmed operation: `bungieAction(path, body, {timeout: 20000, once: true})` (`glWrite`). Sent once, 20 s
   bound. In `once` mode a timeout, a failed connection or an unreadable answer is never resent (the error carries
-  `e.ambiguous` and the caller reads back); only an answer with an explicit throttle code (31, 35, 36, 37, 38, 51, 54,
+  `e.ambiguous` and the caller reads back); only an answer with an explicit throttle code (31, 35, 36, 37, 51, 54,
   56, 57, 1672) is tried again, at most 3 times and never when Bungie asks for more than 10 s. A message that only says
-  "try again" without such a code is not retried.
+  "try again" without such a code is not retried. Error 38 (`ExternalServiceUnknown`) is not a throttle: no caller
+  resends a write answered with it, and it carries `e.ambiguous`, so only the read back can confirm the change.
 - Read back decides: up to three reads (0, 1.5 s, 3 s). Verified only when the slot shows what was asked (and, for
   identifiers, the gear unchanged; for equip, every still owned copy equipped with the saved plugs) and no other slot of
   the character changed. Partly done, Failed, Unconfirmed are reported separately. Never resent, never retried on its

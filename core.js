@@ -253,7 +253,8 @@ async function bungie(path, body, plainBody, opts){
   let j; try { j = await r.json(); } catch { opsNote(cls, Date.now() - t0, 'http'); const e = new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); e.ambiguous = true; e.http = r.status; throw e; }
   // how long Bungie asked us to wait: ThrottleSeconds in the answer, or a Retry-After header (seconds) when sent
   const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
-  opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '') ? 'throttled' : 'error', wait);
+  const unk = UNKNOWN_OUTCOME.has(j.ErrorCode);   // not a throttle, whatever its text or ThrottleSeconds say
+  opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : !unk && (OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '')) ? 'throttled' : 'error', unk ? 0 : wait);
   if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
   if (gameData && path === '/Destiny2/Manifest/') gameData.noteManifest(j.Response);   // the content file paths, for gamedata.js
   return j.Response;
@@ -266,7 +267,10 @@ async function bungie(path, body, plainBody, opts){
    data: { builds, tables, chunks, failures, buildMs, plugs, builtAt, lastFailure, failedAt } for the shared game data (05K). */
 const OPS_KEY = 'opsTelemetry', OPS_DAYS = 7;
 // Bungie throttle error codes: ThrottleLimitExceeded*, PerEndpointRequestThrottleExceeded, DestinyThrottledByGameServer
-const OPS_THROTTLE = new Set([36, 37, 38, 51, 1672]);
+const OPS_THROTTLE = new Set([36, 37, 51, 1672]);
+// 38 ExternalServiceUnknown (Bungie's published PlatformErrorCodes): something behind Bungie failed and the answer does not
+// say whether a write ran. It is not a throttle refusal: a write answered with it is never resent.
+const UNKNOWN_OUTCOME = new Set([38]);
 function opsClass(path){
   const p = String(path || '');
   let m = p.match(/\/Actions\/Items\/([A-Za-z]+)\//); if (m) return 'action:' + m[1];
@@ -388,7 +392,7 @@ function opsReport(){
 function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0; } try { localStorage.removeItem(OPS_KEY); } catch {} }
 // Bungie error codes that are an explicit throttle refusal (the action was not run): ThrottleLimitExceeded and its
 // Minutes / Momentarily / Seconds forms, PerEndpoint, PerApplication, PerApplicationAuthenticated, PerUser, ThrottledByGameServer
-const ACTION_RETRY = new Set([31, 35, 36, 37, 38, 51, 54, 56, 57, 1672]);
+const ACTION_RETRY = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
   const bind = (opts && opts.bind) || actBind();   // the initiating account (a caller may pass the one its run started with)
@@ -407,6 +411,12 @@ async function bungieAction(path, body, opts){
       if (/Could not download/.test(e.message)){
         if (once){ e.ambiguous = true; throw e; }
         try { actLive(bind); return await bungie(path, body, true, opts); } catch (e2){ if (e2.stale) throw e2; e = e2; }
+      }
+      // unknown outcome (also when it answers the plain body fallback): before any retry, whatever the message says
+      if (UNKNOWN_OUTCOME.has(e.code)){
+        e.ambiguous = true; e.bungie = e.message;
+        e.message = 'Bungie could not say whether this change happened (error ' + e.code + '). It was not sent again. Refresh to see what you have now.';
+        throw e;
       }
       if (once){
         if (n < 3 && ACTION_RETRY.has(e.code) && !(e.wait > 10)){ opsRetry(opsClass(path)); await sleep(Math.max(350 * (n + 1), (e.wait || 0) * 1000)); continue; }
