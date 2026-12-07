@@ -59,4 +59,4 @@ Until step 1 is done, the honest statement for acceptance is: unverified; the mi
 
 ## 7. Public check that needs no account
 
-`DestinyLoadoutConstantsDefinition.loadoutCountPerCharacter` in the public manifest shows whether the 12 to 20 slot change reached the API data. It needs no sign-in and no probe, and is a read of public data only. Not run here.
+`DestinyLoadoutConstantsDefinition.loadoutCountPerCharacter` in the public manifest shows whether the 12 to 20 slot change reached the API data. It needs no sign-in and no probe, and is a read of public data only. Run Dec 7 2026: the constant reads 10, so it does not show the 20 slot change (`docs/deep-scan-source-record-2.md` section 4).

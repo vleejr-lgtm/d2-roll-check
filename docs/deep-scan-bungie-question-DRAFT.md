@@ -28,15 +28,16 @@ My questions:
 2. May I cache public data such as manifest definitions and public milestones on my own server or a CDN and serve it to my app's users? Is there a refresh interval I must follow? May I publish a trimmed copy of manifest definitions?
 3. May I show results derived from the API to other people, for example a shared link to one user's loadout, or anonymous totals across many users? Which data may not be shared?
 4. Does it matter that the project is non commercial but hosted publicly instead of run locally?
-5. Do you expect a certain request volume from an app like this, beyond the "no unreasonable load" line in the account policy? If there is a number, where is it written?
+5. Do you expect a certain request volume from an app like this, beyond the reasonable request volume wording in the API terms and the account policy? If there is a number, where is it written?
 6. Update 9.7.0 is the last live update. Will the API and manifest keep their current format, and how should developers hear about changes?
 
-I read the Terms of Use and the API documentation and could not find clear answers. A link to the right page would help as much as an answer.
+I read the API Terms and Conditions in your Terms of Use. They allow keeping copies of API data for permitted uses, forbid other distribution and ask for reasonable request volumes. I could not find how they apply to the cases above. A link to the right page would help as much as an answer.
 
 Thank you.
 
 ## Notes for the owner
 
-- Related Bungie sources already read: [account policy](https://help.bungie.net/hc/en-us/articles/360049517431), [API and Companion statement](https://help.bungie.net/hc/en-us/articles/49848696022548).
+- Updated Dec 7 2026 after the API terms were read (`docs/deep-scan-source-record-2.md` section 6). Still not sent.
+- Related Bungie sources already read: [Terms of Use with the API terms](https://www.bungie.net/7/en/Legal/terms), [account policy](https://help.bungie.net/hc/en-us/articles/360049517431), [API and Companion statement](https://help.bungie.net/hc/en-us/articles/49848696022548).
 - Until an answer exists, the roadmap treats server side storage and redistribution of API derived data as blocked (Deep Scan DS-5 and DS-6, and 07 extended).
 - Answers should be saved as a dated note with the link, never as a legal conclusion drawn by this project.

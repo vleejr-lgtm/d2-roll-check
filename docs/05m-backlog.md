@@ -9,4 +9,3 @@ From the 05L staging releases:
 From the 05L release (Dec 7 2026):
 
 5. **Live smoke check coverage.** `tools/ops/smoke.py` does not open `loadouts.html`, `loadouts.html#optimizer` or `migrate.html`. Add them. They were checked by hand at release with no script errors.
-6. **Test reliability: service workers and request routing.** `tests/e2e_loadouts_init.py` does not block service workers. Once `sw.js` takes control of the page, Playwright's WebKit routes miss its requests and the test fails at random (cause confirmed by probe, `docs/05l-workflows.md`, Release PR CI finding). Proposed fix, test only: `service_workers='block'` in that test's contexts; then check the other tests that load the built site over https. Whether `e2e_cloud_app.py` shares the cause is not established.
