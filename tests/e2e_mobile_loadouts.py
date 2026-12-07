@@ -67,10 +67,17 @@ async def main():
                 if await pg.evaluate("window.scrollY > 100 && document.documentElement.classList.contains('lo-hdr-c')"): break
                 await pg.evaluate("document.body.style.minHeight = '4000px'; window.scrollTo(0, 0)"); await pg.wait_for_timeout(150)
                 await pg.evaluate("window.scrollTo(0, 400)"); await pg.wait_for_timeout(150); await pg.evaluate("window.scrollTo(0, 520)"); await pg.wait_for_timeout(450)
-            dn = await pg.evaluate("({ c: document.documentElement.classList.contains('lo-hdr-c'), top: document.querySelector('header').getBoundingClientRect().top, tabs: document.querySelector('#loTabs').getBoundingClientRect().top })")
+            SAMP = "({ c: document.documentElement.classList.contains('lo-hdr-c'), top: document.querySelector('header').getBoundingClientRect().top, tabs: document.querySelector('#loTabs').getBoundingClientRect().top })"
+            for _ in range(30):   # the header and the tabs move with a short CSS transition: read the settled state (a slow runner samples mid transition), never a fixed wait
+                dn = await pg.evaluate(SAMP)
+                if dn['c'] and dn['top'] < -10 and abs(dn['tabs']) <= 2: break
+                await pg.wait_for_timeout(100)
             check(dn['c'] and dn['top'] < -10 and abs(dn['tabs']) <= 2, tag + 'scrolling down slides the header away and keeps the character tabs at the top %s' % dn)
             await pg.evaluate("window.scrollTo(0, 440)"); await pg.wait_for_timeout(450)
-            up = await pg.evaluate("({ c: document.documentElement.classList.contains('lo-hdr-c'), top: document.querySelector('header').getBoundingClientRect().top, tabs: document.querySelector('#loTabs').getBoundingClientRect().top })")
+            for _ in range(30):
+                up = await pg.evaluate(SAMP)
+                if (not up['c']) and up['top'] >= -1 and up['tabs'] > 40: break
+                await pg.wait_for_timeout(100)
             check((not up['c']) and up['top'] >= -1 and up['tabs'] > 40, tag + 'scrolling up brings the header back; the tabs sit under it %s' % up)
             await pg.evaluate("window.scrollTo(0, 0)"); await pg.wait_for_timeout(300)
             await pg.evaluate("document.querySelectorAll('#loMine [data-build] .lo-name')[0].scrollIntoView(); ")
