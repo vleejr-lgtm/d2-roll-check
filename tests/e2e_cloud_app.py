@@ -2,8 +2,8 @@
 # the bundled worker in workerd, a local D1 and a fake Bungie. Every page loads under the content security policy;
 # sign-in, the Cloud and devices panel, sync between a desktop and a phone, no live change possible, devices, revoke
 # and delete. Every host but localhost and the Bungie stand in is unresolvable or mocked. Needs npm ci in worker/app.
-import json, asyncio, subprocess, os, shutil, tempfile
-from playwright.async_api import async_playwright
+import json, asyncio, subprocess, os, shutil, tempfile, re
+from playwright.async_api import async_playwright, expect
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 errs = []
@@ -277,8 +277,8 @@ async def main():
             await pg.route(app + '/api/auth/logout', fail_logout)
             await pg.evaluate("window.__noReloadMark = 1")
             await pg.evaluate("document.getElementById('btnAuth').click()")
-            try: await pg.wait_for_function("(document.getElementById('status').textContent || '').toLowerCase().includes('sign-out')", timeout=10000)   # wait for the report itself, not a fixed 500 ms (slow CI)
-            except Exception: pass
+            # a locator assertion polls without eval (the policy refuses a string wait_for_function); a timeout fails the test
+            await expect(pg.locator('#status')).to_contain_text(re.compile('sign-out', re.I), timeout=10000)
             await pg.wait_for_timeout(300)
             no_reload = await pg.evaluate("window.__noReloadMark") == 1
             still_in = await pg.evaluate("D2RC_CLOUD.session.signedIn") is True
