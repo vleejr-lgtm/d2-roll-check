@@ -335,7 +335,23 @@ async function rev(Wd, op){ const f = await Wd.read(); const r = G.review(Object
     Wd = withArtifact(world()); r = await rev(Wd, { kind: 'clear', cid: W1, index: 0 }); rep = await G.execute(r, io(Wd));
     ok(rep.rows.some(x => x.what === 'Artifact perk selection' && x.ok === null), 'Clear: the artifact perk selection Unconfirmed', JSON.stringify(rep.rows.map(x => [x.what, x.ok])));
     Wd = withArtifact(world(), { hideFromRead: true }); r = await rev(Wd, { kind: 'equip', cid: W1, index: 0 });
-    ok(r.artifact === true && has(r, ARTW.equip), 'an entry the read cannot place keeps the warning (conservative)', JSON.stringify(r.notes));
+    ok(r.artifact === false && r.artUnsure === true && has(r, ARTW.unsure) && !has(r, ARTW.equip) && !r.notes.some(n => /This slot also includes the artifact/.test(n)), 'an entry the read cannot place: a generic uncertainty, never called the artifact', JSON.stringify(r.notes));
+    rep = await G.execute(r, io(Wd)); ok(rep.rows.some(x => x.what === 'Artifact perk selection' && x.ok === null) && rep.artifactUnconfirmed === true, 'an entry the read cannot place: the read back stays Unconfirmed');
+    // a dismantled (missing) item is not an artifact: generic uncertainty only
+    Wd = world(); r = await rev(Wd, { kind: 'equip', cid: W1, index: 1 });
+    ok(r.canRun && r.artifact === false && r.artUnsure === true && has(r, ARTW.unsure) && !has(r, ARTW.equip), 'a missing item: not labelled an artifact, generic uncertainty shown', JSON.stringify(r.notes));
+    // an item the read lists in a bucket the app does not know: unknown, not an artifact
+    { const UID = '9000000000000000888'; Wd = world(); Wd.items[UID] = { id: UID, hash: 7002, bucket: 999999, where: W1, eq: false, sockets: [] };
+      Wd.slots[W1][0].items.push({ itemInstanceId: UID, plugItemHashes: [] });
+      const f = await Wd.read(); const v = G.slotView(f.game.chars[W1][0], { read: f.read, cid: W1 });
+      r = await rev(Wd, { kind: 'clear', cid: W1, index: 0 });
+      ok(r.artifact === false && r.artUnsure === true && has(r, ARTW.unsure) && !has(r, ARTW.clear), 'an unrecognized item: generic uncertainty, no artifact sentence', JSON.stringify([v.items.map(x => x.slot), r.notes]));
+      rep = await G.execute(r, io(Wd)); ok(rep.rows.some(x => x.what === 'Artifact perk selection' && x.ok === null), 'an unrecognized item: the read back reports Unconfirmed'); }
+    // a slot with only known gear and nothing missing carries neither sentence
+    Wd = world(); r = await rev(Wd, { kind: 'clear', cid: W1, index: 0 }); ok(r.artifact === false && r.artUnsure === false && !r.notes.some(n => /artifact/i.test(n)), 'ordinary gear only: no artifact and no uncertainty sentence', JSON.stringify(r.notes));
+    // a read back that is unavailable stays Unconfirmed, never verified
+    Wd = withArtifact(world()); r = await rev(Wd, { kind: 'equip', cid: W1, index: 0 }); { const x = io(Wd); x.fresh = async () => { const f = await Wd.read(); if (Wd.calls.length) f.game = { known: false, chars: {} }; return f; };
+      rep = await G.execute(r, x); ok(rep.code !== 'verified' && !rep.artifactUnconfirmed, 'read back unavailable: never reported verified, never a bare artifact claim', rep.code); }
     Wd = world(); r = await rev(Wd, { kind: 'equip', cid: W1, index: 0 }); ok(r.artifact === false && !r.notes.some(n => /artifact/i.test(n)), 'no artifact data: no artifact sentence');
     r = await rev(Wd, { kind: 'snapshot', cid: W1, index: 2, ident: { nameHash: 13, iconHash: 22, colorHash: 31 } }); rep = await G.execute(r, io(Wd));
     ok(!rep.rows.some(x => x.what === 'Artifact perk selection'), 'no artifact data: no artifact row'); }
