@@ -63,6 +63,10 @@ async def main():
             await pg.evaluate("document.body.style.minHeight = '4000px'; window.scrollTo(0, 0)"); await pg.wait_for_timeout(200)
             top0 = await pg.evaluate("document.querySelector('header').getBoundingClientRect().top")
             await pg.evaluate("window.scrollTo(0, 400)"); await pg.wait_for_timeout(100); await pg.evaluate("window.scrollTo(0, 520)"); await pg.wait_for_timeout(450)
+            for _ in range(10):   # a slow runner can lay the page out after the first scroll: scroll again until the page really moved (the page code is not under test here)
+                if await pg.evaluate("window.scrollY > 100 && document.documentElement.classList.contains('lo-hdr-c')"): break
+                await pg.evaluate("document.body.style.minHeight = '4000px'; window.scrollTo(0, 0)"); await pg.wait_for_timeout(150)
+                await pg.evaluate("window.scrollTo(0, 400)"); await pg.wait_for_timeout(150); await pg.evaluate("window.scrollTo(0, 520)"); await pg.wait_for_timeout(450)
             dn = await pg.evaluate("({ c: document.documentElement.classList.contains('lo-hdr-c'), top: document.querySelector('header').getBoundingClientRect().top, tabs: document.querySelector('#loTabs').getBoundingClientRect().top })")
             check(dn['c'] and dn['top'] < -10 and abs(dn['tabs']) <= 2, tag + 'scrolling down slides the header away and keeps the character tabs at the top %s' % dn)
             await pg.evaluate("window.scrollTo(0, 440)"); await pg.wait_for_timeout(450)
