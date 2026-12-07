@@ -47,6 +47,8 @@ Starting at Oct 2025 is a scope choice (the Renegades period, around the last sp
 
 The spec names the throttle codes 31, 35, 36, 37, 51, 54, 55, 56, 57 and 1672. **Code 38 is `ExternalServiceUnknown`, not a throttle.** `core.js` lists 38 in `ACTION_RETRY` (so a reviewed game write answered with 38 is sent again) and in `OPS_THROTTLE` (so it is counted as a throttle). `docs/in-game-loadout-management.md` calls 38 a throttle code. Whether Bungie ever returns 38 after applying a write is unknown. History: 38 entered `OPS_THROTTLE` with the operations work (`76b2841`) and `ACTION_RETRY` with 05G (`50f2f4a`). Neither commit message records a live answer with 38, and no test was found that sends 38. **No code was changed.** The probe script also treats 38 as throttled, which is harmless there because any error stops the run. `OPS_THROTTLE` also leaves out 31, 35 and 54 to 57.
 
+**Update, 7 December 2026 (security finding, write safety).** The owner classed this as a priority write safety hotfix, separate from 05M and this PR. The fix is in draft [PR 90](https://github.com/vleejr-lgtm/d2-roll-check/pull/90): no caller resends a write answered with 38, the outcome stays unknown until a read shows it, and telemetry counts 38 as an error. It is not merged or deployed, so production still has the behavior described above. The paragraph above records the state when this research was done. Further retry risks found by that audit are listed in the PR for the owner.
+
 ## 6. Terms and privacy sources
 
 [Bungie.net Terms of Use](https://www.bungie.net/7/en/Legal/terms) (text says last updated April 1 2024), which contains the "Bungie.net API Terms and Conditions". Paraphrased, not legal advice:
