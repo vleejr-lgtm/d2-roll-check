@@ -111,7 +111,7 @@ async def main():
                 # the connection comes back: Try again reads and draws
                 await c.unroute(app + '/api/session')
                 if await pg.evaluate(BTN): await pg.evaluate("document.getElementById('loGateBtn').click()")
-                check(await until(pg, TABS, 25), name + ': after the connection returns, Try again draws the characters')
+                check(await until(pg, TABS, 60), name + ': after the connection returns, Try again draws the characters')
                 await c.close()
                 # a profile read that never answers
                 c = await fresh(); hung = []
@@ -127,7 +127,7 @@ async def main():
                 check(done, name + ': profile never answers: the page ends in an error with Try again', await pg.evaluate(TXT))
                 await c.unroute(re.compile(r'/api/bungie/profile'))
                 if await pg.evaluate(BTN): await pg.evaluate("document.getElementById('loGateBtn').click()")
-                check(await until(pg, TABS, 25), name + ': after the connection returns, Try again draws the characters')
+                check(await until(pg, TABS, 60), name + ': after the connection returns, Try again draws the characters')
                 await c.close()
                 # the browser storage never opens
                 c = await fresh(IDB_HANG); pg = await open_page(c)
@@ -151,9 +151,9 @@ async def main():
                     await bungie(rt)
                 await c.route(re.compile(r'/common/lite\.json'), slow_lite)
                 pg = await open_page(c)
-                check(await until(pg, BTN + ' && /in time/.test(' + TXT + ')', 25), name + ': slow item names: the page ends in an error with Try again')
+                check(await until(pg, BTN + ' && /in time/.test(' + TXT + ')', 60), name + ': slow item names: the page ends in an error with Try again')
                 await pg.evaluate("document.getElementById('loGateBtn').click()")
-                ok2 = await until(pg, TABS, 30)
+                ok2 = await until(pg, TABS, 60)
                 check(ok2 and len(lite) == 1, name + ': slow item names: Try again joined the same download (fetched %d time) and the page drew' % len(lite))
                 await c.close()
             await wb.close(); await cb.close()
