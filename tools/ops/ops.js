@@ -251,7 +251,8 @@ function evaluate(p, prev, now){
     // clean pages[] alone would otherwise read as a full, healthy run; it is neither when something was
     // skipped, so this is reported as degraded (no issue needed -- it resolves on its own the next clean
     // run) rather than silently folded into the "N page checks ... with no problems" summary below.
-    else if (uncheckedCount > 0 || checkedCount === 0) set(fe, 'degraded', { summary: checkedCount + ' page checks completed, ' + uncheckedCount + ' not reached before the deadline', cause: 'The smoke check ran out of time before checking every page (a slow or widespread outage, or the site growing past the step\'s time budget)', certain: true, action: 'Check the Live site script smoke check step\'s own log. Raise tools/ops/smoke.py\'s DEADLINE_SECONDS, or the workflow step\'s timeout-minutes, if this keeps happening on a healthy site.' });
+    else if (uncheckedCount > 0) set(fe, 'degraded', { summary: checkedCount + ' page checks completed, ' + uncheckedCount + ' not reached before the deadline', cause: 'The smoke check ran out of time before checking every page (a slow or widespread outage, or the site growing past the step\'s time budget)', certain: true, action: 'Check the Live site script smoke check step\'s own log. Raise tools/ops/smoke.py\'s DEADLINE_SECONDS, or the workflow step\'s timeout-minutes, if this keeps happening on a healthy site.' });
+    else if (checkedCount === 0) set(fe, 'degraded', { summary: 'The smoke check finished with nothing checked and nothing recorded as skipped either', cause: 'Unexpected: tools/ops/smoke.py\'s own PAGES list is empty, or it finished its loop without checking or skipping a single combo', certain: false, action: 'Check the Live site script smoke check step\'s own log.' });
     else fe.summary = checkedCount + ' page checks (desktop + mobile) with no script errors or missing assets';
   }
   out.push(fe);
