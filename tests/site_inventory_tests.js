@@ -2,7 +2,7 @@
 // _site) and checks the inventory/build-stamp logic directly, plus the CLI end to end with a synthetic key
 // only. Run: node tests/site_inventory_tests.js (tests/e2e_site_inventory.py runs it in CI).
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
-const { checkInventory, checkBuildStamp, EXPECTED_ROOT, EXPECTED_DIRS } = require('../tools/deploy/site-inventory.js');
+const { checkInventory, checkBuildStamp, checkAssetReferences, EXPECTED_ROOT, EXPECTED_DIRS } = require('../tools/deploy/site-inventory.js');
 const realReadFileSync = fs.readFileSync;
 let pass = 0, fail = 0;
 const ok = (c, m, x) => { if (c) { pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x) : ''); } };
@@ -19,8 +19,13 @@ function fixture(files){
 
 function cleanBuild(buildId){
   const files = {};
-  for (const f of EXPECTED_ROOT) files[f] = f === 'sw.js' ? "const CACHE = 'd2rc-" + buildId + "';\nconst LOCAL = CACHE === 'd2rc-' + '__BUI' + 'LD__';\n" : (/\.(html)$/.test(f) ? '<script src="core.js?v=' + buildId + '"></script>' : '/* ' + f + ' */');
-  for (const d of EXPECTED_DIRS) files[d + '/.keep'] = '';
+  for (const f of EXPECTED_ROOT) files[f] = f === 'sw.js' ? "const CACHE = 'd2rc-" + buildId + "';\nconst LOCAL = CACHE === 'd2rc-' + '__BUI' + 'LD__';\n"
+    : f === 'manifest.webmanifest' ? '{"icons":[]}'   // valid JSON, no icon references -- nothing for checkAssetReferences to check by default
+    : (/\.(html)$/.test(f) ? '<script src="core.js?v=' + buildId + '"></script>' : '/* ' + f + ' */');
+  // a real image extension, not .keep, so the new icons//assets/ content check (IMAGE_EXT) stays clean by default
+  for (const d of EXPECTED_DIRS) files[d + '/placeholder.png'] = '';
+  files['config.js'] = 'window.D2RC_CONFIG = { apiKey: "not-a-real-secret-placeholder", clientId: "cloud" };\n';
+  files['.nojekyll'] = '';   // a Pages-style build by default; a dedicated test deletes this to simulate a real Worker build
   return files;
 }
 
@@ -44,6 +49,17 @@ console.log('2. a missing required file is caught');
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+console.log('2b. owner review: a missing config.js is caught -- both pages.yml and build-site.mjs always write one, so it is required, not merely allowed');
+{
+  const buildId = 'a1b2c3d4';
+  const files = cleanBuild(buildId);
+  delete files['config.js'];
+  const dir = fixture(files);
+  const findings = checkInventory(dir);
+  ok(findings.some(f => f.includes('missing required file: config.js')), 'the missing config.js is named', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 console.log('3. an unexpected debug/private file is caught');
 {
   const buildId = 'a1b2c3d4';
@@ -61,23 +77,26 @@ console.log('4. a missing required directory is caught');
 {
   const buildId = 'a1b2c3d4';
   const files = cleanBuild(buildId);
-  delete files['icons/.keep'];
+  delete files['icons/placeholder.png'];
   const dir = fixture(files);
   const findings = checkInventory(dir);
   ok(findings.some(f => f.includes('missing required directory: icons')), 'the missing directory is named', findings);
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('5. Worker-only extras (cloud/, config.js, _headers) are allowed, not flagged');
+console.log('5. a real Worker-style build (no .nojekyll, its own extras) is clean with --worker, and names .nojekyll missing without it -- proving the flag is what makes the difference, not a side effect');
 {
   const buildId = 'a1b2c3d4';
   const files = cleanBuild(buildId);
-  files['config.js'] = 'window.D2RC_CONFIG = { apiKey: "not-a-real-secret-placeholder", clientId: "cloud" };\n';
+  delete files['.nojekyll'];   // build-site.mjs never writes this -- checked directly against a real local build
   files['_headers'] = '/*\n  X-Content-Type-Options: nosniff\n';
   files['cloud/cloudapi.js'] = '/* cloud */';
+  files['intel/latest.json'] = '{}';
   const dir = fixture(files);
-  const findings = checkInventory(dir);
-  ok(findings.length === 0, 'a Worker-style build with its own extras is still clean', findings);
+  const findingsWorker = checkInventory(dir, { worker: true });
+  ok(findingsWorker.length === 0, 'a Worker-style build with its own extras is clean under --worker', findingsWorker);
+  const findingsPages = checkInventory(dir);
+  ok(findingsPages.some(f => f.includes('missing required file: .nojekyll')), 'the same build, checked without --worker, correctly misses .nojekyll', findingsPages);
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
@@ -165,21 +184,38 @@ console.log('12. CLI end to end, synthetic credentials only, never printed');
 console.log('13. EXPECTED_ROOT matches what pages.yml would actually build from this real checkout right now');
 {
   // replicates pages.yml's own build steps exactly (cp *.html *.css *.js manifest.webmanifest .nojekyll,
-  // cp -r icons assets, rm config.js, sed __BUILD__). The point of this check: if a root file is ever
-  // added or removed without updating EXPECTED_ROOT in this same file, THIS test fails, not a future
-  // production deploy.
+  // cp -r icons assets, rm config.js then write the real one, sed __BUILD__). The point of this check: if
+  // a root file is ever added or removed without updating EXPECTED_ROOT in this same file, or a real
+  // icon/asset reference is ever added without the file existing, THIS test fails, not a future
+  // production deploy. Runs checkAssetReferences against the REAL repo's own manifest.webmanifest, icons/,
+  // assets/ and html files -- the strongest evidence that every real reference resolves today.
   const repoRoot = path.join(__dirname, '..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-inv-real-'));
   const rootFiles = fs.readdirSync(repoRoot).filter(f => /\.(html|css|js)$/.test(f) && f !== 'config.js');
   for (const f of [...rootFiles, 'manifest.webmanifest', '.nojekyll']) fs.copyFileSync(path.join(repoRoot, f), path.join(dir, f));
   for (const d of ['icons', 'assets']) fs.cpSync(path.join(repoRoot, d), path.join(dir, d), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'config.js'), 'window.D2RC_CONFIG = { apiKey: "not-a-real-secret-placeholder", clientId: "1234567890" };\n');
   const buildId = 'cafef00d';
   for (const f of fs.readdirSync(dir)){
     const full = path.join(dir, f);
     if (fs.statSync(full).isFile() && /\.(html|js)$/.test(f)) fs.writeFileSync(full, fs.readFileSync(full, 'utf8').split('__BUILD__').join(buildId));
   }
-  const findings = [...checkInventory(dir), ...checkBuildStamp(dir, buildId)];
+  const findings = [...checkInventory(dir), ...checkBuildStamp(dir, buildId), ...checkAssetReferences(dir)];
   ok(findings.length === 0, 'the real checkout, built the same way pages.yml does, matches EXPECTED_ROOT with no findings', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('13b. owner review: a real local Worker build (node worker/app/build-site.mjs) passes with --worker, proving the flag against the real build tool, not just a synthetic fixture');
+{
+  const repoRoot = path.join(__dirname, '..');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-inv-worker-'));
+  const buildId = 'abcdef1';
+  const r = cp.spawnSync('node', [path.join(repoRoot, 'worker', 'app', 'build-site.mjs'), '--local-development', '--build', buildId, '--out', dir], { encoding: 'utf8' });
+  ok(r.status === 0, 'the real build-site.mjs ran clean (needs npm ci in worker/app)', r.stdout + r.stderr);
+  const findings = [...checkInventory(dir, { worker: true }), ...checkBuildStamp(dir, buildId), ...checkAssetReferences(dir)];
+  ok(findings.length === 0, 'a real local Worker build has no findings under --worker', findings);
+  const findingsNoFlag = checkInventory(dir);
+  ok(findingsNoFlag.some(f => f.includes('.nojekyll')), 'the same real Worker build, checked without --worker, correctly misses .nojekyll (the exact gap this flag exists for)', findingsNoFlag);
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
@@ -209,6 +245,97 @@ console.log('14. a Worker-style build stamp (hex + "-<n>" revision suffix, or th
     ok(findings.length === 0, 'Worker-style build id "' + buildId + '" produces no findings on its own correctly-stamped build', findings);
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+console.log('15. owner review: a manifest.webmanifest icon referencing a missing file is caught');
+{
+  const buildId = 'a1b2c3d4';
+  const files = cleanBuild(buildId);
+  files['manifest.webmanifest'] = JSON.stringify({ icons: [{ src: 'icons/icon-512.png', sizes: '512x512' }] });
+  const dir = fixture(files);
+  const findings = checkAssetReferences(dir);
+  ok(findings.some(f => f.includes('manifest.webmanifest') && f.includes('icons/icon-512.png')), 'the missing referenced icon is named with its source', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('16. owner review: an html src= referencing a missing asset is caught, a correct one with ?v=/#fragment is not');
+{
+  const buildId = 'a1b2c3d4';
+  const files = cleanBuild(buildId);
+  files['assets/brand.webp'] = '';   // the one that DOES exist
+  files['today.html'] = '<img src="assets/missing-banner.webp?v=' + buildId + '">\n<img src="assets/brand.webp?v=' + buildId + '#frag">';
+  const dir = fixture(files);
+  const findings = checkAssetReferences(dir);
+  ok(findings.some(f => f.includes('today.html') && f.includes('assets/missing-banner.webp')), 'the missing referenced asset is named with its source', findings);
+  ok(!findings.some(f => f.includes('assets/brand.webp')), 'a reference to a real file is never flagged, ?v= and #fragment stripped first', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('17. owner review: an external URL or a data: URI is never treated as a first-party reference');
+{
+  const buildId = 'a1b2c3d4';
+  const files = cleanBuild(buildId);
+  files['today.html'] = '<img src="https://example.com/assets/not-ours.png"><img src="data:image/png;base64,assets/not-a-path">';
+  const dir = fixture(files);
+  const findings = checkAssetReferences(dir);
+  ok(findings.length === 0, 'an absolute external URL and a data: URI are both ignored, not checked against the local filesystem', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('18. owner review: a non-image file inside icons/ or assets/ is caught, at any depth, without flagging real images');
+{
+  const buildId = 'a1b2c3d4';
+  const files = cleanBuild(buildId);
+  files['icons/.env'] = 'SHOULD_NEVER_BE_HERE=1';
+  files['assets/sub/debug-notes.txt'] = 'leftover notes';
+  files['icons/icon-192.png'] = '';   // a real-shaped image alongside the junk, must stay clean
+  const dir = fixture(files);
+  const findings = checkInventory(dir);
+  ok(findings.some(f => f.includes('unexpected file inside icons/') && f.includes('.env')), 'a dotfile inside icons/ is caught', findings);
+  ok(findings.some(f => f.includes('unexpected file inside assets/') && f.includes('sub/debug-notes.txt')), 'a non-image file nested inside a subdirectory of assets/ is still caught', findings);
+  ok(!findings.some(f => f.includes('icon-192.png') || f.includes('placeholder.png')), 'real image files alongside the junk are never flagged', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('18b. owner review: cloud/ (Worker-only) is also checked -- a non-js/css file inside it is caught, real cloud scripts and styles are not');
+{
+  const buildId = 'a1b2c3d4';
+  const files = cleanBuild(buildId);
+  files['cloud/cloudapi.js'] = '/* real */';
+  files['cloud/cloud.css'] = '/* real */';
+  files['cloud/.env'] = 'SHOULD_NEVER_BE_HERE=1';
+  files['cloud/notes.txt'] = 'leftover';
+  const dir = fixture(files);
+  const findings = checkInventory(dir);
+  ok(findings.some(f => f.includes('unexpected file inside cloud/') && f.includes('.env')), 'a dotfile inside cloud/ is caught', findings);
+  ok(findings.some(f => f.includes('unexpected file inside cloud/') && f.includes('notes.txt')), 'a non-js/css file inside cloud/ is caught', findings);
+  ok(!findings.some(f => f.includes('cloudapi.js') || f.includes('cloud.css')), 'real cloud scripts and styles are never flagged', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('18c. owner review: intel/ (the roll-intelligence snapshot) is also checked -- a non-json file inside it is caught, real snapshot files are not');
+{
+  const buildId = 'a1b2c3d4';
+  const files = cleanBuild(buildId);
+  files['intel/latest.json'] = '{}';
+  files['intel/v/20261208-0000-abc123/intel.json'] = '{}';
+  files['intel/notes.txt'] = 'leftover';
+  const dir = fixture(files);
+  const findings = checkInventory(dir);
+  ok(findings.some(f => f.includes('unexpected file inside intel/') && f.includes('notes.txt')), 'a non-json file inside intel/ is caught', findings);
+  ok(!findings.some(f => f.includes('latest.json') || f.includes('intel.json')), 'real snapshot json files, including nested ones, are never flagged', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('19. owner review: a malformed manifest.webmanifest (not valid JSON) is caught, fail-closed, not silently ignored');
+{
+  const buildId = 'a1b2c3d4';
+  const files = cleanBuild(buildId);
+  files['manifest.webmanifest'] = '{ not valid json';
+  const dir = fixture(files);
+  const findings = checkAssetReferences(dir);
+  ok(findings.some(f => f.includes('manifest.webmanifest') && f.includes('could not be parsed')), 'the malformed manifest is reported, not treated as having no icons', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log('\n%d ok, %d failed', pass, fail);

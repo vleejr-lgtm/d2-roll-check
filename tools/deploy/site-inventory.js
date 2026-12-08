@@ -1,18 +1,30 @@
 #!/usr/bin/env node
 /* Release inventory and build-stamp check (05M M13/M14/M16): verifies a built site folder (GitHub Pages'
-   _site, or the Worker's .site) contains exactly the files this project expects -- no missing required
-   file, no unintended extra (a debug/private file leaked through the wildcard copy in pages.yml or
-   build-site.mjs) -- and that every cache-busted (?v=) reference and every file's own __BUILD__
-   substitution matches the expected build id, with the one documented exception (sw.js's own unstamped
-   local-dev split). Both builds read the same root .html/.css/.js files, so one inventory list serves
-   both; the Worker's own extras (cloud/, config.js, _headers) are allowed but never required, which is
-   the intentional hosting difference this check preserves rather than flags.
+   _site, or the Worker's .site, with --worker) contains exactly the files this project expects -- no
+   missing required file, no unintended extra (a debug/private file leaked through the wildcard copy in
+   pages.yml or build-site.mjs) -- and that every cache-busted (?v=) reference and every file's own
+   __BUILD__ substitution matches the expected build id, with the one documented exception (sw.js's own
+   unstamped local-dev split). Both builds read the same root .html/.css/.js files plus
+   manifest.webmanifest, so one EXPECTED_ROOT list serves both; .nojekyll is Pages-only (checked directly:
+   a real local Worker build, node worker/app/build-site.mjs --local-development, never writes one) and is
+   only required without --worker. The Worker's own extras (cloud/, _headers) are allowed but never
+   required, which is the intentional hosting difference this check preserves rather than flags. config.js
+   is required on both (presence only, see below) -- both pages.yml and build-site.mjs always write one.
+   Owner review follow-up: EXPECTED_DIRS existing was never enough -- checkAssetReferences below verifies
+   every KNOWN, fixed reference to an icons/ or assets/ file (manifest.webmanifest's own icon list, and
+   every literal src=/href=/srcset= attribute in a root .html file) actually resolves to a real file, and
+   checkInventory now also rejects a file of the wrong type (DIR_SHAPES) inside any directory this check
+   admits wholesale -- icons/ and assets/ (image types only), and, when present, cloud/ (.js/.css only) and
+   intel/ (.json only) -- since none of those are reviewed file by file the way a root .html/.js file is.
+   Deliberately not a general asset crawl: no other directory is scanned this way, and only literal
+   markup/JSON references are read, never a JS-constructed path (checked: no root .js file builds an
+   assets/ or icons/ path string at runtime).
    Credential-free: never reads, prints or needs an API key or any secret. Reports file names and counts
    only.
    Maintained like other explicit lists in this project (CLAUDE.md's storage-key rule): add or remove a
    root .html/.css/.js file in the same commit that updates EXPECTED_ROOT below, or this check fails on
    the next build.
-   CLI: node tools/deploy/site-inventory.js <built dir> <expected build id>
+   CLI: node tools/deploy/site-inventory.js <built dir> <expected build id> [--worker]
    Exit 0: inventory and build stamp both correct. Exit 1: one or more findings. */
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -21,7 +33,7 @@ const fs = require('fs'), path = require('path');
 // to publish at its root, plus the directories copied whole. Keep in sync with the repo root's own
 // *.html/*.css/*.js files -- update this list in the same commit that adds or removes one.
 const EXPECTED_ROOT = [
-  '.nojekyll', 'manifest.webmanifest',
+  'manifest.webmanifest',
   'armor.html', 'character.html', 'index.html', 'loadouts.html', 'migrate.html', 'shaders.html',
   'today.html', 'tower.html', 'vault.html', 'vendors.html',
   'applyloadout.js', 'applyplan.js', 'armoroptimizer.js', 'armoroptimizer.worker.js', 'armorview.js',
@@ -31,22 +43,114 @@ const EXPECTED_ROOT = [
   'stream.js', 'studio.js', 'studioview.js', 'sw.js', 'theme.css', 'towerintel.js', 'weaponeval.js',
   'weaponview.js',
 ];
+// GitHub Pages only: its own Jekyll-disable marker. build-site.mjs's own root glob (html/css/js plus
+// manifest.webmanifest) never produces this file at all -- checked directly: a real local Worker build
+// (node worker/app/build-site.mjs --local-development) never writes one, so requiring it unconditionally
+// would fail every real Worker build, the opposite of the "both builds" claim above. Required only when
+// not checking a Worker build (the --worker CLI flag / { worker: true } option below).
+const PAGES_ONLY_ROOT = ['.nojekyll'];
 const EXPECTED_DIRS = ['icons', 'assets'];
-// Allowed, never required: the Worker's own extras (cloud/ scripts and styles, its own config.js, the
-// Cloudflare _headers file) and the Pages build's own config.js (written by pages.yml's build step before
-// this check runs, holding the real API key -- its content is never read into this check at all, see the
-// skip in checkBuildStamp's walk below) and its conditional roll-intelligence snapshot (intel/, copied only
-// when the intel-data branch has one -- a missing branch just means no data yet, not a broken release).
-const ALLOWED_EXTRA = new Set(['config.js', '_headers', 'cloud', 'intel']);
+// config.js is required on both builds: pages.yml always writes one (removing any locally-copied one
+// first, then writing the real one with the production key) and build-site.mjs always writes one (the
+// public key plus clientId: "cloud") -- there is no real build on either origin that is missing it. Only
+// its PRESENCE is required here; its content (the real API key on Pages) is never read, by this check or
+// any other -- see the skip in checkBuildStamp's walk below.
+const REQUIRED_GENERATED = ['config.js'];
+// Allowed, never required: the Worker's own extras (cloud/ scripts and styles, the Cloudflare _headers
+// file) and the conditional roll-intelligence snapshot (intel/, copied only when the intel-data branch has
+// one -- a missing branch just means no data yet, not a broken release).
+const ALLOWED_EXTRA = new Set(['_headers', 'cloud', 'intel']);
+// Every directory this check admits, wholesale-copied or per-file-written at build time with no per-file
+// review of its own (unlike a root .html/.js file, which is committed and reviewed) gets its own expected
+// shape -- deny-by-extension, not a per-filename allowlist, since filenames inside these change often.
+// icons/ and assets/ are always present (EXPECTED_DIRS, only png/jpg/webp/svg/ico/gif shipped today);
+// cloud/ and intel/ are optional (ALLOWED_EXTRA) but checked the same way when present: build-site.mjs
+// writes every file under the repo's own cloud/ verbatim with no extension filter of its own (checked:
+// only .js and .css exist there today), and intel/ is the roll-intelligence pipeline's own published
+// snapshot, .json only (CLAUDE.md's Roll intelligence pipeline section).
+const DIR_SHAPES = {
+  icons: /\.(png|jpe?g|webp|svg|ico|gif)$/i,
+  assets: /\.(png|jpe?g|webp|svg|ico|gif)$/i,
+  cloud: /\.(js|css)$/i,
+  intel: /\.json$/i,
+};
 
-function checkInventory(dir){
+function checkInventory(dir, opts){
+  opts = opts || {};
   const findings = [];
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   const names = new Set(entries.map(e => e.name));
   for (const f of EXPECTED_ROOT) if (!names.has(f)) findings.push('missing required file: ' + f);
+  if (!opts.worker) for (const f of PAGES_ONLY_ROOT) if (!names.has(f)) findings.push('missing required file: ' + f);
+  for (const f of REQUIRED_GENERATED) if (!names.has(f)) findings.push('missing required file: ' + f);
   for (const d of EXPECTED_DIRS) if (!names.has(d) || !fs.statSync(path.join(dir, d)).isDirectory()) findings.push('missing required directory: ' + d);
-  const known = new Set([...EXPECTED_ROOT, ...EXPECTED_DIRS, ...ALLOWED_EXTRA]);
+  const known = new Set([...EXPECTED_ROOT, ...(opts.worker ? [] : PAGES_ONLY_ROOT), ...REQUIRED_GENERATED, ...EXPECTED_DIRS, ...ALLOWED_EXTRA]);
   for (const e of entries) if (!known.has(e.name)) findings.push('unexpected published file or directory: ' + e.name);
+  // every file inside one of DIR_SHAPES's directories, at any depth, must match that directory's own
+  // expected shape. A dotfile (.env, .DS_Store, .git) or any other extension (a stray debug/text/script
+  // file) is flagged rather than silently published.
+  for (const [d, shape] of Object.entries(DIR_SHAPES)){
+    const full = path.join(dir, d);
+    if (!fs.existsSync(full) || !fs.statSync(full).isDirectory()) continue;
+    const walk = (sub, rel) => {
+      for (const e of fs.readdirSync(sub, { withFileTypes: true })){
+        const r = rel + '/' + e.name;
+        if (e.isDirectory()) { walk(path.join(sub, e.name), r); continue; }
+        if (!shape.test(e.name)) findings.push('unexpected file inside ' + d + '/: ' + r.slice(d.length + 1) + ' (not an expected file type for ' + d + '/)');
+      }
+    };
+    walk(full, d);
+  }
+  return findings;
+}
+
+// Verifies every KNOWN, fixed reference to an icons/ or assets/ file resolves to a real file in the built
+// package: manifest.webmanifest's own icon list, and every literal src=/href=/srcset= attribute in a root
+// .html file that points at icons/ or assets/. Deliberately not a general asset crawl -- only these two
+// known, finite reference points are read, the same root .html files checkBuildStamp's own walk already
+// opens (manifest.webmanifest is JSON, so that walk's .html/.js/.css extension filter skips it; read
+// separately here). A path built by JS at runtime is never matched (checked live: no root .js file
+// references assets/ or icons/ at all today), and the attribute scan only matches a literal, already-
+// resolved path in markup -- the same precedent as checkBuildStamp's own ?v= check.
+// Known, accepted limits (none of these shapes exist in this repo today -- confirmed by test 13 running
+// clean against the real checkout -- so none are worth the extra logic for a hypothetical): a reference
+// written with a leading "./" or "/" (e.g. "/assets/x.png") is not recognized as matching "assets/x.png"
+// and silently passes; a single-quoted attribute (src='...') is not matched at all, only double-quoted.
+function checkAssetReferences(dir){
+  const findings = [];
+  const seen = new Set();
+  const checkRef = (ref, source) => {
+    if (/^(https?:|data:|\/\/)/.test(ref)) return;             // never a first-party reference
+    const clean = ref.split('#')[0].split('?')[0];
+    if (!/^(assets|icons)\//.test(clean)) return;                // only first-party icons/assets references
+    const key = clean;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const full = path.join(dir, clean);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) findings.push(source + ' references "' + ref + '", which does not exist in the built package');
+  };
+
+  const manifestPath = path.join(dir, 'manifest.webmanifest');
+  if (fs.existsSync(manifestPath)){
+    try {
+      const man = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      for (const icon of (man.icons || [])) if (icon && icon.src) checkRef(icon.src, 'manifest.webmanifest');
+    } catch (e) { findings.push('manifest.webmanifest could not be parsed as JSON: ' + e.message); }
+  }
+
+  for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.html'))){
+    const text = fs.readFileSync(path.join(dir, f), 'utf8');
+    // src=/href= are always a single URL; only srcset= has comma-separated candidates (each "<url> <size>")
+    // -- splitting src=/href= on comma too would tear a data: URI's own base64 content apart at its first
+    // comma, turning the tail of an embedded image into something that looks like a relative path.
+    for (const m of text.matchAll(/(?:src|href)="([^"]*)"/g)) checkRef(m[1], f);
+    for (const m of text.matchAll(/srcset="([^"]*)"/g)){
+      for (const part of m[1].split(',')){
+        const url = part.trim().split(/\s+/)[0];
+        if (url) checkRef(url, f);
+      }
+    }
+  }
   return findings;
 }
 
@@ -98,14 +202,16 @@ function checkBuildStamp(dir, buildId){
 }
 
 function main(){
-  const [dir, buildId] = process.argv.slice(2);
-  if (!dir || !buildId){ console.error('usage: node site-inventory.js <built dir> <expected build id>'); process.exit(2); }
+  const args = process.argv.slice(2);
+  const worker = args.includes('--worker');
+  const [dir, buildId] = args.filter(a => a !== '--worker');
+  if (!dir || !buildId){ console.error('usage: node site-inventory.js <built dir> <expected build id> [--worker]'); process.exit(2); }
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()){ console.error('not a directory: ' + dir); process.exit(2); }
-  const findings = [...checkInventory(dir), ...checkBuildStamp(dir, buildId)];
+  const findings = [...checkInventory(dir, { worker }), ...checkBuildStamp(dir, buildId), ...checkAssetReferences(dir)];
   for (const f of findings) console.log('::error::' + f);
-  console.log('site inventory: ' + (findings.length ? findings.length + ' finding(s)' : 'clean') + ' (' + dir + ', build ' + buildId + ')');
+  console.log('site inventory: ' + (findings.length ? findings.length + ' finding(s)' : 'clean') + ' (' + dir + ', build ' + buildId + (worker ? ', worker' : '') + ')');
   process.exit(findings.length ? 1 : 0);
 }
 
 if (require.main === module) main();
-module.exports = { checkInventory, checkBuildStamp, EXPECTED_ROOT, EXPECTED_DIRS, ALLOWED_EXTRA };
+module.exports = { checkInventory, checkBuildStamp, checkAssetReferences, EXPECTED_ROOT, PAGES_ONLY_ROOT, EXPECTED_DIRS, ALLOWED_EXTRA, REQUIRED_GENERATED, DIR_SHAPES };
