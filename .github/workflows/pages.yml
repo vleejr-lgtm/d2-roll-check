@@ -46,6 +46,12 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # pinned explicitly, matching every other workflow's node version: the release-inventory check below
+      # relies on this rather than whatever ubuntu-latest happens to preinstall
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
       # fails the deploy, leaving the live site as it is, unless the secret is the PRODUCTION application's key
       - name: Check the production API key
         env:
@@ -88,6 +94,11 @@ jobs:
           if [[ "${D2RC_LOCAL_DEFS:-}" == "off" ]]; then LOCAL=", localDefs: false"; echo "local plug copy: off for this deploy"; fi
           printf 'window.D2RC_CONFIG = { apiKey: "%s", clientId: "%s"%s };\n' "$BUNGIE_API_KEY" "$BUNGIE_CLIENT_ID" "$LOCAL" > _site/config.js
           ls -la _site
+
+      # fails the deploy, leaving the live site as it is: missing required files, an unexpected published
+      # file, a leftover build placeholder, or a mismatched cache-busting ?v=. Reads no secret.
+      - name: Check the release inventory and build stamp
+        run: node tools/deploy/site-inventory.js _site "${GITHUB_SHA::8}"
 
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5

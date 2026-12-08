@@ -238,9 +238,22 @@ function evaluate(p, prev, now){
   const fe = C('frontend', 'Website scripts', 'regression');
   if (!p.smoke || !p.smoke.ran) Object.assign(fe, { summary: 'Checked daily (integrity run)', skipped: true });
   else {
+    // keys are "page (width)" since 05M M25's desktop/mobile expansion, and a problem is either an
+    // uncaught script error or a first-party asset that failed or answered >=400 -- smoke.py's own
+    // classify() already excludes a single transient failure that recovered on retry, so anything here
+    // is a repeated failure worth investigating, not necessarily a script error specifically
     const bad = Object.entries(p.smoke.pages || {}).filter(([, e]) => e && e.length);
-    if (bad.length) set(fe, 'degraded', { summary: 'Script errors on ' + bad.map(([k]) => k).join(', '), cause: sanitize(bad[0][1][0], 200), certain: true, action: 'Open that page with the console (F12) and Bungie offline; fix the uncaught error. Run python tests/run_all.py for that page.', needsIssue: true, labels: ['regression'] });
-    else fe.summary = Object.keys(p.smoke.pages || {}).length + ' pages loaded with no script errors';
+    const checkedCount = Object.keys(p.smoke.pages || {}).length;
+    const uncheckedCount = (p.smoke.unchecked || []).length;
+    if (bad.length) set(fe, 'degraded', { summary: 'Problems on ' + bad.map(([k]) => k).join(', '), cause: sanitize(bad[0][1][0], 200), certain: true, action: 'Open that page with the console (F12) and Bungie offline; fix the uncaught error or missing asset. Run python tests/run_all.py for that page.', needsIssue: true, labels: ['regression'] });
+    // ran: true only means the loop finished without an exception -- smoke.py's own deadline (05M M25) can
+    // still leave this run only partly complete, or (edge case) complete with nothing checked at all. A
+    // clean pages[] alone would otherwise read as a full, healthy run; it is neither when something was
+    // skipped, so this is reported as degraded (no issue needed -- it resolves on its own the next clean
+    // run) rather than silently folded into the "N page checks ... with no problems" summary below.
+    else if (uncheckedCount > 0) set(fe, 'degraded', { summary: checkedCount + ' page checks completed, ' + uncheckedCount + ' not reached before the deadline', cause: 'The smoke check ran out of time before checking every page (a slow or widespread outage, or the site growing past the step\'s time budget)', certain: true, action: 'Check the Live site script smoke check step\'s own log. Raise tools/ops/smoke.py\'s DEADLINE_SECONDS, or the workflow step\'s timeout-minutes, if this keeps happening on a healthy site.' });
+    else if (checkedCount === 0) set(fe, 'degraded', { summary: 'The smoke check finished with nothing checked and nothing recorded as skipped either', cause: 'Unexpected: tools/ops/smoke.py\'s own PAGES list is empty, or it finished its loop without checking or skipping a single combo', certain: false, action: 'Check the Live site script smoke check step\'s own log.' });
+    else fe.summary = checkedCount + ' page checks (desktop + mobile) with no script errors or missing assets';
   }
   out.push(fe);
 

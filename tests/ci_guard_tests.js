@@ -34,6 +34,19 @@ ok(/push:\n\s+branches: \[main\]/.test(on) && !/pull_request|workflow_run|schedu
 ok(/refs\/heads\/main/.test(pages), 'and the job itself refuses any other branch');
 ok(/cp \*\.html \*\.css \*\.js manifest\.webmanifest \.nojekyll _site\/\n\s+cp -r icons assets _site\//.test(pages) && !/\b(cloud|worker|tests)\//.test(pages.slice(pages.indexOf('mkdir -p _site'))), 'worker, cloud and test files are not copied to the site');
 
+// 05M M13/M14/M16: the release inventory check cannot be silently removed, moved after the artifact upload,
+// or run with a secret -- it is the one thing standing between a broken/leaked build and a live deploy
+{
+  const buildIdx = pages.indexOf('mkdir -p _site'), invIdx = pages.indexOf('node tools/deploy/site-inventory.js'), uploadIdx = pages.indexOf('upload-pages-artifact');
+  ok(invIdx > -1 && invIdx > buildIdx && invIdx < uploadIdx, 'the release inventory check runs after the build and before the artifact upload', { buildIdx, invIdx, uploadIdx });
+  ok(/node tools\/deploy\/site-inventory\.js _site "\$\{GITHUB_SHA::8\}"/.test(pages), 'the inventory check is given the real deploy build id, not a placeholder');
+  const invStepStart = pages.lastIndexOf('\n      - name:', invIdx), invStepEnd = pages.indexOf('\n      - ', invIdx + 1);
+  const invStep = pages.slice(invStepStart, invStepEnd === -1 ? undefined : invStepEnd);
+  ok(!/\benv:/.test(invStep) && !/secrets\./.test(invStep), 'the inventory check step is given no env block and reads no secret', invStep);
+  const setupNodeIdx = pages.indexOf('actions/setup-node@');
+  ok(setupNodeIdx > -1 && setupNodeIdx < invIdx, 'a pinned setup-node runs before the inventory check (it is a plain node script, not guaranteed by the runner image)');
+}
+
 const sec = (flows.find(w => w.f === 'security.yml') || {}).t || '';
 ok(/codeql-action\/analyze@/.test(sec) && /dependency-review-action@/.test(sec) && /npm audit --audit-level=high --package-lock-only/.test(sec), 'CodeQL, dependency review and a lockfile audit run in CI');
 // one job per check: the audit cannot be skipped by a dependency review that fails or is unavailable
@@ -66,6 +79,28 @@ console.log('Bungie key per environment');
   ok(!bad(/D2RC_KEY_TABLE/).length, 'in any workflow', bad(/D2RC_KEY_TABLE/));
   const ids = JSON.parse(read('tools/deploy/key-fingerprints.json'));
   ok(/^[0-9a-f]{12}$/.test(ids.production) && /^[0-9a-f]{12}$/.test(ids.staging) && ids.production !== ids.staging, 'two different fingerprints, no key', null);
+}
+
+// 05M, owner review (final): the staging build wrapper must run the release inventory check in Worker mode
+// right after its own key-fingerprint check, fail closed on a finding (never report a successful build),
+// and never gain a second, non-interactive way to supply the real staging key -- the key stays typed at the
+// hidden prompt unconditionally, exactly as before this feature.
+console.log('staging build wrapper runs the release inventory check, worker mode, fail-closed');
+{
+  const ps1 = code(read('tools/deploy/build-staging-site.ps1'));
+  const invLine = /node\s*\(Join-Path \$PSScriptRoot 'site-inventory\.js'\)\s*'\.site'\s*\$Build\s*'--worker'/;
+  const invIdx = ps1.search(invLine);
+  const builtKeyIdx = ps1.indexOf("Test-StagingKey $built 'the built config.js'");
+  ok(invIdx > -1, 'the site-inventory.js --worker invocation exists');
+  ok(invIdx > -1 && builtKeyIdx > -1 && invIdx > builtKeyIdx, 'it runs after the built config.js key check, not before', [builtKeyIdx, invIdx]);
+  const afterInv = invIdx > -1 ? ps1.slice(invIdx, invIdx + 400) : '';
+  ok(/\$LASTEXITCODE -ne 0/.test(afterInv) && /Remove-Item -Recurse -Force '\.site'/.test(afterInv) && /exit 1/.test(afterInv), 'a finding checks $LASTEXITCODE, removes .site and exits 1 -- the same fail-closed pattern as the key check', afterInv);
+  // the key is still always typed at the hidden prompt: D2RC_BUILD_KEY is read on exactly one line (the
+  // -CheckOnly line, for tests to check a fingerprint only), and Read-Host -AsSecureString is unconditional
+  // -- never gated behind an if that could skip the prompt for a real build
+  const envRefs = ps1.match(/\$env:D2RC_BUILD_KEY/g) || [];
+  ok(envRefs.length === 1 && /if \(\$CheckOnly\) \{ if \(Test-StagingKey \(\[string\]\$env:D2RC_BUILD_KEY\)/.test(ps1), 'D2RC_BUILD_KEY is read on exactly one line, the -CheckOnly fingerprint check, never to supply a key for a real build', envRefs);
+  ok(/^\$sec = Read-Host 'Staging app API key \(hidden\)' -AsSecureString$/m.test(ps1), 'the hidden prompt for a real build is unconditional -- not wrapped in an if that could skip it', ps1);
 }
 
 console.log('operations monitor smoke check');
