@@ -30,15 +30,19 @@ function gitIsDirty(cwd){
   return cp.execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' }).trim().length > 0;
 }
 
-// Matches sw.js's own OWN_CACHE convention: a short hex prefix (6-10 chars) with an optional "-<n>"
-// revision suffix, exactly how build-site.mjs stamps real staging ids (abdf0f0-1, 6c91a22, 2d695c5-1).
-// The literal "cloud" (build-site.mjs's own default when no --build is given) is deliberately NOT accepted
-// here: this tool's whole point is to catch a build id that doesn't match a real commit, and "cloud" is a
-// placeholder that was never meant to be handed to this check in the first place.
-const BUILD_ID = /^[0-9a-f]{6,10}(-\d+)?$/;
+// Matches sw.js's own OWN_CACHE convention and the documented one (docs/staging-setup.md section 7:
+// "-Build <commit sha>"): any valid git commit sha length, a short prefix (6 hex characters and up) or the
+// full 40-character sha, with an optional "-<n>" revision suffix for a redeploy of the same commit
+// (abdf0f0-1, 6c91a22, 2d695c5-1, or the same suffix on a full sha). The literal "cloud" (build-site.mjs's
+// own default when no --build is given) is deliberately NOT accepted here: this tool's whole point is to
+// catch a build id that doesn't match a real commit, and "cloud" is a placeholder that was never meant to
+// be handed to this check in the first place. HEAD matching below stays strict regardless of length: the
+// build's commit portion, whatever its length, must be a genuine prefix of HEAD's own full sha -- a wider
+// accepted length here never loosens that comparison.
+const BUILD_ID = /^[0-9a-f]{6,40}(-\d+)?$/;
 
 function buildCommand({ build, tag, env = 'staging', cwd = process.cwd() }){
-  if (!BUILD_ID.test(build || '')) throw new Error('--build must be a short hex commit id (6-10 hex characters), optionally with a "-<n>" revision suffix');
+  if (!BUILD_ID.test(build || '')) throw new Error('--build must be a hex commit id (6-40 hex characters, short or full), optionally with a "-<n>" revision suffix');
   tag = tag || build;
   // the documented convention (docs/staging-setup.md) uses one id for both --tag and --define D2CC_BUILD;
   // refusing a mismatch here, rather than silently deploying two different labels, is the point of this check
@@ -65,7 +69,7 @@ function buildCommand({ build, tag, env = 'staging', cwd = process.cwd() }){
 function checkBundle(dir, build){
   const findings = [];
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) { findings.push('not a directory: ' + dir); return findings; }
-  if (!BUILD_ID.test(build || '')) { findings.push('--build must be a short hex commit id, optionally with a "-<n>" revision suffix'); return findings; }
+  if (!BUILD_ID.test(build || '')) { findings.push('--build must be a hex commit id (6-40 hex characters, short or full), optionally with a "-<n>" revision suffix'); return findings; }
   const files = fs.readdirSync(dir).filter(f => /\.(js|mjs|cjs)$/.test(f));
   if (!files.length) { findings.push('no bundled .js file found in: ' + dir); return findings; }
   // esbuild's --define "D2CC_BUILD:'<build>'" REPLACES the bare identifier D2CC_BUILD with the literal

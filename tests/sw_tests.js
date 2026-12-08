@@ -106,6 +106,15 @@ async function fireActivate(sw) {
     ok(!sw.deleted.includes('d2rc-cloud'), 'the current "cloud" build cache is never deleted just because its name is the unstamped default');
   }
 
+  console.log('5d. a full 40-character commit sha (docs/staging-setup.md\'s own documented convention), with or without a "-<n>" revision suffix, is recognized as our own');
+  {
+    const full1 = 'a'.repeat(40), full2 = 'b'.repeat(40) + '-1';
+    const sw = loadSW({ build: full1, seeded: { ['d2rc-' + full2]: 1, ['d2rc-' + full1]: 1 } });
+    await fireActivate(sw);
+    ok(sw.deleted.includes('d2rc-' + full2), 'a stale full-sha build with a revision suffix is recognized as ours and deleted');
+    ok(!sw.deleted.includes('d2rc-' + full1), 'the current full-sha build is never deleted');
+  }
+
   console.log('6. first install, nothing seeded: no deletion, no crash');
   {
     const sw = loadSW({ build: 'e5555555', seeded: {} });

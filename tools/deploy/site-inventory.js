@@ -51,13 +51,15 @@ function checkInventory(dir){
 }
 
 // Accepts both hosting origins' real build-id shapes: GitHub Pages' 8-hex sha (what pages.yml actually
-// passes, ${GITHUB_SHA::8}), and the Worker origin's own convention -- a short hex prefix with an optional
-// "-<n>" revision suffix (abdf0f0-1, 6c91a22), or the literal "cloud", build-site.mjs's own default when no
-// --build is given. Unlike verify-deploy.js (which refuses "cloud" because it is checking a value someone
-// wants to USE for a NEW deploy), this tool is checking the stamp an EXISTING built site actually has, and
-// "cloud" is a real, valid stamp build-site.mjs can produce -- rejecting it here would make every unstamped
-// Worker build a false finding.
-const BUILD_STAMP = /^([0-9a-f]{6,10}(-\d+)?|cloud)$/;
+// passes, ${GITHUB_SHA::8}), and the Worker origin's own documented convention (docs/staging-setup.md
+// section 7: "-Build <commit sha>") -- any valid git commit sha length, a short prefix (6 hex characters
+// and up) or the full 40-character sha, with an optional "-<n>" revision suffix for a redeploy of the same
+// commit (abdf0f0-1, 6c91a22, or the same suffix on a full sha), or the literal "cloud", build-site.mjs's
+// own default when no --build is given. Unlike verify-deploy.js (which refuses "cloud" because it is
+// checking a value someone wants to USE for a NEW deploy), this tool is checking the stamp an EXISTING
+// built site actually has, and "cloud" is a real, valid stamp build-site.mjs can produce -- rejecting it
+// here would make every unstamped Worker build a false finding.
+const BUILD_STAMP = /^([0-9a-f]{6,40}(-\d+)?|cloud)$/;
 
 function checkBuildStamp(dir, buildId){
   const findings = [];

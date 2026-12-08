@@ -89,6 +89,17 @@ console.log('5d. a 10-character build id whose first 8 match HEAD but whose last
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+console.log('5e. a full 40-character HEAD sha is accepted as --build (docs/staging-setup.md\'s own documented convention, "-Build <commit sha>"), with strict matching against the real full sha still enforced');
+{
+  const { dir, headFull } = tmpRepo();
+  const cmd = buildCommand({ build: headFull, cwd: dir });
+  ok(cmd.includes(headFull), 'the full 40-character HEAD sha is accepted, not refused as "too long"', cmd);
+  const tampered = headFull.slice(0, 39) + (headFull[39] === 'f' ? 'e' : 'f');
+  const msg = throws(() => buildCommand({ build: tampered, cwd: dir }));
+  ok(msg && /does not match HEAD/.test(msg), 'a full-length sha with its last character tampered is still refused -- strict matching is not loosened by accepting longer ids', msg);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 console.log('6. this module never shells out to a program named wrangler');
 {
   const src = fs.readFileSync(path.join(__dirname, '..', 'tools', 'deploy', 'verify-deploy.js'), 'utf8');
@@ -122,6 +133,10 @@ console.log('7. checkBundle finds the define when present, and reports when it i
     "    // set at deploy time (wrangler deploy --define \"D2CC_BUILD:'<tag>'\"); absent in local runs and tests\n" +
     "    config: { build: typeof 'a1b2c3d4' === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test('a1b2c3d4') ? 'a1b2c3d4' : null },\n");
   ok(checkBundle(dir, 'a1b2c3d4').length === 0, 'the same real lines, correctly defined, with the comment\'s own "D2CC_BUILD" text still present verbatim, has no finding', checkBundle(dir, 'a1b2c3d4'));
+  // a full 40-character sha works the same way as a short one
+  const full = 'c'.repeat(40);
+  fs.writeFileSync(path.join(dir, 'worker.js'), "const x = '" + full + "';\n");
+  ok(checkBundle(dir, full).length === 0, 'checkBundle also accepts a full 40-character build id', checkBundle(dir, full));
   fs.rmSync(dir, { recursive: true, force: true });
 }
 

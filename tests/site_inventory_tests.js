@@ -202,7 +202,7 @@ console.log('14a. config.js, which holds the real API key on a Pages build, is n
 
 console.log('14. a Worker-style build stamp (hex + "-<n>" revision suffix, or the literal "cloud") is accepted, not a false "not a plausible build stamp"');
 {
-  for (const buildId of ['abdf0f0-1', '6c91a22', 'cloud']){
+  for (const buildId of ['abdf0f0-1', '6c91a22', 'cloud', 'a'.repeat(40), 'b'.repeat(40) + '-2']){
     const files = cleanBuild(buildId);
     const dir = fixture(files);
     const findings = checkBuildStamp(dir, buildId);
