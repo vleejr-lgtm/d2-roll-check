@@ -17,7 +17,8 @@ function tmpRepo(){
   cp.execFileSync('git', ['add', '-A'], { cwd: dir });
   cp.execFileSync('git', ['commit', '-q', '-m', 'fixture'], { cwd: dir });
   const head = cp.execFileSync('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
-  return { dir, head };
+  const headFull = cp.execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+  return { dir, head, headFull };
 }
 
 console.log('1. a clean tree at the exact HEAD builds the expected command');
@@ -61,20 +62,66 @@ console.log('5. an invalid env is refused');
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+console.log('5b. --env production is refused outright: no [env.production] exists in wrangler.toml yet (milestone 08 not done)');
+{
+  const { dir, head } = tmpRepo();
+  const msg = throws(() => buildCommand({ build: head, env: 'production', cwd: dir }));
+  ok(msg && /env\.production/.test(msg) && /milestone 08/.test(msg), 'the refusal names the missing [env.production] and milestone 08', msg);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('5c. a --build with a "-<n>" revision suffix matching HEAD\'s commit id is accepted (the real staging convention, e.g. abdf0f0-1)');
+{
+  const { dir, head } = tmpRepo();
+  const build = head.slice(0, 7) + '-1';
+  const cmd = buildCommand({ build, cwd: dir });
+  ok(cmd.includes(build), 'a revision-suffixed build id matching HEAD\'s own commit is accepted, not refused', cmd);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('5d. a 10-character build id whose first 8 match HEAD but whose last 2 do not is still refused -- proves the HEAD check compares against the real full sha, not just the 8-character --short form (which could never prove a 9th/10th character wrong, since a longer string can never be its own prefix)');
+{
+  const { dir, headFull } = tmpRepo();
+  const tenChars = headFull.slice(0, 10);
+  const tamperedLast = tenChars.slice(0, 9) + (tenChars[9] === 'f' ? 'e' : 'f');
+  const msg = throws(() => buildCommand({ build: tamperedLast, cwd: dir }));
+  ok(msg && /does not match HEAD/.test(msg), 'a build id with a genuinely wrong 9th/10th hex character is refused, not accepted', { tamperedLast, headFull, msg });
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 console.log('6. this module never shells out to a program named wrangler');
 {
   const src = fs.readFileSync(path.join(__dirname, '..', 'tools', 'deploy', 'verify-deploy.js'), 'utf8');
   ok(!/exec\w*\(\s*['"]wrangler/.test(src) && !/spawn\w*\(\s*['"]wrangler/.test(src), 'no exec/spawn call names wrangler anywhere in this file -- the command is only ever printed as a string');
 }
 
-console.log('7. checkBundle finds the define when present, and reports when it is missing');
+console.log('7. checkBundle finds the define when present, and reports when it is missing -- correct esbuild --define semantics: the identifier is REPLACED by the literal, so a correct bundle contains the build id as a quoted string, not the text "D2CC_BUILD"');
 {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-deploy-bundle-'));
-  fs.writeFileSync(path.join(dir, 'worker.js'), "const x = typeof D2CC_BUILD === 'string' ? D2CC_BUILD : null; // a1b2c3d4\n");
-  ok(checkBundle(dir, 'a1b2c3d4').length === 0, 'a bundle that references D2CC_BUILD together with the expected id has no finding');
+  // this is what `wrangler deploy --define "D2CC_BUILD:'a1b2c3d4'"` actually produces: the bare identifier
+  // is gone, replaced by the literal string value everywhere it appeared in the source.
+  fs.writeFileSync(path.join(dir, 'worker.js'), "const x = 'a1b2c3d4';\n");
+  ok(checkBundle(dir, 'a1b2c3d4').length === 0, 'a bundle containing the build id as a literal (the define correctly applied) has no finding');
   fs.writeFileSync(path.join(dir, 'worker.js'), "const x = null; // no define at all\n");
   const findings = checkBundle(dir, 'a1b2c3d4');
-  ok(findings.length === 1 && /no bundled file references D2CC_BUILD/.test(findings[0]), 'a bundle missing the define is reported', findings);
+  ok(findings.length === 1 && /no bundled file contains the build id/.test(findings[0]), 'a bundle missing the define entirely is reported', findings);
+  // the UNDEFINED shape -- the exact lines in worker/app/src/adminapi.js (33-34), verbatim: the bare
+  // identifier is still present, unresolved, because --define was never applied (a local run, a test, or a
+  // dry-run bundle produced without the flag). Must not be mistaken for success.
+  fs.writeFileSync(path.join(dir, 'worker.js'),
+    "    // set at deploy time (wrangler deploy --define \"D2CC_BUILD:'<tag>'\"); absent in local runs and tests\n" +
+    "    config: { build: typeof D2CC_BUILD === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(D2CC_BUILD) ? D2CC_BUILD : null },\n");
+  const findings2 = checkBundle(dir, 'a1b2c3d4');
+  ok(findings2.length === 1 && /typeof D2CC_BUILD/.test(findings2[0]), 'a bundle with "typeof D2CC_BUILD" still unresolved (define not applied) is reported, not mistaken for success', findings2);
+  // and the CORRECTLY DEFINED shape of those same real lines, comment included: esbuild replaces every
+  // CODE reference to the bare D2CC_BUILD identifier with the literal string, but its default (non-
+  // minified) output leaves a comment's own text completely untouched -- the comment above still says
+  // "D2CC_BUILD:'<tag>'" literally even on a perfectly good deploy. A check that flagged any bare
+  // appearance of the name (not just the specific unresolved-identifier usage) would wrongly flag this.
+  fs.writeFileSync(path.join(dir, 'worker.js'),
+    "    // set at deploy time (wrangler deploy --define \"D2CC_BUILD:'<tag>'\"); absent in local runs and tests\n" +
+    "    config: { build: typeof 'a1b2c3d4' === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test('a1b2c3d4') ? 'a1b2c3d4' : null },\n");
+  ok(checkBundle(dir, 'a1b2c3d4').length === 0, 'the same real lines, correctly defined, with the comment\'s own "D2CC_BUILD" text still present verbatim, has no finding', checkBundle(dir, 'a1b2c3d4'));
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
