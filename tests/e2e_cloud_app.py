@@ -56,7 +56,19 @@ async def main():
                     return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)
                 await ctx.route('https://www.bungie.net/Platform/**', bungie)
                 await ctx.route('https://www.bungie.net/common/**', bungie)
-                await ctx.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"}))
+                # A minimal, valid DIM wishlist (one dimwishlist: line, so wlSuspicious() in index.html never
+                # treats it as empty/broken) for every community wishlist URL. Found live: a blanket 404 here
+                # made every scan() auto-fire loadWishlist() -> throw -> setStatus(err, true) on the SAME
+                # #status element the later sign-out assertion (lines below) also writes to and polls for.
+                # Both are real app behavior, not a bug in either path on its own, but nothing serializes
+                # them: whichever write lands last wins #status's content. This test isn't exercising
+                # wishlist-download-failure behavior at all (no assertion here reads "wishlist"), so the
+                # download failing was never the point -- it was an unrelated, uncontrolled race hiding
+                # behind an external host that happened to be mocked as always-broken. Serving valid content
+                # removes that race at its root: scan()'s background wishlist load now always succeeds
+                # quickly and writes nothing to #status, so it can never race the sign-out flow's own write.
+                WISHLIST_FIXTURE = b'title:test fixture\ndimwishlist:item=1&perks=1\n'
+                await ctx.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(status=200, body=WISHLIST_FIXTURE, headers={"access-control-allow-origin": "*", "content-type": "text/plain"}))
                 pg = await ctx.new_page()
                 pg.on('pageerror', lambda e: pageerrors.append(str(e)))
                 pg.on('console', lambda m: csp.append(m.text) if 'Content Security Policy' in m.text else None)
