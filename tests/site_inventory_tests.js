@@ -71,7 +71,7 @@ console.log('5. Worker-only extras (cloud/, config.js, _headers) are allowed, no
 {
   const buildId = 'a1b2c3d4';
   const files = cleanBuild(buildId);
-  files['config.js'] = 'window.D2RC_CONFIG = { apiKey: "deadbeefdeadbeefdeadbeefdeadbeef", clientId: "cloud" };\n';
+  files['config.js'] = 'window.D2RC_CONFIG = { apiKey: "not-a-real-secret-placeholder", clientId: "cloud" };\n';
   files['_headers'] = '/*\n  X-Content-Type-Options: nosniff\n';
   files['cloud/cloudapi.js'] = '/* cloud */';
   const dir = fixture(files);
@@ -146,7 +146,7 @@ console.log('11. a real mismatched ?v= inside a nav link carrying a #fragment is
 console.log('12. CLI end to end, synthetic credentials only, never printed');
 {
   const buildId = 'a1b2c3d4';
-  const fakeKey = 'deadbeefdeadbeefdeadbeefdeadbeef';
+  const fakeKey = 'not-a-real-secret-placeholder';
   const dir = fixture({ ...cleanBuild(buildId), 'config.js': 'window.D2RC_CONFIG = { apiKey: "' + fakeKey + '", clientId: "cloud" };\n' });
   const r = cp.spawnSync('node', [path.join(__dirname, '..', 'tools', 'deploy', 'site-inventory.js'), dir, buildId], { encoding: 'utf8' });
   ok(r.status === 0, 'a clean build (with a synthetic config.js) exits 0', r.stdout + r.stderr);
