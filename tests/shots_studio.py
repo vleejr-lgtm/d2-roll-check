@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
 from playwright.async_api import async_playwright
+import _paths
 
 def png(rgb=(120, 104, 64), n=24):
     raw = b''.join(b'\x00' + bytes(rgb) * n for _ in range(n))
@@ -29,7 +30,7 @@ STATE = {'reqs': [], 'comps': [], 'profiles': 0}
 async def main():
     label = sys.argv[1] if len(sys.argv) > 1 else 'now'
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out', 'shots', label); os.makedirs(out, exist_ok=True)
-    srv, BASE = localserver.start(os.environ.get('SHOTS_ROOT', '/home/claude/godroll-checker'))
+    srv, BASE = localserver.start(os.environ.get('SHOTS_ROOT', _paths.REPO))
     base_route = make_route(STATE)
     async def route(rt):
         u = rt.request.url

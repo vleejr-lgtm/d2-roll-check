@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 H=3001598094
 BAR,MAG,FT,RS,REC,OFA,ARROW2,ALLOY=839105230,2420895100,1354429876,3966416502,11,12,555001,1561002382
@@ -21,7 +22,7 @@ plugsets={501:[BAR,ARROW2],502:[MAG,ALLOY],503:[FT,REC,15],504:[RS,OFA,16]}
 statgroup={"scaledStats":[{"statHash":STAB,"maximumValue":100,"displayInterpolation":[{"value":0,"weight":0},{"value":100,"weight":100}]},
  {"statHash":HAND,"maximumValue":100,"displayInterpolation":[{"value":0,"weight":0},{"value":100,"weight":100}]},{"statHash":RPM,"maximumValue":1000,"displayAsNumeric":True,"displayInterpolation":[]}]}
 statdefs={STAB:"Stability",HAND:"Handling",RPM:"Rounds Per Minute"}
-wl=open('/home/claude/probe/voltron.txt').read()
+wl=open(_paths.fixture('voltron.txt')).read()
 S=lambda hs:{"sockets":[{"plugHash":h,"isVisible":True} for h in hs]}
 items=[{"itemHash":H,"itemInstanceId":"a","state":0},{"itemHash":H,"itemInstanceId":"b","state":1}]
 prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{"c1":{"characterId":"c1","classType":1,"light":550,"dateLastPlayed":"2026-11-25T00:00:00Z"}}},
@@ -58,7 +59,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     pg.on('dialog', lambda d: asyncio.ensure_future(d.accept())); errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
-    url='file:///home/claude/godroll-checker/index.html'
+    url=_paths.file_uri('index.html')
     await pg.goto(url)
     await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false}))")
     await pg.evaluate("localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','1'); localStorage.setItem('clientId','12345'); location.hash='#weapons'")

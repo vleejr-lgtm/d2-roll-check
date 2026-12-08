@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 W,H,C,G,S,M=101,102,103,104,105,106
 statn={W:"Weapons",H:"Health",C:"Class",G:"Grenade",S:"Super",M:"Melee"}
 HELM=3448274439; ARMS=3551918588; CLASSI=1585787867
@@ -60,7 +61,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
-    await pg.goto('file:///home/claude/godroll-checker/armor.html')
+    await pg.goto(_paths.file_uri('armor.html'))
     await pg.evaluate("localStorage.setItem('apiKey','k')")
     await pg.fill('#bungieName','Dup#1234'); await pg.click('#btnScan')
     await pg.wait_for_selector('.card', timeout=30000)
@@ -81,8 +82,10 @@ async def main():
     await pg.click('.mopt[data-mod="972"]')
     print('staged:', await pg.inner_text('.modchanges'), '|', await pg.inner_text('.energy'))
     await pg.screenshot(path='mods.png')
-    await pg.click('#mApply'); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
-    print('confirm:', ' '.join((await pg.inner_text('.uic')).split()), '| calls before OK:', len(calls))
+    await pg.click('#mApply'); await pg.wait_for_selector('.uic #uicOk', timeout=10000)
+
+    print('confirm:', ' '.join((await pg.inner_text('.uic')).split()), '| calls before OK:', len(calls))
+
     assert not calls, 'selecting armor mods and opening the confirmation send nothing: %s' % calls   # 05L (L43)
     await pg.click('#uicOk'); await pg.wait_for_timeout(4000)
     assert [c for c in calls if c[1].get('plug')], 'after OK the chosen mods are sent'

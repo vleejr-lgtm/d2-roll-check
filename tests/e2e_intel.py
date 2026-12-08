@@ -3,6 +3,7 @@
 import datetime, json, asyncio, subprocess, os
 from playwright.async_api import async_playwright
 from admin_view import open_admin, all_text
+import _paths
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
 for f in ['intel_tests.js', 'worker_tests.mjs']:
@@ -42,7 +43,7 @@ async def main():
       return await rt.continue_()
     await pg.route('**/*', route)
     pg.on('pageerror', lambda e: errs.append('pageerror ' + str(e)))
-    await pg.goto('file:///home/claude/godroll-checker/index.html#settings')
+    await pg.goto(_paths.file_uri('index.html#settings'))
     await pg.wait_for_function("window.RollEngine && RollEngine.intel && RollEngine.intel()", timeout=15000)
     print('intel loaded at start:', await pg.evaluate("RollEngine.intel().version"))
     # 05J: the player's Settings keeps one concise freshness line. Source health, versions, licences, schedules and diagnostics are in Command Operations.
@@ -72,7 +73,7 @@ async def main():
     for want in ['DIM Community (voltron)', 'last good copy', 'needs permission', 'Brand New Gun', 'Fatebringer', 'Explosive Payload + Firefly', 'Before: Outlaw + Kill Clip', 'Picks changed in Aegis', 'not community picks',
                  'Destiny 2 Update 9.7.1', 'Bungie changed this perk', 'Recent syncs', 'failed', 'No usable manifest', 'Start a sync on GitHub', 'Stale sources', '22102']:
       if want.lower() not in a.lower(): errs.append('owner dashboard missing: ' + want)
-    await adm.screenshot(path='/home/claude/tests/out/intel_admin.png', full_page=True)
+    await adm.screenshot(path=_paths.out('out', 'intel_admin.png'), full_page=True)
     await adm.context.close()
     # Why panel for a weapon nobody rated: the published engine estimate, labelled, and the change note
     why = await pg.evaluate("""RollEngine.whyHtml({hash: 777, name: 'Brand New Gun', type: 'Scout Rifle', tier: 5, have: new Set(['rapidhit','killclip']), sel: null, copies: 1},
@@ -98,7 +99,7 @@ async def main():
     FILES['v/' + VER2 + '/intel.json'] = dict(doc, version=VER2)
     r3 = await pg.evaluate("loadIntel(true).then(c => RollEngine.intel().version)")
     if r3 != VER2: errs.append('a normal newer snapshot was not taken: %s' % r3)
-    await pg.screenshot(path='/home/claude/tests/out/intel_dash.png', full_page=True)
+    await pg.screenshot(path=_paths.out('out', 'intel_dash.png'), full_page=True)
     print('fetched:', sorted(set(seen)))
     await b.close()
 asyncio.run(main())

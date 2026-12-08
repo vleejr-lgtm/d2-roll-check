@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
 from playwright.async_api import async_playwright
+import _paths
 
 OWNER = 'B1:42'
 ARM = {'helmet': '3101000000', 'arms': '3200000000', 'chest': '3300000000', 'legs': '3400000000', 'class': '3501000000'}
@@ -170,7 +171,7 @@ async def main():
                 await pg.evaluate("y => window.scrollTo(0, y)", y); await pg.wait_for_timeout(80)
                 L = await pg.evaluate(LAYOUT_JS)
                 check(L['hs'] <= 1 and not L['past'] and not L['overlap'], '%d px (scroll %s): no horizontal scroll (%d), nothing past its card %s, no overlapping controls %s' % (w, y, L['hs'], L['past'], L['overlap']))
-            if w in (1440, 768, 390): await pg.screenshot(path='/home/claude/tests/opt_layout_%d.png' % w, full_page=True)
+            if w in (1440, 768, 390): await pg.screenshot(path=_paths.out('opt_layout_%d.png') % w, full_page=True)
         check(await runs(pg) == nr, 'resizing across every width started no search')
         await ctx.close()
 
@@ -210,7 +211,7 @@ async def main():
         await pg.evaluate("window.scrollTo(0, document.body.scrollHeight)"); await pg.wait_for_timeout(300)
         lb = await pg.evaluate("(() => { const bar = document.getElementById('opBar').getBoundingClientRect(), last = [...document.querySelectorAll('#opRes button')].filter(b => b.offsetParent && !b.closest('#opBar')).pop().getBoundingClientRect(); return [Math.round(last.bottom), Math.round(bar.top)]; })()")
         check(lb[0] <= lb[1] + 1, 'phone: the last button sits above the fixed toolbar %s' % lb)
-        await pg.screenshot(path='/home/claude/tests/opt_layout_touch_390.png')
+        await pg.screenshot(path=_paths.out('opt_layout_touch_390.png'))
         await ctx.close()
 
         check(not W['actions'], 'no item action request')

@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 # A weapon whose "weapon perks" category also holds an empty enhancement socket and the masterwork socket
 W = 9000
 S_RANGE, S_STAB, S_HAND, S_MAG, S_RELOAD = 11, 12, 13, 14, 15
@@ -82,7 +83,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     await pg.route('**/*', route)
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-    url = 'file:///home/claude/godroll-checker/index.html'
+    url = _paths.file_uri('index.html')
     await pg.goto(url); await pg.evaluate("() => { localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','1'); }"); await pg.goto(url)
     await pg.evaluate("async () => { await loadDefs(); }")
     stats = lambda: pg.eval_on_selector_all('#dbody .srow', "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
@@ -108,7 +109,7 @@ async def main():
     await pg.click('.pcol:nth-child(3) .perk-o[data-plug="123"]'); await pg.click('.pcol:nth-child(4) .perk-o[data-plug="132"]'); await pg.wait_for_timeout(100)
     await pg.click('#dSave'); await pg.wait_for_timeout(200)
     print('MY ROLL saved:', await pg.evaluate("JSON.stringify(myRolls())"))
-    await pg.screenshot(path='/home/claude/tests/detail_lookup.png')
+    await pg.screenshot(path=_paths.out('detail_lookup.png'))
     await pg.keyboard.press('Escape')
     # ---- one of your copies: Range masterwork + Backup Mag on it ----
     await pg.evaluate("""() => { state.acct = { membershipType: 3, membershipId: '42' }; localStorage.setItem('auth', JSON.stringify({ token: 'T', exp: Date.now() + 3600e3 }));
@@ -128,7 +129,7 @@ async def main():
     print('No Masterwork:', [s for s in await stats() if 'Range' in s])
     await pg.click('.pcol:nth-child(1) .perk-o[data-plug="102"]'); await pg.wait_for_timeout(100)
     print('Barrel changed -> Apply enabled:', not await pg.is_disabled('#dApply'))
-    await pg.screenshot(path='/home/claude/tests/detail_copy.png')
+    await pg.screenshot(path=_paths.out('detail_copy.png'))
     calls.clear(); await pg.click('#dApply'); await pg.wait_for_timeout(1500)
     print('APPLY calls:', calls)
     print('errors', errs); await b.close()

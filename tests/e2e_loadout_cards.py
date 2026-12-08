@@ -8,6 +8,7 @@ import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from playwright.async_api import async_playwright
+import _paths
 
 SUB, K, E, P, HELM, ARMS, CHEST, LEGS, CLS = 3284755031, 1498876634, 2465295065, 953998645, 3448274439, 3551918588, 14239492, 20886954, 1585787867
 lite = {}
@@ -93,7 +94,7 @@ async def main():
         check(acts == ['apply', 'opt', 'cmp', 'edit', 'export', 'dup', 'arch', 'del'], 'Apply (05E), Optimize, Compare (05D), Edit, Export, Duplicate, Archive, Delete visible on a collapsed card %s' % acts)
         hs = await pg.eval_on_selector_all('#loMine .lorow, #loImported .lorow', 'e=>e.map(x=>Math.round(x.getBoundingClientRect().height))')
         check(max(hs) < 300 and abs(hs[-1] - hs[0]) < 120, 'cards stay compact, the long-notes card included %s' % hs)
-        await pg.screenshot(path='/home/claude/tests/loadout_cards_collapsed.png', full_page=True)
+        await pg.screenshot(path=_paths.out('loadout_cards_collapsed.png'), full_page=True)
 
         # open one card: everything it held back
         await pg.click('#loImported .lorow [data-lotoggle]'); await pg.wait_for_timeout(100)
@@ -112,7 +113,7 @@ async def main():
         check(json.loads(await pg.evaluate("localStorage.getItem('loOpen')"))['owners']['B1:42'].get(key) == 1, 'the choice is remembered locally, under this account (loOpen)')
         rec = await pg.evaluate("(async () => Object.values((await cacheGet('loadouts:B1:42')).builds).find(b => b.name === 'Imported raid plan').notes)()")
         check(rec == LONG, 'stored notes are never cut by the card')
-        await pg.screenshot(path='/home/claude/tests/loadout_cards_open.png', full_page=True)
+        await pg.screenshot(path=_paths.out('loadout_cards_open.png'), full_page=True)
 
         # refresh and reload keep it
         await pg.evaluate("scan({ silent: true })"); await pg.wait_for_timeout(900)
@@ -167,7 +168,7 @@ async def main():
         check(vis, 'phone: chevrons and every action button on screen')
         await pg.click('#loMine .lorow [data-lotoggle]'); await pg.wait_for_timeout(100)
         check(await pg.locator('#loMine .lorow.open').count() == 1, 'phone: a card opens')
-        await pg.screenshot(path='/home/claude/tests/loadout_cards_phone.png', full_page=True)
+        await pg.screenshot(path=_paths.out('loadout_cards_phone.png'), full_page=True)
         check(not [u for u in REQS if '/Actions/' in u], 'no item action request (cards and details are read only)')
         check(not perr, 'no page errors %s' % perr[:2])
         await b.close()

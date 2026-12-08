@@ -2,6 +2,7 @@
 # Synthetic fixtures only: the data sections of e2e_detail.py (weapon) and e2e_armor2.py (armor) with long labels and an origin column.
 import json, asyncio, os, sys
 from playwright.async_api import async_playwright
+import _paths
 HERE = os.path.dirname(os.path.abspath(__file__))
 def data(name):
     ns = {}; exec(open(os.path.join(HERE, name), encoding='utf-8').read().split('async def main')[0], ns); return ns
@@ -86,7 +87,7 @@ HEADER = """() => { const h = document.getElementById('hdrTitle'), vw = document
   const top = document.querySelector('.sn-top');
   return { title: h.innerText.trim(), cut, off, brandBar: top ? Math.round(top.getBoundingClientRect().height) : null, doc: document.documentElement.scrollWidth - vw }; }"""
 STRESS = "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '*{letter-spacing:.02em !important; word-spacing:.04em !important}'; document.head.appendChild(s); });"
-ROOT = 'file:///home/claude/godroll-checker/'
+ROOT = _paths.file_uri() + '/'
 
 async def panel(pg, label, size):
     sel = '#detail .dpanel' if await pg.locator('#detail .dpanel').count() else '.dpanel'

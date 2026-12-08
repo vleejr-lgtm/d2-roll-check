@@ -3,7 +3,8 @@ The title painted inside the artwork stays out of frame (the page draws its own)
 inventory stays near the top, nothing scrolls sideways and nothing new is requested. Sanitized synthetic fixture, no network."""
 import os, json, time
 from playwright.sync_api import sync_playwright
-ROOT = os.environ.get('D2_ROOT', '/home/claude/godroll-checker')
+import _paths
+ROOT = os.environ.get('D2_ROOT', _paths.REPO)
 NOW = int(time.time() * 1000)
 INIT = """(() => { const n = %d; localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','1'); localStorage.setItem('auth', JSON.stringify({token:'t', exp:n+36e5, bnetId:'1'})); localStorage.setItem('acctOwner','1:2');
  localStorage.setItem('homeChars', JSON.stringify({at:n, name:'Guardian#0001', vault:612, chars:[{cls:'Warlock',race:'Awoken',light:2010,pm:19,last:new Date(n).toISOString()}]}));
@@ -25,7 +26,7 @@ with sync_playwright() as pw:
         reqs = []; p.on('request', lambda r: reqs.append(r.url))
         p.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_())
         p.add_init_script(INIT)
-        p.goto('file://' + ROOT + '/index.html'); p.wait_for_timeout(900)
+        p.goto(_paths.uri_for(ROOT, 'index.html')); p.wait_for_timeout(900)
         if stress: p.add_style_tag(content='*{letter-spacing:.05em !important;word-spacing:.2em !important}'); p.wait_for_timeout(200)   # Linux CI has wider fonts than Inter / Segoe
         R = p.evaluate(PROBE)
         t = '%dpx%s' % (w, ' wide text' if stress else '')
@@ -41,7 +42,7 @@ with sync_playwright() as pw:
     for w, h in ((320, 700), (1280, 900)):
         c = b.new_context(viewport={'width': w, 'height': h}); p = c.new_page()
         p.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_())
-        p.goto('file://' + ROOT + '/index.html'); p.wait_for_timeout(700)
+        p.goto(_paths.uri_for(ROOT, 'index.html')); p.wait_for_timeout(700)
         R = p.evaluate(PROBE)
         check(not R['signed'] and R['vis'] != 'none' and R['lowest'] < 660 and not R['twice'] and R['inside'] and R['scrollX'] <= 0, 'signed out %dpx: one hero artwork, not repeated in the landing, text inside' % w)
         c.close()

@@ -11,6 +11,7 @@ import localserver
 from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only, is_local
+import _paths
 
 SUB, K, E, P, HELM, ARMS, CHEST, LEGS, CLS = 3284755031, 1498876634, 2465295065, 953998645, 3448274439, 3551918588, 14239492, 20886954, 1585787867
 lite = {}
@@ -102,7 +103,7 @@ async def main():
         check(await pg.locator('#loEquipped .lt').count() == 0 and await pg.locator('#loMine .lorow').count() == 0, 'signed out: no gear and no builds shown')
         nav = await pg.eval_on_selector_all('.sn-a[data-snk="loadouts"], .sn-a[data-snk="optimizer"]', 'e=>e.map(x=>[x.dataset.snk, x.classList.contains("on"), x.closest(".sn-group").querySelector(".sn-h").textContent])')
         check(len(nav) == 2 and nav[0][1] and not nav[1][1] and nav[0][2] == 'Build Crafting', 'sidebar: Build Crafting group, Loadouts active %s' % nav)
-        await pg.screenshot(path='/home/claude/tests/loadouts_signed_out.png')
+        await pg.screenshot(path=_paths.out('loadouts_signed_out.png'))
 
         # ---- signed in ----
         await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'})); localStorage.setItem('verdicts:weapons', JSON.stringify({at:Date.now(), owner:'B1:42', m:{K2:['trash','No recommended perks','1/1',0,null,{v:'trash',h:2004,p:'none',pw:[],cl:'review',c:'h',ev:WeaponEval.VERSION}]}}))")
@@ -120,13 +121,13 @@ async def main():
         check('1 armor mod' in await pg.inner_text('#loEquipped'), 'armor mods counted from sockets once plug kinds load (shader not counted)')
         gs = await pg.eval_on_selector_all('#loGame .gslot', 'e=>e.map(x=>x.innerText.replace(/\\n/g," "))')
         check(len(gs) == 3 and 'Raid DPS' in gs[0] and 'Empty slot' in gs[1] and '1 not found' in gs[2], 'in-game slots: named, empty, partial with a missing item %s' % gs)
-        await pg.screenshot(path='/home/claude/tests/loadouts_desktop.png', full_page=True)
+        await pg.screenshot(path=_paths.out('loadouts_desktop.png'), full_page=True)
 
         # ---- create from equipped ----
         await pg.click('#loSaveEq'); await pg.wait_for_selector('#leName')
         await pg.fill('#leName', 'Solar Well'); await pg.click('[data-letag="Raid"]'); await pg.fill('#leNotes', 'Well + Sunbracers')
         await pg.fill('[data-lestat="Weapons"]', '100'); await pg.dispatch_event('[data-lestat="Weapons"]', 'change')
-        await pg.screenshot(path='/home/claude/tests/loadouts_editor.png')
+        await pg.screenshot(path=_paths.out('loadouts_editor.png'))
         await pg.click('#leSaveNew'); await pg.wait_for_timeout(600)
         bl = await builds()
         check(bl == [['Solar Well', 1, 2, False]], 'saved from equipped as a new build (rev 1, Warlock) %s' % bl)
@@ -257,10 +258,10 @@ async def main():
         # ---- phone layout ----
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
         check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'phone: no side scroll')
-        await pg.screenshot(path='/home/claude/tests/loadouts_phone.png', full_page=True)
+        await pg.screenshot(path=_paths.out('loadouts_phone.png'), full_page=True)
         await pg.click('#loNew'); await pg.wait_for_timeout(200)
         check(await pg.evaluate("document.querySelector('#loEditBox').getBoundingClientRect().right <= innerWidth + 1"), 'phone: editor fits')
-        await pg.screenshot(path='/home/claude/tests/loadouts_phone_editor.png')
+        await pg.screenshot(path=_paths.out('loadouts_phone_editor.png'))
         await pg.click('#leCancel'); await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200)
 
         # ---- optimizer page (05D replaced the placeholder) ----

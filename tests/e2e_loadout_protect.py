@@ -9,6 +9,7 @@ import os
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 errors = []
 def check(c, m):
@@ -53,7 +54,7 @@ async def main():
       else: return await local_only(rt)
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     await pg.route('**/*', route)
-    A = 'file:///home/claude/godroll-checker/armor.html'
+    A = _paths.file_uri('armor.html')
     await pg.goto(A)
     await pg.evaluate("""localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}));
       localStorage.setItem('armorRule:rLocked','0'); localStorage.setItem('armorRule:rDupes','1')""")
@@ -85,14 +86,14 @@ async def main():
     await pg.evaluate("state.picked = new Set(['B4']); document.getElementById('bulkUnlock').click()"); await pg.wait_for_timeout(1200)
     check(not any('SetLockState' in u for u in REQS), 'bulk unlock skips the locked piece in a saved build (%s)' % REQS)
     # ---- Vault and Characters read the same protection ----
-    await pg.goto('file:///home/claude/godroll-checker/vault.html'); await pg.wait_for_function("window.vaultInventory && vaultInventory().length > 0", timeout=30000); await pg.wait_for_timeout(500)
+    await pg.goto(_paths.file_uri('vault.html')); await pg.wait_for_function("window.vaultInventory && vaultInventory().length > 0", timeout=30000); await pg.wait_for_timeout(500)
     vb = await pg.evaluate("vaultInventory().find(x => x.id === 'B')")
     check(vb['inLoadout'] is True and vb['eval'] and 'In a saved build (D2 Command Center)' in vb['eval']['why'] and vb['eval']['cleanup'] != 'candidate', 'Vault: build protection on B, not a cleanup candidate')
-    await pg.goto('file:///home/claude/godroll-checker/character.html'); await pg.wait_for_function("state.vault && state.vault.length > 0", timeout=30000)
+    await pg.goto(_paths.file_uri('character.html')); await pg.wait_for_function("state.vault && state.vault.length > 0", timeout=30000)
     cb = await pg.evaluate("(() => { const i = state.vault.find(x => x.id === 'B'); return [i.loadout, ArmorView.fromSaved('B', { hash: 2, locked: false, equipped: false, loadout: i.loadout, cls: 0, bucket: %d }).pw]; })()" % HELM)
     check(cb[0] is True and 'In a saved build (D2 Command Center)' in cb[1], 'Characters: build protection on B %s' % cb)
     # ---- My Weapons rules: cleanup, duplicate junk and bulk unlock check the builds again now ----
-    await pg.goto('file:///home/claude/godroll-checker/index.html#weapons'); await pg.wait_for_timeout(1500)
+    await pg.goto(_paths.file_uri('index.html#weapons')); await pg.wait_for_timeout(1500)
     mw = await pg.evaluate("[cleanOk({id: 'B', ev: {cleanup: 'candidate'}}), cleanOk({id: 'ZZ', ev: {cleanup: 'candidate'}}), isProtected({id: 'B'}), isProtected({id: 'ZZ'})]")
     check(mw == [False, True, True, False], 'My Weapons: a copy in a saved build is never a cleanup candidate and counts as protected %s' % mw)
     # ---- unreadable build list: unknown, never safe ----

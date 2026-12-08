@@ -5,6 +5,7 @@ is sent once and read back. The selection survives the card being drawn again. V
 On the 05K.1 build this fails: the first click sends InsertSocketPlugFree."""
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 lite={}
 def d(h,n,t,it,tier=5,b=0,c=3): lite[str(h)]={"displayProperties":{"name":n,"icon":"/i%d.png"%h},"itemTypeDisplayName":t,"itemType":it,"inventory":{"tierType":tier,"bucketTypeHash":b},"classType":c}
 d(1,"Fatebringer","Hand Cannon",3,5,1498876634); d(2,"Gjallarhorn","Rocket Launcher",3,6); d(3,"Techsec Helm","Helmet",2,5,3448274439,0); d(4,"Enhancement Core","Material",9,3)
@@ -79,7 +80,7 @@ async def main():
       else: return await rt.continue_()
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
-    url='file:///home/claude/godroll-checker/vault.html'
+    url=_paths.file_uri('vault.html')
     await pg.goto(url); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','1'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
     await pg.goto(url); await pg.wait_for_selector('.vit', timeout=20000); await pg.wait_for_timeout(500)
     sent=lambda: [c for c in calls if isinstance(c[1], dict)]

@@ -3,6 +3,7 @@ result per copy saved for every page, the six verdict words (no "Dismantle?"), t
 grades and selected vs best rolls, protection kept apart from roll quality. Fixtures only (trimmed Community list)."""
 import json, asyncio, subprocess, os
 from playwright.async_api import async_playwright
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 
 H=3001598094
@@ -25,7 +26,7 @@ plugsets={501:[BAR,ARROW2],502:[MAG,ALLOY],503:[FT,REC,15],504:[RS,OFA,16]}
 statgroup={"scaledStats":[{"statHash":STAB,"maximumValue":100,"displayInterpolation":[{"value":0,"weight":0},{"value":100,"weight":100}]},
  {"statHash":HAND,"maximumValue":100,"displayInterpolation":[{"value":0,"weight":0},{"value":100,"weight":100}]},{"statHash":RPM,"maximumValue":1000,"displayAsNumeric":True,"displayInterpolation":[]}]}
 statdefs={STAB:"Stability",HAND:"Handling",RPM:"Rounds Per Minute"}
-wl=open('/home/claude/probe/voltron.txt').read()
+wl=open(_paths.fixture('voltron.txt')).read()
 S=lambda hs:{"sockets":[{"plugHash":h,"isVisible":True} for h in hs]}
 items=[{"itemHash":H,"itemInstanceId":"a","state":0},{"itemHash":H,"itemInstanceId":"b","state":1}]
 prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{"c1":{"characterId":"c1","classType":1,"light":550,"dateLastPlayed":"2026-11-25T00:00:00Z"}}},
@@ -60,11 +61,11 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
-    url='file:///home/claude/godroll-checker/index.html'
+    url=_paths.file_uri('index.html')
     def check(c, what):
       print(('ok   ' if c else 'FAIL ') + what)
       if not c: errs.append(what)
-    r = subprocess.run(['node', '/home/claude/godroll-checker/tests/eval_tests.js'], capture_output=True, text=True)
+    r = subprocess.run(['node', _paths.repo('tests', 'eval_tests.js')], capture_output=True, text=True)
     print(r.stdout[-1500:]); check(r.returncode == 0, 'node eval_tests.js passes')
     await pg.goto(url)
     await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3}))")
@@ -114,7 +115,7 @@ async def main():
     check('Weapon standing' in why and 'not this roll' in why, 'detail: weapon standing shown apart from the roll')
     check('Protection' in why and 'Locked' in why, 'detail: protection reasons')
     check('Evaluation eval-1.1.0' in why, 'detail: versions shown')
-    await pg.screenshot(path='/home/claude/tests/eval_detail.png')
+    await pg.screenshot(path=_paths.out('eval_detail.png'))
     # your own protection: per account, never changes the verdict, never calls a Bungie item action
     await pg.click('#dClose') if await pg.locator('#dClose').count() else None
     v_before = saved['a'][0]; n_actions = len([c for c in calls if isinstance(c, tuple) and 'Items' in str(c[0])])

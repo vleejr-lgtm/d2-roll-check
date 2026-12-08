@@ -1,79 +1,267 @@
 #!/usr/bin/env python3
 """Runs every tests/e2e_*.py page test (Playwright, Bungie mocked, pages opened from file://).
 
-Each test prints a final line `errors [...]`; a test fails when that list isn't empty, when it crashes
-(Traceback) or when it times out. Failures are run once more on their own (busy machines make page tests
-time out); only a test that fails twice fails the run. The tests were written against fixed paths, so on a fresh machine this
-script links them to the repo first:
-  /home/claude/godroll-checker -> the repo
-  /home/claude/probe, /home/claude/wl -> tests/fixtures (trimmed god roll lists)
-  /home/claude/tests -> tests/out (screenshots)
+Each test prints a final line `errors [...]`; a test fails when that list isn't empty, when the process
+exits nonzero (even if it printed `errors []` anyway), when it crashes (Traceback), when it never prints a
+completion marker at all, or when it times out. A run that discovers or matches zero tests is also a
+failure, never a silent "0 tests, 0 failed" success (05M M01/M02).
+
+Retry policy (05M M07/M08), bounded to one retry, ever, for an eligible failure:
+  - a timeout always gets it (infrastructure-shaped: a busy machine, not a product bug);
+  - an assertion failure gets it ONLY when every string in its parsed errors list matches one of the named,
+    reviewed signatures in ASSERTION_ALLOWLIST below for that exact test file. One unexpected string in an
+    otherwise-matching list is enough to refuse the retry.
+  - a crash, a nonzero exit despite a clean marker, a missing marker, or any other assertion failure blocks
+    immediately: no retry, hard failure on the first attempt.
+A failing test's first-attempt reason and any plausibly-related screenshots are preserved to
+tests/out/_first_attempt/<test>/ before a retry can overwrite them, whether or not the retry is taken.
+
+Every test's fixed path dependency on a single, global, machine-wide location (previously /home/claude/*)
+was removed in the 05M M06 migration: every test now resolves its own checkout from its own __file__ via
+tests/_paths.py, so this script no longer links, creates or verifies anything outside the checkout.
+
 Usage: python tests/run_all.py [-j 4] [name_filter]
 perf_*.py are speed benchmarks, run by hand (they compare against an older checkout)."""
-import os, sys, glob, subprocess, concurrent.futures, time
+import ast, os, re, sys, glob, shutil, subprocess, concurrent.futures, time
+import _paths
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
-LINKS = {
-    '/home/claude/godroll-checker': REPO,
-    '/home/claude/probe': os.path.join(HERE, 'fixtures'),
-    '/home/claude/wl': os.path.join(HERE, 'fixtures'),
-    '/home/claude/tests': os.path.join(HERE, 'out'),
+# Windows-only, found running the full suite locally for the first time (05M Phase 1, now possible at all
+# thanks to the M06 migration above): a page's own text (an icon glyph, an emoji) can be real UTF-8 that
+# this machine's default console codepage (cp1252) cannot encode or decode, crashing both this process's
+# own print() of a failing test's output AND the child test's own print() of the page text it read. Forcing
+# UTF-8 end to end is a no-op on Linux CI, which is already UTF-8 by default.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
+
+HERE = _paths.HERE
+OUT = _paths.OUT
+FIRST_FAILURE_DIR = os.path.join(OUT, '_first_attempt')
+
+# 05M M07: temporary, named exceptions to the otherwise-strict retry policy. Review point: Phase 3, when
+# the underlying cause of each is addressed -- remove the entry then, don't just leave it. Never add an
+# entry here without the owner's explicit approval (see docs/progress.md and the 05M PR history for why
+# e2e_char_all, e2e_studio and e2e_cloud_app are deliberately NOT here).
+ASSERTION_ALLOWLIST = {
+    'e2e_loadouts_init.py': [
+        (re.compile(r'^webkit: the profile request really was left unanswered$'),
+         'Phase 3: WebKit service_workers="block" test fix (diagnosed, not yet applied)'),
+        (re.compile(r'^webkit: profile never answers: the page ends in an error with Try again$'),
+         'Phase 3: same cause, companion assertion text'),
+    ],
+    'e2e_build_creator.py': [
+        (re.compile(r'^page stays responsive during the run \(longest timer gap 2\d\d ms over \d+ ticks\)$'),
+         'Phase 3: CI timing jitter around the 200ms responsiveness assertion (observed 207-219ms)'),
+    ],
 }
 
-def link_paths():
-    os.makedirs(os.path.join(HERE, 'out'), exist_ok=True)
-    for path, target in LINKS.items():
-        if os.path.exists(path):
-            continue
-        parent = os.path.dirname(path)
-        if not os.path.isdir(parent):
-            subprocess.run(['sudo', 'mkdir', '-p', parent], check=True)
-            subprocess.run(['sudo', 'chown', str(os.getuid()), parent], check=True)
-        os.symlink(target, path)
+
+def classify(ok, returncode, text, lines, timed_out):
+    """Labels a failed attempt so the report (and the retry policy) can tell an infrastructure-shaped
+    failure (timeout) apart from a deterministic one (assertion, crash, exit code) -- 05M M07."""
+    if ok:
+        return 'pass'
+    if timed_out:
+        return 'timeout'
+    if 'Traceback' in text:
+        return 'crash'
+    if not lines:
+        return 'no-marker'
+    if lines[-1].strip() != 'errors []':
+        return 'assertion'
+    # printed errors [] but still failed: must be the nonzero-exit case (M01)
+    return 'exit-code'
+
+
+def parse_errors_list(line):
+    """Safely extracts the Python list literal from a final `errors [...]` line (`ast.literal_eval`, never
+    a raw substring/tail search, which could incidentally match Playwright's own logged text -- 05M M07).
+    Returns None -- never a half-parsed guess -- if the line isn't exactly a list-of-strings literal; a
+    parse failure is itself treated as not eligible for the allowlist, same as an unexpected error."""
+    rest = line[len('errors'):].strip()
+    try:
+        value = ast.literal_eval(rest)
+    except (ValueError, SyntaxError):
+        return None
+    if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+        return None
+    return value
+
+
+def retry_eligible(name, kind, parsed_errors):
+    """Whether a failing test gets the one documented retry. Returns (eligible, reason-or-None)."""
+    if kind == 'timeout':
+        return True, None
+    if kind != 'assertion':
+        return False, None
+    if parsed_errors is None:
+        return False, None
+    sigs = ASSERTION_ALLOWLIST.get(name)
+    if not sigs:
+        return False, None
+    reasons = []
+    for err in parsed_errors:
+        matched = next((note for pat, note in sigs if pat.search(err)), None)
+        if matched is None:
+            return False, None  # one unexpected error in the list refuses the whole retry
+        reasons.append(matched)
+    return True, '; '.join(sorted(set(reasons)))
+
+
+def _decode(maybe_bytes):
+    if maybe_bytes is None:
+        return ''
+    if isinstance(maybe_bytes, bytes):
+        return maybe_bytes.decode('utf-8', errors='replace')
+    return maybe_bytes
+
 
 def run(path, timeout=420):
     t0 = time.time()
+    timed_out = False
     try:
-        out = subprocess.run([sys.executable, path], capture_output=True, text=True, timeout=timeout, cwd=os.path.join(HERE, 'out'))
+        child_env = dict(os.environ, PYTHONIOENCODING='utf-8')
+        out = subprocess.run([sys.executable, path], capture_output=True, text=True, encoding='utf-8', errors='replace',
+                              timeout=timeout, cwd=OUT, env=child_env)
         text = out.stdout + out.stderr
+        returncode = out.returncode
     except subprocess.TimeoutExpired as e:
-        return path, False, 'timed out after %ds' % timeout, time.time() - t0
+        # the process is already killed by subprocess.run/TimeoutExpired; partial output (bytes even with
+        # text=True, per the stdlib) is still evidence -- a timeout must not come back emptier than any
+        # other failure (05M M07: this is the single most common flake, e2e_block among others)
+        timed_out = True
+        text = _decode(e.stdout) + _decode(e.stderr)
+        returncode = None
+    secs = time.time() - t0
+    if timed_out:
+        why = ('timed out after %ds' % timeout) + '\n' + '\n'.join('        | ' + l for l in text.strip().splitlines()[-30:])
+        return path, False, why, secs, 'timeout', None, _snapshot_candidates(t0, time.time())
     lines = [l for l in text.splitlines() if l.startswith('errors')]
-    ok = 'Traceback' not in text and bool(lines) and lines[-1].strip() == 'errors []'
-    # on failure keep the end of the output (Playwright call log, traceback), so CI logs show what went wrong
-    tail = '\n'.join('        | ' + l for l in text.strip().splitlines()[-30:])
-    why = '' if ok else ((lines[-1] if lines else 'crashed') + '\n' + tail)
-    return path, ok, why, time.time() - t0
+    marker_clean = bool(lines) and lines[-1].strip() == 'errors []'
+    ok = returncode == 0 and 'Traceback' not in text and marker_clean
+    kind = classify(ok, returncode, text, lines, timed_out)
+    parsed_errors = parse_errors_list(lines[-1].strip()) if (lines and kind == 'assertion') else None
+    if ok:
+        why = ''
+    elif kind == 'exit-code':
+        why = 'process exited %d despite printing errors []' % returncode
+    elif kind == 'no-marker':
+        why = 'no errors [...] completion marker printed (exit %s)' % returncode
+    elif kind == 'crash':
+        why = 'crashed (Traceback), exit %s' % returncode
+    else:
+        why = lines[-1]
+    if not ok:
+        tail = '\n'.join('        | ' + l for l in text.strip().splitlines()[-30:])
+        why = why + '\n' + tail
+    return path, ok, why, secs, kind, parsed_errors, (None if ok else _snapshot_candidates(t0, time.time()))
+
+
+def _snapshot_candidates(t0, t1):
+    """Best-effort: filenames written into tests/out during [t0, t1]. Under -j >1 these can also catch a
+    different test's output that happened to land in the same window -- an accepted limitation of sharing
+    one output directory across parallel jobs, not a claim that this proves the file came from this test."""
+    try:
+        return [f for f in os.listdir(OUT) if os.path.isfile(os.path.join(OUT, f)) and t0 - 1 <= os.path.getmtime(os.path.join(OUT, f)) <= t1 + 1]
+    except OSError:
+        return []
+
+
+def preserve_first_failure(name, why, candidates):
+    """Keeps the first attempt's full reason and any plausibly-related screenshots before a retry can
+    overwrite them in the shared tests/out directory (05M M07). Called for every failing test, whether or
+    not it goes on to be retried, so a hard failure (no retry) still leaves this evidence behind too."""
+    dest = os.path.join(FIRST_FAILURE_DIR, name.replace('.py', ''))
+    os.makedirs(dest, exist_ok=True)
+    with open(os.path.join(dest, 'reason.txt'), 'w', encoding='utf-8') as f:
+        f.write(why)
+    for fname in candidates or []:
+        src = os.path.join(OUT, fname)
+        try:
+            if os.path.isfile(src):
+                shutil.copy2(src, os.path.join(dest, fname))
+        except OSError:
+            pass
+
+
+def write_job_summary(tests, hard_failed, retried, blocked_no_retry):
+    path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if not path:
+        return
+    lines = ['### Page tests\n', '| Test | Result | Reason / eligibility |', '|---|---|---|']
+    for name, (kind, reason) in sorted(retried.items()):
+        lines.append('| `%s` | passed on retry | %s: %s |' % (name, kind, reason or '(generic infrastructure retry)'))
+    for name, kind in sorted(blocked_no_retry.items()):
+        lines.append('| `%s` | **FAILED (no retry: not eligible)** | %s, not on the reviewed allowlist |' % (name, kind))
+    for name in sorted(hard_failed):
+        if name not in blocked_no_retry:
+            lines.append('| `%s` | **FAILED (twice)** | see job log / `tests/out/_first_attempt/%s/` |' % (name, name.replace('.py', '')))
+    if not retried and not hard_failed:
+        lines.append('| (all %d tests) | passed first try | |' % len(tests))
+    with open(path, 'a', encoding='utf-8') as f:
+        f.write('\n'.join(lines) + '\n')
+
 
 def main():
     args = sys.argv[1:]
     jobs = 4
     if '-j' in args:
         i = args.index('-j'); jobs = int(args[i + 1]); del args[i:i + 2]
-    link_paths()
+    os.makedirs(OUT, exist_ok=True)
+    # a previous local run's preserved evidence must never be mistaken for this run's
+    shutil.rmtree(FIRST_FAILURE_DIR, ignore_errors=True)
     tests = sorted(glob.glob(os.path.join(HERE, 'e2e_*.py')))
     if args:
         tests = [t for t in tests if any(a in os.path.basename(t) for a in args)]
-    failed = []
+    if not tests:
+        print('no tests matched (filter: %s) -- treated as a failure, not an empty-but-clean run' % (' '.join(args) if args else '(none found at all)'))
+        sys.exit(1)
+    failed = {}  # name -> (why, kind, parsed_errors, candidates)
     with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
-        for path, ok, why, secs in ex.map(run, tests):
+        for path, ok, why, secs, kind, parsed_errors, candidates in ex.map(run, tests):
             name = os.path.basename(path)
-            print(('PASS ' if ok else 'FAIL ') + name.ljust(26) + ('%5.0fs' % secs) + ('' if ok else '  ' + why), flush=True)
+            print(('PASS ' if ok else 'FAIL ') + name.ljust(26) + ('%5.0fs' % secs) + ('' if ok else '  [%s] %s' % (kind, why)), flush=True)
             if not ok:
-                failed.append(name)
-    # a page test can time out when several browsers share a small machine: run failures again, one at a time
-    flaky = []
+                failed[name] = (why, kind, parsed_errors, candidates)
+    retried_kind = {}      # name -> (first-attempt kind, eligibility reason), for names that passed on retry
+    blocked_no_retry = {}  # name -> kind, for names that failed once and were refused a retry outright
     if failed:
-        print('\nRunning %d failed test(s) again, one at a time...' % len(failed), flush=True)
-        still = []
-        for name in failed:
-            path, ok, why, secs = run(os.path.join(HERE, name))
-            print(('PASS ' if ok else 'FAIL ') + name.ljust(26) + ('%5.0fs' % secs) + ('  (flaky: passed on retry)' if ok else '  ' + why), flush=True)
-            (flaky if ok else still).append(name)
+        for name, (why, kind, parsed_errors, candidates) in failed.items():
+            preserve_first_failure(name, why, candidates)
+        to_retry = {}
+        still = {}
+        for name, (why, kind, parsed_errors, candidates) in failed.items():
+            eligible, reason = retry_eligible(name, kind, parsed_errors)
+            if eligible:
+                to_retry[name] = (kind, reason)
+            else:
+                blocked_no_retry[name] = kind
+                still[name] = (why, kind, parsed_errors, candidates)
+                not_eligible_reason = {
+                    'crash': 'a crash is never retried',
+                    'exit-code': 'a nonzero exit despite a clean marker is never retried',
+                    'no-marker': 'a missing completion marker is never retried',
+                }.get(kind, 'no approved signature match on the reviewed allowlist')
+                print('FAIL ' + name.ljust(26) + '  [%s] not eligible for retry (%s) -- blocking' % (kind, not_eligible_reason), flush=True)
+        if to_retry:
+            print('\nRunning %d eligible failed test(s) again, one at a time...' % len(to_retry), flush=True)
+            for name, (kind, reason) in to_retry.items():
+                path, ok, why2, secs, kind2, parsed2, candidates2 = run(os.path.join(HERE, name))
+                if ok:
+                    retried_kind[name] = (kind, reason)
+                    print('PASS ' + name.ljust(26) + ('%5.0fs' % secs) + '  (retried: first attempt was %s -- %s)' % (kind, reason or 'bounded infrastructure retry'), flush=True)
+                else:
+                    still[name] = (why2, kind2, parsed2, candidates2)
+                    print('FAIL ' + name.ljust(26) + ('%5.0fs' % secs) + '  [%s] %s' % (kind2, why2), flush=True)
         failed = still
-    print('\n%d tests, %d failed%s%s' % (len(tests), len(failed), (': ' + ', '.join(failed)) if failed else '', ('; passed on retry: ' + ', '.join(flaky)) if flaky else ''))
-    sys.exit(1 if failed else 0)
+    hard_failed = sorted(failed)
+    write_job_summary(tests, hard_failed, retried_kind, blocked_no_retry)
+    print('\n%d tests, %d failed%s%s' % (
+        len(tests), len(hard_failed),
+        (': ' + ', '.join(hard_failed)) if hard_failed else '',
+        ('; passed on retry: ' + ', '.join('%s (%s)' % (n, k) for n, (k, _r) in sorted(retried_kind.items()))) if retried_kind else ''))
+    sys.exit(1 if hard_failed else 0)
+
 
 if __name__ == '__main__':
     main()

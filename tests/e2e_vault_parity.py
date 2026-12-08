@@ -5,6 +5,7 @@
 # armor, desktop and mobile layouts.
 import json, asyncio, time
 from playwright.async_api import async_playwright
+import _paths
 
 errors = []
 def check(c, m):
@@ -96,14 +97,14 @@ async def main():
       else: return await rt.continue_()
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     await pg.route('**/*', route)
-    url = 'file:///home/claude/godroll-checker/vault.html'
+    url = _paths.file_uri('vault.html')
     await pg.goto(url)
     await pg.evaluate("([w, a, o]) => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('acctOwner', o); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3}));"
                       " localStorage.setItem('verdicts:weapons', JSON.stringify({at: Date.now(), owner: o, m: w})); localStorage.setItem('verdicts:armor', JSON.stringify({at: Date.now(), owner: o, v: 2, stats: ['Weapons','Health','Class','Grenade','Super','Melee'], m: a})); }", [weap_map, arm_map, OWNER])
     t0 = time.time()
     await pg.goto(url); await pg.wait_for_selector('.vit', timeout=30000); await pg.wait_for_timeout(500)
     print('load to rows: %.1f s' % (time.time() - t0))
-    shot = '/home/claude/tests/vault_parity_'
+    shot = _paths.out('vault_parity_')
 
     # ---- 1. location chips: Everywhere, Vault, each character, Postmaster ----
     where = await pg.eval_on_selector_all('#vWhere option', "e => e.map(x => [x.dataset.w, +x.dataset.n])")

@@ -8,6 +8,7 @@ import os
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only
+import _paths
 lite = {}
 def d(h, n, t, it, tier, b, c=3): lite[str(h)] = {"displayProperties": {"name": n, "icon": "/i%d.png" % h}, "itemTypeDisplayName": t, "itemType": it, "inventory": {"tierType": tier, "bucketTypeHash": b}, "classType": c}
 K, E, P, G, H, SUB = 1498876634, 2465295065, 953998645, 4023194814, 3448274439, 3284755031
@@ -64,7 +65,7 @@ async def main():
             else: return await local_only(rt)
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         await pg.route('**/*', route)
-        url = 'file:///home/claude/godroll-checker/character.html'
+        url = _paths.file_uri('character.html')
         await pg.goto(url)
         await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('charMode','all'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}));")
         await pg.goto(url); await pg.wait_for_selector('.dgrid .dtog', timeout=30000); await pg.wait_for_timeout(800)
@@ -166,9 +167,9 @@ async def main():
         await pg.set_viewport_size({'width': 390, 'height': 800}); await pg.wait_for_timeout(500)
         check(await pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), 'phone width: no page level horizontal overflow')
         await pg.evaluate("(() => { const g = document.querySelector('.dwrap'); g.scrollTop = 0; g.scrollIntoView(); })()"); await pg.wait_for_timeout(500)
-        await pg.screenshot(path='/home/claude/tests/char_all_collapse_phone.png')
+        await pg.screenshot(path=_paths.out('char_all_collapse_phone.png'))
         await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(300)
-        await pg.screenshot(path='/home/claude/tests/char_all_collapse_desktop.png')
+        await pg.screenshot(path=_paths.out('char_all_collapse_desktop.png'))
         print('errors', errs)
         await b.close()
 asyncio.run(main())

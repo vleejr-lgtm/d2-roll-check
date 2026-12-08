@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
 from playwright.async_api import async_playwright
+import _paths
 
 OWNER = 'B1:42'
 ARM = {'helmet': '3100000000', 'arms': '3200000000', 'chest': '3300000000', 'legs': '3400000000', 'class': '3501000000'}   # Warlock, equipped
@@ -73,11 +74,11 @@ async def main():
         check(all(imp) and len(imp) <= n_all and 'Show only improved builds' in lbl, 'improved filter shows only strict improvements over the build (%d of %d) %s' % (len(imp), n_all, lbl))
         await pg.uncheck('#opImproved'); await pg.wait_for_timeout(200)
         await pg.click('#opRes [data-opcmpb="1"]'); await pg.wait_for_selector('#opCmp')
-        await pg.screenshot(path='/home/claude/tests/optwf_baseline.png')
+        await pg.screenshot(path=_paths.out('optwf_baseline.png'))
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
         ov = await pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         check(ov <= 1, 'phone: optimizer with the build baseline has no horizontal overflow (%d)' % ov)
-        await pg.screenshot(path='/home/claude/tests/optwf_baseline_mobile.png')
+        await pg.screenshot(path=_paths.out('optwf_baseline_mobile.png'))
         await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200)
         check('Original build' in await pg.inner_text('#opCmp'), 'Compare original: result against the original build')
         acts = await pg.eval_on_selector_all('#opRes .op-set:not(.closest) .lo-acts button', 'e=>e.map(x=>x.textContent)')

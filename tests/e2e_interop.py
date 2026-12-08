@@ -14,6 +14,7 @@ import localserver
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import host_of, on_host, is_local
 from playwright.async_api import async_playwright
+import _paths
 
 FX = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'interop')
 SUB, K, E, P, HELM, ARMS, CHEST, LEGS, CLS = 3284755031, 1498876634, 2465295065, 953998645, 3448274439, 3551918588, 14239492, 20886954, 1585787867
@@ -103,7 +104,7 @@ async def main():
         check(any('Fatebringer' in t for t in tiles) and any('Sunbracers' in t for t in tiles), 'viewer: manifest backed tiles %s' % tiles[:3])
         check(not any('/Profile/' in u or 'GetMemberships' in u or 'api.destinyitemmanager' in u for u in STATE['reqs']), 'viewer: no account or DIM request signed out %s' % [u for u in STATE['reqs'] if 'Manifest' not in u][:3])
         check(await pp.inner_text('#lsSave') == 'Sign in to save a copy', 'viewer: save needs sign in')
-        await pp.screenshot(path='/home/claude/tests/interop_share_view.png', full_page=True)
+        await pp.screenshot(path=_paths.out('interop_share_view.png'), full_page=True)
         async with pp.expect_download() as dl: await pp.click('#lsJson')
         f = await (await dl.value).path(); js = json.load(open(f, encoding='utf-8'))
         check(js['format'] == 'd2rc.build' and '6917529' not in json.dumps(js) and 'membership' not in json.dumps(js), 'viewer: JSON fallback download, no ids')
@@ -112,7 +113,7 @@ async def main():
         await pp.goto(URL + '#share=1.@@@'); await pp.wait_for_timeout(500)
         check('damaged' in await pp.inner_text('#loShareView'), 'damaged link: plain message, no crash')
         await pp.set_viewport_size({'width': 390, 'height': 844}); await pp.goto(URL + '#share=' + code); await pp.wait_for_selector('#lsName', timeout=20000); await pp.wait_for_timeout(400)
-        await pp.screenshot(path='/home/claude/tests/interop_share_mobile.png', full_page=True)
+        await pp.screenshot(path=_paths.out('interop_share_mobile.png'), full_page=True)
         sw = await pp.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         check(sw, 'viewer: no sideways scroll on a phone')
         check(not perr, 'viewer: no page errors %s' % perr[:2])
@@ -162,7 +163,7 @@ async def main():
         helm = [s for s in sel if s[1][1:] and set(s[1][1:]) == {'WH', 'WH2'}]
         check(len(helm) == 1 and helm[0][1][0] == '', 'mapped: helmet offers both copies, default keeps it a requirement %s' % sel)
         await pg.select_option('[data-lichoose="%s"]' % helm[0][0], 'WH2')
-        await pg.screenshot(path='/home/claude/tests/interop_import.png', full_page=True)
+        await pg.screenshot(path=_paths.out('interop_import.png'), full_page=True)
         await pg.click('#liSave'); await pg.wait_for_timeout(700)
         bd = await pg.evaluate("(state.builds || []).find(b => b.provenance.source === 'import-dim')")
         check(bd and bd['form'] == 'owned' and sorted(x['id'] for x in bd['items'] if x.get('res') == 'exact') == ['K1', 'WH2'], 'saved: your exact copy and the one you picked, nothing else %s' % (bd and [(x['slot'], x.get('id'), x.get('res')) for x in bd['items']]))
@@ -249,7 +250,7 @@ async def main():
         check(surl.startswith(BASE + 'loadouts.html#share=1.'), 'share link on this site, build in the fragment')
         dtx = await pg.input_value('#lxDiscord')
         check('**Solar Well**' in dtx and surl in dtx and 'Warlock' in dtx and 'by Me' in dtx, 'Discord text: title, class, link, attribution')
-        await pg.screenshot(path='/home/claude/tests/interop_export.png', full_page=True)
+        await pg.screenshot(path=_paths.out('interop_export.png'), full_page=True)
         async with pg.expect_download() as dl: await pg.click('#lxDl')
         pf = json.load(open(await (await dl.value).path(), encoding='utf-8'))
         check(pf['format'] == 'd2rc.build' and pf['build']['notes'] == 'private plan', 'download: the same portable file')
@@ -273,7 +274,7 @@ async def main():
         await pg.set_viewport_size({'width': 390, 'height': 844})
         await pg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T2',exp:Date.now()+3600e3,bnetId:'B1'}))"); await pg.goto(URL); await pg.wait_for_selector('#loMine .lorow', timeout=20000)
         await pg.click('#loImportBtn'); await pg.fill('#liText', DIMURL); await pg.click('#liRead'); await pg.wait_for_selector('#liEntries .li-ent', timeout=10000)
-        await pg.screenshot(path='/home/claude/tests/interop_import_mobile.png', full_page=True)
+        await pg.screenshot(path=_paths.out('interop_import_mobile.png'), full_page=True)
         wide = await pg.evaluate("""(() => { const box = document.querySelector('#loImport .lo-box'), r0 = box.getBoundingClientRect();
             const out = [...box.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 1; }).slice(0, 3).map(e => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right));
             return r0.right <= innerWidth + 1 ? out : ['box ' + Math.round(r0.right)].concat(out); })()""")

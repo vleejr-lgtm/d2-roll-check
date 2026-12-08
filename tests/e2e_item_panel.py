@@ -10,7 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
 from playwright.async_api import async_playwright
-ROOT = os.environ.get('D2_ROOT', '/home/claude/godroll-checker')
+import _paths
+ROOT = os.environ.get('D2_ROOT', _paths.REPO)
 errors = []
 def check(c, m):
     print('OK ' if c else 'BAD', m)

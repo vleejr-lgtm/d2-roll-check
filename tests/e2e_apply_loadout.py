@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
 from playwright.async_api import async_playwright
+import _paths
 
 OWNER = 'B1:42'
 HELM, ARMS = '3101000000', '3203000000'   # Warlock helmet k1 and arms k3, both in the vault
@@ -61,7 +62,7 @@ async def main():
         check(kinds == ['pull:kinetic', 'pull:helmet', 'pull:arms', 'equip:kinetic', 'equip:helmet', 'equip:arms', 'mod:helmet'], 'plan: moves, then equips, then the mod %s' % kinds)
         check(await pg.inner_text('#laReady') == 'Ready', 'readiness Ready')
         check(await pg.is_disabled('#laOk') and await pg.is_disabled('#laGo'), 'off: confirmation and Apply disabled')
-        await pg.screenshot(path='/home/claude/tests/apply_review_off.png')
+        await pg.screenshot(path=_paths.out('apply_review_off.png'))
         check(not W['actions'], 'nothing sent while off')
         await pg.click('#laClose')
 
@@ -76,7 +77,7 @@ async def main():
         await pg.goto(URL + '#loadouts'); await pg.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)
         await pg.click('#loMine [data-bact="apply"]'); await pg.click('#laReview'); await pg.wait_for_selector('#laOk:not([disabled])', timeout=15000)
         await pg.check('#laOk')
-        await pg.screenshot(path='/home/claude/tests/apply_review.png')
+        await pg.screenshot(path=_paths.out('apply_review.png'))
         await pg.dblclick('#laGo')
         await pg.wait_for_selector('#laReport', timeout=30000)
         acts = ACTIONS()
@@ -169,7 +170,7 @@ async def main():
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
         ov = await pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         check(ov <= 1, 'phone: no horizontal overflow in the dialog (%d)' % ov)
-        await pg.screenshot(path='/home/claude/tests/apply_review_mobile.png')
+        await pg.screenshot(path=_paths.out('apply_review_mobile.png'))
         await pg.set_viewport_size({'width': 1440, 'height': 1000})
         await pg.click('#laClose')
 

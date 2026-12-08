@@ -1,12 +1,13 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 H=437854391
 defs={str(H):{"displayProperties":{"name":"Action Item","icon":"/x.png"},"itemTypeDisplayName":"Trace Rifle","itemType":3,"inventory":{"tierType":5}},
  "555":{"displayProperties":{"name":"Junk Gun","icon":"/x.png"},"itemTypeDisplayName":"Hand Cannon","itemType":3,"inventory":{"tierType":5}},
  "777":{"displayProperties":{"name":"Big Exotic","icon":"/x.png"},"itemTypeDisplayName":"Auto Rifle","itemType":3,"inventory":{"tierType":6}}}
 for h,n,t in [(1840239774,"Fluted Barrel","Barrel"),(732557052,"Tactical Battery","Battery"),(1955165503,"Rimestealer","Trait"),(2922950962,"Enhanced Headstone","Enhanced Trait"),(1,"Outlaw","Trait"),(2,"Shader X","Shader")]:
   defs[str(h)]={"displayProperties":{"name":n},"itemTypeDisplayName":t,"itemType":19}
-wl=open('/home/claude/probe/voltron.txt').read()
+wl=open(_paths.fixture('voltron.txt')).read()
 wl=wl.replace("2922950962","2922950962",1)
 prof={"profileInventory":{"data":{"items":[{"itemHash":H,"itemInstanceId":"a"},{"itemHash":555,"itemInstanceId":"b"}]}},
  "characters":{"data":{"c1":{"classType":1}}},"characterInventories":{"data":{"c1":{"items":[{"itemHash":H,"itemInstanceId":"c"}]}}},
@@ -31,7 +32,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
-    await pg.goto('file:///home/claude/godroll-checker/index.html')
+    await pg.goto(_paths.file_uri('index.html'))
     await pg.evaluate("localStorage.setItem('apiKey','k'); location.hash='#weapons'")
     await pg.fill('#bungieName','Test#1234'); await pg.click('#btnScan')
     try:

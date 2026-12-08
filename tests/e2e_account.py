@@ -8,6 +8,7 @@ import localserver   # a real http origin: tabs share storage events like the ho
 from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 W, Hs, C, G, S, M = 101, 102, 103, 104, 105, 106
 statn = {W: "Weapons", Hs: "Health", C: "Class", G: "Grenade", S: "Super", M: "Melee"}
@@ -112,7 +113,7 @@ async def main():
         check(not await pg.is_visible('#bungieName') and await pg.inner_text('#btnScan') == 'Rescan armor', 'no name field when signed in, Rescan armor')
         check(cnt('profile', '42') == 1 and cnt('search') == 0, 'cross save membership 42 read, the saved name is never searched')
         check(sorted(await ids(pg)) == ['A1', 'A2', 'A3'], 'armor shows account A pieces')
-        await pg.screenshot(path='/home/claude/tests/acct_armor_desktop.png')
+        await pg.screenshot(path=_paths.out('acct_armor_desktop.png'))
         # single flight: two lookups at once share one request
         await pg.evaluate("sessionStorage.removeItem('acctMe')"); n = cnt('me')
         await pg.evaluate("Promise.all([myAccount(), myAccount()])")
@@ -227,12 +228,12 @@ async def main():
             check(cnt('profile') > n, path + ': loads the signed-in account on its own')
             if sel: check(await pg.is_visible(sel), path + ': account chip visible')
         await pg.goto(BASE + 'index.html#weapons'); await pg.wait_for_timeout(2500)
-        await pg.screenshot(path='/home/claude/tests/acct_weapons_desktop.png')
+        await pg.screenshot(path=_paths.out('acct_weapons_desktop.png'))
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(500)
-        await pg.screenshot(path='/home/claude/tests/acct_weapons_mobile.png')
+        await pg.screenshot(path=_paths.out('acct_weapons_mobile.png'))
         await pg.goto(A); await pg.wait_for_selector('.card', timeout=15000); await pg.wait_for_timeout(300)
         check(await pg.is_visible('#acctChip') and not await pg.is_visible('#bungieName'), 'armor on mobile: chip, no name field')
-        await pg.screenshot(path='/home/claude/tests/acct_armor_mobile.png')
+        await pg.screenshot(path=_paths.out('acct_armor_mobile.png'))
         await ctx.close(); log.clear()
 
         # ---- 9. public Weapon Lookup without sign-in ----

@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from playwright.async_api import async_playwright
+import _paths
 HERE = os.path.dirname(os.path.abspath(__file__))
 errors = []
 def check(c, m, x=None):
@@ -119,7 +120,7 @@ async def main():
         check(s0['tags'] == {ID[2]: ['favorite']} and not s0['builds'] and not s0['journal'], 'a preview writes nothing', s0)
         box = await pg.evaluate("(() => { const r = document.getElementById('mgImport').getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return [Math.round(r.y), Math.round(r.bottom), innerHeight, top && top.id]; })()")
         check(box[0] >= 0 and box[1] <= box[2] and box[3] == 'mgImport', 'the Import button stays visible and uncovered', box)
-        await pg.screenshot(path='/home/claude/tests/migrate_preview.png', full_page=False)
+        await pg.screenshot(path=_paths.out('migrate_preview.png'), full_page=False)
 
         print('3. choices, confirmation, fresh read')
         sel = '[data-mgchoice="a:%s"]' % ID[2]
@@ -223,7 +224,7 @@ async def main():
         ctx, pg = await browser({'width': 390, 'height': 844}); await signed(pg); await choose(pg); await open_all(pg)
         over = await pg.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
         check(over <= 1, 'no sideways scroll on a phone', over)
-        await pg.screenshot(path='/home/claude/tests/migrate_mobile.png', full_page=False)
+        await pg.screenshot(path=_paths.out('migrate_mobile.png'), full_page=False)
         await pg.focus('#mgFiles')
         check(await pg.evaluate("document.activeElement.id") == 'mgFiles', 'the file picker is reachable from the keyboard')
         await pg.click('#mgDiscard'); check(await pg.is_hidden('#mgPreview'), 'discard')

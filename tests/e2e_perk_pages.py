@@ -6,6 +6,7 @@ timeout, account switch, the copy re-rated where it is (no inventory scan) and t
 evaluation section on the Characters popover, public Lookup read-only, mobile. Fixtures only."""
 import json, asyncio, time, copy
 from playwright.async_api import async_playwright
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 H=3001598094
 BAR,MAG,FT,RS,REC,OFA,ARROW2,ALLOY,OUT,RAM=839105230,2420895100,1354429876,3966416502,11,12,555001,1561002382,15,16
@@ -82,7 +83,7 @@ async def main():
       except Exception: pass   # the page gave up waiting (timeout test)
     await ctx.route('**/*', route)
     pg=await ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
-    base='file:///home/claude/godroll-checker/'
+    base=_paths.file_uri() + '/'
     await pg.goto(base+'index.html')
     await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'99'})); localStorage.setItem('applyPerks','0')")   # 05H hotfix: read only chosen first
     # My Weapons scan: rates every copy and saves the recommendations other pages use (wlSlim)
@@ -158,7 +159,7 @@ async def main():
     check(not dup['dr'] and not dup['d'] and not dup['red'] and dup['best'] == [], 'the stale duplicate role is dropped after the change (no "potentially redundant" carried over)')
     check(dup['cl'] != 'candidate' and not dup['junk'], 'no cleanup candidate and no junk suggestion from a stale duplicate role (cl=%s)' % dup['cl'])
     check(await pg.locator('#rollPop [data-ap="restore"]').count() == 1, 'restore offered in the roll card')
-    await pg.locator('#rollPop .rp').screenshot(path='/home/claude/tests/perk_vault_card_applied.png')
+    await pg.locator('#rollPop .rp').screenshot(path=_paths.out('perk_vault_card_applied.png'))
     # restore, confirmed again
     nc = len(calls); await pg.click('#rollPop [data-ap="restore"]'); await pg.wait_for_selector('#rollPop [data-ap="go"]', timeout=10000)
     check(len(calls) == nc, 'restore: plan first, nothing sent')
@@ -221,7 +222,7 @@ async def main():
     if await pg.locator('#rollPop [data-apopen]').count(): await pg.click('#rollPop [data-apopen]'); await pg.wait_for_selector('#rollPop .apbox', timeout=20000)
     ov = await pg.evaluate("(()=>{const b=document.querySelector('#rollPop'); return b.scrollWidth - b.clientWidth})()")
     check(ov <= 1, 'mobile: roll card with the panel has no side scroll (%d)' % ov)
-    await pg.screenshot(path='/home/claude/tests/perk_vault_mobile.png')
+    await pg.screenshot(path=_paths.out('perk_vault_mobile.png'))
     await pg.set_viewport_size({'width': 1400, 'height': 1000})
 
     # ---- Characters: one evaluation section, the same label as the Vault, the panel there too ----
@@ -232,7 +233,7 @@ async def main():
       n_sum = await pg.locator('#cPop .wv-sum').count(); n_line = await pg.locator('#cPop .cverd').count()
       check(n_sum == 1 and n_line == 0, 'Characters popover: one evaluation section (%d summary, %d extra line)' % (n_sum, n_line))
       check(await pg.locator('#cPop [data-apopen], #cPop .rp-apply').count() >= 1, 'Characters popover: the Apply god perks action')
-      await pg.locator('#cPop').screenshot(path='/home/claude/tests/perk_char_popover.png')
+      await pg.locator('#cPop').screenshot(path=_paths.out('perk_char_popover.png'))
       lab_c = await pg.evaluate("WeaponEval.saved('b').v")
       check(lab_c == await pg.evaluate("JSON.parse(localStorage.getItem('verdicts:weapons')).m.b[5].v"), 'Characters reads the same verdict as the Vault after the change (%s)' % lab_c)
     else: check(False, 'Characters: tile for copy b found')

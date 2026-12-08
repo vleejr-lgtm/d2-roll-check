@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 lite={}
 def d(h,n,t,it,tier,b,c=3): lite[str(h)]={"displayProperties":{"name":n,"icon":"/i%d.png"%h},"itemTypeDisplayName":t,"itemType":it,"inventory":{"tierType":tier,"bucketTypeHash":b},"classType":c}
 K,E,P,G,H,A,C,L,CL,SUB=1498876634,2465295065,953998645,4023194814,3448274439,3551918588,14239492,20886954,1585787867,3284755031
@@ -37,7 +38,7 @@ async def main():
       else: return await rt.continue_()
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
-    url='file:///home/claude/godroll-checker/character.html'
+    url=_paths.file_uri('character.html')
     await pg.goto(url); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3})); localStorage.setItem('verdicts:weapons', JSON.stringify({at:Date.now()-300000, m:{K1:['god','Matches a recommended roll (PvE)','1/3',0], K2:['trash','Has none of the recommended perk combos','3/3',0], K3:['close','Has 2 of 4 perks','',0], K4:['unrated','','',1], P1:['exotic','Exotic','',0]}})); localStorage.setItem('verdicts:armor', JSON.stringify({at:Date.now()-3600000, m:{H1:['keep','',0,0], VH:['legacy','Old armor (pre Edge of Fate): no archetype or tier.',1,0], PMH:['trash','Dismantle this one.',0,0]}}))")
     await pg.goto(url); await pg.wait_for_selector('.ctile', timeout=15000); await pg.wait_for_timeout(400)
     print('tabs:', (await pg.inner_text('#cTabs')).replace('\n',' | '))
@@ -47,6 +48,6 @@ async def main():
     print('warlock kinetic now:', await pg.eval_on_selector_all('.cslot:nth-child(2) [data-item]', 'e=>e.map(x=>x.dataset.item)'))
     print('lastScan:', await pg.inner_text('#lastScan'))
     await pg.click('[data-vtab]'); await pg.wait_for_timeout(300); print('mode after vault tab click:', await pg.evaluate('mode'), await pg.locator('.dvault').count())
-    await pg.screenshot(path='/home/claude/tests/character_one.png', full_page=True)
+    await pg.screenshot(path=_paths.out('character_one.png'), full_page=True)
     print('errors', errs); await b.close()
 asyncio.run(main())

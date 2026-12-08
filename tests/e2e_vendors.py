@@ -1,5 +1,6 @@
 import json, asyncio, datetime
 from playwright.async_api import async_playwright
+import _paths
 # The page decides whether Xûr is here from the clock alone (Friday 17:00 UTC to Tuesday 17:00 UTC), so every time in
 # this test is pinned: it never depends on the day it runs. The main flow runs on a Saturday, with Xûr here; the end of
 # the file checks both reset boundaries, a day he is away, and a page left open across each boundary.
@@ -104,7 +105,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     await pg.route('**/*', route)
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-    url = 'file:///home/claude/godroll-checker/vendors.html'
+    url = _paths.file_uri('vendors.html')
     await pg.clock.install(time=NOW); await pg.clock.resume()   # the page's clock starts on the pinned Saturday and runs
     await pg.goto(url)
     await pg.evaluate("""() => { localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','1');
@@ -170,7 +171,7 @@ async def main():
     await pg.click('#vChar .chip:has-text("Titan")'); await pg.wait_for_timeout(1200)
     print('titan calls:', [c for c in calls if c[0] == 'vendors'])
     # the stream link opens the drop on the Armor page, and the drop gets its verdict there
-    await pg.goto('file:///home/claude/godroll-checker/armor.html#open=a9'); await pg.wait_for_timeout(2500)
+    await pg.goto(_paths.file_uri('armor.html#open=a9')); await pg.wait_for_timeout(2500)
     print('armor detail open:', await pg.is_visible('#detail'), '| url:', pg.url.split('/')[-1])
     print('detail:', (await pg.inner_text('#dbody')).replace('\n',' | ')[:120])
     ev = await pg.evaluate("JSON.parse(localStorage.getItem('stream')).filter(e => e.id === 'a9').map(e => e.label + ' / ' + e.extra)")

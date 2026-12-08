@@ -8,6 +8,7 @@ import os
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only
+import _paths
 lite = {}
 def d(h, n, t, it, tier, b, c=3): lite[str(h)] = {"displayProperties": {"name": n, "icon": "/i%d.png" % h}, "itemTypeDisplayName": t, "itemType": it, "inventory": {"tierType": tier, "bucketTypeHash": b}, "classType": c}
 K, E, P, G, H, SUB = 1498876634, 2465295065, 953998645, 4023194814, 3448274439, 3284755031
@@ -71,7 +72,7 @@ async def main():
             else: return await local_only(rt)
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         await pg.route('**/*', route)
-        url = 'file:///home/claude/godroll-checker/character.html'
+        url = _paths.file_uri('character.html')
         await pg.goto(url)
         await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'})); localStorage.setItem('charLabels','1');"
                           "localStorage.setItem('verdicts:weapons', JSON.stringify({at:Date.now(), m:{Kw1:['god','Matches a recommended roll','1/1',0], S1:['trash','No recommended perks','1/1',0]}})); localStorage.setItem('verdicts:armor', JSON.stringify({at:Date.now(), m:{V3:['keep','',0,0]}}))")
@@ -82,7 +83,7 @@ async def main():
         check(top == [False, True, True], 'account inventory: above the gear, closed, currencies shown %s' % top)
         await pg.click('#cAcctInv > summary'); await pg.wait_for_timeout(150)
         check(await pg.evaluate("localStorage.getItem('charInvOpen')") == '1', 'opening is saved')
-        await pg.screenshot(path='/home/claude/tests/char_inv_one_desktop.png', full_page=False)
+        await pg.screenshot(path=_paths.out('char_inv_one_desktop.png'), full_page=False)
         # ---- one character, each character ----
         for cid, cls in (('w1', 'Warlock'), ('h1', 'Hunter'), ('t1', 'Titan')):
             await pg.click('#cTabs [data-c="%s"]' % cid); await pg.wait_for_timeout(150)
@@ -139,7 +140,7 @@ async def main():
         tags_one = await pg.eval_on_selector_all('[data-item="Kw1"] .vt, [data-item="S1"] .vt', 'e=>e.map(x=>x.innerText)')
         # ---- all + vault, each scope ----
         await pg.click('#cMode [data-m="all"]'); await pg.wait_for_timeout(300)
-        await pg.screenshot(path='/home/claude/tests/char_inv_all_desktop.png', full_page=False)
+        await pg.screenshot(path=_paths.out('char_inv_all_desktop.png'), full_page=False)
         tags_all = await pg.eval_on_selector_all('[data-item="Kw1"] .vt, [data-item="S1"] .vt', 'e=>e.map(x=>x.innerText)')
         check(tags_one == tags_all and len(tags_all) == 2, 'labels stay on the same items across modes %s %s' % (tags_one, tags_all))
         for show, n_eng, heads in (('all', 2, 4), ('w1', 1, 2), ('h1', 1, 2), ('t1', 0, 2)):
@@ -172,10 +173,10 @@ async def main():
         # ---- mobile ----
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
         check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'mobile all + vault: no page level side scroll')
-        await pg.screenshot(path='/home/claude/tests/char_inv_all_mobile.png', full_page=False)
+        await pg.screenshot(path=_paths.out('char_inv_all_mobile.png'), full_page=False)
         await pg.click('#cMode [data-m="one"]'); await pg.wait_for_timeout(300)
         check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'mobile one character: no page level side scroll')
-        await pg.screenshot(path='/home/claude/tests/char_inv_one_mobile.png', full_page=False)
+        await pg.screenshot(path=_paths.out('char_inv_one_mobile.png'), full_page=False)
         await pg.set_viewport_size({'width': 1440, 'height': 1100}); await pg.wait_for_timeout(200)
         # ---- sign out clears everything ----
         # 05L L58: details open and still loading when the account goes away: closed, and the late answer shows nothing

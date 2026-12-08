@@ -1,0 +1,248 @@
+# 05M M01/M02/M07/M08: regression tests for tests/run_all.py itself, using synthetic child processes and a
+# temp directory. M06's own regression tests (two independent checkouts, stale symlinks and Windows
+# junctions) moved to tests/e2e_paths.py when run_all.py's old /home/claude linking logic was replaced by
+# tests/_paths.py; nothing here depends on that mechanism any more.
+import os, sys, tempfile, shutil, textwrap, importlib.util
+HERE = os.path.dirname(os.path.abspath(__file__))
+errs = []
+
+
+def check(cond, msg, debug=None):
+    if not cond:
+        errs.append(msg + ('' if debug is None else (' -- %r' % (debug,))))
+
+
+def load_run_all():
+    spec = importlib.util.spec_from_file_location('run_all_under_test', os.path.join(HERE, 'run_all.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def write_script(dirpath, name, body):
+    path = os.path.join(dirpath, name)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(textwrap.dedent(body))
+    return path
+
+
+ra = load_run_all()
+tmp = tempfile.mkdtemp(prefix='run_all_meta_')
+# regression: a ra.main() call below must NEVER touch the real tests/out/_first_attempt/, even though
+# main() clears that directory unconditionally near its own start (found in review: an earlier version of
+# this file redirected ra.HERE for the M02 calls but not ra.OUT/ra.FIRST_FAILURE_DIR, so those calls
+# rmtree'd the real one). Plant a sentinel there now and check it survives every ra.main() call below.
+real_ffd_sentinel_dir = os.path.join(ra.FIRST_FAILURE_DIR, '_e2e_run_all_sentinel')
+os.makedirs(real_ffd_sentinel_dir, exist_ok=True)
+sentinel_file = os.path.join(real_ffd_sentinel_dir, 'sentinel.txt')
+with open(sentinel_file, 'w') as f:
+    f.write('planted by e2e_run_all.py -- must survive every ra.main() call in this file')
+try:
+    # --- M01/M07/M08: run() classification against synthetic child processes ---
+    scripts_dir = os.path.join(tmp, 'scripts'); os.makedirs(scripts_dir)
+    out_dir = os.path.join(tmp, 'out'); os.makedirs(out_dir)
+    ra.OUT = out_dir  # redirect run()'s cwd/snapshot dir away from the real tests/out
+
+    clean = write_script(scripts_dir, 'ok.py', "print('errors []')\n")
+    p, ok, why, secs, kind, parsed, cand = ra.run(clean)
+    check(ok and kind == 'pass', 'a clean script (errors [], exit 0) passes')
+
+    exit_after_clean = write_script(scripts_dir, 'bad_exit.py', "import sys\nprint('errors []')\nsys.exit(1)\n")
+    p, ok, why, secs, kind, parsed, cand = ra.run(exit_after_clean)
+    check(not ok and kind == 'exit-code', 'a nonzero exit after printing errors [] is a failure, never a pass (M01, the exact spec example)')
+    check('exited' in why, 'the reason names the exit-code mismatch, not a generic failure')
+
+    assertion = write_script(scripts_dir, 'assertion.py', "print('errors [\\'something broke\\']')\n")
+    p, ok, why, secs, kind, parsed, cand = ra.run(assertion)
+    check(not ok and kind == 'assertion', 'a non-empty errors [...] list is classified as an assertion failure, not infrastructure')
+    check(parsed == ['something broke'], 'the errors list is safely parsed (ast.literal_eval), not just kept as raw text')
+
+    crash = write_script(scripts_dir, 'crash.py', "raise RuntimeError('boom')\n")
+    p, ok, why, secs, kind, parsed, cand = ra.run(crash)
+    check(not ok and kind == 'crash', 'a Traceback is classified as a crash')
+
+    silent = write_script(scripts_dir, 'silent.py', "print('nothing resembling a marker')\n")
+    p, ok, why, secs, kind, parsed, cand = ra.run(silent)
+    check(not ok and kind == 'no-marker', 'a script with no errors [...] marker at all fails, not passes (M02-adjacent: a malformed result is not success)')
+
+    malformed = write_script(scripts_dir, 'malformed.py', "print('errors [unterminated')\n")
+    p, ok, why, secs, kind, parsed, cand = ra.run(malformed)
+    check(not ok and kind == 'assertion' and parsed is None, 'an errors line that is not valid Python list syntax parses to None, not a guess (05M M07)')
+
+    slow = write_script(scripts_dir, 'slow.py', textwrap.dedent("""
+        import sys, time
+        print('partial output before the timeout, flushed')
+        sys.stdout.flush()
+        time.sleep(2)
+        print('errors []')
+    """))
+    with open(os.path.join(out_dir, 'slow_scan.png'), 'wb') as f:
+        f.write(b'fake-screenshot-written-just-before-the-hang')
+    p, ok, why, secs, kind, parsed, cand = ra.run(slow, timeout=0.3)
+    check(not ok and kind == 'timeout', 'a script that outlives its timeout is classified as a timeout (infrastructure-shaped), not an assertion failure')
+    check('partial output before the timeout' in why, 'a timeout keeps whatever partial stdout the child managed to flush before being killed, not an empty reason')
+    check(cand is not None and 'slow_scan.png' in cand, 'a timeout still returns screenshot candidates for preservation, not None')
+
+    # --- M02: zero matched/discovered tests must fail the run, never report a clean "0 tests" ---
+    empty_dir = os.path.join(tmp, 'empty_suite'); os.makedirs(empty_dir)
+    real_here = ra.HERE
+    real_argv = sys.argv
+    real_out = ra.OUT
+    real_ffd = ra.FIRST_FAILURE_DIR
+    try:
+        ra.HERE = empty_dir
+        # main() clears FIRST_FAILURE_DIR before its empty-discovery check even runs -- redirect it (and
+        # OUT, which it's derived from) to this temp dir first, or main() rmtree's the REAL
+        # tests/out/_first_attempt and destroys this run's own preserved evidence (found in review)
+        ra.OUT = os.path.join(empty_dir, 'out'); os.makedirs(ra.OUT, exist_ok=True)
+        ra.FIRST_FAILURE_DIR = os.path.join(ra.OUT, '_first_attempt')
+        sys.argv = ['run_all.py']
+        code = None
+        try:
+            ra.main()
+        except SystemExit as e:
+            code = e.code
+        check(code == 1, 'a test directory with zero e2e_*.py files fails the run (exit 1), not "0 tests, 0 failed" success (M02)')
+    finally:
+        ra.HERE = real_here
+        sys.argv = real_argv
+        ra.OUT = real_out
+        ra.FIRST_FAILURE_DIR = real_ffd
+
+    # an unmatched filter against a directory that does have tests must also fail, not just "0 failed"
+    suite_dir = os.path.join(tmp, 'suite_with_tests'); os.makedirs(suite_dir)
+    write_script(suite_dir, 'e2e_sample.py', "print('errors []')\n")
+    try:
+        ra.HERE = suite_dir
+        ra.OUT = os.path.join(suite_dir, 'out'); os.makedirs(ra.OUT, exist_ok=True)
+        ra.FIRST_FAILURE_DIR = os.path.join(ra.OUT, '_first_attempt')
+        sys.argv = ['run_all.py', 'no_such_test_name_xyz']
+        code = None
+        try:
+            ra.main()
+        except SystemExit as e:
+            code = e.code
+        check(code == 1, 'a filter matching no test fails the run, not "0 tests, 0 failed" success (M02)')
+    finally:
+        ra.HERE = real_here
+        sys.argv = real_argv
+        ra.OUT = real_out
+        ra.FIRST_FAILURE_DIR = real_ffd
+
+    # regression: prove main() never touches the real tests/out/_first_attempt/ when properly redirected --
+    # plant a sentinel there first and confirm it survives both calls above
+
+
+    # --- M07: first-failure evidence is preserved before a retry can overwrite it ---
+    ff_dir = os.path.join(tmp, 'first_failure_out'); os.makedirs(ff_dir)
+    ra.OUT = ff_dir
+    ra.FIRST_FAILURE_DIR = os.path.join(ff_dir, '_first_attempt')
+    with open(os.path.join(ff_dir, 'scan.png'), 'wb') as f:
+        f.write(b'fake-png-bytes')
+    ra.preserve_first_failure('e2e_sample_test.py', 'errors [something]\n   | tail line', ['scan.png'])
+    saved_reason = os.path.join(ra.FIRST_FAILURE_DIR, 'e2e_sample_test', 'reason.txt')
+    saved_shot = os.path.join(ra.FIRST_FAILURE_DIR, 'e2e_sample_test', 'scan.png')
+    check(os.path.isfile(saved_reason), 'the first-failure reason text is preserved to a sidecar file (M07)')
+    check(os.path.isfile(saved_shot), 'a screenshot present during the failing run is preserved before retry (M07)')
+    with open(os.path.join(ff_dir, 'scan.png'), 'wb') as f:
+        f.write(b'overwritten-by-retry')
+    with open(saved_shot, 'rb') as f:
+        check(f.read() == b'fake-png-bytes', "the preserved copy survives the retry overwriting tests/out's copy (M07)")
+
+    # --- M07: the named, signature-matched allowlist, owner-approved entries only ---
+    check(set(ra.ASSERTION_ALLOWLIST) == {'e2e_loadouts_init.py', 'e2e_build_creator.py'},
+          'only the two owner-approved tests are allowlisted -- nothing added on our own initiative', set(ra.ASSERTION_ALLOWLIST))
+    for allowlisted_name in ra.ASSERTION_ALLOWLIST:
+        check(os.path.isfile(os.path.join(HERE, allowlisted_name)), 'allowlist entry %s names a real, existing test file' % allowlisted_name)
+
+    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion', ['webkit: the profile request really was left unanswered'])
+    check(eligible and reason, 'the exact documented loadouts_init signature is eligible for one retry')
+
+    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion',
+                                          ['webkit: the profile request really was left unanswered', 'webkit: profile never answers: the page ends in an error with Try again'])
+    check(eligible, 'both known companion error strings together are still eligible (the real two-error case seen in CI run 47922215189)')
+
+    eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'assertion', ['page stays responsive during the run (longest timer gap 213 ms over 540 ticks)'])
+    check(eligible, 'a build_creator timing value inside the bounded 200-299ms pattern is eligible')
+
+    # --- unexpected errors must NOT be allowlisted (owner's explicit regression requirement) ---
+    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion', ['something completely unrelated went wrong'])
+    check(not eligible, 'an unexpected assertion string in an allowlisted TEST is still refused a retry -- the test name alone is not enough')
+
+    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion',
+                                          ['webkit: the profile request really was left unanswered', 'a second, unknown error'])
+    check(not eligible, 'one matching error plus one unmatched error in the same list refuses the whole retry (every error must match)')
+
+    eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'assertion', ['page stays responsive during the run (longest timer gap 900 ms over 540 ticks)'])
+    check(not eligible, 'a 900ms responsiveness regression does NOT match the bounded 200-299ms pattern -- a real regression is never mistaken for the known jitter')
+
+    eligible, reason = ra.retry_eligible('e2e_char_all.py', 'assertion', ['anything at all'])
+    check(not eligible, 'e2e_char_all is not on the allowlist at all, per the owner\'s explicit instruction')
+    eligible, reason = ra.retry_eligible('e2e_studio.py', 'assertion', ['anything at all'])
+    check(not eligible, 'e2e_studio is not on the allowlist at all, per the owner\'s explicit instruction')
+    eligible, reason = ra.retry_eligible('e2e_cloud_app.py', 'assertion', ['anything at all'])
+    check(not eligible, 'e2e_cloud_app is not on the allowlist at all, per the owner\'s explicit instruction')
+
+    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'crash', None)
+    check(not eligible, 'a crash is never eligible, even in an allowlisted test (crashes always block)')
+    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'exit-code', None)
+    check(not eligible, 'an exit-code failure is never eligible, even in an allowlisted test (always blocks)')
+    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'no-marker', None)
+    check(not eligible, 'a missing completion marker is never eligible, even in an allowlisted test (always blocks)')
+    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion', None)
+    check(not eligible, 'an unparseable errors line is never eligible, even in an allowlisted test')
+
+    eligible, reason = ra.retry_eligible('e2e_block.py', 'timeout', None)
+    check(eligible, 'a timeout keeps the generic, bounded infrastructure retry regardless of allowlisting (M08)')
+
+    # --- end to end through main(): allowlisted assertion really retries and can recover; unexpected
+    #     kinds block immediately, with no retry attempt made at all ---
+    e2e_dir = os.path.join(tmp, 'policy_suite'); os.makedirs(e2e_dir)
+    counter_file = os.path.join(e2e_dir, 'loadouts_init_attempts.txt')
+    # fails exactly once (the documented, allowlisted signature), then recovers on the one permitted retry
+    write_script(e2e_dir, 'e2e_loadouts_init.py', """
+        import os
+        p = %r
+        n = int(open(p).read()) + 1 if os.path.exists(p) else 1
+        open(p, 'w').write(str(n))
+        if n == 1:
+            print("errors ['webkit: the profile request really was left unanswered']")
+        else:
+            print('errors []')
+    """ % counter_file)
+    write_script(e2e_dir, 'e2e_char_all.py', "raise RuntimeError('simulated crash')\n")
+    write_script(e2e_dir, 'e2e_studio.py', "print(\"errors ['an unexpected, non-allowlisted assertion']\")\n")
+    try:
+        ra.HERE = e2e_dir
+        ra.OUT = os.path.join(e2e_dir, 'out'); os.makedirs(ra.OUT, exist_ok=True)
+        ra.FIRST_FAILURE_DIR = os.path.join(ra.OUT, '_first_attempt')
+        sys.argv = ['run_all.py', '-j', '1']
+        import io, contextlib
+        buf = io.StringIO()
+        code = None
+        try:
+            with contextlib.redirect_stdout(buf):
+                ra.main()
+        except SystemExit as e:
+            code = e.code
+        out = buf.getvalue()
+        check(code == 1, 'the policy suite still fails overall (char_all and studio block; loadouts_init alone recovers)')
+        check(int(open(counter_file).read()) == 2, 'the allowlisted test was actually invoked a second time -- the retry really happened, not just "was eligible"')
+        check('e2e_loadouts_init.py' not in out.split('\n')[-1], 'the recovered allowlisted test is not in the final failed list')
+        check('passed on retry' in out and 'e2e_loadouts_init.py' in out, 'the console output shows the allowlisted test passed on retry')
+        check('not eligible for retry' in out, 'the console output shows the non-allowlisted failures were never retried at all')
+        reason_char_all = os.path.join(ra.FIRST_FAILURE_DIR, 'e2e_char_all', 'reason.txt')
+        reason_studio = os.path.join(ra.FIRST_FAILURE_DIR, 'e2e_studio', 'reason.txt')
+        check(os.path.isfile(reason_char_all), 'e2e_char_all\'s first-attempt evidence is preserved even though it got no retry')
+        check(os.path.isfile(reason_studio), 'e2e_studio\'s first-attempt evidence is preserved even though it got no retry')
+    finally:
+        ra.HERE = real_here
+        sys.argv = real_argv
+
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+check(os.path.isfile(sentinel_file), 'the real tests/out/_first_attempt/ sentinel survived every ra.main() call in this file -- none of them touched it')
+shutil.rmtree(real_ffd_sentinel_dir, ignore_errors=True)
+
+print('errors', errs)

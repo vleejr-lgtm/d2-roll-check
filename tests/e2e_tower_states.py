@@ -8,6 +8,7 @@ import os
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only
+import _paths
 errors = []
 def check(c, m):
     print('OK ' if c else 'BAD', m)
@@ -47,7 +48,7 @@ async def main():
             pg = await b.new_page(viewport={'width': w, 'height': h}, reduced_motion=motion)
             await pg.route('**/*', local_only)
             errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-            await pg.goto('file:///home/claude/godroll-checker/tower.html'); await pg.wait_for_timeout(400)
+            await pg.goto(_paths.file_uri('tower.html')); await pg.wait_for_timeout(400)
             print('fixture:', await pg.evaluate(SETUP)); await pg.wait_for_timeout(600)
             return pg, errs
         pg, errs = await page(1600, 1000)
@@ -91,7 +92,7 @@ async def main():
         box = await pg.eval_on_selector('#twPanel', 'e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, innerWidth, innerHeight, e.scrollHeight > e.clientHeight, getComputedStyle(e).overflowY]; }')
         check(box[0] >= 0 and box[1] >= 0 and box[2] <= box[4] and box[3] <= box[5], 'panel inside the viewport %s' % box[:6])
         check(box[6] and box[7] == 'auto', 'long panel scrolls inside itself')
-        await pg.screenshot(path='/home/claude/tests/out/tower_states_desktop.png')
+        await pg.screenshot(path=_paths.out('out', 'tower_states_desktop.png'))
         # desktop: the map fits the window at zoom 1
         fit = await pg.evaluate("(() => { const m = twMap.getBoundingClientRect(); return [Math.round(m.height), innerHeight, document.documentElement.scrollWidth <= innerWidth]; })()")
         check(fit[0] <= fit[1] - 150 and fit[2], 'desktop: map height fits the window at zoom 1, no sideways scroll %s' % fit)
@@ -110,7 +111,7 @@ async def main():
         await m.wait_for_timeout(300)
         mb = await m.eval_on_selector('#twPanel', 'e => { const r = e.getBoundingClientRect(); return [r.left >= 0, r.right <= innerWidth, r.bottom <= innerHeight, r.height <= innerHeight * .75]; }')
         check(all(mb), 'mobile: panel is a bottom sheet inside the screen %s' % mb)
-        await m.screenshot(path='/home/claude/tests/out/tower_states_mobile.png')
+        await m.screenshot(path=_paths.out('out', 'tower_states_mobile.png'))
         check(not errs, 'mobile: no page errors')
         await b.close()
     print('errors', errors)

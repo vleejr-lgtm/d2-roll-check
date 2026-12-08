@@ -9,11 +9,12 @@ from playwright.async_api import async_playwright
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only
+import _paths
 errors = []
 def check(c, m):
     print('OK ' if c else 'BAD', m)
     if not c: errors.append(m)
-OUT = '/home/claude/tests/out/'
+OUT = _paths.out('out') + '/'
 ZAV, SHX, RAH, BAN, ADA, XUR = 69482069, 3603221665, 2255782930, 672118013, 350061650, 2190858386
 SETUP = r"""
 (() => {
@@ -63,7 +64,7 @@ async def main():
             await pg.route('**/*', local_only)
             errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
             await pg.add_init_script("try { localStorage.removeItem('towerMotion'); localStorage.removeItem('towerPos'); } catch (e) {}")
-            await pg.goto('file:///home/claude/godroll-checker/tower.html'); await pg.wait_for_timeout(400)
+            await pg.goto(_paths.file_uri('tower.html')); await pg.wait_for_timeout(400)
             print('fixture:', await pg.evaluate(SETUP)); await pg.wait_for_timeout(500)
             return pg, errs
         pg, errs = await page(1600, 1000)

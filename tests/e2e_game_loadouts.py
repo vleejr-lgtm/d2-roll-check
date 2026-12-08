@@ -16,6 +16,7 @@ import localserver
 from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only
+import _paths
 
 SUB, K, E, P, HELM, ARMS, CHEST, LEGS, CLS, VAULT = 3284755031, 1498876634, 2465295065, 953998645, 3448274439, 3551918588, 14239492, 20886954, 1585787867, 138197802
 BUCKETS = [SUB, K, E, P, HELM, ARMS, CHEST, LEGS, CLS]
@@ -143,9 +144,11 @@ async def route(rt):
 
 import base64
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
-OUT = '/home/claude/tests/'
+# e2e_menu_geometry.py extracts everything above this exact line by splitting on its literal text -- keep
+# the two in sync if this line ever changes (see that file's own comment on the matching line)
+OUT = _paths.OUT + '/'
 async def main():
-    srv, BASE = localserver.start(os.environ.get('GAMELO_ROOT') or '/home/claude/godroll-checker')
+    srv, BASE = localserver.start(os.environ.get('GAMELO_ROOT') or _paths.REPO)
     URL = BASE + 'loadouts.html'
     async with async_playwright() as pw:
         b = await pw.chromium.launch(args=['--disable-web-security'])

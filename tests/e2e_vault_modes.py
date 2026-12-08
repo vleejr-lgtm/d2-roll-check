@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 lite={}
 def d(h,n,t,it,tier=5,b=0,c=3): lite[str(h)]={"displayProperties":{"name":n,"icon":"/i%d.png"%h},"itemTypeDisplayName":t,"itemType":it,"inventory":{"tierType":tier,"bucketTypeHash":b},"classType":c}
 d(1,"Fatebringer","Hand Cannon",3,5,1498876634); d(2,"Gjallarhorn","Rocket Launcher",3,6); d(3,"Techsec Helm","Helmet",2,5,3448274439,0); d(4,"Enhancement Core","Material",9,3)
@@ -57,7 +58,7 @@ async def main():
       else: return await rt.continue_()
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
-    url='file:///home/claude/godroll-checker/vault.html'
+    url=_paths.file_uri('vault.html')
     await pg.goto(url); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','1')")
     await pg.goto(url); await pg.wait_for_timeout(800)
     print('OUT:', await pg.is_visible('#vSignin'), await pg.inner_text('#status'))
@@ -112,8 +113,8 @@ async def main():
     await pg.click('#rollPop [data-pendapply="mods"]'); await pg.wait_for_selector('.uic #uicOk'); await pg.click('#uicOk'); await pg.wait_for_timeout(1000)
     print('mod call:', [(c[0], c[1].get('plug')) for c in calls if isinstance(c[1], dict) and 'Insert' in c[0]][-1:])
     print('mods after:', await pg.eval_on_selector_all('#rollPop .rp-mod', "e=>e.map(x=>x.getAttribute('title'))"))
-    await pg.screenshot(path='/home/claude/tests/roll_swap.png')
-    await pg.screenshot(path='/home/claude/tests/roll_vault.png')
+    await pg.screenshot(path=_paths.out('roll_swap.png'))
+    await pg.screenshot(path=_paths.out('roll_vault.png'))
     await pg.mouse.move(5,5); await pg.wait_for_timeout(300); print('hidden after leave:', await pg.is_hidden('#rollPop'))
     await pg.evaluate("localStorage.setItem('stream', JSON.stringify([{t:Date.now(), kind:'drop', page:'weapons', id:'V2', name:'Gjallarhorn', icon:'', v:'new', label:'New', extra:''}])); localStorage.setItem('pmMakeRoom','0')")
     await pg.click('#btnStream'); await pg.wait_for_timeout(300)
@@ -122,7 +123,7 @@ async def main():
     print('STREAM pull calls:', [(c[0], c[1].get('itemId'), c[1].get('transferToVault'), c[1].get('characterId')) for c in calls[n0:] if isinstance(c[1], dict)])
     await pg.evaluate("document.getElementById('stream').classList.add('hidden')")
     print('PM button:', await pg.inner_html('#btnPM'))
-    await pg.screenshot(path='/home/claude/tests/vault.png')
+    await pg.screenshot(path=_paths.out('vault.png'))
     print('nav:', await pg.eval_on_selector_all('header .tabs a', 'e=>e.map(x=>x.textContent+(x.classList.contains("active")?"*":""))'))
     await pg.evaluate("localStorage.removeItem('verdicts:weapons'); const k=JSON.parse(localStorage.getItem('known:all')); delete k.ids['V1']; localStorage.setItem('known:all', JSON.stringify(k)); sessionStorage.removeItem('relabelAt:w')")
     await pg.wait_for_timeout(3200); await pg.evaluate("scan({silent:true})"); await pg.wait_for_timeout(2600)

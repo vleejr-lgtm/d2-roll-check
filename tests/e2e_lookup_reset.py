@@ -9,6 +9,7 @@ _here = os.path.dirname(os.path.abspath(__file__))
 _src = open(os.path.join(_here, 'e2e_perk_pages.py'), encoding='utf-8').read().split('\nasync def main():')[0]
 exec(compile(_src, 'e2e_perk_pages.py (fixture part)', 'exec'), globals())
 from playwright.async_api import async_playwright
+import _paths
 
 EX = 3001598777   # an exotic: fixed intrinsic, one selectable column (503), no masterwork socket
 lite[str(EX)] = {"displayProperties": {"name": "Fixture Exotic", "icon": "/x.png"}, "itemTypeDisplayName": "Sniper Rifle", "itemType": 3, "inventory": {"tierType": 6, "bucketTypeHash": KIN}}
@@ -43,7 +44,7 @@ async def main():
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         await ctx.route('**/*', route)
         pg = await ctx.new_page(); perr = []; pg.on('pageerror', lambda e: perr.append(str(e))); pg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
-        base = 'file:///home/claude/godroll-checker/index.html'
+        base = _paths.file_uri('index.html')
         MY = {str(H): {"pve": [BAR, MAG, OUT, RAM]}}
         await pg.goto(base)
         await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k'); localStorage.setItem('myRolls', %s); localStorage.setItem('tags', JSON.stringify({x: 'keep'}))" % json.dumps(json.dumps(MY)))
@@ -98,7 +99,7 @@ async def main():
         ov = await pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         await pg.locator('#dReset').scroll_into_view_if_needed()
         check(await pg.is_visible('#dReset') and ov <= 1, 'phone: Reset visible, no horizontal overflow (%d)' % ov)
-        await pg.screenshot(path='/home/claude/tests/lookup_reset_mobile.png')
+        await pg.screenshot(path=_paths.out('lookup_reset_mobile.png'))
         check(not acts, 'no Bungie mutation request at any point %s' % acts[:2])
         check(not perr, 'no page errors %s' % perr[:2])
         await b.close()
