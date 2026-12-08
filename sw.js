@@ -17,9 +17,21 @@ const CACHE = 'd2rc-__BUILD__';
 // files then go network first too, or a browser that ran an older local copy keeps old scripts with a new page.
 // (Split so the deploy's sed, which stamps every __BUILD__, leaves this comparison alone.)
 const LOCAL = CACHE === 'd2rc-' + '__BUI' + 'LD__';
-// Matches only this app's own cache names: an 8 character build stamp, or the unstamped local placeholder. Never a
-// loose prefix match -- a name that merely starts with "d2rc" but isn't exactly this shape does not match.
-const OWN_CACHE = /^d2rc-([0-9a-f]{8}|__BUILD__)$/;
+// Matches only this app's own cache names. This file is also deployed on the Worker origin (build-site.mjs
+// copies and stamps every root .js file, sw.js included, and core.js registers it there too, over https,
+// the same as the Pages origin) -- its build ids are NOT always 8 lowercase hex characters: the documented
+// convention (docs/staging-setup.md section 7) is "-Build <commit sha>"; real recorded staging ids also
+// include a short hex prefix with an optional "-<n>" revision suffix for a redeploy of the same commit
+// (abdf0f0-1, 6c91a22, 2d695c5-1), and build-site.mjs's own default when no --build is given is the
+// literal "cloud". IMPORTANT: build-site.mjs itself enforces no shape at all on --build (`o.build ||
+// 'cloud'`, no validation) -- this pattern is a convention check, not a guarantee. A build id ever given
+// outside this convention (a longer or differently shaped tag) produces a cache this code will correctly
+// NOT recognize as its own: by design (see above, "ownership proven, never guessed"), that cache is left
+// alone forever as a legacy/ambiguous entry needing a human decision, the same as any other unmatched
+// d2rc--prefixed name. All of the shapes above, the GitHub Pages 8-hex stamp, and the unstamped local
+// placeholder are accepted here; still never a loose prefix match -- a name that merely starts with "d2rc"
+// but isn't exactly one of these shapes does not match and is left alone.
+const OWN_CACHE = /^d2rc-([0-9a-f]{6,10}(-\d+)?|cloud|__BUILD__)$/;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE && OWN_CACHE.test(k)) await caches.delete(k);

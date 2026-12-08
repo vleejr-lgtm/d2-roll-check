@@ -88,6 +88,24 @@ async function fireActivate(sw) {
     ok(sw.deleted.includes('d2rc-__BUILD__'), 'a leftover local-dev placeholder cache is proven ours and is cleaned up once a real build is active');
   }
 
+  console.log('5b. the Worker origin\'s own build-id shapes (short hex + optional "-<n>" revision suffix, and the literal "cloud" default) are recognized as our own, not just the 8-hex Pages shape -- this file is also deployed and stamped on the Worker origin by build-site.mjs');
+  {
+    const sw = loadSW({ build: '6c91a22', seeded: { 'd2rc-abdf0f0-1': 1, 'd2rc-6c91a22': 1, 'd2rc-cloud': 1 } });
+    await fireActivate(sw);
+    ok(sw.deleted.includes('d2rc-abdf0f0-1'), 'a stale Worker build with a "-<n>" revision suffix is recognized as ours and deleted');
+    ok(sw.deleted.includes('d2rc-cloud'), 'a stale cache from the unstamped Worker default ("cloud") is recognized as ours and deleted');
+    ok(!sw.deleted.includes('d2rc-6c91a22'), 'the current Worker build (short hex, no suffix) is never deleted');
+    ok([...sw.store.keys()].includes('d2rc-6c91a22'), 'the current Worker build cache still exists afterward');
+  }
+
+  console.log('5c. the literal "cloud" default cache is itself kept when it is the CURRENT build, not treated as always-stale');
+  {
+    const sw = loadSW({ build: 'cloud', seeded: { 'd2rc-6c91a22': 1, 'd2rc-cloud': 1 } });
+    await fireActivate(sw);
+    ok(sw.deleted.includes('d2rc-6c91a22'), 'an older stamped build is deleted once "cloud" is current');
+    ok(!sw.deleted.includes('d2rc-cloud'), 'the current "cloud" build cache is never deleted just because its name is the unstamped default');
+  }
+
   console.log('6. first install, nothing seeded: no deletion, no crash');
   {
     const sw = loadSW({ build: 'e5555555', seeded: {} });
