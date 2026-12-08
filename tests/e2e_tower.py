@@ -7,6 +7,7 @@ from playwright.async_api import async_playwright
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import on_host
+import _paths
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
 r = subprocess.run(['node', os.path.join(HERE, 'tower_tests.js')], capture_output=True, text=True)
@@ -86,7 +87,7 @@ async def visual(page, sel, name):
   except Exception:   # headless Chromium sometimes refuses one capture; a second attempt is reliable
     await page.wait_for_timeout(400); png = await page.locator(sel).screenshot(animations='disabled')
   im = Image.open(io.BytesIO(png)).convert('RGB'); base = os.path.join(VIS, name + '.png')
-  im.save('/home/claude/tests/out/' + name + '_now.png')
+  im.save(_paths.out('out', name + '_now.png'))
   if not os.path.exists(base):
     im.save(base); print('  baseline created', name); return
   b = Image.open(base).convert('RGB')
@@ -122,7 +123,7 @@ async def main():
       await rt.fulfill(status=200, content_type='application/json', body=json.dumps(body))
     await pg.route('**/*', route)
     await pg.add_init_script("localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T', exp: Date.now()+3600e3}));")
-    await pg.goto('file:///home/claude/godroll-checker/tower.html'); await pg.wait_for_selector('.twpin', timeout=20000); await pg.wait_for_timeout(300)
+    await pg.goto(_paths.file_uri('tower.html')); await pg.wait_for_selector('.twpin', timeout=20000); await pg.wait_for_timeout(300)
     st = lambda vh: pg.eval_on_selector('.twpin[data-vh="%d"]' % vh, "e => [...e.classList].find(c => c.startsWith('st-'))")
     print('PINS:', await pg.eval_on_selector_all('.twpin', "e => e.map(p => p.querySelector('.tlbl').textContent + ':' + [...p.classList].find(c => c.startsWith('st-')))"))
     check(await st(ZAV) == 'st-action', 'Zavala: action (engram exchange that also costs Glimmer, plus the weekly free reward)')
@@ -223,7 +224,7 @@ async def main():
     await pg.evaluate("scan({ force: true, silent: true })"); await pg.wait_for_timeout(1500)
     check(await st(BAN) == 'st-action' and 'notification started' in await pg.inner_text('#twChanges'), 'a new reward in a newer answer starts the notification again')
     ctl["minted"] = ''
-    await pg.screenshot(path='/home/claude/tests/out/tower2.png', full_page=True)
+    await pg.screenshot(path=_paths.out('out', 'tower2.png'), full_page=True)
     # move pins still saved (05J: the Map settings drawer is an ordinary drawer, closed by default)
     await pg.evaluate("document.getElementById('twOpts').open = true")
     await pg.click('#twArrange')
@@ -286,13 +287,13 @@ async def main():
       await pg.set_viewport_size({'width': w, 'height': h}); await pg.wait_for_timeout(250); await pg.click('#twZoomReset'); await pg.wait_for_timeout(150)
       inside = await pg.evaluate("(() => { const m = twMap.getBoundingClientRect(); return [...document.querySelectorAll('.twpin')].every(p => { const b = p.getBoundingClientRect(), c = b.left + b.width / 2, d = b.top + b.height / 2; return c >= m.left - 1 && c <= m.right + 1 && d >= m.top - 1 && d <= m.bottom + 1; }); })()")
       check(inside and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), '%dx%d: pins inside the map, no sideways scroll' % (w, h))
-      await pg.screenshot(path='/home/claude/tests/out/tower2_%d.png' % w)
+      await pg.screenshot(path=_paths.out('out', 'tower2_%d.png') % w)
     await pg.set_viewport_size({'width': 1500, 'height': 1000}); await pg.emulate_media(reduced_motion='no-preference')
     # mobile layout: side panel below the map, no horizontal overflow
     m = await b.new_page(viewport={'width': 390, 'height': 844}); await m.route('**/*', route)
     await m.add_init_script("localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T', exp: Date.now()+3600e3})); localStorage.removeItem('towerChar');")
     await m.emulate_media(reduced_motion='reduce')
-    await m.goto('file:///home/claude/godroll-checker/tower.html'); await m.wait_for_selector('.twpin', timeout=20000); await m.wait_for_timeout(400)
+    await m.goto(_paths.file_uri('tower.html')); await m.wait_for_selector('.twpin', timeout=20000); await m.wait_for_timeout(400)
     # 05K.1: a phone shows the vendors (attention first) before the map; the list scrolls inside its own height
     lay = await m.evaluate("(() => { const v = document.getElementById('twView').getBoundingClientRect(), s = document.getElementById('twSide').getBoundingClientRect(); return [v.top >= s.bottom - 1, document.documentElement.scrollWidth <= innerWidth + 1, document.getElementById('twList').clientHeight <= innerHeight / 2]; })()")
     check(all(lay), 'mobile: vendor list above the map and short enough to reach it, no sideways scroll %s' % lay)
@@ -302,7 +303,7 @@ async def main():
       for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++){ const a = ps[i], b = ps[j]; const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); if (ox > 2 && oy > 2) n++; } return n; })()""")
     check(over == 0, 'mobile: vendor markers do not overlap at the default zoom (%d overlaps)' % over)
     await visual(m, '#twView', 'tower_mobile')
-    await m.screenshot(path='/home/claude/tests/out/tower2_mobile.png', full_page=True)
+    await m.screenshot(path=_paths.out('out', 'tower2_mobile.png'), full_page=True)
     await b.close()
 asyncio.run(main())
 print('errors', errs)

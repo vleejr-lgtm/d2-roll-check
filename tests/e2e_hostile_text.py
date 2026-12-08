@@ -7,10 +7,11 @@
 import asyncio, datetime, json, os, subprocess
 from playwright.async_api import async_playwright
 from admin_view import open_admin, view
+import _paths
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-ROOT = 'file:///home/claude/godroll-checker/'
+ROOT = _paths.file_uri() + '/'
 # breaks out of text, of a double quoted and of a single quoted attribute if any of them is not escaped
 EVIL = '"\'><img src=x onerror="window.__pwn=1"><script>window.__pwn=1</script><b data-pwn onmouseover=\'window.__pwn=1\'> @everyone & javascript:alert(1)'
 errors = []

@@ -6,6 +6,7 @@
 import json, asyncio, subprocess, os, re
 from playwright.async_api import async_playwright
 from admin_view import open_admin, all_text, view
+import _paths
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
 r = subprocess.run(['node', os.path.join(HERE, 'ops_tests.js')], capture_output=True, text=True)
@@ -51,7 +52,7 @@ async def main():
     await pg.route('**/*', route)
     pg.on('pageerror', lambda e: errs.append('pageerror ' + str(e)))
     # players: no diagnostics, no developer switch, no bypass address (05J: the browser's request diagnostics are in the console)
-    await pg.goto('file:///home/claude/godroll-checker/index.html#settings-admin')
+    await pg.goto(_paths.file_uri('index.html#settings-admin'))
     await pg.wait_for_function("typeof renderSettings === 'function'", timeout=15000)
     await pg.evaluate("localStorage.setItem('adminMode', '1'); localStorage.setItem('apiKey', 'testkey')")   # a leftover value from an older version
     await pg.reload()
@@ -80,7 +81,7 @@ async def main():
     if 'issue #12' not in t: errs.append('incident issue link missing')
     copied = await adm.evaluate("""(async () => { let got = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async s => { got = s; } } }); document.querySelector('[data-copy="prompt:0"]').click(); await new Promise(r => setTimeout(r, 50)); return got; })()""")
     if 'PROMPT-MARKER' not in copied: errs.append('Claude prompt not copied: ' + copied[:80])
-    await adm.screenshot(path='/home/claude/tests/out/ops_dash.png', full_page=True)
+    await adm.screenshot(path=_paths.out('out', 'ops_dash.png'), full_page=True)
     await adm.context.close()
 
     # telemetry: a throttled answer and a normal one, by endpoint class only
@@ -171,7 +172,7 @@ async def main():
     await pg.wait_for_timeout(300)
     ov = await pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
     if ov > 2: errs.append('diagnostics overflow on mobile by %d px' % ov)
-    await pg.screenshot(path='/home/claude/tests/out/ops_dash_mobile.png', full_page=False)
+    await pg.screenshot(path=_paths.out('out', 'ops_dash_mobile.png'), full_page=False)
     await b.close()
 
 asyncio.run(main())

@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 lite={}
 def d(h,n,t,it,tier,b,c=3): lite[str(h)]={"displayProperties":{"name":n,"icon":"/i%d.png"%h},"itemTypeDisplayName":t,"itemType":it,"inventory":{"tierType":tier,"bucketTypeHash":b},"classType":c}
 K,E,P,G,H,A,C,L,CL,SUB=1498876634,2465295065,953998645,4023194814,3448274439,3551918588,14239492,20886954,1585787867,3284755031
@@ -37,7 +38,7 @@ async def main():
       else: return await rt.continue_()
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
-    url='file:///home/claude/godroll-checker/character.html'
+    url=_paths.file_uri('character.html')
     await pg.goto(url); await pg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
     await pg.goto(url); await pg.wait_for_selector('.ctile', timeout=15000); await pg.wait_for_timeout(400)
     print('tabs:', (await pg.inner_text('#cTabs')).replace('\n',' | '))
@@ -64,6 +65,6 @@ async def main():
     await pg.click('[data-pm="PMH"]'); await pg.wait_for_timeout(500); print('PM pop:', (await pg.inner_text('#cPop')).replace('\n',' | '))
     await pg.click('#cPmPull'); await pg.wait_for_timeout(700)
     print('after pull PM row:', await pg.inner_text('.cpm .cslot-lbl'), [c for c in calls if c[0]=='PullFromPostmaster'])
-    await pg.screenshot(path='/home/claude/tests/character.png', full_page=True)
+    await pg.screenshot(path=_paths.out('character.png'), full_page=True)
     print('errors', errs); await b.close()
 asyncio.run(main())

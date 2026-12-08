@@ -8,6 +8,7 @@ import asyncio, sys, os, re, json, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from playwright.async_api import async_playwright
 from admin_view import open_admin, view, all_text
+import _paths
 HERE = os.path.dirname(os.path.abspath(__file__))
 errors = []
 def check(c, m, *extra):
@@ -46,7 +47,7 @@ async def main():
                 return await rt.continue_()
             await pg.route('**/*', route)
             await pg.add_init_script("try { if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); localStorage.setItem('wlPresets', JSON.stringify({voltron: true, aegis: false, gigpve: true, gigpvp: false, gigtrash: true})); localStorage.setItem('rollEngine', 'legacy'); localStorage.setItem('wlCustom', 'https://example.org/my.txt'); } } catch (e) {}")
-            await pg.goto('file:///home/claude/godroll-checker/index.html#settings')
+            await pg.goto(_paths.file_uri('index.html#settings'))
             await pg.wait_for_selector('#recFresh .ist', timeout=15000)
             fr = await pg.inner_text('#recFresh')
             check('behind schedule' in fr.lower() and 'healthy' not in fr.lower(), 'Settings: a 14 hour old sync reads Behind schedule, not Healthy (%s)' % fr.replace('\n', ' '))

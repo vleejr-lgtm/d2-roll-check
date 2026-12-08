@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
 from playwright.async_api import async_playwright
+import _paths
 
 # a second copy of the Warlock helmet 42001 (the first is in the vault), so a DIM template naming 42001 is ambiguous
 DUP, ORIG = '3101000099', '3101000000'
@@ -241,7 +242,7 @@ async def main():
         check(await pg.locator('#opResolver .op-rc').count() == 2 and 'Power 548' in rv and 'Tier' in rv and 'Base stats' in rv, 'copy picker: both copies with power, tier, stats and location')
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
         ov390 = await pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-        await pg.screenshot(path='/home/claude/tests/opt_source_resolver_mobile.png')
+        await pg.screenshot(path=_paths.out('opt_source_resolver_mobile.png'))
         await pg.set_viewport_size({'width': 768, 'height': 1024}); await pg.wait_for_timeout(300)
         ov768 = await pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         check(ov390 <= 1 and ov768 <= 1, 'phone and tablet: no horizontal overflow with the picker open (%d, %d)' % (ov390, ov768))
@@ -289,7 +290,7 @@ async def main():
         vis = await pg.evaluate("['opClearAll', 'opReset'].every(i => { const r = document.getElementById(i).getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth + 1 && r.left >= -1; })")
         await pg.evaluate("(() => { const s = OptView.settings(); s.minPower = 400; OptView.opt().s = BuildOpt.normalizeSettings(s); OptView.draw(); })()")
         await pg.locator('#opClearAll').scroll_into_view_if_needed(); await pg.click('#opClearAll'); await pg.wait_for_timeout(1200); await settle()
-        await pg.screenshot(path='/home/claude/tests/opt_clear_mobile.png')
+        await pg.screenshot(path=_paths.out('opt_clear_mobile.png'))
         check(vis and ovr <= 1 and await pg.evaluate("OptView.settings().minPower") == 0, 'phone: Clear all and Reset defaults fit the screen and work (%d)' % ovr)
         await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200)
 

@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
 from playwright.async_api import async_playwright
+import _paths
 
 OWNER = 'B1:42'
 ARM = {'helmet': '3101000000', 'arms': '3200000000', 'chest': '3300000000', 'legs': '3400000000', 'class': '3501000000'}
@@ -219,7 +220,7 @@ async def main():
         await pg.add_style_tag(content='*{letter-spacing:.06em !important; word-spacing:.25em !important}'); await pg.wait_for_timeout(200)   # CI has no Inter or Segoe: its wider text must not overflow either
         ov = await pg.evaluate("(() => { const s = document.getElementById('lsArtSheet'); const l = s.querySelector('.pk-list'); return [s.scrollWidth <= s.clientWidth + 1, l.scrollWidth <= l.clientWidth + 1, document.documentElement.scrollWidth <= window.innerWidth + 1]; })()")
         check(ov == [True, True, True], 'phone width: the artifact perk sheet does not overflow sideways %s' % ov)
-        await pg.screenshot(path='/home/claude/tests/artifact_sheet_phone.png')
+        await pg.screenshot(path=_paths.out('artifact_sheet_phone.png'))
         # every card keeps its own text, icon, check and lock inside it, and cards never overlap, at phone, tablet and desktop widths (wide spacing stays on)
         for w, h in ((390, 800), (820, 1100), (1440, 900)):
             await pg.set_viewport_size({'width': w, 'height': h}); await pg.wait_for_timeout(300)

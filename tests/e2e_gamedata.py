@@ -5,6 +5,7 @@ import asyncio, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from playwright.async_api import async_playwright
+import _paths
 
 errors = []
 def check(c, m):
@@ -207,9 +208,9 @@ async def main():
         await s1.reload(); await s1.wait_for_function("typeof loadDefs === 'function'"); await s1.evaluate(LOAD)
         got = await s1.evaluate(ASK, [7220, 160])
         check(len(got) == 160 and len(hits()) == before[0] and len(singles()) == before[1] + 160, 'off: no item table, Bungie is asked per hash')
-        os.makedirs('/home/claude/tests', exist_ok=True)
-        await s1.reload(); await s1.wait_for_selector('#localDefsOn'); await s1.locator('#setData').screenshot(path='/home/claude/tests/localdefs_settings.png')
-        await s1.set_viewport_size({'width': 390, 'height': 844}); await s1.reload(); await s1.wait_for_selector('#localDefsOn'); await s1.wait_for_timeout(500); await s1.evaluate('window.scrollTo(0, 0)'); check(await s1.evaluate('''(() => { const r = document.querySelector("#setData").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 0.5; })()'''), 'on a phone the section fits the screen'); await s1.locator('#setData').screenshot(path='/home/claude/tests/localdefs_settings_phone.png')
+        os.makedirs(_paths.OUT, exist_ok=True)
+        await s1.reload(); await s1.wait_for_selector('#localDefsOn'); await s1.locator('#setData').screenshot(path=_paths.out('localdefs_settings.png'))
+        await s1.set_viewport_size({'width': 390, 'height': 844}); await s1.reload(); await s1.wait_for_selector('#localDefsOn'); await s1.wait_for_timeout(500); await s1.evaluate('window.scrollTo(0, 0)'); check(await s1.evaluate('''(() => { const r = document.querySelector("#setData").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 0.5; })()'''), 'on a phone the section fits the screen'); await s1.locator('#setData').screenshot(path=_paths.out('localdefs_settings_phone.png'))
         await sctx.close()
         # the deployment switch (config.js localDefs: false): a saved copy is not read, your own choice is left alone
         octx = await b.new_context(service_workers='block'); await octx.route('**/*', route); await octx.add_init_script("localStorage.setItem('apiKey', 'k')")

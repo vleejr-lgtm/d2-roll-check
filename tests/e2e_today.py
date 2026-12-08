@@ -1,5 +1,6 @@
 import json, asyncio, datetime
 from playwright.async_api import async_playwright
+import _paths
 RAID, NF, NF2, LS, PVP, GM, LSX, LSM = 101, 102, 103, 104, 105, 106, 107, 108
 M_CHAMP = 203
 EXO = 602
@@ -71,7 +72,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     await pg.route('**/*', route)
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-    url = 'file:///home/claude/godroll-checker/today.html'
+    url = _paths.file_uri('today.html')
     await pg.goto(url)
     await pg.evaluate("() => { localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','1'); }")
     # signed out: public weekly rotations only
@@ -100,7 +101,7 @@ async def main():
     await pg.wait_for_timeout(300)
     print('LOST (cached, signed out):', (await pg.inner_text('#lost')).replace('\n', ' | ')[:220])
     await pg.evaluate("() => localStorage.setItem('auth', JSON.stringify({token:'T', exp: Date.now() + 3600e3}))"); await pg.goto(url); await pg.wait_for_selector('#allActs details', timeout=15000); await pg.wait_for_timeout(300)
-    await pg.screenshot(path='/home/claude/tests/today.png', full_page=True)
+    await pg.screenshot(path=_paths.out('today.png'), full_page=True)
     print('nav:', await pg.eval_on_selector_all('header .tabs a', 'els => els.map(e => e.textContent)'))
     print('errors', errs); await b.close()
 asyncio.run(main())

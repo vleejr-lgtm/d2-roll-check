@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 lite = {}; coll = {}
 def sh(h, name, ch, src, idx, cat=True, **kw):
@@ -39,7 +40,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     await pg.route('**/*', route)
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-    url = 'file:///home/claude/godroll-checker/shaders.html'
+    url = _paths.file_uri('shaders.html')
     await pg.goto(url); await pg.evaluate("() => { localStorage.clear(); localStorage.setItem('apiKey','k'); }")
     await pg.goto(url); await pg.wait_for_selector('.shcard', timeout=15000); await pg.wait_for_timeout(300)
     print('OUT status:', await pg.inner_text('#status'))
@@ -71,10 +72,10 @@ async def main():
     print('saved:', await pg.evaluate("[localStorage.getItem('shStatus'), localStorage.getItem('shSource'), localStorage.getItem('shSort')]"))
     await pg.click('.shcard[data-sh="3"]'); await pg.wait_for_timeout(600)
     print('MODAL:', (await pg.inner_text('#shModal')).replace('\n', ' | '))
-    await pg.screenshot(path='/home/claude/tests/shaders_modal.png')
+    await pg.screenshot(path=_paths.out('shaders_modal.png'))
     await pg.keyboard.press('Escape'); print('closed:', await pg.is_hidden('#shModal'))
     await pg.click('.shcard[data-sh="2"]'); await pg.wait_for_timeout(400); print('MODAL2 vend:', await pg.inner_text('.shvend')); await pg.click('#shClose')
-    await pg.screenshot(path='/home/claude/tests/shaders.png')
+    await pg.screenshot(path=_paths.out('shaders.png'))
     print('nav:', await pg.eval_on_selector_all('header .tabs a', 'e=>e.map(x=>x.textContent+(x.classList.contains("active")?"*":""))'))
     print('errors', errs); await b.close()
 asyncio.run(main())

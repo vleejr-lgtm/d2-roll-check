@@ -3,6 +3,7 @@
 # junk tag; your own tags are never changed; no loadout data on a read means no junk until a read with loadouts.
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 errors = []
 def check(c, m):
@@ -55,7 +56,7 @@ async def main():
       else: return await rt.continue_()
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     await pg.route('**/*', route)
-    url = 'file:///home/claude/godroll-checker/armor.html'
+    url = _paths.file_uri('armor.html')
     await pg.goto(url)
     await pg.evaluate("""localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3}));
       localStorage.setItem('armorRule:rLocked','0'); localStorage.setItem('armorRule:rDupes','1');

@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 W,H,C,G,S,M=101,102,103,104,105,106
 statn={W:"Weapons",H:"Health",C:"Class",G:"Grenade",S:"Super",M:"Melee"}
@@ -48,7 +49,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
-    await pg.goto('file:///home/claude/godroll-checker/armor.html')
+    await pg.goto(_paths.file_uri('armor.html'))
     await pg.evaluate("localStorage.setItem('apiKey','k')")
     await pg.fill('#bungieName','Dup#1234'); await pg.click('#btnScan')
     await pg.wait_for_selector('.card', timeout=30000)

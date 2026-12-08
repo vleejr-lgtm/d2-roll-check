@@ -17,6 +17,7 @@ import localserver
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import host_of, on_host, is_local, local_only
 from playwright.async_api import async_playwright
+import _paths
 
 STATH = {'Weapons': 2996146975, 'Health': 392767087, 'Class': 1943323491, 'Grenade': 1735777505, 'Super': 144602215, 'Melee': 4244567218}
 STATS = list(STATH)
@@ -212,7 +213,7 @@ async def main():
         check(await pg.evaluate("OptView.settings().stats.Melee.ignore") and await pg.locator('[data-opmin="Melee"]').count() == 0, 'ignore a stat')
         await pg.fill('[data-oprmax="Health"]', '120'); await pg.dispatch_event('[data-oprmax="Health"]', 'change')
         check(await pg.evaluate("OptView.settings().stats.Health.max") == 120 and await pg.input_value('#opMaxHealth') == '120', 'range control sets the maximum and its number')
-        await pg.screenshot(path='/home/claude/tests/opt_controls.png')
+        await pg.screenshot(path=_paths.out('opt_controls.png'))
 
         # ---- optimize: equals the engine, metrics, compare ----
         st = await run_opt()
@@ -236,7 +237,7 @@ async def main():
         check('Compare Result #1 and Result #2' in cmp and 'differs' in cmp and 'Power' in cmp, 'compare two results: stats, power and pieces slot by slot %s' % cmp[:80])
         await pg.uncheck('[data-opcmp="1"]')
         check('Equipped now' in await pg.inner_text('#opCmp'), 'one result: compared with equipped')
-        await pg.screenshot(path='/home/claude/tests/opt_desktop.png', full_page=True)
+        await pg.screenshot(path=_paths.out('opt_desktop.png'), full_page=True)
 
         # ---- sort without a new search ----
         before = STATE['profiles']
@@ -296,7 +297,7 @@ async def main():
         check(st == 'infeasible' and 'No set of your armor meets these settings' in res and 'out of reach' in res, 'no solution: said plainly with the reason')
         check(await pg.locator('#opRes .op-set:not(.closest)').count() == 0 and await pg.locator('#opRes .op-set.closest [data-opsave]').count() == 0, 'no impossible set shown as valid; closest sets labelled, not saveable')
         check(await pg.locator('#opSugg [data-opsug]').count() >= 2 and 'Armor alone' in res, 'ranked suggestions and best attainable table')
-        await pg.screenshot(path='/home/claude/tests/opt_nomatch.png', full_page=True)
+        await pg.screenshot(path=_paths.out('opt_nomatch.png'), full_page=True)
         runs = await pg.evaluate("OptView.opt().result")
         await pg.click('#opSugg [data-opsug] >> nth=0')
         g = await pg.evaluate("[OptView.settings().stats.Grenade.min, OptView.settings().stats.Super.min]")
@@ -438,7 +439,7 @@ async def main():
         await pg.click('#opRes [data-opmore="r1"]')
         ov = await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
         check(ov, 'phone: breakdown tables scroll inside their box, not the page')
-        await pg.screenshot(path='/home/claude/tests/opt_mobile.png', full_page=True)
+        await pg.screenshot(path=_paths.out('opt_mobile.png'), full_page=True)
         await pg.set_viewport_size({'width': 768, 'height': 1024}); await pg.wait_for_timeout(300)
         check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), 'tablet (768 px): no horizontal overflow')
         await pg.set_viewport_size({'width': 1440, 'height': 1000})

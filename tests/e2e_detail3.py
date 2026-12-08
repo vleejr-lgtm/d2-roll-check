@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 # A weapon whose "weapon perks" category also holds an empty enhancement socket and the masterwork socket
 W = 9000
 S_RANGE, S_STAB, S_HAND, S_MAG, S_RELOAD = 11, 12, 13, 14, 15
@@ -84,7 +85,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     await pg.route('**/*', route)
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-    url = 'file:///home/claude/godroll-checker/index.html'
+    url = _paths.file_uri('index.html')
     await pg.goto(url); await pg.evaluate("() => { localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','1'); }"); await pg.goto(url)
     await pg.evaluate("async () => { await loadDefs(); }")
     stats = lambda: pg.eval_on_selector_all('#dbody .srow', "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
@@ -112,7 +113,7 @@ async def main():
     print('PvP stats:', await stats())
     await pg.click('.pcol:nth-child(1) .perk-o[data-plug="102"]'); await pg.wait_for_timeout(100)
     print('manual click clears label:', await pg.locator('.rollstat').count() == 0)
-    await pg.screenshot(path='/home/claude/tests/detail_rolls.png')
+    await pg.screenshot(path=_paths.out('detail_rolls.png'))
     await pg.keyboard.press('Escape')
     # PvE-only weapon: PvP button disabled
     await pg.evaluate("() => { state.wl.good.set(%d, state.wl.good.get(%d).filter(e => e.m === 'pve')); }" % (W, W))

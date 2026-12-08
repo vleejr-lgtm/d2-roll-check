@@ -9,12 +9,13 @@ import os
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import is_local
+import _paths
 H = 437854391
 defs = {str(H): {"displayProperties": {"name": "Action Item", "icon": "/x.png"}, "itemTypeDisplayName": "Trace Rifle", "itemType": 3, "inventory": {"tierType": 5}},
         "555": {"displayProperties": {"name": "Junk Gun", "icon": "/x.png"}, "itemTypeDisplayName": "Hand Cannon", "itemType": 3, "inventory": {"tierType": 5}}}
 for h, n, t in [(1840239774, "Fluted Barrel", "Barrel"), (732557052, "Tactical Battery", "Battery"), (1955165503, "Rimestealer", "Trait"), (2922950962, "Enhanced Headstone", "Enhanced Trait"), (1, "Outlaw", "Trait")]:
     defs[str(h)] = {"displayProperties": {"name": n}, "itemTypeDisplayName": t, "itemType": 19}
-wl = open('/home/claude/probe/voltron.txt').read()
+wl = open(_paths.fixture('voltron.txt')).read()
 prof = {"profileInventory": {"data": {"items": [{"itemHash": H, "itemInstanceId": "a", "bucketHash": 138197802}, {"itemHash": 555, "itemInstanceId": "b", "bucketHash": 138197802}]}},
         "characters": {"data": {"c1": {"characterId": "c1", "classType": 1, "raceType": 2, "light": 551, "dateLastPlayed": "2026-11-27T00:00:00Z", "emblemPath": "/e.png"}}},
         "characterInventories": {"data": {"c1": {"items": [{"itemHash": H, "itemInstanceId": "c", "bucketHash": 215593132}]}}},
@@ -31,7 +32,7 @@ errors = []
 def check(c, m):
     print('OK ' if c else 'BAD', m)
     if not c: errors.append(m)
-URL = 'file:///home/claude/godroll-checker/index.html'
+URL = _paths.file_uri('index.html')
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
@@ -62,7 +63,7 @@ async def main():
         check(await vis('#homeLanding') and not await vis('#settings') and not await vis('#apiKey'), 'signed-out Home is a landing page, Settings not shown')
         check(await vis('#homeSignin') and not await vis('#homeStats'), 'landing has a Sign in button and no account stats')
         check(not await vis('.subtabs'), 'top sub tabs are gone')
-        await pg.screenshot(path='/home/claude/tests/nav_landing.png', full_page=True)
+        await pg.screenshot(path=_paths.out('nav_landing.png'), full_page=True)
 
         # Settings is its own view with the three groups; back returns to Home
         await pg.click('#btnSettings') if await vis('#btnSettings') else await pg.evaluate("location.hash = '#settings'")
@@ -71,7 +72,7 @@ async def main():
         check(all([await vis('#setGeneral'), await vis('#setIntel')]) and not await vis('#setAdmin') and not await vis('#setAdminLink'), '05J: Settings shows General and Roll Intelligence; developer diagnostics are not offered to players')
         # 05J: no developer mode, no diagnostics group, no bypass address
         check(await pg.evaluate("['adminMode', 'adminCards', 'opsBox', 'setAdmin', 'setAdminLink'].every(id => !document.getElementById(id))"), 'Settings has no developer diagnostics, no switch for them and no link')
-        await pg.screenshot(path='/home/claude/tests/nav_settings.png', full_page=True)
+        await pg.screenshot(path=_paths.out('nav_settings.png'), full_page=True)
         await pg.evaluate("location.replace('#settings-admin')"); await pg.wait_for_timeout(250)
         check(not await vis('#setAdmin') and not re.search(r'Diagnostics|diagnostic', await pg.inner_text('#settings')), '#settings-admin opens nothing')
         await pg.evaluate("location.replace('#settings')"); await pg.wait_for_timeout(150)
@@ -95,7 +96,7 @@ async def main():
         await pg2.close()
         await pg.keyboard.press('Escape'); await pg.evaluate("location.hash = '#lookup'"); await pg.fill('#lookupText', ''); await pg.dispatch_event('#lookupText', 'input'); await pg.wait_for_timeout(500)
         check('Recently viewed' in await pg.inner_text('#lookupHome'), 'landing lists recently viewed weapons')
-        await pg.screenshot(path='/home/claude/tests/nav_lookup.png', full_page=True)
+        await pg.screenshot(path=_paths.out('nav_lookup.png'), full_page=True)
 
         # My Weapons signed out: sign-in card plus read-only name lookup
         await pg.evaluate("location.hash = '#weapons'"); await pg.wait_for_timeout(200)
@@ -114,7 +115,7 @@ async def main():
         check(not [c for c in calls if c[0] == 'action'], 'loading is read only: no item actions')
         check(not await vis('#bungieName') and await vis('#acctChip') and 'Vee' in await pg.inner_text('#acctChip'), 'no handle field when signed in, account chip shows the Bungie name')
         check(await pg.inner_text('#btnScan') == 'Rescan inventory', 'Scan button is a rescan')
-        await pg.screenshot(path='/home/claude/tests/nav_weapons.png', full_page=True)
+        await pg.screenshot(path=_paths.out('nav_weapons.png'), full_page=True)
         check(await pg.evaluate("localStorage.getItem('acctOwner')") == '4611:2002', 'owner is the Bungie account plus the Destiny membership in use')
         stash = await pg.evaluate("cacheGet('acctStash:9999').then(x => x && x.keep && x.keep['verdicts:weapons'])")
         check(stash and '"x"' in stash, 'the previous account\'s verdicts were put away in IndexedDB, not deleted')
@@ -126,7 +127,7 @@ async def main():
         check(await vis('#homeSigned') and not await vis('#homeLanding'), 'signed-in Home is the command center')
         check('Vee' in await pg.inner_text('#homeGreet') and 'Hunter' in await pg.inner_text('#homeChars'), 'welcome uses the Bungie name, characters listed')
         check('1/21' in await pg.inner_text('#homeAttn'), 'postmaster count from the last read')
-        await pg.screenshot(path='/home/claude/tests/nav_home.png', full_page=True)
+        await pg.screenshot(path=_paths.out('nav_home.png'), full_page=True)
 
         # back and forward through views
         await pg.evaluate("location.hash = '#weapons'"); await pg.wait_for_timeout(100); await pg.evaluate("location.hash = '#lookup'"); await pg.wait_for_timeout(100)
@@ -150,7 +151,7 @@ async def main():
         check(await pg.evaluate("localStorage.getItem('acctOwner')") == '7777:3003' and not await pg.evaluate("localStorage.getItem('verdicts:weapons')") and not await pg.evaluate("localStorage.getItem('homeChars')"),
               'another account: the previous account\'s verdicts and characters are not in this session')
         hs = await pg.inner_text('#homeStats'); ha = await pg.inner_text('#homeAttn'); hc = await pg.inner_text('#homeChars')
-        await pg.screenshot(path='/home/claude/tests/nav_home_first.png', full_page=True)
+        await pg.screenshot(path=_paths.out('nav_home_first.png'), full_page=True)
         check('Unavailable' in hs and 'Hunter' not in hc and '\n0\n' not in '\n' + hs + '\n' and 'Not read yet' not in hs, 'first sign-in with Bungie failing: Weapons says Unavailable, no zeros, no old characters')
         check('not read yet' in ha and 'Recent god rolls' not in ha, 'Account status says "not read yet", never zero, for data this account never had')
         # 05L: Home names today's lost sector without visiting Today, and says when it is a projection

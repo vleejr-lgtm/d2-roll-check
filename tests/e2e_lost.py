@@ -1,5 +1,6 @@
 import json, asyncio, datetime
 from playwright.async_api import async_playwright
+import _paths
 RAID, NF, NF2, LS, PVP, GM, LSX, LSM = 101, 102, 103, 104, 105, 106, 107, 108
 M_CHAMP = 203
 EXO = 602
@@ -78,7 +79,7 @@ async def run(scn):
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
     await pg.route('**/*', route)
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-    url = 'file:///home/claude/godroll-checker/today.html'
+    url = _paths.file_uri('today.html')
     await pg.goto(url)
     await pg.evaluate("() => { localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','1'); }")
     c1 = prof['characterActivities']['data']['c1']
@@ -98,10 +99,10 @@ async def run(scn):
     if await pg.locator('.lsproj').count():
       print('proj:', (await pg.inner_text('.lsproj')).replace('\n', ' | ')[:700])
       print('week:', await pg.eval_on_selector_all('table.lsw tr', "e=>e.slice(1).map(x=>x.children[0].textContent+' '+x.children[1].textContent)"))
-      await pg.click('#tCat [data-cat="lost"]'); await pg.wait_for_timeout(300); await pg.screenshot(path='/home/claude/tests/today_lost_pre_%s.png' % scn); await pg.click('#tCat [data-cat="all"]'); await pg.select_option('#lsPick', 'Perdition'); await pg.wait_for_timeout(300)
+      await pg.click('#tCat [data-cat="lost"]'); await pg.wait_for_timeout(300); await pg.screenshot(path=_paths.out('today_lost_pre_%s.png') % scn); await pg.click('#tCat [data-cat="all"]'); await pg.select_option('#lsPick', 'Perdition'); await pg.wait_for_timeout(300)
       print('after pick:', await pg.inner_text('.lsproj h3'), await pg.evaluate("localStorage.getItem('lsAnchor')"), '| tile', [t for t in await pg.eval_on_selector_all('#topinfo .sum b', 'e=>e.map(x=>x.textContent)')])
       await pg.click('#tCat [data-cat="lost"]'); await pg.wait_for_timeout(300)
-      await pg.screenshot(path='/home/claude/tests/today_lost_%s.png' % scn)
+      await pg.screenshot(path=_paths.out('today_lost_%s.png') % scn)
       # 05K.1: the explanation and the week fold away, the fold survives a redraw, and no art means no blank banner
       def need(c, m):
         if not c: errs.append(m)
@@ -113,7 +114,7 @@ async def run(scn):
       need(art['h'] < 50 and art['t'] == 'Raid' and art['empty'] == '' and art['missing'] == '', 'no artwork draws a compact header, not a banner: %s' % art)
       await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.evaluate("lsWeekOpen = true; renderLost()")
       need(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1 && [...document.querySelectorAll('table.lsw td')].every(td => td.getBoundingClientRect().right <= innerWidth + 1)"), 'on a phone every cell of the week is on screen')
-      await pg.screenshot(path='/home/claude/tests/today_week_phone_%s.png' % scn)
+      await pg.screenshot(path=_paths.out('today_week_phone_%s.png') % scn)
     else:
       print('anchor saved:', await pg.evaluate("localStorage.getItem('lsAnchor')"))
     print('errors', errs); await b.close()

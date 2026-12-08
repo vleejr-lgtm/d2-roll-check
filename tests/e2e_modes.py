@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 
 H=3001598094
@@ -22,7 +23,7 @@ plugsets={501:[BAR,ARROW2],502:[MAG,ALLOY],503:[FT,REC,15],504:[RS,OFA,16]}
 statgroup={"scaledStats":[{"statHash":STAB,"maximumValue":100,"displayInterpolation":[{"value":0,"weight":0},{"value":100,"weight":100}]},
  {"statHash":HAND,"maximumValue":100,"displayInterpolation":[{"value":0,"weight":0},{"value":100,"weight":100}]},{"statHash":RPM,"maximumValue":1000,"displayAsNumeric":True,"displayInterpolation":[]}]}
 statdefs={STAB:"Stability",HAND:"Handling",RPM:"Rounds Per Minute"}
-wl=open('/home/claude/probe/voltron.txt').read()
+wl=open(_paths.fixture('voltron.txt')).read()
 S=lambda hs:{"sockets":[{"plugHash":h,"isVisible":True} for h in hs]}
 items=[{"itemHash":H,"itemInstanceId":"a","state":0},{"itemHash":H,"itemInstanceId":"b","state":1}]
 prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{"c1":{"characterId":"c1","classType":1,"light":550,"dateLastPlayed":"2026-11-25T00:00:00Z"}}},
@@ -56,7 +57,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
-    url='file:///home/claude/godroll-checker/index.html'
+    url=_paths.file_uri('index.html')
     await pg.goto(url)
     await pg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false}))")
     await pg.evaluate("localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','12345'); location.hash='#weapons'")
@@ -72,7 +73,7 @@ async def main():
     print('detail split after preview:', (await pg.inner_text('.dsplit')).replace('\n',' | '))
     await pg.click('.rollbtn[data-roll="pvp"]') if await pg.locator('.rollbtn[data-roll="pvp"]:not([disabled])').count() else None; await pg.wait_for_timeout(200)
     print('detail split PvP roll preview:', (await pg.inner_text('.dsplit')).replace('\n',' | '))
-    await pg.screenshot(path='/home/claude/tests/modes_detail.png')
+    await pg.screenshot(path=_paths.out('modes_detail.png'))
     await pg.click('#dClose')
     name = await pg.inner_text('.card[data-open="a"] .name')
     await pg.evaluate("location.hash='#lookup'"); await pg.fill('#lookupText', name[:8]); await pg.wait_for_timeout(600)
@@ -80,8 +81,8 @@ async def main():
     await pg.click('#lookupResults .lookup-item'); await pg.wait_for_timeout(600)
     if await pg.locator('#dClose').is_visible(): await pg.click('#dClose')
     print('lookup modes:', (await pg.inner_text('.lookmodes')).replace('\n',' | ')[:500])
-    await pg.screenshot(path='/home/claude/tests/modes_lookup.png', full_page=True)
+    await pg.screenshot(path=_paths.out('modes_lookup.png'), full_page=True)
     await pg.evaluate("location.hash='#weapons'")
-    await pg.wait_for_timeout(300); await pg.screenshot(path='/home/claude/tests/modes_cards.png')
+    await pg.wait_for_timeout(300); await pg.screenshot(path=_paths.out('modes_cards.png'))
     print('errors', errs); await b.close()
 asyncio.run(main())

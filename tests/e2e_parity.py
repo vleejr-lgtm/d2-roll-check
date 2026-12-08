@@ -4,6 +4,7 @@ whole inventory (450 rated weapons); public Weapon Lookup shows no owned verdict
 Fixtures only. Screenshots: parity_*_desktop.png / parity_*_mobile.png."""
 import json, asyncio, subprocess, os
 from playwright.async_api import async_playwright
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 
 H=3001598094
@@ -26,7 +27,7 @@ plugsets={501:[BAR,ARROW2],502:[MAG,ALLOY],503:[FT,REC,15],504:[RS,OFA,16]}
 statgroup={"scaledStats":[{"statHash":STAB,"maximumValue":100,"displayInterpolation":[{"value":0,"weight":0},{"value":100,"weight":100}]},
  {"statHash":HAND,"maximumValue":100,"displayInterpolation":[{"value":0,"weight":0},{"value":100,"weight":100}]},{"statHash":RPM,"maximumValue":1000,"displayAsNumeric":True,"displayInterpolation":[]}]}
 statdefs={STAB:"Stability",HAND:"Handling",RPM:"Rounds Per Minute"}
-wl=open('/home/claude/probe/voltron.txt').read()
+wl=open(_paths.fixture('voltron.txt')).read()
 S=lambda hs:{"sockets":[{"plugHash":h,"isVisible":True} for h in hs]}
 items=[{"itemHash":H,"itemInstanceId":"a","state":0},{"itemHash":H,"itemInstanceId":"b","state":1}]
 prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{"c1":{"characterId":"c1","classType":1,"light":550,"dateLastPlayed":"2026-11-25T00:00:00Z"}}},
@@ -63,7 +64,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
-    url='file:///home/claude/godroll-checker/index.html'
+    url=_paths.file_uri('index.html')
     def check(c, what):
       print(('ok   ' if c else 'FAIL ') + what)
       if not c: errs.append(what)
@@ -92,10 +93,10 @@ async def main():
     check(await pg.locator('#wfBar .wf-active').count() == 1, 'active filters are listed with a Clear filters button')
     await pg.click('#wfBar [data-wfclear]'); await pg.wait_for_timeout(250)
     check(await pg.locator('.card').count() == 2, 'Clear filters shows every copy again')
-    await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200); await pg.screenshot(path='/home/claude/tests/parity_weapons_desktop.png')
+    await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200); await pg.screenshot(path=_paths.out('parity_weapons_desktop.png'))
     await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
     check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'My Weapons on mobile: no page side scroll')
-    await pg.screenshot(path='/home/claude/tests/parity_weapons_mobile.png'); await pg.set_viewport_size({'width': 1400, 'height': 1000})
+    await pg.screenshot(path=_paths.out('parity_weapons_mobile.png')); await pg.set_viewport_size({'width': 1400, 'height': 1000})
     # ---- export is read only: CSV, every DIM search and the recommended tags never call a Bungie item endpoint ----
     await pg.evaluate("navigator.clipboard.writeText = async () => {}")
     mut = lambda: [c for c in calls if isinstance(c, tuple) and isinstance(c[0], str) and ('Items/' in c[0] or 'Actions' in c[0])]
@@ -167,8 +168,8 @@ async def main():
     check(await pg.locator('#view-dim #btnCsv').is_visible(), 'DIM Export view shows the CSV export')
     await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
     check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'DIM Export view on mobile: no page side scroll')
-    await pg.screenshot(path='/home/claude/tests/parity_dim_mobile.png'); await pg.set_viewport_size({'width': 1400, 'height': 1000}); await pg.wait_for_timeout(200)
-    await pg.screenshot(path='/home/claude/tests/parity_dim_desktop.png')
+    await pg.screenshot(path=_paths.out('parity_dim_mobile.png')); await pg.set_viewport_size({'width': 1400, 'height': 1000}); await pg.wait_for_timeout(200)
+    await pg.screenshot(path=_paths.out('parity_dim_desktop.png'))
     await pg.evaluate("location.hash = '#weapons'"); await pg.wait_for_timeout(300)
     # DIM export agrees with the screen; a protected copy is never suggested as junk
     await pg.evaluate("document.querySelectorAll('details.drawer').forEach(d => d.open = true); document.getElementById('dimbar').classList.remove('hidden')")
@@ -180,7 +181,7 @@ async def main():
       if k in rows: check(LBL[saved[k]['v']] in rows[k], 'DIM CSV note for %s carries the same verdict (%s)' % (k, LBL[saved[k]['v']]))
     check(not ('b' in rows and '"junk"' in rows['b']), 'the protected copy is never tagged junk')
     # ---- Vault: same copies, same words ----
-    await pg.goto('file:///home/claude/godroll-checker/vault.html'); await pg.wait_for_selector('.vit[data-roll="a"]', timeout=30000); await pg.wait_for_timeout(300)
+    await pg.goto(_paths.file_uri('vault.html')); await pg.wait_for_selector('.vit[data-roll="a"]', timeout=30000); await pg.wait_for_timeout(300)
     for k in ('a', 'b'):
       row = (await pg.inner_text('.vit[data-roll="%s"]' % k)).lower()
       check(LBL[saved[k]['v']].lower() in row, 'Vault row %s shows the verdict badge (%s)' % (k, LBL[saved[k]['v']]))
@@ -189,7 +190,7 @@ async def main():
     check(LBL[va].lower() in pop, 'roll popup shows the same verdict')
     await pg.mouse.move(5, 5)
     # ---- Characters: the same tag on tiles ----
-    await pg.goto('file:///home/claude/godroll-checker/character.html'); await pg.wait_for_timeout(2500)
+    await pg.goto(_paths.file_uri('character.html')); await pg.wait_for_timeout(2500)
     # (the fixture weapon has no slot bucket, so it is not drawn in a weapon row: ask the page's own labeler)
     tags = await pg.evaluate("['a','b'].map(id => { const f = findAny(id); const i = f ? Object.assign({}, f.i, { defB: 1498876634 }) : { id, b: 1498876634 }; const v = verdictOf(i); return v ? v.tag : ''; })")
     exp = [TAG[saved[k]['v']] for k in ('a', 'b')]
@@ -204,7 +205,7 @@ async def main():
         "p": "none", "pw": [], "cl": ("candidate" if (n // 6) % 2 else "review") if v == 'trash' else "no", "lo": "no", "ch": [], "ms": [], "mt": ["", 1 + n % 5], "why": "", "ev": "eval-1.1.0", "ac": [], "el": "solar", "dc": 1}]
     state['prof'] = {"characterLoadouts": {"data": {"c1": {"loadouts": []}}}, "profileInventory": {"data": {"items": items}}, "characters": prof["characters"], "characterInventories": {"data": {"c1": {"items": []}}}, "characterEquipment": {"data": {"c1": {"items": []}}}, "itemComponents": {"instances": {"data": inst}}}
     await pg.evaluate("v => localStorage.setItem('verdicts:weapons', JSON.stringify({at: Date.now(), m: v}))", m)
-    await pg.goto('file:///home/claude/godroll-checker/vault.html'); await pg.wait_for_selector('.vit', timeout=30000); await pg.wait_for_timeout(400)
+    await pg.goto(_paths.file_uri('vault.html')); await pg.wait_for_selector('.vit', timeout=30000); await pg.wait_for_timeout(400)
     exp_trash = sum(1 for n in range(450) if V6[n % 6] == 'trash')
     n_trash = await pg.evaluate("+document.querySelector('#vWf [data-wf=\"verdict:trash\"] b').textContent")
     check(n_trash == exp_trash, 'Vault Trash chip counts all %d Trash weapons of 450 (not the first 200 shown): %s' % (exp_trash, n_trash))
@@ -228,10 +229,10 @@ async def main():
     exp_lt = sum(1 for n in range(450) if V6[n % 6] == 'trash' and n % 4 == 0 and 1 + n % 5 == 5)
     n_lt = await pg.evaluate("+document.querySelector('#vWf [data-wf=\"verdict:trash\"] b').textContent")
     check(n_lt == exp_lt == await pg.locator('.vit').count(), 'Trash count with Locked + Tier 5 = rows shown = expected (%d, %d)' % (n_lt, exp_lt))
-    await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200); await pg.screenshot(path='/home/claude/tests/parity_vault_desktop.png')
+    await pg.set_viewport_size({'width': 1440, 'height': 1000}); await pg.wait_for_timeout(200); await pg.screenshot(path=_paths.out('parity_vault_desktop.png'))
     await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
     check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), 'Vault on mobile: no page side scroll')
-    await pg.screenshot(path='/home/claude/tests/parity_vault_mobile.png'); await pg.set_viewport_size({'width': 1400, 'height': 1000})
+    await pg.screenshot(path=_paths.out('parity_vault_mobile.png')); await pg.set_viewport_size({'width': 1400, 'height': 1000})
     await pg.click('#vActive [data-fbclear]'); await pg.wait_for_timeout(250)
     check(await pg.locator('#vActive .fb-pill').count() == 0 and await pg.locator('#vWf [data-wf="lock:locked"].on').count() == 0, 'Clear all removes every active Vault filter')
     # ---- public Weapon Lookup: no owned verdict, filters it cannot offer are labelled ----
@@ -252,7 +253,7 @@ async def main():
       th = await p2.inner_text('.ev-why')
       check('Theoretical rolls' in th and 'PROTECTED' not in th and 'Cleanup' not in th, 'Lookup preview: theoretical rolls, no owned verdict, protection or cleanup')
       check(await p2.locator('#dApply, #dLock, #dPull, [data-evpref]').count() == 0, 'Lookup preview: no inventory actions and no personal controls')
-      await p2.screenshot(path='/home/claude/tests/parity_lookup_desktop.png')
+      await p2.screenshot(path=_paths.out('parity_lookup_desktop.png'))
     await ctx2.close()
     print('errors', errs); await b.close()
 asyncio.run(main())

@@ -5,11 +5,14 @@ the sidebar, left of the pinned panel, inside the window) and every item's centr
 (document.elementFromPoint), so nothing covers a label. Fixture and fake Bungie are the ones of e2e_game_loadouts.py.
 No live request, no write. Screenshots tests/out/menu_*.png."""
 import asyncio, os, sys
+import _paths
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-_src = open(os.path.join(HERE, 'e2e_game_loadouts.py'), encoding='utf-8').read().split("OUT = '/home/claude/tests/'")[0]
+# reuses e2e_game_loadouts.py's fixture/mock setup verbatim, up to (not including) its own OUT= line --
+# the literal text here must match that file's line exactly, see the comment there
+_src = open(os.path.join(HERE, 'e2e_game_loadouts.py'), encoding='utf-8').read().split("OUT = _paths.OUT + '/'")[0]
 exec(compile(_src, 'e2e_game_loadouts_prefix', 'exec'))
-OUT = '/home/claude/tests/'
+OUT = _paths.OUT + '/'
 
 GEOM = r"""() => {
   const m = document.querySelector('#loGameMenu'); if (!m) return null;
@@ -24,7 +27,7 @@ GEOM = r"""() => {
 }"""
 
 async def main():
-    srv, BASE = localserver.start(os.environ.get('GAMELO_ROOT') or '/home/claude/godroll-checker')
+    srv, BASE = localserver.start(os.environ.get('GAMELO_ROOT') or _paths.REPO)
     URL = BASE + 'loadouts.html'
     async with async_playwright() as pw:
         b = await pw.chromium.launch(args=['--disable-web-security'])

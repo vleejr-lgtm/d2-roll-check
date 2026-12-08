@@ -1,5 +1,6 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 
 W,H,C,G,S,M=101,102,103,104,105,106
@@ -59,7 +60,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
-    await pg.goto('file:///home/claude/godroll-checker/armor.html')
+    await pg.goto(_paths.file_uri('armor.html'))
     await pg.evaluate("localStorage.setItem('apiKey','k')")
     await pg.fill('#bungieName','Dup#1234'); await pg.click('#btnScan')
     await pg.wait_for_selector('.card', timeout=30000)
@@ -116,7 +117,7 @@ async def main():
     print('OLD EX hunter:', (await pg.inner_text('.getcols .getbox:nth-child(3)')).replace('\n',' | '))
     await pg.click('#getTabs [data-gc="0"]'); await pg.wait_for_timeout(200)
     await pg.evaluate("() => document.querySelector('.getcols').scrollIntoView({block:'start'})"); await pg.wait_for_timeout(200)
-    await pg.screenshot(path='/home/claude/tests/armor_sets.png', full_page=False)
+    await pg.screenshot(path=_paths.out('armor_sets.png'), full_page=False)
     # real mouse clicks on the header text
     for sel in ['[data-fold="classes"] h3', '#getPanel h3', '[data-fold="arch"] h4', '[data-fold="sets"] h4', '[data-fold="oldex"] h4']:
         await pg.click(sel); await pg.wait_for_timeout(80)

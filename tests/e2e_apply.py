@@ -5,6 +5,7 @@ account, partial failure and retry, read back mismatch, unavailable plug, rate l
 out, public Lookup, mobile. Fixtures only: no live Bungie call is made."""
 import json, asyncio, subprocess, time, copy
 from playwright.async_api import async_playwright
+import _paths
 OPEN_DRAWERS = "new MutationObserver(() => document.querySelectorAll('details.drawer:not([open]), details.tagpop:not([open])').forEach(d => d.open = true)).observe(document, { subtree: true, childList: true });"
 
 H=3001598094
@@ -57,7 +58,7 @@ async def main():
   def check(c, what):
     print(('ok   ' if c else 'FAIL ') + what)
     if not c: errs.append(what)
-  r = subprocess.run(['node', '/home/claude/godroll-checker/tests/apply_tests.js'], capture_output=True, text=True)
+  r = subprocess.run(['node', _paths.repo('tests', 'apply_tests.js')], capture_output=True, text=True)
   print(r.stdout[-900:]); check(r.returncode == 0, 'node apply_tests.js passes')
   async with async_playwright() as p:
     b=await p.chromium.launch(args=['--disable-web-security']); pg=await b.new_page(viewport={'width':1400,'height':1000}); await pg.add_init_script(OPEN_DRAWERS)
@@ -92,7 +93,7 @@ async def main():
     await pg.route('**/*', route)
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
-    url='file:///home/claude/godroll-checker/index.html'
+    url=_paths.file_uri('index.html')
     async def rescan_open(iid):
       if await pg.locator('#dClose').count() and await pg.locator('#dClose').is_visible(): await pg.click('#dClose')
       await pg.evaluate("scan()"); await pg.wait_for_function("!state.scanning && state.items.length > 0", timeout=30000); await pg.wait_for_timeout(300)
@@ -167,8 +168,8 @@ async def main():
     check(len(reads) == n0 + 1 and reads[-1][0] == 'b' and not calls, 'Review: one read of copy b, no write')
     conf = await pg.inner_text('.apconfirm'); print('confirm:', conf)
     check('21% Delirium' in conf and 'b' in conf and 'Only the rows marked Will change are sent' in conf, 'confirmation names the exact weapon and copy')
-    await pg.screenshot(path='/home/claude/tests/apply_review_desktop.png')
-    await pg.locator('#apBox').screenshot(path='/home/claude/tests/apply_panel_review.png')
+    await pg.screenshot(path=_paths.out('apply_review_desktop.png'))
+    await pg.locator('#apBox').screenshot(path=_paths.out('apply_panel_review.png'))
 
     # ---- apply with a double click: one serialized run ----
     await pg.evaluate("(()=>{const g=document.getElementById('apGo'); g.click(); g.click();})()")
@@ -191,7 +192,7 @@ async def main():
     check(fr['same'] and 'junk' not in fr['tags'] and fr['cl'] != 'candidate' and fr['saved'] != 'candidate', 'after a change on My Weapons: duplicate role recomputed from every copy, no junk tag, no cleanup candidate')
     check(await pg.locator('#apRestore').count() == 1, 'restore offered (needs its own confirmation)')
     check(await pg.locator('.perk-o.sel[data-plug="%d"]' % FT).count() == 1, 'perk grid shows the new selection')
-    await pg.locator('#apBox').screenshot(path='/home/claude/tests/apply_panel_done.png')
+    await pg.locator('#apBox').screenshot(path=_paths.out('apply_panel_done.png'))
     stale = await pg.evaluate("(()=>{try{return JSON.parse(localStorage.getItem('verdicts:weapons')).m.b}catch(e){return null}})()")
     print('saved verdict b after apply:', str(stale)[:200])
 
@@ -243,7 +244,7 @@ async def main():
     check('1 applied' in rep and '1 failed' in rep and 'orbit' in rep, 'partial failure: one applied, one failed with the orbit note')
     check('In game: open 21% Delirium, select Rolling Storm' in rep, 'safe manual fallback for what is left')
     check(await pg.locator('#apRetry').count() == 1 and len(calls) == c5 + 2, 'retry offered, stopped after the failure')
-    await pg.locator('#apBox').screenshot(path='/home/claude/tests/apply_panel_partial.png')
+    await pg.locator('#apBox').screenshot(path=_paths.out('apply_panel_partial.png'))
     MODE['insert'] = 'ok'; await pg.click('#apRetry'); await pg.wait_for_selector('#apGo', timeout=10000)
     rs = await rows(); check(len([x for x in rs if x[1] == 'Will change']) == 1, 'retry: re-checked, only the remaining change')
     await pg.click('#apGo'); await pg.wait_for_selector('.aprep', timeout=20000)
@@ -299,7 +300,7 @@ async def main():
     ov = await pg.evaluate("(()=>{const b=document.getElementById('apBox'); return b.scrollWidth - b.clientWidth})()")
     check(ov <= 1, 'mobile: panel has no side scroll (%d)' % ov)
     await pg.evaluate("document.querySelectorAll('.toast').forEach(t=>t.classList.remove('show'))"); await pg.wait_for_timeout(300)
-    await pg.locator('#apBox').scroll_into_view_if_needed(); await pg.screenshot(path='/home/claude/tests/apply_review_mobile.png')
+    await pg.locator('#apBox').scroll_into_view_if_needed(); await pg.screenshot(path=_paths.out('apply_review_mobile.png'))
     await pg.click('#apCancel'); await pg.set_viewport_size({'width': 1400, 'height': 1000})
 
     # ---- signed out after the scan: panel says sign in, nothing to click ----

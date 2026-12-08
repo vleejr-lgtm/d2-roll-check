@@ -1,11 +1,12 @@
 import json, asyncio
 from playwright.async_api import async_playwright
+import _paths
 H=3001598094
 boss=[839105230,2420895100,1354429876,3966416502]; minor=[839105230,1561002382,684456054,654512643]
 defs={str(H):{"displayProperties":{"name":"21% Delirium","icon":"/x.png"},"itemTypeDisplayName":"Machine Gun","itemType":3,"inventory":{"tierType":5}}}
 names={839105230:"Arrowhead Brake",2420895100:"Appended Mag",1354429876:"Fourth Time's the Charm",3966416502:"Rolling Storm",1561002382:"Alloy Magazine",684456054:"Light Touch",654512643:"Gear Shift",11:"Reconstruction",12:"One for All",13:"Tier 5: Handling",14:"Tier 1: Stability",15:"Outlaw",16:"Rampage"}
 for h,n in names.items(): defs[str(h)]={"displayProperties":{"name":n},"itemTypeDisplayName":"Trait","itemType":19}
-wl=open('/home/claude/probe/voltron.txt').read()
+wl=open(_paths.fixture('voltron.txt')).read()
 S=lambda hs:{"sockets":[{"plugHash":h,"isVisible":True} for h in hs]}
 items=[{"itemHash":H,"itemInstanceId":x} for x in "abc"]
 prof={"profileInventory":{"data":{"items":items}},"characters":{"data":{}},
@@ -28,7 +29,7 @@ async def main():
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
-    await pg.goto('file:///home/claude/godroll-checker/index.html')
+    await pg.goto(_paths.file_uri('index.html'))
     await pg.evaluate("localStorage.setItem('apiKey','k'); location.hash='#weapons'")
     await pg.fill('#bungieName','Dup#1234'); await pg.click('#btnScan')
     await pg.wait_for_selector('.card', timeout=60000)
