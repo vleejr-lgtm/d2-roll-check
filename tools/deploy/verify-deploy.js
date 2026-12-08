@@ -40,9 +40,18 @@ function gitIsDirty(cwd){
 // build's commit portion, whatever its length, must be a genuine prefix of HEAD's own full sha -- a wider
 // accepted length here never loosens that comparison.
 const BUILD_ID = /^[0-9a-f]{6,40}(-\d+)?$/;
+// worker/app/src/adminapi.js reads D2CC_BUILD back with its own shape check, /^[A-Za-z0-9_.-]{1,40}$/ --
+// at most 40 characters total. A full 40-character sha plus a "-<n>" suffix is 42+ characters: it would
+// pass BUILD_ID above (still real hex, still a valid revision suffix on its own), print a real deploy
+// command, and the deployed Worker would then silently report its own build as null on the admin
+// dashboard -- a genuine, confirmed breakage, not a hypothetical one. Checked directly against that file
+// rather than guessed. The suffix stays valid on a SHORT id (there's room for it); only the combination
+// that would overflow the Worker's own limit is refused.
+const WORKER_BUILD_LIMIT = 40;
 
 function buildCommand({ build, tag, env = 'staging', cwd = process.cwd() }){
   if (!BUILD_ID.test(build || '')) throw new Error('--build must be a hex commit id (6-40 hex characters, short or full), optionally with a "-<n>" revision suffix');
+  if ((build || '').length > WORKER_BUILD_LIMIT) throw new Error('refused: --build (' + build + ') is ' + build.length + ' characters -- worker/app/src/adminapi.js only accepts D2CC_BUILD up to ' + WORKER_BUILD_LIMIT + ' characters; a full 40-character sha has no room left for a "-<n>" revision suffix, and the deployed Worker would report its own build as null');
   tag = tag || build;
   // the documented convention (docs/staging-setup.md) uses one id for both --tag and --define D2CC_BUILD;
   // refusing a mismatch here, rather than silently deploying two different labels, is the point of this check

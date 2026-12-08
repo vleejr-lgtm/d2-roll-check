@@ -65,7 +65,7 @@ async def main():
             # own named cache -- this is the scenario a leak would show up in
             await pg.reload(wait_until='load')
             await pg.wait_for_timeout(300)
-            own_cache_name = await pg.evaluate("() => caches.keys().then(ks => ks.find(k => /^d2rc-([0-9a-f]{6,10}(-\\d+)?|cloud|__BUILD__)$/.test(k)))")
+            own_cache_name = await pg.evaluate("() => caches.keys().then(ks => ks.find(k => /^d2rc-([0-9a-f]{6,40}(-\\d+)?|cloud|__BUILD__)$/.test(k)))")
             check(bool(own_cache_name), 'our own current-build cache now exists after a real page load')
             leaked = await pg.evaluate("""async (name) => {
                 const c = await caches.open(name);
@@ -141,7 +141,7 @@ async def main():
                     # exclusion, not an inert fetch handler
                     await pg2.evaluate("() => fetch('/probe.html')")
                     await pg2.wait_for_timeout(200)
-                    own2 = await pg2.evaluate("() => caches.keys().then(ks => ks.find(k => /^d2rc-([0-9a-f]{6,10}(-\\d+)?|cloud|__BUILD__)$/.test(k)))")
+                    own2 = await pg2.evaluate("() => caches.keys().then(ks => ks.find(k => /^d2rc-([0-9a-f]{6,40}(-\\d+)?|cloud|__BUILD__)$/.test(k)))")
                     probe_keys = await pg2.evaluate("(name) => caches.open(name).then(c => c.keys()).then(ks => ks.map(r => new URL(r.url).pathname))", own2)
                     check(any(p.endswith('/probe.html') for p in probe_keys), 'positive control: an ordinary .html page IS cached by this same service worker (the mechanism is live, not inert)')
 

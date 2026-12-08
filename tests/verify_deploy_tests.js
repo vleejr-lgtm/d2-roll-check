@@ -100,6 +100,19 @@ console.log('5e. a full 40-character HEAD sha is accepted as --build (docs/stagi
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+console.log('5f. a full 40-character sha WITH a "-<n>" revision suffix is refused, even though it matches HEAD and the shape regex -- worker/app/src/adminapi.js only accepts D2CC_BUILD up to 40 characters total, so a 42-character value would deploy fine but leave the Worker reporting its own build as null');
+{
+  const { dir, headFull } = tmpRepo();
+  const tooLong = headFull + '-1';   // 42 characters: a real commit, a valid suffix shape, still too long overall
+  const msg = throws(() => buildCommand({ build: tooLong, cwd: dir }));
+  ok(msg && /adminapi\.js/.test(msg) && /40 characters/.test(msg), 'the refusal names the Worker\'s own 40-character limit, not just "refused"', msg);
+  // a short id WITH the same suffix shape still has room and is accepted (not a blanket ban on suffixes)
+  const build = headFull.slice(0, 8) + '-1';
+  const cmd = buildCommand({ build, cwd: dir });
+  ok(cmd.includes(build), 'a short id with the same revision-suffix shape is still accepted -- only the combination that overflows 40 characters is refused', cmd);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 console.log('6. this module never shells out to a program named wrangler');
 {
   const src = fs.readFileSync(path.join(__dirname, '..', 'tools', 'deploy', 'verify-deploy.js'), 'utf8');
