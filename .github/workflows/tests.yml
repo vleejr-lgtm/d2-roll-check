@@ -52,3 +52,14 @@ jobs:
           name: test-screenshots
           path: tests/out/
           retention-days: 7
+      # 05M M07: the first attempt's evidence is preserved before a retry can overwrite it, even on a run
+      # that ends green (a test failed once, then passed on retry) -- upload it regardless of the job's
+      # overall result, not only on failure()
+      - name: Keep first-attempt evidence from any test that needed a retry
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-first-attempt-evidence
+          path: tests/out/_first_attempt/
+          retention-days: 7
+          if-no-files-found: ignore
