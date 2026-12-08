@@ -33,9 +33,10 @@ const EXPECTED_ROOT = [
 ];
 const EXPECTED_DIRS = ['icons', 'assets'];
 // Allowed, never required: the Worker's own extras (cloud/ scripts and styles, its own config.js, the
-// Cloudflare _headers file) and the Pages build's own config.js (written after this check would run in
-// pages.yml) and its conditional roll-intelligence snapshot (intel/, copied only when the intel-data
-// branch has one -- a missing branch just means no data yet, not a broken release).
+// Cloudflare _headers file) and the Pages build's own config.js (written by pages.yml's build step before
+// this check runs, holding the real API key -- its content is never read into this check at all, see the
+// skip in checkBuildStamp's walk below) and its conditional roll-intelligence snapshot (intel/, copied only
+// when the intel-data branch has one -- a missing branch just means no data yet, not a broken release).
 const ALLOWED_EXTRA = new Set(['config.js', '_headers', 'cloud', 'intel']);
 
 function checkInventory(dir){
@@ -49,13 +50,26 @@ function checkInventory(dir){
   return findings;
 }
 
+// Accepts both hosting origins' real build-id shapes: GitHub Pages' 8-hex sha (what pages.yml actually
+// passes, ${GITHUB_SHA::8}), and the Worker origin's own convention -- a short hex prefix with an optional
+// "-<n>" revision suffix (abdf0f0-1, 6c91a22), or the literal "cloud", build-site.mjs's own default when no
+// --build is given. Unlike verify-deploy.js (which refuses "cloud" because it is checking a value someone
+// wants to USE for a NEW deploy), this tool is checking the stamp an EXISTING built site actually has, and
+// "cloud" is a real, valid stamp build-site.mjs can produce -- rejecting it here would make every unstamped
+// Worker build a false finding.
+const BUILD_STAMP = /^([0-9a-f]{6,10}(-\d+)?|cloud)$/;
+
 function checkBuildStamp(dir, buildId){
   const findings = [];
-  if (!/^[0-9a-f]{6,10}$/.test(buildId)) { findings.push('expected build id "' + buildId + '" is not a plausible hex stamp'); return findings; }
+  if (!BUILD_STAMP.test(buildId)) { findings.push('expected build id "' + buildId + '" is not a plausible build stamp'); return findings; }
   const walk = (d, rel) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })){
       const full = path.join(d, e.name), r = rel ? rel + '/' + e.name : e.name;
       if (e.isDirectory()) { walk(full, r); continue; }
+      // config.js holds the real API key on a Pages build and is never expected to carry a build stamp or
+      // a ?v= reference -- skipped before the read, not just before a finding, so this check never reads
+      // the key into memory at all, matching the "never reads...any secret" guarantee above literally.
+      if (/config\.js$/.test(e.name)) continue;
       if (!/\.(html|js|css)$/.test(e.name)) continue;
       const text = fs.readFileSync(full, 'utf8');
       if (text.includes('__BUILD__')){

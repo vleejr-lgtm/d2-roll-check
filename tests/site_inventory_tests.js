@@ -3,6 +3,7 @@
 // only. Run: node tests/site_inventory_tests.js (tests/e2e_site_inventory.py runs it in CI).
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const { checkInventory, checkBuildStamp, EXPECTED_ROOT, EXPECTED_DIRS } = require('../tools/deploy/site-inventory.js');
+const realReadFileSync = fs.readFileSync;
 let pass = 0, fail = 0;
 const ok = (c, m, x) => { if (c) { pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x) : ''); } };
 
@@ -180,6 +181,34 @@ console.log('13. EXPECTED_ROOT matches what pages.yml would actually build from 
   const findings = [...checkInventory(dir), ...checkBuildStamp(dir, buildId)];
   ok(findings.length === 0, 'the real checkout, built the same way pages.yml does, matches EXPECTED_ROOT with no findings', findings);
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('14a. config.js, which holds the real API key on a Pages build, is never read into memory by checkBuildStamp at all -- not just never printed');
+{
+  const buildId = 'a1b2c3d4';
+  const files = cleanBuild(buildId);
+  files['config.js'] = 'window.D2RC_CONFIG = { apiKey: "the-real-secret-must-never-be-opened", clientId: "cloud" };\n';
+  const dir = fixture(files);
+  const seenPaths = [];
+  fs.readFileSync = (p, ...rest) => { seenPaths.push(String(p)); return realReadFileSync(p, ...rest); };
+  try {
+    checkBuildStamp(dir, buildId);
+  } finally {
+    fs.readFileSync = realReadFileSync;
+  }
+  ok(!seenPaths.some(p => p.endsWith('config.js')), 'checkBuildStamp never calls readFileSync on config.js', seenPaths.filter(p => p.endsWith('.js')));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('14. a Worker-style build stamp (hex + "-<n>" revision suffix, or the literal "cloud") is accepted, not a false "not a plausible build stamp"');
+{
+  for (const buildId of ['abdf0f0-1', '6c91a22', 'cloud']){
+    const files = cleanBuild(buildId);
+    const dir = fixture(files);
+    const findings = checkBuildStamp(dir, buildId);
+    ok(findings.length === 0, 'Worker-style build id "' + buildId + '" produces no findings on its own correctly-stamped build', findings);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 console.log('\n%d ok, %d failed', pass, fail);
