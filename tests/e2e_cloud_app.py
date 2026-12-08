@@ -301,6 +301,19 @@ async def main():
             # sign-out: confirm server revocation before clearing local state; a failed server call reports the
             # failure and keeps the session, never a silent reload as signed out (checkpoint 5, L1)
             await sign_in(pg, False)
+            # Found live (intermittent CI failure, 05M Phase 2 review): sign_in()'s own index.html load fires the
+            # page's unconditional background scan() (index.html's auth.valid() check near the bottom of its inline
+            # script), same as a real visit. This fixture's PROFILE has no itemComponents, so that scan always
+            # fails ("Cannot read properties of undefined (reading 'sockets')" in buildItems) and writes the error
+            # to #status in its catch block -- real app behavior for a profile answer missing requested components,
+            # not a bug in this test's path on its own. Nothing serializes that write against the one the sign-out
+            # failure below makes to the SAME #status element (the same unserialized-#status shape already called
+            # out for the wishlist race above): on a fast run the scan settles well before sign-out fires; under
+            # CI's parallel load it can still be in flight, and its catch can land its error after the sign-out
+            # message is shown, right before the read below. Forced locally (a deliberate delay on the profile
+            # response): without this wait, that exact ordering reproduces the failure every time; with it, the
+            # settle removes the ordering choice entirely, every time. Waiting here, not loosening the assertion.
+            await until(pg, '!state.scanning')
             async def fail_logout(rt):
                 await rt.fulfill(status=500, body='{"error":"boom"}', headers={"content-type": "application/json"})
             await pg.route(app + '/api/auth/logout', fail_logout)
