@@ -7,9 +7,10 @@
    unstamped local-dev split). Both builds read the same root .html/.css/.js files plus
    manifest.webmanifest, so one EXPECTED_ROOT list serves both; .nojekyll is Pages-only (checked directly:
    a real local Worker build, node worker/app/build-site.mjs --local-development, never writes one) and is
-   only required without --worker. The Worker's own extras (cloud/, _headers) are allowed but never
-   required, which is the intentional hosting difference this check preserves rather than flags. config.js
-   is required on both (presence only, see below) -- both pages.yml and build-site.mjs always write one.
+   only required without --worker. _headers and every file in cloud/ are the reverse: Worker-only, required
+   only WITH --worker (build-site.mjs always writes both; a Pages build never has either, so they stay
+   merely allowed, not required, without the flag). config.js is required on both regardless of --worker
+   (presence only, see below) -- both pages.yml and build-site.mjs always write one.
    Owner review follow-up: EXPECTED_DIRS existing was never enough -- checkAssetReferences below verifies
    every KNOWN, fixed reference to an icons/ or assets/ file (manifest.webmanifest's own icon list, and
    every literal src=/href=/srcset= attribute in a root .html file) actually resolves to a real file, and
@@ -56,10 +57,16 @@ const EXPECTED_DIRS = ['icons', 'assets'];
 // its PRESENCE is required here; its content (the real API key on Pages) is never read, by this check or
 // any other -- see the skip in checkBuildStamp's walk below.
 const REQUIRED_GENERATED = ['config.js'];
-// Allowed, never required: the Worker's own extras (cloud/ scripts and styles, the Cloudflare _headers
-// file) and the conditional roll-intelligence snapshot (intel/, copied only when the intel-data branch has
-// one -- a missing branch just means no data yet, not a broken release).
+// Allowed, never required for a PAGES build: the Worker's own extras (cloud/ scripts and styles, the
+// Cloudflare _headers file) and the conditional roll-intelligence snapshot (intel/, copied only when the
+// intel-data branch has one -- a missing branch just means no data yet, not a broken release).
 const ALLOWED_EXTRA = new Set(['_headers', 'cloud', 'intel']);
+// Worker-only, required only with --worker: build-site.mjs always writes _headers (its own Cloudflare
+// security-header file) and the repo's own cloud/ directory, every file in it, with no filter of its own
+// -- kept here as an explicit list, like EXPECTED_ROOT, so it stays in sync with the repo's real cloud/
+// directory (update both in the same commit).
+const WORKER_ONLY_ROOT = ['_headers'];
+const WORKER_REQUIRED_CLOUD = ['adapters.js', 'cloud.css', 'cloudapi.js', 'cloudmode.js', 'cloudsync.js', 'cloudui.js'];
 // Every directory this check admits, wholesale-copied or per-file-written at build time with no per-file
 // review of its own (unlike a root .html/.js file, which is committed and reviewed) gets its own expected
 // shape -- deny-by-extension, not a per-filename allowlist, since filenames inside these change often.
@@ -82,9 +89,17 @@ function checkInventory(dir, opts){
   const names = new Set(entries.map(e => e.name));
   for (const f of EXPECTED_ROOT) if (!names.has(f)) findings.push('missing required file: ' + f);
   if (!opts.worker) for (const f of PAGES_ONLY_ROOT) if (!names.has(f)) findings.push('missing required file: ' + f);
+  if (opts.worker) for (const f of WORKER_ONLY_ROOT) if (!names.has(f)) findings.push('missing required file: ' + f);
   for (const f of REQUIRED_GENERATED) if (!names.has(f)) findings.push('missing required file: ' + f);
   for (const d of EXPECTED_DIRS) if (!names.has(d) || !fs.statSync(path.join(dir, d)).isDirectory()) findings.push('missing required directory: ' + d);
-  const known = new Set([...EXPECTED_ROOT, ...(opts.worker ? [] : PAGES_ONLY_ROOT), ...REQUIRED_GENERATED, ...EXPECTED_DIRS, ...ALLOWED_EXTRA]);
+  if (opts.worker){
+    if (!names.has('cloud') || !fs.statSync(path.join(dir, 'cloud')).isDirectory()) findings.push('missing required directory: cloud');
+    else {
+      const cloudNames = new Set(fs.readdirSync(path.join(dir, 'cloud')));
+      for (const f of WORKER_REQUIRED_CLOUD) if (!cloudNames.has(f)) findings.push('missing required file: cloud/' + f);
+    }
+  }
+  const known = new Set([...EXPECTED_ROOT, ...(opts.worker ? [] : PAGES_ONLY_ROOT), ...(opts.worker ? WORKER_ONLY_ROOT : []), ...REQUIRED_GENERATED, ...EXPECTED_DIRS, ...ALLOWED_EXTRA]);
   for (const e of entries) if (!known.has(e.name)) findings.push('unexpected published file or directory: ' + e.name);
   // every file inside one of DIR_SHAPES's directories, at any depth, must match that directory's own
   // expected shape. A dotfile (.env, .DS_Store, .git) or any other extension (a stray debug/text/script
@@ -214,4 +229,4 @@ function main(){
 }
 
 if (require.main === module) main();
-module.exports = { checkInventory, checkBuildStamp, checkAssetReferences, EXPECTED_ROOT, PAGES_ONLY_ROOT, EXPECTED_DIRS, ALLOWED_EXTRA, REQUIRED_GENERATED, DIR_SHAPES };
+module.exports = { checkInventory, checkBuildStamp, checkAssetReferences, EXPECTED_ROOT, PAGES_ONLY_ROOT, WORKER_ONLY_ROOT, WORKER_REQUIRED_CLOUD, EXPECTED_DIRS, ALLOWED_EXTRA, REQUIRED_GENERATED, DIR_SHAPES };

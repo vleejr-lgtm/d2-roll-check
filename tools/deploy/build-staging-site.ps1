@@ -1,6 +1,8 @@
 <#
 Builds the STAGING site only with the staging Bungie application's public API key. Fails closed on a missing, wrong or
-unknown key, before and after the build. The key is typed at a hidden prompt; it is never printed or stored.
+unknown key, before and after the build, and on the release inventory / build-stamp check afterward (05M, owner review:
+icons/assets references, required config.js, and the Worker-only files build-site.mjs always writes -- _headers and
+every file in cloud/). The key is typed at a hidden prompt; it is never printed or stored.
 
   .\tools\deploy\build-staging-site.ps1 -Build <build id> [-LocalDefsOff]
 
@@ -39,6 +41,8 @@ try {
     if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: build failed'; exit 1 }
     $built = [regex]::Match((Get-Content -Raw -LiteralPath '.site\config.js'), 'apiKey: "([^"]*)"').Groups[1].Value
     if (-not (Test-StagingKey $built 'the built config.js')) { Remove-Item -Recurse -Force '.site'; exit 1 }
+    node (Join-Path $PSScriptRoot 'site-inventory.js') '.site' $Build '--worker'
+    if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: release inventory check failed'; Remove-Item -Recurse -Force '.site'; exit 1 }
   } finally { Pop-Location }
 } finally {
   [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)

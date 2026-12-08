@@ -81,6 +81,28 @@ console.log('Bungie key per environment');
   ok(/^[0-9a-f]{12}$/.test(ids.production) && /^[0-9a-f]{12}$/.test(ids.staging) && ids.production !== ids.staging, 'two different fingerprints, no key', null);
 }
 
+// 05M, owner review (final): the staging build wrapper must run the release inventory check in Worker mode
+// right after its own key-fingerprint check, fail closed on a finding (never report a successful build),
+// and never gain a second, non-interactive way to supply the real staging key -- the key stays typed at the
+// hidden prompt unconditionally, exactly as before this feature.
+console.log('staging build wrapper runs the release inventory check, worker mode, fail-closed');
+{
+  const ps1 = code(read('tools/deploy/build-staging-site.ps1'));
+  const invLine = /node\s*\(Join-Path \$PSScriptRoot 'site-inventory\.js'\)\s*'\.site'\s*\$Build\s*'--worker'/;
+  const invIdx = ps1.search(invLine);
+  const builtKeyIdx = ps1.indexOf("Test-StagingKey $built 'the built config.js'");
+  ok(invIdx > -1, 'the site-inventory.js --worker invocation exists');
+  ok(invIdx > -1 && builtKeyIdx > -1 && invIdx > builtKeyIdx, 'it runs after the built config.js key check, not before', [builtKeyIdx, invIdx]);
+  const afterInv = invIdx > -1 ? ps1.slice(invIdx, invIdx + 400) : '';
+  ok(/\$LASTEXITCODE -ne 0/.test(afterInv) && /Remove-Item -Recurse -Force '\.site'/.test(afterInv) && /exit 1/.test(afterInv), 'a finding checks $LASTEXITCODE, removes .site and exits 1 -- the same fail-closed pattern as the key check', afterInv);
+  // the key is still always typed at the hidden prompt: D2RC_BUILD_KEY is read on exactly one line (the
+  // -CheckOnly line, for tests to check a fingerprint only), and Read-Host -AsSecureString is unconditional
+  // -- never gated behind an if that could skip the prompt for a real build
+  const envRefs = ps1.match(/\$env:D2RC_BUILD_KEY/g) || [];
+  ok(envRefs.length === 1 && /if \(\$CheckOnly\) \{ if \(Test-StagingKey \(\[string\]\$env:D2RC_BUILD_KEY\)/.test(ps1), 'D2RC_BUILD_KEY is read on exactly one line, the -CheckOnly fingerprint check, never to supply a key for a real build', envRefs);
+  ok(/^\$sec = Read-Host 'Staging app API key \(hidden\)' -AsSecureString$/m.test(ps1), 'the hidden prompt for a real build is unconditional -- not wrapped in an if that could skip it', ps1);
+}
+
 console.log('operations monitor smoke check');
 {
   const y = read(dir + '/ops-monitor.yml');

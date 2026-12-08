@@ -239,6 +239,9 @@ be set for the invited players to actually sign in; the fail-closed default only
 - Build the staging site files right before that deploy, and only with the wrapper that checks the key:
   `.\tools\deploy\build-staging-site.ps1 -Build <commit sha>`. It refuses the production key, an unknown key and a
   missing one, before and after the build (`tools/deploy/key-fingerprints.json`). Do not call `build-site.mjs` directly.
+  The wrapper also runs the release inventory check (`tools/deploy/site-inventory.js --worker`) against its own
+  output right after the key check, and refuses the build (removes `.site`, exits 1) on any finding -- a missing
+  `_headers`, a missing or incomplete `cloud/`, a broken `icons/`/`assets/` reference, or a build-stamp mismatch.
 - Deploy with the build id recorded in the server:
   `wrangler deploy --env staging --strict --tag <id> --define "D2CC_BUILD:'<id>'"` (double quotes around the whole argument, single
   quotes around the id: Windows PowerShell strips inner double quotes). Check the dry run first, with `--outdir`, for the id.

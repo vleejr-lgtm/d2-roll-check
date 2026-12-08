@@ -90,7 +90,7 @@ console.log('5. a real Worker-style build (no .nojekyll, its own extras) is clea
   const files = cleanBuild(buildId);
   delete files['.nojekyll'];   // build-site.mjs never writes this -- checked directly against a real local build
   files['_headers'] = '/*\n  X-Content-Type-Options: nosniff\n';
-  files['cloud/cloudapi.js'] = '/* cloud */';
+  for (const f of require('../tools/deploy/site-inventory.js').WORKER_REQUIRED_CLOUD) files['cloud/' + f] = '/* cloud */';
   files['intel/latest.json'] = '{}';
   const dir = fixture(files);
   const findingsWorker = checkInventory(dir, { worker: true });
@@ -339,6 +339,59 @@ console.log('19. owner review: a malformed manifest.webmanifest (not valid JSON)
   const findings = checkAssetReferences(dir);
   ok(findings.some(f => f.includes('manifest.webmanifest') && f.includes('could not be parsed')), 'the malformed manifest is reported, not treated as having no icons', findings);
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('20. owner review (final): a missing Worker-specific dependency (_headers, cloud/ itself, or one required file inside it) fails --worker validation; a correctly built Worker package still passes');
+{
+  const { WORKER_REQUIRED_CLOUD } = require('../tools/deploy/site-inventory.js');
+  const workerBuild = () => {
+    const files = cleanBuild('a1b2c3d4');
+    delete files['.nojekyll'];
+    files['_headers'] = '/*\n  X-Content-Type-Options: nosniff\n';
+    for (const f of WORKER_REQUIRED_CLOUD) files['cloud/' + f] = '/* cloud */';
+    return files;
+  };
+
+  // positive control: the correctly built Worker package passes
+  { const dir = fixture(workerBuild()); ok(checkInventory(dir, { worker: true }).length === 0, 'a correctly built Worker package (all required files present) passes --worker', checkInventory(dir, { worker: true })); fs.rmSync(dir, { recursive: true, force: true }); }
+
+  // missing _headers
+  { const files = workerBuild(); delete files['_headers']; const dir = fixture(files);
+    const findings = checkInventory(dir, { worker: true });
+    ok(findings.some(f => f.includes('missing required file: _headers')), 'a Worker build missing _headers fails --worker validation', findings);
+    fs.rmSync(dir, { recursive: true, force: true }); }
+
+  // cloud/ directory missing entirely
+  { const files = workerBuild(); for (const f of WORKER_REQUIRED_CLOUD) delete files['cloud/' + f]; const dir = fixture(files);
+    const findings = checkInventory(dir, { worker: true });
+    ok(findings.some(f => f.includes('missing required directory: cloud')), 'a Worker build with no cloud/ directory at all fails --worker validation', findings);
+    fs.rmSync(dir, { recursive: true, force: true }); }
+
+  // one required cloud file missing (cloud/ exists, but incomplete)
+  { const files = workerBuild(); delete files['cloud/cloudsync.js']; const dir = fixture(files);
+    const findings = checkInventory(dir, { worker: true });
+    ok(findings.some(f => f.includes('missing required file: cloud/cloudsync.js')), 'a Worker build missing one required cloud/ file fails --worker validation, named exactly', findings);
+    fs.rmSync(dir, { recursive: true, force: true }); }
+
+  // the same incomplete build is NOT flagged for this reason in Pages mode (cloud/ stays merely allowed)
+  { const files = workerBuild(); delete files['cloud/cloudsync.js']; const dir = fixture(files);
+    const findings = checkInventory(dir);
+    ok(!findings.some(f => f.includes('cloudsync.js')), 'the same incomplete cloud/ is never flagged in Pages (non---worker) mode -- it is merely allowed there, not required', findings);
+    fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+console.log('21. owner review (final): WORKER_REQUIRED_CLOUD stays in sync with the real repo -- unlike EXPECTED_ROOT, a new file silently added to cloud/ is never flagged by any other check, so this is the one place drift would go unnoticed');
+{
+  const { WORKER_REQUIRED_CLOUD } = require('../tools/deploy/site-inventory.js');
+  const realCloud = fs.readdirSync(path.join(__dirname, '..', 'cloud')).filter(f => fs.statSync(path.join(__dirname, '..', 'cloud', f)).isFile()).sort();
+  ok(JSON.stringify([...WORKER_REQUIRED_CLOUD].sort()) === JSON.stringify(realCloud), 'WORKER_REQUIRED_CLOUD lists exactly the files in the repo\'s own cloud/ directory, right now', { expected: realCloud, got: [...WORKER_REQUIRED_CLOUD].sort() });
+  // CLOUD_SCRIPTS is the subset build-site.mjs actually injects as <script> tags into the Worker's HTML --
+  // every one of those must be required, or the Worker page would silently load fewer scripts than expected
+  const buildSiteSrc = fs.readFileSync(path.join(__dirname, '..', 'worker', 'app', 'build-site.mjs'), 'utf8');
+  const m = /CLOUD_SCRIPTS\s*=\s*\[([^\]]*)\]/.exec(buildSiteSrc);
+  const cloudScripts = m ? m[1].split(',').map(s => s.trim().replace(/['"]/g, '')).filter(Boolean) : null;
+  ok(Array.isArray(cloudScripts) && cloudScripts.length > 0, 'CLOUD_SCRIPTS was found and parsed from the real build-site.mjs source', cloudScripts);
+  ok(cloudScripts && cloudScripts.every(s => WORKER_REQUIRED_CLOUD.includes(s)), 'every script build-site.mjs actually loads into the Worker HTML is in WORKER_REQUIRED_CLOUD', { cloudScripts, WORKER_REQUIRED_CLOUD });
 }
 
 console.log('\n%d ok, %d failed', pass, fail);
