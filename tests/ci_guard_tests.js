@@ -34,6 +34,19 @@ ok(/push:\n\s+branches: \[main\]/.test(on) && !/pull_request|workflow_run|schedu
 ok(/refs\/heads\/main/.test(pages), 'and the job itself refuses any other branch');
 ok(/cp \*\.html \*\.css \*\.js manifest\.webmanifest \.nojekyll _site\/\n\s+cp -r icons assets _site\//.test(pages) && !/\b(cloud|worker|tests)\//.test(pages.slice(pages.indexOf('mkdir -p _site'))), 'worker, cloud and test files are not copied to the site');
 
+// 05M M13/M14/M16: the release inventory check cannot be silently removed, moved after the artifact upload,
+// or run with a secret -- it is the one thing standing between a broken/leaked build and a live deploy
+{
+  const buildIdx = pages.indexOf('mkdir -p _site'), invIdx = pages.indexOf('node tools/deploy/site-inventory.js'), uploadIdx = pages.indexOf('upload-pages-artifact');
+  ok(invIdx > -1 && invIdx > buildIdx && invIdx < uploadIdx, 'the release inventory check runs after the build and before the artifact upload', { buildIdx, invIdx, uploadIdx });
+  ok(/node tools\/deploy\/site-inventory\.js _site "\$\{GITHUB_SHA::8\}"/.test(pages), 'the inventory check is given the real deploy build id, not a placeholder');
+  const invStepStart = pages.lastIndexOf('\n      - name:', invIdx), invStepEnd = pages.indexOf('\n      - ', invIdx + 1);
+  const invStep = pages.slice(invStepStart, invStepEnd === -1 ? undefined : invStepEnd);
+  ok(!/\benv:/.test(invStep) && !/secrets\./.test(invStep), 'the inventory check step is given no env block and reads no secret', invStep);
+  const setupNodeIdx = pages.indexOf('actions/setup-node@');
+  ok(setupNodeIdx > -1 && setupNodeIdx < invIdx, 'a pinned setup-node runs before the inventory check (it is a plain node script, not guaranteed by the runner image)');
+}
+
 const sec = (flows.find(w => w.f === 'security.yml') || {}).t || '';
 ok(/codeql-action\/analyze@/.test(sec) && /dependency-review-action@/.test(sec) && /npm audit --audit-level=high --package-lock-only/.test(sec), 'CodeQL, dependency review and a lockfile audit run in CI');
 // one job per check: the audit cannot be skipped by a dependency review that fails or is unavailable
