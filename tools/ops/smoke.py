@@ -19,7 +19,7 @@ pages[] keeps the exact shape existing consumers (tools/ops/ops.js) already read
 strings, empty means clean. transient{} is new and purely diagnostic; nothing reads it today.
 
 Usage: python tools/ops/smoke.py <out.json> [base url]"""
-import asyncio, json, sys
+import asyncio, json, sys, time
 from netguard import host_of, is_local, on_host
 from playwright.async_api import async_playwright
 
@@ -28,6 +28,15 @@ PAGES = ['index.html', 'index.html#lookup', 'index.html#settings', 'today.html',
          'vault.html', 'character.html', 'tower.html', 'shaders.html',
          'loadouts.html', 'loadouts.html#optimizer', 'migrate.html']
 VIEWPORTS = [('desktop', 1366, 900), ('mobile', 390, 844)]
+# ops-monitor.yml's own step gives this script 9 minutes (540s) total, browser install already a separate
+# step. The deadline below is only checked BETWEEN combos, never inside check()'s own bounded retry, so the
+# one combo already running when the deadline hits still finishes its worst case: up to 2 attempts x ~49s
+# (45s goto timeout + 4s settle) = ~98s, plus browser launch/close and the final write (~10s). 300 + 98 + 10
+# = ~408s, a comfortable margin under the 540s hard limit even in a widespread outage where every combo
+# fails. This deadline stops starting new checks well before that hard timeout would kill the whole run and
+# lose every result, so a real, ongoing outage still writes out.json with whatever it found plus which
+# combos it never got to -- the exact evidence this check exists to keep.
+DEADLINE_SECONDS = 300
 # besides this machine, the only hosts that really load: the site itself and its published data
 LOAD = {host_of(BASE), 'raw.githubusercontent.com'}
 MAINT = json.dumps({'ErrorCode': 5, 'ErrorStatus': 'SystemDisabled', 'Message': 'This system is temporarily disabled for maintenance (ops smoke check).', 'ThrottleSeconds': 0, 'Response': None})
@@ -97,27 +106,51 @@ async def check(b, name, width, height):
     return classify(errs1, assets1, errs2, assets2)
 
 
-async def main():
-    out = {'ran': True, 'base': BASE, 'pages': {}, 'transient': {}}
-    async with async_playwright() as p:
-        print('smoke: starting the browser', flush=True)
-        b = await p.chromium.launch()
-        for name in PAGES:
-            for label, w, h in VIEWPORTS:
-                key = name + ' (' + label + ')'
-                print('smoke: opening', key, flush=True)
-                errs, evidence = await check(b, name, w, h)
-                out['pages'][key] = errs
-                if evidence is not None:
-                    out['transient'][key] = evidence
-        await b.close()
+def _write(out):
     with open(sys.argv[1], 'w', encoding='utf8') as f:
         json.dump(out, f, indent=1)
+
+
+async def main():
+    # pages[] keeps its exact prior shape (ops.js compatibility, see module docstring); unchecked[] is new
+    # and purely diagnostic -- the combos this run never got to, so a real, ongoing outage that runs past
+    # the deadline still produces real evidence for what it DID check, rather than nothing at all.
+    # ran starts False and is set True only once the loop below has finished (normally, deadline included --
+    # not on an exception): writing a file that claims ran: true after a crash would read to ops.js as a
+    # genuinely healthy, fully-checked run (0 checks, 0 failures), exactly during the kind of outage this
+    # check exists to catch. A crash now reports the same as "never ran at all" did before this deadline
+    # existed (ops.js's own "Checked daily (integrity run)" / skipped path), not a false all-clear.
+    out = {'ran': False, 'base': BASE, 'pages': {}, 'transient': {}, 'unchecked': []}
+    start = time.monotonic()
+    try:
+        async with async_playwright() as p:
+            print('smoke: starting the browser', flush=True)
+            b = await p.chromium.launch()
+            try:
+                for name in PAGES:
+                    for label, w, h in VIEWPORTS:
+                        key = name + ' (' + label + ')'
+                        if time.monotonic() - start > DEADLINE_SECONDS:
+                            print('smoke: deadline reached, not starting', key, flush=True)
+                            out['unchecked'].append(key)
+                            continue
+                        print('smoke: opening', key, flush=True)
+                        errs, evidence = await check(b, name, w, h)
+                        out['pages'][key] = errs
+                        if evidence is not None:
+                            out['transient'][key] = evidence
+                out['ran'] = True
+            finally:
+                await b.close()
+    finally:
+        # always written, even on a timeout, a page crash, or any other exception mid-run -- the whole
+        # point of this deadline is to keep diagnostic evidence out of an outage, not lose it to one
+        _write(out)
     # out['pages'][key] is already [] for a transient (recovered-on-retry) result -- see check() -- so this
     # is exactly the set still failing after the bounded retry, never a claim about permanence
     repeated = {k: v for k, v in out['pages'].items() if v}
     recovered = [k for k, v in out['transient'].items() if v.get('recovered_on_retry')]
-    print('smoke:', len(out['pages']), 'checks,', len(recovered), 'transient (recovered on retry),', len(repeated), 'repeated failures', json.dumps(repeated)[:1500])
+    print('smoke:', len(out['pages']), 'checks,', len(recovered), 'transient (recovered on retry),', len(repeated), 'repeated failures,', len(out['unchecked']), 'unchecked', json.dumps(repeated)[:1500])
 
 if __name__ == '__main__':
     # guarded so classify() can be imported directly for its own unit test (tests/e2e_smoke_classify.py)

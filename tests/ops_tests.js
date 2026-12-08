@@ -88,6 +88,38 @@ console.log('health classification');
   ok(by(O.evaluate(cl, null, T0), 'client').status === 'operational', 'browser reports older than 7 days ignored');
 }
 
+console.log('frontend smoke check (05M M25: ran flag, unchecked[], partial runs never read as plain healthy)');
+{
+  // not ran at all (smoke.py's own module docstring: ran stays False until its loop finishes normally, so
+  // a crash never reads to this as a healthy, fully-checked run with 0 problems)
+  const p1 = healthy(); p1.smoke = { ran: false, base: 'x', pages: {}, transient: {}, unchecked: [] };
+  const f1 = by(O.evaluate(p1, null, T0), 'frontend');
+  ok(f1.skipped === true && f1.status === 'operational', 'ran: false (a crash mid-run) is reported as skipped, same as never having run at all -- never a false all-clear');
+
+  // ran, clean, nothing unchecked: the ordinary healthy case keeps its plain summary
+  const p2 = healthy(); p2.smoke = { ran: true, base: 'x', pages: { 'index.html (desktop)': [] }, transient: {}, unchecked: [] };
+  const f2 = by(O.evaluate(p2, null, T0), 'frontend');
+  ok(f2.status === 'operational' && !f2.skipped && /1 page checks/.test(f2.summary), 'ran: true, clean, nothing unchecked: plain healthy summary', f2.summary);
+
+  // ran, clean so far, but the deadline (05M M25) cut the run short: must not read as plain healthy
+  const p3 = healthy(); p3.smoke = { ran: true, base: 'x', pages: { 'index.html (desktop)': [] }, transient: {}, unchecked: ['index.html (mobile)', 'today.html (desktop)'] };
+  const f3 = by(O.evaluate(p3, null, T0), 'frontend');
+  ok(f3.status === 'degraded' && !f3.skipped && !f3.needsIssue, 'ran: true with a non-empty unchecked[] is degraded (no issue needed), never plain healthy', f3);
+  ok(/not reached before the deadline/.test(f3.summary) && /2/.test(f3.summary), 'the summary names how many combos were never reached', f3.summary);
+
+  // ran: true but pages is empty and nothing is unchecked either (the edge case: PAGES itself were empty,
+  // or every combo somehow produced neither a pages[] entry nor an unchecked[] entry) -- still not "0
+  // checks, 0 problems, healthy": zero checked is never asserted as a clean result
+  const p4 = healthy(); p4.smoke = { ran: true, base: 'x', pages: {}, transient: {}, unchecked: [] };
+  const f4 = by(O.evaluate(p4, null, T0), 'frontend');
+  ok(f4.status === 'degraded' && !f4.skipped, 'ran: true with zero pages checked and nothing unchecked either is still not reported as plain healthy', f4);
+
+  // a real problem still wins over an incomplete run -- the problem that WAS found gets reported, not masked
+  const p5 = healthy(); p5.smoke = { ran: true, base: 'x', pages: { 'armor.html (desktop)': ['did not load: timeout'] }, transient: {}, unchecked: ['tower.html (mobile)'] };
+  const f5 = by(O.evaluate(p5, null, T0), 'frontend');
+  ok(f5.status === 'degraded' && f5.needsIssue && /armor\.html/.test(f5.summary), 'a genuine page problem is still reported (with needsIssue), not overridden by the separate unchecked[] case', f5);
+}
+
 console.log('sanitizing');
 {
   const dirty = 'see https://discord.com/api/' + 'webhooks/123456789012345678/' + 'abcdefghijklmnopqrstuvwxyzABCDEF and https://x-access-token:ghs_abc123@github.com and ghp_' + 'a'.repeat(36) +
