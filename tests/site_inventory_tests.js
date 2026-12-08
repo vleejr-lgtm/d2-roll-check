@@ -22,7 +22,7 @@ function cleanBuild(buildId){
   for (const f of EXPECTED_ROOT) files[f] = f === 'sw.js' ? "const CACHE = 'd2rc-" + buildId + "';\nconst LOCAL = CACHE === 'd2rc-' + '__BUI' + 'LD__';\n"
     : f === 'manifest.webmanifest' ? '{"icons":[]}'   // valid JSON, no icon references -- nothing for checkAssetReferences to check by default
     : (/\.(html)$/.test(f) ? '<script src="core.js?v=' + buildId + '"></script>' : '/* ' + f + ' */');
-  // a real image extension, not .keep, so the new icons//assets/ content check (IMAGE_EXT) stays clean by default
+  // a real image extension, not .keep, so the new icons//assets/ content check (DIR_SHAPES) stays clean by default
   for (const d of EXPECTED_DIRS) files[d + '/placeholder.png'] = '';
   files['config.js'] = 'window.D2RC_CONFIG = { apiKey: "not-a-real-secret-placeholder", clientId: "cloud" };\n';
   files['.nojekyll'] = '';   // a Pages-style build by default; a dedicated test deletes this to simulate a real Worker build
@@ -219,7 +219,7 @@ console.log('13b. owner review: a real local Worker build (node worker/app/build
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('14a. config.js, which holds the real API key on a Pages build, is never read into memory by checkBuildStamp at all -- not just never printed');
+console.log('14a. config.js, which holds the real API key on a Pages build, is never read into memory by any of the three check functions -- not just never printed');
 {
   const buildId = 'a1b2c3d4';
   const files = cleanBuild(buildId);
@@ -228,11 +228,14 @@ console.log('14a. config.js, which holds the real API key on a Pages build, is n
   const seenPaths = [];
   fs.readFileSync = (p, ...rest) => { seenPaths.push(String(p)); return realReadFileSync(p, ...rest); };
   try {
+    checkInventory(dir);
+    checkInventory(dir, { worker: true });
     checkBuildStamp(dir, buildId);
+    checkAssetReferences(dir);
   } finally {
     fs.readFileSync = realReadFileSync;
   }
-  ok(!seenPaths.some(p => p.endsWith('config.js')), 'checkBuildStamp never calls readFileSync on config.js', seenPaths.filter(p => p.endsWith('.js')));
+  ok(!seenPaths.some(p => p.endsWith('config.js')), 'none of checkInventory (either mode), checkBuildStamp or checkAssetReferences ever calls readFileSync on config.js', seenPaths.filter(p => p.endsWith('.js')));
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
