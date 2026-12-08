@@ -57,18 +57,35 @@ async def main():
                 await ctx.route('https://www.bungie.net/Platform/**', bungie)
                 await ctx.route('https://www.bungie.net/common/**', bungie)
                 # A minimal, valid DIM wishlist (one dimwishlist: line, so wlSuspicious() in index.html never
-                # treats it as empty/broken) for every community wishlist URL. Found live: a blanket 404 here
-                # made every scan() auto-fire loadWishlist() -> throw -> setStatus(err, true) on the SAME
-                # #status element the later sign-out assertion (lines below) also writes to and polls for.
-                # Both are real app behavior, not a bug in either path on its own, but nothing serializes
-                # them: whichever write lands last wins #status's content. This test isn't exercising
-                # wishlist-download-failure behavior at all (no assertion here reads "wishlist"), so the
-                # download failing was never the point -- it was an unrelated, uncontrolled race hiding
-                # behind an external host that happened to be mocked as always-broken. Serving valid content
-                # removes that race at its root: scan()'s background wishlist load now always succeeds
-                # quickly and writes nothing to #status, so it can never race the sign-out flow's own write.
+                # treats it as empty/broken) for the community wishlist URLs ONLY (index.html's PRESETS).
+                # Found live: a blanket 404 on this whole host made every scan() auto-fire loadWishlist() ->
+                # throw -> setStatus(err, true) on the SAME #status element the later sign-out assertion
+                # (lines below) also writes to and polls for. Both are real app behavior, not a bug in
+                # either path on its own, but nothing serializes them: whichever write lands last wins
+                # #status's content. This test isn't exercising wishlist-download-failure behavior at all
+                # (no assertion here reads "wishlist"), so the download failing was never the point -- it
+                # was an unrelated, uncontrolled race hiding behind an external host that happened to be
+                # mocked as always-broken. Serving valid content for just these paths removes that race at
+                # its root, without touching the OTHER thing this same host serves: core.js's loadIntel()
+                # also reads raw.githubusercontent.com (the intel-data branch's JSON status files), and a
+                # blanket 200-with-wishlist-text response would hand that code real, unrelated JSON parse
+                # failures it has never had to handle in this test before -- a second, different risk this
+                # fix must not introduce. Every other raw.githubusercontent.com path, intel-data included,
+                # keeps answering 404 exactly as before.
                 WISHLIST_FIXTURE = b'title:test fixture\ndimwishlist:item=1&perks=1\n'
-                await ctx.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(status=200, body=WISHLIST_FIXTURE, headers={"access-control-allow-origin": "*", "content-type": "text/plain"}))
+                WISHLIST_PATHS = {
+                    '/48klocs/dim-wish-list-sources/master/voltron.txt',
+                    '/flossyboy/aegis-dim-wishlist/main/aegis_endgame_pve_dim_wishlist.txt',
+                    '/NewbieTeebee/DIM-Wishlists/main/monument-of-triumph/monument-pve.txt',
+                    '/NewbieTeebee/DIM-Wishlists/main/monument-of-triumph/monument-pvp.txt',
+                    '/NewbieTeebee/DIM-Wishlists/main/complete-dim-wishlist/complete-dim-wishlist-part-10-of-10.txt',
+                }
+                async def raw_github(rt):
+                    from urllib.parse import urlparse
+                    if urlparse(rt.request.url).path in WISHLIST_PATHS:
+                        return await rt.fulfill(status=200, body=WISHLIST_FIXTURE, headers={"access-control-allow-origin": "*", "content-type": "text/plain"})
+                    return await rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"})
+                await ctx.route('https://raw.githubusercontent.com/**', raw_github)
                 pg = await ctx.new_page()
                 pg.on('pageerror', lambda e: pageerrors.append(str(e)))
                 pg.on('console', lambda m: csp.append(m.text) if 'Content Security Policy' in m.text else None)
