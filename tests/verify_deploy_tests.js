@@ -1,0 +1,108 @@
+// 05M M16: tools/deploy/verify-deploy.js. Never runs wrangler (confirmed below: this test never puts a
+// wrangler binary on PATH at all, and the tool under test has no code path that shells out to one). Uses a
+// disposable throwaway git repo to control HEAD and dirty-tree state without touching the real repo.
+// Run: node tests/verify_deploy_tests.js (tests/e2e_verify_deploy.py runs it in CI).
+const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
+const { buildCommand, checkBundle } = require('../tools/deploy/verify-deploy.js');
+let pass = 0, fail = 0;
+const ok = (c, m, x) => { if (c) { pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x) : ''); } };
+const throws = (f) => { try { f(); return null; } catch (e) { return e.message; } };
+
+function tmpRepo(){
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-deploy-'));
+  cp.execFileSync('git', ['init', '-q'], { cwd: dir });
+  cp.execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+  cp.execFileSync('git', ['config', 'user.name', 'test'], { cwd: dir });
+  fs.writeFileSync(path.join(dir, 'readme.md'), 'x\n');
+  cp.execFileSync('git', ['add', '-A'], { cwd: dir });
+  cp.execFileSync('git', ['commit', '-q', '-m', 'fixture'], { cwd: dir });
+  const head = cp.execFileSync('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+  return { dir, head };
+}
+
+console.log('1. a clean tree at the exact HEAD builds the expected command');
+{
+  const { dir, head } = tmpRepo();
+  const cmd = buildCommand({ build: head, cwd: dir });
+  ok(cmd === 'wrangler deploy --env staging --strict --tag ' + head + ' --define "D2CC_BUILD:\'' + head + '\'"', 'the command has --strict, --tag and --define D2CC_BUILD with the same id', cmd);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('2. a dirty working tree is refused, command never built');
+{
+  const { dir, head } = tmpRepo();
+  fs.writeFileSync(path.join(dir, 'readme.md'), 'changed, not committed\n');
+  const msg = throws(() => buildCommand({ build: head, cwd: dir }));
+  ok(msg && /uncommitted/.test(msg), 'the refusal names the uncommitted change', msg);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('3. a build id that does not match HEAD is refused (the exact live bug this exists to prevent: a stale id deployed under the wrong label)');
+{
+  const { dir } = tmpRepo();
+  const msg = throws(() => buildCommand({ build: 'ffffffff', cwd: dir }));
+  ok(msg && /does not match HEAD/.test(msg), 'the refusal says the build id does not match HEAD', msg);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('4. a --tag that differs from --build is refused, not silently deployed as two different labels');
+{
+  const { dir, head } = tmpRepo();
+  const msg = throws(() => buildCommand({ build: head, tag: 'ffffffff', cwd: dir }));
+  ok(msg && /must be the same value/.test(msg), 'the refusal names the tag/build mismatch', msg);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('5. an invalid env is refused');
+{
+  const { dir, head } = tmpRepo();
+  const msg = throws(() => buildCommand({ build: head, env: 'production-but-typo', cwd: dir }));
+  ok(msg && /--env must be/.test(msg), 'the refusal names the bad env', msg);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('6. this module never shells out to a program named wrangler');
+{
+  const src = fs.readFileSync(path.join(__dirname, '..', 'tools', 'deploy', 'verify-deploy.js'), 'utf8');
+  ok(!/exec\w*\(\s*['"]wrangler/.test(src) && !/spawn\w*\(\s*['"]wrangler/.test(src), 'no exec/spawn call names wrangler anywhere in this file -- the command is only ever printed as a string');
+}
+
+console.log('7. checkBundle finds the define when present, and reports when it is missing');
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-deploy-bundle-'));
+  fs.writeFileSync(path.join(dir, 'worker.js'), "const x = typeof D2CC_BUILD === 'string' ? D2CC_BUILD : null; // a1b2c3d4\n");
+  ok(checkBundle(dir, 'a1b2c3d4').length === 0, 'a bundle that references D2CC_BUILD together with the expected id has no finding');
+  fs.writeFileSync(path.join(dir, 'worker.js'), "const x = null; // no define at all\n");
+  const findings = checkBundle(dir, 'a1b2c3d4');
+  ok(findings.length === 1 && /no bundled file references D2CC_BUILD/.test(findings[0]), 'a bundle missing the define is reported', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('8. checkBundle on a nonexistent directory or bad build id fails closed, not silently clean');
+{
+  ok(checkBundle('/no/such/dir/at/all', 'a1b2c3d4').length > 0, 'a nonexistent bundle directory is a finding, not a clean pass');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-deploy-bundle2-'));
+  ok(checkBundle(dir, 'not-hex!!').length > 0, 'an invalid build id is a finding, not a clean pass');
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('9. CLI end to end: prints the command on success, never executes anything');
+{
+  const { dir, head } = tmpRepo();
+  const r = cp.spawnSync('node', [path.join(__dirname, '..', 'tools', 'deploy', 'verify-deploy.js'), '--build', head], { cwd: dir, encoding: 'utf8' });
+  ok(r.status === 0 && r.stdout.includes('wrangler deploy') && r.stdout.includes(head), 'the CLI prints the command for the owner to run themselves', r.stdout + r.stderr);
+  ok(/never runs wrangler/.test(r.stdout), 'the CLI output itself says it never runs wrangler');
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('10. CLI end to end: a refusal exits 1 and prints no command at all');
+{
+  const { dir } = tmpRepo();
+  const r = cp.spawnSync('node', [path.join(__dirname, '..', 'tools', 'deploy', 'verify-deploy.js'), '--build', 'ffffffff'], { cwd: dir, encoding: 'utf8' });
+  ok(r.status === 1, 'a mismatched build id exits 1');
+  ok(!(r.stdout + r.stderr).includes('wrangler deploy --env'), 'no deploy command is printed on refusal');
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('\n%d ok, %d failed', pass, fail);
+process.exit(fail ? 1 : 0);
