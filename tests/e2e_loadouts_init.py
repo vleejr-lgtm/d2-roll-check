@@ -81,17 +81,27 @@ async def main():
             for name, br, mapped in engines:
                 async def fresh(init=None, phone=True):
                     kw = dict(ignore_https_errors=True, storage_state=state)
-                    # 05M M27: WebKit's Playwright implementation can lose the race to intercept a request
-                    # (c.route() below) once a service worker is installed and controlling the page, no
-                    # matter what that worker's own fetch handler does with the URL -- confirmed against
-                    # sw.js itself, which already returns early for every /api/ path (never touches the
-                    # hung profile read this test simulates) and never caches a 404 (the simulated "never
-                    # answers" case can't be served from cache either). This is a Playwright/WebKit platform
-                    # limitation in route interception, not an app bug, and nothing in sw.js can fix it.
-                    # This test is about the loading-state gate (TXT/BTN/TABS/FOOT above), not about the
-                    # service worker, so WebKit never needs one registered here; Chromium is unaffected and
-                    # keeps allowing it (unchanged). Real WebKit service-worker coverage (registration,
-                    # activation, cache isolation, fetch behavior) lives in tests/e2e_sw_cache.py instead.
+                    # 05M M27: documented Playwright limitation, not a diagnosis of this app's own -- both
+                    # Page.route() and BrowserContext.route()'s own docstrings say route() "will not
+                    # intercept requests intercepted by Service Worker" once one is installed and
+                    # controlling the page, regardless of what that worker's own fetch handler does with the
+                    # URL (https://github.com/microsoft/playwright/issues/1090; Playwright's recommended fix
+                    # is exactly this, service_workers='block'). Deterministically reproduced here (24/24
+                    # across two probes, not just observed at some frequency): with a controlling service
+                    # worker, c.route() below silently never saw the hung request, every time; blocked, it
+                    # always did. This test is about the loading-state gate (TXT/BTN/TABS/FOOT above), not
+                    # about the service worker, so WebKit never needs one registered here.
+                    # Chromium is NOT exposed to this -- not because its route() handles a controlling
+                    # service worker any differently, but because it never gets one in the first place:
+                    # navigator.serviceWorker.register() on this test's self-signed https origin fails
+                    # outright with an SSL certificate error (ignore_https_errors doesn't cover the service
+                    # worker script fetch), confirmed directly. Latent risk if that ever changes (a trusted
+                    # cert, or different Chromium handling): Chromium would then be exposed to the same
+                    # Playwright limitation and would need the same fix -- not applied here, since it isn't
+                    # needed today; scope kept to WebKit only. Real WebKit service-worker coverage
+                    # (registration, activation, cache isolation, fetch behavior) lives in
+                    # tests/e2e_sw_cache.py instead, built entirely on evaluate()-based Cache Storage and
+                    # Service Worker API calls, never on route(), so none of it hits this limitation.
                     if name == 'webkit': kw['service_workers'] = 'block'
                     if phone: kw.update(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=3)
                     c = await br.new_context(**kw)
