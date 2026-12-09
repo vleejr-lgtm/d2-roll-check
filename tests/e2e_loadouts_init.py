@@ -7,6 +7,11 @@
 # in is done once in Chromium; its saved state (cookie and local storage) is then used in WebKit too (WebKit cannot map the
 # Bungie host for the sign in redirect). Timeouts run at a tenth of their length through D2RC_TIMEOUT_SCALE, honored on
 # localhost only. Needs npm ci in worker/app. No Bungie write is possible or attempted.
+#
+# 05M M27 (Phase 3a): WebKit's contexts here run with service_workers='block' (see fresh() below) -- this
+# test is about the loading-state gate, not the service worker, and WebKit's Playwright route interception
+# can lose the race to a controlling service worker regardless of what sw.js itself does with the URL.
+# Real WebKit service-worker coverage lives in tests/e2e_sw_cache.py instead.
 import json, asyncio, subprocess, os, sys, re
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -76,6 +81,18 @@ async def main():
             for name, br, mapped in engines:
                 async def fresh(init=None, phone=True):
                     kw = dict(ignore_https_errors=True, storage_state=state)
+                    # 05M M27: WebKit's Playwright implementation can lose the race to intercept a request
+                    # (c.route() below) once a service worker is installed and controlling the page, no
+                    # matter what that worker's own fetch handler does with the URL -- confirmed against
+                    # sw.js itself, which already returns early for every /api/ path (never touches the
+                    # hung profile read this test simulates) and never caches a 404 (the simulated "never
+                    # answers" case can't be served from cache either). This is a Playwright/WebKit platform
+                    # limitation in route interception, not an app bug, and nothing in sw.js can fix it.
+                    # This test is about the loading-state gate (TXT/BTN/TABS/FOOT above), not about the
+                    # service worker, so WebKit never needs one registered here; Chromium is unaffected and
+                    # keeps allowing it (unchanged). Real WebKit service-worker coverage (registration,
+                    # activation, cache isolation, fetch behavior) lives in tests/e2e_sw_cache.py instead.
+                    if name == 'webkit': kw['service_workers'] = 'block'
                     if phone: kw.update(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=3)
                     c = await br.new_context(**kw)
                     await c.add_init_script(SCALE)
