@@ -42,13 +42,19 @@ FIRST_FAILURE_DIR = os.path.join(OUT, '_first_attempt')
 # the underlying cause of each is addressed -- remove the entry then, don't just leave it. Never add an
 # entry here without the owner's explicit approval (see docs/progress.md and the 05M PR history for why
 # e2e_char_all, e2e_studio and e2e_cloud_app are deliberately NOT here).
+#
+# Phase 3a closed M27: e2e_loadouts_init.py's WebKit contexts now launch with service_workers='block' (see
+# that file's own comment), removing the cause these two signatures existed for -- Playwright's own route()
+# cannot intercept a request a controlling service worker has already taken (documented on Page.route() and
+# BrowserContext.route(), https://github.com/microsoft/playwright/issues/1090). Proven before removal, not
+# assumed: a deterministic mechanism reproduction (24/24 runs across two probes: WebKit got a controlling
+# service worker and lost the route every time with the worker allowed, and never did with it blocked;
+# Chromium never registers one at all on this test's self-signed https origin, so it was never exposed to
+# begin with -- not fixed, not needed), 10/10 clean local runs post-fix, and two real GitHub Actions CI runs
+# both showing e2e_loadouts_init.py passing on its first attempt with no retry (run ids 48224820654 and
+# 48226915721, 05M Phase 3a/3b PR). The two signatures below are removed as of that evidence; if this ever
+# flakes again, treat it as new, not a reopening of the old cause.
 ASSERTION_ALLOWLIST = {
-    'e2e_loadouts_init.py': [
-        (re.compile(r'^webkit: the profile request really was left unanswered$'),
-         'Phase 3: WebKit service_workers="block" test fix (diagnosed, not yet applied)'),
-        (re.compile(r'^webkit: profile never answers: the page ends in an error with Try again$'),
-         'Phase 3: same cause, companion assertion text'),
-    ],
     'e2e_build_creator.py': [
         (re.compile(r'^page stays responsive during the run \(longest timer gap 2\d\d ms over \d+ ticks\)$'),
          'Phase 3: CI timing jitter around the 200ms responsiveness assertion (observed 207-219ms)'),

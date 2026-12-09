@@ -150,27 +150,29 @@ try:
         check(f.read() == b'fake-png-bytes', "the preserved copy survives the retry overwriting tests/out's copy (M07)")
 
     # --- M07: the named, signature-matched allowlist, owner-approved entries only ---
-    check(set(ra.ASSERTION_ALLOWLIST) == {'e2e_loadouts_init.py', 'e2e_build_creator.py'},
-          'only the two owner-approved tests are allowlisted -- nothing added on our own initiative', set(ra.ASSERTION_ALLOWLIST))
+    # Phase 3a closed M27 (deterministic mechanism reproduction, 10/10 local runs, two real CI first-pass
+    # runs -- see run_all.py's own comment and the Phase 3a/3b PR): e2e_loadouts_init.py is no longer here.
+    check(set(ra.ASSERTION_ALLOWLIST) == {'e2e_build_creator.py'},
+          'only the one owner-approved test is allowlisted -- nothing added on our own initiative, and the closed M27 entry is gone', set(ra.ASSERTION_ALLOWLIST))
     for allowlisted_name in ra.ASSERTION_ALLOWLIST:
         check(os.path.isfile(os.path.join(HERE, allowlisted_name)), 'allowlist entry %s names a real, existing test file' % allowlisted_name)
 
-    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion', ['webkit: the profile request really was left unanswered'])
-    check(eligible and reason, 'the exact documented loadouts_init signature is eligible for one retry')
+    eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'assertion', ['page stays responsive during the run (longest timer gap 213 ms over 540 ticks)'])
+    check(eligible and reason, 'a build_creator timing value inside the bounded 200-299ms pattern is eligible')
 
+    # --- the closed M27 signature is no longer eligible anywhere, now that its test is off the allowlist ---
+    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion', ['webkit: the profile request really was left unanswered'])
+    check(not eligible, 'the old WebKit service-worker signature is no longer eligible -- e2e_loadouts_init.py was removed from the allowlist once M27 was fixed and proven')
     eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion',
                                           ['webkit: the profile request really was left unanswered', 'webkit: profile never answers: the page ends in an error with Try again'])
-    check(eligible, 'both known companion error strings together are still eligible (the real two-error case seen in CI run 47922215189)')
-
-    eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'assertion', ['page stays responsive during the run (longest timer gap 213 ms over 540 ticks)'])
-    check(eligible, 'a build_creator timing value inside the bounded 200-299ms pattern is eligible')
+    check(not eligible, 'both old companion signatures together are also no longer eligible')
 
     # --- unexpected errors must NOT be allowlisted (owner's explicit regression requirement) ---
-    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion', ['something completely unrelated went wrong'])
+    eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'assertion', ['something completely unrelated went wrong'])
     check(not eligible, 'an unexpected assertion string in an allowlisted TEST is still refused a retry -- the test name alone is not enough')
 
-    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion',
-                                          ['webkit: the profile request really was left unanswered', 'a second, unknown error'])
+    eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'assertion',
+                                          ['page stays responsive during the run (longest timer gap 213 ms over 540 ticks)', 'a second, unknown error'])
     check(not eligible, 'one matching error plus one unmatched error in the same list refuses the whole retry (every error must match)')
 
     eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'assertion', ['page stays responsive during the run (longest timer gap 900 ms over 540 ticks)'])
@@ -183,13 +185,13 @@ try:
     eligible, reason = ra.retry_eligible('e2e_cloud_app.py', 'assertion', ['anything at all'])
     check(not eligible, 'e2e_cloud_app is not on the allowlist at all, per the owner\'s explicit instruction')
 
-    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'crash', None)
+    eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'crash', None)
     check(not eligible, 'a crash is never eligible, even in an allowlisted test (crashes always block)')
-    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'exit-code', None)
+    eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'exit-code', None)
     check(not eligible, 'an exit-code failure is never eligible, even in an allowlisted test (always blocks)')
-    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'no-marker', None)
+    eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'no-marker', None)
     check(not eligible, 'a missing completion marker is never eligible, even in an allowlisted test (always blocks)')
-    eligible, reason = ra.retry_eligible('e2e_loadouts_init.py', 'assertion', None)
+    eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'assertion', None)
     check(not eligible, 'an unparseable errors line is never eligible, even in an allowlisted test')
 
     eligible, reason = ra.retry_eligible('e2e_block.py', 'timeout', None)
@@ -197,16 +199,18 @@ try:
 
     # --- end to end through main(): allowlisted assertion really retries and can recover; unexpected
     #     kinds block immediately, with no retry attempt made at all ---
+    # Repointed from e2e_loadouts_init.py (Phase 3a/3b: removed from the allowlist, M27 closed) to
+    # e2e_build_creator.py, the one remaining allowlisted test, using its own real signature text.
     e2e_dir = os.path.join(tmp, 'policy_suite'); os.makedirs(e2e_dir)
-    counter_file = os.path.join(e2e_dir, 'loadouts_init_attempts.txt')
+    counter_file = os.path.join(e2e_dir, 'build_creator_attempts.txt')
     # fails exactly once (the documented, allowlisted signature), then recovers on the one permitted retry
-    write_script(e2e_dir, 'e2e_loadouts_init.py', """
+    write_script(e2e_dir, 'e2e_build_creator.py', """
         import os
         p = %r
         n = int(open(p).read()) + 1 if os.path.exists(p) else 1
         open(p, 'w').write(str(n))
         if n == 1:
-            print("errors ['webkit: the profile request really was left unanswered']")
+            print("errors ['page stays responsive during the run (longest timer gap 213 ms over 540 ticks)']")
         else:
             print('errors []')
     """ % counter_file)
@@ -226,10 +230,10 @@ try:
         except SystemExit as e:
             code = e.code
         out = buf.getvalue()
-        check(code == 1, 'the policy suite still fails overall (char_all and studio block; loadouts_init alone recovers)')
+        check(code == 1, 'the policy suite still fails overall (char_all and studio block; build_creator alone recovers)')
         check(int(open(counter_file).read()) == 2, 'the allowlisted test was actually invoked a second time -- the retry really happened, not just "was eligible"')
-        check('e2e_loadouts_init.py' not in out.split('\n')[-1], 'the recovered allowlisted test is not in the final failed list')
-        check('passed on retry' in out and 'e2e_loadouts_init.py' in out, 'the console output shows the allowlisted test passed on retry')
+        check('e2e_build_creator.py' not in out.split('\n')[-1], 'the recovered allowlisted test is not in the final failed list')
+        check('passed on retry' in out and 'e2e_build_creator.py' in out, 'the console output shows the allowlisted test passed on retry')
         check('not eligible for retry' in out, 'the console output shows the non-allowlisted failures were never retried at all')
         reason_char_all = os.path.join(ra.FIRST_FAILURE_DIR, 'e2e_char_all', 'reason.txt')
         reason_studio = os.path.join(ra.FIRST_FAILURE_DIR, 'e2e_studio', 'reason.txt')
