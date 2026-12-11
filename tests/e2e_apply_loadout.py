@@ -155,15 +155,55 @@ async def main():
         await pg.reload(); await pg.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)
 
         # ---- template with two copies of one item: no guess ----
+        # 05M M28: scan()'s own `force` option is never read by scan() itself, so a scan already in flight
+        # (its first line is `if (state.scanning) return;`) can make "scan({force:true})" a silent no-op,
+        # leaving state.snap without the duplicate helmet just added above. Confirmed by forced reproduction
+        # (old code failed, this fix recovered, every time); full evidence, the two reproductions, the
+        # unexplained single anomalous run, and the app-level gap this points to in loadouts.html (not fixed
+        # here) are in this change's PR description, not repeated here. The fix below re-issues the real
+        # scan rather than waiting longer, bounded by total elapsed time so it can never hang.
         ARMOR.append(['3101999999', find(HELM)[1][1], 2, 'helmet', 'vault', False, find(HELM)[1][6]]); inst['3101999999'] = dict(inst[HELM]); sockets['3101999999'] = json.loads(json.dumps(sockets[HELM]))
-        await pg.evaluate("scan({ force: true })"); await pg.wait_for_timeout(800)
+        got_it = await pg.evaluate("""async () => {
+            const deadline = Date.now() + 15000;   // 05M M28: total bound for the whole rescan below, not per attempt
+            // races a promise against the time actually left on the deadline -- including the awaited
+            // scan() call itself, not just the loop's own bookkeeping around it, so a scan() that never
+            // settles cannot hang this past the deadline either
+            const withDeadline = (p, label) => {
+                const left = deadline - Date.now();
+                if (left <= 0) return Promise.resolve({ ok: false, why: label + ': the 15s deadline was already spent' });
+                return Promise.race([
+                    p.then(() => ({ ok: true }), e => ({ ok: false, why: label + ' rejected: ' + (e && e.message || e) })),
+                    new Promise(r => setTimeout(() => r({ ok: false, why: label + ' did not settle within the remaining time (15s total)' }), left))
+                ]);
+            };
+            for (let i = 0; i < 10; i++) {
+                const cleared = await withDeadline((async () => { while (state.scanning && Date.now() < deadline) await new Promise(r => setTimeout(r, 100)); })(), 'a scan already in flight');
+                if (!cleared.ok) return cleared.why;
+                if (Date.now() > deadline) return 'ran out of time before scan({force:true}) could be called';
+                const scanned = await withDeadline(scan({ force: true }), 'scan({force:true})');
+                if (!scanned.ok) return scanned.why;
+                if (Object.keys((state.snap || {}).items || {}).includes('3101999999')) return true;
+                if (Date.now() > deadline) return 'the duplicate instance never appeared in state.snap within 15s';
+            }
+            return 'gave up after 10 attempts without the duplicate instance appearing in state.snap';
+        }""")
+        check(got_it is True, 'DIAGNOSTIC (05M M28): state.snap reflects the newly added duplicate instance after scan({force:true}), retried while it did not'
+              + ('' if got_it is True else (' -- ' + str(got_it))))
         await pg.evaluate("Loadouts.store().save('%s', Object.assign(Loadouts.toTemplate(Loadouts.normalize(%s)), { name: 'Fixture Template' }), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(BUILD)))
         await pg.wait_for_selector('#loImported [data-bact="apply"]')
         await pg.click('#loImported [data-bact="apply"]'); await pg.wait_for_selector('[data-lapick]')
         picks = await pg.eval_on_selector_all('[data-lapick]', 'e=>e.map(x=>[x.value, x.options.length])')
+        pick_values = await pg.eval_on_selector_all('[data-lapick]', 'e=>e.map(x=>[...x.options].map(o=>o.value))')
         check(picks[0] == ['', 3] and picks[1] == ['', 3] and picks[2][0] == ARMS, 'template: one copy picked for you only when you own exactly one (arms); two Fatebringers and two helmets need your pick %s' % picks)
+        # strengthened (05M M28): the earlier version only checked option COUNTS, which a coincidental match
+        # could satisfy without the actual candidate being present -- check the real ids now
+        check('3101999999' in pick_values[1] and HELM in pick_values[1], 'both helmet copies (not just a matching count) are actually offered as candidates %s' % pick_values[1])
         await pg.click('#laReview'); await pg.wait_for_selector('#laSteps', timeout=15000)
         check(await pg.inner_text('#laReady') == 'Theoretical' and 'No copy chosen' in await pg.inner_text('#laSteps'), 'unpicked copy: listed, nothing guessed')
+        # 05M M28: belt-and-suspenders -- Review never rebuilds the candidate list, so this should resolve
+        # at once; kept so a future regression names the missing option instead of Playwright's generic
+        # 30s "did not find some options"
+        await pg.wait_for_function("!!document.querySelector('[data-lapick=\"1\"] option[value=\"3101999999\"]')", timeout=10000)
         await pg.select_option('[data-lapick="1"]', '3101999999'); await pg.click('#laReview'); await pg.wait_for_selector('#laSteps', timeout=15000)
         ids = await pg.evaluate("state.ap.plan.steps.filter(s => s.slot === 'helmet').map(s => s.id)")
         check(ids and all(i == '3101999999' for i in ids), 'the picked copy is the one planned %s' % ids)
