@@ -155,37 +155,30 @@ async def main():
         await pg.reload(); await pg.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)
 
         # ---- template with two copies of one item: no guess ----
-        # 05M M28: confirmed by reading loadouts.html directly, then by a forced reproduction (not just
-        # inferred): scan()'s own `force` option is never read by scan() itself -- every "force: true" call
-        # site in the app (this one included, plus four more in loadouts.html) relies on a flag scan() has
-        # no code for. The function's very first line is `if (state.scanning) return;`, so if anything else
-        # already has a scan in flight at that exact moment, this call is silently a no-op: state.snap stays
-        # whatever it already was, without the new duplicate helmet this fixture just added. Forced directly
-        # (state.scanning held true for part of a second, then for a real held /Profile/ read, each run 3x
-        # against this fix and 3x against the prior single-shot-plus-sleep version): the old version failed
-        # every time under the forced guard, this one recovered every time. One unforced, anomalous run was
-        # also seen locally showing the same missing-candidate shape, but its exact trigger was not pinned
-        # down (candidates: this page's own post-reload scan() from afterLoad(), or a 'focus' handler whose
-        # 30s-staleness gate can't yet apply before the first scan ever sets state.lastScan) -- reported as
-        # unexplained, not claimed as proof on its own; the forced reproduction above is the real evidence.
-        # The old fixed sleep never addressed any of this: waiting longer doesn't make a silently no-op'd
-        # call retroactively run. Fix: call scan({force:true}) and actually verify state.snap reflects the
-        # new instance; if a stale snapshot still raced ahead of it, wait for state.scanning to clear and
-        # call it again -- bounded, and only while the real condition this test needs is still false, never
-        # a blind extra wait. (Recorded for the owner, not changed here: scan()'s own ignored `force` option
-        # looks like an app gap in loadouts.html -- it would just as silently skip a production caller's own
-        # re-read, e.g. the post-apply refresh at lines 1373/1609, if another scan happened to be running at
-        # that moment. Application changes are not authorized by this work.)
+        # 05M M28: scan()'s own `force` option is never read by scan() itself, so a scan already in flight
+        # (its first line is `if (state.scanning) return;`) can make "scan({force:true})" a silent no-op,
+        # leaving state.snap without the duplicate helmet just added above. Confirmed by forced reproduction
+        # (old code failed, this fix recovered, every time); full evidence, the two reproductions, the
+        # unexplained single anomalous run, and the app-level gap this points to in loadouts.html (not fixed
+        # here) are in this change's PR description, not repeated here. The fix below re-issues the real
+        # scan rather than waiting longer, bounded by total elapsed time so it can never hang.
         ARMOR.append(['3101999999', find(HELM)[1][1], 2, 'helmet', 'vault', False, find(HELM)[1][6]]); inst['3101999999'] = dict(inst[HELM]); sockets['3101999999'] = json.loads(json.dumps(sockets[HELM]))
         got_it = await pg.evaluate("""async () => {
+            const deadline = Date.now() + 15000;   // 05M M28: total bound for the whole rescan below, not per attempt -- this can never hang
             for (let i = 0; i < 10; i++) {
-                while (state.scanning) await new Promise(r => setTimeout(r, 100));
+                while (state.scanning) {
+                    if (Date.now() > deadline) return 'a scan was still in flight and never cleared within 15s';
+                    await new Promise(r => setTimeout(r, 100));
+                }
+                if (Date.now() > deadline) return 'ran out of time before scan({force:true}) could be called again';
                 await scan({ force: true });
                 if (Object.keys((state.snap || {}).items || {}).includes('3101999999')) return true;
+                if (Date.now() > deadline) return 'the duplicate instance never appeared in state.snap within 15s';
             }
-            return false;
+            return 'gave up after 10 attempts without the duplicate instance appearing in state.snap';
         }""")
-        check(got_it, 'DIAGNOSTIC (05M M28): state.snap reflects the newly added duplicate instance after scan({force:true}), retried while it did not')
+        check(got_it is True, 'DIAGNOSTIC (05M M28): state.snap reflects the newly added duplicate instance after scan({force:true}), retried while it did not'
+              + ('' if got_it is True else (' -- ' + str(got_it))))
         await pg.evaluate("Loadouts.store().save('%s', Object.assign(Loadouts.toTemplate(Loadouts.normalize(%s)), { name: 'Fixture Template' }), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(BUILD)))
         await pg.wait_for_selector('#loImported [data-bact="apply"]')
         await pg.click('#loImported [data-bact="apply"]'); await pg.wait_for_selector('[data-lapick]')
@@ -197,10 +190,9 @@ async def main():
         check('3101999999' in pick_values[1] and HELM in pick_values[1], 'both helmet copies (not just a matching count) are actually offered as candidates %s' % pick_values[1])
         await pg.click('#laReview'); await pg.wait_for_selector('#laSteps', timeout=15000)
         check(await pg.inner_text('#laReady') == 'Theoretical' and 'No copy chosen' in await pg.inner_text('#laSteps'), 'unpicked copy: listed, nothing guessed')
-        # secondary guard (05M M28): A.map/A.choices are built once when the dialog opens and are never
-        # rebuilt by Review (apReview()/apPlan() only assign plan/read/defs onto the dialog state, confirmed
-        # by reading loadouts.html), so this should never actually wait -- kept as a specific, readable
-        # failure point instead of Playwright's generic 30s "did not find some options" if that ever changes
+        # 05M M28: belt-and-suspenders -- Review never rebuilds the candidate list, so this should resolve
+        # at once; kept so a future regression names the missing option instead of Playwright's generic
+        # 30s "did not find some options"
         await pg.wait_for_function("!!document.querySelector('[data-lapick=\"1\"] option[value=\"3101999999\"]')", timeout=10000)
         await pg.select_option('[data-lapick="1"]', '3101999999'); await pg.click('#laReview'); await pg.wait_for_selector('#laSteps', timeout=15000)
         ids = await pg.evaluate("state.ap.plan.steps.filter(s => s.slot === 'helmet').map(s => s.id)")
