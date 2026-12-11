@@ -164,14 +164,24 @@ async def main():
         # scan rather than waiting longer, bounded by total elapsed time so it can never hang.
         ARMOR.append(['3101999999', find(HELM)[1][1], 2, 'helmet', 'vault', False, find(HELM)[1][6]]); inst['3101999999'] = dict(inst[HELM]); sockets['3101999999'] = json.loads(json.dumps(sockets[HELM]))
         got_it = await pg.evaluate("""async () => {
-            const deadline = Date.now() + 15000;   // 05M M28: total bound for the whole rescan below, not per attempt -- this can never hang
+            const deadline = Date.now() + 15000;   // 05M M28: total bound for the whole rescan below, not per attempt
+            // races a promise against the time actually left on the deadline -- including the awaited
+            // scan() call itself, not just the loop's own bookkeeping around it, so a scan() that never
+            // settles cannot hang this past the deadline either
+            const withDeadline = (p, label) => {
+                const left = deadline - Date.now();
+                if (left <= 0) return Promise.resolve({ ok: false, why: label + ': the 15s deadline was already spent' });
+                return Promise.race([
+                    p.then(() => ({ ok: true }), e => ({ ok: false, why: label + ' rejected: ' + (e && e.message || e) })),
+                    new Promise(r => setTimeout(() => r({ ok: false, why: label + ' did not settle within the remaining time (15s total)' }), left))
+                ]);
+            };
             for (let i = 0; i < 10; i++) {
-                while (state.scanning) {
-                    if (Date.now() > deadline) return 'a scan was still in flight and never cleared within 15s';
-                    await new Promise(r => setTimeout(r, 100));
-                }
-                if (Date.now() > deadline) return 'ran out of time before scan({force:true}) could be called again';
-                await scan({ force: true });
+                const cleared = await withDeadline((async () => { while (state.scanning && Date.now() < deadline) await new Promise(r => setTimeout(r, 100)); })(), 'a scan already in flight');
+                if (!cleared.ok) return cleared.why;
+                if (Date.now() > deadline) return 'ran out of time before scan({force:true}) could be called';
+                const scanned = await withDeadline(scan({ force: true }), 'scan({force:true})');
+                if (!scanned.ok) return scanned.why;
                 if (Object.keys((state.snap || {}).items || {}).includes('3101999999')) return true;
                 if (Date.now() > deadline) return 'the duplicate instance never appeared in state.snap within 15s';
             }
