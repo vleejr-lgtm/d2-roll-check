@@ -16,6 +16,19 @@ autoRefreshOk, so neither is ever backed off. Bound to the account generation th
 resolveAccount()'s own acctGen++ bypass of clearPersonal(), the exact gap PR 112's own round-2 review found --
 never inherits another account's backoff.
 
+Round 2 (owner review correction): the gate correctly ignored a stale scanFailTicket when deciding *whether* to
+attempt an ambient refresh, but the failure handler's own increment (`state.scanFailCount = (state.scanFailCount
+|| 0) + 1`) and re-query (`state.scanFailTicket = acctTicket()`) still ran unconditionally -- blindly adding to
+whatever count was already there, and reading the account current *at catch time* rather than the one the request
+actually started under. Two concrete gaps: (1) account B's first failure after a switch inherited account A's
+accumulated count instead of starting at 1; (2) an account-A request still in flight when the switch happened,
+failing afterward, got stamped with whichever account was current by the time it was caught (B), not the one it
+actually started under (A). Fixed by capturing `myTicket = acctTicket()` once, at the very top of scan() before
+any await, and using only that value (never a fresh re-query) in the catch block: the increment now compares
+`myTicket` against the ticket already on `state.scanFailTicket` (same generation -> add to it, different ->
+start fresh at 1), and `state.scanFailTicket` is set to `myTicket` itself, so a request is always attributed to
+the account it began under.
+
 Fixtures only: the same mocked Bungie world as e2e_apply_loadout.py / e2e_scan_force_refresh.py
 (tests/applylo_world.py), page from a real http origin. No live Bungie traffic, no load testing.
 
@@ -199,6 +212,56 @@ async def main():
         await pg.evaluate("() => { state.lastScan = Date.now() - 95000; }")
         await pg.wait_for_timeout(5500)
         check(STATE['profiles'] == p0 + 1, "the new account's first ambient attempt is not suppressed by the old account's backoff (stale scanFailTicket): %d -> %d" % (p0, STATE['profiles']))
+
+        # ---- owner review correction: account A accumulates several failures; resolveAccount() switches to
+        # account B via acctGen++ with no clearPersonal(); B's first failure must start the count at 1, not
+        # inherit A's accumulated count. (The gate in autoRefreshOk already ignored a stale entry for *whether* to
+        # attempt a refresh; this is about the *count* itself, which the increment used to apply blindly.) ----
+        FAIL['on'] = False
+        await pg.evaluate("() => { state.scanFailCount = 0; state.scanNextTry = 0; state.scanFailTicket = null; state.scanErr = ''; state.lastScan = Date.now(); }")
+        await pg.evaluate("() => { state.scanFailCount = 3; state.scanNextTry = 0; state.scanFailTicket = acctTicket(); }")   # account A: three prior failures already recorded
+        genA = await pg.evaluate("acctGen")
+        await pg.evaluate("() => { acctGen++; }")   # resolveAccount()'s own effect, switching to account B -- no clearPersonal()
+        genB = await pg.evaluate("acctGen")
+        check(genB == genA + 1, 'setup: the simulated switch actually bumped the generation')
+        FAIL['on'] = True; FAIL['ms'] = 0
+        await pg.evaluate("() => { state.lastScan = Date.now() - 95000; }")   # B's first ambient attempt fires (A's stale ticket does not gate it) and fails
+        await pg.wait_for_timeout(5500)
+        fcB = await pg.evaluate("state.scanFailCount")
+        check(fcB == 1, "account B's first failure starts the count at 1, not inheriting account A's accumulated count of 3 (got %r)" % fcB)
+        ftB = await pg.evaluate("state.scanFailTicket")
+        check(ftB and ftB['gen'] == genB, "the recorded failure ticket now belongs to account B's own generation (%r, expected gen=%r)" % (ftB, genB))
+        FAIL['on'] = False
+        await pg.evaluate("() => { state.scanFailCount = 0; state.scanNextTry = 0; state.scanFailTicket = null; state.scanErr = ''; }")
+
+        # ---- owner review correction: an account-A request is still in flight when the account changes (acctGen++
+        # mid-flight, no clearPersonal()); if that old request fails afterward, the failure must be attributed to
+        # the generation it actually started under (A), never to whichever account is current (B) once the catch
+        # block runs -- otherwise a late-arriving A failure could be mistaken for a fresh B failure. ----
+        await pg.evaluate("() => { state.lastScan = Date.now(); }")   # keep the free-running interval out of this block entirely
+        FAIL['on'] = True; FAIL['ms'] = 600   # a real in-flight window: enough time to bump acctGen before it settles
+        genA2 = await pg.evaluate("acctGen")
+        await pg.evaluate("() => { scan({ force: true }); acctGen++; }")   # A's request starts (captures myTicket under genA2), then the switch happens while it is still in flight
+        genB2 = await pg.evaluate("acctGen")
+        check(genB2 == genA2 + 1, 'setup: the generation was bumped while the request from account A was still in flight')
+        await pg.wait_for_function("!state.scanning", timeout=15000)
+        ftA = await pg.evaluate("state.scanFailTicket")
+        check(ftA and ftA['gen'] == genA2, "the late-arriving account-A failure is attributed to A's own generation (%r), not B's (%r)" % (ftA, genB2))
+        check(ftA and ftA['gen'] != genB2, "...and specifically not mistaken for the current (B) generation")
+        liveNow = await pg.evaluate("ticketLive(state.scanFailTicket)")
+        check(liveNow is False, "the mis-timed A failure is correctly seen as stale for the now-current B generation (ticketLive=%r)" % liveNow)
+        check(await pg.evaluate("state.scanFailCount") == 1, "the late A failure itself is recorded (count 1), just not attributed to B")
+        # now account B has its own first failure: it must start fresh at 1, not inherit A's leftover count
+        FAIL['on'] = True; FAIL['ms'] = 0
+        p0 = STATE['profiles']
+        await pg.evaluate("scan({ force: true })")   # runs under the current (B) generation; force bypasses autoRefreshOk's gate entirely, which is not what's under test here -- only the attribution logic in the catch block is
+        check(STATE['profiles'] == p0 + 1, "account B's own explicit attempt actually reached the network")
+        fcB2 = await pg.evaluate("state.scanFailCount")
+        ftB2 = await pg.evaluate("state.scanFailTicket")
+        check(fcB2 == 1, "account B's own first failure starts at count 1, not 2 -- A's late, mis-timed failure left no residue in B's count (got %r)" % fcB2)
+        check(ftB2 and ftB2['gen'] == genB2, "the ticket now recorded is B's own generation (%r, expected gen=%r)" % (ftB2, genB2))
+        FAIL['on'] = False
+        await pg.evaluate("() => { state.scanFailCount = 0; state.scanNextTry = 0; state.scanFailTicket = null; state.scanErr = ''; }")
 
         check(not perr, 'no page errors %s' % perr[:5])
         await b.close()

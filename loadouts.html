@@ -717,6 +717,12 @@ async function scan(opts = {}){
     return;
   }
   if (!auth.valid()){ render(); return; }
+  // 05M (account-isolation correction): captured now, before anything can change the account, so a failure is
+  // always attributed to the account THIS call started under -- never to whichever account happens to be current
+  // once the catch block actually runs. Covers resolveAccount()'s own acctGen++ bypass of clearPersonal() landing
+  // mid-flight: a request started under the old account that fails after the switch still carries the old
+  // generation, so it can never be mistaken for the new account's own failure (see the catch block below).
+  const myTicket = acctTicket();
   state.scanning = true; render();
   if (window.D2RC_CLOUD && D2RC_CLOUD.retryNow) D2RC_CLOUD.retryNow();
   // 05L (iPhone finding): every step that can wait on the network or the browser's storage has an end. A step that does not answer ends the
@@ -762,13 +768,18 @@ async function scan(opts = {}){
     state.scanErr = e.message; setStatus(e.message, true);
     // 05M: a real Bungie-side failure (outage, 429, a fast error, a timeout -- anything that reaches here, not an
     // account-generation change) backs off the *ambient* auto-refresh (autoRefreshOk, below), the same doubling
-    // schedule tower.html already uses for its own vendor polling. Bound to the account generation that recorded it
-    // (scanFailTicket): a later account never inherits an earlier one's backoff (autoRefreshOk re-checks ticketLive
-    // before honoring it). Never touches a manual scan({force:true}) or PR 112's coalesced queued follow-up -- both
-    // call scan() directly, never through autoRefreshOk.
-    state.scanFailCount = (state.scanFailCount || 0) + 1;
+    // schedule tower.html already uses for its own vendor polling. Bound to the account this call started under
+    // (myTicket, captured above before any await -- never re-queried here, so a request begun under an old account
+    // is attributed to that old account even if it only fails after a later switch, not to whichever account
+    // happens to be current by the time this runs). A failure under a different account generation than the one
+    // already recorded starts the count fresh at 1 instead of adding to it, so a new account's first failure is
+    // never inflated by an old account's history (autoRefreshOk's own ticketLive check already ignores a stale
+    // entry for gating; this keeps the count itself correct too). Never touches a manual scan({force:true}) or
+    // PR 112's coalesced queued follow-up -- both call scan() directly, never through autoRefreshOk.
+    const sameAcct = state.scanFailTicket && state.scanFailTicket.gen === myTicket.gen && state.scanFailTicket.bnet === myTicket.bnet;
+    state.scanFailCount = (sameAcct ? state.scanFailCount : 0) + 1;
     state.scanNextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.scanFailCount - 1));
-    state.scanFailTicket = acctTicket();
+    state.scanFailTicket = myTicket;
   } finally {
     state.scanning = false; render();
     const qf = queuedForce, qft = queuedForceTicket; queuedForce = null; queuedForceTicket = null;
