@@ -5,7 +5,19 @@ sendable), the per account opt-in in Settings (applyPerks does not enable it, an
 bodies and order (moves, equips, then mods), read back report, sanitized log, no-op second run, stale plan refused,
 double click, Bungie error mid run (partial report, Review the rest, reviewed restore), cross-tab concurrency, account
 switch mid run, template with two copies (no guess, pick required), only the three action endpoints, desktop and phone
-screenshots without horizontal overflow."""
+screenshots without horizontal overflow.
+
+05M M09 (Phase 3): one focused WebKit pass at the end, in its own browser and its own fresh context (separate
+IndexedDB/localStorage, so it never touches the Chromium-only saved builds above), using the shared mocked world's
+own Warlock chest/legs k=1 instances ('3301000000', '3401000000') -- both start in the vault and neither is ever
+referenced anywhere else in this file, so this pass cannot interfere with the Chromium flow's own item-location
+expectations regardless of run order. Covers: a saved build, the explicit Allow In-Game Changes opt-in through
+Settings (not a localStorage shortcut), Review before execution, the exact planned action sequence, confirmation,
+mocked TransferItem/EquipItem/InsertSocketPlugFree requests in the correct order, the final read-back report, and no
+duplicate or unplanned request. It does not duplicate the Chromium suite's double-click guard, Bungie-error-mid-run
+recovery, cross-tab concurrency or account-switch-mid-run coverage above -- cross-tab/account-isolation edge cases
+are M28's scope, not M09's. tests/e2e_apply.py (the separate My Weapons "Apply god perks" flow) is out of scope for
+this file and for M09; it remains a known, named gap, not a silently dropped one."""
 import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
@@ -22,6 +34,12 @@ BUILD = {"id": "lo_fixture_1", "name": "Fixture Apply", "cls": 2, "form": "owned
          "provenance": {"source": "blank"}}
 STATE = {'reqs': [], 'comps': [], 'profiles': 0}
 ACTIONS = lambda: [a[0].split('/')[-2] for a in W['actions']]
+WK_CHEST, WK_LEGS = '3301000000', '3401000000'   # Warlock chest/legs k=1: both start in the vault, untouched elsewhere in this file
+WK_BUILD = {"id": "lo_fixture_webkit", "name": "WebKit Apply", "cls": 2, "form": "owned", "account": {"membershipType": 3, "membershipId": "42"},
+            "items": [{"slot": "chest", "hash": find(WK_CHEST)[1][1], "id": WK_CHEST, "res": "exact", "equip": True, "plugs": [{"socket": 3, "hash": 9101}]},
+                      {"slot": "legs", "hash": find(WK_LEGS)[1][1], "id": WK_LEGS, "res": "exact", "equip": True}],
+            "provenance": {"source": "blank"}}
+WSTATE = {'reqs': [], 'comps': [], 'profiles': 0}
 
 async def main():
     srv, BASE = localserver.start()
@@ -219,6 +237,69 @@ async def main():
         check(not [u for u in STATE['reqs'] if 'PullFromPostmaster' in u or 'Loadouts/' in u or 'SetLockState' in u or 'EquipItems' in u], 'never the Postmaster, locks, bulk equip or in-game loadout slots')
         check(not perr, 'no page errors %s' % perr[:3])
         await b.close()
+
+        # ---- 05M M09 (Phase 3): WebKit Apply pass (see module docstring) ----
+        wk = await pw.webkit.launch()
+        wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+        await wctx.route('**/*', make_route(WSTATE))
+        wperr = []
+        wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(str(e)))
+        async def won_dialog(dg): await dg.accept()
+        wpg.on('dialog', won_dialog)
+
+        # 05H hotfix (core.js syncGameChanges): a truly brand-new account with no record at all defaults the
+        # opt-in ON (owner decision, Dec 1 2026) -- only an account with an explicit prior applyPerks='0'
+        # keeps it off. Setting applyPerks='0' before the first load here (same as the Chromium flow's own
+        # "read only chosen" setup above) exercises that explicit-off legacy path deterministically, instead
+        # of depending on the new-account default.
+        await wpg.goto(URL); await wpg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k')")
+        await wpg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TWK',exp:Date.now()+3600e3,bnetId:'B1'})); localStorage.setItem('applyPerks','0')")
+        await wpg.goto(URL + '#loadouts'); await wpg.reload(); await wpg.wait_for_selector('#loEquipped .lt', timeout=20000)
+
+        # a saved build (seeded through Loadouts.store(), the same fixture-seeding convention this file
+        # already uses at line "Loadouts.store().save(...)" above -- the Apply flow under test starts once
+        # the build exists, exactly as the Chromium flow above also assumes)
+        await wpg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(WK_BUILD)))
+        await wpg.wait_for_selector('#loMine [data-bact="apply"]')
+
+        # explicit Allow In-Game Changes opt-in through Settings (not a localStorage shortcut)
+        check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is False, 'webkit: opt-in starts off for this account (explicit prior read only choice)')
+        await wpg.goto(BASE + 'index.html#settings-general'); await wpg.wait_for_selector('#gameChangesOn', state='attached')
+        await wpg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
+        await wpg.evaluate("(() => { const c = document.getElementById('gameChangesOn'); c.checked = true; c.dispatchEvent(new Event('change')); })()"); await wpg.wait_for_timeout(200)
+        check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is True, 'webkit: the explicit Settings toggle turns the opt-in on for this account')
+
+        # review before execution: the exact planned action sequence
+        await wpg.goto(URL + '#loadouts'); await wpg.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)
+        await wpg.click('#loMine [data-bact="apply"]'); await wpg.wait_for_selector('#laReview')
+        p0 = WSTATE['profiles']
+        await wpg.click('#laReview'); await wpg.wait_for_selector('#laSteps', timeout=15000)
+        check(WSTATE['profiles'] == p0 + 1, 'webkit: review does one fresh profile read')
+        wkinds = await wpg.evaluate("state.ap.plan.run.map(n => state.ap.plan.steps[n].kind + ':' + state.ap.plan.steps[n].slot)")
+        check(wkinds == ['pull:chest', 'pull:legs', 'equip:chest', 'equip:legs', 'mod:chest'], 'webkit: plan: moves, then equips, then the mod, in slot order %s' % wkinds)
+        check(await wpg.inner_text('#laReady') == 'Ready', 'webkit: readiness Ready')
+
+        # confirmation, then the mocked requests themselves, in order and with the right bodies
+        n0 = len(W['actions'])
+        await wpg.check('#laOk'); await wpg.click('#laGo'); await wpg.wait_for_selector('#laReport', timeout=30000)
+        wacts = [a[0].split('/')[-2] for a in W['actions'][n0:]]
+        check(wacts == ['TransferItem'] * 2 + ['EquipItem'] * 2 + ['InsertSocketPlugFree'], 'webkit: only the reviewed actions, once each, in order %s' % wacts)
+        chest_h = find(WK_CHEST)[1][1]; legs_h = find(WK_LEGS)[1][1]
+        check(W['actions'][n0][1] == {"itemReferenceHash": chest_h, "stackSize": 1, "transferToVault": False, "itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: transfer body %s' % W['actions'][n0][1])
+        check(W['actions'][n0 + 2][1] == {"itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: equip body')
+        check(W['actions'][n0 + 4][1] == {"plug": {"socketIndex": 3, "socketArrayType": 0, "plugItemHash": 9101}, "itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: socket body')
+        check(where(WK_CHEST) == 'eq' and where(WK_LEGS) == 'eq' and plugat(WK_CHEST, 3) == 9101, 'webkit: the mocked world shows the build applied')
+
+        # final read-back report
+        wrep = await wpg.inner_text('#laReport')
+        check('Done' in wrep and '5 changes' in wrep, 'webkit: report: done, confirmed by Bungie %s' % wrep)
+
+        # no duplicate or unplanned request
+        wbad = [a for a in W['actions'][n0:] if not any(k in a[0] for k in ('/Actions/Items/TransferItem/', '/Actions/Items/EquipItem/', '/Actions/Items/InsertSocketPlugFree/'))]
+        check(not wbad, 'webkit: only TransferItem, EquipItem and InsertSocketPlugFree were ever sent %s' % wbad[:2])
+        check(len(W['actions']) - n0 == 5, 'webkit: exactly the five planned requests were sent, no duplicates %s' % (len(W['actions']) - n0))
+        check(not wperr, 'webkit: no page errors %s' % wperr[:3])
+        await wctx.close(); await wk.close()
     srv.shutdown()
     print('errors', errors)
 
