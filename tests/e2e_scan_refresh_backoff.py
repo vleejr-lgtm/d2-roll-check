@@ -29,6 +29,18 @@ any await, and using only that value (never a fresh re-query) in the catch block
 start fresh at 1), and `state.scanFailTicket` is set to `myTicket` itself, so a request is always attributed to
 the account it began under.
 
+Round 3 (owner review correction): myTicket was captured once, before awaiting getAccount() -- but getAccount()
+-> resolveAccount() can itself call switchOwner() and acctGen++ *during that very await* (a real, first-detected
+account/Destiny-membership change), before the Profile read even begins. A failure from the Profile read onward
+was still stamped with the PRE-resolution ticket, which `ticketLive()` then correctly saw as stale relative to
+the account that is actually, currently failing -- so a legitimate backoff could be bypassed outright. Reproduced
+with the real resolveAccount()/switchOwner() call chain, not a simulated bump: confirmed `scanFailTicket` carried
+the wrong (pre-resolution) generation and `ticketLive()` reported `false` for the correct, current account.
+Fixed by making `myTicket` reassignable (`let`) and refreshing it to the post-resolution ticket the instant
+getAccount() resolves (right where the pre-existing `const t = acctTicket();` already runs) -- so attribution
+always reflects whichever account a failure actually happened under, whether that is determined before
+getAccount() is even called, or only once it has resolved.
+
 Fixtures only: the same mocked Bungie world as e2e_apply_loadout.py / e2e_scan_force_refresh.py
 (tests/applylo_world.py), page from a real http origin. No live Bungie traffic, no load testing.
 
@@ -237,13 +249,19 @@ async def main():
         # ---- owner review correction: an account-A request is still in flight when the account changes (acctGen++
         # mid-flight, no clearPersonal()); if that old request fails afterward, the failure must be attributed to
         # the generation it actually started under (A), never to whichever account is current (B) once the catch
-        # block runs -- otherwise a late-arriving A failure could be mistaken for a fresh B failure. ----
+        # block runs -- otherwise a late-arriving A failure could be mistaken for a fresh B failure. The bump must
+        # land AFTER getAccount() has resolved (myTicket already refreshed to A's ticket) and the Profile fetch is
+        # genuinely in flight -- not in the same synchronous turn as the scan() call itself, which (even for a
+        # cached getAccount()) only reaches its first await a microtask later, landing a same-turn bump during
+        # account resolution instead of during the Profile fetch (that is round 3's own scenario, below). ----
         await pg.evaluate("() => { state.lastScan = Date.now(); }")   # keep the free-running interval out of this block entirely
-        FAIL['on'] = True; FAIL['ms'] = 600   # a real in-flight window: enough time to bump acctGen before it settles
+        FAIL['on'] = True; FAIL['ms'] = 600   # a real in-flight window: enough time to bump acctGen while the Profile fetch is still pending
         genA2 = await pg.evaluate("acctGen")
-        await pg.evaluate("() => { scan({ force: true }); acctGen++; }")   # A's request starts (captures myTicket under genA2), then the switch happens while it is still in flight
+        await pg.evaluate("() => { scan({ force: true }); }")   # fire-and-forget: starts the call without awaiting its own completion
+        await pg.wait_for_timeout(100)   # comfortably past getAccount()'s cached resolution (a microtask), comfortably before the 600ms Profile failure
+        await pg.evaluate("() => { acctGen++; }")   # the switch happens genuinely while the Profile fetch (not account resolution) is in flight
         genB2 = await pg.evaluate("acctGen")
-        check(genB2 == genA2 + 1, 'setup: the generation was bumped while the request from account A was still in flight')
+        check(genB2 == genA2 + 1, 'setup: the generation was bumped while the Profile request from account A was genuinely still in flight')
         await pg.wait_for_function("!state.scanning", timeout=15000)
         ftA = await pg.evaluate("state.scanFailTicket")
         check(ftA and ftA['gen'] == genA2, "the late-arriving account-A failure is attributed to A's own generation (%r), not B's (%r)" % (ftA, genB2))
@@ -260,6 +278,34 @@ async def main():
         ftB2 = await pg.evaluate("state.scanFailTicket")
         check(fcB2 == 1, "account B's own first failure starts at count 1, not 2 -- A's late, mis-timed failure left no residue in B's count (got %r)" % fcB2)
         check(ftB2 and ftB2['gen'] == genB2, "the ticket now recorded is B's own generation (%r, expected gen=%r)" % (ftB2, genB2))
+        FAIL['on'] = False
+        await pg.evaluate("() => { state.scanFailCount = 0; state.scanNextTry = 0; state.scanFailTicket = null; state.scanErr = ''; }")
+
+        # ---- owner review correction round 3: myTicket is captured BEFORE awaiting getAccount(), but
+        # getAccount() -> resolveAccount() can itself call switchOwner() and acctGen++ *during that very await* --
+        # a real, first-detected account/Destiny-membership change -- before the Profile read even begins. If the
+        # Profile read then fails, is the failure attributed to the account it actually ran under (the
+        # POST-resolution generation), or mistakenly stamped with the PRE-resolution ticket? Reproduced with the
+        # real resolveAccount()/switchOwner() call chain (not a simulated acctGen++): acctOwner is pre-set to a
+        # different owner string than what the mocked membership lookup resolves to, so switchOwner() genuinely
+        # detects a change and resolveAccount() genuinely increments acctGen, all before the Profile request is
+        # ever sent. ----
+        await pg.evaluate("() => { state.acct = null; localStorage.setItem('acctOwner', 'STALE_OWNER:999'); }")   # forces a real re-resolution, not a cache hit
+        genBefore3 = await pg.evaluate("acctGen")
+        FAIL['on'] = True; FAIL['ms'] = 0   # the Profile read itself fails, AFTER account resolution succeeds
+        await pg.evaluate("scan({ force: true })")
+        genAfter3 = await pg.evaluate("acctGen")
+        check(genAfter3 == genBefore3 + 1, 'setup: getAccount()/resolveAccount() really did bump acctGen via a real switchOwner() detection during this very scan, before any Profile read')
+        ft3 = await pg.evaluate("state.scanFailTicket")
+        check(ft3 is not None and ft3['gen'] == genAfter3, "the Profile failure is attributed to the account it actually ran under (post-resolution gen=%r), not the pre-resolution ticket (gen=%r): got %r" % (genAfter3, genBefore3, ft3))
+        live3 = await pg.evaluate("ticketLive(state.scanFailTicket)")
+        check(live3 is True, 'ticketLive(scanFailTicket) is True for the account that is now actually current and failing -- a correct backoff is never mistaken for a stale one')
+        # with the attribution now correct, a stale lastScan must not cause a repeated ambient request: the
+        # legitimate backoff this failure just earned has to actually hold
+        p0 = STATE['profiles']
+        await pg.evaluate("() => { state.lastScan = Date.now() - 95000; }")
+        await pg.wait_for_timeout(5500)
+        check(STATE['profiles'] == p0, 'no further ambient Profile hits: the correctly-attributed backoff holds for the account that is actually failing (%d -> %d)' % (p0, STATE['profiles']))
         FAIL['on'] = False
         await pg.evaluate("() => { state.scanFailCount = 0; state.scanNextTry = 0; state.scanFailTicket = null; state.scanErr = ''; }")
 

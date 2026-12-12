@@ -717,12 +717,17 @@ async function scan(opts = {}){
     return;
   }
   if (!auth.valid()){ render(); return; }
-  // 05M (account-isolation correction): captured now, before anything can change the account, so a failure is
-  // always attributed to the account THIS call started under -- never to whichever account happens to be current
-  // once the catch block actually runs. Covers resolveAccount()'s own acctGen++ bypass of clearPersonal() landing
-  // mid-flight: a request started under the old account that fails after the switch still carries the old
-  // generation, so it can never be mistaken for the new account's own failure (see the catch block below).
-  const myTicket = acctTicket();
+  // 05M (account-isolation correction): captured now, before anything can change the account, so a failure that
+  // happens before getAccount() itself resolves (including inside it) is still attributed to the account THIS
+  // call started under. getAccount() -> resolveAccount() can call switchOwner() and acctGen++ *during* its own
+  // await (a real, first-detected account/Destiny-membership change, not just the mid-flight race below) --
+  // refreshed to the post-resolution ticket the instant that returns (see "const t" a few lines down), so a
+  // failure from the Profile read onward is attributed to the account the request is actually running under, not
+  // the one captured before resolution even began. Covers resolveAccount()'s own acctGen++ bypass of
+  // clearPersonal() landing mid-flight too: a request started under the old account that fails after a LATER
+  // switch still carries whichever generation was current when it actually reached the network, so it can never
+  // be mistaken for the new account's own failure (see the catch block below).
+  let myTicket = acctTicket();
   state.scanning = true; render();
   if (window.D2RC_CLOUD && D2RC_CLOUD.retryNow) D2RC_CLOUD.retryNow();
   // 05L (iPhone finding): every step that can wait on the network or the browser's storage has an end. A step that does not answer ends the
@@ -734,6 +739,9 @@ async function scan(opts = {}){
     const defsP = loadDefs(); defsP.catch(() => {});
     const acct = await step('account', getAccount(), 60000);
     const t = acctTicket();
+    myTicket = t;   // 05M: getAccount() has now resolved (possibly bumping acctGen on its own, before any Profile
+                     // read); everything from here on actually runs under this ticket, so failure attribution
+                     // uses it, not the one captured before resolution began
     if (!opts.silent) setStatus('Reading your characters and in-game loadouts...');
     const p = await step('profile', bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + components()), 70000);
     if (_pf) _pf.span('inventoryMs', _pf.now() - _t0);
