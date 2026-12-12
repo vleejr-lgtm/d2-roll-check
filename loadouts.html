@@ -615,6 +615,7 @@ const needStats = () => view() === 'optimizer' || state.wantStats;
 const components = () => COMPONENTS + (needStats() ? ',304,310' : '');
 const L = window.Loadouts;
 const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, me: null, items: [], scanning: false, lastScan: 0, scanErr: '',
+  scanFailCount: 0, scanNextTry: 0, scanFailTicket: null,
   snap: null, loadouts: null, plugDefs: {}, statDefs: {}, gameDefs: { name: {}, color: {}, icon: {} },
   builds: null, buildsErr: '', buildsSeq: 0, owner: '', sel: ls.get('loChar') || '', allCls: ls.get('loAllCls') === '1', q: '', sort: ls.get('loSort') || 'recent', showArch: false, openSlot: null, draft: null,
   game: null, alRead: null, glC: null, glVer: '', gl: null, gmenu: null, glHoldSkip: false, manPaths: null };
@@ -716,6 +717,17 @@ async function scan(opts = {}){
     return;
   }
   if (!auth.valid()){ render(); return; }
+  // 05M (account-isolation correction): captured now, before anything can change the account, so a failure that
+  // happens before getAccount() itself resolves (including inside it) is still attributed to the account THIS
+  // call started under. getAccount() -> resolveAccount() can call switchOwner() and acctGen++ *during* its own
+  // await (a real, first-detected account/Destiny-membership change, not just the mid-flight race below) --
+  // refreshed to the post-resolution ticket the instant that returns (see "const t" a few lines down), so a
+  // failure from the Profile read onward is attributed to the account the request is actually running under, not
+  // the one captured before resolution even began. Covers resolveAccount()'s own acctGen++ bypass of
+  // clearPersonal() landing mid-flight too: a request started under the old account that fails after a LATER
+  // switch still carries whichever generation was current when it actually reached the network, so it can never
+  // be mistaken for the new account's own failure (see the catch block below).
+  let myTicket = acctTicket();
   state.scanning = true; render();
   if (window.D2RC_CLOUD && D2RC_CLOUD.retryNow) D2RC_CLOUD.retryNow();
   // 05L (iPhone finding): every step that can wait on the network or the browser's storage has an end. A step that does not answer ends the
@@ -727,6 +739,9 @@ async function scan(opts = {}){
     const defsP = loadDefs(); defsP.catch(() => {});
     const acct = await step('account', getAccount(), 60000);
     const t = acctTicket();
+    myTicket = t;   // 05M: getAccount() has now resolved (possibly bumping acctGen on its own, before any Profile
+                     // read); everything from here on actually runs under this ticket, so failure attribution
+                     // uses it, not the one captured before resolution began
     if (!opts.silent) setStatus('Reading your characters and in-game loadouts...');
     const p = await step('profile', bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=' + components()), 70000);
     if (_pf) _pf.span('inventoryMs', _pf.now() - _t0);
@@ -736,7 +751,7 @@ async function scan(opts = {}){
     await step('names', Promise.all([loadGameDefs(snap), loadStatDefs(snap), loadGameManifest()]), 60000);   // small: slot names, colors, icons, stat names, allowed loadout identifiers
     if (!ticketLive(t)) throw staleAccount();
     // one snapshot for every section: drawn together, never mixed with an older read
-    state.snap = snap; state.lastScan = Date.now(); state.scanErr = '';
+    state.snap = snap; state.lastScan = Date.now(); state.scanErr = ''; state.scanFailCount = 0; state.scanNextTry = 0;
     // in-game slots (05G): component 206 by slot index and the item index the reviews use, from this same read. A complete
     // read of a slot settles a protection hold left by an unconfirmed overwrite or clear (never the read right after it)
     state.game = GL.readGame(p); state.alRead = AL.index(p);
@@ -759,6 +774,20 @@ async function scan(opts = {}){
   } catch (e){
     if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
     state.scanErr = e.message; setStatus(e.message, true);
+    // 05M: a real Bungie-side failure (outage, 429, a fast error, a timeout -- anything that reaches here, not an
+    // account-generation change) backs off the *ambient* auto-refresh (autoRefreshOk, below), the same doubling
+    // schedule tower.html already uses for its own vendor polling. Bound to the account this call started under
+    // (myTicket, captured above before any await -- never re-queried here, so a request begun under an old account
+    // is attributed to that old account even if it only fails after a later switch, not to whichever account
+    // happens to be current by the time this runs). A failure under a different account generation than the one
+    // already recorded starts the count fresh at 1 instead of adding to it, so a new account's first failure is
+    // never inflated by an old account's history (autoRefreshOk's own ticketLive check already ignores a stale
+    // entry for gating; this keeps the count itself correct too). Never touches a manual scan({force:true}) or
+    // PR 112's coalesced queued follow-up -- both call scan() directly, never through autoRefreshOk.
+    const sameAcct = state.scanFailTicket && state.scanFailTicket.gen === myTicket.gen && state.scanFailTicket.bnet === myTicket.bnet;
+    state.scanFailCount = (sameAcct ? state.scanFailCount : 0) + 1;
+    state.scanNextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.scanFailCount - 1));
+    state.scanFailTicket = myTicket;
   } finally {
     state.scanning = false; render();
     const qf = queuedForce, qft = queuedForceTicket; queuedForce = null; queuedForceTicket = null;
@@ -811,7 +840,7 @@ addEventListener('d2rc:loadouts', async () => { if (!auth.valid() || !state.snap
 function clearPersonal(){
   state.snap = null; state.items = []; state.chars = []; state.loadouts = null; state.builds = null; state.owner = ''; state.buildsSeq++;
   state.plugOwned = null; state.reusable = null; state.plugSetsSeen = null;
-  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; state.cmp = []; state.statsAsked = false; state.game = null; state.alRead = null; state.gmenu = null; queuedForce = null; queuedForceTicket = null; OptView.clear(); closeEditor(true); closeImport(true); closeExport(); closeApply(true); closeGl(true); render();
+  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; state.cmp = []; state.statsAsked = false; state.game = null; state.alRead = null; state.gmenu = null; queuedForce = null; queuedForceTicket = null; state.scanFailCount = 0; state.scanNextTry = 0; state.scanFailTicket = null; OptView.clear(); closeEditor(true); closeImport(true); closeExport(); closeApply(true); closeGl(true); render();
 }
 
 /* ===================== drawing ===================== */
@@ -2315,7 +2344,16 @@ function updateFooter(){
     '<b>Names and icons:</b> Bungie.net game data', 'Not affiliated with Bungie'].join('<br>');
 }
 const REFRESH_SECS = 90;
-function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && !state.ap && !state.gl && !OptView.busy() && Date.now() - (state.lastScan || 0) > minAge; }
+// 05M: the single gate every ambient (non-forced) auto-refresh goes through -- tickRefresh's own setInterval(5s)
+// tick, its call from scan()'s finally block on every completion, and the window focus listener below. A run of
+// real Bungie-side failures (outage, 429, a fast error) used to retrigger scan({silent:true}) here as fast as each
+// failing request's own round trip, with no pacing at all (scan()'s finally always called tickRefresh() again,
+// and a failed scan never advances state.lastScan, so the staleness check stayed true forever): confirmed at
+// roughly 80 requests/sec with an instant failing mock, and ~5/sec at a realistic 200ms failure RTT. Gated here
+// with the same doubling backoff tower.html already uses for its own vendor polling (1, 2, 4... capped at 15
+// minutes), bound to the account generation that recorded the failures so a changed account never inherits
+// another's backoff. A manual scan({force:true}) and PR 112's coalesced queued follow-up never call this function.
+function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && !state.draft && !state.imp && !state.exp && !state.ap && !state.gl && !OptView.busy() && Date.now() - (state.lastScan || 0) > minAge && (!state.scanFailCount || !ticketLive(state.scanFailTicket) || Date.now() >= state.scanNextTry); }
 window.addEventListener('focus', () => { if (autoRefreshOk(30e3)) scan({ silent: true }); });
 function tickRefresh(){
   const el = $('lastScan'); if (!el) return;
