@@ -17,8 +17,26 @@ mocked TransferItem/EquipItem/InsertSocketPlugFree requests in the correct order
 duplicate or unplanned request. It does not duplicate the Chromium suite's double-click guard, Bungie-error-mid-run
 recovery, cross-tab concurrency or account-switch-mid-run coverage above -- cross-tab/account-isolation edge cases
 are M28's scope, not M09's. tests/e2e_apply.py (the separate My Weapons "Apply god perks" flow) is out of scope for
-this file and for M09; it remains a known, named gap, not a silently dropped one."""
-import json, asyncio, os, sys
+this file and for M09; it remains a known, named gap, not a silently dropped one.
+
+CI-observed (not locally reproducible) flake and its fix: one GitHub Actions run saw `webkit: no page errors` fail
+with WebKit's own CORS wording ("<url> due to access control checks.") for exactly three ambient manifest lookups
+(DestinyInventoryItemDefinition/5001, /5002, /5003 -- the always-equipped subclass's super/aspect/fragment names,
+part of the shared profile fixture, not this pass's own build) -- after every functional Apply assertion (review,
+confirm, exact action bodies/order, the report) had already passed cleanly. Measured locally (4/4 runs, instrumented
+with request/requestfinished/requestfailed listeners): these three requests fire once, together, right after the
+page reload that follows the Settings round trip, succeed immediately, and this pass's own flow reaches its final
+checkpoint (just before closing the context) only ~4 seconds later. core.js's `ent()` (core.js:696-717) retries a
+transient Manifest-lookup failure at delays of 0, 1500 and 4000ms (core.js:705) -- up to 5.5s total, more than the
+~4s margin measured here. So if the *first* attempt at one of these three lookups ever fails for any transient
+reason (plausible on a loaded, parallel CI runner; never observed locally), its retry chain cannot always finish
+before this pass closes its context -- the retry can then race, or lose, the teardown. This is production retry
+behavior working as designed, not a defect in it, and not a defect in the Apply flow under test (which finished
+correctly every time, in every attempt, including the one CI run that failed on this check). The settle wait below
+is a condition-based wait (bounded, polling real requestfinished/requestfailed events for this exact URL pattern,
+never a blind sleep) giving any such in-flight or retried lookup a chance to resolve, inside the still-live context,
+before the final assertion and close -- it changes no assertion, no mocked request, no count and no ordering."""
+import json, asyncio, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
@@ -246,6 +264,14 @@ async def main():
         wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(str(e)))
         async def won_dialog(dg): await dg.accept()
         wpg.on('dialog', won_dialog)
+        # condition for the settle wait below (see module docstring): the last time any single-hash Manifest
+        # definition lookup started, finished or failed -- real requestfinished/requestfailed events, not a timer
+        manifest_activity = {'last': time.time()}
+        def _mark_manifest_activity(req):
+            if '/Manifest/DestinyInventoryItemDefinition/' in req.url: manifest_activity['last'] = time.time()
+        wpg.on('request', _mark_manifest_activity)
+        wpg.on('requestfinished', _mark_manifest_activity)
+        wpg.on('requestfailed', _mark_manifest_activity)
 
         # 05H hotfix (core.js syncGameChanges): a truly brand-new account with no record at all defaults the
         # opt-in ON (owner decision, Dec 1 2026) -- only an account with an explicit prior applyPerks='0'
@@ -298,6 +324,15 @@ async def main():
         wbad = [a for a in W['actions'][n0:] if not any(k in a[0] for k in ('/Actions/Items/TransferItem/', '/Actions/Items/EquipItem/', '/Actions/Items/InsertSocketPlugFree/'))]
         check(not wbad, 'webkit: only TransferItem, EquipItem and InsertSocketPlugFree were ever sent %s' % wbad[:2])
         check(len(W['actions']) - n0 == 5, 'webkit: exactly the five planned requests were sent, no duplicates %s' % (len(W['actions']) - n0))
+
+        # condition-based settle wait (see module docstring): give any in-flight or retried single-hash Manifest
+        # lookup (ent()'s own 0/1.5s/4s retry schedule, core.js:705) a chance to resolve inside this still-live
+        # context -- bounded polling on real request activity, never a blind sleep; exits as soon as 4.5s of
+        # quiet has passed (longer than ent()'s longest single retry gap), capped at 12s total
+        deadline = time.time() + 12.0
+        while time.time() < deadline and time.time() - manifest_activity['last'] < 4.5:
+            await asyncio.sleep(0.2)
+
         check(not wperr, 'webkit: no page errors %s' % wperr[:3])
         await wctx.close(); await wk.close()
     srv.shutdown()
