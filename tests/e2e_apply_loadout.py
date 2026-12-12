@@ -45,8 +45,8 @@ its WebKit context -- confirmed, not assumed: no service-worker involvement (thi
 so the service worker never registers), and no route-handler exception (the mock-integrity checks below prove
 route() handling itself works correctly for every hash it is asked about, every time).
 
-Three designs were tried and rejected before the final one, each disproved by direct, uncommitted local
-negative-control testing:
+Four designs were tried and rejected before the final one, each disproved by direct, uncommitted local
+negative-control testing or by CI itself:
   - A quiet-timer wait cannot tell a hash that never started at all apart from one that quietly succeeded.
   - A per-hash request-lifecycle tracker (request/requestfinished/requestfailed) is not a usable "the mock, not
     the real network, answered this" signal: this machine (and GitHub's own runners) have real outbound internet
@@ -56,20 +56,35 @@ negative-control testing:
   - A design hardcoded to exactly the three originally-named hashes (`ent()` direct check + route-hit counter +
     response-body fixture-name match) is exactly what CI's second run disproved: correct and fully verified for
     those three, but blind to the fourth, different hash that failed next.
+  - A generalized design that computed its hash set purely from the *current* `state.snap` (mirroring
+    `loadPlugDefs`'s own gathering logic, forcing a fresh `loadPlugDefs(state.snap)` resolution) was still
+    disproved by a *third* CI run: it verified its own 25-hash set 100% clean, every time, yet the run still
+    failed on three more hashes outside that set. Root cause: this pass's several navigations (initial load,
+    after the Settings round trip, Review's own "fresh profile read") each trigger their own fire-and-forget
+    `loadPlugDefs()` call against a *different, point-in-time* `state.snap` reference. An earlier call's
+    underlying `entMany()`/`ent()` requests keep running in the background even after a later scan replaces
+    `state.snap` out from under it (`loadPlugDefs`'s own re-render guard, `if (state.snap === snap && ...)`,
+    only gates the *re-render*, never the in-flight network calls themselves) -- so a hash belonging only to an
+    already-superseded snap can still be mid-retry, invisible to any check that only reads the *current* snap.
 
-**Final, generalized design** -- no fixed hash list anywhere, verified against a dynamically-discovered ambient
-hash set every time:
-  1. Mirrors `loadPlugDefs`'s own hash-gathering logic (loadouts.html:657-659) from the test side to compute the
-     exact set of ambient plug hashes this pass's equipped-loadout panel needs, read live from `state.snap`.
-  2. Forces a fresh resolution attempt through the app's own `loadPlugDefs(state.snap)` -- the exact function
-     `scan()` itself calls -- so `ent()`'s own retry (core.js:705) is ridden out inside this still-live context.
-     Bounded at 20s total (confirmed in isolation: an actually-unresolving `page.evaluate()` call makes
-     `asyncio.wait_for` raise `TimeoutError` cleanly, converted into a named, bounded failure, never a hang).
-  3. Asserts no hash in that set is missing from `state.plugDefs` afterward.
+**Final, generalized design** -- no fixed hash list anywhere, and not limited to any single snap's own hash set:
+  1. A page-level `request` listener (registered once, at page creation, before any navigation) accumulates
+     `all_hashes_seen` -- every `DestinyInventoryItemDefinition` hash this pass's page *ever* attempted to fetch,
+     for the pass's entire lifetime, independent of which scan()/snap triggered it or whether route() even saw
+     it (it lives on the page, not inside the route handler).
+  2. The verified hash set is the *union* of that accumulator and `loadPlugDefs`'s own gathering logic
+     (loadouts.html:657-659) applied to the *current* `state.snap` -- belt-and-suspenders, since (1) alone
+     already subsumes it in practice, but (2) costs nothing extra and documents the intent precisely.
+  3. Every hash in that union is resolved directly through the app's own `ent()` (core.js:696 -- the exact
+     function both `loadPlugDefs` and the equipped-now panel call), run in parallel and awaited inside this
+     still-live context, riding out `ent()`'s own 0/1.5s/4s retry schedule (core.js:705) for whichever hash
+     needs it. Bounded at 20s total (confirmed in isolation: an actually-unresolving `page.evaluate()` call
+     makes `asyncio.wait_for` raise `TimeoutError` cleanly, converted into a named, bounded failure, never a
+     hang).
   4. A counting wrapper around the shared `make_route()` factory (defined here only; `applylo_world.py`'s own
      `make_route` is never modified), keyed dynamically by the hash parsed from each request URL, asserts OUR
-     OWN route handler was actually invoked for every hash in that set -- one that escapes interception entirely
-     leaves its count at 0.
+     OWN route handler was actually invoked for every hash in the union -- one that escapes interception
+     entirely leaves its count at 0.
   5. Asserts every resolved name matches this fixture's own `DEFS` dict (`tests/e2e_build_creator.py`'s fixture
      part) for that exact hash -- these are synthetic, test-only plug names, so no real bungie.net response or
      stale value from elsewhere could plausibly match.
@@ -331,6 +346,12 @@ async def main():
         await wctx.route('**/*', counting_route)
         wperr = []
         wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(str(e)))
+        # every manifest-definition hash this pass EVER attempted to fetch, accumulated for the pass's whole
+        # lifetime (see module docstring) -- not derived from any single scan()'s own state.snap, since this
+        # pass's several navigations each trigger their own loadPlugDefs() call against a different,
+        # point-in-time snap, and an earlier one's still-in-flight retry can outlive it being superseded
+        all_hashes_seen = set()
+        wpg.on('request', lambda req: all_hashes_seen.add(h) if (h := _url_hash(req.url)) is not None else None)
         async def won_dialog(dg): await dg.accept()
         wpg.on('dialog', won_dialog)
 
@@ -386,36 +407,44 @@ async def main():
         check(not wbad, 'webkit: only TransferItem, EquipItem and InsertSocketPlugFree were ever sent %s' % wbad[:2])
         check(len(W['actions']) - n0 == 5, 'webkit: exactly the five planned requests were sent, no duplicates %s' % (len(W['actions']) - n0))
 
-        # generalized verification (see module docstring): mirrors loadouts.html's own loadPlugDefs()
-        # hash-gathering logic (loadouts.html:657-659) to compute the exact, dynamic set of ambient plug
-        # hashes the equipped-loadout panel needs -- no fixed hash list -- then forces a fresh resolution
-        # attempt through the app's own loadPlugDefs(state.snap) (loadouts.html:656-665, the exact function
-        # scan() itself calls fire-and-forget at loadouts.html:771), riding out ent()'s own 0/1.5s/4s retry
-        # schedule (core.js:705) inside this still-live context. Bounded at 20s total so a genuine hang
-        # cannot stall the suite (confirmed in isolation: an actually-unresolving evaluate() call makes
-        # asyncio.wait_for raise TimeoutError cleanly, converted below into a named, bounded failure).
+        # generalized verification (see module docstring): the hash set to verify is the UNION of (a)
+        # loadouts.html's own loadPlugDefs() hash-gathering logic (loadouts.html:657-659) against the
+        # CURRENT state.snap, and (b) all_hashes_seen -- every DestinyInventoryItemDefinition hash this
+        # pass's page ever attempted to fetch, accumulated for the pass's whole lifetime via a page-level
+        # request listener, independent of which scan()/snap triggered it. (a) alone proved insufficient:
+        # this pass's several navigations each trigger their own loadPlugDefs() call against a different,
+        # point-in-time snap, and CI observed a hash from an earlier, already-superseded snap still failing
+        # after the current snap's own set verified clean. Every hash in the union is resolved directly via
+        # the app's own ent() (core.js:696, the exact function loadPlugDefs and the equipped-now panel both
+        # call), run in parallel and awaited inside this still-live context, riding out ent()'s own 0/1.5s/
+        # 4s retry schedule (core.js:705). Bounded at 20s total (confirmed in isolation: an actually-
+        # unresolving evaluate() call makes asyncio.wait_for raise TimeoutError cleanly, converted below
+        # into a named, bounded failure, never a hang).
         try:
-            manifest = await asyncio.wait_for(wpg.evaluate("""async () => {
+            manifest = await asyncio.wait_for(wpg.evaluate("""async (extra) => {
                 const snap = state.snap;
-                const hs = new Set();
+                const hs = new Set(extra.map(Number));
                 for (const cid in snap.equipped) for (const slot in snap.equipped[cid]) for (const h of snap.sockets[snap.equipped[cid][slot]] || []) if (h) hs.add(h);
                 for (const cid in snap.game) for (const g of snap.game[cid]) for (const x of g.items) for (const h of x.plugs) hs.add(h);
-                await loadPlugDefs(snap);
-                const missing = [...hs].filter(h => !state.plugDefs[h]);
-                const names = {}; for (const h of hs) names[h] = (state.plugDefs[h] || {}).n || null;
-                return { hashes: [...hs], missing, names };
-            }"""), timeout=20)
+                const results = await Promise.all([...hs].map(async h => {
+                    try { const d = await ent('DestinyInventoryItemDefinition', h); return [h, 'ok', (d.displayProperties || {}).name || null]; }
+                    catch (e) { return [h, 'failed: ' + e.message, null]; }
+                }));
+                return { hashes: [...hs], results };
+            }""", [str(h) for h in all_hashes_seen]), timeout=20)
         except asyncio.TimeoutError:
-            manifest = {'hashes': [], 'missing': ['TIMEOUT: the evaluate() call itself did not settle within 20s'], 'names': {}}
-        check(bool(manifest['hashes']), 'webkit: the equipped-loadout panel needed at least one ambient manifest lookup to verify %s' % manifest['hashes'])
-        check(not manifest['missing'], 'webkit: every ambient manifest lookup resolves through the app\'s own loadPlugDefs %s' % manifest['missing'])
+            manifest = {'hashes': [], 'results': [['TIMEOUT', 'the evaluate() call itself did not settle within 20s', None]]}
+        check(bool(manifest['hashes']), 'webkit: at least one ambient manifest lookup was exercised to verify %s' % manifest['hashes'])
+        failed = [(h, status) for h, status, _ in manifest['results'] if status != 'ok']
+        check(not failed, 'webkit: every ambient manifest lookup (this scan\'s own, and every one this pass ever attempted) resolves through the app\'s own ent() %s' % failed[:5])
         hit_gap = [h for h in manifest['hashes'] if mock_hits.get(int(h), 0) < 1]
         check(not hit_gap, 'webkit: our own route handler was actually invoked for every ambient hash %s' % hit_gap)
         name_mismatch = []
-        for h in manifest['hashes']:
+        for h, status, got in manifest['results']:
+            if status != 'ok': continue
             expected = (DEFS.get(int(h), {}).get('displayProperties') or {}).get('name')
-            if expected is not None and expected != manifest['names'].get(str(h)):
-                name_mismatch.append((h, manifest['names'].get(str(h)), expected))
+            if expected is not None and expected != got:
+                name_mismatch.append((h, got, expected))
         check(not name_mismatch, 'webkit: every resolved name matches this fixture, not cache or a real network response %s' % name_mismatch[:3])
         check(not wperr, 'webkit: no page errors %s' % wperr[:3])
         await wctx.close(); await wk.close()
