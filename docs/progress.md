@@ -3,7 +3,7 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
-## 05M M10/M26: browser coverage and CI timing documentation (draft PR, not yet merged, Dec 12 2026)
+## 05M M10/M26: browser coverage and CI timing documentation (PR #116, pending final release verification, Dec 12 2026)
 - Documentation only, no code/test/workflow/dependency change: `docs/05m-browser-coverage.md` records which `tests/e2e_*.py` files actually exercise WebKit vs. Chromium today, the known coverage gaps this leaves for M09 and M28 (not claimed complete), the WebKit-emulation-is-not-a-physical-device caveat, and measured CI timing for three recent runs against job-step timestamps (13m00s-15m04s of a 30 minute budget, browser install itself 39-52s) plus the existing `playwright==1.63.0` pin's indirect browser-version pinning and `ubuntu-latest`'s own non-fixed-image caveat. M29 untouched. Firefox (Phase 3c) and Phase 4 remain deferred.
 
 ## 05M: automatic-refresh request storm, bounded backoff fix (released: PR 114, main `b36afca`, Dec 12 2026)
