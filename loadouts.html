@@ -693,8 +693,28 @@ const plugCat = h => (state.plugDefs[h] || {}).c || '';
 })();
 /* ===================== read ===================== */
 $('loGateBtn').onclick = () => { if (!auth.valid()) $('btnAuth').click(); else scan({ force: true }); };
+// 05M: force:true requested while a scan is already running used to be silently dropped (the guard below returned
+// before opts.force was ever read). One pending forced refresh is remembered instead (last one in wins, never a
+// growing queue), run right after the in-flight scan finishes -- ahead of tickRefresh's own auto-refresh check in
+// the same finally block. Silent only when every coalesced request asked to stay silent, so a visible,
+// user-initiated request is never hidden behind an automatic one that queued close to it.
+// Bound to the account that queued it (queuedForceTicket, the same acctTicket()/ticketLive() pair every page
+// already uses to drop a late answer for an account that changed): checked again right before the follow-up
+// actually runs, not just cleared in clearPersonal. clearPersonal still clears it too (sign-out is the common
+// case and this makes it immediate), but the ticket is the one guard that also covers resolveAccount()'s own
+// acctGen++ on a Destiny-membership switch, which runs without ever calling clearPersonal. A second force
+// request queued once the first's ticket has already gone stale starts fresh instead of merging with it, so a
+// new account's request can never inherit a stale one's silent flag.
+let queuedForce = null, queuedForceTicket = null;
 async function scan(opts = {}){
-  if (state.scanning) return;
+  if (state.scanning){
+    if (opts.force){
+      const stale = queuedForce && !ticketLive(queuedForceTicket);
+      queuedForce = { force: true, silent: (queuedForce && !stale) ? (queuedForce.silent && !!opts.silent) : !!opts.silent };
+      queuedForceTicket = acctTicket();
+    }
+    return;
+  }
   if (!auth.valid()){ render(); return; }
   state.scanning = true; render();
   if (window.D2RC_CLOUD && D2RC_CLOUD.retryNow) D2RC_CLOUD.retryNow();
@@ -739,7 +759,11 @@ async function scan(opts = {}){
   } catch (e){
     if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
     state.scanErr = e.message; setStatus(e.message, true);
-  } finally { state.scanning = false; render(); tickRefresh(); }
+  } finally {
+    state.scanning = false; render();
+    const qf = queuedForce, qft = queuedForceTicket; queuedForce = null; queuedForceTicket = null;
+    if (qf && ticketLive(qft)) scan(qf); else tickRefresh();
+  }
 }
 // plugs the account owns (profile and character plug sets, component 305), for unlock and ownership labels in the Studio;
 // null when the read had none (then everything is "unknown", never "owned")
@@ -787,7 +811,7 @@ addEventListener('d2rc:loadouts', async () => { if (!auth.valid() || !state.snap
 function clearPersonal(){
   state.snap = null; state.items = []; state.chars = []; state.loadouts = null; state.builds = null; state.owner = ''; state.buildsSeq++;
   state.plugOwned = null; state.reusable = null; state.plugSetsSeen = null;
-  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; state.cmp = []; state.statsAsked = false; state.game = null; state.alRead = null; state.gmenu = null; OptView.clear(); closeEditor(true); closeImport(true); closeExport(); closeApply(true); closeGl(true); render();
+  state.lastScan = 0; state.scanErr = ''; state.openSlot = null; state.cmp = []; state.statsAsked = false; state.game = null; state.alRead = null; state.gmenu = null; queuedForce = null; queuedForceTicket = null; OptView.clear(); closeEditor(true); closeImport(true); closeExport(); closeApply(true); closeGl(true); render();
 }
 
 /* ===================== drawing ===================== */
