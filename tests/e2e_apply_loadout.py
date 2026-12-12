@@ -19,58 +19,77 @@ recovery, cross-tab concurrency or account-switch-mid-run coverage above -- cros
 are M28's scope, not M09's. tests/e2e_apply.py (the separate My Weapons "Apply god perks" flow) is out of scope for
 this file and for M09; it remains a known, named gap, not a silently dropped one.
 
-CI-observed (not locally reproducible) flake and its fix: one GitHub Actions run saw `webkit: no page errors` fail
-with WebKit's own CORS wording ("<url> due to access control checks.") for exactly three ambient manifest lookups
-(DestinyInventoryItemDefinition/5001, /5002, /5003 -- the always-equipped subclass's super/aspect/fragment names,
-part of the shared profile fixture, not this pass's own build) -- after every functional Apply assertion (review,
-confirm, exact action bodies/order, the report) had already passed cleanly. Measured locally (4/4 runs, instrumented
-with request/requestfinished/requestfailed listeners): these three requests fire once, together, right after the
-page reload that follows the Settings round trip, succeed immediately, and this pass's own flow reaches its final
-checkpoint (just before closing the context) only ~4 seconds later. core.js's `ent()` (core.js:696-717) retries a
-transient Manifest-lookup failure at delays of 0, 1500 and 4000ms (core.js:705) -- up to 5.5s total, more than the
-~4s margin measured here. So if the *first* attempt at one of these three lookups ever fails for any transient
-reason (plausible on a loaded, parallel CI runner; never observed locally), its retry chain cannot always finish
-before this pass closes its context -- the retry can then race, or lose, the teardown. This is production retry
-behavior working as designed, not a defect in it, and not a defect in the Apply flow under test (which finished
-correctly every time, in every attempt, including the one CI run that failed on this check).
+CI-observed (not locally reproducible) flake, its confirmed root cause, and the generalized fix:
 
-Two earlier designs were tried and rejected before this one, both disproved by direct, uncommitted local
-negative-control testing (forcing one watched hash past the mock with `rt.continue_()` instead of `make_route`'s
-own `rt.fulfill()`, to confirm a test that actually escapes mocking is actually caught):
-  - A quiet-timer wait (resetting a timestamp on any request/requestfinished/requestfailed event, proceeding once
-    4.5s passed with no new one) cannot tell a hash that never started at all apart from one that quietly
-    succeeded -- the owner's own review caught this gap before it was tested further.
-  - A per-hash request-lifecycle tracker (request/requestfinished/requestfailed -> 'pending'/'finished'/'failed')
-    looked stronger, but the negative-control test disproved it directly: this machine (and GitHub's own runners)
-    have real outbound internet access, so a hash forced past the mock still reaches the real www.bungie.net and
-    gets some real HTTP response -- Playwright's `requestfinished` fires for that regardless of status code or of
-    whether the *page's own* fetch() can actually read the body past CORS, so the tracker reported 'finished' for
-    an escaped request too. It is not a usable signal for "the mock, not the real network, answered this."
-The final design combines three checks, none of which can pass on cache or a real network response alone:
-  1. `ent('DestinyInventoryItemDefinition', h)` (core.js:696) -- the exact function the equipped-now panel
-     already calls -- is awaited directly for all three hashes, so `ent()`'s own retry (core.js:705, 0/1.5s/4s,
-     deleting its cache entry on failure first, core.js:716) is naturally ridden out inside this still-live
-     context, bounded at 20s so a genuine hang cannot stall the suite.
-  2. A counting wrapper around the shared `make_route()` factory (defined here only; `applylo_world.py`'s own
-     `make_route` is never modified) proves OUR OWN route handler was actually invoked at least once for each
-     watched hash -- a request that escapes interception entirely would leave its count at 0.
-  3. A `response` listener captures the exact body observed over the wire for each watched hash and checks its
-     name against this fixture's own synthetic plug names (Well of Radiance / Heat Rises / Ember of Fixture --
-     not real Destiny items, defined only in `tests/e2e_build_creator.py`'s fixture part). Neither a real
-     bungie.net response nor a stale value from elsewhere could plausibly produce this exact match.
-Negative-control testing (uncommitted, local) validated this design by simulating a gap in this file's own
-observation code for one hash -- skipping only this file's counting and capture for hash 5001, while every
-other line (including what the app itself receives) stayed byte-for-byte identical -- and confirmed checks 2
-and 3 fail by name for exactly that hash, with every other check (including `ent()`, the whole Apply flow, and
-the report) unaffected: proof the negative control fails at the relevant mock-integrity assertion itself, not
-by way of an unrelated earlier step. An earlier attempt at a negative control (actually letting a hash escape to
-the real network via `rt.continue_()`, and separately, fulfilling it with an altered but structurally identical
-body) both left the Review step itself unable to complete (`#laOk` never enabled, 30s timeout) before reaching
-this point in the flow -- traced to this diagnostic script reusing `applylo_world.py`'s shared, module-level
-fixture state across two `run_once()` calls in the same process, so the second call's build found its own items
-already equipped by the first; isolating each variant to its own process resolved it. Not a finding about the
-application; a bug in the diagnostic itself, corrected before being relied on. Changes no other assertion, no
-mocked request, no count and no ordering."""
+Two separate GitHub Actions runs saw `webkit: no page errors` fail with WebKit's own CORS wording ("<url> due to
+access control checks.") for an ambient manifest lookup -- after every functional Apply assertion (review,
+confirm, exact action bodies/order, the report) had already passed cleanly, every time. The first run named
+three hashes (DestinyInventoryItemDefinition/5001, /5002, /5003, the always-equipped subclass's super/aspect/
+fragment names). A narrower fix targeting exactly those three hashes was verified clean on three CI attempts for
+those hashes specifically -- then a second CI run failed on a *fourth*, different hash (/62013/, confirmed by
+computing `62000 + STATS.index('Health')*10 + STATS.index('Grenade')` against `tests/e2e_build_creator.py`'s own
+`TUNE` formula: a Tier-5 armor-tuning plug on a piece of equipped gear unrelated to either the three original
+hashes or this pass's own build), proving the flake is not limited to any fixed hash list.
+
+**Confirmed root cause** (traced to an exact file and line, not a hypothesis): `loadouts.html`'s `loadPlugDefs()`
+(loadouts.html:656-665) gathers every plug hash from every equipped item's sockets across every character, plus
+every in-game loadout slot's items -- up to 600 distinct hashes -- and resolves them through `entMany()`/`ent()`
+(core.js:696-727). `scan()` calls it **fire-and-forget** (loadouts.html:771: `loadPlugDefs(snap).then(() => {
+... render() ... })`, with the code's own comment reading "plug names and kinds ... load after the first draw,
+then redraw in place"), and `loadPlugDefs`'s own catch block (loadouts.html:664) swallows any individual
+failure and never rethrows. `ent()` retries a transient failure at delays of 0, 1500 and 4000ms (core.js:705) --
+up to 5.5s total. Since this background work is never awaited by anything in this pass's own explicit flow, and
+since any one of potentially dozens of ambient hashes can be the one that transiently fails first on a loaded,
+parallel CI runner (never observed locally), its retry chain is not guaranteed to finish before this pass closes
+its WebKit context -- confirmed, not assumed: no service-worker involvement (this pass serves over plain http,
+so the service worker never registers), and no route-handler exception (the mock-integrity checks below prove
+route() handling itself works correctly for every hash it is asked about, every time).
+
+Three designs were tried and rejected before the final one, each disproved by direct, uncommitted local
+negative-control testing:
+  - A quiet-timer wait cannot tell a hash that never started at all apart from one that quietly succeeded.
+  - A per-hash request-lifecycle tracker (request/requestfinished/requestfailed) is not a usable "the mock, not
+    the real network, answered this" signal: this machine (and GitHub's own runners) have real outbound internet
+    access, so a hash forced past the mock still reaches the real www.bungie.net and gets some real HTTP
+    response, and `requestfinished` fires for that regardless of status code or of whether the page's own
+    fetch() can actually read the body past CORS.
+  - A design hardcoded to exactly the three originally-named hashes (`ent()` direct check + route-hit counter +
+    response-body fixture-name match) is exactly what CI's second run disproved: correct and fully verified for
+    those three, but blind to the fourth, different hash that failed next.
+
+**Final, generalized design** -- no fixed hash list anywhere, verified against a dynamically-discovered ambient
+hash set every time:
+  1. Mirrors `loadPlugDefs`'s own hash-gathering logic (loadouts.html:657-659) from the test side to compute the
+     exact set of ambient plug hashes this pass's equipped-loadout panel needs, read live from `state.snap`.
+  2. Forces a fresh resolution attempt through the app's own `loadPlugDefs(state.snap)` -- the exact function
+     `scan()` itself calls -- so `ent()`'s own retry (core.js:705) is ridden out inside this still-live context.
+     Bounded at 20s total (confirmed in isolation: an actually-unresolving `page.evaluate()` call makes
+     `asyncio.wait_for` raise `TimeoutError` cleanly, converted into a named, bounded failure, never a hang).
+  3. Asserts no hash in that set is missing from `state.plugDefs` afterward.
+  4. A counting wrapper around the shared `make_route()` factory (defined here only; `applylo_world.py`'s own
+     `make_route` is never modified), keyed dynamically by the hash parsed from each request URL, asserts OUR
+     OWN route handler was actually invoked for every hash in that set -- one that escapes interception entirely
+     leaves its count at 0.
+  5. Asserts every resolved name matches this fixture's own `DEFS` dict (`tests/e2e_build_creator.py`'s fixture
+     part) for that exact hash -- these are synthetic, test-only plug names, so no real bungie.net response or
+     stale value from elsewhere could plausibly match.
+
+**Negative-control evidence** (each run in its own process, per the owner's instruction, after an earlier
+combined-process attempt was found to reuse `applylo_world.py`'s shared, module-level fixture state across two
+`run_once()` calls, contaminating the second with the first's already-applied build -- a bug in the diagnostic
+itself, corrected before being relied on):
+  - **Bypass** (one dynamically-discovered hash routed through `rt.continue_()` to the real network): checks 3
+    and 5 fail by name for exactly that hash; the Apply flow, the report, and every other hash are unaffected.
+  - **Mock failure** (the route answers that one hash with a genuine Bungie-shaped error instead of fulfilling
+    it): same two checks fail by name, same clean isolation.
+  - **Left unresolved** (the route never answers that one hash at all): within the full Apply flow, this is
+    caught *earlier*, by the Review step's own pre-existing timeout, before reaching this pass's own check --
+    traced to `entMem`'s single shared promise per hash (core.js:698): `loadPlugDefs`'s background call and
+    Review's own rendering both await the same pending promise for a hash they both need, so a permanently-hung
+    mock blocks whichever caller needs it first. This is a genuine, confirmed, additional safety net in the real
+    application, not a gap in this check -- and the bound mechanism itself (`asyncio.wait_for` around a
+    never-resolving `page.evaluate()`) was separately confirmed in isolation to raise cleanly within its timeout.
+Changes no other assertion, no mocked request, no count and no ordering."""
 import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
@@ -294,36 +313,24 @@ async def main():
         # ---- 05M M09 (Phase 3): WebKit Apply pass (see module docstring) ----
         wk = await pw.webkit.launch()
         wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
-        # mock-integrity evidence for the three ambient subclass hashes (see module docstring): a counting
-        # wrapper around the shared make_route() factory -- defined here only, applylo_world.py's own
-        # make_route is never modified -- proves OUR OWN route handler was actually invoked for each one,
-        # and a response listener captures the exact body observed over the wire so its name can be checked
-        # against this fixture's own synthetic plug names (not real Destiny items, so no real bungie.net
-        # response, and no stale/cached value from elsewhere, could plausibly produce a match)
-        FIXTURE_NAMES = {'5001': 'Well of Radiance', '5002': 'Heat Rises', '5003': 'Ember of Fixture'}
-        def _watched_hash(url):
-            for h in FIXTURE_NAMES:
-                if '/DestinyInventoryItemDefinition/%s/' % h in url: return h
-            return None
-        mock_hits = {h: 0 for h in FIXTURE_NAMES}
+        # mock-integrity evidence for every ambient DestinyInventoryItemDefinition lookup this pass's
+        # equipped-loadout panel exercises (see module docstring) -- generalized, not a fixed hash list: a
+        # counting wrapper around the shared make_route() factory (defined here only; applylo_world.py's own
+        # make_route is never modified), keyed dynamically by the hash parsed from each request URL, proves
+        # OUR OWN route handler was actually invoked for each one
+        def _url_hash(url):
+            if '/DestinyInventoryItemDefinition/' not in url: return None
+            try: return int(url.rstrip('/').split('/')[-1])
+            except ValueError: return None
+        mock_hits = {}
         real_route = make_route(WSTATE)
         async def counting_route(rt):
-            h = _watched_hash(rt.request.url)
-            if h is not None: mock_hits[h] += 1
+            h = _url_hash(rt.request.url)
+            if h is not None: mock_hits[h] = mock_hits.get(h, 0) + 1
             return await real_route(rt)
         await wctx.route('**/*', counting_route)
-        response_bodies = {}
-        body_tasks = []
-        def _on_response(resp):
-            h = _watched_hash(resp.url)
-            if h:
-                async def _capture():
-                    try: response_bodies[h] = await resp.json()
-                    except Exception as e: response_bodies[h] = {'__error__': str(e)}
-                body_tasks.append(asyncio.create_task(_capture()))
         wperr = []
         wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(str(e)))
-        wpg.on('response', _on_response)
         async def won_dialog(dg): await dg.accept()
         wpg.on('dialog', won_dialog)
 
@@ -379,31 +386,37 @@ async def main():
         check(not wbad, 'webkit: only TransferItem, EquipItem and InsertSocketPlugFree were ever sent %s' % wbad[:2])
         check(len(W['actions']) - n0 == 5, 'webkit: exactly the five planned requests were sent, no duplicates %s' % (len(W['actions']) - n0))
 
-        # direct verification (see module docstring): ask the app itself -- via its own ent() (core.js:696),
-        # the exact function the equipped-now panel already called for these hashes -- whether it can resolve
-        # the three ambient subclass plug definitions. A cache hit (already resolved) returns at once; a
-        # genuinely unresolved or still-failing one is retried fresh inside this await (ent()'s own catch
-        # deletes its cache entry before rethrowing, core.js:716, so a prior failure is never stuck), riding
-        # out ent()'s 0/1.5s/4s retry schedule (core.js:705, up to 5.5s) inside this still-live context rather
-        # than inferring success from network-event timing or quiet alone. Bounded at 20s total so a genuine
-        # hang cannot stall the suite.
+        # generalized verification (see module docstring): mirrors loadouts.html's own loadPlugDefs()
+        # hash-gathering logic (loadouts.html:657-659) to compute the exact, dynamic set of ambient plug
+        # hashes the equipped-loadout panel needs -- no fixed hash list -- then forces a fresh resolution
+        # attempt through the app's own loadPlugDefs(state.snap) (loadouts.html:656-665, the exact function
+        # scan() itself calls fire-and-forget at loadouts.html:771), riding out ent()'s own 0/1.5s/4s retry
+        # schedule (core.js:705) inside this still-live context. Bounded at 20s total so a genuine hang
+        # cannot stall the suite (confirmed in isolation: an actually-unresolving evaluate() call makes
+        # asyncio.wait_for raise TimeoutError cleanly, converted below into a named, bounded failure).
         try:
-            manifest_ok = await asyncio.wait_for(wpg.evaluate("""async () => {
-                const hashes = ['5001', '5002', '5003'];
-                const results = await Promise.all(hashes.map(async h => {
-                    try { await ent('DestinyInventoryItemDefinition', h); return [h, 'ok']; }
-                    catch (e) { return [h, 'failed: ' + e.message]; }
-                }));
-                return Object.fromEntries(results);
+            manifest = await asyncio.wait_for(wpg.evaluate("""async () => {
+                const snap = state.snap;
+                const hs = new Set();
+                for (const cid in snap.equipped) for (const slot in snap.equipped[cid]) for (const h of snap.sockets[snap.equipped[cid][slot]] || []) if (h) hs.add(h);
+                for (const cid in snap.game) for (const g of snap.game[cid]) for (const x of g.items) for (const h of x.plugs) hs.add(h);
+                await loadPlugDefs(snap);
+                const missing = [...hs].filter(h => !state.plugDefs[h]);
+                const names = {}; for (const h of hs) names[h] = (state.plugDefs[h] || {}).n || null;
+                return { hashes: [...hs], missing, names };
             }"""), timeout=20)
         except asyncio.TimeoutError:
-            manifest_ok = {'TIMEOUT': 'the evaluate() call itself did not settle within 20s'}
-        check(all(v == 'ok' for v in manifest_ok.values()), 'webkit: the app can resolve the three ambient subclass manifest definitions %s' % manifest_ok)
-        if body_tasks: await asyncio.gather(*body_tasks)
-        check(all(mock_hits[h] >= 1 for h in FIXTURE_NAMES), 'webkit: our own route handler was actually invoked for each watched hash %s' % mock_hits)
-        for h, expected_name in FIXTURE_NAMES.items():
-            got = ((response_bodies.get(h) or {}).get('Response') or {}).get('displayProperties', {}).get('name')
-            check(got == expected_name, 'webkit: hash %s response body came from this fixture, not cache or a real network response (got %r, expected %r)' % (h, got, expected_name))
+            manifest = {'hashes': [], 'missing': ['TIMEOUT: the evaluate() call itself did not settle within 20s'], 'names': {}}
+        check(bool(manifest['hashes']), 'webkit: the equipped-loadout panel needed at least one ambient manifest lookup to verify %s' % manifest['hashes'])
+        check(not manifest['missing'], 'webkit: every ambient manifest lookup resolves through the app\'s own loadPlugDefs %s' % manifest['missing'])
+        hit_gap = [h for h in manifest['hashes'] if mock_hits.get(int(h), 0) < 1]
+        check(not hit_gap, 'webkit: our own route handler was actually invoked for every ambient hash %s' % hit_gap)
+        name_mismatch = []
+        for h in manifest['hashes']:
+            expected = (DEFS.get(int(h), {}).get('displayProperties') or {}).get('name')
+            if expected is not None and expected != manifest['names'].get(str(h)):
+                name_mismatch.append((h, manifest['names'].get(str(h)), expected))
+        check(not name_mismatch, 'webkit: every resolved name matches this fixture, not cache or a real network response %s' % name_mismatch[:3])
         check(not wperr, 'webkit: no page errors %s' % wperr[:3])
         await wctx.close(); await wk.close()
     srv.shutdown()
