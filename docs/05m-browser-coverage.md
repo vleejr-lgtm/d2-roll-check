@@ -1,12 +1,14 @@
 # 05M M10 / M26: browser coverage and CI timing (documentation only)
 
-Written against main `e54a3a57ef98b222f6d4331dab1f76b5fea4708c`, Dec 12 2026. No code, test, workflow, dependency or browser-version change accompanies this document.
+Written against main `e54a3a57ef98b222f6d4331dab1f76b5fea4708c`, Dec 12 2026 (PR #116). No code, test, workflow, dependency or browser-version change accompanied that PR.
+
+**Updated Dec 12 2026, after PR #117 (main `d48e145`) closed M09** — the table and the M09/M28 gap section below are revised to reflect the coverage PR #117 actually added; the M10/M26 measurements and recommendations are otherwise unchanged from the original PR #116 text.
 
 ## M10: supported engines, what they actually cover, and known gaps
 
 ### Supported CI browsers
 
-`.github/workflows/tests.yml` installs exactly two engines: Chromium and WebKit (`python -m playwright install --with-deps chromium webkit`). Firefox is not installed and not run. Most of the suite (149 of 154 `tests/e2e_*.py` files) launches Chromium only, by far the majority path; a small set of files additionally exercise WebKit.
+`.github/workflows/tests.yml` installs exactly two engines: Chromium and WebKit (`python -m playwright install --with-deps chromium webkit`). Firefox is not installed and not run. Most of the suite (146 of 154 `tests/e2e_*.py` files) launches Chromium only, by far the majority path; a small set of files additionally exercise WebKit.
 
 ### Exact tests exercising each engine
 
@@ -16,14 +18,17 @@ Written against main `e54a3a57ef98b222f6d4331dab1f76b5fea4708c`, Dec 12 2026. No
 | `tests/e2e_sw_cache.py` | yes | yes | Service worker cache behavior: a controlling SW, a cached `icons/` sentinel served through the real fetch handler, a negative control. |
 | `tests/e2e_mobile_loadouts.py` | yes | yes | Saved-build section folding and its persistence across reload/build/account, the phone header's scroll behavior, the Activity Stream overlay at narrow widths. |
 | `tests/e2e_mobile_picker.py` | yes | yes | Touch-specific perk-description display in the selection sheet (no truncation, card growth, artifact tap instruction). Opened directly from a fixture; no network request. |
+| `tests/e2e_loadouts.py` | yes | yes | **(M09, PR #117)** The Loadouts editor's own draft → save → reload round trip: a blank UI draft, two exact instances picked through the picker UI, saved through the UI, reloaded, with the persisted IndexedDB record read back independently (owner, name, revision, exact slots/instance ids) and no Bungie write. |
+| `tests/e2e_apply_loadout.py` | yes | yes | **(M09, PR #117)** Safe Apply Loadouts: a saved build, the explicit Allow In-Game Changes opt-in through Settings, Review, the exact planned action sequence, confirmation, the mocked `TransferItem`/`EquipItem`/`InsertSocketPlugFree` requests in order, the read-back report. Also the generalized ambient-manifest mock-integrity verification (every `DestinyInventoryItemDefinition` hash the page attempts, resolved through the app's own `ent()`, route-hit counted, fixture-name matched — see `docs/progress.md`'s PR #117 entry for the three-iteration history). |
+| `tests/e2e_shell.py` | yes | yes | **(M09, PR #117)** Shared navigation: mobile drawer open → navigate → close, sidebar collapse persisted across a reload, account menu open and Escape-to-close, at desktop/tablet/phone widths on a representative two-page subset. The existing Chromium 10-page × 6-width layout matrix is unchanged. |
 | `tests/e2e_run_all.py` | n/a | n/a | A meta-test of `run_all.py`'s own WebKit assertion-allowlist signatures; it does not itself drive a browser. |
 
 No other `tests/e2e_*.py` file references WebKit or Firefox.
 
 ### Known coverage gaps (M09, M28)
 
-- **M09** (focused WebKit interaction/persistence coverage) is only partially satisfied by the table above. Covered under WebKit: cache behavior, touch picker display, responsive/fold-persistence. **Not covered under WebKit**: the Loadouts editor's own draft → save → reload round trip (`tests/e2e_loadouts.py` is Chromium only), any mocked Apply flow (`tests/e2e_apply_loadout.py`, `tests/e2e_apply.py` are both Chromium only), and no test by name or content exercises a "shared menu" (sidebar nav / account menu) under WebKit specifically. M09 is not claimed complete by this document.
-- **M28** (PR #90/#91 write-safety safeguards across engines) has no WebKit or Firefox coverage at all. The actual PR #90/#91 regression file is `tests/e2e_write_retry.py` (350 lines: ambiguous error-38 handling, unknown-outcome codes, throttle waits, the write-hold/Review flow, Postmaster and Make-room callers, account/tab isolation) — it launches Chromium only (`tests/e2e_write_retry.py:87`). M28 is not claimed complete by this document.
+- **M09 is closed** (PR #117, main `d48e145`, Dec 12 2026): the three gaps this document originally recorded — the Loadouts draft → save → reload round trip, a mocked Apply flow, and WebKit coverage of the shared sidebar/account menu — are all covered by the three rows added above. `tests/e2e_apply.py` (the separate My Weapons "Apply god perks" flow, distinct from Safe Apply Loadouts) remains Chromium only and was explicitly out of scope for PR #117; it is a known, named gap, not silently dropped.
+- **M28** (PR #90/#91 write-safety safeguards across engines) still has no WebKit or Firefox coverage. The actual PR #90/#91 regression file is `tests/e2e_write_retry.py` (350 lines: ambiguous error-38 handling, unknown-outcome codes, throttle waits, the write-hold/Review flow, Postmaster and Make-room callers, account/tab isolation) — it launches Chromium only (`tests/e2e_write_retry.py:87`). Cross-tab/account-switch concurrency under WebKit also remains untested (PR #117's Apply-flow coverage above is single-tab only, by design — M28's scope, not M09's). M28 is not claimed complete by this document.
 
 ### WebKit emulation vs. a physical device
 
@@ -68,4 +73,6 @@ See the M10 table above — the same three runs answer both sections. Browser se
 
 ## Status
 
-M10 and M26 are addressed by this document as pure measurement and documentation; neither milestone's acceptance criteria asked for a code, test, workflow, dependency or browser-version change, and none was made. M09, M28 and M29 are **not** claimed complete here — their gaps are recorded above for traceability, not closed.
+M10 and M26 were addressed by the original PR #116 as pure measurement and documentation; neither milestone's acceptance criteria asked for a code, test, workflow, dependency or browser-version change, and none was made. **M09 is now closed** (PR #117, main `d48e145`, Dec 12 2026) — see `docs/progress.md` for the full delivery record, including the three-iteration mock-integrity design history and its negative-control evidence.
+
+**M28 remains open** (no WebKit/Firefox coverage for `tests/e2e_write_retry.py`; cross-tab/account-switch concurrency under WebKit untested anywhere). **M29 is partially open**: its audit-able reporting infrastructure (`tests/run_all.py`'s first-attempt/retry/hard-failure evidence) was already complete before PR #117 and is unaffected by it; the "Activity Stream and performance regression cases" sub-clause remains blocked on Phase 4 (M19-M24), not authorized. Firefox (Phase 3c) and Phase 4 remain deferred pending separate authorization. None of this is claimed complete by this document or by PR #117, and M09's closure is not a declaration that 05M's overall release gate (M15) or final evidence package (M30) is satisfied.
