@@ -250,7 +250,22 @@ async def main():
         ARTREAD['profileProgression']['data']['seasonalArtifact']['artifactHash'] = 7999
         ARTREAD['profileProgression']['data']['seasonalArtifact']['pointsAcquired'] = 1
         ARTREAD['characterProgressions']['data']['w1']['seasonalArtifact'].update({"artifactHash": 7999, "tiers": [{"tierHash": 71, "items": [{"itemHash": 801, "isActive": True}]}]})
-        await pg.click('#lsArtCur'); await pg.wait_for_function("state.draft.lo.artifact && state.draft.lo.artifact.hash === 7100", timeout=15000); await pg.wait_for_timeout(400)
+        await pg.click('#lsArtCur'); await pg.wait_for_function("state.draft.lo.artifact && state.draft.lo.artifact.hash === 7100", timeout=15000)
+        # CI-observed flake (not locally reproducible without an artificial delay): the hash resolving to 7100
+        # does not mean loadArt(7100)'s own fire-and-forget fetch (studioview.js:500-501) has finished -- a
+        # fixed wait here previously raced it under load, showing the generic 'Artifact 7100' fallback name
+        # (studioview.js:506) instead of the real definition's name. Wait for the real, bounded condition
+        # instead of guessing a delay: either the expected content has rendered, or loadArt() reported a
+        # genuine error (state.draft.artErr, studioview.js:501) -- checked explicitly next, so a real failure
+        # is reported by name rather than silently falling through to the existing content check below.
+        await pg.wait_for_function("""() => {
+            const D = state.draft; if (!D) return false;
+            if (D.artErr) return true;
+            const el = document.getElementById('ls-art');
+            return !D.artLoading && el && el.textContent.includes('Item Artifact') && el.textContent.includes('Current Artifact');
+        }""", timeout=15000)
+        artErr = await pg.evaluate("state.draft.artErr || ''")
+        check(not artErr, 'Use current artifact: loadArt(7100) did not report an error %r' % artErr)
         txt = await pg.inner_text('#ls-art'); check('Item Artifact' in txt and 'Current Artifact' in txt, 'a live read of the shared record names the running season artifact as current %r' % txt[:160])
         # a plan saved against another record of the same artifact (the copy without sockets) is the same artifact
         await pg.evaluate("(() => { state.draft.lo.artifact = { hash: 7101, unlocked: [801] }; drawEditor(); })()"); await pg.wait_for_timeout(600)
