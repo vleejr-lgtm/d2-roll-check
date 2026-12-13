@@ -354,6 +354,30 @@ async def main():
             # catch) or from network quiescence.
             LPD_CAPTURE_INIT = """(() => {
               window.__lpd = { nextEpoch: 0, curEpoch: 0, records: {} };
+              // DIAGNOSTIC fix (owner review, PR #120 CI finding): scan() fires a SECOND, structurally
+              // identical fire-and-forget background call -- OptView.ingest(p, snap, t) (loadouts.html:773),
+              // whose own discoverMods() (optimizerview.js:118-120) calls entMany('DestinyInventoryItemDefinition',
+              // ...) for one base armor-item hash per occupied slot. This was the actual cause of PR #120's
+              // CI failure (hashes 40000-40400, the e2e_build_creator.py armor-item hash formula, not a plug
+              // hash loadPlugDefs() would ever ask for). OptView.ingest is a plain object property
+              // (window.OptView = { ..., ingest, ... }, optimizerview.js:1319), not a top-level function
+              // declaration, so it has none of loadPlugDefs' hoisting-overwrite race to begin with -- it is
+              // already the real function by the time optimizerview.js's own <head> script finishes, long
+              // before DOMContentLoaded.
+              window.__ing = { nextEpoch: 0, records: {} };
+              // Every DestinyInventoryItemDefinition entMany() call on the page, any caller, for the whole
+              // pass (owner review item 2 of the second round): discoverMods() keeps its own entMany()
+              // result in a local `defs` variable it never persists to O.full (optimizerview.js:118-135) --
+              // checking O.full for those hashes was a bug in an earlier version of this correction, not a
+              // finding about the app. entFailed(out) (core.js:745) is the app's OWN authoritative per-call
+              // miss signal, keyed off the exact object entMany() returned -- recorded here for every call,
+              // not inferred from where (or whether) the results get written afterward.
+              window.__entManyLog = [];
+              // Every non-empty write to OptView.opt().loadErr, via a property setter trap (owner review item
+              // 2 of the second round): it is one shared slot that a later ingest() or OptView.clear() can
+              // silently overwrite or clear, so reading it once after the fact can hide an earlier genuine
+              // structural failure. Trapped instead of read-before/after.
+              window.__ingLoadErrLog = [];
               const origWarn = console.warn;
               console.warn = function(...args){
                 const rec = window.__lpd.records[window.__lpd.curEpoch];
@@ -385,73 +409,125 @@ async def main():
                   p.then(() => { rec.status = 'done'; }, (e) => { rec.status = 'error'; rec.error = (e && e.message) || String(e); });
                   return p;
                 };
+                if (typeof window.entMany === 'function'){
+                  const realEntMany = window.entMany;
+                  window.entMany = async function(type, hashes){
+                    const out = await realEntMany.call(this, type, hashes);
+                    if (type === 'DestinyInventoryItemDefinition'){
+                      const miss = (typeof entFailed === 'function') ? entFailed(out) : null;
+                      window.__entManyLog.push({ t: Date.now(), requested: [...new Set((hashes || []).filter(Boolean))],
+                        succeeded: Object.keys(out).map(Number), missN: miss ? miss.n : 0,
+                        missFirst: (miss && miss.first) ? String(miss.first.message || miss.first) : null });
+                    }
+                    return out;
+                  };
+                }
+                if (window.OptView && typeof window.OptView.ingest === 'function'){
+                  const realIngest = window.OptView.ingest;
+                  const ASLOTS = ['helmet', 'arms', 'chest', 'legs', 'class'];
+                  const O_ref = window.OptView.opt();
+                  let _loadErr = O_ref.loadErr || '';
+                  Object.defineProperty(O_ref, 'loadErr', {
+                    configurable: true,
+                    get(){ return _loadErr; },
+                    set(v){ _loadErr = v; if (v) window.__ingLoadErrLog.push({ t: Date.now(), msg: v }); }
+                  });
+                  window.OptView.ingest = function(p, snap, t){
+                    window.__ing.nextEpoch++;
+                    const myEpoch = window.__ing.nextEpoch;
+                    // want1 mirrors ingest()'s own pass1 (optimizerview.js:83-85), computable directly from
+                    // p/snap with no dependency on intermediate results, and IS written to O.full by
+                    // fullDefs0() (optimizerview.js:72) -- a valid ground-truth target, unlike discoverMods'
+                    // own base-item hashes (see __entManyLog above for those instead).
+                    let want1 = [];
+                    try {
+                      const ic = (p && p.itemComponents) || {}, so = (ic.sockets || {}).data || {};
+                      const armor = Object.values(snap.items || {}).filter(r => r.it === 2 && ASLOTS.includes(r.slot));
+                      for (const r of armor) for (const s of ((so[r.id] || {}).sockets || [])) if (s && s.plugHash) want1.push(s.plugHash);
+                      for (const c of (snap.chars || [])){ const sid = (snap.equipped[c.id] || {}).subclass; for (const h of (sid && snap.sockets[sid]) || []) if (h) want1.push(h); }
+                    } catch (e) {}
+                    const rec = {
+                      status: 'running', snapRef: snap, ticketRef: t,
+                      ticketLiveAtCall: (typeof ticketLive === 'function') ? ticketLive(t) : null,
+                      want1, startedAt: Date.now(), settledAt: null, error: null, promise: null
+                    };
+                    window.__ing.records[myEpoch] = rec;
+                    const p2 = realIngest.call(this, p, snap, t);
+                    rec.promise = p2;
+                    p2.then(() => { rec.status = 'done'; rec.settledAt = Date.now(); },
+                            (e) => { rec.status = 'error'; rec.error = (e && e.message) || String(e); rec.settledAt = Date.now(); });
+                    return p2;
+                  };
+                }
               }, { once: true });
             })();"""
             await wctx.add_init_script(LPD_CAPTURE_INIT)
             LPD_START_TIMEOUT_S = 10.0
             LPD_SETTLE_TIMEOUT_S = 20.0
             LPD_DRAIN_TIMEOUT_S = 30.0
-            async def _wait_loadPlugDefs_done(wpg, scan_label, baseline_epoch):
-                target = baseline_epoch + 1
+            async def _wait_for_epoch_start(wpg, ns, scan_label, target, kind):
                 t0 = time.time()
                 while True:
-                    if await wpg.evaluate('!!(window.__lpd && window.__lpd.records && window.__lpd.records[%d])' % target):
-                        break
+                    if await wpg.evaluate('!!(window.%s && window.%s.records && window.%s.records[%d])' % (ns, ns, ns, target)):
+                        return True
                     if time.time() - t0 > LPD_START_TIMEOUT_S:
-                        check(False, 'webkit: loadPlugDefs() for %s (epoch %d) was never invoked within %ss' % (scan_label, target, LPD_START_TIMEOUT_S))
-                        lpd_evidence.append({'scan_label': scan_label, 'epoch': target, 'outcome': 'never-started'})
-                        return
+                        check(False, 'webkit: %s() for %s (epoch %d) was never invoked within %ss' % (kind, scan_label, target, LPD_START_TIMEOUT_S))
+                        lpd_evidence.append({'scan_label': scan_label, 'kind': kind, 'epoch': target, 'outcome': 'never-started'})
+                        return False
                     await wpg.wait_for_timeout(50)
+
+            async def _drain_trackers(wpg, scan_label, overall_timeout):
+                # Drain phase (owner review: overlapping-scan concerns 1/2, and the PR #120 CI finding that
+                # OptView.ingest() -- loadouts.html:773, a second fire-and-forget call structurally identical
+                # to loadPlugDefs() -- is exactly as exposed to the same navigation-abandonment race). Both
+                # window.__lpd and window.__ing are drained together: repeatedly await every epoch seen so
+                # far in EITHER namespace, then re-check both for further growth (a new invocation can start
+                # after the one just awaited finishes -- e.g. autoStats()'s own rescan), until one full pass
+                # finds nothing new in either. Only then is it safe to navigate. Bounded by overall_timeout; a
+                # genuinely stalled epoch fails by name via the per-epoch settle check inside the loop.
+                t0 = time.time()
+                drained = {'__lpd': set(), '__ing': set()}
+                while True:
+                    grew = False
+                    for ns in ('__lpd', '__ing'):
+                        highest = await wpg.evaluate('window.%s ? window.%s.nextEpoch : 0' % (ns, ns))
+                        pending = [e for e in range(1, highest + 1) if e not in drained[ns]]
+                        if pending:
+                            grew = True
+                        for ep in pending:
+                            try:
+                                await asyncio.wait_for(wpg.evaluate(
+                                    "(ep) => window.%s.records[ep].promise.then(() => {}, () => {})" % ns, ep),
+                                    timeout=LPD_SETTLE_TIMEOUT_S)
+                            except asyncio.TimeoutError:
+                                check(False, 'webkit: %s epoch %d (overlapping with %s) did not settle within %ss' % (ns, ep, scan_label, LPD_SETTLE_TIMEOUT_S))
+                                lpd_evidence.append({'scan_label': scan_label, 'ns': ns, 'epoch': ep, 'outcome': 'overlap-settle-timeout'})
+                                return None
+                            drained[ns].add(ep)
+                    if not grew:
+                        break
+                    if time.time() - t0 > overall_timeout:
+                        check(False, 'webkit: ambient background activity around %s did not finish draining within %ss' % (scan_label, overall_timeout))
+                        lpd_evidence.append({'scan_label': scan_label, 'outcome': 'drain-timeout', 'drained': {k: sorted(v) for k, v in drained.items()}})
+                        return None
+                return drained
+
+            async def _verify_loadPlugDefs_target(wpg, scan_label, target, drained_lpd):
+                # `missing` is ground truth against state.plugDefs, not per-hash warning text (owner review,
+                # correction 1) -- but since state.plugDefs is a single shared, accumulating map, a hash
+                # target itself failed to resolve can still show populated here if a different, overlapping
+                # invocation also wanted it and succeeded first (owner review, overlapping-scan concern 3).
+                # This verifies "nothing target asked for is left unresolved after every invocation in flight
+                # has finished" -- not a claim that target's own entMany() call personally resolved every one
+                # of its own hashes without any help.
                 snap_ok_at_call = await wpg.evaluate('window.__lpd.records[%d].snapOkAtCall' % target)
                 check(snap_ok_at_call, "webkit: loadPlugDefs() for %s was called with this scan's own snap, confirmed at the moment it started (non-racy)" % scan_label)
-
-                # Drain phase (owner review: overlapping-scan concerns 1/2): the app's own autoStats()
-                # (loadouts.html:1200-1204) fires an independent scan({silent:true}) -> loadPlugDefs() once
-                # a saved build has armor -- exactly what this test's own WK_BUILD triggers. Waiting only for
-                # `target` leaves that second invocation's own entMany()/ent() calls just as exposed to the
-                # upcoming navigation as the original bug ever was. So: repeatedly await every epoch seen so
-                # far, then re-check whether window.__lpd.nextEpoch grew while we were waiting (a new
-                # invocation can start AFTER the one we just awaited finishes), until one full pass finds no
-                # further growth. Only then is it safe to navigate -- nothing seen before this point is left
-                # outstanding for the navigation to interrupt. Bounded by LPD_DRAIN_TIMEOUT_S; a genuinely
-                # stalled epoch still fails by name via the per-epoch settle check inside the loop.
-                drained = set()
-                while True:
-                    highest = await wpg.evaluate('window.__lpd.nextEpoch')
-                    pending = [e for e in range(1, highest + 1) if e not in drained]
-                    if not pending:
-                        break
-                    for ep in pending:
-                        try:
-                            await asyncio.wait_for(wpg.evaluate(
-                                "(ep) => window.__lpd.records[ep].promise.then(() => {}, () => {})", ep),
-                                timeout=LPD_SETTLE_TIMEOUT_S)
-                        except asyncio.TimeoutError:
-                            check(False, 'webkit: loadPlugDefs() epoch %d (overlapping with %s) did not settle within %ss' % (ep, scan_label, LPD_SETTLE_TIMEOUT_S))
-                            lpd_evidence.append({'scan_label': scan_label, 'epoch': ep, 'outcome': 'overlap-settle-timeout'})
-                            return
-                        drained.add(ep)
-                    if time.time() - t0 > LPD_DRAIN_TIMEOUT_S:
-                        check(False, 'webkit: ambient loadPlugDefs() activity around %s did not finish draining within %ss (epochs kept appearing)' % (scan_label, LPD_DRAIN_TIMEOUT_S))
-                        lpd_evidence.append({'scan_label': scan_label, 'epoch': target, 'outcome': 'drain-timeout', 'drained': sorted(drained)})
-                        return
-
-                # Now that every invocation seen so far (target's own, plus any overlapping ones such as
-                # autoStats()'s) has settled, verify target's own specific result. `missing` is ground truth
-                # against state.plugDefs, not per-hash warning text (owner review, correction 1) -- but since
-                # state.plugDefs is a single shared, accumulating map, a hash target itself failed to resolve
-                # can still show populated here if a DIFFERENT, overlapping invocation (e.g. epoch 2) also
-                # wanted it and succeeded first (owner review, overlapping-scan concern 3). This check
-                # therefore verifies "nothing target asked for is left unresolved after every invocation that
-                # was in flight has finished" -- a meaningful, intentional safety property (nothing is ever
-                # left dangling into the next navigation) -- not a claim that target's OWN entMany() call
-                # personally resolved every one of its own hashes without any help.
                 result = await wpg.evaluate("""(ep) => {
                     const rec = window.__lpd.records[ep];
                     const missing = rec.want.filter(h => state.plugDefs[h] === undefined || state.plugDefs[h] === null);
                     return { status: rec.status, error: rec.error, warnOuter: rec.warnOuter.slice(), warnPerHash: rec.warnPerHash.slice(), want: rec.want.slice(), missing };
                 }""", target)
-                lpd_evidence.append(dict(result, scan_label=scan_label, epoch=target, outcome='settled', overlapping_epochs=sorted(drained - {target})))
+                lpd_evidence.append(dict(result, scan_label=scan_label, kind='loadPlugDefs', epoch=target, outcome='settled', overlapping_epochs=sorted(drained_lpd - {target})))
                 check(result['status'] == 'done', 'webkit: loadPlugDefs() for %s completed without error %s' % (scan_label, result))
                 check(not result['missing'], 'webkit: loadPlugDefs() for %s left every requested hash populated in state.plugDefs, after every overlapping invocation also settled %s' % (scan_label, result['missing']))
                 # warnOuter/warnPerHash are diagnostic only (owner review, concern 4): console.warn carries no
@@ -460,6 +536,70 @@ async def main():
                 # independent, authoritative signal; these are reported for evidence, never solely relied on
                 if result['warnOuter'] or result['warnPerHash']:
                     print('  NOTE (diagnostic, not asserted): loadPlugDefs()-related warnings seen for %s %s' % (scan_label, (result['warnOuter'], result['warnPerHash'])))
+
+            async def _verify_ingest_target(wpg, scan_label, target):
+                # Owner review (round 2, item 1): OptView.ingest() only runs when the profile read includes
+                # stats components (loadouts.html:773), which the FIRST automatic scan does not request --
+                # confirmed empirically (not assumed): ingest's epoch 1 pairs with loadPlugDefs' epoch 2 (the
+                # autoStats() rescan), never epoch 1. There is no fixed epoch-number pairing to target, so
+                # every ingest epoch seen in this window is verified on its own, correlated to whichever
+                # loadPlugDefs snapshot it actually shares (checked below), not assumed to be "the initial
+                # scan's own ingest".
+                ticket_live_at_call = await wpg.evaluate('window.__ing.records[%d].ticketLiveAtCall' % target)
+                check(ticket_live_at_call is not False, "webkit: OptView.ingest() for %s (epoch %d) was called with a live account ticket, confirmed at the moment it started" % (scan_label, target))
+                snap_matches = await wpg.evaluate(
+                    '(ep) => Object.values(window.__lpd.records).some(r => r.snapRef === window.__ing.records[ep].snapRef)', target)
+                check(snap_matches, "webkit: OptView.ingest() for %s (epoch %d) ran against a snapshot shared with one of this window's own loadPlugDefs() invocations" % (scan_label, target))
+                result = await wpg.evaluate("""(ep) => {
+                    const rec = window.__ing.records[ep];
+                    const ticketLiveNow = (typeof ticketLive === 'function') ? ticketLive(rec.ticketRef) : null;
+                    const full = window.OptView.opt().full || {};
+                    const missing1 = rec.want1.filter(h => !full[h]);
+                    return { status: rec.status, error: rec.error, ticketLiveNow, want1: rec.want1.slice(), missing1,
+                             startedAt: rec.startedAt, settledAt: rec.settledAt };
+                }""", target)
+                lpd_evidence.append(dict(result, scan_label=scan_label, kind='OptView.ingest', epoch=target, outcome='settled'))
+                check(result['status'] == 'done', 'webkit: OptView.ingest() for %s (epoch %d) completed without error %s' % (scan_label, target, result))
+                # Owner review (round 2, item 2): O.loadErr is one shared slot a later/overlapping ingest can
+                # silently clear or overwrite -- trapped globally via a property setter instead of read once
+                # before/after this record. Checked for any non-empty write inside this record's own
+                # [startedAt, settledAt] window, not the single current value.
+                load_err_hits = await wpg.evaluate(
+                    '([a, b]) => window.__ingLoadErrLog.filter(e => e.t >= a && e.t <= b)', [result['startedAt'], result['settledAt']])
+                check(not load_err_hits, 'webkit: OptView.ingest() for %s (epoch %d) wrote no loadErr while it was running %s' % (scan_label, target, load_err_hits))
+                # Owner review (round 2, item 5): a legitimately stale ticket (ticketLive(t) going false during
+                # ingest's own async work -- optimizerview.js:87,91,105) is correct, intended behavior, not a
+                # failure; noted, not asserted against.
+                if result['ticketLiveNow'] is False:
+                    print('  NOTE: OptView.ingest() for %s (epoch %d) ended with a stale account ticket (legitimate cancellation)' % (scan_label, target))
+                # want1 (armor/subclass plug hashes) IS written to O.full by fullDefs0() -- a valid ground-
+                # truth target, unlike discoverMods' own base-item hashes (see the entMany shortfall check
+                # below instead; owner review round 2 item 2: O.full is never written for those by the app's
+                # own design, confirmed from source -- checking it there was a bug in an earlier version of
+                # this correction, not a finding about the app).
+                check(not result['missing1'], 'webkit: OptView.ingest() for %s (epoch %d) left every armor/subclass plug hash populated in O.full %s' % (scan_label, target, result['missing1']))
+                # Owner review (round 2, item 2/3): the authoritative signal for discoverMods' own entMany()
+                # call (and any other DestinyInventoryItemDefinition entMany() call made while this ingest
+                # invocation was running) is entFailed(out) on that call itself (core.js:745), not where its
+                # results get written afterward.
+                shortfalls = await wpg.evaluate(
+                    '([a, b]) => window.__entManyLog.filter(e => e.t >= a && e.t <= b && e.missN > 0)', [result['startedAt'], result['settledAt']])
+                check(not shortfalls, 'webkit: OptView.ingest() for %s (epoch %d): no entMany(DestinyInventoryItemDefinition) call came back short while it was running %s' % (scan_label, target, shortfalls))
+
+            async def _wait_background_scan_work_done(wpg, scan_label, lpd_baseline):
+                lpd_target = lpd_baseline + 1
+                if not await _wait_for_epoch_start(wpg, '__lpd', scan_label, lpd_target, 'loadPlugDefs'):
+                    return
+                drained = await _drain_trackers(wpg, scan_label, LPD_DRAIN_TIMEOUT_S)
+                if drained is None:
+                    return
+                # Every epoch seen in this window is verified on its own (owner review round 2, item 1) --
+                # not just the one lpd_target names -- since OptView.ingest()'s own epoch numbering does not
+                # line up 1:1 with loadPlugDefs' (see _verify_ingest_target above).
+                for ep in sorted(drained['__lpd']):
+                    await _verify_loadPlugDefs_target(wpg, scan_label, ep, drained['__lpd'])
+                for ep in sorted(drained['__ing']):
+                    await _verify_ingest_target(wpg, scan_label, ep)
             # mock-integrity evidence for every ambient DestinyInventoryItemDefinition lookup this pass's
             # equipped-loadout panel exercises (see module docstring) -- generalized, not a fixed hash list: a
             # counting wrapper around the shared make_route() factory (defined here only; applylo_world.py's own
@@ -558,7 +698,7 @@ async def main():
 
             # explicit Allow In-Game Changes opt-in through Settings (not a localStorage shortcut)
             check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is False, 'webkit: opt-in starts off for this account (explicit prior read only choice)')
-            await _wait_loadPlugDefs_done(wpg, 'initial loadouts load', lpd_baseline)
+            await _wait_background_scan_work_done(wpg, 'initial loadouts load', lpd_baseline)
             phase['v'] = 'settings-goto'  # DIAGNOSTIC: cross-page nav while a prior page's own loadPlugDefs() may still be in flight
             await wpg.goto(BASE + 'index.html#settings-general'); await wpg.wait_for_selector('#gameChangesOn', state='attached')
             await wpg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
