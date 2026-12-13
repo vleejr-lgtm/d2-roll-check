@@ -312,5 +312,95 @@ async def main():
 
     bad = [c for c in calls if not c[0].startswith('Items/InsertSocketPlugFree')]
     check(not bad, 'no other item action at any point (no transfer, equip, lock): %s' % [c[0] for c in bad])
-    print('errors', errs); await b.close()
+    await b.close()
+
+    # ==== WebKit: the same Apply god perks review/write mechanism, exercised directly (05M M28) ====
+    # Chromium above covers every path in depth; this focused pass re-drives the write-safety-relevant
+    # criteria under the other installed engine: one serialized write at a time with a read back after
+    # each, a partial failure (not in orbit) with its manual fallback and a retry that re-checks state,
+    # the copy going stale between Review and Apply, the account changing between Review and Apply, and
+    # a vault copy never being pulled automatically.
+    reset(); calls.clear(); reads.clear(); inflight[0] = 0; inflight[1] = 0
+    async with async_playwright() as p:
+      wk = await p.webkit.launch(); wpg = await wk.new_page(viewport={'width': 1400, 'height': 1000})
+      await wpg.add_init_script(OPEN_DRAWERS)
+      await wpg.route('**/*', route)
+      wpg.on('pageerror', lambda e: errs.append('webkit: ' + str(e)))
+      wpg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
+      await wpg.goto(url)
+      await wpg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k')")
+      await wpg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'99'})); localStorage.setItem('applyPerks','0')")
+      await wpg.goto(url + '#weapons'); await wpg.reload(); await wpg.wait_for_selector('.card[data-open="b"]', timeout=60000); await wpg.wait_for_timeout(300)
+      await wpg.goto(url + '#settings-general'); await wpg.wait_for_selector('#gameChangesOn', state='attached')
+      await wpg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
+      await wpg.evaluate("(()=>{const c=document.getElementById('gameChangesOn'); c.checked=true; c.dispatchEvent(new Event('change'));})()"); await wpg.wait_for_timeout(200)
+      check(await wpg.evaluate("localStorage.getItem('applyPerks')") == '1', 'webkit: turned on with Allow In-Game Changes')
+      await wpg.goto(url + '#weapons'); await wpg.wait_for_selector('.card[data-open="b"]', timeout=60000); await wpg.wait_for_timeout(300)
+
+      async def wk_rescan_open(iid):
+        if await wpg.locator('#dClose').count() and await wpg.locator('#dClose').is_visible(): await wpg.click('#dClose')
+        await wpg.evaluate("scan()"); await wpg.wait_for_function("!state.scanning && state.items.length > 0", timeout=30000); await wpg.wait_for_timeout(300)
+        await wpg.click('.card[data-open="%s"] .name' % iid); await wpg.wait_for_selector('#apReview', timeout=20000)
+
+      # ---- apply with a double click: one serialized run, read back after each ----
+      n0 = len(reads)
+      await wpg.click('.card[data-open="b"] [data-act="apply"]'); await wpg.wait_for_selector('#apBox', timeout=20000)
+      await wpg.click('#apReview'); await wpg.wait_for_selector('#apGo', timeout=10000)
+      check(len(reads) == n0 + 1 and reads[-1][0] == 'b' and not calls, 'webkit: Review: one read of copy b, no write')
+      await wpg.evaluate("(()=>{const g=document.getElementById('apGo'); g.click(); g.click();})()")
+      await wpg.wait_for_selector('.aprep', timeout=20000)
+      ins = [c for c in calls if c[0].startswith('Items/InsertSocketPlugFree')]
+      check(len(ins) == 2 and len(calls) == 2, 'webkit: double click: exactly two InsertSocketPlugFree calls (%d)' % len(calls))
+      check(inflight[1] == 1, 'webkit: one write at a time (max in flight %d)' % inflight[1])
+      rd = [t for i, t in reads if i == 'b']
+      check(len(rd) >= 4 and all(any(t > c[2] for t in rd) for c in ins), 'webkit: fresh read before applying and a read back after each change')
+      rep = await wpg.inner_text('.aprep')
+      check('Applied and confirmed by Bungie' in rep and '2 applied' in rep, 'webkit: report: applied, confirmed by Bungie for this copy')
+      check(SRV['b']['cur'][3] == FT and SRV['b']['cur'][4] == RS, 'webkit: the mock copy has the new perks')
+      await wpg.click('#apDone')
+
+      # ---- stale: the copy changed in game between Review and Apply ----
+      reset(); MODE['insert'] = 'ok'; await wk_rescan_open('b')
+      await wpg.click('#apReview'); await wpg.wait_for_selector('#apGo')
+      SRV['b']['cur'][3] = FT; c1 = len(calls)
+      await wpg.click('#apGo'); await wpg.wait_for_timeout(800)
+      note = await wpg.inner_text('#apBox')
+      check(len(calls) == c1 and 'changed since you confirmed' in note, 'webkit: stale state: nothing sent, the player is told')
+      await wpg.click('#apCancel'); SRV['b']['cur'][3] = REC
+
+      # ---- another account signed in between Review and Apply ----
+      await wk_rescan_open('b')
+      await wpg.click('#apReview'); await wpg.wait_for_selector('#apGo')
+      owner = await wpg.evaluate("localStorage.getItem('acctOwner')"); c2 = len(calls)
+      await wpg.evaluate("localStorage.setItem('acctOwner', '77:5')")
+      await wpg.click('#apGo'); await wpg.wait_for_function("document.getElementById('apBox') && /account changed/.test(document.getElementById('apBox').innerText)", timeout=10000)
+      check(len(calls) == c2 and await wpg.locator('#apGo').count() == 0, 'webkit: cross account: refused, nothing sent, no Apply button left')
+      await wpg.evaluate("localStorage.setItem('acctOwner', %s)" % json.dumps(owner))
+      await wk_rescan_open('b')
+
+      # ---- partial failure (second change refused: not in orbit), then a retry that re-checks state ----
+      MODE.update({'insert': 'fail2', 'n': 0}); c3 = len(calls)
+      await wpg.click('#apReview'); await wpg.wait_for_selector('#apGo'); await wpg.click('#apGo'); await wpg.wait_for_selector('.aprep', timeout=20000)
+      rep = await wpg.inner_text('#apBox')
+      check('1 applied' in rep and '1 failed' in rep and 'orbit' in rep, 'webkit: partial failure: one applied, one failed with the orbit note')
+      check('In game: open 21% Delirium, select Rolling Storm' in rep, 'webkit: safe manual fallback for what is left')
+      check(await wpg.locator('#apRetry').count() == 1 and len(calls) == c3 + 2, 'webkit: retry offered, stopped after the failure')
+      MODE['insert'] = 'ok'; await wpg.click('#apRetry'); await wpg.wait_for_selector('#apGo', timeout=10000)
+      await wpg.click('#apGo'); await wpg.wait_for_selector('.aprep', timeout=20000)
+      check(SRV['b']['cur'][4] == RS and '1 applied' in await wpg.inner_text('.aprep'), 'webkit: retry applied the rest')
+      await wpg.click('#apDone'); await wpg.click('#dClose')
+
+      # ---- vault copy: never pulled automatically ----
+      await wpg.click('.card[data-open="a"] .name'); await wpg.wait_for_selector('#apBox')
+      if await wpg.locator('#apRoll').count(): await wpg.select_option('#apRoll', '1')
+      c4 = len(calls)
+      await wpg.click('#apReview'); await wpg.wait_for_timeout(800)
+      txt = await wpg.inner_text('#apBox')
+      check('in the vault' in txt and 'Pull to character first' in txt and len(calls) == c4, 'webkit: vault copy: refused with a Pull first note, nothing moved or sent')
+
+      bad = [c for c in calls if not c[0].startswith('Items/InsertSocketPlugFree')]
+      check(not bad, 'webkit: no other item action at any point: %s' % [c[0] for c in bad])
+      await wk.close()
+
+    print('errors', errs)
 asyncio.run(main())

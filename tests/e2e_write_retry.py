@@ -90,17 +90,18 @@ async def main():
         perr = []
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: perr.append(str(e)))
         pg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
-        async def open_page(name='shaders.html'):
-            await pg.goto(BASE + name); await pg.wait_for_function("typeof bungieAction === 'function'")
-            await pg.evaluate("localStorage.clear(); sessionStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
-            await pg.goto(BASE + name)
-            await pg.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000); await pg.wait_for_timeout(700)
-        async def clean():
-            reset(); await pg.evaluate("typeof writeHold === 'object' && writeHold.clear()")
-        async def send(kind=LOCK, opts=None, fail=None):
-            await clean()
+        async def open_page(name='shaders.html', page=None):
+            page = page or pg
+            await page.goto(BASE + name); await page.wait_for_function("typeof bungieAction === 'function'")
+            await page.evaluate("localStorage.clear(); sessionStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'B1'}))")
+            await page.goto(BASE + name)
+            await page.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000); await page.wait_for_timeout(700)
+        async def clean(page=None):
+            reset(); await (page or pg).evaluate("typeof writeHold === 'object' && writeHold.clear()")
+        async def send(kind=LOCK, opts=None, fail=None, page=None):
+            await clean(page)
             if fail is not None: W['fail'] = {'all': fail}
-            return await pg.evaluate(SEND, [kind[0], kind[1], opts])
+            return await (page or pg).evaluate(SEND, [kind[0], kind[1], opts])
         n = lambda: len(W['actions'])
         await open_page()
         await pg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")   # localhost only: the 30 s write bound becomes 600 ms
@@ -344,6 +345,129 @@ async def main():
             check(len(W['actions']) == 1 and 'Nothing more was sent' in st, '%s %s: stops after one lost request (%d requests) %s' % (page, call[:8], len(W['actions']), st[:120]))
         check(not perr, 'no page errors %s' % perr)
         await b.close()
+
+        # ==== WebKit: the same write-safety mechanism, exercised directly (05M M28) ====
+        # Chromium above already covers every code path in depth; this focused pass re-drives the
+        # criteria workstream 12 names explicitly, under the other installed engine: ambiguous
+        # outcomes (incl. error 38 by name) are never replayed, a genuine throttle is distinguished
+        # from a worded-only refusal, per-item in-flight protection holds across tabs, the persistent
+        # unknown-outcome record survives a reload and is lifted only by Review (never a plain read),
+        # stacked Postmaster stop/Make room distinguish a real no-room refusal from wording, account
+        # isolation holds during a throttle wait, and the Web Locks-unsupported fallback is checked
+        # directly by forcing navigator.locks away.
+        wk = await pw.webkit.launch()
+        wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+        await wctx.route('**/*', route)
+        wperr = []
+        wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(str(e)))
+        wpg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
+        await open_page(page=wpg)
+        await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")
+        lock2 = ['SetLockState', {'state': True, 'itemId': 'K2', 'characterId': 'c1'}, None]
+        vault2 = ['TransferItem', {'itemReferenceHash': 502, 'stackSize': 1, 'transferToVault': True, 'itemId': 'K2', 'characterId': 'c1'}, None]
+
+        # ambiguous outcomes (connection lost, and error 38 by name) are never replayed
+        for kind in (KINDS[1], KINDS[3]):
+            r = await send(kind, page=wpg, fail='abort')
+            check(n() == 1 and r[:3] == ['error', 0, True], 'webkit: %s, connection lost: one request, outcome unknown (%d requests)' % (kind[0], n()))
+        r = await send(page=wpg, fail=(38, 'Something failed. Please try again.', 0))
+        check(n() == 1 and r[:3] == ['error', 38, True], 'webkit: error 38 is an unknown outcome: one request, flagged, never replayed (%d requests)' % n())
+
+        # genuine throttle is retried with its stated wait; wording alone on a refusal is not a throttle
+        await clean(wpg); W['fail'] = {1: (36, 'Throttled', 2)}; t0 = time.time()
+        r = await wpg.evaluate(SEND, [LOCK[0], LOCK[1], None]); took = time.time() - t0
+        check(r == ['ok'] and n() == 2 and took >= 2, 'webkit: genuine throttle code 36 is retried after its stated wait (%.2fs, %d requests)' % (took, n()))
+        r = await send(page=wpg, fail=(1601, 'There are no item slots available.', 0))
+        check(n() == 1 and r[:3] == ['error', 1601, False], 'webkit: code 1601 (wording only) is a plain refusal, never retried as a throttle (%d requests)' % n())
+
+        # per-item in-flight protection holds across tabs
+        await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0")
+        await clean(wpg); W['fail'] = {1: 'slow'}
+        job = asyncio.ensure_future(wpg.evaluate(SEND, lock2))
+        for _ in range(100):
+            if n(): break
+            await asyncio.sleep(0.05)
+        r = await wpg.evaluate(SEND, vault2)
+        check(r[0] == 'error' and 'still being sent' in r[3] and n() == 1, 'webkit: in flight: a second write to the item is not sent (%d requests) %s' % (n(), r[3:4]))
+        other = await wctx.new_page(); await other.goto(BASE + 'shaders.html')
+        await other.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+        r2 = await other.evaluate(SEND, vault2)
+        check(r2[0] == 'error' and n() == 1, 'webkit: in flight: nor from a second WebKit tab %s' % (r2[3:4],))
+        await other.close()
+        done = await job
+        check(done == ['ok'] and await wpg.evaluate(held) == 0, 'webkit: the first write finishes and leaves nothing blocked')
+        await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")
+
+        # the persistent record survives a reload and is lifted only by Review, never by a plain read
+        await send(KINDS[1], page=wpg, fail='abort'); W['fail'] = {}
+        await wpg.goto(BASE + 'shaders.html')
+        await wpg.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000); await wpg.wait_for_timeout(500)
+        r = await wpg.evaluate(SEND, lock2)
+        check(r[0] == 'error' and 'never confirmed' in r[3] and n() == 1, 'webkit: after a reload the item is still blocked (%d requests)' % n())
+        check(await wpg.locator('#holdNotice [data-holdreview]').count() == 1, 'webkit: the manual Review recovery control is offered for the blocked item')
+        await wpg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K2/?components=300,305,307')")
+        r = await wpg.evaluate(SEND, vault2)
+        check(n() == 1 and r[0] == 'error', 'webkit: a read still showing the old place releases nothing (%d requests)' % n())
+        W['k2'] = 'vault'; await wpg.evaluate(READ % '42')
+        check(await wpg.evaluate(held) == 0, 'webkit: verified: once Bungie shows the item moved, the block lifts')
+        W['k2'] = 'char'
+
+        # stacked Postmaster: Pull all stops at the first unknown outcome; Make room distinguishes a real refusal from wording
+        async def wk_pm(full=False):
+            await clean(wpg); W['full'] = full
+            await open_page(page=wpg); await clean(wpg); W['full'] = full
+            await wpg.evaluate("setStatus('')")
+            await wpg.click('#btnPM'); await wpg.wait_for_timeout(500)
+            W['actions'].clear()
+        await wk_pm(); W['fail'] = {'all': 'abort'}
+        await wpg.click('[data-pmall="c1"]'); await wpg.wait_for_timeout(3000)
+        st = await wpg.inner_text('#status')
+        check([a[0] for a in W['actions']] == ['PullFromPostmaster'] and 'refresh' in st.lower(), 'webkit: Pull all stops after the first lost stack, never resends %s' % ([a[0] for a in W['actions']],))
+        await wk_pm(); W['fail'] = {1: (1642, 'There are no item slots available to transfer this item.', 0)}
+        await wpg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await wpg.wait_for_timeout(2500)
+        check([a[0] for a in W['actions']] == ['PullFromPostmaster', 'TransferItem', 'PullFromPostmaster'], 'webkit: a real no-room refusal (1642) makes room and pulls again %s' % ([a[0] for a in W['actions']],))
+        await wk_pm(); W['fail'] = {1: (1601, 'There are no item slots available.', 0)}
+        await wpg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await wpg.wait_for_timeout(2500)
+        check(len(W['actions']) == 1, 'webkit: wording alone (1601) never triggers Make room %s' % ([a[0] for a in W['actions']],))
+
+        # account isolation: a retry is not sent for an account that changed mid wait
+        await clean(wpg); W['fail'] = {1: (36, 'Throttled', 2)}
+        job = asyncio.ensure_future(wpg.evaluate(SEND, [LOCK[0], LOCK[1], None]))
+        for _ in range(100):
+            if n(): break
+            await asyncio.sleep(0.05)
+        await wpg.evaluate("localStorage.setItem('acctOwner', 'B2:77')")
+        r = await job
+        check(n() == 1 and r[0] == 'error' and r[5] is True, 'webkit: account changed during the wait: the retry is not sent (%d requests)' % n())
+        await wpg.evaluate("localStorage.setItem('acctOwner', 'B1:42')")
+
+        # Web Locks-unsupported mode (M28, known limit): forced directly since this engine's own build
+        # supports navigator.locks on http://127.0.0.1 (confirmed before writing this test) and so never
+        # exercises the fallback on its own. Same-tab in-flight protection does not depend on Web Locks
+        # (it is enforced by the write-hold record/guard in core.js, not by the lock alone), so it must
+        # still hold here. Cross-tab mutual exclusion is NOT re-asserted in this mode: the documented known
+        # limit is that two tabs can race the record when Web Locks is unavailable, and this is recorded
+        # rather than silently treated as still safe.
+        await wctx.add_init_script("Object.defineProperty(window.navigator, 'locks', { get: () => undefined, configurable: true });")
+        nolocks_pg = await wctx.new_page()
+        await open_page(page=nolocks_pg)
+        has_locks = await nolocks_pg.evaluate("typeof navigator.locks")
+        check(has_locks == 'undefined', 'webkit: Web Locks forced unsupported for this fallback check (%s)' % has_locks)
+        await clean(nolocks_pg); W['fail'] = {1: 'slow'}
+        job = asyncio.ensure_future(nolocks_pg.evaluate(SEND, lock2))
+        for _ in range(100):
+            if n(): break
+            await asyncio.sleep(0.05)
+        r = await nolocks_pg.evaluate(SEND, vault2)
+        check(r[0] == 'error' and n() == 1, 'webkit, Web Locks unsupported: same-tab in-flight guard still refuses a second write to the item (%d requests) %s' % (n(), r[3:4]))
+        done = await job
+        check(done == ['ok'], 'webkit, Web Locks unsupported: the original write still completes normally')
+        await nolocks_pg.close()
+        print('webkit, Web Locks unsupported (recorded, known limit per M28): cross-tab mutual exclusion is not '
+              'guaranteed without navigator.locks; same-tab request-level guarding is unaffected and was just verified')
+
+        check(not wperr, 'webkit: no page errors %s' % wperr)
+        await wk.close()
     srv.shutdown()
     print('errors', errors)
 
