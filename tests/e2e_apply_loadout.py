@@ -5,7 +5,106 @@ sendable), the per account opt-in in Settings (applyPerks does not enable it, an
 bodies and order (moves, equips, then mods), read back report, sanitized log, no-op second run, stale plan refused,
 double click, Bungie error mid run (partial report, Review the rest, reviewed restore), cross-tab concurrency, account
 switch mid run, template with two copies (no guess, pick required), only the three action endpoints, desktop and phone
-screenshots without horizontal overflow."""
+screenshots without horizontal overflow.
+
+05M M09 (Phase 3): one focused WebKit pass at the end, in its own browser and its own fresh context (separate
+IndexedDB/localStorage, so it never touches the Chromium-only saved builds above), using the shared mocked world's
+own Warlock chest/legs k=1 instances ('3301000000', '3401000000') -- both start in the vault and neither is ever
+referenced anywhere else in this file, so this pass cannot interfere with the Chromium flow's own item-location
+expectations regardless of run order. Covers: a saved build, the explicit Allow In-Game Changes opt-in through
+Settings (not a localStorage shortcut), Review before execution, the exact planned action sequence, confirmation,
+mocked TransferItem/EquipItem/InsertSocketPlugFree requests in the correct order, the final read-back report, and no
+duplicate or unplanned request. It does not duplicate the Chromium suite's double-click guard, Bungie-error-mid-run
+recovery, cross-tab concurrency or account-switch-mid-run coverage above -- cross-tab/account-isolation edge cases
+are M28's scope, not M09's. tests/e2e_apply.py (the separate My Weapons "Apply god perks" flow) is out of scope for
+this file and for M09; it remains a known, named gap, not a silently dropped one.
+
+CI-observed (not locally reproducible) flake, its confirmed root cause, and the generalized fix:
+
+Two separate GitHub Actions runs saw `webkit: no page errors` fail with WebKit's own CORS wording ("<url> due to
+access control checks.") for an ambient manifest lookup -- after every functional Apply assertion (review,
+confirm, exact action bodies/order, the report) had already passed cleanly, every time. The first run named
+three hashes (DestinyInventoryItemDefinition/5001, /5002, /5003, the always-equipped subclass's super/aspect/
+fragment names). A narrower fix targeting exactly those three hashes was verified clean on three CI attempts for
+those hashes specifically -- then a second CI run failed on a *fourth*, different hash (/62013/, confirmed by
+computing `62000 + STATS.index('Health')*10 + STATS.index('Grenade')` against `tests/e2e_build_creator.py`'s own
+`TUNE` formula: a Tier-5 armor-tuning plug on a piece of equipped gear unrelated to either the three original
+hashes or this pass's own build), proving the flake is not limited to any fixed hash list.
+
+**Confirmed root cause** (traced to an exact file and line, not a hypothesis): `loadouts.html`'s `loadPlugDefs()`
+(loadouts.html:656-665) gathers every plug hash from every equipped item's sockets across every character, plus
+every in-game loadout slot's items -- up to 600 distinct hashes -- and resolves them through `entMany()`/`ent()`
+(core.js:696-727). `scan()` calls it **fire-and-forget** (loadouts.html:771: `loadPlugDefs(snap).then(() => {
+... render() ... })`, with the code's own comment reading "plug names and kinds ... load after the first draw,
+then redraw in place"), and `loadPlugDefs`'s own catch block (loadouts.html:664) swallows any individual
+failure and never rethrows. `ent()` retries a transient failure at delays of 0, 1500 and 4000ms (core.js:705) --
+up to 5.5s total. Since this background work is never awaited by anything in this pass's own explicit flow, and
+since any one of potentially dozens of ambient hashes can be the one that transiently fails first on a loaded,
+parallel CI runner (never observed locally), its retry chain is not guaranteed to finish before this pass closes
+its WebKit context -- confirmed, not assumed: no service-worker involvement (this pass serves over plain http,
+so the service worker never registers), and no route-handler exception (the mock-integrity checks below prove
+route() handling itself works correctly for every hash it is asked about, every time).
+
+Four designs were tried and rejected before the final one, each disproved by direct, uncommitted local
+negative-control testing or by CI itself:
+  - A quiet-timer wait cannot tell a hash that never started at all apart from one that quietly succeeded.
+  - A per-hash request-lifecycle tracker (request/requestfinished/requestfailed) is not a usable "the mock, not
+    the real network, answered this" signal: this machine (and GitHub's own runners) have real outbound internet
+    access, so a hash forced past the mock still reaches the real www.bungie.net and gets some real HTTP
+    response, and `requestfinished` fires for that regardless of status code or of whether the page's own
+    fetch() can actually read the body past CORS.
+  - A design hardcoded to exactly the three originally-named hashes (`ent()` direct check + route-hit counter +
+    response-body fixture-name match) is exactly what CI's second run disproved: correct and fully verified for
+    those three, but blind to the fourth, different hash that failed next.
+  - A generalized design that computed its hash set purely from the *current* `state.snap` (mirroring
+    `loadPlugDefs`'s own gathering logic, forcing a fresh `loadPlugDefs(state.snap)` resolution) was still
+    disproved by a *third* CI run: it verified its own 25-hash set 100% clean, every time, yet the run still
+    failed on three more hashes outside that set. Root cause: this pass's several navigations (initial load,
+    after the Settings round trip, Review's own "fresh profile read") each trigger their own fire-and-forget
+    `loadPlugDefs()` call against a *different, point-in-time* `state.snap` reference. An earlier call's
+    underlying `entMany()`/`ent()` requests keep running in the background even after a later scan replaces
+    `state.snap` out from under it (`loadPlugDefs`'s own re-render guard, `if (state.snap === snap && ...)`,
+    only gates the *re-render*, never the in-flight network calls themselves) -- so a hash belonging only to an
+    already-superseded snap can still be mid-retry, invisible to any check that only reads the *current* snap.
+
+**Final, generalized design** -- no fixed hash list anywhere, and not limited to any single snap's own hash set:
+  1. A page-level `request` listener (registered once, at page creation, before any navigation) accumulates
+     `all_hashes_seen` -- every `DestinyInventoryItemDefinition` hash this pass's page *ever* attempted to fetch,
+     for the pass's entire lifetime, independent of which scan()/snap triggered it or whether route() even saw
+     it (it lives on the page, not inside the route handler).
+  2. The verified hash set is the *union* of that accumulator and `loadPlugDefs`'s own gathering logic
+     (loadouts.html:657-659) applied to the *current* `state.snap` -- belt-and-suspenders, since (1) alone
+     already subsumes it in practice, but (2) costs nothing extra and documents the intent precisely.
+  3. Every hash in that union is resolved directly through the app's own `ent()` (core.js:696 -- the exact
+     function both `loadPlugDefs` and the equipped-now panel call), run in parallel and awaited inside this
+     still-live context, riding out `ent()`'s own 0/1.5s/4s retry schedule (core.js:705) for whichever hash
+     needs it. Bounded at 20s total (confirmed in isolation: an actually-unresolving `page.evaluate()` call
+     makes `asyncio.wait_for` raise `TimeoutError` cleanly, converted into a named, bounded failure, never a
+     hang).
+  4. A counting wrapper around the shared `make_route()` factory (defined here only; `applylo_world.py`'s own
+     `make_route` is never modified), keyed dynamically by the hash parsed from each request URL, asserts OUR
+     OWN route handler was actually invoked for every hash in the union -- one that escapes interception
+     entirely leaves its count at 0.
+  5. Asserts every resolved name matches this fixture's own `DEFS` dict (`tests/e2e_build_creator.py`'s fixture
+     part) for that exact hash -- these are synthetic, test-only plug names, so no real bungie.net response or
+     stale value from elsewhere could plausibly match.
+
+**Negative-control evidence** (each run in its own process, per the owner's instruction, after an earlier
+combined-process attempt was found to reuse `applylo_world.py`'s shared, module-level fixture state across two
+`run_once()` calls, contaminating the second with the first's already-applied build -- a bug in the diagnostic
+itself, corrected before being relied on):
+  - **Bypass** (one dynamically-discovered hash routed through `rt.continue_()` to the real network): checks 3
+    and 5 fail by name for exactly that hash; the Apply flow, the report, and every other hash are unaffected.
+  - **Mock failure** (the route answers that one hash with a genuine Bungie-shaped error instead of fulfilling
+    it): same two checks fail by name, same clean isolation.
+  - **Left unresolved** (the route never answers that one hash at all): within the full Apply flow, this is
+    caught *earlier*, by the Review step's own pre-existing timeout, before reaching this pass's own check --
+    traced to `entMem`'s single shared promise per hash (core.js:698): `loadPlugDefs`'s background call and
+    Review's own rendering both await the same pending promise for a hash they both need, so a permanently-hung
+    mock blocks whichever caller needs it first. This is a genuine, confirmed, additional safety net in the real
+    application, not a gap in this check -- and the bound mechanism itself (`asyncio.wait_for` around a
+    never-resolving `page.evaluate()`) was separately confirmed in isolation to raise cleanly within its timeout.
+Changes no other assertion, no mocked request, no count and no ordering."""
 import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
@@ -22,6 +121,12 @@ BUILD = {"id": "lo_fixture_1", "name": "Fixture Apply", "cls": 2, "form": "owned
          "provenance": {"source": "blank"}}
 STATE = {'reqs': [], 'comps': [], 'profiles': 0}
 ACTIONS = lambda: [a[0].split('/')[-2] for a in W['actions']]
+WK_CHEST, WK_LEGS = '3301000000', '3401000000'   # Warlock chest/legs k=1: both start in the vault, untouched elsewhere in this file
+WK_BUILD = {"id": "lo_fixture_webkit", "name": "WebKit Apply", "cls": 2, "form": "owned", "account": {"membershipType": 3, "membershipId": "42"},
+            "items": [{"slot": "chest", "hash": find(WK_CHEST)[1][1], "id": WK_CHEST, "res": "exact", "equip": True, "plugs": [{"socket": 3, "hash": 9101}]},
+                      {"slot": "legs", "hash": find(WK_LEGS)[1][1], "id": WK_LEGS, "res": "exact", "equip": True}],
+            "provenance": {"source": "blank"}}
+WSTATE = {'reqs': [], 'comps': [], 'profiles': 0}
 
 async def main():
     srv, BASE = localserver.start()
@@ -155,15 +260,55 @@ async def main():
         await pg.reload(); await pg.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)
 
         # ---- template with two copies of one item: no guess ----
+        # 05M M28: scan()'s own `force` option is never read by scan() itself, so a scan already in flight
+        # (its first line is `if (state.scanning) return;`) can make "scan({force:true})" a silent no-op,
+        # leaving state.snap without the duplicate helmet just added above. Confirmed by forced reproduction
+        # (old code failed, this fix recovered, every time); full evidence, the two reproductions, the
+        # unexplained single anomalous run, and the app-level gap this points to in loadouts.html (not fixed
+        # here) are in this change's PR description, not repeated here. The fix below re-issues the real
+        # scan rather than waiting longer, bounded by total elapsed time so it can never hang.
         ARMOR.append(['3101999999', find(HELM)[1][1], 2, 'helmet', 'vault', False, find(HELM)[1][6]]); inst['3101999999'] = dict(inst[HELM]); sockets['3101999999'] = json.loads(json.dumps(sockets[HELM]))
-        await pg.evaluate("scan({ force: true })"); await pg.wait_for_timeout(800)
+        got_it = await pg.evaluate("""async () => {
+            const deadline = Date.now() + 15000;   // 05M M28: total bound for the whole rescan below, not per attempt
+            // races a promise against the time actually left on the deadline -- including the awaited
+            // scan() call itself, not just the loop's own bookkeeping around it, so a scan() that never
+            // settles cannot hang this past the deadline either
+            const withDeadline = (p, label) => {
+                const left = deadline - Date.now();
+                if (left <= 0) return Promise.resolve({ ok: false, why: label + ': the 15s deadline was already spent' });
+                return Promise.race([
+                    p.then(() => ({ ok: true }), e => ({ ok: false, why: label + ' rejected: ' + (e && e.message || e) })),
+                    new Promise(r => setTimeout(() => r({ ok: false, why: label + ' did not settle within the remaining time (15s total)' }), left))
+                ]);
+            };
+            for (let i = 0; i < 10; i++) {
+                const cleared = await withDeadline((async () => { while (state.scanning && Date.now() < deadline) await new Promise(r => setTimeout(r, 100)); })(), 'a scan already in flight');
+                if (!cleared.ok) return cleared.why;
+                if (Date.now() > deadline) return 'ran out of time before scan({force:true}) could be called';
+                const scanned = await withDeadline(scan({ force: true }), 'scan({force:true})');
+                if (!scanned.ok) return scanned.why;
+                if (Object.keys((state.snap || {}).items || {}).includes('3101999999')) return true;
+                if (Date.now() > deadline) return 'the duplicate instance never appeared in state.snap within 15s';
+            }
+            return 'gave up after 10 attempts without the duplicate instance appearing in state.snap';
+        }""")
+        check(got_it is True, 'DIAGNOSTIC (05M M28): state.snap reflects the newly added duplicate instance after scan({force:true}), retried while it did not'
+              + ('' if got_it is True else (' -- ' + str(got_it))))
         await pg.evaluate("Loadouts.store().save('%s', Object.assign(Loadouts.toTemplate(Loadouts.normalize(%s)), { name: 'Fixture Template' }), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(BUILD)))
         await pg.wait_for_selector('#loImported [data-bact="apply"]')
         await pg.click('#loImported [data-bact="apply"]'); await pg.wait_for_selector('[data-lapick]')
         picks = await pg.eval_on_selector_all('[data-lapick]', 'e=>e.map(x=>[x.value, x.options.length])')
+        pick_values = await pg.eval_on_selector_all('[data-lapick]', 'e=>e.map(x=>[...x.options].map(o=>o.value))')
         check(picks[0] == ['', 3] and picks[1] == ['', 3] and picks[2][0] == ARMS, 'template: one copy picked for you only when you own exactly one (arms); two Fatebringers and two helmets need your pick %s' % picks)
+        # strengthened (05M M28): the earlier version only checked option COUNTS, which a coincidental match
+        # could satisfy without the actual candidate being present -- check the real ids now
+        check('3101999999' in pick_values[1] and HELM in pick_values[1], 'both helmet copies (not just a matching count) are actually offered as candidates %s' % pick_values[1])
         await pg.click('#laReview'); await pg.wait_for_selector('#laSteps', timeout=15000)
         check(await pg.inner_text('#laReady') == 'Theoretical' and 'No copy chosen' in await pg.inner_text('#laSteps'), 'unpicked copy: listed, nothing guessed')
+        # 05M M28: belt-and-suspenders -- Review never rebuilds the candidate list, so this should resolve
+        # at once; kept so a future regression names the missing option instead of Playwright's generic
+        # 30s "did not find some options"
+        await pg.wait_for_function("!!document.querySelector('[data-lapick=\"1\"] option[value=\"3101999999\"]')", timeout=10000)
         await pg.select_option('[data-lapick="1"]', '3101999999'); await pg.click('#laReview'); await pg.wait_for_selector('#laSteps', timeout=15000)
         ids = await pg.evaluate("state.ap.plan.steps.filter(s => s.slot === 'helmet').map(s => s.id)")
         check(ids and all(i == '3101999999' for i in ids), 'the picked copy is the one planned %s' % ids)
@@ -179,6 +324,130 @@ async def main():
         check(not [u for u in STATE['reqs'] if 'PullFromPostmaster' in u or 'Loadouts/' in u or 'SetLockState' in u or 'EquipItems' in u], 'never the Postmaster, locks, bulk equip or in-game loadout slots')
         check(not perr, 'no page errors %s' % perr[:3])
         await b.close()
+
+        # ---- 05M M09 (Phase 3): WebKit Apply pass (see module docstring) ----
+        wk = await pw.webkit.launch()
+        wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+        # mock-integrity evidence for every ambient DestinyInventoryItemDefinition lookup this pass's
+        # equipped-loadout panel exercises (see module docstring) -- generalized, not a fixed hash list: a
+        # counting wrapper around the shared make_route() factory (defined here only; applylo_world.py's own
+        # make_route is never modified), keyed dynamically by the hash parsed from each request URL, proves
+        # OUR OWN route handler was actually invoked for each one
+        def _url_hash(url):
+            if '/DestinyInventoryItemDefinition/' not in url: return None
+            try: return int(url.rstrip('/').split('/')[-1])
+            except ValueError: return None
+        mock_hits = {}
+        real_route = make_route(WSTATE)
+        async def counting_route(rt):
+            h = _url_hash(rt.request.url)
+            if h is not None: mock_hits[h] = mock_hits.get(h, 0) + 1
+            return await real_route(rt)
+        await wctx.route('**/*', counting_route)
+        wperr = []
+        wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(str(e)))
+        # every manifest-definition hash this pass EVER attempted to fetch, accumulated for the pass's whole
+        # lifetime (see module docstring) -- not derived from any single scan()'s own state.snap, since this
+        # pass's several navigations each trigger their own loadPlugDefs() call against a different,
+        # point-in-time snap, and an earlier one's still-in-flight retry can outlive it being superseded
+        all_hashes_seen = set()
+        wpg.on('request', lambda req: all_hashes_seen.add(h) if (h := _url_hash(req.url)) is not None else None)
+        async def won_dialog(dg): await dg.accept()
+        wpg.on('dialog', won_dialog)
+
+        # 05H hotfix (core.js syncGameChanges): a truly brand-new account with no record at all defaults the
+        # opt-in ON (owner decision, Dec 1 2026) -- only an account with an explicit prior applyPerks='0'
+        # keeps it off. Setting applyPerks='0' before the first load here (same as the Chromium flow's own
+        # "read only chosen" setup above) exercises that explicit-off legacy path deterministically, instead
+        # of depending on the new-account default.
+        await wpg.goto(URL); await wpg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k')")
+        await wpg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TWK',exp:Date.now()+3600e3,bnetId:'B1'})); localStorage.setItem('applyPerks','0')")
+        await wpg.goto(URL + '#loadouts'); await wpg.reload(); await wpg.wait_for_selector('#loEquipped .lt', timeout=20000)
+
+        # a saved build (seeded through Loadouts.store(), the same fixture-seeding convention this file
+        # already uses at line "Loadouts.store().save(...)" above -- the Apply flow under test starts once
+        # the build exists, exactly as the Chromium flow above also assumes)
+        await wpg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(WK_BUILD)))
+        await wpg.wait_for_selector('#loMine [data-bact="apply"]')
+
+        # explicit Allow In-Game Changes opt-in through Settings (not a localStorage shortcut)
+        check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is False, 'webkit: opt-in starts off for this account (explicit prior read only choice)')
+        await wpg.goto(BASE + 'index.html#settings-general'); await wpg.wait_for_selector('#gameChangesOn', state='attached')
+        await wpg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
+        await wpg.evaluate("(() => { const c = document.getElementById('gameChangesOn'); c.checked = true; c.dispatchEvent(new Event('change')); })()"); await wpg.wait_for_timeout(200)
+        check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is True, 'webkit: the explicit Settings toggle turns the opt-in on for this account')
+
+        # review before execution: the exact planned action sequence
+        await wpg.goto(URL + '#loadouts'); await wpg.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)
+        await wpg.click('#loMine [data-bact="apply"]'); await wpg.wait_for_selector('#laReview')
+        p0 = WSTATE['profiles']
+        await wpg.click('#laReview'); await wpg.wait_for_selector('#laSteps', timeout=15000)
+        check(WSTATE['profiles'] == p0 + 1, 'webkit: review does one fresh profile read')
+        wkinds = await wpg.evaluate("state.ap.plan.run.map(n => state.ap.plan.steps[n].kind + ':' + state.ap.plan.steps[n].slot)")
+        check(wkinds == ['pull:chest', 'pull:legs', 'equip:chest', 'equip:legs', 'mod:chest'], 'webkit: plan: moves, then equips, then the mod, in slot order %s' % wkinds)
+        check(await wpg.inner_text('#laReady') == 'Ready', 'webkit: readiness Ready')
+
+        # confirmation, then the mocked requests themselves, in order and with the right bodies
+        n0 = len(W['actions'])
+        await wpg.check('#laOk'); await wpg.click('#laGo'); await wpg.wait_for_selector('#laReport', timeout=30000)
+        wacts = [a[0].split('/')[-2] for a in W['actions'][n0:]]
+        check(wacts == ['TransferItem'] * 2 + ['EquipItem'] * 2 + ['InsertSocketPlugFree'], 'webkit: only the reviewed actions, once each, in order %s' % wacts)
+        chest_h = find(WK_CHEST)[1][1]; legs_h = find(WK_LEGS)[1][1]
+        check(W['actions'][n0][1] == {"itemReferenceHash": chest_h, "stackSize": 1, "transferToVault": False, "itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: transfer body %s' % W['actions'][n0][1])
+        check(W['actions'][n0 + 2][1] == {"itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: equip body')
+        check(W['actions'][n0 + 4][1] == {"plug": {"socketIndex": 3, "socketArrayType": 0, "plugItemHash": 9101}, "itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: socket body')
+        check(where(WK_CHEST) == 'eq' and where(WK_LEGS) == 'eq' and plugat(WK_CHEST, 3) == 9101, 'webkit: the mocked world shows the build applied')
+
+        # final read-back report
+        wrep = await wpg.inner_text('#laReport')
+        check('Done' in wrep and '5 changes' in wrep, 'webkit: report: done, confirmed by Bungie %s' % wrep)
+
+        # no duplicate or unplanned request
+        wbad = [a for a in W['actions'][n0:] if not any(k in a[0] for k in ('/Actions/Items/TransferItem/', '/Actions/Items/EquipItem/', '/Actions/Items/InsertSocketPlugFree/'))]
+        check(not wbad, 'webkit: only TransferItem, EquipItem and InsertSocketPlugFree were ever sent %s' % wbad[:2])
+        check(len(W['actions']) - n0 == 5, 'webkit: exactly the five planned requests were sent, no duplicates %s' % (len(W['actions']) - n0))
+
+        # generalized verification (see module docstring): the hash set to verify is the UNION of (a)
+        # loadouts.html's own loadPlugDefs() hash-gathering logic (loadouts.html:657-659) against the
+        # CURRENT state.snap, and (b) all_hashes_seen -- every DestinyInventoryItemDefinition hash this
+        # pass's page ever attempted to fetch, accumulated for the pass's whole lifetime via a page-level
+        # request listener, independent of which scan()/snap triggered it. (a) alone proved insufficient:
+        # this pass's several navigations each trigger their own loadPlugDefs() call against a different,
+        # point-in-time snap, and CI observed a hash from an earlier, already-superseded snap still failing
+        # after the current snap's own set verified clean. Every hash in the union is resolved directly via
+        # the app's own ent() (core.js:696, the exact function loadPlugDefs and the equipped-now panel both
+        # call), run in parallel and awaited inside this still-live context, riding out ent()'s own 0/1.5s/
+        # 4s retry schedule (core.js:705). Bounded at 20s total (confirmed in isolation: an actually-
+        # unresolving evaluate() call makes asyncio.wait_for raise TimeoutError cleanly, converted below
+        # into a named, bounded failure, never a hang).
+        try:
+            manifest = await asyncio.wait_for(wpg.evaluate("""async (extra) => {
+                const snap = state.snap;
+                const hs = new Set(extra.map(Number));
+                for (const cid in snap.equipped) for (const slot in snap.equipped[cid]) for (const h of snap.sockets[snap.equipped[cid][slot]] || []) if (h) hs.add(h);
+                for (const cid in snap.game) for (const g of snap.game[cid]) for (const x of g.items) for (const h of x.plugs) hs.add(h);
+                const results = await Promise.all([...hs].map(async h => {
+                    try { const d = await ent('DestinyInventoryItemDefinition', h); return [h, 'ok', (d.displayProperties || {}).name || null]; }
+                    catch (e) { return [h, 'failed: ' + e.message, null]; }
+                }));
+                return { hashes: [...hs], results };
+            }""", [str(h) for h in all_hashes_seen]), timeout=20)
+        except asyncio.TimeoutError:
+            manifest = {'hashes': [], 'results': [['TIMEOUT', 'the evaluate() call itself did not settle within 20s', None]]}
+        check(bool(manifest['hashes']), 'webkit: at least one ambient manifest lookup was exercised to verify %s' % manifest['hashes'])
+        failed = [(h, status) for h, status, _ in manifest['results'] if status != 'ok']
+        check(not failed, 'webkit: every ambient manifest lookup (this scan\'s own, and every one this pass ever attempted) resolves through the app\'s own ent() %s' % failed[:5])
+        hit_gap = [h for h in manifest['hashes'] if mock_hits.get(int(h), 0) < 1]
+        check(not hit_gap, 'webkit: our own route handler was actually invoked for every ambient hash %s' % hit_gap)
+        name_mismatch = []
+        for h, status, got in manifest['results']:
+            if status != 'ok': continue
+            expected = (DEFS.get(int(h), {}).get('displayProperties') or {}).get('name')
+            if expected is not None and expected != got:
+                name_mismatch.append((h, got, expected))
+        check(not name_mismatch, 'webkit: every resolved name matches this fixture, not cache or a real network response %s' % name_mismatch[:3])
+        check(not wperr, 'webkit: no page errors %s' % wperr[:3])
+        await wctx.close(); await wk.close()
     srv.shutdown()
     print('errors', errors)
 
