@@ -333,194 +333,205 @@ async def main():
 
         # ---- 05M M09 (Phase 3): WebKit Apply pass (see module docstring) ----
         wk = await pw.webkit.launch()
-        wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
-        # mock-integrity evidence for every ambient DestinyInventoryItemDefinition lookup this pass's
-        # equipped-loadout panel exercises (see module docstring) -- generalized, not a fixed hash list: a
-        # counting wrapper around the shared make_route() factory (defined here only; applylo_world.py's own
-        # make_route is never modified), keyed dynamically by the hash parsed from each request URL, proves
-        # OUR OWN route handler was actually invoked for each one
-        def _url_hash(url):
-            if '/DestinyInventoryItemDefinition/' not in url: return None
-            try: return int(url.rstrip('/').split('/')[-1])
-            except ValueError: return None
-        mock_hits = {}
-        # DIAGNOSTIC (owner-authorized, read-only): request-by-request lifecycle evidence, keyed by Python
-        # object identity of the Request (Playwright hands back the same Request object across request/
-        # response/requestfinished/requestfailed and into the route handler for one HTTP exchange, redirects
-        # aside). Adds no check(), changes no assertion or retry.
-        life = {'requests': {}, 'routes': {}, 'console': [], 'workers': []}
-        phase = {'v': 'context-created'}
-        def _rid(req): return str(id(req))
-        def _life_req(req):
-            rid = _rid(req)
-            rec = life['requests'].setdefault(rid, {'url': req.url, 'hash': _url_hash(req.url)})
-            rec['resource_type'] = req.resource_type
-            rec['t_request'] = time.time(); rec['phase_request'] = phase['v']
-            try: rec['has_frame'] = req.frame is not None
-            except Exception: rec['has_frame'] = False  # no frame: worker/service-worker-originated
-        def _life_resp(resp):
-            rid = _rid(resp.request)
-            rec = life['requests'].setdefault(rid, {'url': resp.url, 'hash': _url_hash(resp.url)})
-            rec['t_response'] = time.time(); rec['status'] = resp.status; rec['phase_response'] = phase['v']
-            try: rec['acao'] = resp.headers.get('access-control-allow-origin')
-            except Exception: rec['acao'] = None
-        def _life_finished(req):
-            rid = _rid(req)
-            rec = life['requests'].setdefault(rid, {'url': req.url, 'hash': _url_hash(req.url)})
-            rec['t_finished'] = time.time(); rec['phase_finished'] = phase['v']
-        def _life_failed(req):
-            rid = _rid(req)
-            rec = life['requests'].setdefault(rid, {'url': req.url, 'hash': _url_hash(req.url)})
-            rec['t_failed'] = time.time(); rec['phase_failed'] = phase['v']; rec['failure'] = req.failure
-        real_route = make_route(WSTATE)
-        async def counting_route(rt):
-            h = _url_hash(rt.request.url)
-            if h is not None: mock_hits[h] = mock_hits.get(h, 0) + 1
-            rid = _rid(rt.request)
-            rrec = life['routes'].setdefault(rid, {'url': rt.request.url, 'hash': h})
-            rrec['t_entered'] = time.time(); rrec['phase_entered'] = phase['v']
+        wctx = None; life = None; all_hashes_seen = set(); mock_hits = {}
+        try:
+            wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+            # mock-integrity evidence for every ambient DestinyInventoryItemDefinition lookup this pass's
+            # equipped-loadout panel exercises (see module docstring) -- generalized, not a fixed hash list: a
+            # counting wrapper around the shared make_route() factory (defined here only; applylo_world.py's own
+            # make_route is never modified), keyed dynamically by the hash parsed from each request URL, proves
+            # OUR OWN route handler was actually invoked for each one
+            def _url_hash(url):
+                if '/DestinyInventoryItemDefinition/' not in url: return None
+                try: return int(url.rstrip('/').split('/')[-1])
+                except ValueError: return None
+            # DIAGNOSTIC (owner-authorized, read-only): request-by-request lifecycle evidence, keyed by Python
+            # object identity of the Request (Playwright hands back the same Request object across request/
+            # response/requestfinished/requestfailed and into the route handler for one HTTP exchange, redirects
+            # aside). Adds no check(), changes no assertion or retry. mock_hits/life are reassigned here (not
+            # re-declared): both are already bound to safe placeholders above the try, for the finally clause.
+            life = {'requests': {}, 'routes': {}, 'console': [], 'workers': [], 'pageerror': []}
+            phase = {'v': 'context-created'}
+            def _rid(req): return str(id(req))
+            def _life_req(req):
+                rid = _rid(req)
+                rec = life['requests'].setdefault(rid, {'rid': rid, 'url': req.url, 'hash': _url_hash(req.url)})
+                rec['resource_type'] = req.resource_type
+                rec['t_request'] = time.time(); rec['phase_request'] = phase['v']
+                try: rec['has_frame'] = req.frame is not None
+                except Exception: rec['has_frame'] = False  # no frame: worker/service-worker-originated
+            def _life_resp(resp):
+                rid = _rid(resp.request)
+                rec = life['requests'].setdefault(rid, {'rid': rid, 'url': resp.url, 'hash': _url_hash(resp.url)})
+                rec['t_response'] = time.time(); rec['status'] = resp.status; rec['phase_response'] = phase['v']
+                try: rec['acao'] = resp.headers.get('access-control-allow-origin')
+                except Exception: rec['acao'] = None
+            def _life_finished(req):
+                rid = _rid(req)
+                rec = life['requests'].setdefault(rid, {'rid': rid, 'url': req.url, 'hash': _url_hash(req.url)})
+                rec['t_finished'] = time.time(); rec['phase_finished'] = phase['v']
+            def _life_failed(req):
+                rid = _rid(req)
+                rec = life['requests'].setdefault(rid, {'rid': rid, 'url': req.url, 'hash': _url_hash(req.url)})
+                rec['t_failed'] = time.time(); rec['phase_failed'] = phase['v']; rec['failure'] = req.failure
+            real_route = make_route(WSTATE)
+            async def counting_route(rt):
+                h = _url_hash(rt.request.url)
+                if h is not None: mock_hits[h] = mock_hits.get(h, 0) + 1
+                rid = _rid(rt.request)
+                # DIAGNOSTIC fix (owner review, issue 1): the same rid also keys life['requests'] for this exact
+                # Request object (Playwright hands back the identical object to the route handler and to every
+                # request/response/requestfinished/requestfailed event for one HTTP exchange) -- exporting it
+                # explicitly on both sides lets a reader join routes[] and requests[] on 'rid' directly, instead
+                # of inferring the correlation from timestamps and phase alone.
+                rrec = life['routes'].setdefault(rid, {'rid': rid, 'url': rt.request.url, 'hash': h})
+                rrec['t_entered'] = time.time(); rrec['phase_entered'] = phase['v']
+                try:
+                    result = await real_route(rt)
+                    rrec['outcome'] = 'handled'
+                    return result
+                except Exception as e:
+                    rrec['outcome'] = 'raised: %s' % str(e)[:200]
+                    raise
+            await wctx.route('**/*', counting_route)
+            wperr = []
+            wpg = await wctx.new_page()
+            def _on_pageerror(e):
+                wperr.append(str(e))
+                life.setdefault('pageerror', []).append({'text': str(e), 't': time.time(), 'phase': phase['v']})
+            wpg.on('pageerror', _on_pageerror)
+            wpg.on('request', _life_req); wpg.on('response', _life_resp)
+            wpg.on('requestfinished', _life_finished); wpg.on('requestfailed', _life_failed)
+            wpg.on('console', lambda m: life['console'].append({'type': m.type, 'text': m.text[:400], 't': time.time(), 'phase': phase['v']}) if m.type == 'error' else None)
+            wpg.on('worker', lambda w: life['workers'].append({'event': 'created', 'url': w.url, 't': time.time(), 'phase': phase['v']}))
+            # every manifest-definition hash this pass EVER attempted to fetch, accumulated for the pass's whole
+            # lifetime (see module docstring) -- not derived from any single scan()'s own state.snap, since this
+            # pass's several navigations each trigger their own loadPlugDefs() call against a different,
+            # point-in-time snap, and an earlier one's still-in-flight retry can outlive it being superseded
+            all_hashes_seen = set()
+            wpg.on('request', lambda req: all_hashes_seen.add(h) if (h := _url_hash(req.url)) is not None else None)
+            async def won_dialog(dg): await dg.accept()
+            wpg.on('dialog', won_dialog)
+
+            # 05H hotfix (core.js syncGameChanges): a truly brand-new account with no record at all defaults the
+            # opt-in ON (owner decision, Dec 1 2026) -- only an account with an explicit prior applyPerks='0'
+            # keeps it off. Setting applyPerks='0' before the first load here (same as the Chromium flow's own
+            # "read only chosen" setup above) exercises that explicit-off legacy path deterministically, instead
+            # of depending on the new-account default.
+            phase['v'] = 'initial-goto'
+            await wpg.goto(URL); await wpg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k')")
+            await wpg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TWK',exp:Date.now()+3600e3,bnetId:'B1'})); localStorage.setItem('applyPerks','0')")
+            phase['v'] = 'loadouts-reload'
+            await wpg.goto(URL + '#loadouts'); await wpg.reload(); await wpg.wait_for_selector('#loEquipped .lt', timeout=20000)
+
+            # a saved build (seeded through Loadouts.store(), the same fixture-seeding convention this file
+            # already uses at line "Loadouts.store().save(...)" above -- the Apply flow under test starts once
+            # the build exists, exactly as the Chromium flow above also assumes)
+            await wpg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(WK_BUILD)))
+            await wpg.wait_for_selector('#loMine [data-bact="apply"]')
+
+            # explicit Allow In-Game Changes opt-in through Settings (not a localStorage shortcut)
+            check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is False, 'webkit: opt-in starts off for this account (explicit prior read only choice)')
+            phase['v'] = 'settings-goto'  # DIAGNOSTIC: cross-page nav while a prior page's own loadPlugDefs() may still be in flight
+            await wpg.goto(BASE + 'index.html#settings-general'); await wpg.wait_for_selector('#gameChangesOn', state='attached')
+            await wpg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
+            await wpg.evaluate("(() => { const c = document.getElementById('gameChangesOn'); c.checked = true; c.dispatchEvent(new Event('change')); })()"); await wpg.wait_for_timeout(200)
+            check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is True, 'webkit: the explicit Settings toggle turns the opt-in on for this account')
+
+            # review before execution: the exact planned action sequence
+            phase['v'] = 'loadouts-return-goto'  # DIAGNOSTIC: second cross-page nav back from Settings
+            await wpg.goto(URL + '#loadouts'); await wpg.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)
+            await wpg.click('#loMine [data-bact="apply"]'); await wpg.wait_for_selector('#laReview')
+            p0 = WSTATE['profiles']
+            phase['v'] = 'review'
+            await wpg.click('#laReview'); await wpg.wait_for_selector('#laSteps', timeout=15000)
+            check(WSTATE['profiles'] == p0 + 1, 'webkit: review does one fresh profile read')
+            wkinds = await wpg.evaluate("state.ap.plan.run.map(n => state.ap.plan.steps[n].kind + ':' + state.ap.plan.steps[n].slot)")
+            check(wkinds == ['pull:chest', 'pull:legs', 'equip:chest', 'equip:legs', 'mod:chest'], 'webkit: plan: moves, then equips, then the mod, in slot order %s' % wkinds)
+            check(await wpg.inner_text('#laReady') == 'Ready', 'webkit: readiness Ready')
+
+            # confirmation, then the mocked requests themselves, in order and with the right bodies
+            n0 = len(W['actions'])
+            phase['v'] = 'apply-execute'
+            await wpg.check('#laOk'); await wpg.click('#laGo'); await wpg.wait_for_selector('#laReport', timeout=30000)
+            phase['v'] = 'post-apply-verification'
+            wacts = [a[0].split('/')[-2] for a in W['actions'][n0:]]
+            check(wacts == ['TransferItem'] * 2 + ['EquipItem'] * 2 + ['InsertSocketPlugFree'], 'webkit: only the reviewed actions, once each, in order %s' % wacts)
+            chest_h = find(WK_CHEST)[1][1]; legs_h = find(WK_LEGS)[1][1]
+            check(W['actions'][n0][1] == {"itemReferenceHash": chest_h, "stackSize": 1, "transferToVault": False, "itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: transfer body %s' % W['actions'][n0][1])
+            check(W['actions'][n0 + 2][1] == {"itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: equip body')
+            check(W['actions'][n0 + 4][1] == {"plug": {"socketIndex": 3, "socketArrayType": 0, "plugItemHash": 9101}, "itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: socket body')
+            check(where(WK_CHEST) == 'eq' and where(WK_LEGS) == 'eq' and plugat(WK_CHEST, 3) == 9101, 'webkit: the mocked world shows the build applied')
+
+            # final read-back report
+            wrep = await wpg.inner_text('#laReport')
+            check('Done' in wrep and '5 changes' in wrep, 'webkit: report: done, confirmed by Bungie %s' % wrep)
+
+            # no duplicate or unplanned request
+            wbad = [a for a in W['actions'][n0:] if not any(k in a[0] for k in ('/Actions/Items/TransferItem/', '/Actions/Items/EquipItem/', '/Actions/Items/InsertSocketPlugFree/'))]
+            check(not wbad, 'webkit: only TransferItem, EquipItem and InsertSocketPlugFree were ever sent %s' % wbad[:2])
+            check(len(W['actions']) - n0 == 5, 'webkit: exactly the five planned requests were sent, no duplicates %s' % (len(W['actions']) - n0))
+
+            # generalized verification (see module docstring): the hash set to verify is the UNION of (a)
+            # loadouts.html's own loadPlugDefs() hash-gathering logic (loadouts.html:657-659) against the
+            # CURRENT state.snap, and (b) all_hashes_seen -- every DestinyInventoryItemDefinition hash this
+            # pass's page ever attempted to fetch, accumulated for the pass's whole lifetime via a page-level
+            # request listener, independent of which scan()/snap triggered it. (a) alone proved insufficient:
+            # this pass's several navigations each trigger their own loadPlugDefs() call against a different,
+            # point-in-time snap, and CI observed a hash from an earlier, already-superseded snap still failing
+            # after the current snap's own set verified clean. Every hash in the union is resolved directly via
+            # the app's own ent() (core.js:696, the exact function loadPlugDefs and the equipped-now panel both
+            # call), run in parallel and awaited inside this still-live context, riding out ent()'s own 0/1.5s/
+            # 4s retry schedule (core.js:705). Bounded at 20s total (confirmed in isolation: an actually-
+            # unresolving evaluate() call makes asyncio.wait_for raise TimeoutError cleanly, converted below
+            # into a named, bounded failure, never a hang).
             try:
-                result = await real_route(rt)
-                rrec['outcome'] = 'handled'
-                return result
+                manifest = await asyncio.wait_for(wpg.evaluate("""async (extra) => {
+                    const snap = state.snap;
+                    const hs = new Set(extra.map(Number));
+                    for (const cid in snap.equipped) for (const slot in snap.equipped[cid]) for (const h of snap.sockets[snap.equipped[cid][slot]] || []) if (h) hs.add(h);
+                    for (const cid in snap.game) for (const g of snap.game[cid]) for (const x of g.items) for (const h of x.plugs) hs.add(h);
+                    const results = await Promise.all([...hs].map(async h => {
+                        try { const d = await ent('DestinyInventoryItemDefinition', h); return [h, 'ok', (d.displayProperties || {}).name || null]; }
+                        catch (e) { return [h, 'failed: ' + e.message, null]; }
+                    }));
+                    return { hashes: [...hs], results };
+                }""", [str(h) for h in all_hashes_seen]), timeout=20)
+            except asyncio.TimeoutError:
+                manifest = {'hashes': [], 'results': [['TIMEOUT', 'the evaluate() call itself did not settle within 20s', None]]}
+            check(bool(manifest['hashes']), 'webkit: at least one ambient manifest lookup was exercised to verify %s' % manifest['hashes'])
+            failed = [(h, status) for h, status, _ in manifest['results'] if status != 'ok']
+            check(not failed, 'webkit: every ambient manifest lookup (this scan\'s own, and every one this pass ever attempted) resolves through the app\'s own ent() %s' % failed[:5])
+            hit_gap = [h for h in manifest['hashes'] if mock_hits.get(int(h), 0) < 1]
+            check(not hit_gap, 'webkit: our own route handler was actually invoked for every ambient hash %s' % hit_gap)
+            name_mismatch = []
+            for h, status, got in manifest['results']:
+                if status != 'ok': continue
+                expected = (DEFS.get(int(h), {}).get('displayProperties') or {}).get('name')
+                if expected is not None and expected != got:
+                    name_mismatch.append((h, got, expected))
+            check(not name_mismatch, 'webkit: every resolved name matches this fixture, not cache or a real network response %s' % name_mismatch[:3])
+            check(not wperr, 'webkit: no page errors %s' % wperr[:3])
+        finally:
+            # DIAGNOSTIC fix (owner review, issue 2): moved here so this evidence is preserved even when a
+            # navigation, evaluate(), or any other Playwright call above raises unexpectedly -- not just on
+            # the normal end-of-test path. wctx/life/all_hashes_seen/mock_hits are pre-declared before the
+            # try so this is safe even if the exception happened before they were ever assigned.
+            try:
+                if life is not None:
+                    life['manifest_hashes'] = list(all_hashes_seen)
+                    life['mock_hits'] = {str(k): v for k, v in mock_hits.items()}
+                    with open(_paths.out('apply_loadout_webkit_lifecycle.json'), 'w', encoding='utf-8') as f:
+                        json.dump({'requests': list(life['requests'].values()), 'routes': list(life['routes'].values()),
+                                   'console': life['console'], 'pageerror': life.get('pageerror', []), 'workers': life['workers'],
+                                   'manifest_hashes': life['manifest_hashes'], 'mock_hits': life['mock_hits']}, f, indent=1, default=str)
             except Exception as e:
-                rrec['outcome'] = 'raised: %s' % str(e)[:200]
-                raise
-        await wctx.route('**/*', counting_route)
-        wperr = []
-        wpg = await wctx.new_page()
-        def _on_pageerror(e):
-            wperr.append(str(e))
-            life.setdefault('pageerror', []).append({'text': str(e), 't': time.time(), 'phase': phase['v']})
-        wpg.on('pageerror', _on_pageerror)
-        wpg.on('request', _life_req); wpg.on('response', _life_resp)
-        wpg.on('requestfinished', _life_finished); wpg.on('requestfailed', _life_failed)
-        wpg.on('console', lambda m: life['console'].append({'type': m.type, 'text': m.text[:400], 't': time.time(), 'phase': phase['v']}) if m.type == 'error' else None)
-        wpg.on('worker', lambda w: life['workers'].append({'event': 'created', 'url': w.url, 't': time.time(), 'phase': phase['v']}))
-        # every manifest-definition hash this pass EVER attempted to fetch, accumulated for the pass's whole
-        # lifetime (see module docstring) -- not derived from any single scan()'s own state.snap, since this
-        # pass's several navigations each trigger their own loadPlugDefs() call against a different,
-        # point-in-time snap, and an earlier one's still-in-flight retry can outlive it being superseded
-        all_hashes_seen = set()
-        wpg.on('request', lambda req: all_hashes_seen.add(h) if (h := _url_hash(req.url)) is not None else None)
-        async def won_dialog(dg): await dg.accept()
-        wpg.on('dialog', won_dialog)
-
-        # 05H hotfix (core.js syncGameChanges): a truly brand-new account with no record at all defaults the
-        # opt-in ON (owner decision, Dec 1 2026) -- only an account with an explicit prior applyPerks='0'
-        # keeps it off. Setting applyPerks='0' before the first load here (same as the Chromium flow's own
-        # "read only chosen" setup above) exercises that explicit-off legacy path deterministically, instead
-        # of depending on the new-account default.
-        phase['v'] = 'initial-goto'
-        await wpg.goto(URL); await wpg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k')")
-        await wpg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TWK',exp:Date.now()+3600e3,bnetId:'B1'})); localStorage.setItem('applyPerks','0')")
-        phase['v'] = 'loadouts-reload'
-        await wpg.goto(URL + '#loadouts'); await wpg.reload(); await wpg.wait_for_selector('#loEquipped .lt', timeout=20000)
-
-        # a saved build (seeded through Loadouts.store(), the same fixture-seeding convention this file
-        # already uses at line "Loadouts.store().save(...)" above -- the Apply flow under test starts once
-        # the build exists, exactly as the Chromium flow above also assumes)
-        await wpg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(WK_BUILD)))
-        await wpg.wait_for_selector('#loMine [data-bact="apply"]')
-
-        # explicit Allow In-Game Changes opt-in through Settings (not a localStorage shortcut)
-        check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is False, 'webkit: opt-in starts off for this account (explicit prior read only choice)')
-        phase['v'] = 'settings-goto'  # DIAGNOSTIC: cross-page nav while a prior page's own loadPlugDefs() may still be in flight
-        await wpg.goto(BASE + 'index.html#settings-general'); await wpg.wait_for_selector('#gameChangesOn', state='attached')
-        await wpg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
-        await wpg.evaluate("(() => { const c = document.getElementById('gameChangesOn'); c.checked = true; c.dispatchEvent(new Event('change')); })()"); await wpg.wait_for_timeout(200)
-        check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is True, 'webkit: the explicit Settings toggle turns the opt-in on for this account')
-
-        # review before execution: the exact planned action sequence
-        phase['v'] = 'loadouts-return-goto'  # DIAGNOSTIC: second cross-page nav back from Settings
-        await wpg.goto(URL + '#loadouts'); await wpg.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)
-        await wpg.click('#loMine [data-bact="apply"]'); await wpg.wait_for_selector('#laReview')
-        p0 = WSTATE['profiles']
-        phase['v'] = 'review'
-        await wpg.click('#laReview'); await wpg.wait_for_selector('#laSteps', timeout=15000)
-        check(WSTATE['profiles'] == p0 + 1, 'webkit: review does one fresh profile read')
-        wkinds = await wpg.evaluate("state.ap.plan.run.map(n => state.ap.plan.steps[n].kind + ':' + state.ap.plan.steps[n].slot)")
-        check(wkinds == ['pull:chest', 'pull:legs', 'equip:chest', 'equip:legs', 'mod:chest'], 'webkit: plan: moves, then equips, then the mod, in slot order %s' % wkinds)
-        check(await wpg.inner_text('#laReady') == 'Ready', 'webkit: readiness Ready')
-
-        # confirmation, then the mocked requests themselves, in order and with the right bodies
-        n0 = len(W['actions'])
-        phase['v'] = 'apply-execute'
-        await wpg.check('#laOk'); await wpg.click('#laGo'); await wpg.wait_for_selector('#laReport', timeout=30000)
-        phase['v'] = 'post-apply-verification'
-        wacts = [a[0].split('/')[-2] for a in W['actions'][n0:]]
-        check(wacts == ['TransferItem'] * 2 + ['EquipItem'] * 2 + ['InsertSocketPlugFree'], 'webkit: only the reviewed actions, once each, in order %s' % wacts)
-        chest_h = find(WK_CHEST)[1][1]; legs_h = find(WK_LEGS)[1][1]
-        check(W['actions'][n0][1] == {"itemReferenceHash": chest_h, "stackSize": 1, "transferToVault": False, "itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: transfer body %s' % W['actions'][n0][1])
-        check(W['actions'][n0 + 2][1] == {"itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: equip body')
-        check(W['actions'][n0 + 4][1] == {"plug": {"socketIndex": 3, "socketArrayType": 0, "plugItemHash": 9101}, "itemId": WK_CHEST, "characterId": "w1", "membershipType": 3}, 'webkit: socket body')
-        check(where(WK_CHEST) == 'eq' and where(WK_LEGS) == 'eq' and plugat(WK_CHEST, 3) == 9101, 'webkit: the mocked world shows the build applied')
-
-        # final read-back report
-        wrep = await wpg.inner_text('#laReport')
-        check('Done' in wrep and '5 changes' in wrep, 'webkit: report: done, confirmed by Bungie %s' % wrep)
-
-        # no duplicate or unplanned request
-        wbad = [a for a in W['actions'][n0:] if not any(k in a[0] for k in ('/Actions/Items/TransferItem/', '/Actions/Items/EquipItem/', '/Actions/Items/InsertSocketPlugFree/'))]
-        check(not wbad, 'webkit: only TransferItem, EquipItem and InsertSocketPlugFree were ever sent %s' % wbad[:2])
-        check(len(W['actions']) - n0 == 5, 'webkit: exactly the five planned requests were sent, no duplicates %s' % (len(W['actions']) - n0))
-
-        # generalized verification (see module docstring): the hash set to verify is the UNION of (a)
-        # loadouts.html's own loadPlugDefs() hash-gathering logic (loadouts.html:657-659) against the
-        # CURRENT state.snap, and (b) all_hashes_seen -- every DestinyInventoryItemDefinition hash this
-        # pass's page ever attempted to fetch, accumulated for the pass's whole lifetime via a page-level
-        # request listener, independent of which scan()/snap triggered it. (a) alone proved insufficient:
-        # this pass's several navigations each trigger their own loadPlugDefs() call against a different,
-        # point-in-time snap, and CI observed a hash from an earlier, already-superseded snap still failing
-        # after the current snap's own set verified clean. Every hash in the union is resolved directly via
-        # the app's own ent() (core.js:696, the exact function loadPlugDefs and the equipped-now panel both
-        # call), run in parallel and awaited inside this still-live context, riding out ent()'s own 0/1.5s/
-        # 4s retry schedule (core.js:705). Bounded at 20s total (confirmed in isolation: an actually-
-        # unresolving evaluate() call makes asyncio.wait_for raise TimeoutError cleanly, converted below
-        # into a named, bounded failure, never a hang).
-        try:
-            manifest = await asyncio.wait_for(wpg.evaluate("""async (extra) => {
-                const snap = state.snap;
-                const hs = new Set(extra.map(Number));
-                for (const cid in snap.equipped) for (const slot in snap.equipped[cid]) for (const h of snap.sockets[snap.equipped[cid][slot]] || []) if (h) hs.add(h);
-                for (const cid in snap.game) for (const g of snap.game[cid]) for (const x of g.items) for (const h of x.plugs) hs.add(h);
-                const results = await Promise.all([...hs].map(async h => {
-                    try { const d = await ent('DestinyInventoryItemDefinition', h); return [h, 'ok', (d.displayProperties || {}).name || null]; }
-                    catch (e) { return [h, 'failed: ' + e.message, null]; }
-                }));
-                return { hashes: [...hs], results };
-            }""", [str(h) for h in all_hashes_seen]), timeout=20)
-        except asyncio.TimeoutError:
-            manifest = {'hashes': [], 'results': [['TIMEOUT', 'the evaluate() call itself did not settle within 20s', None]]}
-        check(bool(manifest['hashes']), 'webkit: at least one ambient manifest lookup was exercised to verify %s' % manifest['hashes'])
-        failed = [(h, status) for h, status, _ in manifest['results'] if status != 'ok']
-        check(not failed, 'webkit: every ambient manifest lookup (this scan\'s own, and every one this pass ever attempted) resolves through the app\'s own ent() %s' % failed[:5])
-        hit_gap = [h for h in manifest['hashes'] if mock_hits.get(int(h), 0) < 1]
-        check(not hit_gap, 'webkit: our own route handler was actually invoked for every ambient hash %s' % hit_gap)
-        name_mismatch = []
-        for h, status, got in manifest['results']:
-            if status != 'ok': continue
-            expected = (DEFS.get(int(h), {}).get('displayProperties') or {}).get('name')
-            if expected is not None and expected != got:
-                name_mismatch.append((h, got, expected))
-        check(not name_mismatch, 'webkit: every resolved name matches this fixture, not cache or a real network response %s' % name_mismatch[:3])
-        check(not wperr, 'webkit: no page errors %s' % wperr[:3])
-        # DIAGNOSTIC (owner-authorized, read-only): dump the full request-by-request lifecycle. Written
-        # unconditionally (reached whether every check() above passed or recorded a failure -- check() never
-        # raises) so a reproduction leaves request-level evidence behind; picked up automatically by
-        # run_all.py's existing _snapshot_candidates()/preserve_first_failure() into
-        # tests/out/_first_attempt/e2e_apply_loadout/ with no workflow change. No secrets: headers are never
-        # dumped wholesale, only the single CORS response header needed to diagnose this.
-        try:
-            life['manifest_hashes'] = list(all_hashes_seen)
-            life['mock_hits'] = {str(k): v for k, v in mock_hits.items()}
-            with open(_paths.out('apply_loadout_webkit_lifecycle.json'), 'w', encoding='utf-8') as f:
-                json.dump({'requests': list(life['requests'].values()), 'routes': list(life['routes'].values()),
-                           'console': life['console'], 'pageerror': life.get('pageerror', []), 'workers': life['workers'],
-                           'manifest_hashes': life['manifest_hashes'], 'mock_hits': life['mock_hits']}, f, indent=1, default=str)
-        except Exception as e:
-            print('  DIAGNOSTIC dump failed (non-fatal):', e)
-        await wctx.close(); await wk.close()
+                print('  DIAGNOSTIC dump failed (non-fatal):', e)
+            if wctx is not None:
+                try: await wctx.close()
+                except Exception: pass
+            try: await wk.close()
+            except Exception: pass
     srv.shutdown()
     print('errors', errors)
 
