@@ -45,6 +45,12 @@ its WebKit context -- confirmed, not assumed: no service-worker involvement (thi
 so the service worker never registers), and no route-handler exception (the mock-integrity checks below prove
 route() handling itself works correctly for every hash it is asked about, every time).
 
+DIAGNOSTIC BRANCH (owner-authorized, read-only investigation, not merged): this pass additionally records a
+request-by-request lifecycle (request/response/requestfinished/requestfailed, mock-route entry/outcome, console,
+worker creation, and the navigation phase active when each fired) to tests/out/apply_loadout_webkit_lifecycle.json
+via _paths.out(), unconditionally (a try/finally), so a reproduction in CI leaves full evidence behind. It adds no
+new check(), weakens no existing one, and changes no retry/assertion behavior.
+
 Four designs were tried and rejected before the final one, each disproved by direct, uncommitted local
 negative-control testing or by CI itself:
   - A quiet-timer wait cannot tell a hash that never started at all apart from one that quietly succeeded.
@@ -105,7 +111,7 @@ itself, corrected before being relied on):
     application, not a gap in this check -- and the bound mechanism itself (`asyncio.wait_for` around a
     never-resolving `page.evaluate()`) was separately confirmed in isolation to raise cleanly within its timeout.
 Changes no other assertion, no mocked request, no count and no ordering."""
-import json, asyncio, os, sys
+import json, asyncio, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
@@ -338,14 +344,59 @@ async def main():
             try: return int(url.rstrip('/').split('/')[-1])
             except ValueError: return None
         mock_hits = {}
+        # DIAGNOSTIC (owner-authorized, read-only): request-by-request lifecycle evidence, keyed by Python
+        # object identity of the Request (Playwright hands back the same Request object across request/
+        # response/requestfinished/requestfailed and into the route handler for one HTTP exchange, redirects
+        # aside). Adds no check(), changes no assertion or retry.
+        life = {'requests': {}, 'routes': {}, 'console': [], 'workers': []}
+        phase = {'v': 'context-created'}
+        def _rid(req): return str(id(req))
+        def _life_req(req):
+            rid = _rid(req)
+            rec = life['requests'].setdefault(rid, {'url': req.url, 'hash': _url_hash(req.url)})
+            rec['resource_type'] = req.resource_type
+            rec['t_request'] = time.time(); rec['phase_request'] = phase['v']
+            try: rec['has_frame'] = req.frame is not None
+            except Exception: rec['has_frame'] = False  # no frame: worker/service-worker-originated
+        def _life_resp(resp):
+            rid = _rid(resp.request)
+            rec = life['requests'].setdefault(rid, {'url': resp.url, 'hash': _url_hash(resp.url)})
+            rec['t_response'] = time.time(); rec['status'] = resp.status; rec['phase_response'] = phase['v']
+            try: rec['acao'] = resp.headers.get('access-control-allow-origin')
+            except Exception: rec['acao'] = None
+        def _life_finished(req):
+            rid = _rid(req)
+            rec = life['requests'].setdefault(rid, {'url': req.url, 'hash': _url_hash(req.url)})
+            rec['t_finished'] = time.time(); rec['phase_finished'] = phase['v']
+        def _life_failed(req):
+            rid = _rid(req)
+            rec = life['requests'].setdefault(rid, {'url': req.url, 'hash': _url_hash(req.url)})
+            rec['t_failed'] = time.time(); rec['phase_failed'] = phase['v']; rec['failure'] = req.failure
         real_route = make_route(WSTATE)
         async def counting_route(rt):
             h = _url_hash(rt.request.url)
             if h is not None: mock_hits[h] = mock_hits.get(h, 0) + 1
-            return await real_route(rt)
+            rid = _rid(rt.request)
+            rrec = life['routes'].setdefault(rid, {'url': rt.request.url, 'hash': h})
+            rrec['t_entered'] = time.time(); rrec['phase_entered'] = phase['v']
+            try:
+                result = await real_route(rt)
+                rrec['outcome'] = 'handled'
+                return result
+            except Exception as e:
+                rrec['outcome'] = 'raised: %s' % str(e)[:200]
+                raise
         await wctx.route('**/*', counting_route)
         wperr = []
-        wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(str(e)))
+        wpg = await wctx.new_page()
+        def _on_pageerror(e):
+            wperr.append(str(e))
+            life.setdefault('pageerror', []).append({'text': str(e), 't': time.time(), 'phase': phase['v']})
+        wpg.on('pageerror', _on_pageerror)
+        wpg.on('request', _life_req); wpg.on('response', _life_resp)
+        wpg.on('requestfinished', _life_finished); wpg.on('requestfailed', _life_failed)
+        wpg.on('console', lambda m: life['console'].append({'type': m.type, 'text': m.text[:400], 't': time.time(), 'phase': phase['v']}) if m.type == 'error' else None)
+        wpg.on('worker', lambda w: life['workers'].append({'event': 'created', 'url': w.url, 't': time.time(), 'phase': phase['v']}))
         # every manifest-definition hash this pass EVER attempted to fetch, accumulated for the pass's whole
         # lifetime (see module docstring) -- not derived from any single scan()'s own state.snap, since this
         # pass's several navigations each trigger their own loadPlugDefs() call against a different,
@@ -360,8 +411,10 @@ async def main():
         # keeps it off. Setting applyPerks='0' before the first load here (same as the Chromium flow's own
         # "read only chosen" setup above) exercises that explicit-off legacy path deterministically, instead
         # of depending on the new-account default.
+        phase['v'] = 'initial-goto'
         await wpg.goto(URL); await wpg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k')")
         await wpg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TWK',exp:Date.now()+3600e3,bnetId:'B1'})); localStorage.setItem('applyPerks','0')")
+        phase['v'] = 'loadouts-reload'
         await wpg.goto(URL + '#loadouts'); await wpg.reload(); await wpg.wait_for_selector('#loEquipped .lt', timeout=20000)
 
         # a saved build (seeded through Loadouts.store(), the same fixture-seeding convention this file
@@ -372,15 +425,18 @@ async def main():
 
         # explicit Allow In-Game Changes opt-in through Settings (not a localStorage shortcut)
         check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is False, 'webkit: opt-in starts off for this account (explicit prior read only choice)')
+        phase['v'] = 'settings-goto'  # DIAGNOSTIC: cross-page nav while a prior page's own loadPlugDefs() may still be in flight
         await wpg.goto(BASE + 'index.html#settings-general'); await wpg.wait_for_selector('#gameChangesOn', state='attached')
         await wpg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
         await wpg.evaluate("(() => { const c = document.getElementById('gameChangesOn'); c.checked = true; c.dispatchEvent(new Event('change')); })()"); await wpg.wait_for_timeout(200)
         check(await wpg.evaluate("ApplyLoadout.enabled(localStorage, '%s')" % OWNER) is True, 'webkit: the explicit Settings toggle turns the opt-in on for this account')
 
         # review before execution: the exact planned action sequence
+        phase['v'] = 'loadouts-return-goto'  # DIAGNOSTIC: second cross-page nav back from Settings
         await wpg.goto(URL + '#loadouts'); await wpg.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)
         await wpg.click('#loMine [data-bact="apply"]'); await wpg.wait_for_selector('#laReview')
         p0 = WSTATE['profiles']
+        phase['v'] = 'review'
         await wpg.click('#laReview'); await wpg.wait_for_selector('#laSteps', timeout=15000)
         check(WSTATE['profiles'] == p0 + 1, 'webkit: review does one fresh profile read')
         wkinds = await wpg.evaluate("state.ap.plan.run.map(n => state.ap.plan.steps[n].kind + ':' + state.ap.plan.steps[n].slot)")
@@ -389,7 +445,9 @@ async def main():
 
         # confirmation, then the mocked requests themselves, in order and with the right bodies
         n0 = len(W['actions'])
+        phase['v'] = 'apply-execute'
         await wpg.check('#laOk'); await wpg.click('#laGo'); await wpg.wait_for_selector('#laReport', timeout=30000)
+        phase['v'] = 'post-apply-verification'
         wacts = [a[0].split('/')[-2] for a in W['actions'][n0:]]
         check(wacts == ['TransferItem'] * 2 + ['EquipItem'] * 2 + ['InsertSocketPlugFree'], 'webkit: only the reviewed actions, once each, in order %s' % wacts)
         chest_h = find(WK_CHEST)[1][1]; legs_h = find(WK_LEGS)[1][1]
@@ -447,6 +505,21 @@ async def main():
                 name_mismatch.append((h, got, expected))
         check(not name_mismatch, 'webkit: every resolved name matches this fixture, not cache or a real network response %s' % name_mismatch[:3])
         check(not wperr, 'webkit: no page errors %s' % wperr[:3])
+        # DIAGNOSTIC (owner-authorized, read-only): dump the full request-by-request lifecycle. Written
+        # unconditionally (reached whether every check() above passed or recorded a failure -- check() never
+        # raises) so a reproduction leaves request-level evidence behind; picked up automatically by
+        # run_all.py's existing _snapshot_candidates()/preserve_first_failure() into
+        # tests/out/_first_attempt/e2e_apply_loadout/ with no workflow change. No secrets: headers are never
+        # dumped wholesale, only the single CORS response header needed to diagnose this.
+        try:
+            life['manifest_hashes'] = list(all_hashes_seen)
+            life['mock_hits'] = {str(k): v for k, v in mock_hits.items()}
+            with open(_paths.out('apply_loadout_webkit_lifecycle.json'), 'w', encoding='utf-8') as f:
+                json.dump({'requests': list(life['requests'].values()), 'routes': list(life['routes'].values()),
+                           'console': life['console'], 'pageerror': life.get('pageerror', []), 'workers': life['workers'],
+                           'manifest_hashes': life['manifest_hashes'], 'mock_hits': life['mock_hits']}, f, indent=1, default=str)
+        except Exception as e:
+            print('  DIAGNOSTIC dump failed (non-fatal):', e)
         await wctx.close(); await wk.close()
     srv.shutdown()
     print('errors', errors)
