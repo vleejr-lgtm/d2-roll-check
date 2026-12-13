@@ -4,7 +4,15 @@ Covers: signed out view, equipped now, in-game loadout slots (empty, partial, mi
 a blank draft with manual picks (identical copies, class filter, undo, cancel), from an in-game slot, reload, rename and
 update of the selected revision (stale revision refused), duplicate, archive, delete with confirmation, search, sort,
 all classes filter, protection mirror (exact instances only, removed only after a confirmed delete), account switch,
-cross-tab sign out, a late answer for the previous account, no item action request at all, desktop and phone layout."""
+cross-tab sign out, a late answer for the previous account, no item action request at all, desktop and phone layout.
+
+05M M09 (Phase 3): one focused WebKit pass at the end, reusing the same mocked Bungie fixtures and the same real http
+origin. It is a draft -> save -> reload persistence round trip only (two exact item instances picked through the
+picker UI, saved through the UI, never by calling Loadouts.store() directly), with the resulting IndexedDB record
+read back independently through cacheGet() -- the same helper the Chromium assertions above already trust (lines
+136, 286, 296) -- to prove owner, name, revision and the exact slots/instance ids, not just that something rendered.
+It does not duplicate the Chromium suite's rename/duplicate/archive/delete/search/sort/account-switch coverage above;
+those remain Chromium only."""
 import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
@@ -328,6 +336,53 @@ async def main():
         check(not any('/Actions/' in u for u in STATE['reqs']), 'no item action request in the whole run')
         check(not perr, 'no page errors %s' % perr[:3])
         await b.close()
+
+        # ---- 05M M09 (Phase 3): WebKit persistence round trip (see module docstring) ----
+        wk = await pw.webkit.launch()
+        wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+        wperr = []
+        await wctx.route('**/*', route)
+        wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(str(e)))
+        async def won_dialog(dg): await dg.accept()
+        wpg.on('dialog', won_dialog)
+        reqs0 = len(STATE['reqs'])
+
+        await wpg.goto(URL); await wpg.evaluate("localStorage.clear(); localStorage.setItem('apiKey','k')")
+        await wpg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'TW',exp:Date.now()+3600e3,bnetId:'B1'})); localStorage.setItem('verdicts:weapons', JSON.stringify({at:Date.now(), owner:'B1:42', m:{K2:['trash','No recommended perks','1/1',0,null,{v:'trash',h:2004,p:'none',pw:[],cl:'review',c:'h',ev:WeaponEval.VERSION}]}}))")
+        await wpg.goto(URL); await wpg.wait_for_selector('#loEquipped .lt', timeout=20000)
+
+        # blank draft, two exact item instances picked through the picker UI (never Loadouts.store() directly)
+        await wpg.click('#loNew'); await wpg.wait_for_selector('#leName')
+        await wpg.fill('#leName', 'WebKit round trip')
+        await wpg.click('[data-lepick="kinetic"]'); await wpg.wait_for_selector('#lePick [data-lechoose]')
+        await wpg.click('[data-lechoose="K2"]')
+        await wpg.click('[data-lepick="helmet"]'); await wpg.wait_for_selector('#lePick [data-lechoose]')
+        await wpg.click('[data-lechoose="WH2"]')
+        wdraft = await wpg.evaluate("state.draft.lo.items.map(x => [x.slot, x.id])")
+        check(sorted(wdraft) == sorted([['kinetic', 'K2'], ['helmet', 'WH2']]), 'webkit: draft keeps the two exact copies picked through the picker %s' % wdraft)
+
+        # save through the UI, not by calling the storage API directly
+        await wpg.click('#leSaveNew'); await wpg.wait_for_selector('#loMine .lorow', timeout=20000)
+        row_live = await wpg.inner_text('#loMine .lorow')
+        check('WebKit round trip' in row_live, 'webkit: the saved build renders immediately %s' % row_live[:120])
+
+        # reload: the build must still render from scratch
+        await wpg.reload(); await wpg.wait_for_selector('#loMine .lorow', timeout=20000)
+        row_reloaded = await wpg.inner_text('#loMine .lorow')
+        check('WebKit round trip' in row_reloaded, 'webkit: the build still renders after a full page reload %s' % row_reloaded[:120])
+
+        # independent read of the persisted IndexedDB record (not how it was saved -- a separate check of it)
+        wrec = await wpg.evaluate("cacheGet('loadouts:B1:42')")
+        wbd = next((v for v in (wrec or {}).get('builds', {}).values() if v.get('name') == 'WebKit round trip'), None)
+        check(bool(wrec) and wrec.get('owner') == 'B1:42', 'webkit: the IndexedDB record is scoped to the correct account owner %s' % (wrec and wrec.get('owner')))
+        check(bool(wbd), 'webkit: the saved build exists in the independently-read IndexedDB record')
+        check(bool(wbd) and wbd.get('rev') == 1, 'webkit: the first save is revision 1 %s' % (wbd and wbd.get('rev')))
+        wgot = sorted((x.get('slot'), x.get('id')) for x in wbd['items']) if wbd else None
+        check(wgot == sorted([('kinetic', 'K2'), ('helmet', 'WH2')]), 'webkit: IndexedDB holds exactly the two picked slots and exact instance ids %s' % wgot)
+
+        check(not any('/Actions/' in u for u in STATE['reqs'][reqs0:]), 'webkit: no Bungie action/write request occurred during the draft -> save -> reload round trip')
+        check(not wperr, 'webkit: no page errors %s' % wperr[:3])
+        await wctx.close(); await wk.close()
     srv.shutdown()
     print('errors', errors)
 asyncio.run(main())
