@@ -25,9 +25,21 @@ Threat model and limits (state plainly, never overclaim):
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# The one place platform is decided, used everywhere this module needs to know. Avoids $IsWindows (a read-only
-# automatic variable in PowerShell 7 -- assigning a same-named local, even in a different case, collides with it).
-function Test-D2RCDpapiAvailable { return ($PSVersionTable.PSVersion.Major -lt 6) -or ($env:OS -eq 'Windows_NT') }
+# The one place platform is decided, used everywhere this module needs to know.
+# PowerShell 5.1 ships on Windows only (no other build of 5.1 exists), so the version check alone is trustworthy
+# there -- confirmed: spoofing $env:OS has no effect on that branch, since the version check short-circuits first.
+# On PowerShell 6+, $env:OS is an ordinary environment variable a script or a misconfigured environment could set
+# to "Windows_NT" on a genuinely non-Windows machine, spoofing a naive check into reporting DPAPI available when
+# it is not (confirmed by direct test: an earlier version of this function used $env:OS on that branch). $IsWindows
+# is a genuine, read-only automatic variable there instead -- not influenced by any environment variable, and not
+# assigned to directly here (that name is read-only in PS7+; a same-named local would collide with it) -- read via
+# Get-Variable, which also makes this parse and run safely under Set-StrictMode on 5.1, where $IsWindows does not
+# exist as a variable at all (confirmed: Get-Variable -ErrorAction SilentlyContinue returns nothing there; never
+# reached on that branch regardless, since the version check above already returned).
+function Test-D2RCDpapiAvailable {
+  if ($PSVersionTable.PSVersion.Major -lt 6) { return $true }
+  return [bool](Get-Variable -Name IsWindows -ValueOnly -ErrorAction SilentlyContinue)
+}
 
 # ---- real-path resolution: a `subst` drive letter or an NTFS junction/symlink is not resolved by
 # [IO.Path]::GetFullPath, so checking only that leaves an actual bypass -- `subst Z: C:\...\OneDrive\...`, or a

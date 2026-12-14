@@ -38,7 +38,15 @@ try {
 } finally { $env:OneDrive = $oldOneDrive }
 
 # ---- cross-platform: the platform-detection predicate itself ----
-Check ((Test-D2RCDpapiAvailable) -eq (($PSVersionTable.PSVersion.Major -lt 6) -or ($env:OS -eq 'Windows_NT'))) "Test-D2RCDpapiAvailable matches the same logic independently re-derived (on this run's actual platform)"
+Check ((Test-D2RCDpapiAvailable) -eq (($PSVersionTable.PSVersion.Major -lt 6) -or [bool](Get-Variable -Name IsWindows -ValueOnly -ErrorAction SilentlyContinue))) "Test-D2RCDpapiAvailable matches the same logic independently re-derived (on this run's actual platform)"
+# A spoofed $env:OS must never change the answer -- on PS 5.1 the version check alone decides (confirmed: an
+# earlier version used $env:OS on the PS6+ branch, which a non-Windows machine could spoof to claim DPAPI is
+# available). Only meaningfully exercises the vulnerable branch on PS6+, where $IsWindows (not $env:OS) is read.
+$oldOsSpoof = $env:OS
+try {
+  $env:OS = 'NotWindowsNT-Spoofed'
+  Check ((Test-D2RCDpapiAvailable) -eq (($PSVersionTable.PSVersion.Major -lt 6) -or [bool](Get-Variable -Name IsWindows -ValueOnly -ErrorAction SilentlyContinue))) "Test-D2RCDpapiAvailable is unaffected by a spoofed `$env:OS (reads `$IsWindows on PS6+, the version check alone on 5.1)"
+} finally { $env:OS = $oldOsSpoof }
 
 # ---- cross-platform: git-repository detection (prevents -Root from landing inside a checkout, not just OneDrive) ----
 Check (Test-InsideGitRepo (Join-Path $here '..')) "git-repo detection: this repository's own tools/ directory is correctly identified as inside a git repo"
