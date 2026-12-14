@@ -39,9 +39,14 @@ Import-Module (Join-Path $PSScriptRoot 'secret-store.psm1') -Force
 if (Test-SyncedDirectoryPath $PSScriptRoot) { Write-Host 'key check: STOP, this checkout is inside a synchronized directory (OneDrive or similar); the generated config.js would sync a plaintext key to the cloud. Build from a non-synchronized path.'; exit 1 }
 
 $app = Join-Path $PSScriptRoot '..\..\worker\app'
+# 05M M17 (second review round): the OUTPUT path needs the same check as the checkout itself -- .site does not
+# need to exist yet for this to work, since Test-SyncedDirectoryPath resolves the nearest existing ancestor
+# ($app itself, which does exist) rather than only the literal .site path.
+if (Test-SyncedDirectoryPath (Join-Path $app '.site')) { Write-Host 'key check: STOP, the build output directory is inside a synchronized directory (OneDrive or similar); the generated config.js would sync a plaintext key to the cloud.'; exit 1 }
 try { $sec = Unprotect-D2RCSecret -Name 'staging-api-key' -BuildId $Build -LogFingerprint -Root:$SecretRoot }
 catch { Write-Host ('key check: STOP, ' + $_.Exception.Message); exit 1 }
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+$buildSucceeded = $false
 try {
   $k = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
   if (-not (Test-StagingKey $k 'the typed key')) { exit 1 }
@@ -52,12 +57,22 @@ try {
     # visible to any other process on this machine via a process listing (ps, Get-Process CommandLine); stdin is not.
     $k | node build-site.mjs --api-key-stdin --build $Build @extra
     if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: build failed'; exit 1 }
-    $built = [regex]::Match((Get-Content -Raw -LiteralPath '.site\config.js'), 'apiKey: "([^"]*)"').Groups[1].Value
-    if (-not (Test-StagingKey $built 'the built config.js')) { Remove-Item -Recurse -Force '.site'; exit 1 }
+    $builtKey = [regex]::Match((Get-Content -Raw -LiteralPath '.site\config.js'), 'apiKey: "([^"]*)"').Groups[1].Value
+    if (-not (Test-StagingKey $builtKey 'the built config.js')) { exit 1 }
     node (Join-Path $PSScriptRoot 'site-inventory.js') '.site' $Build '--worker'
-    if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: release inventory check failed'; Remove-Item -Recurse -Force '.site'; exit 1 }
-  } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: release inventory check failed'; exit 1 }
+    $buildSucceeded = $true
+  } finally {
+    # 05M M17 (second review round): a graceful failure anywhere above (build failed, wrong key in config.js,
+    # release inventory check failed) must not leave a plaintext config.js behind -- moved to one place, in
+    # `finally`, rather than a separate `Remove-Item` before each individual `exit`, so no future failure path
+    # can be added without this running. Cannot run after a forced kill (taskkill /F, a crash, power loss) --
+    # no PowerShell `finally` can, on any failure path, in this or any other script in this codebase.
+    if (-not $buildSucceeded -and (Test-Path -LiteralPath '.site')) { Remove-Item -Recurse -Force '.site' -ErrorAction SilentlyContinue }
+    Pop-Location
+  }
 } finally {
   [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
-  Remove-Variable k, sec, bstr, built -ErrorAction SilentlyContinue
+  if ($sec) { $sec.Dispose() }
+  Remove-Variable k, sec, bstr, builtKey -ErrorAction SilentlyContinue
 }

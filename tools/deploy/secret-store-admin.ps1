@@ -25,5 +25,6 @@ try {
   Write-Host "Stored. Path: $path"
   Write-Host 'This file is DPAPI-protected to your Windows account and this machine. It is useless copied elsewhere or read by another account.'
 } finally {
+  if ($sec) { $sec.Dispose() }
   Remove-Variable sec -ErrorAction SilentlyContinue
 }

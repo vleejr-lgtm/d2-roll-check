@@ -25,6 +25,10 @@ Threat model and limits (state plainly, never overclaim):
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# The one place platform is decided, used everywhere this module needs to know. Avoids $IsWindows (a read-only
+# automatic variable in PowerShell 7 -- assigning a same-named local, even in a different case, collides with it).
+function Test-D2RCDpapiAvailable { return ($PSVersionTable.PSVersion.Major -lt 6) -or ($env:OS -eq 'Windows_NT') }
+
 # ---- real-path resolution: a `subst` drive letter or an NTFS junction/symlink is not resolved by
 # [IO.Path]::GetFullPath, so checking only that leaves an actual bypass -- `subst Z: C:\...\OneDrive\...`, or a
 # junction under some other name pointing into it, both leave the path TEXT free of the word "OneDrive" while the
@@ -40,22 +44,60 @@ if (-not ([System.Management.Automation.PSTypeName]'D2RC.Win32Path').Type) {
     public static extern uint GetFinalPathNameByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle hFile, System.Text.StringBuilder lpszFilePath, uint cchFilePath, uint dwFlags);
 '@ -ErrorAction SilentlyContinue
 }
-function Resolve-RealPath {
+function Resolve-RealHandlePath {
+  # Resolves exactly one EXISTING path via a real handle; never walks ancestors itself (that is Resolve-RealPath's
+  # job, below) and never assumes safety -- returns $null, not the unresolved text, when it cannot resolve, so a
+  # caller can tell "resolved" apart from "gave up" instead of silently treating a failure as the literal path.
   [CmdletBinding()] param([Parameter(Mandatory)][string]$Path)
   try {
-    if (-not (Test-Path -LiteralPath $Path)) { return $Path }   # cannot open a handle to something not there yet
-    if (-not (Get-Command Add-Type -ErrorAction SilentlyContinue) -or -not ([System.Management.Automation.PSTypeName]'D2RC.Win32Path').Type) { return $Path }
-    $FILE_FLAG_BACKUP_SEMANTICS = 0x02000000; $GENERIC_READ = 0x80000000; $OPEN_EXISTING = 3
+    if (-not (Get-Command Add-Type -ErrorAction SilentlyContinue) -or -not ([System.Management.Automation.PSTypeName]'D2RC.Win32Path').Type) { return $null }
+    $FILE_FLAG_BACKUP_SEMANTICS = 0x02000000; $OPEN_EXISTING = 3
     $h = [D2RC.Win32Path]::CreateFile($Path, 0, 7, [IntPtr]::Zero, $OPEN_EXISTING, $FILE_FLAG_BACKUP_SEMANTICS, [IntPtr]::Zero)
-    if (-not $h -or $h.IsInvalid) { return $Path }
+    if (-not $h -or $h.IsInvalid) { return $null }
     try {
       $sb = New-Object System.Text.StringBuilder 4096
       $n = [D2RC.Win32Path]::GetFinalPathNameByHandle($h, $sb, 4096, 0)
-      if ($n -eq 0) { return $Path }
-      $resolved = $sb.ToString() -replace '^\\\\\?\\', ''
-      return $resolved
+      if ($n -eq 0) { return $null }
+      return ($sb.ToString() -replace '^\\\\\?\\', '')
     } finally { $h.Dispose() }
-  } catch { return $Path }   # never throw from a path-safety check; fall back to the unresolved text, still checked
+  } catch { return $null }
+}
+function Resolve-RealPath {
+  # A destination that does not exist yet (e.g. the store root on its very first run) cannot be opened for a
+  # handle at all -- returning the unresolved path there, as an earlier version of this function did, would let
+  # a `subst`/junction bypass through for exactly the first-run case, which is the one every real deployment
+  # actually hits. Walks up to the nearest EXISTING ancestor, resolves that ancestor for real, then reattaches
+  # the still-missing tail components (themselves plain names with no further indirection of their own, since
+  # nothing has been created at them yet) onto the resolved ancestor.
+  #
+  # Returns $null, distinct from any string, when an ancestor DOES exist but its real path could not be
+  # resolved (Add-Type failed to load, CreateFile/GetFinalPathNameByHandle failed for some other reason) -- an
+  # earlier version silently fell back to the unresolved text here, which is exactly the bypass this function
+  # exists to close: trusting unresolved text when resolution of something real was attempted and failed is no
+  # different from never attempting it. The caller (Test-SyncedDirectoryPath) treats $null as "refuse", not as
+  # "assume safe". When NO existing ancestor is found at all (a path that is not under anything real, on any
+  # drive), there is nothing to verify the identity of, and the unresolved text is returned as before -- that is
+  # not a bypass of anything, since no real directory is involved yet either way.
+  [CmdletBinding()] param([Parameter(Mandatory)][string]$Path)
+  try {
+    $full = try { [IO.Path]::GetFullPath($Path) } catch { $Path }
+    $tail = @()
+    $probe = $full
+    for ($i = 0; $i -lt 64; $i++) {
+      if (Test-Path -LiteralPath $probe) { break }
+      $leaf = Split-Path -Leaf $probe
+      $parent = Split-Path -Parent $probe
+      if (-not $parent -or $parent -eq $probe) { break }   # reached a root with nothing existing at all
+      $tail = @($leaf) + $tail
+      $probe = $parent
+    }
+    if (-not (Test-Path -LiteralPath $probe)) { return $full }   # no existing ancestor anywhere; nothing real to verify
+    if (-not (Test-D2RCDpapiAvailable)) { return $full }   # non-Windows: no kernel32/junction concept here; text checks still run on $full
+    $resolvedAncestor = Resolve-RealHandlePath $probe
+    if (-not $resolvedAncestor) { return $null }   # an existing ancestor's real path could not be resolved -- refuse, never assume safe
+    if ($tail.Count -eq 0) { return $resolvedAncestor }
+    return (Join-Path $resolvedAncestor ($tail -join [IO.Path]::DirectorySeparatorChar))
+  } catch { return $null }   # never silently assume safe on an unexpected error either
 }
 
 # ---- synchronized-directory detection (best effort, documented as such) ----
@@ -67,7 +109,9 @@ function Resolve-RealPath {
 # cannot hide a path that is physically inside a synced folder.
 function Test-SyncedDirectoryPath {
   [CmdletBinding()] param([Parameter(Mandatory)][string]$Path)
-  foreach ($candidate in @($Path, (Resolve-RealPath $Path))) {
+  $resolved = Resolve-RealPath $Path
+  if ($null -eq $resolved) { return $true }   # an existing ancestor could not be resolved for real -- refuse, never assume safe
+  foreach ($candidate in @($Path, $resolved)) {
     $full = try { [IO.Path]::GetFullPath($candidate) } catch { $candidate }
     foreach ($v in @($env:OneDrive, $env:OneDriveCommercial)) {
       if ($v -and $full.StartsWith(([IO.Path]::GetFullPath($v)), [StringComparison]::OrdinalIgnoreCase)) { return $true }
@@ -87,16 +131,40 @@ function Get-SecretStoreRoot {
   return Join-Path $base 'D2RollCheck\secrets'
 }
 
-# Creates the store directory if missing and restricts its ACL to the current user plus Administrators,
-# removing inherited broader permissions. Windows-only (icacls); on other platforms this is a no-op with a note,
-# since the cross-platform tests never store a real secret outside a throwaway temp directory of their own.
+# Refuses a root inside a git repository (walking up for a .git directory/file -- a file for a worktree or
+# submodule), in addition to the synced-directory check: prevents a stray -Root override from landing inside
+# this or any other checkout, not only inside OneDrive. Cross-platform; no external dependency.
+function Test-InsideGitRepo {
+  [CmdletBinding()] param([Parameter(Mandatory)][string]$Path)
+  $probe = try { [IO.Path]::GetFullPath($Path) } catch { $Path }
+  for ($i = 0; $i -lt 64; $i++) {
+    if (Test-Path -LiteralPath (Join-Path $probe '.git')) { return $true }
+    $parent = Split-Path -Parent $probe
+    if (-not $parent -or $parent -eq $probe) { return $false }
+    $probe = $parent
+  }
+  return $false
+}
+
+# Creates the store directory if missing and restricts its ACL to EXACTLY the current user plus Administrators --
+# /reset first (clears every existing explicit entry, confirmed by direct test: without it, a pre-existing
+# explicit grant for an unrelated identity, e.g. "Everyone", survives /inheritance:r + /grant:r untouched, since
+# /grant:r only replaces the named identities' own entries, not anyone else's), then /inheritance:r (cuts
+# inherited entries), then grants exactly the two identities this store needs. On Windows, if icacls is
+# unavailable or fails, this THROWS rather than silently leaving the directory with default/inherited
+# permissions -- no ACL enforcement is worse than none claimed. On a non-Windows platform this is a no-op (there
+# is no DPAPI secret to protect there regardless; Protect-D2RCSecret and Unprotect-D2RCSecret each refuse before
+# reaching DPAPI on that platform, enforced separately, not relied upon here).
 function Initialize-SecretStore {
   [CmdletBinding()] param([string]$Root)
   $root = Get-SecretStoreRoot -Root $Root
   if (Test-SyncedDirectoryPath $root) { throw "secret store root is inside a synchronized directory, refusing: $root" }
+  if (Test-InsideGitRepo $root) { throw "secret store root is inside a git repository, refusing: $root" }
   if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
-  $onWindowsPlatform = ($PSVersionTable.PSVersion.Major -lt 6) -or ($env:OS -eq "Windows_NT")
-  if ($onWindowsPlatform -and (Get-Command icacls -ErrorAction SilentlyContinue)) {
+  if (Test-D2RCDpapiAvailable) {
+    if (-not (Get-Command icacls -ErrorAction SilentlyContinue)) { throw "icacls is not available; refusing to use an unhardened secret store directory: $root" }
+    & icacls $root /reset | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls /reset failed (exit $LASTEXITCODE): $root" }
     $user = "$([Environment]::UserDomainName)\$([Environment]::UserName)"
     & icacls $root /inheritance:r /grant:r "${user}:(OI)(CI)F" /grant:r 'BUILTIN\Administrators:(OI)(CI)F' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "icacls failed to restrict the secret store ACL (exit $LASTEXITCODE): $root" }
@@ -168,11 +236,16 @@ function Write-D2RCAuditRecord {
 
 # ---- store (owner-run, interactive provisioning only -- never called from the automated retrieval path) ----
 function Protect-D2RCSecret {
+  # Fails closed before touching anything else: Export-Clixml's SecureString serialization is DPAPI on Windows,
+  # but on a non-Windows platform PowerShell silently falls back to a weaker, reversible encoding (documented
+  # PowerShell behavior, not DPAPI) -- using that for a real secret would be a confidentiality regression wearing
+  # the same function name. Refused unconditionally here, before Initialize-SecretStore or any file is touched.
   [CmdletBinding()] param(
     [Parameter(Mandatory)][string]$Name,
     [Parameter(Mandatory)][Security.SecureString]$Value,
     [string]$Root
   )
+  if (-not (Test-D2RCDpapiAvailable)) { throw 'refused: DPAPI is only available on Windows; this platform has no equivalent, and Export-Clixml''s own fallback here is not real confidentiality. Nothing was stored.' }
   Assert-SafeStoreName $Name
   $root = Initialize-SecretStore -Root $Root
   $path = Join-Path $root ("$Name.secret.xml")
@@ -195,6 +268,7 @@ function Unprotect-D2RCSecret {
   Assert-SafeBuildId $BuildId
   $root = Get-SecretStoreRoot -Root $Root
   if (Test-SyncedDirectoryPath $root) { throw "refused: the secret store root is inside a synchronized directory: $root" }
+  if (Test-InsideGitRepo $root) { throw "refused: the secret store root is inside a git repository: $root" }
   $correlationId = [Guid]::NewGuid().ToString()
   # Fail closed: the attempt record is written BEFORE anything is decrypted. If this throws, nothing further runs.
   Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase attempt -SecretName $Name -BuildId $BuildId
@@ -208,12 +282,33 @@ function Unprotect-D2RCSecret {
       Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'not found'
       throw "refused: no stored secret named '$Name' at $path"
     }
+    # Fails closed before the actual decrypt attempt: see Protect-D2RCSecret's own guard for why. Placed after
+    # the file-existence check above (that check needs no DPAPI and is useful on any platform), but before
+    # Import-Clixml is ever called, so a non-Windows platform never reaches even an attempted decrypt.
+    if (-not (Test-D2RCDpapiAvailable)) {
+      Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'refused: DPAPI unavailable on this platform'
+      throw 'refused: DPAPI is only available on Windows; this platform has no equivalent confidentiality. Nothing was decrypted.'
+    }
     try { $secure = Import-Clixml -LiteralPath $path }
     catch {
+      # Confirmed by direct test: a malformed CliXml file's own XmlException.Message can echo content from the
+      # file itself (an inner tag name, in the reproduced case) -- the exception's .NET TYPE NAME is used here
+      # instead of its Message text, so nothing from the file's own content ever reaches this thrown message,
+      # the audit log, or any caller's stdout/stderr.
+      $exType = try { $_.Exception.GetType().Name } catch { 'Exception' }
       Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'unreadable or corrupt (decrypt failed -- this is also the observable shape of a wrong-identity read, since DPAPI ties the value to the account and machine that stored it)'
-      throw "refused: stored secret '$Name' could not be read or decrypted: $($_.Exception.Message)"
+      throw "refused: stored secret '$Name' could not be read or decrypted ($exType)"
     }
-    if (-not $secure -or $secure.Length -eq 0) {
+    # Import-Clixml deserializes whatever type the file's own XML declares; a tampered or corrupted file could in
+    # principle declare something other than a SecureString. Reject anything else explicitly, with a sanitized
+    # message that never echoes the deserialized object's own content.
+    if ($secure -isnot [Security.SecureString]) {
+      $badType = try { $secure.GetType().FullName } catch { 'unknown' }
+      $secure = $null
+      Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'stored file did not deserialize to a SecureString'
+      throw "refused: stored secret '$Name' did not deserialize to a SecureString (got $badType) -- treated as corrupt, not used"
+    }
+    if ($secure.Length -eq 0) {
       Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'empty'
       throw "refused: stored secret '$Name' is empty"
     }
@@ -224,6 +319,8 @@ function Unprotect-D2RCSecret {
     $fp = Get-D2RCFingerprint $plain
     $plain = $null
   } catch {
+    if ($secure -and $secure -is [Security.SecureString]) { $secure.Dispose() }
+    $secure = $null
     throw   # the BSTR, if any was allocated, is freed exactly once below, in finally
   } finally {
     if ($bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr); $bstr = [IntPtr]::Zero }
@@ -242,4 +339,4 @@ function Unprotect-D2RCSecret {
   return $secure
 }
 
-Export-ModuleMember -Function Test-SyncedDirectoryPath, Resolve-RealPath, Get-SecretStoreRoot, Initialize-SecretStore, Assert-SafeStoreName, Assert-SafeBuildId, Get-D2RCFingerprint, Write-D2RCAuditRecord, Protect-D2RCSecret, Unprotect-D2RCSecret
+Export-ModuleMember -Function Test-D2RCDpapiAvailable, Test-SyncedDirectoryPath, Resolve-RealPath, Resolve-RealHandlePath, Test-InsideGitRepo, Get-SecretStoreRoot, Initialize-SecretStore, Assert-SafeStoreName, Assert-SafeBuildId, Get-D2RCFingerprint, Write-D2RCAuditRecord, Protect-D2RCSecret, Unprotect-D2RCSecret

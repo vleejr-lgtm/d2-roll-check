@@ -37,6 +37,13 @@ try {
   Check (Test-SyncedDirectoryPath 'C:\Users\x\OneDrive\sub\deep') "synced-dir: a path under the real OneDrive env var is detected"
 } finally { $env:OneDrive = $oldOneDrive }
 
+# ---- cross-platform: the platform-detection predicate itself ----
+Check ((Test-D2RCDpapiAvailable) -eq (($PSVersionTable.PSVersion.Major -lt 6) -or ($env:OS -eq 'Windows_NT'))) "Test-D2RCDpapiAvailable matches the same logic independently re-derived (on this run's actual platform)"
+
+# ---- cross-platform: git-repository detection (prevents -Root from landing inside a checkout, not just OneDrive) ----
+Check (Test-InsideGitRepo (Join-Path $here '..')) "git-repo detection: this repository's own tools/ directory is correctly identified as inside a git repo"
+Check (-not (Test-InsideGitRepo ([IO.Path]::GetTempPath()))) "git-repo detection: an ordinary temp path is not flagged"
+
 # ---- cross-platform: name and build-id injection guards ----
 try { Assert-SafeStoreName '../../etc/passwd'; Check $false "name: path traversal is refused" } catch { Check $true "name: path traversal is refused" }
 try { Assert-SafeStoreName 'ok-name_1.2'; Check $true "name: a normal identifier is accepted" } catch { Check $false "name: a normal identifier is accepted" }
@@ -72,6 +79,147 @@ if ($onWindowsPlatform) {
     } else { Write-Host 'skip: no free drive letter to test the subst-bypass fix with' }
     Remove-Item -Recurse -Force $substTarget -ErrorAction SilentlyContinue
   } else { Write-Host 'skip: subst.exe not available, cannot exercise the subst-bypass fix here' }
+
+  # ---- the same subst bypass, but for a destination that does NOT exist yet (the real first-run case: the
+  # store root itself, before it has ever been created). An earlier version of Resolve-RealPath returned the
+  # unresolved path whenever Test-Path was false, which would have missed exactly this -- fixed by walking up
+  # to the nearest existing ancestor and resolving that instead. ----
+  if (Get-Command subst -ErrorAction SilentlyContinue) {
+    $substTarget2 = NewTempRoot
+    $letter2 = 89..67 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+    if ($letter2) {
+      & subst "${letter2}:" $substTarget2 | Out-Null
+      try {
+        $oldOneDrive3 = $env:OneDrive
+        try {
+          $env:OneDrive = $substTarget2
+          $nonexistentUnder = "${letter2}:\brand-new-subfolder-$([guid]::NewGuid())\deeper"
+          Check (Test-SyncedDirectoryPath $nonexistentUnder) "synced-dir: a subst-hidden synced root is still detected even for a destination that does not exist yet (the real first-run case)"
+        } finally { $env:OneDrive = $oldOneDrive3 }
+      } finally { & subst "${letter2}:" /D | Out-Null }
+    } else { Write-Host 'skip: no free drive letter to test the nonexistent-destination subst fix with' }
+    Remove-Item -Recurse -Force $substTarget2 -ErrorAction SilentlyContinue
+  } else { Write-Host 'skip: subst.exe not available, cannot exercise the nonexistent-destination subst fix here' }
+
+  # ---- a genuine NTFS junction (not a subst drive, and under a NEUTRAL name that says nothing about OneDrive)
+  # pointing into a synced folder is caught, both for the junction itself and for a not-yet-existing child under
+  # it. New-Item -ItemType Junction needs no admin rights on Windows. This is the case the earlier subst-only
+  # tests above did not cover: a subst test exercises the text heuristic (if the drive happens to be *named*
+  # something) as much as resolution, where a neutral-named junction can only pass via real resolution. ----
+  $junctionTargetReal = NewTempRoot
+  $junctionParentDir = NewTempRoot
+  $neutralJunction = Join-Path $junctionParentDir 'neutral-name-says-nothing-about-sync'
+  New-Item -ItemType Junction -Path $neutralJunction -Target $junctionTargetReal | Out-Null
+  $oldOneDrive4 = $env:OneDrive
+  try {
+    $env:OneDrive = $junctionTargetReal
+    Check (Test-SyncedDirectoryPath $neutralJunction) "synced-dir: a genuine NTFS junction under a neutral name pointing into the synced root is detected"
+    Check (Test-SyncedDirectoryPath (Join-Path $neutralJunction 'brand-new-child-under-the-junction')) "synced-dir: a not-yet-existing child under that same junction is also detected"
+  } finally { $env:OneDrive = $oldOneDrive4 }
+  Remove-Item $neutralJunction -Force -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force $junctionTargetReal, $junctionParentDir -ErrorAction SilentlyContinue
+
+  # ---- if real-path resolution of an EXISTING ancestor fails outright (Add-Type didn't load, CreateFile or
+  # GetFinalPathNameByHandle failed for some other reason), the check now refuses rather than silently trusting
+  # the unresolved text -- confirmed by direct test before this fix existed: forcing resolution to fail on a
+  # real subst-hidden path made the check wrongly report "not synced". Forced here the same way, deterministically. ----
+  $modRf = Get-Module secret-store
+  & $modRf { function script:Resolve-RealHandlePath { param($Path) return $null } }
+  if (Get-Command subst -ErrorAction SilentlyContinue) {
+    $rfTarget = NewTempRoot
+    $letterRf = 89..67 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+    if ($letterRf) {
+      & subst "${letterRf}:" $rfTarget | Out-Null
+      try { Check (Test-SyncedDirectoryPath "${letterRf}:\") "resolution-failure fail-closed: with real-path resolution itself forced to fail, an ambiguous subst path is refused rather than assumed safe" }
+      finally { & subst "${letterRf}:" /D | Out-Null }
+    } else { Write-Host 'skip: no free drive letter to test the resolution-failure fail-closed fix with' }
+    Remove-Item -Recurse -Force $rfTarget -ErrorAction SilentlyContinue
+  }
+  # the fail-closed behavior is unconditional for any EXISTING path once resolution itself fails -- even an
+  # ordinary temp path, with no textual sync indication at all, is refused, because resolution genuinely could
+  # not verify what it really is. Deliberately conservative (refuse whenever in doubt, not only when the path
+  # already looks suspicious). Re-checked right after against the module's real, working resolution (no
+  # override), confirming that same ordinary path is correctly NOT refused once resolution can actually run.
+  $forcedRefusesOrdinary = Test-SyncedDirectoryPath ([IO.Path]::GetTempPath())
+  Import-Module (Join-Path $here '..\tools\deploy\secret-store.psm1') -Force
+  $realAllowsOrdinary = -not (Test-SyncedDirectoryPath ([IO.Path]::GetTempPath()))
+  Check ($forcedRefusesOrdinary -and $realAllowsOrdinary) "resolution-failure fail-closed: even an ordinary path with no sync indication is refused while resolution is forced to fail, and correctly allowed again once resolution works for real"
+
+  # ---- non-Windows fails closed before any actual provisioning or decryption: forced via a module-scope
+  # override of Test-D2RCDpapiAvailable (the real, only thing that changes cross-platform), since this session
+  # has no non-Windows machine to prove it on directly. Confirms both Protect and Unprotect refuse immediately,
+  # before touching the filesystem (Protect) or attempting a decrypt (Unprotect). ----
+  $rootPg = NewTempRoot
+  $modPg = Get-Module secret-store
+  & $modPg { function script:Test-D2RCDpapiAvailable { return $false } }
+  $protectThrew = $false
+  try { Protect-D2RCSecret -Name 'pg' -Value (ConvertTo-SecureString 'synthetic-pg' -AsPlainText -Force) -Root $rootPg | Out-Null }
+  catch { $protectThrew = $_.Exception.Message -match 'DPAPI is only available on Windows' }
+  Check $protectThrew "forced non-Windows: Protect-D2RCSecret refuses before storing anything"
+  Check (@(Get-ChildItem $rootPg -ErrorAction SilentlyContinue).Count -eq 0) "forced non-Windows: Protect-D2RCSecret created no file at all"
+  Import-Module (Join-Path $here '..\tools\deploy\secret-store.psm1') -Force   # restore the real predicate
+  Protect-D2RCSecret -Name 'pg' -Value (ConvertTo-SecureString 'synthetic-pg' -AsPlainText -Force) -Root $rootPg | Out-Null   # now store it for real
+  $modPg2 = Get-Module secret-store   # re-fetch: the Import-Module -Force above replaced the live module instance
+  & $modPg2 { function script:Test-D2RCDpapiAvailable { return $false } }
+  $unprotectThrew = $false
+  try { Unprotect-D2RCSecret -Name 'pg' -Root $rootPg | Out-Null }
+  catch { $unprotectThrew = $_.Exception.Message -match 'DPAPI is only available on Windows' }
+  Check $unprotectThrew "forced non-Windows: Unprotect-D2RCSecret refuses before attempting any decrypt, even though a real stored entry exists"
+  Import-Module (Join-Path $here '..\tools\deploy\secret-store.psm1') -Force
+  Remove-Item -Recurse -Force $rootPg -ErrorAction SilentlyContinue
+
+  # ---- ACL hardening removes an unauthorized EXPLICIT entry, not merely inherited ones -- confirmed by direct
+  # test before this fix existed: icacls /inheritance:r + /grant:r alone left a pre-existing explicit grant for
+  # an unrelated identity (Everyone) untouched, because /grant:r only replaces the named identities' own entries.
+  # /reset (added) clears every existing explicit entry first. ----
+  if (Get-Command icacls -ErrorAction SilentlyContinue) {
+    $rootAcl = NewTempRoot
+    & icacls $rootAcl /grant:r 'Everyone:(OI)(CI)F' | Out-Null
+    Initialize-SecretStore -Root $rootAcl | Out-Null
+    $aclText = & icacls $rootAcl
+    Check (-not ($aclText -match 'Everyone')) "ACL hardening: a pre-existing explicit grant for an unrelated identity (Everyone) is removed, not merely untouched inherited ones"
+    Check ($aclText -match 'BUILTIN\\Administrators' -and $aclText -match [regex]::Escape([Environment]::UserName)) "ACL hardening: exactly the current user and Administrators remain granted"
+    Remove-Item -Recurse -Force $rootAcl -ErrorAction SilentlyContinue
+  } else { Write-Host 'skip: icacls not available, cannot exercise the ACL /reset fix here' }
+
+  # ---- a stored file that does not deserialize to a SecureString (tampered, or a wrong type written by a bug)
+  # is rejected explicitly, with a sanitized message that names the type, never the deserialized content ----
+  $rootType = NewTempRoot
+  'not-a-secure-string-just-a-plain-value' | Export-Clixml -LiteralPath (Join-Path $rootType 'wrongtype.secret.xml')
+  $typeErr = $null
+  try { Unprotect-D2RCSecret -Name 'wrongtype' -Root $rootType | Out-Null } catch { $typeErr = $_.Exception.Message }
+  Check ($typeErr -match 'did not deserialize to a SecureString' -and $typeErr -match 'System.String' -and $typeErr -notmatch 'not-a-secure-string-just-a-plain-value') "a non-SecureString stored entry is rejected by type, with a sanitized message naming the type but never the deserialized content"
+  Remove-Item -Recurse -Force $rootType -ErrorAction SilentlyContinue
+
+  # ---- a store root inside a git repository is refused by Protect-D2RCSecret too, not only by the synced-
+  # directory check -- and nothing is created there ----
+  $gitRootParent = NewTempRoot
+  $gitRoot = Join-Path $gitRootParent 'fake-repo-root'
+  New-Item -ItemType Directory -Path (Join-Path $gitRoot '.git') -Force | Out-Null
+  $gitThrew = $false
+  try { Protect-D2RCSecret -Name 'reposafety' -Value (ConvertTo-SecureString 'synthetic-repo' -AsPlainText -Force) -Root $gitRoot | Out-Null }
+  catch { $gitThrew = $_.Exception.Message -match 'git repository' }
+  Check $gitThrew "Protect-D2RCSecret refuses a store root inside a git repository"
+  Check (-not (Test-Path (Join-Path $gitRoot 'reposafety.secret.xml'))) "Protect-D2RCSecret created no file inside the git-repo-detected root"
+  Remove-Item -Recurse -Force $gitRootParent -ErrorAction SilentlyContinue
+
+  # ---- a malformed stored file whose own content happens to contain a distinctive marker never leaks that
+  # marker into the thrown message, the audit log, or anywhere else -- confirmed by direct test: an XmlException
+  # from Import-Clixml can echo a tag name from the file's own content (reproduced before this fix: a crafted
+  # file with a marker as an XML tag name produced a message containing that exact marker). Fixed by using only
+  # the exception's .NET type name, never its Message text, for this specific failure path. ----
+  $rootLeak = NewTempRoot
+  $leakMarker = "SYNTHETIC_LEAK_MARKER_$([guid]::NewGuid().ToString('N').Substring(0,10))"
+  @"
+<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">
+  <$leakMarker>unclosed
+"@ | Set-Content (Join-Path $rootLeak 'leaktest.secret.xml')
+  $leakErr = $null
+  try { Unprotect-D2RCSecret -Name 'leaktest' -Root $rootLeak | Out-Null } catch { $leakErr = $_.Exception.Message }
+  Check ($leakErr -and $leakErr -notmatch [regex]::Escape($leakMarker)) "a malformed file's own content (a distinctive marker used as an XML tag name) never reaches the thrown exception message"
+  $leakAudit = Get-Content (Join-Path $rootLeak 'audit.log') -Raw -ErrorAction SilentlyContinue
+  Check (-not $leakAudit -or $leakAudit -notmatch [regex]::Escape($leakMarker)) "that same marker never reaches the audit log either"
+  Remove-Item -Recurse -Force $rootLeak -ErrorAction SilentlyContinue
 
   # ---- an unwritable audit log aborts BEFORE anything is retrieved, for the right reason -- a real secret is
   # provisioned first, so a pass here cannot be explained by "not found" the way an earlier version of this test
@@ -235,6 +383,29 @@ if ($onWindowsPlatform) {
   $outC = powershell -NoProfile -File $buildScript -Build abc1234 -Table $tableC -SecretRoot $sRootC 2>&1 | Out-String
   Check ($LASTEXITCODE -ne 0 -and $outC -match 'no stored secret') "script: a missing store entry refuses cleanly through the script, not just the module directly"
   Remove-Item -Recurse -Force $sRootC, $tableC -ErrorAction SilentlyContinue
+
+  # (c2) .site cleanup on a build failure that happens AFTER the typed-key check passes: stored key is not 32
+  # hex characters (build-site.mjs's own shape requirement), so Test-StagingKey (this script's own check) is
+  # satisfied first, and the failure comes from build-site.mjs itself -- exactly the path an earlier version of
+  # this script left unhandled, since its only `Remove-Item '.site'` calls were after the LATER checks, not
+  # this one. A pre-existing .site\config.js (not from this run) is seeded first as a marker, confirming cleanup
+  # removes a real leftover directory, not merely one this same run happened to create.
+  $sRootC2 = NewTempRoot
+  $shortSynKey = 'short-not-32-hex'
+  Protect-D2RCSecret -Name 'staging-api-key' -Value (ConvertTo-SecureString $shortSynKey -AsPlainText -Force) -Root $sRootC2 | Out-Null
+  $tableC2 = NewFpTable (Get-D2RCFingerprint $shortSynKey) 'bbbbbbbbbbbb'
+  New-Item -ItemType Directory -Path (Join-Path $appDir '.site') -Force | Out-Null
+  'marker from a previous run, not this one' | Set-Content (Join-Path $appDir '.site\config.js')
+  # node build-site.mjs writes its own refusal to stderr; capturing that via 2>&1 under this script's own
+  # $ErrorActionPreference = 'Stop' would otherwise turn it into a terminating NativeCommandError here --
+  # scoped to Continue for just this one call, matching this session's own documented PowerShell guidance.
+  $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  $outC2 = powershell -NoProfile -File $buildScript -Build abc1234 -Table $tableC2 -SecretRoot $sRootC2 2>&1 | Out-String
+  $ErrorActionPreference = $prevEap
+  Check ($LASTEXITCODE -ne 0) "script: a key that passes Test-StagingKey but fails build-site.mjs's own shape check still fails the build ($LASTEXITCODE)"
+  Check (-not (Test-Path (Join-Path $appDir '.site'))) "script: .site is cleaned up even when the failure is build-site.mjs's own, and even though .site pre-existed from an earlier run"
+  Remove-Item -Recurse -Force $sRootC2, $tableC2 -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force (Join-Path $appDir '.site') -ErrorAction SilentlyContinue
 
   # (d) synced-directory refusal happens before any attempt record is written
   $sRootD = NewTempRoot

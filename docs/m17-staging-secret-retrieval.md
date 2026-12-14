@@ -1,5 +1,16 @@
 # M17: auditable staging-secret retrieval (05M Revision 2.1)
 
+**Updated after a second review round (Dec 14 2026).** Six further findings were investigated and fixed, each with
+direct evidence, not assumed: non-Windows platforms now fail closed before any real provisioning or decryption,
+not merely by documentation; `Resolve-RealPath` now resolves the nearest *existing* ancestor when the destination
+itself does not exist yet (the real first-run case a `subst`/junction bypass would otherwise still get through);
+the ACL hardening now removes a pre-existing *explicit* grant for an unrelated identity, which the original
+`icacls /inheritance:r` + `/grant:r` combination left untouched (confirmed by direct test, not reasoned about);
+a store root inside a git repository is now refused, not only one inside a synchronized directory; a stored file
+that does not deserialize to a `SecureString` is rejected explicitly, with a sanitized message naming only the
+type; and every exit path now disposes the `SecureString` it holds before throwing. Each is detailed in its own
+section below, not just listed here.
+
 Implements M17's own acceptance text (`docs/05m-revision-2.1-specification.md`): *"Staging secrets retrieval is
 auditable and access-controlled; existing key fingerprints, Access, disabled writes and pending-migration checks
 remain intact. No real secret values in evidence."* Scope boundary, from the spec's own "Scope and priorities"
@@ -15,8 +26,26 @@ name) so a later API Security Hardening key split adds entries to the same store
 - **Storage**: Windows DPAPI, via `Export-Clixml` / `Import-Clixml` of a `SecureString` (`Protect-D2RCSecret` /
   `Unprotect-D2RCSecret`). DPAPI ties the ciphertext to the Windows account and machine that created it. No new
   dependency, no paid service -- this is built into Windows PowerShell 5.1 and PowerShell 7.
+- **Non-Windows fails closed before any real provisioning or decryption, enforced in code, not only documented.**
+  On a non-Windows platform, `Export-Clixml`'s `SecureString` serialization silently falls back to a weaker,
+  reversible encoding -- documented PowerShell behavior, not DPAPI -- rather than erroring. `Test-D2RCDpapiAvailable`
+  is the one place platform is decided; `Protect-D2RCSecret` checks it before touching the filesystem at all, and
+  `Unprotect-D2RCSecret` checks it after the plain file-existence check (which needs no DPAPI and stays useful on
+  any platform) but before `Import-Clixml` is ever called. Verified by forcing the predicate to return `$false` via
+  a module-scope override (the only thing that genuinely differs cross-platform) and confirming both functions
+  refuse immediately -- `Protect-D2RCSecret` creates no file at all, and `Unprotect-D2RCSecret` refuses even
+  against a real, already-stored entry, never attempting the decrypt.
+- **Imported objects are validated as `SecureString` instances.** `Import-Clixml` deserializes whatever type the
+  file's own XML declares; a tampered or corrupted file could declare something else. Anything other than a
+  `SecureString` is rejected explicitly, with a message naming only the .NET type name, never the deserialized
+  content -- tested directly against a file holding a plain string instead of a `SecureString`.
 - **Location**: `%LOCALAPPDATA%\D2RollCheck\secrets` by default (overridable only for tests), with its ACL
-  restricted to the current Windows account and `BUILTIN\Administrators`, inheritance removed. Every function that
+  restricted to **exactly** the current Windows account and `BUILTIN\Administrators`. `icacls /reset` runs first,
+  then `/inheritance:r`, then the two grants -- `/reset` was added after a direct test showed it was needed:
+  `/inheritance:r` + `/grant:r` alone only replaces the *named* identities' own entries and leaves any
+  pre-existing *explicit* grant for an unrelated identity (tested with `Everyone`) completely untouched. On
+  Windows, if `icacls` is unavailable or fails, `Initialize-SecretStore` throws rather than silently leaving the
+  directory with default or inherited permissions -- no enforcement is worse than none claimed. Every function that
   touches a path first checks it against `Test-SyncedDirectoryPath`, which refuses a path under the real
   `OneDrive`/`OneDriveCommercial` environment variables, or a path containing an exact `OneDrive`, `Dropbox`,
   `Google Drive` or `iCloud Drive` path segment (a documented heuristic for the last three, not a guarantee --
@@ -27,6 +56,14 @@ name) so a later API Security Hardening key split adds entries to the same store
   fixed during this implementation, not a theoretical one -- `CLAUDE.md` itself documents `subst R: ...` as a
   pattern this project's own tests already use, so it was checked directly (`subst Z: <the real OneDrive-backed
   checkout path>`, confirmed the unresolved check missed it, confirmed the resolved one catches it, reverted).
+  **A second round caught a further gap in the same fix**: the real-path resolution only worked for a path that
+  already exists, returning the *unresolved* text otherwise -- which is exactly the first-run case (the store
+  root does not exist yet before its very first use). Fixed by walking up to the nearest existing ancestor,
+  resolving that ancestor for real, and reattaching the still-missing tail; verified directly with a `subst`
+  drive whose target is the synced root, pointed at a brand-new, not-yet-created subfolder under it.
+- **The secret store root, and any explicit `-Root` override, is also refused inside a git repository** (walking
+  up for a `.git` directory or file, covering a worktree or submodule), not only inside a synchronized directory
+  -- prevents a stray override from landing inside this or any other checkout.
 - **Synced-checkout refusal**: `build-staging-site.ps1` now refuses to run at all if its own script location is
   itself inside a synchronized directory, since the build's `.site\config.js` output (which has always contained
   the plaintext key, by design -- that is the deliverable) would otherwise sync a plaintext key to the cloud. This
@@ -74,6 +111,24 @@ build id) are validated against a fixed safe-character pattern *before* they eve
 neither can forge an extra log line or corrupt the file's structure. Concurrent retrievals are serialized by an
 exclusive file open (`FileShare.None`) with a bounded retry, never a silent interleave or lost line (tested with
 10 concurrent processes, below).
+
+## Disposal and cleanup, including what cannot be guaranteed
+
+- **`SecureString` and BSTR disposal on every exit path.** A double-free bug in an earlier version (the `catch`
+  block freed the BSTR, then `finally` freed it again) was found by code review and fixed -- the `finally` block
+  is now the only place that frees it. `Unprotect-D2RCSecret`'s outer `catch` now disposes `$secure` (if it is a
+  real `SecureString` at that point) before rethrowing, in addition to the completion-audit-failure path, which
+  already disposed it. `build-staging-site.ps1`'s own BSTR/variable scrubbing in its `finally` block (`ZeroFreeBSTR`,
+  `Remove-Variable`) is unchanged from before M17.
+- **`.site`/`config.js` cleanup on a graceful failure** -- unchanged from before M17, and still exercised directly:
+  a production-fingerprint refusal, a build failure, and a release-inventory-check failure each remove `.site`
+  before exiting. Confirmed in `secret_store_tests.ps1`'s script-level integration tests.
+- **What cannot be guaranteed, stated plainly rather than silently assumed**: PowerShell's `try`/`finally` runs on
+  a normal exception or a graceful exit, but not after a forced process kill (`taskkill /F`, a crashed host, a
+  power loss). No script-level cleanup of any kind -- the pre-existing `.site` removal, the BSTR/variable
+  scrubbing, or this change's own audit-log writes -- can run after that kind of termination. This is a pre-existing
+  property of every `try`/`finally` block in this codebase, not something M17 introduces or could close; stated
+  here because M17 was asked to verify it rather than leave it assumed.
 
 ## Threat model and limits, stated plainly
 
