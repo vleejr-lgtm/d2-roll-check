@@ -281,6 +281,16 @@ function Write-D2RCAuditRecord {
   $line = ($record | ConvertTo-Json -Compress) + "`n"
   $bytes = [Text.Encoding]::UTF8.GetBytes($line)
   $path = Join-Path $Root 'audit.log'
+  # The audit log itself is verified -- never modified -- before it is ever opened, reusing the same check
+  # Unprotect-D2RCSecret already applies to the store root and the secret entry: an existing audit.log with an
+  # unexpected explicit or inherited ACE, or one that is itself a reparse point, is refused rather than opened
+  # and appended to, since appending to (or worse, following a reparse point for) a destination that cannot be
+  # trusted would make the audit trail itself untrustworthy. A first-time log (the file does not exist yet) is
+  # unaffected -- Test-SecretEntryPermissionsSafe already returns $true for a path that does not exist, so the
+  # very first write for a freshly provisioned store still creates the file normally, exactly as before.
+  if (-not (Test-SecretEntryPermissionsSafe $path)) {
+    throw "refused: the audit log itself does not have the expected permissions (unexpected access granted, or it is a reparse point), refusing to append to it: $path"
+  }
   $deadline = (Get-Date).AddSeconds(2)
   $lastErr = $null
   while ((Get-Date) -lt $deadline) {

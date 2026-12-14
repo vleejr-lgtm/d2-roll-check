@@ -69,6 +69,22 @@ root), each with its own negative control producing exactly its targeted failure
 with a confirmed byte-identical diff. The full `secret_store_tests.ps1` suite (including every earlier round's
 tests) passes unchanged.
 
+**One remaining gap from that round was completed separately (Dec 14 2026): `Write-D2RCAuditRecord` itself now
+verifies the audit log's own destination before appending to it, reusing `Test-SecretEntryPermissionsSafe`
+rather than duplicating its logic.** Before this, the store root and the entry file were both verified at
+every retrieval, but the audit log file that every phase (`attempt`, `failure`, `success`) is written to was
+opened and appended to with no check of its own ACL or whether it was itself a reparse point. Fixed: the same
+check now runs on the audit log path immediately before it is opened. An audit log with an unexpected
+explicit or inherited grant injected into it is refused, and confirmed never modified while being refused
+(byte-identical content before and after). An audit log that is itself a reparse point (standing in for a
+real log living elsewhere) is refused rather than followed. Safe first-time creation is unaffected --
+`Test-SecretEntryPermissionsSafe` already returns `$true` for a path that does not exist yet, so a freshly
+provisioned store's very first attempt/success records are written exactly as before, confirmed by its own
+test. Scoped narrowly to `Write-D2RCAuditRecord` and its one new check; no other finding reopened. Negative
+control: disabling the check produced exactly the three targeted test failures (the ACE-injection refusal, the
+never-modified assertion that depends on it, and the reparse-point refusal), nothing else, reverted with a
+confirmed byte-identical diff.
+
 Implements M17's own acceptance text (`docs/05m-revision-2.1-specification.md`): *"Staging secrets retrieval is
 auditable and access-controlled; existing key fingerprints, Access, disabled writes and pending-migration checks
 remain intact. No real secret values in evidence."* Scope boundary, from the spec's own "Scope and priorities"

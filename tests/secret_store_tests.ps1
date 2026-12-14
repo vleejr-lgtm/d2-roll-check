@@ -364,6 +364,54 @@ if ($onWindowsPlatform) {
   catch { Check ($_.Exception.Message -match 'audit log') "an unwritable audit log aborts the attempt before anything is retrieved, for the right reason: $($_.Exception.Message)" }
   Remove-Item -Recurse -Force $root2
 
+  # ---- Write-D2RCAuditRecord now verifies the audit log itself the same way Unprotect-D2RCSecret already
+  # verifies the store root and the entry file (same Test-SecretEntryPermissionsSafe helper, reused rather than
+  # duplicated). First-time creation is unaffected: provisioning a store, then retrieving once, legitimately
+  # creates audit.log and writes to it with no new restriction -- confirmed by the many passing tests above that
+  # already exercise ordinary attempt/success writes. These tests cover the three new cases specifically. ----
+  if (Get-Command icacls -ErrorAction SilentlyContinue) {
+    # (a) an EXISTING audit.log with an unexpected explicit grant injected after its first legitimate write is
+    # refused, and -- critically -- is never modified while being refused (confirmed byte-identical before/after).
+    $rootAuditAcl = NewTempRoot
+    Protect-D2RCSecret -Name 'auditacltest' -Value (ConvertTo-SecureString 'synthetic-auditacltest' -AsPlainText -Force) -Root $rootAuditAcl | Out-Null
+    Unprotect-D2RCSecret -Name 'auditacltest' -Root $rootAuditAcl | Out-Null   # legitimate first write, creates audit.log
+    $auditAclPath = Join-Path $rootAuditAcl 'audit.log'
+    Check (Test-Path -LiteralPath $auditAclPath) "test setup: the audit log exists after one legitimate retrieval"
+    $auditLogBefore = Get-Content -LiteralPath $auditAclPath -Raw
+    & icacls $auditAclPath /grant:r 'Everyone:(R)' | Out-Null
+    $auditAclThrew = $false
+    try { Unprotect-D2RCSecret -Name 'auditacltest' -Root $rootAuditAcl | Out-Null } catch { $auditAclThrew = $_.Exception.Message -match 'audit log itself does not have the expected permissions' }
+    Check $auditAclThrew "retrieval refuses to append to an existing audit log that has an unexpected ACE injected into it"
+    $auditLogAfter = Get-Content -LiteralPath $auditAclPath -Raw
+    Check ($auditLogBefore -ceq $auditLogAfter) "the unsafe audit log is never modified while being refused -- confirmed byte-identical content before and after"
+    Remove-Item -Recurse -Force $rootAuditAcl -ErrorAction SilentlyContinue
+  } else { Write-Host 'skip: icacls not available, cannot exercise the audit-log ACL check here' }
+
+  # (b) an audit.log that is itself a reparse point (a junction standing in for what looks like a plain file's
+  # parent, with the real audit history living elsewhere) is refused rather than followed.
+  $rootAuditReparseReal = NewTempRoot
+  Protect-D2RCSecret -Name 'auditreparsetest' -Value (ConvertTo-SecureString 'synthetic-auditreparsetest' -AsPlainText -Force) -Root $rootAuditReparseReal | Out-Null
+  $auditJunctionTarget = Join-Path $rootAuditReparseReal 'real-audit-dir'
+  New-Item -ItemType Directory -Path $auditJunctionTarget | Out-Null
+  $auditLogReparsePath = Join-Path $rootAuditReparseReal 'audit.log'
+  New-Item -ItemType Junction -Path $auditLogReparsePath -Target $auditJunctionTarget | Out-Null
+  $auditReparseThrew = $false
+  try { Unprotect-D2RCSecret -Name 'auditreparsetest' -Root $rootAuditReparseReal | Out-Null } catch { $auditReparseThrew = $_.Exception.Message -match 'audit log itself does not have the expected permissions' }
+  Check $auditReparseThrew "retrieval refuses when the audit log path is itself a reparse point, rather than following it"
+  cmd /c rmdir "$auditLogReparsePath" 2>$null | Out-Null
+  Remove-Item -Recurse -Force $rootAuditReparseReal -ErrorAction SilentlyContinue
+
+  # (c) safe first-time log creation is explicitly preserved -- a freshly provisioned store, never retrieved
+  # from before, has no audit.log yet; the new check must not block its creation on the very first write.
+  $rootAuditFirstTime = NewTempRoot
+  Protect-D2RCSecret -Name 'auditfirsttime' -Value (ConvertTo-SecureString 'synthetic-auditfirsttime' -AsPlainText -Force) -Root $rootAuditFirstTime | Out-Null
+  Check (-not (Test-Path -LiteralPath (Join-Path $rootAuditFirstTime 'audit.log'))) "test setup: no audit log exists yet for this freshly provisioned store"
+  $firstTimeOk = $false
+  try { Unprotect-D2RCSecret -Name 'auditfirsttime' -Root $rootAuditFirstTime | Out-Null; $firstTimeOk = $true } catch {}
+  Check $firstTimeOk "the new audit-log destination check does not block a safe, first-time log creation"
+  Check (Test-Path -LiteralPath (Join-Path $rootAuditFirstTime 'audit.log')) "the audit log was in fact created by that first write"
+  Remove-Item -Recurse -Force $rootAuditFirstTime -ErrorAction SilentlyContinue
+
   # ---- the COMPLETION audit record failing (as opposed to the attempt record above) also aborts, and does not
   # return the secret even though decryption itself succeeded. Overriding the module's own audit writer inside its
   # scope, so production code needs no test-only seam, per the authorization's own instruction. ----
