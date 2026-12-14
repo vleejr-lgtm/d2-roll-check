@@ -2,6 +2,10 @@
 // cloud scripts after core.js, a cloud config.js (the public API key only) and a _headers file with the security
 // headers. Nothing is deployed by this. pages.yml and the GitHub Pages site are untouched.
 //   node worker/app/build-site.mjs --api-key <the application's public API key> [--build <id>] [--out <dir>]   (staging, production)
+//   node worker/app/build-site.mjs --api-key-stdin [--build <id>] [--out <dir>]            (05M M17: reads the key from stdin instead
+//                                                                                            of a command-line argument, which a
+//                                                                                            process listing on the same machine can
+//                                                                                            read; build-staging-site.ps1 uses this)
 //   node worker/app/build-site.mjs --local-development [--build <id>] [--out <dir>]                          (local testing only)
 //   either form takes --local-defs off to turn the local plug copy off for that build
 // A real build needs an explicit key of the shape Bungie issues (32 hex characters). The development placeholder is written only
@@ -97,7 +101,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let r;
   // a bare --local-defs (no value) is refused too
   const localDefs = process.argv.some(a => a.startsWith('--local-defs')) ? arg('local-defs') || '' : undefined;
-  try { r = build({ apiKey: arg('api-key'), local: process.argv.includes('--local-development'), build: arg('build'), out: arg('out'), localDefs }); }
+  // 05M M17: --api-key-stdin reads the key from stdin (one line, trimmed) instead of argv, so it never appears
+  // in a process listing (ps, Get-Process CommandLine) on this machine. --api-key is kept for existing manual use.
+  const apiKey = process.argv.includes('--api-key-stdin') ? fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)[0] : arg('api-key');
+  try { r = build({ apiKey, local: process.argv.includes('--local-development'), build: arg('build'), out: arg('out'), localDefs }); }
   catch (e){ console.error('build refused: ' + e.message); process.exit(1); }
   if (r.placeholder) console.log('development placeholder key written (local use only)');
   console.log('site built: ' + r.files + ' files, ' + r.scripts + ' inline scripts and ' + r.handlers + ' handlers allowed, in ' + r.out);

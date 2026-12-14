@@ -2,16 +2,23 @@
 Builds the STAGING site only with the staging Bungie application's public API key. Fails closed on a missing, wrong or
 unknown key, before and after the build, and on the release inventory / build-stamp check afterward (05M, owner review:
 icons/assets references, required config.js, and the Worker-only files build-site.mjs always writes -- _headers and
-every file in cloud/). The key is typed at a hidden prompt; it is never printed or stored.
+every file in cloud/).
+
+05M M17: the key is retrieved from the DPAPI-protected store (secret-store.psm1, provisioned once via
+secret-store-admin.ps1 -Name staging-api-key) with an auditable, append-only retrieval log. It is never printed or
+stored by this script; the fingerprint check and in-memory scrubbing below are unchanged from before M17. This
+script also refuses to run at all from inside a synchronized directory (OneDrive or similar), since the built
+.site\config.js would otherwise sync a plaintext key to the cloud.
 
   .\tools\deploy\build-staging-site.ps1 -Build <build id> [-LocalDefsOff]
 
 -LocalDefsOff builds with the local plug copy turned off (05K).
 
 -CheckOnly runs only the key check (tests give the key in D2RC_BUILD_KEY and their own -Table).
+-SecretRoot points the DPAPI store at a throwaway directory instead of the real one (tests only; mirrors -Table).
 Works in Windows PowerShell 5.1 and PowerShell 7.
 #>
-param([string]$Build = '', [switch]$CheckOnly, [string]$Table = '', [switch]$LocalDefsOff)
+param([string]$Build = '', [switch]$CheckOnly, [string]$Table = '', [switch]$LocalDefsOff, [string]$SecretRoot = '')
 $ErrorActionPreference = 'Stop'
 if (-not $Table) { $Table = Join-Path $PSScriptRoot 'key-fingerprints.json' }
 $ids = Get-Content -Raw -LiteralPath $Table | ConvertFrom-Json
@@ -28,8 +35,12 @@ function Test-StagingKey([string]$key, [string]$what) {
 if ($CheckOnly) { if (Test-StagingKey ([string]$env:D2RC_BUILD_KEY) 'the key') { exit 0 } else { exit 1 } }
 if (-not $Build) { Write-Host 'Give -Build <build id>.'; exit 2 }
 
+Import-Module (Join-Path $PSScriptRoot 'secret-store.psm1') -Force
+if (Test-SyncedDirectoryPath $PSScriptRoot) { Write-Host 'key check: STOP, this checkout is inside a synchronized directory (OneDrive or similar); the generated config.js would sync a plaintext key to the cloud. Build from a non-synchronized path.'; exit 1 }
+
 $app = Join-Path $PSScriptRoot '..\..\worker\app'
-$sec = Read-Host 'Staging app API key (hidden)' -AsSecureString
+try { $sec = Unprotect-D2RCSecret -Name 'staging-api-key' -BuildId $Build -LogFingerprint -Root:$SecretRoot }
+catch { Write-Host ('key check: STOP, ' + $_.Exception.Message); exit 1 }
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
 try {
   $k = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
@@ -37,7 +48,9 @@ try {
   Push-Location $app
   try {
     $extra = if ($LocalDefsOff) { @('--local-defs', 'off') } else { @() }
-    node build-site.mjs --api-key $k --build $Build @extra
+    # 05M M17: the key goes to build-site.mjs over stdin, never as a command-line argument -- an argument is
+    # visible to any other process on this machine via a process listing (ps, Get-Process CommandLine); stdin is not.
+    $k | node build-site.mjs --api-key-stdin --build $Build @extra
     if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: build failed'; exit 1 }
     $built = [regex]::Match((Get-Content -Raw -LiteralPath '.site\config.js'), 'apiKey: "([^"]*)"').Groups[1].Value
     if (-not (Test-StagingKey $built 'the built config.js')) { Remove-Item -Recurse -Force '.site'; exit 1 }

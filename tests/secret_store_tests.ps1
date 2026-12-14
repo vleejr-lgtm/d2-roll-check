@@ -1,0 +1,259 @@
+<#
+05M M17: synthetic-credential tests for tools/deploy/secret-store.psm1 and its build-staging-site.ps1 integration.
+Every value stored or retrieved here is a throwaway synthetic string; no real secret is read, written or touched,
+and every test uses its own throwaway -Root directory, never the real DPAPI store under LOCALAPPDATA.
+
+The DPAPI round trip itself (Protect-D2RCSecret / Unprotect-D2RCSecret's actual decrypt) is Windows-only; this
+file still runs end to end on any platform, and prints one explicit skip line for the Windows-only group rather
+than silently omitting it, so a non-Windows run (e.g. GitHub's ubuntu-latest CI runner, which does have pwsh
+preinstalled) still exercises every path-validation, audit-log and injection-prevention check that does not
+require DPAPI, and says plainly what it could not cover.
+#>
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+Import-Module (Join-Path $here '..\tools\deploy\secret-store.psm1') -Force
+
+$errors = @()
+function Check([bool]$cond, [string]$msg) {
+  if ($cond) { Write-Host "ok   $msg" } else { Write-Host "FAIL $msg"; $script:errors += $msg }
+}
+function NewTempRoot() {
+  $p = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-sstest-' + [guid]::NewGuid())
+  New-Item -ItemType Directory -Path $p | Out-Null
+  return $p
+}
+
+$onWindowsPlatform = ($PSVersionTable.PSVersion.Major -lt 6) -or ($env:OS -eq "Windows_NT")
+
+# ---- cross-platform: path validation ----
+Check (Test-SyncedDirectoryPath 'C:\Users\x\OneDrive\Documents\repo') "synced-dir: exact OneDrive segment is detected"
+Check (Test-SyncedDirectoryPath 'C:\Users\x\Dropbox\stuff') "synced-dir: exact Dropbox segment is detected"
+Check (-not (Test-SyncedDirectoryPath 'C:\Users\x\FakeOneDriveTest\sub')) "synced-dir: a folder merely containing the substring 'OneDrive' in a longer name is NOT a false positive"
+Check (-not (Test-SyncedDirectoryPath ([IO.Path]::GetTempPath()))) "synced-dir: an ordinary temp path is not flagged"
+$oldOneDrive = $env:OneDrive
+try {
+  $env:OneDrive = 'C:\Users\x\OneDrive'
+  Check (Test-SyncedDirectoryPath 'C:\Users\x\OneDrive\sub\deep') "synced-dir: a path under the real OneDrive env var is detected"
+} finally { $env:OneDrive = $oldOneDrive }
+
+# ---- cross-platform: name and build-id injection guards ----
+try { Assert-SafeStoreName '../../etc/passwd'; Check $false "name: path traversal is refused" } catch { Check $true "name: path traversal is refused" }
+try { Assert-SafeStoreName 'ok-name_1.2'; Check $true "name: a normal identifier is accepted" } catch { Check $false "name: a normal identifier is accepted" }
+try { Assert-SafeBuildId "abc1234`nFORGED"; Check $false "buildid: an embedded newline is refused" } catch { Check $true "buildid: an embedded newline is refused" }
+try { Assert-SafeBuildId 'abc1234'; Check $true "buildid: a plausible build stamp is accepted" } catch { Check $false "buildid: a plausible build stamp is accepted" }
+try { Assert-SafeBuildId ''; Check $true "buildid: empty is accepted (optional)" } catch { Check $false "buildid: empty is accepted (optional)" }
+
+# ---- cross-platform: missing / empty / corrupt store entries, all via Unprotect-D2RCSecret's shared error path ----
+$root = NewTempRoot
+try { Unprotect-D2RCSecret -Name 'missing' -Root $root | Out-Null; Check $false "missing entry refuses" } catch { Check $true "missing entry refuses: $($_.Exception.Message)" }
+New-Item -ItemType File -Path (Join-Path $root 'empty.secret.xml') | Out-Null
+try { Unprotect-D2RCSecret -Name 'empty' -Root $root | Out-Null; Check $false "empty entry refuses" } catch { Check $true "empty entry refuses" }
+'not valid clixml at all' | Set-Content (Join-Path $root 'garbage.secret.xml')
+try { Unprotect-D2RCSecret -Name 'garbage' -Root $root | Out-Null; Check $false "garbage/corrupt entry refuses" } catch { Check $true "garbage/corrupt entry refuses" }
+Remove-Item -Recurse -Force $root
+
+if ($onWindowsPlatform) {
+  Write-Host '--- Windows-only group (DPAPI) ---'
+
+  # ---- a `subst` drive hiding a synced path's real identity is still caught (bypass found and fixed Dec 14 2026) ----
+  if (Get-Command subst -ErrorAction SilentlyContinue) {
+    $substTarget = NewTempRoot
+    $letter = 89..67 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+    if ($letter) {
+      & subst "${letter}:" $substTarget | Out-Null
+      try {
+        $oldOneDrive2 = $env:OneDrive
+        try {
+          $env:OneDrive = $substTarget   # simulate: the real OneDrive root happens to be this temp dir for the test
+          Check (Test-SyncedDirectoryPath "${letter}:\") "synced-dir: a subst drive whose target is the synced root is still detected (no bypass via drive letter)"
+        } finally { $env:OneDrive = $oldOneDrive2 }
+      } finally { & subst "${letter}:" /D | Out-Null }
+    } else { Write-Host 'skip: no free drive letter to test the subst-bypass fix with' }
+    Remove-Item -Recurse -Force $substTarget -ErrorAction SilentlyContinue
+  } else { Write-Host 'skip: subst.exe not available, cannot exercise the subst-bypass fix here' }
+
+  # ---- an unwritable audit log aborts BEFORE anything is retrieved, for the right reason -- a real secret is
+  # provisioned first, so a pass here cannot be explained by "not found" the way an earlier version of this test
+  # could be (caught in review: the test passed, but for the wrong reason, until a real entry was provisioned) ----
+  $root2 = NewTempRoot
+  Protect-D2RCSecret -Name 'whatever' -Value (ConvertTo-SecureString 'synthetic-unwritable-test' -AsPlainText -Force) -Root $root2 | Out-Null
+  New-Item -ItemType Directory -Path (Join-Path $root2 'audit.log') | Out-Null   # a directory where the log file should be -- Append fails
+  try { Unprotect-D2RCSecret -Name 'whatever' -Root $root2 | Out-Null; Check $false "an unwritable audit log aborts the attempt before anything is retrieved, for the right reason" }
+  catch { Check ($_.Exception.Message -match 'audit log') "an unwritable audit log aborts the attempt before anything is retrieved, for the right reason: $($_.Exception.Message)" }
+  Remove-Item -Recurse -Force $root2
+
+  # ---- the COMPLETION audit record failing (as opposed to the attempt record above) also aborts, and does not
+  # return the secret even though decryption itself succeeded. Overriding the module's own audit writer inside its
+  # scope, so production code needs no test-only seam, per the authorization's own instruction. ----
+  $root2b = NewTempRoot
+  Protect-D2RCSecret -Name 'completion-fail' -Value (ConvertTo-SecureString 'synthetic-completion-test' -AsPlainText -Force) -Root $root2b | Out-Null
+  $mod = Get-Module secret-store
+  & $mod {
+    $script:__origWrite = (Get-Item Function:\Write-D2RCAuditRecord).ScriptBlock
+    $script:__writeCount = 0
+    function script:Write-D2RCAuditRecord {
+      param($Root, $CorrelationId, $Phase, $SecretName, $BuildId = '', $Fingerprint = '', $Detail = '')
+      $script:__writeCount++
+      if ($script:__writeCount -ge 2) { throw 'synthetic completion-write failure for the test' }
+      & $script:__origWrite -Root $Root -CorrelationId $CorrelationId -Phase $Phase -SecretName $SecretName -BuildId $BuildId -Fingerprint $Fingerprint -Detail $Detail
+    }
+  }
+  try {
+    Unprotect-D2RCSecret -Name 'completion-fail' -Root $root2b | Out-Null
+    Check $false "a failing completion audit write aborts and returns nothing, even though decryption succeeded"
+  } catch {
+    Check ($_.Exception.Message -match 'completion could not be audited') "a failing completion audit write aborts and returns nothing, even though decryption succeeded: $($_.Exception.Message)"
+  }
+  Import-Module (Join-Path $here '..\tools\deploy\secret-store.psm1') -Force   # restore the real Write-D2RCAuditRecord
+  $auditPathCompletion = Join-Path $root2b 'audit.log'
+  $linesCompletion = @(if (Test-Path -LiteralPath $auditPathCompletion) { Get-Content $auditPathCompletion })
+  Check ($linesCompletion.Count -eq 1) "the completion-write-failure case leaves exactly the one attempt record behind, no success record ($($linesCompletion.Count) lines)"
+  Remove-Item -Recurse -Force $root2b
+  # ---- round trip ----
+  $root3 = NewTempRoot
+  $synthetic = 'synthetic-' + [guid]::NewGuid().ToString('N')
+  Protect-D2RCSecret -Name 'rt' -Value (ConvertTo-SecureString $synthetic -AsPlainText -Force) -Root $root3 | Out-Null
+  $got = Unprotect-D2RCSecret -Name 'rt' -BuildId 'abc1234' -Root $root3 -LogFingerprint
+  $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($got)
+  $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+  Check ($plain -eq $synthetic) "round trip: stored value is retrieved unchanged"
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr); $plain = $null; $got = $null
+
+  # ---- audit log: both records present, correlated, no secret value anywhere in it ----
+  $auditPath3 = Join-Path $root3 'audit.log'
+  $lines = @(if (Test-Path -LiteralPath $auditPath3) { Get-Content $auditPath3 })
+  Check ($lines.Count -eq 2) "audit log has exactly one attempt and one success record for the one retrieval ($($lines.Count) lines)"
+  $recs = @($lines | ForEach-Object { $_ | ConvertFrom-Json })
+  Check ($recs.Count -ge 2 -and $recs[0].phase -eq 'attempt' -and $recs[1].phase -eq 'success') "audit log order: attempt then success"
+  Check ($recs.Count -ge 2 -and $recs[0].correlationId -eq $recs[1].correlationId) "audit log: both records share one correlation id"
+  Check (($lines -join "`n") -notmatch [regex]::Escape($synthetic)) "audit log never contains the secret value itself"
+  Check ($recs.Count -ge 2 -and $recs[1].fingerprint.Length -eq 12 -and $recs[1].fingerprint -match '^[0-9a-f]{12}$') "audit log carries a 12-hex fingerprint, not the value, when -LogFingerprint was passed"
+  Remove-Item -Recurse -Force $root3
+
+  # ---- fingerprint logging is opt-in: without -LogFingerprint, the audit record's fingerprint field is empty ----
+  $root3b = NewTempRoot
+  Protect-D2RCSecret -Name 'rt2' -Value (ConvertTo-SecureString ('synthetic-' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force) -Root $root3b | Out-Null
+  Unprotect-D2RCSecret -Name 'rt2' -BuildId 'abc1234' -Root $root3b | Out-Null   # no -LogFingerprint
+  $recs3b = @((Get-Content (Join-Path $root3b 'audit.log') -ErrorAction SilentlyContinue) | ForEach-Object { $_ | ConvertFrom-Json })
+  Check ($recs3b.Count -ge 2 -and [string]::IsNullOrEmpty($recs3b[1].fingerprint)) "without -LogFingerprint, the fingerprint field is empty by default (opt-in, not every secret name)"
+  Remove-Item -Recurse -Force $root3b
+
+  # ---- fingerprint correctness against the existing project convention ----
+  $fp = Get-D2RCFingerprint 'known-input-for-fingerprint-check'
+  Check ($fp -eq ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes('known-input-for-fingerprint-check'))) -replace '-','').Substring(0,12).ToLower()) "fingerprint matches the project's own first-12-hex-of-SHA-256 convention"
+
+  # ---- access-denied (ACL) path, on the same identity: the closest safely-testable proxy for "wrong identity" ----
+  # A genuinely different Windows account was not created for this test (not safely automatable here); this
+  # exercises the same underlying decrypt/open-failure path Unprotect-D2RCSecret reports for both cases.
+  $root4 = NewTempRoot
+  Protect-D2RCSecret -Name 'acl' -Value (ConvertTo-SecureString 'synthetic-acl' -AsPlainText -Force) -Root $root4 | Out-Null
+  $target = Join-Path $root4 'acl.secret.xml'
+  $user = "$([Environment]::UserDomainName)\$([Environment]::UserName)"
+  if (Get-Command icacls -ErrorAction SilentlyContinue) {
+    & icacls $target /deny "${user}:(R)" | Out-Null
+    try { Unprotect-D2RCSecret -Name 'acl' -Root $root4 | Out-Null; Check $false "access-denied entry refuses cleanly" }
+    catch { Check $true "access-denied entry refuses cleanly: $($_.Exception.Message)" }
+    & icacls $target /remove:d $user | Out-Null
+  } else { Write-Host "skip: icacls not available, cannot exercise the access-denied path here" }
+  Remove-Item -Recurse -Force $root4
+
+  # ---- concurrency: N parallel retrievals never interleave or corrupt the audit log ----
+  $root5 = NewTempRoot
+  Protect-D2RCSecret -Name 'conc' -Value (ConvertTo-SecureString 'synthetic-conc' -AsPlainText -Force) -Root $root5 | Out-Null
+  $modPath = (Join-Path $here '..\tools\deploy\secret-store.psm1')
+  $jobs = 1..10 | ForEach-Object {
+    Start-Job -ScriptBlock {
+      param($m, $r) Import-Module $m -Force
+      try { Unprotect-D2RCSecret -Name 'conc' -BuildId 'abc1234' -Root $r | Out-Null; 'ok' } catch { "err:$($_.Exception.Message)" }
+    } -ArgumentList $modPath, $root5
+  }
+  $results = @($jobs | Wait-Job -Timeout 30 | Receive-Job)
+  $jobs | Remove-Job -Force
+  $bad = @($results | Where-Object { $_ -ne 'ok' })
+  Check ($results.Count -eq 10 -and $bad.Count -eq 0) "10 concurrent retrievals: all 10 succeeded ($($results -join ', '))"
+  $auditPath5 = Join-Path $root5 'audit.log'
+  $lines5 = @(if (Test-Path -LiteralPath $auditPath5) { Get-Content $auditPath5 })
+  Check ($lines5.Count -eq 20) "10 concurrent retrievals: exactly 20 audit lines, none lost ($($lines5.Count))"
+  $bad5 = 0; foreach ($l in $lines5) { try { $null = $l | ConvertFrom-Json } catch { $bad5++ } }
+  Check ($bad5 -eq 0) "10 concurrent retrievals: every audit line still parses as valid JSON (no interleaving, $bad5 malformed)"
+  Remove-Item -Recurse -Force $root5
+
+  # ---- never expose the value: scan the module's own source text for an obvious accidental Write-Host/echo of
+  # a decrypted variable, as a cheap static guard against a future regression (not a substitute for the dynamic
+  # checks above, which already proved the audit log and returned object carry no plaintext). ----
+  $src = Get-Content -Raw (Join-Path $here '..\tools\deploy\secret-store.psm1')
+  Check ($src -notmatch 'Write-Host\s+\$plain\b') "static check: no Write-Host of the transient plaintext variable anywhere in the module"
+
+  # ---- script-level integration tests through build-staging-site.ps1 itself (synthetic key, throwaway -SecretRoot
+  # and -Table, worker/app's own real build-site.mjs and site-inventory.js -- no real secret, no live deploy) ----
+  Write-Host '--- build-staging-site.ps1 integration ---'
+  $buildScript = Join-Path $here '..\tools\deploy\build-staging-site.ps1'
+  $appDir = Join-Path $here '..\worker\app'
+  $chars = [char[]]'0123456789abcdef'
+  function NewSyntheticKey() { -join (1..32 | ForEach-Object { $chars | Get-Random }) }
+  function NewFpTable([string]$stagingFp, [string]$prodFp) {
+    $t = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-sstest-fp-' + [guid]::NewGuid() + '.json')
+    @{ staging = $stagingFp; production = $prodFp } | ConvertTo-Json | Set-Content $t
+    return $t
+  }
+
+  # (a) valid authorized retrieval through the real script, end to end, including the real build and inventory check
+  $sRoot = NewTempRoot
+  $synKeyA = NewSyntheticKey
+  Protect-D2RCSecret -Name 'staging-api-key' -Value (ConvertTo-SecureString $synKeyA -AsPlainText -Force) -Root $sRoot | Out-Null
+  $tableA = NewFpTable (Get-D2RCFingerprint $synKeyA) '000000000000000000000000'.Substring(0,12)
+  $outA = powershell -NoProfile -File $buildScript -Build abc1234 -Table $tableA -SecretRoot $sRoot 2>&1 | Out-String
+  Check ($LASTEXITCODE -eq 0) "script: a valid authorized retrieval builds successfully end to end (exit $LASTEXITCODE)"
+  Check (Test-Path (Join-Path $appDir '.site\config.js')) "script: the build produced a config.js"
+  Check ($outA -notmatch [regex]::Escape($synKeyA)) "script: the synthetic key never appears in the script's own stdout/stderr"
+  Remove-Item -Recurse -Force (Join-Path $appDir '.site') -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force $sRoot, $tableA -ErrorAction SilentlyContinue
+
+  # (b) production-fingerprint rejection: the stored key's fingerprint is listed as the PRODUCTION one
+  $sRootB = NewTempRoot
+  $synKeyB = NewSyntheticKey
+  $fpB = Get-D2RCFingerprint $synKeyB
+  Protect-D2RCSecret -Name 'staging-api-key' -Value (ConvertTo-SecureString $synKeyB -AsPlainText -Force) -Root $sRootB | Out-Null
+  $tableB = NewFpTable 'aaaaaaaaaaaa' $fpB   # staging != this key's fingerprint; production == it
+  $outB = powershell -NoProfile -File $buildScript -Build abc1234 -Table $tableB -SecretRoot $sRootB 2>&1 | Out-String
+  Check ($LASTEXITCODE -ne 0 -and $outB -match 'PRODUCTION') "script: a stored key matching the PRODUCTION fingerprint is refused, not built ($LASTEXITCODE)"
+  Check (-not (Test-Path (Join-Path $appDir '.site'))) "script: no .site directory remains after a production-fingerprint refusal"
+  Check ($outB -notmatch [regex]::Escape($synKeyB)) "script: the synthetic key never appears in output even on this refusal path"
+  # Note on what the audit log records here, stated rather than left implicit: Unprotect-D2RCSecret's own audit
+  # record for this case is "success" (the retrieval and decryption genuinely succeeded); the refusal happens one
+  # step later, in Test-StagingKey, which this module does not audit itself. "Success" in this audit log means
+  # "the stored value was decrypted and handed to the caller", not "the build proceeded" -- documented in
+  # docs/m17-staging-secret-retrieval.md rather than silently assumed to mean the stronger thing.
+  $auditB = @(Get-Content (Join-Path $sRootB 'audit.log') -ErrorAction SilentlyContinue)
+  Check ($auditB.Count -eq 2 -and ($auditB[1] | ConvertFrom-Json).phase -eq 'success') "script: confirmed -- the audit log's own 'success' means decrypted, not accepted by Test-StagingKey; the production-key refusal itself is not separately audited by this module"
+  Remove-Item -Recurse -Force $sRootB, $tableB -ErrorAction SilentlyContinue
+
+  # (c) missing / corrupt store entries through the script (not just the module directly)
+  $sRootC = NewTempRoot
+  $tableC = NewFpTable 'aaaaaaaaaaaa' 'bbbbbbbbbbbb'
+  $outC = powershell -NoProfile -File $buildScript -Build abc1234 -Table $tableC -SecretRoot $sRootC 2>&1 | Out-String
+  Check ($LASTEXITCODE -ne 0 -and $outC -match 'no stored secret') "script: a missing store entry refuses cleanly through the script, not just the module directly"
+  Remove-Item -Recurse -Force $sRootC, $tableC -ErrorAction SilentlyContinue
+
+  # (d) synced-directory refusal happens before any attempt record is written
+  $sRootD = NewTempRoot
+  $fakeCheckoutParent = NewTempRoot
+  $fakeCheckout = Join-Path $fakeCheckoutParent 'OneDrive'
+  New-Item -ItemType Directory -Path $fakeCheckout | Out-Null
+  Copy-Item $buildScript (Join-Path $fakeCheckout 'build-staging-site.ps1')
+  Copy-Item (Join-Path $here '..\tools\deploy\secret-store.psm1') (Join-Path $fakeCheckout 'secret-store.psm1')
+  $tableD = NewFpTable 'aaaaaaaaaaaa' 'bbbbbbbbbbbb'
+  $outD = powershell -NoProfile -File (Join-Path $fakeCheckout 'build-staging-site.ps1') -Build abc1234 -Table $tableD -SecretRoot $sRootD 2>&1 | Out-String
+  Check ($LASTEXITCODE -ne 0 -and $outD -match 'synchronized directory') "script: a checkout under a path named OneDrive refuses before attempting any retrieval"
+  Check (-not (Test-Path (Join-Path $sRootD 'audit.log'))) "script: the synced-directory refusal happens before any audit attempt record is written"
+  Remove-Item -Recurse -Force $sRootD, $fakeCheckoutParent, $tableD -ErrorAction SilentlyContinue
+} else {
+  Write-Host 'skip: DPAPI-specific round trip, audit-content, ACL and concurrency checks are not exercised on this'
+  Write-Host 'platform (DPAPI is Windows-only). Real local Windows evidence for all of them was gathered separately'
+  Write-Host 'and is reported alongside this run, not substituted by a mock.'
+}
+
+Write-Host "errors: $($errors.Count)"
+if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Host (" - " + $_) }; exit 1 }
+exit 0

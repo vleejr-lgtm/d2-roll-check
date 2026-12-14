@@ -95,12 +95,14 @@ console.log('staging build wrapper runs the release inventory check, worker mode
   ok(invIdx > -1 && builtKeyIdx > -1 && invIdx > builtKeyIdx, 'it runs after the built config.js key check, not before', [builtKeyIdx, invIdx]);
   const afterInv = invIdx > -1 ? ps1.slice(invIdx, invIdx + 400) : '';
   ok(/\$LASTEXITCODE -ne 0/.test(afterInv) && /Remove-Item -Recurse -Force '\.site'/.test(afterInv) && /exit 1/.test(afterInv), 'a finding checks $LASTEXITCODE, removes .site and exits 1 -- the same fail-closed pattern as the key check', afterInv);
-  // the key is still always typed at the hidden prompt: D2RC_BUILD_KEY is read on exactly one line (the
-  // -CheckOnly line, for tests to check a fingerprint only), and Read-Host -AsSecureString is unconditional
-  // -- never gated behind an if that could skip the prompt for a real build
+  // the key is still always retrieved for real (05M M17: from the audited DPAPI store, not a hidden prompt
+  // any more): D2RC_BUILD_KEY is read on exactly one line (the -CheckOnly line, for tests to check a fingerprint
+  // only), and the real retrieval call is unconditional -- never gated behind an if that could skip it for a
+  // real build. Updated from the pre-M17 check, which looked for the Read-Host line this replaces; same intent.
   const envRefs = ps1.match(/\$env:D2RC_BUILD_KEY/g) || [];
   ok(envRefs.length === 1 && /if \(\$CheckOnly\) \{ if \(Test-StagingKey \(\[string\]\$env:D2RC_BUILD_KEY\)/.test(ps1), 'D2RC_BUILD_KEY is read on exactly one line, the -CheckOnly fingerprint check, never to supply a key for a real build', envRefs);
-  ok(/^\$sec = Read-Host 'Staging app API key \(hidden\)' -AsSecureString$/m.test(ps1), 'the hidden prompt for a real build is unconditional -- not wrapped in an if that could skip it', ps1);
+  ok(/^try \{ \$sec = Unprotect-D2RCSecret -Name 'staging-api-key'/m.test(ps1), 'the real secret retrieval for a build is unconditional -- not wrapped in an if that could skip it', ps1);
+  ok(!/Read-Host\b/.test(ps1), 'no hidden Read-Host prompt remains in the staging build wrapper (05M M17 replaced it with the audited store)', ps1);
 }
 
 console.log('operations monitor smoke check');

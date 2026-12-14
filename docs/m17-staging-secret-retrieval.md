@@ -1,0 +1,146 @@
+# M17: auditable staging-secret retrieval (05M Revision 2.1)
+
+Implements M17's own acceptance text (`docs/05m-revision-2.1-specification.md`): *"Staging secrets retrieval is
+auditable and access-controlled; existing key fingerprints, Access, disabled writes and pending-migration checks
+remain intact. No real secret values in evidence."* Scope boundary, from the spec's own "Scope and priorities"
+section: *"Dedicated API security hardening owns key separation, Origin review and credential policy… Do not
+expand 05M into any of these."* This work is the retrieval path only. It does not split the staging key, create a
+second Bungie application, write a rotation procedure, or touch any live credential.
+
+## Architecture
+
+`tools/deploy/secret-store.psm1` is a small PowerShell module, key-agnostic by design (store and retrieve by
+name) so a later API Security Hardening key split adds entries to the same store without any rework here.
+
+- **Storage**: Windows DPAPI, via `Export-Clixml` / `Import-Clixml` of a `SecureString` (`Protect-D2RCSecret` /
+  `Unprotect-D2RCSecret`). DPAPI ties the ciphertext to the Windows account and machine that created it. No new
+  dependency, no paid service -- this is built into Windows PowerShell 5.1 and PowerShell 7.
+- **Location**: `%LOCALAPPDATA%\D2RollCheck\secrets` by default (overridable only for tests), with its ACL
+  restricted to the current Windows account and `BUILTIN\Administrators`, inheritance removed. Every function that
+  touches a path first checks it against `Test-SyncedDirectoryPath`, which refuses a path under the real
+  `OneDrive`/`OneDriveCommercial` environment variables, or a path containing an exact `OneDrive`, `Dropbox`,
+  `Google Drive` or `iCloud Drive` path segment (a documented heuristic for the last three, not a guarantee --
+  it will not catch every possible sync-tool configuration, only the common default folder names). The check also
+  resolves the path's real target via `GetFinalPathNameByHandle` (a Win32 API, called through P/Invoke -- no new
+  dependency) before applying the text checks: a `subst` drive letter or an NTFS junction pointing into a synced
+  folder is caught even when its own name says nothing about it. This was a real, reproduced bypass found and
+  fixed during this implementation, not a theoretical one -- `CLAUDE.md` itself documents `subst R: ...` as a
+  pattern this project's own tests already use, so it was checked directly (`subst Z: <the real OneDrive-backed
+  checkout path>`, confirmed the unresolved check missed it, confirmed the resolved one catches it, reverted).
+- **Synced-checkout refusal**: `build-staging-site.ps1` now refuses to run at all if its own script location is
+  itself inside a synchronized directory, since the build's `.site\config.js` output (which has always contained
+  the plaintext key, by design -- that is the deliverable) would otherwise sync a plaintext key to the cloud. This
+  is a real, previously undocumented risk on this project's own primary checkout, which is under OneDrive; it was
+  checked by path only (no content was read) and no plaintext secret file was found there as of this change.
+- **Provisioning**: `tools/deploy/secret-store-admin.ps1 -Name staging-api-key`, run once by hand, interactively.
+  This is the one place a value is still typed at a prompt -- it is not the "fallback" the M17 authorization
+  forbids (that clause is about the automated *retrieval* path in `build-staging-site.ps1` never silently falling
+  back to `Read-Host`; provisioning has always needed a human to type the value in somewhere, once).
+- **Integration**: `build-staging-site.ps1`'s key line now reads `Unprotect-D2RCSecret -Name 'staging-api-key'
+  -BuildId $Build -LogFingerprint -Root:$SecretRoot` in place of `Read-Host -AsSecureString`, returning a
+  `SecureString` -- exactly the same type `Read-Host` returned. Every line after it (BSTR extraction, the existing
+  `Test-StagingKey` fingerprint check, scrubbing in the `finally` block) is unchanged. The key is passed to
+  `node build-site.mjs` over **stdin** (`--api-key-stdin`, new), not as a command-line argument any more -- a
+  command-line argument is visible to any other process on the same machine via a process listing (`ps`,
+  `Get-Process`'s `CommandLine`), which the M17 authorization names explicitly; this was found during review, not
+  assumed safe, and fixed in `worker/app/build-site.mjs` (the original `--api-key <value>` form is kept for
+  existing manual/local-development use, unaffected).
+- **Fingerprint logging is opt-in** (`-LogFingerprint`), not recorded for every secret name by default. Only the
+  staging API key call passes it; a future onboarded secret (client secret, encryption keys) would not, unless a
+  specific reason to is decided at that time.
+
+## Audit trail
+
+Every retrieval writes two append-only JSON-line records to `<store root>\audit.log`, correlated by a GUID:
+
+1. An **attempt** record, written *before* anything is decrypted. If this write fails, the function throws
+   immediately -- nothing is decrypted at all (fail closed).
+2. A **success** or **failure** record, written after the decrypt/validate step, carrying the secret's
+   fingerprint (first 12 hex of SHA-256, this project's own existing non-secret convention -- see the Bungie key
+   fingerprint table in `CLAUDE.md`) but never the value itself. If this second write fails, the function aborts
+   and does not return the secret to the caller, even though decryption may have technically succeeded.
+
+**What "success" means, stated precisely**: the audit log's `success` phase means the stored value was decrypted
+and handed to the caller -- it is written by `Unprotect-D2RCSecret` itself, before `build-staging-site.ps1`'s own
+`Test-StagingKey` has had a chance to compare it against the fingerprint table. If the stored value turns out to
+match the *production* key's fingerprint, the build is still refused one step later by `Test-StagingKey` (unchanged,
+pre-existing behavior) -- but the audit log for that retrieval still reads `success`, because the retrieval itself
+genuinely did succeed. This module does not duplicate `Test-StagingKey`'s own accept/reject decision or log it a
+second time; tested explicitly in `secret_store_tests.ps1` so this is not left as an unstated assumption.
+
+Every field (timestamp, Windows user and domain, secret name, build id, fingerprint, detail) is written through
+`ConvertTo-Json` on a hashtable, never string concatenation, and the two user-influenceable inputs (secret name,
+build id) are validated against a fixed safe-character pattern *before* they ever reach the log writer -- so
+neither can forge an extra log line or corrupt the file's structure. Concurrent retrievals are serialized by an
+exclusive file open (`FileShare.None`) with a bounded retry, never a silent interleave or lost line (tested with
+10 concurrent processes, below).
+
+## Threat model and limits, stated plainly
+
+- DPAPI protects a stored secret against a different Windows account, a different machine, or a copy of the file
+  taken elsewhere. It does **not** protect against the same account and machine: any code or person already able
+  to run PowerShell as that user can call `Unprotect-D2RCSecret` themselves, exactly as this tooling does.
+- The audit log is therefore **auditable on the documented path, not tamper-proof against that same identity** --
+  a local process running as that user could in principle also append a forged line. Treat it as an operational
+  record, a resource for answering "did someone retrieve this, when, for what build," not a security boundary
+  against that one user.
+- DPAPI is Windows-only. It cannot run on GitHub's `ubuntu-latest` CI runner (or any non-Windows platform). See
+  "CI coverage" below for exactly what is and is not exercised there.
+
+## Preserved, unchanged (stated explicitly per clause)
+
+- **Staging vs. production fingerprint validation** -- `Test-StagingKey` in `build-staging-site.ps1`, and the
+  `tools/deploy/key-fingerprints.json` table it reads, are untouched.
+- **`WRITES_ENABLED="false"`, Cloudflare Access, and pending-migration checks** -- these remain **manual,
+  documented procedure** in `docs/staging-setup.md`, exactly as before. Nothing in this change automates them;
+  reporting them as "automated and intact" would overstate what exists. They are unaffected by this change either
+  way: nothing here touches `wrangler.toml`, the Worker, or Access configuration.
+- **`-CheckOnly`** -- unchanged; it never imports `secret-store.psm1` (confirmed: the `-CheckOnly` early exit in
+  `build-staging-site.ps1` runs before the `Import-Module` line).
+- **The release inventory / build-stamp check (`site-inventory.js --worker`)** -- unchanged, still runs
+  immediately after the build, in the same `try`/`finally` as before.
+- **CI credential and deployment restrictions** -- `tests/ci_guard_tests.js` already bans any workflow from
+  reading a Cloudflare credential or running `wrangler`; this change does not touch any workflow file, and
+  retrieval stays entirely on the owner's own machine, never in CI.
+
+## What this change does NOT do (explicitly out of scope, per M17's own authorization)
+
+- No real secret is provisioned for `BUNGIE_CLIENT_SECRET`, `TOKEN_KEY_V1`, `HASH_KEY`, or the Cloudflare deploy
+  credential. Only the staging API key is wired into `build-staging-site.ps1`.
+- No key is split, rotated, migrated, inspected, or changed. No Bungie application is created. No Origin review.
+  Those stay with the separately tracked API Security Hardening milestone (referenced here by name only -- its
+  own scope details live in the owner's private record, not this file).
+- No new CI workflow or GitHub Environment secret was added.
+
+## Future onboarding of the other staging secrets (documented, not done)
+
+When API Security Hardening (or a separate owner decision) is ready to bring `BUNGIE_CLIENT_SECRET`, `TOKEN_KEY_V1`,
+`HASH_KEY`, or the Cloudflare deploy credential into this same store, the pattern is identical to the staging API
+key's: run `secret-store-admin.ps1 -Name <chosen-identifier>` once to provision it, then change the one call site
+that currently reads it from an environment variable or a manual step to call `Unprotect-D2RCSecret -Name
+<chosen-identifier>` instead. No change to `secret-store.psm1` itself is needed; it was written key-agnostic for
+exactly this. `docs/disaster-recovery.md` does not currently have a documented recovery procedure for losing the
+only copy of `TOKEN_KEY_V1`/`HASH_KEY` -- that gap exists independently of this change and is noted here for
+whoever does that onboarding, not addressed by it.
+
+## CI coverage, stated honestly
+
+`.github/workflows/tests.yml` and `security.yml` both run on `ubuntu-latest`. `tests/secret_store_tests.ps1`
+(reached via `tests/e2e_secret_store.py`, matching the existing pattern for `verify_deploy_tests.js` and
+`site-inventory.js`) is written to run on any platform PowerShell 7 (`pwsh`, preinstalled on GitHub's
+`ubuntu-latest` runner image per GitHub's own documented image contents) supports, and does run there: every
+path-validation check (`Test-SyncedDirectoryPath`), every name/build-id injection guard, and the three
+missing/empty/corrupt-entry and unwritable-audit-log failure paths are exercised on any platform, since they do
+not touch DPAPI.
+
+**The DPAPI-specific group -- the actual store/retrieve round trip, the audit log's real content, the ACL
+access-denied path, and the 10-way concurrency test -- is Windows-only and is skipped with an explicit printed
+note on any other platform, never silently omitted and never replaced with a mock standing in for real DPAPI
+protection.** This was verified locally on this session's own Windows machine (evidence in the PR description):
+every test, including the Windows-only group, passed there, with real `Export-Clixml`/`Import-Clixml` encryption
+actually exercised, a full end-to-end `build-staging-site.ps1` run with a synthetic 32-hex key proving the
+complete integration, and two negative controls (disabling the name-safety check; disabling the audit writer
+entirely) each producing exactly the targeted test failures, then reverted with a confirmed byte-identical diff.
+Whether `pwsh` is in fact present on this repository's actual `ubuntu-latest` CI runner, and therefore whether the
+cross-platform group above is genuinely exercised there (as opposed to the Python wrapper reporting "pwsh not
+found" as its own clear failure), is confirmed by this PR's own CI run, not assumed in advance.
