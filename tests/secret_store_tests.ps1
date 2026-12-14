@@ -229,6 +229,73 @@ if ($onWindowsPlatform) {
   Check $normalOk "the new retrieval-time permission/entry-type verification does not break a normal, correctly-hardened store"
   Remove-Item -Recurse -Force $rootNormal -ErrorAction SilentlyContinue
 
+  # ---- effective allowed identities are checked, including INHERITED grants, not only explicit ones. A prior
+  # version of this check only inspected explicit ACEs, which would miss an unrelated identity arriving via an
+  # inherited grant if inheritance were ever re-enabled on an already-hardened store (reversing
+  # Initialize-SecretStore's own /inheritance:r, by a bug or by tampering). Simulated here directly: re-enable
+  # inheritance on a hardened store with icacls /inheritance:e, then grant an unrelated identity on the PARENT so
+  # it arrives at the store root purely as an inherited entry, never an explicit one. ----
+  if (Get-Command icacls -ErrorAction SilentlyContinue) {
+    $inheritParent = NewTempRoot
+    $rootInherit = Join-Path $inheritParent 'store'
+    New-Item -ItemType Directory -Path $rootInherit | Out-Null
+    Protect-D2RCSecret -Name 'inherittest' -Value (ConvertTo-SecureString 'synthetic-inherittest' -AsPlainText -Force) -Root $rootInherit | Out-Null
+    & icacls $inheritParent /grant:r 'Everyone:(OI)(CI)R' | Out-Null
+    & icacls $rootInherit /inheritance:e | Out-Null
+    $hasUnexpectedInherited = (Get-Acl -LiteralPath $rootInherit).Access | Where-Object {
+      $_.AccessControlType -eq 'Allow' -and $_.IsInherited -and $_.IdentityReference.Value -eq 'Everyone'
+    }
+    Check ($null -ne $hasUnexpectedInherited) "test setup: the unrelated identity really did arrive at the store root as an INHERITED entry, not an explicit one (confirms this exercises the inherited path, not the already-covered explicit one)"
+    $inheritThrew = $false
+    try { Unprotect-D2RCSecret -Name 'inherittest' -Root $rootInherit | Out-Null } catch { $inheritThrew = $_.Exception.Message -match 'does not have the expected permissions' }
+    Check $inheritThrew "retrieval refuses when an unrelated identity has access via an INHERITED grant, not only an explicit one (inheritance re-enabled after hardening)"
+    Remove-Item -Recurse -Force $inheritParent -ErrorAction SilentlyContinue
+  } else { Write-Host 'skip: icacls not available, cannot exercise the inherited-grant retrieval-time check here' }
+
+  # ---- a FILE's own distinct ACL is inspected too, not only its containing directory's. Confirmed by direct
+  # test (not assumed) that a file can carry an explicit grant independent of its parent directory; an earlier
+  # version of this check returned $true unconditionally for any non-container item and never looked. ----
+  if (Get-Command icacls -ErrorAction SilentlyContinue) {
+    $rootFileAcl = NewTempRoot
+    Protect-D2RCSecret -Name 'fileacltest' -Value (ConvertTo-SecureString 'synthetic-fileacltest' -AsPlainText -Force) -Root $rootFileAcl | Out-Null
+    $entryFilePath = Join-Path $rootFileAcl 'fileacltest.secret.xml'
+    & icacls $entryFilePath /grant:r 'Everyone:(R)' | Out-Null
+    $fileAclThrew = $false
+    try { Unprotect-D2RCSecret -Name 'fileacltest' -Root $rootFileAcl | Out-Null } catch { $fileAclThrew = $_.Exception.Message -match 'reparse point' -or $_.Exception.Message -match 'does not have the expected permissions' }
+    Check $fileAclThrew "retrieval refuses when the entry FILE itself (not its containing directory) has an unexpected grant"
+    Remove-Item -Recurse -Force $rootFileAcl -ErrorAction SilentlyContinue
+  } else { Write-Host 'skip: icacls not available, cannot exercise the per-file ACL retrieval-time check here' }
+
+  # ---- the audit-log destination's own safety is verified BEFORE anything is written to it, including the
+  # attempt record. When the store root itself is unsafe, Unprotect-D2RCSecret must refuse before writing any
+  # audit record there at all -- writing even a failure record into a destination this very check just found
+  # unsafe would be trusting the thing that was just found untrustworthy. Confirmed directly: the audit log file
+  # does not exist beforehand, the call is refused, and the audit log still does not exist afterward. ----
+  if (Get-Command icacls -ErrorAction SilentlyContinue) {
+    $rootAuditOrder = NewTempRoot
+    Protect-D2RCSecret -Name 'auditordertest' -Value (ConvertTo-SecureString 'synthetic-auditordertest' -AsPlainText -Force) -Root $rootAuditOrder | Out-Null
+    $auditLogPath = Join-Path $rootAuditOrder 'audit.log'
+    Check (-not (Test-Path -LiteralPath $auditLogPath)) "test setup: no audit log exists yet for this freshly provisioned store"
+    & icacls $rootAuditOrder /grant:r 'Everyone:(OI)(CI)R' | Out-Null
+    $auditOrderThrew = $false
+    try { Unprotect-D2RCSecret -Name 'auditordertest' -Root $rootAuditOrder | Out-Null } catch { $auditOrderThrew = $_.Exception.Message -match 'does not have the expected permissions' }
+    Check $auditOrderThrew "retrieval refuses on the unsafe root (same check exercised again, to pair with the audit-log assertion below)"
+    Check (-not (Test-Path -LiteralPath $auditLogPath)) "no audit record of any phase is written when the store root itself is unsafe -- the destination is verified before anything is written to it, attempt record included"
+    Remove-Item -Recurse -Force $rootAuditOrder -ErrorAction SilentlyContinue
+  } else { Write-Host 'skip: icacls not available, cannot exercise the audit-destination-safety-before-writing check here' }
+
+  # ---- and the converse: on a SAFE root, the attempt record is still written before any decryption happens,
+  # exactly as before this reordering -- confirmed by checking the audit log already contains an 'attempt' phase
+  # line for a name that was never actually stored (so decryption itself never got the chance to succeed). ----
+  $rootAttemptOrder = NewTempRoot
+  Initialize-SecretStore -Root $rootAttemptOrder | Out-Null
+  try { Unprotect-D2RCSecret -Name 'never-stored' -Root $rootAttemptOrder | Out-Null } catch {}
+  $attemptLogPath = Join-Path $rootAttemptOrder 'audit.log'
+  $attemptLines = @(if (Test-Path -LiteralPath $attemptLogPath) { Get-Content -LiteralPath $attemptLogPath })
+  $hasAttemptPhase = $attemptLines | Where-Object { $_ -match '"phase"\s*:\s*"attempt"' -and $_ -match 'never-stored' }
+  Check ($null -ne $hasAttemptPhase) "on a safe root, the attempt record is still written before decryption is ever reached (preserved through the root-permission-check reordering)"
+  Remove-Item -Recurse -Force $rootAttemptOrder -ErrorAction SilentlyContinue
+
   # ---- a malformed stored file that does not deserialize to a SecureString (tampered, or a wrong type written by a bug)
   # is rejected explicitly, with a sanitized message that names the type, never the deserialized content ----
   $rootType = NewTempRoot

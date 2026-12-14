@@ -35,6 +35,40 @@ each with direct evidence:
    documented forced-termination limitation (no `finally` runs after `taskkill /F`, a crash, or power loss)
    is unchanged and still stated plainly, not claimed solved.
 
+**A fourth, narrow correction followed (Dec 14 2026) to `Test-SecretEntryPermissionsSafe` itself, from a final
+ACL-specific review of finding 3 above:**
+- **Effective identities, not only explicit ones, are now checked -- including inherited grants.** The first
+  version only inspected EXPLICIT Allow ACEs. Confirmed directly that this was a real gap: re-enabling
+  inheritance on an already-hardened store (`icacls /inheritance:e`, reversing `Initialize-SecretStore`'s own
+  `/inheritance:r`) lets an unrelated identity granted on the *parent* directory arrive at the store root as a
+  purely INHERITED entry, which the explicit-only check let straight through. Fixed by checking every Allow
+  ACE regardless of `IsInherited`. `NT AUTHORITY\SYSTEM` was added to the allowed-identities list as a
+  necessary consequence: confirmed by direct inspection that SYSTEM is present via ordinary inheritance on any
+  unmodified Windows directory (it already has access to the whole machine regardless, so allowing it is not a
+  loosening).
+- **A file's own ACL is now checked too, not only its containing directory's.** The first version returned
+  `$true` unconditionally for any non-container path, reasoning that a file's permissions always come from its
+  directory. Confirmed directly that this reasoning was wrong: NTFS lets a file carry its own distinct,
+  explicit ACE independent of its parent (`icacls <file> /grant:r Everyone:(R)` succeeds and is visible in that
+  file's own `Get-Acl`, unaffected by the directory's ACL). Fixed by removing the container-only shortcut; the
+  same identity check now runs against both the store root and the entry file.
+- **The store root's permissions are now verified before anything is written to it, including the audit
+  *attempt* record.** The first version wrote the attempt record, then checked permissions -- meaning an
+  attempt record for a retrieval doomed to be refused on unsafe permissions was itself written into a
+  destination that same check would, one line later, call unsafe. Reordered so the root-permission check now
+  runs first; if it fails, the function throws directly with **no audit record attempted at all** (the one
+  path in this function that writes no record, and that is deliberate: the audit log's own integrity depends
+  on the store root being safe first, so writing into a root this very check just found untrustworthy would
+  be self-defeating). The requirement that an attempt is recorded before decryption, for every retrieval that
+  reaches a store with safe permissions, is unchanged and reconfirmed by its own test.
+
+Five new synthetic regression tests cover this correction directly (inherited-grant refusal, with an explicit
+check that the unrelated identity really arrived as an inherited entry and not an explicit one; per-file ACL
+refusal; no audit record written when the root is unsafe; the attempt record still written first on a safe
+root), each with its own negative control producing exactly its targeted failure and nothing else, reverted
+with a confirmed byte-identical diff. The full `secret_store_tests.ps1` suite (including every earlier round's
+tests) passes unchanged.
+
 Implements M17's own acceptance text (`docs/05m-revision-2.1-specification.md`): *"Staging secrets retrieval is
 auditable and access-controlled; existing key fingerprints, Access, disabled writes and pending-migration checks
 remain intact. No real secret values in evidence."* Scope boundary, from the spec's own "Scope and priorities"

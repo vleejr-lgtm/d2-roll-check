@@ -172,14 +172,22 @@ function Test-InsideGitRepo {
 
 # Verifies (never modifies) that a path is safe to read a secret from: not a reparse point itself (a symlink or
 # junction placed at the exact entry path could otherwise silently redirect a read elsewhere after the file was
-# legitimately created), and, for a directory, that every explicit Allow ACE names only the current user or
-# Administrators -- exactly the shape Initialize-SecretStore's own hardening produces (confirmed by direct
-# inspection: /reset + /inheritance:r + the two grants leaves precisely those two Allow entries, nothing else,
-# none inherited). Retrieval calls this to VERIFY, never to fix -- Initialize-SecretStore (which does fix) is
-# provisioning-only and is never called from Unprotect-D2RCSecret. Deny entries and anything not of type Allow
-# are not inspected here (they only remove access, never grant it). On a non-Windows platform, or if the path
-# does not exist, this returns $true -- there is nothing to verify yet, and Unprotect-D2RCSecret's own
-# platform guard and not-found check run independently either way.
+# legitimately created), and that every Allow ACE it carries -- explicit or inherited -- names only the current
+# user, Administrators, or SYSTEM. This checks the EFFECTIVE allowed identities, not only the explicit ones:
+# an inherited entry is not exempt just because it came from a parent directory -- if inheritance were ever
+# re-enabled on an already-hardened store (reversing Initialize-SecretStore's own /inheritance:r, by a bug or
+# by tampering), an unrelated identity could arrive as an inherited grant, and a check that only looked at
+# explicit entries would miss it entirely. Checked on both directories and files: confirmed by direct test that
+# a file can carry its own distinct, explicit ACE independent of its containing directory's, which an earlier
+# version of this function never inspected at all (it returned $true for any non-container item). SYSTEM is in
+# the allow-list because it is present via normal inheritance on any ordinary Windows directory (confirmed by
+# direct inspection of a plain, never-hardened temp directory) and already has access to the whole machine
+# regardless; excluding it would make this function reject completely ordinary, unmodified directories. Deny
+# entries and anything not of type Allow are not inspected here (they only remove access, never grant it). On
+# a non-Windows platform, or if the path does not exist, this returns $true -- there is nothing to verify yet,
+# and Unprotect-D2RCSecret's own platform guard and not-found check run independently either way. Retrieval
+# calls this to VERIFY, never to fix -- Initialize-SecretStore (which does fix permissions) is provisioning-only
+# and is never called from Unprotect-D2RCSecret.
 function Test-SecretEntryPermissionsSafe {
   [CmdletBinding()] param([Parameter(Mandatory)][string]$Path)
   if (-not (Test-D2RCDpapiAvailable)) { return $true }
@@ -187,17 +195,11 @@ function Test-SecretEntryPermissionsSafe {
   try {
     $item = Get-Item -LiteralPath $Path -Force
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
-    if (-not $item.PSIsContainer) { return $true }   # a file's own ACL is not independently restricted; its containing directory's is
     $acl = Get-Acl -LiteralPath $Path
     $user = "$([Environment]::UserDomainName)\$([Environment]::UserName)"
-    $allowed = @($user, 'BUILTIN\Administrators')
+    $allowed = @($user, 'BUILTIN\Administrators', 'NT AUTHORITY\SYSTEM')
     foreach ($ace in $acl.Access) {
-      # Only EXPLICIT grants are restricted. An unhardened directory's normal inherited entries (from its
-      # parent -- SYSTEM, Administrators, the current user, before Initialize-SecretStore's own /inheritance:r
-      # ever runs) are expected and not a finding; they grant nothing beyond what every ordinary directory on
-      # the machine already has. An injected grant for an unrelated identity on an ALREADY-hardened store
-      # (inheritance already cut there) is explicit, and is still caught.
-      if ($ace.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and -not $ace.IsInherited -and ($allowed -notcontains $ace.IdentityReference.Value)) { return $false }
+      if ($ace.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and ($allowed -notcontains $ace.IdentityReference.Value)) { return $false }
     }
     return $true
   } catch { return $false }   # never assume safe on an unexpected error inspecting permissions
@@ -326,6 +328,17 @@ function Unprotect-D2RCSecret {
   $root = Get-SecretStoreRoot -Root $Root
   if (Test-SyncedDirectoryPath $root) { throw "refused: the secret store root is inside a synchronized directory: $root" }
   if (Test-InsideGitRepo $root) { throw "refused: the secret store root is inside a git repository: $root" }
+  # Permissions and entry type are verified on the root BEFORE anything is written to it, including the audit
+  # attempt record below -- never modifies anything (Initialize-SecretStore, which does, is provisioning-only
+  # and is not called from this function). If the root itself has unexpected access granted, or is a reparse
+  # point, writing an audit record into it would be writing into a destination that cannot be trusted; this
+  # throws directly, with no audit record attempted at all, rather than writing (or attempting to write) a
+  # failure record to a destination this very check just found unsafe. This is the one path in this function
+  # with no corresponding audit record, and it is deliberate, not an oversight: the audit log's own integrity
+  # depends on the store root being safe first.
+  if (-not (Test-SecretEntryPermissionsSafe $root)) {
+    throw "refused: the secret store root does not have the expected permissions (unexpected access granted, or the directory itself is a reparse point): $root"
+  }
   $correlationId = [Guid]::NewGuid().ToString()
   # Fail closed: the attempt record is written BEFORE anything is decrypted. If this throws, nothing further runs.
   Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase attempt -SecretName $Name -BuildId $BuildId
@@ -346,15 +359,9 @@ function Unprotect-D2RCSecret {
       Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'refused: DPAPI unavailable on this platform'
       throw 'refused: DPAPI is only available on Windows; this platform has no equivalent confidentiality. Nothing was decrypted.'
     }
-    # Permissions and entry type are VERIFIED here, every retrieval, not only checked once at provisioning time.
-    # Never modifies anything -- Initialize-SecretStore (which does) is provisioning-only and is not called from
-    # this function. Covers both the store root directory (unexpected explicit grants beyond the current user
-    # and Administrators) and the specific entry file (a reparse point placed exactly at the entry path, which
-    # could otherwise silently redirect this read to attacker-controlled content after the real file was created).
-    if (-not (Test-SecretEntryPermissionsSafe $root)) {
-      Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'refused: the secret store root has unexpected permissions or is itself a reparse point'
-      throw "refused: the secret store root does not have the expected permissions (unexpected access granted, or the directory itself is a reparse point): $root"
-    }
+    # The entry file's own permissions and type are verified here too, every retrieval (the root was already
+    # verified above, before the attempt record was written). A reparse point placed exactly at the entry path
+    # could otherwise silently redirect this read to attacker-controlled content after the real file was created.
     if (-not (Test-SecretEntryPermissionsSafe $path)) {
       Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'refused: the stored entry is a reparse point'
       throw "refused: stored secret '$Name' is a reparse point (symlink or junction), not a plain file -- refusing to follow it"
