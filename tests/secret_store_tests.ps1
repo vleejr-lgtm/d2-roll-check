@@ -473,6 +473,28 @@ if ($onWindowsPlatform) {
   Remove-Item -Recurse -Force $sRootC2, $tableC2 -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force (Join-Path $appDir '.site') -ErrorAction SilentlyContinue
 
+  # (c3) a cleanup that genuinely cannot succeed (a locked file inside .site) is explicitly reported, not
+  # silently swallowed -- confirmed by direct test before this fix existed: -ErrorAction SilentlyContinue alone
+  # printed nothing and the script reported the same failure exit code whether cleanup worked or not, giving no
+  # way to tell the two apart. A held, exclusive file handle makes Remove-Item -Recurse genuinely fail here.
+  $sRootC3 = NewTempRoot
+  $shortSynKey3 = 'short-not-32-hex-3'
+  Protect-D2RCSecret -Name 'staging-api-key' -Value (ConvertTo-SecureString $shortSynKey3 -AsPlainText -Force) -Root $sRootC3 | Out-Null
+  $tableC3 = NewFpTable (Get-D2RCFingerprint $shortSynKey3) 'cccccccccccc'
+  New-Item -ItemType Directory -Path (Join-Path $appDir '.site') -Force | Out-Null
+  $lockedPath = Join-Path $appDir '.site\locked-for-test.txt'
+  'marker' | Set-Content $lockedPath
+  $lockHandle = [IO.File]::Open($lockedPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+  try {
+    $prevEap3 = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $outC3 = powershell -NoProfile -File $buildScript -Build abc1234 -Table $tableC3 -SecretRoot $sRootC3 2>&1 | Out-String
+    $ErrorActionPreference = $prevEap3
+  } finally { $lockHandle.Dispose() }
+  Check ($LASTEXITCODE -ne 0) "script: the build still fails when cleanup afterward cannot succeed ($LASTEXITCODE)"
+  Check ($outC3 -match 'cleanup .* failed' -or $outC3 -match 'still exists after the cleanup attempt') "script: a cleanup that genuinely cannot succeed (a locked file) is explicitly reported, not silently swallowed"
+  Remove-Item -Recurse -Force $sRootC3, $tableC3 -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force (Join-Path $appDir '.site') -ErrorAction SilentlyContinue
+
   # (d) synced-directory refusal happens before any attempt record is written
   $sRootD = NewTempRoot
   $fakeCheckoutParent = NewTempRoot

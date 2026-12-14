@@ -68,7 +68,11 @@ try {
     # `finally`, rather than a separate `Remove-Item` before each individual `exit`, so no future failure path
     # can be added without this running. Cannot run after a forced kill (taskkill /F, a crash, power loss) --
     # no PowerShell `finally` can, on any failure path, in this or any other script in this codebase.
-    if (-not $buildSucceeded -and (Test-Path -LiteralPath '.site')) { Remove-Item -Recurse -Force '.site' -ErrorAction SilentlyContinue }
+    if (-not $buildSucceeded -and (Test-Path -LiteralPath '.site')) {
+      try { Remove-Item -Recurse -Force '.site' -ErrorAction Stop }
+      catch { Write-Host "WARNING: cleanup of the failed build's .site directory itself failed -- a plaintext config.js may still be on disk at $((Resolve-Path '.site' -ErrorAction SilentlyContinue).Path): $($_.Exception.Message)" }
+      if (Test-Path -LiteralPath '.site') { Write-Host "WARNING: .site still exists after the cleanup attempt -- check it by hand before the next build." }
+    }
     Pop-Location
   }
 } finally {

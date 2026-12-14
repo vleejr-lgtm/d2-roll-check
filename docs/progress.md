@@ -28,6 +28,15 @@ local evidence on this session's own Windows machine (a real `subst` drive, a re
 inspection via `icacls`, a real crafted malformed CliXml file). Full detail in
 `docs/m17-staging-secret-retrieval.md`.
 
+**Third review round (owner's final acceptance pass), four more findings fixed:** a spoofable `$env:OS` platform
+check replaced with the genuine `$IsWindows` automatic variable; `Test-InsideGitRepo` now also checks the
+resolved physical path (a junction/subst bypass, same class already fixed for the synced-directory check);
+permissions and entry type (reparse points) are now verified at every retrieval, not only checked once at
+provisioning, and never silently repaired; and a cleanup that genuinely cannot succeed is now explicitly
+reported rather than swallowed. Each confirmed by direct test and its own negative control. Also corrected an
+arithmetic error in an earlier report of this work: the negative-control tally is nine distinct controls across
+all three rounds (eleven executions, two controls each re-run once to reconfirm against later fixes), not five.
+
 **M17 status: Partial.** The retrieval mechanism is implemented and tested with synthetic credentials only; no
 real secret has been provisioned for any staging value, and no owner acceptance of the mechanism itself has
 happened. PR #128 is open, CI-pending, **not merged**.

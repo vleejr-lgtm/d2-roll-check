@@ -11,6 +11,30 @@ that does not deserialize to a `SecureString` is rejected explicitly, with a san
 type; and every exit path now disposes the `SecureString` it holds before throwing. Each is detailed in its own
 section below, not just listed here.
 
+**Updated after a third review round (Dec 14 2026, the owner's final acceptance pass).** Four more findings,
+each with direct evidence:
+1. **Trusted platform detection.** `Test-D2RCDpapiAvailable` read `$env:OS -eq 'Windows_NT'` on PowerShell 6+ --
+   an ordinary environment variable a non-Windows machine could set to spoof "DPAPI available" when it is not.
+   Fixed to read `$IsWindows` (a genuine, read-only automatic variable there) via `Get-Variable`, confirmed
+   unaffected by a spoofed `$env:OS` (the vulnerable branch is PS6+ only; PS 5.1's own version check already
+   short-circuits before it, confirmed directly on this session's machine).
+2. **`Test-InsideGitRepo` now also checks the resolved physical path**, the same pattern already used for the
+   synced-directory check: a junction or `subst` drive under a neutral name pointing into a repository is
+   caught via `Resolve-RealPath`, not only a direct path. Confirmed with a genuine junction and a genuine
+   `subst` drive, each pointed at this repository's own `tools/deploy` directory.
+3. **Permissions and entry type are now verified at every retrieval, not only checked once at provisioning.**
+   `Test-SecretEntryPermissionsSafe`, called from `Unprotect-D2RCSecret`, refuses if the store root or the
+   entry file is itself a reparse point, or if either has an unexpected *explicit* Allow ACE (inherited entries
+   on an unhardened directory are not inspected -- they grant nothing beyond what any ordinary directory
+   already has). It only verifies, never modifies: confirmed by injecting an unauthorized grant into an
+   already-hardened store and checking the ACL is byte-identical before and after the refusal.
+4. **A cleanup that genuinely cannot succeed is now explicitly reported**, not silently swallowed by
+   `-ErrorAction SilentlyContinue`. Confirmed by holding an exclusive file handle inside `.site` so
+   `Remove-Item -Recurse` genuinely fails -- the build still fails, and two distinct warnings now print
+   (the removal's own error, and a check that `.site` still exists afterward). The pre-existing,
+   documented forced-termination limitation (no `finally` runs after `taskkill /F`, a crash, or power loss)
+   is unchanged and still stated plainly, not claimed solved.
+
 Implements M17's own acceptance text (`docs/05m-revision-2.1-specification.md`): *"Staging secrets retrieval is
 auditable and access-controlled; existing key fingerprints, Access, disabled writes and pending-migration checks
 remain intact. No real secret values in evidence."* Scope boundary, from the spec's own "Scope and priorities"
@@ -198,4 +222,24 @@ complete integration, and two negative controls (disabling the name-safety check
 entirely) each producing exactly the targeted test failures, then reverted with a confirmed byte-identical diff.
 Whether `pwsh` is in fact present on this repository's actual `ubuntu-latest` CI runner, and therefore whether the
 cross-platform group above is genuinely exercised there (as opposed to the Python wrapper reporting "pwsh not
-found" as its own clear failure), is confirmed by this PR's own CI run, not assumed in advance.
+found" as its own clear failure), was confirmed directly against the real CI log on the first push, not assumed.
+
+## Negative-control tally, corrected (an earlier report undercounted this)
+
+**Seven distinct negative controls** were used across all three review rounds, each targeting one specific fix:
+disabling the name-safety check; disabling the audit writer entirely; disabling `icacls /reset`; disabling the
+`SecureString` type check; disabling the non-Windows guard in `Protect-D2RCSecret`; disabling the ancestor-walk
+resolution; and disabling the fail-closed-on-unresolvable-ancestor behavior. Round 3 added two more: disabling
+`Test-SecretEntryPermissionsSafe` entirely, and reverting the failed-cleanup reporting to silent. That makes
+**nine distinct negative controls** in total.
+
+Two of the first-round controls (the name-safety check and the audit writer) were each **executed twice**: once
+against the implementation as it stood before the first security advisor review, and once again, after that
+review's fixes landed, to reconfirm the same control still produced the same targeted failure against the
+changed code. That is a re-run of an existing control to reconfirm it, not a second distinct control. Counting
+every execution rather than every distinct control gives 11 runs across 9 distinct controls -- an earlier report
+in this project's history said "five total" while listing seven items in the same sentence, which was simply
+wrong arithmetic, not a different count arrived at some other way. Every execution, of every control, produced
+exactly its targeted failure (or a clean crash, for two of them, consistent with this project's own stated
+testing philosophy that a crash is itself a failure signal) and nothing else, then was reverted with a
+byte-identical diff confirmed each time.
