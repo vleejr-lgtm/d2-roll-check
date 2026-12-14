@@ -170,6 +170,39 @@ function Test-InsideGitRepo {
   return $false
 }
 
+# Verifies (never modifies) that a path is safe to read a secret from: not a reparse point itself (a symlink or
+# junction placed at the exact entry path could otherwise silently redirect a read elsewhere after the file was
+# legitimately created), and, for a directory, that every explicit Allow ACE names only the current user or
+# Administrators -- exactly the shape Initialize-SecretStore's own hardening produces (confirmed by direct
+# inspection: /reset + /inheritance:r + the two grants leaves precisely those two Allow entries, nothing else,
+# none inherited). Retrieval calls this to VERIFY, never to fix -- Initialize-SecretStore (which does fix) is
+# provisioning-only and is never called from Unprotect-D2RCSecret. Deny entries and anything not of type Allow
+# are not inspected here (they only remove access, never grant it). On a non-Windows platform, or if the path
+# does not exist, this returns $true -- there is nothing to verify yet, and Unprotect-D2RCSecret's own
+# platform guard and not-found check run independently either way.
+function Test-SecretEntryPermissionsSafe {
+  [CmdletBinding()] param([Parameter(Mandatory)][string]$Path)
+  if (-not (Test-D2RCDpapiAvailable)) { return $true }
+  if (-not (Test-Path -LiteralPath $Path)) { return $true }
+  try {
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+    if (-not $item.PSIsContainer) { return $true }   # a file's own ACL is not independently restricted; its containing directory's is
+    $acl = Get-Acl -LiteralPath $Path
+    $user = "$([Environment]::UserDomainName)\$([Environment]::UserName)"
+    $allowed = @($user, 'BUILTIN\Administrators')
+    foreach ($ace in $acl.Access) {
+      # Only EXPLICIT grants are restricted. An unhardened directory's normal inherited entries (from its
+      # parent -- SYSTEM, Administrators, the current user, before Initialize-SecretStore's own /inheritance:r
+      # ever runs) are expected and not a finding; they grant nothing beyond what every ordinary directory on
+      # the machine already has. An injected grant for an unrelated identity on an ALREADY-hardened store
+      # (inheritance already cut there) is explicit, and is still caught.
+      if ($ace.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and -not $ace.IsInherited -and ($allowed -notcontains $ace.IdentityReference.Value)) { return $false }
+    }
+    return $true
+  } catch { return $false }   # never assume safe on an unexpected error inspecting permissions
+}
+
 # Creates the store directory if missing and restricts its ACL to EXACTLY the current user plus Administrators --
 # /reset first (clears every existing explicit entry, confirmed by direct test: without it, a pre-existing
 # explicit grant for an unrelated identity, e.g. "Everyone", survives /inheritance:r + /grant:r untouched, since
@@ -313,6 +346,19 @@ function Unprotect-D2RCSecret {
       Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'refused: DPAPI unavailable on this platform'
       throw 'refused: DPAPI is only available on Windows; this platform has no equivalent confidentiality. Nothing was decrypted.'
     }
+    # Permissions and entry type are VERIFIED here, every retrieval, not only checked once at provisioning time.
+    # Never modifies anything -- Initialize-SecretStore (which does) is provisioning-only and is not called from
+    # this function. Covers both the store root directory (unexpected explicit grants beyond the current user
+    # and Administrators) and the specific entry file (a reparse point placed exactly at the entry path, which
+    # could otherwise silently redirect this read to attacker-controlled content after the real file was created).
+    if (-not (Test-SecretEntryPermissionsSafe $root)) {
+      Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'refused: the secret store root has unexpected permissions or is itself a reparse point'
+      throw "refused: the secret store root does not have the expected permissions (unexpected access granted, or the directory itself is a reparse point): $root"
+    }
+    if (-not (Test-SecretEntryPermissionsSafe $path)) {
+      Write-D2RCAuditRecord -Root $root -CorrelationId $correlationId -Phase failure -SecretName $Name -BuildId $BuildId -Detail 'refused: the stored entry is a reparse point'
+      throw "refused: stored secret '$Name' is a reparse point (symlink or junction), not a plain file -- refusing to follow it"
+    }
     try { $secure = Import-Clixml -LiteralPath $path }
     catch {
       # Confirmed by direct test: a malformed CliXml file's own XmlException.Message can echo content from the
@@ -363,4 +409,4 @@ function Unprotect-D2RCSecret {
   return $secure
 }
 
-Export-ModuleMember -Function Test-D2RCDpapiAvailable, Test-SyncedDirectoryPath, Resolve-RealPath, Resolve-RealHandlePath, Test-InsideGitRepo, Get-SecretStoreRoot, Initialize-SecretStore, Assert-SafeStoreName, Assert-SafeBuildId, Get-D2RCFingerprint, Write-D2RCAuditRecord, Protect-D2RCSecret, Unprotect-D2RCSecret
+Export-ModuleMember -Function Test-D2RCDpapiAvailable, Test-SyncedDirectoryPath, Resolve-RealPath, Resolve-RealHandlePath, Test-InsideGitRepo, Test-SecretEntryPermissionsSafe, Get-SecretStoreRoot, Initialize-SecretStore, Assert-SafeStoreName, Assert-SafeBuildId, Get-D2RCFingerprint, Write-D2RCAuditRecord, Protect-D2RCSecret, Unprotect-D2RCSecret

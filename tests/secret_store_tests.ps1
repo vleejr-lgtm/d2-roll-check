@@ -190,7 +190,46 @@ if ($onWindowsPlatform) {
     Remove-Item -Recurse -Force $rootAcl -ErrorAction SilentlyContinue
   } else { Write-Host 'skip: icacls not available, cannot exercise the ACL /reset fix here' }
 
-  # ---- a stored file that does not deserialize to a SecureString (tampered, or a wrong type written by a bug)
+  # ---- permissions and entry type are VERIFIED at every retrieval, not only checked once at provisioning. An
+  # unexpected explicit grant injected after a legitimate store was created is refused -- and, critically,
+  # Unprotect-D2RCSecret never silently repairs it: the ACL is confirmed unchanged after the refusal. ----
+  if (Get-Command icacls -ErrorAction SilentlyContinue) {
+    $rootPerm = NewTempRoot
+    Protect-D2RCSecret -Name 'permtest' -Value (ConvertTo-SecureString 'synthetic-permtest' -AsPlainText -Force) -Root $rootPerm | Out-Null
+    & icacls $rootPerm /grant:r 'Everyone:(OI)(CI)R' | Out-Null
+    $aclBefore = & icacls $rootPerm
+    $permThrew = $false
+    try { Unprotect-D2RCSecret -Name 'permtest' -Root $rootPerm | Out-Null } catch { $permThrew = $_.Exception.Message -match 'does not have the expected permissions' }
+    Check $permThrew "retrieval refuses when the store root has an unexpected explicit grant injected after provisioning"
+    $aclAfter = & icacls $rootPerm
+    Check ((Compare-Object $aclBefore $aclAfter) -eq $null) "retrieval never silently modifies the ACL while refusing -- confirmed identical before and after"
+    Remove-Item -Recurse -Force $rootPerm -ErrorAction SilentlyContinue
+  } else { Write-Host 'skip: icacls not available, cannot exercise the retrieval-time permission check here' }
+
+  # ---- a reparse point placed exactly at the store root (a junction standing in for what looks like a normal
+  # directory) is refused, not silently followed -- this is the entry-type half of the same retrieval-time
+  # verification, distinct from the ACL half above. ----
+  $reparseTarget = NewTempRoot
+  Protect-D2RCSecret -Name 'viajunction' -Value (ConvertTo-SecureString 'synthetic-viajunction' -AsPlainText -Force) -Root $reparseTarget | Out-Null
+  $reparseParent = NewTempRoot
+  $storeViaJunction = Join-Path $reparseParent 'store-via-junction'
+  New-Item -ItemType Junction -Path $storeViaJunction -Target $reparseTarget | Out-Null
+  $reparseThrew = $false
+  try { Unprotect-D2RCSecret -Name 'viajunction' -Root $storeViaJunction | Out-Null } catch { $reparseThrew = $_.Exception.Message -match 'reparse point' }
+  Check $reparseThrew "retrieval refuses when the store root itself is a reparse point (a junction), rather than following it"
+  cmd /c rmdir "$storeViaJunction" 2>$null | Out-Null
+  Remove-Item -Recurse -Force $reparseTarget, $reparseParent -ErrorAction SilentlyContinue
+
+  # ---- the normal, correctly-hardened case is unaffected by this new verification -- a plain round trip
+  # through a freshly provisioned store still succeeds ----
+  $rootNormal = NewTempRoot
+  Protect-D2RCSecret -Name 'normalcase' -Value (ConvertTo-SecureString 'synthetic-normalcase' -AsPlainText -Force) -Root $rootNormal | Out-Null
+  $normalOk = $false
+  try { Unprotect-D2RCSecret -Name 'normalcase' -Root $rootNormal | Out-Null; $normalOk = $true } catch {}
+  Check $normalOk "the new retrieval-time permission/entry-type verification does not break a normal, correctly-hardened store"
+  Remove-Item -Recurse -Force $rootNormal -ErrorAction SilentlyContinue
+
+  # ---- a malformed stored file that does not deserialize to a SecureString (tampered, or a wrong type written by a bug)
   # is rejected explicitly, with a sanitized message that names the type, never the deserialized content ----
   $rootType = NewTempRoot
   'not-a-secure-string-just-a-plain-value' | Export-Clixml -LiteralPath (Join-Path $rootType 'wrongtype.secret.xml')
