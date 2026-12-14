@@ -22,7 +22,7 @@ d(500, "Mail Gun", 3, 5, KIN); d(501, "Locked Gun", 3, 6, KIN); d(502, "Good Gun
 d(600, "Enhancement Core", 0, 3, CONS); d(601, "Alloy", 0, 3, CONS)
 W = {}
 def reset():
-    W.clear(); W.update({'actions': [], 'fail': {}, 'mail': True, 'full': False, 'noprofile': False, 'k2': 'char', 'k2lock': 0, 'plug': 10})
+    W.clear(); W.update({'actions': [], 'tok': [], 'fail': {}, 'mail': True, 'full': False, 'noprofile': False, 'k2': 'char', 'k2lock': 0, 'plug': 10})
 reset()
 def profile():
     inv = [{"itemHash": 501, "itemInstanceId": "K1", "bucketHash": KIN, "state": 1}, {"itemHash": 502, "itemInstanceId": "K2", "bucketHash": KIN}, {"itemHash": 503, "itemInstanceId": "K3", "bucketHash": KIN}]
@@ -47,6 +47,7 @@ async def route(rt):
     if '127.0.0.1' in u: return await rt.continue_()
     if '/Actions/' in u:
         b = json.loads(rt.request.post_data or '{}'); name = u.rstrip('/').split('/')[-1]; W['actions'].append((name, b))
+        W['tok'].append(rt.request.headers.get('authorization') or '')   # which account's token this attempt actually carried (05M M28 Batch C)
         f = W['fail'].get(len(W['actions']), W['fail'].get('all'))
         if f == 'abort': return await rt.abort()
         if f == 'html': return await rt.fulfill(status=502, body='<html>Bad gateway</html>', headers={"access-control-allow-origin": "*", "content-type": "text/html"})
@@ -61,7 +62,13 @@ async def route(rt):
     elif 'Destiny2/Manifest' in u: body = ok({"version": "v9", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json", "DestinyCollectibleDefinition": "/c/coll.json"}}})
     elif '/c/lite.json' in u: body = lite
     elif '/c/coll.json' in u: body = {}
-    elif 'GetMembershipsForCurrentUser' in u: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "42"}], "primaryMembershipId": "42", "bungieNetUser": {"membershipId": "B1"}})
+    elif 'GetMembershipsForCurrentUser' in u:
+        # a second, genuinely distinct mocked identity (05M M28 Batch C): token T2 resolves to its own Bungie id
+        # and Destiny membership (B2:77), never B1:42. Any other token (including the existing 'T') keeps the
+        # original single-account answer unchanged, so every prior test in this file is unaffected.
+        tok = (rt.request.headers.get('authorization') or '').replace('Bearer ', '')
+        if tok == 'T2': body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "77"}], "primaryMembershipId": "77", "bungieNetUser": {"membershipId": "B2"}})
+        else: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "42"}], "primaryMembershipId": "42", "bungieNetUser": {"membershipId": "B1"}})
     elif '/Item/' in u:
         iid = u.split('/Item/')[1].split('/')[0]
         body = ok({"characterId": "c1", "item": {"data": {"itemHash": 501, "itemInstanceId": iid, "bucketHash": KIN, "state": W['k2lock']}}, "instance": {"data": {"isEquipped": False}}, "sockets": {"data": {"sockets": [{"plugHash": W['plug']}]}}})
@@ -590,6 +597,108 @@ async def main():
               "scenario is not demonstrated by this test and remains an open, undemonstrated case for M28, "
               "separate from the Web-Locks-unsupported limitation above.")
 
+        # ==== WebKit: valid-account cross-tab transition (05M M28 Batch C) ====
+        # Architectural finding (read from core.js before writing this section, not assumed): auth.get() and
+        # acctOwnerNow() are each a single localStorage key per origin -- there is exactly one current Bungie
+        # identity for the whole origin at any instant, shared in process and propagated to other tabs by the
+        # ordinary storage event. Two tabs cannot each hold a second, independently valid identity at the same
+        # moment without one overwriting the other's storage; two separate Playwright *contexts* have separate
+        # storage and lock managers and would share nothing, which is not this architecture and tests nothing
+        # about it. What the architecture DOES support, and what this section verifies, is the transition: Tab
+        # A keeps an in-memory binding (actBind()) for account X while shared storage genuinely becomes a
+        # second, fully valid account Y -- its own token, its own Bungie id, its own Destiny membership (route()
+        # above now answers GetMembershipsForCurrentUser with B2:77 for token T2, never B1:42). This is not a
+        # raw acctOwner string poke: Batch B's Y had no matching token and was refused before any request left
+        # (a credential mismatch); this Y is genuinely valid under the app's own sign-in and account-resolution
+        # path (myAccount / resolveAccount / switchOwner), the same path a real account switch uses.
+        # Mocked valid-account testing is not the same thing as two real Bungie accounts signed in sequentially
+        # in a real browser, and nothing below claims otherwise (see the scope note printed at the end).
+        wctx3 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+        await wctx3.route('**/*', route)
+        b3err = []
+        tabA = await wctx3.new_page(); tabA.on('pageerror', lambda e: b3err.append(str(e)))
+        await open_page(name='shaders.html', page=tabA)   # X: token T, resolves to B1:42 (route()'s default)
+        await tabA.evaluate("localStorage.setItem('homeChars', JSON.stringify(['X-owned-marker']))")   # a seeded ACCOUNT_KEYS value, to confirm Y never inherits it
+        await clean(tabA)
+
+        # ---- actLive cuts X's retry off once Y genuinely signs in, mid wait. Read from core.js first: actLive(bind)
+        # and the Authorization header read inside bungie() (auth.get().token) run synchronously back to back with
+        # no await between them on a single attempt, so there is no token-swap gap within one attempt; the only
+        # gap in writeAttempts' loop is the throttle sleep between attempts, and actLive runs again, synchronously,
+        # before the next attempt is ever placed. That is what this phase exercises and confirms empirically. ----
+        W['fail'] = {1: (36, 'Throttled', 2)}
+        job = asyncio.ensure_future(tabA.evaluate(SEND, lock2))
+        for _ in range(100):
+            if n(): break
+            await asyncio.sleep(0.05)
+        tok_after_first = W['tok'][-1] if W['tok'] else ''
+        check('T' in tok_after_first and 'T2' not in tok_after_first, "webkit batch C: X's first attempt carried X's own token, not Y's, before Y exists yet (%r)" % tok_after_first)
+
+        tabB = await wctx3.new_page(); tabB.on('pageerror', lambda e: b3err.append(str(e)))
+        await tabB.goto(BASE + 'shaders.html')
+        await tabB.wait_for_function("typeof bungieAction === 'function'")
+        gen_before = await tabA.evaluate("acctGen")
+        await tabB.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T2', exp: Date.now()+3600e3, bnetId:'B2'}))")   # Y genuinely signs in, while X's retry is still pending
+        try:
+            await tabA.wait_for_function("acctGen > %d" % gen_before, timeout=5000); gen_bumped = True
+        except Exception:
+            gen_bumped = False
+        check(gen_bumped, "webkit batch C: Tab A's own acctGen advances once the real cross-tab auth swap reaches it (the storage listener at core.js:1023 fires accountReset)")
+        check(await tabA.evaluate("ticketLive({gen: %d, bnet: 'B1'})" % gen_before) is False, "webkit batch C: Tab A's ticket for X is no longer live once Y's token is the current one (checked directly by Bungie id, not only by acctGen -- a second, independent guard)")
+        r = await job
+        check(n() == 1 and r[0] == 'error' and r[5] is True, "webkit batch C: Y genuinely signing in during the throttle wait stops X's retry before it is ever sent (%d requests) %s" % (n(), r[3:4]))
+
+        # ---- Y resolves for real: reload against the new token, run myAccount() against route()'s B2:77 answer.
+        # X's seeded account data must not be visible to Y (switchOwner puts it away, it does not leak forward). ----
+        await tabB.goto(BASE + 'shaders.html')
+        await tabB.wait_for_function("typeof state === 'object' && state.acct && state.acct.membershipId === '77' && acctOwnerNow() === 'B2:77' && gameChangesOn()", timeout=20000)
+        check(await tabB.evaluate("localStorage.getItem('homeChars')") is None, "webkit batch C: Y's account resolution does not inherit X's seeded account data")
+
+        # ---- Y's own write, under Y's own binding, is actually sent -- and carries Y's own token, never X's or
+        # nothing at all. This is the one new risk worth checking for real rather than reasoning about only: a
+        # write that silently went out bound to the wrong account's credential would be worse than one refused. ----
+        W['fail'] = {}
+        rY = await tabB.evaluate(SEND, ['SetLockState', {'state': True, 'itemId': 'K9', 'characterId': 'c1'}, None])
+        tokY = W['tok'][-1] if W['tok'] else ''
+        check(rY == ['ok'] and 'T2' in tokY and 'T ' not in (tokY + ' '), "webkit batch C: Y's own write is sent and carries Y's own token, not X's (%r)" % tokY)
+
+        # ---- Tried first, and reported here rather than discarded: whether X and Y could each send a fresh write
+        # to the identical item id once Y is the current identity, to check isolation-by-namespace independent of
+        # exclusion. Attempting it shows that question does not arise, for a reason worth recording directly: once
+        # Y's sign-in has overwritten the single shared acctOwner/auth pair, a BRAND NEW bungieAction() call on Tab
+        # A (the tab that showed X a moment ago) computes its binding fresh from that same shared storage -- there
+        # is no separate, tab-local notion of "I am still X" to fall back to. The only X-bound action that can
+        # still exist after the swap is one whose bind was captured in memory before it happened (the in-flight
+        # retry above, already shown correctly refused); a brand new call, from either tab, binds to Y. This is
+        # the concrete form of the architectural finding at the top of this section, and it is what the assertions
+        # below actually demonstrate -- not a namespaced two-account race, because there is no second account left
+        # in storage for a fresh action to bind to. ----
+        await clean(tabA); await clean(tabB); W['fail'] = {}
+        bind_tabA_now = await tabA.evaluate("JSON.stringify(actBind())")
+        check('"owner":"B2:77"' in bind_tabA_now and '"bnet":"B2"' in bind_tabA_now, "webkit batch C: a brand-new action started on Tab A (which showed X a moment ago) binds fresh to Y, the one current shared identity -- there is no surviving tab-local X to bind to (%s)" % bind_tabA_now)
+        rA_after = await tabA.evaluate(SEND, lock2)
+        tokA_after = W['tok'][-1] if W['tok'] else ''
+        check(rA_after == ['ok'] and 'T2' in tokA_after, "webkit batch C: that fresh action from Tab A is actually sent, and carries Y's token -- confirmed in practice, not only in the binding snapshot (%r)" % tokA_after)
+        await tabA.close(); await tabB.close(); await wctx3.close()
+        check(not b3err, 'webkit batch C: no page errors %s' % b3err)
+        print("M28 Batch C scope note: every identity above, including Y, is a mocked token and a mocked "
+              "GetMembershipsForCurrentUser answer -- not two real, independently signed-in Bungie accounts. "
+              "This demonstrates the app's own storage, binding and account-resolution logic correctly cuts off "
+              "X's own in-flight retry once Y genuinely signs in, never lets Y inherit X's seeded account data, "
+              "sends Y's own write under Y's own token, and -- the central architectural finding -- leaves no "
+              "surviving tab-local X identity afterward: a brand-new action on either tab binds fresh to Y, "
+              "because acctOwner and auth are each a single shared key for the whole origin. Two independently "
+              "valid identities cannot coexist in one browser context; only sequential replacement is possible, "
+              "and this section demonstrates that transition is handled correctly on both sides of it. It does "
+              "NOT verify Bungie's own server-side behavior, OAuth token exchange, or anything that only two "
+              "real Bungie accounts signed in sequentially in one real browser profile could show. Proposed "
+              "owner-run acceptance for that gap: with Allow In-Game Changes on, sign in as account 1, lock one "
+              "harmless, already-owned, reversible item (e.g. toggle its lock state) and leave the signed-in "
+              "session open; sign in as account 2 in the same browser profile and lock a different harmless "
+              "item of its own; confirm account 1's write-hold notice (if any) and account 2's are never shown "
+              "to the wrong account, then switch back to account 1 and confirm its own state is unchanged. "
+              "M28 status: PARTIAL (this closes the valid-account scope question with mocked evidence and an "
+              "architectural finding; it does not itself complete M28).")
 
         await wk.close()
     srv.shutdown()
