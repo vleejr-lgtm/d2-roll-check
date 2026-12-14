@@ -146,7 +146,7 @@ function Get-SecretStoreRoot {
 # Refuses a root inside a git repository (walking up for a .git directory/file -- a file for a worktree or
 # submodule), in addition to the synced-directory check: prevents a stray -Root override from landing inside
 # this or any other checkout, not only inside OneDrive. Cross-platform; no external dependency.
-function Test-InsideGitRepo {
+function Test-PathWalksIntoGitRepo {
   [CmdletBinding()] param([Parameter(Mandatory)][string]$Path)
   $probe = try { [IO.Path]::GetFullPath($Path) } catch { $Path }
   for ($i = 0; $i -lt 64; $i++) {
@@ -155,6 +155,18 @@ function Test-InsideGitRepo {
     if (-not $parent -or $parent -eq $probe) { return $false }
     $probe = $parent
   }
+  return $false
+}
+# Checks both the path as given AND its real-path resolution (same reasoning as Test-SyncedDirectoryPath: a
+# subst drive or an NTFS junction pointing into a repository would otherwise pass this check on the unresolved
+# text alone, even though the bytes actually land inside a git working tree). A resolution failure on an
+# existing ancestor is treated the same way as the synced-directory check: refuse, never assume safe.
+function Test-InsideGitRepo {
+  [CmdletBinding()] param([Parameter(Mandatory)][string]$Path)
+  if (Test-PathWalksIntoGitRepo $Path) { return $true }
+  $resolved = Resolve-RealPath $Path
+  if ($null -eq $resolved) { return $true }
+  if ($resolved -ne $Path -and (Test-PathWalksIntoGitRepo $resolved)) { return $true }
   return $false
 }
 

@@ -124,7 +124,7 @@ if ($onWindowsPlatform) {
     Check (Test-SyncedDirectoryPath $neutralJunction) "synced-dir: a genuine NTFS junction under a neutral name pointing into the synced root is detected"
     Check (Test-SyncedDirectoryPath (Join-Path $neutralJunction 'brand-new-child-under-the-junction')) "synced-dir: a not-yet-existing child under that same junction is also detected"
   } finally { $env:OneDrive = $oldOneDrive4 }
-  Remove-Item $neutralJunction -Force -ErrorAction SilentlyContinue
+  cmd /c rmdir "$neutralJunction" 2>$null | Out-Null   # Remove-Item on a junction can prompt in non-interactive mode; rmdir on the link itself does not
   Remove-Item -Recurse -Force $junctionTargetReal, $junctionParentDir -ErrorAction SilentlyContinue
 
   # ---- if real-path resolution of an EXISTING ancestor fails outright (Add-Type didn't load, CreateFile or
@@ -210,6 +210,25 @@ if ($onWindowsPlatform) {
   Check $gitThrew "Protect-D2RCSecret refuses a store root inside a git repository"
   Check (-not (Test-Path (Join-Path $gitRoot 'reposafety.secret.xml'))) "Protect-D2RCSecret created no file inside the git-repo-detected root"
   Remove-Item -Recurse -Force $gitRootParent -ErrorAction SilentlyContinue
+
+  # ---- the git-repo check catches a junction or subst drive pointing INTO a repository, under a neutral name
+  # that says nothing about it -- not only a direct path. This repository's own tools/deploy directory is used
+  # as a real, genuine git-tracked target (read-only access, nothing written there). ----
+  $realRepoDir = Join-Path $here '..\tools\deploy'
+  $gitJunctionParent = NewTempRoot
+  $neutralGitJunction = Join-Path $gitJunctionParent 'neutral-name-says-nothing-about-a-repo'
+  New-Item -ItemType Junction -Path $neutralGitJunction -Target $realRepoDir | Out-Null
+  Check (Test-InsideGitRepo $neutralGitJunction) "git-repo detection: a junction under a neutral name pointing into this repository's own tools/deploy is detected via the resolved physical path"
+  cmd /c rmdir "$neutralGitJunction" 2>$null | Out-Null   # Remove-Item on a junction prompts in non-interactive mode; rmdir on the link itself does not
+  if (Get-Command subst -ErrorAction SilentlyContinue) {
+    $letterGit = 89..67 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+    if ($letterGit) {
+      & subst "${letterGit}:" $realRepoDir | Out-Null
+      try { Check (Test-InsideGitRepo "${letterGit}:\") "git-repo detection: a subst drive pointing into this repository is also detected via the resolved physical path" }
+      finally { & subst "${letterGit}:" /D | Out-Null }
+    } else { Write-Host 'skip: no free drive letter to test the git-repo subst detection with' }
+  } else { Write-Host 'skip: subst.exe not available, cannot exercise the git-repo subst detection here' }
+  Remove-Item -Recurse -Force $gitJunctionParent -ErrorAction SilentlyContinue
 
   # ---- a malformed stored file whose own content happens to contain a distinctive marker never leaks that
   # marker into the thrown message, the audit log, or anywhere else -- confirmed by direct test: an XmlException
