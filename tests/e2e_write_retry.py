@@ -467,6 +467,130 @@ async def main():
               'guaranteed without navigator.locks; same-tab request-level guarding is unaffected and was just verified')
 
         check(not wperr, 'webkit: no page errors %s' % wperr)
+
+        # ==== WebKit: cross-tab write concurrency and account-switch isolation (05M M28 Batch B) ====
+        # A fresh context (not wctx): wctx's navigator.locks-undefined init script above is context level
+        # and would otherwise leak into any new page created on wctx from here on. Run in two phases on
+        # one context so the "locks on" phase (real navigator.locks) runs before the "locks off" phase adds
+        # its own context-level override -- never the other way around, since an init script cannot be removed.
+        # Only the FIRST page in this context bootstraps localStorage (open_page's localStorage.clear());
+        # every later page in it must only navigate and wait, or it would wipe out the other tab's state
+        # that this whole section exists to observe.
+        wctx2 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+        await wctx2.route('**/*', route)
+        b2err = []
+        async def attach(page, name='shaders.html'):
+            page.on('pageerror', lambda e: b2err.append(str(e)))
+            await page.goto(BASE + name)
+            await page.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+            await page.wait_for_timeout(300)
+            return page
+        async def stale_page(name='shaders.html'):
+            # Deliberately simulated condition, not an observed one: this tab's own read of the writeHold
+            # record is forced to always return null, standing in for a tab whose localStorage has not yet
+            # observed another tab's just-written record (WebKit and Chromium each push localStorage writes
+            # to other renderer processes over IPC, not synchronously, so this is plausible in principle --
+            # this harness does not claim to have measured how often, or in which engines, it actually
+            # happens; the forcing below is what makes the scenario happen here at all, on demand).
+            p = await wctx2.new_page()
+            await p.add_init_script("{ const o = Storage.prototype.getItem; Storage.prototype.getItem = function(k){ return String(k).startsWith('writeHold:') ? null : o.call(this, k); }; }")
+            return await attach(p, name)
+
+        # ---- account switching: a write-hold stays bound to the account that created it, is observable
+        # cross-tab, and neither hides from nor releases for a switched identity. The switched-to identity
+        # here (Y) has no matching token (mutIdentity mismatch), so this proves fail-closed behavior on a
+        # credential mismatch -- it is NOT a demonstration of two tabs each genuinely authenticated as a
+        # different real account both attempting writes; that case is not covered here (see the scope note
+        # after the Web Locks phases below) ----
+        tabX = await wctx2.new_page(); tabX.on('pageerror', lambda e: b2err.append(str(e)))
+        await open_page(name='shaders.html', page=tabX)   # bootstraps this context's storage once
+        await clean(tabX); W['fail'] = {'all': 'abort'}
+        r = await tabX.evaluate(SEND, lock2)   # X (B1:42) ends with an unresolved hold on K2
+        check(r[0] == 'error' and r[2] is True, 'webkit batch B: account X ends with an unresolved hold on K2 %s' % (r[3:4],))
+        W['fail'] = {}
+        tabX2 = await wctx2.new_page(); await attach(tabX2)   # a second tab, same shared storage, no re-bootstrap
+        check(await tabX2.evaluate(held) == 1 and await tabX2.evaluate("holdList().length") == 1, 'webkit batch B: a second tab signed in as the same account sees the hold')
+        await tabX2.evaluate("localStorage.setItem('acctOwner', 'B2:77')")   # simulate a second identity in this tab
+        seen_as_y = await tabX2.evaluate("holdList()")
+        check(seen_as_y == [], "webkit batch B: switched to account Y in that tab, the notice lists none of X's holds (holdList is scoped by owner)")
+        raw_still_there = await tabX2.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")
+        check(raw_still_there is True, "webkit batch B: X's record is untouched by the switch, only hidden from Y, never released or inherited")
+        rY = await tabX2.evaluate(SEND, lock2)   # Y attempts the very same item id; no token names Y, so nothing is sent at all
+        check(rY[0] == 'error' and n() == 1 and rY[5] is True and 'signed-in account changed' in rY[3].lower(), "webkit batch B: Y cannot send a write at all without a token naming Y -- actLive refuses before any request leaves (fail closed, not merely unheld) %s" % (rY[3:4],))
+        await tabX2.evaluate("localStorage.setItem('acctOwner', 'B1:42')")   # switch back to X in that tab
+        check(await tabX2.evaluate("holdList().length") == 1 and await tabX.evaluate(held) == 1, "webkit batch B: switching back shows X's hold again; the first tab never lost it")
+        await clean(tabX); await tabX.close(); await tabX2.close()
+
+        # ---- cross-tab write concurrency: does the Web Lock itself (not the writeHold localStorage record)
+        # provide the guarantee, independent of whether a tab's own read of that record is stale? ----
+        a2 = await wctx2.new_page(); await attach(a2)
+        has_locks_a2 = await a2.evaluate("typeof navigator.locks")
+        check(has_locks_a2 == 'object', 'webkit batch B: tab A has real, usable Web Locks for the locks-on phase (%s)' % has_locks_a2)
+        await clean(a2); W['fail'] = {1: 'slow'}
+        job = asyncio.ensure_future(a2.evaluate(SEND, lock2))
+        for _ in range(100):
+            if n(): break
+            await asyncio.sleep(0.05)
+        b2 = await stale_page()
+        has_locks_b2 = await b2.evaluate("typeof navigator.locks")
+        check(has_locks_b2 == 'object', 'webkit batch B: tab B also has real Web Locks for the locks-on phase (%s)' % has_locks_b2)
+        raw_a2 = await a2.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
+        stale_b2 = await b2.evaluate("writeHold.get('B1:42|i:K2')")
+        check(raw_a2 is True and stale_b2 is None, "webkit batch B: stale-read injection confirmed -- raw shared storage holds A's record (seen from A, %s), writeHold.get() on B does not see it (%s)" % (raw_a2, stale_b2))
+        r = await b2.evaluate(SEND, lock2)
+        check(r[0] == 'error' and n() == 1, 'webkit batch B, Web Locks ON: B is refused by the Web Lock itself even though its own writeHold read is forced stale by this test (%d requests) %s' % (n(), r[3:4]))
+        done = await job
+        check(done == ['ok'] and n() == 1, "webkit batch B, Web Locks ON: A's gated write completes normally, exactly one request total")
+        await a2.close(); await b2.close()
+
+        # ---- same scenario with Web Locks unavailable: this is the one place where a conflicting write can
+        # go out, and it is reported as a finding, not asserted as safe (M28 known limit) ----
+        await wctx2.add_init_script("Object.defineProperty(window.navigator, 'locks', { get: () => undefined, configurable: true });")
+        a3 = await wctx2.new_page(); await attach(a3)
+        has_locks_a3 = await a3.evaluate("typeof navigator.locks")
+        check(has_locks_a3 == 'undefined', 'webkit batch B: tab A has Web Locks forced unsupported for the locks-off phase (%s)' % has_locks_a3)
+        await clean(a3); W['fail'] = {1: 'slow'}
+        job = asyncio.ensure_future(a3.evaluate(SEND, lock2))
+        for _ in range(100):
+            if n(): break
+            await asyncio.sleep(0.05)
+        b3 = await stale_page()
+        has_locks_b3 = await b3.evaluate("typeof navigator.locks")
+        raw_a3 = await a3.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
+        stale_b3 = await b3.evaluate("writeHold.get('B1:42|i:K2')")
+        check(has_locks_b3 == 'undefined' and raw_a3 is True and stale_b3 is None, 'webkit batch B: tab B, locks-off phase, stale-read injection in place (locks=%s, raw-on-A=%s, stale-on-B=%s)' % (has_locks_b3, raw_a3, stale_b3))
+        r = await b3.evaluate(SEND, lock2)
+        n_after_b = n()
+        done = await job
+        if n_after_b == 2 and r[0] == 'ok' and done == ['ok']:
+            print("DETERMINISTIC SIMULATED-STALE-READ REPRODUCTION (M28, Web Locks unsupported, known fallback "
+                  "limitation -- not a new defect, not naturally occurring, not generalized to any browser): "
+                  "with navigator.locks forced unavailable AND this tab's own writeHold.get() forced to always "
+                  "return null (both conditions set up by this test, not observed), a tab sends a second, "
+                  "conflicting SetLockState for the same item while an identical write from another tab is "
+                  "still in flight -- two requests went out for one item (K2, owner B1:42). This demonstrates, "
+                  "under conditions this test manufactures on purpose, that the writeHold localStorage record "
+                  "alone is read-then-write with no atomicity across tabs/processes, so it depends entirely on "
+                  "navigator.locks for cross-tab safety when both a stale read AND an unsupported-locks engine "
+                  "are present together. It does NOT show that a real browser's localStorage actually goes "
+                  "stale this way, how often any engine's propagation lag reaches this window, or that every "
+                  "browser lacking Web Locks would double-send in practice. Not a defect introduced by this "
+                  "batch; this is the same known limitation Batch A already flagged without reproducing it -- "
+                  "this batch adds a deterministic, on-demand simulation of the exact failure mode, nothing "
+                  "more is claimed.")
+            check(True, 'webkit batch B, Web Locks OFF: the simulated-stale-read reproduction of the known fallback limitation ran as designed (2 requests for one item) -- see note above')
+        else:
+            check(False, 'webkit batch B, Web Locks OFF: expected the simulated-stale-read reproduction to run as designed (forced stale read + forced no Web Lock); got %d requests, b3=%s, a-job=%s -- re-check the injection before trusting this path either way' % (n_after_b, r, done))
+        await a3.close(); await b3.close()
+        await wctx2.close()
+        check(not b2err, 'webkit batch B: no page errors %s' % b2err)
+        print("M28 scope note: the account-Y scenario above proves fail-closed behavior when the tab's token "
+              "does not name the switched-to identity (mutIdentity mismatch) -- it does NOT exercise two tabs "
+              "genuinely authenticated as two different real accounts both attempting writes at once. That "
+              "scenario is not demonstrated by this test and remains an open, undemonstrated case for M28, "
+              "separate from the Web-Locks-unsupported limitation above.")
+
+
         await wk.close()
     srv.shutdown()
     print('errors', errors)
