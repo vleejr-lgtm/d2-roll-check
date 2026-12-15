@@ -51,10 +51,30 @@ CertificateUnknown handshake errors, passed alone and on the clean rerun) keeps 
 remains PARTIAL: it becomes operationally complete only after the owner-run Windows acceptance in
 `docs/staging-setup.md` section 7a.
 
-Not done, on purpose: no real Cloudflare deployment or Wrangler login was used, so M16 is not operationally complete.
-Owner-run acceptance still needs a real verification run, a real staging deploy, confirmation of the real
-`deployments list --json` shape and the served build id check. Bypass limit: Wrangler can still be run directly.
-Also unverified until then: whether two real dry runs give byte identical bundles (the wrapper compares them and fails safe, exit 10, if not), the real `--outdir` layout, and whether a real `wrangler deploy` honors `--outdir` (if not, exit 20 after a real deploy). A `.dev.vars` or `.env` file in `worker/app` makes the wrapper refuse every run, so move it aside first.
+Verification only operational acceptance (owner, Windows, Dec 15 2026, revision `d5e4f58`, no live deployment): existing
+non-synchronized staging worktree updated to that exact revision (clean, detached); `npm ci --ignore-scripts` installed 104
+packages, 0 vulnerabilities; pinned Wrangler 4.171.0 and the committed integrity manifest passed; no conflicting environment
+files or variables; existing Wrangler OAuth login worked; the existing M17 DPAPI staging key was retrieved without
+reprovisioning; the staging site build passed (43 files, 11 inline scripts, 4 allowed handlers, staging key matched,
+release inventory clean); the wrapper's verification only run exited 0 (68 site files fingerprinted, compiled Worker holds
+`D2CC_BUILD=d5e4f58d`, the exact upload command dry run with the verified artifact and `--no-bundle` passed); the remote D1
+migration check reported nothing to apply; the existing staging deployment was identified at 100 percent traffic. This
+retires the earlier statements that real Wrangler dry runs and the real `--outdir` layout were unverified: they now
+have a real run behind them.
+
+Finding from that acceptance (compatibility defect, corrected by the read-back fix PR): real Wrangler 4.171.0
+`deployments list --env staging --json` has no `workers/tag`. Each deployment lists `versions: [{version_id, percentage}]`
+and only a `workers/triggered_by` annotation. The tag is on the Worker version: `versions view <id> --env staging --json`
+answers `annotations["workers/tag"]`. As merged, a real deploy would have ended in exit 20 after uploading. The wrapper
+now reads the newest deployment (exactly one version at 100 percent, fresh for a real deploy, unambiguous), then that
+exact version (id match, tag equal to the build id, readable and consistent time) and never accepts a deployment level
+tag. Tests use sanitized copies of both real answers, including their real time precision, and 17 negative controls
+each failed the check named for them. No identifier from the owner's account is recorded in the repo.
+
+Still pending, on purpose: M16 is not operationally complete. It needs the rehearsal read-back (`-ReadBackOnly`, read
+only), then a separately authorized live staging deployment with the authenticated read-back and the served build id
+check. Bypass limit: Wrangler can still be run directly. Still unconfirmed until that deployment: what a real
+`wrangler deploy` does with `--no-bundle` plus `--outdir` (if the outdir comes back different, exit 20 after a real deploy). A `.dev.vars` or `.env` file in `worker/app` makes the wrapper refuse every run, so move it aside first.
 
 ## 05M M17: auditable DPAPI-protected staging-secret retrieval (PR 128, merged `3ab79ab`; COMPLETE within its staging API key scope, Dec 14 2026)
 

@@ -322,10 +322,14 @@ nothing and need no Cloudflare change. Do not run any step as a live deployment 
 4. **Generate the site at that revision** with `.\tools\deploy\build-staging-site.ps1 -Build <id>`. It reuses the M17
    DPAPI-protected staging API key. Provision nothing new: if the key is not stored, stop and ask.
 5. **Run verification only first:** `.\tools\deploy\deploy-staging.ps1 -Build <id>`. Expected: exit code 0 and
-   `RESULT: VERIFIED ONLY. NOTHING WAS DEPLOYED.` Record what real Wrangler did: both dry runs succeeded, the compiled
-   Worker holds the build id, the dry run of the upload command (`--no-bundle`) accepted the staged file, and the
-   staging bindings and assets were listed. Real dry runs already gave byte identical output on a development machine,
-   but this is the first run on your staging checkout.
+   `RESULT: VERIFIED ONLY. NOTHING WAS DEPLOYED.` Status: **done by the owner on Dec 15 2026** (see `docs/progress.md`, the
+   verification only acceptance record). Real dry runs, the integrity manifest, the staged `--no-bundle` upload dry run and
+   the remote D1 check all passed on a real Wrangler 4.171.0.
+5a. **Rehearse the read-back against real Wrangler before any deploy (read only, nothing is sent):**
+   `.\tools\deploy\deploy-staging.ps1 -Build <the approved id> -ReadBackOnly`. The approved id is not what staging serves yet,
+   so the expected result is exit 20 with `the deployed version carries tag "<the current tag>", not "<id>"`. That one run
+   proves both read commands work on the real account, the real version id passes the wrapper's UUID check, the answers are
+   clean JSON and the real times parse. Any other message means the read-back still needs a fix, and you should not deploy.
 6. **If any step refuses,** read the sentence it prints, fix the cause by hand, and run it again. Exit 10 always means nothing
    was deployed.
 7. **Before any live staging deployment, a separate authorization is needed, with these manual prerequisites checked by you:**
@@ -334,14 +338,14 @@ nothing and need no Cloudflare change. Do not run any step as a live deployment 
    in place and verified (`docs/admin-operations.md`), the current rollback identifier known
    (`docs/05i-checkpoint-5-review.md` section 7.4), and the build id and revision written down.
 8. **During that separately authorized deployment:** `.\tools\deploy\deploy-staging.ps1 -Build <id> -Deploy -AuthorizeDeploy <id>`.
-   Confirm the wrapper prints the authenticated read-back line (Wrangler's newest staging deployment carries the tag).
+   Confirm the wrapper prints the authenticated read-back line (the newest staging deployment sends all traffic to one version, and that version carries the tag).
    Then open the staging admin console, read Build, and either type it when asked or run
    `.\tools\deploy\deploy-staging.ps1 -Build <id> -ReadBackOnly -ServedBuild <value shown>`. Only exit 0 with `DEPLOYED AND
    VERIFIED` is a finished deployment; exit 21 means the served build id was not yet confirmed.
-9. **Record for the roadmap:** the real shape of `wrangler deployments list --env staging --json` (the wrapper expects the tag
-   at `annotations["workers/tag"]`, or `tag`), whether the real deploy honored the staged file, the exit code, and the
-   served build id you read. If the read-back shape differs, the wrapper fails with exit 20 after a real deploy: do not
-   redeploy to fix that, report it.
+9. **Record for the roadmap:** whether the real deploy honored the staged `--no-bundle` file, the exit code, and the served
+   build id you read. The real read-back shapes are already known (`deployments list` has `versions[]` and no tag; the tag
+   is `annotations["workers/tag"]` on `versions view`), so a shape surprise now means report it, and do not redeploy to
+   fix it.
 10. **Never:** run `wrangler deploy` directly (the wrapper cannot stop you, it only guards your own use), retry after exit 30 (run
    `-ReadBackOnly` instead), redeploy to clear exit 20 or 21, or point this at production (it has no production path).
 
