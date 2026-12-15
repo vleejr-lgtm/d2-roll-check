@@ -3,7 +3,7 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
-## 05M M17: auditable DPAPI-protected staging-secret retrieval (PR 128, not yet merged)
+## 05M M17: auditable DPAPI-protected staging-secret retrieval (PR 128, merged `3ab79ab`; COMPLETE within its staging API key scope, Dec 14 2026)
 
 Implements M17's own acceptance text: DPAPI-protected, audited, access-controlled retrieval for the staging API
 key, via `tools/deploy/secret-store.psm1`. Two full security review rounds, each with direct evidence, not
@@ -37,9 +37,9 @@ reported rather than swallowed. Each confirmed by direct test and its own negati
 arithmetic error in an earlier report of this work: the negative-control tally is nine distinct controls across
 all three rounds (eleven executions, two controls each re-run once to reconfirm against later fixes), not five.
 
-**M17 status: Partial.** The retrieval mechanism is implemented and tested with synthetic credentials only; no
-real secret has been provisioned for any staging value, and no owner acceptance of the mechanism itself has
-happened. PR #128 is open, CI-pending, **not merged**.
+**M17 status: COMPLETE within its approved scope (staging API key integration), Dec 14 2026.** PR #128 merged as `3ab79ab591687bb62e6343e3eb24cce68e1784da`. The owner's own Windows acceptance with a real staging key passed every required check: interactive provisioning, store outside synchronized directories and Git repositories, restricted ACL (current account and local Administrators, inheritance off) inherited by the secret entry, a real staging build with no second prompt, fingerprint `548353c7609e` matched, generated configuration matched staging, release inventory clean (43 files, 11 inline scripts, 4 allowed handlers), exit code 0, attempt and success audit records sharing one correlation id with the staging fingerprint, restricted audit log permissions, and no plaintext credential in the console or audit output. No live Cloudflare staging deployment was performed. The raw console and audit output are not stored in the repository.
+
+Limits that stay open, none closed by the acceptance: only the staging API key is onboarded (client secret, token and hash keys and the Cloudflare deploy credential are not); the audit log is a local record, not tamper-proof against the same Windows account; cleanup after a forced process termination cannot run; a TLS failure observed earlier in this work has an undetermined root cause (reported by the owner, no details recorded here); the Windows-only DPAPI tests do not run in CI; the Access, disabled-writes and pending-migration checks stay manual procedure. M16's manual enforcement gap is a separate open item. Detail: `docs/m17-staging-secret-retrieval.md`, section "Closure".
 
 ## 05M M28 Batches A, B, C: WebKit write-safety and cross-tab/account-transition coverage (released: PR 121 main `4837547`, PR 122 main `e066081`, PR 123 main `f1d7580`, Dec 13–14 2026)
 

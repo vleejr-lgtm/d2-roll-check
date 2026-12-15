@@ -239,7 +239,8 @@ be set for the invited players to actually sign in; the fail-closed default only
 - **One-time provisioning (05M M17):** before the first build on a machine, store the staging API key once in the
   DPAPI-protected, audited store: `.\tools\deploy\secret-store-admin.ps1 -Name staging-api-key` (hidden prompt,
   typed once). This ties the stored value to this Windows account and machine; see
-  `docs/m17-staging-secret-retrieval.md` for the full architecture and its limits.
+  `docs/m17-staging-secret-retrieval.md` for the full architecture and its limits. The owner's acceptance of this path passed on Dec 14 2026
+  (staging API key only; no other secret is onboarded).
 - Build the staging site files right before that deploy, and only with the wrapper that checks the key:
   `.\tools\deploy\build-staging-site.ps1 -Build <commit sha>`. It retrieves the key from that store (an audited,
   append-only log records each attempt), refuses to run at all from inside a synchronized directory (OneDrive or
