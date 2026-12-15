@@ -1,5 +1,37 @@
 # M17: auditable staging-secret retrieval (05M Revision 2.1)
 
+## Closure (Dec 14 2026)
+
+**Status: COMPLETE within its approved scope, the staging API key integration.** Merged as PR #128, commit `3ab79ab591687bb62e6343e3eb24cce68e1784da`. This closes M17's acceptance text for the one secret that is wired in. It does not close anything listed under "Limits that remain".
+
+### Owner operational acceptance (Dec 14 2026)
+
+The owner ran the acceptance by hand in Windows PowerShell with a real staging key. Passed:
+
+- The staging API key was provisioned interactively with `secret-store-admin.ps1`.
+- The DPAPI store is outside every synchronized directory and Git repository.
+- The store's ACL is limited to the current Windows account and the local Administrators group, with inheritance disabled; the secret entry inherits that ACL.
+- A real staging build finished with no second credential prompt, exit code 0.
+- The key's fingerprint matched the staging value `548353c7609e`, and the generated configuration matched staging.
+- Site generation produced 43 files, 11 inline scripts and 4 allowed handlers; the release inventory was clean; the build id was `3ab79ab`.
+- The attempt and success audit records share one correlation id, the success record carries the staging fingerprint, and the audit log inherits the restricted permissions.
+- No plaintext credential appeared in the console or audit output that was reviewed.
+- No live Cloudflare staging deployment was performed.
+
+The raw console and audit output are not stored in this repository, and this record holds no machine name, account name, local path, credential value or audit identifier.
+
+### Limits that remain (not closed by the acceptance)
+
+- **Other secret types are not onboarded.** No real value is stored for `BUNGIE_CLIENT_SECRET`, `TOKEN_KEY_V1`, `HASH_KEY` or the Cloudflare deploy credential. Each needs its own owner decision (see "Future onboarding" below). `docs/disaster-recovery.md` still has no recovery procedure for losing the only copy of `TOKEN_KEY_V1` or `HASH_KEY`.
+- **The audit log is not tamper-proof against the same Windows account.** It is an operational record, as stated in "Threat model and limits".
+- **Cleanup after a forced termination cannot run.** `try`/`finally` does not run after `taskkill /F`, a crash or a power loss, so `.site` and the in-memory scrubbing are not guaranteed in that case.
+- **A previously observed TLS `CertificateUnknown` failure has an undetermined root cause.** Later reruns succeeded, which does not explain it. No further detail of the failure is recorded in this repository. Do not treat it as resolved.
+- **The DPAPI-specific tests run only on Windows**, never in CI ("CI coverage" below).
+- **The Access, `WRITES_ENABLED="false"` and pending-migration checks remain manual procedure** (`docs/staging-setup.md`). Nothing here automates them, and the automated staging Worker deploy enforcement of M16 is a separate open item.
+- **M17 stays separate from API Security Hardening.** Their scope comparison is still pending the owner.
+
+Nothing was reopened, no application code changed, no further credential was provisioned and nothing was deployed to Cloudflare for this closure.
+
 **Updated after a second review round (Dec 14 2026).** Six further findings were investigated and fixed, each with
 direct evidence, not assumed: non-Windows platforms now fail closed before any real provisioning or decryption,
 not merely by documentation; `Resolve-RealPath` now resolves the nearest *existing* ancestor when the destination
