@@ -13,7 +13,8 @@
      node deploy-guard.js digest    --root <repo>                                digest of every deployment input (bytes on disk, not metadata)
      node deploy-guard.js wrangler-manifest --root <repo>                        print the integrity manifest of the installed wrangler (for a deliberate version bump)
      node deploy-guard.js bundle    --dir <outdir>                               digest of a compiled bundle directory
-     node deploy-guard.js readback  --file <json> --build <id> [--since <iso>]   a deployments list answer shows this build tag
+     node deploy-guard.js deployment --file <json> [--since <iso>]               the newest deployment sends 100% to one version: its id
+     node deploy-guard.js version   --file <json> --id <id> --build <id> [--since <iso>] [--deployment <iso>]   that exact version carries this build tag
 
    Exit 0 = ok, 1 = refused or a finding, 2 = bad usage. */
 'use strict';
@@ -191,23 +192,62 @@ function stage(from, to){
   return { digest: a.digest, file: a.file, bundleDigest: b.digest };
 }
 
-// ---- Wrangler's own answer to `deployments list --json`: does the newest deployment carry this build's tag? ----
-function readback(text, build, sinceIso){
-  let data;
-  try { data = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch (e) { return { ok: false, reason: 'the deployments answer is not JSON' }; }
-  const list = Array.isArray(data) ? data : (data && Array.isArray(data.deployments) ? data.deployments : null);
-  if (!list || !list.length) return { ok: false, reason: 'the deployments answer lists no deployment' };
-  const time = d => Date.parse(d.created_on || d.createdOn || d.created || '');
-  const newest = list.slice().sort((a, b) => (time(b) || 0) - (time(a) || 0))[0];
-  const ann = newest.annotations || {};
-  const tag = ann['workers/tag'] !== undefined ? ann['workers/tag'] : (newest.tag !== undefined ? newest.tag : undefined);
-  if (tag === undefined) return { ok: false, reason: 'the newest deployment shows no tag, so it cannot be matched to this build' };
-  if (tag !== build) return { ok: false, reason: 'the newest deployment carries tag "' + String(tag).slice(0, 60) + '", not "' + build + '"' };
+// ---- Wrangler's own read-back, in two reads (real Wrangler 4.171.0, confirmed by the owner on Dec 15 2026) ----
+// `deployments list --json` answers with deployments that carry NO build tag: each has `versions: [{version_id, percentage}]`
+// and annotations that never hold `workers/tag`. The tag lives on the Worker version: `versions view <id> --json` answers
+// `annotations["workers/tag"]`. So the first read only finds the one version that receives all traffic, and the second read
+// matches that exact version to this build. Nothing in the deployment's own annotations is ever accepted as the tag.
+const VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SKEW_MS = 120000;
+const parseJson = text => { try { return JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch (e) { return undefined; } };
+const when = v => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) ? Date.parse(v) : NaN;
+
+function deploymentRead(text, sinceIso){
+  const list = parseJson(text);
+  if (list === undefined) return { ok: false, reason: 'the deployments answer is not JSON' };
+  if (!Array.isArray(list) || !list.length) return { ok: false, reason: 'the deployments answer lists no deployment' };
+  const rows = [];
+  for (const d of list){
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return { ok: false, reason: 'the deployments answer holds an entry that is not a deployment' };
+    const t = when(d.created_on);
+    if (!Number.isFinite(t)) return { ok: false, reason: 'a deployment in the answer has no readable time, so the newest one cannot be told' };
+    rows.push({ d, t });
+  }
+  rows.sort((a, b) => b.t - a.t);
+  if (rows.length > 1 && rows[0].t === rows[1].t) return { ok: false, reason: 'the two newest deployments have the same time, so the newest one is ambiguous' };
+  const { d: newest, t } = rows[0];
+  if (!Array.isArray(newest.versions) || newest.versions.length !== 1) return { ok: false, reason: 'the newest deployment does not send all traffic to exactly one version (' + (Array.isArray(newest.versions) ? newest.versions.length : 'none') + ' listed)' };
+  const v = newest.versions[0];
+  if (!v || typeof v !== 'object' || v.percentage !== 100) return { ok: false, reason: 'the newest deployment does not send 100 percent of traffic to its one version' };
+  if (typeof v.version_id !== 'string' || !VERSION_ID.test(v.version_id)) return { ok: false, reason: 'the newest deployment lists a version id that is not a Worker version id' };
   if (sinceIso){
-    const since = Date.parse(sinceIso), t = time(newest);
+    const since = Date.parse(sinceIso);
     if (!Number.isFinite(since)) return { ok: false, reason: 'bad --since value' };
-    if (!Number.isFinite(t)) return { ok: false, reason: 'the newest deployment has no readable time' };
-    if (t < since - 120000) return { ok: false, reason: 'the newest deployment with this tag is older than this run' };
+    if (t < since - SKEW_MS) return { ok: false, reason: 'the newest deployment is older than this run, so it is not the one this run made' };
+  }
+  return { ok: true, versionId: v.version_id.toLowerCase(), createdOn: new Date(t).toISOString() };
+}
+
+function versionRead(text, versionId, build, sinceIso, deploymentIso){
+  if (typeof versionId !== 'string' || !VERSION_ID.test(versionId)) return { ok: false, reason: 'bad version id' };
+  const v = parseJson(text);
+  if (v === undefined) return { ok: false, reason: 'the version answer is not JSON' };
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, reason: 'the version answer is not one version' };
+  if (typeof v.id !== 'string' || v.id.toLowerCase() !== versionId.toLowerCase()) return { ok: false, reason: 'the version answer is for a different version than the one deployed' };
+  const ann = v.annotations;
+  if (!ann || typeof ann !== 'object' || Array.isArray(ann) || typeof ann['workers/tag'] !== 'string') return { ok: false, reason: 'the deployed version shows no tag, so it cannot be matched to this build' };
+  if (ann['workers/tag'] !== build) return { ok: false, reason: 'the deployed version carries tag "' + ann['workers/tag'].slice(0, 60) + '", not "' + build + '"' };
+  const t = when(v.metadata && v.metadata.created_on);
+  if (!Number.isFinite(t)) return { ok: false, reason: 'the deployed version has no readable creation time' };
+  if (deploymentIso){
+    const dt = Date.parse(deploymentIso);
+    if (!Number.isFinite(dt)) return { ok: false, reason: 'bad deployment time' };
+    if (t > dt + SKEW_MS) return { ok: false, reason: 'the deployed version was created after the deployment that uses it, which is inconsistent' };
+  }
+  if (sinceIso){
+    const since = Date.parse(sinceIso);
+    if (!Number.isFinite(since)) return { ok: false, reason: 'bad --since value' };
+    if (t < since - SKEW_MS) return { ok: false, reason: 'the deployed version is older than this run, so it is not the one this run uploaded' };
   }
   return { ok: true };
 }
@@ -229,13 +269,18 @@ function main(){
       const v = JSON.parse(fs.readFileSync(path.join(val('root'), APP, 'node_modules', 'wrangler', 'package.json'), 'utf8')).version, m = installedIntegrity(val('root'));
       console.log(JSON.stringify({ version: v, sha256: m.sha256, files: m.files }, null, 2)); }
     else if (cmd === 'bundle'){ if (!val('dir')) { console.error('usage: bundle --dir <dir>'); process.exit(2); } say(bundle(val('dir'))); }
-    else if (cmd === 'readback'){
-      if (!val('file') || !val('build')) { console.error('usage: readback --file <json> --build <id> [--since <iso>]'); process.exit(2); }
-      const r = readback(fs.readFileSync(val('file'), 'utf8'), val('build'), val('since'));
+    else if (cmd === 'deployment'){
+      if (!val('file')) { console.error('usage: deployment --file <json> [--since <iso>]'); process.exit(2); }
+      const r = deploymentRead(fs.readFileSync(val('file'), 'utf8'), val('since'));
       if (!r.ok) { console.error(r.reason); process.exit(1); }
       say(r);
-    } else { console.error('usage: deploy-guard.js plan|id|pin|env|key|digest|bundle|stage|artifact|wrangler-manifest|readback'); process.exit(2); }
+    } else if (cmd === 'version'){
+      if (!val('file') || !val('id') || !val('build')) { console.error('usage: version --file <json> --id <version id> --build <id> [--since <iso>] [--deployment <iso>]'); process.exit(2); }
+      const r = versionRead(fs.readFileSync(val('file'), 'utf8'), val('id'), val('build'), val('since'), val('deployment'));
+      if (!r.ok) { console.error(r.reason); process.exit(1); }
+      say(r);
+    } else { console.error('usage: deploy-guard.js plan|id|pin|env|key|digest|bundle|stage|artifact|wrangler-manifest|deployment|version'); process.exit(2); }
   } catch (e) { console.error(e.message); process.exit(1); }
 }
 if (require.main === module) main();
-module.exports = { plan, pin, envCheck, keyKind, digest, bundle, stage, artifact, installedIntegrity, readback, INTEGRITY };
+module.exports = { plan, pin, envCheck, keyKind, digest, bundle, stage, artifact, installedIntegrity, deploymentRead, versionRead, INTEGRITY };

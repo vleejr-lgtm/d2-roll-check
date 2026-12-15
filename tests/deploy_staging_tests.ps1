@@ -146,7 +146,9 @@ $real = @($calls | Where-Object { $_.args[0] -eq 'deploy' -and ($_.args -notcont
 function Strip([string[]]$a) { $o = @(); for ($i = 0; $i -lt $a.Count; $i++) { if ($a[$i] -eq '--dry-run') { continue }; if ($a[$i] -eq '--outdir') { $i++; continue }; $o += $a[$i] }; $o -join ' ' }
 Check ((Strip $dryA) -ceq (Strip $real)) 'the real deploy has exactly the arguments of the last dry run (apart from the output directory)' ((Strip $dryA) + ' | ' + (Strip $real))
 Check (($real -contains '--no-bundle') -and ($real -contains '--config') -and ($real -contains '--strict') -and ($real -notcontains '--define') -and ($real[1] -match 'art[\\/]index\.js$')) 'the real deploy uploads the staged compiled file with --no-bundle, --config and --strict, and rebuilds nothing' ($real -join ' ')
-Check (@($calls | Where-Object { $_.args[0] -eq 'deployments' }).Count -eq 1) 'authorized deploy: one authenticated read-back' $r.Out
+Check (@($calls | Where-Object { $_.args[0] -eq 'deployments' }).Count -eq 1) 'authorized deploy: one authenticated deployments read' $r.Out
+$vcalls = @($calls | Where-Object { $_.args[0] -eq 'versions' })
+Check ($vcalls.Count -eq 1 -and ($vcalls[0].args -join ' ') -match '^versions view [0-9a-f-]{36} --env staging --json$') 'authorized deploy: then one read of that exact version, read only, with --env staging' ($vcalls | ForEach-Object { $_.args -join ' ' })
 $r2 = Run $fx @('-Build', $b, '-ReadBackOnly', '-ServedBuild', $b)
 Check ($r2.Code -eq 0 -and $r2.Out -match 'READ BACK AND VERIFIED') '-ReadBackOnly after a deployment confirms it without deploying again' $r2.Out
 Check ((RealDeploys $fx) -eq 1) '-ReadBackOnly never deploys' $r2.Out
@@ -157,8 +159,33 @@ $fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-Aut
 Check ((Post $r 'THE DEPLOYMENT HAPPENED') -and (RealDeploys $fx) -eq 1) 'a read-back that shows a different tag is a post-deployment failure' $r.Out
 $fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b) 'rb-fail'
 Check ((Post $r 'THE DEPLOYMENT HAPPENED') -and (RealDeploys $fx) -eq 1) 'a read-back that cannot run is a post-deployment failure' $r.Out
-$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b) 'rb-notag'
-Check ((Post $r 'no tag') -and (RealDeploys $fx) -eq 1) 'a read-back with no tag to match is not accepted' $r.Out
+function RB([string]$mode, [string]$text, [string]$label) {
+  $fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b) $mode
+  Check ((Post $r $text) -and (RealDeploys $fx) -eq 1 -and $r.Out -notmatch 'RESULT: DEPLOYED AND VERIFIED') $label $r.Out
+}
+RB 'rb-notag' 'shows no tag' 'a deployed version with no tag is not accepted'
+RB 'dep-tag-only,rb-notag' 'shows no tag' 'a tag only on the deployment (never on the version) cannot satisfy verification'
+RB 'rb-split' 'exactly one version' 'a deployment that splits traffic between two versions is refused'
+RB 'rb-badpct' '100 percent' 'a deployment sending less than 100 percent to its version is refused'
+RB 'rb-badid' 'not a Worker version id' 'a version id that is not a Worker version id is refused before any command uses it'
+RB 'rb-novers' 'exactly one version' 'a deployment answer with no versions is refused'
+RB 'rb-notime' 'no readable time' 'a deployment answer with no time is refused'
+RB 'rb-tie' 'ambiguous' 'two newest deployments with the same time are refused as ambiguous'
+RB 'rb-notjson' 'not JSON' 'a deployments answer that is not JSON is refused'
+RB 'rbv-fail' 'could not read the deployed version' 'a version read that fails is a post-deployment failure'
+RB 'rbv-otherid' 'different version' 'an answer for a different version is refused'
+RB 'rbv-stale' 'older than this run' 'a deployed version older than this run is refused'
+RB 'rbv-future' 'inconsistent' 'a version created after the deployment that uses it is refused'
+RB 'rbv-notime' 'no readable creation time' 'a version with no creation time is refused'
+RB 'rbv-notjson' 'not JSON' 'a version answer that is not JSON is refused'
+RB 'rbv-array' 'not one version' 'a version answer that is a list is refused'
+$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b, '-ReadTimeoutSec', '3') 'rbv-hang'
+Check ((Post $r 'could not read the deployed version') -and (RealDeploys $fx) -eq 1 -and @(Calls $fx | Where-Object { $_.args[0] -eq 'versions' }).Count -eq 1) 'a version read that hangs is bounded, reported after the deployment, and never retried' $r.Out
+$fx = New-Fixture; $b = $fx.Build; $null = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b)
+$r = Run $fx @('-Build', $b, '-ReadBackOnly', '-ServedBuild', $b) 'rbv-stale'
+Check (($r.Code -eq 0) -and ($r.Out -match 'READ BACK AND VERIFIED')) '-ReadBackOnly reads an older version as history and still checks its tag' $r.Out
+$r = Run $fx @('-Build', $b, '-ReadBackOnly', '-ServedBuild', $b) 'rbv-othertag'
+Check (($r.Code -eq 20) -and ($r.Out -match 'POST-DEPLOYMENT VERIFICATION FAILED')) '-ReadBackOnly refuses a version whose tag differs from the build' $r.Out
 $fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b) 'rb-stale'
 Check ((Post $r 'older than this run') -and (RealDeploys $fx) -eq 1) 'a read-back that only shows an old deployment is not accepted' $r.Out
 $fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', 'deadbeef')

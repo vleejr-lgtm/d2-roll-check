@@ -281,8 +281,16 @@ be set for the invited players to actually sign in; the fail-closed default only
   failed (decide on a redeploy or rollback by hand), 21 deployed and Wrangler's own read-back is right but the served
   build id was not confirmed by you, 30 unknown outcome (the deploy failed or timed out, it may have uploaded; it is not
   retried: run `-ReadBackOnly -Build <id>`).
-- After a deploy, the wrapper reads the newest staging deployment back through Wrangler's own login
-  (`wrangler deployments list --env staging --json`, tag must be the build id and newer than this run). The Worker's
+- After a deploy, the wrapper reads back through Wrangler's own login in two read only steps, because the build tag is on the
+  Worker version and not on the deployment (confirmed on a real Wrangler 4.171.0 answer, Dec 15 2026). First
+  `wrangler deployments list --env staging --json`: the newest deployment must send exactly one version 100 percent of
+  traffic (a split rollout is refused), have a readable time, be unambiguous (no tie for newest) and, for a real deploy,
+  be newer than this run. Then `wrangler versions view <that version id> --env staging --json`: the answer must be for
+  that exact version, its `annotations["workers/tag"]` must equal the build id exactly, and its creation time must be
+  readable, no later than the deployment that uses it, and for a real deploy newer than this run. A tag on the
+  deployment is never accepted in place of the version's. Both reads are bounded, never retried, and any failure after a
+  deploy is exit 20 ("the deployment happened"). `-ReadBackOnly` applies the same checks without the freshness rules,
+  so it works as a history read. The Worker's
   served build id appears only in the admin console (Command Operations overview), which sits behind your sign in,
   Cloudflare Access and your passkey, so no script can read it. Open it, read Build, and pass it as
   `-ServedBuild <value>` (or type it when asked). Without it the run ends with code 21, never a plain success.
@@ -291,8 +299,9 @@ be set for the invited players to actually sign in; the fail-closed default only
   out of GitHub CI, there is no production path, and Cloudflare credentials stay under Wrangler's own login. Cloudflare
   Access, `WRITES_ENABLED = "false"` and pending D1 migrations are still manual checks. A deploy killed by force
   (task kill, crash, power loss) cannot clean up its temporary bundle folder; look for `d2rc-deploy-*` in the temp folder.
-  A `.dev.vars` or `.env` file in `worker/app` is refused (Wrangler could read it into the build), so move it aside first. A cleanup failure is printed as a warning and does not change the exit code. The shape of Wrangler's real
-  `deployments list --json` answer is read tolerantly and still has to be confirmed in the owner's first real run.
+  A `.dev.vars` or `.env` file in `worker/app` is refused (Wrangler could read it into the build), so move it aside first. A cleanup failure is printed as a warning and does not change the exit code. The shape of both real read-back
+  answers was confirmed by the owner's verification run on Dec 15 2026 and is covered by sanitized copies in the tests; what a real
+  deploy writes with `--no-bundle` and `--outdir` is still unconfirmed until the first live staging deployment.
 - The Cloudflare Access **admin** application (MFA, owner only) is `docs/admin-operations.md`, unchanged.
 - The owner's live validation checklist after deployment is `docs/05i-checkpoint-5-review.md` section 7.5.
 - Rollback and recovery steps are `docs/05i-checkpoint-5-review.md` section 7.4 and `docs/disaster-recovery.md`.
