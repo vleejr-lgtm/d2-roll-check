@@ -71,6 +71,8 @@ exact version (id match, tag equal to the build id, readable and consistent time
 tag. Tests use sanitized copies of both real answers, including their real time precision, and 17 negative controls
 each failed the check named for them. No identifier from the owner's account is recorded in the repo.
 
+Read-back details recorded after the fix merged (PR 132, main `6222104`): all time comparisons allow 120 seconds of clock difference; a passing read-back prints no status line of its own (the old line was removed with the single-read design); PR 132 CI was 7 of 7 with 157 tests and 0 failed, no retries; the 17 negative controls all failed their named checks; the one unexplained local failure, `e2e_opt_source.py` (`root.idb is not a function`, parallel load, not retried, passed alone and in CI), is recorded as an unexplained local flake.
+
 Still pending, on purpose: M16 is not operationally complete. It needs the rehearsal read-back (`-ReadBackOnly`, read
 only), then a separately authorized live staging deployment with the authenticated read-back and the served build id
 check. Bypass limit: Wrangler can still be run directly. Still unconfirmed until that deployment: what a real

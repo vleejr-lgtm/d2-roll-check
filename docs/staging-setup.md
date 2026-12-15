@@ -289,7 +289,9 @@ be set for the invited players to actually sign in; the fail-closed default only
   that exact version, its `annotations["workers/tag"]` must equal the build id exactly, and its creation time must be
   readable, no later than the deployment that uses it, and for a real deploy newer than this run. A tag on the
   deployment is never accepted in place of the version's. Both reads are bounded, never retried, and any failure after a
-  deploy is exit 20 ("the deployment happened"). `-ReadBackOnly` applies the same checks without the freshness rules,
+  deploy is exit 20 ("the deployment happened"). All time comparisons allow 120 seconds of clock difference between your computer and
+  Cloudflare: "newer than this run" means not more than 120 seconds before the run started, and a version "no later than its
+  deployment" may be up to 120 seconds later. Anything outside that is refused. `-ReadBackOnly` applies the same checks without the freshness rules,
   so it works as a history read. The Worker's
   served build id appears only in the admin console (Command Operations overview), which sits behind your sign in,
   Cloudflare Access and your passkey, so no script can read it. Open it, read Build, and pass it as
@@ -328,7 +330,7 @@ nothing and need no Cloudflare change. Do not run any step as a live deployment 
 5a. **Rehearse the read-back against real Wrangler before any deploy (read only, nothing is sent):**
    `.\tools\deploy\deploy-staging.ps1 -Build <the approved id> -ReadBackOnly`. The approved id is not what staging serves yet,
    so the expected result is exit 20 with `the deployed version carries tag "<the current tag>", not "<id>"`. That one run
-   proves both read commands work on the real account, the real version id passes the wrapper's UUID check, the answers are
+   proves both read commands work on the real account (the failure message is the only output, since a passing read-back prints no line of its own), the real version id passes the wrapper's UUID check, the answers are
    clean JSON and the real times parse. Any other message means the read-back still needs a fix, and you should not deploy.
 6. **If any step refuses,** read the sentence it prints, fix the cause by hand, and run it again. Exit 10 always means nothing
    was deployed.
@@ -338,7 +340,7 @@ nothing and need no Cloudflare change. Do not run any step as a live deployment 
    in place and verified (`docs/admin-operations.md`), the current rollback identifier known
    (`docs/05i-checkpoint-5-review.md` section 7.4), and the build id and revision written down.
 8. **During that separately authorized deployment:** `.\tools\deploy\deploy-staging.ps1 -Build <id> -Deploy -AuthorizeDeploy <id>`.
-   Confirm the wrapper prints the authenticated read-back line (the newest staging deployment sends all traffic to one version, and that version carries the tag).
+   The wrapper no longer prints a separate read-back status line: a read-back that passes prints nothing of its own, and you know it passed because the run goes on to the served build id step (and then `DEPLOYED AND VERIFIED`). A failed read-back prints `POST-DEPLOYMENT VERIFICATION FAILED` and exits 20.
    Then open the staging admin console, read Build, and either type it when asked or run
    `.\tools\deploy\deploy-staging.ps1 -Build <id> -ReadBackOnly -ServedBuild <value shown>`. Only exit 0 with `DEPLOYED AND
    VERIFIED` is a finished deployment; exit 21 means the served build id was not yet confirmed.
