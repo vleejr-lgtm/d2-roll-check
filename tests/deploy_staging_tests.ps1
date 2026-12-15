@@ -218,7 +218,7 @@ New-Item -ItemType $kind -Path (Join-Path $fx.Root 'worker/app/.site/lnk') -Targ
 $r = Run $fx @('-Build', $fx.Build)
 Check ((Pre $r 'link or junction|unexpected published') -and @(Calls $fx).Count -eq 0) ('a ' + $kind + ' inside the generated site is refused (the guard itself is unit tested)') $r.Out
 $fx = New-Fixture; New-Item -ItemType $kind -Path (Join-Path $fx.Root 'worker/app/src/lnk') -Target $lnkTarget | Out-Null
-G $fx @('add', '-A'); G $fx @('commit', '-qm', 'link'); $nb = (& git -C $fx.Root rev-parse --short=8 HEAD)
+G $fx @('add', '-A'); G $fx @('commit', '-qm', 'link'); $nb = (& git -C $fx.Root rev-parse --short=8 HEAD); & node -e "require(process.argv[1]).siteFor(process.argv[2],process.argv[3])" $fixtureJs $fx.Root $nb
 $r = Run $fx @('-Build', $nb)
 Check ((Pre $r 'link or junction') -and @(Calls $fx).Count -eq 0) ('a ' + $kind + ' inside worker/app (a committed link into other files) is refused') $r.Out
 # environment: names only, never values
