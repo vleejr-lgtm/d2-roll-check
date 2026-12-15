@@ -248,11 +248,20 @@ try {
     $rbFile = Join-Path $tmp 'deployments.json'
     if ($rb.TimedOut -or $rb.ExitCode -ne 0) { Show-Output $rb; Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: wrangler could not read the deployments back. " + $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED.' } else { '' })) }
     [IO.File]::WriteAllText($rbFile, $rb.Out, (New-Object System.Text.UTF8Encoding($false)))
-    $rbArgs = @('readback', '--file', $rbFile, '--build', $Build)
-    if ($Deploy) { $rbArgs += @('--since', $since) }
-    $rv = Invoke-Guard $rbArgs
+    $depArgs = @('deployment', '--file', $rbFile)
+    if ($Deploy) { $depArgs += @('--since', $since) }
+    $dv = Invoke-Guard $depArgs
+    if (-not $dv.Ok) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: " + $dv.Message + $(if ($Deploy) { "`nTHE DEPLOYMENT HAPPENED." } else { '' })) }
+    $versionId = [string]$dv.Json.versionId
+    # the tag is on the Worker version, never on the deployment: read that exact version, bounded, once
+    $vr = Invoke-Bounded $node @($wr, 'versions', 'view', $versionId, '--env', $Target, '--json') $app $ReadTimeoutSec -Wrangler
+    $vrFile = Join-Path $tmp 'version.json'
+    if ($vr.TimedOut -or $vr.ExitCode -ne 0) { Show-Output $vr; Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: wrangler could not read the deployed version back. " + $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED. ' } else { '' }) + 'Check the Workers dashboard.') }
+    [IO.File]::WriteAllText($vrFile, $vr.Out, (New-Object System.Text.UTF8Encoding($false)))
+    $verArgs = @('version', '--file', $vrFile, '--id', $versionId, '--build', $Build, '--deployment', [string]$dv.Json.createdOn)
+    if ($Deploy) { $verArgs += @('--since', $since) }
+    $rv = Invoke-Guard $verArgs
     if (-not $rv.Ok) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: " + $rv.Message + $(if ($Deploy) { "`nTHE DEPLOYMENT HAPPENED." } else { '' })) }
-    Say ('read-back (wrangler, authenticated): the newest staging deployment carries tag ' + $Build)
     # ---- the served build id: only you can read it, through the admin console's own sign in, Access and passkey ----
     $served = $ServedBuild
     if (-not $served -and (Test-Interactive)) { try { $served = Read-Host 'Open the staging admin console, read its Build value and type it here (Enter to skip)' } catch { $served = '' } }

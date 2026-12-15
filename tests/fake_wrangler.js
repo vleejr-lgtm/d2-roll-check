@@ -5,7 +5,7 @@
    fake deployments in FAKE_WR_STATE and logs every call. FAKE_WR_MODE is a comma list that makes it misbehave on
    purpose, one failure per test. */
 'use strict';
-const fs = require('fs'), path = require('path'), cp = require('child_process');
+const fs = require('fs'), path = require('path'), cp = require('child_process'), crypto = require('crypto');
 const args = process.argv.slice(2);
 const mode = new Set((process.env.FAKE_WR_MODE || '').split(',').filter(Boolean));
 const state = process.env.FAKE_WR_STATE;
@@ -13,6 +13,8 @@ if (!state) { console.error('fake wrangler: FAKE_WR_STATE is not set'); process.
 fs.mkdirSync(state, { recursive: true });
 fs.appendFileSync(path.join(state, 'log.jsonl'), JSON.stringify({ args, cwd: process.cwd() }) + '\n');
 const depFile = path.join(state, 'deployments.json');
+const verFile = path.join(state, 'versions.json');
+const readVers = () => fs.existsSync(verFile) ? JSON.parse(fs.readFileSync(verFile, 'utf8')) : [];
 const readDeps = () => fs.existsSync(depFile) ? JSON.parse(fs.readFileSync(depFile, 'utf8')) : [];
 const val = n => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 
@@ -64,7 +66,13 @@ if (args[0] === 'deploy'){
   }
   if (mode.has('hang')) { setTimeout(() => process.exit(0), 120000); return; }
   const tag = val('--tag');
-  const record = () => { const d = readDeps(); d.push({ id: 'dep-' + (d.length + 1), created_on: new Date().toISOString(), annotations: { 'workers/tag': mode.has('rb-mismatch') ? 'other' : tag } }); fs.writeFileSync(depFile, JSON.stringify(d)); };
+  // Shapes copied from real wrangler 4.171.0 answers (sanitized): the deployment has versions[] and no build tag, the version has the tag.
+  const record = () => {
+    const d = readDeps(), vs = readVers(), vid = crypto.randomUUID(), now = Date.now();
+    vs.push({ id: vid, annotations: Object.assign({}, mode.has('rb-notag') ? {} : { 'workers/tag': mode.has('rb-mismatch') ? 'other' : tag }, { 'workers/triggered_by': 'version_upload' }), metadata: { created_on: new Date(now - 700).toISOString().replace('Z', '72Z'), source: 'wrangler', has_preview: true } });
+    d.push({ id: crypto.randomUUID(), source: 'wrangler', strategy: 'percentage', annotations: Object.assign({ 'workers/triggered_by': 'deployment' }, mode.has('dep-tag-only') ? { 'workers/tag': tag } : {}), versions: [{ version_id: vid, percentage: 100 }], created_on: new Date(now).toISOString().replace('Z', '093Z') });
+    fs.writeFileSync(depFile, JSON.stringify(d)); fs.writeFileSync(verFile, JSON.stringify(vs));
+  };
   if (mode.has('deployfail')) { console.error('fake wrangler: the upload failed on purpose'); process.exit(1); }
   if (mode.has('deploy-then-fail')) { record(); console.error('fake wrangler: failed after uploading, on purpose'); process.exit(1); }
   record();
@@ -74,9 +82,31 @@ if (args[0] === 'deploy'){
 if (args[0] === 'deployments' && args[1] === 'list'){
   if (mode.has('rb-fail')) { console.error('fake wrangler: not logged in'); process.exit(1); }
   let d = readDeps();
-  if (mode.has('rb-notag')) d = d.map(x => ({ id: x.id, created_on: x.created_on }));
   if (mode.has('rb-stale')) d = d.map(x => Object.assign({}, x, { created_on: '2020-01-01T00:00:00.000Z' }));
+  if (mode.has('rb-split')) d = d.map(x => Object.assign({}, x, { versions: [{ version_id: x.versions[0].version_id, percentage: 50 }, { version_id: crypto.randomUUID(), percentage: 50 }] }));
+  if (mode.has('rb-badpct')) d = d.map(x => Object.assign({}, x, { versions: [{ version_id: x.versions[0].version_id, percentage: 99 }] }));
+  if (mode.has('rb-badid')) d = d.map(x => Object.assign({}, x, { versions: [{ version_id: '--help', percentage: 100 }] }));
+  if (mode.has('rb-novers')) d = d.map(x => { const y = Object.assign({}, x); delete y.versions; return y; });
+  if (mode.has('rb-notime')) d = d.map(x => { const y = Object.assign({}, x); delete y.created_on; return y; });
+  if (mode.has('rb-tie')) d = d.concat(d.map(x => Object.assign({}, x, { id: crypto.randomUUID(), versions: [{ version_id: crypto.randomUUID(), percentage: 100 }] })));
+  if (mode.has('rb-notjson')) { console.log('not json at all'); process.exit(0); }
   console.log(JSON.stringify(d));
+  process.exit(0);
+}
+if (args[0] === 'versions' && args[1] === 'view'){
+  if (mode.has('rbv-fail')) { console.error('fake wrangler: version lookup failed'); process.exit(1); }
+  if (mode.has('rbv-hang')) { setTimeout(() => process.exit(0), 120000); return; }
+  const id = args[2];
+  let v = readVers().find(x => x.id === id);
+  if (!v) { console.error('fake wrangler: no such version'); process.exit(1); }
+  if (mode.has('rbv-otherid')) v = Object.assign({}, v, { id: crypto.randomUUID() });
+  if (mode.has('rbv-othertag')) v = Object.assign({}, v, { annotations: Object.assign({}, v.annotations, { 'workers/tag': 'other' }) });
+  if (mode.has('rbv-stale')) v = Object.assign({}, v, { metadata: Object.assign({}, v.metadata, { created_on: '2020-01-01T00:00:00.000Z' }) });
+  if (mode.has('rbv-future')) v = Object.assign({}, v, { metadata: Object.assign({}, v.metadata, { created_on: new Date(Date.now() + 3600000).toISOString() }) });
+  if (mode.has('rbv-notime')) v = Object.assign({}, v, { metadata: {} });
+  if (mode.has('rbv-notjson')) { console.log('not json'); process.exit(0); }
+  if (mode.has('rbv-array')) v = [v];
+  console.log(JSON.stringify(v));
   process.exit(0);
 }
 console.error('fake wrangler: unexpected command: ' + args.join(' '));
