@@ -249,9 +249,50 @@ be set for the invited players to actually sign in; the fail-closed default only
   The wrapper also runs the release inventory check (`tools/deploy/site-inventory.js --worker`) against its own
   output right after the key check, and refuses the build (removes `.site`, exits 1) on any finding -- a missing
   `_headers`, a missing or incomplete `cloud/`, a broken `icons/`/`assets/` reference, or a build-stamp mismatch.
-- Deploy with the build id recorded in the server:
-  `wrangler deploy --env staging --strict --tag <id> --define "D2CC_BUILD:'<id>'"` (double quotes around the whole argument, single
-  quotes around the id: Windows PowerShell strips inner double quotes). Check the dry run first, with `--outdir`, for the id.
+- Deploy with the owner-run wrapper (05M M16), never by typing `wrangler deploy` yourself:
+  `.\tools\deploy\deploy-staging.ps1 -Build <commit sha>` verifies and deploys nothing (the default). It uses only the
+  Wrangler version pinned in `worker/app` (package.json, lockfile and the installed copy must agree; it never
+  downloads one), refuses a dirty tree, a build id that is not this checkout's commit, a production target, a missing
+  or failing `.site` (staging key fingerprint and release inventory), and stray `.env` / `.dev.vars` files in
+  `worker/app`. It also checks every deployment input as bytes on disk, not git metadata: each file of `worker/app`
+  against the committed blob (so an edit hidden with `assume-unchanged` or `skip-worktree` is refused), no ignored or
+  untracked file in `worker/app`, no second `wrangler.json`/`jsonc` and no `.wrangler/deploy` redirect, no link or
+  junction in `worker/app` or `.site`, the installed Wrangler package files against the committed
+  `tools/deploy/wrangler-integrity.json` (a changed install with the right version number is refused), installed
+  dependency versions against the lockfile, and no deployment-altering environment variable (`NODE_OPTIONS`,
+  `CLOUDFLARE_ENV`, `CLOUDFLARE_API_BASE_URL`, `ESBUILD_BINARY_PATH`, any other `WRANGLER_*`; names only are ever shown,
+  Cloudflare token variables are allowed and never read). After a deliberate Wrangler bump, regenerate the manifest with
+  `node tools/deploy/deploy-guard.js wrangler-manifest --root . > tools/deploy/wrangler-integrity.json` in a reviewed commit.
+  It compiles with a dry run (`--outdir`) and checks the compiled Worker for the build id (the same check as
+  `verify-deploy.js --check-bundle`). Any failure there exits 10 and nothing was deployed.
+- To deploy for real, add both `-Deploy` and `-AuthorizeDeploy <the same build id>` (or type the id when asked). Right
+  before the upload it fingerprints every input again, compiles a second time (it must come out byte identical) and refuses
+  if anything changed. The compiled Worker is then staged as one file and the real deploy uploads **that file**:
+  `wrangler deploy <staged index.js> --config wrangler.toml --no-bundle --env staging --strict --tag <id>`, exactly the
+  arguments of the dry run just before it, so nothing is rebuilt between verification and upload. This was checked in
+  the pinned Wrangler 4.171.0 (`deploy --help`, and the package's `noBundleWorker`, which reads the given file as the
+  Worker and also uploads any other module found beside it, so the staging folder holds `index.js` and nothing else; the
+  no-bundle dry run kept the staging bindings, vars and assets and wrote output byte identical to the compiled file).
+  The deploy is never retried, and afterwards the staged file and the uploaded bundle are compared again.
+  What this cannot prove: Wrangler offers no way to report the bytes it sent, so the identity of the uploaded Worker
+  rests on Wrangler reading the file it was given. The staged file is hashed before and after, which catches a local
+  process changing it, but that remains a trust assumption on your own account's temporary folder.
+- Exit codes: 0 done and confirmed, 10 failed before the upload (nothing deployed), 20 deployed but a check afterwards
+  failed (decide on a redeploy or rollback by hand), 21 deployed and Wrangler's own read-back is right but the served
+  build id was not confirmed by you, 30 unknown outcome (the deploy failed or timed out, it may have uploaded; it is not
+  retried: run `-ReadBackOnly -Build <id>`).
+- After a deploy, the wrapper reads the newest staging deployment back through Wrangler's own login
+  (`wrangler deployments list --env staging --json`, tag must be the build id and newer than this run). The Worker's
+  served build id appears only in the admin console (Command Operations overview), which sits behind your sign in,
+  Cloudflare Access and your passkey, so no script can read it. Open it, read Build, and pass it as
+  `-ServedBuild <value>` (or type it when asked). Without it the run ends with code 21, never a plain success.
+- Limits that stay: this wrapper cannot stop an authorized operator from running `wrangler deploy` directly outside it
+  (anyone with a Wrangler login can); it is a guard rail for the owner's own hands, not an access control. Wrangler stays
+  out of GitHub CI, there is no production path, and Cloudflare credentials stay under Wrangler's own login. Cloudflare
+  Access, `WRITES_ENABLED = "false"` and pending D1 migrations are still manual checks. A deploy killed by force
+  (task kill, crash, power loss) cannot clean up its temporary bundle folder; look for `d2rc-deploy-*` in the temp folder.
+  A `.dev.vars` or `.env` file in `worker/app` is refused (Wrangler could read it into the build), so move it aside first. A cleanup failure is printed as a warning and does not change the exit code. The shape of Wrangler's real
+  `deployments list --json` answer is read tolerantly and still has to be confirmed in the owner's first real run.
 - The Cloudflare Access **admin** application (MFA, owner only) is `docs/admin-operations.md`, unchanged.
 - The owner's live validation checklist after deployment is `docs/05i-checkpoint-5-review.md` section 7.5.
 - Rollback and recovery steps are `docs/05i-checkpoint-5-review.md` section 7.4 and `docs/disaster-recovery.md`.

@@ -49,7 +49,10 @@ const BUILD_ID = /^[0-9a-f]{6,40}(-\d+)?$/;
 // that would overflow the Worker's own limit is refused.
 const WORKER_BUILD_LIMIT = 40;
 
-function buildCommand({ build, tag, env = 'staging', cwd = process.cwd() }){
+// 05M M16: the one place the deploy arguments are decided. buildCommand (the printed text for the owner) and
+// tools/deploy/deploy-staging.ps1 (which runs the pinned Wrangler itself) both come from this array, so the two can
+// never disagree. Still never runs wrangler.
+function buildArgs({ build, tag, env = 'staging', cwd = process.cwd() }){
   if (!BUILD_ID.test(build || '')) throw new Error('--build must be a hex commit id (6-40 hex characters, short or full), optionally with a "-<n>" revision suffix');
   if ((build || '').length > WORKER_BUILD_LIMIT) throw new Error('refused: --build (' + build + ') is ' + build.length + ' characters -- worker/app/src/adminapi.js only accepts D2CC_BUILD up to ' + WORKER_BUILD_LIMIT + ' characters; a full 40-character sha has no room left for a "-<n>" revision suffix, and the deployed Worker would report its own build as null');
   tag = tag || build;
@@ -72,7 +75,12 @@ function buildCommand({ build, tag, env = 'staging', cwd = process.cwd() }){
   // those extra characters were.
   const buildCommit = build.split('-')[0];
   if (!headFull.startsWith(buildCommit)) throw new Error('refused: --build (' + build + ') does not match HEAD\'s own commit (' + headFull.slice(0, 8) + '...) -- deploying a label that does not match the checked-out commit is exactly what this check exists to prevent');
-  return 'wrangler deploy --env ' + env + ' --strict --tag ' + tag + ' --define "D2CC_BUILD:\'' + build + '\'"';
+  return ['deploy', '--env', env, '--strict', '--tag', tag, '--define', "D2CC_BUILD:'" + build + "'"];
+}
+
+function buildCommand(opts){
+  const a = buildArgs(opts);
+  return 'wrangler ' + a.slice(0, 7).join(' ') + ' "' + a[7] + '"';
 }
 
 function checkBundle(dir, build){
@@ -131,4 +139,4 @@ function main(){
 }
 
 if (require.main === module) main();
-module.exports = { buildCommand, checkBundle, gitHeadFull, gitIsDirty };
+module.exports = { buildArgs, buildCommand, checkBundle, gitHeadFull, gitIsDirty, BUILD_ID, WORKER_BUILD_LIMIT };
