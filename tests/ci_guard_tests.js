@@ -126,5 +126,23 @@ console.log('operations monitor smoke check');
   }
 }
 
+// 05M M16: the owner-run staging deploy wrapper. It must stay out of CI, stay staging only, run wrangler only from the
+// repository pin, and keep its real deploy to one place that is never retried.
+console.log('the staging deploy wrapper (05M M16)');
+{
+  const wf = fs.readdirSync(path.join(root, '.github', 'workflows')).map(f => read('.github/workflows/' + f)).join('\n');
+  ok(!/deploy-staging|deploy-guard/.test(wf), 'no workflow runs the staging deploy wrapper or its helper');
+  const ps1 = code(read('tools/deploy/deploy-staging.ps1').replace(/<#[\s\S]*?#>/, ''));
+  ok(!/\bnpx\b|\bnpm\s+(i|install|ci|exec)\b/.test(ps1), 'the wrapper never downloads or installs a wrangler (no npx, no npm install)');
+  ok(!/CLOUDFLARE|CF_API|wrangler(\.cmd)?\s+(login|whoami)|Unprotect-D2RCSecret|secret-store-admin/i.test(ps1), 'the wrapper reads no Cloudflare credential and does not touch the M17 secret store');
+  ok(!/\$Target\s+-eq\s+'production'|'production'\s*\)\s*\{[^}]*deploy/i.test(ps1) && /\$Target -ne 'staging'/.test(ps1), 'the only target the wrapper accepts is staging');
+  ok((ps1.match(/'--outdir', \$real/g) || []).length === 1 && (ps1.match(/\$script:deployRuns\+\+/g) || []).length === 1, 'the real deploy is started from exactly one place');
+  ok(!/while\s*\(|for\s*\(\$attempt|retry/i.test(ps1.replace(/never retried|NOT retried|not retried/gi, '')), 'the wrapper has no retry or loop around the deploy');
+  ok(/WRANGLER_SEND_METRICS'\] = 'false'/.test(ps1), 'wrangler telemetry is off for every wrangler call the wrapper makes');
+  const guardSrc = read('tools/deploy/deploy-guard.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const runs = guardSrc.match(/cp\.(exec|spawn)[A-Za-z]*\(\s*[^,)]+/g) || [];
+  ok(runs.length > 0 && runs.every(c => /\(\s*'git'$/.test(c)), 'the helper runs only git, never wrangler', runs);
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

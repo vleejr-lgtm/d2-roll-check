@@ -249,9 +249,34 @@ be set for the invited players to actually sign in; the fail-closed default only
   The wrapper also runs the release inventory check (`tools/deploy/site-inventory.js --worker`) against its own
   output right after the key check, and refuses the build (removes `.site`, exits 1) on any finding -- a missing
   `_headers`, a missing or incomplete `cloud/`, a broken `icons/`/`assets/` reference, or a build-stamp mismatch.
-- Deploy with the build id recorded in the server:
-  `wrangler deploy --env staging --strict --tag <id> --define "D2CC_BUILD:'<id>'"` (double quotes around the whole argument, single
-  quotes around the id: Windows PowerShell strips inner double quotes). Check the dry run first, with `--outdir`, for the id.
+- Deploy with the owner-run wrapper (05M M16), never by typing `wrangler deploy` yourself:
+  `.\tools\deploy\deploy-staging.ps1 -Build <commit sha>` verifies and deploys nothing (the default). It uses only the
+  Wrangler version pinned in `worker/app` (package.json, lockfile and the installed copy must agree; it never
+  downloads one), refuses a dirty tree, a build id that is not this checkout's commit, a production target, a missing
+  or failing `.site` (staging key fingerprint and release inventory), and stray `.env` / `.dev.vars` files in
+  `worker/app`. It runs the dry run with `--outdir` and checks the compiled Worker for the build id (the same check as
+  `verify-deploy.js --check-bundle`). Any failure there exits 10 and nothing was deployed.
+- To deploy for real, add both `-Deploy` and `-AuthorizeDeploy <the same build id>` (or type the id when asked). Right
+  before the upload it fingerprints every input again (HEAD, the tracked `worker/app` files, the pinned tool and every
+  `.site` file), runs a second dry run, and refuses if anything or the compiled bundle changed since the first.
+  The one real deploy then runs with the same arguments plus `--outdir`, is never retried, and the bundle it really
+  uploaded is compared with the verified one.
+- Exit codes: 0 done and confirmed, 10 failed before the upload (nothing deployed), 20 deployed but a check afterwards
+  failed (decide on a redeploy or rollback by hand), 21 deployed and Wrangler's own read-back is right but the served
+  build id was not confirmed by you, 30 unknown outcome (the deploy failed or timed out, it may have uploaded; it is not
+  retried: run `-ReadBackOnly -Build <id>`).
+- After a deploy, the wrapper reads the newest staging deployment back through Wrangler's own login
+  (`wrangler deployments list --env staging --json`, tag must be the build id and newer than this run). The Worker's
+  served build id appears only in the admin console (Command Operations overview), which sits behind your sign in,
+  Cloudflare Access and your passkey, so no script can read it. Open it, read Build, and pass it as
+  `-ServedBuild <value>` (or type it when asked). Without it the run ends with code 21, never a plain success.
+- Limits that stay: this wrapper cannot stop an authorized operator from running `wrangler deploy` directly outside it
+  (anyone with a Wrangler login can); it is a guard rail for the owner's own hands, not an access control. Wrangler stays
+  out of GitHub CI, there is no production path, and Cloudflare credentials stay under Wrangler's own login. Cloudflare
+  Access, `WRITES_ENABLED = "false"` and pending D1 migrations are still manual checks. A deploy killed by force
+  (task kill, crash, power loss) cannot clean up its temporary bundle folder; look for `d2rc-deploy-*` in the temp folder.
+  A `.dev.vars` or `.env` file in `worker/app` is refused (Wrangler could read it into the build), so move it aside first. A cleanup failure is printed as a warning and does not change the exit code. The shape of Wrangler's real
+  `deployments list --json` answer is read tolerantly and still has to be confirmed in the owner's first real run.
 - The Cloudflare Access **admin** application (MFA, owner only) is `docs/admin-operations.md`, unchanged.
 - The owner's live validation checklist after deployment is `docs/05i-checkpoint-5-review.md` section 7.5.
 - Rollback and recovery steps are `docs/05i-checkpoint-5-review.md` section 7.4 and `docs/disaster-recovery.md`.

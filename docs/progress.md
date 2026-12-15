@@ -3,6 +3,32 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M M16: owner-run staging Worker deploy wrapper (draft PR, Dec 14 2026; implementation accepted level only)
+
+`tools/deploy/deploy-staging.ps1` (with `deploy-guard.js`, and `verify-deploy.js` refactored to export `buildArgs`
+with identical printed output) closes the staging deploy gap the M16 roadmap row named. Default is verification only.
+A real deploy needs `-Deploy -AuthorizeDeploy <build id>`. It uses only the repository-pinned Wrangler (package.json,
+lockfile and installed copy must agree), reuses verify-deploy's validation and argument list, checks the staging key
+fingerprint and release inventory of `.site`, dry runs with `--outdir`, verifies the compiled bundle, and before the
+upload repeats the checks plus a second dry run and refuses if any input digest or bundle digest changed. The real
+deploy runs once with `--outdir`, is never retried, and its uploaded bundle is compared with the verified one. Exit
+codes separate pre-deployment failure (10), post-deployment verification failure (20), deployed but served build id
+not confirmed (21) and unknown outcome (30, resolved with `-ReadBackOnly`). Read-back is Wrangler's authenticated
+deployments list plus an owner supplied served build id (the admin console is behind Access, MFA and passkey, so it
+is not scripted).
+
+Tests: `tests/deploy_staging_tests.ps1` (55 checks, fake Wrangler `tests/fake_wrangler.js`, throwaway fixture
+repositories with synthetic keys), `tests/deploy_guard_tests.js` (15), and 8 added `ci_guard_tests.js` checks.
+Sixteen negative controls were applied one at a time and reverted (restore checked with `git diff`). Fourteen failed
+exactly the checks named for them. Two did not at first: the wrapper-only production control passed because
+`verify-deploy.js` refuses production too (both were then disabled together and the production checks failed), and the
+lockfile pin control passed because no test covered it. That gap now has its own test, and its control fails it.
+
+Not done, on purpose: no real Cloudflare deployment or Wrangler login was used, so M16 is not operationally complete.
+Owner-run acceptance still needs a real verification run, a real staging deploy, confirmation of the real
+`deployments list --json` shape and the served build id check. Bypass limit: Wrangler can still be run directly.
+Also unverified until then: whether two real dry runs give byte identical bundles (the wrapper compares them and fails safe, exit 10, if not), the real `--outdir` layout, and whether a real `wrangler deploy` honors `--outdir` (if not, exit 20 after a real deploy). A `.dev.vars` or `.env` file in `worker/app` makes the wrapper refuse every run, so move it aside first.
+
 ## 05M M17: auditable DPAPI-protected staging-secret retrieval (PR 128, merged `3ab79ab`; COMPLETE within its staging API key scope, Dec 14 2026)
 
 Implements M17's own acceptance text: DPAPI-protected, audited, access-controlled retrieval for the staging API
