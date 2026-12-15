@@ -18,19 +18,23 @@ function build(parent){
   const root = path.join(parent, 'fx');
   fs.mkdirSync(root, { recursive: true });
   git(root, ['init', '-q']);
-  write(root, '.gitignore', 'worker/app/node_modules/\nworker/app/.site/\nworker/app/.dev.vars\n');
-  write(root, 'worker/app/package.json', JSON.stringify({ name: 'fx', private: true, devDependencies: { wrangler: '9.9.9' } }, null, 2));
-  write(root, 'worker/app/package-lock.json', JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/wrangler': { version: '9.9.9' } } }, null, 2));
+  write(root, '.gitignore', 'worker/app/node_modules/\nworker/app/.site/\nworker/app/.wrangler/\nworker/app/.dev.vars\nworker/app/*.local\n');
+  write(root, 'worker/app/package.json', JSON.stringify({ name: 'fx', private: true, dependencies: { 'dep-x': '1.0.0' }, devDependencies: { wrangler: '9.9.9' } }, null, 2));
+  write(root, 'worker/app/package-lock.json', JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/wrangler': { version: '9.9.9' }, 'node_modules/dep-x': { version: '1.0.0' } } }, null, 2));
   write(root, 'worker/app/wrangler.toml', 'name = "fx"\nmain = "src/index.js"\n[env.staging]\nname = "fx-staging"\n');
   write(root, 'worker/app/src/index.js', "export default { fetch(){ return new Response(typeof D2CC_BUILD === 'string' ? D2CC_BUILD : 'none'); } };\n");
   for (const f of ['deploy-staging.ps1', 'deploy-guard.js', 'verify-deploy.js', 'site-inventory.js', 'secret-store.psm1'])
     write(root, 'tools/deploy/' + f, fs.readFileSync(path.join(repo, 'tools/deploy', f), 'utf8'));
   write(root, 'tools/deploy/key-fingerprints.json', JSON.stringify({ staging: mark(STAGING_KEY), production: mark(PRODUCTION_KEY) }));
-  git(root, ['add', '-A']); git(root, ['commit', '-q', '-m', 'fixture']);
-  const head = git(root, ['rev-parse', '--short=8', 'HEAD']).trim();
   // the pinned wrangler, installed and ignored, exactly where the wrapper looks for it
   write(root, 'worker/app/node_modules/wrangler/package.json', JSON.stringify({ name: 'wrangler', version: '9.9.9', bin: { wrangler: 'bin/wrangler.js' } }));
   write(root, 'worker/app/node_modules/wrangler/bin/wrangler.js', fs.readFileSync(path.join(__dirname, 'fake_wrangler.js'), 'utf8'));
+  write(root, 'worker/app/node_modules/dep-x/package.json', JSON.stringify({ name: 'dep-x', version: '1.0.0' }));
+  const g = require(path.join(repo, 'tools/deploy/deploy-guard.js'));
+  const im = g.installedIntegrity(root);
+  write(root, 'tools/deploy/wrangler-integrity.json', JSON.stringify({ version: '9.9.9', sha256: im.sha256, files: im.files }, null, 2));
+  git(root, ['add', '-A']); git(root, ['commit', '-q', '-m', 'fixture']);
+  const head = git(root, ['rev-parse', '--short=8', 'HEAD']).trim();
   siteFor(root, head);
   return { root, build: head, stagingKey: STAGING_KEY, productionKey: PRODUCTION_KEY };
 }

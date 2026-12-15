@@ -15,9 +15,10 @@ What it does, in order (any failure before the real upload is a PRE-DEPLOYMENT f
   4. fingerprints every deployment input (HEAD, worker/app sources, the generated site, the pinned tool);
   5. runs the pinned wrangler with --dry-run --outdir and verifies the compiled Worker bundle holds the build id;
   6. stops here unless -Deploy -AuthorizeDeploy <the same build id> was given.
-With -Deploy, immediately before the upload it repeats the checks and a second dry run, and refuses if any input or the
-compiled bundle changed since step 5. Then it runs the real deploy ONCE with the same arguments (plus --outdir), never
-retries it, and afterwards checks that the bundle it really uploaded equals the verified one.
+With -Deploy, immediately before the upload it repeats the checks and a fresh compile, and refuses if any input or the
+compiled Worker changed. The real deploy then sends the already verified compiled file (wrangler deploy <file>
+--no-bundle --config wrangler.toml, the same arguments as the last dry run) so nothing is rebuilt between verification and
+upload. It runs ONCE, is never retried, and afterwards the staged file and the uploaded bundle are compared again.
 
 Exit codes: 0 done and confirmed (or verification only passed) | 2 usage | 10 pre-deployment failure, nothing deployed |
 20 DEPLOYED, but a post-deployment check failed | 21 deployed and Wrangler's read-back agrees, but the served build id was
@@ -123,6 +124,8 @@ try {
   if (-not $pin.Ok) { Stop-Pre $pin.Message }
   $wr = $pin.Json.bin
   Say ('wrangler: the repository-pinned version ' + $pin.Json.version + ' (never downloaded)')
+  $ev = Invoke-Guard @('env')
+  if (-not $ev.Ok) { Stop-Pre $ev.Message }
 
   New-Item -ItemType Directory -Path $tmp | Out-Null
 
@@ -145,7 +148,7 @@ try {
     $d1 = Invoke-Guard @('digest', '--root', $root)
     if (-not $d1.Ok) { Stop-Pre $d1.Message }
     Say ('inputs fingerprinted (' + $d1.Json.siteFiles + ' site files)')
-    # 5. dry run of the pinned wrangler, then the compiled bundle
+    # 5. compile once with a dry run of the pinned wrangler and check the compiled Worker
     $dry1 = Join-Path $tmp 'dry1'
     $r = Invoke-Bounded $node (@($wr) + $baseArgs + @('--dry-run', '--outdir', $dry1)) $app $DryRunTimeoutSec -Wrangler
     if ($r.TimedOut -or $r.ExitCode -ne 0) { Show-Output $r; Stop-Pre ('the wrangler dry run ' + $(if ($r.TimedOut) { 'timed out' } else { 'failed' }) + '.') }
@@ -154,8 +157,34 @@ try {
     $b1 = Invoke-Guard @('bundle', '--dir', $dry1)
     if (-not $b1.Ok) { Stop-Pre $b1.Message }
     Say ('dry run: the compiled bundle holds D2CC_BUILD=' + $Build)
+    # 6. stage that exact compiled file as the thing to upload. The real deploy sends THIS file with --no-bundle, so
+    #    nothing is rebuilt between what was verified and what is uploaded. Checked in the pinned wrangler 4.171.0:
+    #    --no-bundle reads the file at the given path as the Worker (and also uploads any other module beside it, so
+    #    the folder must hold index.js and nothing else); --config keeps the staging bindings, vars and assets.
+    $artDir = Join-Path $tmp 'art'
+    $st = Invoke-Guard @('stage', '--from', $dry1, '--to', $artDir)
+    if (-not $st.Ok) { Stop-Pre $st.Message }
+    $artFile = $st.Json.file
+    $a1 = $st.Json.digest
+    $rest = @()
+    for ($k = 1; $k -lt $baseArgs.Count; $k++) { if ($baseArgs[$k] -eq '--define') { $k++; continue }; $rest += $baseArgs[$k] }
+    $upArgs = @('deploy', $artFile, '--config', 'wrangler.toml', '--no-bundle') + $rest
+    function Test-UploadDry([string]$name, [string]$what) {
+      $o = Join-Path $tmp $name
+      $x = Invoke-Bounded $node (@($wr) + $upArgs + @('--dry-run', '--outdir', $o)) $app $DryRunTimeoutSec -Wrangler
+      if ($x.TimedOut -or $x.ExitCode -ne 0) { Show-Output $x; Stop-Pre ('the dry run of the exact upload command failed ' + $what + '.') }
+      $y = Test-Bundle $o
+      if ($y) { Stop-Pre ('the Worker the upload command would send is wrong ' + $what + ': ' + $y) }
+      $z = Invoke-Guard @('bundle', '--dir', $o)
+      if (-not $z.Ok -or $z.Json.digest -ne $b1.Json.digest) { Stop-Pre ('the upload command would send a different Worker than the verified one ' + $what + '.') }
+      $w = Invoke-Guard @('artifact', '--dir', $artDir)
+      if (-not $w.Ok) { Stop-Pre ('the upload folder ' + $what + ': ' + $w.Message) }
+      if ($w.Json.digest -ne $a1) { Stop-Pre ('the staged Worker file changed ' + $what + '.') }
+    }
+    Test-UploadDry 'dryU1' 'during verification'
+    Say 'dry run of the exact upload command: it sends the verified compiled Worker, no rebuild'
     $stamp = Invoke-Guard @('digest', '--root', $root)
-    if (-not $stamp.Ok -or $stamp.Json.digest -ne $d1.Json.digest) { Stop-Pre 'a deployment input changed during the dry run.' }
+    if (-not $stamp.Ok -or $stamp.Json.digest -ne $d1.Json.digest) { Stop-Pre 'a deployment input changed during the dry runs.' }
 
     if (-not $Deploy) {
       Say ''
@@ -163,7 +192,10 @@ try {
       Say ('To deploy: .\tools\deploy\deploy-staging.ps1 -Build ' + $Build + ' -Deploy -AuthorizeDeploy ' + $Build)
       $script:code = 0
     } else {
-      # Last look before the upload: same checks, a fresh dry run, and the bundle must be byte for byte the verified one.
+      # Last look before the upload: same checks, a fresh compile (it must come out identical), and the exact upload
+      # command dry run once more against the staged file.
+      $ev2 = Invoke-Guard @('env')
+      if (-not $ev2.Ok) { Stop-Pre ('before the upload: ' + $ev2.Message) }
       $pl2 = Invoke-Guard @('plan', '--root', $root, '--build', $Build, '--env', $Target)
       if (-not $pl2.Ok) { Stop-Pre ('before the upload: ' + $pl2.Message) }
       if ((($pl2.Json.args) -join ' ') -ne ($baseArgs -join ' ')) { Stop-Pre 'the deploy arguments changed after verification.' }
@@ -176,18 +208,19 @@ try {
       $r = Invoke-Bounded $node (@($wr) + $baseArgs + @('--dry-run', '--outdir', $dry2)) $app $DryRunTimeoutSec -Wrangler
       if ($r.TimedOut -or $r.ExitCode -ne 0) { Show-Output $r; Stop-Pre 'the second dry run, immediately before the upload, failed.' }
       $b2 = Invoke-Guard @('bundle', '--dir', $dry2)
-      if (-not $b2.Ok -or $b2.Json.digest -ne $b1.Json.digest) { Stop-Pre 'the compiled bundle changed between the first dry run and the moment before the upload. Nothing was uploaded.' }
+      if (-not $b2.Ok -or $b2.Json.digest -ne $b1.Json.digest) { Stop-Pre 'a fresh compile no longer matches the verified Worker. Nothing was uploaded.' }
+      Test-UploadDry 'dryU2' 'immediately before the upload'
       $d2b = Invoke-Guard @('digest', '--root', $root)
-      if (-not $d2b.Ok -or $d2b.Json.digest -ne $d1.Json.digest) { Stop-Pre 'a deployment input changed during the second dry run.' }
-      Say 'last check passed: inputs and compiled bundle are unchanged since verification'
+      if (-not $d2b.Ok -or $d2b.Json.digest -ne $d1.Json.digest) { Stop-Pre 'a deployment input changed during the last dry runs.' }
+      Say 'last check passed: inputs, the fresh compile and the staged upload file all match what was verified'
 
-      # ---- the one real upload ----
+      # ---- the one real upload: the staged, verified file, no rebuild ----
       $real = Join-Path $tmp 'real'
       $since = [DateTime]::UtcNow.ToString('o')
       $script:phase = 'deploying'
       $script:deployRuns++
       Say 'deploying to STAGING now (one attempt, never retried)'
-      $r = Invoke-Bounded $node (@($wr) + $baseArgs + @('--outdir', $real)) $app $DeployTimeoutSec -Wrangler
+      $r = Invoke-Bounded $node (@($wr) + $upArgs + @('--outdir', $real)) $app $DeployTimeoutSec -Wrangler
       Show-Output $r
       if ($r.TimedOut -or $r.ExitCode -ne 0) {
         $why = if ($r.TimedOut) { 'it did not finish within ' + $DeployTimeoutSec + ' seconds and was stopped' } else { 'wrangler exited with code ' + $r.ExitCode }
@@ -195,13 +228,16 @@ try {
       }
       $script:phase = 'post'
       Say 'wrangler reports the deployment finished. Verifying what was really uploaded...'
+      $hand = "`nDecide on a redeploy or a rollback by hand; this wrapper does neither."
+      $wa = Invoke-Guard @('artifact', '--dir', $artDir)
+      if (-not $wa.Ok -or $wa.Json.digest -ne $a1) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED. THE DEPLOYMENT HAPPENED. The staged upload file or its folder changed while the upload ran, so what was sent cannot be proven to be the verified Worker." + $hand) }
       $rf = Test-Bundle $real
-      if ($rf) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED. THE DEPLOYMENT HAPPENED. The bundle wrangler really uploaded is wrong: " + $rf + "`nDecide on a redeploy or a rollback by hand; this wrapper does neither.") }
+      if ($rf) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED. THE DEPLOYMENT HAPPENED. The bundle wrangler really uploaded is wrong: " + $rf + $hand) }
       $b3 = Invoke-Guard @('bundle', '--dir', $real)
-      if (-not $b3.Ok -or $b3.Json.digest -ne $b1.Json.digest) { Stop-With 20 "POST-DEPLOYMENT VERIFICATION FAILED. THE DEPLOYMENT HAPPENED. The bundle wrangler really uploaded is not the bundle that was verified.`nDecide on a redeploy or a rollback by hand; this wrapper does neither." }
+      if (-not $b3.Ok -or $b3.Json.digest -ne $b1.Json.digest) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED. THE DEPLOYMENT HAPPENED. The bundle wrangler really uploaded is not the bundle that was verified." + $hand) }
       $d3 = Invoke-Guard @('digest', '--root', $root)
-      if (-not $d3.Ok -or $d3.Json.digest -ne $d1.Json.digest) { Stop-With 20 "POST-DEPLOYMENT VERIFICATION FAILED. THE DEPLOYMENT HAPPENED. A deployment input changed while the upload ran.`nDecide on a redeploy or a rollback by hand; this wrapper does neither." }
-      Say 'the uploaded bundle equals the verified bundle'
+      if (-not $d3.Ok -or $d3.Json.digest -ne $d1.Json.digest) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED. THE DEPLOYMENT HAPPENED. A deployment input changed while the upload ran." + $hand) }
+      Say 'the uploaded Worker equals the verified Worker'
     }
   }
 

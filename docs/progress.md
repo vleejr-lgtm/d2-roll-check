@@ -17,12 +17,28 @@ not confirmed (21) and unknown outcome (30, resolved with `-ReadBackOnly`). Read
 deployments list plus an owner supplied served build id (the admin console is behind Access, MFA and passkey, so it
 is not scripted).
 
-Tests: `tests/deploy_staging_tests.ps1` (55 checks, fake Wrangler `tests/fake_wrangler.js`, throwaway fixture
-repositories with synthetic keys), `tests/deploy_guard_tests.js` (15), and 8 added `ci_guard_tests.js` checks.
+Review corrections (Dec 15 2026): (1) the input digest now covers bytes on disk (every `worker/app` file against its committed
+blob via git's own hash, assume-unchanged and skip-worktree refused, no untracked or ignored file, no second wrangler
+config or `.wrangler/deploy` redirect, links and junctions refused, the installed Wrangler files against the committed
+`tools/deploy/wrangler-integrity.json`, dependency versions against the lockfile, deployment-altering environment
+variables refused by name). It also fixed a real defect: a tracked `worker/app/.dev.vars.example` would have made the
+wrapper refuse every real run. (2) The real deploy no longer rebuilds: it uploads the verified compiled file with
+`--no-bundle --config wrangler.toml`, the same arguments as the dry run before it, after checking in the pinned
+Wrangler 4.171.0 package that this keeps the staging bindings, vars and assets. Real dry runs were byte identical.
+Residual limit: no Wrangler interface reports the bytes it sent.
+
+Tests: `tests/deploy_staging_tests.ps1` (77 checks, fake Wrangler `tests/fake_wrangler.js`, throwaway fixture
+repositories with synthetic keys), `tests/deploy_guard_tests.js` (31), and 10 added `ci_guard_tests.js` checks.
 Sixteen negative controls were applied one at a time and reverted (restore checked with `git diff`). Fourteen failed
 exactly the checks named for them. Two did not at first: the wrapper-only production control passed because
 `verify-deploy.js` refuses production too (both were then disabled together and the production checks failed), and the
 lockfile pin control passed because no test covered it. That gap now has its own test, and its control fails it.
+For the Dec 15 corrections, 14 more controls were run and reverted (clean `git diff` each time). Twelve failed the checks
+named for them. Two did not at first: the `wrangler.jsonc` control passed because the test file happened to be refused
+for a different reason (CRLF content hashed differently); the test now uses LF content and its control fails it. The
+committed-blob comparison control passed because the assume-unchanged flag check refuses the same edit first; run
+separately, the blob check alone refuses it ("differs from the committed file") and with both off the edit is accepted,
+so the two layers are real, and the blob check is defense in depth behind the flag check and `git status`.
 
 Not done, on purpose: no real Cloudflare deployment or Wrangler login was used, so M16 is not operationally complete.
 Owner-run acceptance still needs a real verification run, a real staging deploy, confirmation of the real

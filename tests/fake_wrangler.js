@@ -17,24 +17,43 @@ const readDeps = () => fs.existsSync(depFile) ? JSON.parse(fs.readFileSync(depFi
 const val = n => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 
 if (args[0] === 'deploy'){
-  const dry = args.includes('--dry-run');
+  const dry = args.includes('--dry-run'), noBundle = args.includes('--no-bundle');
   const define = val('--define') || '';
   const m = /^D2CC_BUILD:'([^']*)'$/.exec(define);
   const outdir = val('--outdir');
-  const counter = path.join(state, dry ? 'dry.count' : 'real.count');
+  const kind = dry ? (noBundle ? 'dryU' : 'dryC') : 'real';   // compile dry run | dry run of the upload command | the real deploy
+  const counter = path.join(state, kind + '.count');
   const n = (fs.existsSync(counter) ? +fs.readFileSync(counter, 'utf8') : 0) + 1;
   fs.writeFileSync(counter, String(n));
-  if (dry && mode.has('dryfail')) { console.error('fake wrangler: the dry run failed on purpose'); process.exit(1); }
-  if (dry && n === 1 && mode.has('mutate-on-dry1')) fs.appendFileSync(path.join(process.cwd(), '.site', 'core.js'), '\n// changed during the first dry run\n');
-  if (dry && n === 2 && mode.has('mutate-on-dry2')) fs.appendFileSync(path.join(process.cwd(), '.site', 'core.js'), '\n// changed during the second dry run\n');
-  let id = m ? m[1] : null;
-  if (mode.has('wrongstamp')) id = 'deadbeef';
+  if (dry && !noBundle && mode.has('dryfail')) { console.error('fake wrangler: the dry run failed on purpose'); process.exit(1); }
+  if (dry && noBundle && mode.has('dryufail')) { console.error('fake wrangler: the upload dry run failed on purpose'); process.exit(1); }
+  if (kind === 'dryC' && n === 1 && mode.has('mutate-on-dry1')) fs.appendFileSync(path.join(process.cwd(), '.site', 'core.js'), '\n// changed during the first dry run\n');
+  if (kind === 'dryC' && n === 2 && mode.has('mutate-on-dry2')) fs.appendFileSync(path.join(process.cwd(), '.site', 'core.js'), '\n// changed during the second compile\n');
+  if (kind === 'dryU' && n === 2 && mode.has('mutate-on-dryu2')) fs.appendFileSync(path.join(process.cwd(), '.site', 'core.js'), '\n// changed during the last upload dry run\n');
+  const wrote = (text) => { if (outdir){ fs.mkdirSync(outdir, { recursive: true }); fs.writeFileSync(path.join(outdir, 'index.js'), text); } };
   let text;
-  if (!m || mode.has('nodefine') || (!dry && mode.has('real-nodefine'))) text = "const build = typeof D2CC_BUILD === 'string' ? D2CC_BUILD : null;\nexport default { build };\n";
-  else text = 'const build = "' + id + '";\nexport default { build };\n';
-  if (dry && n === 2 && mode.has('second-differs')) text += '// a different bundle on the second dry run\n';
-  if (!dry && mode.has('real-differs')) text += '// the uploaded bundle is not the verified one\n';
-  if (outdir){ fs.mkdirSync(outdir, { recursive: true }); fs.writeFileSync(path.join(outdir, 'index.js'), text); }
+  if (noBundle){
+    // what the real wrangler does with --no-bundle: needs the configuration, then reads the given file as the Worker
+    if (!args.includes('--config')) { console.error('fake wrangler: A compatibility_date is required when uploading a Worker'); process.exit(1); }
+    const file = args[1];
+    if (!file || file.startsWith('--') || !fs.existsSync(file)) { console.error('fake wrangler: no Worker file at ' + file); process.exit(1); }
+    if (args.includes('--define')) { console.error('fake wrangler: --define is meaningless with --no-bundle'); process.exit(1); }
+    if (kind === 'dryU' && n === 1 && mode.has('extra-in-art')) fs.writeFileSync(path.join(path.dirname(file), 'extra.js'), 'export const x = 1;\n');
+    if (kind === 'dryU' && n === 2 && mode.has('tamper-art-dryu2')) fs.appendFileSync(file, '\n// tampered before the upload\n');
+    text = fs.readFileSync(file, 'utf8');
+    if (kind === 'dryU' && n === 2 && mode.has('tamper-art-late')) fs.appendFileSync(file, '\n// changed right after wrangler read it\n');
+    if (kind === 'dryU' && n === 1 && mode.has('upload-dry-differs')) text += '// the upload command would send something else\n';
+    if (kind === 'real' && mode.has('real-differs')) text += '// the uploaded bundle is not the verified one\n';
+    if (kind === 'real' && mode.has('real-nodefine')) text = "const build = typeof D2CC_BUILD === 'string' ? D2CC_BUILD : null;\nexport default { build };\n";
+    if (kind === 'real' && mode.has('tamper-art-real')) fs.appendFileSync(file, '\n// changed while the upload ran\n');
+  } else {
+    let id = m ? m[1] : null;
+    if (mode.has('wrongstamp')) id = 'deadbeef';
+    if (!m || mode.has('nodefine')) text = "const build = typeof D2CC_BUILD === 'string' ? D2CC_BUILD : null;\nexport default { build };\n";
+    else text = 'const build = "' + id + '";\nexport default { build };\n';
+    if (kind === 'dryC' && n === 2 && mode.has('second-differs')) text += '// a different bundle on the second compile\n';
+  }
+  wrote(text);
   if (dry){ console.log('--dry-run: exiting now.'); process.exit(0); }
   if (mode.has('undeletable') && outdir){
     const locked = path.join(outdir, 'locked');
@@ -44,7 +63,8 @@ if (args[0] === 'deploy'){
     else fs.chmodSync(locked, 0o555);
   }
   if (mode.has('hang')) { setTimeout(() => process.exit(0), 120000); return; }
-  const record = () => { const d = readDeps(); d.push({ id: 'dep-' + (d.length + 1), created_on: new Date().toISOString(), annotations: { 'workers/tag': mode.has('rb-mismatch') ? 'other' : id } }); fs.writeFileSync(depFile, JSON.stringify(d)); };
+  const tag = val('--tag');
+  const record = () => { const d = readDeps(); d.push({ id: 'dep-' + (d.length + 1), created_on: new Date().toISOString(), annotations: { 'workers/tag': mode.has('rb-mismatch') ? 'other' : tag } }); fs.writeFileSync(depFile, JSON.stringify(d)); };
   if (mode.has('deployfail')) { console.error('fake wrangler: the upload failed on purpose'); process.exit(1); }
   if (mode.has('deploy-then-fail')) { record(); console.error('fake wrangler: failed after uploading, on purpose'); process.exit(1); }
   record();

@@ -139,6 +139,8 @@ console.log('the staging deploy wrapper (05M M16)');
   ok((ps1.match(/'--outdir', \$real/g) || []).length === 1 && (ps1.match(/\$script:deployRuns\+\+/g) || []).length === 1, 'the real deploy is started from exactly one place');
   ok(!/while\s*\(|for\s*\(\$attempt|retry/i.test(ps1.replace(/never retried|NOT retried|not retried/gi, '')), 'the wrapper has no retry or loop around the deploy');
   ok(/WRANGLER_SEND_METRICS'\] = 'false'/.test(ps1), 'wrangler telemetry is off for every wrangler call the wrapper makes');
+  ok(/'--no-bundle'/.test(ps1) && /\$upArgs \+ @\('--outdir', \$real\)/.test(ps1) && !/\$baseArgs \+ @\('--outdir', \$real\)/.test(ps1), 'the real deploy sends the staged compiled file with --no-bundle, never a rebuild from sources');
+  ok(fs.existsSync(path.join(root, 'tools/deploy/wrangler-integrity.json')) && /integrity manifest/.test(read('tools/deploy/deploy-guard.js')), 'the wrangler integrity manifest exists and the guard checks the installed files against it');
   const guardSrc = read('tools/deploy/deploy-guard.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   const runs = guardSrc.match(/cp\.(exec|spawn)[A-Za-z]*\(\s*[^,)]+/g) || [];
   ok(runs.length > 0 && runs.every(c => /\(\s*'git'$/.test(c)), 'the helper runs only git, never wrangler', runs);

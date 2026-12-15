@@ -254,13 +254,29 @@ be set for the invited players to actually sign in; the fail-closed default only
   Wrangler version pinned in `worker/app` (package.json, lockfile and the installed copy must agree; it never
   downloads one), refuses a dirty tree, a build id that is not this checkout's commit, a production target, a missing
   or failing `.site` (staging key fingerprint and release inventory), and stray `.env` / `.dev.vars` files in
-  `worker/app`. It runs the dry run with `--outdir` and checks the compiled Worker for the build id (the same check as
+  `worker/app`. It also checks every deployment input as bytes on disk, not git metadata: each file of `worker/app`
+  against the committed blob (so an edit hidden with `assume-unchanged` or `skip-worktree` is refused), no ignored or
+  untracked file in `worker/app`, no second `wrangler.json`/`jsonc` and no `.wrangler/deploy` redirect, no link or
+  junction in `worker/app` or `.site`, the installed Wrangler package files against the committed
+  `tools/deploy/wrangler-integrity.json` (a changed install with the right version number is refused), installed
+  dependency versions against the lockfile, and no deployment-altering environment variable (`NODE_OPTIONS`,
+  `CLOUDFLARE_ENV`, `CLOUDFLARE_API_BASE_URL`, `ESBUILD_BINARY_PATH`, any other `WRANGLER_*`; names only are ever shown,
+  Cloudflare token variables are allowed and never read). After a deliberate Wrangler bump, regenerate the manifest with
+  `node tools/deploy/deploy-guard.js wrangler-manifest --root . > tools/deploy/wrangler-integrity.json` in a reviewed commit.
+  It compiles with a dry run (`--outdir`) and checks the compiled Worker for the build id (the same check as
   `verify-deploy.js --check-bundle`). Any failure there exits 10 and nothing was deployed.
 - To deploy for real, add both `-Deploy` and `-AuthorizeDeploy <the same build id>` (or type the id when asked). Right
-  before the upload it fingerprints every input again (HEAD, the tracked `worker/app` files, the pinned tool and every
-  `.site` file), runs a second dry run, and refuses if anything or the compiled bundle changed since the first.
-  The one real deploy then runs with the same arguments plus `--outdir`, is never retried, and the bundle it really
-  uploaded is compared with the verified one.
+  before the upload it fingerprints every input again, compiles a second time (it must come out byte identical) and refuses
+  if anything changed. The compiled Worker is then staged as one file and the real deploy uploads **that file**:
+  `wrangler deploy <staged index.js> --config wrangler.toml --no-bundle --env staging --strict --tag <id>`, exactly the
+  arguments of the dry run just before it, so nothing is rebuilt between verification and upload. This was checked in
+  the pinned Wrangler 4.171.0 (`deploy --help`, and the package's `noBundleWorker`, which reads the given file as the
+  Worker and also uploads any other module found beside it, so the staging folder holds `index.js` and nothing else; the
+  no-bundle dry run kept the staging bindings, vars and assets and wrote output byte identical to the compiled file).
+  The deploy is never retried, and afterwards the staged file and the uploaded bundle are compared again.
+  What this cannot prove: Wrangler offers no way to report the bytes it sent, so the identity of the uploaded Worker
+  rests on Wrangler reading the file it was given. The staged file is hashed before and after, which catches a local
+  process changing it, but that remains a trust assumption on your own account's temporary folder.
 - Exit codes: 0 done and confirmed, 10 failed before the upload (nothing deployed), 20 deployed but a check afterwards
   failed (decide on a redeploy or rollback by hand), 21 deployed and Wrangler's own read-back is right but the served
   build id was not confirmed by you, 30 unknown outcome (the deploy failed or timed out, it may have uploaded; it is not

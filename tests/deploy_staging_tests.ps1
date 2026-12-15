@@ -24,13 +24,17 @@ function New-Fixture([string]$subdir = '') {
   $null = $made.Add($state)
   [pscustomobject]@{ Root = $j.root; Build = $j.build; State = $state; Script = (Join-Path $j.root 'tools/deploy/deploy-staging.ps1') }
 }
-function Run([object]$fx, [string[]]$ScriptArgs, [string]$mode = '') {
+function Run([object]$fx, [string[]]$ScriptArgs, [string]$mode = '', [hashtable]$extraEnv = @{}) {
   $env:FAKE_WR_STATE = $fx.State; $env:FAKE_WR_MODE = $mode
+  foreach ($k in $extraEnv.Keys) { Set-Item -LiteralPath ('Env:' + $k) -Value $extraEnv[$k] }
   $ErrorActionPreference = 'Continue'
   try {
     $out = & $psExe -NoProfile -NonInteractive -File $fx.Script @ScriptArgs 2>&1 | Out-String
     $code = $LASTEXITCODE
-  } finally { $env:FAKE_WR_MODE = ''; $env:FAKE_WR_STATE = '' }
+  } finally {
+    $env:FAKE_WR_MODE = ''; $env:FAKE_WR_STATE = ''
+    foreach ($k in $extraEnv.Keys) { Remove-Item -LiteralPath ('Env:' + $k) -ErrorAction SilentlyContinue }
+  }
   [pscustomobject]@{ Code = $code; Out = $out }
 }
 function Calls([object]$fx) {
@@ -53,9 +57,9 @@ $fx = New-Fixture; $b = $fx.Build
 $before = @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Directory -Filter 'd2rc-deploy-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
 $r = Run $fx @('-Build', $b)
 Check ($r.Code -eq 0 -and $r.Out -match 'VERIFIED ONLY\. NOTHING WAS DEPLOYED') 'default mode: verifies and says plainly that nothing was deployed' $r.Out
-Check ((RealDeploys $fx) -eq 0 -and (DryRuns $fx) -eq 1) 'default mode: exactly one dry run, no real deploy' (($r.Out))
-$dry = @(Calls $fx | Where-Object { $_.args -contains '--dry-run' })[0].args
-Check (($dry -contains '--strict') -and ($dry -contains '--tag') -and ($dry[($dry.IndexOf('--tag') + 1)] -ceq $b) -and ($dry[($dry.IndexOf('--define') + 1)] -ceq ("D2CC_BUILD:'" + $b + "'")) -and ($dry -contains '--env') -and ($dry[($dry.IndexOf('--env') + 1)] -ceq 'staging')) 'the dry run carries --env staging --strict --tag and the D2CC_BUILD define' ($dry -join ' ')
+Check ((RealDeploys $fx) -eq 0 -and (DryRuns $fx) -eq 2) 'default mode: a compile dry run and a dry run of the exact upload command, no real deploy' (($r.Out))
+$dry = @(Calls $fx | Where-Object { $_.args -contains '--dry-run' -and $_.args -notcontains '--no-bundle' })[0].args
+Check (($dry -contains '--strict') -and ($dry -contains '--tag') -and ($dry[($dry.IndexOf('--tag') + 1)] -ceq $b) -and ($dry[($dry.IndexOf('--define') + 1)] -ceq ("D2CC_BUILD:'" + $b + "'")) -and ($dry -contains '--env') -and ($dry[($dry.IndexOf('--env') + 1)] -ceq 'staging')) 'the compile dry run carries --env staging --strict --tag and the D2CC_BUILD define' ($dry -join ' ')
 Check (@(Calls $fx)[0].cwd -match 'worker[\\/]app$') 'wrangler runs from worker/app'
 Check ($r.Out -notmatch 'SYNTHETIC') 'no key text is printed'
 $after = @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Directory -Filter 'd2rc-deploy-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
@@ -125,22 +129,23 @@ Check ($r.Code -eq 0 -and $r.Out -match 'VERIFIED ONLY' -and (RealDeploys $fx) -
 
 # ---------- 5. inputs that change after verification ----------
 $fx = New-Fixture; $r = Run $fx @('-Build', $fx.Build, '-Deploy', '-AuthorizeDeploy', $fx.Build) 'mutate-on-dry1'
-Check ((Pre $r 'changed during the dry run') -and (RealDeploys $fx) -eq 0) 'a site file changed during the first dry run is caught' $r.Out
+Check ((Pre $r 'changed during the dry runs') -and (RealDeploys $fx) -eq 0) 'a site file changed during the first dry run is caught' $r.Out
 $fx = New-Fixture; $r = Run $fx @('-Build', $fx.Build, '-Deploy', '-AuthorizeDeploy', $fx.Build) 'mutate-on-dry2'
-Check ((Pre $r 'changed during the second dry run') -and (RealDeploys $fx) -eq 0) 'a site file changed after verification, before the upload, is caught' $r.Out
+Check ((Pre $r 'changed') -and (RealDeploys $fx) -eq 0) 'a site file changed after verification, before the upload, is caught' $r.Out
 $fx = New-Fixture; $r = Run $fx @('-Build', $fx.Build, '-Deploy', '-AuthorizeDeploy', $fx.Build) 'second-differs'
-Check ((Pre $r 'compiled bundle changed') -and (RealDeploys $fx) -eq 0) 'a compiled bundle that differs from the verified one is caught before the upload' $r.Out
+Check ((Pre $r 'no longer matches the verified Worker') -and (RealDeploys $fx) -eq 0) 'a fresh compile that differs from the verified one is caught before the upload' $r.Out
 
 # ---------- 6. a good deployment ----------
 $fx = New-Fixture; $b = $fx.Build
 $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b)
 Check ($r.Code -eq 0 -and $r.Out -match 'RESULT: DEPLOYED AND VERIFIED') 'authorized deploy: verified end to end' $r.Out
-Check ((RealDeploys $fx) -eq 1 -and (DryRuns $fx) -eq 2) 'authorized deploy: two dry runs and exactly one real deploy' $r.Out
+Check ((RealDeploys $fx) -eq 1 -and (DryRuns $fx) -eq 4) 'authorized deploy: two compile dry runs, two dry runs of the upload command, and exactly one real deploy' $r.Out
 $calls = Calls $fx
-$dryA = @($calls | Where-Object { $_.args -contains '--dry-run' })[0].args
+$dryA = @($calls | Where-Object { $_.args -contains '--dry-run' -and $_.args -contains '--no-bundle' })[-1].args
 $real = @($calls | Where-Object { $_.args[0] -eq 'deploy' -and ($_.args -notcontains '--dry-run') })[0].args
 function Strip([string[]]$a) { $o = @(); for ($i = 0; $i -lt $a.Count; $i++) { if ($a[$i] -eq '--dry-run') { continue }; if ($a[$i] -eq '--outdir') { $i++; continue }; $o += $a[$i] }; $o -join ' ' }
-Check ((Strip $dryA) -ceq (Strip $real)) 'the real deploy has the same arguments as the verified dry run (apart from the output directory)' ((Strip $dryA) + ' | ' + (Strip $real))
+Check ((Strip $dryA) -ceq (Strip $real)) 'the real deploy has exactly the arguments of the last dry run (apart from the output directory)' ((Strip $dryA) + ' | ' + (Strip $real))
+Check (($real -contains '--no-bundle') -and ($real -contains '--config') -and ($real -contains '--strict') -and ($real -notcontains '--define') -and ($real[1] -match 'art[\\/]index\.js$')) 'the real deploy uploads the staged compiled file with --no-bundle, --config and --strict, and rebuilds nothing' ($real -join ' ')
 Check (@($calls | Where-Object { $_.args[0] -eq 'deployments' }).Count -eq 1) 'authorized deploy: one authenticated read-back' $r.Out
 $r2 = Run $fx @('-Build', $b, '-ReadBackOnly', '-ServedBuild', $b)
 Check ($r2.Code -eq 0 -and $r2.Out -match 'READ BACK AND VERIFIED') '-ReadBackOnly after a deployment confirms it without deploying again' $r2.Out
@@ -178,6 +183,68 @@ $fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-Aut
 Check (($r.Code -eq 30) -and ($r.Out -match '-ReadBackOnly') -and (RealDeploys $fx) -eq 1) 'a deploy that failed after uploading is still an unknown outcome, with the way to check it' $r.Out
 $r2 = Run $fx @('-Build', $b, '-ReadBackOnly', '-ServedBuild', $b)
 Check (($r2.Code -eq 0) -and (RealDeploys $fx) -eq 1) 'the unknown outcome can be resolved by reading back, with no second upload' $r2.Out
+
+# ---------- 10. deployment inputs, as bytes on disk (PR 130 review) ----------
+function G([object]$fx, [string[]]$a) { $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; Push-Location $fx.Root; try { & git -c core.autocrlf=false -c core.safecrlf=false -c user.name=fx -c user.email=fx@example.invalid @a 2>&1 | Out-Null } finally { Pop-Location; $ErrorActionPreference = $old } }
+$fx = New-Fixture; G $fx @('update-index', '--assume-unchanged', 'worker/app/src/index.js')
+Set-Content -LiteralPath (Join-Path $fx.Root 'worker/app/src/index.js') -Value '// edited behind git status'
+$r = Run $fx @('-Build', $fx.Build)
+Check ((Pre $r 'assume-unchanged') -and @(Calls $fx).Count -eq 0) 'a source file hidden from git status with assume-unchanged is refused' $r.Out
+$fx = New-Fixture; G $fx @('update-index', '--skip-worktree', 'worker/app/wrangler.toml')
+Add-Content -LiteralPath (Join-Path $fx.Root 'worker/app/wrangler.toml') -Value '# edited behind git status'
+$r = Run $fx @('-Build', $fx.Build)
+Check ((Pre $r 'skip-worktree') -and @(Calls $fx).Count -eq 0) 'a config file hidden from git status with skip-worktree is refused' $r.Out
+$fx = New-Fixture; Set-Content -LiteralPath (Join-Path $fx.Root 'worker/app/notes.local') -Value 'x'
+$r = Run $fx @('-Build', $fx.Build)
+Check ((Pre $r 'notes\.local.*not part of the reviewed commit') -and @(Calls $fx).Count -eq 0) 'an ignored file inside worker/app (an unreviewed input) is refused' $r.Out
+$fx = New-Fixture; [IO.File]::WriteAllText((Join-Path $fx.Root 'worker/app/wrangler.jsonc'), "{}`n"); G $fx @('add', '-A'); G $fx @('commit', '-qm', 'jsonc'); $nb = (& git -C $fx.Root rev-parse --short=8 HEAD); & node -e "require(process.argv[1]).siteFor(process.argv[2],process.argv[3])" $fixtureJs $fx.Root $nb
+$r = Run $fx @('-Build', $nb)
+Check ((Pre $r 'wrangler\.jsonc') -and @(Calls $fx).Count -eq 0) 'a second wrangler configuration file next to wrangler.toml is refused' $r.Out
+$fx = New-Fixture; New-Item -ItemType Directory -Force -Path (Join-Path $fx.Root 'worker/app/.wrangler/deploy') | Out-Null; Set-Content -LiteralPath (Join-Path $fx.Root 'worker/app/.wrangler/deploy/config.json') -Value '{}'
+$r = Run $fx @('-Build', $fx.Build)
+Check ((Pre $r 'redirect') -and @(Calls $fx).Count -eq 0) 'a .wrangler/deploy configuration redirect is refused' $r.Out
+$fx = New-Fixture; Add-Content -LiteralPath (Join-Path $fx.Root 'worker/app/node_modules/wrangler/bin/wrangler.js') -Value '// same version, different bytes'
+$r = Run $fx @('-Build', $fx.Build)
+Check ((Pre $r 'integrity manifest') -and @(Calls $fx).Count -eq 0) 'an installed wrangler with the pinned version but different file bytes is refused' $r.Out
+$fx = New-Fixture; Remove-Item -LiteralPath (Join-Path $fx.Root 'tools/deploy/wrangler-integrity.json') -Force; G $fx @('commit', '-aqm', 'x')
+$r = Run $fx @('-Build', (& git -C $fx.Root rev-parse --short=8 HEAD))
+Check ((Pre $r 'wrangler-integrity\.json') -and @(Calls $fx).Count -eq 0) 'a missing wrangler integrity manifest is refused' $r.Out
+$fx = New-Fixture; Set-Content -LiteralPath (Join-Path $fx.Root 'worker/app/node_modules/dep-x/package.json') -Value '{"name":"dep-x","version":"1.0.1"}'
+$r = Run $fx @('-Build', $fx.Build)
+Check ((Pre $r 'dep-x is 1\.0\.1') -and @(Calls $fx).Count -eq 0) 'a dependency installed at a version other than the locked one is refused' $r.Out
+$fx = New-Fixture; $lnkTarget = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-lnk-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $lnkTarget | Out-Null; $null = $made.Add($lnkTarget)
+$kind = if ($isWin) { 'Junction' } else { 'SymbolicLink' }
+New-Item -ItemType $kind -Path (Join-Path $fx.Root 'worker/app/.site/lnk') -Target $lnkTarget | Out-Null
+$r = Run $fx @('-Build', $fx.Build)
+Check ((Pre $r 'link or junction|unexpected published') -and @(Calls $fx).Count -eq 0) ('a ' + $kind + ' inside the generated site is refused (the guard itself is unit tested)') $r.Out
+$fx = New-Fixture; New-Item -ItemType $kind -Path (Join-Path $fx.Root 'worker/app/src/lnk') -Target $lnkTarget | Out-Null
+G $fx @('add', '-A'); G $fx @('commit', '-qm', 'link'); $nb = (& git -C $fx.Root rev-parse --short=8 HEAD)
+$r = Run $fx @('-Build', $nb)
+Check ((Pre $r 'link or junction') -and @(Calls $fx).Count -eq 0) ('a ' + $kind + ' inside worker/app (a committed link into other files) is refused') $r.Out
+# environment: names only, never values
+$fx = New-Fixture; $r = Run $fx @('-Build', $fx.Build) '' @{ NODE_OPTIONS = '--no-warnings' }
+Check ((Pre $r 'NODE_OPTIONS') -and ($r.Out -notmatch 'no-warnings') -and @(Calls $fx).Count -eq 0) 'NODE_OPTIONS is refused by name and its value is never printed' $r.Out
+$fx = New-Fixture; $r = Run $fx @('-Build', $fx.Build) '' @{ CLOUDFLARE_ENV = 'production' }
+Check ((Pre $r 'CLOUDFLARE_ENV') -and ($r.Out -notmatch 'production\b.*production') -and @(Calls $fx).Count -eq 0) 'CLOUDFLARE_ENV (it would change the target) is refused' $r.Out
+$fx = New-Fixture; $r = Run $fx @('-Build', $fx.Build) '' @{ WRANGLER_API_ENVIRONMENT = 'staging' }
+Check ((Pre $r 'WRANGLER_API_ENVIRONMENT') -and @(Calls $fx).Count -eq 0) 'an unlisted WRANGLER_* variable is refused' $r.Out
+$fx = New-Fixture; $r = Run $fx @('-Build', $fx.Build) '' @{ CLOUDFLARE_API_TOKEN = 'SYNTHETIC-TOKEN-VALUE'; WRANGLER_SEND_METRICS = 'false' }
+Check ($r.Code -eq 0 -and $r.Out -notmatch 'SYNTHETIC-TOKEN-VALUE') 'a Cloudflare token variable is allowed (wrangler authentication) and its value is never printed' $r.Out
+# the staged file is what gets uploaded
+$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b) 'extra-in-art'
+Check ((Pre $r 'exactly index\.js') -and @(Calls $fx).Count -ge 2) 'an extra module beside the staged file (wrangler would upload it too) is refused' $r.Out
+$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b) 'upload-dry-differs'
+Check ((Pre $r 'different Worker') -and (RealDeploys $fx) -eq 0) 'an upload command that would send something other than the verified Worker is refused' $r.Out
+$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b) 'dryufail'
+Check ((Pre $r 'exact upload command failed') -and (RealDeploys $fx) -eq 0) 'a failing dry run of the exact upload command is refused' $r.Out
+$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b) 'tamper-art-dryu2'
+Check ((Pre $r 'staged Worker file changed|different Worker') -and (RealDeploys $fx) -eq 0) 'a staged file changed between verification and the upload is refused before any upload' $r.Out
+$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b) 'tamper-art-late'
+Check ((Pre $r 'staged Worker file changed') -and (RealDeploys $fx) -eq 0) 'a staged file changed after the last dry run read it is caught by its own digest before any upload' $r.Out
+$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b) 'mutate-on-dryu2'
+Check ((Pre $r 'changed') -and (RealDeploys $fx) -eq 0) 'a site file changed during the last upload dry run is refused' $r.Out
+$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b) 'tamper-art-real'
+Check ((Post $r 'staged upload file or its folder changed') -and (RealDeploys $fx) -eq 1) 'a staged file that changes while the upload runs is a post-deployment failure' $r.Out
 
 # ---------- 9. cleanup problems are reported ----------
 $fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b) 'undeletable'
