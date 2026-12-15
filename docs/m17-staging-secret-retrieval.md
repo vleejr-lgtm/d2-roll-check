@@ -25,7 +25,7 @@ The raw console and audit output are not stored in this repository, and this rec
 - **Other secret types are not onboarded.** No real value is stored for `BUNGIE_CLIENT_SECRET`, `TOKEN_KEY_V1`, `HASH_KEY` or the Cloudflare deploy credential. Each needs its own owner decision (see "Future onboarding" below). `docs/disaster-recovery.md` still has no recovery procedure for losing the only copy of `TOKEN_KEY_V1` or `HASH_KEY`.
 - **The audit log is not tamper-proof against the same Windows account.** It is an operational record, as stated in "Threat model and limits".
 - **Cleanup after a forced termination cannot run.** `try`/`finally` does not run after `taskkill /F`, a crash or a power loss, so `.site` and the in-memory scrubbing are not guaranteed in that case.
-- **A TLS failure was observed earlier in this work and its root cause was never determined.** The owner reported it; no details of it are recorded in this repository. The acceptance run did not reproduce it, which is not an explanation. Do not treat it as resolved.
+- **A previously observed TLS failure has an undetermined root cause.** The owner reported it; no details of it are recorded in this repository. Do not treat it as resolved.
 - **The DPAPI-specific tests run only on Windows**, never in CI ("CI coverage" below).
 - **The Access, `WRITES_ENABLED="false"` and pending-migration checks remain manual procedure** (`docs/staging-setup.md`). Nothing here automates them, and the automated staging Worker deploy enforcement of M16 is a separate open item.
 - **M17 stays separate from API Security Hardening.** Their scope comparison is still pending the owner.
