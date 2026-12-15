@@ -297,6 +297,45 @@ be set for the invited players to actually sign in; the fail-closed default only
 - The owner's live validation checklist after deployment is `docs/05i-checkpoint-5-review.md` section 7.5.
 - Rollback and recovery steps are `docs/05i-checkpoint-5-review.md` section 7.4 and `docs/disaster-recovery.md`.
 
+## 7a. Owner-run operational acceptance of the deploy wrapper (M16)
+
+M16's implementation is accepted (PR 130). It stays PARTIAL until you have run it against real Wrangler. Steps 1 to 6 deploy
+nothing and need no Cloudflare change. Do not run any step as a live deployment without your own separate go.
+
+1. **Update the existing staging checkout** (the non-synchronized one, never an OneDrive path): fetch, check out the revision
+   you approve (a commit on `main`), confirm `git status` is clean and note `git rev-parse --short=8 HEAD`. That value is
+   the build id used below.
+2. **Install the repository-pinned dependencies** in `worker/app` with `npm ci --ignore-scripts`. Confirm the pinned Wrangler:
+   `node node_modules/wrangler/bin/wrangler.js --version` prints `4.171.0`.
+3. **Check the preconditions the wrapper refuses on:** no `.env*` or `.dev.vars*` file in `worker/app` (move one aside by hand;
+   the wrapper never touches it), and none of `NODE_OPTIONS`, `CLOUDFLARE_ENV`, `CLOUDFLARE_API_BASE_URL`,
+   `ESBUILD_BINARY_PATH` or other `WRANGLER_*` variables set. Wrangler must already be logged in through its own mechanism.
+4. **Generate the site at that revision** with `.\tools\deploy\build-staging-site.ps1 -Build <id>`. It reuses the M17
+   DPAPI-protected staging API key. Provision nothing new: if the key is not stored, stop and ask.
+5. **Run verification only first:** `.\tools\deploy\deploy-staging.ps1 -Build <id>`. Expected: exit code 0 and
+   `RESULT: VERIFIED ONLY. NOTHING WAS DEPLOYED.` Record what real Wrangler did: both dry runs succeeded, the compiled
+   Worker holds the build id, the dry run of the upload command (`--no-bundle`) accepted the staged file, and the
+   staging bindings and assets were listed. Real dry runs already gave byte identical output on a development machine,
+   but this is the first run on your staging checkout.
+6. **If any step refuses,** read the sentence it prints, fix the cause by hand, and run it again. Exit 10 always means nothing
+   was deployed.
+7. **Before any live staging deployment, a separate authorization is needed, with these manual prerequisites checked by you:**
+   your explicit go for deploying (`docs/05i-checkpoint-5-review.md` section 8), pending D1 migrations reviewed and applied
+   by hand, `WRITES_ENABLED = "false"` in `[env.staging.vars]`, the Cloudflare Access application and its second factor
+   in place and verified (`docs/admin-operations.md`), the current rollback identifier known
+   (`docs/05i-checkpoint-5-review.md` section 7.4), and the build id and revision written down.
+8. **During that separately authorized deployment:** `.\tools\deploy\deploy-staging.ps1 -Build <id> -Deploy -AuthorizeDeploy <id>`.
+   Confirm the wrapper prints the authenticated read-back line (Wrangler's newest staging deployment carries the tag).
+   Then open the staging admin console, read Build, and either type it when asked or run
+   `.\tools\deploy\deploy-staging.ps1 -Build <id> -ReadBackOnly -ServedBuild <value shown>`. Only exit 0 with `DEPLOYED AND
+   VERIFIED` is a finished deployment; exit 21 means the served build id was not yet confirmed.
+9. **Record for the roadmap:** the real shape of `wrangler deployments list --env staging --json` (the wrapper expects the tag
+   at `annotations["workers/tag"]`, or `tag`), whether the real deploy honored the staged file, the exit code, and the
+   served build id you read. If the read-back shape differs, the wrapper fails with exit 20 after a real deploy: do not
+   redeploy to fix that, report it.
+10. **Never:** run `wrangler deploy` directly (the wrapper cannot stop you, it only guards your own use), retry after exit 30 (run
+   `-ReadBackOnly` instead), redeploy to clear exit 20 or 21, or point this at production (it has no production path).
+
 ## 8. Tests that already cover this configuration
 
 `tests/ci_guard_tests.js` checks that `worker/app/wrangler.toml` names no real account, route, or zone, and holds no

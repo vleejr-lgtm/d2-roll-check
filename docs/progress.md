@@ -3,7 +3,7 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
-## 05M M16: owner-run staging Worker deploy wrapper (draft PR, Dec 14 2026; implementation accepted level only)
+## 05M M16: owner-run staging Worker deploy wrapper (PR 130 merged `d5e4f58`, Dec 15 2026; implementation accepted, M16 overall PARTIAL)
 
 `tools/deploy/deploy-staging.ps1` (with `deploy-guard.js`, and `verify-deploy.js` refactored to export `buildArgs`
 with identical printed output) closes the staging deploy gap the M16 roadmap row named. Default is verification only.
@@ -39,6 +39,17 @@ for a different reason (CRLF content hashed differently); the test now uses LF c
 committed-blob comparison control passed because the assume-unchanged flag check refuses the same edit first; run
 separately, the blob check alone refuses it ("differs from the committed file") and with both off the edit is accepted,
 so the two layers are real, and the blob check is defense in depth behind the flag check and `git status`.
+
+Acceptance record (Dec 15 2026): the owner accepted the implementation and its documented limits within the owner-operated
+staging deployment threat model, after independent review of the corrected head `de84094` and its two successful
+workflows (7 of 7 checks, 157 tests). Preserved evidence: the first CI run on the corrected code (`60f5ea0`) failed one
+check on the Linux runner, a fixture problem (a fixture commit changed the build id, so the old site stamp was refused by
+the release inventory before the link check could run; Windows passed because a junction is refused earlier there); it was
+fixed in the test in `de84094`, not retried or allowlisted, and the next run passed. All negative-control evidence above
+stands, including the two controls that first passed and why. The earlier local `e2e_cloud_app.py` failure (TLS
+CertificateUnknown handshake errors, passed alone and on the clean rerun) keeps its undetermined root cause. M16 overall
+remains PARTIAL: it becomes operationally complete only after the owner-run Windows acceptance in
+`docs/staging-setup.md` section 7a.
 
 Not done, on purpose: no real Cloudflare deployment or Wrangler login was used, so M16 is not operationally complete.
 Owner-run acceptance still needs a real verification run, a real staging deploy, confirmation of the real
