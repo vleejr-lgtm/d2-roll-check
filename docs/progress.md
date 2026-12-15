@@ -3,6 +3,44 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M M17: auditable DPAPI-protected staging-secret retrieval (PR 128, not yet merged)
+
+Implements M17's own acceptance text: DPAPI-protected, audited, access-controlled retrieval for the staging API
+key, via `tools/deploy/secret-store.psm1`. Two full security review rounds, each with direct evidence, not
+reasoning alone: round one found and fixed a PowerShell 7 variable collision, a double-free, a `subst`/junction
+bypass of the synced-directory check (confirmed exploitable before the fix, confirmed closed after), a
+command-line key leak into `build-site.mjs` (fixed via stdin), and an ACL hardening gap that left a pre-existing
+explicit grant for an unrelated identity untouched (confirmed by direct test, fixed with `icacls /reset`). Round
+two found and fixed: a silent fail-open when real-path resolution itself fails (now refuses); the ancestor-walk
+fix untested against a genuine NTFS junction under a neutral name (added and confirmed); the build output
+directory (`worker/app/.site`) was never checked for being inside a synchronized directory, only the checkout
+itself; the git-repository check was only on the store side, not the retrieval side; a malformed stored file's
+own `XmlException` message could echo content from the file (confirmed by direct test with a synthetic marker,
+fixed by using the exception's type name only); a stored file that does not deserialize to a `SecureString` was
+never explicitly rejected; `$sec` was never disposed in `build-staging-site.ps1` or `secret-store-admin.ps1`; and
+a doc claim that a build failure always cleans up `.site` was false for the path where `build-site.mjs` itself
+refuses after `Test-StagingKey` already passed -- confirmed false by direct test (a pre-seeded `.site\config.js`
+survived), then fixed (centralized cleanup in a `finally` block) and reconfirmed with the same test.
+
+Every fix has its own targeted negative control (temporarily broken, confirmed the test catches it, reverted
+with a byte-identical diff) and, where the finding was about real Windows behavior rather than reasoning, direct
+local evidence on this session's own Windows machine (a real `subst` drive, a real NTFS junction, real ACL
+inspection via `icacls`, a real crafted malformed CliXml file). Full detail in
+`docs/m17-staging-secret-retrieval.md`.
+
+**Third review round (owner's final acceptance pass), four more findings fixed:** a spoofable `$env:OS` platform
+check replaced with the genuine `$IsWindows` automatic variable; `Test-InsideGitRepo` now also checks the
+resolved physical path (a junction/subst bypass, same class already fixed for the synced-directory check);
+permissions and entry type (reparse points) are now verified at every retrieval, not only checked once at
+provisioning, and never silently repaired; and a cleanup that genuinely cannot succeed is now explicitly
+reported rather than swallowed. Each confirmed by direct test and its own negative control. Also corrected an
+arithmetic error in an earlier report of this work: the negative-control tally is nine distinct controls across
+all three rounds (eleven executions, two controls each re-run once to reconfirm against later fixes), not five.
+
+**M17 status: Partial.** The retrieval mechanism is implemented and tested with synthetic credentials only; no
+real secret has been provisioned for any staging value, and no owner acceptance of the mechanism itself has
+happened. PR #128 is open, CI-pending, **not merged**.
+
 ## 05M M28 Batches A, B, C: WebKit write-safety and cross-tab/account-transition coverage (released: PR 121 main `4837547`, PR 122 main `e066081`, PR 123 main `f1d7580`, Dec 13–14 2026)
 
 Not recorded here at the time each batch merged — added retroactively Dec 14 2026 during the master-roadmap reconciliation, which found `docs/master-roadmap.md` and this file both stale on M28's actual progress. All three batches are test-only (`tests/e2e_write_retry.py`); `core.js` is byte-identical to its pre-batch state across all three, confirmed by diff after every temporary negative-control mutation, each reverted.

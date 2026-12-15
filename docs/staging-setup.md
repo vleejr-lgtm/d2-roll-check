@@ -236,9 +236,15 @@ be set for the invited players to actually sign in; the fail-closed default only
 - **Deploying** the Worker (`wrangler deploy --env staging`) is its own step, after the wrangler.toml change from
   step 3 is reviewed and merged into this draft pull request, and after the owner's separate GO on provisioning
   (precondition checklist, `docs/05i-checkpoint-5-review.md` section 8).
+- **One-time provisioning (05M M17):** before the first build on a machine, store the staging API key once in the
+  DPAPI-protected, audited store: `.\tools\deploy\secret-store-admin.ps1 -Name staging-api-key` (hidden prompt,
+  typed once). This ties the stored value to this Windows account and machine; see
+  `docs/m17-staging-secret-retrieval.md` for the full architecture and its limits.
 - Build the staging site files right before that deploy, and only with the wrapper that checks the key:
-  `.\tools\deploy\build-staging-site.ps1 -Build <commit sha>`. It refuses the production key, an unknown key and a
-  missing one, before and after the build (`tools/deploy/key-fingerprints.json`). Do not call `build-site.mjs` directly.
+  `.\tools\deploy\build-staging-site.ps1 -Build <commit sha>`. It retrieves the key from that store (an audited,
+  append-only log records each attempt), refuses to run at all from inside a synchronized directory (OneDrive or
+  similar), and refuses the production key, an unknown key and a missing one, before and after the build
+  (`tools/deploy/key-fingerprints.json`). Do not call `build-site.mjs` directly.
   The wrapper also runs the release inventory check (`tools/deploy/site-inventory.js --worker`) against its own
   output right after the key check, and refuses the build (removes `.site`, exits 1) on any finding -- a missing
   `_headers`, a missing or incomplete `cloud/`, a broken `icons/`/`assets/` reference, or a build-stamp mismatch.
