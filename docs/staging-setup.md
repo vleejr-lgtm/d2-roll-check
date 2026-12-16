@@ -334,7 +334,7 @@ nothing and need no Cloudflare change. Do not run any step as a live deployment 
    clean JSON and the real times parse. Any other message means the read-back still needs a fix, and you should not deploy.
 6. **If any step refuses,** read the sentence it prints, fix the cause by hand, and run it again. Exit 10 always means nothing
    was deployed.
-7. **Before any live staging deployment, a separate authorization is needed, with these manual prerequisites checked by you:**
+7. **Done on Dec 15 to 16 2026 under the owner's written authorization; kept for the next deployment.** Before any live staging deployment, a separate authorization is needed, with these manual prerequisites checked by you:**
    your explicit go for deploying (`docs/05i-checkpoint-5-review.md` section 8), pending D1 migrations reviewed and applied
    by hand, `WRITES_ENABLED = "false"` in `[env.staging.vars]`, the Cloudflare Access application and its second factor
    in place and verified (`docs/admin-operations.md`), the current rollback identifier known
