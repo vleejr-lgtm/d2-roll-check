@@ -39,9 +39,70 @@ def profile():
 ok = lambda r: {"ErrorCode": 1, "Response": r}
 HDR = {"access-control-allow-origin": "*", "content-type": "application/json"}
 errors = []
+CHECKED = []
+PROBES = []
+MON = []     # D2RCMON ur|er lines from the monitor script: unhandledrejection and window error events, any page
+HREC = []    # refusals a SEND call handled: {page, op, msg}, one record per refusal returned to its caller
+ALLERR = []  # every page error of every page of this pass: PErr records
+PAGES = []   # keeps page objects alive so their ids stay unique
+MON_JS = ("addEventListener('unhandledrejection', e => console.log('D2RCMON ur ' + String(e.reason && e.reason.message || e.reason)));"
+          "addEventListener('error', e => console.log('D2RCMON er ' + e.message));")
+def pid(page):
+    for i, q in enumerate(PAGES):
+        if q is page: return i
+    PAGES.append(page); return len(PAGES) - 1
+class PErr:
+    # one page error, with the page it came from, its message and its real stack frames (first frame kept)
+    def __init__(self, page, e, after):
+        self.page = pid(page)
+        self.msg = str(getattr(e, 'message', None) or e)
+        lines = [l.strip() for l in str(getattr(e, 'stack', '') or '').split('\n') if l.strip()]
+        self.frames = [l for l in lines if l.startswith('at ') or '@' in l]   # a header line "Error: msg" is not a frame; every real frame is kept
+        self.after = after
+    def __str__(self):
+        return '%s [page %d] [after: %s] [frames: %s]' % (self.msg, self.page, self.after[:90], ' | '.join(self.frames[:3])[:240])
+async def mon(ctx):
+    # every page of this context (also pages opened later) reports its page errors; the monitor script reports unhandled rejections
+    # and window error events; SEND reports each refusal it handled, with the page and the operation
+    def on_page(pg):
+        pid(pg); pg.on('pageerror', lambda e: ALLERR.append(PErr(pg, e, CHECKED[-1] if CHECKED else '')))
+    ctx.on('page', on_page)
+    def on_console(m):
+        tx = m.text
+        if not tx.startswith('D2RCMON '): return
+        if tx.startswith('D2RCMON handled '):
+            op, _, msg = tx[len('D2RCMON handled '):].partition(' ||| ')
+            HREC.append({'page': pid(m.page) if m.page else -1, 'op': op, 'msg': msg})
+        else:
+            MON.append(tx)
+    ctx.on('console', on_console)
+    await ctx.add_init_script(MON_JS)
+def account(engine, errs, handled):
+    # One to one accounting. WebKit and Chromium: any page error is unexplained. Playwright's Firefox also reports an error that the
+    # caller HANDLED when it comes out of a Web Locks callback (see the PROBE lines), so a Firefox page error is accepted only when it
+    # consumes one refusal that a SEND call returned to its caller on the SAME page with the SAME message (each refusal explains at
+    # most one error), and either has no frames (a throw straight in the lock callback) or has a frame in the write guard.
+    left = [dict(h, used=False) for h in handled]
+    bad, pairs = [], []
+    for er in errs:
+        h = None
+        if engine == 'firefox':
+            h = next((x for x in left if not x['used'] and x['page'] == er.page and x['msg'] == er.msg), None)
+        in_guard = (not er.frames) or any('guarded' in f or 'bungieAction' in f for f in er.frames)
+        if h is not None and in_guard:
+            h['used'] = True; pairs.append((er.page, h['op'], er.msg)); continue
+        bad.append(er)
+    return bad, pairs
+def unexplained(engine, errs=None):
+    return account(engine, ALLERR, HREC)[0]
 def check(c, m):
+    CHECKED.append(m)
     print(('ok   ' if c else 'FAIL ') + m)
     if not c: errors.append(m)
+def perr_note(e):
+    # a page error with the assertion it followed and the top of its stack, so a failure names its own origin
+    st = ' | '.join(str(getattr(e, 'stack', '') or '').split('\n')[:3])
+    return '%s [after: %s] [stack: %s]' % (e, (CHECKED[-1] if CHECKED else '')[:90], st[:240])
 async def route(rt):
     u = rt.request.url
     if '127.0.0.1' in u: return await rt.continue_()
@@ -80,7 +141,7 @@ async def route(rt):
 
 # one write through bungieAction; the answer as [state, code, ambiguous, message, details]
 SEND = """([name, body, opts]) => bungieAction('/Destiny2/Actions/Items/' + name + '/', Object.assign({membershipType: 3}, body), opts || undefined)
-  .then(() => ['ok'], e => ['error', e.code || 0, e.ambiguous === true, e.message, e.details || '', e.stale === true])"""
+  .then(() => ['ok'], e => { console.log('D2RCMON handled ' + name + ':' + (body && (body.itemId || body.itemReferenceHash) || '') + ' ||| ' + e.message); return ['error', e.code || 0, e.ambiguous === true, e.message, e.details || '', e.stale === true]; })"""
 KINDS = [('SetLockState', {'state': True, 'itemId': 'K1', 'characterId': 'c1'}),
          ('TransferItem', {'itemReferenceHash': 502, 'stackSize': 1, 'transferToVault': True, 'itemId': 'K2', 'characterId': 'c1'}),
          ('EquipItem', {'itemId': 'K2', 'characterId': 'c1'}),
@@ -88,14 +149,37 @@ KINDS = [('SetLockState', {'state': True, 'itemId': 'K1', 'characterId': 'c1'}),
 LOCK = KINDS[0]
 READ = "bungie('/Destiny2/3/Profile/%s/?components=102,200,201,204,205,300').then(() => 1, () => 0)"
 
+def accounting_selftest():
+    # the rule itself, without a browser: an extra error with the message of an expected refusal must be rejected
+    class F:   # a fake page error
+        def __init__(s, msg, stack=''): s.message = msg; s.stack = stack
+    class P: pass
+    p1, p2 = P(), P()
+    m = 'Not sent: a change to this item is still being sent. Wait for it to finish.'
+    ref = [{'page': pid(p1), 'op': 'SetLockState:K2', 'msg': m}]
+    one = [PErr(p1, F(m), '')]
+    check(account('firefox', one, ref)[0] == [] and len(account('firefox', one, ref)[1]) == 1, 'accounting self test: one error is explained by one refusal')
+    dup = one + [PErr(p1, F(m), '')]
+    check(len(account('firefox', dup, ref)[0]) == 1, 'accounting self test: a second error with the same message as an expected refusal is rejected (one to one)')
+    check(len(account('firefox', [PErr(p2, F(m), '')], ref)[0]) == 1, 'accounting self test: the same message on another page is rejected')
+    check(len(account('firefox', [PErr(p1, F('something else'), '')], ref)[0]) == 1, 'accounting self test: a different message is rejected')
+    check(len(account('webkit', one, ref)[0]) == 1 and len(account('chromium', one, ref)[0]) == 1, 'accounting self test: WebKit and Chromium accept no page error at all')
+    outside = [PErr(p1, F(m, 'Error: ' + m + '\n    at somewhere (http://x/other.js:1:1)'), '')]
+    check(len(account('firefox', outside, ref)[0]) == 1, 'accounting self test: a frame outside the write guard is rejected')
+    inside = [PErr(p1, F(m, 'Error: ' + m + '\n    at guarded (http://x/core.js:1:1)\n    at other (http://x/o.js:1:1)'), '')]
+    check(account('firefox', inside, ref)[0] == [], 'accounting self test: a frame in the write guard is accepted')
+    first = PErr(p1, F(m, 'guarded@http://x/core.js:1:1\nbungieAction/<@http://x/core.js:2:2'), '')
+    check(len(first.frames) == 2 and first.frames[0].startswith('guarded@'), 'accounting self test: the first stack frame is kept')
+
 async def main():
+    accounting_selftest()
     srv, BASE = localserver.start()
     async with async_playwright() as pw:
         b = await pw.chromium.launch(args=['--disable-web-security'])
         ctx = await b.new_context(viewport={'width': 1440, 'height': 1000})
         await ctx.route('**/*', route)
         perr = []
-        pg = await ctx.new_page(); pg.on('pageerror', lambda e: perr.append(str(e)))
+        pg = await ctx.new_page(); pg.on('pageerror', lambda e: perr.append(perr_note(e)))
         pg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
         async def open_page(name='shaders.html', page=None):
             page = page or pg
@@ -353,354 +437,396 @@ async def main():
         check(not perr, 'no page errors %s' % perr)
         await b.close()
 
-        # ==== WebKit: the same write-safety mechanism, exercised directly (05M M28) ====
-        # Chromium above already covers every code path in depth; this focused pass re-drives the
-        # criteria workstream 12 names explicitly, under the other installed engine: ambiguous
-        # outcomes (incl. error 38 by name) are never replayed, a genuine throttle is distinguished
-        # from a worded-only refusal, per-item in-flight protection holds across tabs, the persistent
-        # unknown-outcome record survives a reload and is lifted only by Review (never a plain read),
-        # stacked Postmaster stop/Make room distinguish a real no-room refusal from wording, account
-        # isolation holds during a throttle wait, and the Web Locks-unsupported fallback is checked
-        # directly by forcing navigator.locks away.
-        wk = await pw.webkit.launch()
-        wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
-        await wctx.route('**/*', route)
-        wperr = []
-        wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(str(e)))
-        wpg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
-        await open_page(page=wpg)
-        await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")
-        lock2 = ['SetLockState', {'state': True, 'itemId': 'K2', 'characterId': 'c1'}, None]
-        vault2 = ['TransferItem', {'itemReferenceHash': 502, 'stackSize': 1, 'transferToVault': True, 'itemId': 'K2', 'characterId': 'c1'}, None]
+        ENGINES = ('webkit', 'firefox')
+        engine_stats = {}
+        for ENGINE in ENGINES:
+            E = ENGINE
+            n_checks0 = len(CHECKED); t_engine0 = time.time(); del MON[:]; del HREC[:]; del ALLERR[:]
+            # ==== Second and third engines: the same write-safety mechanism, exercised directly (05M M28; WebKit since Batch A, Firefox added in Phase 3c) ====
+            # One loop body for every non-Chromium engine, so Batches A, B and C below run with identical assertions
+            # under WebKit and Firefox. Labels carry the engine name; nothing is weakened or skipped per engine.
+            # Chromium above already covers every code path in depth; this focused pass re-drives the
+            # criteria workstream 12 names explicitly, under each other installed engine: ambiguous
+            # outcomes (incl. error 38 by name) are never replayed, a genuine throttle is distinguished
+            # from a worded-only refusal, per-item in-flight protection holds across tabs, the persistent
+            # unknown-outcome record survives a reload and is lifted only by Review (never a plain read),
+            # stacked Postmaster stop/Make room distinguish a real no-room refusal from wording, account
+            # isolation holds during a throttle wait, and the Web Locks-unsupported fallback is checked
+            # directly by forcing navigator.locks away.
+            wk = await getattr(pw, ENGINE).launch()
+            wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+            await wctx.route('**/*', route); await mon(wctx)
+            wpg = await wctx.new_page()
+            wpg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
+            await open_page(page=wpg)
+            await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")
 
-        # ambiguous outcomes (connection lost, and error 38 by name) are never replayed
-        for kind in (KINDS[1], KINDS[3]):
-            r = await send(kind, page=wpg, fail='abort')
-            check(n() == 1 and r[:3] == ['error', 0, True], 'webkit: %s, connection lost: one request, outcome unknown (%d requests)' % (kind[0], n()))
-        r = await send(page=wpg, fail=(38, 'Something failed. Please try again.', 0))
-        check(n() == 1 and r[:3] == ['error', 38, True], 'webkit: error 38 is an unknown outcome: one request, flagged, never replayed (%d requests)' % n())
+            # ---- engine probe (evidence, not an assertion): does this engine report a page error for a rejection that the
+            # caller handles, when it comes out of a Web Locks callback, on a bare page with none of the app's code? ----
+            ua = await wpg.evaluate("navigator.userAgent")
+            ident = ('Firefox/' in ua and 'AppleWebKit' not in ua) if ENGINE == 'firefox' else ('AppleWebKit' in ua and 'Chrome' not in ua and 'Firefox/' not in ua)
+            check(wk.browser_type.name == ENGINE and ident, E + ': this pass really runs in %s (browser type %s, version %s)' % (ENGINE, wk.browser_type.name, wk.version))
+            PROBES.append('BROWSER %s: Playwright build version %s' % (ENGINE, wk.version))
+            pctx = await wk.new_context()   # no monitor script and no routes: the probe page is bare
+            pp = await pctx.new_page(); ppe = []; pp.on('pageerror', lambda e: ppe.append(str(e)))
+            await pp.goto(BASE + 'sw.js')
+            await pp.evaluate("window.__ur = 0; addEventListener('unhandledrejection', () => { window.__ur++; })")
+            await pp.evaluate("navigator.locks.request('probe-a', { ifAvailable: true }, async () => { throw new Error('probe-lock-handled'); }).catch(() => {})")
+            await pp.evaluate("navigator.locks.request('probe-b', { ifAvailable: true }, () => { throw new Error('probe-lock-sync'); }).catch(() => {})")
+            await pp.evaluate("() => { Promise.reject(new Error('probe-plain-handled')).catch(() => {}); }")
+            await pp.wait_for_timeout(500)
+            ur_handled = await pp.evaluate("window.__ur")
+            await pp.evaluate("() => { Promise.reject(new Error('probe-plain-unhandled')); }"); await pp.wait_for_timeout(500)
+            ur_unhandled = await pp.evaluate("window.__ur")
+            PROBES.append('PROBE %s (bare page, no app code): page errors for a HANDLED rejection from a Web Locks callback: async=%s, sync throw=%s; plain handled rejection=%s; plain UNHANDLED rejection=%s; unhandledrejection events during the handled cases=%s' % (
+                E, any('probe-lock-handled' in m for m in ppe), any('probe-lock-sync' in m for m in ppe), any('probe-plain-handled' in m for m in ppe), any('probe-plain-unhandled' in m for m in ppe), ur_handled))
+            check(not any('probe-plain-handled' in m for m in ppe), E + ' probe control: a plain handled rejection is never reported as a page error')
+            check(ur_unhandled >= 1, E + ' probe control: the in-page unhandledrejection counter does fire for a genuinely unhandled rejection (%s)' % ur_unhandled)
+            await pp.close(); await pctx.close()
+            lock2 = ['SetLockState', {'state': True, 'itemId': 'K2', 'characterId': 'c1'}, None]
+            vault2 = ['TransferItem', {'itemReferenceHash': 502, 'stackSize': 1, 'transferToVault': True, 'itemId': 'K2', 'characterId': 'c1'}, None]
 
-        # genuine throttle is retried with its stated wait; wording alone on a refusal is not a throttle
-        await clean(wpg); W['fail'] = {1: (36, 'Throttled', 2)}; t0 = time.time()
-        r = await wpg.evaluate(SEND, [LOCK[0], LOCK[1], None]); took = time.time() - t0
-        check(r == ['ok'] and n() == 2 and took >= 2, 'webkit: genuine throttle code 36 is retried after its stated wait (%.2fs, %d requests)' % (took, n()))
-        r = await send(page=wpg, fail=(1601, 'There are no item slots available.', 0))
-        check(n() == 1 and r[:3] == ['error', 1601, False], 'webkit: code 1601 (wording only) is a plain refusal, never retried as a throttle (%d requests)' % n())
+            # ambiguous outcomes (connection lost, and error 38 by name) are never replayed
+            for kind in (KINDS[1], KINDS[3]):
+                r = await send(kind, page=wpg, fail='abort')
+                check(n() == 1 and r[:3] == ['error', 0, True], E + ': %s, connection lost: one request, outcome unknown (%d requests)' % (kind[0], n()))
+            r = await send(page=wpg, fail=(38, 'Something failed. Please try again.', 0))
+            check(n() == 1 and r[:3] == ['error', 38, True], E + ': error 38 is an unknown outcome: one request, flagged, never replayed (%d requests)' % n())
 
-        # per-item in-flight protection holds across tabs
-        await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0")
-        await clean(wpg); W['fail'] = {1: 'slow'}
-        job = asyncio.ensure_future(wpg.evaluate(SEND, lock2))
-        for _ in range(100):
-            if n(): break
-            await asyncio.sleep(0.05)
-        r = await wpg.evaluate(SEND, vault2)
-        check(r[0] == 'error' and 'still being sent' in r[3] and n() == 1, 'webkit: in flight: a second write to the item is not sent (%d requests) %s' % (n(), r[3:4]))
-        other = await wctx.new_page(); await other.goto(BASE + 'shaders.html')
-        await other.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
-        r2 = await other.evaluate(SEND, vault2)
-        check(r2[0] == 'error' and n() == 1, 'webkit: in flight: nor from a second WebKit tab %s' % (r2[3:4],))
-        await other.close()
-        done = await job
-        check(done == ['ok'] and await wpg.evaluate(held) == 0, 'webkit: the first write finishes and leaves nothing blocked')
-        await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")
+            # genuine throttle is retried with its stated wait; wording alone on a refusal is not a throttle
+            await clean(wpg); W['fail'] = {1: (36, 'Throttled', 2)}; t0 = time.time()
+            r = await wpg.evaluate(SEND, [LOCK[0], LOCK[1], None]); took = time.time() - t0
+            check(r == ['ok'] and n() == 2 and took >= 2, E + ': genuine throttle code 36 is retried after its stated wait (%.2fs, %d requests)' % (took, n()))
+            r = await send(page=wpg, fail=(1601, 'There are no item slots available.', 0))
+            check(n() == 1 and r[:3] == ['error', 1601, False], E + ': code 1601 (wording only) is a plain refusal, never retried as a throttle (%d requests)' % n())
 
-        # the persistent record survives a reload and is lifted only by Review, never by a plain read
-        await send(KINDS[1], page=wpg, fail='abort'); W['fail'] = {}
-        await wpg.goto(BASE + 'shaders.html')
-        await wpg.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000); await wpg.wait_for_timeout(500)
-        r = await wpg.evaluate(SEND, lock2)
-        check(r[0] == 'error' and 'never confirmed' in r[3] and n() == 1, 'webkit: after a reload the item is still blocked (%d requests)' % n())
-        check(await wpg.locator('#holdNotice [data-holdreview]').count() == 1, 'webkit: the manual Review recovery control is offered for the blocked item')
-        await wpg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K2/?components=300,305,307')")
-        r = await wpg.evaluate(SEND, vault2)
-        check(n() == 1 and r[0] == 'error', 'webkit: a read still showing the old place releases nothing (%d requests)' % n())
-        W['k2'] = 'vault'; await wpg.evaluate(READ % '42')
-        check(await wpg.evaluate(held) == 0, 'webkit: verified: once Bungie shows the item moved, the block lifts')
-        W['k2'] = 'char'
+            # per-item in-flight protection holds across tabs
+            await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0")
+            await clean(wpg); W['fail'] = {1: 'slow'}
+            job = asyncio.ensure_future(wpg.evaluate(SEND, lock2))
+            for _ in range(100):
+                if n(): break
+                await asyncio.sleep(0.05)
+            r = await wpg.evaluate(SEND, vault2)
+            check(r[0] == 'error' and 'still being sent' in r[3] and n() == 1, E + ': in flight: a second write to the item is not sent (%d requests) %s' % (n(), r[3:4]))
+            other = await wctx.new_page(); await other.goto(BASE + 'shaders.html')
+            await other.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+            r2 = await other.evaluate(SEND, vault2)
+            check(r2[0] == 'error' and n() == 1, E + ': in flight: nor from a second tab %s' % (r2[3:4],))
+            await other.close()
+            done = await job
+            check(done == ['ok'] and await wpg.evaluate(held) == 0, E + ': the first write finishes and leaves nothing blocked')
+            await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")
 
-        # stacked Postmaster: Pull all stops at the first unknown outcome; Make room distinguishes a real refusal from wording
-        async def wk_pm(full=False):
-            await clean(wpg); W['full'] = full
-            await open_page(page=wpg); await clean(wpg); W['full'] = full
-            await wpg.evaluate("setStatus('')")
-            await wpg.click('#btnPM'); await wpg.wait_for_timeout(500)
-            W['actions'].clear()
-        await wk_pm(); W['fail'] = {'all': 'abort'}
-        await wpg.click('[data-pmall="c1"]'); await wpg.wait_for_timeout(3000)
-        st = await wpg.inner_text('#status')
-        check([a[0] for a in W['actions']] == ['PullFromPostmaster'] and 'refresh' in st.lower(), 'webkit: Pull all stops after the first lost stack, never resends %s' % ([a[0] for a in W['actions']],))
-        await wk_pm(); W['fail'] = {1: (1642, 'There are no item slots available to transfer this item.', 0)}
-        await wpg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await wpg.wait_for_timeout(2500)
-        check([a[0] for a in W['actions']] == ['PullFromPostmaster', 'TransferItem', 'PullFromPostmaster'], 'webkit: a real no-room refusal (1642) makes room and pulls again %s' % ([a[0] for a in W['actions']],))
-        await wk_pm(); W['fail'] = {1: (1601, 'There are no item slots available.', 0)}
-        await wpg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await wpg.wait_for_timeout(2500)
-        check(len(W['actions']) == 1, 'webkit: wording alone (1601) never triggers Make room %s' % ([a[0] for a in W['actions']],))
+            # the persistent record survives a reload and is lifted only by Review, never by a plain read
+            await send(KINDS[1], page=wpg, fail='abort'); W['fail'] = {}
+            await wpg.goto(BASE + 'shaders.html')
+            await wpg.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000); await wpg.wait_for_timeout(500)
+            r = await wpg.evaluate(SEND, lock2)
+            check(r[0] == 'error' and 'never confirmed' in r[3] and n() == 1, E + ': after a reload the item is still blocked (%d requests)' % n())
+            check(await wpg.locator('#holdNotice [data-holdreview]').count() == 1, E + ': the manual Review recovery control is offered for the blocked item')
+            await wpg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K2/?components=300,305,307')")
+            r = await wpg.evaluate(SEND, vault2)
+            check(n() == 1 and r[0] == 'error', E + ': a read still showing the old place releases nothing (%d requests)' % n())
+            W['k2'] = 'vault'; await wpg.evaluate(READ % '42')
+            check(await wpg.evaluate(held) == 0, E + ': verified: once Bungie shows the item moved, the block lifts')
+            W['k2'] = 'char'
 
-        # account isolation: a retry is not sent for an account that changed mid wait
-        await clean(wpg); W['fail'] = {1: (36, 'Throttled', 2)}
-        job = asyncio.ensure_future(wpg.evaluate(SEND, [LOCK[0], LOCK[1], None]))
-        for _ in range(100):
-            if n(): break
-            await asyncio.sleep(0.05)
-        await wpg.evaluate("localStorage.setItem('acctOwner', 'B2:77')")
-        r = await job
-        check(n() == 1 and r[0] == 'error' and r[5] is True, 'webkit: account changed during the wait: the retry is not sent (%d requests)' % n())
-        await wpg.evaluate("localStorage.setItem('acctOwner', 'B1:42')")
+            # stacked Postmaster: Pull all stops at the first unknown outcome; Make room distinguishes a real refusal from wording
+            async def wk_pm(full=False):
+                await clean(wpg); W['full'] = full
+                await open_page(page=wpg); await clean(wpg); W['full'] = full
+                await wpg.evaluate("setStatus('')")
+                await wpg.click('#btnPM'); await wpg.wait_for_timeout(500)
+                W['actions'].clear()
+            await wk_pm(); W['fail'] = {'all': 'abort'}
+            await wpg.click('[data-pmall="c1"]'); await wpg.wait_for_timeout(3000)
+            st = await wpg.inner_text('#status')
+            check([a[0] for a in W['actions']] == ['PullFromPostmaster'] and 'refresh' in st.lower(), E + ': Pull all stops after the first lost stack, never resends %s' % ([a[0] for a in W['actions']],))
+            await wk_pm(); W['fail'] = {1: (1642, 'There are no item slots available to transfer this item.', 0)}
+            await wpg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await wpg.wait_for_timeout(2500)
+            check([a[0] for a in W['actions']] == ['PullFromPostmaster', 'TransferItem', 'PullFromPostmaster'], E + ': a real no-room refusal (1642) makes room and pulls again %s' % ([a[0] for a in W['actions']],))
+            await wk_pm(); W['fail'] = {1: (1601, 'There are no item slots available.', 0)}
+            await wpg.click('.pmrow[data-roll="PM1"] [data-pmi]'); await wpg.wait_for_timeout(2500)
+            check(len(W['actions']) == 1, E + ': wording alone (1601) never triggers Make room %s' % ([a[0] for a in W['actions']],))
 
-        # Web Locks-unsupported mode (M28, known limit): forced directly since this engine's own build
-        # supports navigator.locks on http://127.0.0.1 (confirmed before writing this test) and so never
-        # exercises the fallback on its own. Same-tab in-flight protection does not depend on Web Locks
-        # (it is enforced by the write-hold record/guard in core.js, not by the lock alone), so it must
-        # still hold here. Cross-tab mutual exclusion is NOT re-asserted in this mode: the documented known
-        # limit is that two tabs can race the record when Web Locks is unavailable, and this is recorded
-        # rather than silently treated as still safe.
-        await wctx.add_init_script("Object.defineProperty(window.navigator, 'locks', { get: () => undefined, configurable: true });")
-        nolocks_pg = await wctx.new_page()
-        await open_page(page=nolocks_pg)
-        has_locks = await nolocks_pg.evaluate("typeof navigator.locks")
-        check(has_locks == 'undefined', 'webkit: Web Locks forced unsupported for this fallback check (%s)' % has_locks)
-        await clean(nolocks_pg); W['fail'] = {1: 'slow'}
-        job = asyncio.ensure_future(nolocks_pg.evaluate(SEND, lock2))
-        for _ in range(100):
-            if n(): break
-            await asyncio.sleep(0.05)
-        r = await nolocks_pg.evaluate(SEND, vault2)
-        check(r[0] == 'error' and n() == 1, 'webkit, Web Locks unsupported: same-tab in-flight guard still refuses a second write to the item (%d requests) %s' % (n(), r[3:4]))
-        done = await job
-        check(done == ['ok'], 'webkit, Web Locks unsupported: the original write still completes normally')
-        await nolocks_pg.close()
-        print('webkit, Web Locks unsupported (recorded, known limit per M28): cross-tab mutual exclusion is not '
-              'guaranteed without navigator.locks; same-tab request-level guarding is unaffected and was just verified')
+            # account isolation: a retry is not sent for an account that changed mid wait
+            await clean(wpg); W['fail'] = {1: (36, 'Throttled', 2)}
+            job = asyncio.ensure_future(wpg.evaluate(SEND, [LOCK[0], LOCK[1], None]))
+            for _ in range(100):
+                if n(): break
+                await asyncio.sleep(0.05)
+            await wpg.evaluate("localStorage.setItem('acctOwner', 'B2:77')")
+            r = await job
+            check(n() == 1 and r[0] == 'error' and r[5] is True, E + ': account changed during the wait: the retry is not sent (%d requests)' % n())
+            await wpg.evaluate("localStorage.setItem('acctOwner', 'B1:42')")
 
-        check(not wperr, 'webkit: no page errors %s' % wperr)
+            # Web Locks-unsupported mode (M28, known limit): forced directly since this engine's own build
+            # supports navigator.locks on http://127.0.0.1 (confirmed before writing this test) and so never
+            # exercises the fallback on its own. Same-tab in-flight protection does not depend on Web Locks
+            # (it is enforced by the write-hold record/guard in core.js, not by the lock alone), so it must
+            # still hold here. Cross-tab mutual exclusion is NOT re-asserted in this mode: the documented known
+            # limit is that two tabs can race the record when Web Locks is unavailable, and this is recorded
+            # rather than silently treated as still safe.
+            await wctx.add_init_script("Object.defineProperty(window.navigator, 'locks', { get: () => undefined, configurable: true });")
+            nolocks_pg = await wctx.new_page()
+            await open_page(page=nolocks_pg)
+            has_locks = await nolocks_pg.evaluate("typeof navigator.locks")
+            check(has_locks == 'undefined', E + ': Web Locks forced unsupported for this fallback check (%s)' % has_locks)
+            await clean(nolocks_pg); W['fail'] = {1: 'slow'}
+            job = asyncio.ensure_future(nolocks_pg.evaluate(SEND, lock2))
+            for _ in range(100):
+                if n(): break
+                await asyncio.sleep(0.05)
+            r = await nolocks_pg.evaluate(SEND, vault2)
+            check(r[0] == 'error' and n() == 1, E + ', Web Locks unsupported: same-tab in-flight guard still refuses a second write to the item (%d requests) %s' % (n(), r[3:4]))
+            done = await job
+            check(done == ['ok'], E + ', Web Locks unsupported: the original write still completes normally')
+            await nolocks_pg.close()
+            print(E + ', Web Locks unsupported (recorded, known limit per M28): cross-tab mutual exclusion is not '
+                  'guaranteed without navigator.locks; same-tab request-level guarding is unaffected and was just verified')
 
-        # ==== WebKit: cross-tab write concurrency and account-switch isolation (05M M28 Batch B) ====
-        # A fresh context (not wctx): wctx's navigator.locks-undefined init script above is context level
-        # and would otherwise leak into any new page created on wctx from here on. Run in two phases on
-        # one context so the "locks on" phase (real navigator.locks) runs before the "locks off" phase adds
-        # its own context-level override -- never the other way around, since an init script cannot be removed.
-        # Only the FIRST page in this context bootstraps localStorage (open_page's localStorage.clear());
-        # every later page in it must only navigate and wait, or it would wipe out the other tab's state
-        # that this whole section exists to observe.
-        wctx2 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
-        await wctx2.route('**/*', route)
-        b2err = []
-        async def attach(page, name='shaders.html'):
-            page.on('pageerror', lambda e: b2err.append(str(e)))
-            await page.goto(BASE + name)
-            await page.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
-            await page.wait_for_timeout(300)
-            return page
-        async def stale_page(name='shaders.html'):
-            # Deliberately simulated condition, not an observed one: this tab's own read of the writeHold
-            # record is forced to always return null, standing in for a tab whose localStorage has not yet
-            # observed another tab's just-written record (WebKit and Chromium each push localStorage writes
-            # to other renderer processes over IPC, not synchronously, so this is plausible in principle --
-            # this harness does not claim to have measured how often, or in which engines, it actually
-            # happens; the forcing below is what makes the scenario happen here at all, on demand).
-            p = await wctx2.new_page()
-            await p.add_init_script("{ const o = Storage.prototype.getItem; Storage.prototype.getItem = function(k){ return String(k).startsWith('writeHold:') ? null : o.call(this, k); }; }")
-            return await attach(p, name)
+            check(not unexplained(E), E + ': no page errors beyond refusals a caller received %s' % [str(x) for x in unexplained(E)])
 
-        # ---- account switching: a write-hold stays bound to the account that created it, is observable
-        # cross-tab, and neither hides from nor releases for a switched identity. The switched-to identity
-        # here (Y) has no matching token (mutIdentity mismatch), so this proves fail-closed behavior on a
-        # credential mismatch -- it is NOT a demonstration of two tabs each genuinely authenticated as a
-        # different real account both attempting writes; that case is not covered here (see the scope note
-        # after the Web Locks phases below) ----
-        tabX = await wctx2.new_page(); tabX.on('pageerror', lambda e: b2err.append(str(e)))
-        await open_page(name='shaders.html', page=tabX)   # bootstraps this context's storage once
-        await clean(tabX); W['fail'] = {'all': 'abort'}
-        r = await tabX.evaluate(SEND, lock2)   # X (B1:42) ends with an unresolved hold on K2
-        check(r[0] == 'error' and r[2] is True, 'webkit batch B: account X ends with an unresolved hold on K2 %s' % (r[3:4],))
-        W['fail'] = {}
-        tabX2 = await wctx2.new_page(); await attach(tabX2)   # a second tab, same shared storage, no re-bootstrap
-        check(await tabX2.evaluate(held) == 1 and await tabX2.evaluate("holdList().length") == 1, 'webkit batch B: a second tab signed in as the same account sees the hold')
-        await tabX2.evaluate("localStorage.setItem('acctOwner', 'B2:77')")   # simulate a second identity in this tab
-        seen_as_y = await tabX2.evaluate("holdList()")
-        check(seen_as_y == [], "webkit batch B: switched to account Y in that tab, the notice lists none of X's holds (holdList is scoped by owner)")
-        raw_still_there = await tabX2.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")
-        check(raw_still_there is True, "webkit batch B: X's record is untouched by the switch, only hidden from Y, never released or inherited")
-        rY = await tabX2.evaluate(SEND, lock2)   # Y attempts the very same item id; no token names Y, so nothing is sent at all
-        check(rY[0] == 'error' and n() == 1 and rY[5] is True and 'signed-in account changed' in rY[3].lower(), "webkit batch B: Y cannot send a write at all without a token naming Y -- actLive refuses before any request leaves (fail closed, not merely unheld) %s" % (rY[3:4],))
-        await tabX2.evaluate("localStorage.setItem('acctOwner', 'B1:42')")   # switch back to X in that tab
-        check(await tabX2.evaluate("holdList().length") == 1 and await tabX.evaluate(held) == 1, "webkit batch B: switching back shows X's hold again; the first tab never lost it")
-        await clean(tabX); await tabX.close(); await tabX2.close()
+            # ==== cross-tab write concurrency and account-switch isolation (05M M28 Batch B) ====
+            # A fresh context (not wctx): wctx's navigator.locks-undefined init script above is context level
+            # and would otherwise leak into any new page created on wctx from here on. Run in two phases on
+            # one context so the "locks on" phase (real navigator.locks) runs before the "locks off" phase adds
+            # its own context-level override -- never the other way around, since an init script cannot be removed.
+            # Only the FIRST page in this context bootstraps localStorage (open_page's localStorage.clear());
+            # every later page in it must only navigate and wait, or it would wipe out the other tab's state
+            # that this whole section exists to observe.
+            wctx2 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+            await wctx2.route('**/*', route); await mon(wctx2)
+            async def attach(page, name='shaders.html'):
+                await page.goto(BASE + name)
+                await page.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+                await page.wait_for_timeout(300)
+                return page
+            async def stale_page(name='shaders.html'):
+                # Deliberately simulated condition, not an observed one: this tab's own read of the writeHold
+                # record is forced to always return null, standing in for a tab whose localStorage has not yet
+                # observed another tab's just-written record (WebKit and Chromium each push localStorage writes
+                # to other renderer processes over IPC, not synchronously, so this is plausible in principle --
+                # this harness does not claim to have measured how often, or in which engines, it actually
+                # happens; the forcing below is what makes the scenario happen here at all, on demand).
+                p = await wctx2.new_page()
+                await p.add_init_script("{ const o = Storage.prototype.getItem; Storage.prototype.getItem = function(k){ return String(k).startsWith('writeHold:') ? null : o.call(this, k); }; }")
+                return await attach(p, name)
 
-        # ---- cross-tab write concurrency: does the Web Lock itself (not the writeHold localStorage record)
-        # provide the guarantee, independent of whether a tab's own read of that record is stale? ----
-        a2 = await wctx2.new_page(); await attach(a2)
-        has_locks_a2 = await a2.evaluate("typeof navigator.locks")
-        check(has_locks_a2 == 'object', 'webkit batch B: tab A has real, usable Web Locks for the locks-on phase (%s)' % has_locks_a2)
-        await clean(a2); W['fail'] = {1: 'slow'}
-        job = asyncio.ensure_future(a2.evaluate(SEND, lock2))
-        for _ in range(100):
-            if n(): break
-            await asyncio.sleep(0.05)
-        b2 = await stale_page()
-        has_locks_b2 = await b2.evaluate("typeof navigator.locks")
-        check(has_locks_b2 == 'object', 'webkit batch B: tab B also has real Web Locks for the locks-on phase (%s)' % has_locks_b2)
-        raw_a2 = await a2.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
-        stale_b2 = await b2.evaluate("writeHold.get('B1:42|i:K2')")
-        check(raw_a2 is True and stale_b2 is None, "webkit batch B: stale-read injection confirmed -- raw shared storage holds A's record (seen from A, %s), writeHold.get() on B does not see it (%s)" % (raw_a2, stale_b2))
-        r = await b2.evaluate(SEND, lock2)
-        check(r[0] == 'error' and n() == 1, 'webkit batch B, Web Locks ON: B is refused by the Web Lock itself even though its own writeHold read is forced stale by this test (%d requests) %s' % (n(), r[3:4]))
-        done = await job
-        check(done == ['ok'] and n() == 1, "webkit batch B, Web Locks ON: A's gated write completes normally, exactly one request total")
-        await a2.close(); await b2.close()
+            # ---- account switching: a write-hold stays bound to the account that created it, is observable
+            # cross-tab, and neither hides from nor releases for a switched identity. The switched-to identity
+            # here (Y) has no matching token (mutIdentity mismatch), so this proves fail-closed behavior on a
+            # credential mismatch -- it is NOT a demonstration of two tabs each genuinely authenticated as a
+            # different real account both attempting writes; that case is not covered here (see the scope note
+            # after the Web Locks phases below) ----
+            tabX = await wctx2.new_page()
+            await open_page(name='shaders.html', page=tabX)   # bootstraps this context's storage once
+            await clean(tabX); W['fail'] = {'all': 'abort'}
+            r = await tabX.evaluate(SEND, lock2)   # X (B1:42) ends with an unresolved hold on K2
+            check(r[0] == 'error' and r[2] is True, E + ' batch B: account X ends with an unresolved hold on K2 %s' % (r[3:4],))
+            W['fail'] = {}
+            tabX2 = await wctx2.new_page(); await attach(tabX2)   # a second tab, same shared storage, no re-bootstrap
+            check(await tabX2.evaluate(held) == 1 and await tabX2.evaluate("holdList().length") == 1, E + ' batch B: a second tab signed in as the same account sees the hold')
+            await tabX2.evaluate("localStorage.setItem('acctOwner', 'B2:77')")   # simulate a second identity in this tab
+            seen_as_y = await tabX2.evaluate("holdList()")
+            check(seen_as_y == [], E + " batch B: switched to account Y in that tab, the notice lists none of X's holds (holdList is scoped by owner)")
+            raw_still_there = await tabX2.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")
+            check(raw_still_there is True, E + " batch B: X's record is untouched by the switch, only hidden from Y, never released or inherited")
+            rY = await tabX2.evaluate(SEND, lock2)   # Y attempts the very same item id; no token names Y, so nothing is sent at all
+            check(rY[0] == 'error' and n() == 1 and rY[5] is True and 'signed-in account changed' in rY[3].lower(), E + " batch B: Y cannot send a write at all without a token naming Y -- actLive refuses before any request leaves (fail closed, not merely unheld) %s" % (rY[3:4],))
+            await tabX2.evaluate("localStorage.setItem('acctOwner', 'B1:42')")   # switch back to X in that tab
+            check(await tabX2.evaluate("holdList().length") == 1 and await tabX.evaluate(held) == 1, E + " batch B: switching back shows X's hold again; the first tab never lost it")
+            await clean(tabX); await tabX.close(); await tabX2.close()
 
-        # ---- same scenario with Web Locks unavailable: this is the one place where a conflicting write can
-        # go out, and it is reported as a finding, not asserted as safe (M28 known limit) ----
-        await wctx2.add_init_script("Object.defineProperty(window.navigator, 'locks', { get: () => undefined, configurable: true });")
-        a3 = await wctx2.new_page(); await attach(a3)
-        has_locks_a3 = await a3.evaluate("typeof navigator.locks")
-        check(has_locks_a3 == 'undefined', 'webkit batch B: tab A has Web Locks forced unsupported for the locks-off phase (%s)' % has_locks_a3)
-        await clean(a3); W['fail'] = {1: 'slow'}
-        job = asyncio.ensure_future(a3.evaluate(SEND, lock2))
-        for _ in range(100):
-            if n(): break
-            await asyncio.sleep(0.05)
-        b3 = await stale_page()
-        has_locks_b3 = await b3.evaluate("typeof navigator.locks")
-        raw_a3 = await a3.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
-        stale_b3 = await b3.evaluate("writeHold.get('B1:42|i:K2')")
-        check(has_locks_b3 == 'undefined' and raw_a3 is True and stale_b3 is None, 'webkit batch B: tab B, locks-off phase, stale-read injection in place (locks=%s, raw-on-A=%s, stale-on-B=%s)' % (has_locks_b3, raw_a3, stale_b3))
-        r = await b3.evaluate(SEND, lock2)
-        n_after_b = n()
-        done = await job
-        if n_after_b == 2 and r[0] == 'ok' and done == ['ok']:
-            print("DETERMINISTIC SIMULATED-STALE-READ REPRODUCTION (M28, Web Locks unsupported, known fallback "
-                  "limitation -- not a new defect, not naturally occurring, not generalized to any browser): "
-                  "with navigator.locks forced unavailable AND this tab's own writeHold.get() forced to always "
-                  "return null (both conditions set up by this test, not observed), a tab sends a second, "
-                  "conflicting SetLockState for the same item while an identical write from another tab is "
-                  "still in flight -- two requests went out for one item (K2, owner B1:42). This demonstrates, "
-                  "under conditions this test manufactures on purpose, that the writeHold localStorage record "
-                  "alone is read-then-write with no atomicity across tabs/processes, so it depends entirely on "
-                  "navigator.locks for cross-tab safety when both a stale read AND an unsupported-locks engine "
-                  "are present together. It does NOT show that a real browser's localStorage actually goes "
-                  "stale this way, how often any engine's propagation lag reaches this window, or that every "
-                  "browser lacking Web Locks would double-send in practice. Not a defect introduced by this "
-                  "batch; this is the same known limitation Batch A already flagged without reproducing it -- "
-                  "this batch adds a deterministic, on-demand simulation of the exact failure mode, nothing "
-                  "more is claimed.")
-            check(True, 'webkit batch B, Web Locks OFF: the simulated-stale-read reproduction of the known fallback limitation ran as designed (2 requests for one item) -- see note above')
-        else:
-            check(False, 'webkit batch B, Web Locks OFF: expected the simulated-stale-read reproduction to run as designed (forced stale read + forced no Web Lock); got %d requests, b3=%s, a-job=%s -- re-check the injection before trusting this path either way' % (n_after_b, r, done))
-        await a3.close(); await b3.close()
-        await wctx2.close()
-        check(not b2err, 'webkit batch B: no page errors %s' % b2err)
-        print("M28 scope note: the account-Y scenario above proves fail-closed behavior when the tab's token "
-              "does not name the switched-to identity (mutIdentity mismatch) -- it does NOT exercise two tabs "
-              "genuinely authenticated as two different real accounts both attempting writes at once. That "
-              "scenario is not demonstrated by this test and remains an open, undemonstrated case for M28, "
-              "separate from the Web-Locks-unsupported limitation above.")
+            # ---- cross-tab write concurrency: does the Web Lock itself (not the writeHold localStorage record)
+            # provide the guarantee, independent of whether a tab's own read of that record is stale? ----
+            a2 = await wctx2.new_page(); await attach(a2)
+            has_locks_a2 = await a2.evaluate("typeof navigator.locks")
+            check(has_locks_a2 == 'object', E + ' batch B: tab A has real, usable Web Locks for the locks-on phase (%s)' % has_locks_a2)
+            await clean(a2); W['fail'] = {1: 'slow'}
+            job = asyncio.ensure_future(a2.evaluate(SEND, lock2))
+            for _ in range(100):
+                if n(): break
+                await asyncio.sleep(0.05)
+            b2 = await stale_page()
+            has_locks_b2 = await b2.evaluate("typeof navigator.locks")
+            check(has_locks_b2 == 'object', E + ' batch B: tab B also has real Web Locks for the locks-on phase (%s)' % has_locks_b2)
+            raw_a2 = await a2.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
+            stale_b2 = await b2.evaluate("writeHold.get('B1:42|i:K2')")
+            check(raw_a2 is True and stale_b2 is None, E + " batch B: stale-read injection confirmed -- raw shared storage holds A's record (seen from A, %s), writeHold.get() on B does not see it (%s)" % (raw_a2, stale_b2))
+            r = await b2.evaluate(SEND, lock2)
+            check(r[0] == 'error' and n() == 1, E + ' batch B, Web Locks ON: B is refused by the Web Lock itself even though its own writeHold read is forced stale by this test (%d requests) %s' % (n(), r[3:4]))
+            done = await job
+            check(done == ['ok'] and n() == 1, E + " batch B, Web Locks ON: A's gated write completes normally, exactly one request total")
+            await a2.close(); await b2.close()
 
-        # ==== WebKit: valid-account cross-tab transition (05M M28 Batch C) ====
-        # Architectural finding (read from core.js before writing this section, not assumed): auth.get() and
-        # acctOwnerNow() are each a single localStorage key per origin -- there is exactly one current Bungie
-        # identity for the whole origin at any instant, shared in process and propagated to other tabs by the
-        # ordinary storage event. Two tabs cannot each hold a second, independently valid identity at the same
-        # moment without one overwriting the other's storage; two separate Playwright *contexts* have separate
-        # storage and lock managers and would share nothing, which is not this architecture and tests nothing
-        # about it. What the architecture DOES support, and what this section verifies, is the transition: Tab
-        # A keeps an in-memory binding (actBind()) for account X while shared storage genuinely becomes a
-        # second, fully valid account Y -- its own token, its own Bungie id, its own Destiny membership (route()
-        # above now answers GetMembershipsForCurrentUser with B2:77 for token T2, never B1:42). This is not a
-        # raw acctOwner string poke: Batch B's Y had no matching token and was refused before any request left
-        # (a credential mismatch); this Y is genuinely valid under the app's own sign-in and account-resolution
-        # path (myAccount / resolveAccount / switchOwner), the same path a real account switch uses.
-        # Mocked valid-account testing is not the same thing as two real Bungie accounts signed in sequentially
-        # in a real browser, and nothing below claims otherwise (see the scope note printed at the end).
-        wctx3 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
-        await wctx3.route('**/*', route)
-        b3err = []
-        tabA = await wctx3.new_page(); tabA.on('pageerror', lambda e: b3err.append(str(e)))
-        await open_page(name='shaders.html', page=tabA)   # X: token T, resolves to B1:42 (route()'s default)
-        await tabA.evaluate("localStorage.setItem('homeChars', JSON.stringify(['X-owned-marker']))")   # a seeded ACCOUNT_KEYS value, to confirm Y never inherits it
-        await clean(tabA)
+            # ---- same scenario with Web Locks unavailable: this is the one place where a conflicting write can
+            # go out, and it is reported as a finding, not asserted as safe (M28 known limit) ----
+            await wctx2.add_init_script("Object.defineProperty(window.navigator, 'locks', { get: () => undefined, configurable: true });")
+            a3 = await wctx2.new_page(); await attach(a3)
+            has_locks_a3 = await a3.evaluate("typeof navigator.locks")
+            check(has_locks_a3 == 'undefined', E + ' batch B: tab A has Web Locks forced unsupported for the locks-off phase (%s)' % has_locks_a3)
+            await clean(a3); W['fail'] = {1: 'slow'}
+            job = asyncio.ensure_future(a3.evaluate(SEND, lock2))
+            for _ in range(100):
+                if n(): break
+                await asyncio.sleep(0.05)
+            b3 = await stale_page()
+            has_locks_b3 = await b3.evaluate("typeof navigator.locks")
+            raw_a3 = await a3.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
+            stale_b3 = await b3.evaluate("writeHold.get('B1:42|i:K2')")
+            check(has_locks_b3 == 'undefined' and raw_a3 is True and stale_b3 is None, E + ' batch B: tab B, locks-off phase, stale-read injection in place (locks=%s, raw-on-A=%s, stale-on-B=%s)' % (has_locks_b3, raw_a3, stale_b3))
+            r = await b3.evaluate(SEND, lock2)
+            n_after_b = n()
+            done = await job
+            if n_after_b == 2 and r[0] == 'ok' and done == ['ok']:
+                print("DETERMINISTIC SIMULATED-STALE-READ REPRODUCTION (M28, Web Locks unsupported, known fallback "
+                      "limitation -- not a new defect, not naturally occurring, not generalized to any browser): "
+                      "with navigator.locks forced unavailable AND this tab's own writeHold.get() forced to always "
+                      "return null (both conditions set up by this test, not observed), a tab sends a second, "
+                      "conflicting SetLockState for the same item while an identical write from another tab is "
+                      "still in flight -- two requests went out for one item (K2, owner B1:42). This demonstrates, "
+                      "under conditions this test manufactures on purpose, that the writeHold localStorage record "
+                      "alone is read-then-write with no atomicity across tabs/processes, so it depends entirely on "
+                      "navigator.locks for cross-tab safety when both a stale read AND an unsupported-locks engine "
+                      "are present together. It does NOT show that a real browser's localStorage actually goes "
+                      "stale this way, how often any engine's propagation lag reaches this window, or that every "
+                      "browser lacking Web Locks would double-send in practice. Not a defect introduced by this "
+                      "batch; this is the same known limitation Batch A already flagged without reproducing it -- "
+                      "this batch adds a deterministic, on-demand simulation of the exact failure mode, nothing "
+                      "more is claimed.")
+                check(True, E + ' batch B, Web Locks OFF: the simulated-stale-read reproduction of the known fallback limitation ran as designed (2 requests for one item) -- see note above')
+            else:
+                check(False, E + ' batch B, Web Locks OFF: expected the simulated-stale-read reproduction to run as designed (forced stale read + forced no Web Lock); got %d requests, b3=%s, a-job=%s -- re-check the injection before trusting this path either way' % (n_after_b, r, done))
+            await a3.close(); await b3.close()
+            await wctx2.close()
+            check(not unexplained(E), E + ' batch B: no page errors beyond refusals a caller received %s' % [str(x) for x in unexplained(E)])
+            print("M28 scope note: the account-Y scenario above proves fail-closed behavior when the tab's token "
+                  "does not name the switched-to identity (mutIdentity mismatch) -- it does NOT exercise two tabs "
+                  "genuinely authenticated as two different real accounts both attempting writes at once. That "
+                  "scenario is not demonstrated by this test and remains an open, undemonstrated case for M28, "
+                  "separate from the Web-Locks-unsupported limitation above.")
 
-        # ---- actLive cuts X's retry off once Y genuinely signs in, mid wait. Read from core.js first: actLive(bind)
-        # and the Authorization header read inside bungie() (auth.get().token) run synchronously back to back with
-        # no await between them on a single attempt, so there is no token-swap gap within one attempt; the only
-        # gap in writeAttempts' loop is the throttle sleep between attempts, and actLive runs again, synchronously,
-        # before the next attempt is ever placed. That is what this phase exercises and confirms empirically. ----
-        W['fail'] = {1: (36, 'Throttled', 2)}
-        job = asyncio.ensure_future(tabA.evaluate(SEND, lock2))
-        for _ in range(100):
-            if n(): break
-            await asyncio.sleep(0.05)
-        tok_after_first = W['tok'][-1] if W['tok'] else ''
-        check('T' in tok_after_first and 'T2' not in tok_after_first, "webkit batch C: X's first attempt carried X's own token, not Y's, before Y exists yet (%r)" % tok_after_first)
+            # ==== valid-account cross-tab transition (05M M28 Batch C) ====
+            # Architectural finding (read from core.js before writing this section, not assumed): auth.get() and
+            # acctOwnerNow() are each a single localStorage key per origin -- there is exactly one current Bungie
+            # identity for the whole origin at any instant, shared in process and propagated to other tabs by the
+            # ordinary storage event. Two tabs cannot each hold a second, independently valid identity at the same
+            # moment without one overwriting the other's storage; two separate Playwright *contexts* have separate
+            # storage and lock managers and would share nothing, which is not this architecture and tests nothing
+            # about it. What the architecture DOES support, and what this section verifies, is the transition: Tab
+            # A keeps an in-memory binding (actBind()) for account X while shared storage genuinely becomes a
+            # second, fully valid account Y -- its own token, its own Bungie id, its own Destiny membership (route()
+            # above now answers GetMembershipsForCurrentUser with B2:77 for token T2, never B1:42). This is not a
+            # raw acctOwner string poke: Batch B's Y had no matching token and was refused before any request left
+            # (a credential mismatch); this Y is genuinely valid under the app's own sign-in and account-resolution
+            # path (myAccount / resolveAccount / switchOwner), the same path a real account switch uses.
+            # Mocked valid-account testing is not the same thing as two real Bungie accounts signed in sequentially
+            # in a real browser, and nothing below claims otherwise (see the scope note printed at the end).
+            wctx3 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+            await wctx3.route('**/*', route); await mon(wctx3)
+            tabA = await wctx3.new_page()
+            await open_page(name='shaders.html', page=tabA)   # X: token T, resolves to B1:42 (route()'s default)
+            await tabA.evaluate("localStorage.setItem('homeChars', JSON.stringify(['X-owned-marker']))")   # a seeded ACCOUNT_KEYS value, to confirm Y never inherits it
+            await clean(tabA)
 
-        tabB = await wctx3.new_page(); tabB.on('pageerror', lambda e: b3err.append(str(e)))
-        await tabB.goto(BASE + 'shaders.html')
-        await tabB.wait_for_function("typeof bungieAction === 'function'")
-        gen_before = await tabA.evaluate("acctGen")
-        await tabB.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T2', exp: Date.now()+3600e3, bnetId:'B2'}))")   # Y genuinely signs in, while X's retry is still pending
-        try:
-            await tabA.wait_for_function("acctGen > %d" % gen_before, timeout=5000); gen_bumped = True
-        except Exception:
-            gen_bumped = False
-        check(gen_bumped, "webkit batch C: Tab A's own acctGen advances once the real cross-tab auth swap reaches it (the storage listener at core.js:1023 fires accountReset)")
-        check(await tabA.evaluate("ticketLive({gen: %d, bnet: 'B1'})" % gen_before) is False, "webkit batch C: Tab A's ticket for X is no longer live once Y's token is the current one (checked directly by Bungie id, not only by acctGen -- a second, independent guard)")
-        r = await job
-        check(n() == 1 and r[0] == 'error' and r[5] is True, "webkit batch C: Y genuinely signing in during the throttle wait stops X's retry before it is ever sent (%d requests) %s" % (n(), r[3:4]))
+            # ---- actLive cuts X's retry off once Y genuinely signs in, mid wait. Read from core.js first: actLive(bind)
+            # and the Authorization header read inside bungie() (auth.get().token) run synchronously back to back with
+            # no await between them on a single attempt, so there is no token-swap gap within one attempt; the only
+            # gap in writeAttempts' loop is the throttle sleep between attempts, and actLive runs again, synchronously,
+            # before the next attempt is ever placed. That is what this phase exercises and confirms empirically. ----
+            W['fail'] = {1: (36, 'Throttled', 2)}
+            job = asyncio.ensure_future(tabA.evaluate(SEND, lock2))
+            for _ in range(100):
+                if n(): break
+                await asyncio.sleep(0.05)
+            tok_after_first = W['tok'][-1] if W['tok'] else ''
+            check('T' in tok_after_first and 'T2' not in tok_after_first, E + " batch C: X's first attempt carried X's own token, not Y's, before Y exists yet (%r)" % tok_after_first)
 
-        # ---- Y resolves for real: reload against the new token, run myAccount() against route()'s B2:77 answer.
-        # X's seeded account data must not be visible to Y (switchOwner puts it away, it does not leak forward). ----
-        await tabB.goto(BASE + 'shaders.html')
-        await tabB.wait_for_function("typeof state === 'object' && state.acct && state.acct.membershipId === '77' && acctOwnerNow() === 'B2:77' && gameChangesOn()", timeout=20000)
-        check(await tabB.evaluate("localStorage.getItem('homeChars')") is None, "webkit batch C: Y's account resolution does not inherit X's seeded account data")
+            tabB = await wctx3.new_page()
+            await tabB.goto(BASE + 'shaders.html')
+            await tabB.wait_for_function("typeof bungieAction === 'function'")
+            gen_before = await tabA.evaluate("acctGen")
+            await tabB.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T2', exp: Date.now()+3600e3, bnetId:'B2'}))")   # Y genuinely signs in, while X's retry is still pending
+            try:
+                await tabA.wait_for_function("acctGen > %d" % gen_before, timeout=5000); gen_bumped = True
+            except Exception:
+                gen_bumped = False
+            check(gen_bumped, E + " batch C: Tab A's own acctGen advances once the real cross-tab auth swap reaches it (the storage listener at core.js:1023 fires accountReset)")
+            check(await tabA.evaluate("ticketLive({gen: %d, bnet: 'B1'})" % gen_before) is False, E + " batch C: Tab A's ticket for X is no longer live once Y's token is the current one (checked directly by Bungie id, not only by acctGen -- a second, independent guard)")
+            r = await job
+            check(n() == 1 and r[0] == 'error' and r[5] is True, E + " batch C: Y genuinely signing in during the throttle wait stops X's retry before it is ever sent (%d requests) %s" % (n(), r[3:4]))
 
-        # ---- Y's own write, under Y's own binding, is actually sent -- and carries Y's own token, never X's or
-        # nothing at all. This is the one new risk worth checking for real rather than reasoning about only: a
-        # write that silently went out bound to the wrong account's credential would be worse than one refused. ----
-        W['fail'] = {}
-        rY = await tabB.evaluate(SEND, ['SetLockState', {'state': True, 'itemId': 'K9', 'characterId': 'c1'}, None])
-        tokY = W['tok'][-1] if W['tok'] else ''
-        check(rY == ['ok'] and 'T2' in tokY and 'T ' not in (tokY + ' '), "webkit batch C: Y's own write is sent and carries Y's own token, not X's (%r)" % tokY)
+            # ---- Y resolves for real: reload against the new token, run myAccount() against route()'s B2:77 answer.
+            # X's seeded account data must not be visible to Y (switchOwner puts it away, it does not leak forward). ----
+            await tabB.goto(BASE + 'shaders.html')
+            await tabB.wait_for_function("typeof state === 'object' && state.acct && state.acct.membershipId === '77' && acctOwnerNow() === 'B2:77' && gameChangesOn()", timeout=20000)
+            check(await tabB.evaluate("localStorage.getItem('homeChars')") is None, E + " batch C: Y's account resolution does not inherit X's seeded account data")
 
-        # ---- Tried first, and reported here rather than discarded: whether X and Y could each send a fresh write
-        # to the identical item id once Y is the current identity, to check isolation-by-namespace independent of
-        # exclusion. Attempting it shows that question does not arise, for a reason worth recording directly: once
-        # Y's sign-in has overwritten the single shared acctOwner/auth pair, a BRAND NEW bungieAction() call on Tab
-        # A (the tab that showed X a moment ago) computes its binding fresh from that same shared storage -- there
-        # is no separate, tab-local notion of "I am still X" to fall back to. The only X-bound action that can
-        # still exist after the swap is one whose bind was captured in memory before it happened (the in-flight
-        # retry above, already shown correctly refused); a brand new call, from either tab, binds to Y. This is
-        # the concrete form of the architectural finding at the top of this section, and it is what the assertions
-        # below actually demonstrate -- not a namespaced two-account race, because there is no second account left
-        # in storage for a fresh action to bind to. ----
-        await clean(tabA); await clean(tabB); W['fail'] = {}
-        bind_tabA_now = await tabA.evaluate("JSON.stringify(actBind())")
-        check('"owner":"B2:77"' in bind_tabA_now and '"bnet":"B2"' in bind_tabA_now, "webkit batch C: a brand-new action started on Tab A (which showed X a moment ago) binds fresh to Y, the one current shared identity -- there is no surviving tab-local X to bind to (%s)" % bind_tabA_now)
-        rA_after = await tabA.evaluate(SEND, lock2)
-        tokA_after = W['tok'][-1] if W['tok'] else ''
-        check(rA_after == ['ok'] and 'T2' in tokA_after, "webkit batch C: that fresh action from Tab A is actually sent, and carries Y's token -- confirmed in practice, not only in the binding snapshot (%r)" % tokA_after)
-        await tabA.close(); await tabB.close(); await wctx3.close()
-        check(not b3err, 'webkit batch C: no page errors %s' % b3err)
-        print("M28 Batch C scope note: every identity above, including Y, is a mocked token and a mocked "
-              "GetMembershipsForCurrentUser answer -- not two real, independently signed-in Bungie accounts. "
-              "This demonstrates the app's own storage, binding and account-resolution logic correctly cuts off "
-              "X's own in-flight retry once Y genuinely signs in, never lets Y inherit X's seeded account data, "
-              "sends Y's own write under Y's own token, and -- the central architectural finding -- leaves no "
-              "surviving tab-local X identity afterward: a brand-new action on either tab binds fresh to Y, "
-              "because acctOwner and auth are each a single shared key for the whole origin. Two independently "
-              "valid identities cannot coexist in one browser context; only sequential replacement is possible, "
-              "and this section demonstrates that transition is handled correctly on both sides of it. It does "
-              "NOT verify Bungie's own server-side behavior, OAuth token exchange, or anything that only two "
-              "real Bungie accounts signed in sequentially in one real browser profile could show. Proposed "
-              "owner-run acceptance for that gap: with Allow In-Game Changes on, sign in as account 1, lock one "
-              "harmless, already-owned, reversible item (e.g. toggle its lock state) and leave the signed-in "
-              "session open; sign in as account 2 in the same browser profile and lock a different harmless "
-              "item of its own; confirm account 1's write-hold notice (if any) and account 2's are never shown "
-              "to the wrong account, then switch back to account 1 and confirm its own state is unchanged. "
-              "M28 status: PARTIAL (this closes the valid-account scope question with mocked evidence and an "
-              "architectural finding; it does not itself complete M28).")
+            # ---- Y's own write, under Y's own binding, is actually sent -- and carries Y's own token, never X's or
+            # nothing at all. This is the one new risk worth checking for real rather than reasoning about only: a
+            # write that silently went out bound to the wrong account's credential would be worse than one refused. ----
+            W['fail'] = {}
+            rY = await tabB.evaluate(SEND, ['SetLockState', {'state': True, 'itemId': 'K9', 'characterId': 'c1'}, None])
+            tokY = W['tok'][-1] if W['tok'] else ''
+            check(rY == ['ok'] and 'T2' in tokY and 'T ' not in (tokY + ' '), E + " batch C: Y's own write is sent and carries Y's own token, not X's (%r)" % tokY)
 
-        await wk.close()
+            # ---- Tried first, and reported here rather than discarded: whether X and Y could each send a fresh write
+            # to the identical item id once Y is the current identity, to check isolation-by-namespace independent of
+            # exclusion. Attempting it shows that question does not arise, for a reason worth recording directly: once
+            # Y's sign-in has overwritten the single shared acctOwner/auth pair, a BRAND NEW bungieAction() call on Tab
+            # A (the tab that showed X a moment ago) computes its binding fresh from that same shared storage -- there
+            # is no separate, tab-local notion of "I am still X" to fall back to. The only X-bound action that can
+            # still exist after the swap is one whose bind was captured in memory before it happened (the in-flight
+            # retry above, already shown correctly refused); a brand new call, from either tab, binds to Y. This is
+            # the concrete form of the architectural finding at the top of this section, and it is what the assertions
+            # below actually demonstrate -- not a namespaced two-account race, because there is no second account left
+            # in storage for a fresh action to bind to. ----
+            await clean(tabA); await clean(tabB); W['fail'] = {}
+            bind_tabA_now = await tabA.evaluate("JSON.stringify(actBind())")
+            check('"owner":"B2:77"' in bind_tabA_now and '"bnet":"B2"' in bind_tabA_now, E + " batch C: a brand-new action started on Tab A (which showed X a moment ago) binds fresh to Y, the one current shared identity -- there is no surviving tab-local X to bind to (%s)" % bind_tabA_now)
+            rA_after = await tabA.evaluate(SEND, lock2)
+            tokA_after = W['tok'][-1] if W['tok'] else ''
+            check(rA_after == ['ok'] and 'T2' in tokA_after, E + " batch C: that fresh action from Tab A is actually sent, and carries Y's token -- confirmed in practice, not only in the binding snapshot (%r)" % tokA_after)
+            await tabA.close(); await tabB.close(); await wctx3.close()
+            check(not unexplained(E), E + ' batch C: no page errors beyond refusals a caller received %s' % [str(x) for x in unexplained(E)])
+            print("M28 Batch C scope note: every identity above, including Y, is a mocked token and a mocked "
+                  "GetMembershipsForCurrentUser answer -- not two real, independently signed-in Bungie accounts. "
+                  "This demonstrates the app's own storage, binding and account-resolution logic correctly cuts off "
+                  "X's own in-flight retry once Y genuinely signs in, never lets Y inherit X's seeded account data, "
+                  "sends Y's own write under Y's own token, and -- the central architectural finding -- leaves no "
+                  "surviving tab-local X identity afterward: a brand-new action on either tab binds fresh to Y, "
+                  "because acctOwner and auth are each a single shared key for the whole origin. Two independently "
+                  "valid identities cannot coexist in one browser context; only sequential replacement is possible, "
+                  "and this section demonstrates that transition is handled correctly on both sides of it. It does "
+                  "NOT verify Bungie's own server-side behavior, OAuth token exchange, or anything that only two "
+                  "real Bungie accounts signed in sequentially in one real browser profile could show. Proposed "
+                  "owner-run acceptance for that gap: with Allow In-Game Changes on, sign in as account 1, lock one "
+                  "harmless, already-owned, reversible item (e.g. toggle its lock state) and leave the signed-in "
+                  "session open; sign in as account 2 in the same browser profile and lock a different harmless "
+                  "item of its own; confirm account 1's write-hold notice (if any) and account 2's are never shown "
+                  "to the wrong account, then switch back to account 1 and confirm its own state is unchanged. "
+                  "Scope: sequential replacement of one mocked identity by another; two simultaneously valid "
+                  "identities cannot exist in one origin, so that case is not and cannot be exercised here.")
+
+            ur = [m for m in MON if m.startswith('D2RCMON ur ')]
+            er = [m for m in MON if m.startswith('D2RCMON er ')]
+            bad, pairs = account(ENGINE, ALLERR, HREC)
+            check(not ur, E + ': no unhandledrejection event in any page of this pass %s' % ur[:5])
+            check(not er, E + ': no window error event in any page of this pass %s' % er[:5])
+            check(not bad, E + ': every page error of every page is one handled refusal, one to one %s' % [str(x) for x in bad])
+            PROBES.append('MONITOR %s: %d refusals returned to callers, %d page errors, %d paired one to one, %d unexplained, %d unhandledrejection events, %d window error events' % (ENGINE, len(HREC), len(ALLERR), len(pairs), len(bad), len(ur), len(er)))
+            for pr in pairs: PROBES.append('  PAIR %s: page %d, %s' % (ENGINE, pr[0], pr[1]))
+            await wk.close()
+            # ---- this engine really ran the intended assertions (not a silent skip or a Chromium fallback) ----
+            ran = [m for m in CHECKED[n_checks0:]]
+            engine_stats[ENGINE] = (len(ran), time.time() - t_engine0)
+            check(len(ran) > 0 and all(m.startswith(E) for m in ran), E + ': every assertion of this pass carries its own engine label (%d assertions)' % len(ran))
+        counts = {k: v[0] for k, v in engine_stats.items()}
+        check(len(set(counts.values())) == 1 and set(counts) == set(ENGINES), 'both engines executed the same number of assertions: %s' % counts)
+        for pl in PROBES: print(pl)
+        print('engine timing (this file only): ' + ', '.join('%s %d assertions in %.1fs' % (k, v[0], v[1]) for k, v in engine_stats.items()))
     srv.shutdown()
     print('errors', errors)
 
