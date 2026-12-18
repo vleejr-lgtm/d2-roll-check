@@ -41,28 +41,60 @@ HDR = {"access-control-allow-origin": "*", "content-type": "application/json"}
 errors = []
 CHECKED = []
 PROBES = []
-MON = []   # console lines the monitor script (and SEND) write in the page: D2RCMON handled|ur|er <text>
+MON = []     # D2RCMON ur|er lines from the monitor script: unhandledrejection and window error events, any page
+HREC = []    # refusals a SEND call handled: {page, op, msg}, one record per refusal returned to its caller
+ALLERR = []  # every page error of every page of this pass: PErr records
+PAGES = []   # keeps page objects alive so their ids stay unique
 MON_JS = ("addEventListener('unhandledrejection', e => console.log('D2RCMON ur ' + String(e.reason && e.reason.message || e.reason)));"
           "addEventListener('error', e => console.log('D2RCMON er ' + e.message));")
+def pid(page):
+    for i, q in enumerate(PAGES):
+        if q is page: return i
+    PAGES.append(page); return len(PAGES) - 1
+class PErr:
+    # one page error, with the page it came from, its message and its real stack frames (first frame kept)
+    def __init__(self, page, e, after):
+        self.page = pid(page)
+        self.msg = str(getattr(e, 'message', None) or e)
+        lines = [l.strip() for l in str(getattr(e, 'stack', '') or '').split('\n') if l.strip()]
+        self.frames = [l for l in lines if l.startswith('at ') or '@' in l]   # a header line "Error: msg" is not a frame; every real frame is kept
+        self.after = after
+    def __str__(self):
+        return '%s [page %d] [after: %s] [frames: %s]' % (self.msg, self.page, self.after[:90], ' | '.join(self.frames[:3])[:240])
 async def mon(ctx):
-    # every page of this context reports unhandled rejections and window error events, and SEND reports the refusals it handled
-    ctx.on('console', lambda m: MON.append(m.text) if m.text.startswith('D2RCMON ') else None)
+    # every page of this context (also pages opened later) reports its page errors; the monitor script reports unhandled rejections
+    # and window error events; SEND reports each refusal it handled, with the page and the operation
+    def on_page(pg):
+        pid(pg); pg.on('pageerror', lambda e: ALLERR.append(PErr(pg, e, CHECKED[-1] if CHECKED else '')))
+    ctx.on('page', on_page)
+    def on_console(m):
+        tx = m.text
+        if not tx.startswith('D2RCMON '): return
+        if tx.startswith('D2RCMON handled '):
+            op, _, msg = tx[len('D2RCMON handled '):].partition(' ||| ')
+            HREC.append({'page': pid(m.page) if m.page else -1, 'op': op, 'msg': msg})
+        else:
+            MON.append(tx)
+    ctx.on('console', on_console)
     await ctx.add_init_script(MON_JS)
-def handled_msgs():
-    return {m[len('D2RCMON handled '):] for m in MON if m.startswith('D2RCMON handled ')}
-def unexplained(engine, errs):
-    # WebKit: any page error fails. Firefox (Playwright's build) also reports an error that the caller HANDLED, when it comes out of a
-    # Web Locks callback (see the PROBE lines). So a Firefox page error is accepted only when its exact message is one a SEND call in
-    # this run returned to its caller AND its stack is in the write guard or empty; anything else is listed and fails.
-    bad = []
-    hm = handled_msgs()
-    for s in errs:
-        msg = s.split(' [after: ')[0]
-        frames = [x.strip() for x in s.split('[stack: ', 1)[-1].rstrip(']').split(' | ')[1:] if x.strip()]
-        in_guard = (not frames) or any('guarded' in f or 'bungieAction' in f for f in frames)   # no frames at all (a throw directly in the lock callback) or frames in the write guard
-        if engine == 'firefox' and msg in hm and in_guard: continue
-        bad.append(s)
-    return bad
+def account(engine, errs, handled):
+    # One to one accounting. WebKit and Chromium: any page error is unexplained. Playwright's Firefox also reports an error that the
+    # caller HANDLED when it comes out of a Web Locks callback (see the PROBE lines), so a Firefox page error is accepted only when it
+    # consumes one refusal that a SEND call returned to its caller on the SAME page with the SAME message (each refusal explains at
+    # most one error), and either has no frames (a throw straight in the lock callback) or has a frame in the write guard.
+    left = [dict(h, used=False) for h in handled]
+    bad, pairs = [], []
+    for er in errs:
+        h = None
+        if engine == 'firefox':
+            h = next((x for x in left if not x['used'] and x['page'] == er.page and x['msg'] == er.msg), None)
+        in_guard = (not er.frames) or any('guarded' in f or 'bungieAction' in f for f in er.frames)
+        if h is not None and in_guard:
+            h['used'] = True; pairs.append((er.page, h['op'], er.msg)); continue
+        bad.append(er)
+    return bad, pairs
+def unexplained(engine, errs=None):
+    return account(engine, ALLERR, HREC)[0]
 def check(c, m):
     CHECKED.append(m)
     print(('ok   ' if c else 'FAIL ') + m)
@@ -109,7 +141,7 @@ async def route(rt):
 
 # one write through bungieAction; the answer as [state, code, ambiguous, message, details]
 SEND = """([name, body, opts]) => bungieAction('/Destiny2/Actions/Items/' + name + '/', Object.assign({membershipType: 3}, body), opts || undefined)
-  .then(() => ['ok'], e => { console.log('D2RCMON handled ' + e.message); return ['error', e.code || 0, e.ambiguous === true, e.message, e.details || '', e.stale === true]; })"""
+  .then(() => ['ok'], e => { console.log('D2RCMON handled ' + name + ':' + (body && (body.itemId || body.itemReferenceHash) || '') + ' ||| ' + e.message); return ['error', e.code || 0, e.ambiguous === true, e.message, e.details || '', e.stale === true]; })"""
 KINDS = [('SetLockState', {'state': True, 'itemId': 'K1', 'characterId': 'c1'}),
          ('TransferItem', {'itemReferenceHash': 502, 'stackSize': 1, 'transferToVault': True, 'itemId': 'K2', 'characterId': 'c1'}),
          ('EquipItem', {'itemId': 'K2', 'characterId': 'c1'}),
@@ -117,7 +149,30 @@ KINDS = [('SetLockState', {'state': True, 'itemId': 'K1', 'characterId': 'c1'}),
 LOCK = KINDS[0]
 READ = "bungie('/Destiny2/3/Profile/%s/?components=102,200,201,204,205,300').then(() => 1, () => 0)"
 
+def accounting_selftest():
+    # the rule itself, without a browser: an extra error with the message of an expected refusal must be rejected
+    class F:   # a fake page error
+        def __init__(s, msg, stack=''): s.message = msg; s.stack = stack
+    class P: pass
+    p1, p2 = P(), P()
+    m = 'Not sent: a change to this item is still being sent. Wait for it to finish.'
+    ref = [{'page': pid(p1), 'op': 'SetLockState:K2', 'msg': m}]
+    one = [PErr(p1, F(m), '')]
+    check(account('firefox', one, ref)[0] == [] and len(account('firefox', one, ref)[1]) == 1, 'accounting self test: one error is explained by one refusal')
+    dup = one + [PErr(p1, F(m), '')]
+    check(len(account('firefox', dup, ref)[0]) == 1, 'accounting self test: a second error with the same message as an expected refusal is rejected (one to one)')
+    check(len(account('firefox', [PErr(p2, F(m), '')], ref)[0]) == 1, 'accounting self test: the same message on another page is rejected')
+    check(len(account('firefox', [PErr(p1, F('something else'), '')], ref)[0]) == 1, 'accounting self test: a different message is rejected')
+    check(len(account('webkit', one, ref)[0]) == 1 and len(account('chromium', one, ref)[0]) == 1, 'accounting self test: WebKit and Chromium accept no page error at all')
+    outside = [PErr(p1, F(m, 'Error: ' + m + '\n    at somewhere (http://x/other.js:1:1)'), '')]
+    check(len(account('firefox', outside, ref)[0]) == 1, 'accounting self test: a frame outside the write guard is rejected')
+    inside = [PErr(p1, F(m, 'Error: ' + m + '\n    at guarded (http://x/core.js:1:1)\n    at other (http://x/o.js:1:1)'), '')]
+    check(account('firefox', inside, ref)[0] == [], 'accounting self test: a frame in the write guard is accepted')
+    first = PErr(p1, F(m, 'guarded@http://x/core.js:1:1\nbungieAction/<@http://x/core.js:2:2'), '')
+    check(len(first.frames) == 2 and first.frames[0].startswith('guarded@'), 'accounting self test: the first stack frame is kept')
+
 async def main():
+    accounting_selftest()
     srv, BASE = localserver.start()
     async with async_playwright() as pw:
         b = await pw.chromium.launch(args=['--disable-web-security'])
@@ -386,7 +441,7 @@ async def main():
         engine_stats = {}
         for ENGINE in ENGINES:
             E = ENGINE
-            n_checks0 = len(CHECKED); t_engine0 = time.time(); del MON[:]
+            n_checks0 = len(CHECKED); t_engine0 = time.time(); del MON[:]; del HREC[:]; del ALLERR[:]
             # ==== Second and third engines: the same write-safety mechanism, exercised directly (05M M28; WebKit since Batch A, Firefox added in Phase 3c) ====
             # One loop body for every non-Chromium engine, so Batches A, B and C below run with identical assertions
             # under WebKit and Firefox. Labels carry the engine name; nothing is weakened or skipped per engine.
@@ -401,8 +456,7 @@ async def main():
             wk = await getattr(pw, ENGINE).launch()
             wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
             await wctx.route('**/*', route); await mon(wctx)
-            wperr = []
-            wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(perr_note(e)))
+            wpg = await wctx.new_page()
             wpg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
             await open_page(page=wpg)
             await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")
@@ -532,7 +586,7 @@ async def main():
             print(E + ', Web Locks unsupported (recorded, known limit per M28): cross-tab mutual exclusion is not '
                   'guaranteed without navigator.locks; same-tab request-level guarding is unaffected and was just verified')
 
-            check(not unexplained(E, wperr), E + ': no page errors %s' % unexplained(E, wperr))
+            check(not unexplained(E), E + ': no page errors beyond refusals a caller received %s' % [str(x) for x in unexplained(E)])
 
             # ==== cross-tab write concurrency and account-switch isolation (05M M28 Batch B) ====
             # A fresh context (not wctx): wctx's navigator.locks-undefined init script above is context level
@@ -544,9 +598,7 @@ async def main():
             # that this whole section exists to observe.
             wctx2 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
             await wctx2.route('**/*', route); await mon(wctx2)
-            b2err = []
             async def attach(page, name='shaders.html'):
-                page.on('pageerror', lambda e: b2err.append(perr_note(e)))
                 await page.goto(BASE + name)
                 await page.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
                 await page.wait_for_timeout(300)
@@ -568,7 +620,7 @@ async def main():
             # credential mismatch -- it is NOT a demonstration of two tabs each genuinely authenticated as a
             # different real account both attempting writes; that case is not covered here (see the scope note
             # after the Web Locks phases below) ----
-            tabX = await wctx2.new_page(); tabX.on('pageerror', lambda e: b2err.append(perr_note(e)))
+            tabX = await wctx2.new_page()
             await open_page(name='shaders.html', page=tabX)   # bootstraps this context's storage once
             await clean(tabX); W['fail'] = {'all': 'abort'}
             r = await tabX.evaluate(SEND, lock2)   # X (B1:42) ends with an unresolved hold on K2
@@ -649,7 +701,7 @@ async def main():
                 check(False, E + ' batch B, Web Locks OFF: expected the simulated-stale-read reproduction to run as designed (forced stale read + forced no Web Lock); got %d requests, b3=%s, a-job=%s -- re-check the injection before trusting this path either way' % (n_after_b, r, done))
             await a3.close(); await b3.close()
             await wctx2.close()
-            check(not unexplained(E, b2err), E + ' batch B: no page errors %s' % unexplained(E, b2err))
+            check(not unexplained(E), E + ' batch B: no page errors beyond refusals a caller received %s' % [str(x) for x in unexplained(E)])
             print("M28 scope note: the account-Y scenario above proves fail-closed behavior when the tab's token "
                   "does not name the switched-to identity (mutIdentity mismatch) -- it does NOT exercise two tabs "
                   "genuinely authenticated as two different real accounts both attempting writes at once. That "
@@ -674,8 +726,7 @@ async def main():
             # in a real browser, and nothing below claims otherwise (see the scope note printed at the end).
             wctx3 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
             await wctx3.route('**/*', route); await mon(wctx3)
-            b3err = []
-            tabA = await wctx3.new_page(); tabA.on('pageerror', lambda e: b3err.append(perr_note(e)))
+            tabA = await wctx3.new_page()
             await open_page(name='shaders.html', page=tabA)   # X: token T, resolves to B1:42 (route()'s default)
             await tabA.evaluate("localStorage.setItem('homeChars', JSON.stringify(['X-owned-marker']))")   # a seeded ACCOUNT_KEYS value, to confirm Y never inherits it
             await clean(tabA)
@@ -693,7 +744,7 @@ async def main():
             tok_after_first = W['tok'][-1] if W['tok'] else ''
             check('T' in tok_after_first and 'T2' not in tok_after_first, E + " batch C: X's first attempt carried X's own token, not Y's, before Y exists yet (%r)" % tok_after_first)
 
-            tabB = await wctx3.new_page(); tabB.on('pageerror', lambda e: b3err.append(perr_note(e)))
+            tabB = await wctx3.new_page()
             await tabB.goto(BASE + 'shaders.html')
             await tabB.wait_for_function("typeof bungieAction === 'function'")
             gen_before = await tabA.evaluate("acctGen")
@@ -739,7 +790,7 @@ async def main():
             tokA_after = W['tok'][-1] if W['tok'] else ''
             check(rA_after == ['ok'] and 'T2' in tokA_after, E + " batch C: that fresh action from Tab A is actually sent, and carries Y's token -- confirmed in practice, not only in the binding snapshot (%r)" % tokA_after)
             await tabA.close(); await tabB.close(); await wctx3.close()
-            check(not unexplained(E, b3err), E + ' batch C: no page errors %s' % unexplained(E, b3err))
+            check(not unexplained(E), E + ' batch C: no page errors beyond refusals a caller received %s' % [str(x) for x in unexplained(E)])
             print("M28 Batch C scope note: every identity above, including Y, is a mocked token and a mocked "
                   "GetMembershipsForCurrentUser answer -- not two real, independently signed-in Bungie accounts. "
                   "This demonstrates the app's own storage, binding and account-resolution logic correctly cuts off "
@@ -761,11 +812,12 @@ async def main():
 
             ur = [m for m in MON if m.startswith('D2RCMON ur ')]
             er = [m for m in MON if m.startswith('D2RCMON er ')]
-            hm = handled_msgs()
-            er_bad = [m for m in er if not (ENGINE == 'firefox' and any(h and h in m for h in hm))]
+            bad, pairs = account(ENGINE, ALLERR, HREC)
             check(not ur, E + ': no unhandledrejection event in any page of this pass %s' % ur[:5])
-            check(not er_bad, E + ': every window error event is a refusal a caller received %s' % er_bad[:5])
-            PROBES.append('MONITOR %s: %d refusals returned to callers, %d unhandledrejection events, %d window error events (%d unexplained)' % (ENGINE, len([m for m in MON if m.startswith('D2RCMON handled ')]), len(ur), len(er), len(er_bad)))
+            check(not er, E + ': no window error event in any page of this pass %s' % er[:5])
+            check(not bad, E + ': every page error of every page is one handled refusal, one to one %s' % [str(x) for x in bad])
+            PROBES.append('MONITOR %s: %d refusals returned to callers, %d page errors, %d paired one to one, %d unexplained, %d unhandledrejection events, %d window error events' % (ENGINE, len(HREC), len(ALLERR), len(pairs), len(bad), len(ur), len(er)))
+            for pr in pairs: PROBES.append('  PAIR %s: page %d, %s' % (ENGINE, pr[0], pr[1]))
             await wk.close()
             # ---- this engine really ran the intended assertions (not a silent skip or a Chromium fallback) ----
             ran = [m for m in CHECKED[n_checks0:]]
