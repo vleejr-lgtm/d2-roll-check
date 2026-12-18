@@ -586,6 +586,12 @@ async def main():
             print(E + ', Web Locks unsupported (recorded, known limit per M28): cross-tab mutual exclusion is not '
                   'guaranteed without navigator.locks; same-tab request-level guarding is unaffected and was just verified')
 
+            # NEGATIVE CONTROL (temporary): extra errors carrying exactly the message of a refusal this page really returned
+            _msg = 'Not sent: Bungie never confirmed an earlier change to this item. Check it, then use Review on the notice to allow it again.'
+            _k = len([h for h in HREC if h['page'] == pid(wpg) and h['msg'] == _msg]) + 1
+            print('NEGCTL %s: %d real refusals with this message on this page, injecting %d identical errors' % (E, _k - 1, _k))
+            for _ in range(_k): await wpg.evaluate("m => setTimeout(() => { throw new Error(m); }, 0)", _msg)
+            await wpg.wait_for_timeout(500)
             check(not unexplained(E), E + ': no page errors beyond refusals a caller received %s' % [str(x) for x in unexplained(E)])
 
             # ==== cross-tab write concurrency and account-switch isolation (05M M28 Batch B) ====
