@@ -532,6 +532,7 @@ async def main():
             print(E + ', Web Locks unsupported (recorded, known limit per M28): cross-tab mutual exclusion is not '
                   'guaranteed without navigator.locks; same-tab request-level guarding is unaffected and was just verified')
 
+            await wpg.evaluate("setTimeout(() => { throw new Error('negctl-unexplained'); }, 0)"); await wpg.wait_for_timeout(300)
             check(not unexplained(E, wperr), E + ': no page errors %s' % unexplained(E, wperr))
 
             # ==== cross-tab write concurrency and account-switch isolation (05M M28 Batch B) ====
