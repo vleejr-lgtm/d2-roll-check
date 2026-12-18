@@ -3,7 +3,7 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
-## 05M M16: owner-run staging Worker deploy wrapper (PR 130 merged `d5e4f58`, Dec 15 2026; implementation accepted, M16 overall PARTIAL)
+## 05M M16: owner-run staging Worker deploy wrapper (PR 130 merged `d5e4f58`, PR 132 merged `6222104`; COMPLETE Dec 17 2026 within its accepted scope)
 
 `tools/deploy/deploy-staging.ps1` (with `deploy-guard.js`, and `verify-deploy.js` refactored to export `buildArgs`
 with identical printed output) closes the staging deploy gap the M16 roadmap row named. Default is verification only.
@@ -85,7 +85,13 @@ Live staging acceptance (Dec 15 to 16 2026, run by Claude on the owner's existin
 
 What did not and could not pass without the owner: (1) the served build id, which only the admin console shows behind Access, the admin sign in and the passkey; (2) authenticated smoke tests (application availability, assets, JavaScript errors and the signed-in boundaries), which need the same sign in. Neither is something Claude may do for the owner. Wrangler's own output also showed a newer Wrangler release (4.173.1); it was not installed, the pin stays 4.171.0.
 
-**M16 stays PARTIAL.** The single remaining gate is the owner's served build confirmation: open the staging admin console (Command Operations overview), read Build (it must read `6222104f`), then run `.\tools\deploy\deploy-staging.ps1 -Build 6222104f -ReadBackOnly -ServedBuild <value shown>`, which should now exit 0 with `READ BACK AND VERIFIED`. The owner can also run the authenticated smoke checks at the same time. When that passes, M16 can be marked COMPLETE.
+Final owner confirmation (Dec 16 to 17 2026): the owner opened the staging admin console and supplied screenshots of System Health, Admin Home and the Cloudflare Workers page. The Workers page shows this server's build `6222104f`, live site build `6222104f`, live in-game changes off, 1 active sign-in and an accessible authenticated admin console. The owner attests that the Worker actually being served is the approved deployment. Claude then ran, from the dedicated staging worktree at the approved revision, `deploy-staging.ps1 -Build 6222104f -ReadBackOnly -ServedBuild 6222104f`: exit 0, `READ BACK AND VERIFIED` (the two stage Wrangler read-back again passed and the owner supplied served build id matched). No redeploy, rollback, migration, credential change or M17 change was made.
+
+**M16 is COMPLETE** (Dec 17 2026) for what it set out to do: a guarded, owner-run staging deploy wrapper that was proven against real Wrangler, including one real live staging deployment, a real authenticated two stage read-back, and owner-attested served build id verification. This is owner-attested served build verification, not fully automated endpoint verification, as the owner decided.
+
+What is deliberately not claimed: Claude did not see or verify the Cloudflare Access second factor or passkey challenge happen (it saw only that unauthenticated requests are redirected to the Access sign in); the screenshots show successful navigation of the admin pages and the live build, not that a particular MFA or passkey step was exercised; Claude has no signed in access and ran no authenticated smoke tests (availability, assets, JavaScript errors, signed in boundaries) itself, so none is recorded as passed beyond what the owner's screenshots show. The remaining limits stay as documented: the wrapper cannot stop a direct `wrangler deploy`, the uploaded bytes cannot be proven after the fact by any Wrangler interface, and pending migrations, Access and `WRITES_ENABLED` remain manual checks.
+
+Open observation, separate from M16 and not fixed here: the owner's System Health screenshot showed the scheduled data sync as degraded. It is recorded for later investigation (start with the roll intelligence sync state and the operations monitor history) and is not part of M16's scope.
 
 Bypass limit: Wrangler can still be run directly. A `.dev.vars` or `.env` file in `worker/app` makes the wrapper refuse every run, so move it aside first.
 

@@ -310,7 +310,7 @@ be set for the invited players to actually sign in; the fail-closed default only
 
 ## 7a. Owner-run operational acceptance of the deploy wrapper (M16)
 
-M16's implementation is accepted (PR 130). It stays PARTIAL until you have run it against real Wrangler. Steps 1 to 6 deploy
+M16 is COMPLETE (Dec 17 2026): the wrapper was accepted (PR 130 and 132) and run against real Wrangler, including one live staging deployment and owner-attested served build verification (`docs/progress.md`). This checklist is kept as the procedure for any later deployment. Steps 1 to 6 deploy
 nothing and need no Cloudflare change. Do not run any step as a live deployment without your own separate go.
 
 1. **Update the existing staging checkout** (the non-synchronized one, never an OneDrive path): fetch, check out the revision
