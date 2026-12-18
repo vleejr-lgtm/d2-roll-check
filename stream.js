@@ -19,6 +19,40 @@
   const mine = () => typeof historyVisible !== 'function' || historyVisible();
   function timeAgo(t){ const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t).toLocaleDateString(); }
 
+  /* ---- 05M M21: Activity Stream freshness ----
+     Reuses Bungie's own responseMintedTimestamp (already present on every GetProfile response every page already
+     reads into trackDrops; no new request, no new polling interval). In memory only (module closure), never
+     localStorage/IndexedDB, and cleared on every account reset (d2rc:account) so one account's age never shows
+     after a switch. "Stale" follows Tower's own "last good read" convention (tower.html, 10 minutes) -- this is a
+     60s-polled live view, not a Home summary tile (whose 6 hour threshold is a different, looser convention).
+     Bungie's responseMintedTimestamp says when BUNGIE'S SERVER produced that response, never when something
+     happened in game: wording below only ever claims "Bungie's data as of ...", never "just happened". */
+  const STREAM_STALE_MS = 10 * 60e3;
+  const SKEW_TOLERANCE_MS = 60e3;          // a local clock a little ahead of Bungie's reads as "just now", not negative
+  const IMPLAUSIBLE_LAG_MS = 24 * 3600e3;  // a bigger negative, or a lag past this, is not trusted as real lag
+  // NOTE: named lastRead, not "fresh" -- trackDrops() below already declares a local `const fresh` (the list of
+  // newly seen items) in the same function scope; reusing that name here would shadow it and throw (TDZ) the
+  // moment this module tried to assign to the outer variable from inside trackDrops.
+  let lastRead = null;   // { mintedAt, mintedRaw, receivedAt, renderedAt } for the signed-in account's last good read this session
+  function freshnessState(){
+    if (!lastRead) return { state: 'none' };
+    if (lastRead.mintedAt == null) return { state: 'unknown', receivedAt: lastRead.receivedAt };
+    const lag = Date.now() - lastRead.mintedAt;
+    if (lag < -SKEW_TOLERANCE_MS || lag > IMPLAUSIBLE_LAG_MS) return { state: 'unknown', receivedAt: lastRead.receivedAt };
+    const sinceReceived = Date.now() - lastRead.receivedAt;
+    return { state: sinceReceived > STREAM_STALE_MS ? 'stale' : 'fresh', lag: Math.max(0, lag), receivedAt: lastRead.receivedAt, mintedAt: lastRead.mintedAt };
+  }
+  function freshnessHtml(){
+    const f = freshnessState();
+    if (lastRead) lastRead.renderedAt = Date.now();   // UI presentation time, for measurement only; never shown
+    if (f.state === 'none') return '<div class="dim-lbl sfresh" id="streamFresh" data-fresh="none">No Bungie read yet this session.</div>';
+    if (f.state === 'unknown') return '<div class="dim-lbl sfresh" id="streamFresh" data-fresh="unknown">Freshness unavailable.</div>';
+    if (f.state === 'stale') return '<div class="dim-lbl sfresh" id="streamFresh" data-fresh="stale">Data may be out of date. Bungie last answered ' + timeAgo(f.receivedAt) + '.</div>';
+    return '<div class="dim-lbl sfresh" id="streamFresh" data-fresh="fresh">Bungie’s data as of ' + timeAgo(f.mintedAt) + '.</div>';
+  }
+  // test/measurement only (tests/perf_05m.py, tests/e2e_m21_freshness.py): millisecond figures, never drawn on the page
+  window.streamFreshness = function(){ return lastRead ? { mintedAt: lastRead.mintedAt, mintedRaw: lastRead.mintedRaw, receivedAt: lastRead.receivedAt, renderedAt: lastRead.renderedAt } : null; };
+
   // every weapon and armor piece on the account, from the profile any page already loaded
   function gearFromProfile(p){
     const chars = (p.characters && p.characters.data) || {};
@@ -88,6 +122,15 @@
     // a signed-out lookup of someone else's name, or an answer for an account that is no longer signed in, is never
     // recorded as your drops, dismantles or postmaster
     if (!mine()){ pm = null; try { pmButton(); } catch {} return; }
+    // M21: capture the three freshness points for this good read -- minted (Bungie's own observation time, already
+    // on every profile response), received (this page's wall clock the moment it got that answer) and rendered (set
+    // later, in freshnessHtml). Captured even when the vault component itself is privacy-hidden below, since the
+    // minted timestamp is still a real answer about this read. Never for a signed-out read (mine() already checked).
+    if (p){
+      const mintedRaw = p.responseMintedTimestamp || null;
+      const mintedAt = mintedRaw ? Date.parse(mintedRaw) : NaN;
+      lastRead = { mintedAt: Number.isFinite(mintedAt) ? mintedAt : null, mintedRaw, receivedAt: Date.now(), renderedAt: null };
+    }
     if (!p || !p.profileInventory || !p.profileInventory.data) return;   // vault hidden: everything there would look dismantled
     const gear = gearFromProfile(p);
     state.gear = new Map(gear.map(g => [g.id, g]));
@@ -205,6 +248,7 @@
           '<button class="needauth" data-sact="lock" data-sid="' + esc(e.id) + '">' + (rec.locked ? '🔒 Unlock' : '🔓 Lock') + '</button>' : '') + (rec || !gear ? details : '') + '</div>' +
         '</div></div>';
     }).join('') || '<div class="dim-lbl" style="padding:14px">Nothing yet. Scan, then new drops appear here as auto-refresh finds them.</div>';
+    $('streamList').innerHTML = freshnessHtml() + $('streamList').innerHTML;
     $('streamList').querySelectorAll('[data-sact]').forEach(b => b.onclick = () => {
       // only the Weapons page (weapons) and Armor page (armor) handle their own items; every other page pulls and locks
       // straight from the profile record, so Pull works on Today, Vault, Character, Vendors and Shaders too
@@ -572,6 +616,7 @@
     profIC = null; rollCache.clear(); PEND.clear(); for (const k in profChar) delete profChar[k];
     pm = null; try { pmButton(); if (!$('pmPanel').classList.contains('hidden')) pmRender(); } catch {}
     rpop.classList.add('hidden');
+    lastRead = null;   // M21: a switched or signed-out account never shows the previous account's read age
     try { renderStream(); } catch {}
   });
   const LITE_CAT = t => /shader/i.test(t) ? 'shader' : /ornament/i.test(t) ? 'ornament' : /tracker/i.test(t) ? 'tracker' : /memento/i.test(t) ? 'memento' : /transmat/i.test(t) ? 'transmat'

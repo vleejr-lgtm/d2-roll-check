@@ -47,7 +47,7 @@ hand-downloaded real manifest tables, which is a live Bungie fetch -- out of sco
 Fixture sizes: one lite manifest with 2 items (one armor, one weapon); one profile with up to 40 items depending
 on scenario (stated per-scenario below). These are intentionally small and synthetic -- see perf_05k.py's own
 caveat for why a synthetic item table changes the parse-cost numbers, not just the request-count numbers."""
-import argparse, asyncio, gzip, hashlib, json, os, platform, re, statistics, subprocess, sys, time
+import argparse, asyncio, datetime, gzip, hashlib, json, os, platform, re, statistics, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _paths, localserver
 from playwright.async_api import async_playwright
@@ -159,10 +159,15 @@ async def main(a):
         print('HEAD %s (--root measurement, asserted --rev %s, validated)' % (head, a.rev))
     else:
         # This checkout's own baseline-authorization check: app files (never tests/docs/tools, which this
-        # same PR is allowed to change) must still match the commit the owner authorized Batch 1 against.
-        diff = subprocess.run(['git', 'diff', '--name-only', 'd81cfe0', '--', '.', ':!tests', ':!docs', ':!tools'], cwd=root, capture_output=True, text=True).stdout.strip()
+        # same PR is allowed to change) must still match the commit the owner authorized Batch 1 against --
+        # EXCEPT stream.js, which 05M Phase 4 Batch 2 (M21) deliberately extends (an in-memory-only freshness
+        # computation reusing the already-captured responseMintedTimestamp; no new request, no new storage, no
+        # changed polling cadence -- see docs/05m-phase4-m21 PR notes). That one file's diff against d81cfe0 is
+        # this PR's own authorized change, not drift; every other app file must still match exactly. A later
+        # batch that touches more files must widen this exclusion deliberately, never silently.
+        diff = subprocess.run(['git', 'diff', '--name-only', 'd81cfe0', '--', '.', ':!tests', ':!docs', ':!tools', ':!stream.js'], cwd=root, capture_output=True, text=True).stdout.strip()
         assert diff == '', 'app files differ from d81cfe0, refusing to report a baseline that is not evidence for the authorized PR: %r' % diff
-        print('HEAD %s, app files identical to d81cfe0 (diff: %r)' % (head, diff))
+        print('HEAD %s, app files identical to d81cfe0 except the M21-authorized stream.js change (diff: %r)' % (head, diff))
 
     async def wait_bytes(n):
         await asyncio.sleep(a.rtt / 1000 + n * 8 / (a.mbps * 1e6))
@@ -395,6 +400,51 @@ async def main(a):
                      'returning; bgLabel\'s hidden iframe fires ~2s after trackDrops and so is deliberately NOT '
                      'included in this window (it would be if this were measured a couple seconds later -- this '
                      'is the most likely source of any nondeterminism reported below, not a bug in the counting).')
+
+        # ---- 05M Phase 4 Batch 2, M21: freshness measurement. Same trackDrops() call, same request/byte
+        # window as activity_stream_trackdrops_render above -- feeds a synthetic responseMintedTimestamp with a
+        # known, controlled offset through the SAME mocked profile response (no new network call: stream.js
+        # only reads a field already present in every GetProfile answer), then reads window.streamFreshness()
+        # (ms figures for measurement only, never drawn on the page) to confirm the computed lag matches the
+        # offset actually fed in. Comparing this scenario's request_count/bytes against
+        # activity_stream_trackdrops_render's own is the evidence this adds no request or byte cost. ----
+        if should_run(a, 'm21') or should_run(a, 'freshness'):
+            OFFSET_MS = 3500
+            samples, lag_samples, m21_req, m21_bytes = [], [], [], []
+            for run in range(a.runs + 1):
+                ctx, reqs = await new_ctx(items_count=1)
+                pg = await ctx.new_page()
+                await apply_cpu_throttle(ctx, pg, 'm21_freshness_measurement')
+                await pg.goto(base_for(a) + 'armor.html'); await pg.wait_for_function("typeof scan === 'function'")
+                await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
+                await pg.evaluate("scan({force:true})")
+                await pg.wait_for_selector('.card', timeout=15000)
+                c0, b0 = reqs['count'], reqs['bytes']
+                minted_iso = (datetime.datetime.now(datetime.timezone.utc) -
+                              datetime.timedelta(milliseconds=OFFSET_MS)).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+                prof = dict(profile(1), responseMintedTimestamp=minted_iso)
+                res = await pg.evaluate("""(prof) => {
+                    const t0 = performance.now();
+                    window.trackDrops(prof);
+                    const f = window.streamFreshness();
+                    return { calc_ms: performance.now() - t0, lag_ms: f ? (f.receivedAt - f.mintedAt) : null };
+                }""", prof)
+                if run:
+                    samples.append(res['calc_ms']); lag_samples.append(res['lag_ms'])
+                    m21_req.append(reqs['count'] - c0); m21_bytes.append(reqs['bytes'] - b0)
+                await ctx.close()
+            results['m21_freshness_measurement'] = dict(
+                stats_of(samples, a.runs), **count_stats(m21_req), **byte_stats(m21_bytes),
+                offset_fed_ms=OFFSET_MS,
+                lag_reported_ms_p50=round(statistics.median(lag_samples), 1) if lag_samples else None,
+                lag_reported_ms_samples=lag_samples[:5],
+                note='fed a synthetic responseMintedTimestamp exactly %dms before window.trackDrops() ran, through '
+                     'the identical mocked profile response and trackDrops()-call window the '
+                     'activity_stream_trackdrops_render scenario above measures; window.streamFreshness() (ms only, '
+                     'never shown on the page) reports the computed lag back here so it can be checked against the '
+                     'known offset (should read close to %dms, a little over due to the Python-to-page round trip, '
+                     'never negative); compare request_count_min/max and bytes_min/max against that scenario\'s own '
+                     'to confirm this measurement adds no request and no byte cost.' % (OFFSET_MS, OFFSET_MS))
 
         # ---- M23: is opsTelemetry (core.js) enough API-budget evidence on its own? ----
         # opsTelemetry (core.js opsNote/opsFlush/opsReport) already buckets every Bungie request by endpoint class
