@@ -3,6 +3,100 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 4 Batch 1 — performance baseline measurement (Dec 18 2026)
+
+Owner authorized Phase 4 (M19–M24) Dec 18 2026, approving: wall-clock p50/p95 are reported evidence, never CI gates
+(deterministic correctness, request-count and safety assertions stay enforceable); repeatable cold/warm measurement
+with mocked Bungie endpoints only, no live calls; Manifest, Vault, Loadouts, Armor Optimizer, navigation and Activity
+Stream coverage; proposed regression budgets from measured evidence; M22 verified by a deterministic fixture rather
+than reimplemented; M23 assessed against existing `opsTelemetry` before adding anything. This PR is measurement
+tooling, fixtures and documentation only — no production code, no polling change, no new live API usage.
+
+**Tooling added:**
+- `tests/perf_05m.py` — one generalized baseline harness (not part of `run_all.py`'s `e2e_*.py` discovery, run by
+  hand), replacing six separate scripts. Routes `**/*` and aborts every non-127.0.0.1, non-mocked host, every context
+  launches with `service_workers='block'`: no request leaves the machine. Before measuring anything it serves this
+  checkout over `tests/localserver.py` and hashes a known file against the one on disk, to catch a stale
+  symlink/junction serving the wrong checkout (has happened twice before on this project). It also asserts the
+  worktree's app files are byte-identical to `d81cfe0` (the authorized baseline commit) before reporting anything.
+- `tests/e2e_m22_drop_enrichment.py` — a deterministic M22 regression fixture, in CI via `run_all.py` (name matches
+  its `e2e_*.py` discovery glob).
+
+**Methodology:** N = 20 samples per scenario plus one discarded warm-up run; "cold" = fresh browser context, empty
+localStorage/IndexedDB, no service worker; "warm" = a second navigation in the same context (neither exercises the
+service worker's own cache-first path for `?v=` assets — that path is excluded from both numbers on purpose). Every
+timing is taken inside the page with `performance.now()`, anchored to an explicit app-state condition (rows drawn,
+`state.snap` set, a storage write observed), never Python wall-clock around `page.goto`, never `networkidle`.
+Chromium only: CDP `Emulation.setCPUThrottlingRate` (used for `--cpu`) is Chromium-only, so a WebKit number would not
+be comparable to a throttled Chromium one — WebKit is excluded from every number here as a stated limitation, not a
+silent omission (05M Phase 4 plan decision 3, still pending separate owner confirmation). Network simulation: every
+mocked request waits `rtt_ms + gzip_bytes / mbps`, the same convention `perf_05k.py` already uses.
+
+**Metadata for this run:** HEAD `d81cfe008db6ec217a33b1c590278141a430543a` (app files confirmed byte-identical to
+that commit by the harness's own assertion before reporting). Playwright 1.63.0, Chromium 153.0.8010.12. Windows
+10.0.26300, 16 logical CPUs, Python 3.13.17. Network simulation: 250 ms RTT, 20 Mbps, CPU throttle ×1. Fixtures:
+synthetic only — a 1-2 item lite manifest, profile item counts of 1-20 depending on scenario (stated in the script).
+
+**Measured baseline (N=20 each; all times ms):**
+
+| Scenario | p50 | p95 | min | max | IQR |
+|---|---|---|---|---|---|
+| Manifest load, cold | 520.9 | 530.9 | 510.7 | 535.3 | 9.7 |
+| Manifest load, warm | 257.8 | 264.2 | 252.5 | 264.3 | 3.5 |
+| Vault: scan → rows drawn | 823.2 | 833.7 | 809.1 | 835.4 | 8.5 |
+| Loadouts: scan → snapshot | 52.0 | 54.7 | 47.4 | 55.1 | 6.0 |
+| Navigation: hash-route switch | 31.5 | 32.7 | 15.3 | 32.9 | 1.5 |
+| Activity Stream: `trackDrops` → render | 0.4 | 0.5 | 0.4 | 0.6 | 0.1 |
+
+Armor Optimizer: delegated to the existing synthetic, browser-free `tests/bench/optimizer_bench.js` rather than
+re-measured (no Bungie, no browser, already reproducible) — see `tests/bench/optimizer_report.md` for its own
+cold/warm figures across 100–1,500 synthetic armor pieces. `tests/perf_05k_opt.py` (the Armor Optimizer *page* load
+timing) needs a `--tables` directory of hand-downloaded real manifest tables — a live Bungie fetch — so it is out of
+scope for this batch and was not run.
+
+**Proposed regression budgets** (reported thresholds, p95 × 1.25, **not** CI gates pending owner approval):
+Manifest cold 663 ms, Manifest warm 330 ms, Vault scan-to-rows 1042 ms, Loadouts scan-to-snap 68 ms, navigation
+hash-route 41 ms, Activity Stream render 0.6 ms. Exact current request/byte counts per scenario (candidates for a
+**future** deterministic CI gate, not enabled here) are in each scenario's raw JSON (`tests/perf_05m.py --json`).
+
+**M22 — closed by evidence, no app change.** `stream.js`'s existing `trackDrops`/`bgLabel`/`savedLabel` mechanism
+already displays a new drop immediately (name, icon, a neutral "New"/"Rating…" label) and backfills the real verdict
+later via a hidden same-kind-page iframe and a `storage` event, with no rescan of the page that saw the drop.
+`tests/e2e_m22_drop_enrichment.py` proves this deterministically: it holds the hidden iframe's own wishlist download
+open on an `asyncio.Event`, asserts the drop is shown with no real verdict label and `verdicts:weapons` still absent
+while held, releases it, and asserts the real label appears with `state.lastScan` on the parent page unchanged
+(no extra scan). Runs in CI (`run_all.py` discovers `e2e_*.py`).
+
+**M23 — `opsTelemetry` sufficiency assessed.** `core.js`'s existing `opsNote`/`opsFlush`/`opsReport` already buckets
+every Bungie request by endpoint class (`read:profile`, `read:vendors`, `action:*`...) with per-class counts
+(`n`/`err`/`thr`/`to`/`rt`/`ts`) and up to the last 40 latencies for p50/p95 — **sufficient** for "how many
+`read:vendors` calls, and how slow were they, over the last 7 days" but **not sufficient alone** for "how many calls
+per hour does a given timer make": the data is bucketed per calendar day, not attributed to a trigger. `perf_05m.py`
+adds that missing figure with a `page.clock`-driven scenario (no new app instrumentation): with the virtual clock
+installed *before* `tower.html`'s own `setInterval(tickRefresh, 5000)` registers (installing it after load has no
+effect on a timer already created on the real clock), `page.clock.run_for('01:00:00')` (not `fast_forward`, which
+Playwright documents as firing each due timer only once regardless of window length — confirmed empirically here:
+it produced exactly one tick over a simulated hour) ticks every 5-second check in order. Result, one simulated hour
+under mocked conditions, driven entirely by Tower's existing 60 s `REFRESH_SECS` threshold: 55 `read:profile` + 55
+`read:vendors` + 3 `read:manifest-def` = 113 total calls/hour. `autoRenew` never fired (http origin skip, and the
+token's `exp` was set 2 hours out). No adaptive-refresh candidate is proposed here; no polling cadence changed.
+
+**Files touched:** `tests/perf_05m.py` (new), `tests/e2e_m22_drop_enrichment.py` (new), `docs/master-roadmap.md`
+(Phase 4 authorization + M19–M24/M29 rows), `docs/progress.md` (this entry), `docs/05m-phase4-plan.md` (updated with
+the owner's decisions and Batch 1 completion). No `.html`/`.js` application file changed.
+
+**Stated limitations carried forward, pending owner decision:** WebKit excluded from every timing number (plan
+decision 3); M24 stays desk-research-only, no live probe (plan decision 4, still to be confirmed); the proposed
+regression budgets above are not yet approved as CI gates (plan decision 1, approved in principle Dec 18 2026 — the
+reported-vs-gated *split* is approved, the specific budget *numbers* above are new evidence from this PR, not yet
+separately reviewed).
+
+**Recommended Batch 2 scope:** M21 (Activity Stream: measure Bungie observation time vs. polling/API response time
+vs. UI presentation time, using `responseMintedTimestamp` already captured on several pages as `state.bungieTime`,
+compared against a local poll-start mark; make source-lag and absent-data states explicit in the UI). See
+`docs/05m-phase4-plan.md` for the full batch ordering (M21 → M22 fixture, now done → M23 proposal → M24 research →
+M29 wiring).
+
 ## 05M M16: owner-run staging Worker deploy wrapper (PR 130 merged `d5e4f58`, PR 132 merged `6222104`; COMPLETE Dec 17 2026 within its accepted scope)
 
 `tools/deploy/deploy-staging.ps1` (with `deploy-guard.js`, and `verify-deploy.js` refactored to export `buildArgs`
