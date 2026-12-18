@@ -40,6 +40,7 @@ ok = lambda r: {"ErrorCode": 1, "Response": r}
 HDR = {"access-control-allow-origin": "*", "content-type": "application/json"}
 errors = []
 CHECKED = []
+PROBES = []
 def check(c, m):
     CHECKED.append(m)
     print(('ok   ' if c else 'FAIL ') + m)
@@ -395,7 +396,7 @@ async def main():
             await pp.wait_for_timeout(500)
             ur_handled = await pp.evaluate("window.__ur")
             await pp.evaluate("() => { Promise.reject(new Error('probe-plain-unhandled')); }"); await pp.wait_for_timeout(500)
-            print('PROBE %s (bare page, no app code): page errors for a HANDLED rejection from a Web Locks callback: async=%s, sync throw=%s; plain handled rejection=%s; plain UNHANDLED rejection=%s; unhandledrejection events during the handled cases=%s' % (
+            PROBES.append('PROBE %s (bare page, no app code): page errors for a HANDLED rejection from a Web Locks callback: async=%s, sync throw=%s; plain handled rejection=%s; plain UNHANDLED rejection=%s; unhandledrejection events during the handled cases=%s' % (
                 E, any('probe-lock-handled' in m for m in ppe), any('probe-lock-sync' in m for m in ppe), any('probe-plain-handled' in m for m in ppe), any('probe-plain-unhandled' in m for m in ppe), ur_handled))
             check(not any('probe-plain-handled' in m for m in ppe), E + ' probe control: a plain handled rejection is never reported as a page error')
             await pp.close()
@@ -736,6 +737,7 @@ async def main():
             check(len(ran) > 0 and all(m.startswith(E) for m in ran), E + ': every assertion of this pass carries its own engine label (%d assertions)' % len(ran))
         counts = {k: v[0] for k, v in engine_stats.items()}
         check(len(set(counts.values())) == 1 and set(counts) == set(ENGINES), 'both engines executed the same number of assertions: %s' % counts)
+        for pl in PROBES: print(pl)
         print('engine timing (this file only): ' + ', '.join('%s %d assertions in %.1fs' % (k, v[0], v[1]) for k, v in engine_stats.items()))
     srv.shutdown()
     print('errors', errors)
