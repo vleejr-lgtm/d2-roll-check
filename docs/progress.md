@@ -3,7 +3,7 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
-## 05M M16: owner-run staging Worker deploy wrapper (draft PR, Dec 14 2026; implementation accepted level only)
+## 05M M16: owner-run staging Worker deploy wrapper (PR 130 merged `d5e4f58`, PR 132 merged `6222104`; COMPLETE Dec 17 2026 within its accepted scope)
 
 `tools/deploy/deploy-staging.ps1` (with `deploy-guard.js`, and `verify-deploy.js` refactored to export `buildArgs`
 with identical printed output) closes the staging deploy gap the M16 roadmap row named. Default is verification only.
@@ -40,10 +40,60 @@ committed-blob comparison control passed because the assume-unchanged flag check
 separately, the blob check alone refuses it ("differs from the committed file") and with both off the edit is accepted,
 so the two layers are real, and the blob check is defense in depth behind the flag check and `git status`.
 
-Not done, on purpose: no real Cloudflare deployment or Wrangler login was used, so M16 is not operationally complete.
-Owner-run acceptance still needs a real verification run, a real staging deploy, confirmation of the real
-`deployments list --json` shape and the served build id check. Bypass limit: Wrangler can still be run directly.
-Also unverified until then: whether two real dry runs give byte identical bundles (the wrapper compares them and fails safe, exit 10, if not), the real `--outdir` layout, and whether a real `wrangler deploy` honors `--outdir` (if not, exit 20 after a real deploy). A `.dev.vars` or `.env` file in `worker/app` makes the wrapper refuse every run, so move it aside first.
+Acceptance record (Dec 15 2026): the owner accepted the implementation and its documented limits within the owner-operated
+staging deployment threat model, after independent review of the corrected head `de84094` and its two successful
+workflows (7 of 7 checks, 157 tests). Preserved evidence: the first CI run on the corrected code (`60f5ea0`) failed one
+check on the Linux runner, a fixture problem (a fixture commit changed the build id, so the old site stamp was refused by
+the release inventory before the link check could run; Windows passed because a junction is refused earlier there); it was
+fixed in the test in `de84094`, not retried or allowlisted, and the next run passed. All negative-control evidence above
+stands, including the two controls that first passed and why. The earlier local `e2e_cloud_app.py` failure (TLS
+CertificateUnknown handshake errors, passed alone and on the clean rerun) keeps its undetermined root cause. M16 overall
+remains PARTIAL: it becomes operationally complete only after the owner-run Windows acceptance in
+`docs/staging-setup.md` section 7a.
+
+Verification only operational acceptance (owner, Windows, Dec 15 2026, revision `d5e4f58`, no live deployment): existing
+non-synchronized staging worktree updated to that exact revision (clean, detached); `npm ci --ignore-scripts` installed 104
+packages, 0 vulnerabilities; pinned Wrangler 4.171.0 and the committed integrity manifest passed; no conflicting environment
+files or variables; existing Wrangler OAuth login worked; the existing M17 DPAPI staging key was retrieved without
+reprovisioning; the staging site build passed (43 files, 11 inline scripts, 4 allowed handlers, staging key matched,
+release inventory clean); the wrapper's verification only run exited 0 (68 site files fingerprinted, compiled Worker holds
+`D2CC_BUILD=d5e4f58d`, the exact upload command dry run with the verified artifact and `--no-bundle` passed); the remote D1
+migration check reported nothing to apply; the existing staging deployment was identified at 100 percent traffic. This
+retires the earlier statements that real Wrangler dry runs and the real `--outdir` layout were unverified: they now
+have a real run behind them.
+
+Finding from that acceptance (compatibility defect, corrected by the read-back fix PR): real Wrangler 4.171.0
+`deployments list --env staging --json` has no `workers/tag`. Each deployment lists `versions: [{version_id, percentage}]`
+and only a `workers/triggered_by` annotation. The tag is on the Worker version: `versions view <id> --env staging --json`
+answers `annotations["workers/tag"]`. As merged, a real deploy would have ended in exit 20 after uploading. The wrapper
+now reads the newest deployment (exactly one version at 100 percent, fresh for a real deploy, unambiguous), then that
+exact version (id match, tag equal to the build id, readable and consistent time) and never accepts a deployment level
+tag. Tests use sanitized copies of both real answers, including their real time precision, and 17 negative controls
+each failed the check named for them. No identifier from the owner's account is recorded in the repo.
+
+Read-back details recorded after the fix merged (PR 132, main `6222104`): all time comparisons allow 120 seconds of clock difference; a passing read-back prints no status line of its own (the old line was removed with the single-read design); PR 132 CI was 7 of 7 with 157 tests and 0 failed, no retries; the 17 negative controls all failed their named checks; the one unexplained local failure, `e2e_opt_source.py` (`root.idb is not a function`, parallel load, not retried, passed alone and in CI), is recorded as an unexplained local flake.
+
+Live staging acceptance (Dec 15 to 16 2026, run by Claude on the owner's existing Windows machine under the owner's written authorization; approved revision `6222104f18aaf689d343a035f2b42bc55aefb684`, build id `6222104f`; staging only, no production Worker touched, no migration applied, no Bungie write):
+- Preparation: PR 132 merged and its post-merge workflows passed; the dedicated non-synchronized staging worktree was clean and moved to the approved revision; no conflicting `.env*`/`.dev.vars*` file (only the tracked `.dev.vars.example`) and no deployment altering environment variable; Wrangler 4.171.0 and its committed integrity manifest passed (fingerprint `4983de3b2b1c`); the existing Wrangler OAuth login worked; the existing M17 DPAPI staging key was used without being shown and nothing was provisioned.
+- Site build: staging key fingerprint matched before and after, 43 files, 11 inline scripts and 4 allowed handlers, release inventory clean for build `6222104f`.
+- Verification only wrapper run: exit 0, 68 site files fingerprinted, compiled Worker holds `D2CC_BUILD=6222104f`, the exact upload command dry run sends the verified compiled Worker with no rebuild, `VERIFIED ONLY. NOTHING WAS DEPLOYED.`
+- Read-back rehearsal (`-ReadBackOnly -Build 6222104f`, read only): exit 20 with `the deployed version carries tag "<the previous build id>", not "6222104f"`, which is exactly the expected result and proves both real read commands, the real version id shape and the real time parsing.
+- Independent read only checks before deploying: the newest deployment sent 100 percent of traffic to one version whose tag was the old build, `d1 migrations list --remote` reported no migrations to apply, staging `WRITES_ENABLED` is `"false"` in `wrangler.toml` and in the bindings Wrangler listed, and the rollback deployment and version were recorded privately outside the repo (not in this document).
+- The one live deployment: `deploy-staging.ps1 -Build 6222104f -Deploy -AuthorizeDeploy 6222104f`, one attempt, never retried. Wrangler uploaded the staged `--no-bundle` file with 15 changed assets; bindings listed `ENVIRONMENT` "staging", `WRITES_ENABLED` "false", the staging D1 and assets; the wrapper confirmed the uploaded Worker equals the verified Worker (the first real confirmation of the `--no-bundle` plus `--outdir` behavior, which is no longer unconfirmed). The two stage authenticated read-back passed: the newest deployment sends all traffic to exactly one version, that version's `workers/tag` is `6222104f`, ids match, times are fresh and consistent. The wrapper exited **21** (`DEPLOYED AND READ BACK, SERVED BUILD NOT CONFIRMED`), which is the designed result when nobody has confirmed the served build id.
+- After the deploy, independent read only checks agreed (newest deployment at 100 percent, version tag `6222104f`, the previous deployment and its version still present and readable as the rollback). No rollback or redeploy was done.
+- Smoke tests that were possible: with no sign in, every path tried (home, pages, scripts, service worker, an image asset, the admin page, admin and auth API paths, a POST) still answers `302` to the Cloudflare Access sign in, so the Access boundary held after the deploy and nothing about the Worker is reachable without it. The built-in browser pane reached only Cloudflare's own sign in page (no saved session); no credential was entered and no authentication was bypassed.
+
+What did not and could not pass without the owner: (1) the served build id, which only the admin console shows behind Access, the admin sign in and the passkey; (2) authenticated smoke tests (application availability, assets, JavaScript errors and the signed-in boundaries), which need the same sign in. Neither is something Claude may do for the owner. Wrangler's own output also showed a newer Wrangler release (4.173.1); it was not installed, the pin stays 4.171.0.
+
+Final owner confirmation (Dec 16 to 17 2026): the owner opened the staging admin console and supplied screenshots of System Health, Admin Home and the Cloudflare Workers page. The Workers page shows this server's build `6222104f`, live site build `6222104f`, live in-game changes off, 1 active sign-in and an accessible authenticated admin console. The owner attests that the Worker actually being served is the approved deployment. Claude then ran, from the dedicated staging worktree at the approved revision, `deploy-staging.ps1 -Build 6222104f -ReadBackOnly -ServedBuild 6222104f`: exit 0, `READ BACK AND VERIFIED` (the two stage Wrangler read-back again passed and the owner supplied served build id matched). No redeploy, rollback, migration, credential change or M17 change was made.
+
+**M16 is COMPLETE** (Dec 17 2026) for what it set out to do: a guarded, owner-run staging deploy wrapper that was proven against real Wrangler, including one real live staging deployment, a real authenticated two stage read-back, and owner-attested served build id verification. This is owner-attested served build verification, not fully automated endpoint verification, as the owner decided.
+
+What is deliberately not claimed: Claude did not see or verify the Cloudflare Access second factor or passkey challenge happen (it saw only that unauthenticated requests are redirected to the Access sign in); the screenshots show successful navigation of the admin pages and the live build, not that a particular MFA or passkey step was exercised; Claude has no signed in access and ran no authenticated smoke tests (availability, assets, JavaScript errors, signed in boundaries) itself, so none is recorded as passed beyond what the owner's screenshots show. The remaining limits stay as documented: the wrapper cannot stop a direct `wrangler deploy`, the uploaded bytes cannot be proven after the fact by any Wrangler interface, and pending migrations, Access and `WRITES_ENABLED` remain manual checks.
+
+Open observation, separate from M16 and not fixed here: the owner's System Health screenshot showed the scheduled data sync as degraded. It is recorded for later investigation (start with the roll intelligence sync state and the operations monitor history) and is not part of M16's scope.
+
+Bypass limit: Wrangler can still be run directly. A `.dev.vars` or `.env` file in `worker/app` makes the wrapper refuse every run, so move it aside first.
 
 ## 05M M17: auditable DPAPI-protected staging-secret retrieval (PR 128, merged `3ab79ab`; COMPLETE within its staging API key scope, Dec 14 2026)
 

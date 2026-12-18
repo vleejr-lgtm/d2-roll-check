@@ -289,7 +289,9 @@ be set for the invited players to actually sign in; the fail-closed default only
   that exact version, its `annotations["workers/tag"]` must equal the build id exactly, and its creation time must be
   readable, no later than the deployment that uses it, and for a real deploy newer than this run. A tag on the
   deployment is never accepted in place of the version's. Both reads are bounded, never retried, and any failure after a
-  deploy is exit 20 ("the deployment happened"). `-ReadBackOnly` applies the same checks without the freshness rules,
+  deploy is exit 20 ("the deployment happened"). All time comparisons allow 120 seconds of clock difference between your computer and
+  Cloudflare: "newer than this run" means not more than 120 seconds before the run started, and a version "no later than its
+  deployment" may be up to 120 seconds later. Anything outside that is refused. `-ReadBackOnly` applies the same checks without the freshness rules,
   so it works as a history read. The Worker's
   served build id appears only in the admin console (Command Operations overview), which sits behind your sign in,
   Cloudflare Access and your passkey, so no script can read it. Open it, read Build, and pass it as
@@ -305,6 +307,48 @@ be set for the invited players to actually sign in; the fail-closed default only
 - The Cloudflare Access **admin** application (MFA, owner only) is `docs/admin-operations.md`, unchanged.
 - The owner's live validation checklist after deployment is `docs/05i-checkpoint-5-review.md` section 7.5.
 - Rollback and recovery steps are `docs/05i-checkpoint-5-review.md` section 7.4 and `docs/disaster-recovery.md`.
+
+## 7a. Owner-run operational acceptance of the deploy wrapper (M16)
+
+M16 is COMPLETE (Dec 17 2026): the wrapper was accepted (PR 130 and 132) and run against real Wrangler, including one live staging deployment and owner-attested served build verification (`docs/progress.md`). This checklist is kept as the procedure for any later deployment. Steps 1 to 6 deploy
+nothing and need no Cloudflare change. Do not run any step as a live deployment without your own separate go.
+
+1. **Update the existing staging checkout** (the non-synchronized one, never an OneDrive path): fetch, check out the revision
+   you approve (a commit on `main`), confirm `git status` is clean and note `git rev-parse --short=8 HEAD`. That value is
+   the build id used below.
+2. **Install the repository-pinned dependencies** in `worker/app` with `npm ci --ignore-scripts`. Confirm the pinned Wrangler:
+   `node node_modules/wrangler/bin/wrangler.js --version` prints `4.171.0`.
+3. **Check the preconditions the wrapper refuses on:** no `.env*` or `.dev.vars*` file in `worker/app` (move one aside by hand;
+   the wrapper never touches it), and none of `NODE_OPTIONS`, `CLOUDFLARE_ENV`, `CLOUDFLARE_API_BASE_URL`,
+   `ESBUILD_BINARY_PATH` or other `WRANGLER_*` variables set. Wrangler must already be logged in through its own mechanism.
+4. **Generate the site at that revision** with `.\tools\deploy\build-staging-site.ps1 -Build <id>`. It reuses the M17
+   DPAPI-protected staging API key. Provision nothing new: if the key is not stored, stop and ask.
+5. **Run verification only first:** `.\tools\deploy\deploy-staging.ps1 -Build <id>`. Expected: exit code 0 and
+   `RESULT: VERIFIED ONLY. NOTHING WAS DEPLOYED.` Status: **done by the owner on Dec 15 2026** (see `docs/progress.md`, the
+   verification only acceptance record). Real dry runs, the integrity manifest, the staged `--no-bundle` upload dry run and
+   the remote D1 check all passed on a real Wrangler 4.171.0.
+5a. **Rehearse the read-back against real Wrangler before any deploy (read only, nothing is sent):**
+   `.\tools\deploy\deploy-staging.ps1 -Build <the approved id> -ReadBackOnly`. The approved id is not what staging serves yet,
+   so the expected result is exit 20 with `the deployed version carries tag "<the current tag>", not "<id>"`. That one run
+   proves both read commands work on the real account (the failure message is the only output, since a passing read-back prints no line of its own), the real version id passes the wrapper's UUID check, the answers are
+   clean JSON and the real times parse. Any other message means the read-back still needs a fix, and you should not deploy.
+6. **If any step refuses,** read the sentence it prints, fix the cause by hand, and run it again. Exit 10 always means nothing
+   was deployed.
+7. **Done on Dec 15 to 16 2026 under the owner's written authorization; kept for the next deployment.** Before any live staging deployment, a separate authorization is needed, with these manual prerequisites checked by you:**
+   your explicit go for deploying (`docs/05i-checkpoint-5-review.md` section 8), pending D1 migrations reviewed and applied
+   by hand, `WRITES_ENABLED = "false"` in `[env.staging.vars]`, the Cloudflare Access application and its second factor
+   in place and verified (`docs/admin-operations.md`), the current rollback identifier known
+   (`docs/05i-checkpoint-5-review.md` section 7.4), and the build id and revision written down.
+8. **During that separately authorized deployment:** `.\tools\deploy\deploy-staging.ps1 -Build <id> -Deploy -AuthorizeDeploy <id>`.
+   The wrapper no longer prints a separate read-back status line: a read-back that passes prints nothing of its own, and you know it passed because the run goes on to the served build id step (and then `DEPLOYED AND VERIFIED` in the deploy run, or `READ BACK AND VERIFIED` in a later `-ReadBackOnly` run). A failed read-back prints `POST-DEPLOYMENT VERIFICATION FAILED` and exits 20.
+   Then open the staging admin console, read Build, and either type it when asked or run
+   `.\tools\deploy\deploy-staging.ps1 -Build <id> -ReadBackOnly -ServedBuild <value shown>`. A run is finished only with exit 0, which has two forms: `RESULT: DEPLOYED AND VERIFIED.` (the deploy run itself, when you gave the served build id) or `RESULT: READ BACK AND VERIFIED.` (a `-ReadBackOnly` run after a deploy that ended in exit 21, as happened on Dec 16 2026). Exit 21 means the served build id was not yet confirmed, and is not a finished deployment.
+9. **Record for the roadmap:** whether the real deploy honored the staged `--no-bundle` file, the exit code, and the served
+   build id you read. The real read-back shapes are already known (`deployments list` has `versions[]` and no tag; the tag
+   is `annotations["workers/tag"]` on `versions view`), so a shape surprise now means report it, and do not redeploy to
+   fix it.
+10. **Never:** run `wrangler deploy` directly (the wrapper cannot stop you, it only guards your own use), retry after exit 30 (run
+   `-ReadBackOnly` instead), redeploy to clear exit 20 or 21, or point this at production (it has no production path).
 
 ## 8. Tests that already cover this configuration
 
