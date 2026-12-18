@@ -340,10 +340,9 @@ nothing and need no Cloudflare change. Do not run any step as a live deployment 
    in place and verified (`docs/admin-operations.md`), the current rollback identifier known
    (`docs/05i-checkpoint-5-review.md` section 7.4), and the build id and revision written down.
 8. **During that separately authorized deployment:** `.\tools\deploy\deploy-staging.ps1 -Build <id> -Deploy -AuthorizeDeploy <id>`.
-   The wrapper no longer prints a separate read-back status line: a read-back that passes prints nothing of its own, and you know it passed because the run goes on to the served build id step (and then `DEPLOYED AND VERIFIED`). A failed read-back prints `POST-DEPLOYMENT VERIFICATION FAILED` and exits 20.
+   The wrapper no longer prints a separate read-back status line: a read-back that passes prints nothing of its own, and you know it passed because the run goes on to the served build id step (and then `DEPLOYED AND VERIFIED` in the deploy run, or `READ BACK AND VERIFIED` in a later `-ReadBackOnly` run). A failed read-back prints `POST-DEPLOYMENT VERIFICATION FAILED` and exits 20.
    Then open the staging admin console, read Build, and either type it when asked or run
-   `.\tools\deploy\deploy-staging.ps1 -Build <id> -ReadBackOnly -ServedBuild <value shown>`. Only exit 0 with `DEPLOYED AND
-   VERIFIED` is a finished deployment; exit 21 means the served build id was not yet confirmed.
+   `.\tools\deploy\deploy-staging.ps1 -Build <id> -ReadBackOnly -ServedBuild <value shown>`. A run is finished only with exit 0, which has two forms: `RESULT: DEPLOYED AND VERIFIED.` (the deploy run itself, when you gave the served build id) or `RESULT: READ BACK AND VERIFIED.` (a `-ReadBackOnly` run after a deploy that ended in exit 21, as happened on Dec 16 2026). Exit 21 means the served build id was not yet confirmed, and is not a finished deployment.
 9. **Record for the roadmap:** whether the real deploy honored the staged `--no-bundle` file, the exit code, and the served
    build id you read. The real read-back shapes are already known (`deployments list` has `versions[]` and no tag; the tag
    is `annotations["workers/tag"]` on `versions view`), so a shape surprise now means report it, and do not redeploy to
