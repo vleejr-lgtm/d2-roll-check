@@ -391,10 +391,10 @@ async def main():
             await pp.evaluate("window.__ur = 0; addEventListener('unhandledrejection', () => { window.__ur++; })")
             await pp.evaluate("navigator.locks.request('probe-a', { ifAvailable: true }, async () => { throw new Error('probe-lock-handled'); }).catch(() => {})")
             await pp.evaluate("navigator.locks.request('probe-b', { ifAvailable: true }, () => { throw new Error('probe-lock-sync'); }).catch(() => {})")
-            await pp.evaluate("Promise.reject(new Error('probe-plain-handled')).catch(() => {})")
+            await pp.evaluate("() => { Promise.reject(new Error('probe-plain-handled')).catch(() => {}); }")
             await pp.wait_for_timeout(500)
             ur_handled = await pp.evaluate("window.__ur")
-            await pp.evaluate("Promise.reject(new Error('probe-plain-unhandled'))"); await pp.wait_for_timeout(500)
+            await pp.evaluate("() => { Promise.reject(new Error('probe-plain-unhandled')); }"); await pp.wait_for_timeout(500)
             print('PROBE %s (bare page, no app code): page errors for a HANDLED rejection from a Web Locks callback: async=%s, sync throw=%s; plain handled rejection=%s; plain UNHANDLED rejection=%s; unhandledrejection events during the handled cases=%s' % (
                 E, any('probe-lock-handled' in m for m in ppe), any('probe-lock-sync' in m for m in ppe), any('probe-plain-handled' in m for m in ppe), any('probe-plain-unhandled' in m for m in ppe), ur_handled))
             check(not any('probe-plain-handled' in m for m in ppe), E + ' probe control: a plain handled rejection is never reported as a page error')
