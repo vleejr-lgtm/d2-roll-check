@@ -275,7 +275,7 @@ const OPS_THROTTLE = new Set([36, 37, 51, 1672]);
 // Answers that do not say whether a write ran (names in Bungie's published PlatformErrorCodes): 3 UnhandledException,
 // 20 UnhandledHttpException, 27 ExternalServiceTimeout, 38 ExternalServiceUnknown, 1618 DestinyUnexpectedError, 1651 and
 // 1652 DestinyShardRelay timeouts, 1688 DestinyDirectBabelClientTimeout. Not throttle refusals: never resent.
-const UNKNOWN_OUTCOME = new Set([3, 20, 27, 1618, 1651, 1652, 1688]);
+const UNKNOWN_OUTCOME = new Set([3, 20, 27, 38, 1618, 1651, 1652, 1688]);
 function opsClass(path){
   const p = String(path || '');
   let m = p.match(/\/Actions\/Items\/([A-Za-z]+)\//); if (m) return 'action:' + m[1];
