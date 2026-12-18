@@ -44,6 +44,10 @@ def check(c, m):
     CHECKED.append(m)
     print(('ok   ' if c else 'FAIL ') + m)
     if not c: errors.append(m)
+def perr_note(e):
+    # a page error with the assertion it followed and the top of its stack, so a failure names its own origin
+    st = ' | '.join(str(getattr(e, 'stack', '') or '').split('\n')[:3])
+    return '%s [after: %s] [stack: %s]' % (e, (CHECKED[-1] if CHECKED else '')[:90], st[:240])
 async def route(rt):
     u = rt.request.url
     if '127.0.0.1' in u: return await rt.continue_()
@@ -97,7 +101,7 @@ async def main():
         ctx = await b.new_context(viewport={'width': 1440, 'height': 1000})
         await ctx.route('**/*', route)
         perr = []
-        pg = await ctx.new_page(); pg.on('pageerror', lambda e: perr.append(str(e)))
+        pg = await ctx.new_page(); pg.on('pageerror', lambda e: perr.append(perr_note(e)))
         pg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
         async def open_page(name='shaders.html', page=None):
             page = page or pg
@@ -375,7 +379,7 @@ async def main():
             wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
             await wctx.route('**/*', route)
             wperr = []
-            wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(str(e)))
+            wpg = await wctx.new_page(); wpg.on('pageerror', lambda e: wperr.append(perr_note(e)))
             wpg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
             await open_page(page=wpg)
             await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")
@@ -496,7 +500,7 @@ async def main():
             await wctx2.route('**/*', route)
             b2err = []
             async def attach(page, name='shaders.html'):
-                page.on('pageerror', lambda e: b2err.append(str(e)))
+                page.on('pageerror', lambda e: b2err.append(perr_note(e)))
                 await page.goto(BASE + name)
                 await page.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
                 await page.wait_for_timeout(300)
@@ -518,7 +522,7 @@ async def main():
             # credential mismatch -- it is NOT a demonstration of two tabs each genuinely authenticated as a
             # different real account both attempting writes; that case is not covered here (see the scope note
             # after the Web Locks phases below) ----
-            tabX = await wctx2.new_page(); tabX.on('pageerror', lambda e: b2err.append(str(e)))
+            tabX = await wctx2.new_page(); tabX.on('pageerror', lambda e: b2err.append(perr_note(e)))
             await open_page(name='shaders.html', page=tabX)   # bootstraps this context's storage once
             await clean(tabX); W['fail'] = {'all': 'abort'}
             r = await tabX.evaluate(SEND, lock2)   # X (B1:42) ends with an unresolved hold on K2
@@ -625,7 +629,7 @@ async def main():
             wctx3 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
             await wctx3.route('**/*', route)
             b3err = []
-            tabA = await wctx3.new_page(); tabA.on('pageerror', lambda e: b3err.append(str(e)))
+            tabA = await wctx3.new_page(); tabA.on('pageerror', lambda e: b3err.append(perr_note(e)))
             await open_page(name='shaders.html', page=tabA)   # X: token T, resolves to B1:42 (route()'s default)
             await tabA.evaluate("localStorage.setItem('homeChars', JSON.stringify(['X-owned-marker']))")   # a seeded ACCOUNT_KEYS value, to confirm Y never inherits it
             await clean(tabA)
@@ -643,7 +647,7 @@ async def main():
             tok_after_first = W['tok'][-1] if W['tok'] else ''
             check('T' in tok_after_first and 'T2' not in tok_after_first, E + " batch C: X's first attempt carried X's own token, not Y's, before Y exists yet (%r)" % tok_after_first)
 
-            tabB = await wctx3.new_page(); tabB.on('pageerror', lambda e: b3err.append(str(e)))
+            tabB = await wctx3.new_page(); tabB.on('pageerror', lambda e: b3err.append(perr_note(e)))
             await tabB.goto(BASE + 'shaders.html')
             await tabB.wait_for_function("typeof bungieAction === 'function'")
             gen_before = await tabA.evaluate("acctGen")
