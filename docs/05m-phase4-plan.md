@@ -8,7 +8,20 @@ The owner approved, Dec 18 2026: the CI-gate/reported-only split (section 2); ru
 
 Delivered: `tests/perf_05m.py` (baseline harness, N=20, Chromium only, mocked Bungie), `tests/e2e_m22_drop_enrichment.py` (closes M22 by evidence, runs in CI), and `docs/master-roadmap.md` / `docs/progress.md` updates (the roadmap-authorization update proposed in decision 5 below was folded into this same PR, per the owner's "one baseline PR" instruction, rather than opened as a separate docs PR). Full measured numbers, metadata and proposed budgets are in `docs/progress.md`'s Dec 18 2026 entry — not duplicated here.
 
-Decisions 1 and 2 below are answered (yes, and "now", respectively). Decisions 3 (WebKit) and 4 (M24 desk-research-only) remain **open** — Batch 1 proceeded with the plan's own stated default (Chromium only, WebKit excluded as a documented limitation) rather than blocking on an answer, since the plan's own text already allowed that default. Confirm or correct before Batch 5 (M24).
+Decisions 1 and 2 below are answered (yes, and "now", respectively). Decisions 3 (WebKit) and 4 (M24 desk-research-only) are now **answered**, owner decisions recorded verbatim Dec 18 2026 (same turn as the review-fix pass below):
+1. "Chromium-only performance benchmarking is accepted, with the limitation documented."
+2. "M24 is official-source desk research only. No live API probe."
+3. "Wall-clock performance budgets remain reported evidence, not CI gates."
+
+## Review-fix pass (Dec 18 2026, PR 139)
+
+An independent review of PR 139 (the Batch 1 PR, still open at review time) found six correctness/rigor problems before merge: CPU
+throttling advertised but unverified; the Loadouts scenario missing the documented network-latency simulation;
+no per-run request/byte counts; a non-exact origin check; no validated way to measure a different revision; and
+a weak M22 assertion order. All six are fixed on the same `docs/05m-phase4-baseline` branch — see
+`docs/progress.md`'s "05M Phase 4 Batch 1 — review fixes and corrected measurement (Dec 18 2026, PR 139)" entry
+for the full before/after evidence and the corrected numbers, which supersede Batch 1's original table (kept for
+history, not deleted). No scope beyond these six fixes and the owner decisions above was added in this pass.
 
 ## 1. What already exists (inventory, with citations)
 
@@ -82,8 +95,9 @@ Per operating constraints: #125 (manual-recovery UX), #136 (Bounties), #137 (PvE
 
 1. Approve the CI-gate / reported-only split in section 2 (deterministic assertions in CI; timing distributions reported, never gated).
 2. Approve running PR batch 1's baseline measurement now (local only, mocked Bungie, no live calls) — or hold until this whole plan is reviewed in writing first.
-3. Confirm WebKit should or shouldn't be included in the baseline measurement profile (Chromium is mandatory; WebKit optional per `docs/05m-browser-coverage.md`'s existing coverage notes).
-4. Confirm M24 stays desk-research-only, with no path to a live probe without separate authorization.
+3. ~~Confirm WebKit should or shouldn't be included in the baseline measurement profile...~~ **Answered Dec 18 2026, verbatim: "Chromium-only performance benchmarking is accepted, with the limitation documented."**
+4. ~~Confirm M24 stays desk-research-only, with no path to a live probe without separate authorization.~~ **Answered Dec 18 2026, verbatim: "M24 is official-source desk research only. No live API probe."**
 5. ~~Confirm the master-roadmap.md M19–M24 rows get updated... as a standalone docs PR before batch 1 lands.~~ **Done, folded into this PR instead** of a standalone one, per the owner's instruction to keep Batch 1 to one baseline PR.
+6. **Added Dec 18 2026, answered verbatim: "Wall-clock performance budgets remain reported evidence, not CI gates."**
 
 No code has been changed. No optimization has begun. This plan and the inventory above are the baseline for that review.

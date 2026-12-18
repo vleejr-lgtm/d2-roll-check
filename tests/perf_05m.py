@@ -3,7 +3,8 @@ Vault page, the Loadouts page, navigation (a hash-route switch), the Activity St
 engine, under mocked Bungie endpoints only. No request leaves this machine: every non-127.0.0.1 request is either
 answered by a Playwright route or aborted, and every browser context launches with service_workers='block'.
 
-  python tests/perf_05m.py [--runs 20] [--rtt 250] [--mbps 20] [--cpu 1] [--json out.json]
+  python tests/perf_05m.py [--runs 20] [--rtt 250] [--mbps 20] [--cpu 1] [--only manifest,vault] [--json out.json]
+  python tests/perf_05m.py --root /path/to/other/checkout --rev <sha>   # measure a different, validated revision
 
 Methodology, read this before trusting a number:
   * N = 20 samples per scenario plus one discarded warm-up run (never report p95 over fewer than 20 samples).
@@ -16,12 +17,26 @@ Methodology, read this before trusting a number:
     never page.wait_for_load_state('networkidle').
   * Chromium only. CDP Emulation.setCPUThrottlingRate (used for --cpu > 1) is Chromium-only, so a WebKit number
     would not be comparable to a throttled Chromium number. WebKit is therefore excluded from every number in
-    this file, as a stated limitation, not a silent omission (05M Phase 4 plan decision 3, pending separate
-    owner confirmation).
-    Simulated network: every mocked request waits rtt + (gzip size / bandwidth), same convention as perf_05k.py.
+    this file, as a stated limitation, not a silent omission. Owner decision Dec 18 2026: Chromium-only
+    performance benchmarking is accepted, with this limitation documented (this does not apply to
+    tests/e2e_m22_drop_enrichment.py, which runs under both Chromium and WebKit). The CPU throttle is actually
+    applied via a CDP session on every page before its first navigation (never just accepted as a CLI value and
+    assumed) -- see meta.cpu_throttle_log in the JSON output and the PR notes for a before/after proof.
+  * Simulated network: every mocked request waits rtt + (gzip size / bandwidth), same convention as perf_05k.py --
+    applied uniformly across every scenario in this file, Loadouts included (own route wrapper, does not touch
+    tests/applylo_world.py, which this scenario never imports).
+  * Request and byte counts are captured per run, per scenario (meta JSON: request_count_min/max,
+    bytes_min/max, nondeterministic flags) -- reported as evidence, with nondeterminism called out explicitly
+    rather than hidden; only a scenario whose count is constant across all 20 runs is proposed as a future
+    deterministic CI-gate candidate.
+  * --only <comma-separated substrings> restricts which scenarios run (cheap targeted proof runs). --root/--rev
+    lets a later run measure a DIFFERENT, already-committed revision for a before/after comparison: refused
+    unless --root's working tree is clean and --rev is a genuine prefix of --root's own HEAD sha (same rule
+    tools/deploy/verify-deploy.js already uses for its own build-id/HEAD check).
   Report numbers here describe THIS checkout's relative behavior and request/byte counts under synthetic,
   reproducible conditions. They are not real-world latency: compare them to a later run of this same script
   on the same machine, don't read the absolute milliseconds as what a player's connection will see.
+  * Wall-clock performance budgets remain reported evidence, not CI gates (owner decision Dec 18 2026).
 
 Armor Optimizer: this script does not re-measure the optimizer engine. tests/bench/optimizer_bench.js already
 gives a synthetic, reproducible timing of the engine itself (no Bungie request, no browser) and is invoked here
@@ -32,10 +47,51 @@ hand-downloaded real manifest tables, which is a live Bungie fetch -- out of sco
 Fixture sizes: one lite manifest with 2 items (one armor, one weapon); one profile with up to 40 items depending
 on scenario (stated per-scenario below). These are intentionally small and synthetic -- see perf_05k.py's own
 caveat for why a synthetic item table changes the parse-cost numbers, not just the request-count numbers."""
-import argparse, asyncio, gzip, hashlib, json, os, platform, statistics, subprocess, sys, time
+import argparse, asyncio, gzip, hashlib, json, os, platform, re, statistics, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _paths, localserver
 from playwright.async_api import async_playwright
+try:
+    from importlib.metadata import version as _pkg_version
+except ImportError:
+    _pkg_version = None
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import same_origin
+
+# ---- 05M Phase 4 review fix #5: a validated --root/--rev override, for a later before/after comparison ----
+# Mirrors tools/deploy/verify-deploy.js's own HEAD-match rule exactly (same regex shape minus the "-<n>" tag
+# suffix, which is a Worker deploy-tag concept with no meaning for a plain commit sha here): the given --rev
+# must be a genuine PREFIX of --root's own full HEAD sha, checked one way only, and --root's working tree must
+# be clean. This is NOT the same hazard _paths.py's D2RC_TEST_HOME closes (that guards against silently running
+# against the WRONG checkout by accident); --root is the deliberate, validated cross-checkout tool _paths.py's
+# own module docstring already carves out for perf_*.py (see its "KNOWN, UNVALIDATED EXCEPTION" paragraph) --
+# the difference here is this one IS validated, rather than left as a flagged, unvalidated gap.
+REV_RE = re.compile(r'^[0-9a-f]{6,40}$')
+
+def git_head_full(cwd):
+    return subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
+
+def git_is_dirty(cwd):
+    return subprocess.run(['git', 'status', '--porcelain'], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip() != ''
+
+def validate_root_rev(root, rev):
+    """Refuses (raises SystemExit, never silently proceeds) unless --rev is a genuine prefix of --root's own
+    full HEAD sha and --root's working tree is clean -- the same two checks verify-deploy.js's buildArgs()
+    already enforces for its own build-id/HEAD comparison, applied here to a measurement root instead of a
+    deploy build id."""
+    if not REV_RE.match(rev or ''):
+        raise SystemExit('--rev must be a hex commit id (6-40 hex characters): %r' % rev)
+    if not os.path.isdir(root):
+        raise SystemExit('--root does not exist or is not a directory: %r' % root)
+    if git_is_dirty(root):
+        raise SystemExit('refused: --root (%s) has uncommitted changes -- commit or discard them first, so a '
+                          'measurement is reproducible evidence for a real commit, not a dirty tree' % root)
+    head_full = git_head_full(root)
+    if not head_full.startswith(rev):
+        raise SystemExit('refused: --rev (%s) does not match --root\'s own HEAD commit (%s...) -- measuring a '
+                          'label that does not match the checked-out commit is exactly what this check exists '
+                          'to prevent' % (rev, head_full[:8]))
+    return head_full
 
 W, G, S = 101, 104, 105
 HELM, KINETIC, PM_BUCKET = 3448274439, 1498876634, 215593132
@@ -73,35 +129,70 @@ def stats_of(samples, min_n=20):
             'max_ms': round(max(s), 1), 'iqr_ms': round(pct(s, 75) - pct(s, 25), 1)}
 
 async def sanity_check_root(a):
-    """Confirms Playwright is serving THIS checkout, not a stale symlink/junction (burned this project twice)."""
-    srv, base = localserver.start(_paths.REPO)
-    local_bytes = open(os.path.join(_paths.REPO, 'core.js'), 'rb').read()
+    """Confirms Playwright is serving the intended root (this checkout, or a validated --root), not a stale
+    symlink/junction (burned this project twice) and not some other directory entirely."""
+    root = a.root or _paths.REPO
+    srv, base = localserver.start(root)
+    local_bytes = open(os.path.join(root, 'core.js'), 'rb').read()
     local_sha = hashlib.sha256(local_bytes).hexdigest()
     import urllib.request
     served = urllib.request.urlopen(base + 'core.js').read()
     served_sha = hashlib.sha256(served).hexdigest()
     srv.shutdown()
     ok_ = local_sha == served_sha
-    print('sanity check: localserver serves this worktree\'s own core.js' if ok_ else
-          'SANITY CHECK FAILED: localserver served a different core.js than the one on disk at %s (sha %s vs %s)' % (_paths.REPO, local_sha[:12], served_sha[:12]))
-    assert ok_, 'refusing to measure: the server is not serving this checkout'
+    print('sanity check: localserver serves the intended root\'s own core.js (%s)' % root if ok_ else
+          'SANITY CHECK FAILED: localserver served a different core.js than the one on disk at %s (sha %s vs %s)' % (root, local_sha[:12], served_sha[:12]))
+    assert ok_, 'refusing to measure: the server is not serving the intended root'
+
+def should_run(a, key):
+    return a.only is None or any(s in key for s in a.only)
 
 async def main(a):
     await sanity_check_root(a)
-    head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=_paths.REPO, capture_output=True, text=True).stdout.strip()
-    diff = subprocess.run(['git', 'diff', '--name-only', 'd81cfe0', '--', '.', ':!tests', ':!docs'], cwd=_paths.REPO, capture_output=True, text=True).stdout.strip()
-    assert diff == '', 'app files differ from d81cfe0, refusing to report a baseline that is not evidence for the authorized PR: %r' % diff
-    print('HEAD %s, app files identical to d81cfe0 (diff: %r)' % (head, diff))
+    root = a.root or _paths.REPO
+    head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=root, capture_output=True, text=True).stdout.strip()
+    if a.root:
+        # --root/--rev already validated (clean tree, --rev is a genuine prefix of root's own HEAD) by
+        # validate_root_rev() before this process started measuring anything; this run is deliberately
+        # measuring a DIFFERENT revision than the one that authorized Batch 1, so the d81cfe0 baseline-
+        # authorization check below does not apply to it.
+        print('HEAD %s (--root measurement, asserted --rev %s, validated)' % (head, a.rev))
+    else:
+        # This checkout's own baseline-authorization check: app files (never tests/docs/tools, which this
+        # same PR is allowed to change) must still match the commit the owner authorized Batch 1 against.
+        diff = subprocess.run(['git', 'diff', '--name-only', 'd81cfe0', '--', '.', ':!tests', ':!docs', ':!tools'], cwd=root, capture_output=True, text=True).stdout.strip()
+        assert diff == '', 'app files differ from d81cfe0, refusing to report a baseline that is not evidence for the authorized PR: %r' % diff
+        print('HEAD %s, app files identical to d81cfe0 (diff: %r)' % (head, diff))
 
     async def wait_bytes(n):
         await asyncio.sleep(a.rtt / 1000 + n * 8 / (a.mbps * 1e6))
+
+    BASE = base_for(a)
+
+    def count_stats(counts):
+        """Finding #3: min/max over the N runs, and an explicit nondeterminism flag -- a varying count for a
+        scenario that should be deterministic is reported, never hidden, and never proposed as a fixed CI
+        gate candidate."""
+        counts = list(counts)
+        return {'request_count_min': min(counts), 'request_count_max': max(counts),
+                'nondeterministic': len(set(counts)) > 1, 'distinct_counts_observed': sorted(set(counts))}
+
+    def byte_stats(byte_counts):
+        byte_counts = list(byte_counts)
+        return {'bytes_min': min(byte_counts), 'bytes_max': max(byte_counts),
+                'bytes_nondeterministic': len(set(byte_counts)) > 1}
 
     def make_route(items_count):
         reqs = {'count': 0, 'bytes': 0, 'by_class': {}}
         async def route(rt):
             u = rt.request.url
             cls = None
-            if '/Manifest/DestinyStatDefinition/' in u:
+            if u.endswith('config.js'):
+                # Finding #1/#5 determinism: never let a real, possibly-present local config.js (gitignored,
+                # may carry a real key on a developer machine) leak into a mocked page, and never let its
+                # presence/absence on disk make one run's request/byte counts differ from another's.
+                return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
+            elif '/Manifest/DestinyStatDefinition/' in u:
                 body = ok({"displayProperties": {"name": {W: "Weapons", G: "Grenade", S: "Super"}.get(int(u.rstrip('/').split('/')[-1]), '')}}); cls = 'read:manifest-stat'
             elif '/Manifest/' in u and 'Definition/' in u:
                 body = ok({}); cls = 'read:manifest-def'
@@ -117,7 +208,10 @@ async def main(a):
                 body = ok(profile(items_count)); cls = 'read:profile'
             elif u.endswith('.png'):
                 return await rt.fulfill(body=b'')
-            elif '127.0.0.1' in u:
+            elif same_origin(u, BASE):
+                # Finding #4: an exact scheme+hostname+port comparison against the localserver's own bound
+                # origin, never a '127.0.0.1' in u substring match (which a crafted URL like
+                # http://evil.test/?127.0.0.1 or http://127.0.0.1.evil.test/ would also satisfy).
                 return await rt.continue_()
             else:
                 return await rt.abort()
@@ -128,6 +222,22 @@ async def main(a):
         return route, reqs
 
     results = {}
+    cpu_log = []   # finding #1: every page the CDP throttle was actually applied to, in this process
+
+    async def apply_cpu_throttle(ctx, pg, scenario):
+        """Finding #1: actually calls CDP Emulation.setCPUThrottlingRate on every page (there is no CDP getter
+        to read the rate back, so "applied" here means "the command was sent and returned without error,
+        before any navigation" -- recorded per page, per scenario, with a timestamp, rather than just
+        asserting the --cpu value was accepted by argparse)."""
+        entry = {'scenario': scenario, 'requested_rate': a.cpu, 'applied': False, 'at': time.time()}
+        try:
+            cdp = await ctx.new_cdp_session(pg)
+            await cdp.send('Emulation.setCPUThrottlingRate', {'rate': a.cpu})
+            entry['applied'] = True
+        except Exception as e:
+            entry['error'] = str(e)
+        cpu_log.append(entry)
+        return entry
 
     async with async_playwright() as pw:
         browser_ver = pw.chromium.name
@@ -142,106 +252,149 @@ async def main(a):
             return ctx, reqs
 
         # ---- Manifest / definition loading: loadDefs() cold then warm (shared helper, every page) ----
-        cold, warm = [], []
-        for run in range(a.runs + 1):
-            ctx, _ = await new_ctx()
-            pg = await ctx.new_page()
-            await pg.goto(base_for(a) + 'armor.html'); await pg.wait_for_function("typeof loadDefs === 'function'")
-            await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
-            t = await pg.evaluate("(async () => { const t0 = performance.now(); await loadDefs(); return performance.now() - t0; })()")
-            if run: cold.append(t)
-            await pg.reload(); await pg.wait_for_function("typeof loadDefs === 'function'")
-            t2 = await pg.evaluate("(async () => { const t0 = performance.now(); await loadDefs(); return performance.now() - t0; })()")
-            if run: warm.append(t2)
-            await ctx.close()
-        results['manifest_cold'] = stats_of(cold, a.runs); results['manifest_warm'] = stats_of(warm, a.runs)
+        cold, warm, m_req_cold, m_req_warm, m_bytes_cold, m_bytes_warm = [], [], [], [], [], []
+        if should_run(a, 'manifest'):
+            for run in range(a.runs + 1):
+                ctx, reqs = await new_ctx()
+                pg = await ctx.new_page()
+                await apply_cpu_throttle(ctx, pg, 'manifest_cold')
+                await pg.goto(base_for(a) + 'armor.html'); await pg.wait_for_function("typeof loadDefs === 'function'")
+                await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
+                c0, b0 = reqs['count'], reqs['bytes']
+                t = await pg.evaluate("(async () => { const t0 = performance.now(); await loadDefs(); return performance.now() - t0; })()")
+                if run: cold.append(t); m_req_cold.append(reqs['count'] - c0); m_bytes_cold.append(reqs['bytes'] - b0)
+                c1, b1 = reqs['count'], reqs['bytes']
+                await pg.reload(); await pg.wait_for_function("typeof loadDefs === 'function'")
+                t2 = await pg.evaluate("(async () => { const t0 = performance.now(); await loadDefs(); return performance.now() - t0; })()")
+                if run: warm.append(t2); m_req_warm.append(reqs['count'] - c1); m_bytes_warm.append(reqs['bytes'] - b1)
+                await ctx.close()
+            results['manifest_cold'] = dict(stats_of(cold, a.runs), **count_stats(m_req_cold), **byte_stats(m_bytes_cold))
+            results['manifest_warm'] = dict(stats_of(warm, a.runs), **count_stats(m_req_warm), **byte_stats(m_bytes_warm))
 
         # ---- Vault page: scan() to rows drawn in #vList ----
-        samples = []
-        for run in range(a.runs + 1):
-            ctx, _ = await new_ctx(items_count=20)
-            pg = await ctx.new_page()
-            await pg.goto(base_for(a) + 'vault.html'); await pg.wait_for_function("typeof scan === 'function'")
-            await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
-            t = await pg.evaluate("(async () => { const t0 = performance.now(); await scan({force:true}); await new Promise(r => requestAnimationFrame(r)); return performance.now() - t0; })()")
-            await pg.wait_for_function("document.querySelectorAll('#vList [data-act]').length > 0", timeout=20000)
-            if run: samples.append(t)
-            await ctx.close()
-        results['vault_scan_to_rows'] = stats_of(samples, a.runs)
+        if should_run(a, 'vault'):
+            samples, v_req, v_bytes = [], [], []
+            for run in range(a.runs + 1):
+                ctx, reqs = await new_ctx(items_count=20)
+                pg = await ctx.new_page()
+                await apply_cpu_throttle(ctx, pg, 'vault_scan_to_rows')
+                await pg.goto(base_for(a) + 'vault.html'); await pg.wait_for_function("typeof scan === 'function'")
+                await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
+                c0, b0 = reqs['count'], reqs['bytes']
+                t = await pg.evaluate("(async () => { const t0 = performance.now(); await scan({force:true}); await new Promise(r => requestAnimationFrame(r)); return performance.now() - t0; })()")
+                await pg.wait_for_function("document.querySelectorAll('#vList [data-act]').length > 0", timeout=20000)
+                if run: samples.append(t); v_req.append(reqs['count'] - c0); v_bytes.append(reqs['bytes'] - b0)
+                await ctx.close()
+            results['vault_scan_to_rows'] = dict(stats_of(samples, a.runs), **count_stats(v_req), **byte_stats(v_bytes))
 
-        # ---- Loadouts page: scan() to state.snap (the page's own readiness signal) ----
-        # loadouts.html's scan() needs the full Armor 3.0 / character-loadout profile shape; reusing a minimal
-        # synthetic profile here throws inside L.snapshot() and never resolves state.snap. Reuse the validated
-        # fixture tests/e2e_loadouts.py already built for exactly this page (same technique applylo_world.py
-        # uses: exec the fixture half of that file, before its own `async def main()`, to get its `lite`,
-        # `profile`, `STATE` without running its own test suite).
-        _lo_path = os.path.join(_paths.HERE, 'e2e_loadouts.py')
-        _lo_src = open(_lo_path, encoding='utf-8').read().split('\nasync def main():')[0]
-        _lo_ns = {'__file__': _lo_path}
-        exec(compile(_lo_src, _lo_path, 'exec'), _lo_ns)
-        lo_lite, lo_profile = _lo_ns['lite'], _lo_ns['profile']
+        if should_run(a, 'loadouts'):
+            # ---- Loadouts page: scan() to state.snap (the page's own readiness signal) ----
+            # loadouts.html's scan() needs the full Armor 3.0 / character-loadout profile shape; reusing a minimal
+            # synthetic profile here throws inside L.snapshot() and never resolves state.snap. Reuse the validated
+            # fixture tests/e2e_loadouts.py already built for exactly this page (same technique applylo_world.py
+            # uses: exec the fixture half of that file, before its own `async def main()`, to get its `lite`,
+            # `profile`, `STATE` without running its own test suite).
+            _lo_path = os.path.join(_paths.HERE, 'e2e_loadouts.py')
+            _lo_src = open(_lo_path, encoding='utf-8').read().split('\nasync def main():')[0]
+            _lo_ns = {'__file__': _lo_path}
+            exec(compile(_lo_src, _lo_path, 'exec'), _lo_ns)
+            lo_lite, lo_profile = _lo_ns['lite'], _lo_ns['profile']
 
-        async def lo_route(rt):
-            u = rt.request.url
-            if '/Manifest/DestinyInventoryItemDefinition/' in u:
-                body = ok({"displayProperties": {"name": "Plug", "icon": "/p.png"}, "plug": {"plugCategoryIdentifier": ""}})
-            elif '/Manifest/DestinyLoadoutNameDefinition/' in u: body = ok({"name": "Loadout"})
-            elif '/Manifest/DestinyLoadoutColorDefinition/' in u: body = ok({"colorImagePath": "/col.png"})
-            elif '/Manifest/DestinyLoadoutIconDefinition/' in u: body = ok({"iconImagePath": "/ic.png"})
-            elif '/Manifest/DestinyStatDefinition/' in u: body = ok({"displayProperties": {"name": "Stat"}})
-            elif '/Manifest/Destiny' in u and 'Definition/' in u: body = ok({})
-            elif 'Destiny2/Manifest' in u: body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}})
-            elif 'lite.json' in u: body = lo_lite
-            elif 'GetMembershipsForCurrentUser' in u: body = ok(ME)
-            elif '/Profile/' in u and '/Item/' not in u: body = ok(lo_profile())
-            elif u.endswith('.png'): return await rt.fulfill(body=b'')
-            elif '127.0.0.1' in u: return await rt.continue_()
-            else: return await rt.abort()
-            return await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+            # Finding #2: the documented network-latency/bandwidth simulation (same rtt + bytes*8/mbps convention
+            # as every other scenario in this file) was missing here, contradicting the docs that claimed it was
+            # uniform across scenarios. Added as a wrapper inside THIS file's own route handler only -- this does
+            # NOT touch tests/applylo_world.py (perf_05m.py never imports it; this scenario execs the fixture half
+            # of tests/e2e_loadouts.py instead, confirmed by grep before this change), so e2e_apply_loadout.py and
+            # e2e_opt_workflow.py (which DO share applylo_world.py) are unaffected -- verified by running both
+            # after this change (see PR notes).
+            def make_lo_route():
+                reqs = {'count': 0, 'bytes': 0, 'by_class': {}}
+                async def lo_route(rt):
+                    u = rt.request.url
+                    cls = None
+                    if u.endswith('config.js'):
+                        return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
+                    elif '/Manifest/DestinyInventoryItemDefinition/' in u:
+                        body = ok({"displayProperties": {"name": "Plug", "icon": "/p.png"}, "plug": {"plugCategoryIdentifier": ""}}); cls = 'read:manifest-def'
+                    elif '/Manifest/DestinyLoadoutNameDefinition/' in u: body = ok({"name": "Loadout"}); cls = 'read:manifest-def'
+                    elif '/Manifest/DestinyLoadoutColorDefinition/' in u: body = ok({"colorImagePath": "/col.png"}); cls = 'read:manifest-def'
+                    elif '/Manifest/DestinyLoadoutIconDefinition/' in u: body = ok({"iconImagePath": "/ic.png"}); cls = 'read:manifest-def'
+                    elif '/Manifest/DestinyStatDefinition/' in u: body = ok({"displayProperties": {"name": "Stat"}}); cls = 'read:manifest-stat'
+                    elif '/Manifest/Destiny' in u and 'Definition/' in u: body = ok({}); cls = 'read:manifest-def'
+                    elif 'Destiny2/Manifest' in u: body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}); cls = 'read:manifest'
+                    elif 'lite.json' in u: body = lo_lite; cls = 'read:manifest-table'
+                    elif 'GetMembershipsForCurrentUser' in u: body = ok(ME); cls = 'read:membership'
+                    elif '/Profile/' in u and '/Item/' not in u: body = ok(lo_profile()); cls = 'read:profile'
+                    elif u.endswith('.png'): return await rt.fulfill(body=b'')
+                    elif same_origin(u, BASE): return await rt.continue_()
+                    else: return await rt.abort()
+                    raw = json.dumps(body).encode(); z = len(gzip.compress(raw, 6))
+                    reqs['count'] += 1; reqs['bytes'] += z; reqs['by_class'][cls] = reqs['by_class'].get(cls, 0) + 1
+                    await wait_bytes(z)
+                    return await rt.fulfill(body=raw, headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+                return lo_route, reqs
 
-        samples = []
-        for run in range(a.runs + 1):
-            ctx = await b.new_context(service_workers='block'); await ctx.route('**/*', lo_route)
-            pg = await ctx.new_page()
-            await pg.goto(base_for(a) + 'loadouts.html'); await pg.wait_for_function("typeof scan === 'function'")
-            await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
-            t = await pg.evaluate("(async () => { const t0 = performance.now(); await scan({force:true}); return performance.now() - t0; })()")
-            await pg.wait_for_function("typeof state !== 'undefined' && state.snap != null", timeout=20000)
-            if run: samples.append(t)
-            await ctx.close()
-        results['loadouts_scan_to_snap'] = stats_of(samples, a.runs)
+            samples, lo_req, lo_bytes = [], [], []
+            simulated_delays_applied = 0
+            for run in range(a.runs + 1):
+                lo_route, reqs = make_lo_route()
+                ctx = await b.new_context(service_workers='block'); await ctx.route('**/*', lo_route)
+                pg = await ctx.new_page()
+                await apply_cpu_throttle(ctx, pg, 'loadouts_scan_to_snap')
+                await pg.goto(base_for(a) + 'loadouts.html'); await pg.wait_for_function("typeof scan === 'function'")
+                await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
+                c0, b0 = reqs['count'], reqs['bytes']
+                t = await pg.evaluate("(async () => { const t0 = performance.now(); await scan({force:true}); return performance.now() - t0; })()")
+                await pg.wait_for_function("typeof state !== 'undefined' && state.snap != null", timeout=20000)
+                if run:
+                    samples.append(t); lo_req.append(reqs['count'] - c0); lo_bytes.append(reqs['bytes'] - b0)
+                    simulated_delays_applied += reqs['count'] - c0
+                await ctx.close()
+            results['loadouts_scan_to_snap'] = dict(stats_of(samples, a.runs), **count_stats(lo_req), **byte_stats(lo_bytes),
+                                                     simulated_network_delays_applied=simulated_delays_applied)
 
         # ---- Navigation: a hash-route switch on index.html, Home -> My Weapons, to drawn ----
-        samples = []
-        ctx, _ = await new_ctx(items_count=4)
-        pg = await ctx.new_page()
-        await pg.goto(base_for(a) + 'index.html'); await pg.wait_for_function("typeof route === 'function' || typeof scan === 'function'")
-        await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
-        await pg.evaluate("scan({force:true})"); await pg.wait_for_timeout(300)
-        for run in range(a.runs + 1):
-            t = await pg.evaluate("""() => new Promise(resolve => {
-                const t0 = performance.now();
-                location.hash = location.hash === '#weapons' ? '#home' : '#weapons';
-                requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - t0)));
-            })""")
-            if run: samples.append(t)
-        await ctx.close()
-        results['navigation_hash_route'] = stats_of(samples, a.runs)
+        if should_run(a, 'navigation'):
+            samples, nav_req, nav_bytes = [], [], []
+            ctx, reqs = await new_ctx(items_count=4)
+            pg = await ctx.new_page()
+            await apply_cpu_throttle(ctx, pg, 'navigation_hash_route')
+            await pg.goto(base_for(a) + 'index.html'); await pg.wait_for_function("typeof route === 'function' || typeof scan === 'function'")
+            await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
+            await pg.evaluate("scan({force:true})"); await pg.wait_for_timeout(300)
+            for run in range(a.runs + 1):
+                c0, b0 = reqs['count'], reqs['bytes']
+                t = await pg.evaluate("""() => new Promise(resolve => {
+                    const t0 = performance.now();
+                    location.hash = location.hash === '#weapons' ? '#home' : '#weapons';
+                    requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - t0)));
+                })""")
+                if run: samples.append(t); nav_req.append(reqs['count'] - c0); nav_bytes.append(reqs['bytes'] - b0)
+            await ctx.close()
+            results['navigation_hash_route'] = dict(stats_of(samples, a.runs), **count_stats(nav_req), **byte_stats(nav_bytes))
 
         # ---- Activity Stream: trackDrops(profile) -> renderStream() reflecting the new item ----
-        samples = []
-        for run in range(a.runs + 1):
-            ctx, _ = await new_ctx(items_count=1)
-            pg = await ctx.new_page()
-            await pg.goto(base_for(a) + 'armor.html'); await pg.wait_for_function("typeof scan === 'function'")
-            await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
-            await pg.evaluate("scan({force:true})")
-            await pg.wait_for_selector('.card', timeout=15000)
-            t = await pg.evaluate("""(prof) => { const t0 = performance.now(); window.trackDrops(prof); return performance.now() - t0; }""",
-                                  profile(2))
-            if run: samples.append(t)
-            await ctx.close()
-        results['activity_stream_trackdrops_render'] = stats_of(samples, a.runs)
+        if should_run(a, 'activity'):
+            samples, act_req, act_bytes = [], [], []
+            for run in range(a.runs + 1):
+                ctx, reqs = await new_ctx(items_count=1)
+                pg = await ctx.new_page()
+                await apply_cpu_throttle(ctx, pg, 'activity_stream_trackdrops_render')
+                await pg.goto(base_for(a) + 'armor.html'); await pg.wait_for_function("typeof scan === 'function'")
+                await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
+                await pg.evaluate("scan({force:true})")
+                await pg.wait_for_selector('.card', timeout=15000)
+                c0, b0 = reqs['count'], reqs['bytes']
+                t = await pg.evaluate("""(prof) => { const t0 = performance.now(); window.trackDrops(prof); return performance.now() - t0; }""",
+                                      profile(2))
+                if run: samples.append(t); act_req.append(reqs['count'] - c0); act_bytes.append(reqs['bytes'] - b0)
+                await ctx.close()
+            results['activity_stream_trackdrops_render'] = dict(
+                stats_of(samples, a.runs), **count_stats(act_req), **byte_stats(act_bytes),
+                note='counts/bytes measured only inside the window between taking c0/b0 and the trackDrops() call '
+                     'returning; bgLabel\'s hidden iframe fires ~2s after trackDrops and so is deliberately NOT '
+                     'included in this window (it would be if this were measured a couple seconds later -- this '
+                     'is the most likely source of any nondeterminism reported below, not a bug in the counting).')
 
         # ---- M23: is opsTelemetry (core.js) enough API-budget evidence on its own? ----
         # opsTelemetry (core.js opsNote/opsFlush/opsReport) already buckets every Bungie request by endpoint class
@@ -253,11 +406,14 @@ async def main(a):
         # without adding any new app instrumentation. Tower.html's tickRefresh (60s threshold, checked every 5s)
         # is the dominant recurring poll in the app (CLAUDE.md); autoRenew is excluded twice over here: its own
         # skip condition for non-https origins, and the token's exp is set past the simulated hour regardless.
-        tw_lite = {"1": {"displayProperties": {"name": "Baseline Helm", "icon": "/a.png"}, "itemTypeDisplayName": "Helmet", "itemType": 2, "inventory": {"tierType": 5, "bucketTypeHash": HELM}, "classType": 0}}
-        tw_counts = {}
-        async def tw_route(rt):
+        if should_run(a, 'm23') or should_run(a, 'tower'):
+          tw_lite = {"1": {"displayProperties": {"name": "Baseline Helm", "icon": "/a.png"}, "itemTypeDisplayName": "Helmet", "itemType": 2, "inventory": {"tierType": 5, "bucketTypeHash": HELM}, "classType": 0}}
+          tw_counts = {}
+          async def tw_route(rt):
             u = rt.request.url
-            if '/Manifest/' in u and 'Definition/' in u:
+            if u.endswith('config.js'):
+                return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
+            elif '/Manifest/' in u and 'Definition/' in u:
                 body = ok({}); cls = 'read:manifest-def'
             elif 'Destiny2/Manifest' in u:
                 body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}); cls = 'read:manifest'
@@ -271,27 +427,28 @@ async def main(a):
                 body = ok(profile(1)); cls = 'read:profile'
             elif u.endswith('.png'):
                 return await rt.fulfill(body=b'')
-            elif '127.0.0.1' in u:
+            elif same_origin(u, BASE):
                 return await rt.continue_()
             else:
                 return await rt.abort()
             tw_counts[cls] = tw_counts.get(cls, 0) + 1
             return await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
 
-        ctx = await b.new_context(service_workers='block'); await ctx.route('**/*', tw_route)
-        pg = await ctx.new_page()
-        # the virtual clock must be installed BEFORE the page's own setInterval(tickRefresh, 5000) is registered
-        # (during page load), or fast_forward() has no effect on it: a timer created with the real clock stays on
-        # the real clock even after install() runs later.
-        await pg.clock.install()
-        await pg.goto(base_for(a) + 'tower.html'); await pg.wait_for_function("typeof scan === 'function'")
-        await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH("Date.now()+7200e3"))
-        await pg.evaluate("scan({force:true})")
-        await pg.wait_for_function("state.lastScan > 0", timeout=15000)
-        tw_counts.clear()   # only count what the simulated hour of polling adds, not the initial load above
-        await pg.clock.run_for('01:00:00')
-        await pg.wait_for_timeout(500)   # let any in-flight mocked request from the last tick settle
-        results['m23_calls_per_hour_tower'] = {
+          ctx = await b.new_context(service_workers='block'); await ctx.route('**/*', tw_route)
+          pg = await ctx.new_page()
+          await apply_cpu_throttle(ctx, pg, 'm23_calls_per_hour_tower')
+          # the virtual clock must be installed BEFORE the page's own setInterval(tickRefresh, 5000) is registered
+          # (during page load), or fast_forward() has no effect on it: a timer created with the real clock stays on
+          # the real clock even after install() runs later.
+          await pg.clock.install()
+          await pg.goto(base_for(a) + 'tower.html'); await pg.wait_for_function("typeof scan === 'function'")
+          await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH("Date.now()+7200e3"))
+          await pg.evaluate("scan({force:true})")
+          await pg.wait_for_function("state.lastScan > 0", timeout=15000)
+          tw_counts.clear()   # only count what the simulated hour of polling adds, not the initial load above
+          await pg.clock.run_for('01:00:00')
+          await pg.wait_for_timeout(500)   # let any in-flight mocked request from the last tick settle
+          results['m23_calls_per_hour_tower'] = {
             'by_class': dict(tw_counts),
             'total': sum(tw_counts.values()),
             'note': 'counts every mocked request tower.html made over one page.clock-simulated hour after the initial load, '
@@ -304,20 +461,38 @@ async def main(a):
         await b.close()
 
     # ---- Armor Optimizer: delegate to the existing synthetic, browser-free engine benchmark ----
-    opt = subprocess.run(['node', os.path.join(_paths.HERE, 'bench', 'optimizer_bench.js')], capture_output=True, text=True, cwd=_paths.HERE)
-    results['armor_optimizer_engine'] = {
-        'delegated_to': 'tests/bench/optimizer_bench.js (synthetic inventories, no Bungie, no browser)',
-        'exit_code': opt.returncode,
-        'stdout_tail': '\n'.join(opt.stdout.strip().splitlines()[-20:]),
-        'note': 'tests/perf_05k_opt.py (page load timing) needs a --tables directory of real, hand-downloaded manifest tables: a live fetch, out of scope for this batch.'
-    }
+    # Not affected by --root: optimizer_bench.js resolves armoroptimizer.js from its own __dirname (this
+    # harness's checkout), never from a.root. Stated here rather than silently measuring the wrong tree.
+    if should_run(a, 'optimizer'):
+        opt = subprocess.run(['node', os.path.join(_paths.HERE, 'bench', 'optimizer_bench.js')], capture_output=True, text=True, cwd=_paths.HERE)
+        results['armor_optimizer_engine'] = {
+            'delegated_to': 'tests/bench/optimizer_bench.js (synthetic inventories, no Bungie, no browser)',
+            'exit_code': opt.returncode,
+            'stdout_tail': '\n'.join(opt.stdout.strip().splitlines()[-20:]),
+            'note': 'tests/perf_05k_opt.py (page load timing) needs a --tables directory of real, hand-downloaded manifest tables: a live fetch, out of scope for this batch. '
+                    'Not re-run under --root: this delegated script always measures the HARNESS\'s own checkout\'s armoroptimizer.js, never a.root\'s.'
+        }
 
+    try:
+        pv = _pkg_version('playwright') if _pkg_version else 'unknown (importlib.metadata unavailable)'
+    except Exception:
+        pv = 'unknown (importlib.metadata lookup failed)'
     meta = {
-        'head': head, 'playwright_version': '1.63.0', 'browser': browser_ver, 'browser_version': ver,
+        'head': head, 'playwright_version': pv, 'browser': browser_ver, 'browser_version': ver,
         'os': platform.platform(), 'python': platform.python_version(), 'cpu_count_logical': os.cpu_count(),
-        'rtt_ms': a.rtt, 'mbps': a.mbps, 'cpu_throttle': a.cpu, 'runs': a.runs,
-        'webkit_excluded': 'yes, stated limitation: CDP CPU throttling is Chromium-only (plan decision 3, pending owner confirmation)',
+        'rtt_ms': a.rtt, 'mbps': a.mbps, 'runs': a.runs, 'only': a.only,
+        # Finding #1: the requested rate, PLUS the per-page log of every actual CDP Emulation.setCPUThrottlingRate
+        # call this run made (scenario, requested rate, whether the CDP command itself succeeded, timestamp) --
+        # not just the --cpu value argparse accepted. A separate before/after proof run (--cpu 1 vs --cpu 4 on
+        # the same scenario) is reported in the PR notes, not computed inline here.
+        'cpu_throttle_requested': a.cpu,
+        'cpu_throttle_applied_via': 'CDP Emulation.setCPUThrottlingRate, sent on every page before its first goto() (Chromium has no CDP getter to read the rate back, so "applied" means the command was sent and returned without error)',
+        'cpu_throttle_pages_applied': sum(1 for e in cpu_log if e['applied']),
+        'cpu_throttle_pages_failed': sum(1 for e in cpu_log if not e['applied']),
+        'cpu_throttle_log': cpu_log,
+        'webkit_excluded': 'yes: CDP CPU throttling is Chromium-only, so a WebKit number would not be comparable to a throttled Chromium one. Owner decision Dec 18 2026: Chromium-only performance benchmarking is accepted, with this limitation documented (applies to this perf harness only -- tests/e2e_m22_drop_enrichment.py runs under both Chromium and WebKit).',
         'fixture': 'synthetic only: 1 armor item, 1 weapon item in the lite manifest; profile item counts noted per scenario in this script\'s source',
+        'root': a.root, 'root_head': a.root_head, 'rev_asserted': a.rev or None,
     }
     out = {'meta': meta, 'scenarios': results}
     print(json.dumps(out, indent=2))
@@ -330,8 +505,16 @@ ap = argparse.ArgumentParser()
 ap.add_argument('--runs', type=int, default=20)
 ap.add_argument('--rtt', type=int, default=250); ap.add_argument('--mbps', type=float, default=20); ap.add_argument('--cpu', type=float, default=1)
 ap.add_argument('--json', default='')
+ap.add_argument('--root', default='', help='measure a different checkout instead of this one (requires --rev, validated: clean tree, --rev must be a genuine prefix of --root\'s own HEAD sha)')
+ap.add_argument('--rev', default='', help='the commit --root is asserted to be at; required with --root')
+ap.add_argument('--only', default='', help='comma-separated substrings: only run scenarios whose key contains one of them (cheap proof runs, e.g. --only manifest)')
 args = ap.parse_args()
-_srv, _base = localserver.start(_paths.REPO)
+args.only = [s.strip() for s in args.only.split(',') if s.strip()] or None
+if bool(args.root) != bool(args.rev):
+    raise SystemExit('--root and --rev must be given together')
+args.root = os.path.abspath(args.root) if args.root else None
+args.root_head = validate_root_rev(args.root, args.rev) if args.root else None
+_srv, _base = localserver.start(args.root or _paths.REPO)
 args._base = _base
 try:
     asyncio.run(main(args))
