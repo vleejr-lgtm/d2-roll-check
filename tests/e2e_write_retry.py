@@ -383,6 +383,22 @@ async def main():
             wpg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
             await open_page(page=wpg)
             await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0.02")
+
+            # ---- engine probe (evidence, not an assertion): does this engine report a page error for a rejection that the
+            # caller handles, when it comes out of a Web Locks callback, on a bare page with none of the app's code? ----
+            pp = await wctx.new_page(); ppe = []; pp.on('pageerror', lambda e: ppe.append(str(e)))
+            await pp.goto(BASE + 'sw.js')
+            await pp.evaluate("window.__ur = 0; addEventListener('unhandledrejection', () => { window.__ur++; })")
+            await pp.evaluate("navigator.locks.request('probe-a', { ifAvailable: true }, async () => { throw new Error('probe-lock-handled'); }).catch(() => {})")
+            await pp.evaluate("navigator.locks.request('probe-b', { ifAvailable: true }, () => { throw new Error('probe-lock-sync'); }).catch(() => {})")
+            await pp.evaluate("Promise.reject(new Error('probe-plain-handled')).catch(() => {})")
+            await pp.wait_for_timeout(500)
+            ur_handled = await pp.evaluate("window.__ur")
+            await pp.evaluate("Promise.reject(new Error('probe-plain-unhandled'))"); await pp.wait_for_timeout(500)
+            print('PROBE %s (bare page, no app code): page errors for a HANDLED rejection from a Web Locks callback: async=%s, sync throw=%s; plain handled rejection=%s; plain UNHANDLED rejection=%s; unhandledrejection events during the handled cases=%s' % (
+                E, any('probe-lock-handled' in m for m in ppe), any('probe-lock-sync' in m for m in ppe), any('probe-plain-handled' in m for m in ppe), any('probe-plain-unhandled' in m for m in ppe), ur_handled))
+            check(not any('probe-plain-handled' in m for m in ppe), E + ' probe control: a plain handled rejection is never reported as a page error')
+            await pp.close()
             lock2 = ['SetLockState', {'state': True, 'itemId': 'K2', 'characterId': 'c1'}, None]
             vault2 = ['TransferItem', {'itemReferenceHash': 502, 'stackSize': 1, 'transferToVault': True, 'itemId': 'K2', 'characterId': 'c1'}, None]
 
