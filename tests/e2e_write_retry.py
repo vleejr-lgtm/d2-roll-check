@@ -53,12 +53,14 @@ def handled_msgs():
 def unexplained(engine, errs):
     # WebKit: any page error fails. Firefox (Playwright's build) also reports an error that the caller HANDLED, when it comes out of a
     # Web Locks callback (see the PROBE lines). So a Firefox page error is accepted only when its exact message is one a SEND call in
-    # this run returned to its caller AND its stack is in the write guard; anything else is listed and fails.
+    # this run returned to its caller AND its stack is in the write guard or empty; anything else is listed and fails.
     bad = []
     hm = handled_msgs()
     for s in errs:
         msg = s.split(' [after: ')[0]
-        if engine == 'firefox' and msg in hm and ('guarded' in s or 'bungieAction' in s): continue
+        frames = [x.strip() for x in s.split('[stack: ', 1)[-1].rstrip(']').split(' | ')[1:] if x.strip()]
+        in_guard = (not frames) or any('guarded' in f or 'bungieAction' in f for f in frames)   # no frames at all (a throw directly in the lock callback) or frames in the write guard
+        if engine == 'firefox' and msg in hm and in_guard: continue
         bad.append(s)
     return bad
 def check(c, m):
