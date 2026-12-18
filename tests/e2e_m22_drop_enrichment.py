@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver   # a real http origin: the hidden iframe's storage event must reach the parent, like the hosted site
 from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
-from netguard import local_only
+from netguard import local_only, on_host
 
 W, G, S = 101, 104, 105
 HELM = 3448274439
@@ -52,7 +52,7 @@ async def main():
 
         async def route(rt):
             u = rt.request.url
-            if 'dim-wish-list-sources' in u or ('raw.githubusercontent.com' in u and u.endswith('.txt')):
+            if on_host(u, 'raw.githubusercontent.com') and u.endswith('.txt'):
                 if ctl['hold_wl']:
                     ctl['wl_ev'] = asyncio.Event()
                     await ctl['wl_ev'].wait()
