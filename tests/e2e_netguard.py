@@ -2,7 +2,7 @@
 import asyncio, os, sys
 from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
-from netguard import host_of, on_host, is_local, local_only
+from netguard import host_of, on_host, is_local, local_only, same_origin
 
 errors = []
 def check(c, m):
@@ -20,6 +20,15 @@ for u in ['file:///home/claude/x.html', 'data:image/png;base64,AA', 'blob:http:/
     check(is_local(u), 'stays on this machine: ' + u)
 for u in ['https://www.bungie.net/', 'http://127.0.0.1.evil.example/', 'http://evil.example/?127.0.0.1', 'http://localhost.evil.example/', 'http://127.0.0.1@evil.example/', 'ftp://127.0.0.1/', 'wss://evil.example/']:
     check(not is_local(u), 'would leave this machine: ' + u)
+
+# same_origin: an exact scheme+hostname+port match, never a substring (05M Phase 4 finding #4)
+_BASE = 'http://127.0.0.1:54321/'
+check(same_origin('http://127.0.0.1:54321/a/b?c=1', _BASE), 'same_origin: exact host and port matches')
+check(not same_origin('http://127.0.0.1.evil.test/', _BASE), 'same_origin rejects: lookalike hostname suffix')
+check(not same_origin('http://evil.test/?127.0.0.1', _BASE), 'same_origin rejects: the real host only in a query string')
+check(not same_origin('http://127.0.0.1:54322/', _BASE), 'same_origin rejects: right host, wrong port')
+check(not same_origin('https://127.0.0.1:54321/', _BASE), 'same_origin rejects: right host and port, wrong scheme')
+check(not same_origin('not a url', _BASE), 'same_origin rejects: unparseable input')
 
 # in a real browser: a route ending in local_only lets the local page load and nothing leave the machine
 async def browser():

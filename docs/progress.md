@@ -3,6 +3,244 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 4 Batch 1 — performance baseline measurement (Dec 18 2026)
+
+> **SUPERSEDED Dec 18 2026 (PR 139).** An independent review found six correctness/rigor problems in this
+> entry's own methodology and tooling: CPU throttling was advertised but never verified to take effect; the
+> documented network-latency simulation was missing from the Loadouts scenario; request/byte counts were not
+> captured per run; the M22 fixture's origin check and its hold/release logic had a latent bug; there was no
+> validated way to point this harness at a different revision for a before/after comparison; and the M22
+> fixture's own assertion order could pass even if enrichment never ran. All six are fixed; see the **"05M
+> Phase 4 Batch 1 — review fixes and corrected measurement (Dec 18 2026, PR 139)"** entry further down for the
+> fixes, the before/after evidence, and the corrected numbers. The table and narrative immediately below are
+> kept for history only — do not cite them as current evidence.
+
+Owner authorized Phase 4 (M19–M24) Dec 18 2026, approving: wall-clock p50/p95 are reported evidence, never CI gates
+(deterministic correctness, request-count and safety assertions stay enforceable); repeatable cold/warm measurement
+with mocked Bungie endpoints only, no live calls; Manifest, Vault, Loadouts, Armor Optimizer, navigation and Activity
+Stream coverage; proposed regression budgets from measured evidence; M22 verified by a deterministic fixture rather
+than reimplemented; M23 assessed against existing `opsTelemetry` before adding anything. This PR is measurement
+tooling, fixtures and documentation only — no production code, no polling change, no new live API usage.
+
+**Tooling added:**
+- `tests/perf_05m.py` — one generalized baseline harness (not part of `run_all.py`'s `e2e_*.py` discovery, run by
+  hand), replacing six separate scripts. Routes `**/*` and aborts every non-127.0.0.1, non-mocked host, every context
+  launches with `service_workers='block'`: no request leaves the machine. Before measuring anything it serves this
+  checkout over `tests/localserver.py` and hashes a known file against the one on disk, to catch a stale
+  symlink/junction serving the wrong checkout (has happened twice before on this project). It also asserts the
+  worktree's app files are byte-identical to `d81cfe0` (the authorized baseline commit) before reporting anything.
+- `tests/e2e_m22_drop_enrichment.py` — a deterministic M22 regression fixture, in CI via `run_all.py` (name matches
+  its `e2e_*.py` discovery glob).
+
+**Methodology:** N = 20 samples per scenario plus one discarded warm-up run; "cold" = fresh browser context, empty
+localStorage/IndexedDB, no service worker; "warm" = a second navigation in the same context (neither exercises the
+service worker's own cache-first path for `?v=` assets — that path is excluded from both numbers on purpose). Every
+timing is taken inside the page with `performance.now()`, anchored to an explicit app-state condition (rows drawn,
+`state.snap` set, a storage write observed), never Python wall-clock around `page.goto`, never `networkidle`.
+Chromium only: CDP `Emulation.setCPUThrottlingRate` (used for `--cpu`) is Chromium-only, so a WebKit number would not
+be comparable to a throttled Chromium one — WebKit is excluded from every number here as a stated limitation, not a
+silent omission (05M Phase 4 plan decision 3, still pending separate owner confirmation). Network simulation: every
+mocked request waits `rtt_ms + gzip_bytes / mbps`, the same convention `perf_05k.py` already uses.
+
+**Metadata for this run:** HEAD `d81cfe008db6ec217a33b1c590278141a430543a` (app files confirmed byte-identical to
+that commit by the harness's own assertion before reporting). Playwright 1.63.0, Chromium 153.0.8010.12. Windows
+10.0.26300, 16 logical CPUs, Python 3.13.17. Network simulation: 250 ms RTT, 20 Mbps, CPU throttle ×1. Fixtures:
+synthetic only — a 1-2 item lite manifest, profile item counts of 1-20 depending on scenario (stated in the script).
+
+**Measured baseline (N=20 each; all times ms):**
+
+| Scenario | p50 | p95 | min | max | IQR |
+|---|---|---|---|---|---|
+| Manifest load, cold | 520.9 | 530.9 | 510.7 | 535.3 | 9.7 |
+| Manifest load, warm | 257.8 | 264.2 | 252.5 | 264.3 | 3.5 |
+| Vault: scan → rows drawn | 823.2 | 833.7 | 809.1 | 835.4 | 8.5 |
+| Loadouts: scan → snapshot | 52.0 | 54.7 | 47.4 | 55.1 | 6.0 |
+| Navigation: hash-route switch | 31.5 | 32.7 | 15.3 | 32.9 | 1.5 |
+| Activity Stream: `trackDrops` → render | 0.4 | 0.5 | 0.4 | 0.6 | 0.1 |
+
+Armor Optimizer: delegated to the existing synthetic, browser-free `tests/bench/optimizer_bench.js` rather than
+re-measured (no Bungie, no browser, already reproducible) — see `tests/bench/optimizer_report.md` for its own
+cold/warm figures across 100–1,500 synthetic armor pieces. `tests/perf_05k_opt.py` (the Armor Optimizer *page* load
+timing) needs a `--tables` directory of hand-downloaded real manifest tables — a live Bungie fetch — so it is out of
+scope for this batch and was not run.
+
+**Proposed regression budgets** (reported thresholds, p95 × 1.25, **not** CI gates pending owner approval):
+Manifest cold 663 ms, Manifest warm 330 ms, Vault scan-to-rows 1042 ms, Loadouts scan-to-snap 68 ms, navigation
+hash-route 41 ms, Activity Stream render 0.6 ms. Exact current request/byte counts per scenario (candidates for a
+**future** deterministic CI gate, not enabled here) are in each scenario's raw JSON (`tests/perf_05m.py --json`).
+
+**M22 — closed by evidence, no app change.** `stream.js`'s existing `trackDrops`/`bgLabel`/`savedLabel` mechanism
+already displays a new drop immediately (name, icon, a neutral "New"/"Rating…" label) and backfills the real verdict
+later via a hidden same-kind-page iframe and a `storage` event, with no rescan of the page that saw the drop.
+`tests/e2e_m22_drop_enrichment.py` proves this deterministically: it holds the hidden iframe's own wishlist download
+open on an `asyncio.Event`, asserts the drop is shown with no real verdict label and `verdicts:weapons` still absent
+while held, releases it, and asserts the real label appears with `state.lastScan` on the parent page unchanged
+(no extra scan). Runs in CI (`run_all.py` discovers `e2e_*.py`).
+
+**M23 — `opsTelemetry` sufficiency assessed.** `core.js`'s existing `opsNote`/`opsFlush`/`opsReport` already buckets
+every Bungie request by endpoint class (`read:profile`, `read:vendors`, `action:*`...) with per-class counts
+(`n`/`err`/`thr`/`to`/`rt`/`ts`) and up to the last 40 latencies for p50/p95 — **sufficient** for "how many
+`read:vendors` calls, and how slow were they, over the last 7 days" but **not sufficient alone** for "how many calls
+per hour does a given timer make": the data is bucketed per calendar day, not attributed to a trigger. `perf_05m.py`
+adds that missing figure with a `page.clock`-driven scenario (no new app instrumentation): with the virtual clock
+installed *before* `tower.html`'s own `setInterval(tickRefresh, 5000)` registers (installing it after load has no
+effect on a timer already created on the real clock), `page.clock.run_for('01:00:00')` (not `fast_forward`, which
+Playwright documents as firing each due timer only once regardless of window length — confirmed empirically here:
+it produced exactly one tick over a simulated hour) ticks every 5-second check in order. Result, one simulated hour
+under mocked conditions, driven entirely by Tower's existing 60 s `REFRESH_SECS` threshold: 55 `read:profile` + 55
+`read:vendors` + 3 `read:manifest-def` = 113 total calls/hour. `autoRenew` never fired (http origin skip, and the
+token's `exp` was set 2 hours out). No adaptive-refresh candidate is proposed here; no polling cadence changed.
+
+**Files touched:** `tests/perf_05m.py` (new), `tests/e2e_m22_drop_enrichment.py` (new), `docs/master-roadmap.md`
+(Phase 4 authorization + M19–M24/M29 rows), `docs/progress.md` (this entry), `docs/05m-phase4-plan.md` (updated with
+the owner's decisions and Batch 1 completion). No `.html`/`.js` application file changed.
+
+**Stated limitations carried forward, pending owner decision:** WebKit excluded from every timing number (plan
+decision 3); M24 stays desk-research-only, no live probe (plan decision 4, still to be confirmed); the proposed
+regression budgets above are not yet approved as CI gates (plan decision 1, approved in principle Dec 18 2026 — the
+reported-vs-gated *split* is approved, the specific budget *numbers* above are new evidence from this PR, not yet
+separately reviewed).
+
+**Recommended Batch 2 scope:** M21 (Activity Stream: measure Bungie observation time vs. polling/API response time
+vs. UI presentation time, using `responseMintedTimestamp` already captured on several pages as `state.bungieTime`,
+compared against a local poll-start mark; make source-lag and absent-data states explicit in the UI). See
+`docs/05m-phase4-plan.md` for the full batch ordering (M21 → M22 fixture, now done → M23 proposal → M24 research →
+M29 wiring).
+
+## 05M Phase 4 Batch 1 — review fixes and corrected measurement (Dec 18 2026, PR 139)
+
+An independent review of this same PR (#139, the entry above was its first commit, still open at review time) found six correctness/rigor problems before merge. All six are
+fixed in this PR, on the same branch, with the evidence below. No application file is touched (`tools/ops/netguard.py`
+is test infrastructure, not shipped app code: `pages.yml` never copies `tools/`).
+
+**1. CPU throttling — was advertised, not verified.** `tests/perf_05m.py` now calls CDP
+`Emulation.setCPUThrottlingRate` on every page it creates, before that page's first navigation (`apply_cpu_throttle`),
+in every scenario, and records a per-page log (scenario, requested rate, whether the CDP command itself returned
+without error, timestamp) in `meta.cpu_throttle_log` — not just the `--cpu` value argparse accepted. Chromium has
+no CDP getter to read the rate back, so "applied" means exactly that: the command was sent and acknowledged.
+*Proof the mechanism works* (a synthetic compute-bound in-page loop, isolated from this harness's own network
+simulation, which is sleep-bound and would otherwise mask a CPU effect): rate 1 → 364.7 ms for a fixed `Math.sqrt`
+loop; rate 4 → 1527.2 ms for the same loop — a 4.19× slowdown, matching the requested rate. Separately, the same
+`--only manifest` scenario was run at `--cpu 1` and `--cpu 4` (N=8 each, a cheap proof run, not the full N=20
+baseline): p50 523.8 ms → 530.8 ms. The small delta there is expected and correctly reported, not a bug: that
+scenario's own ~520 ms is dominated by the simulated-network `asyncio.sleep` (rtt + bytes/mbps), which CPU
+throttling does not slow down — the isolated compute-loop proof above is the one that demonstrates the CDP command
+itself has a real, large effect.
+
+**2. Loadouts network simulation — was missing.** `perf_05m.py`'s Loadouts scenario now applies the same
+`rtt_ms/1000 + bytes*8/(mbps*1e6)` wait on every mocked response as every other scenario in the file, via its own
+`make_lo_route()` wrapper added directly to `perf_05m.py`. This does **not** touch `tests/applylo_world.py`: this
+scenario execs the fixture half of `tests/e2e_loadouts.py` (confirmed by grep before making the change — `perf_05m.py`
+never imports `applylo_world.py`), so the fixture shared with `tests/e2e_apply_loadout.py` and
+`tests/e2e_opt_workflow.py` is untouched. Both of those were re-run after the change and still pass (`errors []`
+each). The corrected run applied 356 simulated delays across its 20 runs (`simulated_network_delays_applied`),
+confirming the wait path is actually exercised, not just added and never hit.
+
+**3. Request/byte counts — were not captured per run.** Every N=20 scenario now snapshots its own route handler's
+`reqs['count']`/`reqs['bytes']` immediately before and after the timed operation, per run, and reports
+`request_count_min/max`, `bytes_min/max`, and an explicit `nondeterministic`/`bytes_nondeterministic` flag per
+scenario. Five of six 20-run scenarios were exactly constant across all 20 runs (candidates for a **future**
+deterministic CI gate, not enabled here) — **except Loadouts, which was NOT constant**: `request_count_min=16,
+request_count_max=23`, `distinct_counts_observed=[16, 17, 23]`. This is reported as nondeterminism observed,
+not hidden, and **no fixed-count CI gate is proposed for Loadouts** as a result — only for the five scenarios that
+were actually constant (Manifest cold, Manifest warm, Vault, Navigation, Activity Stream).
+
+**4. Trusted-origin check — tightened (CodeQL-adjacent finding).** `tools/ops/netguard.py` gained `same_origin(url,
+base_url)`: an exact `scheme`/`hostname`/`port` comparison via `urlsplit`, never a substring/`in url` match.
+Every remaining `'127.0.0.1' in u` site in `tests/perf_05m.py` (3 of them) now calls `same_origin(u, BASE)` instead.
+`tests/e2e_m22_drop_enrichment.py`'s own wishlist-hold matcher already used `netguard.on_host` (fixed in a prior
+commit on this branch, `037019d`, for the same class of finding) and now also runs a self-test
+(`_exact_origin_selftest`) at the start of every engine pass, asserting `same_origin` rejects
+`http://127.0.0.1.evil.test/`, `http://evil.test/?127.0.0.1`, and the real host on the real localserver's own
+bound port **minus one** (confirmed to be the wrong port by construction). `tests/e2e_netguard.py` gained the
+same six assertions directly against `same_origin` (ok, all pass). Grepped both files afterward: no remaining
+`in url`/substring-style origin match.
+
+**5. Reusable baseline harness — `--root`/`--rev` added, validated.** `perf_05m.py` now accepts `--root <path>
+--rev <sha>` to measure a different, already-committed checkout. Refuses (before anything is measured) unless
+`git -C <root> status --porcelain` is empty and `--rev` is a genuine prefix of `git -C <root> rev-parse HEAD` —
+the identical one-way prefix rule `tools/deploy/verify-deploy.js`'s own `buildArgs()` already uses for its
+build-id/HEAD check, read directly from that file and mirrored rather than reinvented. Proven against a throwaway
+`git clone --local` (not this worktree): a deliberately wrong `--rev` was refused
+(`refused: --rev (0000000000) does not match --root's own HEAD commit (037019de...)`); a deliberately dirtied
+tree was refused (`refused: --root (...) has uncommitted changes`); a correct `--rev` against the clean clone
+measured successfully. The JSON output's `meta` block now also carries `root`, `root_head`, `rev_asserted`,
+the real `playwright_version` (read via `importlib.metadata`, not hardcoded), and a `--only
+<comma-separated-substrings>` filter for cheap targeted runs (used for the CPU-throttle proof above). A `config.js`
+stub (empty body) is now served for every mocked context in every scenario, so a real, gitignored local
+`config.js` on a developer machine can never leak a real key into a mocked page or make one run's counts differ
+from another's — closing a determinism gap the `--root` feature would otherwise have reopened.
+
+**6. M22 fixture — assertion order corrected, plus a real bug fixed.** `tests/e2e_m22_drop_enrichment.py` now
+asserts, in this exact order: (1) the held wishlist request from the labeler iframe actually arrived (`asyncio.wait_for`
+on an `arrived` event, not a fixed `wait_for_timeout`) and is parked on a release event *right now* (`held_count > 0`),
+and that it came from a child frame (`frame.parent_frame is not None`) — proving the hold is real, not merely
+scheduled; (2) `iframe[data-lbl]` is present in the DOM; (3) `verdicts:weapons` is still absent; (4) the drop's own
+row (scoped by substring position, not the whole stream) shows only a placeholder label; (5) the request is
+released; (6) `wait_for_function`-polled (never a fixed sleep) until the row shows a real verdict label, with
+`state.lastScan` unchanged. Fixed a real, previously-uncaught bug while doing this: the old version stored the
+held-request event in a plain variable that each arriving request overwrote, so only the *last* held request
+could ever be released — an earlier one would hang forever (never actually triggered before, since only one
+request was ever held at a time, but unacceptable in a fixture whose whole job is proving exactly this). Two
+negative controls were run by hand (temporary edits, reverted immediately after, nothing broken committed): (a)
+never releasing the held request — failed at step 6 with `playwright._impl._errors.TimeoutError: Page.wait_for_function:
+Timeout 20000ms exceeded`, as expected; (b) breaking the arrival matcher so the request can never match — failed
+at step 1 with `asyncio.TimeoutError` on `ctl['arrived'].wait()`, as expected. The fixture now runs under both
+Chromium and WebKit (`tests/run_all.py -j 1 e2e_m22_drop_enrichment` → `PASS`), same shared-engine-loop pattern as
+`tests/e2e_write_retry.py`'s Firefox pass (PR 135).
+
+**Corrected measurement (N=20 each, same methodology as the superseded entry above, all times ms; this is the
+current evidence — HEAD `037019de2b3bfa17d0572a3e2dc3487b77a67c57`, Playwright 1.63.0, Chromium 153.0.8010.12,
+Windows-11-10.0.26300-SP0, 16 logical CPUs, Python 3.13.17, 250 ms RTT / 20 Mbps / CPU throttle ×1 actually applied
+and logged):**
+
+| Scenario | p50 | p95 | min | max | IQR | req count (min–max) | bytes (min–max) | nondeterministic? |
+|---|---|---|---|---|---|---|---|---|
+| Manifest load, cold | 517.2 | 527.9 | 510.2 | 529.7 | 13.2 | 2–2 | 361–361 | no |
+| Manifest load, warm | 259.9 | 264.7 | 252.2 | 267.8 | 7.7 | 4–4 | 922–922 | no |
+| Vault: scan → rows drawn | 823.2 | 841.5 | 811.7 | 846.5 | 16.1 | 5–5 | 1276–1276 | no |
+| Loadouts: scan → snapshot | 824.0 | 830.4 | 815.6 | 831.6 | 5.8 | **16–23** | **2606–3453** | **yes** |
+| Navigation: hash-route switch | 31.4 | 32.3 | 16.2 | 32.4 | 0.8 | 0–0 | 0–0 | no |
+| Activity Stream: `trackDrops` → render | 0.5 | 0.5 | 0.4 | 0.6 | 0.1 | 0–0 | 0–0 | no |
+
+Loadouts timing (824.0 ms p50) is now visibly higher than the superseded entry's unsimulated 52.0 ms, because the
+network-latency simulation finding #2 above fixed is now actually applied there (356 simulated delays over the 20
+runs, confirmed above) — this is the expected, correct effect of the fix, not a regression. Loadouts' own request
+count is genuinely nondeterministic (16–23 across 20 runs, reported per finding #3 above): **no fixed-count CI
+gate is proposed for it.** The other five scenarios' request/byte counts were exactly constant across all 20 runs
+and are candidates for a **future** deterministic CI gate (still not enabled here; reported evidence only).
+
+Armor Optimizer: unchanged methodology, re-run and consistent with the superseded entry (delegated to
+`tests/bench/optimizer_bench.js`; not affected by `--root` — stated explicitly in the script now, since that
+script always resolves `armoroptimizer.js` from its own `__dirname`, never from a measured `--root`).
+
+**Corrected proposed regression budgets** (reported thresholds, p95 × 1.25, **not** CI gates pending owner
+approval): Manifest cold 660 ms, Manifest warm 331 ms, Vault scan-to-rows 1052 ms, Loadouts scan-to-snap 1038 ms
+(network-simulation-inclusive, see above), navigation hash-route 40 ms, Activity Stream render 0.6 ms.
+
+**Owner decisions recorded verbatim, this turn (Dec 18 2026):**
+1. "Chromium-only performance benchmarking is accepted, with the limitation documented."
+2. "M24 is official-source desk research only. No live API probe."
+3. "Wall-clock performance budgets remain reported evidence, not CI gates."
+
+**M19/M20 — kept Partial, remaining acceptance criteria copied verbatim from `docs/05m-revision-2.1-specification.md`
+(not paraphrased, per the owner's explicit instruction):**
+- M19 remaining, verbatim: "Document cold/warm page, assets, JS byte totals, manifest parse/cache and rendering
+  p50/p95 with exact revision, device/browser and network profile." (Batch 1 + this fix pass cover manifest
+  parse cold/warm, and page-level cold/warm for Vault/Loadouts/navigation/Activity Stream, all with full
+  metadata; asset and JS byte totals across every page, and a full page-by-page sweep beyond the six scenarios
+  measured here, are not yet done.)
+- M20 remaining, verbatim: "Vault, Loadouts/Studio, Armor Optimizer and navigation have measured baseline and
+  owner-reviewed regression budgets; performance optimizations do not alter saved state or item results." (A
+  baseline now exists for all four named areas, corrected above; the regression budgets are reported, not yet
+  owner-reviewed/approved as gates; no optimization has been attempted yet, so the "does not alter saved state"
+  clause remains not yet applicable — a golden-snapshot equivalence check is planned before any optimization PR.)
+
+**Files touched this pass:** `tools/ops/netguard.py` (`same_origin`, finding #4), `tests/e2e_netguard.py`
+(self-tests for it), `tests/e2e_m22_drop_enrichment.py` (findings #4 and #6, full rewrite of the assertion
+sequence and the hold/release logic, dual-engine), `tests/perf_05m.py` (findings #1, #2, #3, #5), `docs/progress.md`
+(this entry), `docs/master-roadmap.md`, `docs/05m-phase4-plan.md`. No `.html`/application `.js` file changed.
+
 ## 05M M16: owner-run staging Worker deploy wrapper (PR 130 merged `d5e4f58`, PR 132 merged `6222104`; COMPLETE Dec 17 2026 within its accepted scope)
 
 `tools/deploy/deploy-staging.ps1` (with `deploy-guard.js`, and `verify-deploy.js` refactored to export `buildArgs`

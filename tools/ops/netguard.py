@@ -31,3 +31,15 @@ def is_local(url):
 async def local_only(route):
     """The last step of a Playwright route in a test: only what stays on this machine goes through."""
     return await (route.continue_() if is_local(route.request.url) else route.abort())
+
+
+def same_origin(url, base_url):
+    """Exact scheme+hostname+port match against base_url (e.g. the localserver's own bound origin). Never a
+    substring check: rejects http://127.0.0.1.evil.test/, http://evil.test/?127.0.0.1=1 and a right host on the
+    wrong port, none of which `is_local`'s host-only check (designed for routing, not for an exact-origin proof)
+    was ever meant to catch on its own."""
+    try:
+        u, b = urlsplit(url), urlsplit(base_url)
+    except ValueError:
+        return False
+    return bool(u.hostname) and u.scheme == b.scheme and u.hostname == b.hostname and u.port == b.port
