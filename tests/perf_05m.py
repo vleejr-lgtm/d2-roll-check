@@ -424,83 +424,126 @@ async def main(a):
         # expect it to run a little over the fed offset; presented-received (not measured here, see
         # e2e_m21_freshness.py for that) would be the skew-free figure. ----
         if should_run(a, 'm21') or should_run(a, 'freshness'):
-            OFFSET_MS = 3500
-            samples, lag_samples, src_lag_samples, m21_req, m21_bytes = [], [], [], [], []
-            for run in range(a.runs + 1):
-                reqs = {'count': 0, 'bytes': 0, 'by_class': {}}
-                async def m21_route(rt, reqs=reqs):
-                    u = rt.request.url
-                    cls = None
-                    if u.endswith('config.js'):
-                        return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
-                    elif '/Manifest/DestinyStatDefinition/' in u:
-                        body = ok({"displayProperties": {"name": {W: "Weapons", G: "Grenade", S: "Super"}.get(int(u.rstrip('/').split('/')[-1]), '')}}); cls = 'read:manifest-stat'
-                    elif '/Manifest/' in u and 'Definition/' in u:
-                        body = ok({}); cls = 'read:manifest-def'
-                    elif 'Destiny2/Manifest' in u:
-                        body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}); cls = 'read:manifest'
-                    elif 'lite.json' in u:
-                        body = LITE; cls = 'read:manifest-table'
-                    elif 'GetMembershipsForCurrentUser' in u:
-                        body = ok(ME); cls = 'read:membership'
-                    elif 'GetVendors' in u or '/Vendors/' in u:
-                        body = ok({"vendors": {"data": {}}, "sales": {"data": {}}}); cls = 'read:vendors'
-                    elif '/Profile/' in u and '/Item/' not in u:
-                        # the offset is relative to the moment Bungie's (mocked) server actually answers, not to
-                        # when the test set the route up -- so it reflects real elapsed time, not a stale value
-                        minted_iso = (datetime.datetime.now(datetime.timezone.utc) -
-                                      datetime.timedelta(milliseconds=OFFSET_MS)).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
-                        body = ok(dict(profile(1), responseMintedTimestamp=minted_iso)); cls = 'read:profile'
-                    elif u.endswith('.png'):
-                        return await rt.fulfill(body=b'')
-                    elif same_origin(u, BASE):
-                        return await rt.continue_()
-                    else:
-                        return await rt.abort()
-                    raw = json.dumps(body).encode(); z = len(gzip.compress(raw, 6))
-                    reqs['count'] += 1; reqs['bytes'] += z; reqs['by_class'][cls] = reqs['by_class'].get(cls, 0) + 1
-                    await wait_bytes(z)
-                    return await rt.fulfill(body=raw, headers={"access-control-allow-origin": "*", "content-type": "application/json"})
-                ctx = await b.new_context(service_workers='block')
-                await ctx.route('**/*', m21_route)
-                await ctx.add_init_script("localStorage.setItem('apiKey', 'bench')")
-                pg = await ctx.new_page()
-                await apply_cpu_throttle(ctx, pg, 'm21_freshness_measurement')
-                await pg.goto(base_for(a) + 'armor.html'); await pg.wait_for_function("typeof scan === 'function'")
-                await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
-                await pg.evaluate("scan({force:true})")   # playwright awaits the returned Promise: trackDrops() has already run by the time this resolves
-                await pg.wait_for_selector('.card', timeout=15000)
-                c0, b0 = reqs['count'], reqs['bytes']
-                res = await pg.evaluate("""() => {
-                    const t0 = performance.now();
-                    const f = window.streamFreshness();
-                    const haveBoth = !!(f && f.receivedAt != null && f.mintedAt != null);
-                    return { calc_ms: performance.now() - t0, lag_ms: haveBoth ? (f.receivedAt - f.mintedAt) : null,
-                             src_lag_ms: f ? f.sourceLag : null, state: f ? f.state : null, received_null: !(f && f.receivedAt != null) };
-                }""")
-                assert not res['received_null'], ('receivedAtOf() lost the real read\'s object identity (null receivedAt) -- this means a '
-                    'trackDrops(p) call site is no longer passing bungie()\'s exact Response object; see M21 PR notes')
-                if run:
-                    samples.append(res['calc_ms']); lag_samples.append(res['lag_ms']); src_lag_samples.append(res['src_lag_ms'])
-                    m21_req.append(reqs['count'] - c0); m21_bytes.append(reqs['bytes'] - b0)
-                await ctx.close()
+            # Phase 4 correction: run at TWO synthetic minted-timestamp offsets (a small one and a large one) and
+            # report response_time_ms (core.js's new responseTimeOf(p), local clock T_received-T_start) alongside
+            # the renamed source_age_ms (T_received-T_minted, cross-clock -- the old field was called
+            # lag_reported_ms, which read as a response-time figure when it never was one). If response_time_ms
+            # ever moved together with the fed offset, the two figures would be the same number relabeled, not
+            # actually independent -- this is the same correctness check as e2e_m21_freshness.py's case 8, run
+            # here under the perf harness's own CPU-throttled, byte-metered conditions instead.
+            OFFSETS_MS = {'small': 3500, 'large': 20 * 60 * 1000}
+            per_offset = {}
+            scan_by_class_all = []   # the scan's OWN request classes/counts, reported so "0 requests added by the
+                                      # measurement" is never confused with "the scan itself made 0 requests"
+            for label, OFFSET_MS in OFFSETS_MS.items():
+                samples, rt_samples, src_age_samples, lag_samples, src_lag_samples, m21_req, m21_bytes = [], [], [], [], [], [], []
+                for run in range(a.runs + 1):
+                    reqs = {'count': 0, 'bytes': 0, 'by_class': {}}
+                    # NOTE: exactly one formal parameter. Playwright Python's route callback inspects the
+                    # handler's own parameter count and, for a *two*-parameter handler, calls it positionally as
+                    # handler(route, route.request) -- it does not know or care that the second parameter here had
+                    # a default. An earlier version of this scenario used `async def m21_route(rt, reqs=reqs):`,
+                    # which got its `reqs` argument silently overwritten by the real Playwright Request object on
+                    # every call ("'Request' object is not subscriptable" the moment the body tried
+                    # reqs['count'] += 1). The per-run `reqs` dict below is already captured correctly by the
+                    # normal closure (a fresh dict and a fresh nested function are created each loop iteration),
+                    # so the default-parameter indirection was both unnecessary and the actual bug; every other
+                    # route in this file (make_route, make_lo_route, tw_route) relies on the same plain closure
+                    # with a single parameter and was never affected.
+                    async def m21_route(rt):
+                        u = rt.request.url
+                        cls = None
+                        if u.endswith('config.js'):
+                            return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
+                        elif '/Manifest/DestinyStatDefinition/' in u:
+                            body = ok({"displayProperties": {"name": {W: "Weapons", G: "Grenade", S: "Super"}.get(int(u.rstrip('/').split('/')[-1]), '')}}); cls = 'read:manifest-stat'
+                        elif '/Manifest/' in u and 'Definition/' in u:
+                            body = ok({}); cls = 'read:manifest-def'
+                        elif 'Destiny2/Manifest' in u:
+                            body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}); cls = 'read:manifest'
+                        elif 'lite.json' in u:
+                            body = LITE; cls = 'read:manifest-table'
+                        elif 'GetMembershipsForCurrentUser' in u:
+                            body = ok(ME); cls = 'read:membership'
+                        elif 'GetVendors' in u or '/Vendors/' in u:
+                            body = ok({"vendors": {"data": {}}, "sales": {"data": {}}}); cls = 'read:vendors'
+                        elif '/Profile/' in u and '/Item/' not in u:
+                            # the offset is relative to the moment Bungie's (mocked) server actually answers, not
+                            # to when the test set the route up -- so it reflects real elapsed time, not a stale
+                            # value
+                            minted_iso = (datetime.datetime.now(datetime.timezone.utc) -
+                                          datetime.timedelta(milliseconds=OFFSET_MS)).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+                            body = ok(dict(profile(1), responseMintedTimestamp=minted_iso)); cls = 'read:profile'
+                        elif u.endswith('.png'):
+                            return await rt.fulfill(body=b'')
+                        elif same_origin(u, BASE):
+                            return await rt.continue_()
+                        else:
+                            return await rt.abort()
+                        raw = json.dumps(body).encode(); z = len(gzip.compress(raw, 6))
+                        reqs['count'] += 1; reqs['bytes'] += z; reqs['by_class'][cls] = reqs['by_class'].get(cls, 0) + 1
+                        await wait_bytes(z)
+                        return await rt.fulfill(body=raw, headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+                    ctx = await b.new_context(service_workers='block')
+                    await ctx.route('**/*', m21_route)
+                    await ctx.add_init_script("localStorage.setItem('apiKey', 'bench')")
+                    pg = await ctx.new_page()
+                    await apply_cpu_throttle(ctx, pg, 'm21_freshness_measurement_' + label)
+                    await pg.goto(base_for(a) + 'armor.html'); await pg.wait_for_function("typeof scan === 'function'")
+                    await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
+                    await pg.evaluate("scan({force:true})")   # playwright awaits the returned Promise: trackDrops() has already run by the time this resolves
+                    await pg.wait_for_selector('.card', timeout=15000)
+                    if run == 1:   # record once per offset (not --runs+1 times): the scan's OWN request classes,
+                                   # proving "0 added by the measurement" below is a claim about the MEASUREMENT
+                                   # window only, never a claim the scan itself made no requests
+                        scan_by_class_all.append({'offset_label': label, 'by_class': dict(reqs['by_class'])})
+                    c0, b0 = reqs['count'], reqs['bytes']
+                    res = await pg.evaluate("""() => {
+                        const t0 = performance.now();
+                        const f = window.streamFreshness();
+                        const haveBoth = !!(f && f.receivedAt != null && f.mintedAt != null);
+                        return { calc_ms: performance.now() - t0, response_time_ms: f ? f.responseTime : null,
+                                 source_age_ms: haveBoth ? (f.receivedAt - f.mintedAt) : null,
+                                 src_lag_ms: f ? f.sourceLag : null, state: f ? f.state : null, received_null: !(f && f.receivedAt != null) };
+                    }""")
+                    assert not res['received_null'], ('receivedAtOf() lost the real read\'s object identity (null receivedAt) -- this means a '
+                        'trackDrops(p) call site is no longer passing bungie()\'s exact Response object; see M21 PR notes')
+                    if run:
+                        samples.append(res['calc_ms']); rt_samples.append(res['response_time_ms']); src_age_samples.append(res['source_age_ms']); src_lag_samples.append(res['src_lag_ms'])
+                        m21_req.append(reqs['count'] - c0); m21_bytes.append(reqs['bytes'] - b0)
+                    await ctx.close()
+                per_offset[label] = dict(
+                    stats_of(samples, a.runs), **count_stats(m21_req), **byte_stats(m21_bytes),
+                    offset_fed_ms=OFFSET_MS,
+                    response_time_ms_p50=round(statistics.median(rt_samples), 1) if all(v is not None for v in rt_samples) else None,
+                    response_time_ms_samples=rt_samples[:5],
+                    source_age_ms_p50=round(statistics.median(src_age_samples), 1) if src_age_samples else None,
+                    source_age_ms_samples=src_age_samples[:5],
+                    source_lag_ms_samples=src_lag_samples[:5])
+            rt_small = per_offset['small']['response_time_ms_p50']
+            rt_large = per_offset['large']['response_time_ms_p50']
             results['m21_freshness_measurement'] = dict(
-                stats_of(samples, a.runs), **count_stats(m21_req), **byte_stats(m21_bytes),
-                offset_fed_ms=OFFSET_MS,
-                lag_reported_ms_p50=round(statistics.median(lag_samples), 1) if lag_samples else None,
-                lag_reported_ms_samples=lag_samples[:5],
-                source_lag_ms_samples=src_lag_samples[:5],
-                note='fed a synthetic responseMintedTimestamp exactly %dms before Bungie (mocked) answers the real '
-                     'profile request the scan above already made (no new request: every page already makes this '
-                     'one); core.js\'s receivedAtOf() captures the actual moment that response is parsed, so '
-                     'window.streamFreshness() reports a receivedAt taken from the real read path, never a '
-                     'synthetic Date.now() fed in by this test (and the assert above fails loudly if that identity '
-                     'is ever lost). lag_reported_ms (receivedAt - mintedAt) should read close to %dms, a little '
-                     'over due to the mocked-clock-to-real-page round trip, never negative, never null. '
-                     'request_count_min/max and bytes_min/max cover only the window AFTER the scan has already '
-                     'completed (reading an in-memory value derived from the request already made): both must be '
-                     '0, proof the MEASUREMENT read itself adds no network cost -- it is not a claim that the '
-                     'earlier scan was free (other scenarios in this file measure that).' % (OFFSET_MS, OFFSET_MS))
+                per_offset,
+                scan_own_request_classes=scan_by_class_all,
+                response_time_decoupled_from_offset=(rt_small is not None and rt_large is not None and abs(rt_small - rt_large) < 500),
+                response_time_vs_offset_diff_ms=(round(abs(rt_small - rt_large), 1) if rt_small is not None and rt_large is not None else None),
+                note='two synthetic responseMintedTimestamp offsets (small ~3.5s, large ~20min) fed into the SAME '
+                     'real (mocked) profile request the scan above already made (no new request: every page '
+                     'already makes this one); core.js\'s responseTimeOf()/receivedAtOf() capture the actual '
+                     'moment that response is parsed on the local clock, so window.streamFreshness() reports '
+                     'values taken from the real read path, never a synthetic Date.now() fed in by this test (the '
+                     'assert above fails loudly if that identity is ever lost). response_time_ms_p50 (local '
+                     'clock, T_received-T_start) should stay close between the small and large offset runs -- '
+                     'response_time_decoupled_from_offset is true exactly when it does, under 500ms apart, proof '
+                     'response time does not move with the fed minted-timestamp skew. source_age_ms_p50 '
+                     '(cross-clock, T_received-T_minted, the renamed former "lag_reported_ms") should instead '
+                     'track each offset closely (a little over, due to the mocked-clock-to-real-page round trip), '
+                     'never negative, never null. request_count_min/max and bytes_min/max under each offset cover '
+                     'only the window AFTER the scan has already completed (reading an in-memory value derived '
+                     'from the request already made): both must be 0 for both offsets, proof the MEASUREMENT read '
+                     'itself adds no network cost. scan_own_request_classes shows the scan\'s OWN by_class counts '
+                     '(one profile read, read:profile == 1) so that 0-added-by-the-measurement is never read as '
+                     '"the scan made 0 requests" -- it plainly did not.')
 
         # ---- M23: is opsTelemetry (core.js) enough API-budget evidence on its own? ----
         # opsTelemetry (core.js opsNote/opsFlush/opsReport) already buckets every Bungie request by endpoint class

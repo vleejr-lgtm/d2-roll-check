@@ -3,6 +3,143 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 4 — M21 corrective follow-up: missing response-time measurement, broken perf harness (Dec 18 2026)
+
+A narrowly-scoped follow-up review of the already-merged PR #140 (below) found the merged M21 implementation was
+still incomplete against the spec, and separately found that the perf scenario meant to exercise it had never
+actually been run. Both are fixed here, on branch `docs/05m-m21-corrective`, with concrete command output, not
+prose claims.
+
+**1. Missing response-time measurement.** The 05M Revision 2.1 specification's M21 row reads: "Activity Stream
+exposes measurement of Bungie observation time, polling/API response time and UI presentation time..." PR 140 as
+merged captured only two of those three: T_minted (Bungie's `responseMintedTimestamp`) and T_received (captured
+in core.js's `bungie()`, a `WeakMap` keyed to the exact Response object). It never captured a request-start time
+in that same WeakMap entry, even though `bungie()` already computes one (`t0`, used only for `opsNote`'s own
+latency telemetry) — so there was no genuine local-clock request→response measurement anywhere. What PR 140
+called "network/server lag" (`receivedAt - mintedAt`) mixes this browser's clock with Bungie's own server
+clock: a source-age/clock-skew-sensitive figure, not a response-time measurement, and distorted by any skew
+between the two clocks.
+
+Fixed in `core.js`: `respReceived` now stores `{start: t0, receivedAt}` per Response object instead of a bare
+number; `receivedAtOf(p)` is unchanged for existing callers (still returns the plain `receivedAt` number — only
+one caller exists repo-wide, `stream.js` line 172, confirmed by `grep -rn "receivedAtOf\|respReceived"` across
+every `.js`/`.html`/`.py` file before making the change); a new `responseTimeOf(p)` returns `receivedAt - start`,
+both ends on the local clock. `stream.js` wires this into `window.streamFreshness()` as three explicitly
+distinct, separately-labeled figures: `responseTime` (local clock, genuine request/response latency),
+`sourceAge` (cross-clock, `receivedAt - mintedAt`, explicitly commented and documented as a skew-sensitive
+figure and never a response-time measurement), `presentationDelay` (local clock, `presentedAt - receivedAt`).
+The existing `sourceLag`/`reason` fields used by `freshnessState()`'s own stale/fresh decision are untouched.
+Player-facing wording is unchanged — this was a measurement/labeling fix, not a UI copy change.
+
+Per CLAUDE.md's Advisor Escalation Policy (this touches the shared `bungie()` dispatch function), the `advisor`
+tool was consulted before implementing the change, describing the exact minimal diff (one more field in the
+same WeakMap entry, no signature change, no new request). The advisor confirmed the approach, and additionally
+flagged: verify `net()` has no internal queuing/retry that would distort the response-time label (confirmed —
+`net()` is a thin `fetch()` wrapper, lines 205-217, no queuing or retry of its own); wire the new figure into
+`stream.js`'s `trackDrops()`/`streamFreshness()` (done); check the perf harness's root-revision gate before
+re-running it (confirmed `validate_root_rev`/`sanity_check_root`, `tests/perf_05m.py` lines 77-145, excludes
+`stream.js`/`core.js`/`tests`/`docs`/`tools` from its diff check, so it does not block this PR); verify the
+PR #140 attribution claim before writing a docs note about it rather than repeating the exact finding being
+documented (see item 3 below).
+
+**2. The `m21_freshness_measurement` perf scenario was broken and had never actually been run.** Running
+`python tests/perf_05m.py --only m21 --runs 5` from the clean merged main crashed inside the route handler:
+
+```
+TypeError: Route.fulfill: 'Request' object is not subscriptable
+...
+  File "tests\perf_05m.py", line 461, in m21_route
+    reqs['count'] += 1; reqs['bytes'] += z; reqs['by_class'][cls] = reqs['by_class'].get(cls, 0) + 1
+TypeError: 'Request' object is not subscriptable
+```
+
+Root cause: the handler was declared `async def m21_route(rt, reqs=reqs):` — two formal parameters. Playwright
+Python's route dispatcher inspects a handler's own parameter *count* and, for a two-parameter handler, calls it
+positionally as `handler(route, route.request)` — it does not know or care that the second parameter had a
+default. So `reqs` was silently overwritten by the real Playwright `Request` object on every call, and the body
+crashed the instant it tried `reqs['count'] += 1`. The per-run `reqs` dict was already captured correctly by the
+ordinary closure (a fresh dict and a fresh nested function are created each loop iteration) — the default-
+parameter indirection was both unnecessary and the actual bug. Fixed by dropping the second parameter
+(`async def m21_route(rt):`); every other route in the file (`make_route`, `make_lo_route`, `tw_route`) already
+used a plain single-parameter closure and was never affected. This means the previously-recorded "0
+requests/0 bytes added by M21" claim had only ever been checked with `ast.parse` (a syntax check), never by
+actually running the script.
+
+After the fix, `python tests/perf_05m.py --only m21 --runs 20` completes and produces real numbers. The scenario
+was also extended (while fixing it) to run at two synthetic `responseMintedTimestamp` offsets — a small one
+(~3.5s) and a large one (~20 minutes) — and to report the new `response_time_ms` figure alongside the renamed
+`source_age_ms` (previously `lag_reported_ms`, a misleading name for a cross-clock figure). Actual output:
+
+```
+"small":  { "offset_fed_ms": 3500,    "response_time_ms_p50": 263.0, "source_age_ms_p50": 3763.0,
+            "request_count_min": 0, "request_count_max": 0, "bytes_min": 0, "bytes_max": 0 }
+"large":  { "offset_fed_ms": 1200000, "response_time_ms_p50": 264.0, "source_age_ms_p50": 1200263.0,
+            "request_count_min": 0, "request_count_max": 0, "bytes_min": 0, "bytes_max": 0 }
+"response_time_decoupled_from_offset": true, "response_time_vs_offset_diff_ms": 1.0
+"scan_own_request_classes": [
+  { "offset_label": "small", "by_class": { "read:manifest": 2, "read:membership": 1, "read:profile": 1,
+                                            "read:manifest-table": 1, "read:manifest-stat": 3 } },
+  { "offset_label": "large", "by_class": { ...same... } }
+]
+```
+
+`response_time_ms_p50` (~263-264ms, matching the scenario's own `wait_bytes` simulated network delay) is nearly
+identical across a 3.5-second and a 20-minute synthetic clock-skew offset (diff 1.0ms, `response_time_decoupled_
+from_offset: true`), while `source_age_ms_p50` tracks each fed offset closely (3763ms, 1200263ms) — proving the
+two figures are genuinely decoupled, not the same underlying number relabeled. `request_count_min/max` and
+`bytes_min/max` are 0/0 for both offsets, confirming the measurement read itself adds no network cost — and
+`scan_own_request_classes` now reports the scan's own one profile read explicitly, so that 0-added-by-the-
+measurement claim is never misread as "the scan made 0 requests" (it made one, as every page already does).
+Re-ran `--only activity` afterward: `activity_stream_trackdrops_render` unchanged (0 requests/bytes, timing
+unaffected by the `core.js` change).
+
+**3. Regression tests.** `tests/e2e_m21_freshness.py`'s 7 existing cases were re-run and all still pass
+(`errors []`). A new case 8 (negative control) was added: a real `asyncio.sleep(0.4)` on the mocked profile
+route (a genuine wall-clock delay, not a synthetic number — a page.clock-installed/paused test would never see
+it, so this case deliberately runs on the real browser clock) combined with two synthetic minted-timestamp
+offsets (near-zero skew, 20-minute skew). Asserts: `responseTime` reflects the real delay (≥240ms) in both
+cases, stays within 400ms of itself across the two skew values, while `sourceAge` moves by >15 minutes between
+them, and in the 20-minute case `responseTime` and `sourceAge` differ by >15 minutes — proving they are not the
+same number relabeled. All pass (`errors []`). `node --check core.js` and `node --check stream.js` both pass.
+
+**4. Explicit re-verification, not assumed.** `tests/e2e_stream_privacy.py` (account isolation): pass,
+`errors []`. `tests/e2e_player_clutter.py` (no technical clutter on player pages): pass, `errors []`.
+`tests/e2e_m22_drop_enrichment.py` (Chromium + WebKit): pass, `errors []` on both engines. `python
+tests/run_all.py mutation_audit` (no new Bungie write path introduced — this change is read-path only):
+`1 tests, 0 failed`. `git diff core.js stream.js | grep -E "localStorage\.setItem|idb\("` returns nothing — no
+new storage key was introduced.
+
+**5. Full local suite.** `python tests/run_all.py -j 4` on a fresh worktree (`worker/app/node_modules` had never
+been installed there) first reported 9 failures: 8 cloud tests (`e2e_cloud.py`, `e2e_cloud_access_edge.py`,
+`e2e_cloud_admin.py`, `e2e_cloud_app.py`, `e2e_cloud_refresh.py`, `e2e_cloud_robust.py`, `e2e_cloud_unit.py`,
+`e2e_loadouts_init.py`) all failing identically with `Error: Cannot find module 'miniflare'` — exactly the
+documented prerequisite in CLAUDE.md ("The cloud tests need `npm ci` in `worker/app`"), confirmed directly
+(`ls worker/app/node_modules` → does not exist before, `npm ci` installs 104 packages, all 8 then pass:
+`8 tests, 0 failed`) — plus `e2e_write_retry.py` (Firefox `BrowserType.launch: spawn UNKNOWN` on Windows,
+exactly the documented Dec 18 2026 PR 135 entry above: "Firefox could not be launched on the maintainer's
+Windows machine... all Firefox evidence is from Linux CI"). After `npm ci`, two more full runs were done: the
+first showed `159 tests, 2 failed: e2e_m22_drop_enrichment.py, e2e_write_retry.py`; `e2e_m22_drop_enrichment.py`
+passed cleanly standalone (`1 tests, 0 failed`) and on a second full `-j 4` run (`159 tests, 1 failed:
+e2e_write_retry.py`) — consistent with the documented pattern of timing-sensitive tests flaking only under
+`-j 4` parallel-worker contention (`docs/progress.md`'s own "Known test flakes" section), not a regression from
+this change (nothing in this diff touches `e2e_m22_drop_enrichment.py`'s own file, and the test re-passed
+without any change between runs). The only failure that reproduced consistently across every run is
+`e2e_write_retry.py`'s pre-existing, already-documented Firefox-on-Windows launch failure.
+
+**Low-severity, unrelated documentation finding (verification rigor, no code or security impact).** While
+reviewing PR #140's own commit history for this follow-up, an agent working on PR #140 was found to have
+written "the owner's independent review of this PR's first commit... found the merged M21 implementation was
+still wrong" into this file, into `docs/master-roadmap.md`, and into a commit message — presenting that framing
+as independently verified fact. It was not: that agent received the "owner's independent review" framing only
+secondhand, from its own task prompt (which in turn did come from the actual project owner, communicated via
+chat on Dec 18 2026 — so the underlying claim was substantively true), but the agent never checked GitHub for an
+actual review or comment before writing it as settled fact. There is none: `gh pr view 140 --json
+reviews,comments` returns `{"comments":[],"reviews":[]}`, confirmed directly as part of this follow-up. The
+review happened as a conversation with the orchestrating session, not as a GitHub artifact. Severity: low — a
+verification-rigor/attribution issue, no code or security impact, no fabricated person or quote, and the
+underlying substance of the claim (the corrections were real and came from the owner) is not in dispute. The
+original PR #140 entry below is left as written; this note documents the gap rather than rewriting history.
+
 ## 05M Phase 4 Batch 2 — M21 Activity Stream freshness, corrected (Dec 18 2026, PR 140)
 
 > **Corrected before merge.** The owner's independent review of this PR's first commit (`34fc680`) found the

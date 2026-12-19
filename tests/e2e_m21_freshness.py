@@ -66,6 +66,12 @@ def make_route(ctl):
                 ev = asyncio.Event(); ctl['events'].append(ev); await ev.wait()
             if ctl.get('fail'):
                 return await rt.fulfill(status=500, body='')
+            # negative control (case 8 below): a real wall-clock delay on THIS mocked response, so T_start->
+            # T_received (responseTime) has something genuine to measure, independent of whatever synthetic
+            # responseMintedTimestamp offset is fed in. Without this, response time would be a few ms of
+            # scheduling noise and could pass the "stays stable across skew values" assertion for the wrong
+            # reason (0 == 0), not because it is actually decoupled from the minted-timestamp skew.
+            if ctl.get('delay_ms'): await asyncio.sleep(ctl['delay_ms'] / 1000)
             body = ok(profile(ctl.get('minted'), ctl.get('n_items', 1)))
         elif u.endswith('.png'):
             return await rt.fulfill(body=b'')
@@ -321,6 +327,56 @@ async def main():
         check(race['before'] is True, '7b) a ticket taken right before a reset is live at that moment (%r)' % race)
         check(race['after'] is False, '7b) the SAME ticket is dead immediately after accountReset() -- this is what stops a response already in flight from ever reaching trackDrops() for the new account (%r)' % race)
         await ctx.close()
+
+        # ---- 8. Phase 4 correction, negative control: responseTime (T_received - T_start, core.js's local-clock
+        #         request/response latency) must be genuinely decoupled from sourceAge (T_received - T_minted,
+        #         cross-clock). Prove it by holding the REAL mocked network delay constant (a real asyncio.sleep on
+        #         the route, not a synthetic number -- otherwise this would just restate whatever the production
+        #         code already computes) while varying only the synthetic responseMintedTimestamp between a
+        #         near-zero skew and a 20 minute skew: responseTime must stay effectively the same (within mock-
+        #         timing noise) across both, while sourceAge must move by roughly 20 minutes. If responseTime ever
+        #         tracked the minted-timestamp offset, the two figures would be the same underlying number
+        #         relabeled, not actually independent measurements -- which is exactly the bug this correction
+        #         exists to rule out. No page.clock.install() here deliberately: a fake/paused clock would freeze
+        #         Date.now() in the browser while the real asyncio.sleep() below elapses on the mock route, so the
+        #         real delay would never show up in responseTime at all (a vacuous pass, 0 == 0) -- this case needs
+        #         the browser's own real wall clock running during the real network delay. ----
+        DELAY_MS = 400   # well above mock-timing/scheduling noise, well below the 10 minute staleness threshold
+        samples = {}
+        for label, minted_offset_s in (('near_zero_skew', 2), ('twenty_minute_skew', 20 * 60)):
+            NOW8 = datetime.datetime.now(datetime.timezone.utc)
+            minted8 = (NOW8 - datetime.timedelta(seconds=minted_offset_s)).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+            ctl = {'hold': False, 'events': [], 'minted': minted8, 'delay_ms': DELAY_MS}
+            ctx = await b.new_context(service_workers='block')
+            await ctx.route('**/*', make_route(ctl))
+            pg = await ctx.new_page()
+            # real clock on purpose (see note above)
+            await pg.goto(_paths.file_uri('armor.html'))
+            await pg.evaluate(AUTH)
+            await pg.wait_for_function("typeof scan === 'function'")
+            await pg.evaluate("scan({force:true})")
+            await pg.wait_for_selector('.card', timeout=15000)
+            await open_stream(pg)
+            ms = await pg.evaluate("window.streamFreshness()")
+            samples[label] = ms
+            await ctx.close()
+
+        near, far = samples['near_zero_skew'], samples['twenty_minute_skew']
+        check(near is not None and far is not None, '8) both skew scenarios produced a freshness reading (%r)' % samples)
+        for label, ms in samples.items():
+            check(ms is not None and ms.get('responseTime') is not None, '8) %s: responseTime is present, not null (%r)' % (label, ms))
+            check(ms is not None and ms.get('sourceAge') is not None, '8) %s: sourceAge is present, not null (%r)' % (label, ms))
+            # the real delay must actually show up in responseTime (rules out a vacuous pass where responseTime
+            # is near-zero for an unrelated reason, e.g. object identity lost again)
+            check(ms is not None and ms['responseTime'] >= DELAY_MS * 0.6, '8) %s: responseTime reflects the real mocked delay, not near-zero (%r, delay fed %dms)' % (label, ms, DELAY_MS))
+        if near is not None and far is not None and near.get('responseTime') is not None and far.get('responseTime') is not None:
+            rt_diff = abs(near['responseTime'] - far['responseTime'])
+            check(rt_diff < DELAY_MS, '8) responseTime stays effectively the same across a near-zero and a 20 minute minted-timestamp skew (near=%r far=%r diff=%r) -- proves responseTime does NOT vary with responseMintedTimestamp' % (near['responseTime'], far['responseTime'], rt_diff))
+        if near is not None and far is not None and near.get('sourceAge') is not None and far.get('sourceAge') is not None:
+            src_diff = far['sourceAge'] - near['sourceAge']
+            check(src_diff > 15 * 60 * 1000, '8) sourceAge moves by roughly the 20 minute skew fed in, unlike responseTime (near=%r far=%r diff=%r)' % (near['sourceAge'], far['sourceAge'], src_diff))
+        if near is not None and far is not None and near.get('responseTime') is not None and far.get('sourceAge') is not None:
+            check(abs(far['responseTime'] - far['sourceAge']) > 15 * 60 * 1000, '8) in the 20 minute skew case, responseTime and sourceAge are far apart -- not the same number relabeled (%r)' % far)
 
         await b.close()
     print('errors', errors)
