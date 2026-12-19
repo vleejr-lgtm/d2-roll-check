@@ -122,7 +122,10 @@ is not fighting measurement-boundary jitter on every tick) — the native rate a
 already produce today, no exploit, no new trigger invented for this measurement.
 
 **Result: all 225 dispatched focus events (3600/16 = 225) triggered a scan: 225 `read:profile` calls/hour, plus 4
-`read:manifest-def`, 229 total.** That is roughly **4× Tower's own 113/hour**, from a single tab, from behavior a
+`read:manifest-def`, 229 total.** Compared like for like: **225 `read:profile` calls/hour versus Tower's own 55
+`read:profile` calls/hour is approximately 4.1×**; **229 total calls/hour versus Tower's own 113 total calls/hour
+is approximately 2.0×** (Tower's total includes 55 `read:vendors` calls that this path never makes, which is why
+the profile-only ratio is roughly double the total-call ratio). From a single tab, from behavior a
 player can already produce by alt-tabbing, with no app change. This is the single clearest piece of evidence that
 the spec's own concern — "no 15–20 s polling... without benchmarks/approval" — already has a loophole in shipped
 code, via an **event-driven** path rather than a timer. The fix for this (see §5) is not a new cadence; it is

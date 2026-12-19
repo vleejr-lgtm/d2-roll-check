@@ -34,9 +34,11 @@ an actual run reproduced in the PR):
   becoming visible again: exactly 2 calls (1 profile + 1 vendors), a single catch-up scan, not repeated.
 - index.html's own event-driven `focus`/`visibilitychange` re-scan, gated at only **15 s** (existing, already-
   shipped code): under a sustained 16 s synthetic alt-tab cadence for the simulated hour, **all 225 dispatched
-  focus events triggered a scan — 225 `read:profile` calls/hour, ~4× Tower's 113/hour**, from a single tab, from
-  behavior a player can already produce today with no app change. This is the clearest actionable finding in this
-  batch.
+  focus events triggered a scan — 225 `read:profile` calls/hour, 229 total calls/hour**. Compared like for like:
+  225 profile calls/hour versus Tower's own 55 profile calls/hour is approximately 4.1×; 229 total calls/hour
+  versus Tower's own 113 total calls/hour is approximately 2.0× (Tower's total also includes 55 `read:vendors`
+  calls this path never makes). From a single tab, from behavior a player can already produce today with no app
+  change. This is the clearest actionable finding in this batch.
 - One `bgLabel` trigger (measured via the same technique `tests/e2e_m22_drop_enrichment.py` already uses
   deterministically): **3 Bungie calls in the first 10 s, rising to 7 through the iframe's own 150 s teardown** —
   the hidden iframe runs a full page load with its own auto-scan, which can fire again before removal, so the
