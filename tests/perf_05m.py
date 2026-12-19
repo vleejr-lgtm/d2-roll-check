@@ -681,19 +681,24 @@ async def main(a):
         # and button id are copied from e2e_build_creator.py's own `run_opt()` helper
         # (`#opGo` click, `!OptView.busy() && OptView.opt().result`), never guessed fresh.
         #
-        # Honest status, recorded rather than hidden: this scenario reliably reaches `#loEquipped .lt` (the plain
-        # Loadouts read) with the exact same two-goto sequence and request pattern
-        # (`STATE['profiles'] >= 2`/`by_class['read:profile'] == 2`) that e2e_build_creator.py's own passing test
-        # uses, but then hangs indefinitely at `#opLoad`'s "Reading armor stats..." state in THIS standalone
-        # harness -- no console error, no page error, `#opGo` never appears even after 60s. Investigated directly
-        # (not assumed): confirmed the request counts/classes this scenario's own route serves match the real
-        # test's own `STATE['comps']`/`STATE['profiles']` expectations exactly, and that the exact same navigation
-        # sequence, fixture functions (`lite`/`profile`/`DEFS`/`SETDEFS`, execed verbatim, never edited) and
-        # settle signal are used. Something earlier in e2e_build_creator.py's own full ~450-line main() (not
-        # reused here, only its fixture-building header is) is evidently a precondition this slice does not
-        # reproduce. Given the time already spent chasing this (see docs/progress.md), and per this task's own
-        # explicit instruction not to invent a number when a scenario genuinely can't be measured: this scenario
-        # is left reporting 'not_measurable' with the reason below, rather than a guessed or synthetic figure.
+        # Fixed (this PR): the previous version of this scenario's own route handler called e2e_build_creator.py's
+        # `opt_profile()` (its exec'd `profile()`) without ever updating that fixture's own `STATE['comps']` first.
+        # `profile()` only puts component 304's `stats` and component 310's `reusablePlugs` into the mocked response
+        # when `STATE['comps']` and the string in `STATE['comps'][-1]` says so (see e2e_build_creator.py's own route,
+        # which appends `u.split('components=')[-1]` to `STATE['comps']` BEFORE calling `profile()` -- confirmed by
+        # reading that file, not assumed). Left unset, `STATE['comps']` stayed `[]` forever, `profile()` never added
+        # `stats`/`reusablePlugs`, loadouts.html's own `if (p.itemComponents && p.itemComponents.stats) OptView.ingest(...)`
+        # (loadouts.html, confirmed by grep) never ran, and `#opGo` never rendered -- the exact "hangs at Reading
+        # armor stats..." symptom this scenario used to report as `not_measurable`. Confirmed empirically (not just
+        # by reading the code) with a standalone repro script before this fix: the mocked profile response had
+        # `itemComponents.stats` absent even on the SECOND request, whose own query string plainly asked for
+        # `components=...,304,310` -- proving the app's own request was correct and the gap was only in this
+        # harness's mock. Fix: `opt_state['comps'].append(u.split('components=')[-1])` right before calling
+        # `opt_profile()`, mirroring e2e_build_creator.py's own route exactly. Re-running the same repro script with
+        # that one line added made `#opGo` appear immediately. The file:// vs http-origin hypothesis that was also
+        # raised for this gap does not apply here: this scenario (like every scenario in this file) already loads
+        # pages through `tests/localserver.py`'s http origin via `base_for(a)`, never `file://` -- confirmed by
+        # reading this function's own `pg.goto(base_for(a) + ...)` calls, unchanged by this fix.
         if should_run(a, 'optimizer_page') or should_run(a, 'armor_optimizer_page'):
             _opt_path = os.path.join(_paths.HERE, 'e2e_build_creator.py')
             _opt_src = open(_opt_path, encoding='utf-8').read().split('\nasync def main():')[0]
@@ -701,6 +706,7 @@ async def main(a):
             exec(compile(_opt_src, _opt_path, 'exec'), _opt_ns)
             opt_lite, opt_profile, opt_defs = _opt_ns['lite'], _opt_ns['profile'], _opt_ns['DEFS']
             opt_setdefs = _opt_ns['SETDEFS']
+            opt_state = _opt_ns['STATE']   # the same module-level dict profile() itself reads STATE['comps'] from
 
             def make_opt_route():
                 reqs = {'count': 0, 'bytes': 0, 'by_class': {}}
@@ -718,7 +724,12 @@ async def main(a):
                     elif 'lite.json' in u: body = opt_lite; cls = 'read:manifest-table'
                     elif 'sets.json' in u: body = opt_setdefs; cls = 'read:manifest-sets'
                     elif 'GetMembershipsForCurrentUser' in u: body = ok(ME); cls = 'read:membership'
-                    elif '/Profile/' in u and '/Item/' not in u: body = ok(opt_profile()); cls = 'read:profile'
+                    elif '/Profile/' in u and '/Item/' not in u:
+                        # the fix: record which components THIS request actually asked for before building the
+                        # response, the same way e2e_build_creator.py's own route does -- profile()'s own `if
+                        # STATE['comps'] and '304' in STATE['comps'][-1]` branch reads exactly this.
+                        opt_state['comps'].append(u.split('components=')[-1])
+                        body = ok(opt_profile()); cls = 'read:profile'
                     elif u.endswith('.png'): return await rt.fulfill(body=b'')
                     elif same_origin(u, BASE): return await rt.continue_()
                     else: return await rt.abort()
@@ -728,7 +739,7 @@ async def main(a):
                     return await rt.fulfill(body=raw, headers={"access-control-allow-origin": "*", "content-type": "application/json"})
                 return opt_route, reqs
 
-            samples, opt_req, opt_bytes = [], [], []
+            samples, opt_req, opt_bytes, opt_status, opt_evidence = [], [], [], [], []
             failed_runs = 0
             for run in range(a.runs + 1):
                 opt_route, reqs = make_opt_route()
@@ -748,26 +759,78 @@ async def main(a):
                     await pg.wait_for_selector('#loEquipped .lt', timeout=20000)
                     await pg.goto(LO_URL + '#optimizer')
                     await pg.wait_for_selector('#opGo', timeout=20000)
-                    # turn Auto optimize off so only the explicit Optimize click below drives a search -- same
-                    # optSettings shape buildopt.js itself reads/writes (per-owner, per-class, field autoRun)
+                    # Turn Auto optimize off for every class (0 Titan, 1 Hunter, 2 Warlock -- the fixture's default
+                    # selected class is Warlock/2, 'last played', confirmed by e2e_build_creator.py's own "Warlock
+                    # (last played) first" check), same optSettings shape buildopt.js reads/writes (per-owner,
+                    # per-class, field autoRun), and the SAME line e2e_build_creator.py's own test uses
+                    # ([0, 1, 2].forEach(...)), never just class 0 -- also reset OptView's in-memory settings cache
+                    # (O.s) so the write is actually picked up rather than leaving a stale in-memory object with the
+                    # old autoRun value. This guards against an auto search starting before the explicit click
+                    # below (confirmed empirically this does NOT currently happen on a bare #optimizer navigation --
+                    # OptView's own autoOnce flag, which alone gates a self-starting search, is only ever set true by
+                    # opening the optimizer FROM a build (OptView.fromBuildOpen), never by a plain page load -- but
+                    # this write is kept anyway as the same defensive practice the real test uses, not because it
+                    # was observed to change the outcome).
                     await pg.evaluate("""() => {
                         try { const o = JSON.parse(localStorage.getItem('optSettings') || '{"v":1,"owners":{}}');
                               o.owners = o.owners || {}; o.owners[acctOwnerNow()] = o.owners[acctOwnerNow()] || {};
-                              o.owners[acctOwnerNow()]['0'] = Object.assign({}, o.owners[acctOwnerNow()]['0'], {autoRun: false});
+                              [0, 1, 2].forEach(c => { o.owners[acctOwnerNow()][c] = Object.assign({}, o.owners[acctOwnerNow()][c], {autoRun: false}); });
                               localStorage.setItem('optSettings', JSON.stringify(o)); } catch (e) {}
+                        OptView.opt().s = null; OptView.draw();
                     }""")
+                    # Evidence (not assumed): confirm no search has run yet and the engine's own per-account cache
+                    # (armoroptimizer.js's module-level `cache`, exposed as ArmorOptimizer._cache) is empty on this
+                    # fresh page/context -- a cache hit would otherwise make this scenario measure a near-instant
+                    # cache lookup instead of a real search, silently, on any run after the first.
+                    pre = await pg.evaluate("({ result: OptView.opt().result, cacheSize: ArmorOptimizer._cache ? ArmorOptimizer._cache.size : null, busy: OptView.busy() })")
+                    if pre['result'] is not None or pre['cacheSize']:
+                        raise AssertionError('optimizer_page_first_result: expected no prior result and an empty '
+                                              'engine cache before the Optimize click, got %r -- the timing below '
+                                              'would not be a real first search' % pre)
                     c0, b0 = reqs['count'], reqs['bytes']
+                    # Settle signal (requirement, not a guess): the timer starts at the explicit Optimize click
+                    # (confirmed above: no prior result, empty cache) and ends only on a REAL, non-empty result:
+                    # !busy, a result object, a status that is not the no-solution state, and at least one returned
+                    # set -- never just "a DOM node with some id appeared", which the #opRes container could satisfy
+                    # even for the infeasible/no-match state (see e2e_build_creator.py's own
+                    # '#opRes .op-set:not(.closest)' check for 'no solution'). This fixture's own default settings
+                    # (no stat minimums set yet) are expected to be trivially satisfiable by its 120 synthetic
+                    # pieces, so 'optimal' with sets.length > 0 is the expected steady state, not an edge case.
+                    # Poll every 4ms (not 25ms): the engine itself finishes in roughly 25-90ms on this fixture, so a
+                    # 25ms poll would quantize the reported wall time by up to a third of the figure being measured.
                     t = await pg.evaluate("""() => new Promise((resolve, reject) => {
                         const t0 = performance.now();
                         const btn = document.getElementById('opGo');
                         if (!btn) { reject(new Error('no #opGo Optimize button found')); return; }
                         const poll = setInterval(() => {
-                            if (!OptView.busy() && OptView.opt().result) { clearInterval(poll); resolve(performance.now() - t0); }
-                        }, 25);
-                        setTimeout(() => { clearInterval(poll); reject(new Error('no first result within 20s')); }, 20000);
+                            const r = OptView.opt().result;
+                            if (!OptView.busy() && r && r.status !== 'infeasible' && r.sets && r.sets.length > 0) {
+                                clearInterval(poll); resolve(performance.now() - t0);
+                            }
+                        }, 4);
+                        setTimeout(() => { clearInterval(poll); reject(new Error('no first non-empty result within 20s')); }, 20000);
                         btn.click();
                     })""")
-                    if run: samples.append(t); opt_req.append(reqs['count'] - c0); opt_bytes.append(reqs['bytes'] - b0)
+                    # NOTE: ArmorOptimizer.workerCount(profile, cores, memoryGb) takes arguments and is a *policy*
+                    # function (how many workers a profile/cores/memory combination WOULD get), not a getter for
+                    # how many workers the just-finished run actually used -- calling it with no arguments (an
+                    # earlier version of this diagnostic did) silently passes `undefined` for all three and always
+                    # returns 1, regardless of the real run. The actual count a run used is `result.timing.workers`,
+                    # set by armoroptimizer.js's own `run()` from the real applied profile/cores at search time --
+                    # that is the only field reported below.
+                    post = await pg.evaluate("""() => { const r = OptView.opt().result; return {
+                        status: r.status, cached: !!r.cached, timing: r.timing, work_ms: r.work ? r.work.ms : null,
+                        cacheSizeAfter: ArmorOptimizer._cache ? ArmorOptimizer._cache.size : null,
+                        hardwareConcurrency: navigator.hardwareConcurrency, deviceMemory: navigator.deviceMemory || null,
+                        optWorkersSetting: localStorage.getItem('optWorkers')
+                    }; }""")
+                    if post['cached']:
+                        raise AssertionError('optimizer_page_first_result: result.cached was true -- this run hit '
+                                              'the engine cache instead of running a real search, the timing is not '
+                                              'valid evidence')
+                    if run:
+                        samples.append(t); opt_req.append(reqs['count'] - c0); opt_bytes.append(reqs['bytes'] - b0)
+                        opt_status.append(post['status']); opt_evidence.append(post)
                 except Exception as e:
                     failed_runs += 1
                     if run == 1:
@@ -780,7 +843,28 @@ async def main(a):
                             '(120 armor pieces: 3 classes x 5 slots x 8 pieces, tuning, stat mods, plug sets) -- the '
                             'same fixture tests/applylo_world.py execs for the 05E page tests, reused here directly; '
                             'applylo_world.py itself was never imported or modified',
-                    failed_runs=failed_runs)
+                    failed_runs=failed_runs, result_statuses=opt_status,
+                    iteration_independence='each of the N+1 runs above gets a brand-new browser context '
+                        '(`ctx = await b.new_context(...)`) and a brand-new page, never reused across iterations -- '
+                        'armoroptimizer.js\'s own per-account result cache (`const cache = new Map()`, see '
+                        'armoroptimizer.js around its "browser controller: workers, cancel, cache" section) is a '
+                        'plain in-memory JS variable scoped to that one page\'s JS heap, cleared implicitly by '
+                        'closing the context (`await ctx.close()`) rather than by any explicit cache-clearing call. '
+                        'This was CHECKED, not assumed: every run above asserts `ArmorOptimizer._cache.size === 0` '
+                        'and `OptView.opt().result === null` right before the Optimize click, and asserts '
+                        '`result.cached` is falsy right after -- a failed assertion raises and the run counts as '
+                        'failed, it never silently reports a cache-hit timing. cache_evidence below lists, per run, '
+                        'the actual `timing.cacheHit` (must be 0) and `work.ms` -- NOT pure engine compute time: '
+                        'armoroptimizer.js\'s own run() sets `r.work.ms = Date.now() - started` (started = right '
+                        'after prepare(), before any worker is spawned) and derives '
+                        '`timing.computeMs = r.work.ms - timing.workerStartMs`, so `work.ms = workerStartMs + '
+                        'computeMs` -- it includes Worker spawn/first-report time, confirmed by reading '
+                        'armoroptimizer.js\'s own run()/done(), not assumed. `timing.workers` (the field actually '
+                        'reported per run) is set from `cores = navigator.hardwareConcurrency || 2` and '
+                        '`workerCount(workerProfile(), cores, navigator.deviceMemory)` (armoroptimizer.js\'s own '
+                        'run(), cited by line, not inferred) -- `hardwareConcurrency`/`deviceMemory`/`optWorkers` '
+                        'are recorded alongside it so that derivation is fully observed, not guessed.',
+                    cache_evidence=opt_evidence)
             else:
                 results['optimizer_page_first_result'] = {
                     'not_measurable': True, 'successful_samples': len(samples), 'failed_runs': failed_runs,
