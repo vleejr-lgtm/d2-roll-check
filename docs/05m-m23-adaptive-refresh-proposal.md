@@ -1,0 +1,261 @@
+# 05M Phase 4 Batch 3 (M23) — adaptive refresh / API-call budget: inventory, measured evidence, proposal
+
+**Status: proposal and measurement only, pending owner approval. Nothing in this document, or in the companion
+`tests/perf_05m.py` scenarios it cites, changes any polling interval, adds any new Bungie API endpoint usage, or
+makes any live Bungie call. No app (`.html`/`.js`) file is changed by this batch.**
+
+This is Batch 3 of 05M Phase 4. Batch 1 (`docs/progress.md`, Dec 18 2026) established that `core.js`'s existing
+`opsTelemetry` (`opsNote`/`opsFlush`/`opsReport`) is **sufficient** for per-endpoint-class latency/error evidence
+over the last 7 days, but **not sufficient alone** for a per-hour call budget, because it is bucketed per calendar
+day and not attributed to which timer or trigger made the call. Batch 1 added one `page.clock`-driven scenario to
+`tests/perf_05m.py` to supply that missing figure for Tower's own 60 s refresh (113 calls/hour). This document
+completes the M23 assessment: a full recurring-timer inventory verified against the actual code (not just the
+CLAUDE.md summary), three further measured `page.clock` scenarios, the multi-tab finding, the Bungie-published-
+budget research result, and the adaptive-refresh proposal itself.
+
+## 1. Complete recurring-timer inventory (verified against code, not assumed from CLAUDE.md)
+
+Every `setInterval` in the repository was enumerated (`grep -rn "setInterval"`, excluding `tests/`) and each one's
+actual body was read. Table below; "Bungie cost" means whether a Bungie.net API request can result from that timer
+firing, not whether the timer itself always fires a request.
+
+| Timer | File(s) | Period | Visibility-gated? | Backoff on failure? | Bungie cost |
+|---|---|---|---|---|---|
+| Auto-scan (`tickRefresh`) | index.html, armor.html, vendors.html, today.html | 1 s tick, `REFRESH_SECS=60` threshold with `-500 ms` slack | Yes (`autoRefreshOk`'s `!document.hidden`) | **No** on any of these four pages | Full scan: membership (cached after first) + manifest/defs (cached) + one profile read (+ vendor fan-out on vendors.html, see §1a) |
+| Auto-scan (`tickRefresh`) | character.html, vault.html, shaders.html | 5 s tick, `REFRESH_SECS=60` threshold, strict `>` | Yes | **No** | One profile read per firing |
+| Auto-scan (`tickRefresh`) | tower.html | 5 s tick, `REFRESH_SECS=60` threshold, strict `>` | Yes | **Yes** (`failCount`/`nextTry`, 1/2/4…15 min exponential) | One profile + one Tower-vendors read per firing |
+| Auto-scan (`tickRefresh`) | loadouts.html | 5 s tick, `REFRESH_SECS=90` threshold, strict `>` | Yes (plus busy/editor/import/export/apply/optimizer guards) | **Yes** (`scanFailCount`/`scanNextTry`, same 1/2/4…15 min pattern, different field names) | One full Armor-3.0 profile read per firing |
+| Focus/visibility re-scan | index.html only: `window.addEventListener('focus', ...)` and `document.addEventListener('visibilitychange', ...)` | event-driven, **15 s** minimum age (`autoRefreshOk(15e3)`) | N/A (the event itself requires the tab to be in front) | No | One scan per qualifying event — see §2.2, this is the one existing path already near the spec's flagged "15–20 s" rate |
+| Focus/visibility re-scan | tower.html: `visibilitychange` only (two listeners: one for scan, one for `autoRenew`) | event-driven, 60 s minimum age (same as the timer) | N/A | No | At most one scan per becoming-visible event, see §2.1 |
+| Auth-state poll | every page (`index.html`, `armor.html`, `character.html`, `loadouts.html`, `migrate.html`, `shaders.html`, `today.html`, `tower.html`, `vault.html`, `vendors.html`) | 20 s | **No** — reads `document.body.classList`/`auth.valid()` unconditionally regardless of tab visibility | N/A | Zero by itself (`updateAuthUi()`/`render()`, no `bungie()` call) **except** tower.html, where a flip calls `scan()` directly — see §2.3 for why that is still zero Bungie calls in the common case |
+| `autoRenew` | every page | 30 s | **Yes** (`document.hidden` is one of several early returns) | N/A | Not a Bungie API call at all — see §2.4 |
+| `sweepHolds` | core.js | 20 s | No explicit gate, but the body is `if (writeHold.size) sweepHolds();` | N/A | **Zero** — only inspects an in-memory/localStorage write-hold set; no request |
+| Vendors "Xûr flip" redraw | vendors.html | 60 s | No explicit gate | N/A | **Zero** — `if (state.vend[state.vchar]) render();`, a pure redraw of already-held data |
+| `renderStream` | stream.js, every page | 30 s | No explicit gate | N/A | **Zero** — redraws the in-memory stream array only, confirmed by reading the body (no `bungie()`/`fetch` call inside `renderStream`) |
+| Home countdown labels | index.html | 1 s | No explicit gate | N/A | **Zero** — `textContent` update on `[data-hcd]` elements from an already-known timestamp |
+| `is-loading` class toggle | shell.js | 300 ms | No explicit gate | N/A | **Zero** — `root.classList.toggle('is-loading', ...)` from `state.scanning`, no request |
+| `tickRefresh`'s own 1 s clock display | tower.html/loadouts.html/etc. (the 5 s-tick pages' own countdown text, where present) | n/a, covered above | — | — | — |
+| `pmWarn` | stream.js | **not periodic** — called once per completed profile read, dedupe is per-session-per-character via `sessionStorage pmWarn_<charId>` | N/A | N/A | **Zero** — a one-time status message, confirmed by reading the body: no `bungie()` call, writes only to `sessionStorage` and calls `setStatus` |
+| `optimizerview.js` progress bar | `optimizerview.js` | 100 ms, only while a search runs | N/A | N/A | **Zero** — local engine progress redraw |
+
+### 1a. Vendors fan-out is not a per-tick cost (resolved, not just flagged)
+
+`vendors.html`'s `scan()` only calls `loadVendors()` — the function that can fan out to **up to 40** per-vendor
+`GetVendor` reads when Bungie's bulk `GetVendors` answer comes back without sockets for sale items — when
+`opts.vendors || !v || Date.now() >= v.due` (`vendors.html:600`). `v.due` is set once per vendor read to
+`Math.min(...soon) + 60e3`, where `soon` is every vendor's own `nextRefreshDate` (`vendors.html:754`) — i.e. the
+next Bungie-side reset time, not the next 60 s tick. So the steady-state 60 s `tickRefresh` on vendors.html costs
+**one profile read per tick** (component 300 only); the up-to-41-call fan-out only happens again once vendor data
+is actually due to refresh (typically the next daily reset, or Xûr's own arrival/departure window), which is well
+outside a single simulated hour in the common case. This was confirmed by reading the gating code, not by building
+a fixture with socketless sale items — flagged here as a **burst risk at the moment vendor data goes stale**, not a
+per-tick repeat.
+
+### 1b. The 05J Command Operations dashboard and `tools/ops/smoke.py`
+
+Neither is a recurring in-browser timer; they are server-side cron and a CI/owner-run smoke script respectively,
+out of scope for a per-tab API-call budget.
+
+## 2. Measured evidence (`page.clock`, `tests/perf_05m.py`, `--only m23`)
+
+Four scenarios, run under this file's existing conventions (mocked Bungie endpoints only, `service_workers='block'`,
+250 ms RTT / 20 Mbps simulated network, CPU throttle ×1, Chromium only — see the file's own methodology header).
+Raw JSON from an actual run (not reproduced from memory) is in the PR; headline numbers below.
+
+### 2.1 Tower, visible, healthy (re-confirmed from Batch 1, scenario `m23_calls_per_hour_tower`)
+
+**113 Bungie calls/hour**: 55 `read:profile` + 55 `read:vendors` + 3 `read:manifest-def`. 3600/55 ≈ 65.5 s average
+interval — slightly over the nominal 60 s threshold, because the 5 s-tick check uses a strict `>` comparison, so a
+firing can land anywhere in `(60 s, 65 s]` after the previous scan. This is the existing, already-shipped cadence,
+not a new measurement result changing anything.
+
+### 2.2 Tower, hidden tab for the whole simulated hour (new, scenario `m23_calls_per_hour_tower_hidden`)
+
+`document.hidden`/`document.visibilityState` were overridden with a getter, installed **before** `page.clock`
+and **before** `goto()` (so every one of tower.html's own already-shipped `!document.hidden` checks — in
+`autoRefreshOk` and in the two `visibilitychange` listeners — see them for the whole hour, not just checks that
+happen to run after a later injection).
+
+- **While hidden: 3 total requests, all `read:manifest-def`, zero `read:profile` and zero `read:vendors`.** The
+  dominant poll (profile + vendors) is confirmed to produce **zero** calls while the tab is backgrounded — this is
+  existing, already-shipped gating working as designed, not new behavior.
+- **The 3 `read:manifest-def` calls are an unexplained residual**, not accounted for by any timer in the §1
+  inventory while `document.hidden` is true (the 20 s auth-poll interval was checked directly — see §2.3 — and does
+  not call `bungie()` under a stable, non-expiring token). This batch could not fully root-cause the source of
+  these 3 calls within its time box; it is reported honestly as an open item rather than attributed to a guessed
+  cause. It is small (3/hour vs. 113/hour visible) and does not change the headline finding that visibility gating
+  works for the dominant poll, but a future pass should trace it (candidate suspects: `entMany`/`ent()` cache
+  revalidation inside `readVendors()`'s definition lookups, though `readVendors()` itself should not run at all
+  while `scan()` is gated off — this needs an actual trace, not a guess, before anyone treats it as explained).
+- **On becoming visible again: exactly 2 requests** (1 `read:profile` + 1 `read:vendors`), from tower.html's own
+  `visibilitychange` listener (`if (!document.hidden && autoRefreshOk(...)) scan({silent:true})`) — a normal,
+  single catch-up scan, not repeated, not zero. Also already-shipped behavior.
+
+### 2.3 Auth-state poll (20 s) does not add Bungie cost while a token is valid, and tower.html's flip-triggered `scan()` call makes zero Bungie calls once the token has actually expired
+
+Read directly from `tower.html`'s own `scan()`: `if (!auth.valid()){ await defsP; state.vend = []; state.tower =
+null; render(); setStatus(...); return; }` — this check runs **before** any `bungie()` call for a profile or
+vendor read. So even in the case the 20 s auth-poll's `was !== auth.valid()` comparison does flip and call `scan()`
+(which it does not in the §2.1/§2.2 scenarios, since the token's `exp` was set 2 hours out, well past the simulated
+hour), the resulting `scan()` call makes zero network requests once the token is actually invalid. This was
+confirmed by reading the code path rather than guessed; a dedicated expired-token variant was not run as a
+separate scenario since the code makes the early-return unconditional and unambiguous.
+
+### 2.4 `autoRenew` — stated limitation, not measured
+
+`autoRenew()` (`core.js`) returns `false` immediately when `location.protocol !== 'https:'`. This harness — like
+every `tests/*.py` script in this repository — serves the app over plain `http://127.0.0.1` (`tests/localserver.py`),
+so `autoRenew` can never be exercised under this measurement harness. This is a stated limitation, not a silent
+omission. Separately: `autoRenew` is not a Bungie API data call at all — it is a full-page `location.href` redirect
+to `bungie.net/en/OAuth/Authorize`, which returns immediately for an already-approved app and lands back on
+`handleOAuthRedirect`, which then runs a normal page scan. Its real cost is one OAuth exchange plus one full page
+load's worth of calls, at most once per token lifetime (~1 hour) per tab, additionally bounded to at most once per
+3 minutes by its own `sessionStorage renewAt` loop guard.
+
+### 2.5 index.html's uncontrolled 15 s focus/visibility path (new, scenario `m23_focus_scans_index`) — the most important finding in this batch
+
+index.html's own `window.addEventListener('focus', () => { if (autoRefreshOk(15e3)) scan({silent:true}); })` (and
+an equivalent `visibilitychange` listener) is gated at only **15 seconds**, far looser than every page's own
+60–90 s auto-refresh timer, and **this is already-shipped code, not something this batch adds**. A synthetic
+`focus` event was dispatched every 16 s for the simulated hour (16 s, not 15 s, so the gate's strict `>` comparison
+is not fighting measurement-boundary jitter on every tick) — the native rate a person who alt-tabs quickly can
+already produce today, no exploit, no new trigger invented for this measurement.
+
+**Result: all 225 dispatched focus events (3600/16 = 225) triggered a scan: 225 `read:profile` calls/hour, plus 4
+`read:manifest-def`, 229 total.** Compared like for like: **225 `read:profile` calls/hour versus Tower's own 55
+`read:profile` calls/hour is approximately 4.1×**; **229 total calls/hour versus Tower's own 113 total calls/hour
+is approximately 2.0×** (Tower's total includes 55 `read:vendors` calls that this path never makes, which is why
+the profile-only ratio is roughly double the total-call ratio). From a single tab, from behavior a
+player can already produce by alt-tabbing, with no app change. This is the single clearest piece of evidence that
+the spec's own concern — "no 15–20 s polling... without benchmarks/approval" — already has a loophole in shipped
+code, via an **event-driven** path rather than a timer. The fix for this (see §5) is not a new cadence; it is
+raising the **existing** 15 s floor to match the other pages' own steady-state cadence, which only ever makes this
+path **slower**, never faster.
+
+### 2.6 One `bgLabel` trigger's real cost — measured, not estimated (new, scenario `m23_bglabel_trigger_cost`)
+
+`bgLabel()` (stream.js) loads the other kind's own page (`index.html` for `weapons`, `armor.html` for `armor`) in a
+hidden 1px iframe, which runs that page's own full `scan()` — this was driven through the exact same technique
+`tests/e2e_m22_drop_enrichment.py` already uses deterministically: scan armor.html with one item, then call
+`window.trackDrops(profile(2))` directly to introduce one new weapon item, which schedules `bgLabel('weapons')`
+~2 s later. Bungie (`bungie.net`) and non-Bungie (`raw.githubusercontent.com` wishlist) requests were counted
+**separately**, since the M23 budget question is Bungie-only — a new item is usually outside `wlSlim.covered`, so
+it pulls the full wishlist lists, which is GitHub bytes, never a Bungie call.
+
+- **First 10 s (the iframe's initial load and scan): 3 Bungie calls** (1 `read:manifest`, 1 `read:profile`, 1
+  `read:manifest-def`) **+ 5 wishlist (GitHub) requests** (the full `PRESETS` list, not the slim cache, since the
+  new item falls outside `wlSlim.covered`).
+- **Through the iframe's own 150 s forced teardown: 7 Bungie calls total** (3 `read:manifest`, 3 `read:profile`, 1
+  `read:manifest-def`) — **more than the first-10s figure**, confirming that the iframe's own `tickRefresh` (it is
+  a normal index.html page load, so it registers index.html's own 1 s-tick, 60 s-threshold auto-scan exactly like
+  any other index.html tab) fires at least one additional scan before the iframe is torn down at 150 s. **The cost
+  of one `bgLabel` trigger is therefore not a flat one-time charge of ~3 Bungie calls; it is up to ~7**, bounded
+  only by the iframe's own 150 s lifetime and whatever that inner page's auto-scan does in that window. Capped,
+  per `bgLabel`'s own `sessionStorage relabelAt:*` dedupe, to at most once per kind per 3 minutes — i.e. at most 20
+  triggers/hour per kind (weapons and armor are the only two kinds), a theoretical ceiling of ~40 triggers/hour if
+  a stream of continuously-arriving new, unrated-kind drops kept re-triggering it (an edge case, not a steady
+  state), which would add up to ~280 Bungie calls/hour on top of whatever page is actually open — this is reported
+  as a bound, not claimed as a typical outcome.
+
+## 3. Multi-tab multiplier — confirmed structurally, not implemented
+
+Grepped the whole repository for `BroadcastChannel` (zero matches anywhere) and `navigator.locks` (seven matches:
+`cloud/cloudsync.js`, `core.js` ×3, `gamedata.js`, `gamedata.worker.js`, `loadouts.html` ×2, `loadouts.js`,
+`migrate.html`). Every one of those `navigator.locks` uses is for **write serialization** —
+`d2rc-apply:<owner>` (Apply Loadouts / Apply god perks), `d2rc-write:<key>` (per-item write holds), `d2rc-cloud:
+<owner>` (cloud sync) — never for polling coordination or leader election among tabs. There is **no mechanism
+anywhere in this codebase that elects one tab to poll on behalf of others.**
+
+**Conclusion, stated plainly: N tabs of the same page (or any mix of pages, each independently polling) produce
+N× the single-tab call rate for every timer in §1, with no coordination.** A user who leaves a Tower tab and an
+index.html tab open, each in front at different times (so each independently satisfies its own `!document.hidden`
+gate), is already paying both pages' steady-state cost simultaneously: 113 + ~60 (index.html's own 60 s steady
+cadence, not the 15 s focus-triggered one) ≈ 173/hour just from two ordinary tabs, before any focus-cycling or
+`bgLabel` bursts are added. **This is almost certainly the single largest avoidable source of API load in the
+app** — but implementing cross-tab coordination (a `BroadcastChannel`- or `navigator.locks`-based leader election
+for polling) is explicitly **out of scope for this proposal**. It overlaps the separately-held Web Locks
+remediation work referenced in project memory (`05h-acceptance-failure-01.md` and related entries) and must not be
+designed or started here. This document only states the finding and defers the fix.
+
+## 4. Bungie-published API budget — research result
+
+Checked first whether this repository already has this research (it does): `docs/deep-scan-api-audit.md` line 28,
+verbatim:
+
+> No numeric rate limit is documented in any page read. Bungie's account policy only says that accessing the
+> public Bungie.net and Companion web APIs is allowed in a manner that "does not create an unreasonable load"
+> (https://help.bungie.net/hc/en-us/articles/360049517431). The only documented number is `InsertSocketPlugFree`
+> "initially rate limited to 2 socket actions per second per user" (changelog, 2021). The 25 requests per second
+> figure in our notes is community knowledge, **not confirmed by an official source**; do not state it as fact in
+> code or UI.
+
+A single reconfirmation attempt (one `WebFetch`, as instructed — not a research spree) against that same
+`help.bungie.net` URL today returned **HTTP 403** (the site's own bot protection, not a content change — the same
+family of block every automated client already hits against Bungie-adjacent help pages). This does not overturn
+the existing, already-reviewed citation; it only means today's attempt could not independently re-verify the exact
+wording a second time. The finding stands as already documented in this repository:
+
+- **No numeric Bungie-published read-call budget exists**, anywhere this project has found, in `help.bungie.net`,
+  the API documentation, or the Terms of Use (`docs/deep-scan-api-audit.md` line 189: "No numeric rate limit found
+  in any official source"; the ToU's own requirement is cited as "reasonable request volumes, with no number").
+- The only official number anywhere is **`InsertSocketPlugFree`: 2 socket actions/sec/user** (a *write* throttle,
+  already reflected in this project's own CLAUDE.md "Bungie action limits" section and `core.js`'s
+  `ACTION_RETRY`/throttle handling) — not a read budget, and not comparable to the read-polling numbers in §2.
+- The commonly-cited **25 requests/second figure is community knowledge, not an official Bungie source**, and
+  must not be stated as fact.
+
+**Any proposed read-call budget in this document is therefore explicitly self-imposed, based on observed
+behavior and the "does not create an unreasonable load" guidance, pending owner approval — never framed as a
+Bungie requirement.**
+
+## 5. The adaptive-refresh proposal (not implemented)
+
+Mapping the spec's own M23 acceptance language to what already exists vs. an actual gap, from the evidence above:
+
+| Spec condition | Status |
+|---|---|
+| Respects visibility | **Already exists**, every page, verified by §2.2's measured zero-while-hidden result — not new |
+| Account binding | Already exists (`acctTicket`/`ticketLive`, checked on every `scan()` before acting on a late answer) |
+| Dedupe | Already exists (`state.scanning` guard on every page; `myMemberships` sessionStorage cache; `bgLabel`'s 3-min per-kind dedupe) |
+| Bounded API volume | **Partial** — bounded per-page by each page's own threshold, but §2.5 and §3 show two paths (index.html's 15 s focus floor, and the lack of cross-tab coordination) that are not bounded against a determined or merely fast-alt-tabbing user |
+| Rate/backoff | **Partial** — only tower.html and loadouts.html back off on failure (§1); the other seven pages keep polling at full nominal rate through repeated 5xx/throttle answers |
+| Stale-data conditions | Already exists and was strengthened in Batch 2/M21 (`responseMintedTimestamp`-based freshness, `streamFreshness()`) |
+
+**Candidate levers for a future, separately-approved implementation PR — every one of these only ever makes a
+cadence slower or unchanged, never faster, per the owner's explicit constraint; none is implemented here:**
+
+1. **Raise index.html's 15 s focus/visibility minimum age** to match its own 60 s steady-state threshold (or at
+   minimum, to Tower's 60 s pattern for the same kind of event). This directly closes the §2.5 finding — the
+   single clearest actionable item in this batch.
+2. **Add failure backoff to the seven pages that currently have none** (index, armor, vault, character, shaders,
+   vendors, today), reusing the exact `failCount`/`nextTry` (or `scanFailCount`/`scanNextTry`) pattern tower.html
+   and loadouts.html already ship, rather than inventing a new one.
+3. **Back off further when `responseMintedTimestamp` hasn't advanced between two reads** (Bungie is answering from
+   its own cache; polling faster cannot produce fresher data in that case) — builds directly on the M21 freshness
+   capture already in `core.js`/`stream.js`.
+4. **Slow down (never speed up) while the tab is visible but idle** — e.g. no input and no account activity for
+   some minutes — using the same kind of idle signal `autoRenew()` already reads (`lastInput`).
+5. **On Tower specifically, consider reading vendor data less often than profile data**, since vendor contents
+   mostly change at daily reset (already evidenced by §1a's `due` gating for the per-vendor fan-out) — profile
+   (for drops/postmaster/freshness) may have more reason to stay at the current cadence than the bulk vendor read
+   does.
+6. **Cap `bgLabel`'s total cost explicitly** if a future review of real usage shows the theoretical ~40
+   triggers/hour ceiling (§2.6) is ever approached in practice — not needed today on the evidence gathered, flagged
+   for monitoring via `opsTelemetry` rather than acted on now.
+
+**Explicitly out of scope for this proposal:** any cross-tab coordination (`BroadcastChannel`/`navigator.locks`
+leader election) to address §3's multi-tab multiplier. That work is held separately per project memory and must
+not be started, designed in detail, or implemented from this document.
+
+**No cadence at 15–20 s is proposed, anywhere, for anything.** Every lever above is a slowdown, a cap, or an
+unchanged status quo.
+
+## Awaiting owner approval before any implementation
+
+This document is measurement and proposal only. The companion `tests/perf_05m.py` scenarios it cites make no live
+Bungie calls and change no application behavior (confirmed by `perf_05m.py`'s own baseline-authorization check,
+which refuses to run if any app file outside the M21-authorized `stream.js`/`core.js` diff has changed since
+`d81cfe0`). No lever in §5 is implemented here. Any actual refresh-policy change — including the single clearest
+item (#1, the index.html 15 s floor) — needs separate owner approval before a future implementation PR, per the
+Advisor Escalation Policy's requirement to consult before touching `bungie()`/account-binding paths and before any
+Bungie-write-adjacent change.
