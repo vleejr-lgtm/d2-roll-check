@@ -99,6 +99,13 @@ Phase 0 (reconcile) → **Phase 1 (M01–M08)** implementation complete, product
 - While a transfer is pending or a response is stale, partial, failed or out of order, preserve the last reliable state and mark uncertain items as awaiting confirmation. Prevent repeat Pull attempts while unresolved. Restore availability on fresh evidence. Preserve account isolation, write holds, backoff and manual refresh.
 - Require zero additional Bungie GETs for the same refresh sequence. No per-item lookups, faster polling, test writes or automatic retries. Mock the reported sequence, moves, duplicate copies, stale and partial reads, late responses, account switches and multi-tab updates. Verify request counts and that no second Pull is needed.
 
+### Optional item arrival animation on Pull (Milestone 06 candidate)
+
+**Proposed, planning only.** Across pages that support Pull, give players a brief item arrival cue after a confirmed transfer to a character. Use the existing success message with the item name, destination character and already loaded icon. Slide and fade it in from the right with a rarity accent for about 200 ms. Keep the text readable after motion ends. Never signal arrival for a pending, failed, partial or unknown transfer.
+
+- Use one nonblocking overlay with CSS transform and opacity only. Group rapid pulls, respect reduced motion and preserve accessible text feedback. Never delay the transfer, inventory update or next input.
+- Add no network requests, polling, dependencies or idle animation. Compare single and rapid mocked pulls with motion on and off on desktop and throttled mobile. Check request counts, input responsiveness, time to inventory update, dropped frames and layout shifts. If the effect causes a repeatable slowdown or visible stutter, ship only the existing static confirmation.
+
 ### Frontend design standard
 
 For future interface work, use the installed `/impeccable` skill before implementation and during final review. Keep the dark theme and gold accents. Check typography, spacing, navigation, keyboard access and responsive layouts. Before pushing, review desktop, tablet and mobile screenshots and test the affected interactions. This applies to the account menu, My Guardian, Help, About, search, Bounties and gear labels.
