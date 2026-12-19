@@ -6,6 +6,20 @@ documentation only — no `.html`, `.js`, `.py` test file or workflow file was t
 authorize merging, deployment, credential changes or any live Bungie write; those remain the owner's own
 decisions, as every 05M document before it has said.
 
+## 0. Owner acceptance
+
+**The owner formally accepted 05M as a whole on Dec 19 2026**, approving the merge of this closure PR (#146)
+subject to: recording this acceptance, reconciling the remaining "Partial"/"pending owner" wording below and in
+`docs/master-roadmap.md` to reflect it, and preserving every historical failure, unresolved limitation,
+approved deferral and exact-head evidence already recorded — none of which this acceptance removes or
+overwrites. Every "pending the owner's own separate merge/sign-off decision" sentence elsewhere in this
+document and in `docs/master-roadmap.md` describes this report's own status *before* this acceptance; those
+sentences are left in place as the historical record of what this report said at the time it was written, not
+rewritten to erase that it was once pending. This section is the single place that records the acceptance
+itself happened. The Windows Firefox launch failure (section 4) and the WebKit storage/Cloud Sync failure
+(section 8, `e2e_loadouts_init.py`) remain documented exactly as found, with no cause asserted beyond what was
+actually confirmed — this acceptance does not resolve or explain either one; both stay open observations.
+
 ## 1. Release-candidate revision
 
 **Exact head: `05830951ecbd14bb4a531403e68dcd73389182ae`** (`0583095`) — the merge commit of PR #147, "fix(05M):
@@ -393,10 +407,11 @@ Everything substantive in 05M Phase 1 through Phase 4 is closed by evidence or c
 scope, as recorded in section 2 and in `docs/master-roadmap.md`'s own M01–M30 sub-table. What remains for 05M to
 be declared fully closed is exactly what the specification's own Phase 5 names:
 
-1. **M15 and M30's own exit criterion** — a human (the owner) reviewing this consolidated evidence package
-   (this document) and the exact-head PR it accompanies, and making the "separate merge approval" decision the
-   specification requires before 05M as a whole is declared closed. No further implementation work gates this;
-   it is a sign-off, not an open engineering task.
+1. **M15 and M30's own exit criterion — satisfied Dec 19 2026.** The owner reviewed this consolidated evidence
+   package (this document, at exact head `0583095` plus this PR's own corrective-pass commits) and the exact-head
+   PR it accompanies, and made the "separate merge approval" decision the specification requires, approving the
+   merge of this closure PR (#146) subject to the requirements recorded in section 0. No further implementation
+   work gated this; it was a sign-off, not an open engineering task, and it has now been given.
 2. **The owner's own review of the four M23 deferrals** (section 9) — whether to authorize any of the four
    remaining levers or cross-tab coordination as a future, separately scoped PR, or to close them permanently as
    accepted scope. Not required before 05M's own gate closes, since they were already recorded as owner-approved
