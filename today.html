@@ -464,7 +464,7 @@ async function loadActDefs(){
 }
 
 /* ===================== state ===================== */
-const state = { defs: null, sets: {}, manVer: '', actVer: '', chars: [], acct: null, items: [], pub: null, pubAt: 0, char: {}, tchar: null, objs: {}, failCount: 0, nextTry: 0 };
+const state = { defs: null, sets: {}, manVer: '', actVer: '', chars: [], acct: null, items: [], pub: null, pubAt: 0, char: {}, tchar: null, objs: {}, failCount: 0, nextTry: 0, rotFailCount: 0, rotNextTry: 0 };
 const nameOf = h => (state.defs && state.defs[h] && state.defs[h].n) || '';
 const PM_BUCKET = 215593132;
 
@@ -498,15 +498,21 @@ async function scan(opts = {}){
   try {
     await loadDefs();
     await loadActDefs();
-    // weekly rotations are public: no sign-in needed
-    if (opts.force || !state.pub || Date.now() >= state.pubDue){
+    // weekly rotations are public: no sign-in needed. Their own failures get their own backoff (rotFailCount /
+    // rotNextTry), separate from the ambient failCount / nextTry below: a Milestones failure must never be masked
+    // by an unrelated successful character read, and must never let tickRefresh's "reset passed" check retrigger a
+    // full scan every second forever while Milestones keeps failing.
+    if ((opts.force || !state.pub || Date.now() >= state.pubDue) && Date.now() >= (state.rotNextTry || 0)){
       if (!opts.silent) setStatus('Reading this week\'s rotations...');
       // public rotations failing must not stop your own characters from loading: keep the last ones and say so
       try {
         state.pub = await bungie('/Destiny2/Milestones/');
-        state.pubAt = Date.now(); state.pubDue = nextReset(); state.pubErr = '';
+        state.pubAt = Date.now(); state.pubDue = nextReset(); state.pubErr = ''; state.rotFailCount = 0;
         await loadObjectives(Object.values(state.pub).flatMap(m => (m.activities || []).flatMap(a => a.challengeObjectiveHashes || [])));
-      } catch (e){ state.pubErr = e.message || 'unavailable'; }
+      } catch (e){
+        state.pubErr = e.message || 'unavailable';
+        state.rotFailCount++; state.rotNextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.rotFailCount - 1));
+      }
     }
     if (auth.valid()){
       const acct = await getAccount();
@@ -861,7 +867,11 @@ function renderWeekly(){
     }));
   }
   if (!cards.length && state.cat !== 'all'){ el.innerHTML = ''; return; }
-  el.innerHTML = '<div class="sect"><span class="eyebrow">Weekly</span><h2>This week</h2><span class="dim-lbl">Weekly rotations from Bungie, the same for everyone. They change at the weekly reset.</span></div>' +
+  // same "last good read, overdue" note tickRefresh's footer shows (and the pattern tower.html uses for its own
+  // state.stale): the rotations here are from the last successful read, and that read's own reset has passed
+  const rotStale = state.rotFailCount > 0 && Date.now() >= state.pubDue;
+  el.innerHTML = '<div class="sect"><span class="eyebrow">Weekly</span><h2>This week</h2><span class="dim-lbl">Weekly rotations from Bungie, the same for everyone. They change at the weekly reset.' +
+    (rotStale ? ' <span style="color:#ffcf8a">Last good read ' + new Date(state.pubAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + '; a newer read is overdue and retrying.</span>' : '') + '</span></div>' +
     (cards.length ? '<div class="agrid">' + cards.join('') + '</div>' : '<div class="panel dim-lbl">Nothing matches the search.</div>');
 }
 function renderChar(){
@@ -927,10 +937,13 @@ function autoRefreshOk(minAge){ return $('autoRefresh').checked && state.acct &&
 window.addEventListener('focus', () => { if (autoRefreshOk(15e3)) scan({ silent: true }); });
 function tickRefresh(){
   document.querySelectorAll('[data-cd]').forEach(e => e.textContent = left(+e.dataset.cd));
-  if (state.pub && Date.now() >= state.pubDue && !state.scanning){ scan({ silent: true }); return; }   // reset passed: reload rotations
+  if (state.pub && Date.now() >= state.pubDue && Date.now() >= (state.rotNextTry || 0) && !state.scanning){ scan({ silent: true }); return; }   // reset passed: reload rotations
   const el = $('lastScan'); if (!el || !state.lastScan) return;
   const fmt = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-  const base = 'Rotations ' + fmt(state.pubAt) + (state.acct ? ' · your activities ' + fmt(state.lastScan) : '');
+  // rotations are stale once their own due date has passed and the refetch is backed off (rotFailCount>0): say so,
+  // rather than silently showing the last good reset's data with no sign it's overdue (tower.html's own pattern)
+  const rotStale = state.pub && state.rotFailCount > 0 && Date.now() >= state.pubDue;
+  const base = 'Rotations ' + fmt(state.pubAt) + (rotStale ? ' (stale, retrying)' : '') + (state.acct ? ' · your activities ' + fmt(state.lastScan) : '');
   if (!state.acct || !$('autoRefresh').checked){ el.textContent = base + (state.acct ? ' · auto-refresh off' : ''); return; }
   if (state.scanning){ el.textContent = base + ' · refreshing now'; return; }
   const s = Math.max(0, Math.ceil((state.lastScan + REFRESH_SECS * 1000 - Date.now()) / 1000));

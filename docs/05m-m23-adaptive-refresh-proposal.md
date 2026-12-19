@@ -316,3 +316,46 @@ The Advisor Escalation Policy's central-dispatch consultation trigger (`bungie()
 triggered: every change in this PR is page-level `scan()`/`autoRefreshOk()` logic and initial-state-object fields,
 confirmed by a diff review limited to those regions in each of the seven files; no shared dispatch code
 (`core.js`, `stream.js`) was touched.
+
+### Corrective commit (Dec 18 2026, same PR): today.html's rotation-backoff gap
+
+Found by owner/independent review of the implementation above, not by this batch's own prior measurement.
+today.html is the one page, of the seven lever #2 touched, with a *second* independently-scheduled fetch inside
+its own `scan()`: the public weekly rotations (`/Destiny2/Milestones/`), reloaded only once `Date.now() >=
+state.pubDue` (`pubDue` set by `nextReset()`), separately from the character Profile read the ambient
+`failCount`/`nextTry` pair above actually protects. The Milestones fetch was wrapped in its own inner
+`try { ... } catch (e){ state.pubErr = e.message || 'unavailable'; }` that never re-threw. So when Milestones
+failed repeatedly but the character Profile read (right after it, in the same `scan()` call) kept succeeding,
+execution still reached the unconditional `state.lastScan = Date.now(); state.failCount = 0;` near the end of
+`scan()` — resetting the *shared* ambient counter despite the Milestones failure, and leaving `pubDue` stuck in
+the past (it only advances on the Milestones success branch). `tickRefresh()`'s own per-second check
+(`if (state.pub && Date.now() >= state.pubDue && !state.scanning){ scan({silent:true}); return; }`) had nothing
+else gating it, so nothing ever stopped a fresh Milestones attempt from firing roughly once a second,
+indefinitely, for as long as Milestones kept failing and the character read kept succeeding.
+
+Reproduced first as a failing test (`tests/e2e_today_rotation_backoff.py`) against the unpatched head
+(`11204e2`): `state.pubDue` forced into the past, Milestones failing on every call, Profile succeeding on every
+call — **6 real Milestones requests measured in ~6.5 seconds of wall-clock time**. Fixed with an independent
+`state.rotFailCount`/`state.rotNextTry` pair (identical 1/2/4…15-minute doubling formula), gating both the
+Milestones fetch attempt itself and `tickRefresh()`'s `pubDue`-passed retrigger, plus a visible stale-rotations
+note (This week's section header and the footer timestamp line) once backed off past the due date, following
+tower.html's own "last good read, overdue" wording pattern. Same test, same scenario, after the fix: **1 request
+in the same ~6.5 s window**; later checks in the same run confirm the 15-minute cap and the reset-then-restart
+behavior. The ambient `failCount`/`nextTry` (character-read) path was confirmed unaffected in both directions —
+a concurrent Milestones failure never touches it, and this fix doesn't change its own formula or gating.
+
+The other five pages lever #2 touched (armor.html, vendors.html, vault.html, character.html, shaders.html) were
+individually audited for the same bug shape — an inner swallowed failure combined with its own due-date field
+and an unconditional tick-level retrigger — and none has it: their own swallowed inner failures (`readSpace`,
+`readInventory`, `loadStatDefs` on vault.html/character.html) have no independent due-date field and retry only
+at the normal `REFRESH_SECS`-gated `tickRefresh()` cadence, bounded regardless of the sub-read's own outcome.
+today.html remains the only one of the seven with a second, independently-scheduled fetch inside `scan()`.
+
+Coverage is now precisely: index.html has full behavioral coverage (60 s floor plus ambient backoff,
+`tests/e2e_scan_backoff_sevenpages.py`); today.html has full behavioral coverage for **both** its ambient
+character-read backoff and its independent rotation backoff (`tests/e2e_today_rotation_backoff.py`, this
+commit); the remaining five pages still have only the smoke check described above — no deeper coverage was added
+to them, because no equivalent bug was found. This does not change M23's overall status (still a partial
+implementation of the six-lever proposal); it closes the today.html rotation-backoff gap specifically. Not
+consulted: the Advisor Escalation Policy's trigger, for the same reason as above — the change stays confined to
+today.html's own `scan()`/`tickRefresh()` and initial state, plus the new test file.

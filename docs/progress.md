@@ -1520,6 +1520,85 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
   by this PR and still applies exactly as before. This PR must not be merged by the agent that opened it; it needs
   explicit owner review and approval first.
 
+## 05M Phase 4 M23: corrective commit, today.html rotation-backoff gap (Dec 18 2026)
+
+- **Found by owner/independent review of the PR above, not by this batch's own prior measurement.** Lever #2 (the
+  `failCount`/`nextTry` ambient backoff added to today.html by the PR described above) protects the signed-in
+  character read, but today.html's `scan()` also reads something with its own independent "due" schedule the
+  other six pages don't have: the public weekly rotations (`/Destiny2/Milestones/`, reloaded only once `Date.now()
+  >= state.pubDue`, `pubDue` set by `nextReset()`). The Milestones fetch was wrapped in its own inner
+  `try { ... } catch (e){ state.pubErr = e.message || 'unavailable'; }` that never re-threw. So when Milestones
+  failed but the character Profile read (right after it, in the same `scan()` call) kept succeeding, execution
+  still reached the unconditional `state.lastScan = Date.now(); state.failCount = 0;` near the end of `scan()` —
+  resetting the *shared* ambient backoff counter even though Milestones had just failed. Because `pubDue` is only
+  ever advanced inside the Milestones success branch, it stayed stuck in the past after a failure, and
+  `tickRefresh()`'s own per-second check (`if (state.pub && Date.now() >= state.pubDue && !state.scanning){
+  scan({silent:true}); return; }`) had nothing gating it — with `failCount` being reset to 0 by the unrelated,
+  succeeding character read on every call, nothing ever stopped a full `scan()` (including a fresh Milestones
+  attempt) from firing roughly once a second, indefinitely, for as long as Milestones kept failing and the
+  character read kept succeeding.
+- **Reproduced first, as a failing test, before any source change**: `tests/e2e_today_rotation_backoff.py`,
+  run against the PR's own unpatched head (`11204e2`) with `state.pubDue` forced into the past and every
+  `/Destiny2/Milestones/` call failing while every Profile call kept succeeding — **measured 6 real Milestones
+  requests in ~6.5 seconds of wall-clock time** (real numbers from this run, not an estimate), confirming the
+  unthrottled retry.
+- **Fix**: an independent `state.rotFailCount` / `state.rotNextTry` pair (same 1/2/4…15-minute doubling formula),
+  separate from the existing ambient `state.failCount`/`state.nextTry`. It gates (a) the Milestones fetch attempt
+  itself — `if ((opts.force || !state.pub || Date.now() >= state.pubDue) && Date.now() >= (state.rotNextTry ||
+  0))` — so a concurrent successful character read can never mask or reset it, and (b) `tickRefresh()`'s own
+  `pubDue`-passed retrigger, so the per-second timer can no longer bypass the backoff. A successful Milestones
+  read resets `rotFailCount` to 0 and clears `pubErr`, exactly mirroring the ambient pattern but on its own field.
+  Also added a visible stale-rotations note (This week's section header, and the footer "Rotations … · your
+  activities …" line) once backed off past the due date, following the same "last good read, overdue" wording
+  tower.html already uses for its own `state.stale`.
+- **After the fix, same test, same scenario: 1 real Milestones request in the same ~6.5 second window** (bounded
+  by the new backoff, matching the 1/2/4…15 min cap formula on later checks in the same test run). The test also
+  confirms: the ambient `failCount`/`nextTry` (character-read) path is completely unaffected by a concurrent
+  Milestones failure or by this change in either direction; a success resets `rotFailCount` to 0 and a fresh
+  failure afterward restarts the doubling sequence at ≈1 minute rather than continuing a stale escalation
+  (mirroring the equivalent check in `tests/e2e_scan_backoff_sevenpages.py` for index.html's own counter); and the
+  reverse scenario (Profile failing repeatedly while Milestones keeps succeeding) still exercises the pre-existing
+  ambient backoff exactly as before this change.
+- **Audited the other five pages this PR touched** (armor.html, vendors.html, vault.html, character.html,
+  shaders.html — index.html already has the full `tests/e2e_scan_backoff_sevenpages.py` coverage) for the same
+  shape of bug: a nested `try`/`catch` inside `scan()` that swallows one Bungie call's failure without
+  re-throwing, combined with a separate "due" timestamp for that same call and an unconditional tick-level
+  retrigger for it. **None found.** Each of the five has at most a swallowed inner failure for a sub-read
+  (`readSpace`, `readInventory`, `loadStatDefs` on vault.html/character.html), but none of those sub-reads has its
+  own independent due-date field or its own tick-level trigger outside the normal `REFRESH_SECS`-gated
+  `tickRefresh()` cadence (`Date.now() - state.lastScan > REFRESH_SECS*1000 && autoRefreshOk(...)`), which is
+  itself bounded by the normal scan cadence regardless of the sub-read's own outcome. today.html is the only one
+  of the seven with a second, independently-scheduled fetch inside `scan()`.
+- **Corrected, precise statement of regression coverage** (supersedes the "other six pages got a smoke check"
+  line in the M23 implementation entry above, which still accurately describes those pages' *character-read*
+  ambient backoff coverage, not today.html's *rotation* backoff): index.html has full behavioral coverage for its
+  60 s floor and its ambient backoff (`e2e_scan_backoff_sevenpages.py`). today.html now has full behavioral
+  coverage for **both** its ambient character-read backoff and its independent rotation backoff
+  (`e2e_today_rotation_backoff.py`, this commit). armor.html, vendors.html, vault.html, character.html and
+  shaders.html still have only the smoke check from the prior commit (load, auto-scan under the mocked fixtures,
+  `state.failCount` exposed as a number, zero page errors) — no equivalent bug was found in them, so none needed
+  deeper coverage, but none should be assumed to have it either.
+- Regression check: `tests/perf_05m.py --only focus --runs 1` still reports **59 read:profile / 63 total
+  calls/hour** for `m23_focus_scans_index`, unchanged (expected: this fix touches only today.html, and
+  index.html's own numbers come from a different page entirely). `tests/e2e_scan_backoff_sevenpages.py` passes in
+  full, unmodified. Full suite: `python tests/run_all.py -j 4` → 161 tests, 12 failed, all pre-existing and
+  unrelated to this change (re-confirmed in isolation, outside `-j4` contention, where relevant): the
+  cloud/miniflare suite (`e2e_cloud*.py`, `e2e_loadouts_init.py`) fails because `worker/app/node_modules` is not
+  installed in this environment (`npm ci` was never run here, same documented gap as before this commit);
+  `e2e_write_retry.py` fails to even launch its Firefox engine (`BrowserType.launch: spawn UNKNOWN`), the same
+  documented pre-existing flake; `e2e_apply.py`, `e2e_gamedata.py` and `e2e_deploy_guard.py` failed only under
+  `-j4` parallel-load contention and pass cleanly when re-run individually — none of the three touch today.html
+  or any shared dispatch code this commit changed. `node tools/ops/secretscan.js`: 669 tracked files, 0 findings.
+  `node --check` was run against today.html's extracted inline script (the only `.js`-shaped code this commit
+  touches, besides the new `tests/e2e_today_rotation_backoff.py` test file itself, which needs no such check).
+- Advisor Escalation Policy: not consulted. The change is confined to today.html's own `scan()`/`tickRefresh()`
+  and initial state object (plus a new regression test); no shared dispatch code (`core.js`'s own
+  `bungie()`/`bungieAction()`, `stream.js`) was touched, confirmed by limiting the diff to those regions.
+- This closes the today.html rotation-backoff gap specifically. It does not change M23's overall status: still a
+  **partial implementation** of the six-lever proposal (two of six levers implemented, now with this one
+  corrective fix on top of lever #2's today.html coverage; four levers and cross-tab coordination remain
+  deferred). Still not merged; owner review pending.
+
 ## Known test flakes
 - **Fixed (Dec 1 2026):** `loadout_tests.js`, check "no account or instance ids anywhere in the template", failed whenever the time held the text `123` (the test's private item id), because the template's timestamps are searched too. That section now runs on a pinned clock whose digits cannot contain it; the check itself is unchanged, and a new check shows a planted id is still found.
 - **Fixed (Dec 1 2026):** `e2e_vendors.py` failed from Tuesday 17:00 UTC to Friday 17:00 UTC, when the page rightly shows no Xûr section (also on `main` at `f4c39c84`). The page's clock is now pinned to a Saturday, and the test checks him present, away, both resets to the second, and an open page flipping across each reset.
