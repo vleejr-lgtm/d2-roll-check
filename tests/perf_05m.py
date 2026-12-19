@@ -821,7 +821,8 @@ async def main(a):
                     post = await pg.evaluate("""() => { const r = OptView.opt().result; return {
                         status: r.status, cached: !!r.cached, timing: r.timing, work_ms: r.work ? r.work.ms : null,
                         cacheSizeAfter: ArmorOptimizer._cache ? ArmorOptimizer._cache.size : null,
-                        hardwareConcurrency: navigator.hardwareConcurrency, optWorkersSetting: localStorage.getItem('optWorkers')
+                        hardwareConcurrency: navigator.hardwareConcurrency, deviceMemory: navigator.deviceMemory || null,
+                        optWorkersSetting: localStorage.getItem('optWorkers')
                     }; }""")
                     if post['cached']:
                         raise AssertionError('optimizer_page_first_result: result.cached was true -- this run hit '
@@ -853,8 +854,16 @@ async def main(a):
                         'and `OptView.opt().result === null` right before the Optimize click, and asserts '
                         '`result.cached` is falsy right after -- a failed assertion raises and the run counts as '
                         'failed, it never silently reports a cache-hit timing. cache_evidence below lists, per run, '
-                        'the actual `timing.cacheHit` (must be 0), `work.ms` (engine-only compute time, no '
-                        'JS/poll overhead), worker count and `navigator.hardwareConcurrency`/`optWorkers` setting.',
+                        'the actual `timing.cacheHit` (must be 0) and `work.ms` -- NOT pure engine compute time: '
+                        'armoroptimizer.js\'s own run() sets `r.work.ms = Date.now() - started` (started = right '
+                        'after prepare(), before any worker is spawned) and derives '
+                        '`timing.computeMs = r.work.ms - timing.workerStartMs`, so `work.ms = workerStartMs + '
+                        'computeMs` -- it includes Worker spawn/first-report time, confirmed by reading '
+                        'armoroptimizer.js\'s own run()/done(), not assumed. `timing.workers` (the field actually '
+                        'reported per run) is set from `cores = navigator.hardwareConcurrency || 2` and '
+                        '`workerCount(workerProfile(), cores, navigator.deviceMemory)` (armoroptimizer.js\'s own '
+                        'run(), cited by line, not inferred) -- `hardwareConcurrency`/`deviceMemory`/`optWorkers` '
+                        'are recorded alongside it so that derivation is fully observed, not guessed.',
                     cache_evidence=opt_evidence)
             else:
                 results['optimizer_page_first_result'] = {
