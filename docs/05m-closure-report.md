@@ -213,6 +213,13 @@ an applicable pass/fail condition.
   cause undetermined** — not a confidently diagnosed flake, and not dismissed. Since the triggering PR touched no
   application code, there is no causal code change to investigate; it was not pursued further, per the scope of
   the PR that recorded it.
+- **`e2e_studio.py`** — this closure document's own PR (#146, also documentation-only, touching no `.html`/`.js`
+  file) saw a comparable single intermittent failure on its first CI run, at the "Use current artifact: named
+  after the artifact, not the shared row" check, with a truncated captured string; passed cleanly on a rerun of
+  the same job at the same head. This is additional evidence of the same class of issue as the
+  `e2e_opt_layout.py` entry above — **consistent with a timing issue, with root cause undetermined**, not a
+  confidently diagnosed flake. Since this PR touches no application code either, there is no causal code change
+  to investigate here, and it was not pursued further.
 - **WebKit offline-navigation skip** (`tests/e2e_sw_cache.py`, per `CLAUDE.md`'s Testing section): WebKit offline
   navigation is untested on Linux CI (one local Windows run saw `page.goto()` under `set_offline(True)` raise an
   internal WebKit error); skipped with a printed note rather than silently passed.
