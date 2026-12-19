@@ -318,6 +318,16 @@ an applicable pass/fail condition.
   `e2e_opt_layout.py` entry above — **consistent with a timing issue, with root cause undetermined**, not a
   confidently diagnosed flake. Since this PR touches no application code either, there is no causal code change
   to investigate here, and it was not pursued further.
+- **`e2e_loadouts_init.py`** — this closure document's own PR (#146, documentation-only, touching no `.html`/
+  `.js` file, after this corrective pass's own push) failed once in CI with `errors ['webkit: storage never
+  opens: Cloud Sync says it could not be read and offers no Turn on']`. This is a different symptom than the
+  `e2e_opt_layout.py`/`e2e_studio.py` entries above (not a truncated-string timing assertion) and is recorded
+  separately rather than folded into the same "timing issue" framing. The same CI job's own log shows roughly
+  30 `HTTP connection failed: TLS handshake failed: received fatal alert: CertificateUnknown` lines immediately
+  around the failure, consistent with transient GitHub-runner network/TLS flakiness rather than an application
+  defect — but this is circumstantial, not a confirmed root cause. Passed cleanly (162/162) on an immediate
+  rerun of the same job at the same head, with no code change. Not pursued further, for the same reason as the
+  other two entries: this PR touches no application code, so there is no causal code change to investigate.
 - **WebKit offline-navigation skip** (`tests/e2e_sw_cache.py`, per `CLAUDE.md`'s Testing section): WebKit offline
   navigation is untested on Linux CI (one local Windows run saw `page.goto()` under `set_offline(True)` raise an
   internal WebKit error); skipped with a printed note rather than silently passed.
@@ -391,9 +401,10 @@ be declared fully closed is exactly what the specification's own Phase 5 names:
    remaining levers or cross-tab coordination as a future, separately scoped PR, or to close them permanently as
    accepted scope. Not required before 05M's own gate closes, since they were already recorded as owner-approved
    deferrals before this report.
-3. **The `e2e_opt_layout.py` and `e2e_studio.py` intermittent failures** (section 8) — no action is proposed or
-   required; both are recorded for visibility, consistent with a timing issue, with root cause undetermined, in
-   case a future recurrence makes either worth investigating.
+3. **The `e2e_opt_layout.py`, `e2e_studio.py` and `e2e_loadouts_init.py` intermittent failures** (section 8) —
+   no action is proposed or required; all three are recorded for visibility (the first two consistent with a
+   timing issue, the third circumstantially consistent with transient CI-runner network flakiness; root cause
+   undetermined for all three), in case a future recurrence makes any worth investigating.
 
 No credential change, Cloudflare action, Bungie write, production migration, or any item outside 05M's own
 stated scope is requested, implied, or authorized by this report.
