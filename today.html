@@ -464,7 +464,7 @@ async function loadActDefs(){
 }
 
 /* ===================== state ===================== */
-const state = { defs: null, sets: {}, manVer: '', actVer: '', chars: [], acct: null, items: [], pub: null, pubAt: 0, char: {}, tchar: null, objs: {} };
+const state = { defs: null, sets: {}, manVer: '', actVer: '', chars: [], acct: null, items: [], pub: null, pubAt: 0, char: {}, tchar: null, objs: {}, failCount: 0, nextTry: 0 };
 const nameOf = h => (state.defs && state.defs[h] && state.defs[h].n) || '';
 const PM_BUCKET = 215593132;
 
@@ -492,6 +492,7 @@ $('btnScan').onclick = () => scan({ force: true });
 function clearPersonal(){ state.char = {}; state.items = []; state.chars = []; state.tchar = null; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
+  if (opts.silent && state.failCount && Date.now() < state.nextTry) return;   // back off after failures
   state.scanning = true; $('btnScan').disabled = true;
   const prevStatus = $('status').textContent;
   try {
@@ -525,13 +526,18 @@ async function scan(opts = {}){
       await loadObjectives(Object.values(state.char).flatMap(c => ((c && c.availableActivities) || []).flatMap(a => (a.challenges || []).map(x => x.objective && x.objective.objectiveHash))));
       if (!state.tchar || !state.chars.some(c => c.id === state.tchar)) state.tchar = ls.get('todayChar') && state.chars.some(c => c.id === ls.get('todayChar')) ? ls.get('todayChar') : state.activeChar;
     }
-    state.lastScan = Date.now();
+    state.lastScan = Date.now(); state.failCount = 0;
     render();
     const nAct = state.nActs || 0;
     setStatus(opts.silent ? prevStatus : (Object.keys(state.pub || {}).length + ' weekly rotations' + (auth.valid() ? ', ' + nAct + ' activities your ' + ((state.chars.find(c => c.id === state.tchar) || {}).name || 'character') + ' can play.' : '. Sign in with Bungie to see what your characters can play, your challenge progress and rewards.')));
     if (state.pubErr) setStatus('This week\'s rotations could not be read (' + state.pubErr + '). Your characters loaded; try ↻ again later.', true);
     tickRefresh();
-  } catch (e){ if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; } setStatus(e.message, true); }
+  } catch (e){
+    if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
+    // keep the last good state on screen and back off (1, 2, 4... up to 15 minutes)
+    state.failCount++; state.nextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.failCount - 1));
+    setStatus(e.message, true);
+  }
   finally { state.scanning = false; $('btnScan').disabled = false; }
 }
 async function loadObjectives(hashes){

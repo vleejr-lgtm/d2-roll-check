@@ -253,7 +253,7 @@ $('btnAuth').onclick = () => {
 
 /* ===================== state ===================== */
 const CLASS = ['Titan', 'Hunter', 'Warlock'];
-const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, items: [], scanning: false };
+const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, items: [], scanning: false, failCount: 0, nextTry: 0 };
 const nameOf = h => (state.defs && state.defs[h] && state.defs[h].n) || '';
 const PM_BUCKET = 215593132;
 /* ---- account, characters, inventory (for the Activity stream) ---- */
@@ -323,6 +323,7 @@ $('vSigninBtn').onclick = () => $('btnAuth').click();
 function clearPersonal(){ state.loadouts = null; state.items = []; state.chars = []; state.space = []; state.vmoney = []; state.vslots = null; state.inv = null; state.lastScan = 0; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
+  if (opts.silent && state.failCount && Date.now() < state.nextTry) return;   // back off after failures
   if (!auth.valid()){ render(); setStatus('Sign in with Bungie (top right) to see your vault and inventory.'); return; }
   state.scanning = true; $('btnScan').disabled = true;
   const prev = $('status').textContent;
@@ -347,11 +348,16 @@ async function scan(opts = {}){
     state.items = readItems(p);
     await readSpace(p);
     try { state.inv = await readInventory(p); } catch (e){ console.warn('inventory', e); state.inv = null; }
-    state.lastScan = Date.now();
+    state.lastScan = Date.now(); state.failCount = 0;
     render();
     if (!opts.silent) setStatus(state.items.length + ' items across your vault and ' + state.chars.length + ' characters.');
     else setStatus(prev);
-  } catch (e){ if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; } setStatus(e.message, true); }
+  } catch (e){
+    if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
+    // keep the last good state on screen and back off (1, 2, 4... up to 15 minutes)
+    state.failCount++; state.nextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.failCount - 1));
+    setStatus(e.message, true);
+  }
   finally { state.scanning = false; $('btnScan').disabled = false; tickRefresh(); }
 }
 

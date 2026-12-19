@@ -291,7 +291,7 @@ $('btnAuth').onclick = () => {
 
 /* ===================== state ===================== */
 const CLASS = ['Titan', 'Hunter', 'Warlock'];
-const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, items: [], scanning: false };
+const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, items: [], scanning: false, failCount: 0, nextTry: 0 };
 const nameOf = h => (state.defs && state.defs[h] && state.defs[h].n) || '';
 const PM_BUCKET = 215593132;
 /* ---- account, characters, inventory (for the Activity stream) ---- */
@@ -370,6 +370,8 @@ $('btnScan') && ($('btnScan').onclick = () => scan({ force: true }));
 $('cSigninBtn').onclick = () => $('btnAuth').click();
 async function scan(opts = {}){
   if (state.scanning) return;
+  // back off after failures, but never for a manual click or a write-triggered rescan (opts.manual)
+  if (opts.silent && !opts.manual && state.failCount && Date.now() < state.nextTry) return;
   if (!auth.valid()){ render(); setStatus('Sign in with Bungie (top right) to see your characters.'); return; }
   state.scanning = true;
   const prev = $('status').textContent;
@@ -394,7 +396,7 @@ async function scan(opts = {}){
       .map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light, cls: c.classType }));
     readChars(p); state.inv = inv;
     state.incomplete = !p.profileInventory || !p.profileInventory.data || !p.characterInventories || !p.characterInventories.data;
-    state.lastScan = Date.now(); state.scanErr = '';
+    state.lastScan = Date.now(); state.scanErr = ''; state.failCount = 0;
     try { await loadStatDefs(); } catch {}
     if (!ticketLive(t)){ clearPersonal(); throw staleAccount(); }
     fillCharSel(p); updateAuthUi();
@@ -405,13 +407,15 @@ async function scan(opts = {}){
     if (!opts.silent) setStatus(''); else setStatus(prev);
   } catch (e){
     if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
+    // keep the last good state on screen and back off (1, 2, 4... up to 15 minutes)
+    state.failCount++; state.nextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.failCount - 1));
     state.scanErr = e.message; setStatus(e.message, true); render();
   }
   finally { state.scanning = false; tickRefresh(); }
 }
 // after a move, equip or pull that worked: read again shortly so vault counts, capacity and the other characters
 // match Bungie (one read even when several moves happen close together)
-function refreshSoon(){ clearTimeout(state.reT); state.reT = setTimeout(() => { if (auth.valid()) scan({ silent: true }); }, 2500); }
+function refreshSoon(){ clearTimeout(state.reT); state.reT = setTimeout(() => { if (auth.valid()) scan({ silent: true, manual: true }); }, 2500); }
 // sign out or another account: nothing of the previous account stays on screen
 function clearPersonal(){
   state.full = []; state.items = []; state.chars = []; state.loadouts = null; state.vault = []; state.inv = null; state.space = []; state.vmoney = []; state.vslots = null;
@@ -789,7 +793,7 @@ async function moveItem(i, target, equip){
     render(); refreshSoon();
   } catch (e){
     setStatus(isGoneError(e) ? i.name + ' moved in game. Refreshing.' : e.message, true);
-    render(); if (isGoneError(e)) scan({ silent: true });
+    render(); if (isGoneError(e)) scan({ silent: true, manual: true });
     throw e;
   }
 }
@@ -893,7 +897,7 @@ async function doAct(a, i, c, to, btn){
       await setLock(i, !i.locked); i.locked = !i.locked; toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name);
     }
     closePop(); render(); if (a !== 'lock') refreshSoon();
-  } catch (e){ btn.disabled = false; setStatus(isGoneError(e) ? i.name + ' moved in game. Refreshing.' : e.message, true); if (isGoneError(e)) scan({ silent: true }); }
+  } catch (e){ btn.disabled = false; setStatus(isGoneError(e) ? i.name + ' moved in game. Refreshing.' : e.message, true); if (isGoneError(e)) scan({ silent: true, manual: true }); }
 }
 function openPm(key, anchor, c){
   const i = c.pm.find(x => (x.id || ('h' + x.hash)) === key); if (!i) return;
@@ -912,7 +916,7 @@ function openPm(key, anchor, c){
     const b = $('cPmVault'); b.disabled = true;
     if (typeof pmToVault !== 'function'){ setStatus('Postmaster tools are still loading. Try again in a moment.', true); b.disabled = false; return; }
     await pmToVault(c.id, i.id || '0', i.hash, b);
-    closePop(); scan({ silent: true });
+    closePop(); scan({ silent: true, manual: true });
   };
 }
 function openPicker(b, anchor, c){

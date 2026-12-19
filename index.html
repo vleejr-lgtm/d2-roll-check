@@ -656,7 +656,7 @@ function getPresetState(){
   return out;
 }
 const $ = id => document.getElementById(id);
-const state = { defs: null, wl: null, items: [], picked: new Set(), filter: new Set(['god','keep','close','review','trash','unrated','exotic']) };
+const state = { defs: null, wl: null, items: [], picked: new Set(), filter: new Set(['god','keep','close','review','trash','unrated','exotic']), failCount: 0, nextTry: 0 };
 const VERDICT_ORDER = { god: 0, keep: 1, close: 2, exotic: 3, review: 4, unrated: 5, trash: 6 };
 const LABEL = { god: 'God roll', keep: 'Keep', close: 'Close roll', review: 'Review', trash: 'Trash', unrated: 'Not rated', exotic: 'Exotic' };
 const CLASS = ['Titan', 'Hunter', 'Warlock'];
@@ -925,6 +925,9 @@ async function findAccount(input){
 
 async function scan(opts = {}){
   if (state.scanning) return;
+  // back off after failures, but never for a manual click (the Refresh button passes silent:true too, to stay quiet
+  // when items are already on screen; opts.manual tells the two apart so a manual refresh is never held back)
+  if (opts.silent && !opts.manual && state.failCount && Date.now() < state.nextTry) return;
   const silent = !!opts.silent, prevStatus = $('status').textContent;
   const prevIds = new Set(state.items.map(i => i.id));
   const full = $('bungieName').value.trim();
@@ -970,12 +973,14 @@ async function scan(opts = {}){
     const nowIds = new Set(state.items.map(i => i.id));
     const gone = prevIds.size ? [...prevIds].filter(id => !nowIds.has(id)) : [];
     gone.forEach(id => state.picked.delete(id));
-    state.lastScan = Date.now(); state.scanErr = '';
+    state.lastScan = Date.now(); state.scanErr = ''; state.failCount = 0;
     tickRefresh();
     if (gone.length){ const m = gone.length + (gone.length === 1 ? ' weapon' : ' weapons') + ' gone since last check (dismantled or deleted).'; toast(m); setStatus(m); }
     else if (silent) setStatus(prevStatus);
   } catch (e){
     if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
+    // keep the last good state on screen and back off (1, 2, 4... up to 15 minutes)
+    state.failCount++; state.nextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.failCount - 1));
     state.scanErr = e.message;
     setStatus(e.message, true);
   } finally {
@@ -2286,15 +2291,15 @@ function updateFooter(){
 }
 
 // ---- refresh: button, on returning to the tab, and every 60s while visible ----
-$('btnRefresh2').onclick = () => { if (!state.items.length && !state.acct) { scan(); return; } scan({ silent: true }); };
+$('btnRefresh2').onclick = () => { if (!state.items.length && !state.acct) { scan(); return; } scan({ silent: true, manual: true }); };
 $('autoRefresh').checked = ls.get('autoRefresh') !== '0';
 $('autoRefresh').onchange = () => { ls.set('autoRefresh', $('autoRefresh').checked ? '1' : '0'); tickRefresh(); };
 function autoRefreshOk(minAge){
   return $('autoRefresh').checked && state.acct && !state.scanning && !state.busy && !document.hidden &&
     $('detail').classList.contains('hidden') && Date.now() - (state.lastScan || 0) > minAge;
 }
-window.addEventListener('focus', () => { if (autoRefreshOk(15e3)) scan({ silent: true }); });
-document.addEventListener('visibilitychange', () => { if (autoRefreshOk(15e3)) scan({ silent: true }); });
+window.addEventListener('focus', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
+document.addEventListener('visibilitychange', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
 const REFRESH_SECS = 60;
 // once a second: show when data was read and the countdown, and refresh when it hits zero
 function tickRefresh(){

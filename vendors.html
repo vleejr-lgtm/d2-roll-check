@@ -507,7 +507,7 @@ const HIDE_PLUG = /shader|ornament|tracker|memento|masterwork|catalyst|mod|weapo
 const V = { buy: 'Buy', maybe: 'Maybe', have: 'Have it', skip: 'Skip', unrated: 'Unrated' };
 const VORDER = { buy: 0, maybe: 1, unrated: 2, have: 3, skip: 4 };
 const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, items: [], vend: {}, vchar: null, wl: null, wlKey: '',
-  show: new Set(JSON.parse(ls.get('vendShow') || '["buy","maybe","unrated"]')), kinds: new Set(['weapons', 'armor', 'other']) };
+  show: new Set(JSON.parse(ls.get('vendShow') || '["buy","maybe","unrated"]')), kinds: new Set(['weapons', 'armor', 'other']), failCount: 0, nextTry: 0 };
 const nameOf = h => (state.defs && state.defs[h] && state.defs[h].n) || '';
 const PM_BUCKET = 215593132;
 
@@ -573,11 +573,14 @@ $('charSel').onchange = () => ls.set('pullChar2', $('charSel').value);
 /* getAccount: core.js */
 
 $('btnScan').onclick = () => scan({ vendors: true });
-$('btnRefresh2').onclick = () => scan({ vendors: true, silent: !!state.acct });
+$('btnRefresh2').onclick = () => scan({ vendors: true, silent: !!state.acct, manual: true });
 // sign out or another account: nothing of the previous account stays on screen (core.js accountReset)
 function clearPersonal(){ state.vend = {}; state.items = []; state.chars = []; state.lastScan = 0; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
+  // back off after failures, but never for a manual click (opts.manual: the Refresh button passes silent:true too,
+  // to stay quiet when it has an account already, and must never be held back)
+  if (opts.silent && !opts.manual && state.failCount && Date.now() < state.nextTry) return;
   if (!auth.valid()){ setStatus('Vendors need you signed in. Click Sign in with Bungie (top right).', true); return; }
   state.scanning = true; $('btnScan').disabled = true;
   const prevStatus = $('status').textContent;
@@ -599,9 +602,11 @@ async function scan(opts = {}){
     const v = state.vend[state.vchar];
     if (opts.vendors || !v || Date.now() >= v.due) await loadVendors(state.vchar);
     else if (opts.silent) setStatus(prevStatus);
-    state.lastScan = Date.now();
+    state.lastScan = Date.now(); state.failCount = 0;
     tickRefresh();
   } catch (e){
+    // keep the last good state on screen and back off (1, 2, 4... up to 15 minutes)
+    state.failCount++; state.nextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.failCount - 1));
     const m = e.message || '';
     setStatus(/scope|privilege|AccessNotPermitted|not authorized/i.test(m)
       ? m + '\nYour Bungie app needs vendor access: on bungie.net/en/Application, open your app, tick "Read your Destiny 2 vendor and advisor information" in OAuth Scope, save, then Sign in again here.'

@@ -234,7 +234,7 @@ $('btnAuth').onclick = () => {
 
 /* ===================== state ===================== */
 const CLASS = ['Titan', 'Hunter', 'Warlock'];
-const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, items: [], shaders: [], owned: null, scanning: false };
+const state = { defs: null, sets: {}, manVer: '', chars: [], acct: null, items: [], shaders: [], owned: null, scanning: false, failCount: 0, nextTry: 0 };
 const nameOf = h => (state.defs && state.defs[h] && state.defs[h].n) || '';
 const PM_BUCKET = 215593132;
 /* ---- account, characters, inventory (for the Activity stream) ---- */
@@ -329,6 +329,7 @@ $('btnScan').onclick = () => scan({ force: true });
 function clearPersonal(){ state.owned = null; state.items = []; state.chars = []; render(); }
 async function scan(opts = {}){
   if (state.scanning) return;
+  if (opts.silent && state.failCount && Date.now() < state.nextTry) return;   // back off after failures
   state.scanning = true; $('btnScan').disabled = true;
   const prev = $('status').textContent;
   try {
@@ -348,14 +349,19 @@ async function scan(opts = {}){
       const o = readOwned(p);
       state.owned = o.seen.size ? o : null;
       if (!state.owned) setStatus('Bungie returned no collection data. Your collections may be set to private in your Bungie privacy settings.', true);
-      state.lastScan = Date.now();
+      state.lastScan = Date.now(); state.failCount = 0;
     } else state.owned = null;
     await defsP;
     render();
     if (state.owned && !opts.silent){ const own = state.shaders.filter(s => statusOf(s) === 'own').length; setStatus(own + ' of ' + state.shaders.length + ' shaders collected.'); }
     else if (!auth.valid()) setStatus(state.shaders.length + ' shaders. Sign in with Bungie to see which ones you own.');
     else if (opts.silent) setStatus(prev);
-  } catch (e){ if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; } setStatus(e.message, true); }
+  } catch (e){
+    if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
+    // keep the last good state on screen and back off (1, 2, 4... up to 15 minutes)
+    state.failCount++; state.nextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.failCount - 1));
+    setStatus(e.message, true);
+  }
   finally { state.scanning = false; $('btnScan').disabled = false; tickRefresh(); }
 }
 
