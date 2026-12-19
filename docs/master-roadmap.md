@@ -106,6 +106,13 @@ Phase 0 (reconcile) → **Phase 1 (M01–M08)** implementation complete, product
 - Use one nonblocking overlay with CSS transform and opacity only. Group rapid pulls, respect reduced motion and preserve accessible text feedback. Never delay the transfer, inventory update or next input.
 - Add no network requests, polling, dependencies or idle animation. Compare single and rapid mocked pulls with motion on and off on desktop and throttled mobile. Check request counts, input responsiveness, time to inventory update, dropped frames and layout shifts. If the effect causes a repeatable slowdown or visible stutter, ship only the existing static confirmation.
 
+### Sort My Weapons by letter grade (Milestone 06 candidate)
+
+**Proposed, planning only.** Add grade sorting to the existing Sort menu for the main card grade, PvE grade or PvP grade. Use the displayed grade for the chosen column, independently of verdict and numeric roll score. Default to S → A → B → C → D → F and allow the reverse order. Keep unrated or missing grades last in both directions.
+
+- Preserve active search and filters, existing sort options and identical ordering in Detailed, Compact and Grid views. Break ties by weapon name and then item instance ID. Sort locally without additional API requests or changes to ratings.
+- Test a fixture with Felwinter’s Lie (A overall, C PvE), Convened Recurve (B overall, F PvE) and Better Devils (C overall, C PvE). Highest overall should give that order. Highest PvE should put Better Devils and Felwinter’s Lie before Convened Recurve. Cover S and D grades, reverse sorting, duplicate copies and missing PvP data.
+
 ### Frontend design standard
 
 For future interface work, use the installed `/impeccable` skill before implementation and during final review. Keep the dark theme and gold accents. Check typography, spacing, navigation, keyboard access and responsive layouts. Before pushing, review desktop, tablet and mobile screenshots and test the affected interactions. This applies to the account menu, My Guardian, Help, About, search, Bounties and gear labels.
