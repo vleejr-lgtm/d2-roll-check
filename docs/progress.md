@@ -1470,6 +1470,56 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
 - What the engine loop does not cover: two simultaneously valid identities (impossible in one origin; only sequential replacement of one mocked identity by another is exercised), real Bungie accounts, the Web Locks fallback remediation, issue #125.
 - M28 is complete within its mocked browser-regression scope once PR 135 merges. M29 stays partial (Activity Stream and performance cases wait on Phase 4). The degraded scheduled data sync is a separate follow-up and untouched.
 
+## 05M Phase 4 M23: implementation of two approved levers (PR `feat/05m-m23-refresh-backoff`, Dec 18 2026)
+
+- Scope: the owner approved exactly two of the six candidate levers from `docs/05m-m23-adaptive-refresh-proposal.md`
+  §5 for implementation; the other four levers and all cross-tab coordination remain deferred and untouched. **Partial
+  implementation**, not "M23 complete" — see `docs/master-roadmap.md`'s M23 row for the precise status wording.
+- **Lever #1**: index.html's `window.addEventListener('focus', ...)` and `document.addEventListener('visibilitychange',
+  ...)` now gate at `autoRefreshOk(60e3)` instead of `autoRefreshOk(15e3)`. No other page's own 15 s focus-listener
+  floor (armor.html, vendors.html, today.html, character.html, vault.html, shaders.html) was touched — the finding
+  and the approval were specific to index.html.
+- **Lever #2**: added the exact `failCount`/`nextTry` exponential backoff pattern tower.html already ships (reset
+  to 0 on success; on failure, `nextTry = Date.now() + Math.min(15*60e3, 60e3*2**(failCount-1))`; checked only for
+  a **silent ambient** trigger) to the seven pages that lacked it: index.html, armor.html, vendors.html, today.html,
+  character.html, vault.html, shaders.html. Three pages (index.html, armor.html, character.html) have call sites
+  that pass `silent:true` for a deliberate, non-ambient rescan too — a quiet manual Refresh-button click, or a
+  rescan that follows a confirmed write (a mod apply on armor.html, a move/equip/pull/postmaster-to-vault on
+  character.html). Those call sites now also pass `opts.manual: true`, and the backoff guard checks
+  `opts.silent && !opts.manual`, so a manual or write-triggered rescan is never held back by a backoff an earlier,
+  unrelated ambient failure earned. This is the one deliberate deviation from a literal tower.html copy (tower's
+  own manual refresh never passes `silent:true` at all, so it never needed the distinction).
+- **Measured before/after** (`tests/perf_05m.py --only focus`, scenario `m23_focus_scans_index`, identical
+  synthetic 16 s focus cadence for a simulated hour, identical mocked endpoints; before measured via `--root`/
+  `--rev` against commit `cf974e9`, after measured against this PR's own commit): **225 → 59 read:profile
+  calls/hour, 229 → 63 total calls/hour** — a ~3.8x reduction, now close to `m23_calls_per_hour_tower`'s own 55
+  read:profile calls/hour baseline.
+- **New test** `tests/e2e_scan_backoff_sevenpages.py`: deterministic negative control (a focus/visibilitychange
+  event 16 s after the last scan does not rescan) paired with a positive control (one 65 s after the last scan
+  does, exactly once) for the 60 s floor; full backoff-formula coverage for index.html (first failure ≈1 min out,
+  held back while backed off, fifth failure capped at 15 min, a manual `scan({force:true})` and a silent-but-manual
+  `scan({silent:true, manual:true})` both bypass an active backoff, a success resets `failCount` to 0 and the next
+  failure restarts the doubling sequence at ≈1 min rather than continuing a stale escalation). The other six pages
+  got a smoke check (loads, auto-scans successfully under the mocked fixtures, exposes `state.failCount` as a
+  number, zero page errors) rather than the full behavioral suite repeated six times, since all seven pages copy
+  the identical four-piece pattern from the same tower.html source.
+- `tests/perf_05m.py`'s own baseline-authorization check (which refused to run against any app-file diff from
+  `d81cfe0` outside the M21-authorized `stream.js`/`core.js` exception) was widened, following the exact precedent
+  that exception itself set, to also exclude this PR's seven authorized `.html` files; its `m23_focus_scans_index`
+  note text was updated with the before/after numbers above.
+- Full regression suite run (`python tests/run_all.py -j 4`); see the result recorded alongside this entry (or the
+  PR's own CI run) for the exact pass/fail count.
+- Advisor Escalation Policy: not consulted for this PR — every change is page-level `scan()`/`autoRefreshOk()`
+  logic and initial-state-object fields in seven `.html` files' own inline scripts; no shared dispatch code
+  (`core.js`'s `bungie()`/`bungieAction()`, `stream.js`) was touched, confirmed by limiting the diff review to
+  those regions in each file.
+- **Explicitly still deferred, not implemented**: lever #3 (back off further when `responseMintedTimestamp` is
+  unchanged), lever #4 (slow down while visible but idle), lever #5 (read Tower's vendors less often than its
+  profile), lever #6 (cap `bgLabel`'s total cost), and all cross-tab/multi-tab polling coordination
+  (`BroadcastChannel`/`navigator.locks`) — the proposal document's §3 multi-tab multiplier finding is unaffected
+  by this PR and still applies exactly as before. This PR must not be merged by the agent that opened it; it needs
+  explicit owner review and approval first.
+
 ## Known test flakes
 - **Fixed (Dec 1 2026):** `loadout_tests.js`, check "no account or instance ids anywhere in the template", failed whenever the time held the text `123` (the test's private item id), because the template's timestamps are searched too. That section now runs on a pinned clock whose digits cannot contain it; the check itself is unchanged, and a new check shows a planted id is still found.
 - **Fixed (Dec 1 2026):** `e2e_vendors.py` failed from Tuesday 17:00 UTC to Friday 17:00 UTC, when the page rightly shows no Xûr section (also on `main` at `f4c39c84`). The page's clock is now pinned to a Saturday, and the test checks him present, away, both resets to the second, and an open page flipping across each reset.
