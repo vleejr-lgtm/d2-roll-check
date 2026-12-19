@@ -234,6 +234,16 @@ function bungieError(j){
   return e;
 }
 let originBlocked = 0;
+// M21: Bungie's own responseMintedTimestamp (already on every GetProfile Response) says when BUNGIE'S SERVER
+// produced that answer; this records when THIS BROWSER actually received and parsed that exact HTTP response, so
+// stream.js's freshness measurement never conflates "Bungie answered" with "stream.js got around to processing
+// it" -- a page can await a manifest or wishlist download between the two (index.html, armor.html and others all
+// do). Keyed by the exact Response object bungie() returns (a WeakMap, not account or path), so two profile reads
+// in flight at once -- e.g. during an account switch -- never cross-contaminate and nothing here needs clearing on
+// reset. Read only through receivedAtOf(); the map itself holds only numbers, never written to localStorage or
+// IndexedDB, and can't be JSON.stringify'd by anything that tried. GET reads only (never a write's Response).
+const respReceived = new WeakMap();
+function receivedAtOf(p){ return (p && typeof p === 'object' && respReceived.has(p)) ? respReceived.get(p) : null; }
 async function bungie(path, body, plainBody, opts){
   // the one dispatch point: no live change (any /Destiny2/Actions/ call) leaves the browser while Allow In-Game Changes
   // is off for the signed-in account, whichever page, button, retry or old control asked for it (05H readonly enforcement)
@@ -253,6 +263,7 @@ async function bungie(path, body, plainBody, opts){
   finally { clearTimeout(tm); }
   // no readable answer (a gateway error page, a cut connection): for a write the outcome is unknown (e.ambiguous)
   let j; try { j = await r.json(); } catch { j = null; }
+  const receivedAt = Date.now();   // M21: closest point in the whole read path to the actual network+parse completing
   if (!j || typeof j.ErrorCode !== 'number'){ opsNote(cls, Date.now() - t0, 'http'); const e = new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); e.ambiguous = true; e.http = r.status; throw e; }
   // how long Bungie asked us to wait: ThrottleSeconds in the answer, or a Retry-After header (seconds) when sent
   const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
@@ -261,6 +272,8 @@ async function bungie(path, body, plainBody, opts){
   if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
   if (gameData && path === '/Destiny2/Manifest/') gameData.noteManifest(j.Response);   // the content file paths, for gamedata.js
   if (!body && writeHold.size) releaseHolds(path, since, j.Response);
+  // M21: GET reads only, a real object only -- never attached to a write's answer or a primitive/array Response
+  if (!body && j.Response && typeof j.Response === 'object' && !Array.isArray(j.Response)) respReceived.set(j.Response, receivedAt);
   return j.Response;
 }
 /* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----

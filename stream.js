@@ -20,38 +20,70 @@
   function timeAgo(t){ const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t).toLocaleDateString(); }
 
   /* ---- 05M M21: Activity Stream freshness ----
-     Reuses Bungie's own responseMintedTimestamp (already present on every GetProfile response every page already
-     reads into trackDrops; no new request, no new polling interval). In memory only (module closure), never
-     localStorage/IndexedDB, and cleared on every account reset (d2rc:account) so one account's age never shows
-     after a switch. "Stale" follows Tower's own "last good read" convention (tower.html, 10 minutes) -- this is a
-     60s-polled live view, not a Home summary tile (whose 6 hour threshold is a different, looser convention).
-     Bungie's responseMintedTimestamp says when BUNGIE'S SERVER produced that response, never when something
-     happened in game: wording below only ever claims "Bungie's data as of ...", never "just happened". */
+     Three separate points in time, never merged into one lag figure:
+       T_minted    -- Bungie's own responseMintedTimestamp: when BUNGIE'S SERVER produced that response.
+       T_received  -- when THIS BROWSER actually received and parsed that exact HTTP response. Captured in
+                       core.js's bungie() right after the network round trip completes (receivedAtOf(p)), never
+                       here: a page can await a manifest or wishlist download between bungie() returning and
+                       trackDrops() running, and counting that wait as "API response time" would be wrong.
+       T_presented -- when the Activity Stream panel first actually drew this exact read for the player. Captured
+                       once, in renderStream() (not in freshnessHtml(), which can run on every redraw of the same
+                       read), and held constant across later redraws of the same data.
+     In memory only (module closure), never localStorage/IndexedDB, and cleared on every account reset
+     (d2rc:account) so one account's times never show after a switch. The *displayed* state depends only on
+     T_minted's own age (now - T_minted): that is Bungie's own clock, and it is old in BOTH failure modes --
+     Bungie answering promptly with backend data that was already old (large T_received - T_minted, "source lag"),
+     and this browser simply not having re-read recently (large now - T_received, stale from no recent read) --
+     because in the second case T_minted itself keeps falling further behind as time passes without a new read.
+     A single check on T_minted's age therefore never shows "fresh" for a response that just arrived carrying an
+     old T_minted. The two causes are still tracked as distinct internal reasons (`reason`, measurement only,
+     never drawn) even though the player-facing wording is one plain sentence either way. "Stale" follows Tower's
+     own "last good read" convention (tower.html, 10 minutes) -- this is a 60s-polled live view, not a Home summary
+     tile (whose 6 hour threshold is a different, looser convention). Wording below only ever claims "Bungie's data
+     as of ...", never "just happened" -- T_minted is Bungie's observation time, never a claim about game state. */
   const STREAM_STALE_MS = 10 * 60e3;
   const SKEW_TOLERANCE_MS = 60e3;          // a local clock a little ahead of Bungie's reads as "just now", not negative
   const IMPLAUSIBLE_LAG_MS = 24 * 3600e3;  // a bigger negative, or a lag past this, is not trusted as real lag
   // NOTE: named lastRead, not "fresh" -- trackDrops() below already declares a local `const fresh` (the list of
   // newly seen items) in the same function scope; reusing that name here would shadow it and throw (TDZ) the
   // moment this module tried to assign to the outer variable from inside trackDrops.
-  let lastRead = null;   // { mintedAt, mintedRaw, receivedAt, renderedAt } for the signed-in account's last good read this session
+  let lastRead = null;   // { mintedAt, mintedRaw, receivedAt, presentedAt } for the signed-in account's last good read this session
   function freshnessState(){
     if (!lastRead) return { state: 'none' };
     if (lastRead.mintedAt == null) return { state: 'unknown', receivedAt: lastRead.receivedAt };
-    const lag = Date.now() - lastRead.mintedAt;
+    const lag = Date.now() - lastRead.mintedAt;   // Bungie's own clock: how old the data itself is right now
     if (lag < -SKEW_TOLERANCE_MS || lag > IMPLAUSIBLE_LAG_MS) return { state: 'unknown', receivedAt: lastRead.receivedAt };
-    const sinceReceived = Date.now() - lastRead.receivedAt;
-    return { state: sinceReceived > STREAM_STALE_MS ? 'stale' : 'fresh', lag: Math.max(0, lag), receivedAt: lastRead.receivedAt, mintedAt: lastRead.mintedAt };
+    if (lag <= STREAM_STALE_MS) return { state: 'fresh', lag: Math.max(0, lag), receivedAt: lastRead.receivedAt, mintedAt: lastRead.mintedAt };
+    // Stale. Distinguish why, for measurement only (the UI wording below is the same plain sentence either way):
+    // "source-lag" = Bungie answered promptly (T_received close to now at the time) but with data that was
+    // already old per T_minted; "no-recent-successful-read" = the data was reasonably fresh when we last read it,
+    // but we haven't had a successful read since, so T_minted itself has since fallen behind. T_received is
+    // missing when this read came through a path that bungie() never timestamped (a synthetic/test call, or a
+    // future caller outside the normal profile read): the distinction then can't be made, and "failed to read"
+    // vs. "never attempted" can't be told apart either way, so it reads as the same no-recent-read reason.
+    const sourceLag = lastRead.receivedAt != null ? lastRead.receivedAt - lastRead.mintedAt : null;
+    const reason = sourceLag != null && sourceLag > STREAM_STALE_MS ? 'source-lag' : 'no-recent-successful-read';
+    return { state: 'stale', reason, lag: Math.max(0, lag), sourceLag, receivedAt: lastRead.receivedAt, mintedAt: lastRead.mintedAt };
   }
   function freshnessHtml(){
     const f = freshnessState();
-    if (lastRead) lastRead.renderedAt = Date.now();   // UI presentation time, for measurement only; never shown
     if (f.state === 'none') return '<div class="dim-lbl sfresh" id="streamFresh" data-fresh="none">No Bungie read yet this session.</div>';
     if (f.state === 'unknown') return '<div class="dim-lbl sfresh" id="streamFresh" data-fresh="unknown">Freshness unavailable.</div>';
-    if (f.state === 'stale') return '<div class="dim-lbl sfresh" id="streamFresh" data-fresh="stale">Data may be out of date. Bungie last answered ' + timeAgo(f.receivedAt) + '.</div>';
+    // stale wording is based on T_minted too (never T_received): a response that just landed but carries an old
+    // T_minted must never read as if Bungie "just answered" moments ago
+    if (f.state === 'stale') return '<div class="dim-lbl sfresh" id="streamFresh" data-fresh="stale">Data may be out of date. Bungie’s data as of ' + timeAgo(f.mintedAt) + '.</div>';
     return '<div class="dim-lbl sfresh" id="streamFresh" data-fresh="fresh">Bungie’s data as of ' + timeAgo(f.mintedAt) + '.</div>';
   }
-  // test/measurement only (tests/perf_05m.py, tests/e2e_m21_freshness.py): millisecond figures, never drawn on the page
-  window.streamFreshness = function(){ return lastRead ? { mintedAt: lastRead.mintedAt, mintedRaw: lastRead.mintedRaw, receivedAt: lastRead.receivedAt, renderedAt: lastRead.renderedAt } : null; };
+  // T_presented: captured once per read, the first time it is actually drawn for the player, never recomputed on
+  // a later redraw of the same read (renderStream() calls this after drawing; freshnessHtml() above never does).
+  function markPresented(){ if (lastRead && lastRead.presentedAt == null) lastRead.presentedAt = Date.now(); }
+  // test/measurement only (tests/perf_05m.py, tests/e2e_m21_freshness.py): millisecond figures and the internal
+  // stale reason, never drawn on the page
+  window.streamFreshness = function(){
+    if (!lastRead) return null;
+    const f = freshnessState();
+    return { mintedAt: lastRead.mintedAt, mintedRaw: lastRead.mintedRaw, receivedAt: lastRead.receivedAt, presentedAt: lastRead.presentedAt, state: f.state, reason: f.reason || null, sourceLag: f.sourceLag != null ? f.sourceLag : null };
+  };
 
   // every weapon and armor piece on the account, from the profile any page already loaded
   function gearFromProfile(p){
@@ -122,16 +154,25 @@
     // a signed-out lookup of someone else's name, or an answer for an account that is no longer signed in, is never
     // recorded as your drops, dismantles or postmaster
     if (!mine()){ pm = null; try { pmButton(); } catch {} return; }
-    // M21: capture the three freshness points for this good read -- minted (Bungie's own observation time, already
-    // on every profile response), received (this page's wall clock the moment it got that answer) and rendered (set
-    // later, in freshnessHtml). Captured even when the vault component itself is privacy-hidden below, since the
-    // minted timestamp is still a real answer about this read. Never for a signed-out read (mine() already checked).
+    // M21: capture two of the three freshness points for this good read -- minted (Bungie's own observation time,
+    // already on every profile response) and received. Received comes from core.js's receivedAtOf(p): the exact
+    // moment bungie() itself got this exact response object back, captured there (not here) because a page can
+    // await a manifest or wishlist download between bungie() returning and this call running, and counting that
+    // wait as "API response time" would conflate stream.js's own processing lag with the real network/server lag.
+    // null, never a Date.now() fallback, when receivedAtOf has nothing for this object (a synthetic/test call that
+    // bypassed bungie() entirely) -- a fabricated "now" would be exactly the conflation this is fixing, and would
+    // also silently misreport a real read whose object identity was lost on the way here (a copy or a merge).
+    // presentedAt (the third point) is set later, once, the first time this read actually draws (markPresented(),
+    // called from renderStream()). Captured even when the vault component itself is privacy-hidden below, since
+    // the minted timestamp is still a real answer about this read. Never for a signed-out read (mine() already
+    // checked).
     if (p){
       const mintedRaw = p.responseMintedTimestamp || null;
       const mintedAt = mintedRaw ? Date.parse(mintedRaw) : NaN;
-      lastRead = { mintedAt: Number.isFinite(mintedAt) ? mintedAt : null, mintedRaw, receivedAt: Date.now(), renderedAt: null };
+      const receivedAt = typeof receivedAtOf === 'function' ? receivedAtOf(p) : null;
+      lastRead = { mintedAt: Number.isFinite(mintedAt) ? mintedAt : null, mintedRaw, receivedAt, presentedAt: null };
     }
-    if (!p || !p.profileInventory || !p.profileInventory.data) return;   // vault hidden: everything there would look dismantled
+    if (!p || !p.profileInventory || !p.profileInventory.data){ try { renderStream(); } catch {} return; }   // vault hidden: everything there would look dismantled, but the freshness panel (not the item list) can still draw
     const gear = gearFromProfile(p);
     state.gear = new Map(gear.map(g => [g.id, g]));
     const known = loadKnown(), now = Date.now(), evs = [];
@@ -249,6 +290,7 @@
         '</div></div>';
     }).join('') || '<div class="dim-lbl" style="padding:14px">Nothing yet. Scan, then new drops appear here as auto-refresh finds them.</div>';
     $('streamList').innerHTML = freshnessHtml() + $('streamList').innerHTML;
+    markPresented();   // M21: T_presented -- the panel is confirmed visible and just drew this read; captured once, held across later redraws of the same read
     $('streamList').querySelectorAll('[data-sact]').forEach(b => b.onclick = () => {
       // only the Weapons page (weapons) and Armor page (armor) handle their own items; every other page pulls and locks
       // straight from the profile record, so Pull works on Today, Vault, Character, Vendors and Shaders too
