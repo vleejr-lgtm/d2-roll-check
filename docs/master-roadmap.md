@@ -88,6 +88,41 @@ Phase 0 (reconcile) → **Phase 1 (M01–M08)** implementation complete, product
 | Help Center and Advanced Search | **Proposed, not started** | Issue #150 (tracking only). Reuses existing `weaponview.js`/`armorview.js`/Vault filter systems rather than duplicating them; Godroll.tv/DIM cited as functional inspiration only, original interface. Cross-referenced against #137, the Keyboard Shortcuts issue below, and the separately tracked `[[guardian-search-sitewide]]` proposal (reconcile scope, don't duplicate) |
 | Keyboard shortcuts (navigation, preview, search, comparison) | **Proposed, not started** | Issue #151 (tracking only). Any equipment-changing shortcut must preserve existing Allow In-Game Changes gating, confirmation and write-safety safeguards — a shortcut is just another input path, never a bypass. Cross-referenced against #137 and the Help Center / Advanced Search issue above |
 
+## Future equipment and interface work
+
+### Site-wide inventory refresh after Pull (Milestone 06 candidate)
+
+**Proposed, planning only.** A player pulls an item and dismantles it in game. Refresh still shows the old copy until another Pull fails. Extend the existing weapon scan comparison to every inventory view and Pull control, including armor, Vault, Characters, Postmaster, loadouts and open item panels.
+
+- Reuse scheduled and manual refresh results. Compare item instance IDs within the active account across character inventories, equipped slots, Vault and Postmaster. Update moved items in place. Preserve other copies of the same roll.
+- On the first newer, complete snapshot confirming absence, remove the missing copy from live views, invalidate stale cached entries and disable its actions across same-account tabs. Preserve saved loadouts and mark missing references. Say “No longer in inventory” unless the cause is known.
+- While a transfer is pending or a response is stale, partial, failed or out of order, preserve the last reliable state and mark uncertain items as awaiting confirmation. Prevent repeat Pull attempts while unresolved. Restore availability on fresh evidence. Preserve account isolation, write holds, backoff and manual refresh.
+- Require zero additional Bungie GETs for the same refresh sequence. No per-item lookups, faster polling, test writes or automatic retries. Mock the reported sequence, moves, duplicate copies, stale and partial reads, late responses, account switches and multi-tab updates. Verify request counts and that no second Pull is needed.
+
+### Optional item arrival animation on Pull (Milestone 06 candidate)
+
+**Proposed, planning only.** Across pages that support Pull, give players a brief item arrival cue after a confirmed transfer to a character. Use the existing success message with the item name, destination character and already loaded icon. Slide and fade it in from the right with a rarity accent for about 200 ms. Keep the text readable after motion ends. Never signal arrival for a pending, failed, partial or unknown transfer.
+
+- Use one nonblocking overlay with CSS transform and opacity only. Group rapid pulls, respect reduced motion and preserve accessible text feedback. Never delay the transfer, inventory update or next input.
+- Add no network requests, polling, dependencies or idle animation. Compare single and rapid mocked pulls with motion on and off on desktop and throttled mobile. Check request counts, input responsiveness, time to inventory update, dropped frames and layout shifts. If the effect causes a repeatable slowdown or visible stutter, ship only the existing static confirmation.
+
+### Sort My Weapons by letter grade (Milestone 06 candidate)
+
+**Proposed, planning only.** Add grade sorting to the existing Sort menu for the main card grade, PvE grade or PvP grade. Use the displayed grade for the chosen column, independently of verdict and numeric roll score. Default to S → A → B → C → D → F and allow the reverse order. Keep unrated or missing grades last in both directions.
+
+- Preserve active search and filters, existing sort options and identical ordering in Detailed, Compact and Grid views. Break ties by weapon name and then item instance ID. Sort locally without additional API requests or changes to ratings.
+- Test a fixture with Felwinter’s Lie (A overall, C PvE), Convened Recurve (B overall, F PvE) and Better Devils (C overall, C PvE). Highest overall should give that order. Highest PvE should put Better Devils and Felwinter’s Lie before Convened Recurve. Cover S and D grades, reverse sorting, duplicate copies and missing PvP data.
+
+### Frontend design standard
+
+**See `CLAUDE.md`'s "UI/UX Design Policy: Impeccable" section for the one standing rule** (consult the
+Impeccable skill's reference files, instructions only, before implementing any new user-facing frontend
+feature and again during final review — never a change to that section's own "never run its scripts or
+engine" rule). Not restated here to avoid two independently-maintained copies drifting apart; this entry's own
+"Milestone 06 candidate" sections above (inventory refresh, Pull animation, letter-grade sort) and the account
+menu/My Guardian/Help/About/search/Bounties/gear-label items already tracked elsewhere in this table are all
+covered by that one CLAUDE.md rule when any of them is implemented.
+
 ## Project Deep Scan (issue 87)
 
 Owner approved all feature areas for planning only. The audit is read only and produced the coverage matrix, the unsupported list and the dependency ordered proposal. The slices below are proposals; none is started and none has a milestone number.
