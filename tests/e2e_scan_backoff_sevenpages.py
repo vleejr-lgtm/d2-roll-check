@@ -26,6 +26,8 @@ depending on the FAIL flag this test flips. No live Bungie traffic."""
 import json, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
+from netguard import on_host, same_origin
 from playwright.async_api import async_playwright
 import asyncio
 
@@ -55,7 +57,7 @@ async def main():
             u = rt.request.url
             if u.endswith('config.js'):
                 return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
-            if 'raw.githubusercontent.com' in u or u.startswith('https://raw.githubusercontent'):
+            if on_host(u, 'raw.githubusercontent.com'):
                 return await rt.fulfill(body=b'', headers={"content-type": "text/plain"})
             if '/Manifest/DestinyInventoryItemDefinition/' in u:
                 return await rt.fulfill(body=json.dumps(ok({})), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
@@ -73,7 +75,7 @@ async def main():
                 body = ok(PROF)
             elif u.endswith('.png'):
                 return await rt.fulfill(body=b'')
-            elif u.startswith(BASE):
+            elif same_origin(u, BASE):
                 return await rt.continue_()
             else:
                 return await rt.abort()
