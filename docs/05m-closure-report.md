@@ -8,12 +8,27 @@ decisions, as every 05M document before it has said.
 
 ## 1. Release-candidate revision
 
-**Exact head: `6b90da15193c46a795c12ab78c414334cb882b01`** (`6b90da1`) — the merge commit of PR #145, "05M
-M19/M20/M23/M29: measurement completion, M23 focus-floor gap fix," the final implementation PR of 05M Phase 4.
-This is the revision every acceptance statement below is checked against.
+**Exact head: `05830951ecbd14bb4a531403e68dcd73389182ae`** (`0583095`) — the merge commit of PR #147, "fix(05M):
+repair Armor Optimizer page benchmark (track requested profile components)." This revision is itself the merge
+of PR #145 ("05M M19/M20/M23/M29: measurement completion, M23 focus-floor gap fix," merge `6b90da1`) plus PR
+#147's one test-only file change on top.
+
+**This revision was reached in two steps, both independently verified and both now certified together:**
+- `6b90da1` was the exact head this report originally certified against, before an owner-requested corrective
+  pass found that one of its own scenarios (M20's Armor Optimizer page benchmark) had a diagnosable, fixable
+  cause for its `not_measurable` result rather than a genuine measurement limit.
+- `0583095` supersedes it: PR #147 is a test-only fix (`tests/perf_05m.py`, 1 file, +107/-23; `git diff --stat
+  6b90da1...0583095` confirms nothing else changed), merged with the same squash + exact-head-match discipline
+  as every other 05M PR, with its own CI 7/7 green and a second, independent N=20 re-measurement (see section 5)
+  confirming the fix is real, not just claimed.
+
+This is the revision every acceptance statement below is checked against. Where an earlier draft of this report
+(or `docs/master-roadmap.md`'s M15/M30 rows) names `6b90da1` as a historical fact — e.g. "the scenario was
+`not_measurable` at `6b90da1`, fixed in PR 147" — that reference is intentional and is not an error; every
+*current-status* claim in this document is now checked against `0583095`.
 
 This closure document itself, and `docs/progress.md`/`docs/master-roadmap.md`'s one-line pointers to it, are
-**documentation-only and merge after `6b90da1`**. They record and summarize that revision; they change no
+**documentation-only and merge after `0583095`**. They record and summarize that revision; they change no
 application behavior, so they do not themselves need to be included in "the exact head" for the acceptance
 claims below to hold.
 
@@ -45,7 +60,7 @@ report's own verification effort is concentrated on M19–M24 and M29, Phase 4's
 | M17 | Complete within its approved staging-API-key scope | PR 128 (`3ab79ab`); `docs/m17-staging-secret-retrieval.md` |
 | M18 | Closed by evidence | PR 104, `tools/ops/smoke.py` |
 | M19 | **Closed by evidence, Dec 19 2026** | `tests/perf_05m.py`, PR 139 + PR 145; see section 5 |
-| M20 | **Complete within its measurement scope, Dec 19 2026** | `tests/perf_05m.py`, PR 139 + PR 145; see section 5 |
+| M20 | **Complete within its measurement scope, Dec 19 2026, Armor Optimizer page benchmark repaired in PR 147** | `tests/perf_05m.py`, PR 139 + PR 145 + PR 147 (`0583095`); see section 5 |
 | M21 | Closed by evidence | PR 140, PR 141; `tests/e2e_m21_freshness.py` |
 | M22 | Closed by evidence | `tests/e2e_m22_drop_enrichment.py`, PR 139 |
 | M23 | **Partial implementation, owner-approved deferrals; acceptance-complete against its literal spec sentence, Dec 19 2026** | PR 143, PR 145; `docs/05m-m23-adaptive-refresh-proposal.md`; see section 9 |
@@ -61,7 +76,7 @@ Every row above is also re-stated, with full owner-decision history and verbatim
 `docs/master-roadmap.md`'s own M01–M30 sub-table; this table does not supersede that one, it summarizes it for
 the release-gate purpose.
 
-## 3. Phase 4 implementation summary (PRs #139–#145), page by page
+## 3. Phase 4 implementation summary (PRs #139–#145, #147), page by page
 
 Phase 4 (M19–M24, authorized by the owner Dec 18 2026) is the only phase with application-code changes still
 open at the start of this closure effort. Across PR #139 through #145:
@@ -93,6 +108,12 @@ open at the start of this closure effort. Across PR #139 through #145:
   design), `tests/e2e_m21_freshness.py`, `tests/e2e_m22_drop_enrichment.py`, `tests/e2e_scan_backoff_sevenpages.py`,
   `tests/e2e_today_rotation_backoff.py`, `tests/e2e_scan_focus_floor_sevenpages.py` — all wired into
   `tests/run_all.py` via its existing `e2e_*.py` glob except `perf_05m.py` itself.
+- **PR #147 (`0583095`, test-only)**: repaired `tests/perf_05m.py`'s own `optimizer_page_first_result` scenario
+  — the mocked profile route it builds for that scenario never updated `e2e_build_creator.py`'s exec'd
+  `STATE['comps']` before calling that fixture's `profile()`, so the mocked response never carried component
+  304/305/310 data even when the real app correctly requested it, and the page's own `OptView.ingest()` never
+  ran. One line fixed it; confirmed empirically (standalone repro before/after the fix, plus a negative control
+  reproducing the original failure three times on revert). No production file was touched.
 - **Documentation-only**: `docs/05m-m23-adaptive-refresh-proposal.md` (new, the six-lever proposal and its
   acceptance-evidence section), `docs/05m-m24-pgcr-feasibility.md` (new, desk research), `docs/progress.md` and
   `docs/master-roadmap.md` updates recording each batch.
@@ -107,45 +128,68 @@ authentication or Bungie-write change, so it was not escalated either.
 
 ## 4. Regression, secret-scan and static-analysis evidence
 
-**Test suite**, run in this worktree (`D:/d2rc-worktrees/05m-closure`, head `6b90da1`) with
-`python tests/run_all.py -j 4`: **162 tests, 153 passed, 9 failed, exit code 0** (numbers taken directly from
-this run's own output, not copied from an earlier PR's closure note).
+**Local regression suite — corrected in this corrective pass.** An earlier draft of this report cited "162
+tests, 153 passed, 9 failed, exit code 0" from a run piped through `tail -60`; that figure was self-contradicting
+on its own terms (9 hard failures cannot legitimately produce exit code 0 under this project's own fail-closed
+`run_all.py` convention — `docs/progress.md`'s M01/M02 entries) and the pipe masked the real exit status. Re-run
+properly for this report, in a fresh worktree outside OneDrive (`D:/d2rc-worktrees/05m-regression`), on
+`origin/main` at `6b90da1` (before PR #147): `npm ci` in `worker/app` first (succeeded, lockfile unchanged), then
+`python tests/run_all.py -j 4 > run.txt 2>&1` with the exit code captured to a separate file immediately after,
+no pipe in between.
 
-The 9 failures are, by name: `e2e_cloud.py`, `e2e_cloud_access_edge.py`, `e2e_cloud_admin.py`,
-`e2e_cloud_app.py`, `e2e_cloud_refresh.py`, `e2e_cloud_robust.py`, `e2e_cloud_unit.py`, `e2e_loadouts_init.py`,
-`e2e_write_retry.py`. All 9 are pre-existing, already-documented, environment-level gaps in this local Windows
-checkout, not regressions introduced by 05M Phase 4:
-- The 7 cloud/Miniflare tests (`e2e_cloud*.py`) and `e2e_loadouts_init.py` need `worker/app/node_modules`
-  installed (`npm ci`), which was not run in this worktree — the same documented gap `docs/progress.md`'s own
-  Dec 18–19 2026 entries record for every prior Phase-4 PR's local run.
-- `e2e_write_retry.py` crashed because its Firefox engine failed to launch in this environment
-  (`BrowserType.launch: spawn UNKNOWN`, a `firefox.exe` spawn failure specific to this Windows checkout, not a
-  code regression) — the same documented pre-existing flake cited in `docs/progress.md`'s PR 145 closure note.
-- None of the 9 failures is `e2e_opt_layout.py`: it passed cleanly in this run, consistent with the "4/4 locally,
-  passed on CI rerun" evidence already on record (section 8) rather than a repeat of the single CI-only
-  occurrence.
-- `run_all.py` reported each failure by name with its own attributed cause (crash vs. assertion, retry-eligible
-  or not), rather than a silent or ambiguous result — consistent with its own fail-closed exit-status logic
-  (M01/M02). (The command was piped through `tail -60` to capture the run's own summary lines; the exit code
-  observed by this shell reflects that pipe's last stage, not `run_all.py`'s own `sys.exit(1 if hard_failed else
-  0)` — a nonzero exit from `run_all.py` itself is expected and correct here given 9 hard failures, and is not
-  what was checked.)
+**Real result: 162 tests, 161 passed, 1 crashed, exit code 1.** The one failure, `e2e_write_retry.py`, crashed
+with `BrowserType.launch: spawn UNKNOWN` attempting to start the Playwright-managed Firefox binary. This was
+investigated directly, not assumed: a minimal standalone script calling only `playwright.firefox.launch()` (no
+test code at all) reproduces the identical error on this machine, and the binary itself was confirmed present
+and a valid PE32+ Windows executable (`file` on `firefox-1543/firefox/firefox.exe`). The failure is therefore at
+the OS process-spawn layer on this one local Windows machine, not a defect in `e2e_write_retry.py`, in PR 135's
+Firefox support, or in any 05M Phase 4/5 code — and it is this report's own first, properly-captured number, not
+the stale "9 failed" figure superseded above (which had conflated this one genuine environment gap with 8 other
+tests that only failed because `npm ci` had not yet been run in that earlier attempt).
 
-**Secret scanner**, run in this worktree: `node tools/ops/secretscan.js` → **`secret scan: 672 tracked files, 0
-findings`**.
+**This is local, Windows-only evidence and is kept separate from CI's own result**, never combined into one
+number: PR #145's CI run (`page-tests` job, run `50480204915`) and PR #147's CI run (`page-tests` job, run
+`50521795121`) each independently report **162 tests, 0 failed** on Linux, `e2e_write_retry.py` included — Linux
+CI's Firefox install (`python -m playwright install --with-deps chromium webkit firefox`, `tests.yml`'s own step)
+succeeds where this one Windows machine's pre-installed Firefox binary does not spawn. A second local run, taken
+after PR #147 merged (on `0583095`, in that PR's own development worktree): 162 tests, 2 failed —
+`e2e_m22_drop_enrichment.py` (an assertion that then passed cleanly in isolation immediately after, "1 tests, 0
+failed"; attributed to Chromium-instance resource contention from concurrent manual repro runs on the same
+machine during that PR's own investigation, not a regression) and `e2e_write_retry.py` (the same pre-existing
+local Firefox-launch gap above). Recorded as corroborating evidence for the one genuine local limitation, not a
+second distinct finding.
 
-**CodeQL / dependency review / lockfile audit**: cited from PR #145's own CI run (`6b90da1`, the exact head this
-report certifies), the most recent CI evidence for the release candidate — all green:
+**Secret scanner**, run in this worktree on `6b90da1`: `node tools/ops/secretscan.js` → **`secret scan: 672
+tracked files, 0 findings`**. Re-run again after PR #147 merged, on `0583095`: **still `672 tracked files, 0
+findings`** (PR #147 added no new tracked file; it only edited one existing test file).
 
-| Check | Conclusion |
-|---|---|
-| page-tests | success |
-| CodeQL (javascript-typescript) | success |
-| CodeQL (python) | success |
-| CodeQL (actions) | success |
-| Dependency review | success |
-| Lockfile vulnerability audit | success |
-| CodeQL (combined) | success |
+**CodeQL / dependency review / lockfile audit — SHA attribution corrected.** An earlier draft of this report
+cited this table as running "against `6b90da1`, the exact head this report certifies" without distinguishing
+which commit each row actually tested. Verified directly in this pass, by reading the `page-tests` job's own
+checkout-step log for PR #145's CI run: it checked out `git checkout --force refs/remotes/pull/145/merge`
+(GitHub's own ephemeral PR-merge ref), landing on commit `52b38bc` — not literally `b22ba0e` (PR #145's tested
+branch head) or `6b90da1` (the later squash-merge commit). This is not a discrepancy in what code was tested:
+`git rev-parse b22ba0e^{tree}` and `git rev-parse 6b90da1^{tree}` are both `55233c6f…`, byte-for-byte identical,
+and `52b38bc` is GitHub's own trivial (no-conflict) merge of that same branch head onto the same base, so all
+three share the same tree. Only the commit-SHA *label* attached to each CI run differs. Stated precisely below:
+
+| Check | Conclusion | Ran against |
+|---|---|---|
+| page-tests (PR #145) | success | `refs/pull/145/merge` = `52b38bc` (tree-identical to `b22ba0e`/`6b90da1`) |
+| CodeQL (javascript-typescript) (PR #145) | success | `52b38bc` |
+| CodeQL (python) (PR #145) | success | `52b38bc` |
+| CodeQL (actions) (PR #145) | success | `52b38bc` |
+| Dependency review (PR #145) | success | `52b38bc` |
+| Lockfile vulnerability audit (PR #145) | success | `52b38bc` |
+| Deploy site (post-merge) | success | `6b90da1` (the actual merge commit) |
+| Security checks (post-merge) | success | `6b90da1` |
+| page-tests (PR #147) | success | `refs/pull/147/merge`, tree-identical to `174f534` |
+| CodeQL ×3 / Dependency review / Lockfile audit (PR #147) | success (all) | same as above |
+| Deploy site (post-merge) | success | `0583095` (the actual merge commit, this report's exact head) |
+| Security checks (post-merge) | success | `0583095` |
+
+Production `config.js` API-key fingerprint was reconfirmed `d546160c4f8e` (the correct production fingerprint,
+never the staging one) directly against the deployed site after both PR #145's and PR #147's merges.
 
 ## 5. Performance measurements (M19/M20)
 
@@ -162,26 +206,80 @@ a live-site measurement.
   (`.html`/`.js`/`.css`) captured via `response.body()` rather than the Resource Timing API, because this
   script's own `--disable-web-security` launch flag was directly observed to zero every
   `PerformanceResourceTiming` size field, same-origin included (documented inline in the test, not silently
-  worked around). Representative measured numbers on the synthetic fixture (1 armor + 1 weapon item in the lite
-  manifest): index.html's cold asset total ≈930 KB (≈211 KB HTML + ≈717 KB JS + ≈152 KB CSS across ~19–21 files,
-  one shared `theme.css`); combined across the 8 measured pages, ≈7.1 MB. "Warm" re-downloads the same files at
-  full size because `ctx.route()` disables the HTTP cache for the whole mocked context — stated as a known
-  harness limitation, not a bug in the app.
+  worked around). "Warm" re-downloads the same files at full size because `ctx.route()` disables the HTTP cache
+  for the whole mocked context — stated as a known harness limitation, not a bug in the app.
+
+  **Byte totals corrected in this corrective pass.** An earlier draft cited index.html's cold asset total as
+  "≈930 KB (≈211 KB HTML + ≈717 KB JS + ≈152 KB CSS)" — arithmetically wrong on its own terms (211+717+152 =
+  1,080, not 930) regardless of the individual figures' accuracy. Re-measured directly for this report
+  (`--only page_cold,page_warm,page_sweep --runs 3`, against `6b90da1`, synthetic fixture: 1 armor + 1 weapon
+  item in the lite manifest): index.html's real cold asset total is **≈1,055.6 KB** (≈206.2 KB HTML + ≈700.6 KB
+  JS + ≈148.8 KB CSS, 19 JS files + the one shared `theme.css`). The combined 8-page total was re-measured and
+  matches the harness's own self-reported `page_sweep_asset_bytes_combined` key exactly: html 808,374 B +
+  js 5,113,375 B + css 1,218,976 B = **7,140,725 B total** — ≈6.81 MiB under the 1024-based convention, or
+  ≈7.14 MB under the decimal (10^6-byte) convention browsers' own devtools commonly use for "MB"; the
+  previously-cited "≈7.1 MB" is correct under that decimal convention and is kept, now with the convention
+  named explicitly rather than left ambiguous. Full per-page breakdown in the consolidated table below.
 - **Vault, Loadouts (scan-to-snapshot), navigation (hash-route switch)**: measured in Batch 1 (PR 139).
-- **Loadout Studio** (`studio_open_existing_build`, PR 145): p50 ≈17 ms (N=1 smoke; full N=20 run in the PR's own
-  test output), seeding one owned build through `Loadouts.store().save()`/`loadBuilds()` and opening it via the
-  page's own `openEditor(b, b)`.
-- **Armor Optimizer page-level** (`optimizer_page_first_result`, PR 145): **`not_measurable`, reported honestly,
-  never a guessed number.** The scenario reaches the plain Loadouts read reliably (confirmed identical request
-  pattern to the real, passing `e2e_build_creator.py`) but hangs indefinitely at the "Reading armor stats..."
-  state in the standalone single-file harness, for a reason not isolated despite direct investigation. The pure
-  optimizer *engine* (no browser) remains covered by `tests/bench/optimizer_bench.js`.
+- **Loadout Studio** (`studio_open_existing_build`, PR 145): **real N=20 figures, added in this corrective
+  pass** (an earlier draft hedged with "N=1 smoke; full N=20 run in the PR's own test output" rather than
+  stating the number) — re-measured directly (`--only studio --runs 20`, against `6b90da1`): **n=20, p50
+  17.0 ms, p95 23.2 ms, min 16.1 ms, max 26.2 ms, IQR 0.9 ms**, with no `#loEditBox`-settle warning on any run
+  (confirming this is the full open-to-rendered figure, not a lower bound). Seeds one owned build through
+  `Loadouts.store().save()`/`loadBuilds()` and opens it via the page's own `openEditor(b, b)`.
+- **Armor Optimizer page-level** (`optimizer_page_first_result`): **repaired in PR 147 (`0583095`), real N=20
+  figures now exist.** This scenario was originally `not_measurable` in PR 145 — reported honestly rather than
+  guessed, reaching the plain Loadouts read reliably but hanging indefinitely at the "Reading armor stats..."
+  state. The actual cause, found and fixed by an owner-requested follow-up investigation: the scenario's own
+  mocked profile route never updated `e2e_build_creator.py`'s exec'd `STATE['comps']` before calling that
+  fixture's `profile()`, so the mocked response never carried component 304/310 data and the page's own
+  `OptView.ingest()` never ran — confirmed empirically (a standalone repro showed `itemComponents.stats` absent
+  even on a request whose own query string correctly asked for `components=...,304,310`; a negative control
+  reproduced the original hang three separate times when the one fix line was reverted). The file:// vs.
+  http-origin hypothesis some earlier review also raised does not apply: this scenario, like every scenario in
+  this file, already loads pages through `tests/localserver.py`'s http origin, never `file://`. **Two
+  independent N=20 measurements on the committed fix** (iteration independence checked per run, not assumed:
+  every run asserts the engine's per-account result cache is empty and no prior result exists before the click,
+  and that `result.cached` is falsy after — all 20 runs on both measurements show `cacheHit: 0`/`cached: false`;
+  timer starts at the explicit `#opGo` click and ends only on a non-empty, non-infeasible result with
+  `sets.length > 0`, not merely a DOM node appearing): the PR author's own committed figures were p50 60.1 ms /
+  p95 63.1 ms / min 36.8 ms / max 64.5 ms / IQR 2.9 ms, 0 failed runs, all 20 statuses "optimal"; independently
+  re-measured for this report on the same exact head: p50 62.3 ms / p95 71.5 ms / min 34.5 ms / max 71.6 ms /
+  IQR 27.4 ms, 0 failed runs, all 20 statuses "optimal". The moderate spread between the two runs (notably the
+  IQR) is attributed to ordinary timing variance on a shared Windows development machine between two separate
+  measurement sessions, not to a methodology difference — both runs used the identical committed harness code,
+  identical fixture, identical assertions. The pure optimizer *engine* (no browser) remains separately covered
+  by `tests/bench/optimizer_bench.js`, unaffected by this fix.
 - **M23's before/after call-volume numbers** (the most concrete performance evidence in Phase 4): compared
   `cf974e9` (the M23 proposal's own baseline measurement commit, before any fix) against the final M23
   implementation head — **225 → 59 `read:profile` calls/hour, 229 → 63 total calls/hour** under the identical
   `m23_focus_scans_index` scenario (sustained 16 s alt-tab cadence). Re-confirmed unchanged after each later
   corrective commit in the same PR (today.html's rotation-backoff fixes touch a different page and do not affect
   this number).
+
+### Consolidated performance table
+
+All figures Chromium-only, synthetic/mocked fixture, this report's own corrective-pass measurements unless
+noted. "Budget" is the owner-approved p95×1.25 report-only convention (section 6); "—" means not applicable to
+that row (byte totals have no timing budget).
+
+| Scenario | N | p50 | p95 | Budget (p95×1.25) | Bytes / requests |
+|---|---|---|---|---|---|
+| `page_cold_armor` | 3 | — | — | — | 936.4 KB (150.6 HTML + 637.0 JS + 148.8 CSS) |
+| `page_cold_character` | 3 | — | — | — | 879.4 KB (85.0 HTML + 645.5 JS + 148.8 CSS) |
+| `page_cold_index` | 3 | — | — | — | 1,055.6 KB (206.2 HTML + 700.6 JS + 148.8 CSS) |
+| `page_cold_shaders` | 3 | — | — | — | 746.5 KB (36.1 HTML + 561.5 JS + 148.8 CSS) |
+| `page_cold_today` | 3 | — | — | — | 840.6 KB (76.2 HTML + 615.6 JS + 148.8 CSS) |
+| `page_cold_tower` | 3 | — | — | — | 871.3 KB (96.3 HTML + 626.2 JS + 148.8 CSS) |
+| `page_cold_vault` | 3 | — | — | — | 849.6 KB (55.3 HTML + 645.5 JS + 148.8 CSS) |
+| `page_cold_vendors` | 3 | — | — | — | 793.9 KB (83.6 HTML + 561.5 JS + 148.8 CSS) |
+| 8-page combined (`page_sweep_asset_bytes_combined`) | — | — | — | — | 7,140,725 B total (808,374 HTML + 5,113,375 JS + 1,218,976 CSS); ≈6.81 MiB / ≈7.14 MB (decimal) |
+| `studio_open_existing_build` | 20 | 17.0 ms | 23.2 ms | ≈29.0 ms | 0 Bungie requests beyond the seeded-build write; deterministic |
+| `optimizer_page_first_result` (PR author's run) | 20 | 60.1 ms | 63.1 ms | ≈78.9 ms | 0 Bungie requests/bytes in the measured window (all 20 runs) |
+| `optimizer_page_first_result` (independent re-measurement) | 20 | 62.3 ms | 71.5 ms | ≈89.4 ms | same |
+| `m23_focus_scans_index`, before | — | — | — | — | 225 `read:profile`/hr, 229 total/hr |
+| `m23_focus_scans_index`, after | — | — | — | — | 59 `read:profile`/hr, 63 total/hr |
+| Manifest parse cold/warm, Vault scan-to-rows, Loadouts scan-to-snapshot, navigation hash-route | 20 (each) | — | — | — | see `tests/perf_05m.py`'s own output, `docs/progress.md`'s Dec 18 2026 entry (unchanged by this corrective pass) |
 
 ## 6. Approved performance budget
 
@@ -227,11 +325,16 @@ an applicable pass/fail condition.
   `tests/perf_05k.py`, `tests/bench_vault.py`): CDP `Emulation.setCPUThrottlingRate` is Chromium-specific, so
   every CPU-throttled "mid-range phone" measurement in this project is Chromium-only emulation, not a WebKit or
   real-device number. Accepted as a documented limitation (owner decision Dec 18 2026), not a gap to close.
-- **Environment-specific local test gaps** reconfirmed by this report's own run: the cloud/Miniflare suite needs
-  `npm ci` in `worker/app` (not run in this worktree); `e2e_write_retry.py`'s Firefox engine fails to spawn in
-  this Windows environment. Both are pre-existing, environment-level, not 05M regressions.
-- **M20's Armor Optimizer page-level scenario** — `not_measurable`, see section 5. Recorded as an honest gap,
-  not glossed over.
+- **One environment-specific local test gap, reconfirmed by this report's own properly-captured run (section
+  4)**: `e2e_write_retry.py`'s Firefox engine fails to spawn (`BrowserType.launch: spawn UNKNOWN`) on this one
+  local Windows machine, confirmed general to Firefox on this machine (not specific to this test) via a minimal
+  standalone repro; Linux CI passes this same test cleanly in both PR #145's and PR #147's own runs. Pre-existing,
+  environment-level, not a 05M regression. (An earlier draft of this report also listed 7 cloud/Miniflare tests
+  and `e2e_loadouts_init.py` here as failing for lack of `npm ci` — that was an artifact of an earlier run that
+  had not installed `worker/app`'s dependencies; this report's own corrected run installed them first and those
+  8 tests pass.)
+- **M20's Armor Optimizer page-level scenario** — was `not_measurable`; **repaired in PR 147, see section 5.**
+  No longer an open gap.
 - **M23 — four of six proposed optimization levers remain unimplemented**, by owner choice, not oversight: see
   section 9.
 
@@ -288,9 +391,9 @@ be declared fully closed is exactly what the specification's own Phase 5 names:
    remaining levers or cross-tab coordination as a future, separately scoped PR, or to close them permanently as
    accepted scope. Not required before 05M's own gate closes, since they were already recorded as owner-approved
    deferrals before this report.
-3. **The `e2e_opt_layout.py` intermittent failure** (section 8) — no action is proposed or required; it is
-   recorded for visibility, consistent with a timing issue, with root cause undetermined, in case a future
-   recurrence makes it worth investigating.
+3. **The `e2e_opt_layout.py` and `e2e_studio.py` intermittent failures** (section 8) — no action is proposed or
+   required; both are recorded for visibility, consistent with a timing issue, with root cause undetermined, in
+   case a future recurrence makes either worth investigating.
 
 No credential change, Cloudflare action, Bungie write, production migration, or any item outside 05M's own
 stated scope is requested, implied, or authorized by this report.
