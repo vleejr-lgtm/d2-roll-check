@@ -115,7 +115,13 @@ Phase 0 (reconcile) → **Phase 1 (M01–M08)** implementation complete, product
 
 ### Frontend design standard
 
-For future interface work, use the installed `/impeccable` skill before implementation and during final review. Keep the dark theme and gold accents. Check typography, spacing, navigation, keyboard access and responsive layouts. Before pushing, review desktop, tablet and mobile screenshots and test the affected interactions. This applies to the account menu, My Guardian, Help, About, search, Bounties and gear labels.
+**See `CLAUDE.md`'s "UI/UX Design Policy: Impeccable" section for the one standing rule** (consult the
+Impeccable skill's reference files, instructions only, before implementing any new user-facing frontend
+feature and again during final review — never a change to that section's own "never run its scripts or
+engine" rule). Not restated here to avoid two independently-maintained copies drifting apart; this entry's own
+"Milestone 06 candidate" sections above (inventory refresh, Pull animation, letter-grade sort) and the account
+menu/My Guardian/Help/About/search/Bounties/gear-label items already tracked elsewhere in this table are all
+covered by that one CLAUDE.md rule when any of them is implemented.
 
 ## Project Deep Scan (issue 87)
 
