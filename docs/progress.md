@@ -3,6 +3,18 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 5 closure (M15, M30) — consolidated evidence package (Dec 19 2026)
+
+Documentation only, from `origin/main` at `6b90da1` (PR #145, the final 05M Phase 4 implementation PR). New
+document `docs/05m-closure-report.md`: the Phase 5 exit package the specification requires — exact-head
+revision, a full M01–M30 acceptance matrix, a page-by-page Phase 4 implementation summary, regression/secret-scan/
+CodeQL evidence, before/after performance numbers, the approved p95×1.25 report-only budget, API-call/throttle
+budgets, known limitations (including the `e2e_opt_layout.py` intermittent failure, recorded as consistent with a
+timing issue with root cause undetermined), owner-approved deferrals, the existing git-revert rollback procedure
+and a deployment recommendation. Declares M15 and M30 as this report's own exit criterion, pending the owner's
+separate merge/sign-off decision. No application file was touched. See `docs/05m-closure-report.md` for the full
+package.
+
 ## 05M M19/M20/M23/M29 measurement completion (Dec 19 2026)
 
 Branch `feat/05m-m19-m20-m23-m29-completion`, from `origin/main` at `f03f960` (every merged 05M Phase 4 PR through
