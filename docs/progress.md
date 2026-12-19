@@ -3,6 +3,85 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 4 Batch 3 (M23) — adaptive refresh / API-call budget proposal, measurement only (Dec 18 2026)
+
+Branch `docs/05m-phase4-m23`, from `origin/main` at `f9ca7119ac9f78716b67b2f4fe56000c6458a23c` (the M21 corrective
+fix, PR #141). **Measurement and proposal only — no application behavior changed, no new Bungie endpoint used, no
+live Bungie call made, no Web Locks/cross-tab coordination work started.** Full write-up:
+`docs/05m-m23-adaptive-refresh-proposal.md`.
+
+**Timer inventory (verified against actual code, not the CLAUDE.md summary alone):** every `setInterval` in the
+repository was grepped and its body read. Confirmed request-free (pure redraw / local state, no `bungie()` call):
+`renderStream` (30 s), the vendors "Xûr flip" 60 s redraw, `sweepHolds` (core.js, 20 s), shell.js's 300 ms
+`is-loading` toggle, index.html's 1 s home countdown, and `pmWarn` (not periodic — once per profile read, deduped
+per session per character). Confirmed per-page auto-scan cadence: 1 s-tick pages (index, armor, vendors, today)
+at a 60 s/−500 ms-slack threshold; 5 s-tick pages (character, vault, shaders, tower) at a strict-`>` 60 s
+threshold, which measured out to ~65.5 s average on Tower (3600/55); loadouts at 90 s. Only **tower.html and
+loadouts.html** back off on failure (1/2/4…15 min exponential); the other seven pages do not. The 20 s auth-state
+poll on every page is **not** visibility-gated, but reading tower.html's own `scan()` shows its early
+`!auth.valid()` return happens before any `bungie()` call, so an auth-flip-triggered `scan()` still makes zero
+network requests once a token is actually invalid. Vendors' up-to-40-vendor fan-out is gated behind each vendor's
+own `due` (next Bungie reset), not the 60 s tick, confirmed by reading `vendors.html:600`/`:754` — not a per-tick
+repeat.
+
+**Measured evidence** (`tests/perf_05m.py --only m23`, `page.clock`, mocked endpoints, Chromium, real output from
+an actual run reproduced in the PR):
+- Tower, visible, healthy (re-confirmed Batch 1 number): **113 calls/hour** (55 `read:profile` + 55
+  `read:vendors` + 3 `read:manifest-def`).
+- Tower, tab hidden for the whole simulated hour: **3 calls/hour, all `read:manifest-def`, zero profile/vendors**
+  — the dominant poll is confirmed to actually stop while backgrounded (existing gate, working as designed); the
+  3 residual manifest-def calls are reported honestly as **unexplained**, not root-caused in this batch. On
+  becoming visible again: exactly 2 calls (1 profile + 1 vendors), a single catch-up scan, not repeated.
+- index.html's own event-driven `focus`/`visibilitychange` re-scan, gated at only **15 s** (existing, already-
+  shipped code): under a sustained 16 s synthetic alt-tab cadence for the simulated hour, **all 225 dispatched
+  focus events triggered a scan — 225 `read:profile` calls/hour, ~4× Tower's 113/hour**, from a single tab, from
+  behavior a player can already produce today with no app change. This is the clearest actionable finding in this
+  batch.
+- One `bgLabel` trigger (measured via the same technique `tests/e2e_m22_drop_enrichment.py` already uses
+  deterministically): **3 Bungie calls in the first 10 s, rising to 7 through the iframe's own 150 s teardown** —
+  the hidden iframe runs a full page load with its own auto-scan, which can fire again before removal, so the
+  cost is not a flat one-time charge. Capped at ~20 triggers/hour per kind (2 kinds) by the existing 3-minute
+  dedupe.
+
+**Multi-tab finding:** repo-wide grep for `BroadcastChannel` (zero matches) and `navigator.locks` (seven matches,
+every one for write serialization — Apply Loadouts/god perks, per-item write holds, cloud sync — never polling
+coordination) confirms there is no cross-tab leader election anywhere. **N open tabs multiply every figure above
+by N**, with no coordination. Likely the single largest avoidable source of API load in the app — explicitly left
+for the separately-held Web Locks remediation work, not designed or started here.
+
+**Bungie-published budget research:** this repository already has this research (`docs/deep-scan-api-audit.md`
+line 28): no numeric read-call rate limit is published anywhere Bungie has written (help.bungie.net, API docs,
+Terms of Use) — only "does not create an unreasonable load"; the only official number anywhere is
+`InsertSocketPlugFree` at 2 socket actions/sec/user (a write throttle, already reflected in this project's own
+CLAUDE.md); the commonly-cited 25 req/s figure is community knowledge, not an official source. One reconfirmation
+`WebFetch` against the same help.bungie.net URL today returned HTTP 403 (site-side bot protection, not a content
+change) — the existing citation stands as previously documented; no new number was fabricated to fill the gap.
+
+**Proposal (not implemented):** `docs/05m-m23-adaptive-refresh-proposal.md` lists candidate levers, every one a
+slowdown or unchanged from today, none implemented here: raise index.html's 15 s focus floor to match its own 60 s
+steady-state cadence (the clearest fix for the §2.5 finding above); add the existing `failCount`/`nextTry` backoff
+pattern to the seven pages that lack it; back off further when `responseMintedTimestamp` hasn't advanced between
+reads; slow down while visible-but-idle; read Tower's vendor data less often than its profile data. Cross-tab
+coordination is explicitly out of scope. The document ends with an explicit "awaiting owner approval before any
+implementation" statement.
+
+**Tooling added:** four new scenarios in `tests/perf_05m.py` (`m23_calls_per_hour_tower_hidden`,
+`m23_focus_scans_index`, `m23_bglabel_trigger_cost`, plus the fix to the existing hidden-tab accounting), run by
+hand with `--only m23`/`--only hidden`/`--only focus`/`--only bglabel`; not wired into `run_all.py` (no app-side
+candidate exists yet to regress against). `perf_05m.py`'s own baseline-authorization check (app files must match
+`d81cfe0` except the M21-authorized `stream.js`/`core.js` diff) ran clean before and after this change, confirming
+no application file was touched.
+
+**Files touched:** `tests/perf_05m.py` (four new scenarios + one bugfix in the existing hidden-tab accounting),
+`docs/05m-m23-adaptive-refresh-proposal.md` (new), `docs/master-roadmap.md` (M23/M29 rows + Phase 4 summary),
+`docs/progress.md` (this entry). No `.html`/`.js` application file changed.
+
+**Known limitations carried forward:** the 3 unexplained `read:manifest-def` calls/hour while Tower is hidden
+(§2.2 of the proposal doc) were not root-caused within this batch's time box; a future pass should trace it rather
+than guess. The vendors fan-out finding is resolved by reading the gating code, not by building and running a
+dedicated socketless-sale-item fixture — stated as a code-level finding, not an empirical one. WebKit is excluded
+from this measurement, same stated limitation as every other `perf_05m.py` scenario.
+
 ## 05M Phase 4 — M21 corrective follow-up: missing response-time measurement, broken perf harness (Dec 18 2026)
 
 A narrowly-scoped follow-up review of the already-merged PR #140 (below) found the merged M21 implementation was

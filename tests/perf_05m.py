@@ -56,7 +56,7 @@ try:
 except ImportError:
     _pkg_version = None
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
-from netguard import same_origin
+from netguard import same_origin, on_host
 
 # ---- 05M Phase 4 review fix #5: a validated --root/--rev override, for a later before/after comparison ----
 # Mirrors tools/deploy/verify-deploy.js's own HEAD-match rule exactly (same regex shape minus the "-<n>" tag
@@ -606,6 +606,227 @@ async def main(a):
                     'sufficient alone for a per-hour call budget (bucketed per day, not attributed to a trigger) -- this '
                     'scenario supplies that missing figure without any core.js change.'
         }
+
+        # ---- M23 Batch 3: hidden-tab gating (the SAME Tower timer, tab marked hidden for the whole simulated
+        # hour). tower.html's own autoRefreshOk already includes `!document.hidden` -- this did not need adding,
+        # it was already shipped; this scenario is evidence that the existing gate actually produces zero calls,
+        # not an assumption that it does. document.hidden is overridden with a getter (there is no Playwright API
+        # to background a tab under a virtual clock) BEFORE the clock is installed and BEFORE goto, so every one
+        # of the app's own `!document.hidden` checks sees it for the whole hour. Then the tab is flipped back to
+        # visible and tower.html's own `visibilitychange` listener (`if (!document.hidden && autoRefreshOk(...))
+        # scan({silent:true})`) is given one chance to run a catch-up scan, also counted separately.
+        if should_run(a, 'm23') or should_run(a, 'hidden'):
+          # NOTE: this block must not reference the 'm23'/'tower' block's own tw_lite -- it is only assigned when
+          # THAT block's if-condition runs. Under `--only hidden` alone that condition is false, so tw_lite would
+          # be an unassigned free variable the first time this route fires; inside a Playwright route handler
+          # that NameError is swallowed by the route machinery and the request is left pending forever (a real
+          # hang, not a fast failure) rather than raised where this script would print it. Keep this scenario's
+          # own fixture fully self-contained, independent of every other scenario's local variables.
+          tw_lite_hidden = {"1": {"displayProperties": {"name": "Baseline Helm", "icon": "/a.png"}, "itemTypeDisplayName": "Helmet", "itemType": 2, "inventory": {"tierType": 5, "bucketTypeHash": HELM}, "classType": 0}}
+          tw_counts_hidden = {}
+          async def tw_route_hidden(rt):
+            u = rt.request.url
+            cls = None
+            if u.endswith('config.js'):
+                return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
+            elif '/Manifest/' in u and 'Definition/' in u:
+                body = ok({}); cls = 'read:manifest-def'
+            elif 'Destiny2/Manifest' in u:
+                body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}); cls = 'read:manifest'
+            elif 'lite.json' in u:
+                body = tw_lite_hidden; cls = 'read:manifest-table'
+            elif 'GetMembershipsForCurrentUser' in u:
+                body = ok(ME); cls = 'read:membership'
+            elif '/Vendors/' in u:
+                body = ok({"vendors": {"data": {}}, "sales": {"data": {}}}); cls = 'read:vendors'
+            elif '/Profile/' in u and '/Item/' not in u:
+                body = ok(profile(1)); cls = 'read:profile'
+            elif u.endswith('.png'):
+                return await rt.fulfill(body=b'')
+            elif same_origin(u, BASE):
+                return await rt.continue_()
+            else:
+                return await rt.abort()
+            tw_counts_hidden[cls] = tw_counts_hidden.get(cls, 0) + 1
+            return await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+
+          ctx = await b.new_context(service_workers='block'); await ctx.route('**/*', tw_route_hidden)
+          pg = await ctx.new_page()
+          await apply_cpu_throttle(ctx, pg, 'm23_calls_per_hour_tower_hidden')
+          # the hidden override must be installed before the app's own scripts run, so every `document.hidden`
+          # read during the simulated hour (including inside setInterval callbacks already registered by then)
+          # sees it, not just the ones that happen to run after a later injection.
+          await ctx.add_init_script("Object.defineProperty(document, 'hidden', { get: () => window.__d2rcHidden !== false, configurable: true }); "
+                                     "Object.defineProperty(document, 'visibilityState', { get: () => (window.__d2rcHidden !== false) ? 'hidden' : 'visible', configurable: true }); "
+                                     "window.__d2rcHidden = true;")
+          await pg.clock.install()
+          await pg.goto(base_for(a) + 'tower.html'); await pg.wait_for_function("typeof scan === 'function'")
+          await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH("Date.now()+7200e3"))
+          await pg.evaluate("scan({force:true})")   # the initial load itself is a forced, explicit scan, never gated on visibility
+          await pg.wait_for_function("state.lastScan > 0", timeout=15000)
+          tw_counts_hidden.clear()
+          await pg.clock.run_for('01:00:00')
+          await pg.wait_for_timeout(500)
+          by_class_hidden = dict(tw_counts_hidden)
+          hidden_total = sum(tw_counts_hidden.values())
+          # now flip visible and give the page's own visibilitychange listener one chance to catch up
+          tw_counts_hidden.clear()
+          await pg.evaluate("window.__d2rcHidden = false; document.dispatchEvent(new Event('visibilitychange'));")
+          await pg.wait_for_timeout(1500)
+          catchup_total = sum(tw_counts_hidden.values())
+          results['m23_calls_per_hour_tower_hidden'] = {
+            'by_class_while_hidden': by_class_hidden, 'total_while_hidden': hidden_total,
+            'by_class_on_catchup_after_becoming_visible': dict(tw_counts_hidden), 'total_on_catchup': catchup_total,
+            'note': 'document.hidden/visibilityState overridden with a getter, installed before the clock and before goto, '
+                    'so every one of tower.html\'s existing `!document.hidden` checks (already shipped, not added here) sees '
+                    'it for the whole simulated hour. total_while_hidden should be 0: proof the existing visibility gate '
+                    'actually suppresses the 60s poll while backgrounded, not an assumption that it does. '
+                    'total_on_catchup is the SINGLE scan tower.html\'s own visibilitychange listener runs the instant the '
+                    'tab becomes visible again (also already-shipped behavior) -- expected to be a normal one-scan request '
+                    'set (profile + vendors, manifest calls cached from the initial load), never zero and never repeated.'
+          }
+          await ctx.close()
+
+        # ---- M23 Batch 3: index.html's uncontrolled 15s focus/visibility path. index.html (unlike tower.html,
+        # which gates its focus/visibilitychange scan at a 60s minimum age) gates its `focus` and `visibilitychange`
+        # listeners at only 15 seconds: `window.addEventListener('focus', () => { if (autoRefreshOk(15e3))
+        # scan({silent:true}); })`. A user who alt-tabs back to the tab faster than once every 15s can already
+        # drive scans at close to the spec's flagged "15-20s" rate TODAY, with no app change -- this scenario
+        # measures that existing, already-shipped path empirically rather than describing it from reading the
+        # source alone. A synthetic focus event is dispatched every 16s for the whole simulated hour by a
+        # setInterval registered in an init script (so it runs on the browser's own virtual clock, exactly like
+        # tower.html's own tickRefresh already does in the scenario above) -- 16s, not 15s, so the gate's own
+        # `Date.now() - state.lastScan > minAge` strict inequality is not fighting measurement jitter at the
+        # boundary on every single tick.
+        if should_run(a, 'm23') or should_run(a, 'focus'):
+          idx_counts = {}
+          async def idx_route(rt):
+            u = rt.request.url
+            cls = None
+            if u.endswith('config.js'):
+                return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
+            elif on_host(u, 'raw.githubusercontent.com'):
+                return await rt.fulfill(body=b'', headers={"content-type": "text/plain"})   # empty wishlist: never leaves this process
+            elif '/Manifest/' in u and 'Definition/' in u:
+                body = ok({}); cls = 'read:manifest-def'
+            elif 'Destiny2/Manifest' in u:
+                body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}); cls = 'read:manifest'
+            elif 'lite.json' in u:
+                body = LITE; cls = 'read:manifest-table'
+            elif 'GetMembershipsForCurrentUser' in u:
+                body = ok(ME); cls = 'read:membership'
+            elif '/Profile/' in u and '/Item/' not in u:
+                body = ok(profile(4)); cls = 'read:profile'
+            elif u.endswith('.png'):
+                return await rt.fulfill(body=b'')
+            elif same_origin(u, BASE):
+                return await rt.continue_()
+            else:
+                return await rt.abort()
+            idx_counts[cls] = idx_counts.get(cls, 0) + 1
+            return await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+
+          ctx = await b.new_context(service_workers='block'); await ctx.route('**/*', idx_route)
+          pg = await ctx.new_page()
+          await apply_cpu_throttle(ctx, pg, 'm23_focus_scans_index')
+          await pg.clock.install()
+          # registered before goto, same ordering requirement as the clock itself: a setInterval created on the
+          # real clock before install() stays on the real clock even after install() runs later.
+          await ctx.add_init_script("window.__d2rcFocusTicks = 0; setInterval(() => { window.__d2rcFocusTicks++; window.dispatchEvent(new Event('focus')); }, 16000);")
+          await pg.goto(base_for(a) + 'index.html'); await pg.wait_for_function("typeof scan === 'function'")
+          await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH("Date.now()+7200e3"))
+          await pg.evaluate("scan({force:true})")
+          await pg.wait_for_function("state.lastScan > 0", timeout=15000)
+          idx_counts.clear()
+          await pg.clock.run_for('01:00:00')
+          await pg.wait_for_timeout(500)
+          focus_ticks = await pg.evaluate("window.__d2rcFocusTicks")
+          results['m23_focus_scans_index'] = {
+            'by_class': dict(idx_counts), 'total': sum(idx_counts.values()),
+            'focus_events_dispatched': focus_ticks,
+            'note': 'a synthetic `focus` event fired every 16s (the native browser focus/blur rate a fast alt-tabber can '
+                    'already produce) for a simulated hour. index.html\'s own `window.addEventListener(\'focus\', () => { '
+                    'if (autoRefreshOk(15e3)) scan({silent:true}); })` is existing, already-shipped code (not added by this '
+                    'PR) -- gated only at 15s, far looser than every page\'s own 60-90s auto-refresh timer. This measures '
+                    'how many of those 225 dispatched focus events actually triggered a scan under the 15s floor; compare '
+                    'the resulting read:profile count against m23_calls_per_hour_tower\'s own read:profile count (55) to '
+                    'see the size of this already-existing gap.'
+          }
+          await ctx.close()
+
+        # ---- M23 Batch 3: measured (not estimated) cost of one bgLabel trigger. stream.js's bgLabel() opens a
+        # hidden same-kind-page iframe that runs that page's own full scan() -- membership, manifest/defs, the
+        # wishlist download, and a profile read -- exactly the technique tests/e2e_m22_drop_enrichment.py already
+        # uses to drive this same code path deterministically (reused here: scan armor.html with 1 item, then call
+        # window.trackDrops(profile(2)) directly to introduce one new weapon item, which schedules
+        # bgLabel('weapons') ~2s later, loading index.html in a hidden iframe). Bungie (bungie.net) and non-Bungie
+        # (raw.githubusercontent.com wishlist) requests are counted SEPARATELY: the M23 API-call budget question is
+        # about Bungie only, and a new item is usually outside wlSlim.covered, so it pulls the FULL wishlist (GitHub
+        # bytes, not a Bungie call). The window observed runs past the iframe's own 150s teardown timeout, to catch
+        # whether the iframe's own tickRefresh/autoRenew register and fire a SECOND scan before it is removed.
+        if should_run(a, 'm23') or should_run(a, 'bglabel'):
+          bg_bungie = {}; bg_other = {}
+          async def bg_route(rt):
+            u = rt.request.url
+            cls = None
+            if u.endswith('config.js'):
+                return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
+            elif on_host(u, 'raw.githubusercontent.com'):
+                bg_other['wishlist'] = bg_other.get('wishlist', 0) + 1
+                return await rt.fulfill(body=b'', headers={"content-type": "text/plain"})
+            elif '/Manifest/' in u and 'Definition/' in u:
+                body = ok({}); cls = 'read:manifest-def'
+            elif 'Destiny2/Manifest' in u:
+                body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}); cls = 'read:manifest'
+            elif 'lite.json' in u:
+                body = LITE; cls = 'read:manifest-table'
+            elif 'GetMembershipsForCurrentUser' in u:
+                body = ok(ME); cls = 'read:membership'
+            elif '/Profile/' in u and '/Item/' not in u:
+                body = ok(profile(1)); cls = 'read:profile'
+            elif u.endswith('.png'):
+                return await rt.fulfill(body=b'')
+            elif same_origin(u, BASE):
+                return await rt.continue_()
+            elif on_host(u, 'bungie.net') or on_host(u, 'www.bungie.net'):
+                return await rt.abort()   # not modeled, never pass through
+            else:
+                return await rt.abort()
+            bg_bungie[cls] = bg_bungie.get(cls, 0) + 1
+            return await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+
+          ctx = await b.new_context(service_workers='block'); await ctx.route('**/*', bg_route)
+          pg = await ctx.new_page()
+          await apply_cpu_throttle(ctx, pg, 'm23_bglabel_trigger_cost')
+          await pg.clock.install()
+          await pg.goto(base_for(a) + 'armor.html'); await pg.wait_for_function("typeof scan === 'function'")
+          await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH("Date.now()+7200e3"))
+          await pg.evaluate("scan({force:true})")
+          await pg.wait_for_selector('.card', timeout=15000)
+          bg_bungie.clear(); bg_other.clear()
+          await pg.evaluate("window.trackDrops(%s)" % json.dumps(profile(2)))
+          # bgLabel fires at +2s (real setTimeout, now on the virtual clock); the iframe is torn down at +150s
+          # unless its own storage event closes it first. Advance past both.
+          await pg.clock.run_for('00:00:10')   # let the +2s bgLabel setTimeout fire and the iframe start loading
+          await pg.wait_for_timeout(800)       # the iframe's own scan is real async I/O, not on the virtual clock
+          bungie_after_10s = dict(bg_bungie); other_after_10s = dict(bg_other)
+          await pg.clock.run_for('00:02:35')   # past the iframe's 150s forced teardown
+          await pg.wait_for_timeout(800)
+          results['m23_bglabel_trigger_cost'] = {
+            'bungie_by_class_first_10s': bungie_after_10s, 'bungie_total_first_10s': sum(bungie_after_10s.values()),
+            'other_by_host_first_10s': other_after_10s,
+            'bungie_by_class_through_teardown': dict(bg_bungie), 'bungie_total_through_teardown': sum(bg_bungie.values()),
+            'other_by_host_through_teardown': dict(bg_other),
+            'note': 'one bgLabel(\'weapons\') trigger (a new drop of a kind the current page can\'t rate) loads index.html in '
+                    'a hidden iframe, which runs its own full scan(): membership + manifest/defs (mostly cached after the '
+                    'parent\'s own load) + one profile read + one wishlist download. Bungie and non-Bungie (GitHub wishlist) '
+                    'counts are reported separately on purpose -- the M23 budget question is Bungie-only; the wishlist cost '
+                    'is bytes from GitHub, never counted toward a Bungie call budget. bungie_total_through_teardown vs '
+                    'bungie_total_first_10s shows whether the iframe\'s own 60s tickRefresh/autoRenew registered inside its '
+                    '150s lifetime and fired a SECOND scan before removal -- if those two totals differ, the iframe cost is '
+                    'not a flat one-time charge and the proposal doc must say so.'
+          }
+          await ctx.close()
 
         await b.close()
 
