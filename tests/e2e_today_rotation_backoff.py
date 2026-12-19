@@ -153,6 +153,14 @@ async def main():
         html = await pg.inner_html('body')
         check('stale' in html.lower() or 'overdue' in html.lower() or 'retrying' in html.lower(), 'a visible stale-rotations note appears while backed off past the due date')
 
+        # ---- an explicit manual refresh (the "Load today" button's scan({force:true})) must never be held back
+        #      by the rotation backoff -- requirement 8 is "preserve manual refresh"; only an ambient/silent tick
+        #      should ever respect rotNextTry. Milestones still fails here, but the attempt itself must happen. ----
+        p0 = hits['ms']
+        await pg.evaluate("() => scan({ force: true })")
+        await pg.wait_for_function("!state.scanning", timeout=20000)
+        check(hits['ms'] == p0 + 1, 'an explicit manual refresh (force:true) still attempts Milestones even while the ambient rotation backoff window is open (%d -> %d)' % (p0, hits['ms']))
+
         # ======================================================================================================
         # (2) doubling formula for the rotation backoff: force rotFailCount up and confirm 1/2/4...15min capped
         # ======================================================================================================

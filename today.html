@@ -501,8 +501,10 @@ async function scan(opts = {}){
     // weekly rotations are public: no sign-in needed. Their own failures get their own backoff (rotFailCount /
     // rotNextTry), separate from the ambient failCount / nextTry below: a Milestones failure must never be masked
     // by an unrelated successful character read, and must never let tickRefresh's "reset passed" check retrigger a
-    // full scan every second forever while Milestones keeps failing.
-    if ((opts.force || !state.pub || Date.now() >= state.pubDue) && Date.now() >= (state.rotNextTry || 0)){
+    // full scan every second forever while Milestones keeps failing. The backoff gate applies only to an ambient
+    // (not explicitly requested) attempt: opts.force is the one explicit "Load today" button click and must never
+    // be held back by it, same as every other silent-only backoff gate added in this PR.
+    if (opts.force || ((!state.pub || Date.now() >= state.pubDue) && Date.now() >= (state.rotNextTry || 0))){
       if (!opts.silent) setStatus('Reading this week\'s rotations...');
       // public rotations failing must not stop your own characters from loading: keep the last ones and say so
       try {
