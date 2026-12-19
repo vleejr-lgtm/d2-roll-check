@@ -160,19 +160,26 @@ async def main(a):
     else:
         # This checkout's own baseline-authorization check: app files (never tests/docs/tools, which this
         # same PR is allowed to change) must still match the commit the owner authorized Batch 1 against --
-        # EXCEPT stream.js and core.js, which 05M Phase 4 Batch 2 (M21) deliberately extends. The owner's
-        # independent review of the first version of this PR found the minted/received/presented timestamps were
-        # conflated (stream.js alone cannot tell "Bungie answered with old data" from "we haven't read in a
-        # while" if it captures its own Date.now() well after the real network read, since a page can await a
-        # manifest/wishlist download in between): correcting that moved the receivedAt capture into core.js's
-        # bungie() itself, right where the real HTTP response is parsed (receivedAtOf(), a WeakMap keyed to the
-        # exact Response object -- no new request, no new storage, no changed polling cadence, no change to
-        # bungie()'s signature or return value -- see docs/05m-phase4-m21 PR notes). Those two files' diff against
-        # d81cfe0 is this PR's own authorized change, not drift; every other app file must still match exactly. A
-        # later batch that touches more files must widen this exclusion deliberately, never silently.
-        diff = subprocess.run(['git', 'diff', '--name-only', 'd81cfe0', '--', '.', ':!tests', ':!docs', ':!tools', ':!stream.js', ':!core.js'], cwd=root, capture_output=True, text=True).stdout.strip()
+        # EXCEPT stream.js and core.js (05M Phase 4 Batch 2 / M21, see below) and the seven pages 05M Phase 4
+        # M23's own implementation PR deliberately changes (index.html, armor.html, vendors.html, today.html,
+        # character.html, vault.html, shaders.html): raising index.html's focus/visibilitychange rescan floor
+        # from 15s to 60s, and adding the same failCount/nextTry exponential backoff tower.html and
+        # loadouts.html already had to the seven pages that lacked it. The owner's independent review of the
+        # first version of the M21 PR found the minted/received/presented timestamps were conflated (stream.js
+        # alone cannot tell "Bungie answered with old data" from "we haven't read in a while" if it captures its
+        # own Date.now() well after the real network read, since a page can await a manifest/wishlist download
+        # in between): correcting that moved the receivedAt capture into core.js's bungie() itself, right where
+        # the real HTTP response is parsed (receivedAtOf(), a WeakMap keyed to the exact Response object -- no
+        # new request, no new storage, no changed polling cadence, no change to bungie()'s signature or return
+        # value -- see docs/05m-phase4-m21 PR notes). Those files' diff against d81cfe0 is each PR's own
+        # authorized change, not drift; every other app file must still match exactly. A later batch that
+        # touches more files must widen this exclusion deliberately, never silently.
+        diff = subprocess.run(['git', 'diff', '--name-only', 'd81cfe0', '--', '.', ':!tests', ':!docs', ':!tools',
+                                ':!stream.js', ':!core.js', ':!index.html', ':!armor.html', ':!vendors.html',
+                                ':!today.html', ':!character.html', ':!vault.html', ':!shaders.html'],
+                               cwd=root, capture_output=True, text=True).stdout.strip()
         assert diff == '', 'app files differ from d81cfe0, refusing to report a baseline that is not evidence for the authorized PR: %r' % diff
-        print('HEAD %s, app files identical to d81cfe0 except the M21-authorized stream.js/core.js changes (diff: %r)' % (head, diff))
+        print('HEAD %s, app files identical to d81cfe0 except the M21- and M23-authorized changes (diff: %r)' % (head, diff))
 
     async def wait_bytes(n):
         await asyncio.sleep(a.rtt / 1000 + n * 8 / (a.mbps * 1e6))
@@ -745,12 +752,13 @@ async def main(a):
             'by_class': dict(idx_counts), 'total': sum(idx_counts.values()),
             'focus_events_dispatched': focus_ticks,
             'note': 'a synthetic `focus` event fired every 16s (the native browser focus/blur rate a fast alt-tabber can '
-                    'already produce) for a simulated hour. index.html\'s own `window.addEventListener(\'focus\', () => { '
-                    'if (autoRefreshOk(15e3)) scan({silent:true}); })` is existing, already-shipped code (not added by this '
-                    'PR) -- gated only at 15s, far looser than every page\'s own 60-90s auto-refresh timer. This measures '
-                    'how many of those 225 dispatched focus events actually triggered a scan under the 15s floor; compare '
-                    'the resulting read:profile count against m23_calls_per_hour_tower\'s own read:profile count (55) to '
-                    'see the size of this already-existing gap.'
+                    'already produce) for a simulated hour. 05M M23\'s implementation PR raised index.html\'s own '
+                    '`window.addEventListener(\'focus\', () => { if (autoRefreshOk(60e3)) scan({silent:true}); })` floor '
+                    'from 15s to 60s (the same 60-90s order every other page\'s own steady-state auto-refresh timer '
+                    'already uses). Before the fix (commit cf974e9, measured via --root/--rev): 225 of 225 dispatched '
+                    'focus events triggered a scan under the 15s floor -- 225 read:profile calls/hour, 229 total. After '
+                    'the fix (this PR, same scenario, same 16s cadence): 59 read:profile calls/hour, 63 total -- a '
+                    '~3.8x reduction, now close to m23_calls_per_hour_tower\'s own read:profile count (55).'
           }
           await ctx.close()
 

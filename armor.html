@@ -563,7 +563,7 @@ let setSort = (() => { try { return localStorage.getItem('armorSetSort') || 'ran
 const metaPill = (mode, t) => t ? '<span class="mpill mt-' + t + '" title="Community ' + mode + ' priority: ' + t + ' · ' + META_TIER[t] + '">' + mode + ' ' + t + '</span>' : '';
 let getMeta = (() => { try { return localStorage.getItem('armorMeta') || 'all'; } catch { return 'all'; } })();
 const CLASS = ['Titan', 'Hunter', 'Warlock'];
-const state = { defs: null, sets: {}, setInfo: null, manVer: '', items: [], chars: [], acct: null, picked: new Set(), vFilter: new Set(['keep', 'trash', 'legacy', 'review']), cFilter: '' };
+const state = { defs: null, sets: {}, setInfo: null, manVer: '', items: [], chars: [], acct: null, picked: new Set(), vFilter: new Set(['keep', 'trash', 'legacy', 'review']), cFilter: '', failCount: 0, nextTry: 0 };
 const nameOf = h => (state.defs[h] && state.defs[h].n) || '';
 
 async function loadDefs(){
@@ -667,6 +667,9 @@ function clearPersonal(why){
 $('btnScan').onclick = () => scan({ force: true, lookup: !auth.valid() });
 async function scan(opts = {}){
   if (state.scanning) return;
+  // back off after failures, but never for a manual click (opts.manual: the Refresh button and a confirmed mod
+  // write's own rescan both pass silent:true too, to stay quiet; they must never be held back)
+  if (opts.silent && !opts.manual && state.failCount && Date.now() < state.nextTry) return;
   const silent = !!opts.silent, prevStatus = $('status').textContent;
   if (!auth.valid()){
     // read only lookup of a typed name: only from an explicit click (or a refresh of that same lookup)
@@ -700,13 +703,15 @@ async function scan(opts = {}){
     const nowIds = new Set(state.items.map(i => i.id));
     const gone = prevIds.size ? [...prevIds].filter(id => !nowIds.has(id)) : [];
     gone.forEach(id => state.picked.delete(id));
-    state.lastScan = Date.now();
+    state.lastScan = Date.now(); state.failCount = 0;
     state.view = state.items.length ? null : 'empty'; state.viewMsg = '';
     tickRefresh();
     if (gone.length){ const m = gone.length + (gone.length === 1 ? ' piece' : ' pieces') + ' gone since last check (dismantled or deleted).'; toast(m); setStatus(m); }
     else if (silent) setStatus(prevStatus);
   } catch (e){
     if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
+    // keep the last good state on screen and back off (1, 2, 4... up to 15 minutes)
+    state.failCount++; state.nextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.failCount - 1));
     const v = state.view = errorView(e); state.viewMsg = e.message || '';
     setStatus(e.message, true);
     // the manifest download running alongside writes its own progress lines: put the error back once it is done
@@ -1645,7 +1650,7 @@ async function renderMods(i, shot){
     if (!bad && actOk(bind)) toast('Mods applied (verified by Bungie)');
     // re-read stats from Bungie, then reopen this piece
     delete MODS[id];
-    await scan({ silent: true });
+    await scan({ silent: true, manual: true });
     const fresh = byId(id); if (fresh && modsOpen && modsOpen.i.id === id && !$('detail').classList.contains('hidden')) openArmor(fresh);
     if (actOk(bind)) say();   // the quiet rescan rewrites the status line: an unclear result stays until dismissed
   };
@@ -1665,7 +1670,7 @@ function updateFooter(){
 }
 
 // ---- refresh: button, on returning to the tab, and every 60s while visible ----
-$('btnRefresh2').onclick = () => { if (!state.items.length) { scan({ force: true }); return; } scan({ silent: true }); };
+$('btnRefresh2').onclick = () => { if (!state.items.length) { scan({ force: true }); return; } scan({ silent: true, manual: true }); };
 $('autoRefresh').checked = ls.get('autoRefresh') !== '0';
 $('autoRefresh').onchange = () => { ls.set('autoRefresh', $('autoRefresh').checked ? '1' : '0'); tickRefresh(); };
 function autoRefreshOk(minAge){

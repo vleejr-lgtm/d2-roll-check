@@ -1,8 +1,10 @@
 # 05M Phase 4 Batch 3 (M23) — adaptive refresh / API-call budget: inventory, measured evidence, proposal
 
-**Status: proposal and measurement only, pending owner approval. Nothing in this document, or in the companion
-`tests/perf_05m.py` scenarios it cites, changes any polling interval, adds any new Bungie API endpoint usage, or
-makes any live Bungie call. No app (`.html`/`.js`) file is changed by this batch.**
+**Status: proposal and measurement document (this file, and the measurement-only scenarios it cites, change
+nothing by themselves). Levers #1 and #2 of §5's candidate list below were subsequently implemented, under
+separate owner approval, in a narrowly-scoped follow-up PR (`feat/05m-m23-refresh-backoff`) — see "Implementation
+status" at the end of this document for exactly what landed, the measured before/after evidence, and which
+levers (#3–#6, and cross-tab coordination) remain deferred and unimplemented.**
 
 This is Batch 3 of 05M Phase 4. Batch 1 (`docs/progress.md`, Dec 18 2026) established that `core.js`'s existing
 `opsTelemetry` (`opsNote`/`opsFlush`/`opsReport`) is **sufficient** for per-endpoint-class latency/error evidence
@@ -259,3 +261,112 @@ which refuses to run if any app file outside the M21-authorized `stream.js`/`cor
 item (#1, the index.html 15 s floor) — needs separate owner approval before a future implementation PR, per the
 Advisor Escalation Policy's requirement to consult before touching `bungie()`/account-binding paths and before any
 Bungie-write-adjacent change.
+
+## Implementation status (Dec 18 2026, follow-up PR `feat/05m-m23-refresh-backoff`)
+
+Owner approved exactly levers #1 and #2 of §5's candidate list for implementation, with the other four levers and
+cross-tab coordination explicitly held out. What landed:
+
+- **Lever #1**: index.html's `window.addEventListener('focus', ...)` and `document.addEventListener('visibilitychange',
+  ...)` call sites now gate at `autoRefreshOk(60e3)` instead of `autoRefreshOk(15e3)` — matching the 60-90 s order
+  every other page's own steady-state auto-refresh timer already uses. No other page's own 15 s focus-listener
+  floor (armor.html, vendors.html, today.html, character.html, vault.html, shaders.html) was touched: the measured
+  finding and the owner's approval were specific to index.html.
+- **Lever #2**: the exact `failCount`/`nextTry` pattern tower.html already ships (reset to 0 on success; on
+  failure, `nextTry = Date.now() + Math.min(15*60e3, 60e3*2**(failCount-1))`; checked only for a **silent** ambient
+  trigger, never for an explicit user-initiated refresh) was added to the seven pages §1's table marked "No":
+  index.html, armor.html, vendors.html, today.html, character.html, vault.html, shaders.html. Three of those pages
+  (index.html, armor.html, character.html) pass `opts.silent: true` for a deliberate, non-ambient rescan too (a
+  Refresh-button click that stays quiet when data is already on screen, or a rescan that follows a confirmed write
+  such as a mod apply, a move, or a postmaster pull) — those call sites now also pass `opts.manual: true`, and the
+  backoff gate checks `opts.silent && !opts.manual`, so none of them is newly held back by a backoff earned by an
+  unrelated earlier ambient failure. This is the one deliberate deviation from a literal tower.html copy, made
+  necessary by index.html's/armor.html's/character.html's own pre-existing call patterns (tower.html's own manual
+  refresh never passes `silent: true` at all, so it never needed this distinction).
+
+**Measured before/after (`tests/perf_05m.py --only focus`, scenario `m23_focus_scans_index`, same synthetic 16 s
+focus cadence for a simulated hour, same mocked endpoints)**:
+
+| | read:profile calls/hour | total calls/hour |
+|---|---|---|
+| Before (commit `cf974e9`, measured via `--root`/`--rev`) | 225 | 229 |
+| After (this PR) | 59 | 63 |
+
+A ~3.8x reduction, now close to `m23_calls_per_hour_tower`'s own 55 read:profile calls/hour baseline. The
+backoff fix (lever #2) was verified numerically for index.html with a new deterministic test,
+`tests/e2e_scan_backoff_sevenpages.py`: a failing silent scan is held back while `failCount>0` and
+`Date.now() < nextTry`; the five-failures-in point lands at the 15-minute cap (`Math.min(15*60e3,
+60e3*2**(failCount-1))` with `failCount=5` would be 16 min, capped to 15); a manual `scan({force:true})` and a
+silent-but-manual `scan({silent:true, manual:true})` both bypass an active backoff; and a single success resets
+`failCount` to 0 so the next failure restarts the doubling sequence at roughly one minute, not a stale escalated
+value. The same four code pieces (init, guard, success reset, failure increment) were added identically to the
+other six pages; a smoke check confirmed each of the seven loads, auto-scans successfully under the mocked
+fixtures, and exposes `state.failCount` as a number, with zero page errors — full behavioral backoff coverage
+matching `tests/e2e_scan_backoff_sevenpages.py`'s depth was not repeated six more times, since all six pages copy
+the identical four-piece pattern from the same tower.html source as index.html.
+
+**Explicitly still deferred, not implemented by this PR:** lever #3 (back off further when
+`responseMintedTimestamp` hasn't advanced), lever #4 (slow down while visible but idle), lever #5 (read Tower's
+vendors less often than its profile), lever #6 (cap `bgLabel`'s total cost), and cross-tab/multi-tab polling
+coordination (`BroadcastChannel`/`navigator.locks`), which remains explicitly out of scope and untouched. §3's
+multi-tab multiplier finding therefore still applies to the fixed code exactly as it did before this PR; it is
+unaffected by either lever landing.
+
+The Advisor Escalation Policy's central-dispatch consultation trigger (`bungie()`/`bungieAction()`) was not
+triggered: every change in this PR is page-level `scan()`/`autoRefreshOk()` logic and initial-state-object fields,
+confirmed by a diff review limited to those regions in each of the seven files; no shared dispatch code
+(`core.js`, `stream.js`) was touched.
+
+### Corrective commit (Dec 18 2026, same PR): today.html's rotation-backoff gap
+
+Found by owner/independent review of the implementation above, not by this batch's own prior measurement.
+today.html is the one page, of the seven lever #2 touched, with a *second* independently-scheduled fetch inside
+its own `scan()`: the public weekly rotations (`/Destiny2/Milestones/`), reloaded only once `Date.now() >=
+state.pubDue` (`pubDue` set by `nextReset()`), separately from the character Profile read the ambient
+`failCount`/`nextTry` pair above actually protects. The Milestones fetch was wrapped in its own inner
+`try { ... } catch (e){ state.pubErr = e.message || 'unavailable'; }` that never re-threw. So when Milestones
+failed repeatedly but the character Profile read (right after it, in the same `scan()` call) kept succeeding,
+execution still reached the unconditional `state.lastScan = Date.now(); state.failCount = 0;` near the end of
+`scan()` — resetting the *shared* ambient counter despite the Milestones failure, and leaving `pubDue` stuck in
+the past (it only advances on the Milestones success branch). `tickRefresh()`'s own per-second check
+(`if (state.pub && Date.now() >= state.pubDue && !state.scanning){ scan({silent:true}); return; }`) had nothing
+else gating it, so nothing ever stopped a fresh Milestones attempt from firing roughly once a second,
+indefinitely, for as long as Milestones kept failing and the character read kept succeeding.
+
+Reproduced first as a failing test (`tests/e2e_today_rotation_backoff.py`) against the unpatched head
+(`11204e2`): `state.pubDue` forced into the past, Milestones failing on every call, Profile succeeding on every
+call — **6 real Milestones requests measured in ~6.5 seconds of wall-clock time**. Fixed with an independent
+`state.rotFailCount`/`state.rotNextTry` pair (identical 1/2/4…15-minute doubling formula), gating both the
+Milestones fetch attempt itself and `tickRefresh()`'s `pubDue`-passed retrigger, plus a visible stale-rotations
+note (This week's section header and the footer timestamp line) once backed off past the due date, following
+tower.html's own "last good read, overdue" wording pattern. Same test, same scenario, after the fix: **1 request
+in the same ~6.5 s window**; later checks in the same run confirm the 15-minute cap and the reset-then-restart
+behavior. The ambient `failCount`/`nextTry` (character-read) path was confirmed unaffected in both directions —
+a concurrent Milestones failure never touches it, and this fix doesn't change its own formula or gating.
+
+**Automatic rotation retries back off on this schedule; the "Load today" button's own explicit refresh always
+bypasses the delay.** The gate is `opts.force || ((!state.pub || due) && now >= rotNextTry)`, so a manual click
+— which calls `scan({ force: true })` directly — always attempts the Milestones fetch immediately, never waiting
+out an active backoff window, while an ambient (silent, tick-driven) attempt still respects it. This was not true
+of the gate's first version, which required `now >= rotNextTry` unconditionally and so also held back the manual
+click during backoff — a regression caught by owner/independent review and fixed in a second commit on the same
+PR. The fix was proven with a regression test that calls `scan({ force: true })` directly (via `page.evaluate`,
+not a simulated button click) while the rotation-backoff window is open and Milestones is still failing: the
+call's own Milestones attempt is confirmed to reach the network (the request counter advances by exactly one)
+even though the backoff timer has not yet expired.
+
+The other five pages lever #2 touched (armor.html, vendors.html, vault.html, character.html, shaders.html) were
+individually audited for the same bug shape — an inner swallowed failure combined with its own due-date field
+and an unconditional tick-level retrigger — and none has it: their own swallowed inner failures (`readSpace`,
+`readInventory`, `loadStatDefs` on vault.html/character.html) have no independent due-date field and retry only
+at the normal `REFRESH_SECS`-gated `tickRefresh()` cadence, bounded regardless of the sub-read's own outcome.
+today.html remains the only one of the seven with a second, independently-scheduled fetch inside `scan()`.
+
+Coverage is now precisely: index.html has full behavioral coverage (60 s floor plus ambient backoff,
+`tests/e2e_scan_backoff_sevenpages.py`); today.html has full behavioral coverage for **both** its ambient
+character-read backoff and its independent rotation backoff (`tests/e2e_today_rotation_backoff.py`, this
+commit); the remaining five pages still have only the smoke check described above — no deeper coverage was added
+to them, because no equivalent bug was found. This does not change M23's overall status (still a partial
+implementation of the six-lever proposal); it closes the today.html rotation-backoff gap specifically. Not
+consulted: the Advisor Escalation Policy's trigger, for the same reason as above — the change stays confined to
+today.html's own `scan()`/`tickRefresh()` and initial state, plus the new test file.
