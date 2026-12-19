@@ -3,6 +3,98 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 5 closure (M15, M30) — consolidated evidence package (Dec 19 2026)
+
+Documentation only, from `origin/main` at `6b90da1` (PR #145, the final 05M Phase 4 implementation PR). New
+document `docs/05m-closure-report.md`: the Phase 5 exit package the specification requires — exact-head
+revision, a full M01–M30 acceptance matrix, a page-by-page Phase 4 implementation summary, regression/secret-scan/
+CodeQL evidence, before/after performance numbers, the approved p95×1.25 report-only budget, API-call/throttle
+budgets, known limitations (including the `e2e_opt_layout.py` intermittent failure, recorded as consistent with a
+timing issue with root cause undetermined), owner-approved deferrals, the existing git-revert rollback procedure
+and a deployment recommendation. Declares M15 and M30 as this report's own exit criterion, pending the owner's
+separate merge/sign-off decision. No application file was touched. See `docs/05m-closure-report.md` for the full
+package.
+
+## 05M Phase 5 closure: corrective pass (optimizer fix, regression/byte/SHA corrections) (Dec 19 2026)
+
+Owner-requested independent review of the Phase 5 closure package above found five issues; all five are fixed
+in a revised `docs/05m-closure-report.md` (same document, same section numbering, corrected in place — this
+entry records what changed and why, per the append-only convention; it does not restate the whole document).
+
+1. **Armor Optimizer benchmark repaired (PR #147, merge `0583095`).** The previous `not_measurable` result for
+   `optimizer_page_first_result` (recorded in the PR #145 entry below) had a diagnosable cause after all: the
+   harness's mocked profile route never updated `e2e_build_creator.py`'s exec'd `STATE['comps']` before calling
+   its `profile()`, so component 304/310 data never reached the mocked response and `OptView.ingest()` never ran.
+   Confirmed empirically with a standalone repro before and after the fix, and with a negative control (reverting
+   the one fix line reproduced the exact original failure three separate times). The file:// vs. http-origin
+   hypothesis some earlier review raised does not apply — this harness already uses `tests/localserver.py`'s http
+   origin for every scenario, unchanged. Fixed, test-only (`tests/perf_05m.py`, 1 file, +107/-23; no production
+   file touched), CI 7/7 green on head `174f534`, independently reconfirmed by a second, separate N=20 run
+   (p50 62.3ms / p95 71.5ms / 0 failures / all 20 runs status "optimal") against the PR author's own committed
+   figures (p50 60.1ms / p95 63.1ms / 0 failures / all "optimal") — two independent measurements, both real,
+   moderate run-to-run variance expected on a shared Windows dev machine. Secret scan after merge: 672 tracked
+   files, 0 findings. Post-merge `Deploy site` and `Security checks` both succeeded on `0583095`; production
+   `config.js` API-key fingerprint reconfirmed `d546160c4f8e` after deploy.
+2. **Asset byte totals corrected.** The closure report's index.html figure ("≈930 KB, ≈211+717+152 KB") was
+   arithmetically wrong on its own terms (211+717+152 = 1,080, not 930) and has been replaced with a fresh,
+   directly re-measured figure: ≈1,055.6 KB cold (≈206.2 KB HTML + ≈700.6 KB JS + ≈148.8 KB CSS, 19 JS files +
+   the one shared `theme.css`), measured in this pass (`--only page_cold,page_warm,page_sweep --runs 3` against
+   `origin/main` at `6b90da1`, before PR #147). The combined 8-page total was re-measured and matches the
+   harness's own self-reported `page_sweep_asset_bytes_combined` exactly: html 808,374 B, js 5,113,375 B,
+   css 1,218,976 B, total 7,140,725 B — ≈6.81 MiB (1024-based) or ≈7.14 MB (decimal-MB convention); the
+   previously-cited "≈7.1 MB" is correct under the decimal convention and is kept, now stated with the convention
+   named explicitly. All 8 per-page totals (armor, character, index, shaders, today, tower, vault, vendors) are
+   now in the closure report's new consolidated performance table.
+3. **Loadout Studio N=20 added.** The previous report hedged with "N=1 smoke; full N=20 run in the PR's own test
+   output" rather than stating the real number. Re-measured directly this pass (`--only studio --runs 20` against
+   `6b90da1`): n=20, p50 17.0 ms, p95 23.2 ms, min 16.1 ms, max 26.2 ms, IQR 0.9 ms, no `#loEditBox`-settle
+   warning on any run (confirming this is the full open-to-rendered figure, not a lower bound). Report-only
+   budget (p95×1.25): ≈29.0 ms.
+4. **Exact-head/CI attribution corrected.** PR #145's CI checks (`page-tests`, the three `CodeQL` jobs,
+   `Dependency review`, `Lockfile vulnerability audit`) ran against GitHub's own ephemeral PR-merge ref
+   (`refs/pull/145/merge`, commit `52b38bc`, confirmed by reading that job's own checkout-step log directly), not
+   literally against `b22ba0e` (the PR's tested branch head) or `6b90da1` (the later squash-merge commit) as
+   separate claims. Verified by direct tree comparison: `b22ba0e^{tree}` and `6b90da1^{tree}` are both
+   `55233c6f…`, byte-for-byte identical — so the code tested under the PR-check event, the code squash-merged to
+   `main`, and the code the post-merge `Deploy site`/`Security checks` runs exercised are all the same tree; only
+   the commit-SHA label attached to each CI run differs, and the report's CI table now says so explicitly instead
+   of citing one SHA for every row.
+5. **Local regression evidence corrected.** The previous "162 tests, 153 passed, 9 failed, exit code 0" figure
+   was itself self-contradicting (9 hard failures cannot legitimately produce exit code 0 under this project's
+   own fail-closed `run_all.py` convention) and was explained in the same report as an artifact of piping the run
+   through `tail -60`, which is exactly the masking this correction removes. Re-run properly this pass, in a
+   fresh worktree outside OneDrive, on `origin/main` at `6b90da1`: `npm ci` in `worker/app` first (succeeded,
+   lockfile unchanged), then `python tests/run_all.py -j 4 > run.txt 2>&1` with the real exit code captured
+   separately (`echo "EXIT=$?" > exit.txt`, no pipe in between) — **real result: 162 tests, 161 passed, 1 crashed,
+   exit code 1.** The one failure, `e2e_write_retry.py`, crashed with `BrowserType.launch: spawn UNKNOWN`
+   attempting to start the Playwright-managed Firefox binary; confirmed as a general local-machine Firefox-launch
+   failure, not specific to this test file, with a minimal standalone repro script (`pw.firefox.launch()` alone,
+   same error) — the binary itself was verified present and a valid PE32+ Windows executable, so the failure is
+   at the OS process-spawn layer on this one Windows machine, not a code or dependency gap. This is distinct from,
+   and does not call into question, the independently-verified Linux CI result for the same test
+   (`e2e_write_retry.py` passing in PR #145's and PR #147's own CI runs) — the local Windows result and the CI
+   Linux result are now stated as two separate facts in the corrected report, never combined into one number.
+
+Local regression suite run a second time, after PR #147 merged (on `0583095`, in the PR #147 author's own
+worktree during that PR's own work): `RUNALL_EXIT=1`, 162 tests, 2 failed — `e2e_m22_drop_enrichment.py`
+(assertion, passed cleanly in isolation immediately after: "1 tests, 0 failed"; attributed to Chromium-instance
+resource contention from concurrent manual repro runs on the same machine, not a regression) and
+`e2e_write_retry.py` (the same pre-existing local Firefox-launch failure above, also passed cleanly in CI).
+Recorded as corroborating evidence, not a second distinct finding.
+
+`node tools/ops/secretscan.js`, re-run in this corrective pass: `672 tracked files, 0 findings` (both before and
+after PR #147's merge).
+
+`docs/master-roadmap.md`'s 05M summary row and Phase-ordering line are also corrected in this pass: both
+contained a stale "M23/M24 still blocked on Phase 4" / "M28 … once PR 135 merges" clause left in place from
+before those items closed, sitting in the same cell as later text that already said the opposite (Phase 4 "now
+complete", PR 135 already merged) — a genuine internal self-contradiction within the same table cell, not a
+disagreement between documents. Corrected in place; no historical entry elsewhere in this file was rewritten.
+
+No application file was touched anywhere in this corrective pass except PR #147's own `tests/perf_05m.py` fix,
+already recorded as its own PR above. PR #146 (now updated in place with these five corrections) remains
+unmerged, pending the owner's own separate review and sign-off.
+
 ## 05M M19/M20/M23/M29 measurement completion (Dec 19 2026)
 
 Branch `feat/05m-m19-m20-m23-m29-completion`, from `origin/main` at `f03f960` (every merged 05M Phase 4 PR through
