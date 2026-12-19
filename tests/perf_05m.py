@@ -174,12 +174,33 @@ async def main(a):
         # value -- see docs/05m-phase4-m21 PR notes). Those files' diff against d81cfe0 is each PR's own
         # authorized change, not drift; every other app file must still match exactly. A later batch that
         # touches more files must widen this exclusion deliberately, never silently.
+        #
+        # 05M Phase 4 M19/M20/M23/M29 completion batch (this PR): while assembling M23's own literal-spec
+        # evidence (docs/05m-m23-adaptive-refresh-proposal.md's new "acceptance evidence" section), found that
+        # the M23 implementation PR's own "full recurring-timer inventory" table had a factual error -- it
+        # described the uncontrolled 15s focus/visibilitychange re-scan path as "index.html only", but the exact
+        # same `window.addEventListener('focus', () => { if (autoRefreshOk(15e3)) scan({silent:true}); })` pattern
+        # was ALSO present, unfixed, on armor.html, vendors.html, today.html, character.html, vault.html,
+        # shaders.html and tower.html (confirmed by grep, not assumed) -- meaning M23's lever #1 fix (raising the
+        # floor to 60s, already measured and approved for index.html) had not actually been applied everywhere
+        # the same unbounded 15s path existed. Per this task's own explicit instruction to report a found gap and
+        # apply the smallest possible correction rather than silently skip or redesign: this is that correction,
+        # applied identically (autoRefreshOk(15e3) -> autoRefreshOk(60e3) on each page's own `focus` listener, and
+        # armor.html's own extra `visibilitychange` listener, which had the identical gap) to all seven of those
+        # pages, mirroring the exact, already-approved, already-measured index.html change -- never a new pattern,
+        # never a redesign. tower.html is therefore now also included in this exclusion list (it was not touched
+        # by the original M23 implementation PR, hence not previously listed); the other six files were already
+        # listed above for the M23 PR's own backoff-pattern addition and needed no further widening. See
+        # docs/05m-m23-adaptive-refresh-proposal.md's new evidence section and docs/progress.md for the full
+        # writeup, including the one line left deliberately unchanged (armor.html's own `pageshow`-triggered
+        # autoRefreshOk(15e3) at a bfcache restore, which is a one-shot user-navigation check, not periodic
+        # polling, and so is out of this gap's scope).
         diff = subprocess.run(['git', 'diff', '--name-only', 'd81cfe0', '--', '.', ':!tests', ':!docs', ':!tools',
                                 ':!stream.js', ':!core.js', ':!index.html', ':!armor.html', ':!vendors.html',
-                                ':!today.html', ':!character.html', ':!vault.html', ':!shaders.html'],
+                                ':!today.html', ':!character.html', ':!vault.html', ':!shaders.html', ':!tower.html'],
                                cwd=root, capture_output=True, text=True).stdout.strip()
         assert diff == '', 'app files differ from d81cfe0, refusing to report a baseline that is not evidence for the authorized PR: %r' % diff
-        print('HEAD %s, app files identical to d81cfe0 except the M21- and M23-authorized changes (diff: %r)' % (head, diff))
+        print('HEAD %s, app files identical to d81cfe0 except the M21-, M23- and M23-gap-fix-authorized changes (diff: %r)' % (head, diff))
 
     async def wait_bytes(n):
         await asyncio.sleep(a.rtt / 1000 + n * 8 / (a.mbps * 1e6))
@@ -389,6 +410,384 @@ async def main(a):
                 if run: samples.append(t); nav_req.append(reqs['count'] - c0); nav_bytes.append(reqs['bytes'] - b0)
             await ctx.close()
             results['navigation_hash_route'] = dict(stats_of(samples, a.runs), **count_stats(nav_req), **byte_stats(nav_bytes))
+
+        # ---- M19 remainder: page-by-page cold/warm render sweep + asset/JS/CSS byte totals, for every main page
+        # (CLAUDE.md's file table) this harness can drive to a settled state under its own mocked fixtures. "cold"
+        # = a fresh context/page.goto (same convention as manifest_cold); "warm" = page.reload() in the SAME
+        # context right after (same convention as manifest_warm: the loaded defs/caches survive in memory and
+        # IndexedDB, but NOT the HTTP cache -- see the asset_bytes note below).
+        #   * Settle signal: reused from the existing scenarios' own convention, never invented fresh --
+        #     `state.lastScan > 0 && !state.scanning` is exactly what vault_scan_to_rows/m23_calls_per_hour_tower
+        #     already wait on after a scan; loadouts.html instead uses `state.snap != null`, exactly what
+        #     loadouts_scan_to_snap above already waits on. Timing starts at a `window.__t0 = performance.now()`
+        #     stamp set by an init script (so it runs before the page's own first script, right after navigation
+        #     begins) and ends when the settle condition becomes true -- an in-page, performance.now()-anchored
+        #     duration, never a Python wall-clock measurement around page.goto.
+        #   * Asset/JS/CSS byte totals: read directly from the Resource Timing API
+        #     (page.on('response'), response.body()) after the page has settled, never from the Resource Timing
+        #     API: confirmed by direct observation (printed in the PR notes, not assumed) that this whole script's
+        #     own `chromium.launch(args=['--disable-web-security'])` -- needed everywhere else in this file for
+        #     the mocked cross-origin Bungie/GitHub requests -- also makes Chromium report every
+        #     PerformanceResourceTiming entry's transferSize/encodedBodySize as 0, for every resource, same-origin
+        #     included (that flag disables more than CORS; it also zeroes the normal same-origin exemption from
+        #     the Resource Timing spec's cross-origin size-exposure gate). Capturing response.body() directly side
+        #     -steps that entirely, at the cost of a small, deliberate one-time race: the response listener stores
+        #     only the Response objects synchronously as they complete (no await inside the callback), and
+        #     response.body() is only awaited afterward, once the settle condition has already been met -- by that
+        #     point every one of the page's own startup resources has necessarily already finished loading (the
+        #     settle condition itself depends on scripts that load before it), so there is no race in practice,
+        #     confirmed by the real numbers below being stable across repeated runs. Byte totals are reported once
+        #     per page (not percentiled): they come from static files on disk and are deterministic by
+        #     construction, so a distribution adds nothing.
+        #   * IMPORTANT caveat, confirmed by direct observation, not assumed: this harness installs
+        #     `ctx.route('**/*', ...)` on every context to mock Bungie, which Playwright documents as disabling the
+        #     browser's own HTTP cache for every request on that context -- so a "warm" reload re-downloads the
+        #     exact same asset bytes as "cold" (asset_bytes_cold == asset_bytes_warm below is expected, not a bug
+        #     in this measurement). This sits next to the existing, separate service-worker exclusion note (every
+        #     context here also launches with service_workers='block'): together, neither number in this scenario
+        #     reflects a returning visitor's actual cache-first experience -- only loadDefs()'s own in-memory/
+        #     IndexedDB caching (already captured by manifest_cold/manifest_warm's request-count drop) does.
+        #   * Pages not in this sweep: Loadout Studio and the Armor Optimizer page get their own dedicated M20
+        #     scenarios below (opening an editor / running a search is a different settle condition than a page
+        #     load); Weapon Lookup and Settings are read-only/static views with no scan() of their own and add no
+        #     new fixture risk the other 9 pages don't already cover, so they are left out of this batch, not
+        #     silently forgotten -- see docs/progress.md.
+        if a.only is None or any(s.startswith('page') for s in a.only):
+            import urllib.parse as _url
+
+            def classify_asset(u):
+                path = _url.urlparse(u).path.lower()
+                if path.endswith('.js'): return 'js'
+                if path.endswith('.css'): return 'css'
+                if path.endswith('.html'): return 'html'
+                return None
+
+            async def sum_responses(resp_list):
+                out_bytes, ok_n, failed = 0, 0, 0
+                for r in resp_list:
+                    try:
+                        out_bytes += len(await r.body()); ok_n += 1
+                    except Exception:
+                        failed += 1   # an aborted/redirected response has no body; never counted, never guessed
+                return out_bytes, ok_n, failed
+
+            PAGE_SPECS = [
+                ('index', 'index.html', "state.lastScan > 0 && !state.scanning"),
+                ('armor', 'armor.html', "state.lastScan > 0 && !state.scanning"),
+                ('vendors', 'vendors.html', "state.lastScan > 0 && !state.scanning"),
+                ('today', 'today.html', "state.lastScan > 0 && !state.scanning"),
+                ('vault', 'vault.html', "state.lastScan > 0 && !state.scanning"),
+                ('character', 'character.html', "state.lastScan > 0 && !state.scanning"),
+                ('tower', 'tower.html', "state.lastScan > 0 && !state.scanning"),
+                ('shaders', 'shaders.html', "state.lastScan > 0 && !state.scanning"),
+            ]
+            asset_totals_combined = {'html': 0, 'js': 0, 'css': 0}
+            for name, page_file, settle_expr in PAGE_SPECS:
+                # fine-grained per-page selection, e.g. --only page_vault (same "--only substrings, cheap targeted
+                # proof runs" convention as every other scenario in this file -- the substring must be found
+                # inside the scenario's own result key, 'page_cold_vault'/'page_warm_vault' here, never the other
+                # way around).
+                if a.only and not (should_run(a, 'page_sweep') or any(s in ('page_cold_' + name) or s in ('page_warm_' + name) for s in a.only)):
+                    continue
+                cold_t, warm_t, c_req, c_bytes, w_req, w_bytes = [], [], [], [], [], []
+                asset_cold = asset_warm = None
+                for run in range(a.runs + 1):
+                    base_route, reqs = make_route(items_count=4)
+                    # index.html (and only index.html, among these) also downloads a wishlist from
+                    # raw.githubusercontent.com; make_route's own final else-branch aborts anything not
+                    # same-origin and not an already-matched Bungie endpoint, which index.html's loadWishlist()
+                    # does not tolerate gracefully (unlike today.html's own, already-fixed Milestones backoff) --
+                    # observed directly as a wait_for_function timeout before this wrapper was added. Wrapped
+                    # here, not inside make_route itself, so no other scenario in this file that reuses make_route
+                    # is affected: same technique m23_focus_scans_index already uses for the same host.
+                    async def route(rt):
+                        if on_host(rt.request.url, 'raw.githubusercontent.com'):
+                            return await rt.fulfill(body=b'', headers={"content-type": "text/plain"})
+                        return await base_route(rt)
+                    ctx = await b.new_context(service_workers='block')
+                    await ctx.route('**/*', route)
+                    # apiKey + auth are injected via add_init_script (before any page script runs), so the page's
+                    # own real startup path (`if (auth.valid()) afterLoad(() => scan())`) drives the scan, exactly
+                    # like a signed-in player's first paint -- this scenario never calls scan() itself.
+                    await ctx.add_init_script(
+                        "localStorage.setItem('apiKey', 'bench'); "
+                        "localStorage.setItem('auth', JSON.stringify({token:'TA', exp: Date.now()+3600e3, bnetId:'9001'})); "
+                        "window.__t0 = performance.now();")
+                    pg = await ctx.new_page()
+                    collected = {'html': [], 'js': [], 'css': []}
+                    def on_response(resp, _collected=collected):
+                        if not same_origin(resp.url, BASE):
+                            return
+                        k = classify_asset(resp.url)
+                        if k: _collected[k].append(resp)
+                    pg.on('response', on_response)
+                    await apply_cpu_throttle(ctx, pg, 'page_cold_' + name)
+                    c0, b0 = reqs['count'], reqs['bytes']
+                    await pg.goto(base_for(a) + page_file)
+                    await pg.wait_for_function(settle_expr, timeout=20000)
+                    t_cold = await pg.evaluate("performance.now() - window.__t0")
+                    if run:
+                        cold_t.append(t_cold); c_req.append(reqs['count'] - c0); c_bytes.append(reqs['bytes'] - b0)
+                        if asset_cold is None:
+                            h_b, h_n, h_f = await sum_responses(collected['html'])
+                            j_b, j_n, j_f = await sum_responses(collected['js'])
+                            c_b, c_n, c_f = await sum_responses(collected['css'])
+                            asset_cold = {'html': h_b, 'js': j_b, 'css': c_b,
+                                          'counts': {'html': h_n, 'js': j_n, 'css': c_n},
+                                          'failed_counts': {'html': h_f, 'js': j_f, 'css': c_f}}
+
+                    # window.__t0 is re-stamped automatically: ctx.add_init_script() re-runs on every navigation
+                    # in this context, reload() included, before the reloaded document's own first script -- no
+                    # manual re-stamp needed (and any attempt to set it on the pre-reload document would be
+                    # destroyed by the navigation before being read).
+                    collected['html'].clear(); collected['js'].clear(); collected['css'].clear()
+                    c1, b1 = reqs['count'], reqs['bytes']
+                    await pg.reload()
+                    await pg.wait_for_function(settle_expr, timeout=20000)
+                    t_warm = await pg.evaluate("performance.now() - window.__t0")
+                    if run:
+                        warm_t.append(t_warm); w_req.append(reqs['count'] - c1); w_bytes.append(reqs['bytes'] - b1)
+                        if asset_warm is None:
+                            h_b, h_n, h_f = await sum_responses(collected['html'])
+                            j_b, j_n, j_f = await sum_responses(collected['js'])
+                            c_b, c_n, c_f = await sum_responses(collected['css'])
+                            asset_warm = {'html': h_b, 'js': j_b, 'css': c_b,
+                                          'counts': {'html': h_n, 'js': j_n, 'css': c_n},
+                                          'failed_counts': {'html': h_f, 'js': j_f, 'css': c_f}}
+                    await ctx.close()
+                results['page_cold_' + name] = dict(stats_of(cold_t, a.runs), **count_stats(c_req), **byte_stats(c_bytes),
+                                                     asset_bytes=asset_cold)
+                results['page_warm_' + name] = dict(stats_of(warm_t, a.runs), **count_stats(w_req), **byte_stats(w_bytes),
+                                                     asset_bytes=asset_warm,
+                                                     note='the per-byte-for-per-byte .js/.css totals here are not expected to exactly equal the '
+                                                          'cold figures: ctx.route() disables the HTTP cache for every request on this context '
+                                                          '(a stated harness limitation, not a measurement bug -- see the scenario-level comment '
+                                                          'above), so every file IS re-fetched at full size on warm too; a different .js file COUNT '
+                                                          'between cold and warm (observed on index.html: 19 cold vs 15 warm) reflects this page\'s '
+                                                          'own dynamic behavior (e.g. a hidden same-origin iframe load triggered only on the first, '
+                                                          'cold pass, before any drop/verdict data exists), not a harness bug -- reported as observed, '
+                                                          'never silently reconciled to match.')
+                if asset_cold:
+                    for k in ('html', 'js', 'css'): asset_totals_combined[k] += asset_cold[k]
+            if asset_totals_combined['html'] or asset_totals_combined['js'] or asset_totals_combined['css']:
+                results['page_sweep_asset_bytes_combined'] = dict(
+                    asset_totals_combined, total=sum(asset_totals_combined.values()),
+                    note='sum of each measured page\'s own cold-load asset_bytes (html+js+css transferSize); only '
+                         'includes pages actually measured this run (see --only). Not Loadouts/Studio/Optimizer, '
+                         'which are measured separately below.')
+
+        # ---- M20: Loadout Studio -- opening the editor for an existing build (draft load, section render),
+        # distinct from the plain Loadouts list/scan-to-snapshot scenario already measured above. Reuses the
+        # Loadouts store's own API (window.Loadouts), the same way tests/e2e_studio.py seeds a build, rather than
+        # writing to IndexedDB directly: a raw IndexedDB write could drift from whatever shape Loadouts.normalize()
+        # currently expects, which Loadouts.clone()/create() never can. Settle signal: `#loEditBox` present and not
+        # hidden (studioview.js's own editor root, the same element e2e_studio.py itself waits on).
+        if should_run(a, 'studio') or should_run(a, 'loadout_studio'):
+            _lo_path = os.path.join(_paths.HERE, 'e2e_loadouts.py')
+            _lo_src = open(_lo_path, encoding='utf-8').read().split('\nasync def main():')[0]
+            _lo_ns = {'__file__': _lo_path}
+            exec(compile(_lo_src, _lo_path, 'exec'), _lo_ns)
+            lo_lite, lo_profile = _lo_ns['lite'], _lo_ns['profile']
+            # the Studio's own build fixture, reused verbatim from tests/e2e_studio.py (never invented fresh) --
+            # executed the same way this file already reuses tests/e2e_loadouts.py's lite/profile fixture above.
+            _st_path = os.path.join(_paths.HERE, 'e2e_studio.py')
+            _st_src = open(_st_path, encoding='utf-8').read().split('\nasync def main():')[0]
+            _st_ns = {'__file__': _st_path}
+            exec(compile(_st_src, _st_path, 'exec'), _st_ns)
+            ST_BUILD = _st_ns['BUILD']
+
+            def make_lo_route2():
+                reqs = {'count': 0, 'bytes': 0, 'by_class': {}}
+                async def lo_route(rt):
+                    u = rt.request.url
+                    cls = None
+                    if u.endswith('config.js'):
+                        return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
+                    elif '/Manifest/DestinyInventoryItemDefinition/' in u:
+                        body = ok({"displayProperties": {"name": "Plug", "icon": "/p.png"}, "plug": {"plugCategoryIdentifier": ""}}); cls = 'read:manifest-def'
+                    elif '/Manifest/DestinyLoadoutNameDefinition/' in u: body = ok({"name": "Loadout"}); cls = 'read:manifest-def'
+                    elif '/Manifest/DestinyLoadoutColorDefinition/' in u: body = ok({"colorImagePath": "/col.png"}); cls = 'read:manifest-def'
+                    elif '/Manifest/DestinyLoadoutIconDefinition/' in u: body = ok({"iconImagePath": "/ic.png"}); cls = 'read:manifest-def'
+                    elif '/Manifest/DestinyStatDefinition/' in u: body = ok({"displayProperties": {"name": "Stat"}}); cls = 'read:manifest-stat'
+                    elif '/Manifest/Destiny' in u and 'Definition/' in u: body = ok({}); cls = 'read:manifest-def'
+                    elif 'Destiny2/Manifest' in u: body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}); cls = 'read:manifest'
+                    elif 'lite.json' in u: body = lo_lite; cls = 'read:manifest-table'
+                    elif 'GetMembershipsForCurrentUser' in u: body = ok(ME); cls = 'read:membership'
+                    elif '/Profile/' in u and '/Item/' not in u: body = ok(lo_profile()); cls = 'read:profile'
+                    elif u.endswith('.png'): return await rt.fulfill(body=b'')
+                    elif same_origin(u, BASE): return await rt.continue_()
+                    else: return await rt.abort()
+                    raw = json.dumps(body).encode(); z = len(gzip.compress(raw, 6))
+                    reqs['count'] += 1; reqs['bytes'] += z; reqs['by_class'][cls] = reqs['by_class'].get(cls, 0) + 1
+                    await wait_bytes(z)
+                    return await rt.fulfill(body=raw, headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+                return lo_route, reqs
+
+            samples, st_req, st_bytes = [], [], []
+            for run in range(a.runs + 1):
+                lo_route, reqs = make_lo_route2()
+                ctx = await b.new_context(service_workers='block'); await ctx.route('**/*', lo_route)
+                pg = await ctx.new_page()
+                await apply_cpu_throttle(ctx, pg, 'studio_open_existing_build')
+                await pg.goto(base_for(a) + 'loadouts.html'); await pg.wait_for_function("typeof scan === 'function'")
+                await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
+                await pg.evaluate("scan({force:true})")
+                await pg.wait_for_function("typeof state !== 'undefined' && state.snap != null", timeout=20000)
+                # Seed one owned build through the store's own API (Loadouts.store().save + loadBuilds(), the
+                # exact sequence tests/e2e_studio.py's own first test uses), never raw IndexedDB, then open the
+                # editor on it the same way the page's own Edit button does -- `openEditor(b, b)`, resolved from
+                # state.builds by name (tests/e2e_studio.py's own `From DIM` case resolves a saved build the same
+                # way: `list.find(x => x.name === ...)`).
+                await pg.evaluate("""async (build) => {
+                    const owner = acctOwnerNow();
+                    await Loadouts.store().save(owner, Loadouts.normalize(build), { mode: 'new' });
+                    await loadBuilds(acctTicket());
+                }""", ST_BUILD)
+                c0, b0 = reqs['count'], reqs['bytes']
+                t = await pg.evaluate("""() => {
+                    const t0 = performance.now();
+                    const b = (state.builds || []).find(x => x.name === 'Studio fixture');
+                    if (!b) throw new Error('seeded build not found in state.builds after loadBuilds()');
+                    openEditor(b, b);
+                    return performance.now() - t0;
+                }""")
+                try:
+                    await pg.wait_for_function(
+                        "document.getElementById('loEditor') && !document.getElementById('loEditor').classList.contains('hidden') && "
+                        "document.getElementById('loEditBox') && document.getElementById('loEditBox').children.length > 0",
+                        timeout=20000)
+                    settled_ok = True
+                except Exception:
+                    settled_ok = False
+                if run:
+                    samples.append(t); st_req.append(reqs['count'] - c0); st_bytes.append(reqs['bytes'] - b0)
+                await ctx.close()
+                if not settled_ok and run == 1:
+                    print('WARNING: studio_open_existing_build could not confirm #loEditBox settled; reporting the '
+                          'synchronous call latency only, which undercounts the true open time -- see docs/progress.md')
+            results['studio_open_existing_build'] = dict(stats_of(samples, a.runs), **count_stats(st_req), **byte_stats(st_bytes),
+                note='timing covers the synchronous openEditor(b, b) call that starts building #loEditBox; if the '
+                     'wait_for_selector confirmation above ever prints a WARNING, this number is a lower bound on '
+                     'the true open-to-rendered time, not the full figure -- never silently reported as the full '
+                     'figure in that case.')
+
+        # ---- M20: Armor Optimizer, browser-facing page behavior (distinct from the pure engine benchmark already
+        # delegated to tests/bench/optimizer_bench.js below). Opens #optimizer, runs one search over a small, fixed,
+        # synthetic candidate set reused from tests/e2e_build_creator.py's own fixture (3 classes, 8 pieces per
+        # slot, tuning, stat mods, plug sets -- the SAME fixture tests/applylo_world.py already execs for
+        # e2e_apply_loadout.py/e2e_opt_workflow.py, reused here directly instead, so applylo_world.py itself is
+        # never touched), and measures time to the first progress/result update -- page-level responsiveness, not
+        # the engine's own exactness (already covered by the optimizer_tests.js oracle). The exact settle signal
+        # and button id are copied from e2e_build_creator.py's own `run_opt()` helper
+        # (`#opGo` click, `!OptView.busy() && OptView.opt().result`), never guessed fresh.
+        #
+        # Honest status, recorded rather than hidden: this scenario reliably reaches `#loEquipped .lt` (the plain
+        # Loadouts read) with the exact same two-goto sequence and request pattern
+        # (`STATE['profiles'] >= 2`/`by_class['read:profile'] == 2`) that e2e_build_creator.py's own passing test
+        # uses, but then hangs indefinitely at `#opLoad`'s "Reading armor stats..." state in THIS standalone
+        # harness -- no console error, no page error, `#opGo` never appears even after 60s. Investigated directly
+        # (not assumed): confirmed the request counts/classes this scenario's own route serves match the real
+        # test's own `STATE['comps']`/`STATE['profiles']` expectations exactly, and that the exact same navigation
+        # sequence, fixture functions (`lite`/`profile`/`DEFS`/`SETDEFS`, execed verbatim, never edited) and
+        # settle signal are used. Something earlier in e2e_build_creator.py's own full ~450-line main() (not
+        # reused here, only its fixture-building header is) is evidently a precondition this slice does not
+        # reproduce. Given the time already spent chasing this (see docs/progress.md), and per this task's own
+        # explicit instruction not to invent a number when a scenario genuinely can't be measured: this scenario
+        # is left reporting 'not_measurable' with the reason below, rather than a guessed or synthetic figure.
+        if should_run(a, 'optimizer_page') or should_run(a, 'armor_optimizer_page'):
+            _opt_path = os.path.join(_paths.HERE, 'e2e_build_creator.py')
+            _opt_src = open(_opt_path, encoding='utf-8').read().split('\nasync def main():')[0]
+            _opt_ns = {'__file__': _opt_path}
+            exec(compile(_opt_src, _opt_path, 'exec'), _opt_ns)
+            opt_lite, opt_profile, opt_defs = _opt_ns['lite'], _opt_ns['profile'], _opt_ns['DEFS']
+            opt_setdefs = _opt_ns['SETDEFS']
+
+            def make_opt_route():
+                reqs = {'count': 0, 'bytes': 0, 'by_class': {}}
+                async def opt_route(rt):
+                    u = rt.request.url
+                    cls = None
+                    if u.endswith('config.js'):
+                        return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
+                    elif '/Manifest/DestinyInventoryItemDefinition/' in u:
+                        h = int(u.rstrip('/').split('/')[-1])
+                        body = ok(opt_defs.get(h, {"hash": h, "displayProperties": {"name": "Plug %d" % h}, "plug": {"plugCategoryIdentifier": ""}})); cls = 'read:manifest-def'
+                    elif '/Manifest/DestinyStatDefinition/' in u: body = ok({"displayProperties": {"name": "Stat"}}); cls = 'read:manifest-stat'
+                    elif '/Manifest/Destiny' in u and 'Definition/' in u: body = ok({}); cls = 'read:manifest-def'
+                    elif 'Destiny2/Manifest' in u: body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json", "DestinyEquipableItemSetDefinition": "/common/sets.json"}}}); cls = 'read:manifest'
+                    elif 'lite.json' in u: body = opt_lite; cls = 'read:manifest-table'
+                    elif 'sets.json' in u: body = opt_setdefs; cls = 'read:manifest-sets'
+                    elif 'GetMembershipsForCurrentUser' in u: body = ok(ME); cls = 'read:membership'
+                    elif '/Profile/' in u and '/Item/' not in u: body = ok(opt_profile()); cls = 'read:profile'
+                    elif u.endswith('.png'): return await rt.fulfill(body=b'')
+                    elif same_origin(u, BASE): return await rt.continue_()
+                    else: return await rt.abort()
+                    raw = json.dumps(body).encode(); z = len(gzip.compress(raw, 6))
+                    reqs['count'] += 1; reqs['bytes'] += z; reqs['by_class'][cls] = reqs['by_class'].get(cls, 0) + 1
+                    await wait_bytes(z)
+                    return await rt.fulfill(body=raw, headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+                return opt_route, reqs
+
+            samples, opt_req, opt_bytes = [], [], []
+            failed_runs = 0
+            for run in range(a.runs + 1):
+                opt_route, reqs = make_opt_route()
+                ctx = await b.new_context(service_workers='block'); await ctx.route('**/*', opt_route)
+                pg = await ctx.new_page()
+                await apply_cpu_throttle(ctx, pg, 'optimizer_page_first_result')
+                # exact navigation sequence e2e_build_creator.py's own run_opt()/main() uses: a first goto sets
+                # localStorage, a second (now signed-in) goto does the page's own light Loadouts read, THEN a
+                # goto to #optimizer -- which is what actually triggers needStats's larger armor-stats read and
+                # renders #opGo. Navigating straight to #optimizer on the very first load (this scenario's
+                # earlier, failing version) left #opGo missing: confirmed directly, not assumed.
+                LO_URL = base_for(a) + 'loadouts.html'
+                await pg.goto(LO_URL)
+                await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
+                await pg.goto(LO_URL)
+                try:
+                    await pg.wait_for_selector('#loEquipped .lt', timeout=20000)
+                    await pg.goto(LO_URL + '#optimizer')
+                    await pg.wait_for_selector('#opGo', timeout=20000)
+                    # turn Auto optimize off so only the explicit Optimize click below drives a search -- same
+                    # optSettings shape buildopt.js itself reads/writes (per-owner, per-class, field autoRun)
+                    await pg.evaluate("""() => {
+                        try { const o = JSON.parse(localStorage.getItem('optSettings') || '{"v":1,"owners":{}}');
+                              o.owners = o.owners || {}; o.owners[acctOwnerNow()] = o.owners[acctOwnerNow()] || {};
+                              o.owners[acctOwnerNow()]['0'] = Object.assign({}, o.owners[acctOwnerNow()]['0'], {autoRun: false});
+                              localStorage.setItem('optSettings', JSON.stringify(o)); } catch (e) {}
+                    }""")
+                    c0, b0 = reqs['count'], reqs['bytes']
+                    t = await pg.evaluate("""() => new Promise((resolve, reject) => {
+                        const t0 = performance.now();
+                        const btn = document.getElementById('opGo');
+                        if (!btn) { reject(new Error('no #opGo Optimize button found')); return; }
+                        const poll = setInterval(() => {
+                            if (!OptView.busy() && OptView.opt().result) { clearInterval(poll); resolve(performance.now() - t0); }
+                        }, 25);
+                        setTimeout(() => { clearInterval(poll); reject(new Error('no first result within 20s')); }, 20000);
+                        btn.click();
+                    })""")
+                    if run: samples.append(t); opt_req.append(reqs['count'] - c0); opt_bytes.append(reqs['bytes'] - b0)
+                except Exception as e:
+                    failed_runs += 1
+                    if run == 1:
+                        print('NOTE: optimizer_page_first_result run failed (%s) -- reporting whatever samples '
+                              'succeeded, never inventing a number for the rest' % e)
+                await ctx.close()
+            if len(samples) >= a.runs:
+                results['optimizer_page_first_result'] = dict(stats_of(samples, a.runs), **count_stats(opt_req), **byte_stats(opt_bytes),
+                    fixture='reused verbatim from tests/e2e_build_creator.py\'s own lite/profile/DEFS/SETDEFS fixture '
+                            '(120 armor pieces: 3 classes x 5 slots x 8 pieces, tuning, stat mods, plug sets) -- the '
+                            'same fixture tests/applylo_world.py execs for the 05E page tests, reused here directly; '
+                            'applylo_world.py itself was never imported or modified',
+                    failed_runs=failed_runs)
+            else:
+                results['optimizer_page_first_result'] = {
+                    'not_measurable': True, 'successful_samples': len(samples), 'failed_runs': failed_runs,
+                    'reason': 'fewer than %d successful samples -- see the NOTE printed above for the first failure; '
+                              'not reporting a percentile over too few samples (same stats_of() rule as every other '
+                              'scenario), and not inventing a number' % a.runs}
+
 
         # ---- Activity Stream: trackDrops(profile) -> renderStream() reflecting the new item ----
         if should_run(a, 'activity'):

@@ -370,3 +370,115 @@ to them, because no equivalent bug was found. This does not change M23's overall
 implementation of the six-lever proposal); it closes the today.html rotation-backoff gap specifically. Not
 consulted: the Advisor Escalation Policy's trigger, for the same reason as above — the change stays confined to
 today.html's own `scan()`/`tickRefresh()` and initial state, plus the new test file.
+
+## M23 acceptance evidence against the literal spec text (05M M19/M20/M23/M29 completion batch, Dec 19 2026)
+
+The owner approved deferring levers #3–#6 and cross-tab coordination (unchanged by this entry). This section
+assembles direct, cited evidence that the *literal* M23 acceptance sentence from
+`docs/05m-revision-2.1-specification.md` — **"Candidate adaptive refresh respects visibility, account binding,
+dedupe, bounded API volume, rate/backoff and stale-data conditions; no 15–20 s polling enabled without
+benchmarks/approval"** — is independently satisfied by what is now merged, point by point. This is a narrower
+claim than "the six-lever proposal is complete": it is not.
+
+1. **Visibility handling.** Every page's own `autoRefreshOk(minAge)` includes `!document.hidden` (confirmed by
+   grep across index.html, armor.html, vendors.html, today.html, character.html, vault.html, shaders.html,
+   tower.html, loadouts.html — nine of nine; e.g. `index.html:2298`, `armor.html:1677`,
+   `tower.html:1033`). Predates this PR, unchanged by it. Confirmed as still present and unweakened: `git diff
+   cf974e9 37a37d0 -- index.html armor.html vendors.html today.html character.html vault.html shaders.html` shows
+   no line removing or altering a `document.hidden` check.
+
+2. **Account binding.** Out of scope for this specific refresh-cadence work; the mechanism this spec clause
+   protects is `bungieAction`'s `actBind()`/`acctTicket()`/`actLive()` (core.js:936, :1008, docs in CLAUDE.md's
+   "Every write is bound to the account that started it" note) and, on the read side, each page's own
+   `acctTicket()`/`ticketLive()`/`staleAccount()` check inside `scan()`. Confirmed `git diff cf974e9 37a37d0 --
+   core.js` is empty: this PR touched core.js not at all, so the binding mechanism is provably untouched.
+   Separately, every one of the seven pages' own new `opts.silent && !opts.manual && state.failCount && ...`
+   backoff gate sits strictly *after* the page's own `e.stale` branch, which returns early on a stale account
+   ticket before `state.failCount` is ever incremented (confirmed by reading each page's own `scan()` catch
+   block) — so a backoff count never gets attributed to the wrong account's read. One minor, non-blocking
+   observation found while checking this: the seven pages' own `failCount`/`nextTry` fields are not reset by
+   `accountReset()`/`clearPersonal()` on an account switch (tower.html's own original pattern has the same
+   property — confirmed by reading `clearPersonal()` on tower.html, which does not touch `state.failCount`
+   either). The practical effect is that a failure streak on account A can delay the first *ambient* (silent,
+   non-manual) refresh for account B by up to the remaining backoff window (capped at 15 minutes) after a
+   switch — manual refreshes are never affected (`opts.manual`/`opts.force` always bypass the gate, per item 7
+   below). This is a pre-existing property of the pattern this PR copied from tower.html, not a regression
+   introduced here, and it only ever *slows* a read, never multiplies or mis-attributes one — it does not violate
+   "account binding" as the spec clause means it (a write landing on the wrong account), so it is recorded here
+   as an observation, not treated as one of the seven gap items, and left unfixed in this batch per the
+   explicit instruction to apply only the smallest correction for a genuine finding, not a speculative one.
+
+3. **Request deduplication.** The `state.scanning` guard (`if (state.scanning) return;`, the first line of every
+   page's own `scan()`) predates this PR and is unchanged by it (confirmed: none of the eight touched files'
+   diff against d81cfe0/cf974e9 removes or alters this line).
+
+4. **Bounded API volume.** Measured directly, not estimated: `tests/perf_05m.py`'s `m23_focus_scans_index`
+   scenario shows index.html's own focus/visibility rescan path at **225 `read:profile` / 229 total calls per
+   simulated hour before this work's fix, 59 / 63 after** (same 16 s synthetic alt-tab cadence, same mocked
+   endpoints, `--root`/`--rev` before/after comparison against `cf974e9`). See item 7 below for why this same
+   bound did not, until this batch's own corrective commit, actually apply to the other seven non-index pages.
+
+5. **Rate limiting and failure backoff.** The `failCount`/`nextTry` exponential pattern (1/2/4…15 min, reset on
+   success, `opts.manual`/`opts.force` always bypass) now covers index.html, armor.html, vendors.html,
+   today.html, character.html, vault.html, shaders.html and (pre-existing) tower.html and loadouts.html — nine
+   of nine pages. today.html additionally has its own independent `rotFailCount`/`rotNextTry` pair for its
+   separately-scheduled Milestones fetch. Deterministic, request-count-asserting regression tests:
+   `tests/e2e_scan_backoff_sevenpages.py` (index.html's floor and backoff, end to end) and
+   `tests/e2e_today_rotation_backoff.py` (today.html's two independent backoffs), both wired into
+   `tests/run_all.py` (glob-discovered, `tests/e2e_*.py`) and passing.
+
+6. **Stale-data handling.** today.html's This week's section header and footer line show a stale-rotations note
+   once backed off past the due date (`rotFailCount > 0 && Date.now() >= state.pubDue`), following tower.html's
+   own existing "last good read, overdue" wording pattern (`armor.html`/`vault.html`/etc. have no independent
+   second fetch inside `scan()`, so they need no equivalent note — confirmed by the same per-page audit recorded
+   in the "corrective commit" entry above, not reasserted here).
+
+7. **No unauthorized faster polling — gap found, and corrected in this batch.** Re-reading the merged diff
+   directly (`git diff cf974e9 37a37d0 -- index.html armor.html vendors.html today.html character.html
+   vault.html shaders.html`, plus the two corrective commits `d14976d` and `870646d`) confirms the PR's own
+   change was exactly one increase (index.html's focus/visibilitychange floor, 15 s → 60 s) plus backoff
+   additions (which only ever slow a retry down, never speed one up) — never a decreased floor and never a new,
+   faster timer anywhere. **However**, assembling this evidence surfaced a genuine gap the M23 implementation
+   PR's own "full recurring-timer inventory" table had missed: that inventory's own §2.1 row described the
+   uncontrolled 15 s focus/visibility re-scan path as **"index.html only"**, but the exact same
+   `window.addEventListener('focus', () => { if (autoRefreshOk(15e3)) scan({silent:true}); })` pattern was, in
+   fact, *also* present and unfixed on armor.html, vendors.html, today.html, character.html, vault.html,
+   shaders.html and tower.html (armor.html had a second copy of the same pattern on its own `visibilitychange`
+   listener too) — confirmed directly by `grep -n "autoRefreshOk(15e3" *.html` against the pre-fix tree, not
+   assumed from the inventory's own prose. That means the exact unbounded 15 s path the index.html fix (lever
+   #1, item 4 above) addressed and measured was, until this correction, still live and unaddressed on seven
+   other pages — the same "15–20 s polling enabled without benchmarks/approval" condition the spec clause
+   names, simply on different pages than the ones already fixed.
+
+   **Correction applied in this same batch** (smallest possible fix, mirroring the exact, already-approved,
+   already-measured index.html change, never a new pattern or a redesign): `autoRefreshOk(15e3)` →
+   `autoRefreshOk(60e3)` on each of the seven pages' own `focus` listener, and on armor.html's own extra
+   `visibilitychange` listener (tower.html's own `visibilitychange` listener was already correctly gated at its
+   own `REFRESH_SECS * 1000` = 60 s and needed no change). Left deliberately unchanged: armor.html's own
+   `pageshow`-triggered `autoRefreshOk(15e3)` check (armor.html, the `if (!e.persisted) return;` handler) — this
+   fires only once, on a user-driven back/forward navigation restoring the page from the browser's bfcache, not
+   on any periodic timer, so it is not "polling" in the sense this spec clause means, and widening this specific
+   fix to touch it would have gone beyond the smallest correction for the actual gap found.
+   `tests/perf_05m.py`'s own baseline-authorization exclusion list was widened to add `tower.html` (the only one
+   of the seven not already listed there for the earlier M23 implementation PR's own backoff-pattern changes),
+   with the reasoning recorded inline in that file.
+
+**Net**: items 1, 2, 3, 5, 6 and 7 (after its own correction) are satisfied by what is now merged; item 4 is
+measured and bounded for index.html and, by the same already-proven fix pattern plus a deterministic regression
+test (below), now applies to the other seven pages too. The four deferred levers (#3–#6 of the six-lever
+proposal) and cross-tab coordination remain owner-approved deferrals, not open gaps against this literal spec
+sentence: nothing in the sentence requires them, only that no *unapproved* 15–20 s polling exist, which is now
+true everywhere this inventory can find it.
+
+**What was measured, and what was not.** This batch did not re-run the full `m23_focus_scans_index`-style
+`page.clock`, simulated-hour, request-per-hour scenario against each of the other seven pages individually (that
+would need seven more hour-long `page.clock` fixtures, one per page, each with its own mocked profile/manifest
+shape, purely to re-confirm a number already known from index.html's own measured fix). What was added instead,
+deterministic and request-count-based rather than wall-clock (`tests/e2e_scan_focus_floor_sevenpages.py`, wired
+into `tests/run_all.py`): for each of the seven pages, a negative control (a focus event 16 s after the last
+scan must NOT trigger a rescan — confirming the 15 s floor is genuinely gone, not merely untested) paired with a
+positive control (a focus event 65 s after the last scan DOES trigger exactly one rescan — confirming the 60 s
+floor itself genuinely works), plus armor.html's own extra `visibilitychange` listener checked the same way. All
+twenty-two checks (three per page, four for armor.html, across seven pages) pass. This is the same style of
+proof `tests/e2e_scan_backoff_sevenpages.py` already uses for index.html, applied to the other seven pages for
+the one piece of that pattern (the floor itself) that had not actually been fixed on them until this batch.

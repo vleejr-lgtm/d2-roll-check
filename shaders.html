@@ -467,7 +467,7 @@ function updateFooter(){
 }
 const REFRESH_SECS = 60;
 function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && Date.now() - (state.lastScan || 0) > minAge; }
-window.addEventListener('focus', () => { if (autoRefreshOk(15e3)) scan({ silent: true }); });
+window.addEventListener('focus', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
 function tickRefresh(){
   const el = $('lastScan'); if (!el) return;
   if (!state.lastScan){ el.textContent = ''; return; }

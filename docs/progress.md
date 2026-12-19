@@ -3,6 +3,125 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M M19/M20/M23/M29 measurement completion (Dec 19 2026)
+
+Branch `feat/05m-m19-m20-m23-m29-completion`, from `origin/main` at `f03f960` (every merged 05M Phase 4 PR through
+M24). **Measurement, test and documentation only** — the one exception, explicitly authorized by this task's own
+instructions, is a small, scoped correction to a genuine gap found while assembling M23's evidence (below); no
+other app-facing behavior was touched, and that one correction is the same already-approved, already-measured
+fix pattern, applied nowhere it wasn't already approved for index.html.
+
+**M19 — closing "asset/JS byte totals" and "a full page-by-page cold/warm sweep"**, the two remaining pieces of
+the verbatim spec sentence. `tests/perf_05m.py` gained:
+- `page_cold_<name>`/`page_warm_<name>` for index, armor, vendors, today, vault, character, tower and shaders
+  (Studio and the Optimizer page get their own M20 scenarios, below; Weapon Lookup and Settings have no `scan()`
+  of their own and were left out, not silently forgotten). Settle signal reused from the existing convention
+  (`state.lastScan > 0 && !state.scanning`, the same condition `vault_scan_to_rows`/`m23_calls_per_hour_tower`
+  already wait on), timed with an init-script `performance.now()` stamp, never Python wall-clock.
+- Asset byte totals (`.html`/`.js`/`.css`) per page, from actual `response.body()` capture, not the Resource
+  Timing API. **Found by direct observation while building this**: this whole script's own
+  `chromium.launch(args=['--disable-web-security'])` — needed everywhere else in the file for the mocked
+  cross-origin requests — makes Chromium report every `PerformanceResourceTiming` entry's
+  `transferSize`/`encodedBodySize` as 0, same-origin included (confirmed against a real byte count via a direct
+  `response.body()` read on the same resources, confirmed again with the flag removed, where Resource Timing
+  reported the correct sizes). Response-body capture side-steps this entirely; documented inline in the script
+  rather than silently worked around.
+- Real measured numbers (N=1 for bytes — static files, deterministic by construction; see the script for full
+  N=20 timing runs): on this synthetic fixture, index.html's cold asset total was ~930 KB (211 KB html + 717 KB
+  js + 152 KB css across ~19-21 files, one shared theme.css); combined across the 8 measured pages, ~7.1 MB.
+  These are **synthetic-fixture numbers** (1 armor + 1 weapon item in the lite manifest), not production byte
+  counts — read as relative, reproducible evidence, same caveat every other number in this file already carries.
+- Cold vs warm note: because `ctx.route()` disables the HTTP cache for the whole context, "warm" re-downloads
+  the same files at full size (not a bug — stated next to the pre-existing service-worker exclusion note); a
+  differing `.js` file *count* between cold and warm on some pages (e.g. index.html: 19 cold vs 15 warm) reflects
+  that page's own dynamic behavior (a hidden same-origin iframe triggered only before any drop/verdict data
+  exists), reported as observed, never reconciled to match.
+
+**M20 — closing "Loadout Studio" and "Armor Optimizer page-level" baselines, and the regression-budget wording.**
+- `studio_open_existing_build`: seeds one owned build through `Loadouts.store().save()` + `loadBuilds()` (the
+  exact sequence `tests/e2e_studio.py`'s own first test uses, reused verbatim), then opens it the same way the
+  page's own Edit button does (`openEditor(b, b)`, resolved from `state.builds` by name), timing the synchronous
+  call that starts building `#loEditBox`, confirmed settled via `#loEditor` losing `.hidden` and `#loEditBox`
+  gaining children. Real measured number: p50 ≈ 17 ms (N=1 smoke run; full N=20 run in the PR's own test output).
+- `optimizer_page_first_result`: **attempted, not achieved — reported honestly as `not_measurable`, per this
+  task's own explicit instruction never to invent a number.** Reused `tests/e2e_build_creator.py`'s own fixture
+  (`lite`/`profile`/`DEFS`/`SETDEFS`, 120 armor pieces across 3 classes — the same fixture
+  `tests/applylo_world.py` already execs for the 05E tests, reused directly here instead so `applylo_world.py`
+  itself was never touched) and copied that same test's own exact navigation sequence and settle signal (`#opGo`
+  click, `!OptView.busy() && OptView.opt().result`). This scenario reliably reaches the plain Loadouts read
+  (`#loEquipped .lt`) with the exact same request pattern the real passing test produces
+  (`read:profile` count == 2, matching `STATE['profiles'] >= 2`), but then hangs indefinitely at `#opLoad`'s
+  "Reading armor stats..." state in this standalone single-file harness — no console error, no page error,
+  `#opGo` never appears even after 60 s. Confirmed directly (not assumed) that the request counts/classes this
+  scenario's own route serves match the real test's expectations exactly, and that the fixture functions are
+  execed verbatim, unedited. Something earlier in `e2e_build_creator.py`'s own much larger `main()` (not reused
+  here, only its fixture-building module header is) is evidently a precondition this slice does not reproduce.
+  Time-boxed rather than chased indefinitely; left as an honestly-reported gap rather than a guessed number. The
+  pure engine (no browser, no page) stays covered by the existing `tests/bench/optimizer_bench.js` delegation
+  already in this file.
+- Regression budget wording: `docs/05m-revision-2.1-specification.md`'s own text ("owner-reviewed regression
+  budgets") is now satisfied by the owner's approval, recorded here: **p95 × 1.25, report-only (not a CI gate),
+  for every comparable measured baseline** (existing and new). This is a reporting convention, not a new code
+  gate — no assertion in any `tests/run_all.py`-wired test was added or changed because of it. Per this task's
+  own explicit instruction: "performance optimizations do not alter saved state or item results" is a standing
+  requirement for a *future* optimization PR, not an unmet deliverable now, since no optimization is attempted
+  in this PR.
+
+**M23 — acceptance evidence against the literal spec sentence, and one gap found and corrected.** Full write-up:
+`docs/05m-m23-adaptive-refresh-proposal.md`'s new "M23 acceptance evidence against the literal spec text"
+section. Summary: six of the spec sentence's seven named conditions (visibility, account binding, dedupe,
+bounded API volume, rate/backoff, stale-data) are satisfied by what was already merged, cited directly (file and
+line, not asserted). **The seventh — "no 15–20 s polling enabled without benchmarks/approval" — was not
+actually true until this PR**: the M23 implementation PR's own "full recurring-timer inventory" table had
+mis-described the uncontrolled 15 s `focus`/`visibilitychange` re-scan path as "index.html only", but the exact
+same pattern (`autoRefreshOk(15e3)` on a `focus` listener) was also live, unfixed, on armor.html, vendors.html,
+today.html, character.html, vault.html, shaders.html and tower.html (armor.html had a second copy on its own
+`visibilitychange` listener) — confirmed by `grep`, not assumed. **Corrected in this PR**, mirroring the exact,
+already-approved, already-measured index.html fix and nothing else: `autoRefreshOk(15e3)` → `autoRefreshOk(60e3)`
+on each of those seven pages' own `focus` listener (and armor.html's extra `visibilitychange` one); tower.html's
+own `visibilitychange` listener was already correctly gated and needed no change; armor.html's own
+`pageshow`-triggered check was deliberately left alone (a one-shot bfcache-restore check, not periodic polling).
+New deterministic regression test `tests/e2e_scan_focus_floor_sevenpages.py` (negative/positive floor controls
+for all seven pages, 22 checks, all passing) — wired into `tests/run_all.py` via the existing `e2e_*.py` glob.
+`tests/perf_05m.py`'s own baseline-authorization exclusion list was widened to add `tower.html` (the only file
+among the seven not already listed there for the prior M23 implementation PR), with the reasoning recorded
+inline in that file's own comment.
+
+**M29 — verified existing infrastructure, recorded one intermittent failure accurately.**
+- Confirmed `tests/e2e_m21_freshness.py` and `tests/e2e_m22_drop_enrichment.py` are both `e2e_*.py`-glob-discovered
+  by `tests/run_all.py` (no special-casing needed) and pass in this checkout's own local run (see the PR's own
+  full-suite output).
+- Confirmed, by reading `tests/run_all.py` directly, that its first-attempt preservation
+  (`tests/out/_first_attempt/<test>/`, copied before a retry can overwrite them) and its retry-eligibility rule
+  (a timeout always eligible; an assertion failure only when every error string matches a named,
+  owner-reviewed `ASSERTION_ALLOWLIST` signature for that exact test; a crash, a nonzero exit despite a clean
+  marker, or a missing marker never retried) are unchanged and still correctly distinguish initial failures,
+  retried passes and hard failures. No code change needed here — this is confirmation of existing,
+  already-tested infrastructure, not new work.
+- Added deterministic request/byte-count assertions where a bounded or exact figure exists:
+  `tests/e2e_scan_focus_floor_sevenpages.py` (above) asserts exact `read:profile` call counts (not wall-clock)
+  for the M23 gap fix. The new M19/M20 `tests/perf_05m.py` scenarios' own request/byte counts remain
+  hand-run/report-only evidence (`tests/perf_05m.py` itself, by design, stays outside `run_all.py` — unchanged
+  by this PR, per the existing M29 row's own "wall-clock p50/p95 are reported evidence, not CI gates" rule,
+  which extends naturally to request/byte counts measured in that same file: they are evidence for a human to
+  read, not a CI-enforced threshold). No new wall-clock threshold was added to any `run_all.py`-wired test.
+- `tests/e2e_opt_layout.py` flake, recorded accurately, not over- or under-claimed: it failed once in CI on PR
+  #144 (a docs-only change — `docs(05M M24): PGCR/activity-completion signal feasibility, desk research`, which
+  touched no `.html`/`.js` file) with `'up button and Alt + arrow keys still reorder
+  (Grenade,Health,Class,Super,Weapons,Melee)'`, then passed cleanly on an immediate CI rerun. Locally in this
+  session, run four times in a row against the unmodified checkout: 4/4 clean. Since the triggering PR touched
+  no code, there is no causal code change to point to. Root cause is genuinely undetermined — this is recorded
+  as an unresolved intermittent failure, not conclusively a "known CI timing flake" (no evidence exists yet to
+  support that specific diagnosis), and it was not investigated further or fixed in this PR, per the task's own
+  scope.
+
+**Files touched:** `tests/perf_05m.py` (new M19/M20 scenarios; baseline-authorization exclusion widened to add
+`tower.html`), `tests/e2e_scan_focus_floor_sevenpages.py` (new), `armor.html`, `vendors.html`, `today.html`,
+`character.html`, `vault.html`, `shaders.html`, `tower.html` (the one app-facing change: `autoRefreshOk(15e3)` →
+`autoRefreshOk(60e3)` on each page's own `focus` listener, and armor.html's own `visibilitychange` listener),
+`docs/05m-m23-adaptive-refresh-proposal.md` (new evidence section), `docs/master-roadmap.md` (M19/M20/M23/M29
+rows), `docs/progress.md` (this entry).
+
 ## 05M Phase 4 Batch 3 (M23) — adaptive refresh / API-call budget proposal, measurement only (Dec 18 2026)
 
 Branch `docs/05m-phase4-m23`, from `origin/main` at `f9ca7119ac9f78716b67b2f4fe56000c6458a23c` (the M21 corrective
