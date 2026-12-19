@@ -344,6 +344,17 @@ in the same ~6.5 s window**; later checks in the same run confirm the 15-minute 
 behavior. The ambient `failCount`/`nextTry` (character-read) path was confirmed unaffected in both directions —
 a concurrent Milestones failure never touches it, and this fix doesn't change its own formula or gating.
 
+**Automatic rotation retries back off on this schedule; the "Load today" button's own explicit refresh always
+bypasses the delay.** The gate is `opts.force || ((!state.pub || due) && now >= rotNextTry)`, so a manual click
+— which calls `scan({ force: true })` directly — always attempts the Milestones fetch immediately, never waiting
+out an active backoff window, while an ambient (silent, tick-driven) attempt still respects it. This was not true
+of the gate's first version, which required `now >= rotNextTry` unconditionally and so also held back the manual
+click during backoff — a regression caught by owner/independent review and fixed in a second commit on the same
+PR. The fix was proven with a regression test that calls `scan({ force: true })` directly (via `page.evaluate`,
+not a simulated button click) while the rotation-backoff window is open and Milestones is still failing: the
+call's own Milestones attempt is confirmed to reach the network (the request counter advances by exactly one)
+even though the backoff timer has not yet expired.
+
 The other five pages lever #2 touched (armor.html, vendors.html, vault.html, character.html, shaders.html) were
 individually audited for the same bug shape — an inner swallowed failure combined with its own due-date field
 and an unconditional tick-level retrigger — and none has it: their own swallowed inner failures (`readSpace`,

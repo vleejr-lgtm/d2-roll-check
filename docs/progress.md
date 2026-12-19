@@ -1544,13 +1544,19 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
   unthrottled retry.
 - **Fix**: an independent `state.rotFailCount` / `state.rotNextTry` pair (same 1/2/4…15-minute doubling formula),
   separate from the existing ambient `state.failCount`/`state.nextTry`. It gates (a) the Milestones fetch attempt
-  itself — `if ((opts.force || !state.pub || Date.now() >= state.pubDue) && Date.now() >= (state.rotNextTry ||
-  0))` — so a concurrent successful character read can never mask or reset it, and (b) `tickRefresh()`'s own
+  itself — `if (opts.force || ((!state.pub || Date.now() >= state.pubDue) && Date.now() >= (state.rotNextTry ||
+  0)))` — so a concurrent successful character read can never mask or reset it, and (b) `tickRefresh()`'s own
   `pubDue`-passed retrigger, so the per-second timer can no longer bypass the backoff. A successful Milestones
   read resets `rotFailCount` to 0 and clears `pubErr`, exactly mirroring the ambient pattern but on its own field.
   Also added a visible stale-rotations note (This week's section header, and the footer "Rotations … · your
   activities …" line) once backed off past the due date, following the same "last good read, overdue" wording
-  tower.html already uses for its own `state.stale`.
+  tower.html already uses for its own `state.stale`. **Automatic (ambient/silent) rotation retries back off on
+  this schedule; the "Load today" button's own explicit `scan({ force: true })` call always bypasses the delay**
+  — `opts.force` short-circuits both the due-date check and the `rotNextTry` check, so a manual refresh during an
+  active backoff window still attempts Milestones immediately. (A second, same-PR correction on Dec 19 2026 fixed
+  a regression in the first version of this gate, which required `Date.now() >= state.rotNextTry` unconditionally
+  and therefore still held back an explicit manual click during backoff — caught by owner/independent review,
+  reproduced as a failing test against the unpatched gate, fixed, and reverified: see the entry below.)
 - **After the fix, same test, same scenario: 1 real Milestones request in the same ~6.5 second window** (bounded
   by the new backoff, matching the 1/2/4…15 min cap formula on later checks in the same test run). The test also
   confirms: the ambient `failCount`/`nextTry` (character-read) path is completely unaffected by a concurrent
@@ -1598,6 +1604,33 @@ Order: 05D Optimizer interface → 05E Apply builds → 05F → 05G → **05H** 
   **partial implementation** of the six-lever proposal (two of six levers implemented, now with this one
   corrective fix on top of lever #2's today.html coverage; four levers and cross-tab coordination remain
   deferred). Still not merged; owner review pending.
+
+### 05M M23: second corrective commit on the same PR, today.html manual-refresh regression (Dec 19 2026)
+
+Caught by owner/independent review of the commit above, before merge: the rotation-backoff gate it added —
+`if ((opts.force || !state.pub || Date.now() >= state.pubDue) && Date.now() >= (state.rotNextTry || 0))` —
+required `Date.now() >= state.rotNextTry` **unconditionally**, so an explicit manual "Load today" click
+(`scan({ force: true })`) was still held back during an active rotation-backoff window — a regression against
+requirement 8 ("preserve manual refresh"; manual refresh must never be blocked by the backoff timer).
+
+Reproduced first as a failing test: added a check calling `scan({ force: true })` directly, via `page.evaluate`,
+while the rotation backoff window was open and Milestones still failing — against the unpatched gate above, the
+check failed (`hits['ms']` stayed at 2, i.e. the direct `scan({ force: true })` call made no new attempt).
+
+**Fix**: `if (opts.force || ((!state.pub || Date.now() >= state.pubDue) && Date.now() >= (state.rotNextTry ||
+0)))` — `opts.force` now short-circuits both the due-date check and the `rotNextTry` check, matching the
+`opts.manual` exemption already used for the ambient backoff elsewhere in this PR. Same test, same direct
+`scan({ force: true })` call, against the fix: the check passes (the attempt reaches the network, `hits['ms']`
+advances by exactly 1, even though Milestones still fails and `rotFailCount`/`rotNextTry` still advance
+afterward exactly as before).
+
+Reverified after the fix: `tests/e2e_today_rotation_backoff.py` passes in full (including the new check and
+every prior one — the fifth-failure 15-minute cap, the reset-then-restart sequence, and the unaffected ambient
+character-read backoff); `tests/e2e_scan_backoff_sevenpages.py` passes in full, unmodified; `tests/perf_05m.py
+--only focus --runs 1` still reports 59 read:profile / 63 total calls/hour for `m23_focus_scans_index`,
+unchanged; `node tools/ops/secretscan.js` reports 670 tracked files, 0 findings; today.html's inline script
+parses with no syntax error. M23 remains a **partial implementation**; this closes the manual-refresh regression
+specifically, nothing else. Still not merged at the time of this entry; owner review pending.
 
 ## Known test flakes
 - **Fixed (Dec 1 2026):** `loadout_tests.js`, check "no account or instance ids anywhere in the template", failed whenever the time held the text `123` (the test's private item id), because the template's timestamps are searched too. That section now runs on a pinned clock whose digits cannot contain it; the check itself is unchanged, and a new check shows a planted id is still found.
