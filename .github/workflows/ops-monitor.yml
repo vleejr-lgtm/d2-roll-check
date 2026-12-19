@@ -88,7 +88,11 @@ jobs:
         run: python tools/ops/smoke.py smoke.json
       - name: Monitor (dry run)
         env:
-          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+          # Separate from the production browser key pages.yml writes into config.js: never a fallback to it.
+          BUNGIE_AUTOMATION_API_KEY: ${{ secrets.BUNGIE_AUTOMATION_API_KEY }}
+          # Boolean only, for the "required configuration" health check -- the production secret's value is
+          # never injected into this job.
+          PROD_KEY_PRESENT: ${{ secrets.BUNGIE_API_KEY != '' }}
           BUNGIE_CLIENT_ID_SET: ${{ secrets.BUNGIE_CLIENT_ID != '' }}
           DISCORD_HEALTH_SET: ${{ secrets.DISCORD_HEALTH_WEBHOOK_URL != '' }}
           DISCORD_UPDATES_SET: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL != '' }}
@@ -172,7 +176,11 @@ jobs:
 
       - name: Monitor
         env:
-          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+          # Separate from the production browser key pages.yml writes into config.js: never a fallback to it.
+          BUNGIE_AUTOMATION_API_KEY: ${{ secrets.BUNGIE_AUTOMATION_API_KEY }}
+          # Boolean only, for the "required configuration" health check -- the production secret's value is
+          # never injected into this job.
+          PROD_KEY_PRESENT: ${{ secrets.BUNGIE_API_KEY != '' }}
           BUNGIE_CLIENT_ID: ${{ secrets.BUNGIE_CLIENT_ID }}
           DISCORD_HEALTH_WEBHOOK_URL: ${{ secrets.DISCORD_HEALTH_WEBHOOK_URL }}
           DISCORD_UPDATES_WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}

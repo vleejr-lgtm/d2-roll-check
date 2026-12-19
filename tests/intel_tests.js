@@ -60,7 +60,7 @@ const REG = { schema: 1, sources: [
   { id: 'news', name: 'Bungie news', url: 'https://www.bungie.net/Platform/Content/Rss/NewsArticles/0/', type: 'bungie-news', enabled: true, license: { ok: true } },
   { id: 'clarity', name: 'Clarity', url: U.cla, type: 'clarity', enabled: true, license: { ok: false, requires: 'Written permission' } } ] };
 const quiet = () => {};
-const go = (extra) => S.run(Object.assign({ data: DATA, cache: CACHE, registry: REG, engine, env: { BUNGIE_API_KEY: 'k' }, log: quiet, http: { fetch: fakeFetch, base: 1 } }, extra || {}));
+const go = (extra) => S.run(Object.assign({ data: DATA, cache: CACHE, registry: REG, engine, env: { BUNGIE_AUTOMATION_API_KEY: 'k' }, log: quiet, http: { fetch: fakeFetch, base: 1 } }, extra || {}));
 const J = f => JSON.parse(fs.readFileSync(path.join(DATA, 'intel', f), 'utf8'));
 
 (async () => {
@@ -146,7 +146,10 @@ const J = f => JSON.parse(fs.readFileSync(path.join(DATA, 'intel', f), 'utf8'));
   ok(r.ok && /cached manifest/.test(J('state.json').sources.manifest.note), 'empty manifest rejected, cached manifest used', J('state.json').sources.manifest);
   net.man = keep; net.mver = 'm2';
   r = await go({ env: {} });
-  ok(r.ok && /No BUNGIE_API_KEY/.test(J('state.json').sources.manifest.note), 'no API key: cached manifest used');
+  ok(r.ok && /No BUNGIE_AUTOMATION_API_KEY/.test(J('state.json').sources.manifest.note), 'no API key: cached manifest used');
+  const warnLines = [];
+  r = await go({ env: {}, log: m => warnLines.push(m) });
+  ok(warnLines.some(m => /^::warning::No BUNGIE_AUTOMATION_API_KEY: using the cached manifest/.test(m)), 'no automation key with a cached manifest: a visible warning is logged, not a silently healthy run', warnLines);
 
   console.log('7. rollback and pin');
   r = await go({ rollback: v1 });

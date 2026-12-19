@@ -7,8 +7,10 @@
 
    CLI: node tools/ops/run.js --data <ops-data checkout> --intel <intel-data checkout> [--mode health|integrity|weekly|diagnostics]
         [--smoke <smoke.json>] [--no-notify] [--dry-run]
-   Env: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID, BUNGIE_API_KEY, BUNGIE_CLIENT_ID (presence only),
-        DISCORD_HEALTH_WEBHOOK_URL, DISCORD_UPDATES_WEBHOOK_URL (never printed),
+   Env: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID, BUNGIE_AUTOMATION_API_KEY (the
+        monitor's own outbound probe key, separate from the production key pages.yml writes into config.js),
+        PROD_KEY_PRESENT (boolean only, "is the production BUNGIE_API_KEY secret present" -- its value is never
+        read by this job), BUNGIE_CLIENT_ID (presence only), DISCORD_HEALTH_WEBHOOK_URL, DISCORD_UPDATES_WEBHOOK_URL (never printed),
         CLIENT_REPORT (optional, a sanitized browser report), GITHUB_OUTPUT, GITHUB_STEP_SUMMARY.
    Budget per run: 2 Bungie calls (+1 sign-in page), 3 site files, about 8 GitHub API calls; integrity adds the snapshot
    read from the checkout and the unit suites; nothing downloads a wishlist (the sync's own state is reused). */
@@ -42,7 +44,7 @@ async function req(F, url, init, o){
 
 /* ===================== probes ===================== */
 async function probeBungie(F, key){
-  if (!key) return { ok: false, http: 0, ms: 0, error: 'BUNGIE_API_KEY not available to this run' };
+  if (!key) return { ok: false, http: 0, ms: 0, noKey: true, error: 'BUNGIE_AUTOMATION_API_KEY not available to this run' };
   const H = { headers: { 'X-API-Key': key } };
   const out = { ok: false, http: 0, ms: 0, errorCode: 0, errorStatus: '', throttle: 0, version: '', alerts: [] };
   try {
@@ -224,12 +226,14 @@ async function run(opts){
   const intel = readIntel(o.intel); p.intel = intel;
   const all = true;   // every mode runs the cheap probes, so a report run never resolves an incident it did not check
   if (all){
-    [p.bungie, p.auth, p.site] = await Promise.all([probeBungie(F, env.BUNGIE_API_KEY), probeAuth(F), probeSite(F)]);
+    [p.bungie, p.auth, p.site] = await Promise.all([probeBungie(F, env.BUNGIE_AUTOMATION_API_KEY), probeAuth(F), probeSite(F)]);
     if (env.GITHUB_TOKEN){ const g = await probeGitHub(F, env); p.gh = g; p.head = g.head; p.headFull = g.headFull; }
   }
   // presence only; the pull request dry run gets "is it set" flags instead of the secrets themselves
   const set = k => !!env[k] || env[k.replace(/_WEBHOOK_URL$|$/, '_SET')] === 'true';
-  p.config = { BUNGIE_API_KEY: !!env.BUNGIE_API_KEY, BUNGIE_CLIENT_ID: set('BUNGIE_CLIENT_ID'), DISCORD_HEALTH: set('DISCORD_HEALTH_WEBHOOK_URL'), DISCORD_UPDATES: set('DISCORD_UPDATES_WEBHOOK_URL') };
+  // BUNGIE_API_KEY here means "is the production secret present" -- field name kept for continuity, but the raw
+  // value is never read by this job again: PROD_KEY_PRESENT is a boolean the workflow computes itself.
+  p.config = { BUNGIE_API_KEY: env.PROD_KEY_PRESENT === 'true', BUNGIE_CLIENT_ID: set('BUNGIE_CLIENT_ID'), DISCORD_HEALTH: set('DISCORD_HEALTH_WEBHOOK_URL'), DISCORD_UPDATES: set('DISCORD_UPDATES_WEBHOOK_URL') };
   if (mode === 'integrity' || mode === 'weekly' || mode === 'diagnostics'){
     if (intel) p.dataset = checkDataset(o.intel, intel);
     p.tests = o.suites ? o.suites() : runSuites();

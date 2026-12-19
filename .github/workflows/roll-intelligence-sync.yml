@@ -75,7 +75,9 @@ jobs:
           restore-keys: intel-cache-
       - name: Sync (dry run)
         env:
-          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+          # Separate from the production browser key pages.yml writes into config.js (Dec 4 2026 owner decision,
+          # finally executed): never a fallback to it.
+          BUNGIE_AUTOMATION_API_KEY: ${{ secrets.BUNGIE_AUTOMATION_API_KEY }}
         run: node --max-old-space-size=6144 tools/intel/sync.js --data intel-data --cache .intel-cache --dry-run
 
   sync:
@@ -130,7 +132,8 @@ jobs:
         id: sync
         continue-on-error: true
         env:
-          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+          # Separate from the production browser key pages.yml writes into config.js: never a fallback to it.
+          BUNGIE_AUTOMATION_API_KEY: ${{ secrets.BUNGIE_AUTOMATION_API_KEY }}
           FORCE: ${{ inputs.force }}
           ROLLBACK: ${{ inputs.rollback }}
           UNPIN: ${{ inputs.unpin }}

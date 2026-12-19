@@ -13,7 +13,9 @@
 
    CLI: node tools/intel/sync.js --data <intel-data checkout> --cache <dir> [--force] [--dry-run]
                                  [--rollback <version>] [--unpin]
-   Env: BUNGIE_API_KEY (manifest and news), GITHUB_OUTPUT (optional, for the workflow). */
+   Env: BUNGIE_AUTOMATION_API_KEY (manifest and news; a separate Bungie application from the production
+        browser key pages.yml writes into config.js -- never a fallback to it), GITHUB_OUTPUT (optional,
+        for the workflow). */
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), vm = require('vm');
 const ROOT = path.join(__dirname, '..', '..');
@@ -101,12 +103,15 @@ function buildIndex(items, plugSets, E){
 }
 
 async function syncManifest(src, st, o){
-  const key = o.env.BUNGIE_API_KEY;
+  const key = o.env.BUNGIE_AUTOMATION_API_KEY;
   const cacheFile = path.join(o.cache, 'manifest-index.json');
   const cached = readJson(cacheFile, null);
   if (!key){
-    if (cached) return { ok: true, status: 'unchanged', note: 'No BUNGIE_API_KEY; using the cached manifest ' + cached.version, index: cached.index, version: cached.version };
-    return { ok: false, status: 'failed', note: 'No BUNGIE_API_KEY and no cached manifest' };
+    if (cached){
+      (o.log || (() => {}))('::warning::No BUNGIE_AUTOMATION_API_KEY: using the cached manifest ' + cached.version + ' instead of a live Bungie read');
+      return { ok: true, status: 'unchanged', note: 'No BUNGIE_AUTOMATION_API_KEY; using the cached manifest ' + cached.version, index: cached.index, version: cached.version };
+    }
+    return { ok: false, status: 'failed', note: 'No BUNGIE_AUTOMATION_API_KEY and no cached manifest' };
   }
   const H = { headers: { 'X-API-Key': key } };
   const m = await fetchRetry(src.url, H, o.http);
@@ -215,8 +220,8 @@ function mergeNews(notes, news, at){
   return all.filter(n => first.has(n));
 }
 async function syncNews(src, o){
-  const key = o.env.BUNGIE_API_KEY;
-  if (!key) return { ok: false, status: 'failed', note: 'No BUNGIE_API_KEY', items: [] };
+  const key = o.env.BUNGIE_AUTOMATION_API_KEY;
+  if (!key) return { ok: false, status: 'failed', note: 'No BUNGIE_AUTOMATION_API_KEY', items: [] };
   const r = await fetchRetry(src.url, { headers: { 'X-API-Key': key } }, o.http);
   if (r.status !== 200) return { ok: false, status: 'failed', note: 'HTTP ' + r.status, items: [] };
   const R = (JSON.parse(r.text) || {}).Response || {};

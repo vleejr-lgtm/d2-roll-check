@@ -3,6 +3,54 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## API Security Hardening, Step 1: automation-key separation (Dec 19 2026)
+
+Pre-Milestone-06 owner-requested work, separate from 05M (closed) and unrelated to the 05M Phase 5 corrective
+passes recorded below. Step 1 of the owner-approved, staged API-key remediation (private record): separates the
+roll-intelligence sync and operations monitor's own outbound Bungie probe from the production browser key
+`pages.yml` writes into `config.js`.
+
+- `.github/workflows/roll-intelligence-sync.yml`, `.github/workflows/ops-monitor.yml`: both now read a new
+  `BUNGIE_AUTOMATION_API_KEY` secret for their own Bungie calls, never falling back to `BUNGIE_API_KEY`.
+  `ops-monitor.yml` additionally computes `PROD_KEY_PRESENT: ${{ secrets.BUNGIE_API_KEY != '' }}` -- a boolean
+  only, for its existing "required configuration" health check -- the production secret's raw value is never
+  injected into the monitor job.
+- `tools/intel/sync.js`: `syncManifest`/`syncNews` read `BUNGIE_AUTOMATION_API_KEY`. A missing key with a usable
+  cached manifest now logs a visible `::warning::` line (new regression coverage proves this: `intel_tests.js`
+  captures the log and asserts the warning line, where the prior behavior silently looked identical to a
+  healthy run).
+- `tools/ops/run.js`: `probeBungie` reads the automation key and returns `noKey: true` in its no-key branch
+  (previously indistinguishable from a generic failed probe); `p.config.BUNGIE_API_KEY` (the "is the production
+  secret present" field -- name kept for continuity) now comes from `PROD_KEY_PRESENT`, never from reading the
+  production secret's own value in this job.
+- `tools/ops/ops.js`'s `evaluate()`: a new `noKey` branch in the `bungie-api` check produces a distinct, certain
+  `config`-origin finding naming `BUNGIE_AUTOMATION_API_KEY` specifically (new regression coverage:
+  `ops_tests.js` asserts this finding's shape and that it never names the production secret); the existing
+  401/403 action text reworded to name the automation secret and its own Bungie app, never the production one.
+- Docs updated to match: `docs/operations.md` (required-secrets table and list), `docs/operations-runbook.md`
+  (the monitor's own "Configuration" runbook entry), `docs/roll-intelligence-pipeline.md` (both secret
+  mentions). `docs/master-roadmap.md`'s API Security Hardening row records Step 1 as implemented, remaining
+  steps not started (full plan stays in the private record, per the owner's existing decision to keep
+  architecture/exposure detail out of the public repository).
+
+**What this does and does not do:** closes the shared-fate risk (a blocked/throttled production key no longer
+also takes down the sync and the monitor) on its own. Does **not** touch the browser-key-exposure question
+(production or staging `config.js` still ship their own key) -- that is Step 2 (gateway coverage extension),
+a separate, larger, owner-reviewed-before-implementation piece of work, not started here.
+
+**Owner-run provisioning this step still needs, not done by this PR:** (1) register a new Bungie application for
+automation use (separate from both the production and staging site apps); (2) add the
+`BUNGIE_AUTOMATION_API_KEY` repository secret with that application's real key; until then, `sync`/`monitor`
+report a clear, named configuration finding rather than failing silently or guessing. No credential was
+created, rotated, retrieved, or printed by this change -- `node tools/ops/secretscan.js`: 673 tracked files, 0
+findings, both before and after.
+
+Local test evidence: `node tests/intel_tests.js` 89/0 (new: the `::warning::` log-line assertion);
+`node tests/ops_tests.js` 107/0 (new: the `noKey` finding-shape assertion, plus the existing 401/403 assertion
+updated to require the automation secret's name, never the production one); `node tests/ci_guard_tests.js`
+63/0; `python tests/run_all.py e2e_ops e2e_intel e2e_secretscan e2e_netguard mutation_audit`: 5/0; both touched
+workflow YAML files parse cleanly.
+
 ## 05M Phase 5 closure (M15, M30) — consolidated evidence package (Dec 19 2026)
 
 Documentation only, from `origin/main` at `6b90da1` (PR #145, the final 05M Phase 4 implementation PR). New

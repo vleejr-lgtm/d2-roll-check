@@ -106,16 +106,19 @@ function evaluate(p, prev, now){
   // Bungie API availability, latency and rate limiting (from the runner: one manifest call)
   const b = C('bungie-api', 'Bungie API', 'data-source');
   if (!p.bungie) set(b, 'operational', { summary: 'Not checked this run', skipped: true });
+  else if (p.bungie.noKey) set(b, 'unavailable', { origin: 'config', summary: 'BUNGIE_AUTOMATION_API_KEY is not set for this run',
+    cause: 'The automation key (separate from the production browser key) has not been provisioned as a repository secret yet',
+    certain: true, action: 'Add the BUNGIE_AUTOMATION_API_KEY repository secret (a separate Bungie application from the production site key). This is never a fallback to the production key.' });
   else {
     const x = p.bungie; b.origin = 'external'; b.data = { ms: x.ms || 0, http: x.http || 0, errorCode: x.errorCode || 0, throttle: x.throttle || 0 };
     const maint = x.errorCode === 5 || /SystemDisabled|maintenance/i.test(x.errorStatus || '') || (x.alerts || []).some(a => /maint|offline|disabled/i.test(a.key || ''));
     if (maint) set(b, 'unavailable', { summary: 'Bungie reports maintenance or the API is disabled', cause: 'Bungie maintenance (from the API answer or Bungie global alerts)', certain: true, action: 'None. The app keeps the last good data; checks resume on their own.' });
     else if (!x.ok) set(b, 'unavailable', { summary: 'Bungie API did not answer correctly: ' + sanitize(x.error || ('HTTP ' + x.http + (x.errorStatus ? ' ' + x.errorStatus : '')), 160), cause: x.http >= 500 || !x.http ? 'Bungie outage or network trouble between GitHub and Bungie' : 'API key refused or Bungie changed the API', certain: false,
-      action: x.http === 401 || x.http === 403 || /ApiKey|Origin/i.test(x.errorStatus || '') ? 'Check the BUNGIE_API_KEY repository secret and the Bungie app settings.' : 'Usually none: wait for Bungie. If it lasts more than a day, check help.bungie.net and the API status.' });
+      action: x.http === 401 || x.http === 403 || /ApiKey|Origin/i.test(x.errorStatus || '') ? 'Check the BUNGIE_AUTOMATION_API_KEY repository secret and its own Bungie app settings (separate from the production site key).' : 'Usually none: wait for Bungie. If it lasts more than a day, check help.bungie.net and the API status.' });
     else if (x.throttle > 0) set(b, 'degraded', { summary: 'Bungie asked to slow down (ThrottleSeconds ' + x.throttle + ')', cause: 'Bungie rate limiting', certain: true, action: 'None unless it repeats. Requests already back off.' });
     else if (x.ms > T.bungieSlowMs) set(b, 'degraded', { summary: 'Bungie answered slowly (' + x.ms + ' ms)', cause: 'Bungie load or network latency', certain: false, action: 'None unless it repeats.' });
     else b.summary = 'Answered in ' + x.ms + ' ms';
-    if (b.origin === 'external' && x.http && x.http < 500 && !x.ok && !maint && /ApiKey|Origin|401|403/.test(String(x.errorStatus || x.http))){ b.origin = 'config'; b.labels = ['security']; }
+    if (!x.noKey && b.origin === 'external' && x.http && x.http < 500 && !x.ok && !maint && /ApiKey|Origin|401|403/.test(String(x.errorStatus || x.http))){ b.origin = 'config'; b.labels = ['security']; }
   }
   out.push(b);
 

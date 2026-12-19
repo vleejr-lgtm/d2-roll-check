@@ -13,8 +13,9 @@ webhook URL into an issue or chat.
 ## Bungie API: Unavailable (outside service)
 Bungie maintenance (usually Tuesday around the weekly reset) or an outage. **Do nothing.** The site keeps the last good
 data; players see Bungie's own message. If it lasts over a day, check help.bungie.net / @BungieHelp.
-If the origin says **Configuration** (API key refused): check the `BUNGIE_API_KEY` secret and the Bungie app's Origin
-(`https://vleejr-lgtm.github.io`) at bungie.net/en/Application.
+If the origin says **Configuration** (API key refused): check the `BUNGIE_AUTOMATION_API_KEY` secret (the
+monitor's own probe key, separate from the production `BUNGIE_API_KEY` pages.yml ships) and its own Bungie
+app's Origin at bungie.net/en/Application.
 
 ## Bungie API: Degraded (throttled or slow)
 Nothing to do unless it repeats for days. Item actions already retry with backoff.

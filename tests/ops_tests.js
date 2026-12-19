@@ -45,7 +45,12 @@ console.log('health classification');
   ok(by(O.evaluate(p, null, T0), 'bungie-api').status === 'degraded', 'ThrottleSeconds > 0: Degraded');
   p.bungie = { ok: false, http: 401, errorCode: 2101, errorStatus: 'ApiKeyMissingFromRequest' };
   const k = by(O.evaluate(p, null, T0), 'bungie-api');
-  ok(k.origin === 'config' && /BUNGIE_API_KEY/.test(k.action), 'API key refused: configuration, points at the secret');
+  ok(k.origin === 'config' && /BUNGIE_AUTOMATION_API_KEY/.test(k.action), 'API key refused: configuration, points at the automation secret, not the production one');
+  // the automation key not being provisioned yet is its own distinct finding, not folded into the generic
+  // "Bungie did not answer" path, and must never name the production secret
+  const nk = healthy(); nk.bungie = { ok: false, http: 0, ms: 0, noKey: true, error: 'BUNGIE_AUTOMATION_API_KEY not available to this run' };
+  const nf = by(O.evaluate(nk, null, T0), 'bungie-api');
+  ok(nf.status === 'unavailable' && nf.origin === 'config' && nf.certain === true && /BUNGIE_AUTOMATION_API_KEY/.test(nf.action) && !/\bBUNGIE_API_KEY\b/.test(nf.action), 'no automation key provisioned yet: a distinct, certain configuration finding naming only the automation secret', nf);
   // manifest freshness
   const q = healthy(); q.bungie.version = 'm-2'; q.intel.state.manifest.checked = H(-13);
   ok(by(O.evaluate(q, null, T0), 'manifest').status === 'stale', 'newer Bungie manifest for 13 h: Stale');
@@ -340,7 +345,7 @@ console.log('sync self-healing');
       if (/\/labels$/.test(url)) return J({}, 201);
       return J({}, 404);
     };
-    const env = { GITHUB_TOKEN: 'ghs_faketoken0000', GITHUB_REPOSITORY: 'me/repo', BUNGIE_API_KEY: 'k'.repeat(32), BUNGIE_CLIENT_ID: '1',
+    const env = { GITHUB_TOKEN: 'ghs_faketoken0000', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k'.repeat(32), PROD_KEY_PRESENT: 'true', BUNGIE_CLIENT_ID: '1',
       DISCORD_HEALTH_WEBHOOK_URL: 'https://discord.com/api/webhooks/111/healthTOKEN', DISCORD_UPDATES_WEBHOOK_URL: 'https://discord.com/api/webhooks/222/updatesTOKEN' };
     const logs = []; const log = m => logs.push(m);
     const go = (now, extra) => R.run(Object.assign({ data, intel: idir, env, fetch: fake, log, now, mode: 'health' }, extra));
@@ -401,7 +406,7 @@ console.log('sync self-healing');
       if (url.includes('roll-intelligence-sync.yml/runs')) return J({ workflow_runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created_at: H(-1), updated_at: H(-1) }] });
       return J({ workflow_runs: [] });
     };
-    const r = await R.run({ data: path.join(tmp, 'ops'), intel: idir, env: { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo', BUNGIE_API_KEY: 'k' }, fetch: fake, log: () => {}, now: T0, notify: false });
+    const r = await R.run({ data: path.join(tmp, 'ops'), intel: idir, env: { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k', PROD_KEY_PRESENT: 'true' }, fetch: fake, log: () => {}, now: T0, notify: false });
     const pg = sent.find(x => x[0].includes('pages.yml'));
     if (!moved) ok(pg && pg[1].ref === 'main' && pg[1].inputs.expected_sha === LIVE && r.done.find(a => a.kind === 'dispatch-pages').ok, 'redeploy pinned to the live commit (expected_sha)', sent);
     else ok(!pg && /main moved/.test(r.done.find(a => a.kind === 'dispatch-pages').note), 'main moved between the check and the dispatch: nothing deployed', r.done);

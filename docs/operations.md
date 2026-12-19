@@ -173,8 +173,9 @@ when the last health check itself is over 9 h old.
 
 | Secret | Used by | Required |
 |---|---|---|
-| `BUNGIE_API_KEY` | pages.yml, sync, monitor | yes |
-| `BUNGIE_CLIENT_ID` | pages.yml (monitor checks presence only) | yes |
+| `BUNGIE_API_KEY` | pages.yml (production browser key, written into config.js) | yes |
+| `BUNGIE_AUTOMATION_API_KEY` | sync, monitor's own outbound Bungie probe (separate Bungie application from the production key -- owner decision Dec 4 2026, finally executed; never a fallback to `BUNGIE_API_KEY`) | yes |
+| `BUNGIE_CLIENT_ID` | pages.yml (monitor checks presence only, as `PROD_KEY_PRESENT`/`BUNGIE_CLIENT_ID_SET` booleans -- the raw value is never read by the monitor) | yes |
 | `DISCORD_HEALTH_WEBHOOK_URL` | monitor | for alerts |
 | `DISCORD_UPDATES_WEBHOOK_URL` | monitor | for clan posts |
 | Worker: `GITHUB_TOKEN` (fine-grained, this repo, Actions read and write) | keepalive cron | optional |
@@ -263,7 +264,8 @@ Nothing here is deployed until the owner merges. Sequence:
 7. **Optional repository settings** (owner): Settings, Code security: secret scanning, push protection, Dependabot
    alerts (free for public repositories, currently off).
 
-Required existing secrets: `BUNGIE_API_KEY`, `BUNGIE_CLIENT_ID`, `DISCORD_HEALTH_WEBHOOK_URL`,
+Required existing secrets: `BUNGIE_API_KEY` (production), `BUNGIE_AUTOMATION_API_KEY` (sync/monitor, a separate
+Bungie application -- owner-provisioned), `BUNGIE_CLIENT_ID`, `DISCORD_HEALTH_WEBHOOK_URL`,
 `DISCORD_UPDATES_WEBHOOK_URL`. Required permissions: Actions enabled with
 "Read and write" allowed per workflow (each job declares its own); Pages source = GitHub Actions; issues enabled.
 
