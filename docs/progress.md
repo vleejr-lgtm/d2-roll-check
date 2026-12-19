@@ -3,6 +3,105 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 4 Batch 2 — M21 Activity Stream freshness, corrected (Dec 18 2026, PR 140)
+
+> **Corrected before merge.** The owner's independent review of this PR's first commit (`34fc680`) found the
+> merged M21 implementation's measurement semantics were still wrong, even though all 7 CI checks passed: one
+> combined "lag" figure stood in for three genuinely different timestamps, the stale/fresh decision was wrong in
+> a way CI's own mocked fixtures happened not to exercise, and the presentation timestamp was silently
+> recomputed on every redraw. All three are fixed below, on the same branch, with concrete before/after evidence
+> (failing-then-passing test assertions, not prose claims).
+
+**What was wrong, and the evidence.**
+
+1. **Three timestamps were conflated into one.** `freshnessState()` only ever computed `Date.now() - mintedAt`
+   ("lag") and, separately, captured `receivedAt` as `Date.now()` *inside stream.js's own `trackDrops()`* — well
+   after the real network/server round trip had already completed in core.js's `bungie()`. Several pages
+   (`index.html`, `armor.html`) `await` a manifest or wishlist download between `bungie()` returning and
+   `trackDrops()` running, so that captured value mixed stream.js's own processing wait into what was being
+   reported as "API response time". **Fix:** `core.js`'s `bungie()` now captures `receivedAt` itself, immediately
+   after `await r.json()` resolves — the earliest point in the whole read path where the real response is
+   actually in hand — and records it in a module-level `WeakMap` (`respReceived`, read only through
+   `receivedAtOf(p)`) keyed to the exact `Response` object it returns. `stream.js`'s `trackDrops(p)` now reads
+   `receivedAtOf(p)` instead of calling `Date.now()` itself, with **no fallback**: a call that never went through
+   `bungie()` (a synthetic/test call, or a future call that lost the object's identity through a copy or merge)
+   reports `receivedAt: null` rather than fabricating a number. T_presented (when the panel first actually drew
+   the read) is the third point, see item 3 below.
+2. **Staleness was decided from the wrong clock.** The merged code's stale/fresh decision was
+   `Date.now() - receivedAt > 10 min` — "how long since our last successful read" — not
+   `Date.now() - mintedAt` — "how old is Bungie's own data, by Bungie's own clock". A response that had just
+   arrived (`receivedAt` seconds old) but carried a `responseMintedTimestamp` 15 minutes in the past would read
+   as **fresh**, which is exactly backwards: Bungie answered promptly, but with data that was already stale on
+   its own side. Before the fix, `tests/e2e_m21_freshness.py`'s new case 5 (added as part of this correction)
+   would have failed: feeding a real `scan()` a 15-minute-old `responseMintedTimestamp` and checking
+   `data-fresh === 'stale'` fails against the merged code's own logic (it reads `'fresh'`). **Fix:**
+   `freshnessState()` now decides `fresh`/`stale` from `now - mintedAt` alone, which is correct for *both*
+   failure modes (an old minted answer that just arrived, or no recent successful read at all — since in the
+   second case `mintedAt` itself keeps falling further behind as time passes with nothing new landing). The two
+   causes are still told apart internally (`reason`: `'source-lag'` when `receivedAt - mintedAt` was already
+   large at receipt time, `'no-recent-successful-read'` otherwise), exposed only through
+   `window.streamFreshness()` for tests, never drawn — the player-facing sentence stays the same plain wording
+   either way, now anchored to `mintedAt` instead of `receivedAt` so it never says "Bungie last answered just
+   now" next to "may be out of date".
+3. **T_presented was recomputed on every redraw.** `freshnessHtml()` set `lastRead.renderedAt = Date.now()`
+   unconditionally, every single call — including the Activity Stream's own 30s redraw interval — so "when did
+   the player first see this" drifted forward on every tick instead of being a fixed point. `tests/e2e_m21_freshness.py` case 6 (new) proves the fix: after a real read, the panel is redrawn twice more (advancing a frozen page
+   clock 90s, then another 2 minutes, with `autoRefresh` turned off so no *new* read can land in between) and
+   `window.streamFreshness().presentedAt` is asserted unchanged across both redraws, while the *displayed* age
+   text is asserted to actually change between redraws (proving the redraws are real, not a no-op check). Before
+   the fix this assertion fails: `presentedAt` would differ on every redraw. **Fix:** the assignment moved out of
+   `freshnessHtml()` into a new `markPresented()`, called once from `renderStream()` right after the panel
+   actually draws (guarded by `presentedAt == null`), so it only ever fires the first time a given read is shown.
+
+**Account isolation, verified rather than trusted.** The merged PR's own comment claimed `lastRead = null` on
+`d2rc:account` kept one account's age from leaking to another, with no test proving it. `tests/e2e_m21_freshness.py` case 7 (new) now exercises the real mechanism directly: it calls `window.accountReset()` (the actual function
+every sign-out and account switch calls, not just a synthetic event dispatch) and asserts `streamFreshness()`
+returns `null` and the panel reads `'none'` afterward; case 7b additionally proves the underlying race-safety
+primitive (`acctTicket()`/`ticketLive()`, which every page's own `scan()` already checks before calling
+`trackDrops()`) directly: a ticket taken immediately before `accountReset()` is live at that instant and
+provably dead immediately after, which is what stops a profile read already in flight when a switch happens from
+ever reaching `trackDrops()` for the new account.
+
+**Advisor consultation (per CLAUDE.md's Advisor Escalation Policy).** `core.js`'s `bungie()`/`bungieAction()` are
+the shared dispatch functions every page and every write path routes through, so the advisor was consulted
+before touching it. Guidance followed: capture the timestamp only on a successful (`ErrorCode === 1`), GET
+(`!body`) request whose `Response` is a real object (never attached to a write's answer); store it in a
+`WeakMap` keyed by the response object rather than a module-level variable (a single "last received" global
+would have no account binding and would be clobbered by any manifest/definition/membership read that happens to
+land in the same window a page awaits between `bungie()` and `trackDrops()`); never mutate Bungie's own object or
+change `bungie()`'s signature or return value; never fall back to `Date.now()` in `trackDrops()` when the
+accessor has nothing (that fallback is exactly the conflation being fixed, and would also silently mask a future
+call site that lost the response object's identity through a copy or merge). The advisor's suggestion to add a
+genuine failed-read tracking signal (to tell "the last attempt failed" apart from "we simply haven't attempted
+one recently") was evaluated and **not implemented**: it would have required additional throw-site
+instrumentation across `bungie()` beyond a minimal additive timestamp capture, which the task scope (and the
+advisor's own fallback guidance) called for avoiding. The `reason` value `'no-recent-successful-read'` is
+deliberately named to say only that — this PR cannot and does not claim to distinguish "the last attempt failed"
+from "no attempt was made recently"; both read the same internally and in the UI.
+
+**No application behavior changed outside `stream.js`/`core.js`.** No new request, no new storage key, no change
+to any page's polling cadence, no change to `bungie()`'s signature, return value or error behavior for any
+existing caller (the eight existing `trackDrops(p)` call sites across `armor.html`, `character.html`,
+`index.html`, `shaders.html`, `today.html`, `tower.html`, `vault.html`, `vendors.html` were all checked: each
+already passes `bungie()`'s exact returned object to `trackDrops`, never a copy or a spread, so the `WeakMap`
+keying works unchanged for every one of them).
+
+**Tests.** `tests/e2e_m21_freshness.py` grew from 4 scenarios to 7 (cases 5, 6, 7/7b new), all passing, including
+the new negative-before-fix assertions described above. `tests/perf_05m.py`'s `m21_freshness_measurement`
+scenario no longer calls `window.trackDrops()` directly with a synthetic profile (that object never passes
+through `bungie()`, so after this fix `receivedAtOf()` would correctly — and unhelpfully for measurement
+purposes — report `null` for it); it now feeds a controlled, offset `responseMintedTimestamp` into the same real
+(mocked) profile request the scenario's own scan already makes, reads `window.streamFreshness()` afterward (a
+pure in-memory read, asserted to add 0 requests/0 bytes of its own), and asserts loudly
+(`assert not res['received_null']`) if the real read path ever loses the response object's identity again.
+`node --check stream.js` and `node --check core.js` both pass. Full local suite: `python tests/run_all.py -j 4` —
+159 tests, 158 passed, 1 failed (`e2e_write_retry.py`, a Firefox executable launch failure — `BrowserType.launch:
+spawn UNKNOWN` — on this maintainer's Windows machine; this is the same pre-existing, already-documented local
+environment limitation as the "05M M28 Phase 3c" entry below ("Firefox could not be launched on the maintainer's
+Windows machine... all Firefox evidence is from Linux CI"), not a regression from this change: nothing in this
+PR touches `e2e_write_retry.py`, Firefox configuration, or any write-safety code path). `tests/e2e_stream_privacy.py`, `tests/e2e_player_clutter.py` and `tests/e2e_m22_drop_enrichment.py` were re-run explicitly and pass
+unchanged.
+
 ## 05M Phase 4 Batch 1 — performance baseline measurement (Dec 18 2026)
 
 > **SUPERSEDED Dec 18 2026 (PR 139).** An independent review found six correctness/rigor problems in this

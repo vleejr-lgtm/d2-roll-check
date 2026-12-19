@@ -47,7 +47,7 @@ hand-downloaded real manifest tables, which is a live Bungie fetch -- out of sco
 Fixture sizes: one lite manifest with 2 items (one armor, one weapon); one profile with up to 40 items depending
 on scenario (stated per-scenario below). These are intentionally small and synthetic -- see perf_05k.py's own
 caveat for why a synthetic item table changes the parse-cost numbers, not just the request-count numbers."""
-import argparse, asyncio, gzip, hashlib, json, os, platform, re, statistics, subprocess, sys, time
+import argparse, asyncio, datetime, gzip, hashlib, json, os, platform, re, statistics, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _paths, localserver
 from playwright.async_api import async_playwright
@@ -159,10 +159,20 @@ async def main(a):
         print('HEAD %s (--root measurement, asserted --rev %s, validated)' % (head, a.rev))
     else:
         # This checkout's own baseline-authorization check: app files (never tests/docs/tools, which this
-        # same PR is allowed to change) must still match the commit the owner authorized Batch 1 against.
-        diff = subprocess.run(['git', 'diff', '--name-only', 'd81cfe0', '--', '.', ':!tests', ':!docs', ':!tools'], cwd=root, capture_output=True, text=True).stdout.strip()
+        # same PR is allowed to change) must still match the commit the owner authorized Batch 1 against --
+        # EXCEPT stream.js and core.js, which 05M Phase 4 Batch 2 (M21) deliberately extends. The owner's
+        # independent review of the first version of this PR found the minted/received/presented timestamps were
+        # conflated (stream.js alone cannot tell "Bungie answered with old data" from "we haven't read in a
+        # while" if it captures its own Date.now() well after the real network read, since a page can await a
+        # manifest/wishlist download in between): correcting that moved the receivedAt capture into core.js's
+        # bungie() itself, right where the real HTTP response is parsed (receivedAtOf(), a WeakMap keyed to the
+        # exact Response object -- no new request, no new storage, no changed polling cadence, no change to
+        # bungie()'s signature or return value -- see docs/05m-phase4-m21 PR notes). Those two files' diff against
+        # d81cfe0 is this PR's own authorized change, not drift; every other app file must still match exactly. A
+        # later batch that touches more files must widen this exclusion deliberately, never silently.
+        diff = subprocess.run(['git', 'diff', '--name-only', 'd81cfe0', '--', '.', ':!tests', ':!docs', ':!tools', ':!stream.js', ':!core.js'], cwd=root, capture_output=True, text=True).stdout.strip()
         assert diff == '', 'app files differ from d81cfe0, refusing to report a baseline that is not evidence for the authorized PR: %r' % diff
-        print('HEAD %s, app files identical to d81cfe0 (diff: %r)' % (head, diff))
+        print('HEAD %s, app files identical to d81cfe0 except the M21-authorized stream.js/core.js changes (diff: %r)' % (head, diff))
 
     async def wait_bytes(n):
         await asyncio.sleep(a.rtt / 1000 + n * 8 / (a.mbps * 1e6))
@@ -395,6 +405,102 @@ async def main(a):
                      'returning; bgLabel\'s hidden iframe fires ~2s after trackDrops and so is deliberately NOT '
                      'included in this window (it would be if this were measured a couple seconds later -- this '
                      'is the most likely source of any nondeterminism reported below, not a bug in the counting).')
+
+        # ---- 05M Phase 4 Batch 2, M21: freshness measurement (corrected). T_received is now captured by
+        # core.js's bungie() itself (receivedAtOf(), keyed to the exact Response object it returns), the moment
+        # that real HTTP response is parsed -- never by stream.js calling Date.now() on its own, which would have
+        # conflated the real network+server round trip with stream.js's own later processing time (index.html and
+        # armor.html both await a manifest/wishlist download between bungie() returning and trackDrops() running).
+        # That means this scenario can no longer fake a "just received" moment by calling window.trackDrops()
+        # directly with a synthetic profile object (that object was never near bungie(), so receivedAtOf() would
+        # correctly report null for it -- the earlier version of this scenario measured a fabricated number that
+        # the real app path can no longer produce). Instead: the route below feeds a controlled, offset
+        # responseMintedTimestamp into the SAME real (mocked) profile request the scan above already made --
+        # every page already makes exactly this one request, so M21 adds no new one -- and reads
+        # window.streamFreshness() afterward, a pure in-memory read with no network of its own. The
+        # request_count/bytes figures reported here cover only that read-after-the-scan window (must be 0/0, proof
+        # the MEASUREMENT adds no cost); they do not claim the scan itself was free (other scenarios in this file
+        # already measure that). minted->received still mixes Bungie's mocked clock with the page's real one, so
+        # expect it to run a little over the fed offset; presented-received (not measured here, see
+        # e2e_m21_freshness.py for that) would be the skew-free figure. ----
+        if should_run(a, 'm21') or should_run(a, 'freshness'):
+            OFFSET_MS = 3500
+            samples, lag_samples, src_lag_samples, m21_req, m21_bytes = [], [], [], [], []
+            for run in range(a.runs + 1):
+                reqs = {'count': 0, 'bytes': 0, 'by_class': {}}
+                async def m21_route(rt, reqs=reqs):
+                    u = rt.request.url
+                    cls = None
+                    if u.endswith('config.js'):
+                        return await rt.fulfill(body=b'', headers={"content-type": "application/javascript"})
+                    elif '/Manifest/DestinyStatDefinition/' in u:
+                        body = ok({"displayProperties": {"name": {W: "Weapons", G: "Grenade", S: "Super"}.get(int(u.rstrip('/').split('/')[-1]), '')}}); cls = 'read:manifest-stat'
+                    elif '/Manifest/' in u and 'Definition/' in u:
+                        body = ok({}); cls = 'read:manifest-def'
+                    elif 'Destiny2/Manifest' in u:
+                        body = ok({"version": "bench-1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}); cls = 'read:manifest'
+                    elif 'lite.json' in u:
+                        body = LITE; cls = 'read:manifest-table'
+                    elif 'GetMembershipsForCurrentUser' in u:
+                        body = ok(ME); cls = 'read:membership'
+                    elif 'GetVendors' in u or '/Vendors/' in u:
+                        body = ok({"vendors": {"data": {}}, "sales": {"data": {}}}); cls = 'read:vendors'
+                    elif '/Profile/' in u and '/Item/' not in u:
+                        # the offset is relative to the moment Bungie's (mocked) server actually answers, not to
+                        # when the test set the route up -- so it reflects real elapsed time, not a stale value
+                        minted_iso = (datetime.datetime.now(datetime.timezone.utc) -
+                                      datetime.timedelta(milliseconds=OFFSET_MS)).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+                        body = ok(dict(profile(1), responseMintedTimestamp=minted_iso)); cls = 'read:profile'
+                    elif u.endswith('.png'):
+                        return await rt.fulfill(body=b'')
+                    elif same_origin(u, BASE):
+                        return await rt.continue_()
+                    else:
+                        return await rt.abort()
+                    raw = json.dumps(body).encode(); z = len(gzip.compress(raw, 6))
+                    reqs['count'] += 1; reqs['bytes'] += z; reqs['by_class'][cls] = reqs['by_class'].get(cls, 0) + 1
+                    await wait_bytes(z)
+                    return await rt.fulfill(body=raw, headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+                ctx = await b.new_context(service_workers='block')
+                await ctx.route('**/*', m21_route)
+                await ctx.add_init_script("localStorage.setItem('apiKey', 'bench')")
+                pg = await ctx.new_page()
+                await apply_cpu_throttle(ctx, pg, 'm21_freshness_measurement')
+                await pg.goto(base_for(a) + 'armor.html'); await pg.wait_for_function("typeof scan === 'function'")
+                await pg.evaluate("localStorage.clear(); localStorage.setItem(\"apiKey\",\"bench\"); " + AUTH())
+                await pg.evaluate("scan({force:true})")   # playwright awaits the returned Promise: trackDrops() has already run by the time this resolves
+                await pg.wait_for_selector('.card', timeout=15000)
+                c0, b0 = reqs['count'], reqs['bytes']
+                res = await pg.evaluate("""() => {
+                    const t0 = performance.now();
+                    const f = window.streamFreshness();
+                    const haveBoth = !!(f && f.receivedAt != null && f.mintedAt != null);
+                    return { calc_ms: performance.now() - t0, lag_ms: haveBoth ? (f.receivedAt - f.mintedAt) : null,
+                             src_lag_ms: f ? f.sourceLag : null, state: f ? f.state : null, received_null: !(f && f.receivedAt != null) };
+                }""")
+                assert not res['received_null'], ('receivedAtOf() lost the real read\'s object identity (null receivedAt) -- this means a '
+                    'trackDrops(p) call site is no longer passing bungie()\'s exact Response object; see M21 PR notes')
+                if run:
+                    samples.append(res['calc_ms']); lag_samples.append(res['lag_ms']); src_lag_samples.append(res['src_lag_ms'])
+                    m21_req.append(reqs['count'] - c0); m21_bytes.append(reqs['bytes'] - b0)
+                await ctx.close()
+            results['m21_freshness_measurement'] = dict(
+                stats_of(samples, a.runs), **count_stats(m21_req), **byte_stats(m21_bytes),
+                offset_fed_ms=OFFSET_MS,
+                lag_reported_ms_p50=round(statistics.median(lag_samples), 1) if lag_samples else None,
+                lag_reported_ms_samples=lag_samples[:5],
+                source_lag_ms_samples=src_lag_samples[:5],
+                note='fed a synthetic responseMintedTimestamp exactly %dms before Bungie (mocked) answers the real '
+                     'profile request the scan above already made (no new request: every page already makes this '
+                     'one); core.js\'s receivedAtOf() captures the actual moment that response is parsed, so '
+                     'window.streamFreshness() reports a receivedAt taken from the real read path, never a '
+                     'synthetic Date.now() fed in by this test (and the assert above fails loudly if that identity '
+                     'is ever lost). lag_reported_ms (receivedAt - mintedAt) should read close to %dms, a little '
+                     'over due to the mocked-clock-to-real-page round trip, never negative, never null. '
+                     'request_count_min/max and bytes_min/max cover only the window AFTER the scan has already '
+                     'completed (reading an in-memory value derived from the request already made): both must be '
+                     '0, proof the MEASUREMENT read itself adds no network cost -- it is not a claim that the '
+                     'earlier scan was free (other scenarios in this file measure that).' % (OFFSET_MS, OFFSET_MS))
 
         # ---- M23: is opsTelemetry (core.js) enough API-budget evidence on its own? ----
         # opsTelemetry (core.js opsNote/opsFlush/opsReport) already buckets every Bungie request by endpoint class
