@@ -1677,8 +1677,8 @@ function autoRefreshOk(minAge){
   return $('autoRefresh').checked && state.acct && !state.scanning && !state.busy && !document.hidden &&
     $('detail').classList.contains('hidden') && Date.now() - (state.lastScan || 0) > minAge;
 }
-window.addEventListener('focus', () => { if (autoRefreshOk(15e3)) scan({ silent: true }); });
-document.addEventListener('visibilitychange', () => { if (autoRefreshOk(15e3)) scan({ silent: true }); });
+window.addEventListener('focus', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
+document.addEventListener('visibilitychange', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
 const REFRESH_SECS = 60;
 // once a second: show when data was read and the countdown, and refresh when it hits zero
 function tickRefresh(){

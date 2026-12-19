@@ -1048,7 +1048,7 @@ $('autoRefresh').checked = ls.get('autoRefresh') !== '0';
 $('autoRefresh').onchange = () => { ls.set('autoRefresh', $('autoRefresh').checked ? '1' : '0'); tickRefresh(); };
 const REFRESH_SECS = 60;
 function autoRefreshOk(minAge){ return $('autoRefresh').checked && state.acct && auth.valid() && !state.scanning && !document.hidden && Date.now() - (state.lastScan || 0) > minAge; }
-window.addEventListener('focus', () => { if (autoRefreshOk(15e3)) scan({ silent: true }); });
+window.addEventListener('focus', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
 function tickRefresh(){
   document.querySelectorAll('[data-cd]').forEach(e => e.textContent = left(+e.dataset.cd));
   const el = $('lastScan'); if (!el || !state.lastScan) return;
