@@ -88,6 +88,21 @@ Phase 0 (reconcile) → **Phase 1 (M01–M08)** implementation complete, product
 | Help Center and Advanced Search | **Proposed, not started** | Issue #150 (tracking only). Reuses existing `weaponview.js`/`armorview.js`/Vault filter systems rather than duplicating them; Godroll.tv/DIM cited as functional inspiration only, original interface. Cross-referenced against #137, the Keyboard Shortcuts issue below, and the separately tracked `[[guardian-search-sitewide]]` proposal (reconcile scope, don't duplicate) |
 | Keyboard shortcuts (navigation, preview, search, comparison) | **Proposed, not started** | Issue #151 (tracking only). Any equipment-changing shortcut must preserve existing Allow In-Game Changes gating, confirmation and write-safety safeguards — a shortcut is just another input path, never a bypass. Cross-referenced against #137 and the Help Center / Advanced Search issue above |
 
+## Future equipment and interface work
+
+### Site-wide inventory refresh after Pull (Milestone 06 candidate)
+
+**Proposed, planning only.** A player pulls an item and dismantles it in game. Refresh still shows the old copy until another Pull fails. Extend the existing weapon scan comparison to every inventory view and Pull control, including armor, Vault, Characters, Postmaster, loadouts and open item panels.
+
+- Reuse scheduled and manual refresh results. Compare item instance IDs within the active account across character inventories, equipped slots, Vault and Postmaster. Update moved items in place. Preserve other copies of the same roll.
+- On the first newer, complete snapshot confirming absence, remove the missing copy from live views, invalidate stale cached entries and disable its actions across same-account tabs. Preserve saved loadouts and mark missing references. Say “No longer in inventory” unless the cause is known.
+- While a transfer is pending or a response is stale, partial, failed or out of order, preserve the last reliable state and mark uncertain items as awaiting confirmation. Prevent repeat Pull attempts while unresolved. Restore availability on fresh evidence. Preserve account isolation, write holds, backoff and manual refresh.
+- Require zero additional Bungie GETs for the same refresh sequence. No per-item lookups, faster polling, test writes or automatic retries. Mock the reported sequence, moves, duplicate copies, stale and partial reads, late responses, account switches and multi-tab updates. Verify request counts and that no second Pull is needed.
+
+### Frontend design standard
+
+For future interface work, use the installed `/impeccable` skill before implementation and during final review. Keep the dark theme and gold accents. Check typography, spacing, navigation, keyboard access and responsive layouts. Before pushing, review desktop, tablet and mobile screenshots and test the affected interactions. This applies to the account menu, My Guardian, Help, About, search, Bounties and gear labels.
+
 ## Project Deep Scan (issue 87)
 
 Owner approved all feature areas for planning only. The audit is read only and produced the coverage matrix, the unsupported list and the dependency ordered proposal. The slices below are proposals; none is started and none has a milestone number.
