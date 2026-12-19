@@ -19,9 +19,11 @@
   const mine = () => typeof historyVisible !== 'function' || historyVisible();
   function timeAgo(t){ const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t).toLocaleDateString(); }
 
-  /* ---- 05M M21: Activity Stream freshness ----
-     Three separate points in time, never merged into one lag figure:
-       T_minted    -- Bungie's own responseMintedTimestamp: when BUNGIE'S SERVER produced that response.
+  /* ---- 05M M21: Activity Stream freshness (Phase 4 correction) ----
+     FOUR separate points in time, never merged into one lag figure:
+       T_start     -- when bungie() dispatched the HTTP request (core.js's own t0, local clock).
+       T_minted    -- Bungie's own responseMintedTimestamp: when BUNGIE'S SERVER produced that response (Bungie's
+                       clock, not this browser's).
        T_received  -- when THIS BROWSER actually received and parsed that exact HTTP response. Captured in
                        core.js's bungie() right after the network round trip completes (receivedAtOf(p)), never
                        here: a page can await a manifest or wishlist download between bungie() returning and
@@ -29,6 +31,24 @@
        T_presented -- when the Activity Stream panel first actually drew this exact read for the player. Captured
                        once, in renderStream() (not in freshnessHtml(), which can run on every redraw of the same
                        read), and held constant across later redraws of the same data.
+     From these, three figures are computed, deliberately never conflated with each other:
+       response time (T_received - T_start)       -- the genuine request/response latency: BOTH ends are this
+                                                       browser's own local clock, so it can never be distorted by
+                                                       clock skew between this browser and Bungie's servers. This
+                                                       is the "API response time" the spec calls for. Exposed as
+                                                       streamFreshness().responseTime.
+       source age / "source lag" (T_received - T_minted) -- how old Bungie's own backend data was when this
+                                                       browser received it. This crosses clocks (local vs. Bungie's
+                                                       server), so it is a source-age/clock-skew-sensitive figure,
+                                                       NOT a response-time measurement: the two clocks are never
+                                                       guaranteed to be in sync, and any skew between them shows up
+                                                       here, not in response time. Exposed as sourceAge (always
+                                                       computed when both timestamps exist) and, only while stale,
+                                                       as the pre-existing internal sourceLag/reason below (left
+                                                       unchanged so the fresh/stale decision never changes).
+       presentation delay (T_presented - T_received) -- both local clock, how long after the data actually landed
+                                                       it took the panel to first draw it. Exposed as
+                                                       presentationDelay.
      In memory only (module closure), never localStorage/IndexedDB, and cleared on every account reset
      (d2rc:account) so one account's times never show after a switch. The *displayed* state depends only on
      T_minted's own age (now - T_minted): that is Bungie's own clock, and it is old in BOTH failure modes --
@@ -40,14 +60,16 @@
      never drawn) even though the player-facing wording is one plain sentence either way. "Stale" follows Tower's
      own "last good read" convention (tower.html, 10 minutes) -- this is a 60s-polled live view, not a Home summary
      tile (whose 6 hour threshold is a different, looser convention). Wording below only ever claims "Bungie's data
-     as of ...", never "just happened" -- T_minted is Bungie's observation time, never a claim about game state. */
+     as of ...", never "just happened" -- T_minted is Bungie's observation time, never a claim about game state.
+     Player-facing wording is unchanged by this correction: it was already honest, simple and free of raw numbers;
+     only what is measured and labeled internally (and in docs/tests) changed. */
   const STREAM_STALE_MS = 10 * 60e3;
   const SKEW_TOLERANCE_MS = 60e3;          // a local clock a little ahead of Bungie's reads as "just now", not negative
   const IMPLAUSIBLE_LAG_MS = 24 * 3600e3;  // a bigger negative, or a lag past this, is not trusted as real lag
   // NOTE: named lastRead, not "fresh" -- trackDrops() below already declares a local `const fresh` (the list of
   // newly seen items) in the same function scope; reusing that name here would shadow it and throw (TDZ) the
   // moment this module tried to assign to the outer variable from inside trackDrops.
-  let lastRead = null;   // { mintedAt, mintedRaw, receivedAt, presentedAt } for the signed-in account's last good read this session
+  let lastRead = null;   // { mintedAt, mintedRaw, receivedAt, responseTime, presentedAt } for the signed-in account's last good read this session
   function freshnessState(){
     if (!lastRead) return { state: 'none' };
     if (lastRead.mintedAt == null) return { state: 'unknown', receivedAt: lastRead.receivedAt };
@@ -78,11 +100,29 @@
   // a later redraw of the same read (renderStream() calls this after drawing; freshnessHtml() above never does).
   function markPresented(){ if (lastRead && lastRead.presentedAt == null) lastRead.presentedAt = Date.now(); }
   // test/measurement only (tests/perf_05m.py, tests/e2e_m21_freshness.py): millisecond figures and the internal
-  // stale reason, never drawn on the page
+  // stale reason, never drawn on the page. Four distinct figures, never merged:
+  //   responseTime      = T_received - T_start (core.js's responseTimeOf(p), both ends on THIS browser's clock):
+  //                        the genuine request/response (network + Bungie server processing) latency the spec
+  //                        asks for. Immune to clock skew between this browser and Bungie's servers.
+  //   sourceAge         = T_received - T_minted (cross-clock: this browser's receivedAt against Bungie's OWN
+  //                        server clock, responseMintedTimestamp). This is a source-age/clock-skew-sensitive
+  //                        figure, NOT a response-time measurement -- it can be noisy or wrong if the two clocks
+  //                        are not in sync, which is never guaranteed. Computed here independent of state/reason
+  //                        (freshnessState()'s own `sourceLag`, used only to pick the internal stale `reason`,
+  //                        stays exactly as it was -- this is a second, always-present computation of the same
+  //                        formula, not a behavior change to the fresh/stale decision).
+  //   presentationDelay = T_presented - T_received (both local clock): how long after the data was actually
+  //                        received it took the Activity Stream to first draw it for the player.
+  //   lag / sourceLag / reason = freshnessState()'s own fields, unchanged, kept for the existing stale-vs-fresh
+  //                        decision and the existing e2e_m21_freshness.py assertions on them.
   window.streamFreshness = function(){
     if (!lastRead) return null;
     const f = freshnessState();
-    return { mintedAt: lastRead.mintedAt, mintedRaw: lastRead.mintedRaw, receivedAt: lastRead.receivedAt, presentedAt: lastRead.presentedAt, state: f.state, reason: f.reason || null, sourceLag: f.sourceLag != null ? f.sourceLag : null };
+    const sourceAge = (lastRead.receivedAt != null && lastRead.mintedAt != null) ? (lastRead.receivedAt - lastRead.mintedAt) : null;
+    const presentationDelay = (lastRead.presentedAt != null && lastRead.receivedAt != null) ? (lastRead.presentedAt - lastRead.receivedAt) : null;
+    return { mintedAt: lastRead.mintedAt, mintedRaw: lastRead.mintedRaw, receivedAt: lastRead.receivedAt, presentedAt: lastRead.presentedAt,
+             responseTime: lastRead.responseTime != null ? lastRead.responseTime : null, sourceAge, presentationDelay,
+             state: f.state, reason: f.reason || null, sourceLag: f.sourceLag != null ? f.sourceLag : null };
   };
 
   // every weapon and armor piece on the account, from the profile any page already loaded
@@ -170,7 +210,13 @@
       const mintedRaw = p.responseMintedTimestamp || null;
       const mintedAt = mintedRaw ? Date.parse(mintedRaw) : NaN;
       const receivedAt = typeof receivedAtOf === 'function' ? receivedAtOf(p) : null;
-      lastRead = { mintedAt: Number.isFinite(mintedAt) ? mintedAt : null, mintedRaw, receivedAt, presentedAt: null };
+      // M21 Phase 4 correction: the genuine local-clock request->response time (T_received - T_start), from the
+      // same WeakMap entry core.js's bungie() populates. Null for the same reasons receivedAt can be null above
+      // (a synthetic/test call that never went through bungie()). This is NOT the same figure as receivedAt -
+      // mintedAt below (freshnessState()'s sourceLag): that one mixes Bungie's server clock with this browser's,
+      // this one never leaves the local clock.
+      const responseTime = typeof responseTimeOf === 'function' ? responseTimeOf(p) : null;
+      lastRead = { mintedAt: Number.isFinite(mintedAt) ? mintedAt : null, mintedRaw, receivedAt, responseTime, presentedAt: null };
     }
     if (!p || !p.profileInventory || !p.profileInventory.data){ try { renderStream(); } catch {} return; }   // vault hidden: everything there would look dismantled, but the freshness panel (not the item list) can still draw
     const gear = gearFromProfile(p);

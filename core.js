@@ -234,16 +234,39 @@ function bungieError(j){
   return e;
 }
 let originBlocked = 0;
-// M21: Bungie's own responseMintedTimestamp (already on every GetProfile Response) says when BUNGIE'S SERVER
-// produced that answer; this records when THIS BROWSER actually received and parsed that exact HTTP response, so
-// stream.js's freshness measurement never conflates "Bungie answered" with "stream.js got around to processing
-// it" -- a page can await a manifest or wishlist download between the two (index.html, armor.html and others all
-// do). Keyed by the exact Response object bungie() returns (a WeakMap, not account or path), so two profile reads
-// in flight at once -- e.g. during an account switch -- never cross-contaminate and nothing here needs clearing on
-// reset. Read only through receivedAtOf(); the map itself holds only numbers, never written to localStorage or
-// IndexedDB, and can't be JSON.stringify'd by anything that tried. GET reads only (never a write's Response).
+// M21 (and its Phase 4 correction): four separate points in time matter for freshness measurement, and this
+// WeakMap is where two of them (the ones only bungie() itself can see) are captured on the local clock:
+//   T_start    -- `start` below: Date.now() taken in bungie() right before the request is dispatched (the `t0`
+//                 already used a few lines down for opsNote's own latency telemetry; now also kept here).
+//   T_received -- `receivedAt` below: Date.now() taken right after that exact HTTP response's body was parsed
+//                 (await r.json() resolved). This is the closest point in the whole read path to "the network
+//                 round trip + Bungie's own processing actually finished".
+// Both are wall-clock (Date.now(), not performance.now()/monotonic), which is fine for a same-clock subtraction
+// of two timestamps taken in the same process a few hundred ms apart, but would not be safe across a clock
+// adjustment mid-request.
+//   response time = T_received - T_start, exposed by responseTimeOf(p) -- the genuine, skew-free request/response
+//     latency the spec asks for (API response time): both ends are this browser's own clock, so a difference
+//     between the local clock and Bungie's server clock can never leak into it. It is still bounded by what
+//     net() actually does: net() is a thin fetch() wrapper with no internal queuing, concurrency limiting or
+//     retry of its own (core.js net()/bungie()), so T_start->T_received is genuine network + Bungie server time,
+//     not local queueing -- bungieAction()'s OWN retry loop calls bungie() again from scratch on a throttle
+//     refusal, which is a separate attempt with its own T_start, never folded into this figure.
+//   T_minted (Bungie's own responseMintedTimestamp, read by stream.js from the parsed JSON, not stored here) is
+//     BUNGIE'S SERVER clock, not this browser's. receivedAt - mintedAt (computed in stream.js) is therefore a
+//     cross-clock figure: a source-age/skew-sensitive measurement of how old Bungie's own data was when this
+//     browser received it, NOT a response-time measurement -- it is only as trustworthy as the two servers'
+//     clocks being in sync, which is never guaranteed. See stream.js freshnessState() for where that figure is
+//     computed and clearly labeled as such.
+// Keyed by the exact Response object bungie() returns (a WeakMap, not account or path), so two profile reads in
+// flight at once -- e.g. during an account switch -- never cross-contaminate and nothing here needs clearing on
+// reset. Read only through receivedAtOf() / responseTimeOf(); the map itself holds only plain numbers (inside a
+// small object per entry), never written to localStorage or IndexedDB, and can't be JSON.stringify'd by anything
+// that tried (a WeakMap isn't enumerable). GET reads only (never a write's Response).
 const respReceived = new WeakMap();
-function receivedAtOf(p){ return (p && typeof p === 'object' && respReceived.has(p)) ? respReceived.get(p) : null; }
+function receivedAtOf(p){ const e = (p && typeof p === 'object') ? respReceived.get(p) : undefined; return e ? e.receivedAt : null; }
+// M21 Phase 4 correction: the genuine local-clock request->response time (T_received - T_start), null when this
+// exact Response object was never seen by bungie() (a synthetic/test object, or one from before this change).
+function responseTimeOf(p){ const e = (p && typeof p === 'object') ? respReceived.get(p) : undefined; return (e && e.start != null && e.receivedAt != null) ? (e.receivedAt - e.start) : null; }
 async function bungie(path, body, plainBody, opts){
   // the one dispatch point: no live change (any /Destiny2/Actions/ call) leaves the browser while Allow In-Game Changes
   // is off for the signed-in account, whichever page, button, retry or old control asked for it (05H readonly enforcement)
@@ -272,8 +295,10 @@ async function bungie(path, body, plainBody, opts){
   if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
   if (gameData && path === '/Destiny2/Manifest/') gameData.noteManifest(j.Response);   // the content file paths, for gamedata.js
   if (!body && writeHold.size) releaseHolds(path, since, j.Response);
-  // M21: GET reads only, a real object only -- never attached to a write's answer or a primitive/array Response
-  if (!body && j.Response && typeof j.Response === 'object' && !Array.isArray(j.Response)) respReceived.set(j.Response, receivedAt);
+  // M21: GET reads only, a real object only -- never attached to a write's answer or a primitive/array Response.
+  // `start` is the same t0 already computed above for opsNote's latency telemetry, kept here too so
+  // responseTimeOf(p) can report the genuine local-clock request->response time (T_received - T_start).
+  if (!body && j.Response && typeof j.Response === 'object' && !Array.isArray(j.Response)) respReceived.set(j.Response, { start: t0, receivedAt });
   return j.Response;
 }
 /* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----
