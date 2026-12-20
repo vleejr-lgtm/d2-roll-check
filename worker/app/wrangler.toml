@@ -93,3 +93,71 @@ SIGNIN_ALLOWLIST_FAIL_CLOSED = "true"
 
 [env.staging.triggers]
 crons = ["17 4 * * *"]
+
+# ============================================================================================================
+# Production (pre-Milestone-06 owner-directed migration, Dec 2026). Two phases, owner-approved Dec 20 2026:
+#   Phase A (this section): configuration only -- same architecture as staging above, its own Worker, database,
+#     Access applications and secrets, isolated from staging's. No live deployment, no credential retrieval, no
+#     Pages reactivation. docs/production-setup.md is the exact owner runbook, mirroring docs/staging-setup.md.
+#   Phase B (mandatory before any production deployment, tracked privately -- not in this file): the secure
+#     Bungie API gateway closing the browser-key-exposure gap Phase A's own config, reused as-is, does not
+#     close. Not implemented here.
+# The owner has confirmed the production D1 database ("d2rc-production", id below), the planned Worker name
+# and hostname, and that the whole-site and admin Access applications already exist, with the whole-site one
+# intentionally owner-only for initial production validation (not yet opened to players). The production
+# Worker itself has not been created or deployed.
+# ============================================================================================================
+[env.production]
+name = "d2rc-app-production"
+workers_dev = true          # a workers.dev host to start; Cloudflare Access gates the whole site, not this setting
+preview_urls = false
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "d2rc-production"                      # owner to confirm the exact name they created
+database_id = "62c220c3-42c6-4f62-81df-657e6064b2ae"   # confirmed by the owner, D1 database "d2rc-production"
+migrations_dir = "migrations"
+
+[env.production.assets]
+directory = ".site"
+binding = "ASSETS"
+html_handling = "none"
+not_found_handling = "none"
+run_worker_first = ["/", "/api/*", "/auth/*", "/admin", "/admin/*"]
+
+[env.production.vars]
+ENVIRONMENT = "production"  # shown in the admin console header (05J)
+# Confirmed by the owner: the planned hostname for this Worker, same account subdomain staging already uses
+# (d2commandcenter). Must be an exact https origin (config.js's own requireConfig check: protocol https, no
+# path, no trailing slash). If a custom domain is used instead, update this and the two bindings above
+# accordingly before any deploy.
+APP_ORIGIN = "https://d2rc-app-production.d2commandcenter.workers.dev"
+WRITES_ENABLED = "false"    # live Bungie changes stay off, exactly as every other environment, per owner instruction:
+                             # keep in-game write actions disabled initially. Enabling this needs its own, separate
+                             # owner approval, after its own acceptance -- never bundled with this migration.
+TOMBSTONE_DAYS = "180"      # same retention already approved for every other environment
+AUDIT_DAYS = "90"           # security events
+# SIGNIN_ALLOWLIST_FAIL_CLOSED is deliberately NOT set here, unlike [env.staging.vars] above -- this application-
+# level check is left open (any Bungie account), matching today's existing production behavior, rather than
+# silently narrowing it to an invite list nobody asked for. Resolved, confirmed by the owner Dec 20 2026: the
+# whole-site Access application is intentionally owner-only for now, for initial production validation, not a
+# misconfiguration -- it will widen to every player at launch. Until then this setting describes the eventual
+# target behavior, not what is reachable today; the two checks are not in conflict, just sequenced differently.
+# See docs/production-setup.md section 3 and 6.
+#
+# Every secret below is entered only by the owner with `wrangler secret put <name> --env production`, never
+# written here or in any file (docs/production-setup.md): BUNGIE_CLIENT_ID, BUNGIE_CLIENT_SECRET, BUNGIE_API_KEY
+# (a new, separate Confidential Bungie application for this production Worker -- never the existing Public
+# application GitHub Pages used, never staging's own Confidential application), TOKEN_KEY_CURRENT, TOKEN_KEY_V1,
+# HASH_KEY (fresh values, never copied from local, staging, or anywhere else), ACCESS_TEAM_DOMAIN, ACCESS_AUD,
+# ADMIN_BNET_IDS, ADMIN_ACCESS_EMAILS (the production Admin Access application the owner reports already exists;
+# wiring its id/audience into this Worker is still a secret-entry step, not done by this file). SIGNIN_ALLOW_BNET_IDS
+# is not used here (see the paragraph above) -- production's own protection is the production Access application
+# fronting the whole host, not an invite list.
+#
+# ADMIN_WA_ENROLL_CODE (05I admin passkeys): a one-time passkey enrollment or recovery code, set by the owner only
+# for the minutes it is needed and deleted afterwards, exactly as docs/production-setup.md section 5 describes for
+# this environment specifically -- never reuse a staging or local enrollment code here.
+
+[env.production.triggers]
+crons = ["17 4 * * *"]

@@ -62,11 +62,11 @@ console.log('5. an invalid env is refused');
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('5b. --env production is refused outright: no [env.production] exists in wrangler.toml yet (milestone 08 not done)');
+console.log('5b. --env production is refused outright, unconditionally -- never by checking whether a section with that name exists in wrangler.toml');
 {
   const { dir, head } = tmpRepo();
   const msg = throws(() => buildCommand({ build: head, env: 'production', cwd: dir }));
-  ok(msg && /env\.production/.test(msg) && /milestone 08/.test(msg), 'the refusal names the missing [env.production] and milestone 08', msg);
+  ok(msg && /production/.test(msg) && /not support/.test(msg), 'the refusal names production and says it is not supported', msg);
   fs.rmSync(dir, { recursive: true, force: true });
 }
 

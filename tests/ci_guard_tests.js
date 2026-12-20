@@ -65,6 +65,33 @@ ok(/^TOMBSTONE_DAYS = "180"/m.test(app) && /^AUDIT_DAYS = "90"/m.test(app), 'ret
 ok(/database_id = "0{8}-0{4}-0{4}-0{4}-0{12}"/.test(app) && !/^\s*(account_id|route|routes|zone_id|zone_name)\s*=/m.test(app) && /^workers_dev = false/m.test(app) && /^preview_urls = false/m.test(app),
   'the app worker names no real account, database or address: it cannot be deployed as it stands');
 ok(!/CLIENT_SECRET\s*=|TOKEN_KEY_V\d\s*=\s*"|HASH_KEY\s*=\s*"/.test(app), 'no secret in the configuration');
+
+// pre-Milestone-06 production migration: [env.production] must be fully isolated from [env.staging] --
+// nothing copy-pasted, nothing shared, writes off by default, no silent invite-list narrowing.
+{
+  // stop only at the next *different* top-level [env.<name>...] section, not at this env's own sub-sections
+  // like [env.production.vars] or [env.production.triggers], which also start with "[env."
+  const section = (name) => {
+    const i = app.indexOf('[env.' + name + ']');
+    if (i < 0) return '';
+    const rest = app.slice(i + 1);
+    const m = rest.match(new RegExp('\\n\\[env\\.(?!' + name + '\\.)[a-zA-Z0-9_-]+'));
+    return m ? app.slice(i, i + 1 + m.index) : app.slice(i);
+  };
+  const prod = section('production'), stage = section('staging');
+  ok(prod.length > 0, '[env.production] exists in worker/app/wrangler.toml');
+  ok(/^\s*WRITES_ENABLED = "false"/m.test(prod), '[env.production] has live Bungie writes off, same as every other environment');
+  ok(!/SIGNIN_ALLOWLIST_FAIL_CLOSED/.test(prod), '[env.production] does not set SIGNIN_ALLOWLIST_FAIL_CLOSED -- production is never silently narrowed to an invite list the way staging deliberately is');
+  const field = (text, re) => (text.match(re) || [])[1];
+  const prodDb = field(prod, /database_id = "([^"]+)"/), stageDb = field(stage, /database_id = "([^"]+)"/);
+  const prodDbName = field(prod, /database_name = "([^"]+)"/), stageDbName = field(stage, /database_name = "([^"]+)"/);
+  const prodName = field(prod, /^name = "([^"]+)"/m), stageName = field(stage, /^name = "([^"]+)"/m);
+  const prodOrigin = field(prod, /APP_ORIGIN = "([^"]+)"/), stageOrigin = field(stage, /APP_ORIGIN = "([^"]+)"/);
+  ok(prodDb && prodDb !== stageDb, '[env.production]\'s database_id differs from [env.staging]\'s (never the same database, even as a placeholder copy-paste)', { prodDb, stageDb });
+  ok(prodDbName && prodDbName !== stageDbName, '[env.production]\'s database_name differs from [env.staging]\'s', { prodDbName, stageDbName });
+  ok(prodName && prodName !== stageName && prodName === 'd2rc-app-production', '[env.production]\'s Worker name is exactly "d2rc-app-production", never staging\'s own name', { prodName, stageName });
+  ok(prodOrigin && prodOrigin !== stageOrigin, '[env.production]\'s APP_ORIGIN differs from [env.staging]\'s', { prodOrigin, stageOrigin });
+}
 const scripts = JSON.parse(read('worker/app/package.json')).scripts || {};
 ok(!Object.keys(scripts).length, 'the app worker package defines no script that could deploy');
 const tracked = cp.execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(f => f && !/^tests\//.test(f) && !/\.md$/.test(f));

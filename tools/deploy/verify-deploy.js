@@ -6,11 +6,13 @@
       Prints the exact command for the OWNER to run themselves:
         wrangler deploy --env <env> --strict --tag <tag> --define "D2CC_BUILD:'<build>'"
       Refuses first (prints the reason, never the command) on a dirty working tree, a --build/--tag that
-      doesn't match HEAD's own short commit id, or --env production (no [env.production] exists in
-      worker/app/wrangler.toml yet -- milestone 08's Cloudflare production migration hasn't happened) -- so
-      a stale or uncommitted build is never deployed under the wrong label, and a production command is
-      never printed for an environment that doesn't exist. This is the fail-closed predeployment check: it
-      runs before any `wrangler` command, and it is the owner's own hands that run the command it prints.
+      doesn't match HEAD's own short commit id, or --env production (refused outright, unconditionally --
+      never by checking whether worker/app/wrangler.toml happens to define an [env.production] section;
+      there is no production deploy wrapper yet, and a production deploy needs its own separate owner
+      approval regardless of what the file contains) -- so a stale or uncommitted build is never deployed
+      under the wrong label, and a production command is never printed by this tool. This is the
+      fail-closed predeployment check: it runs before any `wrangler` command, and it is the owner's own
+      hands that run the command it prints.
 
    2. `node tools/deploy/verify-deploy.js --check-bundle <dir> --build <id>`
       Checks a bundle directory the OWNER already produced with their own
@@ -59,11 +61,13 @@ function buildArgs({ build, tag, env = 'staging', cwd = process.cwd() }){
   // the documented convention (docs/staging-setup.md) uses one id for both --tag and --define D2CC_BUILD;
   // refusing a mismatch here, rather than silently deploying two different labels, is the point of this check
   if (tag !== build) throw new Error('refused: --tag (' + tag + ') and --build (' + build + ') must be the same value -- the documented convention uses one id for both, so a tagged release and its D2CC_BUILD define are always traceable to the same commit');
-  // Milestone 08 (Cloudflare production migration) hasn't happened: worker/app/wrangler.toml defines only
-  // [env.staging] sections, no [env.production] at all. Printing a production deploy command for an
-  // environment that doesn't exist would be worse than useless, so this is refused outright rather than
-  // guessed at -- when milestone 08 adds a real [env.production], this check should be revisited with it.
-  if (env === 'production') throw new Error('refused: there is no [env.production] in worker/app/wrangler.toml yet -- the Cloudflare production migration (milestone 08) has not happened, so this tool will not print a production deploy command for an environment that does not exist');
+  // The production Cloudflare migration has its own, separate approval gate this tool does not decide.
+  // worker/app/wrangler.toml does now define an [env.production] section (pre-Milestone-06 migration work,
+  // placeholder values only, nothing deployed) -- this refusal is unconditional on purpose, checked by the
+  // literal --env value, never by whether a section with that name happens to exist in the file. A production
+  // deploy command needs its own build/deploy wrapper (this tool and tools/deploy/deploy-staging.ps1 are both
+  // staging-only by design) and its own owner approval before this function should ever build one.
+  if (env === 'production') throw new Error('refused: production deploys are not supported by this tool -- there is no production deploy wrapper yet, and deploying production needs its own separate owner approval regardless');
   if (env !== 'staging') throw new Error('--env must be staging (production is refused -- see above)');
   if (gitIsDirty(cwd)) throw new Error('refused: the working tree has uncommitted changes -- commit or discard them first, so the deployed code matches a real, reviewable commit');
   const headFull = gitHeadFull(cwd);
