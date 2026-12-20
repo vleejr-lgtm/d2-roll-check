@@ -67,14 +67,28 @@ github-pages" twice: rerun the workflow.
 As of Dec 19 2026, the owner has manually disabled GitHub Pages' *Deploy site* workflow and unpublished the
 production site, indefinitely, for the Cloudflare production migration. This is a deliberate decision, not an
 outage or a misconfiguration -- **do nothing, and do not rerun *Deploy site* or change the Pages source
-setting.** The monitor's own `site` and `published` checks report this state directly (summary names
-"intentionally retired") rather than the old "Unavailable"/404 finding, and carry no redeploy action text.
-Automatic recovery cannot override this: the sync job's own post-publish deploy step and the monitor's own
-`dispatch-pages` recovery path are both gated off by a `PAGES_RETIRED` flag while this state holds (`tools/ops/
-ops.js`, `.github/workflows/roll-intelligence-sync.yml`) -- they do not attempt, retry, or get "stuck trying,"
-they simply do not run. This is an intentional pause of that automation, not a failure state for it to recover
-from. Resuming normal Pages reporting and automation is a single flag flip once the owner is ready (see the
-code comments at the flag's definition) -- nothing here needs the runbook's "Resetting the monitor" procedure.
+setting.** The monitor's own `site`, `published` and `actions-pages` (historical deployment run) checks all
+report this state directly (summary names "intentionally retired"), stay **Operational** (never "Maintenance
+required" or "Unavailable"), open no incident, and carry no redeploy action text or aging "last deploy N days
+ago" line.
+
+**If the site unexpectedly answers anyway** (something is still serving it -- a cache, a stray redeploy from
+elsewhere, stale DNS) the `site` check flags this distinctly, as **Maintenance required**, specifically so a
+human looks into *why* it's still reachable -- its own action text never suggests redeploying or re-enabling
+Pages, only investigating the unexpected traffic path. This is the one case in this whole section that *is*
+meant to open an incident.
+
+Automatic recovery cannot override the intentional pause: the sync job's own post-publish deploy step and the
+monitor's own `dispatch-pages` recovery path are both gated off while this state holds -- they do not attempt,
+retry, or get "stuck trying," they simply do not run. This is a pause of that automation, not a failure state
+for it to recover from.
+
+**Two separate flags control this, not one -- both must be changed together to resume normal Pages reporting
+and automation:** `tools/ops/ops.js`'s own `PAGES_RETIRED` constant (gates the monitor's own checks and
+recovery plan) and `.github/workflows/roll-intelligence-sync.yml`'s own `PAGES_RETIRED` env var on its "Deploy
+the site with the new data" step (gates the sync job's own dispatch attempt). They do not share state; flipping
+one and not the other leaves the pause half-lifted. See the code comments at each one's own definition, which
+cross-reference each other. Nothing here needs the runbook's "Resetting the monitor" procedure.
 
 ## Published data on the site: not checked while Pages is retired
 Not applicable while GitHub Pages is intentionally retired (above) -- the published-data check reports "not

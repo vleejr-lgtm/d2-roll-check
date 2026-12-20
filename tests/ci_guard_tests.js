@@ -166,6 +166,14 @@ console.log('automation vs. production Bungie key isolation');
     const bareEnvRead = [...src.matchAll(/\benv\.BUNGIE_API_KEY\b/g)];
     ok(bareEnvRead.length === 0, name + ': env.BUNGIE_API_KEY (the real production credential) is never read directly -- only PROD_KEY_PRESENT, a boolean computed by the workflow, not the key itself', bareEnvRead.length);
   }
+  // Dec 19/20 2026 owner-reported wording fix: no source file may describe BUNGIE_AUTOMATION_API_KEY as a
+  // repository secret anywhere -- it lives only in the automation GitHub Environment.
+  for (const name of ['tools/ops/ops.js', 'tools/ops/run.js', 'tools/intel/sync.js']){
+    const src = code(read(name));
+    const mis = [...src.matchAll(/(?:BUNGIE_AUTOMATION_API_KEY|automation key)[^\n]{0,160}repository secret|repository secret[^\n]{0,160}(?:BUNGIE_AUTOMATION_API_KEY|automation key)/gi)]
+      .filter(m => !/\b(never|not|no)\s+a\s+(?:plain\s+)?repository secret/i.test(m[0]));
+    ok(mis.length === 0, name + ': the automation key is never described as a repository secret anywhere near its own mention, except to say it is not one', mis.map(m => m[0]));
+  }
   // Item 1/6 of the Dec 19 2026 corrective pass: a pull_request run executes the PR branch's own copy of these
   // workflow files, so the automation key must never be readable by a dry-run job, and the production key must
   // never be read anywhere in these two files except as a boolean presence check.

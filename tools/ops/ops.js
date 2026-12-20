@@ -20,6 +20,11 @@ const VERSION = '1.0.0';
 // and serving again. While true: the site/published checks below report retirement, not an incident needing
 // action, and no automated path plans a Pages redeploy. Every other check (Bungie, sync schedule, manifest,
 // dataset, scripts, configuration) is unaffected and keeps running normally.
+// NOT the only copy of this flag: .github/workflows/roll-intelligence-sync.yml's own "Deploy the site with
+// the new data" step has its own, separate PAGES_RETIRED env var ('1'/'0') guarding its own dispatch attempt.
+// The two are independent (a Node constant here vs. a workflow YAML env var there) and do not share state --
+// flipping this one does not flip that one. Both must be changed together when Pages (or its replacement)
+// is ready to resume; changing only one leaves the other half of the pause (or the resumption) in place.
 let PAGES_RETIRED = true;
 // Test-only: lets tests exercise the pre-retirement recovery/alert paths (still correct for whenever the
 // owner flips this back off) without reassigning the module-level const directly. Never called by run.js.
@@ -118,14 +123,14 @@ function evaluate(p, prev, now){
   if (!p.bungie) set(b, 'operational', { summary: 'Not checked this run', skipped: true });
   else if (p.bungie.noKey && p.prValidation) set(b, 'operational', { origin: 'config', summary: 'Not checked: intentionally credential-free PR validation', skipped: true });
   else if (p.bungie.noKey) set(b, 'unavailable', { origin: 'config', summary: 'BUNGIE_AUTOMATION_API_KEY is not set for this run',
-    cause: 'The automation key (separate from the production browser key) has not been provisioned as a repository secret yet',
-    certain: true, action: 'Add the BUNGIE_AUTOMATION_API_KEY repository secret (a separate Bungie application from the production site key). This is never a fallback to the production key.' });
+    cause: 'The automation key (separate from the production browser key) has not been provisioned in the automation GitHub Environment yet',
+    certain: true, action: 'Settings, Environments, automation: add the BUNGIE_AUTOMATION_API_KEY environment secret (a separate Bungie application from the production site key) -- never a repository secret. This is never a fallback to the production key.' });
   else {
     const x = p.bungie; b.origin = 'external'; b.data = { ms: x.ms || 0, http: x.http || 0, errorCode: x.errorCode || 0, throttle: x.throttle || 0 };
     const maint = x.errorCode === 5 || /SystemDisabled|maintenance/i.test(x.errorStatus || '') || (x.alerts || []).some(a => /maint|offline|disabled/i.test(a.key || ''));
     if (maint) set(b, 'unavailable', { summary: 'Bungie reports maintenance or the API is disabled', cause: 'Bungie maintenance (from the API answer or Bungie global alerts)', certain: true, action: 'None. The app keeps the last good data; checks resume on their own.' });
     else if (!x.ok) set(b, 'unavailable', { summary: 'Bungie API did not answer correctly: ' + sanitize(x.error || ('HTTP ' + x.http + (x.errorStatus ? ' ' + x.errorStatus : '')), 160), cause: x.http >= 500 || !x.http ? 'Bungie outage or network trouble between GitHub and Bungie' : 'API key refused or Bungie changed the API', certain: false,
-      action: x.http === 401 || x.http === 403 || /ApiKey|Origin/i.test(x.errorStatus || '') ? 'Check the BUNGIE_AUTOMATION_API_KEY repository secret and its own Bungie app settings (separate from the production site key).' : 'Usually none: wait for Bungie. If it lasts more than a day, check help.bungie.net and the API status.' });
+      action: x.http === 401 || x.http === 403 || /ApiKey|Origin/i.test(x.errorStatus || '') ? 'Check the BUNGIE_AUTOMATION_API_KEY environment secret (Settings, Environments, automation -- never a repository secret) and its own Bungie app settings (separate from the production site key).' : 'Usually none: wait for Bungie. If it lasts more than a day, check help.bungie.net and the API status.' });
     else if (x.throttle > 0) set(b, 'degraded', { summary: 'Bungie asked to slow down (ThrottleSeconds ' + x.throttle + ')', cause: 'Bungie rate limiting', certain: true, action: 'None unless it repeats. Requests already back off.' });
     else if (x.ms > T.bungieSlowMs) set(b, 'degraded', { summary: 'Bungie answered slowly (' + x.ms + ' ms)', cause: 'Bungie load or network latency', certain: false, action: 'None unless it repeats.' });
     else b.summary = 'Answered in ' + x.ms + ' ms';
@@ -202,7 +207,13 @@ function evaluate(p, prev, now){
   out.push(sy);
   const pg = C('actions-pages', 'Site deploy (GitHub Actions)', 'automation');
   if (!g.pages) Object.assign(pg, { summary: 'Not checked this run', skipped: true });
-  else {
+  else if (PAGES_RETIRED){
+    // No historical-deployment alert while retired: the workflow is owner-disabled, so no new run ever
+    // appears here, and an aging "last deploy success N days ago" line with no context would read as
+    // staleness rather than an intentional pause. Plain, operational, no action text.
+    pg.data = { lastOkSha: '', running: false, head: p.headFull || '' };
+    pg.summary = 'Not checked while GitHub Pages is intentionally retired (Cloudflare production migration in progress)';
+  } else {
     const r = (g.pages.runs || [])[0], ok = (g.pages.runs || []).find(x => x.conclusion === 'success');
     pg.data = { lastOkSha: (ok && ok.sha) || '', running: (g.pages.runs || []).some(x => x.status === 'queued' || x.status === 'in_progress'), head: p.headFull || '' };
     if (r && r.conclusion === 'failure') set(pg, 'degraded', { summary: 'The last site deploy failed (' + ago(r.created, now) + ')', cause: 'Missing or malformed secret, or a GitHub Pages hiccup', certain: false, action: 'Open the Deploy site run. A data deploy is retried by the next sync; a code deploy needs a rerun.', needsIssue: true, labels: ['automation'] });
@@ -223,7 +234,14 @@ function evaluate(p, prev, now){
   // GitHub Pages availability, deployed build and data
   const s = C('site', 'Website (GitHub Pages)', 'infrastructure');
   if (!p.site) Object.assign(s, { summary: 'Not checked this run', skipped: true });
-  else if (PAGES_RETIRED && p.site.http !== 200) set(s, 'maintenance', { origin: 'config', summary: 'GitHub Pages is intentionally retired (owner decision, Cloudflare production migration in progress) -- this is expected, not an incident', cause: 'Owner-disabled Deploy site workflow', certain: true, action: 'None: do not re-enable or redeploy Pages. This check resumes normal reporting once the owner flips PAGES_RETIRED back off.', needsIssue: false, labels: [] });
+  // Expected retired state: not reachable, exactly as the owner's own disable intends. Status stays
+  // 'operational' (never 'maintenance'/'unavailable') so this never opens an incident, never notifies
+  // (severityOf() maps 'operational' to 'info', below MIN_NOTIFY), and never suggests a redeploy.
+  else if (PAGES_RETIRED && p.site.http !== 200) s.summary = 'GitHub Pages is intentionally retired (owner decision, Cloudflare production migration in progress) -- expected, not an incident';
+  // Anomaly: retired, but still answering. Something is unexpectedly still serving the site (a cache, a
+  // stray redeploy from elsewhere, DNS) -- worth a human's attention, but the fix is to find out why, never
+  // to redeploy (that would be the opposite of the owner's own decision).
+  else if (PAGES_RETIRED && p.site.http === 200) set(s, 'maintenance', { origin: 'config', summary: 'GitHub Pages is marked intentionally retired, but the site still answered (HTTP 200) -- unexpected, worth investigating', cause: 'Something other than this project\'s own tooling is still serving the retired site (a cache, an external redeploy, stale DNS)', certain: false, action: 'Find out what is still serving the site (check the actual response, DNS, and any cache in front of it) -- do not redeploy or re-enable Deploy site; the owner\'s decision was to take it down, not to put it back.', needsIssue: true, labels: ['automation'] });
   else if (p.site.http !== 200) set(s, 'unavailable', { summary: 'The site did not load (' + (p.site.http || sanitize(p.site.error || 'no answer', 80)) + ')', origin: p.site.http === 404 ? 'internal' : 'external', cause: p.site.http === 404 ? 'Pages deploy missing or Pages turned off' : 'GitHub Pages outage (githubstatus.com)', certain: false,
     action: p.site.http === 404 ? 'Settings, Pages: source must be GitHub Actions; rerun Deploy site.' : 'Check githubstatus.com. Nothing to fix in the app.', needsIssue: p.site.http === 404, labels: ['automation'] });
   else if (p.site.configOk === false) set(s, 'maintenance', { origin: 'config', summary: 'The site has no Bungie configuration (config.js missing or empty)', cause: 'Deploy ran without the BUNGIE_API_KEY / BUNGIE_CLIENT_ID secrets', certain: false, action: 'Check both repository secrets, then rerun Deploy site.', needsIssue: true, labels: ['security'] });

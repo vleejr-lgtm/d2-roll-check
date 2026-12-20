@@ -6,6 +6,11 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const O = require('../tools/ops/ops.js');
 const R = require('../tools/ops/run.js');
 const S = require('../tools/intel/sync.js');
+// Every existing fixture in this file (healthy()'s site.http: 200 baseline) predates Dec 19 2026's Pages
+// retirement and assumes a normally-functioning site, so the file-wide default here is false; only the
+// dedicated "GitHub Pages intentionally retired" block below turns it on, matching the real module default
+// (tools/ops/ops.js's own PAGES_RETIRED starts true) for exactly the scenarios that test it.
+O.setPagesRetired(false);
 let pass = 0, fail = 0;
 const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x).slice(0, 400) : ''); } };
 const T0 = '2026-11-29T12:00:00.000Z', H = h => new Date(Date.parse(T0) + h * 3600e3).toISOString();
@@ -70,11 +75,9 @@ console.log('health classification');
   ok(by(O.evaluate(g, null, T0), 'actions-sync').status === 'stale', 'no sync success for 30 h: Stale');
   g.gh.sync.state = 'disabled_inactivity';
   ok(by(O.evaluate(g, null, T0), 'actions-sync').status === 'maintenance', 'schedule paused by GitHub: Maintenance required');
-  // published data behind the branch (pre-retirement path; see the dedicated PAGES_RETIRED block for today's default)
+  // published data behind the branch (file default is already off; see the dedicated PAGES_RETIRED block for today's real default)
   const d = healthy(); d.site.intelVersion = 'old'; d.intel.latest.at = H(-3);
-  O.setPagesRetired(false);
   ok(by(O.evaluate(d, null, T0), 'published').status === 'stale', 'site serves an older snapshot for 3 h: Stale');
-  O.setPagesRetired(true);
   // config and secrets
   const c = healthy(); c.config.BUNGIE_CLIENT_ID = false;
   ok(by(O.evaluate(c, null, T0), 'config').status === 'maintenance', 'missing required secret: Maintenance required');
@@ -102,16 +105,24 @@ console.log('health classification');
 }
 
 console.log('GitHub Pages intentionally retired (Dec 19 2026 owner decision): no false incident, no redeploy advice');
+O.setPagesRetired(true); // the real production default -- this whole block tests the retired state specifically
 {
-  // PAGES_RETIRED defaults true; every scenario below uses a site probe that would, pre-retirement, have
-  // produced an "unavailable"/404 finding with "rerun Deploy site" advice and (via a stale published check)
-  // a planned dispatch-pages recovery -- none of that should happen while retired.
+  // every scenario below uses a site probe that would, pre-retirement, have produced an "unavailable"/404
+  // finding with "rerun Deploy site" advice and (via a stale published check) a planned dispatch-pages
+  // recovery -- none of that should happen while retired, and none of it should open an incident.
   const down = healthy(); down.site = { http: 404, ms: 0, build: '', configOk: null, intelVersion: '' };
   const r = O.evaluate(down, null, T0);
   const site = by(r, 'site');
-  ok(site.status !== 'unavailable' && site.certain === true && !site.needsIssue, 'a 404 while retired is reported as expected retirement, not an unavailable incident, not an issue', site);
+  ok(site.status === 'operational', 'a 404 while retired is reported as expected retirement, operational -- never "maintenance" or "unavailable", so it opens no incident and sends no notification', site);
+  ok(!site.needsIssue, 'the expected-retired state never files an issue', site.needsIssue);
   ok(!/rerun Deploy site/.test(site.action || ''), 'the retired site check never suggests redeploying Pages', site.action);
   ok(/retired/i.test(site.summary), 'the retired site check names retirement in its own summary', site.summary);
+
+  // the actions-pages (historical deployment run) check also stops alerting while retired -- no aging
+  // "last deploy success N days ago" line with no context, and no 'degraded' from a failed-run read that
+  // can no longer happen (the workflow never runs at all while owner-disabled)
+  const pg = by(r, 'actions-pages');
+  ok(pg.status === 'operational' && /retired/i.test(pg.summary), 'the historical-deployment check reports retirement plainly, operational, no alert', pg);
 
   // the published check also stops suggesting a redeploy while the site itself cannot be reached
   const pub = by(r, 'published');
@@ -127,7 +138,15 @@ console.log('GitHub Pages intentionally retired (Dec 19 2026 owner decision): no
   const stale = healthy(); stale.site.intelVersion = 'older-version'; stale.intel.latest.at = H(-10);
   const rec = O.recoveryPlan(O.evaluate(stale, null, T0), {}, T0);
   ok(!rec.some(a => a.kind === 'dispatch-pages'), 'no dispatch-pages recovery is ever planned while retired, even when the pre-retirement trigger condition is met', rec);
+
+  // anomaly: retired, but the site still answers. Worth a human's attention -- but never told to redeploy.
+  const up = healthy(); // site.http: 200 by default
+  const siteUp = by(O.evaluate(up, null, T0), 'site');
+  ok(siteUp.status === 'maintenance' && siteUp.needsIssue, 'retired but still reachable (HTTP 200) is flagged for a human to investigate, unlike the expected-retired case', siteUp);
+  ok(!/rerun Deploy site/i.test(siteUp.action || '') && /do not redeploy/i.test(siteUp.action || ''), 'the anomaly action text explicitly tells the reader not to redeploy, never instructs one', siteUp.action);
+  ok(/unexpected|investigat/i.test(siteUp.summary + ' ' + siteUp.action), 'the anomaly is described as something to investigate, not an outage to fix by redeploying', { summary: siteUp.summary, action: siteUp.action });
 }
+O.setPagesRetired(false); // restore the file-wide default for every test after this point
 
 console.log('frontend smoke check (05M M25: ran flag, unchecked[], partial runs never read as plain healthy)');
 {
@@ -234,7 +253,8 @@ console.log('incident lifecycle, dedupe, cooldown, recovery notices');
 }
 
 console.log('recovery plan (safe actions only)');
-O.setPagesRetired(false); // this block's dispatch-pages scenarios test the pre-retirement recovery path; see the dedicated PAGES_RETIRED block below for the retired-by-default behavior
+// this block's dispatch-pages scenarios test the pre-retirement recovery path (file default is already off);
+// see the dedicated PAGES_RETIRED block below for the retired-by-default behavior
 {
   const g = healthy(); g.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-10.1), updated: H(-10) }];
   const plan = O.recoveryPlan(O.evaluate(g, null, T0), {}, T0);
@@ -275,7 +295,6 @@ O.setPagesRetired(false); // this block's dispatch-pages scenarios test the pre-
   ok(O.recoveryPlan(O.evaluate(lp, null, T0), { recovery: [{ at: H(-30), kind: 'dispatch-sync' }, { at: H(-40), kind: 'dispatch-sync' }] }, T0).some(a => a.kind === 'dispatch-sync'), 'older attempts do not count against the cap');
   ok(O.recoveryPlan(O.evaluate(healthy(), null, T0), {}, T0).length === 0, 'healthy: no action');
 }
-O.setPagesRetired(true); // restore the real default
 
 console.log('Discord bodies');
 {
@@ -422,9 +441,8 @@ console.log('sync self-healing');
 
   console.log('deploy recovery through the runner (exact revision, no retries of writes)');
   // this whole block exercises the pre-retirement redeploy-the-live-revision recovery path -- still correct
-  // code, for whenever the owner flips PAGES_RETIRED back off, so it is tested with the flag explicitly off
-  // rather than deleted; a separate block below proves the retired-by-default state blocks it.
-  O.setPagesRetired(false);
+  // code, for whenever the owner flips PAGES_RETIRED back off (file default is already off); a separate
+  // block above proves the retired-by-default state blocks it.
   for (const moved of [false, true]){
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsdep-')), idir = path.join(tmp, 'intel-data');
     fs.mkdirSync(path.join(idir, 'intel'), { recursive: true });
@@ -453,7 +471,6 @@ console.log('sync self-healing');
     if (!moved) ok(pg && pg[1].ref === 'main' && pg[1].inputs.expected_sha === LIVE && r.done.find(a => a.kind === 'dispatch-pages').ok, 'redeploy pinned to the live commit (expected_sha)', sent);
     else ok(!pg && /main moved/.test(r.done.find(a => a.kind === 'dispatch-pages').note), 'main moved between the check and the dispatch: nothing deployed', r.done);
   }
-  O.setPagesRetired(true); // restore the real default for every test after this point
   {
     // a 5xx answer to a dispatch is never retried (a retry could start two runs)
     let posts = 0;

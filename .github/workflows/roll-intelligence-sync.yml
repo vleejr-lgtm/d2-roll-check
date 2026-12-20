@@ -184,8 +184,11 @@ jobs:
         if: steps.sync.outputs.published == 'true' && env.DRY != 'true'
         env:
           # Owner decision Dec 19 2026: GitHub Pages is intentionally retired and owner-disabled for the
-          # the production hosting migration -- not an outage to recover from. Flip to '0' only once Pages
+          # production hosting migration -- not an outage to recover from. Flip to '0' only once Pages
           # (or its replacement) is meant to be live and serving again.
+          # NOT the only copy of this flag: tools/ops/ops.js has its own, separate PAGES_RETIRED constant
+          # that gates the ops monitor's own site/published checks and its dispatch-pages recovery plan.
+          # The two are independent and do not share state -- flip both together.
           PAGES_RETIRED: '1'
         run: |
           set -euo pipefail
