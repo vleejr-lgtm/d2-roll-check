@@ -1,24 +1,24 @@
-# Production setup: the owner's exact steps (pre-Milestone-06 migration, Phase A)
+# Production setup: the owner's exact steps (pre-Milestone-06 migration, Phase A + Phase B merged)
 
 **Nothing here is deployed.** No Worker named `d2rc-app-production` exists yet, and no secret has been
 entered. `worker/app/wrangler.toml`'s `[env.production]` section now carries the owner's confirmed D1
 database id and planned hostname (Dec 20 2026); the Access application's team domain and audience are still
-to be wired in as secrets (step 3/5). This document is the exact sequence to provision the Worker's secrets
--- it does not deploy anything, and no step here should be read as authorization to deploy.
+to be wired in as secrets (step 3/5). This document is the exact sequence to provision the Worker's secrets,
+plus the guarded build and post-deploy verification steps section 7 now covers -- it does not deploy
+anything, and no step here should be read as authorization to deploy.
 
-**Two-phase migration, owner-approved Dec 20 2026:**
-- **Phase A (this document and its own PR):** configuration only -- reusing the same server-side architecture
-  `worker/app` already implements and staging already exercises (Confidential Bungie OAuth, server-held
-  tokens, D1-backed sessions, the admin console behind Cloudflare Access with a Worker-verified passkey).
-  Live Bungie writes stay off (`WRITES_ENABLED = "false"`) until their own, separate, later approval. Sign-in
-  stays open to any Bungie account (no invite allowlist) -- see step 6 for why this differs from staging on
-  purpose.
-- **Phase B (mandatory before any production deployment, tracked in a private record, not in this
-  document):** closes the browser-key-exposure gap that reusing staging's architecture as-is does not close
-  on its own. **Deploying the Phase A configuration without Phase B would ship a production Worker that
-  still sends its own Bungie API key to every browser** -- the same exposure shape the existing GitHub Pages
-  site and staging both already have. Phase A is safe to merge and review now because nothing in it is
-  deployed; it is not safe to deploy on its own.
+**Two-phase migration, owner-approved Dec 20 2026, both phases now on `main`:**
+- **Phase A (`main` `a8c63c02893e0ad798620e36d5329c3d1e5dab8a`, PR #158):** configuration only -- reusing the
+  same server-side architecture `worker/app` already implements and staging already exercises (Confidential
+  Bungie OAuth, server-held tokens, D1-backed sessions, the admin console behind Cloudflare Access with a
+  Worker-verified passkey). Live Bungie writes stay off (`WRITES_ENABLED = "false"`) until their own,
+  separate, later approval. Sign-in stays open to any Bungie account (no invite allowlist) -- see step 6 for
+  why this differs from staging on purpose.
+- **Phase B (`main` `b04aabc50eb77a31705a103085433e6293288175`, PR #159, merged Dec 20 2026):** closes the
+  browser-key-exposure gap that reusing staging's architecture as-is would not have closed on its own --
+  the signed-out and signed-in read gateway, `build-site.mjs --gateway-reads`, and
+  `site-inventory.js`'s `checkNoBrowserKey`. See section 7 for the guarded build step this makes possible,
+  and for everything that still has to exist before any of this is actually deployed.
 
 ## 0. Before starting
 
@@ -179,49 +179,86 @@ on production too, that is its own, separate decision -- do not add it as a side
 is confirmed owner-only for now, so this setting describes the eventual target behavior once that policy
 widens at launch, not what is reachable today.
 
-## 7. What is still not covered here
+## 7. The guarded production build, and what still blocks a real deploy
 
-- **Phase B, mandatory before any production deployment, is implemented on its own branch, held for owner
-  review -- not merged, and still not in this document.** It closes the exposure this Phase A configuration
-  alone would leave (a signed-out and signed-in read gateway, upstream/operation restrictions, abuse
-  controls, and `build-site.mjs --gateway-reads` + `site-inventory.js`'s `checkNoBrowserKey` for the build
-  itself). Full detail is tracked in a private architecture record, not this public document, per the
-  owner's own standing decision to keep security architecture and exposure detail out of the public
-  repository. Do not deploy this Phase A configuration before Phase B is reviewed, merged, and **wired into
-  whatever eventually builds and deploys the production site** -- Phase B existing on a branch does not by
-  itself stop a production build from being made without `--gateway-reads`; nothing currently calls that flag
-  for any real environment. Any production build/deploy wrapper built after Phase B merges must require
-  `--gateway-reads` and a passing `checkNoBrowserKey` run against its own output as a hard precondition,
-  exactly as it must require a valid key fingerprint today for the key-shipping builds that precede it --
-  this is a requirement on that future wrapper, not something achievable without it.
-- **Deploying** the Worker (`wrangler deploy --env production`) is its own step, after Phase B exists and is
-  reviewed, after every secret in step 5 is entered, and after the owner's own separate, explicit GO on
-  provisioning -- the same discipline as staging's own deployment gate (`docs/staging-setup.md` section 7),
-  not assumed here.
-- **No deploy wrapper exists for production yet.** `tools/deploy/deploy-staging.ps1` (M16) is staging-only by
-  design (`docs/staging-setup.md`'s own text: "there is no production path"), and this migration does not
-  change that. Building a production-equivalent wrapper (its own integrity checks, its own key-fingerprint
-  rules, its own read-back verification) is explicitly out of this migration's own scope -- it is a
-  prerequisite for any real deploy, not something this document or PR provides. Until it exists, do not run
-  `wrangler deploy --env production` directly either; that step needs its own separate approval regardless of
-  what tooling fronts it.
-- **One-time provisioning (analogous to 05M M17's staging API key store):** a production API key store
-  entry does not exist yet. This is its own, separate decision -- do not reuse the staging entry
+**Phase B is merged** (`main` `b04aabc50eb77a31705a103085433e6293288175`, PR #159, Dec 20 2026): the
+signed-out and signed-in read gateway, upstream/operation restrictions, abuse controls, and
+`build-site.mjs --gateway-reads` + `site-inventory.js`'s `checkNoBrowserKey` all exist in `main` now. Full
+architecture detail stays in a private record, not this public document, per the owner's own standing
+decision to keep security architecture and exposure detail out of the public repository.
+
+**The production build step now exists and is guarded**: `tools/deploy/build-production-site.ps1`.
+
+```powershell
+cd worker/app
+..\..\tools\deploy\build-production-site.ps1 -Build <build id>
+```
+
+It always passes `build-site.mjs`'s `--gateway-reads` option and refuses an `-ApiKey` outright (a second,
+independent gate on top of `build-site.mjs`'s own refusal to mix the two) -- a production build ships no
+Bungie API key to the browser at all, by construction, not by a reviewer remembering to pass the right flag.
+Before building anything it also refuses unless `[env.production.vars].WRITES_ENABLED` in `wrangler.toml` is
+the literal string `"false"` -- a cheap preflight on top of `tests/ci_guard_tests.js`'s own static check,
+run again at the moment a real artifact is about to be produced. After building, it runs the existing release
+inventory check (`site-inventory.js --worker`) and `checkNoBrowserKey` against the actual output -- not a
+fixture, the real `.site` directory -- and removes `.site` and exits 1 on any finding from either. Tests:
+`tests/build_production_tests.ps1` (local, no Cloudflare credential, no wrangler call -- this script never
+makes one).
+
+This script only builds and verifies a site folder on disk. **It does not deploy anything.**
+
+- **Deploying** the Worker (`wrangler deploy --env production`) is still its own, separate, not-yet-built
+  step. `tools/deploy/verify-deploy.js` continues to refuse `--env production` unconditionally (confirmed
+  unchanged by `tests/ci_guard_tests.js`'s own isolation assertions), and `tools/deploy/deploy-staging.ps1`
+  (M16) remains staging-only by design. **No deploy wrapper exists for production yet.** Building one (its
+  own integrity checks, its own read-back verification, mirroring `deploy-staging.ps1`'s own discipline) is
+  a prerequisite for any real deploy, not something this document provides. Until it exists, do not run
+  `wrangler deploy --env production` directly either -- that step needs its own separate, explicit owner
+  approval regardless of what tooling fronts it, and it must use only the Wrangler version already pinned
+  for `worker/app` (never a bare `npx wrangler`), the same restriction `tests/ci_guard_tests.js` already
+  enforces for the staging wrapper.
+- **The post-deploy, credential-free Access check now exists too**: `tools/deploy/verify-production-access.js
+  --host <production hostname>`. Three plain, unauthenticated HTTP requests (`/`, `/api/public/manifest`,
+  `/admin`), read for status code and redirect target only -- no Cloudflare API token, no Bungie credential.
+  Confirms the whole-site Access policy actually blocks an unauthenticated request to **every** path on the
+  host, the signed-out public read routes included (the owner's own policy is confirmed owner-only for now,
+  so this is expected to hold until that policy widens at launch), and that `/admin` shows an MFA challenge,
+  never a bare sign-in with no second factor -- the standing admin-MFA-inherit-trap finding is exactly the
+  kind of drift this exists to catch, on every release, not only the first one. Run this once a deploy
+  exists and before trusting it with anything real. Tests: `tests/verify_production_access_tests.js` (fake
+  fetch, no real network).
+- **The server-side key itself stays owner-attested, the same way M16's own served build id is**
+  (`docs/staging-setup.md` section 7: "the served build id is owner attested (admin console)"). The build
+  check above proves the *browser* carries no key; it cannot prove which key `wrangler secret put
+  BUNGIE_API_KEY --env production` (step 5) actually stored, since that value is never read back by any
+  script here and the Worker's own outbound calls carry no identifying header a credential-free check could
+  observe. Confirm by hand, at entry time, that the value being piped in is this Worker's own production key
+  (from the Bungie application created in step 4) and not staging's or the GitHub Pages production
+  application's -- the existing `tools/deploy/key-fingerprints.json` mechanism checks the *browser-facing*
+  key for staging and GitHub Pages builds; it has nothing to check here, by design, since this build carries
+  none. A fingerprinted stdin-entry mechanism for the server-side secret itself is a possible future
+  addition, not built here -- scope kept to what a key-free *build* can verify about itself.
+- **Rollback, default fail-closed**: no production-specific rollback runbook exists yet
+  (`docs/disaster-recovery.md` covers the application generally; a production equivalent of
+  `docs/05i-checkpoint-5-review.md` section 7.4 is a prerequisite for the first real deploy). Until one
+  exists, the default on any production incident is to **pause** (stop serving the production Worker, or
+  revert to the last known-good deployed version through Cloudflare's own versioning) rather than to
+  improvise a fix that reintroduces a key or weakens a check -- the same default direction the owner already
+  chose for the automation-key rollback plan (PR #157): fail closed, never reintroduce exposure as a
+  convenience.
+- **One-time provisioning (analogous to 05M M17's staging API key store):** a production secret-store entry
+  does not exist yet. This is its own, separate decision -- do not reuse the staging entry
   (`tools/deploy/secret-store-admin.ps1 -Name staging-api-key`) for production's key.
-- **Key fingerprint row -- not added by this PR, a real prerequisite before any build tooling exists.**
-  `tools/deploy/key-fingerprints.json` already has a `"production"` entry -- that is the existing GitHub Pages
-  production application's own key, unrelated to this Worker's new, separate Confidential application's key.
-  This Worker's own key needs its own distinctly-named entry (never reusing the `"production"` name, which
-  would collide with the existing one) once a production build/deploy path exists to check it against --
-  not added here because nothing in this repository's tooling yet reads it, and no real key value exists to
-  fingerprint. Whoever builds that tooling must also update CLAUDE.md's own key-fingerprint table with the new
-  entry and confirm it rejects the GitHub Pages production key, the staging key, and the automation key.
 - **CodeQL/CI**: nothing in `.github/workflows/` dispatches anything to production; this stays entirely an
-  owner-run, local-machine procedure, same as staging.
-- Rollback and recovery steps for production specifically do not exist yet -- `docs/disaster-recovery.md`
-  covers the application generally, but a production-specific rollback runbook (equivalent to staging's own,
-  `docs/05i-checkpoint-5-review.md` section 7.4) is a prerequisite for the first real deploy, not provided
-  here.
+  owner-run, local-machine procedure, same as staging. `tests/ci_guard_tests.js` now also asserts that no
+  tracked file constructs a real `wrangler deploy ... --env production` invocation, with a verified negative
+  control, and (now that `build-production-site.ps1` exists) that it specifically requires `--gateway-reads`
+  and runs `checkNoBrowserKey` -- so the day either invariant regresses, this test fails on its own.
+
+**None of this is deployment authorization.** Building and verifying a key-free site folder, and having a
+credential-free post-deploy check ready, are both prerequisites for a safe deploy -- not a decision to make
+one. The actual `wrangler deploy --env production` step still needs its own wrapper, its own review, and the
+owner's own separate, explicit GO, exactly as stated above.
 
 ## 8. Tests that already cover this configuration
 
@@ -235,5 +272,120 @@ confirms every write path in `worker/app/src` is still classified (unaffected --
 `wrangler.toml`). `tests/cloud/*.mjs` (via `e2e_cloud_unit.py`, `e2e_cloud_refresh.py`, `e2e_cloud_robust.py`,
 `e2e_cloud_admin.py`, `e2e_cloud_app.py`) exercise the shared server-side code against a local D1/Miniflare, not
 against any real Cloudflare account or environment name -- confirmed to still pass unchanged, demonstrating
-this migration adds a deployment target without touching the code staging and local already share. Nothing
+this migration adds a deployment target without touching the code staging and local already share.
+`tests/build_production_tests.ps1` exercises the real `build-production-site.ps1` against this
+repository's own `worker/app` (a real build, a disposable output directory, no Cloudflare credential, no
+wrangler call) -- a successful build, `-ApiKey` refused, a missing `-Build` refused, the `WRITES_ENABLED`
+preflight refused on `"true"` and allowed on `"false"`, and a negative control proving that preflight reads
+the production section specifically, not just anywhere in the file.
+`tests/verify_production_access_tests.js` exercises `verify-production-access.js` against a fake `fetch`
+(every Access-blocked shape, an unblocked 200 with real content, an unblocked 200 with this app's own API
+shape, a redirect to a non-Access host, and a failed request) -- no real network, nothing deployed. Nothing
 here has been tested against a real production deployment.
+
+## 9. The owner-run deployment sequence, consolidated (no step here is automated yet)
+
+Everything below is the owner's own, by-hand sequence -- nothing in this repository runs any of it, and
+nothing in this session executed any of it. It exists so the full path from "nothing deployed" to "a real,
+verified production deployment" is written down in one place, in order, rather than scattered across
+sections 1-8. **Reading this section is not performing any of it.**
+
+### 9.1 Prerequisites (confirm before starting)
+
+1. PR #158 (Phase A config) and PR #159 (Phase B gateway) are merged to `main` -- done
+   (`a8c63c02893e0ad798620e36d5329c3d1e5dab8a`, `b04aabc50eb77a31705a103085433e6293288175`).
+2. This PR (#160: the guarded build script and the post-deploy Access check) is reviewed and merged --
+   **the owner's own decision, not assumed by writing this section.**
+3. Step 4's Confidential Bungie OAuth application exists, with its client id, client secret and API key
+   copied somewhere the owner controls (a password manager, not this repository, not this chat).
+4. The whole-site and admin Cloudflare Access applications exist (owner reports already done, section 3) and
+   their team domain and Application Audience (AUD) tag are in hand for step 5 below.
+
+### 9.2 Cloudflare secrets, in this order (owner's own machine, step 5 in full)
+
+```powershell
+cd worker/app
+npx wrangler secret put BUNGIE_CLIENT_ID --env production
+npx wrangler secret put BUNGIE_CLIENT_SECRET --env production
+npx wrangler secret put BUNGIE_API_KEY --env production
+npx wrangler secret put TOKEN_KEY_CURRENT --env production
+npx wrangler secret put TOKEN_KEY_V1 --env production
+npx wrangler secret put HASH_KEY --env production
+npx wrangler secret put ACCESS_TEAM_DOMAIN --env production
+npx wrangler secret put ACCESS_AUD --env production
+npx wrangler secret put ADMIN_BNET_IDS --env production
+npx wrangler secret put ADMIN_ACCESS_EMAILS --env production
+```
+
+Each value's source is in step 5 above; `TOKEN_KEY_V1` and `HASH_KEY` are freshly generated, never copied
+from staging or local development. **This is the one point where the production Bungie API key is entered,
+and it is never read back or fingerprinted by anything in this repository afterward** (section 7's
+key-crossing note) -- confirm by eye, at entry time, that the value being piped in is this Worker's own
+production key (step 4), not staging's or the GitHub Pages production application's, before pressing enter.
+`ADMIN_WA_ENROLL_CODE` (the admin passkey) is a later step, after the Worker is live -- not entered here.
+
+### 9.3 Build the site (automated by this PR, run by the owner)
+
+```powershell
+cd worker/app
+..\..\tools\deploy\build-production-site.ps1 -Build <build id>
+```
+
+Produces `.site`, refuses to proceed if `WRITES_ENABLED` is not `"false"`, and refuses to report success if
+`checkNoBrowserKey` finds anything. A clean run prints `production build ok: <build id>`. **This step alone
+does not deploy anything.**
+
+### 9.4 Deployment authorization -- the actual gap
+
+**There is still no deploy wrapper for production.** Staging has one (`deploy-staging.ps1`, M16: pinned
+Wrangler only, an integrity check against the staged bytes, a read-back that confirms the served build id).
+Production has no equivalent. Until one is built and reviewed, the owner's only path to a real deployment is
+running Wrangler directly, by hand:
+
+```powershell
+cd worker/app
+npx wrangler deploy --config wrangler.toml --env production --no-bundle
+```
+
+**Running this command bypasses every automated guard this repository has for a deploy** -- the staging
+wrapper's own integrity check, its byte-for-byte compile comparison, and its authenticated read-back of the
+served build id all have no production equivalent yet. This is a materially different situation from
+staging, where a reviewed wrapper exists and a direct Wrangler call is the documented *bypass* of something
+already built; here, direct Wrangler *is* the only path, not a bypass of one. The explicit, deliberate
+decision to run this command, on this environment, for the first time, is the owner's own GO -- distinct
+from merely having the secrets entered and the site built. State the build id being deployed and get an
+explicit go-ahead before running it, every time, the same way M16's own real-deploy flag
+(`-Deploy -AuthorizeDeploy <build id>`) requires a build id named out loud, not just a bare switch.
+
+### 9.5 Access validation (automated by this PR, run by the owner, immediately after any deploy)
+
+```powershell
+node tools/deploy/verify-production-access.js --host d2rc-app-production.d2commandcenter.workers.dev
+```
+
+All three checks (`/`, `/api/public/manifest`, `/admin`) must report `ok`. A `FAIL` on `/` or
+`/api/public/manifest` means an unauthenticated request reached real application content -- whole-site
+Access is not actually enforcing. A `FAIL` on `/admin` means the admin application's MFA challenge did not
+appear -- check the Access policy's MFA tab directly (the standing admin-MFA-inherit-trap finding: a
+disabled organization-wide MFA setting can silently override a correct-looking per-application policy).
+**Do not treat the deployment as complete until this passes.**
+
+### 9.6 Rollback (fail-closed default, no runbook exists yet)
+
+No production-specific rollback runbook exists (section 7). Until one does, on any post-deploy finding --
+from step 9.5's own check, or anything else -- the default is:
+
+1. **Revert to the last known-good version** through Cloudflare's own deployment history
+   (`npx wrangler deployments list --env production`, then `npx wrangler rollback --env production` to the
+   previous version, or the dashboard's own equivalent), never a fresh deploy of a hastily patched build.
+2. If the finding is itself a secret or Access misconfiguration, **pause rather than patch under pressure**:
+   there is nothing time-critical enough here to justify reintroducing a key or weakening a check as a quick
+   fix -- the same default direction the owner already chose for the automation-key rollback plan (PR #157).
+3. Re-run 9.5 after any rollback or fix, before considering the incident closed.
+
+### 9.7 What this section does not change
+
+Nothing above is new tooling. 9.2-9.3 restate steps 5 and 7 in sequence; 9.5 restates
+`verify-production-access.js`; 9.4 and 9.6 are the two genuine gaps, written down plainly rather than
+implied. Building a production deploy wrapper and a formal rollback runbook remain their own, separate,
+not-yet-started pieces of work.
