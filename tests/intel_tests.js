@@ -260,14 +260,17 @@ const J = f => JSON.parse(fs.readFileSync(path.join(DATA, 'intel', f), 'utf8'));
 
     // item 6: a synthetic, deliberately-wrong "production" key value must never appear on any outbound
     // request this module makes with the automation key's own call sites -- proves no fallback exists.
-    const seenAuthHeaders = [];
-    const captureFetch = async (u, init) => { seenAuthHeaders.push((init && init.headers && init.headers['X-API-Key']) || null); return fakeFetch(u, init); };
+    // Each header is reduced to a boolean (matches the expected synthetic key, or absent) before it is ever
+    // kept: CodeQL's js/clear-text-logging rule flags any value read from an X-API-Key header that reaches
+    // console.log, even a synthetic test string, so the raw value never reaches ok()'s own logging path.
+    const seenAuthHeaderOk = [];
+    const captureFetch = async (u, init) => { const h = init && init.headers && init.headers['X-API-Key']; seenAuthHeaderOk.push(h === undefined || h === null || h === 'synthetic-automation-key-0000'); return fakeFetch(u, init); };
     const r6 = await S.run({ data: DATA, cache: CACHE, registry: REG, engine,
       env: { BUNGIE_AUTOMATION_API_KEY: 'synthetic-automation-key-0000', BUNGIE_API_KEY: 'synthetic-production-key-9999' },
       log: quiet, http: { fetch: captureFetch, base: 1 }, force: true });
     ok(r6.ok, 'run with both a distinct synthetic automation key and a distinct synthetic production key present still succeeds', r6);
-    ok(seenAuthHeaders.length > 0 && seenAuthHeaders.every(h => h === null || h === 'synthetic-automation-key-0000'),
-      'every X-API-Key header this run ever sent was either absent or exactly the synthetic automation key -- never the distinct synthetic production key, proving no fallback to BUNGIE_API_KEY exists even when it is present', seenAuthHeaders);
+    ok(seenAuthHeaderOk.length > 0 && seenAuthHeaderOk.every(Boolean),
+      'every X-API-Key header this run ever sent was either absent or exactly the synthetic automation key -- never the distinct synthetic production key, proving no fallback to BUNGIE_API_KEY exists even when it is present', seenAuthHeaderOk);
 
     // item 5 of the Dec 19 2026 corrective pass: an invalid/rejected automation key (upstream 401/403) must
     // never advance freshness, must classify as a fallback (live: false), and must never retry with the

@@ -154,6 +154,18 @@ console.log('the staging deploy wrapper (05M M16)');
 
 console.log('automation vs. production Bungie key isolation');
 {
+  // item 7 of the Dec 19 2026 corrective pass: a call site like `env.BUNGIE_AUTOMATION_API_KEY ||
+  // env.BUNGIE_API_KEY` would defeat every credential-isolation test above, since those tests pass the key
+  // explicitly rather than through a real process.env read -- this check reads the real source files
+  // themselves (not just the workflow YAML) for exactly that shape, and for any other direct read of the
+  // production key's env var name outside the one documented boolean presence check (PROD_KEY_PRESENT).
+  for (const name of ['tools/intel/sync.js', 'tools/ops/run.js']){
+    const src = code(read(name));
+    ok(!/BUNGIE_AUTOMATION_API_KEY\s*\|\|/.test(src) && !/\|\|\s*\S*BUNGIE_API_KEY/.test(src),
+      name + ': no "automation key || production key" fallback shape exists', name);
+    const bareEnvRead = [...src.matchAll(/\benv\.BUNGIE_API_KEY\b/g)];
+    ok(bareEnvRead.length === 0, name + ': env.BUNGIE_API_KEY (the real production credential) is never read directly -- only PROD_KEY_PRESENT, a boolean computed by the workflow, not the key itself', bareEnvRead.length);
+  }
   // Item 1/6 of the Dec 19 2026 corrective pass: a pull_request run executes the PR branch's own copy of these
   // workflow files, so the automation key must never be readable by a dry-run job, and the production key must
   // never be read anywhere in these two files except as a boolean presence check.
