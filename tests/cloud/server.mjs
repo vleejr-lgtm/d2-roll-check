@@ -47,12 +47,15 @@ export async function start(extra, opts = {}){
   // --admin: a first passkey enrollment code for this local origin (localhost), as the owner would set it
   if (access && opts.edge) bindings.EDGE = { team: TEAM, aud: accessEnv.ACCESS_AUD, email: accessEnv.ADMIN_ACCESS_EMAILS, kid: access.jwk.kid, privateJwk: access.privateJwk };
   if (access) Object.assign(bindings, accessEnv, { ADMIN_BNET_IDS: '100', ADMIN_WA_ENROLL_CODE: makeCode('e', '100', 'localhost', Date.now() + 59 * 60e3) });
-  // --site: the real site files too, built as the worker would serve them (with their security headers)
+  // --site: the real site files too, built as the worker would serve them (with their security headers).
+  // --site --gateway-reads (Phase B acceptance): the same real build() path, but with build-site.mjs's own
+  // --gateway-reads option (no apiKey field in config.js at all) -- an actual gateway-only build, not a
+  // simulation of one, served by the real worker exactly as a production deployment would.
   let assets;
   if (opts.site){
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2rc-site-'));
     const { build } = await import('../../worker/app/build-site.mjs');
-    build({ out: dir, build: 'e2e', local: true });
+    build(opts.gatewayReads ? { out: dir, build: 'e2e', gatewayReads: true } : { out: dir, build: 'e2e', local: true });
     assets = { directory: dir, binding: 'ASSETS', run_worker_first: ['/', '/api/*', '/auth/*', '/admin', '/admin/*'], routerConfig: { has_user_worker: true }, assetConfig: { html_handling: 'none', not_found_handling: 'none' } };
   }
   const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: await bundle(opts.edge), compatibilityDate: '2026-11-01', port, host: '127.0.0.1', https: true,
@@ -80,7 +83,7 @@ export async function start(extra, opts = {}){
 
 if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
   if (process.argv.includes('--bundle')){ console.log('bundle ok: ' + (await bundle()).length + ' bytes'); process.exit(0); }
-  const s = await start({}, { site: process.argv.includes('--site'), admin: process.argv.includes('--admin'), edge: process.argv.includes('--edge') });
+  const s = await start({}, { site: process.argv.includes('--site'), admin: process.argv.includes('--admin'), edge: process.argv.includes('--edge'), gatewayReads: process.argv.includes('--gateway-reads') });
   console.log(JSON.stringify({ origin: s.origin, bungiePort: s.bungiePort, enrollCode: s.enrollCode }));
   process.stdin.resume();
   process.stdin.on('data', async d => {

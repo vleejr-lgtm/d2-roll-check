@@ -44,12 +44,13 @@ async def main():
         args = ['--host-resolver-rules=MAP www.bungie.net 127.0.0.1:%d, MAP * ~NOTFOUND, EXCLUDE localhost' % info['bungiePort']]
         async with async_playwright() as p:
             b = await p.chromium.launch(args=args)
-            seen, csp, pageerrors, writes_seen, direct_public_seen = [], [], [], [], []
+            seen, csp, pageerrors, writes_seen, direct_public_seen, bungie_seen = [], [], [], [], [], []
             async def device(viewport):
                 ctx = await b.new_context(ignore_https_errors=True, viewport=viewport)
                 await ctx.add_init_script(CSP_WATCH)
                 async def bungie(rt):
                     u = rt.request.url; hdr = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json"}
+                    bungie_seen.append(u)
                     if rt.request.headers.get('authorization'): writes_seen.append('authorization header to Bungie from the browser: ' + u)
                     if '/Actions/' in u: writes_seen.append(u)
                     # Phase B: these specific reads must never reach Bungie directly from the browser -- they
@@ -154,6 +155,15 @@ async def main():
             await settings(pg)
             priv = await pg.evaluate("(document.getElementById('setPrivacy') || {}).textContent || ''")
             check('app server' in priv and 'talks to Bungie directly' not in priv, 'privacy wording on the app server build says where the sign in is held', priv)
+
+            # Phase B acceptance, negative control for the gatewayReads fail-closed guard (tests/e2e_cloud_gateway_reads.py
+            # is the positive side): this is an ORDINARY build (a real key, gatewayReads: false), so an unmapped path
+            # must still fall back to a direct, keyed Bungie fetch exactly as before -- the new guard in cloud/cloudmode.js
+            # must be specific to a gatewayReads build, never a general change that also blocks an ordinary one.
+            before = len(bungie_seen)
+            unmapped = await pg.evaluate("(async () => { try { await bungie('/Destiny2/NotARealOperation/'); return 'resolved'; } catch (e) { return e && e.gatewayGap ? 'gatewayGap' : 'other error: ' + e.message; } })()")
+            check(unmapped != 'gatewayGap', 'an ordinary (non-gatewayReads) build never raises the gatewayGap guard for an unmapped path', unmapped)
+            check(any('NotARealOperation' in u for u in bungie_seen[before:]), 'and it still attempted a direct Bungie fetch (the fallback this build still carries a key for)', bungie_seen[before:])
 
             # live changes are impossible here
             await pg.goto(app + '/vault.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')

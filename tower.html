@@ -1067,7 +1067,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render(); requestAnimationFrame(resetView);
-if (ls.get('apiKey')) afterLoad(() => scan()); else setStatus('Bungie access is not set up on this site.', true);
+if (ls.get('apiKey') || (window.D2RC_CONFIG && D2RC_CONFIG.cloud)) afterLoad(() => scan()); else setStatus('Bungie access is not set up on this site.', true);
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

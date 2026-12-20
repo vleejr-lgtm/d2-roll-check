@@ -217,5 +217,41 @@ console.log('automation vs. production Bungie key isolation');
   }
 }
 
+console.log('Phase B acceptance: no script bypasses the key-free production build requirement');
+{
+  // No production deploy wrapper exists yet (docs/production-setup.md section 7 says so explicitly), so
+  // there is nothing today that could construct and run a real `wrangler deploy ... --env production`
+  // command at all -- confirmed by the known, narrow exceptions below, which only ever REFUSE that target,
+  // never build it. This is a forward guard: the day a production-equivalent of deploy-staging.ps1 appears,
+  // it must require build-site.mjs's --gateway-reads and a passing site-inventory.js checkNoBrowserKey run
+  // against its own output before it may deploy, the same way it will have to require a valid key
+  // fingerprint -- this proves that invariant automatically from then on, instead of relying on a reviewer
+  // to remember it every time.
+  const tracked = cp.execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+  const KNOWN_REFUSALS = new Set(['tools/deploy/verify-deploy.js', 'docs/production-setup.md', 'docs/staging-setup.md', 'CLAUDE.md']);
+  const candidates = tracked.filter(f => /\.(js|mjs|ps1|yml|yaml)$/.test(f) && !f.startsWith('tests/') && !f.startsWith('worker/app/node_modules/') && !KNOWN_REFUSALS.has(f));
+  const deploysProduction = [];
+  for (const f of candidates){
+    let t; try { t = read(f); } catch { continue; }
+    // a real invocation pairs an actual deploy subcommand with the production target in the same file;
+    // prose that only mentions "production" or "wrangler deploy" separately is not a match
+    if (/\bwrangler(\.cmd)?\b[^\n]{0,200}\bdeploy\b/i.test(t) && /--env[\s,'"]+production|-Target\s+['"]?production|-Environment\s+['"]?production/.test(t)){
+      deploysProduction.push(f);
+    }
+  }
+  ok(deploysProduction.length === 0, 'no tracked file currently constructs a real wrangler deploy for --env production', deploysProduction);
+  // the one exception, proven to be a refusal rather than a deploy: verify-deploy.js's own unconditional
+  // block, re-checked here (not just trusted from its own tests) since this section's whole point is not
+  // to assume the gap is closed
+  const vd = read('tools/deploy/verify-deploy.js');
+  const vdRuns = (vd.match(/cp\.(exec|spawn)[A-Za-z]*\(\s*'([a-z]+)'/g) || []).map(s => s.match(/'([a-z]+)'$/)[1]);
+  ok(/env === 'production'\) throw new Error/.test(vd) && vdRuns.every(c => c === 'git'), 'verify-deploy.js refuses production outright and runs nothing but git itself', vdRuns);
+  // when a production deploy wrapper eventually exists, this same scan (relaxed to look for the wrapper by
+  // name instead of a bare absence) must find it requiring --gateway-reads; recorded here as a negative
+  // control proving the scan above is reachable, not vacuous by construction
+  const fakeWrapper = "cp.execFileSync('wrangler', ['deploy', '--env', 'production']);";
+  ok(/\bwrangler(\.cmd)?\b[^\n]{0,200}\bdeploy\b/i.test(fakeWrapper) && /--env[\s,'"]+production/.test(fakeWrapper), 'sanity: the detection pattern itself actually matches a real production deploy invocation (negative control for the check above)', fakeWrapper);
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

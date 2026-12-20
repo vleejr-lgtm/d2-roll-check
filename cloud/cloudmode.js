@@ -112,6 +112,11 @@
     const named = route(path);
     const ms = opts && opts.timeout != null ? opts.timeout : 45000;
     if (!named){
+      // Phase B: a gatewayReads build never has a key to fall back with in the first place (config.js
+      // carries no apiKey field at all), but this is a deliberate, explicit refusal, not a side effect of
+      // that absence -- a future bug that leaves some path unmapped by route() must fail loudly and never
+      // silently attempt a direct, unauthenticated call to Bungie from the browser.
+      if (C.gatewayReads){ const e = new Error('This build has no direct Bungie access; the app server did not provide a route for this read.'); e.gatewayGap = true; throw e; }
       const ctl = typeof AbortController === 'function' ? new AbortController() : null, tm = ctl ? setTimeout(() => ctl.abort(), tms(ms)) : 0;
       let r; try { r = await root.net('https://www.bungie.net/Platform' + path, 'Bungie API', { headers: { 'X-API-Key': C.apiKey }, cache: 'no-store', signal: ctl ? ctl.signal : undefined }); }
       catch (e){ if (ctl && ctl.signal.aborted) throw new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s'); throw e; }

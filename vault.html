@@ -695,7 +695,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (!ls.get('apiKey')) setStatus('Bungie access is not set up on this site.', true);
+if (!ls.get('apiKey') && !(window.D2RC_CONFIG && D2RC_CONFIG.cloud)) setStatus('Bungie access is not set up on this site.', true);
 else afterLoad(() => scan());
 </script>
 <script>document.addEventListener('click', e => { if (e.target && e.target.id === 'vFiltTog'){ sessionStorage.setItem('vFilt', sessionStorage.getItem('vFilt') === '0' ? '1' : '0'); render(); } });</script>

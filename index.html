@@ -2519,7 +2519,7 @@ function renderHome(){
   const name = ((state.me && state.me.name) || (hc && hc.name) || '').split('#')[0];
   $('homeHero').classList.toggle('signed', signed);
   $('homeGreet').textContent = signed ? (name ? 'Welcome back, ' + name : 'Welcome back, Guardian') : 'D2 Command Center';
-  const keyOk = !!ls.get('apiKey');
+  const keyOk = !!(ls.get('apiKey') || (window.D2RC_CONFIG && D2RC_CONFIG.cloud));
   $('homeConn').innerHTML = !keyOk ? '<span class="dot bad"></span>Bungie access is not set up on this site.'
     : signed ? '<span class="dot ok"></span>Signed in until ' + untilWords(auth.get().exp) + (state.lastScan ? ' · Weapons read ' + homeAgo(state.lastScan) : '') + (homeIntelAt ? ' · Roll data ' + homeAgo(homeIntelAt) : '')
     : 'Community god roll grading for Destiny 2. Sign in to see your own gear.';
