@@ -433,7 +433,7 @@ console.log('sync self-healing');
     const seen = [];
     const fake = async (url, init) => {
       const key = init && init.headers && init.headers['X-API-Key'];
-      seen.push({ url, keyMatchesExpected: key === 'synthetic-automation-key-aaaa' || key === undefined, redirect: init && init.redirect });
+      seen.push({ url, keyMatchesExpected: key === 'synthetic-automation-key-aaaa', redirect: init && init.redirect });
       if (url.includes('GlobalAlerts')) return { status: 200, ok: true, json: async () => ({ Response: [] }) };
       return { status: 200, ok: true, json: async () => ({ ErrorCode: 1, Response: { version: 'v1' } }) };
     };

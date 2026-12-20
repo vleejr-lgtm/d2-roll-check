@@ -48,7 +48,7 @@ merge (not yet merged, held for owner approval):
    architecture and exposure detail in the private record.
 
 Local test evidence after these corrections: `node tests/intel_tests.js` 104/0 (was 89 before the corrective
-pass); `node tests/ops_tests.js` 113/0; `node tests/ci_guard_tests.js` 71/0; full local regression
+pass); `node tests/ops_tests.js` 115/0; `node tests/ci_guard_tests.js` 75/0; full local regression
 (`python tests/run_all.py -j 4`, `worker/app` dependencies installed first): see this PR's own description for
 the exact count and any pre-existing, unrelated local-environment gaps. `node tools/ops/secretscan.js`: see the
 same description for the exact tracked-file/findings count on the corrected head. No credential created,
