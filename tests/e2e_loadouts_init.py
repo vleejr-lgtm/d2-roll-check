@@ -109,6 +109,13 @@ async def main():
                     if init: await c.add_init_script(init)
                     await c.route('https://www.bungie.net/**', bungie)
                     await c.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"}))
+                    # Phase B: the manifest pointer now comes from this app's own /api/public/manifest route
+                    # (server-side), not a direct call to https://www.bungie.net/** -- so it needs its own
+                    # fixture here too, the same content the bungie() mock above already serves for
+                    # /Manifest/, fulfilled the same zero-network way (no real TLS round trip for this path,
+                    # matching every other Bungie-shaped request this test already mocks outright rather than
+                    # letting reach a real connection).
+                    await c.route(app + '/api/public/manifest', lambda rt: rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {"version": "v-test", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json", "DestinyInventoryBucketDefinition": "/common/bucket.json"}}}}), headers=hdr))
                     return c
                 async def open_page(c):
                     pg = await c.new_page(); pg.errs = []; pg.reqs = []; pg.on('request', lambda r: pg.reqs.append(r.method + ' ' + r.url.replace(app, '')[:90]))

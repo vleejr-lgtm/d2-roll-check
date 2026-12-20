@@ -72,15 +72,29 @@
   function route(path){
     const s = M.session;
     if (/^\/User\/GetMembershipsForCurrentUser\/$/.test(path)) return '/api/bungie/memberships';
+    // Phase B: public reads need no session at all -- checked first, regardless of sign-in state.
+    if (path === '/Destiny2/Manifest/') return '/api/public/manifest';
+    let p;
+    if ((p = path.match(/^\/Destiny2\/Manifest\/([A-Za-z]+)\/(\d+)\/$/))) return '/api/public/definition?type=' + p[1] + '&hash=' + p[2];
+    if (path === '/Destiny2/Milestones/') return '/api/public/milestones';
+    if ((p = path.match(/^\/User\/GetMembershipsById\/(\d+)\/254\/$/))) return '/api/public/membershipsById?membershipId=' + p[1];
     const m = path.match(/^\/Destiny2\/(\d+)\/Profile\/(\d+)\/(.*)$/);
-    if (!m || !s || !s.signedIn || m[2] !== String(s.membershipId)) return null;
-    const rest = m[3];
-    let x;
-    if ((x = rest.match(/^\?components=([\d,]+)$/))) return '/api/bungie/profile?components=' + x[1];
-    if ((x = rest.match(/^Item\/(\d+)\/\?components=([\d,]+)$/))) return '/api/bungie/item?item=' + x[1] + '&components=' + x[2];
-    if ((x = rest.match(/^Character\/(\d+)\/Vendors\/\?components=([\d,]+)$/))) return '/api/bungie/vendors?character=' + x[1] + '&components=' + x[2];
-    if ((x = rest.match(/^Character\/(\d+)\/Vendors\/(\d+)\/\?components=([\d,]+)$/))) return '/api/bungie/vendor?character=' + x[1] + '&vendor=' + x[2] + '&components=' + x[3];
-    return null;
+    if (!m) return null;
+    // the signed-in player's own profile: the existing, session-bound, fuller-component gateway reads
+    if (s && s.signedIn && m[2] === String(s.membershipId)){
+      const rest = m[3];
+      let x;
+      if ((x = rest.match(/^\?components=([\d,]+)$/))) return '/api/bungie/profile?components=' + x[1];
+      if ((x = rest.match(/^Item\/(\d+)\/\?components=([\d,]+)$/))) return '/api/bungie/item?item=' + x[1] + '&components=' + x[2];
+      if ((x = rest.match(/^Character\/(\d+)\/Vendors\/\?components=([\d,]+)$/))) return '/api/bungie/vendors?character=' + x[1] + '&components=' + x[2];
+      if ((x = rest.match(/^Character\/(\d+)\/Vendors\/(\d+)\/\?components=([\d,]+)$/))) return '/api/bungie/vendor?character=' + x[1] + '&vendor=' + x[2] + '&components=' + x[3];
+      return null;
+    }
+    // Phase B: anyone else's profile (signed-out viewing, or a different account than the one signed in) --
+    // the new public, rate-limited, narrower-component path. Never the signed-in player's own fuller reads.
+    const c = m[3].match(/^\?components=([\d,]+)$/);
+    if (!c) return null;
+    return '/api/public/profile?membershipType=' + m[1] + '&membershipId=' + m[2] + '&components=' + c[1];
   }
   M.route = route;
   const unwrap = j => {
@@ -98,6 +112,11 @@
     const named = route(path);
     const ms = opts && opts.timeout != null ? opts.timeout : 45000;
     if (!named){
+      // Phase B: a gatewayReads build never has a key to fall back with in the first place (config.js
+      // carries no apiKey field at all), but this is a deliberate, explicit refusal, not a side effect of
+      // that absence -- a future bug that leaves some path unmapped by route() must fail loudly and never
+      // silently attempt a direct, unauthenticated call to Bungie from the browser.
+      if (C.gatewayReads){ const e = new Error('This build has no direct Bungie access; the app server did not provide a route for this read.'); e.gatewayGap = true; throw e; }
       const ctl = typeof AbortController === 'function' ? new AbortController() : null, tm = ctl ? setTimeout(() => ctl.abort(), tms(ms)) : 0;
       let r; try { r = await root.net('https://www.bungie.net/Platform' + path, 'Bungie API', { headers: { 'X-API-Key': C.apiKey }, cache: 'no-store', signal: ctl ? ctl.signal : undefined }); }
       catch (e){ if (ctl && ctl.signal.aborted) throw new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s'); throw e; }

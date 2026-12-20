@@ -2289,7 +2289,7 @@ async function loadShare(){
     const obj = await IO.decodeShare(code);
     if (state.sv !== S) return;
     Object.assign(S, { obj, busy: false });
-    if (!state.defs && ls.get('apiKey')) { try { await loadDefs(); } catch {} }
+    if (!state.defs && (ls.get('apiKey') || (window.D2RC_CONFIG && D2RC_CONFIG.cloud))) { try { await loadDefs(); } catch {} }
     S.entry = IO.fromObject(obj, ioCtx(), { source: 'share link' }).entries[0];
     renderShare();
     const t = S.entry.tpl;
@@ -2374,7 +2374,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (!ls.get('apiKey')) setStatus('Bungie access is not set up on this site.', true);
+if (!ls.get('apiKey') && !(window.D2RC_CONFIG && D2RC_CONFIG.cloud)) setStatus('Bungie access is not set up on this site.', true);
 else afterLoad(() => scan());
 </script>
 <script src="stream.js?v=__BUILD__"></script>

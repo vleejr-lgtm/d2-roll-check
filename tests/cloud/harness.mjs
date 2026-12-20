@@ -99,7 +99,41 @@ export function fakeBungie(){
       return bnet ? J(B.issue(bnet, { norefresh: how === 'norefresh' })) : J({ error: 'invalid_grant' }, 400);
     }
     const bnet = B.access.get((h.get('Authorization') || '').replace(/^Bearer /, ''));
+    // Phase B: these four are genuinely public on the real Bungie API -- no Authorization header is ever sent
+    // (platformGetPublic), and none is required here either.
+    const PUBLIC_KIND = u.pathname === '/Platform/Destiny2/Manifest/' ? 'manifest'
+      : /^\/Platform\/Destiny2\/Manifest\/[A-Za-z]+\/\d+\/$/.test(u.pathname) ? 'definition'
+      : u.pathname === '/Platform/Destiny2/Milestones/' ? 'milestones'
+      : /^\/Platform\/User\/GetMembershipsById\/\d+\/254\/$/.test(u.pathname) ? 'membershipsById'
+      : null;
+    if (PUBLIC_KIND){
+      B.calls.push({ kind: PUBLIC_KIND, path: u.pathname, search: u.search, headers: h, method: init.method, bnet: null });
+      const how = B.take(PUBLIC_KIND);
+      if (typeof how === 'function'){ const r = await how(); if (r) return r; }
+      else if (how){ const r = misbehave(how); if (r) return r; }
+      if (PUBLIC_KIND === 'manifest') return J({ ErrorCode: 1, Response: B.manifest || { version: 'm-1', jsonWorldComponentContentPaths: { en: {} } } });
+      if (PUBLIC_KIND === 'definition') return J({ ErrorCode: 1, Response: B.definitions && B.definitions[u.pathname] || { hash: 0 } });
+      if (PUBLIC_KIND === 'milestones') return J({ ErrorCode: 1, Response: B.milestones || {} });
+      // GetMembershipsById: find the bnet.net account that owns this Destiny membership, same shape memberships gives
+      const want = u.pathname.match(/\/GetMembershipsById\/(\d+)\//)[1];
+      const owner = Object.entries(B.users).find(([, usr]) => usr.memberships.some(x => x.membershipId === want));
+      if (!owner) return J({ ErrorCode: 1, Response: { destinyMemberships: [], primaryMembershipId: '' } });
+      return J({ ErrorCode: 1, Response: { bungieNetUser: { membershipId: owner[0] }, destinyMemberships: owner[1].memberships, primaryMembershipId: owner[1].primary } });
+    }
     const kind = u.pathname.includes('/Actions/') ? 'write' : u.pathname.includes('/Item/') ? 'item' : /\/Profile\/\d+\/$/.test(u.pathname) ? 'profile' : u.pathname.includes('Memberships') ? 'memberships' : 'other';
+    // Phase B: a profile read with no Authorization header at all is the public (another account's) lookup --
+    // real Bungie answers these for any publicly-visible profile, keyed but never OAuth-gated. Found by the
+    // membership id in the path, never by an access token.
+    if (kind === 'profile' && !h.has('Authorization')){
+      const m = u.pathname.match(/\/Destiny2\/\d+\/Profile\/(\d+)\//);
+      B.calls.push({ kind: 'publicProfile', path: u.pathname, search: u.search, headers: h, method: init.method, bnet: null });
+      const how = B.take('publicProfile');
+      if (typeof how === 'function'){ const r = await how(); if (r) return r; }
+      else if (how){ const r = misbehave(how); if (r) return r; }
+      const owner = Object.values(B.users).find(usr => usr.memberships.some(x => x.membershipId === m[1]));
+      if (!owner) return J({ ErrorCode: 1601, ErrorStatus: 'DestinyAccountNotFound' }, 500);
+      return J({ ErrorCode: 1, Response: owner.profile || { characters: { data: owner.characters } } });
+    }
     B.calls.push({ kind, path: u.pathname, search: u.search, headers: h, method: init.method, bnet, body: init.body });
     const how = B.take(kind);
     if (typeof how === 'function'){ const r = await how(); if (r) return r; }

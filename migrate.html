@@ -229,7 +229,7 @@ const localJson = k => { const t = localStorage.getItem(k); if (!t) return undef
 /* One read of the signed-in account plus what this browser already keeps. Signed out: nothing is read. */
 async function readEnv(parsed){
   const base = { LoadoutIO, Loadouts, BuildOpt, local: {}, builds: [] };
-  if (!auth.valid() || !ls.get('apiKey')) return Object.assign(base, { owner: '', account: null, snap: null });
+  if (!auth.valid() || !(ls.get('apiKey') || (window.D2RC_CONFIG && D2RC_CONFIG.cloud))) return Object.assign(base, { owner: '', account: null, snap: null });
   const defsP = loadDefs(); defsP.catch(() => {});
   const acct = await getAccount();
   const t = acctTicket(), owner = ls.get('acctOwner') || '';

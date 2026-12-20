@@ -181,14 +181,19 @@ widens at launch, not what is reachable today.
 
 ## 7. What is still not covered here
 
-- **Phase B, mandatory before any production deployment, is not in this document.** This Phase A
-  configuration reuses staging's architecture as-is, which still sends its own Bungie API key to the browser
-  -- the same exposure shape the existing site already has, just under a new name. Closing that gap (a
-  signed-out and signed-in read gateway, upstream/operation restrictions, abuse controls, and a check proving
-  the built production assets contain no API key) is tracked in a private architecture record, not this
-  public document, per the owner's own standing decision to keep security architecture and exposure detail
-  out of the public repository. Do not deploy this Phase A configuration before Phase B exists and is
-  reviewed.
+- **Phase B, mandatory before any production deployment, is implemented on its own branch, held for owner
+  review -- not merged, and still not in this document.** It closes the exposure this Phase A configuration
+  alone would leave (a signed-out and signed-in read gateway, upstream/operation restrictions, abuse
+  controls, and `build-site.mjs --gateway-reads` + `site-inventory.js`'s `checkNoBrowserKey` for the build
+  itself). Full detail is tracked in a private architecture record, not this public document, per the
+  owner's own standing decision to keep security architecture and exposure detail out of the public
+  repository. Do not deploy this Phase A configuration before Phase B is reviewed, merged, and **wired into
+  whatever eventually builds and deploys the production site** -- Phase B existing on a branch does not by
+  itself stop a production build from being made without `--gateway-reads`; nothing currently calls that flag
+  for any real environment. Any production build/deploy wrapper built after Phase B merges must require
+  `--gateway-reads` and a passing `checkNoBrowserKey` run against its own output as a hard precondition,
+  exactly as it must require a valid key fingerprint today for the key-shipping builds that precede it --
+  this is a requirement on that future wrapper, not something achievable without it.
 - **Deploying** the Worker (`wrangler deploy --env production`) is its own step, after Phase B exists and is
   reviewed, after every secret in step 5 is entered, and after the owner's own separate, explicit GO on
   provisioning -- the same discipline as staging's own deployment gate (`docs/staging-setup.md` section 7),

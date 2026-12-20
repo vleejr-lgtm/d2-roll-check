@@ -498,7 +498,7 @@ const runAction = () => {};
 updateFooter();
 updateAuthUi();
 render();
-if (ls.get('apiKey')) afterLoad(() => scan()); else setStatus('Bungie access is not set up on this site. The shader list comes from Bungie\'s game data, which needs the key.', true);
+if (ls.get('apiKey') || (window.D2RC_CONFIG && D2RC_CONFIG.cloud)) afterLoad(() => scan()); else setStatus('Bungie access is not set up on this site. The shader list comes from Bungie\'s game data, which needs the key.', true);
 </script>
 <script src="stream.js?v=__BUILD__"></script>
 </body>

@@ -37,17 +37,26 @@ async def main():
             check(False, 'the local worker did not start (npm ci in worker/app?)', line); return
         info = json.loads(line); app = info['origin']
         ask('profile ' + json.dumps(PROFILE))
+        # Phase B: the manifest pointer now comes from this app's own /api/public/manifest route (server-side),
+        # never a direct browser call -- set the same content-path shape here that the browser-side mock below
+        # used to provide directly, so the item-definitions download (and anything else keyed off it) still works.
+        ask('manifest ' + json.dumps({"version": "v-test", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json", "DestinyEquipableItemSetDefinition": "/common/sets.json"}}}))
         args = ['--host-resolver-rules=MAP www.bungie.net 127.0.0.1:%d, MAP * ~NOTFOUND, EXCLUDE localhost' % info['bungiePort']]
         async with async_playwright() as p:
             b = await p.chromium.launch(args=args)
-            seen, csp, pageerrors, writes_seen = [], [], [], []
+            seen, csp, pageerrors, writes_seen, direct_public_seen, bungie_seen = [], [], [], [], [], []
             async def device(viewport):
                 ctx = await b.new_context(ignore_https_errors=True, viewport=viewport)
                 await ctx.add_init_script(CSP_WATCH)
                 async def bungie(rt):
                     u = rt.request.url; hdr = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json"}
+                    bungie_seen.append(u)
                     if rt.request.headers.get('authorization'): writes_seen.append('authorization header to Bungie from the browser: ' + u)
                     if '/Actions/' in u: writes_seen.append(u)
+                    # Phase B: these specific reads must never reach Bungie directly from the browser -- they
+                    # should go through this app's own /api/public/* worker route instead, which carries the
+                    # key server-side. A call seen here means the browser still attached a key for one of them.
+                    if ('/Manifest/' in u and u.rstrip('/').endswith('Manifest')) or '/Milestones/' in u: direct_public_seen.append(u)
                     if '/Manifest/' in u and u.rstrip('/').endswith('Manifest'):
                         return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {"version": "v-test", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json", "DestinyEquipableItemSetDefinition": "/common/sets.json"}}}}), headers=hdr)
                     if u.endswith('/common/lite.json'): return await rt.fulfill(body=json.dumps({"1": {"displayProperties": {"name": "Fixture item"}, "itemType": 3}}), headers=hdr)   # an empty names file is refused (05K)
@@ -146,6 +155,15 @@ async def main():
             await settings(pg)
             priv = await pg.evaluate("(document.getElementById('setPrivacy') || {}).textContent || ''")
             check('app server' in priv and 'talks to Bungie directly' not in priv, 'privacy wording on the app server build says where the sign in is held', priv)
+
+            # Phase B acceptance, negative control for the gatewayReads fail-closed guard (tests/e2e_cloud_gateway_reads.py
+            # is the positive side): this is an ORDINARY build (a real key, gatewayReads: false), so an unmapped path
+            # must still fall back to a direct, keyed Bungie fetch exactly as before -- the new guard in cloud/cloudmode.js
+            # must be specific to a gatewayReads build, never a general change that also blocks an ordinary one.
+            before = len(bungie_seen)
+            unmapped = await pg.evaluate("(async () => { try { await bungie('/Destiny2/NotARealOperation/'); return 'resolved'; } catch (e) { return e && e.gatewayGap ? 'gatewayGap' : 'other error: ' + e.message; } })()")
+            check(unmapped != 'gatewayGap', 'an ordinary (non-gatewayReads) build never raises the gatewayGap guard for an unmapped path', unmapped)
+            check(any('NotARealOperation' in u for u in bungie_seen[before:]), 'and it still attempted a direct Bungie fetch (the fallback this build still carries a key for)', bungie_seen[before:])
 
             # live changes are impossible here
             await pg.goto(app + '/vault.html'); await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
@@ -342,6 +360,7 @@ async def main():
             await asyncio.sleep(0.5)
             check(len(t['issued']) >= 4 and not any(x in dump for x in t['issued']) and not any(x in s for x in t['issued'] for s in seen) and not any('not-a-real-key' in s for s in seen), 'no Bungie token or client secret reached the browser (%d responses)' % len(seen))
             check(t['writes'] == 0 and not writes_seen, 'no live change and no browser token ever went to Bungie', writes_seen[:3])
+            check(not direct_public_seen, 'Phase B: the manifest and Milestones were never fetched directly from the browser with a key -- the app\'s own /api/public/* route served them instead', direct_public_seen[:3])
             allv = await violations(pg) + await violations(pp)
             check(not allv and not csp, 'no content security policy violation in the signed-in flows', allv[:3] + csp[:3])
             check(not pageerrors, 'no page errors', pageerrors[:5])
