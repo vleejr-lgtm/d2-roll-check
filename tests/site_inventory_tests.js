@@ -2,7 +2,7 @@
 // _site) and checks the inventory/build-stamp logic directly, plus the CLI end to end with a synthetic key
 // only. Run: node tests/site_inventory_tests.js (tests/e2e_site_inventory.py runs it in CI).
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
-const { checkInventory, checkBuildStamp, checkAssetReferences, EXPECTED_ROOT, EXPECTED_DIRS } = require('../tools/deploy/site-inventory.js');
+const { checkInventory, checkBuildStamp, checkAssetReferences, checkNoBrowserKey, EXPECTED_ROOT, EXPECTED_DIRS } = require('../tools/deploy/site-inventory.js');
 const realReadFileSync = fs.readFileSync;
 let pass = 0, fail = 0;
 const ok = (c, m, x) => { if (c) { pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x) : ''); } };
@@ -392,6 +392,30 @@ console.log('21. owner review (final): WORKER_REQUIRED_CLOUD stays in sync with 
   const cloudScripts = m ? m[1].split(',').map(s => s.trim().replace(/['"]/g, '')).filter(Boolean) : null;
   ok(Array.isArray(cloudScripts) && cloudScripts.length > 0, 'CLOUD_SCRIPTS was found and parsed from the real build-site.mjs source', cloudScripts);
   ok(cloudScripts && cloudScripts.every(s => WORKER_REQUIRED_CLOUD.includes(s)), 'every script build-site.mjs actually loads into the Worker HTML is in WORKER_REQUIRED_CLOUD', { cloudScripts, WORKER_REQUIRED_CLOUD });
+}
+
+console.log('\nN. Phase B: checkNoBrowserKey (opt-in only, never called by checkInventory/checkBuildStamp/main)');
+{
+  // a real --gateway-reads build: no apiKey field, the marker present, nothing key-shaped anywhere
+  const dir = fixture({ ...cleanBuild('a1b2c3d4'), 'config.js': 'window.D2RC_CONFIG = { clientId: "cloud", cloud: true, gatewayReads: true };\n' });
+  ok(checkNoBrowserKey(dir).length === 0, 'a genuine gatewayReads build has no findings', checkNoBrowserKey(dir));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+{
+  // negative control: the SAME ordinary build fixture cleanBuild() already uses elsewhere in this file
+  // (real apiKey field, no gatewayReads marker) must fail this check, proving it is load-bearing
+  const dir = fixture(cleanBuild('a1b2c3d4'));
+  const findings = checkNoBrowserKey(dir);
+  ok(findings.some(f => f.includes('apiKey field')), 'an ordinary build (apiKey field present) is flagged', findings);
+  ok(findings.some(f => f.includes('gatewayReads: true')), 'an ordinary build (no gatewayReads marker) is flagged', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+{
+  // a key-shaped value leaked somewhere else entirely (not config.js) must still be caught
+  const dir = fixture({ ...cleanBuild('a1b2c3d4'), 'config.js': 'window.D2RC_CONFIG = { clientId: "cloud", cloud: true, gatewayReads: true };\n', 'cloud/cloudmode.js': '/* oops */ const leaked = "0123456789abcdef0123456789abcdef";' });
+  const findings = checkNoBrowserKey(dir);
+  ok(findings.some(f => f.includes('cloud/cloudmode.js') && f.includes('hexadecimal')), 'a key-shaped value anywhere in the build is caught, not just in config.js', findings);
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log('\n%d ok, %d failed', pass, fail);

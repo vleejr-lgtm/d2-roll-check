@@ -216,6 +216,33 @@ function checkBuildStamp(dir, buildId){
   return findings;
 }
 
+// Phase B (pre-Milestone-06 gateway work, not yet wired into any real build path): verifies a build made
+// with build-site.mjs's --gateway-reads option genuinely shipped no key-shaped value in any served file.
+// Opt-in only -- never called by checkInventory, checkBuildStamp or main() below, which serve ordinary
+// builds that legitimately carry the real key in config.js (checkBuildStamp explicitly skips config.js for
+// exactly that reason). Call this only against a build actually made with --gateway-reads; running it
+// against an ordinary build will correctly fail, since that build's config.js does carry a real key.
+// Credential-free itself: never prints a matched value, file name and finding kind only.
+const BUNGIE_KEY_SHAPE = /\b[0-9a-f]{32}\b/i;
+function checkNoBrowserKey(dir){
+  const findings = [];
+  const walk = (d, rel) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })){
+      const full = path.join(d, e.name), r = rel ? rel + '/' + e.name : e.name;
+      if (e.isDirectory()) { walk(full, r); continue; }
+      if (!/\.(js|css|html|json|webmanifest)$/.test(e.name)) continue;
+      let text;
+      try { text = fs.readFileSync(full, 'utf8'); }
+      catch (err) { findings.push(r + ' could not be read for scanning (' + (err && err.code || 'unknown') + ')'); continue; }
+      if (BUNGIE_KEY_SHAPE.test(text)) findings.push(r + ' contains a 32-character hexadecimal value (possible API key)');
+      if (r === 'config.js' && /\bapiKey\s*:/.test(text)) findings.push('config.js still has an apiKey field (expected none for a gatewayReads build)');
+      if (r === 'config.js' && !/\bgatewayReads\s*:\s*true\b/.test(text)) findings.push('config.js does not say gatewayReads: true (not a gatewayReads build, or the marker is missing)');
+    }
+  };
+  walk(dir, '');
+  return findings;
+}
+
 function main(){
   const args = process.argv.slice(2);
   const worker = args.includes('--worker');
@@ -229,4 +256,4 @@ function main(){
 }
 
 if (require.main === module) main();
-module.exports = { checkInventory, checkBuildStamp, checkAssetReferences, EXPECTED_ROOT, PAGES_ONLY_ROOT, WORKER_ONLY_ROOT, WORKER_REQUIRED_CLOUD, EXPECTED_DIRS, ALLOWED_EXTRA, REQUIRED_GENERATED, DIR_SHAPES };
+module.exports = { checkInventory, checkBuildStamp, checkAssetReferences, checkNoBrowserKey, EXPECTED_ROOT, PAGES_ONLY_ROOT, WORKER_ONLY_ROOT, WORKER_REQUIRED_CLOUD, EXPECTED_DIRS, ALLOWED_EXTRA, REQUIRED_GENERATED, DIR_SHAPES };

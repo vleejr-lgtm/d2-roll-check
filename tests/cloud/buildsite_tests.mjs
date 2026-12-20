@@ -50,9 +50,23 @@ const written = d => fs.readFileSync(path.join(d, 'config.js'), 'utf8');
 out = tmp(); build({ out, build: 't', apiKey: KEY });
 ok(!/localDefs/.test(written(out)), 'by default config.js says nothing about it (on)');
 out = tmp(); build({ out, build: 't', apiKey: KEY, localDefs: 'off' });
-ok(written(out) === 'window.D2RC_CONFIG = { apiKey: "' + KEY + '", clientId: "cloud", cloud: true, localDefs: false };\n', 'off is written as localDefs: false');
+ok(written(out) === 'window.D2RC_CONFIG = { apiKey: "' + KEY + '", clientId: "cloud", cloud: true, gatewayReads: false, localDefs: false };\n', 'off is written as localDefs: false');
 ok(['on', '', 'Off', 'false', '0'].every(v => throws(() => build({ out: tmp(), build: 't', apiKey: KEY, localDefs: v }), /only the value off/)), 'any other value is refused');
 out = tmp(); c = cli(['--api-key', KEY, '--out', out, '--build', 't', '--local-defs', 'off']);
 ok(c.status === 0 && /localDefs: false/.test(written(out)), 'command line: --local-defs off');
 ok([['--local-defs'], ['--local-defs', 'no'], ['--local-defs=off']].every(a => cli(['--api-key', KEY, '--out', tmp(), '--build', 't', ...a]).status === 1), 'command line: a missing, wrong or joined value is refused');
+
+console.log('5. gatewayReads (Phase B, built but not yet used by any real build)');
+out = tmp(); build({ out, build: 't', gatewayReads: true });
+ok(written(out) === 'window.D2RC_CONFIG = { clientId: "cloud", cloud: true, gatewayReads: true };\n', 'no apiKey field at all, and the config says so');
+ok(!written(out).includes(KEY), 'and the config genuinely contains no key-shaped value');
+ok(throws(() => build({ out: tmp(), build: 't', gatewayReads: true, apiKey: KEY }), /is refused for a gatewayReads build/), 'passing --api-key together with gatewayReads is refused, not silently ignored');
+// negative control: confirm the refusal above is actually load-bearing, not a check that always passes
+ok(!throws(() => checkKey(KEY, false, false), /gatewayReads/), 'sanity: the same key is accepted without gatewayReads (so the refusal above is specific to the flag, not to the key)');
+out = tmp(); c = cli(['--out', out, '--build', 't', '--gateway-reads']);
+ok(c.status === 0 && /site built/.test(c.stdout) && /gatewayReads: true/.test(written(out)), 'command line: --gateway-reads needs no --api-key and builds');
+c = cli(['--api-key', KEY, '--out', tmp(), '--build', 't', '--gateway-reads']);
+ok(c.status === 1 && /is refused for a gatewayReads build/.test(c.stderr), 'command line: --gateway-reads together with --api-key is refused');
+out = tmp(); build({ out, build: 't', apiKey: KEY });
+ok(/gatewayReads: false/.test(written(out)), 'by default (no flag) the config says gatewayReads: false, so a page can tell the two build kinds apart');
 done();

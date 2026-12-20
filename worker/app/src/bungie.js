@@ -6,6 +6,12 @@ export const TOKEN_TIMEOUT = 10000, READ_TIMEOUT = 15000, WRITE_TIMEOUT = 20000;
 export const platformGet = (deps, env, path, token, ms = READ_TIMEOUT) => deps.fetch(BUNGIE + '/Platform' + path, {
   method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(ms),
   headers: { 'X-API-Key': env.BUNGIE_API_KEY, 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' } });
+// Phase B: the public (no session, no account) read path -- same key, same host, same bounded timeout and
+// no-redirect discipline as platformGet above, just no Authorization header, since these calls do not need
+// one (the manifest, a single definition, Milestones, and another player's own public profile).
+export const platformGetPublic = (deps, env, path, ms = READ_TIMEOUT) => deps.fetch(BUNGIE + '/Platform' + path, {
+  method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(ms),
+  headers: { 'X-API-Key': env.BUNGIE_API_KEY, 'Accept': 'application/json' } });
 export const platformPost = (deps, env, path, token, body) => deps.fetch(BUNGIE + '/Platform' + path, {
   method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(WRITE_TIMEOUT),
   headers: { 'X-API-Key': env.BUNGIE_API_KEY, 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Accept': 'application/json' },

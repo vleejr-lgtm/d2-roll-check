@@ -92,6 +92,13 @@ if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
         const claims = k === 'stale' ? { iat: sec - 3700, exp: sec + 3600 } : k === 'expired' ? { iat: sec - 7300, exp: sec - 10 } : k === 'other-app' ? { aud: ['c'.repeat(64)] } : {};
         console.log(JSON.stringify({ token: s.access ? await s.access.token(Date.now(), claims) : '' })); }
       else if (line.startsWith('profile ')){ s.B.users['100'].profile = JSON.parse(line.slice(8)); console.log('{"ok":true}'); }
+      // Phase B: the manifest pointer, milestones and single-definition lookups now go through this app's own
+      // /api/public/* worker route (server-side, via the outboundService hook above), never a direct browser
+      // call -- so a test that relies on specific manifest content (content paths, a definition's shape) must
+      // set it here, the same way `profile` already works, instead of only mocking the browser's own fetch.
+      else if (line.startsWith('manifest ')){ s.B.manifest = JSON.parse(line.slice(9)); console.log('{"ok":true}'); }
+      else if (line.startsWith('definitions ')){ s.B.definitions = JSON.parse(line.slice(12)); console.log('{"ok":true}'); }
+      else if (line.startsWith('milestones ')){ s.B.milestones = JSON.parse(line.slice(11)); console.log('{"ok":true}'); }
       else if (line.startsWith('sql ')){ const db = await s.mf.getD1Database('DB'); console.log(JSON.stringify((await db.prepare(line.slice(4)).all()).results)); }
     }
   });

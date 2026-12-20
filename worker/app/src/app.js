@@ -7,6 +7,7 @@ import { readSession, csrfFor, clearSessionCookie } from './sessions.js';
 import * as account from './account.js';
 import * as sync from './sync.js';
 import { read } from './bff.js';
+import { publicRead } from './public.js';
 import { act } from './actions.js';
 import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
 import { adminRoute } from './adminapi.js';
@@ -100,6 +101,15 @@ export function createApp(overrides){
     }
     if (path === '/auth/login' && req.method === 'POST'){ sameOrigin(req, env, true); return login(deps, env, req); }
     if (path === '/auth/callback' && req.method === 'GET') return callback(deps, env, req, url);
+    // Phase B: public reads need no session and no account -- checked before api()'s own session gate, which
+    // throws signin_required for anything it does not recognize. Same-origin discipline (no CORS grant) is
+    // unchanged; this is simply the one branch that does not require a signed-in session behind it.
+    if (req.method === 'GET' && path.startsWith('/api/public/')){
+      sameOrigin(req, env, false, url);
+      const m = path.match(/^\/api\/public\/([a-zA-Z]+)$/);
+      if (!m) throw new HttpError(404, 'not_found');
+      return publicRead(deps, env, req, url, m[1]);
+    }
     if (path.startsWith('/api/')) return api(req, env, ctx, url, path);
     throw new HttpError(404, 'not_found');
   }

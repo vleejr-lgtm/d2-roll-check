@@ -23,3 +23,18 @@ export async function readLimit(deps, env, key){
   }
   await limit(deps, env, key, READ_MAX, READ_WINDOW);
 }
+/* Phase B: the public (unauthenticated) read path, keyed by IP instead of a session. Generous enough that a
+   household or small office sharing one NAT address is not penalized for ordinary multi-player use, still
+   bounded against a runaway loop or a hostile client. Reuses the same atomic D1 counter as readLimit above
+   (INSERT ... ON CONFLICT ... RETURNING count), which is what makes this a strict ceiling under concurrent
+   requests rather than a bare incrementing counter that could be exceeded during a burst; if the counter's
+   own D1 write fails, `limit()` throws and the caller is refused along with it -- this path has no
+   session-scoped bound behind it the way the signed-in reads do, so it must fail closed, never open. */
+export const PUBLIC_READ_MAX = 120, PUBLIC_READ_WINDOW = 60;
+export async function publicLimit(deps, env, ip){
+  if (env.READ_LIMITER){
+    const r = await env.READ_LIMITER.limit({ key: 'public|' + ip });
+    if (!r.success) throw new HttpError(429, 'rate_limited', { retryAfter: 60 });
+  }
+  await limit(deps, env, 'public|' + ip, PUBLIC_READ_MAX, PUBLIC_READ_WINDOW);
+}
