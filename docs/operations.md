@@ -175,7 +175,7 @@ when the last health check itself is over 9 h old.
 |---|---|---|
 | `BUNGIE_API_KEY` | pages.yml (production browser key, written into config.js) | yes |
 | `BUNGIE_AUTOMATION_API_KEY` | sync, monitor's own outbound Bungie probe (separate Bungie application from the production key -- owner decision Dec 4 2026, finally executed; never a fallback to `BUNGIE_API_KEY`) | yes |
-| `BUNGIE_CLIENT_ID` | pages.yml (monitor checks presence only, as `PROD_KEY_PRESENT`/`BUNGIE_CLIENT_ID_SET` booleans -- the raw value is never read by the monitor) | yes |
+| `BUNGIE_CLIENT_ID` | pages.yml (writes it into `config.js`, a public OAuth client id, not confidential by Bungie's own design); its PR dry-run job only checks presence (`BUNGIE_CLIENT_ID_SET` boolean); the real monitor job still reads the raw value for its own "required configuration" check, same as before this change | yes |
 | `DISCORD_HEALTH_WEBHOOK_URL` | monitor | for alerts |
 | `DISCORD_UPDATES_WEBHOOK_URL` | monitor | for clan posts |
 | Worker: `GITHUB_TOKEN` (fine-grained, this repo, Actions read and write) | keepalive cron | optional |

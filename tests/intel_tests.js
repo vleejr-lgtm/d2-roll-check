@@ -141,15 +141,39 @@ const J = f => JSON.parse(fs.readFileSync(path.join(DATA, 'intel', f), 'utf8'));
   ok(real.filter(s => s.authorization === 'permission-required').every(s => !s.enabled) && real.find(s => s.id === 'clarity').authorization === 'permission-required', 'Clarity, godroll.tv and light.gg: permission required and disabled');
 
   console.log('6. manifest problems');
+  // Positive control first, so we have a genuine live "checked" timestamp to compare a fallback against:
+  // Bungie confirms the same version, live, and checked/lastSuccess both genuinely advance.
+  r = await go();
+  const liveChecked1 = J('state.json').manifest.checked, liveSuccess1 = J('state.json').sources.manifest.lastSuccess;
+  ok(r.ok && J('state.json').sources.manifest.status === 'unchanged' && !!liveChecked1 && !!liveSuccess1,
+    'genuine live confirmation: status unchanged, checked and lastSuccess both set', J('state.json').sources.manifest);
+
   net.mver = 'm3'; const keep = net.man; net.man = { items: {}, sets: {} };
   r = await go();
   ok(r.ok && /cached manifest/.test(J('state.json').sources.manifest.note), 'empty manifest rejected, cached manifest used', J('state.json').sources.manifest);
+  ok(J('state.json').sources.manifest.status === 'failed' && /^not checked live: using cached copy/.test(J('state.json').sources.manifest.validation)
+    && J('state.json').manifest.checked === liveChecked1,
+    'upstream rejection + cache fallback: original failure status preserved (never relabelled "unchanged"), validation names the cache fallback explicitly, checked timestamp does not advance (no false recovery)', J('state.json').sources.manifest);
+  ok(J('state.json').sources.manifest.lastSuccess === liveSuccess1,
+    'upstream rejection + cache fallback: lastSuccess does not advance either (never a successful live sync)');
   net.man = keep; net.mver = 'm2';
+
   r = await go({ env: {} });
   ok(r.ok && /No BUNGIE_AUTOMATION_API_KEY/.test(J('state.json').sources.manifest.note), 'no API key: cached manifest used');
+  ok(J('state.json').sources.manifest.status === 'cached' && J('state.json').manifest.checked === liveChecked1
+    && J('state.json').sources.manifest.lastSuccess === liveSuccess1,
+    'no automation key + cache fallback: same distinct status, same frozen checked/lastSuccess as the rejection case above (both fallback paths behave identically for freshness purposes)');
   const warnLines = [];
   r = await go({ env: {}, log: m => warnLines.push(m) });
   ok(warnLines.some(m => /^::warning::No BUNGIE_AUTOMATION_API_KEY: using the cached manifest/.test(m)), 'no automation key with a cached manifest: a visible warning is logged, not a silently healthy run', warnLines);
+
+  // Positive control, again, after two fallback runs: once Bungie actually answers again, checked/lastSuccess
+  // genuinely advance past the frozen value -- proves the freeze above was real and reversible, not a permanent
+  // stuck state.
+  r = await go();
+  ok(r.ok && J('state.json').manifest.checked !== liveChecked1 && J('state.json').sources.manifest.lastSuccess !== liveSuccess1,
+    'a real live check after the fallbacks advances checked/lastSuccess again (the freeze was not permanent)',
+    { before: liveChecked1, after: J('state.json').manifest.checked });
 
   console.log('7. rollback and pin');
   r = await go({ rollback: v1 });
@@ -213,6 +237,62 @@ const J = f => JSON.parse(fs.readFileSync(path.join(DATA, 'intel', f), 'utf8'));
     for (const s of ['Aegis: Endgame PvE', 'Raid data: week 2', 'Metadata: v2', 'Mr. Data', 'JavaScript Jones', "O'Brien \"The Roll\"", '@everyone', 'Team A/B: PvP', 'Frenzy + Kill Clip'])
       ok(c(s) === s, 'an ordinary name stays as written: ' + s, c(s));
     ok(S.cleanText('x'.repeat(200), 60).length === 60 && S.cleanText(null) === '' && S.cleanText(undefined) === '', 'length stays bounded and a missing name is empty');
+  }
+
+  console.log('automation key: destination and redirect safety (never an unrestricted proxy for this key)');
+  {
+    ok(S.BUNGIE_ORIGIN === 'https://www.bungie.net/', 'the one allowed key-bearing origin is exactly https://www.bungie.net/');
+    let threw = null;
+    try { await S.fetchBungieKeyed('https://attacker.example/Platform/Destiny2/Manifest/', 'realkey', { fetch: async () => { throw new Error('network should never be reached'); } }); }
+    catch (e){ threw = e; }
+    ok(threw && /refused: automation key only attaches to/.test(threw.message) && /attacker\.example/.test(threw.message),
+      'a non-bungie.net URL is refused before any network call (the fetch stub above would throw if it were ever reached)', threw && threw.message);
+
+    let redirectFollowed = false;
+    const redirectFetch = async (u, init) => {
+      if (u === 'https://www.bungie.net/Platform/Destiny2/Manifest/') return res(302, '', { location: 'https://attacker.example/steal' });
+      if (u === 'https://attacker.example/steal'){ redirectFollowed = true; return res(200, '{}'); }
+      return res(404, '');
+    };
+    const redirectResult = await S.fetchBungieKeyed('https://www.bungie.net/Platform/Destiny2/Manifest/', 'realkey', { fetch: redirectFetch, tries: 1 });
+    ok(!redirectFollowed && redirectResult.status === 302 && !redirectResult.ok,
+      'a 302 from bungie.net is never followed to another host (redirect: manual passed to fetch; the attacker URL is never actually requested; the 3xx comes back as-is for the caller to reject)', { redirectFollowed, redirectResult });
+
+    // item 6: a synthetic, deliberately-wrong "production" key value must never appear on any outbound
+    // request this module makes with the automation key's own call sites -- proves no fallback exists.
+    const seenAuthHeaders = [];
+    const captureFetch = async (u, init) => { seenAuthHeaders.push((init && init.headers && init.headers['X-API-Key']) || null); return fakeFetch(u, init); };
+    const r6 = await S.run({ data: DATA, cache: CACHE, registry: REG, engine,
+      env: { BUNGIE_AUTOMATION_API_KEY: 'synthetic-automation-key-0000', BUNGIE_API_KEY: 'synthetic-production-key-9999' },
+      log: quiet, http: { fetch: captureFetch, base: 1 }, force: true });
+    ok(r6.ok, 'run with both a distinct synthetic automation key and a distinct synthetic production key present still succeeds', r6);
+    ok(seenAuthHeaders.length > 0 && seenAuthHeaders.every(h => h === null || h === 'synthetic-automation-key-0000'),
+      'every X-API-Key header this run ever sent was either absent or exactly the synthetic automation key -- never the distinct synthetic production key, proving no fallback to BUNGIE_API_KEY exists even when it is present', seenAuthHeaders);
+
+    // item 5 of the Dec 19 2026 corrective pass: an invalid/rejected automation key (upstream 401/403) must
+    // never advance freshness, must classify as a fallback (live: false), and must never retry with the
+    // production key.
+    const rejectFetch = async (u) => res(403, '');
+    const r7 = await S.run({ data: DATA, cache: CACHE, registry: REG, engine,
+      env: { BUNGIE_AUTOMATION_API_KEY: 'synthetic-automation-key-0000', BUNGIE_API_KEY: 'synthetic-production-key-9999' },
+      log: quiet, http: { fetch: rejectFetch, base: 1 }, force: true });
+    ok(r7.ok, 'a run against a 403-rejecting upstream still completes (cache fallback), not a hard failure', r7);
+    const manifest7 = J('state.json').sources.manifest;
+    ok(manifest7 && manifest7.validation && /^not checked live: using cached copy/.test(manifest7.validation),
+      'a rejected (403) automation key is reported as a cache fallback, not a live success', manifest7 && manifest7.validation);
+
+    // item 5: throttling (429 / Bungie ErrorCode 36 with ThrottleSeconds) must behave the same way -- never
+    // advance freshness, never fall back to the production key.
+    let throttleCalls = 0;
+    const throttleFetch = async (u) => { throttleCalls++; return res(429, JSON.stringify({ ErrorCode: 36, ThrottleSeconds: 1 })); };
+    const r8 = await S.run({ data: DATA, cache: CACHE, registry: REG, engine,
+      env: { BUNGIE_AUTOMATION_API_KEY: 'synthetic-automation-key-0000', BUNGIE_API_KEY: 'synthetic-production-key-9999' },
+      log: quiet, http: { fetch: throttleFetch, base: 1 }, force: true });
+    ok(r8.ok, 'a run against a throttling (429) upstream still completes (cache fallback)', r8);
+    const manifest8 = J('state.json').sources.manifest;
+    ok(manifest8 && manifest8.validation && /^not checked live: using cached copy/.test(manifest8.validation),
+      'a throttled automation key check is reported as a cache fallback, not a live success', manifest8 && manifest8.validation);
+    ok(throttleCalls > 0, 'the throttling fetch stub was actually exercised', throttleCalls);
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

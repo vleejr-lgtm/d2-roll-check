@@ -106,6 +106,7 @@ function evaluate(p, prev, now){
   // Bungie API availability, latency and rate limiting (from the runner: one manifest call)
   const b = C('bungie-api', 'Bungie API', 'data-source');
   if (!p.bungie) set(b, 'operational', { summary: 'Not checked this run', skipped: true });
+  else if (p.bungie.noKey && p.prValidation) set(b, 'operational', { origin: 'config', summary: 'Not checked: intentionally credential-free PR validation', skipped: true });
   else if (p.bungie.noKey) set(b, 'unavailable', { origin: 'config', summary: 'BUNGIE_AUTOMATION_API_KEY is not set for this run',
     cause: 'The automation key (separate from the production browser key) has not been provisioned as a repository secret yet',
     certain: true, action: 'Add the BUNGIE_AUTOMATION_API_KEY repository secret (a separate Bungie application from the production site key). This is never a fallback to the production key.' });

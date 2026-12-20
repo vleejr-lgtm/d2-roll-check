@@ -62,6 +62,19 @@ async function fetchRetry(url, init, opt){
 }
 const hdr = (r, k) => (r.headers && (typeof r.headers.get === 'function' ? r.headers.get(k) : r.headers[k])) || '';
 
+/* ---------- the automation key is attached only to exactly this origin, with redirects never followed ----------
+   intel/sources.json's own URLs are PR-editable (a pull request can change what a wishlist source points at),
+   so the key-bearing host check lives here in code, never only in configuration. redirect: 'manual' means a
+   3xx answer is returned as-is rather than followed -- fetch (and Node's own undici-based implementation) does
+   not reliably strip a custom header like X-API-Key on a cross-origin redirect hop, so a redirect response is
+   always treated as a failure (opt.fetch's default retry logic sees a non-200/304 it doesn't recognize and
+   fails the attempt) rather than silently forwarding the key to whatever host the redirect names. */
+const BUNGIE_ORIGIN = 'https://www.bungie.net/';
+async function fetchBungieKeyed(url, key, opt){
+  if (!url.startsWith(BUNGIE_ORIGIN)) throw new Error('refused: automation key only attaches to ' + BUNGIE_ORIGIN + ', not ' + url);
+  return fetchRetry(url, { headers: { 'X-API-Key': key }, redirect: 'manual' }, opt);
+}
+
 /* ---------- Bungie manifest → compact index ---------- */
 const CAT_PERKS = 4241085061, CAT_INTRINSIC = 3956125808;
 function buildIndex(items, plugSets, E){
@@ -109,18 +122,27 @@ async function syncManifest(src, st, o){
   if (!key){
     if (cached){
       (o.log || (() => {}))('::warning::No BUNGIE_AUTOMATION_API_KEY: using the cached manifest ' + cached.version + ' instead of a live Bungie read');
-      return { ok: true, status: 'unchanged', note: 'No BUNGIE_AUTOMATION_API_KEY; using the cached manifest ' + cached.version, index: cached.index, version: cached.version };
+      // live: false -- this is a cache fallback, never a genuine Bungie confirmation. status is its own distinct
+      // value ('cached'), never 'unchanged' (which means "Bungie was asked and confirmed the same version"),
+      // so callers (S(), the state.manifest.checked writer below) can tell the two apart and never advance
+      // freshness/success timestamps on a fallback that didn't actually check anything live.
+      return { ok: true, status: 'cached', live: false, note: 'No BUNGIE_AUTOMATION_API_KEY; using the cached manifest ' + cached.version, index: cached.index, version: cached.version };
     }
     return { ok: false, status: 'failed', note: 'No BUNGIE_AUTOMATION_API_KEY and no cached manifest' };
   }
-  const H = { headers: { 'X-API-Key': key } };
-  const m = await fetchRetry(src.url, H, o.http);
+  const m = await fetchBungieKeyed(src.url, key, o.http);
   if (m.status !== 200) throw new Error('manifest answered HTTP ' + m.status);
   const R = (JSON.parse(m.text) || {}).Response;
   if (!R || !R.version || !R.jsonWorldComponentContentPaths || !R.jsonWorldComponentContentPaths.en) throw new Error('manifest response has no version or content paths');
-  if (cached && cached.version === R.version && !o.force) return { ok: true, status: 'unchanged', index: cached.index, version: R.version };
+  if (cached && cached.version === R.version && !o.force) return { ok: true, status: 'unchanged', live: true, index: cached.index, version: R.version };
   const P = R.jsonWorldComponentContentPaths.en;
-  const get = async t => { if (!P[t]) throw new Error('manifest has no ' + t); const r = await fetchRetry('https://www.bungie.net' + P[t], H, o.http); if (r.status !== 200) throw new Error(t + ' answered HTTP ' + r.status); return JSON.parse(r.text); };
+  // content-path definition downloads are Bungie's own public CDN paths and do not need the automation key
+  // (the manifest check above is the only call that actually requires authentication); never attach it here.
+  // this content download carries no key (the manifest pointer already resolved it to its real host), so it
+  // does not need the redirect: 'manual' discipline fetchBungieKeyed uses -- a real redirect to a CDN is let
+  // through normally; the origin check stays, since a PR-editable manifest pointer should never point this
+  // download at an unexpected host.
+  const get = async t => { if (!P[t]) throw new Error('manifest has no ' + t); const u = 'https://www.bungie.net' + P[t]; if (!u.startsWith(BUNGIE_ORIGIN)) throw new Error('refused: manifest content path is not on ' + BUNGIE_ORIGIN); const r = await fetchRetry(u, {}, o.http); if (r.status !== 200) throw new Error(t + ' answered HTTP ' + r.status); return JSON.parse(r.text); };
   const items = await get('DestinyInventoryItemDefinition'), sets = await get('DestinyPlugSetDefinition');
   const index = buildIndex(items, sets, o.E);
   const n = Object.keys(index.weapons).length;
@@ -128,7 +150,7 @@ async function syncManifest(src, st, o){
   if (n < min) throw new Error('manifest has only ' + n + ' weapons (expected at least ' + min + ')');
   if (cached && n < Object.keys(cached.index.weapons).length * 0.8) throw new Error('weapon count fell from ' + Object.keys(cached.index.weapons).length + ' to ' + n);
   writeJson(cacheFile, { version: R.version, at: nowIso(), index });
-  return { ok: true, status: 'updated', index, version: R.version };
+  return { ok: true, status: 'updated', live: true, index, version: R.version };
 }
 
 /* ---------- wishlists ---------- */
@@ -222,7 +244,7 @@ function mergeNews(notes, news, at){
 async function syncNews(src, o){
   const key = o.env.BUNGIE_AUTOMATION_API_KEY;
   if (!key) return { ok: false, status: 'failed', note: 'No BUNGIE_AUTOMATION_API_KEY', items: [] };
-  const r = await fetchRetry(src.url, { headers: { 'X-API-Key': key } }, o.http);
+  const r = await fetchBungieKeyed(src.url, key, o.http);
   if (r.status !== 200) return { ok: false, status: 'failed', note: 'HTTP ' + r.status, items: [] };
   const R = (JSON.parse(r.text) || {}).Response || {};
   const list = R.NewsArticles || R.newsArticles;
@@ -445,11 +467,11 @@ async function run(opts){
     // error history: the last 10 failed or rejected tries per source (kept across runs in state.json)
     if (r.status === 'failed' || r.status === 'rejected') st.errors = [{ at, status: r.status, note: (r.note || '').slice(0, 200) }, ...(st.errors || [])].slice(0, 10);
     if (src){ st.name = src.name; st.type = src.type; st.url = src.url; st.enabled = isUsable(src); st.trust = src.trust; st.activities = src.activities || []; st.curator = src.curator || ''; st.category = src.category || ''; st.authorization = src.authorization || ''; st.modes = src.modes || (src.mode ? [src.mode] : []); st.license = src.license || {}; }
-    if (r.status === 'updated' || r.status === 'unchanged') st.lastSuccess = at;   // a fallback to the last good copy is not a successful sync
+    if ((r.status === 'updated' || r.status === 'unchanged') && r.live !== false) st.lastSuccess = at;   // a fallback to the last good copy (live === false, or a status like 'cached' this source's own code never sets) is never a successful live sync
     if (r.meta) Object.assign(st, Object.fromEntries(Object.entries(r.meta).filter(([, v]) => v !== '' && v != null)));
     if (r.version) st.version = r.version;
-    st.validation = r.status === 'rejected' ? 'rejected: ' + r.note : r.status === 'skipped' ? 'not checked' : r.status === 'failed' ? 'failed' : r.status === 'paused' ? 'paused: last good copy' : 'passed';
-    st.usingLastGood = !!(r.ok && (r.status === 'failed' || r.status === 'rejected' || r.status === 'paused'));
+    st.validation = r.live === false ? 'not checked live: using cached copy (original: ' + r.status + ')' : r.status === 'rejected' ? 'rejected: ' + r.note : r.status === 'skipped' ? 'not checked' : r.status === 'failed' ? 'failed' : r.status === 'paused' ? 'paused: last good copy' : 'passed';
+    st.usingLastGood = !!(r.ok && (r.status === 'failed' || r.status === 'rejected' || r.status === 'paused' || r.live === false));
     runRec.sources[id] = r.status;
   };
 
@@ -459,10 +481,18 @@ async function run(opts){
   try { man = await syncManifest(msrc, state.sources[msrc.id] || {}, o); } catch (e){ man = { ok: false, status: 'failed', note: e.message }; }
   if (!man.ok){
     const c = readJson(path.join(o.cache, 'manifest-index.json'), null);
-    if (c){ man = Object.assign({}, man, { ok: true, index: c.index, version: c.version, note: man.note + '; using cached manifest ' + c.version }); }
+    // live: false -- reaching this branch already means the live check did not succeed (missing/invalid key,
+    // 401/403, throttling, a bad response, whatever man.status already names); falling back to cache here is
+    // never a genuine confirmation, regardless of man's own original status, so this is set unconditionally.
+    if (c){ man = Object.assign({}, man, { ok: true, live: false, index: c.index, version: c.version, note: man.note + '; using cached manifest ' + c.version }); }
   }
   S(msrc.id, man, msrc);
-  if (man.version) { state.manifest = { version: man.version, checked: at, changed: man.status === 'updated' ? at : (state.manifest || {}).changed }; state.sources[msrc.id].version = man.version; }
+  // checked only advances on a genuine live Bungie confirmation (man.live !== false); a cache fallback
+  // (missing/invalid key, 401/403, throttling, any other reason man.ok became true only via the cache
+  // lookups above) keeps the previous checked timestamp, so downstream staleness detection
+  // (tools/ops/ops.js's own manifest-lag check, which reads this field directly) is never fooled into
+  // thinking the manifest was actually re-verified when it was not.
+  if (man.version) { state.manifest = { version: man.version, checked: man.live !== false ? at : (state.manifest || {}).checked, changed: man.status === 'updated' ? at : (state.manifest || {}).changed }; state.sources[msrc.id].version = man.version; }
   if (!man.ok){ runRec.note = 'No usable manifest: ' + man.note; save(); o.log(runRec.note); return { ok: false, published: false, note: runRec.note }; }
   o.log('manifest ' + man.version + ' (' + man.status + '), ' + Object.keys(man.index.weapons).length + ' weapons');
 
@@ -576,4 +606,4 @@ if (require.main === module){
     })
     .catch(e => { console.error('sync failed: ' + (e && e.stack || e)); if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'published=false\nok=false\n'); process.exit(1); });
 }
-module.exports = { run, classifyNews, mergeNews, buildIndex, checkList, fetchRetry, loadEngine, diff, sandbox, validateSnapshot, cleanText, pauseOrRestore, incomplete, SCHEDULE, SCHEMA };
+module.exports = { run, classifyNews, mergeNews, buildIndex, checkList, fetchRetry, fetchBungieKeyed, BUNGIE_ORIGIN, loadEngine, diff, sandbox, validateSnapshot, cleanText, pauseOrRestore, incomplete, SCHEDULE, SCHEMA };

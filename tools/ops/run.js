@@ -45,7 +45,9 @@ async function req(F, url, init, o){
 /* ===================== probes ===================== */
 async function probeBungie(F, key){
   if (!key) return { ok: false, http: 0, ms: 0, noKey: true, error: 'BUNGIE_AUTOMATION_API_KEY not available to this run' };
-  const H = { headers: { 'X-API-Key': key } };
+  // redirect: 'manual' on both key-bearing calls below: never follow a redirect with the key attached, same
+  // discipline as tools/intel/sync.js's fetchBungieKeyed and this file's own existing probeAuth call.
+  const H = { headers: { 'X-API-Key': key }, redirect: 'manual' };
   const out = { ok: false, http: 0, ms: 0, errorCode: 0, errorStatus: '', throttle: 0, version: '', alerts: [] };
   try {
     const { r, ms } = await req(F, 'https://www.bungie.net/Platform/Destiny2/Manifest/', H);
@@ -222,7 +224,7 @@ async function run(opts){
   // a browser report passed in by hand (sanitized here again; anything unexpected is dropped)
   if (env.CLIENT_REPORT){ const c = O.sanitizeClient(env.CLIENT_REPORT); if (c){ c.at = c.at || now; ops.client = c; log('browser report received (' + Object.keys(c.api).length + ' endpoint classes)'); } else log('browser report ignored: not in the expected format'); }
 
-  const p = { client: ops.client || null };
+  const p = { client: ops.client || null, prValidation: env.PR_VALIDATION === 'true' };
   const intel = readIntel(o.intel); p.intel = intel;
   const all = true;   // every mode runs the cheap probes, so a report run never resolves an incident it did not check
   if (all){

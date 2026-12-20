@@ -3,53 +3,56 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
-## API Security Hardening, Step 1: automation-key separation (Dec 19 2026)
+## API Security Hardening, Step 1: automation credential (Dec 19 2026, revised Dec 19 2026)
 
 Pre-Milestone-06 owner-requested work, separate from 05M (closed) and unrelated to the 05M Phase 5 corrective
-passes recorded below. Step 1 of the owner-approved, staged API-key remediation (private record): separates the
-roll-intelligence sync and operations monitor's own outbound Bungie probe from the production browser key
-`pages.yml` writes into `config.js`.
+passes recorded below. Detailed architecture and exposure findings for this initiative are kept in a private
+record, per the owner's existing decision to keep that detail out of the public repository; this entry records
+only the operational, non-sensitive facts.
 
-- `.github/workflows/roll-intelligence-sync.yml`, `.github/workflows/ops-monitor.yml`: both now read a new
-  `BUNGIE_AUTOMATION_API_KEY` secret for their own Bungie calls, never falling back to `BUNGIE_API_KEY`.
-  `ops-monitor.yml` additionally computes `PROD_KEY_PRESENT: ${{ secrets.BUNGIE_API_KEY != '' }}` -- a boolean
-  only, for its existing "required configuration" health check -- the production secret's raw value is never
-  injected into the monitor job.
-- `tools/intel/sync.js`: `syncManifest`/`syncNews` read `BUNGIE_AUTOMATION_API_KEY`. A missing key with a usable
-  cached manifest now logs a visible `::warning::` line (new regression coverage proves this: `intel_tests.js`
-  captures the log and asserts the warning line, where the prior behavior silently looked identical to a
-  healthy run).
-- `tools/ops/run.js`: `probeBungie` reads the automation key and returns `noKey: true` in its no-key branch
-  (previously indistinguishable from a generic failed probe); `p.config.BUNGIE_API_KEY` (the "is the production
-  secret present" field -- name kept for continuity) now comes from `PROD_KEY_PRESENT`, never from reading the
-  production secret's own value in this job.
-- `tools/ops/ops.js`'s `evaluate()`: a new `noKey` branch in the `bungie-api` check produces a distinct, certain
-  `config`-origin finding naming `BUNGIE_AUTOMATION_API_KEY` specifically (new regression coverage:
-  `ops_tests.js` asserts this finding's shape and that it never names the production secret); the existing
-  401/403 action text reworded to name the automation secret and its own Bungie app, never the production one.
-- Docs updated to match: `docs/operations.md` (required-secrets table and list), `docs/operations-runbook.md`
-  (the monitor's own "Configuration" runbook entry), `docs/roll-intelligence-pipeline.md` (both secret
-  mentions). `docs/master-roadmap.md`'s API Security Hardening row records Step 1 as implemented, remaining
-  steps not started (full plan stays in the private record, per the owner's existing decision to keep
-  architecture/exposure detail out of the public repository).
+- `.github/workflows/roll-intelligence-sync.yml`, `.github/workflows/ops-monitor.yml`: their own scheduled
+  Bungie reads now use a dedicated credential, read only by the real (non-pull_request) job, which is scoped to
+  a new "automation" GitHub Environment (owner-provisioned; see the owner checklist in the private record). The
+  pull_request-triggered dry-run jobs no longer reference this credential at all, relying on the
+  already-tested cache-fallback behavior instead -- see the revised, corrected entry below for why this
+  mattered and what else changed as a result.
+- `tools/intel/sync.js`, `tools/ops/run.js`, `tools/ops/ops.js`: updated so a missing/unavailable credential
+  produces a clearly labelled, correctly classified status (never silently indistinguishable from a healthy
+  run, and never falsely advancing freshness/recovery state) -- see the revised entry below for the specifics.
+- Docs updated to match (`docs/operations.md`, `docs/operations-runbook.md`, `docs/roll-intelligence-pipeline.md`,
+  `docs/master-roadmap.md`'s API Security Hardening row).
 
-**What this does and does not do:** closes the shared-fate risk (a blocked/throttled production key no longer
-also takes down the sync and the monitor) on its own. Does **not** touch the browser-key-exposure question
-(production or staging `config.js` still ship their own key) -- that is Step 2 (gateway coverage extension),
-a separate, larger, owner-reviewed-before-implementation piece of work, not started here.
+**Owner-run provisioning this step still needs, not done by this change:** register a separate Bungie
+application for automation use, configure the "automation" GitHub Environment (deployment branch policy
+restricted to `main`), and add its credential as an environment secret -- see the private record's owner
+checklist for the exact sequence. No credential was created, rotated, retrieved, or printed by this change.
 
-**Owner-run provisioning this step still needs, not done by this PR:** (1) register a new Bungie application for
-automation use (separate from both the production and staging site apps); (2) add the
-`BUNGIE_AUTOMATION_API_KEY` repository secret with that application's real key; until then, `sync`/`monitor`
-report a clear, named configuration finding rather than failing silently or guessing. No credential was
-created, rotated, retrieved, or printed by this change -- `node tools/ops/secretscan.js`: 673 tracked files, 0
-findings, both before and after.
+## API Security Hardening, Step 1: independent-review corrections (Dec 19 2026)
 
-Local test evidence: `node tests/intel_tests.js` 89/0 (new: the `::warning::` log-line assertion);
-`node tests/ops_tests.js` 107/0 (new: the `noKey` finding-shape assertion, plus the existing 401/403 assertion
-updated to require the automation secret's name, never the production one); `node tests/ci_guard_tests.js`
-63/0; `python tests/run_all.py e2e_ops e2e_intel e2e_secretscan e2e_netguard mutation_audit`: 5/0; both touched
-workflow YAML files parse cleanly.
+An independent review of the change above found several real issues, corrected in place on the same PR before
+merge (not yet merged, held for owner approval):
+
+1. Pull-request validation jobs no longer reference the automation credential; the real jobs are scoped to a
+   GitHub Environment the owner provisions (see the owner checklist).
+2. `tools/intel/sync.js`'s fallback paths now record a distinct, explicitly-labelled outcome and never advance
+   the success/verified timestamp a genuine live check would; positive and negative regression controls added.
+3. A pull-request validation step's test-output piping now propagates a failing test's exit code; matches the
+   pattern already used elsewhere in this project.
+4. The automation credential's own health is now reported distinctly from the production configuration's, so a
+   pull-request validation run never shows a false alarm.
+5. Outbound credential-bearing requests are now restricted to their intended host with redirects disabled;
+   regression tests cover both.
+6. Added regression coverage proving no fallback to the production credential exists, across several
+   credential/upstream-state combinations.
+7. Public documentation wording trimmed to operational facts only, per the owner's existing decision to keep
+   architecture and exposure detail in the private record.
+
+Local test evidence after these corrections: `node tests/intel_tests.js` 99/0 (was 89 before the corrective
+pass); `node tests/ops_tests.js` 108/0; `node tests/ci_guard_tests.js` 71/0; full local regression
+(`python tests/run_all.py -j 4`, `worker/app` dependencies installed first): see this PR's own description for
+the exact count and any pre-existing, unrelated local-environment gaps. `node tools/ops/secretscan.js`: see the
+same description for the exact tracked-file/findings count on the corrected head. No credential created,
+rotated, retrieved, or printed at any point in this corrective pass.
 
 ## 05M Phase 5 closure (M15, M30) — consolidated evidence package (Dec 19 2026)
 

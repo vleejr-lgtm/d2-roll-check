@@ -59,7 +59,12 @@ jobs:
         with:
           node-version: '22'
       - name: Engine checks
-        run: for t in engine intel eval; do node "tests/${t}_tests.js" | tail -1; done
+        run: |
+          set -uo pipefail
+          for t in engine intel eval; do
+            node "tests/${t}_tests.js" > "/tmp/${t}.log" 2>&1 || { echo "::error::tests/${t}_tests.js failed"; tail -25 "/tmp/${t}.log"; exit 1; }
+            tail -1 "/tmp/${t}.log"
+          done
       - name: Read the last published data
         run: |
           set -euo pipefail
@@ -74,16 +79,24 @@ jobs:
           key: intel-cache-${{ github.run_id }}
           restore-keys: intel-cache-
       - name: Sync (dry run)
-        env:
-          # Separate from the production browser key pages.yml writes into config.js (Dec 4 2026 owner decision,
-          # finally executed): never a fallback to it.
-          BUNGIE_AUTOMATION_API_KEY: ${{ secrets.BUNGIE_AUTOMATION_API_KEY }}
+        # Deliberately no automation credential here: a pull_request run executes the PR branch's own copy of
+        # this file, so any same-repo branch could otherwise read it back out. The dry run exercises the
+        # already-tested, already-correct "no credential" path (tools/intel/sync.js's own noKey handling):
+        # a warm cache (the common case -- intel-data already exists) is used with a visible warning; a
+        # genuinely cold cache fails honestly, which is the correct, not-masked outcome for this intentionally
+        # credential-free context. See tests/intel_tests.js for both paths' own deterministic coverage.
         run: node --max-old-space-size=6144 tools/intel/sync.js --data intel-data --cache .intel-cache --dry-run
 
   sync:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Restricts BUNGIE_AUTOMATION_API_KEY (below) to runs that GitHub's own deployment-branch policy allows for
+    # this environment -- the owner must create the "automation" environment, set its deployment branch policy
+    # to main only, and move the secret into it (see docs/operations.md's owner-provisioning checklist) BEFORE
+    # this takes effect; referencing an environment that doesn't exist yet is otherwise auto-created with no
+    # protection, so this line alone is not the control -- the owner-run environment configuration is.
+    environment: automation
     permissions:
       contents: write   # push the intel-data branch
       issues: write     # failure / stale source alerts

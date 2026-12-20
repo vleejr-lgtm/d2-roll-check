@@ -51,6 +51,12 @@ console.log('health classification');
   const nk = healthy(); nk.bungie = { ok: false, http: 0, ms: 0, noKey: true, error: 'BUNGIE_AUTOMATION_API_KEY not available to this run' };
   const nf = by(O.evaluate(nk, null, T0), 'bungie-api');
   ok(nf.status === 'unavailable' && nf.origin === 'config' && nf.certain === true && /BUNGIE_AUTOMATION_API_KEY/.test(nf.action) && !/\bBUNGIE_API_KEY\b/.test(nf.action), 'no automation key provisioned yet: a distinct, certain configuration finding naming only the automation secret', nf);
+  // the same noKey condition in a PR-validation run must never look like a real missing-configuration alarm --
+  // it is the deliberate, intentionally-credential-free design (Item 1/4's own fix), not an incident
+  const nkPr = healthy(); nkPr.prValidation = true; nkPr.bungie = { ok: false, http: 0, ms: 0, noKey: true, error: 'BUNGIE_AUTOMATION_API_KEY not available to this run' };
+  const nfPr = by(O.evaluate(nkPr, null, T0), 'bungie-api');
+  ok(nfPr.status === 'operational' && nfPr.skipped === true && !/unavailable|missing|refused/i.test(nfPr.summary || ''),
+    'the identical noKey condition, in PR validation context, reports a plain "not checked" rather than a false configuration alarm', nfPr);
   // manifest freshness
   const q = healthy(); q.bungie.version = 'm-2'; q.intel.state.manifest.checked = H(-13);
   ok(by(O.evaluate(q, null, T0), 'manifest').status === 'stale', 'newer Bungie manifest for 13 h: Stale');
@@ -417,6 +423,36 @@ console.log('sync self-healing');
     const fake = async (url, init) => { posts++; return { status: 502, ok: false }; };
     const r = await R.gh(fake, { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo' }, '/actions/workflows/pages.yml/dispatches', { method: 'POST', body: '{}' });
     ok(r.status === 502 && posts === 1, 'a GitHub write answered 502 is sent once, never retried', posts);
+  }
+
+  console.log('probeBungie: automation key isolation (Dec 19 2026 corrective pass, items 5/6)');
+  {
+    const seen = [];
+    const fake = async (url, init) => {
+      seen.push({ url, key: init && init.headers && init.headers['X-API-Key'], redirect: init && init.redirect });
+      if (url.includes('GlobalAlerts')) return { status: 200, ok: true, json: async () => ({ Response: [] }) };
+      return { status: 200, ok: true, json: async () => ({ ErrorCode: 1, Response: { version: 'v1' } }) };
+    };
+    const out = await R.probeBungie(fake, 'synthetic-automation-key-aaaa');
+    ok(out.ok && seen.length === 2 && seen.every(s => s.key === 'synthetic-automation-key-aaaa'),
+      'probeBungie sends exactly the key it was given, on both calls it makes', seen);
+    ok(seen.every(s => s.redirect === 'manual'), 'probeBungie never follows a redirect on either key-bearing call', seen);
+
+    const noKey = await R.probeBungie(fake, undefined);
+    ok(noKey.noKey === true && !noKey.ok, 'no key given: a distinct, certain noKey result, never a network call', noKey);
+
+    // item 5: a 401/403-rejecting upstream is classified as not ok, and the production key (if ever present in
+    // the real process env) is never substituted in -- probeBungie takes only the key its caller passes it.
+    const reject = async (url) => (url.includes('GlobalAlerts') ? { status: 403, ok: false, json: async () => ({}) } : { status: 401, ok: false, json: async () => ({ ErrorCode: 2101, ErrorStatus: 'ApiKeyMissingFromRequest' }) });
+    const rOut = await R.probeBungie(reject, 'synthetic-automation-key-bbbb');
+    ok(!rOut.ok && rOut.http === 401, 'a rejected (401) automation key probe is reported as not ok, never silently treated as healthy', rOut);
+
+    // item 5: throttling (429 / ErrorCode 36) is reported, not retried into a different key, and the real
+    // module-level req() helper's own backoff (tested implicitly) never substitutes a different credential.
+    let throttleCalls = 0;
+    const throttle = async (url) => { throttleCalls++; return (url.includes('GlobalAlerts') ? { status: 200, ok: true, json: async () => ({ Response: [] }) } : { status: 429, ok: false, json: async () => ({ ErrorCode: 36, ThrottleSeconds: 1 }) }); };
+    const tOut = await R.probeBungie(throttle, 'synthetic-automation-key-cccc');
+    ok(!tOut.ok && tOut.errorCode === 36 && throttleCalls > 0, 'a throttled (429, ErrorCode 36) automation key probe is reported as not ok', tOut);
   }
 
   console.log('secret scan');
