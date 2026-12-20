@@ -282,3 +282,110 @@ the production section specifically, not just anywhere in the file.
 (every Access-blocked shape, an unblocked 200 with real content, an unblocked 200 with this app's own API
 shape, a redirect to a non-Access host, and a failed request) -- no real network, nothing deployed. Nothing
 here has been tested against a real production deployment.
+
+## 9. The owner-run deployment sequence, consolidated (no step here is automated yet)
+
+Everything below is the owner's own, by-hand sequence -- nothing in this repository runs any of it, and
+nothing in this session executed any of it. It exists so the full path from "nothing deployed" to "a real,
+verified production deployment" is written down in one place, in order, rather than scattered across
+sections 1-8. **Reading this section is not performing any of it.**
+
+### 9.1 Prerequisites (confirm before starting)
+
+1. PR #158 (Phase A config) and PR #159 (Phase B gateway) are merged to `main` -- done
+   (`a8c63c02893e0ad798620e36d5329c3d1e5dab8a`, `b04aabc50eb77a31705a103085433e6293288175`).
+2. This PR (#160: the guarded build script and the post-deploy Access check) is reviewed and merged --
+   **the owner's own decision, not assumed by writing this section.**
+3. Step 4's Confidential Bungie OAuth application exists, with its client id, client secret and API key
+   copied somewhere the owner controls (a password manager, not this repository, not this chat).
+4. The whole-site and admin Cloudflare Access applications exist (owner reports already done, section 3) and
+   their team domain and Application Audience (AUD) tag are in hand for step 5 below.
+
+### 9.2 Cloudflare secrets, in this order (owner's own machine, step 5 in full)
+
+```powershell
+cd worker/app
+npx wrangler secret put BUNGIE_CLIENT_ID --env production
+npx wrangler secret put BUNGIE_CLIENT_SECRET --env production
+npx wrangler secret put BUNGIE_API_KEY --env production
+npx wrangler secret put TOKEN_KEY_CURRENT --env production
+npx wrangler secret put TOKEN_KEY_V1 --env production
+npx wrangler secret put HASH_KEY --env production
+npx wrangler secret put ACCESS_TEAM_DOMAIN --env production
+npx wrangler secret put ACCESS_AUD --env production
+npx wrangler secret put ADMIN_BNET_IDS --env production
+npx wrangler secret put ADMIN_ACCESS_EMAILS --env production
+```
+
+Each value's source is in step 5 above; `TOKEN_KEY_V1` and `HASH_KEY` are freshly generated, never copied
+from staging or local development. **This is the one point where the production Bungie API key is entered,
+and it is never read back or fingerprinted by anything in this repository afterward** (section 7's
+key-crossing note) -- confirm by eye, at entry time, that the value being piped in is this Worker's own
+production key (step 4), not staging's or the GitHub Pages production application's, before pressing enter.
+`ADMIN_WA_ENROLL_CODE` (the admin passkey) is a later step, after the Worker is live -- not entered here.
+
+### 9.3 Build the site (automated by this PR, run by the owner)
+
+```powershell
+cd worker/app
+..\..\tools\deploy\build-production-site.ps1 -Build <build id>
+```
+
+Produces `.site`, refuses to proceed if `WRITES_ENABLED` is not `"false"`, and refuses to report success if
+`checkNoBrowserKey` finds anything. A clean run prints `production build ok: <build id>`. **This step alone
+does not deploy anything.**
+
+### 9.4 Deployment authorization -- the actual gap
+
+**There is still no deploy wrapper for production.** Staging has one (`deploy-staging.ps1`, M16: pinned
+Wrangler only, an integrity check against the staged bytes, a read-back that confirms the served build id).
+Production has no equivalent. Until one is built and reviewed, the owner's only path to a real deployment is
+running Wrangler directly, by hand:
+
+```powershell
+cd worker/app
+npx wrangler deploy --config wrangler.toml --env production --no-bundle
+```
+
+**Running this command bypasses every automated guard this repository has for a deploy** -- the staging
+wrapper's own integrity check, its byte-for-byte compile comparison, and its authenticated read-back of the
+served build id all have no production equivalent yet. This is a materially different situation from
+staging, where a reviewed wrapper exists and a direct Wrangler call is the documented *bypass* of something
+already built; here, direct Wrangler *is* the only path, not a bypass of one. The explicit, deliberate
+decision to run this command, on this environment, for the first time, is the owner's own GO -- distinct
+from merely having the secrets entered and the site built. State the build id being deployed and get an
+explicit go-ahead before running it, every time, the same way M16's own real-deploy flag
+(`-Deploy -AuthorizeDeploy <build id>`) requires a build id named out loud, not just a bare switch.
+
+### 9.5 Access validation (automated by this PR, run by the owner, immediately after any deploy)
+
+```powershell
+node tools/deploy/verify-production-access.js --host d2rc-app-production.d2commandcenter.workers.dev
+```
+
+All three checks (`/`, `/api/public/manifest`, `/admin`) must report `ok`. A `FAIL` on `/` or
+`/api/public/manifest` means an unauthenticated request reached real application content -- whole-site
+Access is not actually enforcing. A `FAIL` on `/admin` means the admin application's MFA challenge did not
+appear -- check the Access policy's MFA tab directly (the standing admin-MFA-inherit-trap finding: a
+disabled organization-wide MFA setting can silently override a correct-looking per-application policy).
+**Do not treat the deployment as complete until this passes.**
+
+### 9.6 Rollback (fail-closed default, no runbook exists yet)
+
+No production-specific rollback runbook exists (section 7). Until one does, on any post-deploy finding --
+from step 9.5's own check, or anything else -- the default is:
+
+1. **Revert to the last known-good version** through Cloudflare's own deployment history
+   (`npx wrangler deployments list --env production`, then `npx wrangler rollback --env production` to the
+   previous version, or the dashboard's own equivalent), never a fresh deploy of a hastily patched build.
+2. If the finding is itself a secret or Access misconfiguration, **pause rather than patch under pressure**:
+   there is nothing time-critical enough here to justify reintroducing a key or weakening a check as a quick
+   fix -- the same default direction the owner already chose for the automation-key rollback plan (PR #157).
+3. Re-run 9.5 after any rollback or fix, before considering the incident closed.
+
+### 9.7 What this section does not change
+
+Nothing above is new tooling. 9.2-9.3 restate steps 5 and 7 in sequence; 9.5 restates
+`verify-production-access.js`; 9.4 and 9.6 are the two genuine gaps, written down plainly rather than
+implied. Building a production deploy wrapper and a formal rollback runbook remain their own, separate,
+not-yet-started pieces of work.
