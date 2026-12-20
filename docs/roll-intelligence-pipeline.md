@@ -30,7 +30,7 @@ index.html: loadIntel() → RollEngine.setIntel / setTrust → Why panel, Settin
 
 - **Parser and engine**: `sync.js` loads the wishlist parser out of `index.html` and `rollengine.js` the same way the engine tests do. The published picks and the browser's picks come from the same code.
 - **Pages deploy**: `pages.yml` copies the latest snapshot into the site. A publish starts it with `gh workflow run`.
-- **Secrets**: the manifest uses the existing `BUNGIE_API_KEY` repo secret. No new secrets on GitHub.
+- **Secrets**: the manifest uses `BUNGIE_AUTOMATION_API_KEY` (a separate Bungie application from the production browser key `pages.yml` ships -- owner decision Dec 4 2026; new secret, owner-provisioned).
 - **Worker** (optional): a keepalive cron (`worker/keepalive-worker.js`).
 - **Browser caches**: unchanged. The app still parses the lists itself; the published data adds estimates, change notes and health. It's cached in IndexedDB under the new key `intel` (30 minutes).
 
@@ -119,6 +119,6 @@ Live check against the real lists (bungie.net isn't reachable from my sandbox, s
 
 ## Running it
 
-- Locally: `node --max-old-space-size=6144 tools/intel/sync.js --data intel-data --cache .intel-cache --dry-run` (set `BUNGIE_API_KEY` in your shell; never in a file).
+- Locally: `node --max-old-space-size=6144 tools/intel/sync.js --data intel-data --cache .intel-cache --dry-run` (set `BUNGIE_AUTOMATION_API_KEY` in your shell; never in a file).
 - On GitHub: Actions, Roll intelligence sync, Run workflow. Options: force, rollback, unpin.
 - First run creates the `intel-data` branch. Don't protect that branch; the workflow force pushes it.

@@ -152,5 +152,43 @@ console.log('the staging deploy wrapper (05M M16)');
   ok(runs.length > 0 && runs.every(c => /\(\s*'git'$/.test(c)), 'the helper runs only git, never wrangler', runs);
 }
 
+console.log('automation vs. production Bungie key isolation');
+{
+  // item 7 of the Dec 19 2026 corrective pass: a call site like `env.BUNGIE_AUTOMATION_API_KEY ||
+  // env.BUNGIE_API_KEY` would defeat every credential-isolation test above, since those tests pass the key
+  // explicitly rather than through a real process.env read -- this check reads the real source files
+  // themselves (not just the workflow YAML) for exactly that shape, and for any other direct read of the
+  // production key's env var name outside the one documented boolean presence check (PROD_KEY_PRESENT).
+  for (const name of ['tools/intel/sync.js', 'tools/ops/run.js']){
+    const src = code(read(name));
+    ok(!/BUNGIE_AUTOMATION_API_KEY\s*\|\|/.test(src) && !/\|\|\s*\S*BUNGIE_API_KEY/.test(src),
+      name + ': no "automation key || production key" fallback shape exists', name);
+    const bareEnvRead = [...src.matchAll(/\benv\.BUNGIE_API_KEY\b/g)];
+    ok(bareEnvRead.length === 0, name + ': env.BUNGIE_API_KEY (the real production credential) is never read directly -- only PROD_KEY_PRESENT, a boolean computed by the workflow, not the key itself', bareEnvRead.length);
+  }
+  // Dec 19/20 2026 owner-reported wording fix: no source file may describe BUNGIE_AUTOMATION_API_KEY as a
+  // repository secret anywhere -- it lives only in the automation GitHub Environment.
+  for (const name of ['tools/ops/ops.js', 'tools/ops/run.js', 'tools/intel/sync.js']){
+    const src = code(read(name));
+    const mis = [...src.matchAll(/(?:BUNGIE_AUTOMATION_API_KEY|automation key)[^\n]{0,160}repository secret|repository secret[^\n]{0,160}(?:BUNGIE_AUTOMATION_API_KEY|automation key)/gi)]
+      .filter(m => !/\b(never|not|no)\s+a\s+(?:plain\s+)?repository secret/i.test(m[0]));
+    ok(mis.length === 0, name + ': the automation key is never described as a repository secret anywhere near its own mention, except to say it is not one', mis.map(m => m[0]));
+  }
+  // Item 1/6 of the Dec 19 2026 corrective pass: a pull_request run executes the PR branch's own copy of these
+  // workflow files, so the automation key must never be readable by a dry-run job, and the production key must
+  // never be read anywhere in these two files except as a boolean presence check.
+  for (const name of ['roll-intelligence-sync.yml', 'ops-monitor.yml']){
+    const w = flows.find(x => x.f === name).t;
+    const jobs = w.slice(w.indexOf('\njobs:\n')).split(/\n  (?=[A-Za-z0-9_-]+:\n)/).filter(j => /runs-on:/.test(j));
+    const prJobs = jobs.filter(j => /if:\s*github\.event_name == 'pull_request'/.test(j));
+    const realJobs = jobs.filter(j => /if:\s*github\.event_name != 'pull_request'/.test(j));
+    ok(prJobs.length === 1 && realJobs.length === 1, name + ': exactly one PR-triggered job and one real job found', { prJobs: prJobs.length, realJobs: realJobs.length });
+    ok(!/secrets\.BUNGIE_AUTOMATION_API_KEY/.test(prJobs[0]), name + ': the pull_request job never reads the real automation key secret', prJobs[0].slice(0, 200));
+    const bareProdKey = [...w.matchAll(/secrets\.BUNGIE_API_KEY(?!\s*!=\s*'')/g)];
+    ok(bareProdKey.length === 0, name + ': secrets.BUNGIE_API_KEY (the production browser key) is never read here except inside a != \'\' presence check', bareProdKey.length);
+    ok(/environment:\s*automation/.test(realJobs[0]), name + ": the real job is scoped to the \"automation\" environment (owner must configure its deployment-branch policy to main only -- the YAML reference alone is not the control)", realJobs[0].slice(0, 300));
+  }
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

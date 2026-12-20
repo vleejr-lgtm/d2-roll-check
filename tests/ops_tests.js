@@ -6,6 +6,11 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const O = require('../tools/ops/ops.js');
 const R = require('../tools/ops/run.js');
 const S = require('../tools/intel/sync.js');
+// Every existing fixture in this file (healthy()'s site.http: 200 baseline) predates Dec 19 2026's Pages
+// retirement and assumes a normally-functioning site, so the file-wide default here is false; only the
+// dedicated "GitHub Pages intentionally retired" block below turns it on, matching the real module default
+// (tools/ops/ops.js's own PAGES_RETIRED starts true) for exactly the scenarios that test it.
+O.setPagesRetired(false);
 let pass = 0, fail = 0;
 const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x).slice(0, 400) : ''); } };
 const T0 = '2026-11-29T12:00:00.000Z', H = h => new Date(Date.parse(T0) + h * 3600e3).toISOString();
@@ -45,7 +50,18 @@ console.log('health classification');
   ok(by(O.evaluate(p, null, T0), 'bungie-api').status === 'degraded', 'ThrottleSeconds > 0: Degraded');
   p.bungie = { ok: false, http: 401, errorCode: 2101, errorStatus: 'ApiKeyMissingFromRequest' };
   const k = by(O.evaluate(p, null, T0), 'bungie-api');
-  ok(k.origin === 'config' && /BUNGIE_API_KEY/.test(k.action), 'API key refused: configuration, points at the secret');
+  ok(k.origin === 'config' && /BUNGIE_AUTOMATION_API_KEY/.test(k.action), 'API key refused: configuration, points at the automation secret, not the production one');
+  // the automation key not being provisioned yet is its own distinct finding, not folded into the generic
+  // "Bungie did not answer" path, and must never name the production secret
+  const nk = healthy(); nk.bungie = { ok: false, http: 0, ms: 0, noKey: true, error: 'BUNGIE_AUTOMATION_API_KEY not available to this run' };
+  const nf = by(O.evaluate(nk, null, T0), 'bungie-api');
+  ok(nf.status === 'unavailable' && nf.origin === 'config' && nf.certain === true && /BUNGIE_AUTOMATION_API_KEY/.test(nf.action) && !/\bBUNGIE_API_KEY\b/.test(nf.action), 'no automation key provisioned yet: a distinct, certain configuration finding naming only the automation secret', nf);
+  // the same noKey condition in a PR-validation run must never look like a real missing-configuration alarm --
+  // it is the deliberate, intentionally-credential-free design (Item 1/4's own fix), not an incident
+  const nkPr = healthy(); nkPr.prValidation = true; nkPr.bungie = { ok: false, http: 0, ms: 0, noKey: true, error: 'BUNGIE_AUTOMATION_API_KEY not available to this run' };
+  const nfPr = by(O.evaluate(nkPr, null, T0), 'bungie-api');
+  ok(nfPr.status === 'operational' && nfPr.skipped === true && !/unavailable|missing|refused/i.test(nfPr.summary || ''),
+    'the identical noKey condition, in PR validation context, reports a plain "not checked" rather than a false configuration alarm', nfPr);
   // manifest freshness
   const q = healthy(); q.bungie.version = 'm-2'; q.intel.state.manifest.checked = H(-13);
   ok(by(O.evaluate(q, null, T0), 'manifest').status === 'stale', 'newer Bungie manifest for 13 h: Stale');
@@ -59,7 +75,7 @@ console.log('health classification');
   ok(by(O.evaluate(g, null, T0), 'actions-sync').status === 'stale', 'no sync success for 30 h: Stale');
   g.gh.sync.state = 'disabled_inactivity';
   ok(by(O.evaluate(g, null, T0), 'actions-sync').status === 'maintenance', 'schedule paused by GitHub: Maintenance required');
-  // published data behind the branch
+  // published data behind the branch (file default is already off; see the dedicated PAGES_RETIRED block for today's real default)
   const d = healthy(); d.site.intelVersion = 'old'; d.intel.latest.at = H(-3);
   ok(by(O.evaluate(d, null, T0), 'published').status === 'stale', 'site serves an older snapshot for 3 h: Stale');
   // config and secrets
@@ -87,6 +103,50 @@ console.log('health classification');
   cl.client.at = H(-24 * 8);
   ok(by(O.evaluate(cl, null, T0), 'client').status === 'operational', 'browser reports older than 7 days ignored');
 }
+
+console.log('GitHub Pages intentionally retired (Dec 19 2026 owner decision): no false incident, no redeploy advice');
+O.setPagesRetired(true); // the real production default -- this whole block tests the retired state specifically
+{
+  // every scenario below uses a site probe that would, pre-retirement, have produced an "unavailable"/404
+  // finding with "rerun Deploy site" advice and (via a stale published check) a planned dispatch-pages
+  // recovery -- none of that should happen while retired, and none of it should open an incident.
+  const down = healthy(); down.site = { http: 404, ms: 0, build: '', configOk: null, intelVersion: '' };
+  const r = O.evaluate(down, null, T0);
+  const site = by(r, 'site');
+  ok(site.status === 'operational', 'a 404 while retired is reported as expected retirement, operational -- never "maintenance" or "unavailable", so it opens no incident and sends no notification', site);
+  ok(!site.needsIssue, 'the expected-retired state never files an issue', site.needsIssue);
+  ok(!/rerun Deploy site/.test(site.action || ''), 'the retired site check never suggests redeploying Pages', site.action);
+  ok(/retired/i.test(site.summary), 'the retired site check names retirement in its own summary', site.summary);
+
+  // the actions-pages (historical deployment run) check also stops alerting while retired -- no aging
+  // "last deploy success N days ago" line with no context, and no 'degraded' from a failed-run read that
+  // can no longer happen (the workflow never runs at all while owner-disabled)
+  const pg = by(r, 'actions-pages');
+  ok(pg.status === 'operational' && /retired/i.test(pg.summary), 'the historical-deployment check reports retirement plainly, operational, no alert', pg);
+
+  // the published check also stops suggesting a redeploy while the site itself cannot be reached
+  const pub = by(r, 'published');
+  ok(!/Deploy site workflow/.test(pub.summary || ''), 'the published check never repeats the stale-redeploy advice while retired', pub.summary);
+
+  // every other check is unaffected: Bungie health, sync schedule and the rest of healthy() still read Operational
+  ok(r.overall !== 'unavailable', 'the overall result is not dragged down to Unavailable by the retired Pages check alone', r.overall);
+  ok(by(r, 'bungie-api').status === 'operational', 'Bungie health is still checked and still healthy, unaffected by Pages retirement');
+  ok(by(r, 'actions-sync').status === 'operational', 'the sync schedule check is still checked and still healthy, unaffected by Pages retirement');
+
+  // the runner-level recovery plan never proposes a Pages redeploy while retired, even in the one condition
+  // that used to trigger it (published stale, main sitting at the last deployed revision)
+  const stale = healthy(); stale.site.intelVersion = 'older-version'; stale.intel.latest.at = H(-10);
+  const rec = O.recoveryPlan(O.evaluate(stale, null, T0), {}, T0);
+  ok(!rec.some(a => a.kind === 'dispatch-pages'), 'no dispatch-pages recovery is ever planned while retired, even when the pre-retirement trigger condition is met', rec);
+
+  // anomaly: retired, but the site still answers. Worth a human's attention -- but never told to redeploy.
+  const up = healthy(); // site.http: 200 by default
+  const siteUp = by(O.evaluate(up, null, T0), 'site');
+  ok(siteUp.status === 'maintenance' && siteUp.needsIssue, 'retired but still reachable (HTTP 200) is flagged for a human to investigate, unlike the expected-retired case', siteUp);
+  ok(!/rerun Deploy site/i.test(siteUp.action || '') && /do not redeploy/i.test(siteUp.action || ''), 'the anomaly action text explicitly tells the reader not to redeploy, never instructs one', siteUp.action);
+  ok(/unexpected|investigat/i.test(siteUp.summary + ' ' + siteUp.action), 'the anomaly is described as something to investigate, not an outage to fix by redeploying', { summary: siteUp.summary, action: siteUp.action });
+}
+O.setPagesRetired(false); // restore the file-wide default for every test after this point
 
 console.log('frontend smoke check (05M M25: ran flag, unchecked[], partial runs never read as plain healthy)');
 {
@@ -193,6 +253,8 @@ console.log('incident lifecycle, dedupe, cooldown, recovery notices');
 }
 
 console.log('recovery plan (safe actions only)');
+// this block's dispatch-pages scenarios test the pre-retirement recovery path (file default is already off);
+// see the dedicated PAGES_RETIRED block below for the retired-by-default behavior
 {
   const g = healthy(); g.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-10.1), updated: H(-10) }];
   const plan = O.recoveryPlan(O.evaluate(g, null, T0), {}, T0);
@@ -340,7 +402,7 @@ console.log('sync self-healing');
       if (/\/labels$/.test(url)) return J({}, 201);
       return J({}, 404);
     };
-    const env = { GITHUB_TOKEN: 'ghs_faketoken0000', GITHUB_REPOSITORY: 'me/repo', BUNGIE_API_KEY: 'k'.repeat(32), BUNGIE_CLIENT_ID: '1',
+    const env = { GITHUB_TOKEN: 'ghs_faketoken0000', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k'.repeat(32), PROD_KEY_PRESENT: 'true', BUNGIE_CLIENT_ID: '1',
       DISCORD_HEALTH_WEBHOOK_URL: 'https://discord.com/api/webhooks/111/healthTOKEN', DISCORD_UPDATES_WEBHOOK_URL: 'https://discord.com/api/webhooks/222/updatesTOKEN' };
     const logs = []; const log = m => logs.push(m);
     const go = (now, extra) => R.run(Object.assign({ data, intel: idir, env, fetch: fake, log, now, mode: 'health' }, extra));
@@ -378,6 +440,9 @@ console.log('sync self-healing');
   }
 
   console.log('deploy recovery through the runner (exact revision, no retries of writes)');
+  // this whole block exercises the pre-retirement redeploy-the-live-revision recovery path -- still correct
+  // code, for whenever the owner flips PAGES_RETIRED back off (file default is already off); a separate
+  // block above proves the retired-by-default state blocks it.
   for (const moved of [false, true]){
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsdep-')), idir = path.join(tmp, 'intel-data');
     fs.mkdirSync(path.join(idir, 'intel'), { recursive: true });
@@ -401,7 +466,7 @@ console.log('sync self-healing');
       if (url.includes('roll-intelligence-sync.yml/runs')) return J({ workflow_runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created_at: H(-1), updated_at: H(-1) }] });
       return J({ workflow_runs: [] });
     };
-    const r = await R.run({ data: path.join(tmp, 'ops'), intel: idir, env: { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo', BUNGIE_API_KEY: 'k' }, fetch: fake, log: () => {}, now: T0, notify: false });
+    const r = await R.run({ data: path.join(tmp, 'ops'), intel: idir, env: { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k', PROD_KEY_PRESENT: 'true' }, fetch: fake, log: () => {}, now: T0, notify: false });
     const pg = sent.find(x => x[0].includes('pages.yml'));
     if (!moved) ok(pg && pg[1].ref === 'main' && pg[1].inputs.expected_sha === LIVE && r.done.find(a => a.kind === 'dispatch-pages').ok, 'redeploy pinned to the live commit (expected_sha)', sent);
     else ok(!pg && /main moved/.test(r.done.find(a => a.kind === 'dispatch-pages').note), 'main moved between the check and the dispatch: nothing deployed', r.done);
@@ -412,6 +477,44 @@ console.log('sync self-healing');
     const fake = async (url, init) => { posts++; return { status: 502, ok: false }; };
     const r = await R.gh(fake, { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo' }, '/actions/workflows/pages.yml/dispatches', { method: 'POST', body: '{}' });
     ok(r.status === 502 && posts === 1, 'a GitHub write answered 502 is sent once, never retried', posts);
+  }
+
+  console.log('probeBungie: automation key isolation (Dec 19 2026 corrective pass, items 5/6)');
+  {
+    // the captured key is compared and reduced to a boolean before it ever reaches a log line -- CodeQL's
+    // js/clear-text-logging rule flags any value read from an X-API-Key header that reaches console.log, even
+    // a synthetic test string, so the raw value itself is never passed to ok()'s own logging path.
+    const seen = [];
+    const fake = async (url, init) => {
+      const key = init && init.headers && init.headers['X-API-Key'];
+      seen.push({ url, keyMatchesExpected: key === 'synthetic-automation-key-aaaa', redirect: init && init.redirect });
+      if (url.includes('GlobalAlerts')) return { status: 200, ok: true, json: async () => ({ Response: [] }) };
+      return { status: 200, ok: true, json: async () => ({ ErrorCode: 1, Response: { version: 'v1' } }) };
+    };
+    const out = await R.probeBungie(fake, 'synthetic-automation-key-aaaa');
+    ok(out.ok && seen.length === 2 && seen.every(s => s.keyMatchesExpected),
+      'probeBungie sends exactly the key it was given, on both calls it makes', seen);
+    ok(seen.every(s => s.redirect === 'manual'), 'probeBungie never follows a redirect on either key-bearing call', seen);
+
+    const noKey = await R.probeBungie(fake, undefined);
+    ok(noKey.noKey === true && !noKey.ok, 'no key given: a distinct, certain noKey result, never a network call', noKey);
+
+    // item 5: a 401/403-rejecting upstream is classified as not ok; the header capture (reduced to a boolean
+    // before logging, same discipline as above) proves the exact key passed in was what was sent on every
+    // attempt, not a different value substituted in on retry or rejection.
+    const rejectKeysOk = [];
+    const reject = async (url, init) => { const k = init && init.headers && init.headers['X-API-Key']; rejectKeysOk.push(k === 'synthetic-automation-key-bbbb'); return (url.includes('GlobalAlerts') ? { status: 403, ok: false, json: async () => ({}) } : { status: 401, ok: false, json: async () => ({ ErrorCode: 2101, ErrorStatus: 'ApiKeyMissingFromRequest' }) }); };
+    const rOut = await R.probeBungie(reject, 'synthetic-automation-key-bbbb');
+    ok(!rOut.ok && rOut.http === 401, 'a rejected (401) automation key probe is reported as not ok, never silently treated as healthy', rOut);
+    ok(rejectKeysOk.length > 0 && rejectKeysOk.every(Boolean), 'every attempt against the rejecting upstream sent exactly the key passed in, never a different value', rejectKeysOk);
+
+    // item 5: throttling (429 / ErrorCode 36) is reported, not retried into a different key; same header-key
+    // proof as above, across every retry attempt the throttle backoff makes.
+    const throttleKeysOk = [];
+    const throttle = async (url, init) => { const k = init && init.headers && init.headers['X-API-Key']; throttleKeysOk.push(k === 'synthetic-automation-key-cccc'); return (url.includes('GlobalAlerts') ? { status: 200, ok: true, json: async () => ({ Response: [] }) } : { status: 429, ok: false, json: async () => ({ ErrorCode: 36, ThrottleSeconds: 1 }) }); };
+    const tOut = await R.probeBungie(throttle, 'synthetic-automation-key-cccc');
+    ok(!tOut.ok && tOut.errorCode === 36 && throttleKeysOk.length > 0, 'a throttled (429, ErrorCode 36) automation key probe is reported as not ok', tOut);
+    ok(throttleKeysOk.every(Boolean), 'every attempt against the throttling upstream (retries included) sent exactly the key passed in, never a different value', throttleKeysOk);
   }
 
   console.log('secret scan');

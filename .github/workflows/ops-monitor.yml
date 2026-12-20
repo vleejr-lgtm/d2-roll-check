@@ -88,7 +88,15 @@ jobs:
         run: python tools/ops/smoke.py smoke.json
       - name: Monitor (dry run)
         env:
-          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+          # Deliberately no automation credential here: a pull_request run executes the PR branch's own copy
+          # of this file, so any same-repo branch could otherwise read it back out. PR_VALIDATION tells
+          # tools/ops/ops.js this is intentionally credential-free PR validation, not a real outage or missing
+          # provisioning, so the bungie-api check reports a plain "not checked in PR validation" rather than a
+          # false configuration alarm.
+          PR_VALIDATION: 'true'
+          # Boolean only, for the "required configuration" health check -- the production secret's value is
+          # never injected into this job.
+          PROD_KEY_PRESENT: ${{ secrets.BUNGIE_API_KEY != '' }}
           BUNGIE_CLIENT_ID_SET: ${{ secrets.BUNGIE_CLIENT_ID != '' }}
           DISCORD_HEALTH_SET: ${{ secrets.DISCORD_HEALTH_WEBHOOK_URL != '' }}
           DISCORD_UPDATES_SET: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL != '' }}
@@ -103,6 +111,12 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Restricts BUNGIE_AUTOMATION_API_KEY (below) to runs that GitHub's own deployment-branch policy allows for
+    # this environment -- the owner must create the "automation" environment, set its deployment branch policy
+    # to main only, and move the secret into it (see docs/operations.md's owner-provisioning checklist) BEFORE
+    # this takes effect; referencing an environment that doesn't exist yet is otherwise auto-created with no
+    # protection, so this line alone is not the control -- the owner-run environment configuration is.
+    environment: automation
     permissions:
       contents: write   # push the ops-data branch
       issues: write     # machine generated maintenance issues
@@ -172,7 +186,11 @@ jobs:
 
       - name: Monitor
         env:
-          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+          # Separate from the production browser key pages.yml writes into config.js: never a fallback to it.
+          BUNGIE_AUTOMATION_API_KEY: ${{ secrets.BUNGIE_AUTOMATION_API_KEY }}
+          # Boolean only, for the "required configuration" health check -- the production secret's value is
+          # never injected into this job.
+          PROD_KEY_PRESENT: ${{ secrets.BUNGIE_API_KEY != '' }}
           BUNGIE_CLIENT_ID: ${{ secrets.BUNGIE_CLIENT_ID }}
           DISCORD_HEALTH_WEBHOOK_URL: ${{ secrets.DISCORD_HEALTH_WEBHOOK_URL }}
           DISCORD_UPDATES_WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
