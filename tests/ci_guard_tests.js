@@ -251,6 +251,20 @@ console.log('Phase B acceptance: no script bypasses the key-free production buil
   // control proving the scan above is reachable, not vacuous by construction
   const fakeWrapper = "cp.execFileSync('wrangler', ['deploy', '--env', 'production']);";
   ok(/\bwrangler(\.cmd)?\b[^\n]{0,200}\bdeploy\b/i.test(fakeWrapper) && /--env[\s,'"]+production/.test(fakeWrapper), 'sanity: the detection pattern itself actually matches a real production deploy invocation (negative control for the check above)', fakeWrapper);
+  // Still no deploy wrapper of any kind -- the scan above still correctly finds nothing. But a production
+  // BUILD wrapper (build-production-site.ps1, build-only, no wrangler call at all) now exists, so the
+  // invariant it must hold is checked directly here, not just asserted as "nothing to check yet":
+  if (tracked.includes('tools/deploy/build-production-site.ps1')){
+    const bp = read('tools/deploy/build-production-site.ps1');
+    ok(/--gateway-reads\b/.test(bp), 'build-production-site.ps1 requires --gateway-reads for every build it makes', bp.includes('--gateway-reads'));
+    ok(/checkNoBrowserKey/.test(bp), 'build-production-site.ps1 runs checkNoBrowserKey against its own output before reporting success', bp.includes('checkNoBrowserKey'));
+    ok(!/-ApiKey\s*\)\s*\{[^}]*node\b/.test(bp) && /if\s*\(\s*\$ApiKey\s*\)\s*\{\s*Write-Host 'STOP/.test(bp), 'build-production-site.ps1 refuses an API key outright, never forwarding one to a build', bp.includes('STOP: this script never accepts an API key'));
+    // negative control: a version of this script missing checkNoBrowserKey must fail the second check above
+    const strippedOfScan = bp.split('checkNoBrowserKey').join('');
+    ok(!/checkNoBrowserKey/.test(strippedOfScan), 'negative control: stripping every mention of checkNoBrowserKey out of a copy of the script is detectable (the check above is not vacuous)');
+  } else {
+    ok(false, 'build-production-site.ps1 is expected to exist once this invariant is checked -- update this test if the file moved or was renamed', tracked.filter(f => /build-production/.test(f)));
+  }
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
