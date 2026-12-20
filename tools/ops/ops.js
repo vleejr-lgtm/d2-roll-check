@@ -14,6 +14,16 @@
 'use strict';
 
 const VERSION = '1.0.0';
+// Owner decision Dec 19 2026: GitHub Pages' "Deploy site" workflow is manually disabled and the production
+// site unpublished, intentionally and indefinitely, for the Cloudflare production migration. This is not an
+// outage to recover from -- flip this back to false only once Pages (or its replacement) is meant to be live
+// and serving again. While true: the site/published checks below report retirement, not an incident needing
+// action, and no automated path plans a Pages redeploy. Every other check (Bungie, sync schedule, manifest,
+// dataset, scripts, configuration) is unaffected and keeps running normally.
+let PAGES_RETIRED = true;
+// Test-only: lets tests exercise the pre-retirement recovery/alert paths (still correct for whenever the
+// owner flips this back off) without reassigning the module-level const directly. Never called by run.js.
+const setPagesRetired = v => { PAGES_RETIRED = !!v; };
 const STATUS = { operational: 0, degraded: 1, stale: 2, unavailable: 3, maintenance: 4 };
 const LABEL = { operational: 'Operational', degraded: 'Degraded', stale: 'Stale', unavailable: 'Unavailable', maintenance: 'Maintenance required' };
 const SEV = { info: 0, warning: 1, error: 2, critical: 3 };
@@ -213,6 +223,7 @@ function evaluate(p, prev, now){
   // GitHub Pages availability, deployed build and data
   const s = C('site', 'Website (GitHub Pages)', 'infrastructure');
   if (!p.site) Object.assign(s, { summary: 'Not checked this run', skipped: true });
+  else if (PAGES_RETIRED && p.site.http !== 200) set(s, 'maintenance', { origin: 'config', summary: 'GitHub Pages is intentionally retired (owner decision, Cloudflare production migration in progress) -- this is expected, not an incident', cause: 'Owner-disabled Deploy site workflow', certain: true, action: 'None: do not re-enable or redeploy Pages. This check resumes normal reporting once the owner flips PAGES_RETIRED back off.', needsIssue: false, labels: [] });
   else if (p.site.http !== 200) set(s, 'unavailable', { summary: 'The site did not load (' + (p.site.http || sanitize(p.site.error || 'no answer', 80)) + ')', origin: p.site.http === 404 ? 'internal' : 'external', cause: p.site.http === 404 ? 'Pages deploy missing or Pages turned off' : 'GitHub Pages outage (githubstatus.com)', certain: false,
     action: p.site.http === 404 ? 'Settings, Pages: source must be GitHub Actions; rerun Deploy site.' : 'Check githubstatus.com. Nothing to fix in the app.', needsIssue: p.site.http === 404, labels: ['automation'] });
   else if (p.site.configOk === false) set(s, 'maintenance', { origin: 'config', summary: 'The site has no Bungie configuration (config.js missing or empty)', cause: 'Deploy ran without the BUNGIE_API_KEY / BUNGIE_CLIENT_ID secrets', certain: false, action: 'Check both repository secrets, then rerun Deploy site.', needsIssue: true, labels: ['security'] });
@@ -222,6 +233,7 @@ function evaluate(p, prev, now){
   const pub = C('published', 'Published data on the site', 'data-source');
   const lv = p.intel && p.intel.latest && p.intel.latest.version;
   if (!p.site || !lv) Object.assign(pub, { summary: 'Not checked this run', skipped: true });
+  else if (PAGES_RETIRED) pub.summary = 'Not checked while GitHub Pages is intentionally retired (Cloudflare migration in progress)';
   else if (p.site.intelVersion !== lv){
     const since = p.intel.latest.at || now;
     if (hours(since, now) >= T.deployLagH) set(pub, 'stale', { summary: 'The site serves ' + sanitize(p.site.intelVersion || 'no snapshot', 40) + ', the latest snapshot is ' + sanitize(lv, 40), cause: 'The deploy after the last publish did not run or failed', certain: false, action: 'None: the monitor starts the Deploy site workflow (same code, new data). If that fails, open its log.' });
@@ -401,7 +413,8 @@ function recoveryPlan(result, ops, now){
     if (!running && can('dispatch-sync')) plan.push({ kind: 'dispatch-sync', what: 'Started a catch-up Roll intelligence sync run on main' });
   } else if (by.manifest && by.manifest.status === 'stale' && !by.manifest.skipped && !running && can('dispatch-sync')) plan.push({ kind: 'dispatch-sync', what: 'Started a sync on main for the new Bungie manifest' });
   const pub = by.published, pg = by['actions-pages'];
-  if (pub && pub.status === 'stale' && !pub.skipped){
+  if (PAGES_RETIRED){ /* never plan a Pages redeploy while intentionally retired (owner decision) */ }
+  else if (pub && pub.status === 'stale' && !pub.skipped){
     const d = (pg && pg.data) || {};
     if (!d.head || !d.lastOkSha) held.push({ kind: 'dispatch-pages', why: 'deploy history or main revision unknown: not redeployed automatically' });
     else if (d.head !== d.lastOkSha) held.push({ kind: 'dispatch-pages', why: 'main (' + d.head.slice(0, 8) + ') is not the revision last deployed (' + d.lastOkSha.slice(0, 8) + '): only an approved, already deployed revision is redeployed automatically' });
@@ -599,5 +612,5 @@ function statusDoc(result, life, ops, extra){
   };
 }
 
-const api = { VERSION, STATUS, LABEL, SEV, T, KEEP, sanitize, sanitizeClient, evaluate, carry, severityOf, lifecycle, recoveryPlan, discordHealth, embedFor, clanUpdate, weekly, classifyChanges, report, claudePrompt, issueFor, marker, ISSUE_LABELS, statusDoc, hours };
+const api = { VERSION, STATUS, LABEL, SEV, T, KEEP, sanitize, sanitizeClient, evaluate, carry, severityOf, lifecycle, recoveryPlan, discordHealth, embedFor, clanUpdate, weekly, classifyChanges, report, claudePrompt, issueFor, marker, ISSUE_LABELS, statusDoc, hours, setPagesRetired };
 if (typeof module === 'object' && module.exports) module.exports = api;

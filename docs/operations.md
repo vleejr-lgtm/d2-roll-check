@@ -174,7 +174,7 @@ when the last health check itself is over 9 h old.
 | Secret | Used by | Required |
 |---|---|---|
 | `BUNGIE_API_KEY` | pages.yml (production browser key, written into config.js) | yes |
-| `BUNGIE_AUTOMATION_API_KEY` | sync, monitor's own outbound Bungie probe (separate Bungie application from the production key -- owner decision Dec 4 2026, finally executed; never a fallback to `BUNGIE_API_KEY`) | yes |
+| `BUNGIE_AUTOMATION_API_KEY` | sync, monitor's own outbound Bungie probe (separate Bungie application from the production key -- owner decision Dec 4 2026, finally executed; never a fallback to `BUNGIE_API_KEY`). **Not a repository secret** -- add it only in Settings, Environments, `automation` (branch policy restricted to `main`), which both workflows' real jobs already reference; a plain repository secret of the same name would defeat the isolation this change provides | yes |
 | `BUNGIE_CLIENT_ID` | pages.yml (writes it into `config.js`, a public OAuth client id, not confidential by Bungie's own design); its PR dry-run job only checks presence (`BUNGIE_CLIENT_ID_SET` boolean); the real monitor job still reads the raw value for its own "required configuration" check, same as before this change | yes |
 | `DISCORD_HEALTH_WEBHOOK_URL` | monitor | for alerts |
 | `DISCORD_UPDATES_WEBHOOK_URL` | monitor | for clan posts |
@@ -264,9 +264,10 @@ Nothing here is deployed until the owner merges. Sequence:
 7. **Optional repository settings** (owner): Settings, Code security: secret scanning, push protection, Dependabot
    alerts (free for public repositories, currently off).
 
-Required existing secrets: `BUNGIE_API_KEY` (production), `BUNGIE_AUTOMATION_API_KEY` (sync/monitor, a separate
-Bungie application -- owner-provisioned), `BUNGIE_CLIENT_ID`, `DISCORD_HEALTH_WEBHOOK_URL`,
-`DISCORD_UPDATES_WEBHOOK_URL`. Required permissions: Actions enabled with
+Required existing secrets: `BUNGIE_API_KEY` (production), `BUNGIE_CLIENT_ID`, `DISCORD_HEALTH_WEBHOOK_URL`,
+`DISCORD_UPDATES_WEBHOOK_URL` -- repository secrets, Settings, Secrets and variables, Actions.
+`BUNGIE_AUTOMATION_API_KEY` is separate from this list: an **environment secret** in the `automation`
+environment (Settings, Environments), never a repository secret -- see section 8's table. Required permissions: Actions enabled with
 "Read and write" allowed per workflow (each job declares its own); Pages source = GitHub Actions; issues enabled.
 
 Costs: GitHub Actions on a public repository are free (about 2 hours a month for the monitor, Playwright included);

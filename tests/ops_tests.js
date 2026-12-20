@@ -70,9 +70,11 @@ console.log('health classification');
   ok(by(O.evaluate(g, null, T0), 'actions-sync').status === 'stale', 'no sync success for 30 h: Stale');
   g.gh.sync.state = 'disabled_inactivity';
   ok(by(O.evaluate(g, null, T0), 'actions-sync').status === 'maintenance', 'schedule paused by GitHub: Maintenance required');
-  // published data behind the branch
+  // published data behind the branch (pre-retirement path; see the dedicated PAGES_RETIRED block for today's default)
   const d = healthy(); d.site.intelVersion = 'old'; d.intel.latest.at = H(-3);
+  O.setPagesRetired(false);
   ok(by(O.evaluate(d, null, T0), 'published').status === 'stale', 'site serves an older snapshot for 3 h: Stale');
+  O.setPagesRetired(true);
   // config and secrets
   const c = healthy(); c.config.BUNGIE_CLIENT_ID = false;
   ok(by(O.evaluate(c, null, T0), 'config').status === 'maintenance', 'missing required secret: Maintenance required');
@@ -97,6 +99,34 @@ console.log('health classification');
   ok(ci.status === 'maintenance' && /KI-03A-1/.test(ci.summary), 'perk recheck differs after a throttle: known issue named, Maintenance required');
   cl.client.at = H(-24 * 8);
   ok(by(O.evaluate(cl, null, T0), 'client').status === 'operational', 'browser reports older than 7 days ignored');
+}
+
+console.log('GitHub Pages intentionally retired (Dec 19 2026 owner decision): no false incident, no redeploy advice');
+{
+  // PAGES_RETIRED defaults true; every scenario below uses a site probe that would, pre-retirement, have
+  // produced an "unavailable"/404 finding with "rerun Deploy site" advice and (via a stale published check)
+  // a planned dispatch-pages recovery -- none of that should happen while retired.
+  const down = healthy(); down.site = { http: 404, ms: 0, build: '', configOk: null, intelVersion: '' };
+  const r = O.evaluate(down, null, T0);
+  const site = by(r, 'site');
+  ok(site.status !== 'unavailable' && site.certain === true && !site.needsIssue, 'a 404 while retired is reported as expected retirement, not an unavailable incident, not an issue', site);
+  ok(!/rerun Deploy site/.test(site.action || ''), 'the retired site check never suggests redeploying Pages', site.action);
+  ok(/retired/i.test(site.summary), 'the retired site check names retirement in its own summary', site.summary);
+
+  // the published check also stops suggesting a redeploy while the site itself cannot be reached
+  const pub = by(r, 'published');
+  ok(!/Deploy site workflow/.test(pub.summary || ''), 'the published check never repeats the stale-redeploy advice while retired', pub.summary);
+
+  // every other check is unaffected: Bungie health, sync schedule and the rest of healthy() still read Operational
+  ok(r.overall !== 'unavailable', 'the overall result is not dragged down to Unavailable by the retired Pages check alone', r.overall);
+  ok(by(r, 'bungie-api').status === 'operational', 'Bungie health is still checked and still healthy, unaffected by Pages retirement');
+  ok(by(r, 'actions-sync').status === 'operational', 'the sync schedule check is still checked and still healthy, unaffected by Pages retirement');
+
+  // the runner-level recovery plan never proposes a Pages redeploy while retired, even in the one condition
+  // that used to trigger it (published stale, main sitting at the last deployed revision)
+  const stale = healthy(); stale.site.intelVersion = 'older-version'; stale.intel.latest.at = H(-10);
+  const rec = O.recoveryPlan(O.evaluate(stale, null, T0), {}, T0);
+  ok(!rec.some(a => a.kind === 'dispatch-pages'), 'no dispatch-pages recovery is ever planned while retired, even when the pre-retirement trigger condition is met', rec);
 }
 
 console.log('frontend smoke check (05M M25: ran flag, unchecked[], partial runs never read as plain healthy)');
@@ -204,6 +234,7 @@ console.log('incident lifecycle, dedupe, cooldown, recovery notices');
 }
 
 console.log('recovery plan (safe actions only)');
+O.setPagesRetired(false); // this block's dispatch-pages scenarios test the pre-retirement recovery path; see the dedicated PAGES_RETIRED block below for the retired-by-default behavior
 {
   const g = healthy(); g.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-10.1), updated: H(-10) }];
   const plan = O.recoveryPlan(O.evaluate(g, null, T0), {}, T0);
@@ -244,6 +275,7 @@ console.log('recovery plan (safe actions only)');
   ok(O.recoveryPlan(O.evaluate(lp, null, T0), { recovery: [{ at: H(-30), kind: 'dispatch-sync' }, { at: H(-40), kind: 'dispatch-sync' }] }, T0).some(a => a.kind === 'dispatch-sync'), 'older attempts do not count against the cap');
   ok(O.recoveryPlan(O.evaluate(healthy(), null, T0), {}, T0).length === 0, 'healthy: no action');
 }
+O.setPagesRetired(true); // restore the real default
 
 console.log('Discord bodies');
 {
@@ -389,6 +421,10 @@ console.log('sync self-healing');
   }
 
   console.log('deploy recovery through the runner (exact revision, no retries of writes)');
+  // this whole block exercises the pre-retirement redeploy-the-live-revision recovery path -- still correct
+  // code, for whenever the owner flips PAGES_RETIRED back off, so it is tested with the flag explicitly off
+  // rather than deleted; a separate block below proves the retired-by-default state blocks it.
+  O.setPagesRetired(false);
   for (const moved of [false, true]){
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsdep-')), idir = path.join(tmp, 'intel-data');
     fs.mkdirSync(path.join(idir, 'intel'), { recursive: true });
@@ -417,6 +453,7 @@ console.log('sync self-healing');
     if (!moved) ok(pg && pg[1].ref === 'main' && pg[1].inputs.expected_sha === LIVE && r.done.find(a => a.kind === 'dispatch-pages').ok, 'redeploy pinned to the live commit (expected_sha)', sent);
     else ok(!pg && /main moved/.test(r.done.find(a => a.kind === 'dispatch-pages').note), 'main moved between the check and the dispatch: nothing deployed', r.done);
   }
+  O.setPagesRetired(true); // restore the real default for every test after this point
   {
     // a 5xx answer to a dispatch is never retried (a retry could start two runs)
     let posts = 0;

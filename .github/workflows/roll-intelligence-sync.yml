@@ -182,8 +182,14 @@ jobs:
       # not yet deployed commit its own push deploy picks up the new data, so nothing is started here
       - name: Deploy the site with the new data
         if: steps.sync.outputs.published == 'true' && env.DRY != 'true'
+        env:
+          # Owner decision Dec 19 2026: GitHub Pages is intentionally retired and owner-disabled for the
+          # the production hosting migration -- not an outage to recover from. Flip to '0' only once Pages
+          # (or its replacement) is meant to be live and serving again.
+          PAGES_RETIRED: '1'
         run: |
           set -euo pipefail
+          if [[ "${PAGES_RETIRED}" == "1" ]]; then echo "GitHub Pages is intentionally retired (owner decision, production hosting migration in progress): never dispatching a deploy"; exit 0; fi
           api="repos/${GITHUB_REPOSITORY}/actions/workflows/pages.yml/runs"
           head=$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" -q .sha)
           live=$(gh api "${api}?branch=main&status=success&per_page=1" -q '.workflow_runs[0].head_sha // ""')
