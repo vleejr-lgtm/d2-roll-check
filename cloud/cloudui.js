@@ -78,7 +78,7 @@
   }
 
   /* ---------- the panel ---------- */
-  let devices = null, busy = false;
+  let devices = null, busy = false, writesBusy = false;
   function panel(){
     let p = doc.getElementById('cloudPanel'); if (p) return p;
     const host = doc.getElementById('setCloud') || doc.getElementById('setGeneral'); if (!host) return null;
@@ -127,9 +127,26 @@
   }
   const dataHtml = () => !M.session || !M.session.signedIn ? '' : '<h4>Your cloud data</h4><p class="dim-lbl">The server keeps what you sync, your sign-ins and a short security log (kept 90 days). It never keeps your inventory.</p>' +
     '<div class="bar"><button type="button" class="ghost" data-cl="export">Download cloud data</button><button type="button" class="ghost" data-cl="disconnect">Disconnect Bungie</button><button type="button" class="ghost danger" data-cl="delete">Delete cloud data</button></div>';
-  const writesHtml = () => '<h4>In-game changes</h4><p class="dim-lbl" id="clWrites">Not available on this version of the app. Nothing here can move, equip, lock or change your gear. Planning, tags and builds work as usual.</p>';
-
-  // the website's in-game change switch means nothing here: hidden, so it never reads as allowing changes
+  // 05M Phase 1 (owner approval, Dec 21 2026): the native "Allow In-Game Changes" box (#gameChangesOn) is not
+  // usable here -- it sits inside index.html's #setHooks, which 05J hides unconditionally on every build (it
+  // also wraps the API key fields, never shown to a player), and even unhidden it reads the *local* gameChanges
+  // record rather than server-confirmed consent, with help text that promises perk, mod and loadout changes
+  // this build cannot send. So this panel draws and owns its own toggle (#clGameChanges), shown only once
+  // M.session.writesEnabled is server-confirmed true (cloudmode.js's refreshChangesOn, read fresh from
+  // /api/settings/game-changes after every signed-in session apply); its checked state is M.session.consentOn,
+  // never the local record. Before the first signed-in read, on any failure, or while writes are off for this
+  // deployment, writesEnabled is undefined/false and this falls back to the original, unconditional message --
+  // #clWrites keeps its id and exact text so existing checks of it still hold.
+  const writesHtml = () => {
+    if (!(M.session && M.session.writesEnabled))
+      return '<h4>In-game changes</h4><p class="dim-lbl" id="clWrites">Not available on this version of the app. Nothing here can move, equip, lock or change your gear. Planning, tags and builds work as usual.</p>';
+    const on = M.session.consentOn === true;
+    return '<h4>In-game changes</h4><p class="dim-lbl" id="clWrites">Moving, equipping, locking and pulling from the postmaster can be sent from here. Weapon perk, mod and loadout changes are not available on this version of the app yet.</p>' +
+      '<label class="setcheck"><input type="checkbox" id="clGameChanges"' + (on ? ' checked' : '') + (writesBusy ? ' disabled' : '') + '> Let this browser make changes to my gear in Destiny (this Destiny account only)</label>' +
+      '<p class="dim-lbl">Every change is reviewed and confirmed by you, read again right before it is sent, sent once and checked with Bungie afterwards. While off, everything is read only.</p>';
+  };
+  // the native switch is never shown here: #setHooks already hides it on every build (05J), and this panel
+  // draws its own (#clGameChanges, above) instead of relying on it.
   function hideSwitch(){
     const box = doc.getElementById('gameChangesOn'); if (!box) return;
     const row = box.closest('label');
@@ -246,7 +263,24 @@
     } catch (x){ say(x.offline ? 'The app server could not be reached.' : 'That did not work: ' + x.message, true); }
     finally { busy = false; b.disabled = false; render(); }
   }
-  function change(e){ if (e.target.id === 'clSearches' && M.session && M.session.owner) M.setSearches(M.session.owner, e.target.checked); }
+  function change(e){
+    if (e.target.id === 'clSearches' && M.session && M.session.owner){ M.setSearches(M.session.owner, e.target.checked); return; }
+    if (e.target.id === 'clGameChanges') gameChangesToggle(e.target);
+  }
+  // 05M Phase 1: the only place this toggle is set is here, through root.setGameChanges (keeps the legacy local
+  // record other, non-write features still read, and round-trips the server), never a direct API call -- one
+  // in-flight request at a time, re-render from the confirmed outcome either way so a refused or unreachable
+  // request visibly reverts rather than appearing to take effect.
+  async function gameChangesToggle(box){
+    if (writesBusy || !M.session || !M.session.owner) return;
+    const want = box.checked;
+    writesBusy = true; box.disabled = true;
+    try {
+      const ok = await root.setGameChanges(M.session.owner, want, 'user');
+      if (!ok) say('Could not confirm that with the server. Try again.', true);
+    } catch { say('The app server could not be reached. Try again.', true); }
+    finally { writesBusy = false; render(); }
+  }
 
   let drawing = 0;
   M.onChange(() => { clearTimeout(drawing); drawing = setTimeout(() => { if (!busy) render(); }, 60); });

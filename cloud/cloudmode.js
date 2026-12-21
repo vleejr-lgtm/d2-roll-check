@@ -286,15 +286,24 @@
     if (typeof root.syncGcClass === 'function') try { root.syncGcClass(); } catch {}
   }
   M.refreshChangesOn = refreshChangesOn;
+  // 05M Phase 1 (owner approval, Dec 21 2026): returns the confirmed outcome (true/false) so a caller that owns
+  // its own UI control, such as cloud/cloudui.js's settings toggle, can wait for it rather than guess from a
+  // later, unrelated re-render; a caller that still fires-and-forgets (the original use) is unaffected.
+  // On a refused or unreachable write, writesEnabled (a global, deployment-wide fact this one request's own
+  // failure says nothing about) is never invented from it -- refreshChangesOn() re-reads the real, current
+  // truth instead, so a transient write failure cannot make an otherwise-enabled deployment look disabled.
   root.setGameChanges = function(owner, on, src){
     if (orig.setGameChanges) orig.setGameChanges(owner, on, src);   // local record: other, non-write features still read it directly
-    if (!M.session || !M.session.signedIn || M.session.owner !== owner) return;
-    api.post('/api/settings/game-changes', { owner, on: !!on }).then(r => {
+    if (!M.session || !M.session.signedIn || M.session.owner !== owner) return Promise.resolve(false);
+    const reread = () => refreshChangesOn().then(() => { emit(); return false; }).catch(() => { emit(); return false; });
+    return api.post('/api/settings/game-changes', { owner, on: !!on }).then(r => {
       const ok = r.status === 200 && r.data && typeof r.data.on === 'boolean' && typeof r.data.writesEnabled === 'boolean';
-      M.session.consentOn = ok && r.data.on; M.session.writesEnabled = ok && r.data.writesEnabled;
+      if (!ok) return reread();
+      M.session.consentOn = r.data.on; M.session.writesEnabled = r.data.writesEnabled;
       if (typeof root.syncGcClass === 'function') try { root.syncGcClass(); } catch {}
       emit();
-    }).catch(() => { M.session.consentOn = false; M.session.writesEnabled = false; });
+      return M.session.consentOn === !!on;
+    }).catch(reread);
   };
   // the one sign-in button on every page (other sign-in buttons click it)
   root.addEventListener('click', e => {

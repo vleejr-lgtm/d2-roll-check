@@ -83,7 +83,9 @@ export async function start(extra, opts = {}){
 
 if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
   if (process.argv.includes('--bundle')){ console.log('bundle ok: ' + (await bundle()).length + ' bytes'); process.exit(0); }
-  const s = await start({}, { site: process.argv.includes('--site'), admin: process.argv.includes('--admin'), edge: process.argv.includes('--edge'), gatewayReads: process.argv.includes('--gateway-reads') });
+  // --writes-enabled (05M Phase 1): the real toggle staging alone carries, never a simulation of it
+  const extra = process.argv.includes('--writes-enabled') ? { WRITES_ENABLED: 'true' } : {};
+  const s = await start(extra, { site: process.argv.includes('--site'), admin: process.argv.includes('--admin'), edge: process.argv.includes('--edge'), gatewayReads: process.argv.includes('--gateway-reads') });
   console.log(JSON.stringify({ origin: s.origin, bungiePort: s.bungiePort, enrollCode: s.enrollCode }));
   process.stdin.resume();
   process.stdin.on('data', async d => {
