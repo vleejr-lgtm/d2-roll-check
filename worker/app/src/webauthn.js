@@ -27,7 +27,7 @@ import { FRESH_MS } from './sessions.js';
 
 export const STEPUP_MS = 15 * 60e3;      // a step-up lasts at most this long (and never past the fresh sign-in)
 export const RECENT_MS = 5 * 60e3;       // adding a second credential needs a step-up this recent
-export const CHALLENGE_MS = 120e3;       // the ceremony's 60 s timeout, plus slack
+export const CHALLENGE_MS = 180e3;       // the ceremony's 120 s timeout, plus slack for the POST round trip after
 export const CODE_MAX_MS = 60 * 60e3;    // an enrollment code may be valid for at most an hour
 export const MAX_CREDS = 10;
 export const ALGS = [-7, -257];          // ES256 (passkeys, security keys), RS256 (Windows Hello on many TPMs)
@@ -172,7 +172,7 @@ export async function options(deps, env, s, req){
       bound = b.cred;
     }
     const challenge = await newChallenge(deps, env, s, b.purpose, rp, bound);
-    const o = await generateAuthenticationOptions({ rpID: rp, challenge: unb64(challenge), userVerification: 'required', timeout: 60000,
+    const o = await generateAuthenticationOptions({ rpID: rp, challenge: unb64(challenge), userVerification: 'required', timeout: 120000,
       allowCredentials: creds.map(c => ({ id: c.cred_id, transports: transportsOf(c.transports) })) });
     return json({ purpose: b.purpose, options: o });
   }
@@ -192,7 +192,7 @@ export async function options(deps, env, s, req){
   const userID = await userHandle(env, s.bnet_id);
   const challenge = await newChallenge(deps, env, s, b.purpose, rp, live.hash);
   const o = await generateRegistrationOptions({ rpName: 'D2 Roll Check admin', rpID: rp, userName: 'owner', userDisplayName: 'D2 Roll Check owner',
-    userID: unb64(userID), challenge: unb64(challenge), timeout: 60000, attestationType: 'none',
+    userID: unb64(userID), challenge: unb64(challenge), timeout: 120000, attestationType: 'none',
     authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' }, supportedAlgorithmIDs: ALGS,
     excludeCredentials: b.purpose === 'recover' ? [] : creds.map(c => ({ id: c.cred_id, transports: transportsOf(c.transports) })) });
   return json({ purpose: b.purpose, options: o });

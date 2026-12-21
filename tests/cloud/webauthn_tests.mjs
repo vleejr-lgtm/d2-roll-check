@@ -119,6 +119,33 @@ console.log('2. enrollment needs the owner\'s out-of-band code');
   ok(err(await enroll(b, authenticator(), setCode())) === 'webauthn_required', 'a step-up older than 5 minutes is not recent enough to add one');
 }
 
+console.log('2b. ceremony timeout (hybrid/QR cross-device correction) and a cancelled ceremony');
+{
+  await fresh(); const b = await admin(), A = authenticator();
+  const code1 = setCode();
+  const o1 = await opts(b, 'register', { code: code1 });
+  ok(o1.status === 200 && o1.json.options.timeout === 120000, 'registration options carry the 120 s ceremony timeout (was 60 s, too tight for hybrid/QR cross-device)', o1.json.options.timeout);
+  ok(CHALLENGE_MS === 180000, 'the server-side challenge lifetime is 180 s (120 s ceremony + slack for the POST round trip after), not the old 120 s', CHALLENGE_MS);
+  const e1 = await verify(b, 'register', A.create(o1.json.options, ORIGIN), { nickname: 'Primary' });
+  ok(e1.status === 200 && (await active()) === 1, 'completing that first ceremony enrolls the primary passkey', e1.json);
+  const o2 = await opts(b, 'authenticate');
+  ok(o2.status === 200 && o2.json.options.timeout === 120000, 'authentication options carry the same 120 s ceremony timeout, once a passkey exists to authenticate with', o2.json.options.timeout);
+  const s = await verify(b, 'authenticate', A.get(o2.json.options, ORIGIN));
+  ok(s.status === 200, 'stepping up with it, to add a second (backup) passkey next', s.json);
+  // the browser's navigator.credentials.create() rejecting (prompt closed, or its own timeout) never calls
+  // /api/admin/wa/verify at all -- confirm directly that an abandoned ceremony (options requested, never
+  // completed) leaves the enrollment code unspent, exactly as it would after a real cancel or timeout
+  const code2 = setCode();
+  const o3 = await opts(b, 'register', { code: code2 });
+  ok(o3.status === 200, 'a second enrollment ceremony is started (backup passkey) and then abandoned, as if the QR/hybrid prompt timed out', o3.json);
+  const codeHash = await sha256('d2rc.wa-code|' + code2);
+  ok((await W.count('admin_wa_codes_used', "code_hash = '" + codeHash + "'")) === 0, 'after options() alone (the ceremony abandoned, verify never called): the code is not spent', codeHash);
+  const retry = await opts(b, 'register', { code: code2 });
+  ok(retry.status === 200, 'the same still-unspent code is accepted again on retry, with no need to regenerate or re-provision it', retry.json);
+  const e2 = await verify(b, 'register', authenticator({ alg: -257 }).create(retry.json.options, ORIGIN), { nickname: 'Backup' });
+  ok(e2.status === 200 && (await active()) === 2, 'and the retry completes enrollment of the backup passkey normally', e2.json);
+}
+
 console.log('3. enrollment edge cases');
 {
   await fresh(); const b = await admin(), A = authenticator();
@@ -155,7 +182,7 @@ console.log('4. step-up verification');
   const outs = [];
   for (const [n, bad, want] of cases){ const o = await opts(b, 'authenticate'); const r = await verify(b, 'authenticate', A.get(o.json.options, ORIGIN, bad)); if (err(r) !== want) outs.push([n, r.status, err(r)]); }
   ok(!outs.length, cases.length + ' wrong assertions each refused for their own reason', outs);
-  ok((await W.count('admin_wa_challenges')) === 2, 'every refused attempt that named its challenge spent it; only the malformed one and the never-issued one left theirs (each expires in 2 minutes)', await W.count('admin_wa_challenges'));
+  ok((await W.count('admin_wa_challenges')) === 2, 'every refused attempt that named its challenge spent it; only the malformed one and the never-issued one left theirs (each expires in 3 minutes)', await W.count('admin_wa_challenges'));
   // replay, expiry, other session, other purpose
   let o = await opts(b, 'authenticate'), resp = A.get(o.json.options, ORIGIN);
   const first = await verify(b, 'authenticate', resp), again = await verify(b, 'authenticate', resp);
