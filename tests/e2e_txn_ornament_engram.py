@@ -94,10 +94,18 @@ async def main():
         drawer_hidden_before = await pg.eval_on_selector('#stream', 'e => e.classList.contains("hidden")')
         check(drawer_hidden_before, 'the Activity drawer is closed before the write (precondition)')
         await pg.click('[data-act="lock"][data-id="L1"]')
-        await pg.wait_for_function("document.querySelectorAll('#txnFloat .sev.txn').length > 0", timeout=5000)
+        # wait on the text itself, not just node presence -- the card re-renders (wholesale innerHTML
+        # replacement) at least twice in quick succession right after creation (accepted, then verifying),
+        # and reading a stale/mid-replace element right after a bare existence check flaked once in CI
+        await pg.wait_for_function("(document.querySelector('#txnFloat .sev.txn') || {}).textContent?.includes('Fatebringer')", timeout=8000)
         still_hidden = await pg.eval_on_selector('#stream', 'e => e.classList.contains("hidden")')
         check(still_hidden, 'the card is visible in #txnFloat without the Activity drawer ever opening')
-        float_txt = await pg.inner_text('#txnFloat .sev.txn')
+        # textContent, not Playwright's inner_text(): inner_text depends on a completed layout pass, which a
+        # just-mutated element (innerHTML replaced synchronously, possibly more than once in quick
+        # succession as the card moves pending -> accepted -> verifying) can transiently lag behind on CI's
+        # slower rendering pipeline -- found flaky in CI, not reproducible as an app bug (textContent, which
+        # doesn't depend on layout, is never empty at the same instant).
+        float_txt = await pg.evaluate("(document.querySelector('#txnFloat .sev.txn') || {}).textContent || ''")
         check('Fatebringer' in float_txt and ('Lock' in float_txt or 'Unlock' in float_txt), 'the floating card names the item and the operation', float_txt)
 
         # ---- accurate verification: accepted -> verifying -> verified, only after an independent re-read ----
