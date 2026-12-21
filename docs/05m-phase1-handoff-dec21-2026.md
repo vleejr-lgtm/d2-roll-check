@@ -11,7 +11,8 @@ acceptance evidence for all four core operations**, including the previously-def
 retrieval only — bulk retrieval and other special engram scenarios are not validated and are not claimed.
 
 **The remaining gate before Phase 1 is fully accepted is: merge of PR #173 (below) and final staging
-validation of its own changes.** No further live acceptance testing of the four core operations themselves
+validation of its own changes.** Before production writes are enabled, the blocked-item recovery finding
+(`docs/cloud-write-phase1.md`, "Open finding") also needs a decision. No further live acceptance testing of the four core operations themselves
 is needed; that evidence is in.
 
 ## Exact identifiers
@@ -34,13 +35,16 @@ is needed; that evidence is in.
 |---|---|---|
 | #167–#170 | merged | 05M Phase 1 server allowlist, `WRITES_ENABLED=true` on staging, consent-toggle fix, lock icon/cross-tab refresh/wording |
 | #172 | merged, `a018e0a8` | Transaction cards, ornament-aware icons, visible engrams; three source-review correction rounds folded in before merge |
-| **#173** | **open, CI clean, awaiting owner merge authorization** | Transaction reconciliation (the Choir of One fix), floating-card lifecycle, generalized drawer/modal overlap guard, solid lock icon, shared note indicator, ornament hover-reveal. Head `aa49a168733163214e8c6c5e1a7cbbbd92eca255`. |
+| **#173** | **open, awaiting owner merge authorization** | Transaction reconciliation on both read paths (the cloud path was added in the fourth correction round; the earlier version was inert on Worker builds), floating-card lifecycle, overlay guard, solid lock icon, note indicator, ornament hover and toggle. Exact head: see the PR. |
 
 **Do not merge #173 without the owner's explicit go-ahead in a fresh session**, even though CI is green — the
 instruction that opened it said to hold for review.
 
 ## What PR #173 actually does (read `docs/cloud-write-phase1.md`'s "Third correction round" section for detail)
 
+- **Fourth round first:** `cloud/cloudmode.js` replaces `bungie()`, so anything hooked inside core.js
+  `bungie()` does not run on staging or production unless cloudmode calls it too. Test such changes on the
+  built site (`tests/e2e_cloud_txn_reconcile.py`).
 - `core.js` `reconcileTxns()`: every write stamps its card with the exact expected Bungie body; any later
   ordinary GET (manual refresh, the page's own scan) reconciles a still-open card via the same trusted
   `holdShown()` already used elsewhere — never a new request, never resent. Only the most recent card per
@@ -56,7 +60,7 @@ instruction that opened it said to hold for review.
   `document.addEventListener` crashed Node-vm-based unit test harnesses; `#txnFloat` was missing
   `pointer-events:none` and, on mobile, genuinely overlapped `character.html`'s `#cMode` buttons — fixed by
   anchoring the mobile variant to the bottom, matching `#noticeStack`'s own convention.
-- New test: `tests/e2e_txn_reconcile_p1.py` (20 checks). `tests/e2e_txn_ornament_engram.py`'s own
+- Tests: `tests/e2e_txn_reconcile_p1.py`, `tests/e2e_cloud_txn_reconcile.py`, `tests/e2e_ornament_toggle.py`. `tests/e2e_txn_ornament_engram.py`'s own
   account-isolation assertion was updated — CI caught that it had gone stale against the new reconciliation
   feature (a card stuck mid-flight through an account switch is now *expected* to resolve via a later read
   once genuinely back on the owning account; the old assertion predated that feature).

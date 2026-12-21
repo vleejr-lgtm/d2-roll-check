@@ -321,3 +321,52 @@ staging build (`a018e0a8`), not from the reconciliation fix in this correction b
 an observed verification delay, not a verdict on work still in progress. A possible Bungie-side response or
 caching explanation is noted; the underlying cause is not conclusively established, and no further
 synchronization investigation is opened on this basis alone.
+
+## Fourth correction round: reconciliation on the cloud read path (PR #173)
+
+**The third round's fix did not work on staging or production.** `cloud/cloudmode.js` replaces `bungie()`, so
+`reconcileTxns()`, hooked only inside core.js `bungie()`, never ran on a Worker build. Its tests ran `file://`
+pages, which never load that script. Any claim above that a later read settles a card was true for the GitHub
+Pages build only, until this round.
+
+Corrected:
+
+- `cloudmode.js` calls `reconcileTxns()` after the signed-in player's own profile and item reads
+  (`/api/bungie/profile`, `/api/bungie/item`), never after a public read. No request is added.
+- A read settles a card only if it started after the write's outcome was known, is the loaded account's own
+  membership, is not older than or equal to a Bungie mint time already seen (profile reads), and the card is the
+  newest one for that copy. A partial profile settles nothing. `verified` is never taken back by a slower read.
+- An ambiguous write keeps what it asked for (`bungieAction()` puts it on the error). A character to character
+  move keeps it only for its last leg, so reaching the vault never verifies "move to the other character".
+- The lock confirmation now asks for component 307. The lock state is in `item`, which the old component list
+  does not include, so by Bungie's component definitions a live lock or unlock card could not confirm from that
+  read. The old test mock returned `item` regardless. Not observed live either way.
+- Ornament toggle: the pressed state is read from the button, so it switches both ways, and hover-out no longer
+  undoes "Show original icon".
+
+Tests: `tests/e2e_cloud_txn_reconcile.py` (built site, real worker, fake Bungie; fails with the cloud hook
+removed), `tests/cloud/cloudmode_tests.mjs` section 6, `tests/e2e_ornament_toggle.py` (keyboard and touch, both
+pages).
+
+Limits: single item reads carry no mint time, so they rely on the start time and newest-card rules;
+`confirmWrite()`'s own read is unchanged and has no mint check; a stack (no instance id) is never settled; a move
+whose earlier leg was ambiguous stays Unconfirmed until dismissed.
+
+## Open finding: a blocked item cannot be released on a cloud build
+
+Separate from the transaction cards, and **not changed here**: write holds and their release conditions are as
+before.
+
+- core.js `releaseHolds()` is also called only from `bungie()`, so a cloud build never runs it. It is the only
+  thing that lifts a hold from a read, and the only thing that sets `read`, which the Review button requires.
+- So after an ambiguous write, the hold never clears by itself and Review always answers "Refresh first". The
+  item stays blocked in that browser, even after its card says Verified. Proven by section 2 of
+  `tests/e2e_cloud_txn_reconcile.py`.
+- Ambiguous includes a request that never reached the app server (for example a click while offline), so nothing
+  need have been sent.
+- Impact: it fails closed, so there is no double write. But the player has no recovery in the app: the item can
+  still be handled in game or in DIM, and clearing the site's data removes the hold along with everything else
+  stored only in that browser. It affects staging today and would affect production.
+- Recommendation: **fix before production writes are enabled.** It does not block merging PR #173.
+- Proposed fix (needs its own review and authorization): call `releaseHolds()` from the same place in
+  `cloudmode.js`, with its existing conditions unchanged.

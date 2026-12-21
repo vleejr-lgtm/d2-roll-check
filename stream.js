@@ -45,6 +45,8 @@
     if (id){
       const i = all.findIndex(e => e.kind === 'txn' && e.txnId === id);
       if (i >= 0){
+        // verified is final: a slower read that lagged behind never takes it back
+        if (all[i].status === 'verified' && patch.status && patch.status !== 'verified') return id;
         if (patch.status === 'verified' && !patch.verifiedAt) patch = Object.assign({}, patch, { verifiedAt: Date.now() });
         all[i] = Object.assign({}, all[i], patch); save(all); renderStream(); renderTxnFloat();
         if (patch.status === 'verified') setTimeout(renderTxnFloat, 5200);   // floating card only; the Activity record is untouched
@@ -52,6 +54,8 @@
       return id;
     }
     const txnId = 'txn' + Date.now() + '-' + (++txnSeq);
+    // a newer operation on the same copy: an older open card is never settled by a later read again
+    if (patch.itemId != null) for (const e of all) if (e.kind === 'txn' && String(e.itemId) === String(patch.itemId)) e.superseded = true;
     all.unshift(Object.assign({ t: Date.now(), kind: 'txn', txnId, status: 'pending' }, patch));
     save(all); renderStream(); renderTxnFloat(); return txnId;
   }
@@ -62,9 +66,10 @@
   // the set (05M Phase 1 correction: the Choir of One staging finding, Dec 21 2026).
   function txnPending(){
     if (!mine()) return [];
-    return load().filter(e => e.kind === 'txn' && e.bungieOp && e.body).map(e => ({
-      txnId: e.txnId, t: e.t, itemId: String((e.body && e.body.itemId) || ''), bungieOp: e.bungieOp, body: e.body, hash: e.hash,
-      final: TXN_FINAL.has(e.status)
+    // every card, stamped or not: the newest one for a copy decides whether anything about it is still open
+    return load().filter(e => e.kind === 'txn').map(e => ({
+      txnId: e.txnId, t: e.t, itemId: String(e.itemId || (e.body && e.body.itemId) || ''), bungieOp: e.bungieOp, body: e.body, hash: e.hash,
+      sentAt: e.sentAt, mint: e.mint, final: !!e.superseded || TXN_FINAL.has(e.status)
     }));
   }
   window.txnPending = txnPending;

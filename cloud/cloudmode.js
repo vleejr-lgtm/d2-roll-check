@@ -206,6 +206,7 @@
       let j; try { j = await r.json(); } catch { throw new Error('Bungie API returned HTTP ' + r.status); }
       return unwrap(j);
     }
+    const since = Date.now();
     let r; try { r = await api.get(named, ms); } catch (e){ if (e && e.timeout) throw new Error('The app server did not answer in time. Check your connection, then try again.'); throw e; }
     const d = r.data || {};
     if (d.error === 'signin_required'){ apply({ signedIn: false }); const e = new Error('Sign in again to continue.'); e.stale = true; throw e; }
@@ -213,6 +214,12 @@
     if (d.error === 'account_mismatch' || d.error === 'csrf'){ await refresh(); throw root.staleAccount ? root.staleAccount() : new Error('The signed-in account changed.'); }
     if (d.ErrorCode === undefined) throw new Error(d.error === 'rate_limited' || r.status === 429 ? 'Too many requests. Wait a minute and try again.' : 'The app server could not read Bungie (' + (d.error || r.status) + ').');
     const res = unwrap(d);
+    // this replaces core.js bungie(), so the transaction cards' reconciliation has to be called here too: the
+    // player's own session-bound reads only, never a public one, and it can never fail the read. releaseHolds()
+    // is deliberately not called: how write holds are lifted is unchanged.
+    if (/^\/api\/bungie\/(profile|item)\?/.test(named) && typeof root.reconcileTxns === 'function'){
+      try { root.reconcileTxns(path, since, res); } catch (e){ console.warn('reconcile', e); }
+    }
     if (/^\/api\/bungie\/profile\?/.test(named) && M.owned) M.owned.note(res).then(did => { if (did) schedule(); }).catch(() => {});
     return res;
   };

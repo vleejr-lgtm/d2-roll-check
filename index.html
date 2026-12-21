@@ -1776,7 +1776,8 @@ function renderDetail(){
   // aria-pressed both track state; the image itself still carries the hover attributes for a mouse user.
   if ($('dOrnToggle')) $('dOrnToggle').onclick = () => {
     const im = $('dOrnImg'); if (!im) return;
-    const showingOrig = im.getAttribute('aria-pressed') === 'true' ? false : true;   // about to flip to this
+    const showingOrig = $('dOrnToggle').getAttribute('aria-pressed') !== 'true';   // the button holds the state
+    im.dataset.ornrest = showingOrig ? 'base' : '';
     im.src = showingOrig ? im.dataset.baseicon : im.dataset.ornicon;
     $('dOrnToggle').textContent = showingOrig ? 'Show ornament icon' : 'Show original icon';
     $('dOrnToggle').setAttribute('aria-pressed', String(showingOrig));

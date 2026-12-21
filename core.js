@@ -611,7 +611,8 @@ async function bungieAction(path, body, opts){
     catch { throw new Error('Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.'); }
     try { const res = await writeAttempts(path, body, opts, bind); writeHold.delete(key); return res; }
     catch (e){
-      if (e.ambiguous){ orphaned(key, rec); drawHolds(); }   // if it cannot be saved, the pending record stays and still blocks
+      // what this exact write asked for, kept on the error so its transaction card can be settled by a later read
+      if (e.ambiguous){ e.expect = txnExpect(rec.op, rec.b, rec.h); orphaned(key, rec); drawHolds(); }   // if it cannot be saved, the pending record stays and still blocks
       else writeHold.delete(key);
       throw e;
     }
@@ -805,6 +806,17 @@ function markInventoryChanged(){ try { localStorage.setItem('invChanged', JSON.s
 // thrown error to the card's final status; this never decides whether to retry or resend (that is still
 // only ever ACTION_RETRY/throttleWait, untouched), it only labels an outcome that already happened.
 function txnOutcome(e){ return e.ambiguous ? 'unconfirmed' : (e.timeout || e.lost) ? 'failed' : 'rejected'; }
+// The newest Bungie mint time this page has read for each Destiny membership (Bungie's own clock, never this
+// browser's): a later answer that is not newer than what was already seen is a replayed copy, not evidence.
+const mintSeen = {};
+// What a card needs to be settled by a later read: the exact write, when its outcome became known (accepted or
+// ambiguous) and the newest mint time seen by then. Never set for a write that was not sent.
+function txnExpect(op, body, hash){
+  const x = { bungieOp: op, body, sentAt: Date.now(), mint: mintSeen[String((typeof acctOwnerNow === 'function' && acctOwnerNow()) || '').split(':')[1]] || 0 };
+  if (hash !== undefined) x.hash = hash;
+  return x;
+}
+function txnFail(e){ return Object.assign({ status: txnOutcome(e), note: e.message }, e.expect || {}); }
 async function setLock(i, v){
   gcAssert();
   const bind = actBind();   // the account that started this: confirmWrite must never update or resurrect a card under a different one
@@ -813,7 +825,7 @@ async function setLock(i, v){
     await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType });
     i.locked = v; markInventoryChanged();
     confirmWrite(txnId, 'SetLockState', { itemId: i.id, characterId: i.charId || selChar(), state: v }, i.hash, bind);
-  } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
+  } catch (e){ if (txnId) txnCard(txnId, txnFail(e)); throw e; }
 }
 // a subclass belongs to its character: no page may transfer it, whatever control (or script) asked
 function assertTransferable(i){
@@ -850,7 +862,7 @@ function charName(id){ return (state.chars.find(c => c.id === id) || {}).name ||
 // reads that follow to settle it). See reconcileTxns(), hooked into bungie() right next to releaseHolds().
 function confirmWrite(txnId, op, body, hash, bind){
   if (!txnId || typeof txnCard !== 'function' || (bind && !actOk(bind))) return;
-  txnCard(txnId, { status: 'accepted', bungieOp: op, body, hash });
+  txnCard(txnId, Object.assign({ status: 'accepted' }, txnExpect(op, body, hash)));
   (async () => {
     if (bind && !actOk(bind)) return;
     txnCard(txnId, { status: 'verifying' });
@@ -859,7 +871,7 @@ function confirmWrite(txnId, op, body, hash, bind){
       const r = { b: body, op, h: hash };
       let res, shown;
       if (id && id !== '0' && (op === 'SetLockState' || op === 'EquipItem')){
-        res = await bungie('/Destiny2/' + mt + '/Profile/' + mid + '/Item/' + id + '/?components=300,304,305,310', null, false, { timeout: 15000 });
+        res = await bungie('/Destiny2/' + mt + '/Profile/' + mid + '/Item/' + id + '/?components=300,304,305,307,310', null, false, { timeout: 15000 });   // 307 is the item's lock state
         shown = holdShown(r, res, id);
       } else {
         res = await bungie('/Destiny2/' + mt + '/Profile/' + mid + '/?components=102,201,205', null, false, { timeout: 15000 });
@@ -879,17 +891,23 @@ function confirmWrite(txnId, op, body, hash, bind){
 // really describe a later operation instead. Hooked into bungie() right next to releaseHolds(), so it is
 // genuinely passive: it never causes a request, only ever reads one that was already happening regardless.
 function reconcileTxns(path, since, res){
-  if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
   const m = path.match(/\/Profile\/(\d+)\/(?:Item\/([^\/?]+)\/)?\?components=([\d,]+)/); if (!m || !res) return;
+  // only the loaded account's own data: an answer that arrives after a switch never speaks for the new account
+  if (typeof acctOwnerNow !== 'function' || String(acctOwnerNow()).split(':')[1] !== m[1]) return;
+  const minted = Date.parse(res.responseMintedTimestamp) || 0;
+  if (minted > (mintSeen[m[1]] || 0)) mintSeen[m[1]] = minted;
+  if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
   const itemId = m[2] || '', parts = m[3].split(',');
-  const full = !itemId && ['102', '201', '205'].every(c => parts.includes(c));
+  const full = !itemId && ['102', '201', '205'].every(c => parts.includes(c)) && !!(res.characterInventories && res.characterInventories.data);
   if (!itemId && !full) return;
   const pending = txnPending(); if (!pending.length) return;
   const latestByItem = {};
   for (const e of pending){ const k = e.itemId; if (!latestByItem[k] || e.t > latestByItem[k].t) latestByItem[k] = e; }
   for (const k in latestByItem){
     const e = latestByItem[k];
-    if (e.final || !e.bungieOp || !e.body) continue;   // superseded by, or already is, a settled card for this item
+    if (e.final || !e.bungieOp || !e.body || !e.sentAt) continue;   // settled, superseded, or never stamped by a sent write
+    if (since < e.sentAt) continue;   // this read started before the outcome was known
+    if (minted && e.mint && minted <= e.mint) continue;   // Bungie replayed an answer no newer than one already seen
     if (itemId && itemId !== e.itemId) continue;   // a single-item read for a different item can't speak to this one
     const shown = holdShown({ b: e.body, op: e.bungieOp, h: e.hash }, res, itemId);
     if (shown) txnCard(e.txnId, { status: 'verified' });
@@ -907,7 +925,7 @@ async function equipItem(i, charId){
     await bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: i.id, characterId: charId, membershipType: state.acct.membershipType });
     markInventoryChanged();
     confirmWrite(txnId, 'EquipItem', { itemId: i.id, characterId: charId }, i.hash, bind);
-  } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
+  } catch (e){ if (txnId) txnCard(txnId, txnFail(e)); throw e; }
 }
 // silentCard: a caller (pullTo, for a character-to-character move) already owns one shared card across both
 // legs of the move and passes its own txnId through instead of this function creating/closing its own.
@@ -929,7 +947,7 @@ async function transfer(i, toVault, charId, silentCard){
     if (typeof pmLanded === 'function') pmLanded(charId, { id: i.id, hash: i.hash, qty: 1 });
     markInventoryChanged();
     confirmWrite(txnId, 'TransferItem', { itemId: i.id, characterId: charId, transferToVault: false }, i.hash, bind);
-  } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
+  } catch (e){ if (txnId) txnCard(txnId, txnFail(e)); throw e; }
 }
 async function pullFromPostmaster(i, silentCard){
   gcAssert();
@@ -948,7 +966,7 @@ async function pullFromPostmaster(i, silentCard){
     i.postmaster = false; i.loc = charName(i.charId);
     markInventoryChanged();
     confirmWrite(txnId, 'PullFromPostmaster', { itemId: i.id, characterId: i.charId }, i.hash, bind);
-  } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
+  } catch (e){ if (txnId) txnCard(txnId, txnFail(e)); throw e; }
 }
 async function pullTo(i, target){
   assertTransferable(i);
@@ -981,7 +999,13 @@ async function pullTo(i, target){
     }
     await transfer(i, false, target, true); i.charId = target; i.loc = charName(target);
     confirmWrite(txnId, 'TransferItem', { itemId: i.id, characterId: target, transferToVault: false }, i.hash, bind);
-  } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
+  } catch (e){
+    // only the last leg's write may describe this card: an open first leg (to the vault) seen later must never
+    // read as the whole move having reached the character
+    const x = e.expect, last = x && String(x.body.characterId) === String(target) && (x.bungieOp === 'PullFromPostmaster' || (x.bungieOp === 'TransferItem' && x.body.transferToVault === false));
+    if (txnId) txnCard(txnId, last ? txnFail(e) : { status: txnOutcome(e), note: e.message });
+    throw e;
+  }
 }
 /* ===== Signed-in account resolution (shared by every page) =====
    GetMembershipsForCurrentUser returns the Bungie.net account (bungieNetUser) and its Destiny memberships.

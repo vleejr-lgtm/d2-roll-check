@@ -142,4 +142,22 @@ console.log('5. fail closed: an unreadable consent check, and an account switch,
   context.D2RC_CLOUD.session.consentOn = false;   // the exact effect chooseAccount's own first line has
   ok(context.gameChangesOn() === false, 'the moment an account switch begins, consent reads false again, before any new confirmation has had a chance to arrive');
 }
+console.log('6. only the signed-in player\'s own reads reconcile transaction cards, and reconciling can never fail a read');
+{
+  const { context, queued } = await grantedSession();
+  context.D2RC_CLOUD.session.membershipId = '100001';
+  const seen = []; context.reconcileTxns = (path, since) => seen.push({ path, since });
+  const answer = { status: 200, data: { ErrorCode: 1, Response: { ok: 1 } } };
+  const before = Date.now();
+  queued.get.push(answer);
+  await context.bungie('/Destiny2/3/Profile/100001/?components=102,201,205');
+  await context.bungie('/Destiny2/3/Profile/100001/Item/9/?components=307');
+  ok(seen.length === 2 && seen[0].path === '/Destiny2/3/Profile/100001/?components=102,201,205' && seen[0].since >= before, 'own profile and item reads reconcile, with the Bungie path and the time the read started', seen);
+  await context.bungie('/Destiny2/3/Profile/999/?components=200');
+  await context.bungie('/Destiny2/Milestones/');
+  ok(seen.length === 2, 'another account\'s profile and public reads never reconcile', seen);
+  context.reconcileTxns = () => { throw new Error('boom'); };
+  const res = await context.bungie('/Destiny2/3/Profile/100001/?components=102,201,205');
+  ok(res && res.ok === 1, 'a failing reconciliation never fails the read', res);
+}
 done();

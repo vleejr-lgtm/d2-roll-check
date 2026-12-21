@@ -87,9 +87,9 @@ async def main():
         await pg.evaluate("""() => {
           const all = JSON.parse(localStorage.getItem('stream')||'[]');
           all.unshift({t: Date.now() - 2000, kind: 'txn', txnId: 'txnOLD', status: 'unconfirmed', op: 'lock',
-            bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One (stale, older)'});
+            sentAt: Date.now() - 3000, bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One (stale, older)'});
           all.unshift({t: Date.now() - 1000, kind: 'txn', txnId: 'txnNEW', status: 'verified', op: 'lock',
-            bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One (newer, already final)'});
+            sentAt: Date.now() - 3000, bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One (newer, already final)'});
           localStorage.setItem('stream', JSON.stringify(all));
         }""")
         await pg.click('#btnReload')
@@ -129,7 +129,7 @@ async def main():
         await pg.evaluate("""() => {
           const all = JSON.parse(localStorage.getItem('stream')||'[]');
           all.unshift({t: Date.now(), kind: 'txn', txnId: 'txnSWITCH1', status: 'accepted', op: 'lock',
-            bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One'});
+            sentAt: Date.now() - 3000, bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One'});
           localStorage.setItem('stream', JSON.stringify(all));
         }""")
         STATE['locked1'] = True

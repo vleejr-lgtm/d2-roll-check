@@ -1446,7 +1446,8 @@ function renderArmor(i, shot){
   // Keyboard/touch alternative to the hover-reveal (05M Phase 1, P1 owner request, Dec 21 2026) -- see index.html's own dOrnToggle for the same pattern.
   if ($('dOrnToggle')) $('dOrnToggle').onclick = () => {
     const im = $('dOrnImg'); if (!im) return;
-    const showingOrig = im.getAttribute('aria-pressed') === 'true' ? false : true;
+    const showingOrig = $('dOrnToggle').getAttribute('aria-pressed') !== 'true';   // the button holds the state
+    im.dataset.ornrest = showingOrig ? 'base' : '';
     im.src = showingOrig ? im.dataset.baseicon : im.dataset.ornicon;
     $('dOrnToggle').textContent = showingOrig ? 'Show ornament icon' : 'Show original icon';
     $('dOrnToggle').setAttribute('aria-pressed', String(showingOrig));

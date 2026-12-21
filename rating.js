@@ -247,7 +247,8 @@
   }
   function ornSwap(e, toBase){
     const t = e.target && e.target.closest && e.target.closest('img[data-baseicon]'); if (!t) return;
-    const want = toBase ? t.dataset.baseicon : t.dataset.ornicon;
+    // ornrest: the toggle button asked for the original to stay, so leaving with the mouse must not undo it
+    const want = toBase || t.dataset.ornrest === 'base' ? t.dataset.baseicon : t.dataset.ornicon;
     if (want && t.src !== want) t.src = want;
   }
   if (typeof document !== 'undefined'){   // loaded into a bare Node vm sandbox by several unit test harnesses (no DOM there)
