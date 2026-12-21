@@ -364,10 +364,25 @@ body.streampinned #noticeStack{right:410px}
   position:fixed; top:calc(var(--hdr, 52px) + 12px); right:20px; z-index:999;
   display:flex; flex-direction:column; align-items:flex-end; gap:8px;
   max-width:min(360px, calc(100vw - 40px));
+  pointer-events:none;   /* matches #noticeStack's own pattern; .sev below re-enables it on the actual card only,
+    so the empty space around and between cards (the whole fixed container's bounding box, wider than any one
+    card) never blocks a click meant for whatever sits underneath -- found live: it blocked #cMode's own mode
+    buttons on a narrow viewport even though no card visually covered them (05M Phase 1, P1 correction, Dec 21
+    2026). This was missing from the very first version of this container, not a regression from any later
+    change here -- the empty-space-blocks-clicks part of the drawer/overlay finding was never specific to the
+    drawer at all. */
 }
 body.streampinned #txnFloat{right:calc(var(--pinw, 390px) + 20px)}
 #txnFloat .sev{background:var(--panel2); box-shadow:0 6px 24px rgba(0,0,0,.35); width:100%; pointer-events:auto}
-@media (max-width:640px){ #txnFloat{left:8px; right:8px; max-width:none} body.streampinned #txnFloat{right:8px} }
+/* On a narrow screen a page's own header content (title, mode switches like Characters' #cMode) can sit
+   anywhere below the fixed app header, with no single offset from the top that reliably clears every
+   page's own content (found live: it covered #cMode's own buttons on character.html, by measured rects,
+   not a guess). Anchored to the BOTTOM instead, same as #noticeStack already safely is -- a mobile page's
+   critical navigation lives at the top (the drawer burger, the sticky toolbar), never the bottom, so this
+   is the same choice #noticeStack already made, not a new one (05M Phase 1, P1 correction, Dec 21 2026).
+   140px of bottom clearance leaves room for #noticeStack's own toasts below it; its own list still scrolls
+   to make room for everything shown at once, so nothing is ever truly unreachable. */
+@media (max-width:640px){ #txnFloat{left:8px; right:8px; top:auto; bottom:140px; max-width:none; max-height:calc(100vh - 160px); overflow-y:auto} body.streampinned #txnFloat{right:8px} }
 #noticeStack .toast{
   position:static; transform:translateY(8px); left:auto; top:auto;
   background:var(--panel3); color:var(--text); border:1px solid var(--line2); border-left:3px solid var(--keep);
@@ -592,6 +607,14 @@ body.streampinned .pmpanel{z-index:51}
    stays themeable like every other icon. Green closed, neutral gray open; both read against gold/legendary
    item art the plain emoji could not (emoji color is fixed by the OS font, this is currentColor). */
 .lockicon{vertical-align:middle; flex:none}
+/* 05M Phase 1, P1 (owner request, Dec 21 2026): a discreet marker that a personal note exists on this exact
+   copy (rating.js noteMark()), on pages (Vault) that show it but have no notes editor of their own -- the
+   note itself is only ever written from My Weapons / Armor Triage's own detail view, unchanged. */
+.notemark{font-size:11px; margin-left:4px; cursor:help; vertical-align:middle}
+/* 05M Phase 1, P1 (owner request, Dec 21 2026): the keyboard/touch alternative to ornamentIcon()'s hover
+   reveal, in the two item-detail views (My Weapons, Armor Triage) only -- .dhead is already position:relative. */
+.ornbtn{position:absolute; left:20px; top:84px; font-size:10px; padding:2px 7px; height:auto; line-height:1.4; z-index:2}
+@media (max-width:640px){ .ornbtn{position:static; margin-top:6px} }
 .lockicon.locked{color:var(--v-keep)}
 .lockicon.unlocked{color:var(--dim)}
 .ctile .tpips{top:3px; left:3px; gap:1.5px} .ctile .tpips i{width:5px; height:5px}

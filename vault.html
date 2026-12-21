@@ -567,8 +567,8 @@ function itemHtml(i){
   const ac = i.kind === 'armor' && [0, 1, 2].includes(i.cls) ? ['Titan', 'Hunter', 'Warlock'][i.cls] + ' armor' : '';
   const meta = i.kind === 'armor' && r ? [ac, ArmorView.facts(r), i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ') : [ac || i.type, RARITY[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ');
   const where = (i.charId && !i.postmaster ? 'On ' : '') + i.loc + (i.loadout === true ? ' · in a saved loadout' : '');
-  return '<div class="vit r' + i.rar + '"' + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '" alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
-    '<div class="vbody"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + '</div>' +
+  return '<div class="vit r' + i.rar + '"' + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
+    '<div class="vbody"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + (i.id && typeof noteMark === 'function' ? noteMark(i.id) : '') + '</div>' +
     '<div class="vmeta" title="' + esc(meta) + '">' + esc(meta) + '</div>' + verd +
     '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(where) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · ' + lockIcon(true) : '') + '</div></div>' +
     (acts ? '<div class="vacts">' + acts + '</div>' : '') + '</div>';

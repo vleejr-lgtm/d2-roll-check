@@ -38,12 +38,17 @@
   // actOk() binding (threaded into confirmWrite) is the first line of defense -- it stops a late update
   // before it ever reaches here once the account has changed; this is the second: even an on-time update
   // for an id this account's own stream no longer holds is never treated as a creation.
+  const TXN_FINAL = new Set(['verified', 'rejected', 'failed']);   // unconfirmed is deliberately NOT final: it is still open to reconciliation
   function txnCard(id, patch){
     if (!mine()) return id;
     const all = load();
     if (id){
       const i = all.findIndex(e => e.kind === 'txn' && e.txnId === id);
-      if (i >= 0){ all[i] = Object.assign({}, all[i], patch); save(all); renderStream(); renderTxnFloat(); }
+      if (i >= 0){
+        if (patch.status === 'verified' && !patch.verifiedAt) patch = Object.assign({}, patch, { verifiedAt: Date.now() });
+        all[i] = Object.assign({}, all[i], patch); save(all); renderStream(); renderTxnFloat();
+        if (patch.status === 'verified') setTimeout(renderTxnFloat, 5200);   // floating card only; the Activity record is untouched
+      }
       return id;
     }
     const txnId = 'txn' + Date.now() + '-' + (++txnSeq);
@@ -51,6 +56,18 @@
     save(all); renderStream(); renderTxnFloat(); return txnId;
   }
   function txnDismiss(txnId){ save(load().filter(e => !(e.kind === 'txn' && e.txnId === txnId))); renderStream(); renderTxnFloat(); }
+  // core.js's reconcileTxns() -- riding on every ordinary GET read, never a request of its own -- needs every
+  // still-open card's exact expected Bungie body to check it against a later read. Only non-final cards for
+  // this account; `final` marks one already settled so a stale sweep can skip past it without re-deriving
+  // the set (05M Phase 1 correction: the Choir of One staging finding, Dec 21 2026).
+  function txnPending(){
+    if (!mine()) return [];
+    return load().filter(e => e.kind === 'txn' && e.bungieOp && e.body).map(e => ({
+      txnId: e.txnId, t: e.t, itemId: String((e.body && e.body.itemId) || ''), bungieOp: e.bungieOp, body: e.body, hash: e.hash,
+      final: TXN_FINAL.has(e.status)
+    }));
+  }
+  window.txnPending = txnPending;
   const TXN_OP = { transfer: 'Move', lock: 'Lock', unlock: 'Unlock', pull: 'Postmaster pull', equip: 'Equip' };
   // accepted: Bungie's own write call answered success -- the request was accepted, nothing more. verifying:
   // the independent read-back that already drives write-hold release (core.js) is in flight. verified: that
@@ -59,30 +76,46 @@
   // stronger one without the read-back saying so (05M Phase 1 acceptance correction, owner Dec 21 2026).
   const TXN_STATUS = { pending: ['Sending…', 'warn'], accepted: ['Accepted, confirming…', 'warn'], verifying: ['Verifying with Bungie…', 'warn'],
     verified: ['Verified', 'good'], rejected: ['Rejected', 'bad'], failed: ['Could not send', 'bad'], unconfirmed: ['Unconfirmed', 'warn'] };
+  const UNCONFIRMED_NOTE = 'Bungie accepted this, but an independent read hasn’t shown it yet. It will update itself once one does -- nothing was resent.';
   function txnHtml(e){
     const [label, cls] = TXN_STATUS[e.status] || ['…', 'warn'];
     const img = e.icon ? '<img decoding="async" src="' + esc('https://www.bungie.net' + e.icon) + '" alt="">' : '<span class="sev-noicon"></span>';
     const done = e.status !== 'pending' && e.status !== 'accepted' && e.status !== 'verifying';
+    const note = e.note || (e.status === 'unconfirmed' ? UNCONFIRMED_NOTE : '');
     return '<div class="sev txn txn-' + esc(e.status) + '">' + img +
       '<div class="sb-body"><div class="sb-top"><b>' + esc(e.name || 'Item') + '</b><span class="sb txn-badge txn-' + esc(cls) + '">' + esc(label) + '</span></div>' +
       '<div class="dim-lbl">' + esc(TXN_OP[e.op] || e.op || '') + (e.from ? ' from ' + esc(e.from) : '') + (e.to ? ' to ' + esc(e.to) : '') + '</div>' +
-      (e.note && (e.status === 'rejected' || e.status === 'failed' || e.status === 'unconfirmed') ? '<div class="dim-lbl err">' + esc(e.note) + '</div>' : '') +
+      (note && (e.status === 'rejected' || e.status === 'failed' || e.status === 'unconfirmed') ? '<div class="dim-lbl err">' + esc(note) + '</div>' : '') +
       '<div class="sloc">' + (done ? '<button class="ghost" data-txndismiss="' + esc(e.txnId) + '">Dismiss</button>' : '') + '<span class="sw">' + timeAgo(e.t) + '</span></div></div></div>';
+  }
+  // Any overlay the player is actively using -- item details, Transfer/Import/Export/Apply dialogs, a
+  // uiConfirm() confirmation, the Postmaster drawer, the Activity drawer itself, or the mobile nav drawer --
+  // takes priority over a floating card that could sit on top of its controls (found live: it intercepted
+  // clicks meant for #streamClose; the owner's own staging screenshots showed the same thing against the
+  // Postmaster drawer). Generalized from the original Activity-drawer-only check (05M Phase 1 correction,
+  // owner-reported gap, Dec 21 2026) to every `.modal` dialog this app already has (every one of them already
+  // uses the same hidden-class toggle, including Transfer/Import/Export/Apply), rather than special-casing
+  // each page's own dialog ids one at a time.
+  function overlayOpen(){
+    if (document.documentElement.classList.contains('uic-open') || document.documentElement.classList.contains('sn-open')) return true;
+    if (document.querySelector('.modal:not(.hidden)')) return true;
+    const pm = document.getElementById('pmPanel'); if (pm && !pm.classList.contains('hidden')) return true;
+    const drawer = document.getElementById('stream'); if (drawer && !drawer.classList.contains('hidden')) return true;
+    return false;
   }
   /* ---- Floating transaction cards (05M Phase 1 amendment, owner Dec 21 2026) ----
      Visible without opening the Activity drawer, on every page (appended to document.body once, independent
      of #stream's own hidden state). Mirrors the same stream-array txn entries and the same Dismiss action --
      no second store, no second source of truth. Cleared the instant an account switch begins (d2rc:account),
-     same as every other personal record; a stale read from an account you've since left is never shown. */
+     same as every other personal record; a stale read from an account you've since left is never shown. A
+     verified card shows for ~5 s, then drops out of THIS floating view only -- its Activity record (and the
+     ability to dismiss it there) is never touched. */
   function renderTxnFloat(){
     let host = document.getElementById('txnFloat');
     if (!host){ host = document.createElement('div'); host.id = 'txnFloat'; host.setAttribute('aria-live', 'polite'); document.body.appendChild(host); }
-    // the same card is already visible in #streamList once the Activity drawer is open -- showing a floating
-    // duplicate then would be redundant and, worse, its fixed position can sit over the drawer's own controls
-    // (found live: it intercepted clicks meant for #streamClose). Only floats while the drawer is closed.
-    const drawer = document.getElementById('stream');
-    if (!mine() || (drawer && !drawer.classList.contains('hidden'))){ host.innerHTML = ''; return; }
-    const cards = load().filter(e => e.kind === 'txn').slice(0, 5);
+    if (!mine() || overlayOpen()){ host.innerHTML = ''; return; }
+    const now = Date.now();
+    const cards = load().filter(e => e.kind === 'txn' && !(e.status === 'verified' && now - (e.verifiedAt || e.t) > 5000)).slice(0, 5);
     host.innerHTML = cards.map(txnHtml).join('');
     host.querySelectorAll('[data-txndismiss]').forEach(b => b.onclick = () => txnDismiss(b.dataset.txndismiss));
   }

@@ -858,7 +858,7 @@ function tile(r, slot, extra){
   if (!r) return '<span class="lt ' + (extra && extra.miss ? 'miss' : 'empty') + '" title="' + esc(extra && extra.title || (L.SLOT_LABEL[slot] || '') + ': empty') + '"><span class="lt-i">' + (extra && extra.miss ? '<span class="q">?</span>' : '') + '</span>' + lbl + '</span>';
   const v = verdictTag(r);
   const tip = [r.name, r.type, r.power ? 'Power ' + r.power : '', r.tier ? 'Tier ' + r.tier : '', r.loc, r.locked ? 'Locked' : '', v ? v.label : ''].filter(Boolean).join(' · ');
-  const pic = r.icon ? '<img decoding="async" src="' + img(ornamentIcon(r)) + '" alt="">' : '';
+  const pic = r.icon ? '<img decoding="async" src="' + img(ornamentIcon(r)) + '"' + ornAttrs(r) + ' alt="">' : '';
   return '<span class="lt r' + (r.rar || 0) + '" data-roll="' + esc(r.id) + '" data-rh="' + r.hash + '" title="' + esc(tip) + '" aria-label="' + esc((L.SLOT_LABEL[slot] || '') + ': ' + tip) + '"><span class="lt-i">' + (typeof tierIcon === 'function' ? tierIcon(pic, r.tier) : pic) +
     (r.power ? '<span class="pw">' + r.power + '</span>' : '') + (r.locked ? '<span class="lk" aria-hidden="true">' + lockIcon(true) + '</span>' : '') + (v ? '<span class="vt ' + esc(v.cls) + '">' + esc(v.tag) + '</span>' : '') + '</span>' + lbl + '</span>';
 }

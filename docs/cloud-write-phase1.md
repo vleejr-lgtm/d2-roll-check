@@ -254,3 +254,70 @@ Three further targeted fixes, each at the owner's exact citation:
 Full suite re-run clean (170 tests; one unrelated, pre-existing local-environment failure not caused by
 this change: the same Firefox binary launch failure in `e2e_write_retry.py` noted above, previously
 confirmed to pass in CI).
+
+## Third correction round (owner-reported staging finding, Dec 21 2026)
+
+A live staging test moved a Power 10 Choir of One from the Vault to Warlock. Bungie accepted the write, the
+item genuinely moved (confirmed by a manual refresh, by DIM independently, and by Warlock's own gear count
+and Vault's own capacity both changing), but the transaction card stayed **UNCONFIRMED for over 14 minutes**
+-- `confirmWrite()`'s own one-shot independent read simply lost a race against Bungie-side propagation, and
+nothing watched for the ordinary reads that followed to settle it.
+
+**Fix -- `core.js` `reconcileTxns()`:** every write function now also stamps its card with the exact expected
+Bungie body (`bungieOp`/`body`/`hash`), not just a UI label. `reconcileTxns()` is hooked into `bungie()`
+right next to the existing `releaseHolds()` write-hold sweep, so it runs on **every ordinary GET read** --
+the page's regular scan, a manual refresh, anything -- using the same trusted `holdShown()` comparison
+`confirmWrite()` itself uses. It never issues a request of its own; it only ever reads one that was already
+happening. Only the single most recently created card per item instance is ever reconciled: an older card
+for the same item, superseded by a newer one, is left alone permanently, so a stale read can never flip it
+after the fact and a newer operation's own more current truth is never overwritten.
+
+**Floating-card lifecycle (`stream.js`):** a verified card now auto-dismisses from the *floating* view after
+~5 seconds -- its Activity record is untouched, so the history and the ability to dismiss it there survive.
+An unconfirmed card with no specific error now explains itself ("Bungie accepted this, but an independent
+read hasn't shown it yet... nothing was resent") instead of the bare word "Unconfirmed". The drawer-overlap
+guard (previously only the Activity drawer) is generalized to any open `.modal` dialog, the Postmaster
+drawer, a `uiConfirm()` confirmation, or the mobile nav drawer -- every one of this app's existing dialogs
+already toggles the same way, so this needed no per-page special-casing.
+
+**Also in this round (owner request, same day):**
+- **Lock icon:** locked now draws as a solid filled body (`rating.js` `lockIcon()`); unlocked stays a thin
+  outline. Every existing call site (My Weapons, Armor Triage, Characters, Vault, Postmaster, Loadouts)
+  already shared this one function, so no page needed its own change.
+- **Personal notes:** My Weapons and Armor Triage already had a complete add/edit/delete notes feature
+  (localStorage `notes`, keyed by item instance id, pre-dating this round). This round adds a shared,
+  read-only lookup (`rating.js` `noteForShared()`/`noteMark()`) and a discreet indicator to Vault and
+  Characters, which had no indicator of their own; the one place to actually write a note is unchanged.
+- **Ornament hover-reveal:** `rating.js` `ornAttrs()` adds `data-baseicon`/`data-ornicon` to every `<img>`
+  that already renders through `ornamentIcon()`, and one delegated `mouseover`/`mouseout` listener swaps
+  between them -- no second image, no extra request. My Weapons and Armor Triage's own item-detail views
+  add an explicit "Show original icon" toggle button for keyboard and touch, since a hover-only reveal has
+  no reachable equivalent there; the many small inventory tiles elsewhere keep the hover-only enhancement,
+  with no established keyboard affordance of their own to extend.
+
+Focused coverage: `tests/e2e_txn_reconcile_p1.py` (19 checks: reconciliation via an unrelated later read,
+supersede ordering, auto-dismiss vs. Activity retention, the unconfirmed explanatory note, the generalized
+overlay guard, the solid/outline lock shapes, the shared note indicator, and the ornament hover swap).
+
+## Phase 1 live acceptance: all four core operations now PASS (owner, Dec 21 2026)
+
+Live staging testing on build `a018e0a8` completed the previously deferred Postmaster retrieval test:
+Nameless Midnight (Power 550, Tier 3) was retrieved from the Warlock's Postmaster (2/21 -> 1/21), confirmed
+both in-game (acquisition notification, item in the kinetic inventory) and in D2 Command Center (correct
+character inventory); the Distorted Engram and two exotic engrams were left untouched, as required (they
+are not eligible Postmaster retrieval items).
+
+**All four core live operations now have successful live acceptance evidence: transfers, equipping,
+locking/unlocking, and Postmaster retrieval.** The deferred-Postmaster blocker on Phase 1 acceptance is
+lifted. This records basic retrieval as PASS; bulk retrieval and other special engram scenarios remain
+unvalidated and are not claimed here.
+
+A follow-up transfer (Nameless Midnight, Warlock to Vault) produced a green VERIFIED card with the correct
+operation description, and the item left the in-game character inventory -- direct evidence the existing
+verification mechanism works end to end when a timely independent read is available. A later, separate
+transaction again showed the card remaining visible while awaiting verification, consistent with the
+earlier Choir of One observation. **This delayed-verification observation is from the currently deployed
+staging build (`a018e0a8`), not from the reconciliation fix in this correction branch**, and is recorded as
+an observed verification delay, not a verdict on work still in progress. A possible Bungie-side response or
+caching explanation is noted; the underlying cause is not conclusively established, and no further
+synchronization investigation is opened on this basis alone.

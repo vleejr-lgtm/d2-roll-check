@@ -295,6 +295,7 @@ async function bungie(path, body, plainBody, opts){
   if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
   if (gameData && path === '/Destiny2/Manifest/') gameData.noteManifest(j.Response);   // the content file paths, for gamedata.js
   if (!body && writeHold.size) releaseHolds(path, since, j.Response);
+  if (!body) reconcileTxns(path, since, j.Response);
   // M21: GET reads only, a real object only -- never attached to a write's answer or a primitive/array Response.
   // `start` is the same t0 already computed above for opsNote's latency telemetry, kept here too so
   // responseTimeOf(p) can report the genuine local-clock request->response time (T_received - T_start).
@@ -839,9 +840,17 @@ function charName(id){ return (state.chars.find(c => c.id === id) || {}).name ||
 // background, after the caller already returned) never touches a card under any account but the one that
 // started it -- if the signed-in account has changed by the time a step here would run, that step (and
 // every one after it) is skipped outright, never attempted under the new account's identity.
+// `bungieOp`/`body`/`hash` are saved onto the card itself (not just held in this function's own closure) so a
+// later, independent read -- the page's own next scan, a manual refresh, anything that calls bungie() --
+// can still reconcile this exact operation even after this function's own one-shot read already gave up and
+// marked it unconfirmed (05M Phase 1 correction, owner-reported staging finding, Dec 21 2026: a Choir of
+// One move to Warlock stayed UNCONFIRMED for 14+ minutes even though a manual refresh, and DIM independently,
+// both showed it correctly on Warlock the whole time -- the one-shot read here can lose to a slow write,
+// Bungie-side propagation delay or a transient error, but nothing before this watched for the ordinary
+// reads that follow to settle it). See reconcileTxns(), hooked into bungie() right next to releaseHolds().
 function confirmWrite(txnId, op, body, hash, bind){
   if (!txnId || typeof txnCard !== 'function' || (bind && !actOk(bind))) return;
-  txnCard(txnId, { status: 'accepted' });
+  txnCard(txnId, { status: 'accepted', bungieOp: op, body, hash });
   (async () => {
     if (bind && !actOk(bind)) return;
     txnCard(txnId, { status: 'verifying' });
@@ -860,6 +869,31 @@ function confirmWrite(txnId, op, body, hash, bind){
       txnCard(txnId, { status: shown ? 'verified' : 'unconfirmed' });
     } catch { if (!bind || actOk(bind)) txnCard(txnId, { status: 'unconfirmed' }); }
   })();
+}
+// Reconciles unconfirmed/in-flight transaction cards against any later, ordinary GET read -- the page's own
+// regular scan, a manual refresh, anything -- using the exact same trusted holdShown() comparison
+// confirmWrite() itself uses, never a second hand-rolled check and never a new Bungie request of its own.
+// Only the single most recently created card per item instance is ever reconciled: an older card for the
+// same item, superseded by a newer one (whatever that newer one's own status), is left alone permanently --
+// its own history in Activity is unaffected, but it can never be flipped to verified by evidence that may
+// really describe a later operation instead. Hooked into bungie() right next to releaseHolds(), so it is
+// genuinely passive: it never causes a request, only ever reads one that was already happening regardless.
+function reconcileTxns(path, since, res){
+  if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
+  const m = path.match(/\/Profile\/(\d+)\/(?:Item\/([^\/?]+)\/)?\?components=([\d,]+)/); if (!m || !res) return;
+  const itemId = m[2] || '', parts = m[3].split(',');
+  const full = !itemId && ['102', '201', '205'].every(c => parts.includes(c));
+  if (!itemId && !full) return;
+  const pending = txnPending(); if (!pending.length) return;
+  const latestByItem = {};
+  for (const e of pending){ const k = e.itemId; if (!latestByItem[k] || e.t > latestByItem[k].t) latestByItem[k] = e; }
+  for (const k in latestByItem){
+    const e = latestByItem[k];
+    if (e.final || !e.bungieOp || !e.body) continue;   // superseded by, or already is, a settled card for this item
+    if (itemId && itemId !== e.itemId) continue;   // a single-item read for a different item can't speak to this one
+    const shown = holdShown({ b: e.body, op: e.bungieOp, h: e.hash }, res, itemId);
+    if (shown) txnCard(e.txnId, { status: 'verified' });
+  }
 }
 // Shared equip, matching setLock/transfer/pullFromPostmaster's own txn-card wrapping (05M Phase 1 acceptance):
 // character.html, index.html and armor.html each called EquipItem directly before this; they now call this

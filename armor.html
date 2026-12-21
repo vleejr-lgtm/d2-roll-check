@@ -1023,7 +1023,7 @@ function render(){
     return '<div class="card wcard acard ' + i.v + (state.picked.has(i.id) ? ' picked' : '') + '" data-open="' + esc(i.id) + '" title="Click for details and comparison">' +
       '<label class="pickbox"><input type="checkbox" data-pick="' + esc(i.id) + '"' + (state.picked.has(i.id) ? ' checked' : '') + '></label>' +
       // header: icon, name + subtitle, tier and verdict on one row
-      '<div class="chead">' + tierIcon('<img decoding="async" class="icon" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(ornamentIcon(i)) : '') + '" alt="">', i.tier) +
+      '<div class="chead">' + tierIcon('<img decoding="async" class="icon" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(ornamentIcon(i)) : '') + '"' + ornAttrs(i) + ' alt="">', i.tier) +
         '<div class="ctitle"><div class="top"><span class="name">' + esc(i.name) + '</span></div>' +
         '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · ' + i.power : '') + '</div></div>' +
         '<div class="cstats">' + (i.tier ? '<span class="ctier' + (i.tier >= 5 ? ' t5' : '') + '" title="Tier ' + i.tier + '">T' + i.tier + '</span>' : '') +
@@ -1416,7 +1416,8 @@ function renderArmor(i, shot){
     : '<div class="dim-lbl">No other piece of yours matches this one (same class, slot, set, archetype and tertiary), so there was nothing to compare against.</div>';
   const note = noteFor(i.id);
   $('dbody').innerHTML =
-    '<div class="dhead" style="--shot:url(' + (shot ? 'https://www.bungie.net' + esc(shot) : '') + ')"><img class="dicon" src="https://www.bungie.net' + esc(ornamentIcon(i)) + '" alt="">' +
+    '<div class="dhead" style="--shot:url(' + (shot ? 'https://www.bungie.net' + esc(shot) : '') + ')"><img class="dicon" id="dOrnImg" src="https://www.bungie.net' + esc(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' +
+      (ornAttrs(i) ? '<button class="ghost ornbtn" id="dOrnToggle" type="button" aria-pressed="false">Show original icon</button>' : '') +
       '<div><div class="dname">' + esc(i.name) + ' <span class="badge ' + i.v + '">' + VLABEL[i.v] + '</span></div>' +
       '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · Power ' + i.power : '') + (i.locked ? ' · ' + lockIcon(true) + ' Locked' : '') + '</div>' +
       (i.equipped ? '<div class="eqbadge">⚔ Equipped on ' + esc(i.loc.replace(' (equipped)', '')) + '</div>' : '') +
@@ -1442,6 +1443,14 @@ function renderArmor(i, shot){
   $('dNote').oninput = () => { $('dNoteSave').disabled = false; $('dNoteSave').classList.add('ready'); };
   $('dNoteSave').onclick = () => { setNote(i.id, $('dNote').value.trim()); toast('Note saved'); again(); };
   $('dLock').onclick = async () => { try { await setLock(i, !i.locked); toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name); } catch (e){ setStatus(e.message, true); } again(); };
+  // Keyboard/touch alternative to the hover-reveal (05M Phase 1, P1 owner request, Dec 21 2026) -- see index.html's own dOrnToggle for the same pattern.
+  if ($('dOrnToggle')) $('dOrnToggle').onclick = () => {
+    const im = $('dOrnImg'); if (!im) return;
+    const showingOrig = im.getAttribute('aria-pressed') === 'true' ? false : true;
+    im.src = showingOrig ? im.dataset.baseicon : im.dataset.ornicon;
+    $('dOrnToggle').textContent = showingOrig ? 'Show ornament icon' : 'Show original icon';
+    $('dOrnToggle').setAttribute('aria-pressed', String(showingOrig));
+  };
   if ($('dPull')) $('dPull').onclick = async () => { try { await pullTo(i, selChar()); toast('Pulled to ' + i.loc); } catch (e){ setStatus(e.message, true); } again(); };
   if ($('dUneq')) $('dUneq').onclick = async () => { try { const sub = await unequip(i); toast('Equipped ' + sub.name + ' instead'); } catch (e){ setStatus(e.message, true); } again(); };
   if ($('dVault')) $('dVault').onclick = async () => { try { await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; toast('Sent to vault'); } catch (e){ setStatus(e.message, true); } again(); };
