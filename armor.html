@@ -807,7 +807,7 @@ async function buildArmor(p){
     if (!tier && arch) tier = total >= 75 ? 5 : total >= 70 ? 4 : total >= 64 ? 3 : total >= 58 ? 2 : 1;
     const legacy = !arch && !inst.gearTier;   // pre Edge of Fate (Armor 2.0), exotics included
     const where = charId ? (CLASS[(chars[charId] || {}).classType] || 'Character') + (equipped ? ' (equipped)' : '') : 'Vault';
-    return { id, hash: it.itemHash, name: d.n, icon: d.i, cls: d.c, clsName: CLASS[d.c] || 'Any class', slot: SLOT[d.b], bucket: d.b, exotic: d.tier === 6,
+    return { id, hash: it.itemHash, name: d.n, icon: d.i, ornament: it.overrideStyleItemHash || 0, cls: d.c, clsName: CLASS[d.c] || 'Any class', slot: SLOT[d.b], bucket: d.b, exotic: d.tier === 6,
       set: state.sets[it.itemHash] || '', arch, tert: tert && base[tert] > 0 ? tert : '', base, cur, total, tier, legacy,
       power: inst.primaryStat ? inst.primaryStat.value : 0, locked: !!(it.state & 1), charId, equipped,
       loc: it.bucketHash === PM_BUCKET ? 'Postmaster (' + where + ')' : where, postmaster: it.bucketHash === PM_BUCKET,
@@ -1023,7 +1023,7 @@ function render(){
     return '<div class="card wcard acard ' + i.v + (state.picked.has(i.id) ? ' picked' : '') + '" data-open="' + esc(i.id) + '" title="Click for details and comparison">' +
       '<label class="pickbox"><input type="checkbox" data-pick="' + esc(i.id) + '"' + (state.picked.has(i.id) ? ' checked' : '') + '></label>' +
       // header: icon, name + subtitle, tier and verdict on one row
-      '<div class="chead">' + tierIcon('<img decoding="async" class="icon" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(i.icon) : '') + '" alt="">', i.tier) +
+      '<div class="chead">' + tierIcon('<img decoding="async" class="icon" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(ornamentIcon(i)) : '') + '" alt="">', i.tier) +
         '<div class="ctitle"><div class="top"><span class="name">' + esc(i.name) + '</span></div>' +
         '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · ' + i.power : '') + '</div></div>' +
         '<div class="cstats">' + (i.tier ? '<span class="ctier' + (i.tier >= 5 ? ' t5' : '') + '" title="Tier ' + i.tier + '">T' + i.tier + '</span>' : '') +
@@ -1167,7 +1167,7 @@ async function unequip(i){
   const sub = cands[0];
   if (!sub) throw new Error('No other non-exotic item for that slot to swap in. Equip something else in game first.');
   if (sub.charId !== cid){ setStatus('Moving ' + sub.name + ' to that character to swap in...'); await pullTo(sub, cid); await sleep(300); }
-  await bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: sub.id, characterId: cid, membershipType: state.acct.membershipType });
+  await equipItem(sub, cid);
   const who = (state.chars.find(c => c.id === cid) || {}).name || 'Character';
   sub.equipped = true; sub.loc = who + ' (equipped)';
   i.equipped = false; i.loc = who;
@@ -1416,7 +1416,7 @@ function renderArmor(i, shot){
     : '<div class="dim-lbl">No other piece of yours matches this one (same class, slot, set, archetype and tertiary), so there was nothing to compare against.</div>';
   const note = noteFor(i.id);
   $('dbody').innerHTML =
-    '<div class="dhead" style="--shot:url(' + (shot ? 'https://www.bungie.net' + esc(shot) : '') + ')"><img class="dicon" src="https://www.bungie.net' + esc(i.icon) + '" alt="">' +
+    '<div class="dhead" style="--shot:url(' + (shot ? 'https://www.bungie.net' + esc(shot) : '') + ')"><img class="dicon" src="https://www.bungie.net' + esc(ornamentIcon(i)) + '" alt="">' +
       '<div><div class="dname">' + esc(i.name) + ' <span class="badge ' + i.v + '">' + VLABEL[i.v] + '</span></div>' +
       '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · Power ' + i.power : '') + (i.locked ? ' · ' + lockIcon(true) + ' Locked' : '') + '</div>' +
       (i.equipped ? '<div class="eqbadge">⚔ Equipped on ' + esc(i.loc.replace(' (equipped)', '')) + '</div>' : '') +

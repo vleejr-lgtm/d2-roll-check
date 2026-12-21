@@ -358,6 +358,16 @@ a.hstat:hover{border-color:var(--line2)}
   max-width:min(440px, calc(100vw - 40px)); pointer-events:none;
 }
 body.streampinned #noticeStack{right:410px}
+/* 05M Phase 1 amendment: floating transaction cards, visible without opening the Activity drawer. Top
+   right, so it never collides with #noticeStack's toasts (bottom right) or the pinned Activity panel. */
+#txnFloat{
+  position:fixed; top:calc(var(--hdr, 52px) + 12px); right:20px; z-index:999;
+  display:flex; flex-direction:column; align-items:flex-end; gap:8px;
+  max-width:min(360px, calc(100vw - 40px));
+}
+body.streampinned #txnFloat{right:calc(var(--pinw, 390px) + 20px)}
+#txnFloat .sev{background:var(--panel2); box-shadow:0 6px 24px rgba(0,0,0,.35); width:100%; pointer-events:auto}
+@media (max-width:640px){ #txnFloat{left:8px; right:8px; max-width:none} body.streampinned #txnFloat{right:8px} }
 #noticeStack .toast{
   position:static; transform:translateY(8px); left:auto; top:auto;
   background:var(--panel3); color:var(--text); border:1px solid var(--line2); border-left:3px solid var(--keep);
@@ -510,6 +520,13 @@ body.streampinned .pmpanel{right:390px}
 @keyframes pmpulse{50%{box-shadow:0 0 0 4px rgba(229,83,75,.25)}}
 .pmchar.almost{border-color:rgba(226,183,75,.55)} .pmchar.almost .pmcount{color:#E2B74B}
 .pmchar.full{border-color:#E5534B; background:linear-gradient(180deg, rgba(229,83,75,.22), rgba(229,83,75,.06))} .pmchar.full .pmcount{color:#FFB4B0}
+/* 05M Phase 1 acceptance: engrams shown next to Postmaster, visually distinct (no row, no Pull/Vault
+   buttons) so they never read as Postmaster contents or as pullable. */
+.pmengrams{margin-top:8px; padding-top:8px; border-top:1px dashed var(--line)}
+.pmerow{display:flex; gap:6px; flex-wrap:wrap; margin-top:4px}
+.pmeng{position:relative; display:inline-block; line-height:0}
+.pmeng img,.pmeng .pmnoimg{width:28px; height:28px; border-radius:4px; background:#0A0C0F; display:block}
+.pmeng b{position:absolute; right:-2px; bottom:-2px; background:var(--panel3); border-radius:3px; padding:0 3px; font-size:10px; line-height:14px; color:var(--text)}
 
 /* ---- pinned Activity panel (390px on the right): the page gets that much narrower, so the header has to wrap
    sooner, and floating cards must stay left of the panel ---- */
@@ -1735,6 +1752,26 @@ details.lsweek > summary .eyebrow{margin-right:8px}
 :root #streamList .sev.unseen{background:linear-gradient(90deg,rgba(47,211,200,.10),transparent 70%)}
 :root #streamList .sev.unseen::before{background:#2fd3c8; box-shadow:0 0 8px #2fd3c8}
 :root #streamList .sev.gone::before{background:var(--v-trash)}
+/* 05M Phase 1 acceptance: shared transaction cards (transfer, equip, lock/unlock, postmaster pull). Same
+   timeline shell as a drop/gone entry; only the dot color and badge vary by status. theme.css only, like the
+   other .sev modifiers above, so this needs no duplicate rule in any page's own <style> block. */
+:root #streamList .sev.txn{display:flex; gap:10px}
+:root #streamList .sev.txn::before{background:var(--dim)}
+:root #streamList .sev.txn.txn-verified::before{background:var(--v-keep)}
+:root #streamList .sev.txn.txn-rejected::before,:root #streamList .sev.txn.txn-failed::before{background:var(--v-trash)}
+:root #streamList .sev.txn.txn-unconfirmed::before{background:var(--v-review)}
+/* shared with the floating cards below (#txnFloat), which draw the same markup without the Activity
+   drawer's timeline dot/line (there is no #streamList ancestor there, so that base rule never applies) */
+:root #streamList .sev.txn img,:root #txnFloat .sev.txn img{width:36px; height:36px; border-radius:4px; flex:none; background:#0A0C0F}
+:root #streamList .sev.txn .sev-noicon,:root #txnFloat .sev.txn .sev-noicon{width:36px; height:36px; flex:none; border-radius:4px; background:var(--panel3)}
+:root #streamList .txn-badge.txn-good,:root #txnFloat .txn-badge.txn-good{background:var(--v-keep); color:#04140b}
+:root #streamList .txn-badge.txn-bad,:root #txnFloat .txn-badge.txn-bad{background:var(--v-trash); color:#2a0505}
+:root #streamList .txn-badge.txn-warn,:root #txnFloat .txn-badge.txn-warn{background:var(--raise); color:var(--dim)}
+:root #streamList .sev.txn .dim-lbl.err,:root #txnFloat .sev.txn .dim-lbl.err{color:var(--v-trash)}
+:root #txnFloat .sev.txn{display:flex; gap:10px; border-left:3px solid var(--dim)}
+:root #txnFloat .sev.txn.txn-verified{border-left-color:var(--v-keep)}
+:root #txnFloat .sev.txn.txn-rejected,:root #txnFloat .sev.txn.txn-failed{border-left-color:var(--v-trash)}
+:root #txnFloat .sev.txn.txn-unconfirmed{border-left-color:var(--v-review)}
 
 /* 05K.1 shared overlays: item details, the selection sheet, confirmations and roll cards share one edge and surface */
 :root .dpanel, :root .uic-box, :root .rollpop, :root .cpop{border-color:rgba(226,183,75,.30)}

@@ -107,3 +107,150 @@ equipment), postmaster pull, consent-off write protection, live duplicate-write 
 
 Postmaster pull, equip, consent-off protection and duplicate-write prevention remain the open items before
 Phase 1 as a whole can be called accepted.
+
+## Second live pass (owner, Dec 21 2026) -- almost all scenarios now PASS
+
+Vault to character transfer, character to vault transfer, lock, unlock, the green/gray lock indicators,
+equip (Festival Flight on Warlock), restoring the original equipped item (Modified B-7 Pistol), the exotic
+equip restriction ("You can only have one item of this type equipped"), stale-inventory write protection,
+consent-off write protection ("In-game changes are off for this account. Nothing was sent."), consent
+re-enabled, manual refresh, the reworded unsupported-operation message, and every Postmaster display
+(single-character, all-characters-plus-Vault, individual-character-plus-Vault, against DIM) all PASS.
+Inventory synchronization convergence PASS with an observed delay (DIM took roughly 60-90 seconds to
+reflect two separate equipment changes; a transient "The cloud service could not be reached" message
+appeared; both apps eventually agreed exactly, including a final Vault capacity of 1,266/1,300). Recorded
+as an observed delay and a transient service error, not a confirmed application defect; owner treats it as
+non-blocking. **Only two Phase 1 scenarios remain: duplicate-write verification (reviewing existing
+evidence first) and an actual Postmaster retrieval (blocked on the owner generating an eligible item).**
+
+## Three approved UX corrections, implemented this round
+
+1. **Shared transaction cards** (`stream.js` `txnCard`/`txnHtml`, `theme.css`, `core.js`'s `setLock`,
+   `transfer`, `pullFromPostmaster`, and the new shared `equipItem`): one card per logical action (a
+   character-to-character move across two `TransferItem` calls still gets one card, via `pullTo`'s own
+   shared `txnId`), states pending -> verifying -> verified/rejected/failed/unconfirmed, rendered in the
+   existing Activity panel, account-scoped for free by the pre-existing `ACCOUNT_KEYS`/`stream` isolation
+   (no new isolation mechanism needed), dismissible, never a source of its own verification (it only
+   reflects the outcome the existing write path already reached).
+2. **Ornament-aware icons** (`rating.js` `ornamentIcon`): reads Bungie's own `overrideStyleItemHash`,
+   already present on the same item components every page already fetches, resolved through the same lite
+   manifest table every page already holds -- no new request. Wired into the primary tiles on Vault,
+   Characters (single/picker), My Weapons, Armor Triage, and the My Weapons item detail header. **Confirmed
+   for weapon ornaments** (matches the reported Ace of Spades case). **Not yet confirmed for armor/
+   universal/transmog ornaments** -- if Bungie represents those through a socket plug instead of this
+   field, the resolver safely falls back to the base icon rather than guessing; this needs checking against
+   a real profile response before it can be called complete for armor.
+3. **Visible engrams near Postmaster** (`stream.js` `engramsHtml`, `character.html` `pmEngramsHtml`): reads
+   the same already-captured character inventory data (bucket `375726501`), shown in a visually distinct
+   strip (dashed divider, no Pull/Vault button) in the global Postmaster drawer and every character view
+   that has its own Postmaster row. Never counted toward the Postmaster's own `n/21`. `NO_VAULT` already
+   listed this bucket as non-vaultable before this change, for the same reason.
+
+New test: `tests/e2e_txn_ornament_engram.py` (card lifecycle including the no-duplicate-across-two-legs
+case, ornament fallback, engram/Postmaster separation). `tests/mutation_audit_tests.js`'s own write-path
+counts were updated to match the EquipItem consolidation (armor.html/character.html/index.html's direct
+calls moved into core.js's new shared `equipItem`) -- not a new write path, the same four operations,
+relocated into one place.
+
+## Amendment (owner-identified gaps, same day): floating cards, real verification, wider coverage
+
+An independent source review found four gaps in the above. All four addressed in the same PR, same branch.
+
+1. **Floating card, not just inside the Activity drawer.** `stream.js`'s `renderTxnFloat()` mirrors the same
+   `stream` array into a fixed `#txnFloat` node (top right), visible without opening Activity, cleared the
+   instant `d2rc:account` fires (even mid-operation -- a stale card from a just-left account is never
+   shown). **Found and fixed while testing:** the floating card's fixed position could sit directly over
+   the Activity drawer's own controls (a real regression test caught this intercepting a click on
+   `#streamClose`) -- fixed by hiding the floating duplicate entirely whenever the drawer is already open
+   (the same card is already visible there, so nothing is lost).
+2. **Accurate verification.** Confirmed from source: the first version marked a card verified the instant
+   `bungieAction()` returned success -- accepting the request and confirming the result are two different
+   facts, and this never claimed the stronger one without evidence. Now: `accepted` (Bungie's answer),
+   `verifying` (an independent re-read is running), `verified` only once that fresh read actually shows the
+   expected state, `unconfirmed` if it doesn't. **Found and fixed while testing:** the first version called
+   `scan()` directly, which doubled the read count on pages (Characters) that already schedule their own
+   debounced refresh after a move -- a regression test caught this exact count. Fixed: prefers the page's
+   own existing `refreshSoon()` (resets the same debounced timer, adds no read of its own) where a page
+   defines one, falling back to a direct `scan({silent:true})` only on pages with no such convention.
+3. **Engrams in the All + Vault view too**, not just the single-character view -- `character.html`'s
+   `renderAll()` (which the same code path also serves for the "one character + Vault" filter) now calls
+   the same `pmEngramsHtml(c)` as the single-character view.
+4. **Wider ornament coverage**: the Loadouts roll tile (`loadouts.html`) now resolves through
+   `ornamentIcon` too. **Limitation, reported rather than guessed around:** Loadout Studio's own generic
+   item picker (`picker.js`) is shared by many non-inventory choices (perks, mods, exotics) and isn't the
+   right place to assume ornament semantics; wiring it would mean following ornament data through
+   `loadouts.js`'s own, separate build-item model, which this amendment does not touch. Armor/universal/
+   transmog ornament support remains unconfirmed against a real profile response, as before -- the resolver
+   still falls back to the base icon rather than guessing.
+
+Extended `tests/e2e_txn_ornament_engram.py` to 21 checks: the floating card with the drawer closed
+throughout, the accepted/verifying/verified progression (genuinely waiting on the page's own re-read, not
+an immediate flip), account isolation mid-operation (a card in flight does not survive a simulated switch,
+and the stale background confirmation does not repopulate it afterward), and the engram strip in the
+Characters page's All + Vault view.
+
+## Second fix within the same amendment: `confirmWrite` redesigned, not just retuned
+
+Running the full suite (not just the affected-area subset) surfaced a second, more serious problem with
+calling the page's own `scan()`/`refreshSoon()` for verification: that call replaces `state.items`/
+`state.chars` wholesale from a fresh read, and a fresh read that hasn't caught up yet (the mock's static
+data in one test, a real Bungie propagation delay in production -- the owner's own observed 60-90 second
+DIM lag is exactly this effect) can **clobber an unrelated optimistic UI update**, not just the one just
+written. `e2e_uneq.py`'s "swap in another weapon" flow updates a *different* item's equipped flag than the
+one actually written to Bungie; the confirmation re-read reverted it before the test could observe it,
+failing a pre-existing test outright.
+
+`confirmWrite` now never touches page state at all: it issues one direct, isolated read (a single-item read
+for `SetLockState`/`EquipItem`, a scoped profile read for `TransferItem`/`PullFromPostmaster`) and checks it
+with `holdShown()` -- the app's own existing, already-trusted comparison function, written originally for
+the write-hold ambiguous-outcome recovery path. Only the txn card's own status is ever written from the
+result. This is a real, intentional, one extra read per confirmed write (not reused for free) --
+`tests/e2e_char_inv.py`'s own request-count assertion was updated from "one read after a move" to "one read
+plus one independent verification read" to match, with a comment explaining why.
+
+Full suite re-run clean after this fix (170 tests; two unrelated, pre-existing local-environment failures
+not caused by this change: a Firefox binary launch failure in `e2e_write_retry.py`, and one flake in
+`e2e_deploy_guard.py` under heavy parallel load that passed standalone).
+
+## Second correction round (owner source review, exact head `927b314064ae811eef29602a2655e8671dff6d5f`)
+
+Three further targeted fixes, each at the owner's exact citation:
+
+1. **`loadouts.js` ornament preservation** -- `snapshot()`'s item builder dropped `overrideStyleItemHash`
+   entirely, so a Loadouts item never carried the field `ornamentIcon()` (rating.js) looks for; it silently
+   fell back to the base icon for every item, ornamented or not. Fixed by carrying it through as `ornament`.
+   `tests/loadout_tests.js` gained a fixture item with a real override and four assertions confirming the
+   field survives the snapshot and that `ornamentIcon()` actually resolves it, not just the base icon
+   (71/71 passed).
+
+2. **`core.js` same-character Postmaster pull** -- `pullTo(i, target)`'s `i.charId === target` short-circuit
+   treated a real `PullFromPostmaster` write (just sent, one line above) the same as a genuine no-op
+   (nothing sent, item already where it belongs), because `pullFromPostmaster`'s own success already
+   mutates `i.charId`/`i.postmaster` before that check runs, erasing the distinction. Fixed by capturing
+   `wasPostmaster` before the inner call: a real write still gets independent `confirmWrite` confirmation;
+   only a genuine no-op is marked verified immediately. `tests/e2e_txn_ornament_engram.py` gained a case
+   pulling an item from a character's own Postmaster to itself, asserting `confirmWrite`'s own scoped
+   profile read (`components=102,201,205`) actually fires for this path -- it previously never did.
+
+3. **`stream.js`/`core.js` account binding for transaction updates** -- `confirmWrite` runs in the
+   background after its caller already returned, so a late update could previously land under whatever
+   account happened to be signed in by the time it resolved, not the one that started the operation; and
+   `txnCard(id, patch)`, given an `id` for an update, would silently *create* a new entry from a bare status
+   patch if the original had been wiped (account switch, dismiss), resurrecting a card with no real history.
+   Fixed two ways: every write function now passes its own `actBind()` binding into `confirmWrite`, which
+   checks `actOk(bind)` before each status transition and abandons silently once the signed-in account has
+   changed (the same binding helper `transfer`/`pullFromPostmaster`/`pullTo` already used for their own
+   Bungie calls -- `setLock`/`equipItem` did not yet compute one and now do); and `txnCard` no longer
+   creates an entry when given an `id` it can't find -- only an explicit `null` id (a genuine creation)
+   ever adds one.
+
+   Tested with a *fully authenticated* second account (its own valid token, not just a different
+   `acctOwner` value, so `mine()`/`historyVisible()` would pass for it on their own) via the real
+   `switchOwner()`: an in-flight operation's late update never lands under the new account, and switching
+   back shows the original card intact (never duplicated) but stuck short of verified -- never resurrected,
+   never silently completed under the wrong identity. A fresh operation under the account that is actually
+   current afterward still completes normally.
+
+Full suite re-run clean (170 tests; one unrelated, pre-existing local-environment failure not caused by
+this change: the same Firefox binary launch failure in `e2e_write_retry.py` noted above, previously
+confirmed to pass in CI).

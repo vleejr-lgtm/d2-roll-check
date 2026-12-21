@@ -17,6 +17,78 @@
   function push(evs){ if (!evs.length || !mine()) return; save(evs.concat(load())); renderStream(); }
   // the history in localStorage is personal: shown and added to only for the signed-in account it belongs to (core.js)
   const mine = () => typeof historyVisible !== 'function' || historyVisible();
+
+  /* ---- Transaction cards (05M Phase 1 acceptance, owner approval Dec 21 2026) ----
+     One shared card for the four allowlisted live operations (transfer, equip, lock/unlock, postmaster
+     pull), reusing the existing Activity stream array (localStorage `stream`, already account-scoped by
+     `mine()`/`historyVisible()` and cleared on sign-out/account switch exactly like a drop entry -- no new
+     isolation mechanism). A card is identified by its own txnId (not the write's opId, which core.js's
+     write functions already own for duplicate-write protection -- this never touches that): `txnCard(null,
+     patch)` creates one and returns its id; `txnCard(id, patch)` updates the existing one in place, so a
+     multi-step move (character to character, two TransferItem calls) can share one card across both legs
+     instead of showing two. This file only renders and updates state a write already reached on its own;
+     it never sends a request, a retry, or a second verification of its own. */
+  let txnSeq = 0;
+  // an id is given only to UPDATE an existing card -- never to recreate one (source review finding, Dec 21
+  // 2026): a late update (core.js's confirmWrite runs in the background, after its caller already returned)
+  // can arrive after the card it meant to update is gone -- dismissed, or wiped by an account switch's own
+  // ACCOUNT_KEYS clear. Resurrecting it from a bare status patch would show a card with no real history
+  // (and, worse, under whatever account happens to be signed in when the late update lands) instead of
+  // just doing nothing, which is what a card that no longer exists should do. core.js's own actBind()/
+  // actOk() binding (threaded into confirmWrite) is the first line of defense -- it stops a late update
+  // before it ever reaches here once the account has changed; this is the second: even an on-time update
+  // for an id this account's own stream no longer holds is never treated as a creation.
+  function txnCard(id, patch){
+    if (!mine()) return id;
+    const all = load();
+    if (id){
+      const i = all.findIndex(e => e.kind === 'txn' && e.txnId === id);
+      if (i >= 0){ all[i] = Object.assign({}, all[i], patch); save(all); renderStream(); renderTxnFloat(); }
+      return id;
+    }
+    const txnId = 'txn' + Date.now() + '-' + (++txnSeq);
+    all.unshift(Object.assign({ t: Date.now(), kind: 'txn', txnId, status: 'pending' }, patch));
+    save(all); renderStream(); renderTxnFloat(); return txnId;
+  }
+  function txnDismiss(txnId){ save(load().filter(e => !(e.kind === 'txn' && e.txnId === txnId))); renderStream(); renderTxnFloat(); }
+  const TXN_OP = { transfer: 'Move', lock: 'Lock', unlock: 'Unlock', pull: 'Postmaster pull', equip: 'Equip' };
+  // accepted: Bungie's own write call answered success -- the request was accepted, nothing more. verifying:
+  // the independent read-back that already drives write-hold release (core.js) is in flight. verified: that
+  // read-back actually showed the expected state, confirmed, not merely "the API call didn't error". These
+  // are never the same thing -- a success answer and a confirmed outcome -- and this card never claims the
+  // stronger one without the read-back saying so (05M Phase 1 acceptance correction, owner Dec 21 2026).
+  const TXN_STATUS = { pending: ['Sending…', 'warn'], accepted: ['Accepted, confirming…', 'warn'], verifying: ['Verifying with Bungie…', 'warn'],
+    verified: ['Verified', 'good'], rejected: ['Rejected', 'bad'], failed: ['Could not send', 'bad'], unconfirmed: ['Unconfirmed', 'warn'] };
+  function txnHtml(e){
+    const [label, cls] = TXN_STATUS[e.status] || ['…', 'warn'];
+    const img = e.icon ? '<img decoding="async" src="' + esc('https://www.bungie.net' + e.icon) + '" alt="">' : '<span class="sev-noicon"></span>';
+    const done = e.status !== 'pending' && e.status !== 'accepted' && e.status !== 'verifying';
+    return '<div class="sev txn txn-' + esc(e.status) + '">' + img +
+      '<div class="sb-body"><div class="sb-top"><b>' + esc(e.name || 'Item') + '</b><span class="sb txn-badge txn-' + esc(cls) + '">' + esc(label) + '</span></div>' +
+      '<div class="dim-lbl">' + esc(TXN_OP[e.op] || e.op || '') + (e.from ? ' from ' + esc(e.from) : '') + (e.to ? ' to ' + esc(e.to) : '') + '</div>' +
+      (e.note && (e.status === 'rejected' || e.status === 'failed' || e.status === 'unconfirmed') ? '<div class="dim-lbl err">' + esc(e.note) + '</div>' : '') +
+      '<div class="sloc">' + (done ? '<button class="ghost" data-txndismiss="' + esc(e.txnId) + '">Dismiss</button>' : '') + '<span class="sw">' + timeAgo(e.t) + '</span></div></div></div>';
+  }
+  /* ---- Floating transaction cards (05M Phase 1 amendment, owner Dec 21 2026) ----
+     Visible without opening the Activity drawer, on every page (appended to document.body once, independent
+     of #stream's own hidden state). Mirrors the same stream-array txn entries and the same Dismiss action --
+     no second store, no second source of truth. Cleared the instant an account switch begins (d2rc:account),
+     same as every other personal record; a stale read from an account you've since left is never shown. */
+  function renderTxnFloat(){
+    let host = document.getElementById('txnFloat');
+    if (!host){ host = document.createElement('div'); host.id = 'txnFloat'; host.setAttribute('aria-live', 'polite'); document.body.appendChild(host); }
+    // the same card is already visible in #streamList once the Activity drawer is open -- showing a floating
+    // duplicate then would be redundant and, worse, its fixed position can sit over the drawer's own controls
+    // (found live: it intercepted clicks meant for #streamClose). Only floats while the drawer is closed.
+    const drawer = document.getElementById('stream');
+    if (!mine() || (drawer && !drawer.classList.contains('hidden'))){ host.innerHTML = ''; return; }
+    const cards = load().filter(e => e.kind === 'txn').slice(0, 5);
+    host.innerHTML = cards.map(txnHtml).join('');
+    host.querySelectorAll('[data-txndismiss]').forEach(b => b.onclick = () => txnDismiss(b.dataset.txndismiss));
+  }
+  window.addEventListener('d2rc:account', () => { const h = document.getElementById('txnFloat'); if (h) h.innerHTML = ''; });
+  window.txnCard = txnCard;
+  window.renderTxnFloat = renderTxnFloat;
   function timeAgo(t){ const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t).toLocaleDateString(); }
 
   /* ---- 05M M21: Activity Stream freshness (Phase 4 correction) ----
@@ -314,6 +386,7 @@
       const when = '<span class="sw">' + timeAgo(e.t) + '</span>';
       if (e.kind === 'info') return '<div class="sev info">' + esc(e.text) + when + '</div>';
       if (e.kind === 'gone') return '<div class="sev gone">🗑 Dismantled ' + e.count + ' ' + esc(KNAME[e.page] || e.page) + ': ' + esc(e.names.join(', ')) + (e.count > e.names.length ? '…' : '') + when + '</div>';
+      if (e.kind === 'txn') return txnHtml(e);
       const own = e.page === PAGE ? byId(e.id) : null;
       const rec = own || (gear && gear.get(e.id)) || null;
       const kindTag = '<span class="skind">' + (e.page === 'armor' ? 'Armor' : 'Weapon') + '</span>';
@@ -344,10 +417,11 @@
       if (own && typeof runAction === 'function' && typeof streamOpen === 'function'){ if (b.dataset.sact === 'open') streamOpen(own); else Promise.resolve(runAction(b.dataset.sact, id, b)).then(renderStream); return; }
       const g = state.gear && state.gear.get(id); if (g) actOther(b.dataset.sact, g, b);
     });
+    $('streamList').querySelectorAll('[data-txndismiss]').forEach(b => b.onclick = () => txnDismiss(b.dataset.txndismiss));
   }
   window.renderStream = renderStream;
 
-  $('btnStream').onclick = () => { const s = $('stream'); s.classList.toggle('hidden'); if (!s.classList.contains('hidden') && !document.body.classList.contains('streampinned')){ const pp = $('pmPanel'); if (pp) pp.classList.add('hidden'); } if (!s.classList.contains('hidden')) renderStream(); ls.set('streamSeen', String(Date.now())); setTimeout(renderStream, 50); };
+  $('btnStream').onclick = () => { const s = $('stream'); s.classList.toggle('hidden'); if (!s.classList.contains('hidden') && !document.body.classList.contains('streampinned')){ const pp = $('pmPanel'); if (pp) pp.classList.add('hidden'); } if (!s.classList.contains('hidden')) renderStream(); ls.set('streamSeen', String(Date.now())); setTimeout(renderStream, 50); renderTxnFloat(); };
   // 05L (iPhone finding): below 1100 px there is no room beside the page (the pinned width is 0 there), so the panel is an overlay that
   // closes with its X, a tap outside or Escape, and never narrows the page. The saved pin choice is kept for wide screens.
   const noPin = () => window.innerWidth < 1100;
@@ -361,7 +435,7 @@
   }
   window.setPinned = setPinned;
   $('streamPin').onclick = () => setPinned(!document.body.classList.contains('streampinned'));
-  $('streamClose').onclick = () => { $('stream').classList.add('hidden'); setPinned(false); };
+  $('streamClose').onclick = () => { $('stream').classList.add('hidden'); setPinned(false); renderTxnFloat(); };
   if (ls.get('streamPinned') === '1') setPinned(true, true);
   addEventListener('resize', () => { const pinned = document.body.classList.contains('streampinned'); if (noPin() && pinned) setPinned(true, true); else if (!noPin() && !pinned && ls.get('streamPinned') === '1') setPinned(true, true); });
   document.addEventListener('pointerdown', e => { const st = $('stream'); if (!noPin() || st.classList.contains('hidden') || document.body.classList.contains('streampinned')) return; const t = e.target; if (st.contains(t) || (t.closest && (t.closest('#btnStream') || t.closest('#snBurger') || t.closest('.rollpop, .uic, .pk-root, .modal, .pmpanel, #noticeStack, .toast, .cpop')))) return; st.classList.add('hidden'); }, true);
@@ -369,9 +443,9 @@
   $('streamClear').onclick = () => { save([]); renderStream(); };
   $('streamMute').checked = ls.get('streamMute') === '1';
   $('streamMute').onchange = () => ls.set('streamMute', $('streamMute').checked ? '1' : '0');
-  setInterval(renderStream, 30e3);
-  window.addEventListener('storage', e => { if (e.key === 'stream' || e.key === 'verdicts:weapons' || e.key === 'verdicts:armor' || e.key === 'acctOwner' || e.key === 'auth') renderStream(); });
-  renderStream();
+  setInterval(() => { renderStream(); renderTxnFloat(); }, 30e3);
+  window.addEventListener('storage', e => { if (e.key === 'stream' || e.key === 'verdicts:weapons' || e.key === 'verdicts:armor' || e.key === 'acctOwner' || e.key === 'auth'){ renderStream(); renderTxnFloat(); } });
+  renderStream(); renderTxnFloat();
 
 
   /* ---- Postmaster: every character's Lost Items, on every page ----
@@ -503,6 +577,21 @@
   $('pmMakeRoom').onchange = () => ls.set('pmMakeRoom', $('pmMakeRoom').checked ? '1' : '0');
   $('pmRefresh').onclick = () => { if (typeof scan === 'function') scan({ silent: true }); };
   const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
+  const ENGRAM_BUCKET = 375726501;
+  // 05M Phase 1 acceptance (owner approval, Dec 21 2026): read only, from data this page already captured
+  // in pmCapture's own c.inv (no second fetch, no second inventory record) -- engrams are a separate bucket
+  // from the postmaster (NO_VAULT already lists 375726501 for exactly this reason), so this is shown next to
+  // Postmaster, never counted toward its n/21, and never offered a pull/transfer/equip/decrypt action: only
+  // the Cryptarch can open one. Carried here (not in the postmaster), same per-character engrams the
+  // Inventory section (core.js readInventory) already shows elsewhere.
+  function engramsHtml(c){
+    const items = c.inv.filter(x => x.bucket === ENGRAM_BUCKET);
+    if (!items.length) return '';
+    return '<div class="pmengrams"><div class="dim-lbl">Engrams (not Postmaster -- open at the Cryptarch)</div><div class="pmerow">' +
+      items.map(it => { const d = pmDef(it.hash); return '<span class="pmeng" title="' + esc(d.n + (it.qty > 1 ? ' ×' + it.qty : '')) + '">' +
+        (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '<span class="pmnoimg"></span>') + (it.qty > 1 ? '<b>' + it.qty + '</b>' : '') + '</span>'; }).join('') + '</div></div>';
+  }
+  window.engramsHtml = engramsHtml;
   function pmRender(){
     const pmLbl = it => { const L = it.id !== '0' && typeof savedLabel === 'function' ? savedLabel(it.id) : null;
       return L ? '<span class="vlabel ' + L.cls + '" title="' + esc(L.label + (L.low ? ' (low confidence)' : '') + (L.prot ? ', protected' : '')) + '">' + esc(L.tag) + '</span>' + (L.low ? '<span class="vlabel low" title="Low confidence: not safe to act on alone">?</span>' : '') + (L.short ? '<span class="mgshort">' + esc(L.short + ' · ' + modeDecide(L.split).text) + '</span>' : '') : ''; };
@@ -515,7 +604,7 @@
         (n ? c.items.map((it, ix) => { const d = pmDef(it.hash);
           return '<div class="pmrow"' + (it.id !== '0' ? ' data-roll="' + esc(it.id) + '" data-rh="' + it.hash + '"' : '') + '>' + (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '<span class="pmnoimg"></span>') + '<span class="pmname">' + esc(d.n) + (it.qty > 1 ? ' <span class="dim-lbl">×' + it.qty + '</span>' : '') + pmLbl(it) + '</span>' +
             '<button class="ghost pmone" data-pmc="' + esc(c.id) + '" data-pmi="' + ix + '" title="Pull to your ' + esc(c.name) + '">Pull</button><button class="ghost pmone" data-pmc="' + esc(c.id) + '" data-pmv="' + ix + '" title="Send to the vault">Vault</button></div>'; }).join('')
-          : '<div class="dim-lbl pmempty">Empty</div>') + '</div>';
+          : '<div class="dim-lbl pmempty">Empty</div>') + engramsHtml(c) + '</div>';
     }).join('') + '<div class="dim-lbl" style="padding:6px 4px">Read ' + new Date(pm.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</div>';
     list.querySelectorAll('[data-pmi]').forEach(b => b.onclick = () => pmPull(b.dataset.pmc, [c => c.items[+b.dataset.pmi]], b));
     list.querySelectorAll('[data-pmall]').forEach(b => b.onclick = () => pmPull(b.dataset.pmall, null, b));

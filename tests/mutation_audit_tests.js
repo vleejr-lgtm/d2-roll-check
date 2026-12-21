@@ -6,10 +6,14 @@
 //  P = postmaster pull / vault (named buttons, bulk asks first)
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..');
+// 05M Phase 1 acceptance (owner approval, Dec 21 2026): armor.html, character.html and index.html each
+// called EquipItem directly before this; they now call core.js's own new, shared equipItem() instead (the
+// same txn-card wrapping as setLock/transfer/pullFromPostmaster), so core.js's own count moves from 3 to 4
+// and the three page files lose their one EquipItem match each. Nothing here is a new write path -- the
+// same four operations are still the only ones any file sends, just consolidated into one function.
 const EXPECT = {
   'applyloadout.js': { n: 4, c: 'R' }, 'gameloadouts.js': { n: 1, c: 'R' }, 'perkpanel.js': { n: 1, c: 'R' },
-  'core.js': { n: 3, c: 'D' }, 'stream.js': { n: 4, c: 'P/R' }, 'armor.html': { n: 2, c: 'R/D' },
-  'character.html': { n: 2, c: 'D' }, 'index.html': { n: 1, c: 'D' }
+  'core.js': { n: 4, c: 'D' }, 'stream.js': { n: 4, c: 'P/R' }, 'armor.html': { n: 1, c: 'R' }
 };
 let bad = 0; const fail = m => { bad++; console.log('FAIL', m); };
 const files = fs.readdirSync(ROOT).filter(f => /\.(js|html)$/.test(f));

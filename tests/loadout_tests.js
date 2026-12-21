@@ -71,15 +71,24 @@ const OWNER = '111:4611686018467000001', OTHER = '222:4611686018467000002';
   ok(own.name === 'Own', 'original untouched');
 
   console.log('4. snapshot, equipped, in-game slots');
-  const defs = { 10: { n: 'Dawn', it: 16, tier: 5, b: 3284755031, c: 2 }, 20: { n: 'Gun', it: 3, tier: 5, b: 1498876634, c: 3 }, 30: { n: 'Helm', it: 2, tier: 6, b: 3448274439, c: 2 }, 31: { n: 'Helm2', it: 2, tier: 6, b: 3448274439, c: 2 }, 40: { n: 'HHelm', it: 2, tier: 5, b: 3448274439, c: 1 } };
+  const defs = { 10: { n: 'Dawn', it: 16, tier: 5, b: 3284755031, c: 2 }, 20: { n: 'Gun', i: '/gun.png', it: 3, tier: 5, b: 1498876634, c: 3 }, 30: { n: 'Helm', it: 2, tier: 6, b: 3448274439, c: 2 }, 31: { n: 'Helm2', it: 2, tier: 6, b: 3448274439, c: 2 }, 40: { n: 'HHelm', it: 2, tier: 5, b: 3448274439, c: 1 },
+    999: { n: 'Gun (Ornament)', i: '/gun-ornament.png' } };
   const p = { characters: { data: { w: { characterId: 'w', classType: 2, light: 10, dateLastPlayed: '2026-11-01', stats: { 11: 100, 1935470627: 10 } } } },
-    characterEquipment: { data: { w: { items: [{ itemHash: 10, itemInstanceId: '1', bucketHash: 3284755031 }, { itemHash: 20, itemInstanceId: '2', bucketHash: 1498876634 }, { itemHash: 30, itemInstanceId: '3', bucketHash: 3448274439 }] } } },
+    characterEquipment: { data: { w: { items: [{ itemHash: 10, itemInstanceId: '1', bucketHash: 3284755031 }, { itemHash: 20, itemInstanceId: '2', bucketHash: 1498876634, overrideStyleItemHash: 999 }, { itemHash: 30, itemInstanceId: '3', bucketHash: 3448274439 }] } } },
     characterInventories: { data: { w: { items: [] } } }, profileInventory: { data: { items: [{ itemHash: 30, itemInstanceId: '4', bucketHash: 3448274439 }, { itemHash: 40, itemInstanceId: '5', bucketHash: 3448274439 }, { itemHash: 31, itemInstanceId: '6', bucketHash: 3448274439 }] } },
     itemComponents: { instances: { data: { 2: { primaryStat: { value: 500 }, gearTier: 5 } } }, sockets: { data: { 1: { sockets: [{ plugHash: 501 }, { plugHash: 502 }] }, 3: { sockets: [{ plugHash: 601 }, { plugHash: 602 }] } } } },
     characterLoadouts: { data: { w: { loadouts: [{ items: [{ itemInstanceId: '2', plugItemHashes: [] }, { itemInstanceId: '99', plugItemHashes: [] }] }, { items: [{ itemInstanceId: '0' }] }] } } } };
   const cat = { 501: 'warlock.solar.supers', 502: 'warlock.solar.aspects', 601: 'enhancements.v2_head', 602: 'shader' };
   const snap = L.snapshot(p, { defs, manifest: 'v1' });
   ok(snap.gameKnown && snap.game.w.length === 2 && snap.game.w[1].empty && snap.game.w[0].missing === 1, 'game slots: empty and missing counted');
+  // 05M Phase 1 correction (source review, Dec 21 2026): the snapshot must keep overrideStyleItemHash as the
+  // ornament field ornamentIcon() (rating.js) reads -- an item with no applied ornament (instance '1', '3')
+  // must still fall back to the base icon unchanged.
+  ok(snap.items['2'].ornament === 999 && snap.items['2'].hash === 20 && snap.items['2'].name === 'Gun', 'snapshot keeps overrideStyleItemHash as the ornament field, alongside the item\'s own identity', snap.items['2']);
+  ok((snap.items['1'].ornament || 0) === 0 && (snap.items['3'].ornament || 0) === 0, 'an item with no applied ornament has no ornament field set');
+  ctx.state = { defs };
+  ok(ctx.ornamentIcon(snap.items['2']) === '/gun-ornament.png' && ctx.ornamentIcon(snap.items['2']) !== snap.items['2'].icon, 'ornamentIcon resolves a real, ornament-bearing Loadouts item to the ornament\'s own icon, not the base item icon');
+  ok(ctx.ornamentIcon(snap.items['1']) === snap.items['1'].icon, 'and falls back to the base icon for an item with no applied ornament');
   const eq = L.fromEquipped(snap, 'w', { plugCategoryOf: h => cat[h], account: { membershipType: 3, membershipId: '9' } });
   ok(eq.items.map(x => x.id).join() === '2,3' && eq.subclass.id === '1' && eq.subclass.super === 501 && eq.subclass.aspects[0] === 502, 'from equipped: exact instances, subclass sorted');
   ok(eq.mods.join() === '601' && eq.known.mods === 'read' && eq.cosmetics.bySlot.helmet[0] === 602, 'armor mods apart from cosmetics');

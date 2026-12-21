@@ -157,11 +157,15 @@ async def main():
         await pg.click('#cAcctInv > summary'); await pg.wait_for_timeout(100)
         check(await pg.evaluate("localStorage.getItem('charInvOpen')") == '0', 'account inventory collapse is saved')
         await pg.click('#cAcctInv > summary'); await pg.wait_for_timeout(100)
-        # ---- refresh after a move: one profile read shortly after ----
+        # ---- refresh after a move: the page's own refreshSoon() (05M Phase 1: plus one independent
+        # verification read for the transaction card's own confirmWrite -- core.js, owner approval Dec 21
+        # 2026 -- a single-item/profile read distinct from the page's own refresh, never touching state.items
+        # itself, so it can never clobber an unrelated optimistic update the way reusing the page's own
+        # scan() here once did) ----
         n0 = reqs.count('profile')
         await pg.evaluate("moveItem(findAny('S1').i, null)"); await pg.wait_for_timeout(3300)
         check('action:TransferItem' in reqs, 'move to vault sent TransferItem')
-        check(reqs.count('profile') == n0 + 1, 'a move refreshes once (%d reads)' % (reqs.count('profile') - n0))
+        check(reqs.count('profile') == n0 + 2, 'a move refreshes once, plus one independent confirmWrite verification read (%d reads)' % (reqs.count('profile') - n0))
         # ---- failed refresh keeps the last read and says so; partial read is labelled ----
         mode['prof'] = 'err'; await pg.evaluate("scan({silent:true})"); await pg.wait_for_timeout(600)
         check(await pg.locator('.cstale').count() == 1 and await pg.locator('.ctile').count() > 5, 'failed refresh: stale note, tiles kept')
