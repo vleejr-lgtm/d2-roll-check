@@ -81,6 +81,13 @@ if (args[0] === 'deploy'){
 }
 if (args[0] === 'deployments' && args[1] === 'list'){
   if (mode.has('rb-fail')) { console.error('fake wrangler: not logged in'); process.exit(1); }
+  // reproduces the EXACT real Cloudflare answer observed against a genuinely fresh account during
+  // preflight (Dec 21 2026): a Workers script that has never been deployed has no deployments to list at
+  // all -- it 404s with this specific wording and code, it does not return an empty array.
+  if (mode.has('rb-neverdeployed')) { console.error('X [ERROR] A request to the Cloudflare API\n(/accounts/fake-account/workers/scripts/fake-script/deployments) failed.\nThis Worker does not exist on your account. [code: 10007]'); process.exit(1); }
+  // negative control: a DIFFERENT Cloudflare error code, worded similarly, must NOT be read as "first
+  // deployment known" -- only the exact 10007 signal above may be.
+  if (mode.has('rb-othercode')) { console.error('X [ERROR] A request to the Cloudflare API\n(/accounts/fake-account/workers/scripts/fake-script/deployments) failed.\nAuthentication error. [code: 10000]'); process.exit(1); }
   let d = readDeps();
   if (mode.has('rb-stale')) d = d.map(x => Object.assign({}, x, { created_on: '2020-01-01T00:00:00.000Z' }));
   if (mode.has('rb-split')) d = d.map(x => Object.assign({}, x, { versions: [{ version_id: x.versions[0].version_id, percentage: 50 }, { version_id: crypto.randomUUID(), percentage: 50 }] }));

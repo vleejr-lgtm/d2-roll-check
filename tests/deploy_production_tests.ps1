@@ -63,6 +63,26 @@ Check ($r.Code -eq 0 -and $r.Out -match 'VERIFIED ONLY\. NOTHING WAS DEPLOYED') 
 Check ((RealDeploys $fx) -eq 0) '1. no real deploy call was made'
 Check ($r.Out -match 'FIRST production deployment') '1. the first-deployment note is shown when nothing has been deployed yet' $r.Out
 
+# ---------- 1b. the EXACT real Cloudflare answer for a Workers script that has never been deployed
+# (confirmed against a real account during preflight, Dec 21 2026: a 404-shaped error, code 10007, "This
+# Worker does not exist on your account" -- not a successful empty list) is recognized as a KNOWN first
+# deployment, not folded into the generic "could not be read -- unknown" bucket ----------
+$fx1b = New-Fixture; $b1b = $fx1b.Build
+$r = Run $fx1b @('-Build', $b1b) 'rb-neverdeployed'
+Check ($r.Out -match 'FIRST production deployment' -and $r.Out -notmatch 'treated as unknown') '1b. the real "Worker does not exist, code 10007" answer is read as a KNOWN first deployment, not Unknown' $r.Out
+
+# ---------- 1c. negative control: a DIFFERENT Cloudflare error code, worded similarly to 1b, must NOT be
+# read as evidence of a first deployment -- only the exact 10007 signal may ever be. Any other failure
+# (permission, connectivity, an unrelated error code) stays Unknown and still blocks the real deploy from
+# treating itself as the first one ----------
+$fx1c = New-Fixture; $b1c = $fx1c.Build
+$r = Run $fx1c @('-Build', $b1c) 'rb-othercode'
+Check ($r.Out -match 'treated as unknown' -and $r.Out -notmatch 'FIRST production deployment') '1c. a different Cloudflare error code is NOT read as a known first deployment -- stays Unknown' $r.Out
+# same negative control against the pre-existing generic failure mode, for completeness
+$fx1d = New-Fixture; $b1d = $fx1d.Build
+$r = Run $fx1d @('-Build', $b1d) 'rb-fail'
+Check ($r.Out -match 'treated as unknown' -and $r.Out -notmatch 'FIRST production deployment') '1d. a generic "not logged in" failure is NOT read as a known first deployment -- stays Unknown' $r.Out
+
 # ---------- 2. WRITES_ENABLED preflight refuses before anything is built or deployed ----------
 $fx2 = New-Fixture @{ writesEnabled = 'true' }
 $r = Run $fx2 @('-Build', $fx2.Build)

@@ -159,9 +159,24 @@ function Test-WritesDisabled {
   return ''
 }
 # ---- read-only: does ANY deployment already exist for production? Used BEFORE a deploy to decide whether
-# this would be the FIRST one (which changes the post-deploy flow below -- see Test-ServedBuildReachable). ----
+# this would be the FIRST one (which changes the post-deploy flow below -- see Test-ServedBuildReachable).
+# A nonzero exit is normally treated as Unknown, never as "none exists" -- a connectivity error, a
+# permission failure or any other ambiguous answer must never be read as evidence of a first deployment.
+# The ONE narrow exception, confirmed against a real Cloudflare account during preflight (Dec 21 2026): a
+# Workers script that has never been deployed is not an empty list, it is Cloudflare's own explicit
+# "/workers/scripts/<name>/deployments ... This Worker does not exist on your account [code: 10007]"
+# error -- a permanent, unambiguous shape, not a flaky one. Only THIS exact, specific signal (the fixed
+# error code together with its own wording, not a bare nonzero exit) is recognized as a known "no
+# deployment yet" state; every other failure, including a different Cloudflare error code, stays Unknown
+# and still blocks a real deploy from treating itself as the first one. ----
 function Get-ExistingDeployments([string]$Wrangler) {
   $r = Invoke-Bounded $node @($Wrangler, 'deployments', 'list', '--env', 'production', '--json') $app $ReadTimeoutSec -Wrangler
+  if (-not $r.TimedOut -and $r.ExitCode -ne 0) {
+    $combined = ($r.Out + ' ' + $r.Err)
+    if ($combined -match 'does not exist on your account' -and $combined -match '\[code:\s*10007\]') {
+      return [pscustomobject]@{ Exists = $false; Count = 0; Reason = 'no deployment exists yet for env production (Cloudflare confirmed: this Worker script has never been deployed, code 10007, not merely an unreadable answer) -- this would be the FIRST deployment'; Unknown = $false }
+    }
+  }
   if ($r.TimedOut -or $r.ExitCode -ne 0) { return [pscustomobject]@{ Exists = $false; Count = 0; Reason = 'could not be read (' + $(if ($r.TimedOut) { 'timed out' } else { 'wrangler exited ' + $r.ExitCode }) + ') -- treated as unknown, not as "none exists"'; Unknown = $true } }
   try { $list = $r.Out | ConvertFrom-Json } catch { return [pscustomobject]@{ Exists = $false; Count = 0; Reason = 'the answer was not valid JSON -- treated as unknown, not as "none exists"'; Unknown = $true } }
   if (-not $list -or @($list).Count -eq 0) { return [pscustomobject]@{ Exists = $false; Count = 0; Reason = 'no deployment exists yet for env production -- this would be the FIRST deployment'; Unknown = $false } }
