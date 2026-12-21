@@ -107,3 +107,47 @@ equipment), postmaster pull, consent-off write protection, live duplicate-write 
 
 Postmaster pull, equip, consent-off protection and duplicate-write prevention remain the open items before
 Phase 1 as a whole can be called accepted.
+
+## Second live pass (owner, Dec 21 2026) -- almost all scenarios now PASS
+
+Vault to character transfer, character to vault transfer, lock, unlock, the green/gray lock indicators,
+equip (Festival Flight on Warlock), restoring the original equipped item (Modified B-7 Pistol), the exotic
+equip restriction ("You can only have one item of this type equipped"), stale-inventory write protection,
+consent-off write protection ("In-game changes are off for this account. Nothing was sent."), consent
+re-enabled, manual refresh, the reworded unsupported-operation message, and every Postmaster display
+(single-character, all-characters-plus-Vault, individual-character-plus-Vault, against DIM) all PASS.
+Inventory synchronization convergence PASS with an observed delay (DIM took roughly 60-90 seconds to
+reflect two separate equipment changes; a transient "The cloud service could not be reached" message
+appeared; both apps eventually agreed exactly, including a final Vault capacity of 1,266/1,300). Recorded
+as an observed delay and a transient service error, not a confirmed application defect; owner treats it as
+non-blocking. **Only two Phase 1 scenarios remain: duplicate-write verification (reviewing existing
+evidence first) and an actual Postmaster retrieval (blocked on the owner generating an eligible item).**
+
+## Three approved UX corrections, implemented this round
+
+1. **Shared transaction cards** (`stream.js` `txnCard`/`txnHtml`, `theme.css`, `core.js`'s `setLock`,
+   `transfer`, `pullFromPostmaster`, and the new shared `equipItem`): one card per logical action (a
+   character-to-character move across two `TransferItem` calls still gets one card, via `pullTo`'s own
+   shared `txnId`), states pending -> verifying -> verified/rejected/failed/unconfirmed, rendered in the
+   existing Activity panel, account-scoped for free by the pre-existing `ACCOUNT_KEYS`/`stream` isolation
+   (no new isolation mechanism needed), dismissible, never a source of its own verification (it only
+   reflects the outcome the existing write path already reached).
+2. **Ornament-aware icons** (`rating.js` `ornamentIcon`): reads Bungie's own `overrideStyleItemHash`,
+   already present on the same item components every page already fetches, resolved through the same lite
+   manifest table every page already holds -- no new request. Wired into the primary tiles on Vault,
+   Characters (single/picker), My Weapons, Armor Triage, and the My Weapons item detail header. **Confirmed
+   for weapon ornaments** (matches the reported Ace of Spades case). **Not yet confirmed for armor/
+   universal/transmog ornaments** -- if Bungie represents those through a socket plug instead of this
+   field, the resolver safely falls back to the base icon rather than guessing; this needs checking against
+   a real profile response before it can be called complete for armor.
+3. **Visible engrams near Postmaster** (`stream.js` `engramsHtml`, `character.html` `pmEngramsHtml`): reads
+   the same already-captured character inventory data (bucket `375726501`), shown in a visually distinct
+   strip (dashed divider, no Pull/Vault button) in the global Postmaster drawer and every character view
+   that has its own Postmaster row. Never counted toward the Postmaster's own `n/21`. `NO_VAULT` already
+   listed this bucket as non-vaultable before this change, for the same reason.
+
+New test: `tests/e2e_txn_ornament_engram.py` (card lifecycle including the no-duplicate-across-two-legs
+case, ornament fallback, engram/Postmaster separation). `tests/mutation_audit_tests.js`'s own write-path
+counts were updated to match the EquipItem consolidation (armor.html/character.html/index.html's direct
+calls moved into core.js's new shared `equipItem`) -- not a new write path, the same four operations,
+relocated into one place.

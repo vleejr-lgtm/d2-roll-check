@@ -199,6 +199,29 @@
   Object.assign(window, { lockIcon });
 })();
 
+/* Ornament-aware icon resolver (05M Phase 1 acceptance, owner approval Dec 21 2026): read only, never applies
+   or removes anything. Bungie's own DestinyItemComponent carries overrideStyleItemHash on an instance when a
+   cosmetic appearance (an applied ornament) is active -- already present in the same profile components
+   every page already fetches (102/201/205), so this adds no request. The hash resolves through the same
+   lite manifest table every page's state.defs already holds (the ornament "look" item is a normal catalog
+   entry with its own icon), so there is no second manifest fetch either.
+   Confirmed to apply to weapon ornaments (the reported case, Ace of Spades). NOT yet confirmed for armor or
+   universal/transmog ornaments: if Bungie represents those through a socket plug rather than this field,
+   state.defs[item.ornament] will simply be the wrong lookup and this falls back to the base icon -- a safe,
+   correct result (never a wrong or invented appearance), not a bug, until that path is verified against a
+   real profile response and, if needed, extended with a socket-based check. Never changes hash, instance id,
+   name, rarity, power, stats, perks, ratings, tags, lock state or eligibility: only which icon string a
+   caller draws. */
+(function(){
+  function ornamentIcon(item){
+    if (!item) return '';
+    if (!item.ornament) return item.icon || '';
+    const d = (typeof state === 'object' && state && state.defs || {})[item.ornament];
+    return (d && d.i) || item.icon || '';
+  }
+  Object.assign(window, { ornamentIcon });
+})();
+
 /* Signed-in account lookup, cached for the browser session per sign-in token: every page used to ask Bungie
    GetMembershipsForCurrentUser on each load, a full round trip before the profile could even start. */
 (function(){

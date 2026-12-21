@@ -1058,7 +1058,7 @@ function buildItems(p){
       const pm = it.bucketHash === PM_BUCKET;
       const st0 = ((statsC[it.itemInstanceId] || {}).stats) || {}, stats = {};
       for (const k in st0) stats[k] = st0[k].value;
-      out.push({ element: window.WeaponView ? (WeaponView.ELEMENTS[inst.damageTypeHash] || '') : '', enh, loadout: WeaponEval.inLoadout(lo, it.itemInstanceId), build: lo.builds ? lo.builds.has(String(it.itemInstanceId)) : false, game: lo.gameKnown ? lo.game.has(String(it.itemInstanceId)) : null, stats: Object.keys(stats).length ? stats : null, hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
+      out.push({ element: window.WeaponView ? (WeaponView.ELEMENTS[inst.damageTypeHash] || '') : '', enh, loadout: WeaponEval.inLoadout(lo, it.itemInstanceId), build: lo.builds ? lo.builds.has(String(it.itemInstanceId)) : false, game: lo.gameKnown ? lo.game.has(String(it.itemInstanceId)) : null, stats: Object.keys(stats).length ? stats : null, hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, ornament: it.overrideStyleItemHash || 0, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
         charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), crafted: !!(it.state & 8), plugAt, cur, owned, rp });
     }
   };
@@ -1302,7 +1302,7 @@ function render(){
     return '<div class="card wcard ' + r.verdict + (state.picked.has(i.id) ? ' picked' : '') + '" data-open="' + esc(i.id) + '" title="Click for perks and stats">' +
       '<label class="pickbox" title="Select for bulk actions"><input type="checkbox" data-pick="' + esc(i.id) + '"' + (state.picked.has(i.id) ? ' checked' : '') + '></label>' +
       // header: icon, name + subtitle, then score / tier / verdict on one row
-      '<div class="chead">' + tierIcon('<img decoding="async" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(i.icon) : '') + '" alt="">', i.gearTier) +
+      '<div class="chead">' + tierIcon('<img decoding="async" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(ornamentIcon(i)) : '') + '" alt="">', i.gearTier) +
         '<div class="ctitle"><div class="top"><span class="name">' + esc(i.name) + '</span></div>' +
         '<div class="meta">' + esc(i.type) + ' · ' + esc(i.loc.replace(' (equipped)', '')) + (i.power ? ' · ' + i.power : '') + '</div></div>' +
         '<div class="cstats">' + (i.score != null ? '<span class="score" title="Roll score">' + i.score + '</span>' : '') +
@@ -1678,7 +1678,7 @@ function renderDetail(){
   const where = item ? [item.loc, item.power ? 'Power ' + item.power : '', item.gearTier ? 'Tier ' + item.gearTier : '', item.locked ? lockIcon(true) + ' Locked' : ''].filter(Boolean).join(' · ') : 'Theoretical preview · not a copy you own';
   $('dbody').innerHTML =
     '<div class="dhead" style="--shot:url(' + (def.screenshot ? 'https://www.bungie.net' + esc(def.screenshot) : '') + ')">' +
-      '<img decoding="async" class="dicon" src="https://www.bungie.net' + esc(def.displayProperties.icon) + '" alt="">' +
+      '<img decoding="async" class="dicon" src="https://www.bungie.net' + esc(item && item.ornament ? ornamentIcon(item) : def.displayProperties.icon) + '" alt="">' +
       '<div><div class="dname">' + esc(def.displayProperties.name) + (r ? ' <span class="badge ' + r.verdict + '">' + LABEL[r.verdict] + (r.mlabel ? '<span class="bmode"> · ' + r.mlabel + '</span>' : '') + '</span>' : '') + '</div>' +
       '<div class="meta">' + metaBits.map(esc).join(' · ') + '</div>' +
       '<div class="dstatus"><span class="where' + (item ? '' : ' none') + '">' + esc(where) + '</span>' +
@@ -1948,7 +1948,7 @@ async function unequip(i){
   const sub = cands[0];
   if (!sub) throw new Error('No other non-exotic item for that slot to swap in. Equip something else in game first.');
   if (sub.charId !== cid){ setStatus('Moving ' + sub.name + ' to that character to swap in...'); await pullTo(sub, cid); await sleep(300); }
-  await bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: sub.id, characterId: cid, membershipType: state.acct.membershipType });
+  await equipItem(sub, cid);
   const who = (state.chars.find(c => c.id === cid) || {}).name || 'Character';
   sub.equipped = true; sub.loc = who + ' (equipped)';
   i.equipped = false; i.loc = who;

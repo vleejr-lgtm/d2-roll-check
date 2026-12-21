@@ -799,59 +799,101 @@ function fillCharSel(p){
 // fires back in the tab that wrote it). One shared marker, not a queue: a listener only needs "something
 // changed, refresh when you can", never what changed or how many times.
 function markInventoryChanged(){ try { localStorage.setItem('invChanged', JSON.stringify({ owner: ls.get('acctOwner') || '', at: Date.now() })); } catch {} }
-async function setLock(i, v){ gcAssert(); await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }); i.locked = v; markInventoryChanged(); }
+// 05M Phase 1 acceptance (owner approval, Dec 21 2026): shared transaction cards (stream.js txnCard), wired
+// entirely inside these four write functions -- no page's own click handler changes. txnOutcome maps a
+// thrown error to the card's final status; this never decides whether to retry or resend (that is still
+// only ever ACTION_RETRY/throttleWait, untouched), it only labels an outcome that already happened.
+function txnOutcome(e){ return e.ambiguous ? 'unconfirmed' : (e.timeout || e.lost) ? 'failed' : 'rejected'; }
+async function setLock(i, v){
+  gcAssert();
+  const txnId = typeof txnCard === 'function' ? txnCard(null, { op: v ? 'lock' : 'unlock', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: i.loc }) : null;
+  try {
+    await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType });
+    i.locked = v; markInventoryChanged();
+    if (txnId) txnCard(txnId, { status: 'verified' });
+  } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
+}
 // a subclass belongs to its character: no page may transfer it, whatever control (or script) asked
 function assertTransferable(i){
   const d = ((typeof state === 'object' && state.defs) || {})[i && i.hash] || {};
   if (i && [i.b, i.defB, d.b].includes(3284755031)) throw new Error('A subclass cannot be moved. Change it in game, or apply a saved build with it from Loadouts.');
 }
-async function transfer(i, toVault, charId){
+function charName(id){ return (state.chars.find(c => c.id === id) || {}).name || 'Character'; }
+// Shared equip, matching setLock/transfer/pullFromPostmaster's own txn-card wrapping (05M Phase 1 acceptance):
+// character.html, index.html and armor.html each called EquipItem directly before this; they now call this
+// instead of duplicating the same card lifecycle four times. Caller keeps its own local state update
+// (i.equipped = true, toast, etc.) exactly as before -- this only wraps the one Bungie call and the card.
+async function equipItem(i, charId){
+  gcAssert();
+  const txnId = typeof txnCard === 'function' ? txnCard(null, { op: 'equip', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: charName(charId) }) : null;
+  try {
+    await bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: i.id, characterId: charId, membershipType: state.acct.membershipType });
+    markInventoryChanged();
+    if (txnId) txnCard(txnId, { status: 'verified' });
+  } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
+}
+// silentCard: a caller (pullTo, for a character-to-character move) already owns one shared card across both
+// legs of the move and passes its own txnId through instead of this function creating/closing its own.
+async function transfer(i, toVault, charId, silentCard){
   assertTransferable(i);
   gcAssert();   // before Make room too: nothing moves while in-game changes are off
   assertFree(i, charId);   // nor when this item is blocked or already being sent
   const bind = actBind();   // Make room, then the move: both for the account that started it
+  const txnId = !silentCard && typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: toVault ? 'Vault' : charName(charId) }) : null;
   const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
-  if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); markInventoryChanged(); return; }
-  // to a character: when that slot is full, stream.js first moves the lowest rarity, lowest power unlocked item there to the vault
-  const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force);
-    if (r.err) throw Object.assign(new Error('No room for ' + i.name + ': ' + r.err + '.'), { ambiguous: !!r.ambiguous }); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
-  await room(false);
-  try { await go(); }
-  catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }
-  if (typeof pmLanded === 'function') pmLanded(charId, { id: i.id, hash: i.hash, qty: 1 });
-  markInventoryChanged();
+  try {
+    if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); markInventoryChanged(); if (txnId) txnCard(txnId, { status: 'verified' }); return; }
+    // to a character: when that slot is full, stream.js first moves the lowest rarity, lowest power unlocked item there to the vault
+    const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force);
+      if (r.err) throw Object.assign(new Error('No room for ' + i.name + ': ' + r.err + '.'), { ambiguous: !!r.ambiguous }); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
+    await room(false);
+    try { await go(); }
+    catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }
+    if (typeof pmLanded === 'function') pmLanded(charId, { id: i.id, hash: i.hash, qty: 1 });
+    markInventoryChanged();
+    if (txnId) txnCard(txnId, { status: 'verified' });
+  } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
 }
-async function pullFromPostmaster(i){
+async function pullFromPostmaster(i, silentCard){
   gcAssert();
   assertFree(i, i.charId);
   const bind = actBind();
+  const txnId = !silentCard && typeof txnCard === 'function' ? txnCard(null, { op: 'pull', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: 'Postmaster', to: charName(i.charId) }) : null;
   // stream.js (Postmaster panel) frees a slot first by moving an unlocked item to the vault when the slot is full
   const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind }); };
   const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(i.charId, i.hash, !!i.id && i.id !== '0', force);
     if (r.err) throw Object.assign(new Error(i.name + ' stayed in the postmaster: ' + r.err + '.'), { ambiguous: !!r.ambiguous }); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
-  await room(false);
-  try { await go(); }
-  catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }
-  if (typeof pmLanded === 'function') pmLanded(i.charId, { id: i.id, hash: i.hash, qty: i.qty || 1 });
-  i.postmaster = false; i.loc = (state.chars.find(c => c.id === i.charId) || {}).name || 'Character';
-  markInventoryChanged();
+  try {
+    await room(false);
+    try { await go(); }
+    catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }
+    if (typeof pmLanded === 'function') pmLanded(i.charId, { id: i.id, hash: i.hash, qty: i.qty || 1 });
+    i.postmaster = false; i.loc = charName(i.charId);
+    markInventoryChanged();
+    if (txnId) txnCard(txnId, { status: 'verified' });
+  } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
 }
 async function pullTo(i, target){
   assertTransferable(i);
   gcAssert();
   assertFree(i, i.charId || target);
   const bind = actBind();   // up to three moves: each one only for the account that started the pull
-  if (i.postmaster){ await pullFromPostmaster(i); actLive(bind); }
-  if (i.charId === target) return;
-  if (i.equipped) throw new Error(i.name + ' is equipped. Unequip it in game first.');
-  if (i.charId){
-    // free a slot on the target (if it's full) while the item travels to the vault: two Bungie calls at once, not one after the other
-    const pre = typeof pmEnsureRoom === 'function' && ls.get('pmMakeRoom') !== '0' ? pmEnsureRoom(target, i.hash, true, false).then(r => { if (r && r.moved) toast('Moved ' + r.moved + ' to the vault to make room'); }).catch(() => {}) : null;
-    await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault';
-    if (pre) await pre;
-    actLive(bind);
-  }
-  await transfer(i, false, target); i.charId = target; i.loc = (state.chars.find(c => c.id === target) || {}).name || 'Character';
+  // one shared card across every leg of this one logical move, even when it takes two TransferItem calls
+  const txnId = typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: charName(target) }) : null;
+  try {
+    if (i.postmaster){ await pullFromPostmaster(i, true); actLive(bind); }
+    if (i.charId === target){ if (txnId) txnCard(txnId, { status: 'verified' }); return; }
+    if (i.equipped) throw new Error(i.name + ' is equipped. Unequip it in game first.');
+    if (i.charId){
+      // free a slot on the target (if it's full) while the item travels to the vault: two Bungie calls at once, not one after the other
+      const pre = typeof pmEnsureRoom === 'function' && ls.get('pmMakeRoom') !== '0' ? pmEnsureRoom(target, i.hash, true, false).then(r => { if (r && r.moved) toast('Moved ' + r.moved + ' to the vault to make room'); }).catch(() => {}) : null;
+      await transfer(i, true, i.charId, true); i.charId = null; i.loc = 'Vault';
+      if (pre) await pre;
+      actLive(bind);
+    }
+    await transfer(i, false, target, true); i.charId = target; i.loc = charName(target);
+    if (txnId) txnCard(txnId, { status: 'verified' });
+  } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
 }
 /* ===== Signed-in account resolution (shared by every page) =====
    GetMembershipsForCurrentUser returns the Bungie.net account (bungieNetUser) and its Destiny memberships.

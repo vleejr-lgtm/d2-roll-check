@@ -306,7 +306,7 @@ function readItems(p){
     const ins = it.itemInstanceId ? inst[it.itemInstanceId] || {} : {};
     const pm = it.bucketHash === PM_BUCKET, who = cid ? charName(cid) : 'Vault';
     const lo = state.loadouts && it.itemInstanceId ? WeaponEval.inLoadout(state.loadouts, it.itemInstanceId) : null;
-    out.push({ id: it.itemInstanceId || null, hash: it.itemHash, name: d.n, icon: d.i, type: d.t, it: d.it, kind: kindOf(d.it), rar: d.tier, cls: d.c, bucket: d.b, loadout: lo,
+    out.push({ id: it.itemInstanceId || null, hash: it.itemHash, name: d.n, icon: d.i, ornament: it.overrideStyleItemHash || 0, type: d.t, it: d.it, kind: kindOf(d.it), rar: d.tier, cls: d.c, bucket: d.b, loadout: lo,
       qty: it.quantity || 1, charId: cid || null, equipped: !!eq, postmaster: pm, locked: !!(it.state & 1),
       loc: pm ? 'Postmaster (' + who + ')' : who + (eq ? ' (equipped)' : ''), where: pm ? 'pm' : cid || 'vault',
       power: ins.primaryStat ? ins.primaryStat.value : 0, gearTier: ins.gearTier || 0, set: state.sets[it.itemHash] || '' });
@@ -567,7 +567,7 @@ function itemHtml(i){
   const ac = i.kind === 'armor' && [0, 1, 2].includes(i.cls) ? ['Titan', 'Hunter', 'Warlock'][i.cls] + ' armor' : '';
   const meta = i.kind === 'armor' && r ? [ac, ArmorView.facts(r), i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ') : [ac || i.type, RARITY[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ');
   const where = (i.charId && !i.postmaster ? 'On ' : '') + i.loc + (i.loadout === true ? ' · in a saved loadout' : '');
-  return '<div class="vit r' + i.rar + '"' + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(i.icon) + '" alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
+  return '<div class="vit r' + i.rar + '"' + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '" alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
     '<div class="vbody"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + '</div>' +
     '<div class="vmeta" title="' + esc(meta) + '">' + esc(meta) + '</div>' + verd +
     '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(where) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · ' + lockIcon(true) : '') + '</div></div>' +

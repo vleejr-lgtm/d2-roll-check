@@ -17,6 +17,44 @@
   function push(evs){ if (!evs.length || !mine()) return; save(evs.concat(load())); renderStream(); }
   // the history in localStorage is personal: shown and added to only for the signed-in account it belongs to (core.js)
   const mine = () => typeof historyVisible !== 'function' || historyVisible();
+
+  /* ---- Transaction cards (05M Phase 1 acceptance, owner approval Dec 21 2026) ----
+     One shared card for the four allowlisted live operations (transfer, equip, lock/unlock, postmaster
+     pull), reusing the existing Activity stream array (localStorage `stream`, already account-scoped by
+     `mine()`/`historyVisible()` and cleared on sign-out/account switch exactly like a drop entry -- no new
+     isolation mechanism). A card is identified by its own txnId (not the write's opId, which core.js's
+     write functions already own for duplicate-write protection -- this never touches that): `txnCard(null,
+     patch)` creates one and returns its id; `txnCard(id, patch)` updates the existing one in place, so a
+     multi-step move (character to character, two TransferItem calls) can share one card across both legs
+     instead of showing two. This file only renders and updates state a write already reached on its own;
+     it never sends a request, a retry, or a second verification of its own. */
+  let txnSeq = 0;
+  function txnCard(id, patch){
+    if (!mine()) return id;
+    const all = load();
+    if (id){
+      const i = all.findIndex(e => e.kind === 'txn' && e.txnId === id);
+      if (i >= 0){ all[i] = Object.assign({}, all[i], patch); save(all); renderStream(); return id; }
+    }
+    const txnId = id || ('txn' + Date.now() + '-' + (++txnSeq));
+    all.unshift(Object.assign({ t: Date.now(), kind: 'txn', txnId, status: 'pending' }, patch));
+    save(all); renderStream(); return txnId;
+  }
+  function txnDismiss(txnId){ save(load().filter(e => !(e.kind === 'txn' && e.txnId === txnId))); renderStream(); }
+  const TXN_OP = { transfer: 'Move', lock: 'Lock', unlock: 'Unlock', pull: 'Postmaster pull', equip: 'Equip' };
+  const TXN_STATUS = { pending: ['Sending…', 'warn'], verifying: ['Verifying with Bungie…', 'warn'],
+    verified: ['Done', 'good'], rejected: ['Not done', 'bad'], failed: ['Could not send', 'bad'], unconfirmed: ['Not confirmed', 'warn'] };
+  function txnHtml(e){
+    const [label, cls] = TXN_STATUS[e.status] || ['…', 'warn'];
+    const img = e.icon ? '<img decoding="async" src="' + esc('https://www.bungie.net' + e.icon) + '" alt="">' : '<span class="sev-noicon"></span>';
+    const done = e.status !== 'pending' && e.status !== 'verifying';
+    return '<div class="sev txn txn-' + esc(e.status) + '">' + img +
+      '<div class="sb-body"><div class="sb-top"><b>' + esc(e.name || 'Item') + '</b><span class="sb txn-badge txn-' + esc(cls) + '">' + esc(label) + '</span></div>' +
+      '<div class="dim-lbl">' + esc(TXN_OP[e.op] || e.op || '') + (e.from ? ' from ' + esc(e.from) : '') + (e.to ? ' to ' + esc(e.to) : '') + '</div>' +
+      (e.note && (e.status === 'rejected' || e.status === 'failed' || e.status === 'unconfirmed') ? '<div class="dim-lbl err">' + esc(e.note) + '</div>' : '') +
+      '<div class="sloc">' + (done ? '<button class="ghost" data-txndismiss="' + esc(e.txnId) + '">Dismiss</button>' : '') + '<span class="sw">' + timeAgo(e.t) + '</span></div></div></div>';
+  }
+  window.txnCard = txnCard;
   function timeAgo(t){ const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t).toLocaleDateString(); }
 
   /* ---- 05M M21: Activity Stream freshness (Phase 4 correction) ----
@@ -314,6 +352,7 @@
       const when = '<span class="sw">' + timeAgo(e.t) + '</span>';
       if (e.kind === 'info') return '<div class="sev info">' + esc(e.text) + when + '</div>';
       if (e.kind === 'gone') return '<div class="sev gone">🗑 Dismantled ' + e.count + ' ' + esc(KNAME[e.page] || e.page) + ': ' + esc(e.names.join(', ')) + (e.count > e.names.length ? '…' : '') + when + '</div>';
+      if (e.kind === 'txn') return txnHtml(e);
       const own = e.page === PAGE ? byId(e.id) : null;
       const rec = own || (gear && gear.get(e.id)) || null;
       const kindTag = '<span class="skind">' + (e.page === 'armor' ? 'Armor' : 'Weapon') + '</span>';
@@ -344,6 +383,7 @@
       if (own && typeof runAction === 'function' && typeof streamOpen === 'function'){ if (b.dataset.sact === 'open') streamOpen(own); else Promise.resolve(runAction(b.dataset.sact, id, b)).then(renderStream); return; }
       const g = state.gear && state.gear.get(id); if (g) actOther(b.dataset.sact, g, b);
     });
+    $('streamList').querySelectorAll('[data-txndismiss]').forEach(b => b.onclick = () => txnDismiss(b.dataset.txndismiss));
   }
   window.renderStream = renderStream;
 
@@ -503,6 +543,21 @@
   $('pmMakeRoom').onchange = () => ls.set('pmMakeRoom', $('pmMakeRoom').checked ? '1' : '0');
   $('pmRefresh').onclick = () => { if (typeof scan === 'function') scan({ silent: true }); };
   const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
+  const ENGRAM_BUCKET = 375726501;
+  // 05M Phase 1 acceptance (owner approval, Dec 21 2026): read only, from data this page already captured
+  // in pmCapture's own c.inv (no second fetch, no second inventory record) -- engrams are a separate bucket
+  // from the postmaster (NO_VAULT already lists 375726501 for exactly this reason), so this is shown next to
+  // Postmaster, never counted toward its n/21, and never offered a pull/transfer/equip/decrypt action: only
+  // the Cryptarch can open one. Carried here (not in the postmaster), same per-character engrams the
+  // Inventory section (core.js readInventory) already shows elsewhere.
+  function engramsHtml(c){
+    const items = c.inv.filter(x => x.bucket === ENGRAM_BUCKET);
+    if (!items.length) return '';
+    return '<div class="pmengrams"><div class="dim-lbl">Engrams (not Postmaster -- open at the Cryptarch)</div><div class="pmerow">' +
+      items.map(it => { const d = pmDef(it.hash); return '<span class="pmeng" title="' + esc(d.n + (it.qty > 1 ? ' ×' + it.qty : '')) + '">' +
+        (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '<span class="pmnoimg"></span>') + (it.qty > 1 ? '<b>' + it.qty + '</b>' : '') + '</span>'; }).join('') + '</div></div>';
+  }
+  window.engramsHtml = engramsHtml;
   function pmRender(){
     const pmLbl = it => { const L = it.id !== '0' && typeof savedLabel === 'function' ? savedLabel(it.id) : null;
       return L ? '<span class="vlabel ' + L.cls + '" title="' + esc(L.label + (L.low ? ' (low confidence)' : '') + (L.prot ? ', protected' : '')) + '">' + esc(L.tag) + '</span>' + (L.low ? '<span class="vlabel low" title="Low confidence: not safe to act on alone">?</span>' : '') + (L.short ? '<span class="mgshort">' + esc(L.short + ' · ' + modeDecide(L.split).text) + '</span>' : '') : ''; };
@@ -515,7 +570,7 @@
         (n ? c.items.map((it, ix) => { const d = pmDef(it.hash);
           return '<div class="pmrow"' + (it.id !== '0' ? ' data-roll="' + esc(it.id) + '" data-rh="' + it.hash + '"' : '') + '>' + (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '<span class="pmnoimg"></span>') + '<span class="pmname">' + esc(d.n) + (it.qty > 1 ? ' <span class="dim-lbl">×' + it.qty + '</span>' : '') + pmLbl(it) + '</span>' +
             '<button class="ghost pmone" data-pmc="' + esc(c.id) + '" data-pmi="' + ix + '" title="Pull to your ' + esc(c.name) + '">Pull</button><button class="ghost pmone" data-pmc="' + esc(c.id) + '" data-pmv="' + ix + '" title="Send to the vault">Vault</button></div>'; }).join('')
-          : '<div class="dim-lbl pmempty">Empty</div>') + '</div>';
+          : '<div class="dim-lbl pmempty">Empty</div>') + engramsHtml(c) + '</div>';
     }).join('') + '<div class="dim-lbl" style="padding:6px 4px">Read ' + new Date(pm.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</div>';
     list.querySelectorAll('[data-pmi]').forEach(b => b.onclick = () => pmPull(b.dataset.pmc, [c => c.items[+b.dataset.pmi]], b));
     list.querySelectorAll('[data-pmall]').forEach(b => b.onclick = () => pmPull(b.dataset.pmall, null, b));
