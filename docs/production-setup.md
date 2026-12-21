@@ -350,6 +350,13 @@ ran and passed, but the admin-console served-build confirmation (9.6) is explici
 reason in 9.1. **On any later deployment** (secrets already in place from before), the same run completes
 the served-build confirmation inline and reports `DEPLOYED AND VERIFIED`.
 
+**If acceptance (the served-build confirmation) fails while this is still the only deployment ever made**
+(9.6 below, run after 9.5, reports `POST-DEPLOYMENT VERIFICATION FAILED` or `SERVED BUILD NOT CONFIRMED`),
+the script's own message explicitly adds: *"This is still the only production deployment ever made -- there
+is no other known-good state to fall back to. DISABLE EXPOSURE NOW."* This is deliberately stronger than
+the same failure's message on a later deployment, where a genuinely verified earlier version may exist to
+fall back to (9.7) -- on the first one, nothing does.
+
 Running `wrangler deploy --env production` directly, outside this wrapper, is still possible (the same
 documented bypass staging has always had) and still bypasses every one of the checks above -- use the
 wrapper. Tests: `tests/deploy_production_tests.ps1` (fake Wrangler, fixture only, no real Cloudflare
@@ -416,24 +423,47 @@ A clean run reports `READ BACK AND VERIFIED`. **The deployment is not considered
 this passes** -- 9.3's own deferred result on a first deployment is deliberately partial, not a substitute
 for this step.
 
-### 9.7 Rollback (fail-closed, including when no genuinely distinct previous version exists)
+### 9.7 Rollback (fail-closed; never auto-qualifies a target from count or tag alone)
 
 ```powershell
 cd worker/app
 ..\..\tools\deploy\deploy-production.ps1 -Rollback
 ```
 
-This reads the current deployment state (read-only, the same pinned Wrangler), then either:
+A deployment count, or a bare version tag, is **never by itself evidence that a candidate was a verified
+deployment** -- Cloudflare records a `workers/tag` annotation for any tagged `wrangler deploy`, this
+wrapper's own or a raw manual one alike, and nothing server-side distinguishes the two. So this script never
+recommends a rollback target on its own judgment. Run with no target, it reads the current deployment state
+(read-only, the same pinned Wrangler) and always refuses, one of two ways:
 
 - **Fewer than two deployments exist** (the first deployment ever, or any state with only one on record):
-  refuses outright, by design -- one deployment is the *current* state, never a fallback to restore.  The
-  fail-closed action here is explicitly NOT a rollback: leave the Worker as-is and fix forward with a new,
-  fully re-verified deploy through 9.2-9.3 again, or disable the route/Worker entirely from the Cloudflare
-  dashboard (9.4's own guidance) if even that is too much exposure. **Never invent a "previous version" to
-  roll back to, and never treat `WRITES_ENABLED = "false"` as a reason this is any less urgent.**
-- **A genuinely distinct previous deployment exists**: prints the exact `wrangler rollback --env
-  production` command for the owner to run themselves -- this script never runs it. Wrangler itself will
-  ask which version it is rolling back to; read that version id before confirming.
+  refuses outright -- one deployment is the *current* state, never a fallback to restore.
+- **Two or more exist, but no `-RollbackTarget` was named**: refuses and lists every candidate's own
+  version id and build tag (read-only; no new tracking -- the same version/deployment reads this wrapper
+  already makes elsewhere) so the owner can recognize, from their *own* record of what they deployed and
+  verified (console output kept from a prior 9.3 run, or this runbook's own log), which one -- if any -- is
+  safe. **This script never guesses.**
+
+Either refusal is explicitly NOT a rollback: leave the Worker as-is and fix forward with a new, fully
+re-verified deploy through 9.2-9.3 again, or disable the route/Worker entirely from the Cloudflare dashboard
+(9.4's own guidance) if even that is too much exposure. **Never invent a "previous version" to roll back to,
+and never treat `WRITES_ENABLED = "false"` as a reason this is any less urgent -- it says nothing about read
+exposure.**
+
+Only once the owner has identified, from their own record, a build they have independently confirmed was
+verified, re-run naming it explicitly:
+
+```powershell
+..\..\tools\deploy\deploy-production.ps1 -Rollback -RollbackTarget <that build id>
+```
+
+The script confirms a deployment carrying that exact tag exists somewhere in the production history (and
+is not the current deployment), then prints the exact `wrangler rollback --env production` command for the
+owner to run themselves -- this script never runs it. Wrangler itself will ask which version it is rolling
+back to; confirm it names the version identified above, specifically, before accepting. **Naming the tag is
+the owner's own claim that they verified it, exactly as load-bearing as `-AuthorizeDeploy` already is for a
+real deploy** -- the script's own tag match is a sanity check against a typo or a target that was never
+deployed here at all, not proof of verification, which nothing server-side can supply.
 
 Either way:
 
@@ -452,7 +482,9 @@ piece of work.
 
 9.2 restates step 7; 9.3, 9.4, 9.6 and 9.7 restate `deploy-production.ps1` and
 `verify-production-access.js`, in the order those scripts actually enforce (build and deploy, verified
-through Wrangler and Access, *before* secrets -- never the reverse); 9.5 restates step 5. The one genuine
-remaining gap is a FORMAL, written incident/rollback runbook (escalation, communication) beyond what
-`-Rollback` and the Access-protection check already enforce in code -- its own, separate, not-yet-started
-piece of work.
+through Wrangler and Access, *before* secrets -- never the reverse); 9.5 restates step 5. `-Rollback`
+never treats a deployment count or a bare version tag as proof of a verified target by itself -- it only
+ever shows the owner the raw candidates, or checks an owner-named `-RollbackTarget` against them; the
+verification claim itself is always the owner's own, never this script's. The one genuine remaining gap is
+a FORMAL, written incident/rollback runbook (escalation, communication) beyond what `-Rollback` and the
+Access-protection check already enforce in code -- its own, separate, not-yet-started piece of work.

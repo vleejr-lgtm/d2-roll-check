@@ -114,9 +114,24 @@ $r = Run $fx5 @('-Build', $b5, '-Deploy', '-AuthorizeDeploy', $b5, '-ServedBuild
 Check ($r.Code -eq 0 -and $r.Out -match 'RESULT: DEPLOYED AND VERIFIED\.') '6. a second deploy (secrets already in place) completes served-build confirmation inline' $r.Out
 Check ((RealDeploys $fx5) -eq 2) '6. exactly two real deploy calls exist on this fixture now'
 $r = Run $fx5 @('-Rollback')
-Check ($r.Code -eq 0 -and $r.Out -match 'current deployment: version') '6b. -Rollback now identifies the current deployment, a distinct previous one existing' $r.Out
-Check ($r.Out -match 'wrangler\.js rollback --env production') '6b. -Rollback prints the exact command for the owner to run themselves' $r.Out
+Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match 'no -RollbackTarget was named') '6b. -Rollback with a distinct previous deployment existing STILL refuses without a named target -- a count alone never qualifies one' $r.Out
+Check ($r.Out -match 'current deployment: version' -and $r.Out -match 'Candidates on record' -and $r.Out -match ('tag: ' + $b5)) '6b. the refusal lists the real candidates (version id + tag) for the owner to judge themselves' $r.Out
+Check ($r.Out -notmatch "'wrangler.*rollback --env production'") '6b. no rollback command is printed when no target was named' $r.Out
 Check ((Calls $fx5 | Where-Object { $_.args -contains 'rollback' }).Count -eq 0) '6b. -Rollback never actually calls wrangler rollback'
+
+# ---------- 6c. -RollbackTarget naming a tag that was never deployed anywhere is refused, not guessed at ----------
+$r = Run $fx5 @('-Rollback', '-RollbackTarget', 'nonexistent-build-tag-zzz')
+Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match 'no deployment carries build tag "nonexistent-build-tag-zzz"') '6c. -RollbackTarget naming an unknown tag is refused, never invented' $r.Out
+Check ($r.Out -notmatch "'wrangler.*rollback --env production'") '6c. no rollback command is printed for an unidentifiable target' $r.Out
+
+# ---------- 6d. -RollbackTarget naming the EARLIER deployment's own real tag (both deploys in this
+# fixture happen to share build id $b5 -- the first deployment's version still carries it, distinct from
+# the current, SECOND deployment's version, which is excluded as "current") succeeds and identifies it ----------
+$r = Run $fx5 @('-Rollback', '-RollbackTarget', $b5)
+Check ($r.Code -eq 0 -and $r.Out -match 'current deployment: version' -and $r.Out -match ('identified rollback target: version .* build tag "' + $b5 + '"')) '6d. an owner-named, explicitly identified target is accepted and distinguished from the current deployment' $r.Out
+Check ($r.Out -match 'wrangler\.js rollback --env production') '6d. -Rollback prints the exact command once a target is explicitly identified' $r.Out
+Check ($r.Out -match 'named by you, not inferred by this script') '6d. the script is explicit that naming the target is the owner''s own claim, not its own inference' $r.Out
+Check ((Calls $fx5 | Where-Object { $_.args -contains 'rollback' }).Count -eq 0) '6d. -Rollback still never actually calls wrangler rollback'
 
 # ---------- 7. correction 1's other half: Access protection failing is its own, more severe outcome (22),
 # never folded into "the deploy still succeeded" just because WRITES_ENABLED is "false" ----
