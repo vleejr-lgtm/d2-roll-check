@@ -538,7 +538,7 @@ function tile(i, big){
   const v = verdictOf(i), drag = auth.valid() && i.id && !i.equipped && i.charId && !isSub(i) ? ' draggable="true"' : '';
   return '<button' + drag + ' class="ctile r' + i.rar + (big ? ' big' : '') + (v && v.cls === 'trash' ? ' vtrash' : '') + '" data-item="' + esc(i.id || ('h' + i.hash)) + '" title="' + esc(i.name + (i.power ? ' · ' + i.power : '') + (i.gearTier ? ' · Tier ' + i.gearTier : '') + (v ? ' · ' + v.label : '')) + '">' +
     (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(i.icon) + '" alt="">' : '') +
-    tierPips(i.gearTier) + (i.locked ? '<span class="lk">🔒</span>' : '') +
+    tierPips(i.gearTier) + (i.locked ? '<span class="lk">' + lockIcon(true) + '</span>' : '') +
     (i.power ? '<span class="pw">' + i.power + '</span>' : '') + (v ? '<span class="vt ' + v.cls + '">' + v.tag + '</span>' : '') + '</button>';
 }
 function slotHtml([label, b], c){
@@ -755,7 +755,7 @@ function applySearch(){
 }
 function openVaultItem(i, anchor){
   const can = auth.valid() && state.acct && i.id;
-  const acts = can ? state.full.map(o => '<button class="ghost" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') + '<button class="ghost" data-lock="1">' + (i.locked ? '🔓 Unlock' : '🔒 Lock') + '</button>' : '';
+  const acts = can ? state.full.map(o => '<button class="ghost" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') + '<button class="ghost" data-lock="1">' + (i.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>' : '';
   $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the vault'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">Sign in to move it.</div>') + '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>';
   place($('cPop'), anchor);
@@ -871,7 +871,7 @@ function openItem(key, anchor, c){
     !i.equipped ? '<button class="primary" data-a="equip">Equip</button>' : '',
     !i.equipped ? '<button class="ghost" data-a="vault">Vault</button>' : '',
     !i.equipped ? others.map(o => '<button class="ghost" data-a="move" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') : '',
-    i.b !== B.emblem ? '<button class="ghost" data-a="lock">' + (i.locked ? '🔓 Unlock' : '🔒 Lock') + '</button>' : ''].join('');
+    i.b !== B.emblem ? '<button class="ghost" data-a="lock">' + (i.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>' : ''].join('');
   $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type || (sc ? c.name + ' Subclass' : ''), sc ? '' : RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', i.equipped ? 'Equipped' : sc ? 'Available on your ' + c.name : 'In inventory'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (sc ? '<div class="dim-lbl" data-subnote>' + (i.equipped ? SUB_NOTE.on : SUB_NOTE.off) + '<a href="loadouts.html?v=__BUILD__#loadouts">Loadouts</a>.</div>'
       : acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">' + (i.equipped ? 'Equipped. Equip something else to swap it out.' : 'Sign in to move or equip.') + '</div>');
@@ -944,6 +944,22 @@ function updateFooter(){
 const REFRESH_SECS = 60;
 function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && Date.now() - (state.lastScan || 0) > minAge && $('cPop').classList.contains('hidden'); }
 window.addEventListener('focus', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
+// Cross-tab inventory refresh signal (05M Phase 1 acceptance correction): another open tab on this account
+// just confirmed a write (core.js markInventoryChanged); refresh through the same gate and floor as every
+// other auto-refresh path here -- no separate timer, no new rate limit to keep in sync.
+let invChangedT = 0;
+window.addEventListener('storage', e => {
+  if (e.key !== 'invChanged' || !e.newValue) return;
+  let m; try { m = JSON.parse(e.newValue); } catch { return; }
+  if (!m || m.owner !== (ls.get('acctOwner') || '')) return;
+  // minAge 0, not the usual 60s/3s floor: this fires only on an explicit "something changed" signal from
+  // another tab, never on a timer, so the staleness gate autoRefreshOk uses for blind polling does not apply
+  // here -- every OTHER condition (signed in, not already scanning, tab visible, autoRefresh on, no open
+  // detail) still does. The short timer below coalesces a burst of markers (e.g. Make room + the move itself)
+  // into one scan, not one per write.
+  clearTimeout(invChangedT);
+  invChangedT = setTimeout(() => { if (autoRefreshOk(0)) scan({ silent: true }); }, 400);
+});
 function tickRefresh(){
   const el = $('lastScan'); if (!el) return;
   if (!state.lastScan){ el.textContent = ''; return; }

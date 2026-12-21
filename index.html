@@ -231,8 +231,8 @@
   <b id="bulkCount">0 selected</b>
   <span class="dim-lbl">Tag:</span><span id="bulkTags" class="tagboxes"></span>
   <span class="sep"></span>
-  <button class="ghost needauth" id="bulkLock">🔒 Lock</button>
-  <button class="ghost needauth" id="bulkUnlock">🔓 Unlock</button>
+  <button class="ghost needauth" id="bulkLock"><svg class="lockicon locked" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg> Lock</button>
+  <button class="ghost needauth" id="bulkUnlock"><svg class="lockicon unlocked" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0"/></svg> Unlock</button>
   <button class="ghost needauth" id="bulkPull">Pull</button>
   <button class="ghost needauth" id="bulkVault">To vault</button>
   <button class="ghost needauth apply" id="bulkApply">Apply god roll perks</button>
@@ -450,7 +450,7 @@
       <label class="dim-lbl"><input type="checkbox" id="onlyDupes"> only duplicates</label>
       <a class="ghost btnlike" href="#dim" id="wExport" title="DIM export: tags CSV and DIM searches (separate page, read only)">Export to DIM</a>
       <details class="wbulk" id="wBulk"><summary class="ghost btnlike" title="Bulk actions on your weapons. Each one asks first.">Bulk actions</summary>
-        <div class="wbulk-menu"><button class="ghost needauth" id="btnLockGod">🔒 Lock all god rolls</button><button class="ghost needauth" id="btnLockFav">🔒 Lock everything tagged favorite</button><button class="ghost" id="btnSearchShown" type="button" title="DIM search for the weapons the filters show">Copy DIM search for shown weapons</button>
+        <div class="wbulk-menu"><button class="ghost needauth" id="btnLockGod"><svg class="lockicon locked" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg> Lock all god rolls</button><button class="ghost needauth" id="btnLockFav"><svg class="lockicon locked" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg> Lock everything tagged favorite</button><button class="ghost" id="btnSearchShown" type="button" title="DIM search for the weapons the filters show">Copy DIM search for shown weapons</button>
           <label class="dim-lbl wbulk-opt" title="When you click Apply on a card's tags: favorite or keep also locks that weapon in game. Turning this on asks first. Nothing is ever unlocked by a tag. Needs Sign in with Bungie."><input type="checkbox" id="tagLockSync"> Tag Apply also locks favorite and keep</label></div></details>
     </div>
     </div>
@@ -1332,7 +1332,7 @@ function render(){
       '<div class="cfoot">' +
         '<details class="tagpop"><summary title="DIM tags (sent to DIM with the CSV export)">🏷 ' + (tags.length ? esc(tags.join(' + ')) : 'Tag') + '</summary><div class="tagmenu">' + tagBoxes(i.id, tags) + '</div></details>' +
         '<span class="cacts">' +
-          '<button class="needauth" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + ' in game">' + (i.locked ? '🔒' : '🔓') + '</button>' +
+          '<button class="needauth" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + ' in game">' + lockIcon(i.locked) + '</button>' +
           pullBtn +
           (apOn() && i.swap && i.swap.length ? '<button class="needauth apply" data-act="apply" data-id="' + esc(i.id) + '" title="Review the god roll perk changes for this copy, then confirm. Must be in orbit, a social space, or offline.">Apply perks</button>' : '') +
           '<button data-copy="id:' + esc(i.id) + '" title="Copy a DIM search for this exact weapon">Copy DIM</button>' +
@@ -1675,7 +1675,7 @@ function renderDetail(){
     (D.roll ? '<div class="rollstat">Previewing: ' + esc(D.roll.label) + '</div>' : '') + '</div>';
   // header: Hand Cannon · Adaptive Frame · Kinetic · Primary, plus where this copy is
   const metaBits = [def.itemTypeDisplayName, intrinsic[0] && intrinsic[0].displayProperties.name, dmg, ammo].filter(Boolean);
-  const where = item ? [item.loc, item.power ? 'Power ' + item.power : '', item.gearTier ? 'Tier ' + item.gearTier : '', item.locked ? '🔒 Locked' : ''].filter(Boolean).join(' · ') : 'Theoretical preview · not a copy you own';
+  const where = item ? [item.loc, item.power ? 'Power ' + item.power : '', item.gearTier ? 'Tier ' + item.gearTier : '', item.locked ? lockIcon(true) + ' Locked' : ''].filter(Boolean).join(' · ') : 'Theoretical preview · not a copy you own';
   $('dbody').innerHTML =
     '<div class="dhead" style="--shot:url(' + (def.screenshot ? 'https://www.bungie.net' + esc(def.screenshot) : '') + ')">' +
       '<img decoding="async" class="dicon" src="https://www.bungie.net' + esc(def.displayProperties.icon) + '" alt="">' +
@@ -1700,7 +1700,7 @@ function renderDetail(){
         (pv => '<button class="ghost" id="dReset"' + (pv ? '' : ' disabled') + ' title="' + (pv ? 'Back to ' + (item ? 'this copy\'s current perks, mods and masterwork' : 'the default perks, mods and masterwork') + '. Your saved god roll, tags and gear are not touched.' : 'Nothing to reset: the preview shows ' + (item ? 'this copy as it is' : 'the defaults')) + '">Reset to ' + (item ? 'current perks' : 'default') + '</button>')(changed.length > 0 || extraChanged || Object.keys(D.preview).length > 0 || !!D.roll) +
         (item ? '' : '<div class="dim-lbl theory">Picking perks here only previews stats. It never changes a weapon in game.</div>') +
         (item ? '<button class="ghost needauth apply" id="dApply"' + (!apOn() ? ' disabled title="In-game changes are off for this account."' : !changed.length || notOwned.length ? ' disabled title="Pick perks this copy has, different from the current ones"' : '') + '>Apply selected perks in game</button>' +
-          '<button class="ghost needauth" id="dLock">' + (item.locked ? '🔒 Unlock' : '🔓 Lock') + '</button>' +
+          '<button class="ghost needauth" id="dLock">' + (item.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>' +
           (item.equipped ? '<button class="ghost needauth" id="dUneq">Unequip (swap in another weapon)</button>' : (item.charId !== selChar() ? '<button class="ghost needauth" id="dPull">Pull to character</button>' : '')) : '') +
         (item ? '<div class="dim-lbl">DIM tag</div>' + tagBoxes(item.id, tagFor(item)) : '') +
         // your own protection for this copy (rollPrefs, kept per Destiny account). Never changes the roll's score.
@@ -2300,6 +2300,22 @@ function autoRefreshOk(minAge){
 }
 window.addEventListener('focus', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
 document.addEventListener('visibilitychange', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
+// Cross-tab inventory refresh signal (05M Phase 1 acceptance correction): another open tab on this account
+// just confirmed a write (core.js markInventoryChanged); refresh through the same gate and floor as every
+// other auto-refresh path here -- no separate timer, no new rate limit to keep in sync.
+let invChangedT = 0;
+window.addEventListener('storage', e => {
+  if (e.key !== 'invChanged' || !e.newValue) return;
+  let m; try { m = JSON.parse(e.newValue); } catch { return; }
+  if (!m || m.owner !== (ls.get('acctOwner') || '')) return;
+  // minAge 0, not the usual 60s/3s floor: this fires only on an explicit "something changed" signal from
+  // another tab, never on a timer, so the staleness gate autoRefreshOk uses for blind polling does not apply
+  // here -- every OTHER condition (signed in, not already scanning, tab visible, autoRefresh on, no open
+  // detail) still does. The short timer below coalesces a burst of markers (e.g. Make room + the move itself)
+  // into one scan, not one per write.
+  clearTimeout(invChangedT);
+  invChangedT = setTimeout(() => { if (autoRefreshOk(0)) scan({ silent: true }); }, 400);
+});
 const REFRESH_SECS = 60;
 // once a second: show when data was read and the countdown, and refresh when it hits zero
 function tickRefresh(){

@@ -67,3 +67,43 @@ separate, explicitly owner-approved PR (05M Phase 1 staging activation, Dec 21 2
 value to `"true"` -- production's stays `"false"` and untouched, a different section of `wrangler.toml`
 entirely. Enabling production, if it is ever approved, is its own, later, separately reviewed step, only
 after the write-test plan has been run and accepted on staging.
+
+## Staging acceptance record (owner, live, Dec 21 2026)
+
+Staging served build `d13410a9` (PR #168 config, PR #169 Settings-toggle fix), confirmed by the owner in the
+admin console. The STAGING badge was visible, server-side `WRITES_ENABLED` was confirmed on, and the
+player-facing consent toggle (PR #169's `#clGameChanges`) was turned on and saved.
+
+**OAuth scope gap, found and fixed owner side, no code change:** the first live transfer attempt failed
+because the staging Bungie application (a separate application from production's) did not have the
+`MoveEquipDestinyItems` OAuth scope enabled. The owner enabled that scope on the staging Bungie application
+only; `actions.js`'s `transferItem` op was already correct, the scope lives entirely on Bungie's side of the
+OAuth grant, and no redeployment was needed.
+
+**Live results so far:** Vault to Warlock transfer PASS, Warlock to Vault transfer PASS (DIM independently
+confirmed the item's location both times), lock/unlock PASS, a stale-inventory refusal was correctly
+observed, manual refresh works. **Still pending before Phase 1 is accepted:** equip (and restoring original
+equipment), postmaster pull, consent-off write protection, live duplicate-write prevention.
+
+**Five findings from this pass, all addressed in this same PR except #3 (no fix needed):**
+1. **Lock icon contrast.** The padlock was the literal 🔒/🔓 emoji, an OS-rendered color-font glyph no page
+   style could recolor -- not a CSS bug, a wrong choice of character. Replaced with a drawn SVG
+   (`rating.js` `lockIcon`), colored through the app's own existing tokens (`--v-keep` green for locked,
+   `--dim` gray for unlocked), consistent across Characters, Vault, My Weapons, Armor Triage and item detail.
+2. **Cross-tab inventory lag.** No signal existed between two open tabs/pages on the same account; each only
+   refreshed on its own next focus event or 60s floor. `core.js`'s `markInventoryChanged()` now writes a
+   small `invChanged` marker after a confirmed transfer/lock/postmaster-pull; a `storage` listener on each
+   inventory page triggers its own existing silent `scan()`. The "stale" wording the owner saw separately is
+   unrelated and correct, working protection (`applyplan.js`/`applyloadout.js`'s own pre-write signature
+   check) -- not weakened, not touched.
+3. **Postmaster/engram discrepancy -- not a bug.** Postmaster counts only bucket `215593132`; engrams are a
+   separate bucket (`375726501`), already shown elsewhere (the Inventory section's Engrams row). Both apps
+   agree on the real postmaster truth (0/21); DIM's two engram icons are its own screen-layout choice, not a
+   shared fact. No code change. Owner to visually confirm the engrams in the Inventory section.
+4. **Misleading item-detail message.** `NO_WRITES` (`cloud/cloudmode.js`) predated Phase 1 and read as
+   blanket unavailability next to the now-working transfer/equip/lock controls. Reworded to name perk, mod
+   and loadout changes specifically; no logic changed, M2 is unaffected.
+5. Scope reminder, not a finding: M2 (field-level perk-plug validation) still gates perk/mod/loadout writes.
+
+Postmaster pull, equip, consent-off protection and duplicate-write prevention remain the open items before
+Phase 1 as a whole can be called accepted.

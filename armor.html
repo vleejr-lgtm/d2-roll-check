@@ -348,7 +348,7 @@
     <div class="fb-status"><span class="fb-count" id="fCount" role="status"></span><div class="fb-active" id="aActive"></div><button class="ghost" id="fReset">Reset filters</button></div>
     <div class="bar" style="margin:0">
       <button class="ghost needauth" id="btnPullTrash" title="Moves trash for the selected character's class to that character, up to 9 per slot, so you can dismantle it in game">⬇ Pull trash to character</button>
-      <button class="ghost needauth" id="btnLockKeep">🔒 Lock all keepers</button>
+      <button class="ghost needauth" id="btnLockKeep"><svg class="lockicon locked" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg> Lock all keepers</button>
     </div>
     <details class="drawer" style="margin-top:12px;border:1px solid var(--line);border-radius:var(--radius-sm)">
       <summary>DIM sync <span class="dim-lbl">CSV export for DIM, copy DIM searches</span></summary>
@@ -371,8 +371,8 @@
   <b id="bulkCount">0 selected</b>
   <span class="dim-lbl">Tag:</span><span id="bulkTags" class="tagboxes" style="flex-basis:auto"></span>
   <span class="sep"></span>
-  <button class="ghost needauth" id="bulkLock">🔒 Lock</button>
-  <button class="ghost needauth" id="bulkUnlock">🔓 Unlock</button>
+  <button class="ghost needauth" id="bulkLock"><svg class="lockicon locked" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg> Lock</button>
+  <button class="ghost needauth" id="bulkUnlock"><svg class="lockicon unlocked" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0"/></svg> Unlock</button>
   <button class="ghost needauth" id="bulkPull">Pull</button>
   <button class="ghost needauth" id="bulkVault">To vault</button>
   <span class="sep"></span>
@@ -1044,7 +1044,7 @@ function render(){
       '<div class="cfoot">' +
         '<details class="tagpop"><summary title="DIM tags (sent to DIM with the CSV export)">🏷 ' + (tags.length ? esc(tags.join(' + ')) : 'Tag') + '</summary><div class="tagmenu">' + tagBoxes(i.id, tags) + '</div></details>' +
         '<span class="cacts">' +
-          '<button class="needauth" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + ' in game">' + (i.locked ? '🔒' : '🔓') + '</button>' +
+          '<button class="needauth" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + ' in game">' + lockIcon(i.locked) + '</button>' +
           pullBtn +
           '<button data-copy="id:' + esc(i.id) + '" title="Copy a DIM search for this exact piece">Copy DIM</button>' +
           '<button data-note="' + esc(i.id) + '" title="' + (note ? 'Edit your note' : 'Add a note (sent to DIM on export)') + '">📝</button>' +
@@ -1411,14 +1411,14 @@ function renderArmor(i, shot){
   if (!mates.includes(i)) mates.push(i);
   mates.sort(better);
   const cmp = mates.length > 1 ? '<table class="cmp"><tr><th>Piece</th><th>Tier</th>' + STATS.map(s => '<th>' + SHORT[s] + '</th>').join('') + '<th>Total</th><th></th></tr>' +
-    mates.map(x => '<tr class="' + (x === i ? 'me' : '') + '" data-goto="' + esc(x.id) + '"><td>' + esc(x.name) + '<div class="dim-lbl">' + esc(x.loc) + (x.locked ? ' · 🔒' : '') + '</div></td><td>' + (x.tier || '-') + '</td>' +
+    mates.map(x => '<tr class="' + (x === i ? 'me' : '') + '" data-goto="' + esc(x.id) + '"><td>' + esc(x.name) + '<div class="dim-lbl">' + esc(x.loc) + (x.locked ? ' · ' + lockIcon(true) : '') + '</div></td><td>' + (x.tier || '-') + '</td>' +
       STATS.map(s => '<td>' + x.base[s] + '</td>').join('') + '<td><b>' + x.total + '</b></td><td><span class="badge ' + x.v + '">' + VLABEL[x.v] + '</span></td></tr>').join('') + '</table>'
     : '<div class="dim-lbl">No other piece of yours matches this one (same class, slot, set, archetype and tertiary), so there was nothing to compare against.</div>';
   const note = noteFor(i.id);
   $('dbody').innerHTML =
     '<div class="dhead" style="--shot:url(' + (shot ? 'https://www.bungie.net' + esc(shot) : '') + ')"><img class="dicon" src="https://www.bungie.net' + esc(i.icon) + '" alt="">' +
       '<div><div class="dname">' + esc(i.name) + ' <span class="badge ' + i.v + '">' + VLABEL[i.v] + '</span></div>' +
-      '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · Power ' + i.power : '') + (i.locked ? ' · 🔒 Locked' : '') + '</div>' +
+      '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · Power ' + i.power : '') + (i.locked ? ' · ' + lockIcon(true) + ' Locked' : '') + '</div>' +
       (i.equipped ? '<div class="eqbadge">⚔ Equipped on ' + esc(i.loc.replace(' (equipped)', '')) + '</div>' : '') +
       '<div class="pills">' + (i.legacy ? '<span class="pill old">Old armor (pre Edge of Fate)</span>' : '<span class="pill new">Armor 3.0</span>') + (i.tier ? '<span class="pill' + (i.tier >= 5 ? ' tier5' : i.tier === 4 ? ' tier4' : '') + '">Tier ' + i.tier + '</span>' : '') +
         (i.exotic ? '<span class="pill exotic">Exotic</span>' : '') + (i.arch ? '<span class="pill">' + esc(i.arch) + '</span>' : '<span class="pill">No archetype</span>') +
@@ -1430,7 +1430,7 @@ function renderArmor(i, shot){
         '<h4 style="margin-top:16px">Compared with</h4>' + cmp + '</div>' +
       '<div class="dside"><div class="dim-lbl">DIM tag</div>' + tagBoxes(i.id, tagFor(i)) +
         '<div class="dim-lbl">My notes</div><textarea id="dNote" maxlength="1000" placeholder="e.g. keep for Prismatic Hunter build">' + esc(note) + '</textarea><button class="tagapply" id="dNoteSave" disabled>Save note</button>' +
-        '<button class="ghost needauth" id="dLock">' + (i.locked ? '🔒 Unlock' : '🔓 Lock') + '</button>' +
+        '<button class="ghost needauth" id="dLock">' + (i.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>' +
         (i.equipped ? '<button class="ghost needauth" id="dUneq">Unequip (swap in another piece)</button>' :
           (i.charId !== selChar() ? '<button class="ghost needauth" id="dPull">Pull to character</button>' : '') +
           (i.charId ? '<button class="ghost needauth" id="dVault">To vault</button>' : '')) +
@@ -1679,6 +1679,22 @@ function autoRefreshOk(minAge){
 }
 window.addEventListener('focus', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
 document.addEventListener('visibilitychange', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
+// Cross-tab inventory refresh signal (05M Phase 1 acceptance correction): another open tab on this account
+// just confirmed a write (core.js markInventoryChanged); refresh through the same gate and floor as every
+// other auto-refresh path here -- no separate timer, no new rate limit to keep in sync.
+let invChangedT = 0;
+window.addEventListener('storage', e => {
+  if (e.key !== 'invChanged' || !e.newValue) return;
+  let m; try { m = JSON.parse(e.newValue); } catch { return; }
+  if (!m || m.owner !== (ls.get('acctOwner') || '')) return;
+  // minAge 0, not the usual 60s/3s floor: this fires only on an explicit "something changed" signal from
+  // another tab, never on a timer, so the staleness gate autoRefreshOk uses for blind polling does not apply
+  // here -- every OTHER condition (signed in, not already scanning, tab visible, autoRefresh on, no open
+  // detail) still does. The short timer below coalesces a burst of markers (e.g. Make room + the move itself)
+  // into one scan, not one per write.
+  clearTimeout(invChangedT);
+  invChangedT = setTimeout(() => { if (autoRefreshOk(0)) scan({ silent: true }); }, 400);
+});
 const REFRESH_SECS = 60;
 // once a second: show when data was read and the countdown, and refresh when it hits zero
 function tickRefresh(){

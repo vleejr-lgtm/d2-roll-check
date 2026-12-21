@@ -22,7 +22,12 @@
   // does not even attempt (perks, mods, loadouts: no server side plug-safety rule exists for these yet, see
   // worker/app/src/actions.js PHASE1_OPS); the other two cover the server's own, authoritative refusals for a
   // change it does attempt.
-  const NO_WRITES = 'This kind of change is not available here yet. No changes were sent to Bungie.';
+  // 05M Phase 1 acceptance correction: this predates Phase 1, written when nothing at all could be sent --
+  // transfer, equip, lock/unlock and postmaster pull now work (actions.js PHASE1_OPS), so a generic "this
+  // kind of change" reads as if those are unavailable too when shown next to them on item detail. This text
+  // is reached only for perk, mod and loadout changes (the PATH_OP lookup below never routes those four
+  // allowlisted operations here), so it now says exactly that -- no logic changed, only the wording.
+  const NO_WRITES = 'Perk, mod and loadout changes are not available on this version of the app yet. No changes were sent to Bungie.';
   const WRITES_OFF = 'Live changes are turned off for this deployment right now. No changes were sent to Bungie.';
   const CHANGES_OFF = 'In-game changes are off for this account. Nothing was sent.';
   // Phase 1 (05M): the only operations this script will ever attempt server side, named exactly as core.js's

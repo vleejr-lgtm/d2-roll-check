@@ -793,7 +793,13 @@ function fillCharSel(p){
   $('charSel').value = (saved !== 'auto' && state.chars.some(c => c.id === saved)) ? saved : 'auto';
   $('charSel').title = 'Where Pull sends items. Auto follows the character you are on: ' + (a ? a.name : '?') + (live ? ', playing now.' : ', last played.');
 }
-async function setLock(i, v){ gcAssert(); await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }); i.locked = v; }
+// Cross-tab inventory refresh signal (05M Phase 1 acceptance correction): a tab that just confirmed a write
+// tells every OTHER open tab on the same account that something changed, so each can refresh on its own
+// terms (silent, rate limited by its own autoRefreshOk, never a loop -- the storage event this writes never
+// fires back in the tab that wrote it). One shared marker, not a queue: a listener only needs "something
+// changed, refresh when you can", never what changed or how many times.
+function markInventoryChanged(){ try { localStorage.setItem('invChanged', JSON.stringify({ owner: ls.get('acctOwner') || '', at: Date.now() })); } catch {} }
+async function setLock(i, v){ gcAssert(); await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }); i.locked = v; markInventoryChanged(); }
 // a subclass belongs to its character: no page may transfer it, whatever control (or script) asked
 function assertTransferable(i){
   const d = ((typeof state === 'object' && state.defs) || {})[i && i.hash] || {};
@@ -805,7 +811,7 @@ async function transfer(i, toVault, charId){
   assertFree(i, charId);   // nor when this item is blocked or already being sent
   const bind = actBind();   // Make room, then the move: both for the account that started it
   const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
-  if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); return; }
+  if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); markInventoryChanged(); return; }
   // to a character: when that slot is full, stream.js first moves the lowest rarity, lowest power unlocked item there to the vault
   const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force);
     if (r.err) throw Object.assign(new Error('No room for ' + i.name + ': ' + r.err + '.'), { ambiguous: !!r.ambiguous }); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
@@ -813,6 +819,7 @@ async function transfer(i, toVault, charId){
   try { await go(); }
   catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }
   if (typeof pmLanded === 'function') pmLanded(charId, { id: i.id, hash: i.hash, qty: 1 });
+  markInventoryChanged();
 }
 async function pullFromPostmaster(i){
   gcAssert();
@@ -827,6 +834,7 @@ async function pullFromPostmaster(i){
   catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }
   if (typeof pmLanded === 'function') pmLanded(i.charId, { id: i.id, hash: i.hash, qty: i.qty || 1 });
   i.postmaster = false; i.loc = (state.chars.find(c => c.id === i.charId) || {}).name || 'Character';
+  markInventoryChanged();
 }
 async function pullTo(i, target){
   assertTransferable(i);

@@ -184,6 +184,21 @@
   Object.assign(window, { tierPips, tierIcon });
 })();
 
+/* Lock state icon (05M Phase 1 acceptance correction): a drawn padlock, colored through CSS (currentColor,
+   theme.css), replacing the plain 🔒/🔓 emoji glyphs used before -- an emoji is a fixed-color OS font glyph
+   that no page style can ever recolor, which is why the old icon looked the same (a gold padlock, hard to
+   see against gold exotic backgrounds) regardless of state. Shape shares picker.js's own .pk-lk stroke and
+   viewBox for a consistent drawn-icon look across the app. */
+(function(){
+  const BODY = '<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/>';
+  const SHUT = BODY + '<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>';
+  const OPEN = BODY + '<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0"/>';
+  function lockIcon(locked){
+    return '<svg class="lockicon ' + (locked ? 'locked' : 'unlocked') + '" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + (locked ? SHUT : OPEN) + '</svg>';
+  }
+  Object.assign(window, { lockIcon });
+})();
+
 /* Signed-in account lookup, cached for the browser session per sign-in token: every page used to ask Bungie
    GetMembershipsForCurrentUser on each load, a full round trip before the profile could even start. */
 (function(){
