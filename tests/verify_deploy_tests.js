@@ -62,11 +62,22 @@ console.log('5. an invalid env is refused');
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('5b. --env production is refused outright, unconditionally -- never by checking whether a section with that name exists in wrangler.toml');
+console.log('5b. --env production is now a supported target, built under the exact same checks as staging');
 {
   const { dir, head } = tmpRepo();
-  const msg = throws(() => buildCommand({ build: head, env: 'production', cwd: dir }));
-  ok(msg && /production/.test(msg) && /not support/.test(msg), 'the refusal names production and says it is not supported', msg);
+  const cmd = buildCommand({ build: head, env: 'production', cwd: dir });
+  ok(cmd === 'wrangler deploy --env production --strict --tag ' + head + ' --define "D2CC_BUILD:\'' + head + '\'"', 'production builds the expected command, env swapped in, nothing else different from staging', cmd);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+console.log('5b-ii. production still refuses a dirty tree and a build id that does not match HEAD -- not exempt from any other check');
+{
+  const { dir, head } = tmpRepo();
+  fs.writeFileSync(path.join(dir, 'dirty.txt'), 'x');
+  const dirtyMsg = throws(() => buildCommand({ build: head, env: 'production', cwd: dir }));
+  ok(dirtyMsg && /uncommitted changes/.test(dirtyMsg), 'production still refuses a dirty tree', dirtyMsg);
+  fs.rmSync(path.join(dir, 'dirty.txt'));
+  const wrongMsg = throws(() => buildCommand({ build: 'deadbeef', env: 'production', cwd: dir }));
+  ok(wrongMsg && /does not match HEAD/.test(wrongMsg), 'production still refuses a build id that does not match HEAD', wrongMsg);
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
