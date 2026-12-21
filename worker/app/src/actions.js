@@ -77,8 +77,18 @@ async function stillAllowed(deps, env, s){
   return null;
 }
 
+// Phase 1 (gear transfer, equip, lock/unlock, postmaster pull): already in OPS with a complete preflight rule
+// for where the item must sit, no further judgment call needed server side. Perk/mod application
+// (insertSocketPlugFree) and the loadout operations stay defined in OPS (so validate()/preflight() exist and
+// are exercised by tests) but are refused here, explicitly and unconditionally, independent of WRITES_ENABLED:
+// the server does not yet enforce which plugs are free, selectable and reversible for a socket (that rule
+// lives only in the browser's own ApplyPlan today) -- closing that gap is its own, separate, later piece of
+// work, not something a global write toggle should ever bypass.
+export const PHASE1_OPS = new Set(['transferItem', 'equipItem', 'setLockState', 'pullFromPostmaster']);
+
 export async function act(deps, env, ctx, s, req, name){
   if (!Object.prototype.hasOwnProperty.call(OPS, name)) throw new HttpError(404, 'unknown_operation');
+  if (!PHASE1_OPS.has(name)) throw new HttpError(403, 'operation_not_enabled');
   const op = OPS[name];
   if (env.WRITES_ENABLED !== 'true') throw new HttpError(403, 'writes_disabled');
   const b = await readJson(req, 2000);

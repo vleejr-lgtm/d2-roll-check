@@ -4,16 +4,36 @@
    - Sign-in is a server session in an HttpOnly cookie. localStorage `auth` holds only a marker
      {token: 'cloud-session', exp, bnetId, cloud: 1} so the pages' own checks work. It is not a credential.
    - Reads for the signed-in account go through the worker. Public data is read from Bungie with the API key only.
-   - No live change is possible here: every in-game change is refused in the page, and the worker keeps writes off.
+   - Phase 1 live changes (transfer, equip, lock/unlock, postmaster pull -- worker/app/src/actions.js, route
+     /api/actions/<name>): dispatched here only when named in PATH_OP below; every other in-game change (perks,
+     mods, loadouts) is still refused in the page. The worker's own WRITES_ENABLED and its server side
+     allowlist (PHASE1_OPS) are the actual, unbypassable gates either way -- this script only decides whether to
+     attempt the request at all, never whether it is allowed to succeed. Wrong or stale in either direction
+     (on here, off there, or the reverse) changes nothing about what Bungie actually receives.
    - Sync (cloudsync.js) runs when you turn it on, on resume, when the network returns and after local changes. Nothing
      polls while you are idle. */
 (function(root){
   'use strict';
   const C = root.D2RC_CONFIG || {};
   if (!C.cloud) return;
-  const MARK = 'cloud-session', NO_WRITES = 'In-game changes are disabled in staging. No changes were sent to Bungie.';
+  const MARK = 'cloud-session';
+  // not staging-specific wording: this script runs, unchanged, on every build this worker serves, production
+  // included -- a message claiming "staging" would be false there. NO_WRITES covers every change this script
+  // does not even attempt (perks, mods, loadouts: no server side plug-safety rule exists for these yet, see
+  // worker/app/src/actions.js PHASE1_OPS); the other two cover the server's own, authoritative refusals for a
+  // change it does attempt.
+  const NO_WRITES = 'This kind of change is not available here yet. No changes were sent to Bungie.';
+  const WRITES_OFF = 'Live changes are turned off for this deployment right now. No changes were sent to Bungie.';
+  const CHANGES_OFF = 'In-game changes are off for this account. Nothing was sent.';
+  // Phase 1 (05M): the only operations this script will ever attempt server side, named exactly as core.js's
+  // own literal Bungie paths so the existing call sites (transfer, equip, lock, postmaster pull) need no
+  // change at all. Everything else -- perks, mods, loadouts -- still throws NO_WRITES below, unconditionally,
+  // the same as before this feature existed.
+  const PATH_OP = { '/Destiny2/Actions/Items/TransferItem/': 'transferItem', '/Destiny2/Actions/Items/EquipItem/': 'equipItem',
+    '/Destiny2/Actions/Items/SetLockState/': 'setLockState', '/Destiny2/Actions/Items/PullFromPostmaster/': 'pullFromPostmaster' };
+  const randomOpId = () => { try { return crypto.randomUUID().replace(/-/g, ''); } catch { return Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); } };
   const api = root.CloudApi.createApi();
-  const orig = { signOut: root.signOut, chooseAccount: root.chooseAccount, pickDestinyAccount: root.pickDestinyAccount };
+  const orig = { signOut: root.signOut, chooseAccount: root.chooseAccount, pickDestinyAccount: root.pickDestinyAccount, setGameChanges: root.setGameChanges };
   const M = root.D2RC_CLOUD = { api, session: null, engine: null, sync: null, applied: 0, sessionErr: null };
   const tms = ms => typeof root.timeoutMs === 'function' ? root.timeoutMs(ms) : ms;
   // 05L: where this page's start-up is, for the diagnostic trace: stage names and times only, never a token, id or address
@@ -45,8 +65,8 @@
       if (orig.signOut) orig.signOut(); else localStorage.removeItem('auth');
       if (typeof root.updateAuthUi === 'function') root.updateAuthUi();
     }
+    if (s.signedIn) refreshChangesOn().then(emit).catch(() => emit()); else emit();
     startSync();
-    emit();
   }
   async function refresh(){
     mark('session-start');
@@ -101,8 +121,33 @@
     if (j.ErrorCode !== 1){ const e = root.bungieError ? root.bungieError(j) : new Error(j.Message || j.ErrorStatus || 'Bungie API error'); e.code = j.ErrorCode; e.wait = +j.ThrottleSeconds || 0; throw e; }
     return j.Response;
   };
+  // the one translation point between bungieAction()'s existing contract (core.js: hold, retry, bind, single
+  // dispatch -- none of it touched here) and /api/actions/<name> (worker/app/src/actions.js act()): every
+  // property writeAttempts()/throttleWait() already read off a thrown error (e.readonly, e.stale, e.ambiguous,
+  // e.code, e.wait) is reproduced exactly, so that existing, already reviewed logic runs unchanged.
+  async function dispatchAction(name, path, body){
+    if (!M.session || !M.session.signedIn || !M.session.owner){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
+    const fields = {}; for (const k of Object.keys(body || {})) if (k !== 'membershipType') fields[k] = body[k];
+    let r;
+    try { r = await api.post('/api/actions/' + name, Object.assign({ owner: M.session.owner, opId: randomOpId() }, fields)); }
+    catch (e){ const er = new Error('The app server did not answer, so this change could not be confirmed.'); er.ambiguous = true; er.lost = true; throw er; }
+    const d = r.data || {};
+    if (r.status === 403 && d.error === 'writes_disabled'){ const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
+    if (r.status === 403 && (d.error === 'changes_off' || d.error === 'operation_not_enabled')){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
+    if (r.status === 401 && (d.error === 'signin_required' || d.error === 'reauth_required')){ apply({ signedIn: false }); const e = new Error('Sign in again to make changes.'); e.stale = true; throw e; }
+    if (r.status === 409){ const e = new Error('What this app knew about that item changed. Refresh to see what you have now.'); e.stale = true; throw e; }
+    if (d.outcome === 'ambiguous' || r.status === 502){ const e = new Error('No clear answer came back from Bungie, so this change may or may not have happened. It was not sent again. Refresh to see what you have now.'); e.ambiguous = true; throw e; }
+    if (d.outcome !== 'ok' && d.outcome !== 'refused'){ const e = new Error('The app server could not make this change (' + (d.error || r.status) + ').'); e.ambiguous = true; throw e; }
+    const bungie = d.bungie || {};
+    if (bungie.ErrorCode !== 1){ const e = new Error(bungie.Message || bungie.ErrorStatus || 'Bungie API error'); e.code = bungie.ErrorCode; e.wait = +bungie.ThrottleSeconds || 0; throw e; }
+    return bungie.Response;
+  }
   root.bungie = async function(path, body, plainBody, opts){
-    if (body || /\/Destiny2\/Actions\//.test(path)){ const e = new Error(NO_WRITES); e.readonly = true; throw e; }
+    if (body || /\/Destiny2\/Actions\//.test(path)){
+      const name = Object.prototype.hasOwnProperty.call(PATH_OP, path) ? PATH_OP[path] : null;
+      if (!name){ const e = new Error(NO_WRITES); e.readonly = true; throw e; }
+      return dispatchAction(name, path, body);
+    }
     let down = null;
     try { await M.ready(); } catch (e) { down = e; /* a public read below still works */ }
     // a read of the player's own account needs the session: say so, plainly, instead of waiting or reading as someone signed out
@@ -170,9 +215,35 @@
     return ok;
   };
   root.autoRenew = () => false;
-  root.gameChangesOn = () => false;
-  root.gameWritesBlocked = NO_WRITES;   // server side restriction: write controls say so instead of offering a change that cannot be sent
-  root.gcAssert = () => { const e = new Error(NO_WRITES); e.readonly = true; throw e; };
+  // Phase 1: server-confirmed consent, not the local-only toggle core.js's own gameChangesOn/gcAssert read --
+  // cloudmode.js shadows both (classic scripts share one global scope; this file loads after core.js) so every
+  // existing caller (write controls, gc-ro dimming, every action handler) gets the real answer with no change
+  // of its own. The server's own game_changes table in actions.js act() is still checked again, unconditionally,
+  // on every dispatch -- this cached flag only decides whether to attempt a request, never whether it succeeds.
+  root.gameChangesOn = owner => {
+    const cur = M.session && M.session.signedIn ? M.session.owner : '';
+    if (!cur) return false;
+    if (owner && owner !== cur) return false;
+    return M.session.changesOn === true;
+  };
+  root.gameWritesBlocked = NO_WRITES;   // informational only: no caller reads this today
+  root.gcAssert = owner => { if (!root.gameChangesOn(owner)){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; } };
+  async function refreshChangesOn(){
+    if (!M.session || !M.session.signedIn){ return; }
+    try { const r = await api.get('/api/settings/game-changes'); M.session.changesOn = r.status === 200 && !!(r.data && r.data.on); }
+    catch { M.session.changesOn = false; }   // unreadable: fail closed, exactly like every other consent check here
+    if (typeof root.syncGcClass === 'function') try { root.syncGcClass(); } catch {}
+  }
+  M.refreshChangesOn = refreshChangesOn;
+  root.setGameChanges = function(owner, on, src){
+    if (orig.setGameChanges) orig.setGameChanges(owner, on, src);   // local record: other, non-write features still read it directly
+    if (!M.session || !M.session.signedIn || M.session.owner !== owner) return;
+    api.post('/api/settings/game-changes', { owner, on: !!on }).then(r => {
+      M.session.changesOn = r.status === 200 && !!(r.data && r.data.on);
+      if (typeof root.syncGcClass === 'function') try { root.syncGcClass(); } catch {}
+      emit();
+    }).catch(() => {});
+  };
   // the one sign-in button on every page (other sign-in buttons click it)
   root.addEventListener('click', e => {
     const b = e.target && e.target.closest && e.target.closest('#btnAuth');

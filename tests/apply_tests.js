@@ -186,7 +186,7 @@ const confirm = (want, cur, reusable) => { const lv = live({ cur, reusable }); r
   f = fake({ failAt: 1, failMsg: 'Bungie request timed out after 15 s' }); r = await A.execute(confirm(W('Outlaw', 'Kill Clip')), f.io);
   ok(r.code === 'unverified' && r.unverified[0].code === 'timeout' && f.st.reads >= 2 && f.st.n === 1, 'timeout: the copy is read again before anything else, Unconfirmed, nothing more sent', [r.code, f.st.reads]);
   ok(A.classify(new Error('signal is aborted without reason')).code === 'timeout', 'an aborted request counts as a timeout');
-  { const e = new Error('In-game changes are disabled in staging. No changes were sent to Bungie.'); e.readonly = true; const c = A.classify(e);
+  { const e = new Error('In-game changes are off for this account. Nothing was sent.'); e.readonly = true; const c = A.classify(e);
     ok(c.code === 'blocked' && c.why === e.message && !/Bungie refused/.test(c.why), 'a change the app itself blocked is reported as blocked, never as Bungie refusing it'); }
   ok(A.classify(new Error('Access not permitted')).why.startsWith('Bungie refused the change'), 'a real Bungie refusal keeps its wording');
   { const e = new Error('Bungie API returned HTTP 502. Check that your API key Origin Header matches https://x'); e.ambiguous = true; const c = A.classify(e);
