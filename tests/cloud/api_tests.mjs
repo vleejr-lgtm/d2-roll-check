@@ -1,6 +1,6 @@
 // The Bungie boundary (reads and live changes), the admin gate and account operations. No live Bungie call exists here.
 import { world, suite, gate, ORIGIN } from './harness.mjs';
-import { OPS } from '../../worker/app/src/actions.js';
+import { OPS, PHASE1_OPS } from '../../worker/app/src/actions.js';
 const { ok, done } = suite();
 const W = await world();
 const { B } = W;
@@ -110,21 +110,33 @@ console.log('4. exact copy checks in a fresh read');
   B.queue('profile', 'timeout'); ok((await equip(a)).json.error === 'preflight_failed' && B.writes.length === before, 'a failed preflight read sends nothing');
 }
 
-console.log('5. every operation maps to its one endpoint');
+console.log('5. every operation maps to its one endpoint -- Phase 1 only (05M)');
 {
   const a = await fresh({ WRITES_ENABLED: 'true' }); await allow(a);
   const bodies = { transferItem: { itemId: VAULT, itemReferenceHash: 222, stackSize: 1, transferToVault: false }, equipItem: { itemId: ITEM }, setLockState: { itemId: VAULT, state: true },
     pullFromPostmaster: { itemId: '0', itemReferenceHash: 333, stackSize: 5 }, insertSocketPlugFree: { itemId: ITEM, plug: { socketIndex: 3, plugItemHash: 444 } },
     equipLoadout: { loadoutIndex: 0 }, clearLoadout: { loadoutIndex: 1 }, snapshotLoadout: { loadoutIndex: 2, colorHash: 1, iconHash: 2, nameHash: 3 }, updateLoadoutIdentifiers: { loadoutIndex: 3, colorHash: 1, iconHash: 2, nameHash: 3 } };
-  ok(Object.keys(bodies).sort().join() === Object.keys(OPS).sort().join(), 'the test covers every operation');
+  ok(Object.keys(bodies).sort().join() === Object.keys(OPS).sort().join(), 'the test covers every operation defined in OPS, Phase 1 and beyond alike');
   for (const [name, body] of Object.entries(bodies)){
     B.writes.length = 0;
     const r = await a.post('/api/actions/' + name, Object.assign({ owner: a.owner, opId: opId(), characterId: C }, body));
     const w = B.writes[0] || {};
-    ok(r.json.outcome === 'ok' && B.writes.length === 1 && w.path === '/Platform/Destiny2/Actions/' + OPS[name].path + '/' && w.body.membershipType === 3 && w.body.characterId === C &&
-      (name !== 'insertSocketPlugFree' || w.body.plug.socketArrayType === 0), name, [r.json, w]);
+    if (PHASE1_OPS.has(name)){
+      ok(r.json.outcome === 'ok' && B.writes.length === 1 && w.path === '/Platform/Destiny2/Actions/' + OPS[name].path + '/' && w.body.membershipType === 3 && w.body.characterId === C,
+        name + ' (Phase 1): dispatched to its one endpoint', [r.json, w]);
+    } else {
+      // 05M: insertSocketPlugFree and every loadout operation are defined in OPS (so validate()/preflight()
+      // are exercised above, by the Phase 1 assertions reusing this same loop) but refused, unconditionally
+      // and independent of WRITES_ENABLED, until the server enforces which plugs are free, selectable and
+      // reversible for a socket -- the documented "M2" gap. Enabling them later is its own, separate PR.
+      ok(r.status === 403 && r.json.error === 'operation_not_enabled' && B.writes.length === 0, name + ' (not yet enabled): refused before dispatch, regardless of an otherwise valid body', [r.json, w]);
+    }
   }
-  ok((await a.post('/api/actions/insertSocketPlugFree', { owner: a.owner, opId: opId(), characterId: C, itemId: ITEM, plug: { socketIndex: 3, plugItemHash: 444, socketArrayType: 1 } })).status === 400, 'the client cannot pick another socket array');
+  // the field level protection against a client choosing its own socketArrayType (act() always overwrites it
+  // to 0) is unreachable through a live request while insertSocketPlugFree itself is refused earlier -- this
+  // confirms the CURRENT, correct refusal reason, not that the deeper field protection was removed (it is
+  // still in act(), untouched; a dedicated test for it belongs with whatever PR re-enables this operation).
+  ok((await a.post('/api/actions/insertSocketPlugFree', { owner: a.owner, opId: opId(), characterId: C, itemId: ITEM, plug: { socketIndex: 3, plugItemHash: 444, socketArrayType: 1 } })).json.error === 'operation_not_enabled', 'insertSocketPlugFree stays refused as not-yet-enabled even with a crafted socketArrayType, before that field is ever looked at');
 }
 
 console.log('6. single dispatch');
