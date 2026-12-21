@@ -53,6 +53,11 @@ header{
   background:rgba(13,15,18,.88); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
   border-bottom:1px solid var(--line);
 }
+/* Issue #164: unmistakable, persistent, never responsively hidden -- present on every page this app's shell
+   runs on, signed in or not, desktop or mobile, whenever config.js carries staging: true (shell.js is the only
+   place this class is ever added, from that one trusted source, never from a URL parameter or a toggle). */
+.staging-badge{flex:none; order:-1; background:#E5534B; color:#fff; font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; padding:4px 10px; border-radius:4px; white-space:nowrap}
+html.is-staging header{border-bottom-color:#E5534B}
 header h1{margin:0; font-size:13px; letter-spacing:.14em; text-transform:uppercase; font-weight:700; flex:none}
 header h1 a.brand{color:var(--text); text-decoration:none; display:inline-flex; align-items:center; gap:8px}
 header h1 a.brand::before{content:""; width:10px; height:10px; transform:rotate(45deg); background:var(--accent); border-radius:2px}

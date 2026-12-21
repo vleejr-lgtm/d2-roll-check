@@ -193,9 +193,21 @@ async def main():
             pg3 = await open_admin(b, {}, e3, script_patch=('const h = location.hostname;', "const h = 'looks-like-staging.example';"), overview=dict(EMPTY, config=dict(EMPTY['config'], environment=decl)))
             await pg3.evaluate("() => { document.getElementById('acct').open = true; }"); t = await pg3.inner_text('#env')
             check(t.startswith(want) and 'by address' not in t, 'declared %s: labelled %s, not guessed from the address (%s)' % (decl, want, t.split(chr(10))[0]))
+            # issue #164: a persistent badge and a browser title prefix, NEVER hidden behind the account menu
+            # the way #env is -- only for staging, never for production or local development
+            hidden = await pg3.get_attribute('#envBadge', 'hidden')
+            title = await pg3.title()
+            if decl == 'staging':
+                check(hidden is None, 'declared staging: the persistent #envBadge is visible, not hidden')
+                check(title.startswith('STAGING — '), 'declared staging: the browser title is prefixed with STAGING (%r)' % title)
+            else:
+                check(hidden is not None, 'declared %s: the persistent #envBadge stays hidden' % decl)
+                check(not title.startswith('STAGING'), 'declared %s: the browser title never says STAGING (%r)' % (decl, title))
             await pg3.context.close()
         pg4 = await open_admin(b, {}, [], script_patch=('const h = location.hostname;', "const h = 'looks-like-staging.example';"))
         await pg4.evaluate("() => { document.getElementById('acct').open = true; }"); t = await pg4.inner_text('#env'); check('Staging (by address)' in t, 'undeclared: the address guess is labelled as a guess (%s)' % t.split(chr(10))[0])
+        hidden4 = await pg4.get_attribute('#envBadge', 'hidden'); title4 = await pg4.title()
+        check(hidden4 is None and title4.startswith('STAGING — '), 'staging guessed by address also shows the persistent badge and title prefix (hidden=%r, title=%r)' % (hidden4, title4))
         await pg4.context.close()
         # 05J corrections: an old monitor snapshot never reads as current, the newer sync record wins, buttons are not clipped
         old = {'intel-data/intel/state.json': {'lastSuccess': '2026-01-02T10:00:00Z', 'everyHours': 6, 'sources': {}},

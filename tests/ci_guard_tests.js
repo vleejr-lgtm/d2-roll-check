@@ -274,6 +274,13 @@ console.log('production deploy wrapper: no OTHER script bypasses the key-free bu
     ok(!/-ApiKey\s*\)\s*\{[^}]*node\b/.test(bp) && /if\s*\(\s*\$ApiKey\s*\)\s*\{\s*Write-Host 'STOP/.test(bp), 'build-production-site.ps1 refuses an API key outright, never forwarding one to a build', bp.includes('STOP: this script never accepts an API key'));
     const strippedOfScan2 = bp.split('checkNoBrowserKey').join('');
     ok(!/checkNoBrowserKey/.test(strippedOfScan2), 'negative control: stripping every mention of checkNoBrowserKey out of a copy of build-production-site.ps1 is detectable');
+    // issue #164: production has no parameter named Staging at all, and never passes --staging to build-site.mjs
+    // -- the persistent STAGING header can never appear on production, by construction, not by a runtime check
+    ok(!/\$Staging\b/.test(bp) && !/--staging\b/.test(bp), 'build-production-site.ps1 has no -Staging parameter and never passes --staging to the build -- production cannot carry the staging header by construction', bp.includes('--staging'));
+  }
+  if (tracked.includes('tools/deploy/build-staging-site.ps1')){
+    const bs = read('tools/deploy/build-staging-site.ps1');
+    ok(/--staging\b/.test(bs), 'issue #164: build-staging-site.ps1 passes --staging to build-site.mjs on every build it makes', bs.includes('--staging'));
   }
 }
 

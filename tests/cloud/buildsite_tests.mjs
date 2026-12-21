@@ -69,4 +69,16 @@ c = cli(['--api-key', KEY, '--out', tmp(), '--build', 't', '--gateway-reads']);
 ok(c.status === 1 && /is refused for a gatewayReads build/.test(c.stderr), 'command line: --gateway-reads together with --api-key is refused');
 out = tmp(); build({ out, build: 't', apiKey: KEY });
 ok(/gatewayReads: false/.test(written(out)), 'by default (no flag) the config says gatewayReads: false, so a page can tell the two build kinds apart');
+
+console.log('6. staging (issue #164: the persistent STAGING header\'s one trusted source)');
+out = tmp(); build({ out, build: 't', apiKey: KEY });
+ok(!/staging/.test(written(out)), 'by default (no flag) config.js says nothing about staging at all');
+out = tmp(); build({ out, build: 't', apiKey: KEY, staging: true });
+ok(/staging: true/.test(written(out)), 'passing staging: true writes staging: true into config.js');
+out = tmp(); build({ out, build: 't', gatewayReads: true, staging: true });
+ok(written(out) === 'window.D2RC_CONFIG = { clientId: "cloud", cloud: true, gatewayReads: true, staging: true };\n', 'staging combines cleanly with gatewayReads (orthogonal flags; production never passes either together, this only proves neither breaks the other)');
+out = tmp(); c = cli(['--api-key', KEY, '--out', out, '--build', 't', '--staging']);
+ok(c.status === 0 && /staging: true/.test(written(out)), 'command line: --staging builds and writes staging: true');
+out = tmp(); c = cli(['--api-key', KEY, '--out', out, '--build', 't']);
+ok(c.status === 0 && !/staging/.test(written(out)), 'command line: without --staging, nothing staging-related is written at all');
 done();
