@@ -151,3 +151,40 @@ case, ornament fallback, engram/Postmaster separation). `tests/mutation_audit_te
 counts were updated to match the EquipItem consolidation (armor.html/character.html/index.html's direct
 calls moved into core.js's new shared `equipItem`) -- not a new write path, the same four operations,
 relocated into one place.
+
+## Amendment (owner-identified gaps, same day): floating cards, real verification, wider coverage
+
+An independent source review found four gaps in the above. All four addressed in the same PR, same branch.
+
+1. **Floating card, not just inside the Activity drawer.** `stream.js`'s `renderTxnFloat()` mirrors the same
+   `stream` array into a fixed `#txnFloat` node (top right), visible without opening Activity, cleared the
+   instant `d2rc:account` fires (even mid-operation -- a stale card from a just-left account is never
+   shown). **Found and fixed while testing:** the floating card's fixed position could sit directly over
+   the Activity drawer's own controls (a real regression test caught this intercepting a click on
+   `#streamClose`) -- fixed by hiding the floating duplicate entirely whenever the drawer is already open
+   (the same card is already visible there, so nothing is lost).
+2. **Accurate verification.** Confirmed from source: the first version marked a card verified the instant
+   `bungieAction()` returned success -- accepting the request and confirming the result are two different
+   facts, and this never claimed the stronger one without evidence. Now: `accepted` (Bungie's answer),
+   `verifying` (an independent re-read is running), `verified` only once that fresh read actually shows the
+   expected state, `unconfirmed` if it doesn't. **Found and fixed while testing:** the first version called
+   `scan()` directly, which doubled the read count on pages (Characters) that already schedule their own
+   debounced refresh after a move -- a regression test caught this exact count. Fixed: prefers the page's
+   own existing `refreshSoon()` (resets the same debounced timer, adds no read of its own) where a page
+   defines one, falling back to a direct `scan({silent:true})` only on pages with no such convention.
+3. **Engrams in the All + Vault view too**, not just the single-character view -- `character.html`'s
+   `renderAll()` (which the same code path also serves for the "one character + Vault" filter) now calls
+   the same `pmEngramsHtml(c)` as the single-character view.
+4. **Wider ornament coverage**: the Loadouts roll tile (`loadouts.html`) now resolves through
+   `ornamentIcon` too. **Limitation, reported rather than guessed around:** Loadout Studio's own generic
+   item picker (`picker.js`) is shared by many non-inventory choices (perks, mods, exotics) and isn't the
+   right place to assume ornament semantics; wiring it would mean following ornament data through
+   `loadouts.js`'s own, separate build-item model, which this amendment does not touch. Armor/universal/
+   transmog ornament support remains unconfirmed against a real profile response, as before -- the resolver
+   still falls back to the base icon rather than guessing.
+
+Extended `tests/e2e_txn_ornament_engram.py` to 21 checks: the floating card with the drawer closed
+throughout, the accepted/verifying/verified progression (genuinely waiting on the page's own re-read, not
+an immediate flip), account isolation mid-operation (a card in flight does not survive a simulated switch,
+and the stale background confirmation does not repopulate it afterward), and the engram strip in the
+Characters page's All + Vault view.

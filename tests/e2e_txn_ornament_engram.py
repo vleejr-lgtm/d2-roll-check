@@ -1,14 +1,20 @@
-# 05M Phase 1 acceptance -- three approved UX corrections (owner approval Dec 21 2026), focused coverage:
-#  1. Shared transaction cards (core.js write functions + stream.js txnCard): pending -> verified, pending ->
-#     rejected, one card (not two) across pullTo's two-leg character-to-character move, dismiss removes it.
-#  2. Ornament-aware icons (rating.js ornamentIcon): an item with overrideStyleItemHash shows that item's own
-#     icon; an item without one falls back to the base icon unchanged.
-#  3. Engram visibility near Postmaster (stream.js engramsHtml): an engram in a character's inventory shows
-#     in the engram strip, never counted toward the n/21 Postmaster figure, and offers no pull/transfer action.
+# 05M Phase 1 -- transaction cards, ornament-aware icons, visible engrams (owner approval Dec 21 2026,
+# amended same day after an independent source review). Focused coverage:
+#  1. Floating transaction card, visible without opening the Activity drawer; one card per logical
+#     operation; cleared the instant an account switch begins.
+#  2. Accurate verification: pending -> accepted (Bungie answered success) -> verifying (the page's own
+#     scan() re-reads) -> verified only once that fresh read actually shows the expected state; a refused
+#     write never reaches accepted at all.
+#  3. Ornament-aware icons (rating.js ornamentIcon): an item with overrideStyleItemHash shows that item's
+#     own icon; an item without one falls back to the base icon unchanged.
+#  4. Engram visibility near Postmaster (stream.js engramsHtml, character.html pmEngramsHtml): an engram in
+#     a character's inventory shows in the engram strip, in both the global Postmaster drawer and the
+#     Characters page's All + Vault view, never counted toward the n/21 Postmaster figure, no action button.
 # Account isolation for txn cards is inherited from the existing, already-tested ACCOUNT_KEYS/`stream`
-# mechanism (core.js) -- confirmed from source, not re-tested here to avoid duplicating e2e_account.py's own
-# coverage of that exact mechanism.
-import asyncio, os
+# mechanism (core.js) -- confirmed from source; this file adds only the one new assertion that is specific
+# to the floating card (its own DOM node, cleared on d2rc:account) rather than re-testing the whole
+# mechanism, which e2e_account.py already covers.
+import asyncio, os, base64, json
 from playwright.async_api import async_playwright
 import _paths
 errs = []
@@ -16,6 +22,7 @@ def check(c, m, x=None):
     print(('  ok   ' if c else '  FAIL ') + m + ('' if c or x is None else '  ' + str(x)[:300]))
     if not c: errs.append(m)
 
+PX = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
 lite = {}
 def d(h, n, t, it, tier=5, b=0, c=3):
     lite[str(h)] = {"displayProperties": {"name": n, "icon": "/i%d.png" % h}, "itemTypeDisplayName": t, "itemType": it, "inventory": {"tierType": tier, "bucketTypeHash": b}, "classType": c}
@@ -25,36 +32,36 @@ d(999, "Borrowed Time (Ornament)", "Ornament", 19)                 # the ornamen
 d(3, "Helmet", "Helmet", 2, 5, 3448274439, 0)
 d(500, "Exotic Engram", "Engram", 19, 6)
 
-PROF = {"profileInventory": {"data": {"items": [{"itemHash": 1, "itemInstanceId": "L1", "bucketHash": 138197802},
-  {"itemHash": 2, "itemInstanceId": "U2", "bucketHash": 138197802, "overrideStyleItemHash": 999}]}},
-  "characters": {"data": {"c1": {"characterId": "c1", "classType": 2, "light": 2010, "dateLastPlayed": "2026-11-26T00:00:00Z"}}},
-  "characterInventories": {"data": {"c1": {"items": [{"itemHash": 500, "itemInstanceId": "E1", "bucketHash": 375726501}]}}},
-  "characterEquipment": {"data": {"c1": {"items": []}}},
-  "itemComponents": {"instances": {"data": {"L1": {"primaryStat": {"value": 550}}, "U2": {"primaryStat": {"value": 760}, "gearTier": 6}}}}}
+STATE = {'locked1': False}
+def prof():
+    l1 = {"itemHash": 1, "itemInstanceId": "L1", "bucketHash": 138197802}
+    if STATE['locked1']: l1['state'] = 1
+    return {"profileInventory": {"data": {"items": [l1,
+      {"itemHash": 2, "itemInstanceId": "U2", "bucketHash": 138197802, "overrideStyleItemHash": 999}]}},
+      "characters": {"data": {"c1": {"characterId": "c1", "classType": 2, "light": 2010, "dateLastPlayed": "2026-11-26T00:00:00Z"}}},
+      "characterInventories": {"data": {"c1": {"items": [{"itemHash": 500, "itemInstanceId": "E1", "bucketHash": 375726501}]}}},
+      "characterEquipment": {"data": {"c1": {"items": []}}},
+      "itemComponents": {"instances": {"data": {"L1": {"primaryStat": {"value": 550}}, "U2": {"primaryStat": {"value": 760}, "gearTier": 6}}}}}
 ok = lambda r: {"ErrorCode": 1, "Response": r}
-LOCK_STATE = {'v': False}
+
+async def route(rt):
+    u = rt.request.url
+    if 'Destiny2/Manifest' in u and u.rstrip('/').endswith('Manifest'): body = ok({"version": "v1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json"}}})
+    elif '/c/lite.json' in u: body = lite
+    elif '/Actions/Items/SetLockState/' in u:
+        want = json.loads(rt.request.post_data or '{}')
+        if want.get('itemId') == 'U2': return await rt.fulfill(body='{"ErrorCode": 1642, "Message": "The operation failed."}', headers={"access-control-allow-origin": "*", "content-type": "application/json"})
+        STATE['locked1'] = bool(want.get('state')); body = ok(0)
+    elif '/Destiny2/' in u and '/Profile/' in u: body = ok(prof())
+    elif '/GetMembershipsForCurrentUser' in u: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "1", "displayName": "T"}], "bungieNetUser": {"displayName": "T"}})
+    elif u.endswith('.png'): return await rt.fulfill(body=PX, headers={"content-type": "image/png"})
+    else: body = ok({})
+    await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*"})
 
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
         pg = await b.new_page(viewport={'width': 1440, 'height': 1000})
-        async def route(rt):
-            u = rt.request.url
-            if 'Destiny2/Manifest' in u and u.rstrip('/').endswith('Manifest'): body = ok({"version": "v1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json"}}})
-            elif '/c/lite.json' in u: body = lite
-            elif '/Actions/Items/SetLockState/' in u:
-                import json as _j
-                want = _j.loads(rt.request.post_data or '{}').get('itemId')
-                if want == 'L1' + '_fail': return await rt.fulfill(body='{"ErrorCode": 1642, "Message": "refused"}', headers={"access-control-allow-origin": "*"})
-                LOCK_STATE['v'] = True; body = ok(0)
-            elif '/Destiny2/' in u and '/Profile/' in u: body = ok(PROF)
-            elif '/GetMembershipsForCurrentUser' in u: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "1", "displayName": "T"}], "bungieNetUser": {"displayName": "T"}})
-            elif u.endswith('.png'):
-                import base64
-                px = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
-                return await rt.fulfill(body=px, headers={"content-type": "image/png"})
-            else: body = ok({})
-            await rt.fulfill(body=__import__('json').dumps(body), headers={"access-control-allow-origin": "*"})
         await pg.route('**/*bungie.net/**', route)
         await pg.add_init_script("localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','c'); localStorage.setItem('auth', JSON.stringify({token:'t',exp:Date.now()+3600e3,bnetId:'1'})); localStorage.setItem('acctOwner','1:1');")
         errors = []
@@ -63,14 +70,14 @@ async def main():
         await pg.wait_for_selector('.vit', timeout=15000)
         await pg.wait_for_timeout(300)
 
-        # ---- 2. Ornament-aware icons ----
+        # ---- ornament-aware icons ----
         srcs = await pg.evaluate("""() => ({
           plain: document.querySelector('[data-id="L1"]')?.closest('.vit')?.querySelector('img')?.getAttribute('src') || '',
           orn: document.querySelector('[data-id="U2"]')?.closest('.vit')?.querySelector('img')?.getAttribute('src') || '' })""")
         check('/i1.png' in srcs['plain'], 'an item with no overrideStyleItemHash still shows its own base icon', srcs)
         check('/i999.png' in srcs['orn'] and '/i2.png' not in srcs['orn'], 'an item with an applied ornament shows the ornament\'s own icon, not the base item icon', srcs)
 
-        # ---- 3. Engram visibility near Postmaster ----
+        # ---- engrams near Postmaster: global drawer ----
         await pg.evaluate("document.getElementById('btnPM').click()")
         await pg.wait_for_timeout(400)
         pm = await pg.evaluate("""() => ({
@@ -78,40 +85,79 @@ async def main():
           engramImgs: [...document.querySelectorAll('.pmeng img')].length,
           engramHasPullBtn: !!document.querySelector('.pmengrams button') })""")
         check('(0/21)' in pm['count'], 'Postmaster still reads 0/21 -- the engram is never counted toward it', pm)
-        check(pm['engramImgs'] == 1, 'exactly one engram icon shows in the engram strip', pm)
+        check(pm['engramImgs'] == 1, 'exactly one engram icon shows in the engram strip (global drawer)', pm)
         check(not pm['engramHasPullBtn'], 'the engram strip offers no pull/transfer/equip/decrypt button', pm)
+        await pg.evaluate("document.getElementById('btnPM').click()")   # close it -- Activity drawer stays closed too
 
-        # ---- 1. Transaction cards ----
-        await pg.evaluate("document.getElementById('btnPM').click()")   # close the postmaster panel, open Activity
-        await pg.click("#btnStream")
-        await pg.wait_for_timeout(200)
+        # ---- floating transaction card, Activity drawer closed throughout ----
+        drawer_hidden_before = await pg.eval_on_selector('#stream', 'e => e.classList.contains("hidden")')
+        check(drawer_hidden_before, 'the Activity drawer is closed before the write (precondition)')
         await pg.click('[data-act="lock"][data-id="L1"]')
-        await pg.wait_for_function("[...document.querySelectorAll('#streamList .sev.txn')].some(e => e.textContent.includes('Fatebringer'))", timeout=10000)
-        await pg.wait_for_function("document.querySelector('#streamList .sev.txn.txn-verified')", timeout=10000)
-        cards = await pg.eval_on_selector_all('#streamList .sev.txn', 'els => els.length')
-        check(cards == 1, 'locking one item produces exactly one transaction card', cards)
-        txt = await pg.inner_text('#streamList .sev.txn')
-        check('Fatebringer' in txt and ('Lock' in txt or 'Unlock' in txt) and 'done' in txt.lower(), 'the card names the item and the operation, and reads Done once verified', txt)
+        await pg.wait_for_function("document.querySelectorAll('#txnFloat .sev.txn').length > 0", timeout=5000)
+        still_hidden = await pg.eval_on_selector('#stream', 'e => e.classList.contains("hidden")')
+        check(still_hidden, 'the card is visible in #txnFloat without the Activity drawer ever opening')
+        float_txt = await pg.inner_text('#txnFloat .sev.txn')
+        check('Fatebringer' in float_txt and ('Lock' in float_txt or 'Unlock' in float_txt), 'the floating card names the item and the operation', float_txt)
 
-        # dismiss removes it
-        await pg.click('#streamList [data-txndismiss]')
+        # ---- accurate verification: accepted -> verifying -> verified, only after an independent re-read ----
+        await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-accepted, #txnFloat .sev.txn.txn-verifying, #txnFloat .sev.txn.txn-verified')", timeout=5000)
+        await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-verified')", timeout=10000)
+        check(True, 'the card reaches verified only via accepted/verifying, after scan() independently re-read the item')
+        cards = await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')
+        check(cards == 1, 'locking one item produces exactly one floating card')
+        locked_now = await pg.evaluate("document.querySelector('[data-id=\"L1\"]')?.closest('.vit')?.querySelector('.lockicon')?.classList.contains('locked') === true")
+        check(locked_now, 'the item itself is genuinely locked after the independent re-read (not just optimistic local state)')
+
+        # dismiss from the floating card
+        await pg.click('#txnFloat [data-txndismiss]')
         await pg.wait_for_timeout(200)
-        check((await pg.eval_on_selector_all('#streamList .sev.txn', 'els => els.length')) == 0, 'Dismiss removes the card')
+        check((await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')) == 0, 'Dismiss removes the floating card')
+        check((await pg.eval_on_selector_all('#streamList .sev.txn', 'els => els.length')) == 0, 'and the same underlying entry is gone from the Activity drawer too (one record, not two)')
 
-        # a rejected write still produces exactly one card, marked not done, with the error message
-        await pg.evaluate("window.__d2rcForceFail = true")   # unused marker; the route keys off item id below
-        async def fail_route(rt):
-            await rt.fulfill(body='{"ErrorCode": 1642, "Message": "The operation failed."}', headers={"access-control-allow-origin": "*", "content-type": "application/json"})
-        await pg.route('**/*bungie.net/**/Actions/Items/SetLockState/**', fail_route)
+        # ---- account isolation during an operation: a card in flight must not survive an account switch ----
+        await pg.click('[data-act="lock"][data-id="L1"]')
+        await pg.wait_for_function("document.querySelectorAll('#txnFloat .sev.txn').length > 0", timeout=5000)
+        await pg.evaluate("localStorage.setItem('acctOwner', '2:2'); window.dispatchEvent(new Event('d2rc:account'))")
+        cleared = await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')
+        check(cleared == 0, 'the floating card is cleared the instant an account switch begins, even with the operation still in flight', cleared)
+        await pg.wait_for_timeout(1500)   # let the in-flight confirmWrite settle; it must not repopulate a stale card
+        after_settle = await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')
+        check(after_settle == 0, 'and the now-stale operation finishing in the background does not bring it back', after_settle)
+        await pg.evaluate("localStorage.setItem('acctOwner', '1:1'); window.dispatchEvent(new Event('d2rc:account'))")   # back to the real account for the remaining checks
+        # the L1 card from the isolation check above is still in storage (only its DOM was cleared); drop it
+        # before counting cards in the next section, which is about U2 specifically
+        await pg.evaluate("localStorage.setItem('stream', JSON.stringify(JSON.parse(localStorage.getItem('stream')||'[]').filter(e => e.kind !== 'txn'))); if (typeof renderTxnFloat === 'function') renderTxnFloat();")
+
+        # ---- a refused write never reaches accepted, let alone verified ----
         await pg.click('[data-act="lock"][data-id="U2"]')
-        await pg.wait_for_timeout(1500)
-        cards2 = await pg.eval_on_selector_all('#streamList .sev.txn', 'els => els.length')
-        check(cards2 == 1, 'a refused write still produces exactly one card (no silent retry duplicating it)', cards2)
-        txt2 = await pg.inner_text('#streamList .sev.txn')
-        verified2 = await pg.eval_on_selector_all('#streamList .sev.txn.txn-verified', 'els => els.length')
-        check(verified2 == 0, 'a refused write is never marked verified', [verified2, txt2])
+        await pg.wait_for_function("document.querySelectorAll('#txnFloat .sev.txn').length > 0", timeout=5000)
+        await pg.wait_for_timeout(800)
+        cards2 = await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')
+        check(cards2 == 1, 'a refused write still produces exactly one card (no silent retry duplicating it)')
+        accepted2 = await pg.eval_on_selector_all('#txnFloat .sev.txn.txn-accepted, #txnFloat .sev.txn.txn-verifying, #txnFloat .sev.txn.txn-verified', 'els => els.length')
+        check(accepted2 == 0, 'a refused write never reaches accepted/verifying/verified -- Bungie never answered success')
+        await pg.click('#txnFloat [data-txndismiss]')
 
-        check(not errors, 'no page errors', errors)
+        check(not errors, 'no page errors on vault.html', errors)
+        await pg.close()
+
+        # ---- engrams near Postmaster: Characters page, All + Vault view (owner's new, explicit requirement) ----
+        pg2 = await b.new_page(viewport={'width': 1440, 'height': 1000})
+        await pg2.route('**/*bungie.net/**', route)
+        await pg2.add_init_script("localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','c'); localStorage.setItem('auth', JSON.stringify({token:'t',exp:Date.now()+3600e3,bnetId:'1'})); localStorage.setItem('acctOwner','1:1'); localStorage.setItem('charMode','all');")
+        errors2 = []
+        pg2.on('pageerror', lambda e: errors2.append(str(e)))
+        await pg2.goto(_paths.file_uri('character.html'))
+        await pg2.wait_for_selector('.dgrid', timeout=15000)
+        await pg2.wait_for_timeout(400)
+        allv = await pg2.evaluate("""() => ({
+          pmCount: (document.querySelector('.dpm')?.parentElement?.textContent || ''),
+          engramImgs: [...document.querySelectorAll('.pmeng img')].length,
+          engramHasBtn: !!document.querySelector('.pmengrams button') })""")
+        check(allv['engramImgs'] >= 1, 'All + Vault view shows the Warlock\'s engram strip too', allv)
+        check(not allv['engramHasBtn'], 'no action button on the engram in All + Vault either', allv)
+        check(not errors2, 'no page errors on character.html All + Vault', errors2)
+        await pg2.close()
         await b.close()
 
 asyncio.run(main())

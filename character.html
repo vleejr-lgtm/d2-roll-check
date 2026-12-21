@@ -698,7 +698,7 @@ function renderAll(){
   // postmaster row
   { const pc = cnt(chars.flatMap(c => c.pm)), po = isOpen('sec:Postmaster', pc);
     h += togHead('sec:Postmaster', 'dsec', 'Postmaster', pc, po);
-    if (po) h += chars.map(c => '<div class="dcell"><div class="dpm">' + (c.pm.length ? c.pm.map(i => '<button class="ctile r' + i.rar + '" data-pm="' + esc(keyOf(i)) + '" data-pc="' + esc(c.id) + '" title="' + esc(i.name) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(i.icon) + '" alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : '') + tierPips(i.gearTier) + vtag(i) + '</button>').join('') : '<span class="dim-lbl">Empty (0/21)</span>') + '</div></div>').join('') + '<div></div>';
+    if (po) h += chars.map(c => '<div class="dcell"><div class="dpm">' + (c.pm.length ? c.pm.map(i => '<button class="ctile r' + i.rar + '" data-pm="' + esc(keyOf(i)) + '" data-pc="' + esc(c.id) + '" title="' + esc(i.name) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '" alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : '') + tierPips(i.gearTier) + vtag(i) + '</button>').join('') : '<span class="dim-lbl">Empty (0/21)</span>') + pmEngramsHtml(c) + '</div></div>').join('') + '<div></div>';
   }
   for (const [sec, buckets] of ALL_SECS){
     const sc = cnt(buckets.flatMap(([, b]) => slotItems(b))), so = isOpen('sec:' + sec, sc);

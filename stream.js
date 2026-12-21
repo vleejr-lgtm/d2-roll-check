@@ -34,27 +34,51 @@
     const all = load();
     if (id){
       const i = all.findIndex(e => e.kind === 'txn' && e.txnId === id);
-      if (i >= 0){ all[i] = Object.assign({}, all[i], patch); save(all); renderStream(); return id; }
+      if (i >= 0){ all[i] = Object.assign({}, all[i], patch); save(all); renderStream(); renderTxnFloat(); return id; }
     }
     const txnId = id || ('txn' + Date.now() + '-' + (++txnSeq));
     all.unshift(Object.assign({ t: Date.now(), kind: 'txn', txnId, status: 'pending' }, patch));
-    save(all); renderStream(); return txnId;
+    save(all); renderStream(); renderTxnFloat(); return txnId;
   }
-  function txnDismiss(txnId){ save(load().filter(e => !(e.kind === 'txn' && e.txnId === txnId))); renderStream(); }
+  function txnDismiss(txnId){ save(load().filter(e => !(e.kind === 'txn' && e.txnId === txnId))); renderStream(); renderTxnFloat(); }
   const TXN_OP = { transfer: 'Move', lock: 'Lock', unlock: 'Unlock', pull: 'Postmaster pull', equip: 'Equip' };
-  const TXN_STATUS = { pending: ['Sending…', 'warn'], verifying: ['Verifying with Bungie…', 'warn'],
-    verified: ['Done', 'good'], rejected: ['Not done', 'bad'], failed: ['Could not send', 'bad'], unconfirmed: ['Not confirmed', 'warn'] };
+  // accepted: Bungie's own write call answered success -- the request was accepted, nothing more. verifying:
+  // the independent read-back that already drives write-hold release (core.js) is in flight. verified: that
+  // read-back actually showed the expected state, confirmed, not merely "the API call didn't error". These
+  // are never the same thing -- a success answer and a confirmed outcome -- and this card never claims the
+  // stronger one without the read-back saying so (05M Phase 1 acceptance correction, owner Dec 21 2026).
+  const TXN_STATUS = { pending: ['Sending…', 'warn'], accepted: ['Accepted, confirming…', 'warn'], verifying: ['Verifying with Bungie…', 'warn'],
+    verified: ['Verified', 'good'], rejected: ['Rejected', 'bad'], failed: ['Could not send', 'bad'], unconfirmed: ['Unconfirmed', 'warn'] };
   function txnHtml(e){
     const [label, cls] = TXN_STATUS[e.status] || ['…', 'warn'];
     const img = e.icon ? '<img decoding="async" src="' + esc('https://www.bungie.net' + e.icon) + '" alt="">' : '<span class="sev-noicon"></span>';
-    const done = e.status !== 'pending' && e.status !== 'verifying';
+    const done = e.status !== 'pending' && e.status !== 'accepted' && e.status !== 'verifying';
     return '<div class="sev txn txn-' + esc(e.status) + '">' + img +
       '<div class="sb-body"><div class="sb-top"><b>' + esc(e.name || 'Item') + '</b><span class="sb txn-badge txn-' + esc(cls) + '">' + esc(label) + '</span></div>' +
       '<div class="dim-lbl">' + esc(TXN_OP[e.op] || e.op || '') + (e.from ? ' from ' + esc(e.from) : '') + (e.to ? ' to ' + esc(e.to) : '') + '</div>' +
       (e.note && (e.status === 'rejected' || e.status === 'failed' || e.status === 'unconfirmed') ? '<div class="dim-lbl err">' + esc(e.note) + '</div>' : '') +
       '<div class="sloc">' + (done ? '<button class="ghost" data-txndismiss="' + esc(e.txnId) + '">Dismiss</button>' : '') + '<span class="sw">' + timeAgo(e.t) + '</span></div></div></div>';
   }
+  /* ---- Floating transaction cards (05M Phase 1 amendment, owner Dec 21 2026) ----
+     Visible without opening the Activity drawer, on every page (appended to document.body once, independent
+     of #stream's own hidden state). Mirrors the same stream-array txn entries and the same Dismiss action --
+     no second store, no second source of truth. Cleared the instant an account switch begins (d2rc:account),
+     same as every other personal record; a stale read from an account you've since left is never shown. */
+  function renderTxnFloat(){
+    let host = document.getElementById('txnFloat');
+    if (!host){ host = document.createElement('div'); host.id = 'txnFloat'; host.setAttribute('aria-live', 'polite'); document.body.appendChild(host); }
+    // the same card is already visible in #streamList once the Activity drawer is open -- showing a floating
+    // duplicate then would be redundant and, worse, its fixed position can sit over the drawer's own controls
+    // (found live: it intercepted clicks meant for #streamClose). Only floats while the drawer is closed.
+    const drawer = document.getElementById('stream');
+    if (!mine() || (drawer && !drawer.classList.contains('hidden'))){ host.innerHTML = ''; return; }
+    const cards = load().filter(e => e.kind === 'txn').slice(0, 5);
+    host.innerHTML = cards.map(txnHtml).join('');
+    host.querySelectorAll('[data-txndismiss]').forEach(b => b.onclick = () => txnDismiss(b.dataset.txndismiss));
+  }
+  window.addEventListener('d2rc:account', () => { const h = document.getElementById('txnFloat'); if (h) h.innerHTML = ''; });
   window.txnCard = txnCard;
+  window.renderTxnFloat = renderTxnFloat;
   function timeAgo(t){ const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t).toLocaleDateString(); }
 
   /* ---- 05M M21: Activity Stream freshness (Phase 4 correction) ----
@@ -387,7 +411,7 @@
   }
   window.renderStream = renderStream;
 
-  $('btnStream').onclick = () => { const s = $('stream'); s.classList.toggle('hidden'); if (!s.classList.contains('hidden') && !document.body.classList.contains('streampinned')){ const pp = $('pmPanel'); if (pp) pp.classList.add('hidden'); } if (!s.classList.contains('hidden')) renderStream(); ls.set('streamSeen', String(Date.now())); setTimeout(renderStream, 50); };
+  $('btnStream').onclick = () => { const s = $('stream'); s.classList.toggle('hidden'); if (!s.classList.contains('hidden') && !document.body.classList.contains('streampinned')){ const pp = $('pmPanel'); if (pp) pp.classList.add('hidden'); } if (!s.classList.contains('hidden')) renderStream(); ls.set('streamSeen', String(Date.now())); setTimeout(renderStream, 50); renderTxnFloat(); };
   // 05L (iPhone finding): below 1100 px there is no room beside the page (the pinned width is 0 there), so the panel is an overlay that
   // closes with its X, a tap outside or Escape, and never narrows the page. The saved pin choice is kept for wide screens.
   const noPin = () => window.innerWidth < 1100;
@@ -401,7 +425,7 @@
   }
   window.setPinned = setPinned;
   $('streamPin').onclick = () => setPinned(!document.body.classList.contains('streampinned'));
-  $('streamClose').onclick = () => { $('stream').classList.add('hidden'); setPinned(false); };
+  $('streamClose').onclick = () => { $('stream').classList.add('hidden'); setPinned(false); renderTxnFloat(); };
   if (ls.get('streamPinned') === '1') setPinned(true, true);
   addEventListener('resize', () => { const pinned = document.body.classList.contains('streampinned'); if (noPin() && pinned) setPinned(true, true); else if (!noPin() && !pinned && ls.get('streamPinned') === '1') setPinned(true, true); });
   document.addEventListener('pointerdown', e => { const st = $('stream'); if (!noPin() || st.classList.contains('hidden') || document.body.classList.contains('streampinned')) return; const t = e.target; if (st.contains(t) || (t.closest && (t.closest('#btnStream') || t.closest('#snBurger') || t.closest('.rollpop, .uic, .pk-root, .modal, .pmpanel, #noticeStack, .toast, .cpop')))) return; st.classList.add('hidden'); }, true);
@@ -409,9 +433,9 @@
   $('streamClear').onclick = () => { save([]); renderStream(); };
   $('streamMute').checked = ls.get('streamMute') === '1';
   $('streamMute').onchange = () => ls.set('streamMute', $('streamMute').checked ? '1' : '0');
-  setInterval(renderStream, 30e3);
-  window.addEventListener('storage', e => { if (e.key === 'stream' || e.key === 'verdicts:weapons' || e.key === 'verdicts:armor' || e.key === 'acctOwner' || e.key === 'auth') renderStream(); });
-  renderStream();
+  setInterval(() => { renderStream(); renderTxnFloat(); }, 30e3);
+  window.addEventListener('storage', e => { if (e.key === 'stream' || e.key === 'verdicts:weapons' || e.key === 'verdicts:armor' || e.key === 'acctOwner' || e.key === 'auth'){ renderStream(); renderTxnFloat(); } });
+  renderStream(); renderTxnFloat();
 
 
   /* ---- Postmaster: every character's Lost Items, on every page ----

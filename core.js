@@ -810,7 +810,7 @@ async function setLock(i, v){
   try {
     await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType });
     i.locked = v; markInventoryChanged();
-    if (txnId) txnCard(txnId, { status: 'verified' });
+    confirmWrite(txnId, i.id, fresh => fresh.locked === v);
   } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
 }
 // a subclass belongs to its character: no page may transfer it, whatever control (or script) asked
@@ -819,6 +819,33 @@ function assertTransferable(i){
   if (i && [i.b, i.defB, d.b].includes(3284755031)) throw new Error('A subclass cannot be moved. Change it in game, or apply a saved build with it from Loadouts.');
 }
 function charName(id){ return (state.chars.find(c => c.id === id) || {}).name || 'Character'; }
+// 05M Phase 1 amendment (owner correction, Dec 21 2026): a successful bungieAction() means Bungie ACCEPTED
+// the request, not that the resulting state is independently confirmed -- those are two different facts, and
+// a txn card never claims the stronger one without this. Reuses the page's own existing refresh: character.html
+// already schedules its own debounced refreshSoon() after a successful move/equip, so this calls that (resetting
+// the same timer, not a second scan -- found live: calling scan() directly here doubled the read count a
+// regression test already measured) when it exists, and falls back to a direct scan({silent:true}) only on
+// pages that have no such convention of their own (Vault, Armor Triage, My Weapons). No new raw API field
+// assumptions, no change to write holds, rate limits, opId protections or the preflight/consent checks already
+// in force; this only reads, never writes or retries the mutation itself. Fire-and-forget: the caller already
+// returned once Bungie accepted; this keeps the card (and only the card) updating in the background.
+function confirmWrite(txnId, itemId, check){
+  if (!txnId || typeof txnCard !== 'function') return;
+  txnCard(txnId, { status: 'accepted' });
+  (async () => {
+    txnCard(txnId, { status: 'verifying' });
+    try {
+      if (typeof refreshSoon === 'function'){
+        const before = state.lastScan || 0;
+        refreshSoon();
+        const deadline = Date.now() + 15000;
+        while (Date.now() < deadline && (state.lastScan || 0) <= before) await sleep(300);
+      } else if (typeof scan === 'function') await scan({ silent: true });
+      const fresh = (typeof byId === 'function' && byId(itemId)) || null;
+      txnCard(txnId, { status: fresh && check(fresh) ? 'verified' : 'unconfirmed' });
+    } catch { txnCard(txnId, { status: 'unconfirmed' }); }
+  })();
+}
 // Shared equip, matching setLock/transfer/pullFromPostmaster's own txn-card wrapping (05M Phase 1 acceptance):
 // character.html, index.html and armor.html each called EquipItem directly before this; they now call this
 // instead of duplicating the same card lifecycle four times. Caller keeps its own local state update
@@ -829,7 +856,7 @@ async function equipItem(i, charId){
   try {
     await bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: i.id, characterId: charId, membershipType: state.acct.membershipType });
     markInventoryChanged();
-    if (txnId) txnCard(txnId, { status: 'verified' });
+    confirmWrite(txnId, i.id, fresh => fresh.equipped === true);
   } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
 }
 // silentCard: a caller (pullTo, for a character-to-character move) already owns one shared card across both
@@ -842,7 +869,7 @@ async function transfer(i, toVault, charId, silentCard){
   const txnId = !silentCard && typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: toVault ? 'Vault' : charName(charId) }) : null;
   const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
   try {
-    if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); markInventoryChanged(); if (txnId) txnCard(txnId, { status: 'verified' }); return; }
+    if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); markInventoryChanged(); confirmWrite(txnId, i.id, fresh => !fresh.charId); return; }
     // to a character: when that slot is full, stream.js first moves the lowest rarity, lowest power unlocked item there to the vault
     const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force);
       if (r.err) throw Object.assign(new Error('No room for ' + i.name + ': ' + r.err + '.'), { ambiguous: !!r.ambiguous }); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
@@ -851,7 +878,7 @@ async function transfer(i, toVault, charId, silentCard){
     catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }
     if (typeof pmLanded === 'function') pmLanded(charId, { id: i.id, hash: i.hash, qty: 1 });
     markInventoryChanged();
-    if (txnId) txnCard(txnId, { status: 'verified' });
+    confirmWrite(txnId, i.id, fresh => fresh.charId === charId);
   } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
 }
 async function pullFromPostmaster(i, silentCard){
@@ -870,7 +897,7 @@ async function pullFromPostmaster(i, silentCard){
     if (typeof pmLanded === 'function') pmLanded(i.charId, { id: i.id, hash: i.hash, qty: i.qty || 1 });
     i.postmaster = false; i.loc = charName(i.charId);
     markInventoryChanged();
-    if (txnId) txnCard(txnId, { status: 'verified' });
+    confirmWrite(txnId, i.id, fresh => fresh.postmaster === false);
   } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
 }
 async function pullTo(i, target){
@@ -892,7 +919,7 @@ async function pullTo(i, target){
       actLive(bind);
     }
     await transfer(i, false, target, true); i.charId = target; i.loc = charName(target);
-    if (txnId) txnCard(txnId, { status: 'verified' });
+    confirmWrite(txnId, i.id, fresh => fresh.charId === target);
   } catch (e){ if (txnId) txnCard(txnId, { status: txnOutcome(e), note: e.message }); throw e; }
 }
 /* ===== Signed-in account resolution (shared by every page) =====
