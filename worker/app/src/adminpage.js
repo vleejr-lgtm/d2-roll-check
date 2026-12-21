@@ -95,7 +95,12 @@ function client(){
         : '<p class="dim">Needs a new one-time enrollment code (<code>wrangler secret put ADMIN_WA_ENROLL_CODE</code>), then reload.</p>') +
       '<h3>End every passkey session</h3><p class="dim">Every browser signed in to this dashboard must verify with a passkey again.</p><button type="button" id="waEnd">End passkey sessions</button>';
   }
-  async function stepUpScreen(st){ if (document.body) document.body.classList.add('gate'); $('who').textContent = 'Passkey needed'; $('main').innerHTML = gateHtml(st); $('main').removeAttribute('aria-busy'); say(''); }
+  async function stepUpScreen(st){ if (document.body) document.body.classList.add('gate'); $('who').textContent = 'Passkey needed'; $('main').innerHTML = gateHtml(st); $('main').removeAttribute('aria-busy'); say('');
+    // Issue #164: load() returns here before draw() ever runs (no passkey step-up yet -- this IS the
+    // enrollment, verification and recovery screen), so draw()'s own badge logic never reaches these pages.
+    // st.environment is the same trusted env.ENVIRONMENT value, read through the one step-up exempt route
+    // that can reach this screen at all.
+    applyEnvBadge(st.environment === 'staging', 'Command operations'); }
 
   /* L1 (05J): when Cloudflare Access wants a new sign in it answers a request with a redirect to another origin, which this page can
      never follow. redirect 'manual' turns that into an opaque answer instead of "Failed to fetch"; this server never redirects an
@@ -276,6 +281,14 @@ function client(){
     if (decl) return [decl === 'staging' ? 'Staging' : decl === 'production' ? 'Production' : 'Local development', decl === 'staging' ? 'warn' : decl === 'production' ? 'good' : ''];
     const h = location.hostname;
     return /staging/i.test(h) ? ['Staging (by address)', 'warn'] : /^(localhost|127\.|\[::1\])|\.localhost$/.test(h) ? ['Local development (by address)', ''] : /(^|[.-])prod(uction)?([.-]|$)/i.test(h) ? ['Production (by address)', 'good'] : ['Environment not declared', 'na']; };
+  // Issue #164: the one place #envBadge and the title prefix are ever set, from whichever trusted signal the
+  // caller has on hand (draw()'s own envOf(d), or stepUpScreen()'s st.environment, read before step-up through
+  // the step-up exempt wa/status route) -- never a URL parameter, never a runtime toggle, and #envBadge is
+  // never hidden behind the account menu's <details> the way the older #env tag is.
+  const applyEnvBadge = (isStaging, titleSuffix) => {
+    document.title = (isStaging ? 'STAGING — ' : '') + titleSuffix;
+    const eb = $('envBadge'); if (eb) eb.hidden = !isStaging;
+  };
   const lateHours = t => t ? (Date.now() - Date.parse(t)) / 36e5 : null;
   /* 05J: the monitor's snapshot can be hours or days old. The newer of the two sync records wins, with its source named; a next run
      in the past is overdue, never upcoming; anything read from an old snapshot says so. */
@@ -556,13 +569,8 @@ function client(){
     $('navlist').innerHTML = navHtml(id);
     $('main').innerHTML = (id === 'home' ? '' : '<div class="vh"><h1 id="vt">' + esc(v[1]) + '</h1><p class="dim">' + esc(v[2]) + '</p></div>') + '<div id="v-' + esc(id) + '" class="view">' + renderView(id, d) + '</div>' + sourceNote(id, d);
     $('main').removeAttribute('aria-busy');
-    // Issue #164: the SAME trusted signal the existing env tag below already uses (the Worker's own declared
-    // ENVIRONMENT, read through the overview; by-address only as its documented fallback) drives a persistent,
-    // always-visible badge -- #envBadge is never hidden behind the account menu's <details> the way #env is --
-    // plus the browser title, so every admin page and tab is unmistakable at a glance.
-    const [en, ec] = envOf(d), f = d.overview && d.overview.secondFactor, until = f && f.until, isStaging = ec === 'warn';
-    document.title = (isStaging ? 'STAGING — ' : '') + v[1] + ' · Command Operations';
-    const eb = $('envBadge'); if (eb) eb.hidden = !isStaging;
+    const [en, ec] = envOf(d), f = d.overview && d.overview.secondFactor, until = f && f.until;
+    applyEnvBadge(ec === 'warn', v[1] + ' · Command Operations');
     document.body.classList.remove('gate'); document.body.classList.toggle('home', id === 'home');
     $('env').innerHTML = tag(en, ec) + ' <span class="dim">' + esc(location.hostname) + '</span>';
     $('pk').innerHTML = until ? 'Passkey session until ' + esc(new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : '';

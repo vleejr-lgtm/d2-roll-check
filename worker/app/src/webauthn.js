@@ -152,8 +152,13 @@ const stateOf = (be, bs) => bs ? 'synced' : be ? 'backup-eligible' : 'device-bou
 // exempt from step-up: what the page needs to know before it can ask for one
 export async function status(deps, env, s){
   const rp = rpOf(env), creds = rp ? await activeCreds(env, s, rp) : [];
+  // Issue #164: this route is step-up exempt (admin.js STEPUP_EXEMPT), reachable before enrollment,
+  // verification or recovery -- the one place the Worker's own declared, trusted ENVIRONMENT can reach the
+  // gate screens, which run before /api/admin/overview is ever fetched. Same validated value, same null
+  // pattern, as adminapi.js's own overview -- a second reading of one trusted source, never a second source.
   return json({ stepUp: !!s.stepUp, until: s.stepUp ? s.wa_at + STEPUP_MS : null, credentials: creds.length,
-    enroll: !!(await liveCode(deps, env, s, 'e')), recover: !!(await liveCode(deps, env, s, 'r')) });
+    enroll: !!(await liveCode(deps, env, s, 'e')), recover: !!(await liveCode(deps, env, s, 'r')),
+    environment: ['local', 'staging', 'production'].includes(env.ENVIRONMENT) ? env.ENVIRONMENT : null });
 }
 
 export async function options(deps, env, s, req){

@@ -209,6 +209,25 @@ async def main():
         hidden4 = await pg4.get_attribute('#envBadge', 'hidden'); title4 = await pg4.title()
         check(hidden4 is None and title4.startswith('STAGING — '), 'staging guessed by address also shows the persistent badge and title prefix (hidden=%r, title=%r)' % (hidden4, title4))
         await pg4.context.close()
+        # issue #164 follow-up: load() returns to stepUpScreen() before draw() ever initializes the badge --
+        # the enrollment, verification and recovery screens (no step-up yet) need their own, equally trusted
+        # source: st.environment, read through the step-up exempt wa/status route, the one route that can
+        # reach these screens at all. No overview is ever fetched here, so draw()'s own signal cannot apply.
+        for env_, is_staging in (('staging', True), ('production', False), (None, False)):
+            for stepup_state, label in (({"stepUp": False, "credentials": 0, "enroll": True, "recover": False}, 'enrollment'),
+                                         ({"stepUp": False, "credentials": 2, "enroll": False, "recover": True}, 'verification/recovery')):
+                e5 = []
+                wa = dict(stepup_state, environment=env_)
+                pg5g = await open_admin(b, {}, e5, wa_status=wa)
+                hiddenG = await pg5g.get_attribute('#envBadge', 'hidden'); titleG = await pg5g.title()
+                if is_staging:
+                    check(hiddenG is None, 'gate (%s, declared %s): #envBadge is visible before any step-up' % (label, env_))
+                    check(titleG.startswith('STAGING — '), 'gate (%s, declared %s): title is prefixed with STAGING before any step-up (%r)' % (label, env_, titleG))
+                else:
+                    check(hiddenG is not None, 'gate (%s, declared %s): #envBadge stays hidden before any step-up' % (label, env_))
+                    check(not titleG.startswith('STAGING'), 'gate (%s, declared %s): title never says STAGING before any step-up (%r)' % (label, env_, titleG))
+                check(not e5, 'gate (%s, declared %s): no script error (%s)' % (label, env_, e5))
+                await pg5g.context.close()
         # 05J corrections: an old monitor snapshot never reads as current, the newer sync record wins, buttons are not clipped
         old = {'intel-data/intel/state.json': {'lastSuccess': '2026-01-02T10:00:00Z', 'everyHours': 6, 'sources': {}},
                'ops-data/ops/status.json': {'at': '2026-01-01T08:00:00Z', 'sync': {'lastSuccess': '2026-01-01T01:00:00Z'}, 'next': {'sync': '2026-01-01T12:00:00Z'},
