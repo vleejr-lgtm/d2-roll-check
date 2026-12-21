@@ -175,12 +175,15 @@ async def main():
             # WRITES_ENABLED switch, naming whichever is actually the reason -- this test server has
             # WRITES_ENABLED=false (tests/cloud/server.mjs), so that is the one gcAssert() names here, not this
             # account's own (unset) consent; tests/cloud/cloudmode_tests.mjs exercises both reasons directly.
-            # Either way it is still distinct from window.gameWritesBlocked (the generic "this kind of change is
-            # not available here yet" constant for perks/mods/loadouts, which this build never even attempts).
+            # Either way it is still distinct from window.gameWritesBlocked (the perk/mod/loadout-specific
+            # constant, 05M Phase 1 acceptance correction -- it now names those three operations specifically,
+            # rather than a generic "this kind of change", since it shows up on item detail next to the four
+            # Phase 1 operations that DO work, and a generic message there read as if those were blocked too).
             wm = await pg.evaluate("(async () => { let err; try { gcAssert(); } catch (e) { err = e; } const c = ApplyPlan.classify(err); return { why: c.why, code: c.code, panelOn: PerkPanel.on(), card: PerkPanel.cardLine ? PerkPanel.cardLine('1', '2') : '' }; })()")
             check(wm['why'] == 'Live changes are turned off for this deployment right now. No changes were sent to Bungie.' and wm['code'] == 'blocked' and 'Bungie refused' not in wm['why'], 'a blocked change reads: live changes off for this deployment, nothing sent to Bungie (not "Bungie refused")', wm)
             not_available = await pg.evaluate("window.gameWritesBlocked")
-            check(not_available == 'This kind of change is not available here yet. No changes were sent to Bungie.' and 'staging' not in not_available, 'the generic blocked-kind message names no environment -- it is shown on every build this worker serves, production included', not_available)
+            check(not_available == 'Perk, mod and loadout changes are not available on this version of the app yet. No changes were sent to Bungie.' and 'staging' not in not_available and 'transfer' not in not_available.lower() and 'equip' not in not_available.lower() and 'lock' not in not_available.lower(),
+                  'the perk/mod/loadout-specific message names no environment and does not imply transfer, equip or lock are unavailable too', not_available)
             check(wm['panelOn'] is False, 'perk change controls are off while the server side restriction is active')
 
             # sync from the desktop

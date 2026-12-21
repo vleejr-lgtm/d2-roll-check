@@ -332,7 +332,7 @@
         (e.page === 'weapons' && typeof savedSplit === 'function' && savedSplit(e.id) ? modeGraph(savedSplit(e.id), { compact: true }) : '') +
         '<div class="sloc' + (rec && rec.postmaster ? ' pm' : '') + '">' + locTxt + when + '</div>' +
         '<div class="sbtn">' + (rec ? '<button class="needauth" data-sact="pull" data-sid="' + esc(e.id) + '">' + (rec.postmaster ? '📬 Pull from postmaster' : 'Pull') + '</button>' +
-          '<button class="needauth" data-sact="lock" data-sid="' + esc(e.id) + '">' + (rec.locked ? '🔒 Unlock' : '🔓 Lock') + '</button>' : '') + (rec || !gear ? details : '') + '</div>' +
+          '<button class="needauth" data-sact="lock" data-sid="' + esc(e.id) + '">' + (rec.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>' : '') + (rec || !gear ? details : '') + '</div>' +
         '</div></div>';
     }).join('') || '<div class="dim-lbl" style="padding:14px">Nothing yet. Scan, then new drops appear here as auto-refresh finds them.</div>';
     $('streamList').innerHTML = freshnessHtml() + $('streamList').innerHTML;

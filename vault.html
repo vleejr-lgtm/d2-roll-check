@@ -557,7 +557,7 @@ function itemHtml(i){
   const acts = canMove ? [
     (i.charId !== target || i.postmaster) && !i.equipped ? '<button class="ghost" data-act="pull" data-id="' + esc(i.id) + '"' + (pullOk ? ' title="Move to your ' + esc(tname) + ' (Pull to: menu, top right)"' : ' disabled title="' + esc(CLASS[i.cls] || 'Class') + ' armor: it can only go to a ' + esc(CLASS[i.cls] || 'matching') + ' character. Pick one in Pull to."') + '>' + (i.postmaster ? '📬 Pull' : '⬇ Pull') + '</button>' : '',
     i.charId && !i.equipped && !i.postmaster ? '<button class="ghost" data-act="vault" data-id="' + esc(i.id) + '" title="Send to the vault">Vault</button>' : '',
-    (i.kind === 'weapons' || i.kind === 'armor') ? '<button class="ghost' + (i.locked ? ' on' : '') + '" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + '">' + (i.locked ? '🔒' : '🔓') + '</button>' : ''].join('') : '';
+    (i.kind === 'weapons' || i.kind === 'armor') ? '<button class="ghost' + (i.locked ? ' on' : '') + '" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + '">' + lockIcon(i.locked) + '</button>' : ''].join('') : '';
   const r = recOf(i);
   // the weapon's verdict, grades, protection and cleanup state, or the armor's Armor Triage classification: on the row
   const verd = r && i.kind === 'weapons' && r.v ? '<div class="mgshort">' + WeaponView.badges(r, { small: true }) + '</div>'
@@ -570,7 +570,7 @@ function itemHtml(i){
   return '<div class="vit r' + i.rar + '"' + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(i.icon) + '" alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
     '<div class="vbody"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + '</div>' +
     '<div class="vmeta" title="' + esc(meta) + '">' + esc(meta) + '</div>' + verd +
-    '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(where) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · 🔒' : '') + '</div></div>' +
+    '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(where) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · ' + lockIcon(true) : '') + '</div></div>' +
     (acts ? '<div class="vacts">' + acts + '</div>' : '') + '</div>';
 }
 // a verified perk change re-rated that copy (perkpanel.js): redraw with its new label
@@ -668,6 +668,22 @@ function updateFooter(){
 const REFRESH_SECS = 60;
 function autoRefreshOk(minAge){ return ls.get('autoRefresh') !== '0' && state.acct && auth.valid() && !state.scanning && !document.hidden && Date.now() - (state.lastScan || 0) > minAge; }
 window.addEventListener('focus', () => { if (autoRefreshOk(60e3)) scan({ silent: true }); });
+// Cross-tab inventory refresh signal (05M Phase 1 acceptance correction): another open tab on this account
+// just confirmed a write (core.js markInventoryChanged); refresh through the same gate and floor as every
+// other auto-refresh path here -- no separate timer, no new rate limit to keep in sync.
+let invChangedT = 0;
+window.addEventListener('storage', e => {
+  if (e.key !== 'invChanged' || !e.newValue) return;
+  let m; try { m = JSON.parse(e.newValue); } catch { return; }
+  if (!m || m.owner !== (ls.get('acctOwner') || '')) return;
+  // minAge 0, not the usual 60s/3s floor: this fires only on an explicit "something changed" signal from
+  // another tab, never on a timer, so the staleness gate autoRefreshOk uses for blind polling does not apply
+  // here -- every OTHER condition (signed in, not already scanning, tab visible, autoRefresh on, no open
+  // detail) still does. The short timer below coalesces a burst of markers (e.g. Make room + the move itself)
+  // into one scan, not one per write.
+  clearTimeout(invChangedT);
+  invChangedT = setTimeout(() => { if (autoRefreshOk(0)) scan({ silent: true }); }, 400);
+});
 function tickRefresh(){
   const el = $('lastScan'); if (!el) return;
   if (!state.lastScan){ el.textContent = ''; return; }
