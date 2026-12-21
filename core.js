@@ -835,18 +835,13 @@ function assertTransferable(i){
 function charName(id){ return (state.chars.find(c => c.id === id) || {}).name || 'Character'; }
 // 05M Phase 1 amendment (owner correction, Dec 21 2026, second pass): a successful bungieAction() means
 // Bungie ACCEPTED the request, not that the resulting state is independently confirmed -- a card never
-// claims the stronger one without this. Reuses holdShown(), the app's own existing, already-trusted
-// per-outcome comparison (core.js, written for the write-hold ambiguous-outcome recovery path) rather than
-// a second, hand-rolled check -- the same function, the same read shapes it already expects.
+// claims the stronger one without this.
 // Found and fixed while testing (first version of this amendment called the page's own scan()/refreshSoon()):
 // that replaces state.items/state.chars wholesale from a fresh read, which can CLOBBER an unrelated
-// optimistic UI update still waiting on the real backend to catch up -- e2e_uneq.py's own swap-in-another-
-// weapon flow updates a DIFFERENT item's (`sub`) equipped flag than the one just written, and a stale
-// mocked/real re-read reverted it before the test could see it, well before any real inconsistency would
-// resolve. This version never touches state/render at all: it reads once, directly, and only ever writes
-// its own card's status -- zero risk to any other page state, no new raw API field assumptions beyond what
-// holdShown() already relies on, no change to write holds, rate limits, opId protections or the preflight/
-// consent checks already in force. Fire-and-forget: the caller already returned once Bungie accepted.
+// optimistic UI update still waiting on the real backend to catch up (e2e_uneq.py's swap-in-another-weapon
+// flow). So the confirmation reads once, directly, never touches state/render, and only its own card's status
+// can change. No change to write holds, rate limits, opId protections or the preflight/consent checks.
+// Fire-and-forget: the caller already returned once Bungie accepted.
 // `bind` (owner correction, third pass, Dec 21 2026): the same actBind()/actOk() binding every write
 // function already computes for its own Bungie calls, reused here so a late update (this runs in the
 // background, after the caller already returned) never touches a card under any account but the one that
@@ -866,25 +861,23 @@ function confirmWrite(txnId, op, body, hash, bind){
   (async () => {
     if (bind && !actOk(bind)) return;
     txnCard(txnId, { status: 'verifying' });
+    // This only makes the read. Both read paths (bungie() here, cloud/cloudmode.js) hand the answer to
+    // reconcileTxns(), the one place a card is ever marked verified, so this read is held to the same rules as
+    // any other: newest card for the copy, started after the write, this account, not a replayed answer.
     try {
-      const id = String(body.itemId || ''), mt = state.acct.membershipType, mid = state.acct.membershipId;
-      const r = { b: body, op, h: hash };
-      let res, shown;
-      if (id && id !== '0' && (op === 'SetLockState' || op === 'EquipItem')){
-        res = await bungie('/Destiny2/' + mt + '/Profile/' + mid + '/Item/' + id + '/?components=300,304,305,307,310', null, false, { timeout: 15000 });   // 307 is the item's lock state
-        shown = holdShown(r, res, id);
-      } else {
-        res = await bungie('/Destiny2/' + mt + '/Profile/' + mid + '/?components=102,201,205', null, false, { timeout: 15000 });
-        shown = holdShown(r, res, '');
-      }
-      if (bind && !actOk(bind)) return;
-      txnCard(txnId, { status: shown ? 'verified' : 'unconfirmed' });
-    } catch { if (!bind || actOk(bind)) txnCard(txnId, { status: 'unconfirmed' }); }
+      const id = String(body.itemId || ''), base = '/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId;
+      const path = id && id !== '0' && (op === 'SetLockState' || op === 'EquipItem')
+        ? base + '/Item/' + id + '/?components=300,304,305,307,310'   // 307 is the item's lock state
+        : base + '/?components=102,201,205';
+      await bungie(path, null, false, { timeout: 15000 });
+    } catch { /* no answer: the card stays open for a later read */ }
+    if (!bind || actOk(bind)) txnCard(txnId, { status: 'unconfirmed' });   // ignored when the read verified it
   })();
 }
 // Reconciles unconfirmed/in-flight transaction cards against any later, ordinary GET read -- the page's own
-// regular scan, a manual refresh, anything -- using the exact same trusted holdShown() comparison
-// confirmWrite() itself uses, never a second hand-rolled check and never a new Bungie request of its own.
+// regular scan, a manual refresh, anything -- using the same trusted holdShown() comparison write
+// holds use, never a second hand-rolled check and never a new Bungie request of its own. The only place a
+// card is marked verified: confirmWrite()'s own read arrives here like any other.
 // Only the single most recently created card per item instance is ever reconciled: an older card for the
 // same item, superseded by a newer one (whatever that newer one's own status), is left alone permanently --
 // its own history in Activity is unaffected, but it can never be flipped to verified by evidence that may

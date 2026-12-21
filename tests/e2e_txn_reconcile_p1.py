@@ -35,7 +35,7 @@ STATE = {'locked1': False, 'lockWrites': 0}
 def prof():
     l1 = {"itemHash": 1, "itemInstanceId": "L1", "bucketHash": 138197802}
     if STATE['locked1']: l1['state'] = 1
-    return {"profileInventory": {"data": {"items": [l1,
+    return {**({'responseMintedTimestamp': STATE['minted']} if STATE.get('minted') else {}), "profileInventory": {"data": {"items": [l1,
       {"itemHash": 2, "itemInstanceId": "U2", "bucketHash": 138197802, "overrideStyleItemHash": 999}]}},
       "characters": {"data": {"c1": {"characterId": "c1", "classType": 2, "light": 2010, "dateLastPlayed": "2026-11-26T00:00:00Z"}}},
       "characterInventories": {"data": {"c1": {"items": []}}},
@@ -50,7 +50,7 @@ async def route(rt):
     elif '/Actions/Items/SetLockState/' in u:
         want = json.loads(rt.request.post_data or '{}')
         STATE['locked1'] = bool(want.get('state')); STATE['lockWrites'] += 1; body = ok(0)
-    elif '/Item/L1/' in u: body = ok({"item": {"data": {"state": 0}}})   # deliberately stale: always reports unlocked, simulating a slow/lagging single-item read
+    elif '/Item/L1/' in u: body = ok({"item": {"data": {"state": 1 if STATE.get('itemFresh') else 0}}})   # deliberately stale: always reports unlocked, simulating a slow/lagging single-item read
     elif '/Destiny2/' in u and '/Profile/' in u: body = ok(prof())
     elif '/GetMembershipsForCurrentUser' in u: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "1", "displayName": "T"}], "bungieNetUser": {"displayName": "T"}})
     elif u.endswith('.png'): return await rt.fulfill(body=PX, headers={"content-type": "image/png"})
@@ -148,6 +148,34 @@ async def main():
         switch_cards = await pg.evaluate("JSON.parse(localStorage.getItem('stream')||'[]').filter(e=>e.txnId==='txnSWITCH1')")
         check(len(switch_cards) == 1 and switch_cards[0]['status'] == 'verified', 'a card left mid-flight through an account switch and back still reconciles to verified from account 1\'s own later read, never a duplicate', switch_cards)
         await pg.evaluate("localStorage.setItem('stream', JSON.stringify(JSON.parse(localStorage.getItem('stream')||'[]').filter(e => e.txnId !== 'txnSWITCH1')))")
+
+        # ---- confirmWrite()'s own read is held to the same rules as any later read ----
+        STATUS = "id => JSON.parse(localStorage.getItem('stream')).find(e => e.txnId === id).status"
+        async def confirm(op, body, newer=False):
+            tid = await pg.evaluate("""([op, body, newer]) => {
+              const id = txnCard(null, { op: 'lock', itemId: 'L1', hash: 1, name: 'Own read' });
+              confirmWrite(id, op, body, 1, actBind());
+              if (newer) txnCard(null, { op: 'unlock', itemId: 'L1', hash: 1, name: 'Newer' });
+              return id; }""", [op, body, newer])
+            await pg.wait_for_function("id => ['verified','unconfirmed'].includes((%s)(id))" % STATUS, arg=tid, timeout=10000)
+            return tid
+        LOCK = {'itemId': 'L1', 'characterId': 'c1', 'state': True}
+        STATE['itemFresh'] = True
+        tid = await confirm('SetLockState', LOCK)
+        check(await pg.evaluate(STATUS, tid) == 'verified', 'control: its own fresh read verifies the newest card')
+        tid = await confirm('SetLockState', LOCK, newer=True)
+        check(await pg.evaluate(STATUS, tid) != 'verified', 'its own read never verifies a card a newer operation on the copy superseded', await pg.evaluate(STATUS, tid))
+        STATE['itemFresh'] = False
+        STATE['minted'] = '2026-12-21T10:00:00Z'
+        await pg.evaluate("bungie('/Destiny2/3/Profile/1/?components=102,201,205', null, false, {})")   # this answer has been seen
+        MOVE = {'itemId': 'L1', 'characterId': 'c1', 'transferToVault': True}
+        tid = await confirm('TransferItem', MOVE)
+        check(await pg.evaluate(STATUS, tid) == 'unconfirmed', 'its own read never verifies from an answer no newer than one seen before the write', await pg.evaluate(STATUS, tid))
+        STATE['minted'] = '2026-12-21T10:01:00Z'
+        await pg.evaluate("bungie('/Destiny2/3/Profile/1/?components=102,201,205', null, false, {})")
+        check(await pg.evaluate(STATUS, tid) == 'verified', 'and a newer answer settles that same card', await pg.evaluate(STATUS, tid))
+        STATE['minted'] = None
+        await pg.evaluate("localStorage.setItem('stream', JSON.stringify(JSON.parse(localStorage.getItem('stream')||'[]').filter(e => e.kind !== 'txn'))); renderTxnFloat();")
 
         # ---- 5. overlay guard: an item detail modal takes priority over the floating card ----
         await pg.evaluate("""() => {

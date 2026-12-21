@@ -3,6 +3,7 @@
 import base64, json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver, applylo_world as world
+from urllib.parse import urlsplit
 from playwright.async_api import async_playwright
 errs = []
 def check(c, m, x=None):
@@ -10,6 +11,7 @@ def check(c, m, x=None):
     if not c: errs.append(m)
 ORN = 999001
 ARM, WEAPON = '3100000000', 'K1'
+IMAGE_HOSTS = {'www.bungie.net'}   # the only host whose images this test answers
 world.lite[str(ORN)] = {"displayProperties": {"name": "Fixture ornament", "icon": "/orn.png"}, "itemType": 19, "inventory": {"tierType": 5, "bucketTypeHash": 0}, "classType": 3}
 for h in (42000, 2001): world.lite[str(h)]['displayProperties']['icon'] = '/base%d.png' % h
 _profile = world.profile2
@@ -36,7 +38,7 @@ async def main():
                 ctx = await b.new_context(viewport={'width': 390, 'height': 844} if touch else {'width': 1400, 'height': 1000}, has_touch=touch, is_mobile=touch)
                 await ctx.route('**/*', world.make_route(STATE))
                 await ctx.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(body='dimwishlist:item=2001&perks=1\n', content_type='text/plain', headers={'access-control-allow-origin': '*'}))
-                await ctx.route('**/*.png', lambda rt: rt.fulfill(body=PX, content_type='image/png') if 'bungie.net' in rt.request.url else rt.continue_())
+                await ctx.route('**/*.png', lambda rt: rt.fulfill(body=PX, content_type='image/png') if urlsplit(rt.request.url).hostname in IMAGE_HOSTS else rt.continue_())
                 pg = await ctx.new_page()
                 errors = []
                 pg.on('pageerror', lambda e: errors.append(str(e)))

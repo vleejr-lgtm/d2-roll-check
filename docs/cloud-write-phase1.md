@@ -348,9 +348,13 @@ Tests: `tests/e2e_cloud_txn_reconcile.py` (built site, real worker, fake Bungie;
 removed), `tests/cloud/cloudmode_tests.mjs` section 6, `tests/e2e_ornament_toggle.py` (keyboard and touch, both
 pages).
 
-Limits: single item reads carry no mint time, so they rely on the start time and newest-card rules;
-`confirmWrite()`'s own read is unchanged and has no mint check; a stack (no instance id) is never settled; a move
-whose earlier leg was ambiguous stays Unconfirmed until dismissed.
+**Second amendment (owner review).** `confirmWrite()` still judged its own read with `holdShown()` directly, so
+it could mark a superseded card, or one answered by a replayed profile, Verified. Both reproduced in
+`tests/e2e_txn_reconcile_p1.py`. It now only makes the read; `reconcileTxns()`, which both read paths call, is
+the one place a card is marked verified.
+
+Limits: single item reads carry no mint time, so they rely on the start time and newest-card rules; a stack
+(no instance id) is never settled; a move whose earlier leg was ambiguous stays Unconfirmed until dismissed.
 
 ## Open finding: a blocked item cannot be released on a cloud build
 
