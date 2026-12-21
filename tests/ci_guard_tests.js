@@ -60,7 +60,10 @@ ok(!/secrets\./.test(sec) && /^permissions: \{\}$/m.test(sec) && !/contents: wri
 console.log('worker configuration');
 const app = code(read('worker/app/wrangler.toml')), keep = code(read('worker/wrangler.toml'));
 ok(/^send_metrics = false/m.test(app) && /^send_metrics = false/m.test(keep), 'wrangler telemetry is off in both worker projects');
-ok(/^WRITES_ENABLED = "false"/m.test(app), 'live changes through the app worker are off');
+// 05M Phase 1 (owner approval, Dec 21 2026): the default/local config before any [env.*] section stays off;
+// this is no longer a single blanket "everywhere" check -- [env.staging] and [env.production] are checked
+// against their own, different, deliberate values further below, section by section.
+ok(/^WRITES_ENABLED = "false"/m.test(app.slice(0, app.indexOf('[env.'))), 'the default (local) configuration keeps live changes off');
 ok(/^TOMBSTONE_DAYS = "180"/m.test(app) && /^AUDIT_DAYS = "90"/m.test(app), 'retention is the approved 180 days for deletion records and 90 days for events');
 ok(/database_id = "0{8}-0{4}-0{4}-0{4}-0{12}"/.test(app) && !/^\s*(account_id|route|routes|zone_id|zone_name)\s*=/m.test(app) && /^workers_dev = false/m.test(app) && /^preview_urls = false/m.test(app),
   'the app worker names no real account, database or address: it cannot be deployed as it stands');
@@ -80,7 +83,19 @@ ok(!/CLIENT_SECRET\s*=|TOKEN_KEY_V\d\s*=\s*"|HASH_KEY\s*=\s*"/.test(app), 'no se
   };
   const prod = section('production'), stage = section('staging');
   ok(prod.length > 0, '[env.production] exists in worker/app/wrangler.toml');
-  ok(/^\s*WRITES_ENABLED = "false"/m.test(prod), '[env.production] has live Bungie writes off, same as every other environment');
+  ok(/^\s*WRITES_ENABLED = "false"/m.test(prod), '[env.production] has live Bungie writes off, unaffected by staging\'s own 05M Phase 1 value');
+  // 05M Phase 1 (owner approval, Dec 21 2026): staging alone, deliberately, now enables live changes --
+  // actions.js's own PHASE1_OPS allowlist (checked just below) is what actually limits this to the four
+  // approved operations; this assertion only confirms the one reviewed config value.
+  ok(/^\s*WRITES_ENABLED = "true"/m.test(stage), '[env.staging] has live Bungie writes on -- 05M Phase 1, limited to the four allowlisted operations server side');
+  const actionsSrc = read('worker/app/src/actions.js');
+  const phase1Match = actionsSrc.match(/PHASE1_OPS\s*=\s*new Set\(\[([^\]]*)\]\)/);
+  const phase1Names = phase1Match ? phase1Match[1].split(',').map(s => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean) : [];
+  ok(phase1Names.sort().join() === ['equipItem', 'pullFromPostmaster', 'setLockState', 'transferItem'].sort().join(),
+    'actions.js PHASE1_OPS is exactly the four approved operations -- transfer, equip, lock/unlock, postmaster pull -- nothing more', phase1Names);
+  ok(/if \(!PHASE1_OPS\.has\(name\)\) throw new HttpError\(403, 'operation_not_enabled'\)/.test(actionsSrc) &&
+    actionsSrc.indexOf("if (!PHASE1_OPS.has(name))") < actionsSrc.indexOf("if (env.WRITES_ENABLED !== 'true')"),
+    'the allowlist check runs before the WRITES_ENABLED check -- enabling writes globally never reaches a non-allowlisted operation', actionsSrc.includes('operation_not_enabled'));
   ok(!/SIGNIN_ALLOWLIST_FAIL_CLOSED/.test(prod), '[env.production] does not set SIGNIN_ALLOWLIST_FAIL_CLOSED -- production is never silently narrowed to an invite list the way staging deliberately is');
   const field = (text, re) => (text.match(re) || [])[1];
   const prodDb = field(prod, /database_id = "([^"]+)"/), stageDb = field(stage, /database_id = "([^"]+)"/);
@@ -95,8 +110,14 @@ ok(!/CLIENT_SECRET\s*=|TOKEN_KEY_V\d\s*=\s*"|HASH_KEY\s*=\s*"/.test(app), 'no se
 const scripts = JSON.parse(read('worker/app/package.json')).scripts || {};
 ok(!Object.keys(scripts).length, 'the app worker package defines no script that could deploy');
 const tracked = cp.execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(f => f && !/^tests\//.test(f) && !/\.md$/.test(f));
-const enabling = tracked.filter(f => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } });
-ok(tracked.length > 50 && !enabling.length, 'nothing outside the tests turns live changes on', enabling);
+// 05M Phase 1 (owner approval, Dec 21 2026): worker/app/wrangler.toml is the one, single, reviewed place a
+// deliberate enable is now expected to live (staging only, confirmed above, section by section) -- exempted
+// by exact path, never by a loose pattern, so this scan still catches the same text appearing anywhere else.
+const enabling = tracked.filter(f => f !== 'worker/app/wrangler.toml' && (() => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } })());
+ok(tracked.length > 50 && !enabling.length, 'nothing outside wrangler.toml\'s own reviewed staging value turns live changes on', enabling);
+// negative control: stripping the exemption out of a copy of this scan would flag wrangler.toml itself
+const strippedOfExemption = tracked.filter(f => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } });
+ok(strippedOfExemption.includes('worker/app/wrangler.toml'), 'negative control: without the exemption, the scan would correctly flag wrangler.toml -- the exemption is load-bearing, not papering over an empty check');
 
 console.log('Bungie key per environment');
 { const y = code(read(dir + '/pages.yml'));

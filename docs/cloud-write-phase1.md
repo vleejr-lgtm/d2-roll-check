@@ -62,6 +62,8 @@ a build where it was never true. Three distinct messages now exist, naming no en
 
 ## Rollout
 
-`WRITES_ENABLED` stays `"false"` on both staging and production after this PR merges -- enabling it on
-staging, running the write-test plan, and only then considering production, are each their own later,
-separate, explicitly approved step.
+`WRITES_ENABLED` stayed `"false"` on both staging and production through this PR's own merge. A later,
+separate, explicitly owner-approved PR (05M Phase 1 staging activation, Dec 21 2026) flips staging's own
+value to `"true"` -- production's stays `"false"` and untouched, a different section of `wrangler.toml`
+entirely. Enabling production, if it is ever approved, is its own, later, separately reviewed step, only
+after the write-test plan has been run and accepted on staging.

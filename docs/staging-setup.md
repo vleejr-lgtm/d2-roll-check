@@ -5,9 +5,13 @@ Step 4's Bungie application is reported done by the owner. `docs/05i-checkpoint-
 have the full record. Nothing here was deployed: no Worker exists at the real hostname, and no secret has been
 entered (step 5). Claude does not have the Bungie credentials step 4 describes.
 
-Scope: one staging deployment, invitation-only, with live Bungie writes left off (`WRITES_ENABLED = "false"`).
-`worker/app/wrangler.toml`'s `[env.staging]` section now carries the real D1 database id and `APP_ORIGIN`
-(step 2); every secret name is still a name only, entered by the owner, never written to any file here.
+Scope: one staging deployment, invitation-only. Live Bungie writes were left off (`WRITES_ENABLED = "false"`)
+through checkpoint 5; as of 05M Phase 1 (owner approval, Dec 21 2026) staging's own `WRITES_ENABLED` is
+`"true"`, limited server side to the four operations `worker/app/src/actions.js`'s `PHASE1_OPS` allowlists
+(transfer, equip, lock/unlock, postmaster pull) -- see `docs/cloud-write-phase1.md`. Production's own value is
+unaffected, a separate section entirely. `worker/app/wrangler.toml`'s `[env.staging]` section now carries the
+real D1 database id and `APP_ORIGIN` (step 2); every secret name is still a name only, entered by the owner,
+never written to any file here.
 
 ## 0. Before starting
 
