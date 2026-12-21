@@ -75,7 +75,7 @@ export function checkLocalDefs(v){
 }
 export function build(o = {}){
   const out = path.resolve(o.out || path.join(HERE, '.site')), id = o.build || 'cloud';
-  const gatewayReads = !!o.gatewayReads;
+  const gatewayReads = !!o.gatewayReads, staging = !!o.staging;
   const apiKey = checkKey(o.apiKey, !!o.local, gatewayReads), localDefs = checkLocalDefs(o.localDefs);
   fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(path.join(out, 'cloud'), { recursive: true });
   const text = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n?/g, '\n').split('__BUILD__').join(id);
@@ -102,7 +102,10 @@ export function build(o = {}){
   // builds: no apiKey field at all (not even an empty one) -- its absence, not merely an empty string, is the
   // signal checked below (tools/ops/secretscan.js and site-inventory.js can verify there is nothing key-shaped
   // in this field without needing to know this build's own intent).
-  fs.writeFileSync(path.join(out, 'config.js'), 'window.D2RC_CONFIG = { ' + (gatewayReads ? '' : 'apiKey: "' + apiKey + '", ') + 'clientId: "cloud", cloud: true, gatewayReads: ' + gatewayReads + localDefs + ' };\n');
+  // Issue #164: `staging: true` is the one trusted signal shell.js reads to show the persistent STAGING header
+  // -- it is set only by passing --staging to THIS build, never by a runtime toggle or URL parameter, and only
+  // tools/deploy/build-staging-site.ps1 ever passes it. build-production-site.ps1 has no such parameter at all.
+  fs.writeFileSync(path.join(out, 'config.js'), 'window.D2RC_CONFIG = { ' + (gatewayReads ? '' : 'apiKey: "' + apiKey + '", ') + 'clientId: "cloud", cloud: true, gatewayReads: ' + gatewayReads + (staging ? ', staging: true' : '') + localDefs + ' };\n');
   const csp = policy([...scriptHashes].sort(), [...handlerHashes].sort());
   const headers = ['/*', '  Content-Security-Policy: ' + csp, '  X-Content-Type-Options: nosniff', '  Referrer-Policy: strict-origin-when-cross-origin', '  Strict-Transport-Security: max-age=31536000',
     '  X-Frame-Options: SAMEORIGIN', '  Cross-Origin-Opener-Policy: same-origin', '  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()', ''];
@@ -120,7 +123,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // 05M M17: --api-key-stdin reads the key from stdin (one line, trimmed) instead of argv, so it never appears
   // in a process listing (ps, Get-Process CommandLine) on this machine. --api-key is kept for existing manual use.
   const apiKey = process.argv.includes('--api-key-stdin') ? fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)[0] : arg('api-key');
-  try { r = build({ apiKey, local: process.argv.includes('--local-development'), gatewayReads: process.argv.includes('--gateway-reads'), build: arg('build'), out: arg('out'), localDefs }); }
+  try { r = build({ apiKey, local: process.argv.includes('--local-development'), gatewayReads: process.argv.includes('--gateway-reads'), staging: process.argv.includes('--staging'), build: arg('build'), out: arg('out'), localDefs }); }
   catch (e){ console.error('build refused: ' + e.message); process.exit(1); }
   if (r.placeholder) console.log('development placeholder key written (local use only)');
   console.log('site built: ' + r.files + ' files, ' + r.scripts + ' inline scripts and ' + r.handlers + ' handlers allowed, in ' + r.out);

@@ -193,10 +193,41 @@ async def main():
             pg3 = await open_admin(b, {}, e3, script_patch=('const h = location.hostname;', "const h = 'looks-like-staging.example';"), overview=dict(EMPTY, config=dict(EMPTY['config'], environment=decl)))
             await pg3.evaluate("() => { document.getElementById('acct').open = true; }"); t = await pg3.inner_text('#env')
             check(t.startswith(want) and 'by address' not in t, 'declared %s: labelled %s, not guessed from the address (%s)' % (decl, want, t.split(chr(10))[0]))
+            # issue #164: a persistent badge and a browser title prefix, NEVER hidden behind the account menu
+            # the way #env is -- only for staging, never for production or local development
+            hidden = await pg3.get_attribute('#envBadge', 'hidden')
+            title = await pg3.title()
+            if decl == 'staging':
+                check(hidden is None, 'declared staging: the persistent #envBadge is visible, not hidden')
+                check(title.startswith('STAGING — '), 'declared staging: the browser title is prefixed with STAGING (%r)' % title)
+            else:
+                check(hidden is not None, 'declared %s: the persistent #envBadge stays hidden' % decl)
+                check(not title.startswith('STAGING'), 'declared %s: the browser title never says STAGING (%r)' % (decl, title))
             await pg3.context.close()
         pg4 = await open_admin(b, {}, [], script_patch=('const h = location.hostname;', "const h = 'looks-like-staging.example';"))
         await pg4.evaluate("() => { document.getElementById('acct').open = true; }"); t = await pg4.inner_text('#env'); check('Staging (by address)' in t, 'undeclared: the address guess is labelled as a guess (%s)' % t.split(chr(10))[0])
+        hidden4 = await pg4.get_attribute('#envBadge', 'hidden'); title4 = await pg4.title()
+        check(hidden4 is None and title4.startswith('STAGING — '), 'staging guessed by address also shows the persistent badge and title prefix (hidden=%r, title=%r)' % (hidden4, title4))
         await pg4.context.close()
+        # issue #164 follow-up: load() returns to stepUpScreen() before draw() ever initializes the badge --
+        # the enrollment, verification and recovery screens (no step-up yet) need their own, equally trusted
+        # source: st.environment, read through the step-up exempt wa/status route, the one route that can
+        # reach these screens at all. No overview is ever fetched here, so draw()'s own signal cannot apply.
+        for env_, is_staging in (('staging', True), ('production', False), (None, False)):
+            for stepup_state, label in (({"stepUp": False, "credentials": 0, "enroll": True, "recover": False}, 'enrollment'),
+                                         ({"stepUp": False, "credentials": 2, "enroll": False, "recover": True}, 'verification/recovery')):
+                e5 = []
+                wa = dict(stepup_state, environment=env_)
+                pg5g = await open_admin(b, {}, e5, wa_status=wa)
+                hiddenG = await pg5g.get_attribute('#envBadge', 'hidden'); titleG = await pg5g.title()
+                if is_staging:
+                    check(hiddenG is None, 'gate (%s, declared %s): #envBadge is visible before any step-up' % (label, env_))
+                    check(titleG.startswith('STAGING — '), 'gate (%s, declared %s): title is prefixed with STAGING before any step-up (%r)' % (label, env_, titleG))
+                else:
+                    check(hiddenG is not None, 'gate (%s, declared %s): #envBadge stays hidden before any step-up' % (label, env_))
+                    check(not titleG.startswith('STAGING'), 'gate (%s, declared %s): title never says STAGING before any step-up (%r)' % (label, env_, titleG))
+                check(not e5, 'gate (%s, declared %s): no script error (%s)' % (label, env_, e5))
+                await pg5g.context.close()
         # 05J corrections: an old monitor snapshot never reads as current, the newer sync record wins, buttons are not clipped
         old = {'intel-data/intel/state.json': {'lastSuccess': '2026-01-02T10:00:00Z', 'everyHours': 6, 'sources': {}},
                'ops-data/ops/status.json': {'at': '2026-01-01T08:00:00Z', 'sync': {'lastSuccess': '2026-01-01T01:00:00Z'}, 'next': {'sync': '2026-01-01T12:00:00Z'},

@@ -25,7 +25,8 @@ export const page = '<!doctype html><html lang="en"><head><meta charset="utf-8">
   '<aside id="side" aria-label="Command Operations navigation"><div class="brand"><svg class="emb" aria-hidden="true" focusable="false"><use href="#emblem"/></svg><div><b>D2 Command Center</b><span>Admin operations</span></div></div><nav id="navlist" aria-label="Sections"></nav>' +
   '<a class="back" href="/"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Return to app</a></aside>' +
   '<div id="scrim" hidden></div>' +
-  '<div id="col"><header id="top"><button type="button" id="burger" aria-expanded="false" aria-controls="side" aria-label="Open navigation">Menu</button><div class="grow"></div>' +
+  '<div id="col"><header id="top"><button type="button" id="burger" aria-expanded="false" aria-controls="side" aria-label="Open navigation">Menu</button>' +
+  '<span id="envBadge" class="env-badge" role="status" hidden>STAGING</span><div class="grow"></div>' +
   '<details id="acct" class="acct"><summary><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/></svg><span>Admin</span>' +
   '<svg class="chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>' +
   '<div class="acct-menu"><p id="who" class="dim">Checking access</p><p><span id="env"></span></p><p><span id="pk" class="dim"></span></p>' +
@@ -94,7 +95,12 @@ function client(){
         : '<p class="dim">Needs a new one-time enrollment code (<code>wrangler secret put ADMIN_WA_ENROLL_CODE</code>), then reload.</p>') +
       '<h3>End every passkey session</h3><p class="dim">Every browser signed in to this dashboard must verify with a passkey again.</p><button type="button" id="waEnd">End passkey sessions</button>';
   }
-  async function stepUpScreen(st){ if (document.body) document.body.classList.add('gate'); $('who').textContent = 'Passkey needed'; $('main').innerHTML = gateHtml(st); $('main').removeAttribute('aria-busy'); say(''); }
+  async function stepUpScreen(st){ if (document.body) document.body.classList.add('gate'); $('who').textContent = 'Passkey needed'; $('main').innerHTML = gateHtml(st); $('main').removeAttribute('aria-busy'); say('');
+    // Issue #164: load() returns here before draw() ever runs (no passkey step-up yet -- this IS the
+    // enrollment, verification and recovery screen), so draw()'s own badge logic never reaches these pages.
+    // st.environment is the same trusted env.ENVIRONMENT value, read through the one step-up exempt route
+    // that can reach this screen at all.
+    applyEnvBadge(st.environment === 'staging', 'Command operations'); }
 
   /* L1 (05J): when Cloudflare Access wants a new sign in it answers a request with a redirect to another origin, which this page can
      never follow. redirect 'manual' turns that into an opaque answer instead of "Failed to fetch"; this server never redirects an
@@ -275,6 +281,14 @@ function client(){
     if (decl) return [decl === 'staging' ? 'Staging' : decl === 'production' ? 'Production' : 'Local development', decl === 'staging' ? 'warn' : decl === 'production' ? 'good' : ''];
     const h = location.hostname;
     return /staging/i.test(h) ? ['Staging (by address)', 'warn'] : /^(localhost|127\.|\[::1\])|\.localhost$/.test(h) ? ['Local development (by address)', ''] : /(^|[.-])prod(uction)?([.-]|$)/i.test(h) ? ['Production (by address)', 'good'] : ['Environment not declared', 'na']; };
+  // Issue #164: the one place #envBadge and the title prefix are ever set, from whichever trusted signal the
+  // caller has on hand (draw()'s own envOf(d), or stepUpScreen()'s st.environment, read before step-up through
+  // the step-up exempt wa/status route) -- never a URL parameter, never a runtime toggle, and #envBadge is
+  // never hidden behind the account menu's <details> the way the older #env tag is.
+  const applyEnvBadge = (isStaging, titleSuffix) => {
+    document.title = (isStaging ? 'STAGING — ' : '') + titleSuffix;
+    const eb = $('envBadge'); if (eb) eb.hidden = !isStaging;
+  };
   const lateHours = t => t ? (Date.now() - Date.parse(t)) / 36e5 : null;
   /* 05J: the monitor's snapshot can be hours or days old. The newer of the two sync records wins, with its source named; a next run
      in the past is overdue, never upcoming; anything read from an old snapshot says so. */
@@ -554,9 +568,10 @@ function client(){
     const id = viewId(), v = FLAT.find(x => x[0] === id), d = data;
     $('navlist').innerHTML = navHtml(id);
     $('main').innerHTML = (id === 'home' ? '' : '<div class="vh"><h1 id="vt">' + esc(v[1]) + '</h1><p class="dim">' + esc(v[2]) + '</p></div>') + '<div id="v-' + esc(id) + '" class="view">' + renderView(id, d) + '</div>' + sourceNote(id, d);
-    $('main').removeAttribute('aria-busy'); document.title = v[1] + ' · Command Operations';
-    document.body.classList.remove('gate'); document.body.classList.toggle('home', id === 'home');
+    $('main').removeAttribute('aria-busy');
     const [en, ec] = envOf(d), f = d.overview && d.overview.secondFactor, until = f && f.until;
+    applyEnvBadge(ec === 'warn', v[1] + ' · Command Operations');
+    document.body.classList.remove('gate'); document.body.classList.toggle('home', id === 'home');
     $('env').innerHTML = tag(en, ec) + ' <span class="dim">' + esc(location.hostname) + '</span>';
     $('pk').innerHTML = until ? 'Passkey session until ' + esc(new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : '';
     $('endSession').hidden = !until;
@@ -688,6 +703,9 @@ a{color:#9CC6EE} a:focus-visible,button:focus-visible,input:focus-visible,summar
 #col{margin-left:var(--side);min-width:0;position:relative}
 #top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px 12px;min-height:56px;padding:6px 20px;background:rgba(10,11,13,.96);border-bottom:1px solid var(--line)}
 #top .grow{flex:1 1 auto;min-width:0} #who{margin:0;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere} #env,#pk{font-size:12.5px}
+/* Issue #164: persistent, never hidden behind the account menu like #env is; shown only when draw() finds
+   the Worker's own declared ENVIRONMENT (or its documented by-address fallback) is staging. */
+.env-badge{flex:none;background:#E5534B;color:#fff;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px;border-radius:4px;white-space:nowrap}
 .acct{position:relative;border:0;padding:0} .acct>summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;list-style:none;border:1px solid var(--line3);border-radius:10px;background:rgba(14,16,20,.72);backdrop-filter:blur(6px);cursor:pointer;font-size:16px;color:var(--text)}
 .acct>summary::-webkit-details-marker{display:none} .acct>summary svg:first-child{color:#E7C25F} .acct[open]>summary .chev{transform:rotate(180deg)}
 .acct-menu{position:absolute;right:0;top:calc(100% + 8px);width:min(340px,calc(100vw - 24px));padding:12px 14px;background:var(--panel2);border:1px solid var(--line3);border-radius:10px;box-shadow:0 16px 40px rgba(0,0,0,.55);z-index:60} .acct-menu p{margin:4px 0} .acct-act{display:flex;gap:8px;margin-top:8px}

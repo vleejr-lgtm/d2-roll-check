@@ -55,7 +55,10 @@ try {
     $extra = if ($LocalDefsOff) { @('--local-defs', 'off') } else { @() }
     # 05M M17: the key goes to build-site.mjs over stdin, never as a command-line argument -- an argument is
     # visible to any other process on this machine via a process listing (ps, Get-Process CommandLine); stdin is not.
-    $k | node build-site.mjs --api-key-stdin --build $Build @extra
+    # Issue #164: --staging is the one trusted signal for the persistent STAGING header (shell.js reads
+    # config.js's own staging: true) -- only this script ever passes it; build-production-site.ps1 has no
+    # such parameter at all, so production can never carry it, by construction, not by a runtime check.
+    $k | node build-site.mjs --api-key-stdin --build $Build --staging @extra
     if ($LASTEXITCODE -ne 0) { Write-Host 'STOP: build failed'; exit 1 }
     $builtKey = [regex]::Match((Get-Content -Raw -LiteralPath '.site\config.js'), 'apiKey: "([^"]*)"').Groups[1].Value
     if (-not (Test-StagingKey $builtKey 'the built config.js')) { exit 1 }

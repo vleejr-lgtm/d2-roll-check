@@ -159,6 +159,19 @@
     }
     wire(aside, scrim, burger, acct);
     sync();
+
+    // Issue #164: a persistent, prominent STAGING label on every player page, signed-in or not, desktop or
+    // mobile. Derived only from config.js's own `staging: true` (written only by build-staging-site.ps1, which
+    // passes --staging to build-site.mjs; build-production-site.ps1 has no such parameter at all) -- never a
+    // URL parameter, never a runtime toggle, never anything a player could set. Placed last so it ends up the
+    // first child of the header after every other `insertBefore(header.firstChild)` above has already run.
+    if (window.D2RC_CONFIG && window.D2RC_CONFIG.staging === true){
+      root.classList.add('is-staging');
+      const badge = document.createElement('div');
+      badge.className = 'staging-badge'; badge.id = 'stagingBadge'; badge.setAttribute('role', 'status'); badge.textContent = 'STAGING';
+      header.insertBefore(badge, header.firstChild);
+      if (!/^STAGING — /.test(document.title)) document.title = 'STAGING — ' + document.title;
+    }
   }
 
   function sync(){
