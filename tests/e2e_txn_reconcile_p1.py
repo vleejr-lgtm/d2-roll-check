@@ -119,6 +119,36 @@ async def main():
         gone = await pg.evaluate("JSON.parse(localStorage.getItem('stream')||'[]').filter(e=>e.txnId==='txnFAKE1').length")
         check(gone == 0, 'manual dismissal still removes an unconfirmed card entirely, from Activity too', gone)
 
+        # ---- account binding: a stuck card legitimately reconciles once genuinely back on the SAME account
+        # that owns it (a fully authenticated switch back, not a bare localStorage poke), via an ordinary
+        # later read -- reconcileTxns() only ever uses that account's own real data under its own restored
+        # session; it never touches a card while a DIFFERENT account is signed in (deterministic: the card
+        # is fabricated already carrying bungieOp/body, as confirmWrite would leave it right after its own
+        # 'accepted' step, sidestepping the real race of exactly when a live switch lands relative to that
+        # step -- covered qualitatively, not exactly reproduced, in e2e_txn_ornament_engram.py) ----
+        await pg.evaluate("""() => {
+          const all = JSON.parse(localStorage.getItem('stream')||'[]');
+          all.unshift({t: Date.now(), kind: 'txn', txnId: 'txnSWITCH1', status: 'accepted', op: 'lock',
+            bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One'});
+          localStorage.setItem('stream', JSON.stringify(all));
+        }""")
+        STATE['locked1'] = True
+        await pg.evaluate("""(async () => {
+          localStorage.setItem('auth', JSON.stringify({ token: 't2', exp: Date.now() + 3600e3, bnetId: '2' }));
+          await switchOwner('2:2');
+          window.dispatchEvent(new Event('d2rc:account'));
+        })()""")
+        await pg.evaluate("""(async () => {
+          localStorage.setItem('auth', JSON.stringify({ token: 't1', exp: Date.now() + 3600e3, bnetId: '1' }));
+          await switchOwner('1:1');
+          window.dispatchEvent(new Event('d2rc:account'));
+        })()""")
+        await pg.evaluate("bungie('/Destiny2/3/Profile/1/?components=102,201,205', null, false, {})")
+        await pg.wait_for_timeout(300)
+        switch_cards = await pg.evaluate("JSON.parse(localStorage.getItem('stream')||'[]').filter(e=>e.txnId==='txnSWITCH1')")
+        check(len(switch_cards) == 1 and switch_cards[0]['status'] == 'verified', 'a card left mid-flight through an account switch and back still reconciles to verified from account 1\'s own later read, never a duplicate', switch_cards)
+        await pg.evaluate("localStorage.setItem('stream', JSON.stringify(JSON.parse(localStorage.getItem('stream')||'[]').filter(e => e.txnId !== 'txnSWITCH1')))")
+
         # ---- 5. overlay guard: an item detail modal takes priority over the floating card ----
         await pg.evaluate("""() => {
           const all = JSON.parse(localStorage.getItem('stream')||'[]');
