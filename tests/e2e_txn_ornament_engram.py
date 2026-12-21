@@ -52,6 +52,7 @@ async def route(rt):
         want = json.loads(rt.request.post_data or '{}')
         if want.get('itemId') == 'U2': return await rt.fulfill(body='{"ErrorCode": 1642, "Message": "The operation failed."}', headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         STATE['locked1'] = bool(want.get('state')); body = ok(0)
+    elif '/Item/L1/' in u: body = ok({"item": {"data": {"state": 1 if STATE['locked1'] else 0}}})
     elif '/Destiny2/' in u and '/Profile/' in u: body = ok(prof())
     elif '/GetMembershipsForCurrentUser' in u: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "1", "displayName": "T"}], "bungieNetUser": {"displayName": "T"}})
     elif u.endswith('.png'): return await rt.fulfill(body=PX, headers={"content-type": "image/png"})

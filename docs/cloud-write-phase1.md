@@ -188,3 +188,26 @@ throughout, the accepted/verifying/verified progression (genuinely waiting on th
 an immediate flip), account isolation mid-operation (a card in flight does not survive a simulated switch,
 and the stale background confirmation does not repopulate it afterward), and the engram strip in the
 Characters page's All + Vault view.
+
+## Second fix within the same amendment: `confirmWrite` redesigned, not just retuned
+
+Running the full suite (not just the affected-area subset) surfaced a second, more serious problem with
+calling the page's own `scan()`/`refreshSoon()` for verification: that call replaces `state.items`/
+`state.chars` wholesale from a fresh read, and a fresh read that hasn't caught up yet (the mock's static
+data in one test, a real Bungie propagation delay in production -- the owner's own observed 60-90 second
+DIM lag is exactly this effect) can **clobber an unrelated optimistic UI update**, not just the one just
+written. `e2e_uneq.py`'s "swap in another weapon" flow updates a *different* item's equipped flag than the
+one actually written to Bungie; the confirmation re-read reverted it before the test could observe it,
+failing a pre-existing test outright.
+
+`confirmWrite` now never touches page state at all: it issues one direct, isolated read (a single-item read
+for `SetLockState`/`EquipItem`, a scoped profile read for `TransferItem`/`PullFromPostmaster`) and checks it
+with `holdShown()` -- the app's own existing, already-trusted comparison function, written originally for
+the write-hold ambiguous-outcome recovery path. Only the txn card's own status is ever written from the
+result. This is a real, intentional, one extra read per confirmed write (not reused for free) --
+`tests/e2e_char_inv.py`'s own request-count assertion was updated from "one read after a move" to "one read
+plus one independent verification read" to match, with a comment explaining why.
+
+Full suite re-run clean after this fix (170 tests; two unrelated, pre-existing local-environment failures
+not caused by this change: a Firefox binary launch failure in `e2e_write_retry.py`, and one flake in
+`e2e_deploy_guard.py` under heavy parallel load that passed standalone).
