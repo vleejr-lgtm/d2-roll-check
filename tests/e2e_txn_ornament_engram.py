@@ -32,20 +32,24 @@ d(999, "Borrowed Time (Ornament)", "Ornament", 19)                 # the ornamen
 d(3, "Helmet", "Helmet", 2, 5, 3448274439, 0)
 d(500, "Exotic Engram", "Engram", 19, 6)
 
-STATE = {'locked1': False}
+STATE = {'locked1': False, 'pm1Pulled': False}
 def prof():
     l1 = {"itemHash": 1, "itemInstanceId": "L1", "bucketHash": 138197802}
     if STATE['locked1']: l1['state'] = 1
+    c1_items = [{"itemHash": 500, "itemInstanceId": "E1", "bucketHash": 375726501}]
+    c1_items.append({"itemHash": 3, "itemInstanceId": "PM1", "bucketHash": 3448274439 if STATE['pm1Pulled'] else 215593132})
     return {"profileInventory": {"data": {"items": [l1,
       {"itemHash": 2, "itemInstanceId": "U2", "bucketHash": 138197802, "overrideStyleItemHash": 999}]}},
       "characters": {"data": {"c1": {"characterId": "c1", "classType": 2, "light": 2010, "dateLastPlayed": "2026-11-26T00:00:00Z"}}},
-      "characterInventories": {"data": {"c1": {"items": [{"itemHash": 500, "itemInstanceId": "E1", "bucketHash": 375726501}]}}},
+      "characterInventories": {"data": {"c1": {"items": c1_items}}},
       "characterEquipment": {"data": {"c1": {"items": []}}},
-      "itemComponents": {"instances": {"data": {"L1": {"primaryStat": {"value": 550}}, "U2": {"primaryStat": {"value": 760}, "gearTier": 6}}}}}
+      "itemComponents": {"instances": {"data": {"L1": {"primaryStat": {"value": 550}}, "U2": {"primaryStat": {"value": 760}, "gearTier": 6}, "PM1": {"primaryStat": {"value": 500}}}}}}
 ok = lambda r: {"ErrorCode": 1, "Response": r}
 
+CONFIRM_READS = []
 async def route(rt):
     u = rt.request.url
+    if 'components=102,201,205' in u: CONFIRM_READS.append(u)
     if 'Destiny2/Manifest' in u and u.rstrip('/').endswith('Manifest'): body = ok({"version": "v1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/c/lite.json"}}})
     elif '/c/lite.json' in u: body = lite
     elif '/Actions/Items/SetLockState/' in u:
@@ -53,6 +57,7 @@ async def route(rt):
         if want.get('itemId') == 'U2': return await rt.fulfill(body='{"ErrorCode": 1642, "Message": "The operation failed."}', headers={"access-control-allow-origin": "*", "content-type": "application/json"})
         STATE['locked1'] = bool(want.get('state')); body = ok(0)
     elif '/Item/L1/' in u: body = ok({"item": {"data": {"state": 1 if STATE['locked1'] else 0}}})
+    elif '/Actions/Items/PullFromPostmaster/' in u: STATE['pm1Pulled'] = True; body = ok(0)
     elif '/Destiny2/' in u and '/Profile/' in u: body = ok(prof())
     elif '/GetMembershipsForCurrentUser' in u: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "1", "displayName": "T"}], "bungieNetUser": {"displayName": "T"}})
     elif u.endswith('.png'): return await rt.fulfill(body=PX, headers={"content-type": "image/png"})
@@ -85,10 +90,24 @@ async def main():
           count: document.querySelector('.pmcount')?.textContent || '',
           engramImgs: [...document.querySelectorAll('.pmeng img')].length,
           engramHasPullBtn: !!document.querySelector('.pmengrams button') })""")
-        check('(0/21)' in pm['count'], 'Postmaster still reads 0/21 -- the engram is never counted toward it', pm)
+        check('(1/21)' in pm['count'], 'Postmaster reads 1/21 (PM1, the fixture\'s own postmaster item) -- the engram is never counted toward it', pm)
         check(pm['engramImgs'] == 1, 'exactly one engram icon shows in the engram strip (global drawer)', pm)
         check(not pm['engramHasPullBtn'], 'the engram strip offers no pull/transfer/equip/decrypt button', pm)
         await pg.evaluate("document.getElementById('btnPM').click()")   # close it -- Activity drawer stays closed too
+
+        # ---- same-character Postmaster pull: a real write, must be independently confirmed, never an
+        # unconditional "verified" the instant pullTo sees i.charId === target (source review finding,
+        # Dec 21 2026 -- PullFromPostmaster here is a genuine write, not the no-op that check was meant for) ----
+        confirm_before = len(CONFIRM_READS)
+        await pg.evaluate("pullTo(state.items.find(x => x.id === 'PM1'), 'c1')")
+        await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-verified')", timeout=10000)
+        check(len(CONFIRM_READS) > confirm_before, 'a same-character postmaster pull actually triggers confirmWrite\'s own independent read (components=102,201,205) -- it is never marked verified from the write response alone', CONFIRM_READS[confirm_before:])
+        pm1_cards = await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')
+        check(pm1_cards == 1, 'exactly one card for the same-character postmaster pull')
+        pm1_txt = await pg.evaluate("(document.querySelector('#txnFloat .sev.txn') || {}).textContent || ''")
+        check('Helmet' in pm1_txt, 'the card names the pulled item', pm1_txt)
+        await pg.click('#txnFloat [data-txndismiss]')
+        await pg.wait_for_timeout(200)
 
         # ---- floating transaction card, Activity drawer closed throughout ----
         drawer_hidden_before = await pg.eval_on_selector('#stream', 'e => e.classList.contains("hidden")')
@@ -123,18 +142,44 @@ async def main():
         check((await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')) == 0, 'Dismiss removes the floating card')
         check((await pg.eval_on_selector_all('#streamList .sev.txn', 'els => els.length')) == 0, 'and the same underlying entry is gone from the Activity drawer too (one record, not two)')
 
-        # ---- account isolation during an operation: a card in flight must not survive an account switch ----
+        # ---- account isolation during an operation, across a FULLY AUTHENTICATED switch (source review
+        # finding, Dec 21 2026): account 2 below is given its own genuinely valid auth token, not just a
+        # different acctOwner value -- mine()/historyVisible() reads it as a perfectly legitimate signed-in
+        # account on its own. A naive isolation check that only asked "is someone signed in" would pass here
+        # by coincidence; the actual requirement is that confirmWrite's late update is bound to the SPECIFIC
+        # account that started it (core.js actBind()/actOk(), the same helper every write already uses for
+        # its own Bungie calls), not merely "some account is currently signed in". Uses the real switchOwner()
+        # (core.js), not a bare localStorage poke. ----
         await pg.click('[data-act="lock"][data-id="L1"]')
         await pg.wait_for_function("document.querySelectorAll('#txnFloat .sev.txn').length > 0", timeout=5000)
-        await pg.evaluate("localStorage.setItem('acctOwner', '2:2'); window.dispatchEvent(new Event('d2rc:account'))")
+        await pg.evaluate("""(async () => {
+          localStorage.setItem('auth', JSON.stringify({ token: 't2', exp: Date.now() + 3600e3, bnetId: '2' }));
+          await switchOwner('2:2');
+          window.dispatchEvent(new Event('d2rc:account'));
+        })()""")
         cleared = await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')
-        check(cleared == 0, 'the floating card is cleared the instant an account switch begins, even with the operation still in flight', cleared)
-        await pg.wait_for_timeout(1500)   # let the in-flight confirmWrite settle; it must not repopulate a stale card
-        after_settle = await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')
-        check(after_settle == 0, 'and the now-stale operation finishing in the background does not bring it back', after_settle)
-        await pg.evaluate("localStorage.setItem('acctOwner', '1:1'); window.dispatchEvent(new Event('d2rc:account'))")   # back to the real account for the remaining checks
-        # the L1 card from the isolation check above is still in storage (only its DOM was cleared); drop it
-        # before counting cards in the next section, which is about U2 specifically
+        check(cleared == 0, 'the floating card is cleared the instant a fully authenticated switch begins, even with the operation still in flight', cleared)
+        await pg.wait_for_timeout(1500)   # let the in-flight confirmWrite settle; it must not resurrect a card under this new, equally-legitimate account
+        acct2_txns = await pg.evaluate("(JSON.parse(localStorage.getItem('stream') || '[]')).filter(e => e.kind === 'txn').length")
+        check(acct2_txns == 0, 'account 2 -- fully, independently authenticated -- never receives a resurrected card from account 1\'s own late, now-unbound update', acct2_txns)
+        # switch back to the original, fully authenticated account 1 and confirm its own history is clean too
+        await pg.evaluate("""(async () => {
+          localStorage.setItem('auth', JSON.stringify({ token: 't1', exp: Date.now() + 3600e3, bnetId: '1' }));
+          await switchOwner('1:1');
+          window.dispatchEvent(new Event('d2rc:account'));
+        })()""")
+        await pg.wait_for_timeout(300)
+        acct1_cards = await pg.evaluate("(JSON.parse(localStorage.getItem('stream') || '[]')).filter(e => e.kind === 'txn')")
+        # the ORIGINAL L1 card (legitimately created under account 1, before the switch) is properly stashed
+        # and restored -- exactly one, never duplicated -- but its late confirmWrite update (bound to the
+        # moment before the switch) must never have been allowed to land, so it is stuck short of verified
+        check(len(acct1_cards) == 1 and acct1_cards[0]['status'] not in ('verified', 'unconfirmed'),
+              'back on account 1, its own original card survives intact (not duplicated), but was never pushed past verifying by the now-unbound late update', acct1_cards)
+        # completion after a fully authenticated switch: a FRESH operation started now, under the account
+        # actually current, must still complete normally -- the fix must not break the ordinary case
+        await pg.click('[data-act="lock"][data-id="L1"]')
+        await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-verified')", timeout=10000)
+        check(True, 'a fresh operation under the now-current, fully authenticated account completes to verified normally')
         await pg.evaluate("localStorage.setItem('stream', JSON.stringify(JSON.parse(localStorage.getItem('stream')||'[]').filter(e => e.kind !== 'txn'))); if (typeof renderTxnFloat === 'function') renderTxnFloat();")
 
         # ---- a refused write never reaches accepted, let alone verified ----

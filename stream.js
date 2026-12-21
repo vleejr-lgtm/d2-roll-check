@@ -29,14 +29,24 @@
      instead of showing two. This file only renders and updates state a write already reached on its own;
      it never sends a request, a retry, or a second verification of its own. */
   let txnSeq = 0;
+  // an id is given only to UPDATE an existing card -- never to recreate one (source review finding, Dec 21
+  // 2026): a late update (core.js's confirmWrite runs in the background, after its caller already returned)
+  // can arrive after the card it meant to update is gone -- dismissed, or wiped by an account switch's own
+  // ACCOUNT_KEYS clear. Resurrecting it from a bare status patch would show a card with no real history
+  // (and, worse, under whatever account happens to be signed in when the late update lands) instead of
+  // just doing nothing, which is what a card that no longer exists should do. core.js's own actBind()/
+  // actOk() binding (threaded into confirmWrite) is the first line of defense -- it stops a late update
+  // before it ever reaches here once the account has changed; this is the second: even an on-time update
+  // for an id this account's own stream no longer holds is never treated as a creation.
   function txnCard(id, patch){
     if (!mine()) return id;
     const all = load();
     if (id){
       const i = all.findIndex(e => e.kind === 'txn' && e.txnId === id);
-      if (i >= 0){ all[i] = Object.assign({}, all[i], patch); save(all); renderStream(); renderTxnFloat(); return id; }
+      if (i >= 0){ all[i] = Object.assign({}, all[i], patch); save(all); renderStream(); renderTxnFloat(); }
+      return id;
     }
-    const txnId = id || ('txn' + Date.now() + '-' + (++txnSeq));
+    const txnId = 'txn' + Date.now() + '-' + (++txnSeq);
     all.unshift(Object.assign({ t: Date.now(), kind: 'txn', txnId, status: 'pending' }, patch));
     save(all); renderStream(); renderTxnFloat(); return txnId;
   }

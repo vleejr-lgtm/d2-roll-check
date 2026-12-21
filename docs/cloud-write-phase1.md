@@ -211,3 +211,46 @@ plus one independent verification read" to match, with a comment explaining why.
 Full suite re-run clean after this fix (170 tests; two unrelated, pre-existing local-environment failures
 not caused by this change: a Firefox binary launch failure in `e2e_write_retry.py`, and one flake in
 `e2e_deploy_guard.py` under heavy parallel load that passed standalone).
+
+## Second correction round (owner source review, exact head `927b314064ae811eef29602a2655e8671dff6d5f`)
+
+Three further targeted fixes, each at the owner's exact citation:
+
+1. **`loadouts.js` ornament preservation** -- `snapshot()`'s item builder dropped `overrideStyleItemHash`
+   entirely, so a Loadouts item never carried the field `ornamentIcon()` (rating.js) looks for; it silently
+   fell back to the base icon for every item, ornamented or not. Fixed by carrying it through as `ornament`.
+   `tests/loadout_tests.js` gained a fixture item with a real override and four assertions confirming the
+   field survives the snapshot and that `ornamentIcon()` actually resolves it, not just the base icon
+   (71/71 passed).
+
+2. **`core.js` same-character Postmaster pull** -- `pullTo(i, target)`'s `i.charId === target` short-circuit
+   treated a real `PullFromPostmaster` write (just sent, one line above) the same as a genuine no-op
+   (nothing sent, item already where it belongs), because `pullFromPostmaster`'s own success already
+   mutates `i.charId`/`i.postmaster` before that check runs, erasing the distinction. Fixed by capturing
+   `wasPostmaster` before the inner call: a real write still gets independent `confirmWrite` confirmation;
+   only a genuine no-op is marked verified immediately. `tests/e2e_txn_ornament_engram.py` gained a case
+   pulling an item from a character's own Postmaster to itself, asserting `confirmWrite`'s own scoped
+   profile read (`components=102,201,205`) actually fires for this path -- it previously never did.
+
+3. **`stream.js`/`core.js` account binding for transaction updates** -- `confirmWrite` runs in the
+   background after its caller already returned, so a late update could previously land under whatever
+   account happened to be signed in by the time it resolved, not the one that started the operation; and
+   `txnCard(id, patch)`, given an `id` for an update, would silently *create* a new entry from a bare status
+   patch if the original had been wiped (account switch, dismiss), resurrecting a card with no real history.
+   Fixed two ways: every write function now passes its own `actBind()` binding into `confirmWrite`, which
+   checks `actOk(bind)` before each status transition and abandons silently once the signed-in account has
+   changed (the same binding helper `transfer`/`pullFromPostmaster`/`pullTo` already used for their own
+   Bungie calls -- `setLock`/`equipItem` did not yet compute one and now do); and `txnCard` no longer
+   creates an entry when given an `id` it can't find -- only an explicit `null` id (a genuine creation)
+   ever adds one.
+
+   Tested with a *fully authenticated* second account (its own valid token, not just a different
+   `acctOwner` value, so `mine()`/`historyVisible()` would pass for it on their own) via the real
+   `switchOwner()`: an in-flight operation's late update never lands under the new account, and switching
+   back shows the original card intact (never duplicated) but stuck short of verified -- never resurrected,
+   never silently completed under the wrong identity. A fresh operation under the account that is actually
+   current afterward still completes normally.
+
+Full suite re-run clean (170 tests; one unrelated, pre-existing local-environment failure not caused by
+this change: the same Firefox binary launch failure in `e2e_write_retry.py` noted above, previously
+confirmed to pass in CI).
