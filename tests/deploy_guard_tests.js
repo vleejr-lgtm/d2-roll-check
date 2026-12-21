@@ -69,7 +69,12 @@ try {
   fs.writeFileSync(path.join(f.root, 'worker/app/node_modules/wrangler/package.json'), JSON.stringify({ name: 'wrangler', version: '9.9.8', bin: { wrangler: 'bin/wrangler.js' } }));
   ok(run(['pin', '--root', f.root], f.root).code === 1, 'a wrangler that is not the pinned version is refused');
   ok(run(['id', '--build', 'zz'], f.root).code === 1 && run(['id', '--build', f.build], f.root).code === 0, 'the id check accepts a good id only');
-  ok(run(['plan', '--root', f.root, '--build', f.build, '--env', 'production'], f.root).code === 1, 'a production plan is refused');
+  // Pre-Milestone-06 migration: --env production is now a supported target, built under the exact same
+  // checks as staging (verify-deploy.js's own buildArgs, unchanged by this file). Still refuses a genuinely
+  // unsupported target (never silently falls back to staging's own args for an unrecognized value).
+  const prodPlan = run(['plan', '--root', f.root, '--build', f.build, '--env', 'production'], f.root);
+  ok(prodPlan.code === 0 && JSON.parse(prodPlan.out).args.includes('production') && !JSON.parse(prodPlan.out).args.includes('staging'), 'a production plan is now accepted, with production (not staging) in its own arguments', prodPlan);
+  ok(run(['plan', '--root', f.root, '--build', f.build, '--env', 'preview'], f.root).code === 1, 'an unsupported target (neither staging nor production) is still refused');
   console.log('3. inputs as bytes, integrity, environment, staging (PR 130 review)');
   fs.writeFileSync(path.join(f.root, 'worker/app/node_modules/wrangler/package.json'), JSON.stringify({ name: 'wrangler', version: '9.9.9', bin: { wrangler: 'bin/wrangler.js' } }));
   const ok0 = () => run(['digest', '--root', f.root], f.root).code === 0;

@@ -79,26 +79,58 @@ Check ((RealDeploys $fx3) -eq 0) '3. no real deploy call was made'
 # ---------- 4. -Rollback refuses outright when no previous version exists ----------
 $fx4 = New-Fixture
 $r = Run $fx4 @('-Rollback')
-Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match 'nothing to roll back TO') '4. -Rollback refuses when no deployment exists yet, instead of inventing a target' $r.Out
+Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match 'only 0 deployment') '4. -Rollback refuses when no deployment exists yet, instead of inventing a target' $r.Out
 Check ($r.Out -notmatch "'wrangler.*rollback") '4. no rollback command is printed when there is nothing to roll back to' $r.Out
 
-# ---------- 5. a real deploy succeeds, is verified, and prints the secret-provisioning guidance ----------
+# ---------- 5. the FIRST deploy succeeds, is wrangler-verified and Access-protected, but defers served-
+# build confirmation (correction 1: no admin-console deadlock) and names the next step as the owner's own
+# explicit authorization, not an automatic continuation ----------
 $fx5 = New-Fixture; $b5 = $fx5.Build
 $r = Run $fx5 @('-Build', $b5, '-Deploy', '-AuthorizeDeploy', $b5, '-ServedBuild', $b5)
-Check ($r.Code -eq 0 -and $r.Out -match 'RESULT: DEPLOYED AND VERIFIED\.') '5. a real deploy succeeds and is verified' $r.Out
+Check ($r.Code -eq 0 -and $r.Out -match 'RESULT: DEPLOYED, WRANGLER-VERIFIED, ACCESS-PROTECTED\. SERVED-BUILD CONFIRMATION DEFERRED\.') '5. the first deploy succeeds, verified and Access-protected, served-build deferred' $r.Out
+Check ($r.Out -match 'FIRST production deployment' -and $r.Out -match 'admin console is not reachable yet') '5. the deferral explains why (admin console not reachable before secrets exist)' $r.Out
 Check ((RealDeploys $fx5) -eq 1) '5. exactly one real deploy call was made'
 Check ($r.Out -match 'wrangler secret put' -and $r.Out -match 'docs/production-setup\.md section 9\.2') '5. the secret-provisioning sequence is printed after a real deploy' $r.Out
-Check ($r.Out -match 'does not rebuild or accept different code') '5. the "secret put redeploys the same code" warning is printed' $r.Out
+Check ($r.Out -match 'under your own explicit authorization') '5. secret entry is explicitly named as the owner''s own authorization, not automatic' $r.Out
+Check ($r.Out -match 'does not rebuild or accept different') '5. the "secret put redeploys the same code" warning is printed' $r.Out
+Check ($r.Out -match 'Access protection confirmed') '5. Access protection was actually checked (not skipped) before the deferred result' $r.Out
+# note that -ServedBuild was passed above and had no effect: it must never be consulted on the deferred path
+Check ($r.Out -notmatch 'served build id confirmed by you') '5. served-build confirmation text never appears on a deferred (first-deployment) result' $r.Out
 
-# ---------- 6. -Rollback now prints the exact command (never runs it) once a previous deployment exists ----------
-$r = Run $fx5 @('-Rollback')
-Check ($r.Code -eq 0 -and $r.Out -match 'current deployment: version') '6. -Rollback identifies the current deployment once one exists' $r.Out
-Check ($r.Out -match 'wrangler\.js rollback --env production') '6. -Rollback prints the exact command for the owner to run themselves' $r.Out
-Check ((Calls $fx5 | Where-Object { $_.args -contains 'rollback' }).Count -eq 0) '6. -Rollback never actually calls wrangler rollback'
-
-# ---------- 7. -ReadBackOnly after the deploy confirms the same build id ----------
+# ---------- 5b. -ReadBackOnly -ServedBuild, run AFTER secrets would have been entered, completes served-
+# build confirmation for the SAME build -- the step deferred above is still reachable, just not automatic ----
 $r = Run $fx5 @('-Build', $b5, '-ReadBackOnly', '-ServedBuild', $b5)
-Check ($r.Code -eq 0 -and $r.Out -match 'RESULT: READ BACK AND VERIFIED\.') '7. -ReadBackOnly confirms the deployed build after the fact' $r.Out
+Check ($r.Code -eq 0 -and $r.Out -match 'RESULT: READ BACK AND VERIFIED\.') '5b. -ReadBackOnly -ServedBuild completes the deferred confirmation afterward' $r.Out
+
+# ---------- 5c (correction 2, negative control before the fix): -Rollback refuses with only ONE
+# deployment on record -- one deployment is the CURRENT state, not a fallback to restore ----
+$r = Run $fx5 @('-Rollback')
+Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match 'only 1 deployment') '5c. -Rollback refuses with exactly one deployment -- nothing distinct exists to restore' $r.Out
+Check ($r.Out -notmatch "'wrangler.*rollback") '5c. no rollback command is printed with only one deployment' $r.Out
+
+# ---------- 6. a SECOND deploy (secrets now presumed entered, per the documented sequence) makes the
+# served-build check run inline again, as before, and -Rollback can now identify a genuine prior version ----
+$r = Run $fx5 @('-Build', $b5, '-Deploy', '-AuthorizeDeploy', $b5, '-ServedBuild', $b5)
+Check ($r.Code -eq 0 -and $r.Out -match 'RESULT: DEPLOYED AND VERIFIED\.') '6. a second deploy (secrets already in place) completes served-build confirmation inline' $r.Out
+Check ((RealDeploys $fx5) -eq 2) '6. exactly two real deploy calls exist on this fixture now'
+$r = Run $fx5 @('-Rollback')
+Check ($r.Code -eq 0 -and $r.Out -match 'current deployment: version') '6b. -Rollback now identifies the current deployment, a distinct previous one existing' $r.Out
+Check ($r.Out -match 'wrangler\.js rollback --env production') '6b. -Rollback prints the exact command for the owner to run themselves' $r.Out
+Check ((Calls $fx5 | Where-Object { $_.args -contains 'rollback' }).Count -eq 0) '6b. -Rollback never actually calls wrangler rollback'
+
+# ---------- 7. correction 1's other half: Access protection failing is its own, more severe outcome (22),
+# never folded into "the deploy still succeeded" just because WRITES_ENABLED is "false" ----
+$fx7 = New-Fixture; $b7 = $fx7.Build
+$r = Run $fx7 @('-Build', $b7, '-Deploy', '-AuthorizeDeploy', $b7) -extraEnv @{ FAKE_ACCESS_MODE = 'fail' }
+Check ($r.Code -eq 22 -and $r.Out -match 'ACCESS PROTECTION NOT CONFIRMED' -and $r.Out -match 'DISABLE EXPOSURE NOW') '7. an Access-protection failure is reported as its own severe outcome (exit 22), not folded into success' $r.Out
+Check ($r.Out -match 'WRITES_ENABLED being "false" does not make an unprotected Worker safe') '7. the message explicitly refuses to treat WRITES_ENABLED=false as sufficient on its own' $r.Out
+Check ($r.Out -notmatch 'wrangler secret put') '7. no secret-provisioning guidance is printed when Access protection failed' $r.Out
+Check ((RealDeploys $fx7) -eq 1) '7. the deploy itself still happened (the code is live, only unverified for Access) -- the test asserts the SCRIPT reports this honestly, not that nothing was uploaded'
+# negative control: the SAME fixture with the default (passing) fake access check succeeds normally,
+# proving the exit-22 path above is specific to the failure mode, not some other unrelated difference
+$fx7b = New-Fixture; $b7b = $fx7b.Build
+$r = Run $fx7b @('-Build', $b7b, '-Deploy', '-AuthorizeDeploy', $b7b)
+Check ($r.Code -eq 0 -and $r.Out -notmatch 'ACCESS PROTECTION NOT CONFIRMED') '7. negative control: the same scenario with Access protection passing does not hit the exit-22 path' $r.Out
 
 foreach ($p in $made) { Remove-Item -Recurse -Force -LiteralPath $p -ErrorAction SilentlyContinue }
 Write-Host "`n$(@($errors).Count) failed"

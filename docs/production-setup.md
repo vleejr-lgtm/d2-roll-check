@@ -208,9 +208,11 @@ makes one).
 This script only builds and verifies a site folder on disk. **It does not deploy anything.**
 
 - **Deploying** the Worker now has its own reviewed wrapper: `tools/deploy/deploy-production.ps1` (section
-  9.4), mirroring `deploy-staging.ps1`'s own discipline exactly (pinned Wrangler only, every deployment
+  9.3), mirroring `deploy-staging.ps1`'s own discipline exactly (pinned Wrangler only, every deployment
   input fingerprinted, an authenticated read-back) plus production's own additions (`checkNoBrowserKey`
-  instead of a key fingerprint, a `WRITES_ENABLED` preflight, first-deployment-aware rollback guidance).
+  instead of a key fingerprint, a `WRITES_ENABLED` preflight, Access protection confirmed before any
+  secret is entered, served-build confirmation deliberately deferred on the first deployment, and a
+  rollback refusal unless a genuinely distinct previous version exists).
   `tools/deploy/verify-deploy.js` now builds `--env production` arguments under the exact same clean-tree/
   build-id/HEAD checks staging already has (confirmed by `tests/ci_guard_tests.js`'s own assertions).
   Running `wrangler deploy --env production` directly, outside this wrapper, remains possible and remains
@@ -281,25 +283,100 @@ the production section specifically, not just anywhere in the file.
 shape, a redirect to a non-Access host, and a failed request) -- no real network, nothing deployed. Nothing
 here has been tested against a real production deployment.
 
-## 9. The owner-run deployment sequence, consolidated (no step here is automated yet)
+## 9. The owner-run deployment sequence, consolidated
 
-Everything below is the owner's own, by-hand sequence -- nothing in this repository runs any of it, and
-nothing in this session executed any of it. It exists so the full path from "nothing deployed" to "a real,
-verified production deployment" is written down in one place, in order, rather than scattered across
-sections 1-8. **Reading this section is not performing any of it.**
+Everything below is the owner's own, by-hand sequence -- the guarded scripts (9.2, 9.3, 9.4, 9.6, 9.7) do
+real verification and, with explicit authorization, a real deploy, but they are only ever run by the
+owner's own hands, and nothing in this session has executed any of them. It exists so the full path from
+"nothing deployed" to "a real, verified production deployment" is written down in one place, **in the
+order that is actually safe** (build and deploy and verify, through both Wrangler and Access, before any
+secret is ever entered -- never the reverse), rather than scattered across sections 1-8.
+**Reading this section is not performing any of it.**
 
 ### 9.1 Prerequisites (confirm before starting)
 
 1. PR #158 (Phase A config), PR #159 (Phase B gateway) and PR #160 (the guarded build script and the
    post-deploy Access check) are all merged to `main` -- done.
-2. The production deploy wrapper itself (`deploy-production.ps1`, section 9.4) is reviewed and merged --
+2. The production deploy wrapper itself (`deploy-production.ps1`, section 9.3) is reviewed and merged --
    **the owner's own decision, not assumed by writing this section.**
 3. Step 4's Confidential Bungie OAuth application exists, with its client id, client secret and API key
    copied somewhere the owner controls (a password manager, not this repository, not this chat).
 4. The whole-site and admin Cloudflare Access applications exist (owner reports already done, section 3) and
-   their team domain and Application Audience (AUD) tag are in hand for step 5 below.
+   their team domain and Application Audience (AUD) tag are in hand for step 9.5 below.
 
-### 9.2 Cloudflare secrets, in this order (owner's own machine, step 5 in full)
+**The order below is deliberate and load-bearing, not interchangeable**: build and deploy come BEFORE
+secrets are ever entered. `wrangler secret put` triggers Cloudflare's own redeploy of whatever code is
+*already live* -- entering secrets before any verified code has been deployed would mean the very first
+thing ever served is unverified (there is nothing, or whatever happened to be live, for that first secret's
+own implicit redeploy to reuse). Doing it in this order also removes a real deadlock: the admin console
+(used in 9.6 to confirm the served build id) depends on `ACCESS_TEAM_DOMAIN`/`ACCESS_AUD`, which do not
+exist until 9.5 -- so the wrapper explicitly defers that one confirmation on the first deployment, rather
+than asking for something that cannot exist yet.
+
+### 9.2 Build the site (automated by this PR, run by the owner)
+
+```powershell
+cd worker/app
+..\..\tools\deploy\build-production-site.ps1 -Build <build id>
+```
+
+Produces `.site`, refuses to proceed if `WRITES_ENABLED` is not `"false"`, and refuses to report success if
+`checkNoBrowserKey` finds anything. A clean run prints `production build ok: <build id>`. **This step alone
+does not deploy anything.**
+
+### 9.3 Deploy, verified through Wrangler (automated by this PR, run by the owner)
+
+`tools/deploy/deploy-production.ps1` mirrors `deploy-staging.ps1`'s own discipline (pinned Wrangler only,
+every deployment input fingerprinted, a byte-for-byte compile comparison, an authenticated
+`deployments list` + `versions view` read-back that confirms the served build id -- all via `deploy-
+guard.js`'s own, unchanged, environment-agnostic checks). Beyond what staging checks, it also: refuses
+unless the build is genuinely key-free (`checkNoBrowserKey`, not the staging key-fingerprint check, which
+does not apply to a gatewayReads build); preflights `WRITES_ENABLED == "false"` twice (before verification
+and again immediately before the real upload); and confirms Access protection post-deploy (9.4) before it
+will say anything succeeded.
+
+```powershell
+cd worker/app
+..\..\tools\deploy\deploy-production.ps1 -Build <build id>                 # verification only (default)
+..\..\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id>
+```
+
+Verification-only is the default, same as staging -- nothing is deployed until `-Deploy` and
+`-AuthorizeDeploy <the same build id>` are both given, naming the build id out loud, not a bare switch.
+
+**On the FIRST deployment ever**, a successful run reports `DEPLOYED, WRANGLER-VERIFIED, ACCESS-PROTECTED.
+SERVED-BUILD CONFIRMATION DEFERRED` and exits 0 -- the Wrangler read-back and the Access check (9.4) both
+ran and passed, but the admin-console served-build confirmation (9.6) is explicitly deferred, for the
+reason in 9.1. **On any later deployment** (secrets already in place from before), the same run completes
+the served-build confirmation inline and reports `DEPLOYED AND VERIFIED`.
+
+Running `wrangler deploy --env production` directly, outside this wrapper, is still possible (the same
+documented bypass staging has always had) and still bypasses every one of the checks above -- use the
+wrapper. Tests: `tests/deploy_production_tests.ps1` (fake Wrangler, fixture only, no real Cloudflare
+account).
+
+### 9.4 Access protection, confirmed before secrets are ever entered
+
+`deploy-production.ps1` runs this check itself as part of 9.3, and it can also be run alone, any time:
+
+```powershell
+node tools/deploy/verify-production-access.js --host d2rc-app-production.d2commandcenter.workers.dev
+```
+
+All three checks (`/`, `/api/public/manifest`, `/admin`) must report `ok`. A `FAIL` on `/` or
+`/api/public/manifest` means an unauthenticated request reached real application content -- whole-site
+Access is not actually enforcing. A `FAIL` on `/admin` means the admin application's MFA challenge did not
+appear -- check the Access policy's MFA tab directly (the standing admin-MFA-inherit-trap finding: a
+disabled organization-wide MFA setting can silently override a correct-looking per-application policy).
+
+**If this fails, inside `deploy-production.ps1` or run alone: disable the Worker's exposure now** (remove
+its route, or pause it, from the Cloudflare dashboard) before doing anything else. `WRITES_ENABLED` being
+`"false"` does **not** make an unprotected Worker safe -- it stops in-game writes only, never read exposure
+or the admin surface. Do not proceed to 9.5 while this is failing.
+
+### 9.5 Cloudflare secrets, in this order, under your own explicit authorization (owner's own machine)
+
+Only once 9.3 reports success (deployed, wrangler-verified, Access-protected) does this step happen:
 
 ```powershell
 cd worker/app
@@ -320,90 +397,62 @@ from staging or local development. **This is the one point where the production 
 and it is never read back or fingerprinted by anything in this repository afterward** (section 7's
 key-crossing note) -- confirm by eye, at entry time, that the value being piped in is this Worker's own
 production key (step 4), not staging's or the GitHub Pages production application's, before pressing enter.
-`ADMIN_WA_ENROLL_CODE` (the admin passkey) is a later step, after the Worker is live -- not entered here.
+`ADMIN_WA_ENROLL_CODE` (the admin passkey) is a later step, after this is done -- not entered here.
 
-### 9.3 Build the site (automated by this PR, run by the owner)
+**Each `wrangler secret put` redeploys the SAME already-verified code from 9.3 with the new secret added --
+it does not rebuild or accept different code.** Do not deploy anything else (no new build, no re-run of
+`-Deploy`) until all ten secrets are entered. This is the owner's own deliberate, explicit action throughout
+-- nothing in this repository runs any of these commands.
 
-```powershell
-cd worker/app
-..\..\tools\deploy\build-production-site.ps1 -Build <build id>
-```
+### 9.6 Complete served-build confirmation (now reachable)
 
-Produces `.site`, refuses to proceed if `WRITES_ENABLED` is not `"false"`, and refuses to report success if
-`checkNoBrowserKey` finds anything. A clean run prints `production build ok: <build id>`. **This step alone
-does not deploy anything.**
-
-### 9.4 Deployment authorization -- a reviewed wrapper now exists
-
-`tools/deploy/deploy-production.ps1` mirrors `deploy-staging.ps1`'s own discipline (pinned Wrangler only,
-every deployment input fingerprinted, a byte-for-byte compile comparison, an authenticated read-back that
-confirms the served build id), reusing `deploy-guard.js`'s own, unchanged, environment-agnostic checks.
-Beyond what staging checks, it also: refuses unless the build is genuinely key-free
-(`checkNoBrowserKey`, not the staging key-fingerprint check, which does not apply to a gatewayReads build);
-preflights `WRITES_ENABLED == "false"` twice (before verification and again immediately before the real
-upload); and reads whether any deployment already exists for `env production` before doing anything, so its
-own failure messages never suggest "roll back" when there is nothing to roll back to.
+Only after 9.5 is finished -- the admin console needs `ACCESS_TEAM_DOMAIN`/`ACCESS_AUD` to work at all:
 
 ```powershell
-cd worker/app
-..\..\tools\deploy\deploy-production.ps1 -Build <build id>                 # verification only (default)
-..\..\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id>
+..\..\tools\deploy\deploy-production.ps1 -Build <the same build id> -ReadBackOnly -ServedBuild <the value the admin console now shows>
 ```
 
-Verification-only is the default, same as staging -- nothing is deployed until `-Deploy` and
-`-AuthorizeDeploy <the same build id>` are both given, naming the build id out loud, not a bare switch.
-Running `wrangler deploy --env production` directly, outside this wrapper, is still possible (the same
-documented bypass staging has always had) and still bypasses every one of the checks above -- use the
-wrapper. Tests: `tests/deploy_production_tests.ps1` (fake Wrangler, fixture only, no real Cloudflare
-account).
+A clean run reports `READ BACK AND VERIFIED`. **The deployment is not considered fully confirmed until
+this passes** -- 9.3's own deferred result on a first deployment is deliberately partial, not a substitute
+for this step.
 
-### 9.5 Access validation (automated by this PR, run by the owner, immediately after any deploy)
-
-```powershell
-node tools/deploy/verify-production-access.js --host d2rc-app-production.d2commandcenter.workers.dev
-```
-
-All three checks (`/`, `/api/public/manifest`, `/admin`) must report `ok`. A `FAIL` on `/` or
-`/api/public/manifest` means an unauthenticated request reached real application content -- whole-site
-Access is not actually enforcing. A `FAIL` on `/admin` means the admin application's MFA challenge did not
-appear -- check the Access policy's MFA tab directly (the standing admin-MFA-inherit-trap finding: a
-disabled organization-wide MFA setting can silently override a correct-looking per-application policy).
-**Do not treat the deployment as complete until this passes.**
-
-### 9.6 Rollback (fail-closed, including when no previous version exists)
+### 9.7 Rollback (fail-closed, including when no genuinely distinct previous version exists)
 
 ```powershell
 cd worker/app
 ..\..\tools\deploy\deploy-production.ps1 -Rollback
 ```
 
-This reads the current deployment (read-only, the same pinned Wrangler), then either:
+This reads the current deployment state (read-only, the same pinned Wrangler), then either:
 
-- **No previous deployment exists** (this was the first deployment ever): refuses outright, by design --
-  there is nothing to roll back TO. The fail-closed action here is explicitly NOT a rollback: leave the
-  Worker as-is (harmless either way, since `WRITES_ENABLED` stays `"false"`), fix forward with a new, fully
-  re-verified deploy through section 9.3-9.4 again, or disable the route/Worker entirely from the Cloudflare
-  dashboard if even that is too much exposure. **Never invent a "previous version" to roll back to.**
-- **A previous deployment exists**: prints the exact `wrangler rollback --env production` command for the
-  owner to run themselves -- this script never runs it. Wrangler itself will ask which version to roll back
-  to; read that version id before confirming.
+- **Fewer than two deployments exist** (the first deployment ever, or any state with only one on record):
+  refuses outright, by design -- one deployment is the *current* state, never a fallback to restore.  The
+  fail-closed action here is explicitly NOT a rollback: leave the Worker as-is and fix forward with a new,
+  fully re-verified deploy through 9.2-9.3 again, or disable the route/Worker entirely from the Cloudflare
+  dashboard (9.4's own guidance) if even that is too much exposure. **Never invent a "previous version" to
+  roll back to, and never treat `WRITES_ENABLED = "false"` as a reason this is any less urgent.**
+- **A genuinely distinct previous deployment exists**: prints the exact `wrangler rollback --env
+  production` command for the owner to run themselves -- this script never runs it. Wrangler itself will
+  ask which version it is rolling back to; read that version id before confirming.
 
 Either way:
 
 1. If the finding is itself a secret or Access misconfiguration, **pause rather than patch under pressure**:
    there is nothing time-critical enough here to justify reintroducing a key or weakening a check as a quick
    fix -- the same default direction the owner already chose for the automation-key rollback plan (PR #157).
-2. Re-run 9.5 (and, if a rollback happened, `-ReadBackOnly`) after any rollback or fix, before considering
-   the incident closed.
+2. Re-run 9.4 (Access) and, if a rollback happened, 9.6 (`-ReadBackOnly`) after any rollback or fix, before
+   considering the incident closed.
 
 No FORMAL, written incident runbook exists yet (section 7) -- the behavior above is enforced by the script
 itself, not only described in prose, but a fuller runbook (escalation, communication, a production
 equivalent of `docs/05i-checkpoint-5-review.md` section 7.4) remains its own, separate, not-yet-started
 piece of work.
 
-### 9.7 What this section does not change
+### 9.8 What this section does not change
 
-9.2-9.3 restate steps 5 and 7 in sequence; 9.4 and 9.6 restate `deploy-production.ps1`; 9.5 restates
-`verify-production-access.js`. The one genuine remaining gap is a FORMAL, written incident/rollback
-runbook (escalation, communication) beyond what `-Rollback` itself already enforces in code -- its own,
-separate, not-yet-started piece of work.
+9.2 restates step 7; 9.3, 9.4, 9.6 and 9.7 restate `deploy-production.ps1` and
+`verify-production-access.js`, in the order those scripts actually enforce (build and deploy, verified
+through Wrangler and Access, *before* secrets -- never the reverse); 9.5 restates step 5. The one genuine
+remaining gap is a FORMAL, written incident/rollback runbook (escalation, communication) beyond what
+`-Rollback` and the Access-protection check already enforce in code -- its own, separate, not-yet-started
+piece of work.

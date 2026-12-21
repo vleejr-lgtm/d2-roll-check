@@ -16,12 +16,22 @@ Production-specific, beyond what staging checks:
   - WRITES_ENABLED preflight: refuses unless [env.production.vars].WRITES_ENABLED in wrangler.toml is the
     literal "false", re-checked here even though build-production-site.ps1 already checked it at build
     time -- the two can be minutes apart, and a second check costs nothing.
-  - first-deployment awareness: reads whether ANY deployment already exists for env production (read-only,
-    before anything is uploaded) and carries that fact into every later message, so a failure's own
-    guidance never tells the owner to "roll back" when there is nothing to roll back to.
-  - -Rollback: prints (never runs) the exact `wrangler rollback` command to the previous version, after
-    confirming a previous version actually exists; refuses outright, with explicit guidance, if this is
-    the first deployment and none does.
+  - Access protection, post-deploy: reuses verify-production-access.js (PR #160) against this build's own
+    APP_ORIGIN -- credential-free, since Access is an edge policy, not something a Worker secret controls.
+    A failure here is its own, more severe outcome (exit 22): DISABLE THE WORKER'S EXPOSURE, never treated
+    as survivable just because WRITES_ENABLED is "false" (that stops in-game writes only, never read
+    exposure or the admin surface).
+  - first-deployment-aware served-build confirmation: on the FIRST deployment ever (checked read-only,
+    before anything is uploaded), the admin-console served-build check is explicitly DEFERRED rather than
+    attempted -- the admin console is not reliably reachable before Access secrets are entered (it depends
+    on ACCESS_TEAM_DOMAIN/ACCESS_AUD), so asking for it inline here would be a deadlock, not a check. The
+    owner then provisions secrets under their own explicit authorization, and completes served-build
+    confirmation afterward with a separate -ReadBackOnly -ServedBuild run. On any later deployment, secrets
+    already exist and this check still runs inline, as before.
+  - -Rollback: refuses outright, with explicit guidance, unless at least TWO deployments exist (a version
+    genuinely distinct from the current one to restore, not just "something exists" -- one deployment alone
+    is never enough, since that one IS the current state, not a fallback). Only then does it print (never
+    run) the exact `wrangler rollback` command to the previous version.
   - no -Target parameter: this script only ever targets production, the same way deploy-staging.ps1 only
     ever targets staging.
 
@@ -39,9 +49,12 @@ stages the exact file to upload. Stops here unless -Deploy -AuthorizeDeploy <the
 With -Deploy, immediately before the upload it repeats every check and a fresh compile, refuses if anything
 changed, sends the already-verified compiled file once (never retried), and verifies again afterward.
 
-Exit codes: 0 done and confirmed (or verification/read-back/rollback-plan passed) | 2 usage | 10 pre-
-deployment failure, nothing deployed | 20 DEPLOYED, but a post-deployment check failed | 21 deployed and
-read back, served build id not confirmed by you | 30 UNKNOWN OUTCOME: do not retry, run -ReadBackOnly.
+Exit codes: 0 done and confirmed (or verification/read-back/rollback-plan passed; on a first deployment,
+served-build confirmation is explicitly deferred -- see below) | 2 usage | 10 pre-deployment failure,
+nothing deployed | 20 DEPLOYED, but a post-deployment check failed | 21 deployed and read back, served
+build id not confirmed by you | 22 DEPLOYED, but Access protection could not be confirmed -- disable the
+Worker's exposure now, do not treat WRITES_ENABLED="false" as sufficient on its own | 30 UNKNOWN OUTCOME:
+do not retry, run -ReadBackOnly.
 
 Wrangler is run with its own saved login. No Cloudflare credential is read, passed or printed here.
 Wrangler is never run in GitHub CI. This wrapper cannot stop an operator who runs wrangler by hand outside
@@ -144,14 +157,39 @@ function Test-WritesDisabled {
   if (-not $wm.Success -or $wm.Groups[1].Value -ne 'false') { return '[env.production.vars].WRITES_ENABLED is not the literal string "false".' }
   return ''
 }
-# ---- read-only: does ANY deployment already exist for production? Decides whether rollback/failure
-# guidance may ever say "roll back to the previous version" at all. ----
+# ---- read-only: does ANY deployment already exist for production? Used BEFORE a deploy to decide whether
+# this would be the FIRST one (which changes the post-deploy flow below -- see Test-ServedBuildReachable). ----
 function Get-ExistingDeployments([string]$Wrangler) {
   $r = Invoke-Bounded $node @($Wrangler, 'deployments', 'list', '--env', 'production', '--json') $app $ReadTimeoutSec -Wrangler
-  if ($r.TimedOut -or $r.ExitCode -ne 0) { return [pscustomobject]@{ Exists = $false; Reason = 'could not be read (' + $(if ($r.TimedOut) { 'timed out' } else { 'wrangler exited ' + $r.ExitCode }) + ') -- treated as unknown, not as "none exists"'; Unknown = $true } }
-  try { $list = $r.Out | ConvertFrom-Json } catch { return [pscustomobject]@{ Exists = $false; Reason = 'the answer was not valid JSON -- treated as unknown, not as "none exists"'; Unknown = $true } }
-  if (-not $list -or @($list).Count -eq 0) { return [pscustomobject]@{ Exists = $false; Reason = 'no deployment exists yet for env production -- this would be the FIRST deployment'; Unknown = $false } }
+  if ($r.TimedOut -or $r.ExitCode -ne 0) { return [pscustomobject]@{ Exists = $false; Count = 0; Reason = 'could not be read (' + $(if ($r.TimedOut) { 'timed out' } else { 'wrangler exited ' + $r.ExitCode }) + ') -- treated as unknown, not as "none exists"'; Unknown = $true } }
+  try { $list = $r.Out | ConvertFrom-Json } catch { return [pscustomobject]@{ Exists = $false; Count = 0; Reason = 'the answer was not valid JSON -- treated as unknown, not as "none exists"'; Unknown = $true } }
+  if (-not $list -or @($list).Count -eq 0) { return [pscustomobject]@{ Exists = $false; Count = 0; Reason = 'no deployment exists yet for env production -- this would be the FIRST deployment'; Unknown = $false } }
   return [pscustomobject]@{ Exists = $true; Count = @($list).Count; Reason = (@($list).Count.ToString() + ' deployment(s) already exist'); Unknown = $false }
+}
+# ---- -Rollback's own, STRICTER check: a rollback needs a deployment DISTINCT from the current one to
+# restore -- one deployment existing (the one just made, or the only one ever made) is not enough. Requires
+# at least two before it will even name a target, let alone print the command. ----
+function Get-RollbackTarget([string]$Wrangler) {
+  $existing = Get-ExistingDeployments $Wrangler
+  if ($existing.Unknown) { return [pscustomobject]@{ Ok = $false; Unknown = $true; Reason = $existing.Reason } }
+  if ($existing.Count -lt 2) { return [pscustomobject]@{ Ok = $false; Unknown = $false; Reason = 'only ' + $existing.Count + ' deployment(s) exist for env production -- there is no DISTINCT previous version to restore, only the current (or the only-ever) one' } }
+  return [pscustomobject]@{ Ok = $true; Count = $existing.Count }
+}
+# ---- post-deploy, credential-free: is whole-site Access (and /admin's MFA challenge) actually enforced?
+# Reuses verify-production-access.js (PR #160) against this build's own APP_ORIGIN, read straight out of
+# wrangler.toml -- no secret needed, since Access is an edge policy, independent of anything the Worker's
+# own secrets configure. A failure here is NOT survivable by "WRITES_ENABLED is false" -- that only stops
+# in-game writes, never read exposure, never the admin surface. ----
+function Test-AccessProtected {
+  $toml = Get-Content -Raw -LiteralPath (Join-Path $app 'wrangler.toml')
+  $m = [regex]::Match($toml, '\[env\.production\]([\s\S]*?)(?=\n\[env\.(?!production\.)[a-zA-Z0-9_-]+|\z)')
+  if (-not $m.Success) { return [pscustomobject]@{ Ok = $false; Reason = 'no [env.production] section found in wrangler.toml.' } }
+  $om = [regex]::Match($m.Groups[1].Value, 'APP_ORIGIN\s*=\s*"([^"]*)"')
+  if (-not $om.Success -or -not $om.Groups[1].Value) { return [pscustomobject]@{ Ok = $false; Reason = '[env.production.vars].APP_ORIGIN is missing, so there is nothing to check Access against.' } }
+  $host_ = $om.Groups[1].Value -replace '^https?://', '' -replace '/$', ''
+  $accessCheck = Join-Path $PSScriptRoot 'verify-production-access.js'
+  $r = Invoke-Bounded $node @($accessCheck, '--host', $host_) $app $ReadTimeoutSec
+  return [pscustomobject]@{ Ok = ($r.ExitCode -eq 0 -and -not $r.TimedOut); Reason = (($r.Out + ' ' + $r.Err).Trim()); Host = $host_ }
 }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-prod-deploy-' + [guid]::NewGuid().ToString('N'))
@@ -160,14 +198,15 @@ try {
   if (-not $node) { Stop-Pre 'node is not on PATH.' }
 
   if ($Rollback) {
-    # ---- fail-closed rollback, including when no previous version exists ----
+    # ---- fail-closed rollback: refuses unless at least two deployments exist (a version DISTINCT from
+    # the current one to actually restore), never just "something exists" ----
     Import-Module (Join-Path $PSScriptRoot 'secret-store.psm1') -Force
     $pin = Invoke-Guard @('pin', '--root', $root)
     if (-not $pin.Ok) { Stop-Pre $pin.Message }
     $wr = $pin.Json.bin
-    $existing = Get-ExistingDeployments $wr
-    if ($existing.Unknown) { Stop-With 10 ("ROLLBACK REFUSED: the current deployment state " + $existing.Reason + ". Check manually in the Cloudflare dashboard before doing anything by hand.") }
-    if (-not $existing.Exists) { Stop-With 10 ("ROLLBACK REFUSED: " + $existing.Reason + ". There is nothing to roll back TO. The fail-closed action here is NOT a rollback -- it is to leave the Worker as-is (WRITES_ENABLED stays `"false`", so no live Bungie change is possible either way) and fix forward with a new, fully re-verified deploy, or disable the route/Worker entirely from the Cloudflare dashboard if even that is too much exposure. Never invent a `"previous version`" to roll back to.") }
+    $target = Get-RollbackTarget $wr
+    if ($target.Unknown) { Stop-With 10 ("ROLLBACK REFUSED: the current deployment state " + $target.Reason + ". Check manually in the Cloudflare dashboard before doing anything by hand.") }
+    if (-not $target.Ok) { Stop-With 10 ("ROLLBACK REFUSED: " + $target.Reason + ". The fail-closed action here is NOT a rollback -- it is to leave the Worker as-is (WRITES_ENABLED stays `"false`", so no live Bungie WRITE is possible either way, though this says nothing about READ exposure -- check Access separately, see -ReadBackOnly) and fix forward with a new, fully re-verified deploy, or disable the route/Worker entirely from the Cloudflare dashboard if even that is too much exposure. Never invent a `"previous version`" to roll back to.") }
     $r = Invoke-Bounded $node @($wr, 'deployments', 'list', '--env', 'production', '--json') $app $ReadTimeoutSec -Wrangler
     $rbFile = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-prod-rb-' + [guid]::NewGuid().ToString('N') + '.json')
     [IO.File]::WriteAllText($rbFile, $r.Out, (New-Object System.Text.UTF8Encoding($false)))
@@ -335,20 +374,51 @@ try {
     if ($Deploy) { $verArgs += @('--since', $since) }
     $rv = Invoke-Guard $verArgs
     if (-not $rv.Ok) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: " + $rv.Message + $(if ($Deploy) { "`nTHE DEPLOYMENT HAPPENED." } else { '' })) }
-    $served = $ServedBuild
-    if (-not $served -and (Test-Interactive)) { try { $served = Read-Host 'Open the production admin console, read its Build value and type it here (Enter to skip)' } catch { $served = '' } }
-    if ($served -and $served -cne $Build) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: the admin console shows build ""$served"", not ""$Build"". " + $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED.' } else { '' })) }
-    if (-not $served) { Stop-With 21 "DEPLOYED AND READ BACK, SERVED BUILD NOT CONFIRMED.`nWrangler shows the right deployment, but nobody confirmed the build id the Worker actually serves. Read it in the production admin console, then run:`n  .\tools\deploy\deploy-production.ps1 -Build $Build -ReadBackOnly -ServedBuild <the value shown>" }
-    Say 'served build id confirmed by you'
-    $script:code = 0
-    Say ''
-    Say ('RESULT: ' + $(if ($Deploy) { 'DEPLOYED AND VERIFIED.' } else { 'READ BACK AND VERIFIED.' }))
-    if ($Deploy) {
+    Say 'wrangler read-back confirms this exact build is the one deployed'
+
+    # ---- Access protection: credential-free, no secret needed (Access is an edge policy). A failure here
+    # is NOT survivable by "WRITES_ENABLED is false" -- that stops in-game writes only, never read
+    # exposure or the admin surface, so a failure here is reported as its own, more severe outcome, never
+    # folded into "the deploy still succeeded". ----
+    $ac = Test-AccessProtected
+    if (-not $ac.Ok) { Stop-With 22 ("ACCESS PROTECTION NOT CONFIRMED. THE DEPLOYMENT HAPPENED, AND IT MAY BE REACHABLE WITHOUT AUTHENTICATION.`nDISABLE EXPOSURE NOW -- remove the Worker's route or pause it from the Cloudflare dashboard before doing anything else. WRITES_ENABLED being `"false`" does not make an unprotected Worker safe: it stops in-game writes only, never read exposure or the admin surface.`nDetails: " + $ac.Reason) }
+    Say 'Access protection confirmed: whole-site Access blocks every unauthenticated path, /admin shows its MFA challenge'
+
+    # ---- served build, via the admin console -- skipped on the FIRST deployment (the admin console is
+    # not reliably reachable before Access secrets are entered, since worker/app/src/access.js validates
+    # the Access JWT using ACCESS_TEAM_DOMAIN/ACCESS_AUD; asking for it here would be a deadlock, not a
+    # check). On any later deployment, secrets already exist from before and this check still runs. ----
+    $firstDeployment = $Deploy -and -not $existing.Exists -and -not $existing.Unknown
+    if ($firstDeployment) {
+      $script:code = 0
       Say ''
-      Say 'NEXT: enter the Cloudflare secrets now (docs/production-setup.md section 9.2), in order. Each'
-      Say '`wrangler secret put ... --env production` redeploys this SAME verified code with the new secret --'
-      Say 'it does not rebuild or accept different code. Do not deploy anything else until all ten secrets are'
-      Say 'entered. Then run this script once more with -ReadBackOnly to confirm the build id is still this one.'
+      Say 'RESULT: DEPLOYED, WRANGLER-VERIFIED, ACCESS-PROTECTED. SERVED-BUILD CONFIRMATION DEFERRED.'
+      Say 'This is the FIRST production deployment -- the admin console is not reachable yet (it needs'
+      Say 'ACCESS_TEAM_DOMAIN/ACCESS_AUD, not yet entered), so served-build confirmation cannot happen in'
+      Say 'this run without asking for something that cannot exist yet.'
+      Say ''
+      Say 'NEXT, under your own explicit authorization: enter the Cloudflare secrets now'
+      Say '(docs/production-setup.md section 9.2), in order. Each `wrangler secret put ... --env production`'
+      Say 'redeploys this SAME verified code with the new secret -- it does not rebuild or accept different'
+      Say 'code. Do not deploy anything else until all ten secrets are entered. Then run:'
+      Say ('  .\tools\deploy\deploy-production.ps1 -Build ' + $Build + ' -ReadBackOnly -ServedBuild <the value the admin console now shows>')
+      Say 'to complete served-build confirmation -- only now possible, with secrets in place.'
+    } else {
+      $served = $ServedBuild
+      if (-not $served -and (Test-Interactive)) { try { $served = Read-Host 'Open the production admin console, read its Build value and type it here (Enter to skip)' } catch { $served = '' } }
+      if ($served -and $served -cne $Build) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: the admin console shows build ""$served"", not ""$Build"". " + $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED.' } else { '' })) }
+      if (-not $served) { Stop-With 21 "DEPLOYED AND READ BACK, SERVED BUILD NOT CONFIRMED.`nWrangler shows the right deployment, but nobody confirmed the build id the Worker actually serves. Read it in the production admin console, then run:`n  .\tools\deploy\deploy-production.ps1 -Build $Build -ReadBackOnly -ServedBuild <the value shown>" }
+      Say 'served build id confirmed by you'
+      $script:code = 0
+      Say ''
+      Say ('RESULT: ' + $(if ($Deploy) { 'DEPLOYED AND VERIFIED.' } else { 'READ BACK AND VERIFIED.' }))
+      if ($Deploy) {
+        Say ''
+        Say 'NEXT, under your own explicit authorization: enter the Cloudflare secrets now (docs/production-'
+        Say 'setup.md section 9.2), in order. Each `wrangler secret put ... --env production` redeploys this'
+        Say 'SAME verified code with the new secret -- it does not rebuild or accept different code. Do not'
+        Say 'deploy anything else until all ten secrets are entered.'
+      }
     }
   }
 } catch {
