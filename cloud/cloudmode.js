@@ -32,6 +32,29 @@
   const PATH_OP = { '/Destiny2/Actions/Items/TransferItem/': 'transferItem', '/Destiny2/Actions/Items/EquipItem/': 'equipItem',
     '/Destiny2/Actions/Items/SetLockState/': 'setLockState', '/Destiny2/Actions/Items/PullFromPostmaster/': 'pullFromPostmaster' };
   const randomOpId = () => { try { return crypto.randomUUID().replace(/-/g, ''); } catch { return Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); } };
+  // One opId per LOGICAL write, not per HTTP attempt: core.js's own writeAttempts() retries a write, with no
+  // change of its own, only on a CONFIRMED Bungie throttle refusal (core.js ACTION_RETRY -- duplicated here,
+  // by value, since it is a const and not exposed on root; keep the two lists equal if either ever changes).
+  // A throttle refusal means Bungie did not apply anything that attempt, so resending the SAME opId is both
+  // correct (it is still the same logical write) and safe (the server's own action_ops claim would otherwise
+  // refuse a second, genuinely new attempt as a duplicate). Keyed by the same holdKey() core.js already uses
+  // for its own write hold, so retries of the SAME item's SAME in-flight write share one id; a bounded TTL is
+  // the safety net if a key is ever left unresolved for some reason this file did not anticipate -- it only
+  // ever risks treating a later, unrelated write as new again, never the reverse.
+  const RETRY_CODES = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);
+  const OPID_TTL_MS = 20000;
+  const pendingOpIds = new Map();
+  function opIdFor(body){
+    const key = typeof root.holdKey === 'function' ? root.holdKey(M.session && M.session.owner, body) : '';
+    if (!key) return randomOpId();   // no stable per-item key for this body (e.g. a stacked write with no instance id): each attempt is its own
+    const now = Date.now(), cur = pendingOpIds.get(key);
+    if (cur && now - cur.at < OPID_TTL_MS) return cur.id;
+    const id = randomOpId(); pendingOpIds.set(key, { id, at: now }); return id;
+  }
+  function clearOpId(body){
+    const key = typeof root.holdKey === 'function' ? root.holdKey(M.session && M.session.owner, body) : '';
+    if (key) pendingOpIds.delete(key);
+  }
   const api = root.CloudApi.createApi();
   const orig = { signOut: root.signOut, chooseAccount: root.chooseAccount, pickDestinyAccount: root.pickDestinyAccount, setGameChanges: root.setGameChanges };
   const M = root.D2RC_CLOUD = { api, session: null, engine: null, sync: null, applied: 0, sessionErr: null };
@@ -126,20 +149,29 @@
   // property writeAttempts()/throttleWait() already read off a thrown error (e.readonly, e.stale, e.ambiguous,
   // e.code, e.wait) is reproduced exactly, so that existing, already reviewed logic runs unchanged.
   async function dispatchAction(name, path, body){
-    if (!M.session || !M.session.signedIn || !M.session.owner){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
+    if (!M.session || !M.session.signedIn || !M.session.owner || !root.gameChangesOn(M.session.owner)){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
     const fields = {}; for (const k of Object.keys(body || {})) if (k !== 'membershipType') fields[k] = body[k];
+    const opId = opIdFor(fields);
+    // every path below either concludes the logical write (clearOpId: done, however it ended, a fresh opId
+    // next time) or leaves the mapping in place because core.js's writeAttempts() is about to retry it with
+    // the same opId (a confirmed Bungie throttle refusal, RETRY_CODES) -- never both, and the TTL above is
+    // the only other way this mapping is ever removed.
     let r;
-    try { r = await api.post('/api/actions/' + name, Object.assign({ owner: M.session.owner, opId: randomOpId() }, fields)); }
-    catch (e){ const er = new Error('The app server did not answer, so this change could not be confirmed.'); er.ambiguous = true; er.lost = true; throw er; }
+    try { r = await api.post('/api/actions/' + name, Object.assign({ owner: M.session.owner, opId }, fields)); }
+    catch (e){ clearOpId(fields); const er = new Error('The app server did not answer, so this change could not be confirmed.'); er.ambiguous = true; er.lost = true; throw er; }
     const d = r.data || {};
-    if (r.status === 403 && d.error === 'writes_disabled'){ const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
-    if (r.status === 403 && (d.error === 'changes_off' || d.error === 'operation_not_enabled')){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
-    if (r.status === 401 && (d.error === 'signin_required' || d.error === 'reauth_required')){ apply({ signedIn: false }); const e = new Error('Sign in again to make changes.'); e.stale = true; throw e; }
-    if (r.status === 409){ const e = new Error('What this app knew about that item changed. Refresh to see what you have now.'); e.stale = true; throw e; }
-    if (d.outcome === 'ambiguous' || r.status === 502){ const e = new Error('No clear answer came back from Bungie, so this change may or may not have happened. It was not sent again. Refresh to see what you have now.'); e.ambiguous = true; throw e; }
-    if (d.outcome !== 'ok' && d.outcome !== 'refused'){ const e = new Error('The app server could not make this change (' + (d.error || r.status) + ').'); e.ambiguous = true; throw e; }
+    if (r.status === 403 && d.error === 'writes_disabled'){ clearOpId(fields); const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
+    if (r.status === 403 && (d.error === 'changes_off' || d.error === 'operation_not_enabled')){ clearOpId(fields); const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
+    if (r.status === 401 && (d.error === 'signin_required' || d.error === 'reauth_required')){ clearOpId(fields); apply({ signedIn: false }); const e = new Error('Sign in again to make changes.'); e.stale = true; throw e; }
+    if (r.status === 409){ clearOpId(fields); const e = new Error('What this app knew about that item changed. Refresh to see what you have now.'); e.stale = true; throw e; }
+    if (d.outcome === 'ambiguous' || r.status === 502){ clearOpId(fields); const e = new Error('No clear answer came back from Bungie, so this change may or may not have happened. It was not sent again. Refresh to see what you have now.'); e.ambiguous = true; throw e; }
+    if (d.outcome !== 'ok' && d.outcome !== 'refused'){ clearOpId(fields); const e = new Error('The app server could not make this change (' + (d.error || r.status) + ').'); e.ambiguous = true; throw e; }
     const bungie = d.bungie || {};
-    if (bungie.ErrorCode !== 1){ const e = new Error(bungie.Message || bungie.ErrorStatus || 'Bungie API error'); e.code = bungie.ErrorCode; e.wait = +bungie.ThrottleSeconds || 0; throw e; }
+    if (bungie.ErrorCode !== 1){
+      if (!RETRY_CODES.has(bungie.ErrorCode)) clearOpId(fields);   // a definite, non-retried refusal: the logical write is over; a retriable one keeps the same opId for writeAttempts()'s next attempt
+      const e = new Error(bungie.Message || bungie.ErrorStatus || 'Bungie API error'); e.code = bungie.ErrorCode; e.wait = +bungie.ThrottleSeconds || 0; throw e;
+    }
+    clearOpId(fields);
     return bungie.Response;
   }
   root.bungie = async function(path, body, plainBody, opts){
@@ -189,6 +221,9 @@
     return chosen ? { acct: chosen, why: 'chosen' } : { ask: ms };
   };
   root.chooseAccount = async function(ms){
+    // fail closed for the whole gap between picking a new account and refresh() re-confirming consent for
+    // it: a write attempted mid-switch must never be judged by the OUTGOING account's cached answer.
+    if (M.session) M.session.consentOn = false;
     const m = await orig.chooseAccount(ms);
     const r = await api.post('/api/account/select', { membershipId: String(m.membershipId) });
     if (r.status !== 200) throw new Error('That Destiny account could not be selected.');
@@ -220,18 +255,34 @@
   // existing caller (write controls, gc-ro dimming, every action handler) gets the real answer with no change
   // of its own. The server's own game_changes table in actions.js act() is still checked again, unconditionally,
   // on every dispatch -- this cached flag only decides whether to attempt a request, never whether it succeeds.
+  // Two independent, both-required signals, matched exactly to what act() itself checks server side: this
+  // account's own server-confirmed consent (M.session.consentOn, game_changes), and the global switch
+  // (M.session.writesEnabled, env.WRITES_ENABLED) -- gameWritesEnabled() is the honest, separate read of the
+  // second one, since "the account said yes" and "writes are even possible right now" are different facts and
+  // this script must never report one as if it answered for both.
   root.gameChangesOn = owner => {
     const cur = M.session && M.session.signedIn ? M.session.owner : '';
     if (!cur) return false;
     if (owner && owner !== cur) return false;
-    return M.session.changesOn === true;
+    return M.session.consentOn === true && M.session.writesEnabled === true;
   };
+  root.gameWritesEnabled = () => M.session && M.session.signedIn ? M.session.writesEnabled === true : false;
   root.gameWritesBlocked = NO_WRITES;   // informational only: no caller reads this today
-  root.gcAssert = owner => { if (!root.gameChangesOn(owner)){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; } };
+  root.gcAssert = owner => {
+    if (root.gameChangesOn(owner)) return;
+    const e = new Error(M.session && M.session.signedIn && M.session.writesEnabled !== true ? WRITES_OFF : CHANGES_OFF); e.readonly = true; throw e;
+  };
   async function refreshChangesOn(){
     if (!M.session || !M.session.signedIn){ return; }
-    try { const r = await api.get('/api/settings/game-changes'); M.session.changesOn = r.status === 200 && !!(r.data && r.data.on); }
-    catch { M.session.changesOn = false; }   // unreadable: fail closed, exactly like every other consent check here
+    try {
+      const r = await api.get('/api/settings/game-changes');
+      // both read from the one response, both fail closed together on anything short of a clean 200: an
+      // unreadable or malformed answer must never be read as "consent is fine, only writes are off" or the
+      // reverse -- either real fact missing means neither is reported as on.
+      const ok = r.status === 200 && r.data && typeof r.data.on === 'boolean' && typeof r.data.writesEnabled === 'boolean';
+      M.session.consentOn = ok && r.data.on; M.session.writesEnabled = ok && r.data.writesEnabled;
+    }
+    catch { M.session.consentOn = false; M.session.writesEnabled = false; }
     if (typeof root.syncGcClass === 'function') try { root.syncGcClass(); } catch {}
   }
   M.refreshChangesOn = refreshChangesOn;
@@ -239,10 +290,11 @@
     if (orig.setGameChanges) orig.setGameChanges(owner, on, src);   // local record: other, non-write features still read it directly
     if (!M.session || !M.session.signedIn || M.session.owner !== owner) return;
     api.post('/api/settings/game-changes', { owner, on: !!on }).then(r => {
-      M.session.changesOn = r.status === 200 && !!(r.data && r.data.on);
+      const ok = r.status === 200 && r.data && typeof r.data.on === 'boolean' && typeof r.data.writesEnabled === 'boolean';
+      M.session.consentOn = ok && r.data.on; M.session.writesEnabled = ok && r.data.writesEnabled;
       if (typeof root.syncGcClass === 'function') try { root.syncGcClass(); } catch {}
       emit();
-    }).catch(() => {});
+    }).catch(() => { M.session.consentOn = false; M.session.writesEnabled = false; });
   };
   // the one sign-in button on every page (other sign-in buttons click it)
   root.addEventListener('click', e => {

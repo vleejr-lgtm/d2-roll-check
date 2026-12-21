@@ -67,7 +67,10 @@ export async function logoutAll(deps, env, s){
 export async function gameChangesRead(env, s){
   if (!s.owner) throw new HttpError(409, 'account_not_selected');
   const r = await env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner).first();
-  return json({ owner: s.owner, on: !!(r && r.allow) });
+  // writesEnabled is the same global switch act() itself checks first, before anything account specific --
+  // exposed here (an existing, already step-up-free route) rather than a new endpoint, so the client can
+  // gate its own write controls on both real facts together, never only the account's own consent.
+  return json({ owner: s.owner, on: !!(r && r.allow), writesEnabled: env.WRITES_ENABLED === 'true' });
 }
 export async function gameChangesWrite(deps, env, s, req){
   const b = await readJson(req, 500); onlyKeys(b, ['owner', 'on']);
@@ -77,7 +80,7 @@ export async function gameChangesWrite(deps, env, s, req){
   await env.DB.prepare('INSERT INTO game_changes (owner, bnet_id, allow, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (owner) DO UPDATE SET allow = excluded.allow, updated_at = excluded.updated_at')
     .bind(s.owner, s.bnet_id, b.on ? 1 : 0, deps.now()).run();
   await audit(deps, env, 'game_changes', s.bnet_id, b.on ? 'on' : 'off');
-  return json({ owner: s.owner, on: b.on });
+  return json({ owner: s.owner, on: b.on, writesEnabled: env.WRITES_ENABLED === 'true' });
 }
 
 export async function exportData(deps, env, s, url){

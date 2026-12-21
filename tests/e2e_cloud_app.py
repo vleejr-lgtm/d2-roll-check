@@ -170,13 +170,15 @@ async def main():
             w = await pg.evaluate("(async () => { const out = []; for (const f of [() => bungie('/Destiny2/Actions/Items/EquipItem/', { itemId: '1' }), () => bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: true }), () => { gcAssert(); return 1; }]) { try { await f(); out.push('sent'); } catch (e) { out.push(e.message.slice(0, 40)); } } return { out, on: gameChangesOn(), ro: document.documentElement.classList.contains('gc-ro') }; })()")
             check('sent' not in w['out'] and w['on'] is False and w['ro'], 'no in-game change can be sent; write controls are dimmed', w)
 
-            # the message says who stopped it: the app (this account's own in-game changes are off), never "Bungie
-            # refused"; controls are off, recommendations stay. Phase 1 (05M): gcAssert()'s own reason (server
-            # confirmed consent off) is now distinct from window.gameWritesBlocked (the generic "this kind of
-            # change is not available here yet" constant for perks/mods/loadouts, which this build never even
-            # attempts) -- the two are no longer the same string by design, since they now mean different things.
+            # the message says who stopped it: the app, never "Bungie refused"; controls are off, recommendations
+            # stay. Phase 1 (05M follow-up): gcAssert() now checks BOTH server-confirmed consent and the global
+            # WRITES_ENABLED switch, naming whichever is actually the reason -- this test server has
+            # WRITES_ENABLED=false (tests/cloud/server.mjs), so that is the one gcAssert() names here, not this
+            # account's own (unset) consent; tests/cloud/cloudmode_tests.mjs exercises both reasons directly.
+            # Either way it is still distinct from window.gameWritesBlocked (the generic "this kind of change is
+            # not available here yet" constant for perks/mods/loadouts, which this build never even attempts).
             wm = await pg.evaluate("(async () => { let err; try { gcAssert(); } catch (e) { err = e; } const c = ApplyPlan.classify(err); return { why: c.why, code: c.code, panelOn: PerkPanel.on(), card: PerkPanel.cardLine ? PerkPanel.cardLine('1', '2') : '' }; })()")
-            check(wm['why'] == 'In-game changes are off for this account. Nothing was sent.' and wm['code'] == 'blocked' and 'Bungie refused' not in wm['why'], 'a blocked change reads: in-game changes off for this account, nothing sent to Bungie (not "Bungie refused")', wm)
+            check(wm['why'] == 'Live changes are turned off for this deployment right now. No changes were sent to Bungie.' and wm['code'] == 'blocked' and 'Bungie refused' not in wm['why'], 'a blocked change reads: live changes off for this deployment, nothing sent to Bungie (not "Bungie refused")', wm)
             not_available = await pg.evaluate("window.gameWritesBlocked")
             check(not_available == 'This kind of change is not available here yet. No changes were sent to Bungie.' and 'staging' not in not_available, 'the generic blocked-kind message names no environment -- it is shown on every build this worker serves, production included', not_available)
             check(wm['panelOn'] is False, 'perk change controls are off while the server side restriction is active')
