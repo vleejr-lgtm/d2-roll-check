@@ -4,8 +4,8 @@
 entered. `worker/app/wrangler.toml`'s `[env.production]` section now carries the owner's confirmed D1
 database id and planned hostname (Dec 20 2026); the Access application's team domain and audience are still
 to be wired in as secrets (step 3/5). This document is the exact sequence to provision the Worker's secrets,
-plus the guarded build and post-deploy verification steps section 7 now covers -- it does not deploy
-anything, and no step here should be read as authorization to deploy.
+the guarded build (section 7), and the now-existing guarded deploy wrapper and rollback procedure (section
+9) -- it does not deploy anything itself, and no step here should be read as authorization to deploy.
 
 **Two-phase migration, owner-approved Dec 20 2026, both phases now on `main`:**
 - **Phase A (`main` `a8c63c02893e0ad798620e36d5329c3d1e5dab8a`, PR #158):** configuration only -- reusing the
@@ -207,16 +207,14 @@ makes one).
 
 This script only builds and verifies a site folder on disk. **It does not deploy anything.**
 
-- **Deploying** the Worker (`wrangler deploy --env production`) is still its own, separate, not-yet-built
-  step. `tools/deploy/verify-deploy.js` continues to refuse `--env production` unconditionally (confirmed
-  unchanged by `tests/ci_guard_tests.js`'s own isolation assertions), and `tools/deploy/deploy-staging.ps1`
-  (M16) remains staging-only by design. **No deploy wrapper exists for production yet.** Building one (its
-  own integrity checks, its own read-back verification, mirroring `deploy-staging.ps1`'s own discipline) is
-  a prerequisite for any real deploy, not something this document provides. Until it exists, do not run
-  `wrangler deploy --env production` directly either -- that step needs its own separate, explicit owner
-  approval regardless of what tooling fronts it, and it must use only the Wrangler version already pinned
-  for `worker/app` (never a bare `npx wrangler`), the same restriction `tests/ci_guard_tests.js` already
-  enforces for the staging wrapper.
+- **Deploying** the Worker now has its own reviewed wrapper: `tools/deploy/deploy-production.ps1` (section
+  9.4), mirroring `deploy-staging.ps1`'s own discipline exactly (pinned Wrangler only, every deployment
+  input fingerprinted, an authenticated read-back) plus production's own additions (`checkNoBrowserKey`
+  instead of a key fingerprint, a `WRITES_ENABLED` preflight, first-deployment-aware rollback guidance).
+  `tools/deploy/verify-deploy.js` now builds `--env production` arguments under the exact same clean-tree/
+  build-id/HEAD checks staging already has (confirmed by `tests/ci_guard_tests.js`'s own assertions).
+  Running `wrangler deploy --env production` directly, outside this wrapper, remains possible and remains
+  the owner's own documented bypass -- use the wrapper.
 - **The post-deploy, credential-free Access check now exists too**: `tools/deploy/verify-production-access.js
   --host <production hostname>`. Three plain, unauthenticated HTTP requests (`/`, `/api/public/manifest`,
   `/admin`), read for status code and redirect target only -- no Cloudflare API token, no Bungie credential.
@@ -292,9 +290,9 @@ sections 1-8. **Reading this section is not performing any of it.**
 
 ### 9.1 Prerequisites (confirm before starting)
 
-1. PR #158 (Phase A config) and PR #159 (Phase B gateway) are merged to `main` -- done
-   (`a8c63c02893e0ad798620e36d5329c3d1e5dab8a`, `b04aabc50eb77a31705a103085433e6293288175`).
-2. This PR (#160: the guarded build script and the post-deploy Access check) is reviewed and merged --
+1. PR #158 (Phase A config), PR #159 (Phase B gateway) and PR #160 (the guarded build script and the
+   post-deploy Access check) are all merged to `main` -- done.
+2. The production deploy wrapper itself (`deploy-production.ps1`, section 9.4) is reviewed and merged --
    **the owner's own decision, not assumed by writing this section.**
 3. Step 4's Confidential Bungie OAuth application exists, with its client id, client secret and API key
    copied somewhere the owner controls (a password manager, not this repository, not this chat).
@@ -335,27 +333,29 @@ Produces `.site`, refuses to proceed if `WRITES_ENABLED` is not `"false"`, and r
 `checkNoBrowserKey` finds anything. A clean run prints `production build ok: <build id>`. **This step alone
 does not deploy anything.**
 
-### 9.4 Deployment authorization -- the actual gap
+### 9.4 Deployment authorization -- a reviewed wrapper now exists
 
-**There is still no deploy wrapper for production.** Staging has one (`deploy-staging.ps1`, M16: pinned
-Wrangler only, an integrity check against the staged bytes, a read-back that confirms the served build id).
-Production has no equivalent. Until one is built and reviewed, the owner's only path to a real deployment is
-running Wrangler directly, by hand:
+`tools/deploy/deploy-production.ps1` mirrors `deploy-staging.ps1`'s own discipline (pinned Wrangler only,
+every deployment input fingerprinted, a byte-for-byte compile comparison, an authenticated read-back that
+confirms the served build id), reusing `deploy-guard.js`'s own, unchanged, environment-agnostic checks.
+Beyond what staging checks, it also: refuses unless the build is genuinely key-free
+(`checkNoBrowserKey`, not the staging key-fingerprint check, which does not apply to a gatewayReads build);
+preflights `WRITES_ENABLED == "false"` twice (before verification and again immediately before the real
+upload); and reads whether any deployment already exists for `env production` before doing anything, so its
+own failure messages never suggest "roll back" when there is nothing to roll back to.
 
 ```powershell
 cd worker/app
-npx wrangler deploy --config wrangler.toml --env production --no-bundle
+..\..\tools\deploy\deploy-production.ps1 -Build <build id>                 # verification only (default)
+..\..\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id>
 ```
 
-**Running this command bypasses every automated guard this repository has for a deploy** -- the staging
-wrapper's own integrity check, its byte-for-byte compile comparison, and its authenticated read-back of the
-served build id all have no production equivalent yet. This is a materially different situation from
-staging, where a reviewed wrapper exists and a direct Wrangler call is the documented *bypass* of something
-already built; here, direct Wrangler *is* the only path, not a bypass of one. The explicit, deliberate
-decision to run this command, on this environment, for the first time, is the owner's own GO -- distinct
-from merely having the secrets entered and the site built. State the build id being deployed and get an
-explicit go-ahead before running it, every time, the same way M16's own real-deploy flag
-(`-Deploy -AuthorizeDeploy <build id>`) requires a build id named out loud, not just a bare switch.
+Verification-only is the default, same as staging -- nothing is deployed until `-Deploy` and
+`-AuthorizeDeploy <the same build id>` are both given, naming the build id out loud, not a bare switch.
+Running `wrangler deploy --env production` directly, outside this wrapper, is still possible (the same
+documented bypass staging has always had) and still bypasses every one of the checks above -- use the
+wrapper. Tests: `tests/deploy_production_tests.ps1` (fake Wrangler, fixture only, no real Cloudflare
+account).
 
 ### 9.5 Access validation (automated by this PR, run by the owner, immediately after any deploy)
 
@@ -370,22 +370,40 @@ appear -- check the Access policy's MFA tab directly (the standing admin-MFA-inh
 disabled organization-wide MFA setting can silently override a correct-looking per-application policy).
 **Do not treat the deployment as complete until this passes.**
 
-### 9.6 Rollback (fail-closed default, no runbook exists yet)
+### 9.6 Rollback (fail-closed, including when no previous version exists)
 
-No production-specific rollback runbook exists (section 7). Until one does, on any post-deploy finding --
-from step 9.5's own check, or anything else -- the default is:
+```powershell
+cd worker/app
+..\..\tools\deploy\deploy-production.ps1 -Rollback
+```
 
-1. **Revert to the last known-good version** through Cloudflare's own deployment history
-   (`npx wrangler deployments list --env production`, then `npx wrangler rollback --env production` to the
-   previous version, or the dashboard's own equivalent), never a fresh deploy of a hastily patched build.
-2. If the finding is itself a secret or Access misconfiguration, **pause rather than patch under pressure**:
+This reads the current deployment (read-only, the same pinned Wrangler), then either:
+
+- **No previous deployment exists** (this was the first deployment ever): refuses outright, by design --
+  there is nothing to roll back TO. The fail-closed action here is explicitly NOT a rollback: leave the
+  Worker as-is (harmless either way, since `WRITES_ENABLED` stays `"false"`), fix forward with a new, fully
+  re-verified deploy through section 9.3-9.4 again, or disable the route/Worker entirely from the Cloudflare
+  dashboard if even that is too much exposure. **Never invent a "previous version" to roll back to.**
+- **A previous deployment exists**: prints the exact `wrangler rollback --env production` command for the
+  owner to run themselves -- this script never runs it. Wrangler itself will ask which version to roll back
+  to; read that version id before confirming.
+
+Either way:
+
+1. If the finding is itself a secret or Access misconfiguration, **pause rather than patch under pressure**:
    there is nothing time-critical enough here to justify reintroducing a key or weakening a check as a quick
    fix -- the same default direction the owner already chose for the automation-key rollback plan (PR #157).
-3. Re-run 9.5 after any rollback or fix, before considering the incident closed.
+2. Re-run 9.5 (and, if a rollback happened, `-ReadBackOnly`) after any rollback or fix, before considering
+   the incident closed.
+
+No FORMAL, written incident runbook exists yet (section 7) -- the behavior above is enforced by the script
+itself, not only described in prose, but a fuller runbook (escalation, communication, a production
+equivalent of `docs/05i-checkpoint-5-review.md` section 7.4) remains its own, separate, not-yet-started
+piece of work.
 
 ### 9.7 What this section does not change
 
-Nothing above is new tooling. 9.2-9.3 restate steps 5 and 7 in sequence; 9.5 restates
-`verify-production-access.js`; 9.4 and 9.6 are the two genuine gaps, written down plainly rather than
-implied. Building a production deploy wrapper and a formal rollback runbook remain their own, separate,
-not-yet-started pieces of work.
+9.2-9.3 restate steps 5 and 7 in sequence; 9.4 and 9.6 restate `deploy-production.ps1`; 9.5 restates
+`verify-production-access.js`. The one genuine remaining gap is a FORMAL, written incident/rollback
+runbook (escalation, communication) beyond what `-Rollback` itself already enforces in code -- its own,
+separate, not-yet-started piece of work.

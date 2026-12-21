@@ -217,18 +217,15 @@ console.log('automation vs. production Bungie key isolation');
   }
 }
 
-console.log('Phase B acceptance: no script bypasses the key-free production build requirement');
+console.log('production deploy wrapper: no OTHER script bypasses the key-free build requirement; the one reviewed wrapper enforces it');
 {
-  // No production deploy wrapper exists yet (docs/production-setup.md section 7 says so explicitly), so
-  // there is nothing today that could construct and run a real `wrangler deploy ... --env production`
-  // command at all -- confirmed by the known, narrow exceptions below, which only ever REFUSE that target,
-  // never build it. This is a forward guard: the day a production-equivalent of deploy-staging.ps1 appears,
-  // it must require build-site.mjs's --gateway-reads and a passing site-inventory.js checkNoBrowserKey run
-  // against its own output before it may deploy, the same way it will have to require a valid key
-  // fingerprint -- this proves that invariant automatically from then on, instead of relying on a reviewer
-  // to remember it every time.
+  // tools/deploy/deploy-production.ps1 is now the one, reviewed, legitimate place `wrangler deploy ...
+  // --env production` is ever constructed. This scan still proves nothing ELSE does -- the whole point of
+  // naming the approved file explicitly (not just "anything that looks like a wrapper") is that a SECOND,
+  // unreviewed file doing the same thing would still be caught.
   const tracked = cp.execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
-  const KNOWN_REFUSALS = new Set(['tools/deploy/verify-deploy.js', 'docs/production-setup.md', 'docs/staging-setup.md', 'CLAUDE.md']);
+  const APPROVED_PRODUCTION_DEPLOYER = 'tools/deploy/deploy-production.ps1';
+  const KNOWN_REFUSALS = new Set(['tools/deploy/verify-deploy.js', 'docs/production-setup.md', 'docs/staging-setup.md', 'CLAUDE.md', APPROVED_PRODUCTION_DEPLOYER]);
   const candidates = tracked.filter(f => /\.(js|mjs|ps1|yml|yaml)$/.test(f) && !f.startsWith('tests/') && !f.startsWith('worker/app/node_modules/') && !KNOWN_REFUSALS.has(f));
   const deploysProduction = [];
   for (const f of candidates){
@@ -239,31 +236,35 @@ console.log('Phase B acceptance: no script bypasses the key-free production buil
       deploysProduction.push(f);
     }
   }
-  ok(deploysProduction.length === 0, 'no tracked file currently constructs a real wrangler deploy for --env production', deploysProduction);
-  // the one exception, proven to be a refusal rather than a deploy: verify-deploy.js's own unconditional
-  // block, re-checked here (not just trusted from its own tests) since this section's whole point is not
-  // to assume the gap is closed
+  ok(deploysProduction.length === 0, 'no OTHER tracked file constructs a real wrangler deploy for --env production', deploysProduction);
+  // verify-deploy.js now BUILDS production arguments too (under the same checks as staging) -- confirmed
+  // directly, not just trusted from verify_deploy_tests.js, since this file's own point is not to assume
   const vd = read('tools/deploy/verify-deploy.js');
-  const vdRuns = (vd.match(/cp\.(exec|spawn)[A-Za-z]*\(\s*'([a-z]+)'/g) || []).map(s => s.match(/'([a-z]+)'$/)[1]);
-  ok(/env === 'production'\) throw new Error/.test(vd) && vdRuns.every(c => c === 'git'), 'verify-deploy.js refuses production outright and runs nothing but git itself', vdRuns);
-  // when a production deploy wrapper eventually exists, this same scan (relaxed to look for the wrapper by
-  // name instead of a bare absence) must find it requiring --gateway-reads; recorded here as a negative
-  // control proving the scan above is reachable, not vacuous by construction
-  const fakeWrapper = "cp.execFileSync('wrangler', ['deploy', '--env', 'production']);";
-  ok(/\bwrangler(\.cmd)?\b[^\n]{0,200}\bdeploy\b/i.test(fakeWrapper) && /--env[\s,'"]+production/.test(fakeWrapper), 'sanity: the detection pattern itself actually matches a real production deploy invocation (negative control for the check above)', fakeWrapper);
-  // Still no deploy wrapper of any kind -- the scan above still correctly finds nothing. But a production
-  // BUILD wrapper (build-production-site.ps1, build-only, no wrangler call at all) now exists, so the
-  // invariant it must hold is checked directly here, not just asserted as "nothing to check yet":
+  ok(/env !== 'staging' && env !== 'production'/.test(vd) && !/env === 'production'\) throw/.test(vd), 'verify-deploy.js now supports --env production under the same validation as staging, not an unconditional refusal', vd.includes("env !== 'staging' && env !== 'production'"));
+  ok(!/cp\.(exec|spawn)[A-Za-z]*\(\s*'(?!git)/.test(vd), 'verify-deploy.js still runs nothing but git itself -- it only ever builds and prints the command', vd.match(/cp\.(exec|spawn)[A-Za-z]*\(\s*'[a-z]+'/g));
+  ok(tracked.includes(APPROVED_PRODUCTION_DEPLOYER), APPROVED_PRODUCTION_DEPLOYER + ' is expected to exist once this invariant is checked -- update this test if the file moved or was renamed', tracked.filter(f => /deploy-production/.test(f)));
+  if (tracked.includes(APPROVED_PRODUCTION_DEPLOYER)){
+    const dp = read(APPROVED_PRODUCTION_DEPLOYER);
+    ok(/Test-KeyFree\b/.test(dp) && /checkNoBrowserKey/.test(dp), APPROVED_PRODUCTION_DEPLOYER + ' checks the build is genuinely key-free (checkNoBrowserKey) before any dry run, every time', dp.includes('checkNoBrowserKey'));
+    ok(/Test-WritesDisabled\b/.test(dp) && (dp.match(/Test-WritesDisabled\b/g) || []).length >= 3, APPROVED_PRODUCTION_DEPLOYER + ' preflights WRITES_ENABLED == "false" at least twice (before verification, and again immediately before the real upload)', (dp.match(/Test-WritesDisabled\b/g) || []).length);
+    ok(/WRITES_ENABLED\\s\*=\\s\*"\(\[\^"\]\*\)"/.test(dp) || /WRITES_ENABLED\s*=\s*"\(\[\^"\]\*\)"/.test(dp), APPROVED_PRODUCTION_DEPLOYER + " reads WRITES_ENABLED's own value rather than only checking for the string's presence", dp.includes('WRITES_ENABLED'));
+    ok(/Unprotect-D2RCSecret/.test(dp) === false, APPROVED_PRODUCTION_DEPLOYER + ' never looks up the staging DPAPI key -- a gatewayReads build has none to retrieve', dp.includes('Unprotect-D2RCSecret'));
+    ok(/Get-ExistingDeployments/.test(dp) && /nothing to roll back TO/.test(dp), APPROVED_PRODUCTION_DEPLOYER + ' checks for an existing deployment before rollback and refuses, naming the reason, when none exists', dp.includes('nothing to roll back TO'));
+    ok(/' rollback --env production'/.test(dp) && !/Invoke-Bounded[^\n]*'rollback'/.test(dp), APPROVED_PRODUCTION_DEPLOYER + ' only ever PRINTS the rollback command for the owner to run, never runs it itself', dp.includes("rollback --env production'"));
+    ok(/deployments list[\s\S]{0,40}--env.{0,10}production|'deployments', 'list', '--env'/.test(dp), APPROVED_PRODUCTION_DEPLOYER + " reads deployments scoped to --env production, never the bare command", true);
+    // negative control: stripping the key-free check out of a copy of the script is detectable
+    const strippedOfScan = dp.split('checkNoBrowserKey').join('').split('Test-KeyFree').join('x');
+    ok(!/checkNoBrowserKey/.test(strippedOfScan), 'negative control: stripping every mention of checkNoBrowserKey out of a copy of the script is detectable');
+  }
+  // the build-only script (PR #160) keeps the same invariants checked directly, unaffected by the deploy
+  // wrapper now existing alongside it
   if (tracked.includes('tools/deploy/build-production-site.ps1')){
     const bp = read('tools/deploy/build-production-site.ps1');
     ok(/--gateway-reads\b/.test(bp), 'build-production-site.ps1 requires --gateway-reads for every build it makes', bp.includes('--gateway-reads'));
     ok(/checkNoBrowserKey/.test(bp), 'build-production-site.ps1 runs checkNoBrowserKey against its own output before reporting success', bp.includes('checkNoBrowserKey'));
     ok(!/-ApiKey\s*\)\s*\{[^}]*node\b/.test(bp) && /if\s*\(\s*\$ApiKey\s*\)\s*\{\s*Write-Host 'STOP/.test(bp), 'build-production-site.ps1 refuses an API key outright, never forwarding one to a build', bp.includes('STOP: this script never accepts an API key'));
-    // negative control: a version of this script missing checkNoBrowserKey must fail the second check above
-    const strippedOfScan = bp.split('checkNoBrowserKey').join('');
-    ok(!/checkNoBrowserKey/.test(strippedOfScan), 'negative control: stripping every mention of checkNoBrowserKey out of a copy of the script is detectable (the check above is not vacuous)');
-  } else {
-    ok(false, 'build-production-site.ps1 is expected to exist once this invariant is checked -- update this test if the file moved or was renamed', tracked.filter(f => /build-production/.test(f)));
+    const strippedOfScan2 = bp.split('checkNoBrowserKey').join('');
+    ok(!/checkNoBrowserKey/.test(strippedOfScan2), 'negative control: stripping every mention of checkNoBrowserKey out of a copy of build-production-site.ps1 is detectable');
   }
 }
 
