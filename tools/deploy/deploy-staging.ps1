@@ -26,7 +26,9 @@ not confirmed by you | 30 UNKNOWN OUTCOME of the deploy: do not retry, run -Read
 
 Wrangler is run with its own saved login. No Cloudflare credential is read, passed or printed here. Wrangler is never
 run in GitHub CI. This wrapper cannot stop an operator who runs wrangler by hand outside it; that bypass is documented
-in docs/staging-setup.md. Cloudflare Access, WRITES_ENABLED = "false" and pending migrations stay manual checks.
+in docs/staging-setup.md. Cloudflare Access, WRITES_ENABLED (05M Phase 1, "true" on staging only, limited to
+the four operations actions.js PHASE1_OPS allowlists -- see docs/cloud-write-phase1.md) and pending migrations
+stay manual checks.
 Works in Windows PowerShell 5.1 and PowerShell 7.
 #>
 param(
