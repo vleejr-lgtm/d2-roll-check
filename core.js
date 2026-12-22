@@ -1066,6 +1066,15 @@ async function pullTo(i, target, asked){
   const txnId = typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: dest }) : null;
   const move = { bind, done: [] };
   try {
+    // Between two characters the target's slot is freed first and Bungie's answer is waited for. A refusal or an
+    // unknown outcome stops here: the requested item has not moved, and nothing else is sent. (Never alongside the
+    // first leg: an unknown outcome there was lost, and a bulk run went on.)
+    if (!toVault && i.charId && i.charId !== target && typeof pmEnsureRoom === 'function'){
+      mayChange(bind);
+      const r = await pmEnsureRoom(target, i.hash, true, false, bind);
+      if (r.err) throw roomError('No room for ' + i.name + ': ' + r.err + '.', r);
+      if (r.moved){ move.done.push('moved ' + r.moved + ' to the vault to make room'); toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); }
+    }
     // 05M Phase 1 correction (source review, Dec 21 2026): a postmaster pull to this SAME character is a
     // real write (PullFromPostmaster, just above) -- it needs the same independent confirmation every other
     // write gets, never an unconditional "verified". Captured before the call, since pullFromPostmaster's
@@ -1085,13 +1094,7 @@ async function pullTo(i, target, asked){
       confirmWrite(txnId, 'TransferItem', { itemId: i.id, characterId: from, transferToVault: true }, i.hash, bind);
       return;
     }
-    if (i.charId){
-      // free a slot on the target (if it's full) while the item travels to the vault: two Bungie calls at once, not one after the other
-      mayChange(bind);
-      const pre = typeof pmEnsureRoom === 'function' && ls.get('pmMakeRoom') !== '0' ? pmEnsureRoom(target, i.hash, true, false, bind).then(r => { if (r && r.moved){ move.done.push('moved ' + r.moved + ' to the vault to make room'); toast('Moved ' + r.moved + ' to the vault to make room'); } }).catch(() => {}) : null;
-      try { await transfer(i, true, i.charId, move); i.charId = null; i.loc = 'Vault'; move.done.push('moved ' + i.name + ' to the vault'); }
-      finally { if (pre) await pre; }
-    }
+    if (i.charId){ await transfer(i, true, i.charId, move); i.charId = null; i.loc = 'Vault'; move.done.push('moved ' + i.name + ' to the vault'); }
     await transfer(i, false, target, move); i.charId = target; i.loc = dest;
     confirmWrite(txnId, 'TransferItem', { itemId: i.id, characterId: target, transferToVault: false }, i.hash, bind);
   } catch (e){

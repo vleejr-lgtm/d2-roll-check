@@ -7,6 +7,8 @@
 #  D. a cannotEquipReason read somewhere else does not block equipping after a move
 #  E. write holds: replayed, older and other account reads, reload and a second tab
 #  F. one dispatch for a double call
+#  G. character to character: Make room on the target finishes, confirmed, before the requested item moves at all;
+#     a failed or unknown Make room moves nothing else, and a bulk run stops at the first unknown outcome
 import json, asyncio, subprocess, os
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,16 +19,16 @@ def check(c, m, x=None):
     if not c: errs.append(m)
 C1, C2 = '100501', '100502'
 PM, VAULT, KIN = 215593132, 138197802, 1498876634
-NAMES = {111: 'Eligible', 222: 'Stored', 333: 'Carried', 555: 'Unreadable', 666: 'NoActions', 777: 'PmNoMove', 888: 'Gated'}
+NAMES = {111: 'Eligible', 222: 'Stored', 333: 'Carried', 444: 'OnTarget', 555: 'Unreadable', 666: 'NoActions', 777: 'PmNoMove', 888: 'Gated'}
 LITE = {str(h): {"displayProperties": {"name": n, "icon": "/i.png"}, "itemType": 3, "itemTypeDisplayName": "Hand Cannon",
-        "inventory": {"tierType": 2 if h == 333 else 5, "bucketTypeHash": KIN}, "classType": 3} for h, n in NAMES.items()}
+        "inventory": {"tierType": 2 if h in (333, 444) else 5, "bucketTypeHash": KIN}, "classType": 3} for h, n in NAMES.items()}
 DEFS = {'/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/%d/' % h: dict(LITE[str(h)], hash=h, doesPostmasterPullHaveSideEffects=False,
         nonTransferrable=h == 777, allowActions=h != 666) for h in NAMES}
 DEFS['/Platform/Destiny2/Manifest/DestinyInventoryBucketDefinition/%d/' % KIN] = {"hash": KIN, "itemCount": 1, "category": 3}
 ITEMS = {'9111': {'itemHash': 111, 'characterId': C1}, '9222': {'itemHash': 222}, '9333': {'itemHash': 333, 'characterId': C1},
          '9555': {'itemHash': 555}, '9666': {'itemHash': 666}, '9777': {'itemHash': 777, 'characterId': C1}, '9888': {'itemHash': 888}}
 def item(h, iid, bucket, **kw): return dict({"itemHash": h, "itemInstanceId": iid, "bucketHash": bucket, "state": 0, "lockable": True}, **kw)
-def profile(lock=(), mint=None, instances=None):
+def profile(lock=(), mint=None, instances=None, full_target=False, locked_target=False):
     ch = {"classType": 1, "light": 2000, "dateLastPlayed": "2026-11-30T00:00:00Z", "raceHash": 1, "emblemPath": "/e.png"}
     st = lambda i: 1 if i in lock else 0
     p = {"characters": {"data": {C1: dict(ch, characterId=C1), C2: dict(ch, characterId=C2, dateLastPlayed="2026-11-01T00:00:00Z")}},
@@ -35,6 +37,11 @@ def profile(lock=(), mint=None, instances=None):
          "characterEquipment": {"data": {C1: {"items": []}, C2: {"items": []}}},
          "itemComponents": {"instances": {"data": instances or {}}}}
     if mint: p['responseMintedTimestamp'] = mint
+    if full_target:   # the other character's only kinetic slot is taken, and there are two items to send there
+        inv = p['characterInventories']['data']
+        inv[C2]['items'] = [item(444, '9444', KIN, state=1 if locked_target else 0)]
+        inv[C1]['items'] = [x for x in inv[C1]['items'] if x['itemInstanceId'] in ('9111', '9333')] + [item(222, '9222', KIN)]
+        p['profileInventory']['data']['items'] = [item(888, '9888', VAULT)]
     return p
 CARDS = "JSON.parse(localStorage.getItem('stream')||'[]').filter(e=>e.kind==='txn')"
 HOLDS = "Object.keys(localStorage).filter(k=>k.startsWith('writeHold:'))"
@@ -216,6 +223,60 @@ async def work(pg, app, ask):
     check(await pg.evaluate(HOLDS) == [] and await pg.evaluate("document.getElementById('holdNotice').hidden"), 'E: a read in one tab clears the hold and its notice in the other')
     await tab.close()
 
+    # ---- G. Make room on the target first ----
+    ask('items ' + json.dumps({'9444': {'itemHash': 444, 'characterId': C2}, '9222': {'itemHash': 222, 'characterId': C1}}))
+    ask('profile ' + json.dumps(profile(full_target=True)))
+    sent = []
+    pg.on('request', lambda r: sent.append((r.post_data_json.get('itemId'), r.url.rsplit('/', 1)[-1], r.post_data_json.get('transferToVault'))) if '/api/actions/' in r.url else None)
+    async def target_page():
+        await open_page(); del sent[:]
+    MV = "pullTo({id:'9333',hash:333,charId:'100501',name:'Carried',loc:'Hunter'}, '100502')" + OK
+    async def left(rt):   # the fake Bungie does not move items itself: after the first leg the item is in the vault
+        resp = await rt.fetch(); d = rt.request.post_data_json
+        if d.get('itemId') == '9333' and d.get('transferToVault'): ask('items ' + json.dumps({'9333': {'itemHash': 333}}))
+        await rt.fulfill(response=resp)
+    await target_page(); await pg.route('**/api/actions/transferItem', left)
+    o = await pg.evaluate(MV); new()
+    check(o == 'sent' and [x[0] for x in sent] == ['9444', '9333', '9333'] and [x[2] for x in sent] == [True, True, False],
+          'G: Make room first, then the item to the vault, then to the other character', (o, sent))
+    await pg.unroute('**/api/actions/transferItem', left); ask('items ' + json.dumps({'9333': {'itemHash': 333, 'characterId': C1}}))
+
+    await target_page(); ask('next write network')
+    o = await pg.evaluate(MV); new(); c = await last()
+    check(o != 'sent' and o['amb'] and [x[0] for x in sent] == ['9444'], 'G: unknown Make room outcome: the requested item is never sent', (o, sent))
+    check(c.get('status') == 'unconfirmed' and not c.get('bungieOp'), 'G: the card is Unconfirmed, never Not sent or Partly done, and nothing later can verify it', c)
+    check(len(await pg.evaluate(HOLDS)) == 1 and (await pg.evaluate(HOLDS))[0].endswith('|i:9444'), 'G: and the item Make room touched is the one held', await pg.evaluate(HOLDS))
+
+    async def never(rt):
+        if rt.request.post_data_json.get('itemId') == '9333': return await rt.fulfill(status=502, body='{"error":"preflight_failed","sent":false}', headers={'content-type': 'application/json'})
+        await rt.continue_()
+    await target_page(); await pg.route('**/api/actions/transferItem', never); ask('next write network')
+    o = await pg.evaluate(MV); new(); c = await last()
+    check(c.get('status') == 'unconfirmed' and [x[0] for x in sent] == ['9444'], 'G: an unknown Make room is never hidden by what a later step would have said', (c, sent))
+    await pg.unroute('**/api/actions/transferItem', never)
+
+    await target_page(); ask('next write code:1663')
+    o = await pg.evaluate(MV); new(); c = await last()
+    check(o != 'sent' and [x[0] for x in sent] == ['9444'] and c.get('status') == 'rejected', 'G: Make room refused by Bungie: the requested item does not move', (o, c, sent))
+
+    ask('profile ' + json.dumps(profile(full_target=True, locked_target=True))); await target_page()
+    o = await pg.evaluate(MV); w = new(); c = await last()
+    check(o != 'sent' and not sent and not w and c.get('status') == 'notsent', 'G: a full target of locked items: nothing is sent at all', (o, c, sent))
+    ask('profile ' + json.dumps(profile(full_target=True)))
+
+    await target_page(); ask('next write network')
+    o = await pg.evaluate("pullTo({id:'9111',hash:111,charId:'100501',postmaster:true,name:'Eligible',loc:'Postmaster'}, '100502')" + OK); new()
+    check(o != 'sent' and [x[0] for x in sent] == ['9444'], 'G: from the Postmaster too: an unknown Make room stops before the pull', (o, sent))
+
+    await open_page('index.html#weapons', "typeof state === 'object' && !state.scanning && (state.chars || []).length === 2 && state.items.length >= 3")
+    del sent[:]
+    await pg.evaluate("document.getElementById('charSel').value = '100502'; state.picked = new Set(['9333','9222']); 0")
+    ask('next write network')
+    await pg.evaluate("document.getElementById('bulkPull').onclick()"); await pg.wait_for_timeout(1500); new()
+    status = await pg.evaluate("document.getElementById('status').textContent")
+    check([x[0] for x in sent] == ['9444'], 'G: a bulk Pull stops at the first unknown outcome: the second item is not touched', sent)
+    check('did not confirm' in status, 'G: and the run says so', status)
+
 async def main():
     srv = subprocess.Popen(['node', os.path.join(HERE, 'cloud', 'server.mjs'), '--site', '--writes-enabled'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=REPO)
     def ask(cmd):
@@ -240,7 +301,7 @@ async def main():
                     return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)
                 await ctx.route('https://www.bungie.net/Platform/**', bungie)
                 await ctx.route('https://www.bungie.net/common/**', bungie)
-                await ctx.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"}))
+                await ctx.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(status=200, body='dimwishlist:item=1&perks=2\n', headers={"access-control-allow-origin": "*"}))
                 pg = await ctx.new_page()
                 pageerrors = []
                 pg.on('pageerror', lambda e: pageerrors.append(str(e)))
