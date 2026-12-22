@@ -47,8 +47,8 @@ function validate(op, b){
   }
   if (op.fields.includes('itemId') && b.itemId === '0' && !op.stack) throw new HttpError(400, 'bad_itemId');
 }
-// The two definition flags that decide whether Bungie allows the move at all, read from Bungie with the server's own
-// key (never from the client) and kept for an hour. Unreadable = not checked = nothing is sent.
+// The definition flags that decide whether Bungie allows a change at all (allowActions: only an explicit false), read
+// from Bungie with the server's own key (never from the client) and kept for an hour. Unreadable = not checked = nothing is sent.
 const DEF_TTL = 3600e3, defRules = new Map();
 async function itemRules(deps, env, hash){
   const had = defRules.get(hash);
@@ -57,7 +57,7 @@ async function itemRules(deps, env, hash){
   try { const r = await platformGetPublic(deps, env, '/Destiny2/Manifest/DestinyInventoryItemDefinition/' + hash + '/'); j = await r.json(); }
   catch { /* handled below */ }
   if (!j || j.ErrorCode !== 1 || !j.Response) throw new HttpError(502, 'preflight_failed');
-  const rules = { at: deps.now(), inGame: j.Response.doesPostmasterPullHaveSideEffects === true, noMove: j.Response.nonTransferrable === true };
+  const rules = { at: deps.now(), inGame: j.Response.doesPostmasterPullHaveSideEffects === true, noMove: j.Response.nonTransferrable === true, noActions: j.Response.allowActions === false };
   if (defRules.size > 2000) defRules.clear();
   defRules.set(hash, rules);
   return rules;
@@ -68,8 +68,13 @@ async function preflight(deps, env, s, op, b, token){
   const chars = p && p.characters && p.characters.data;
   if (!chars) throw new HttpError(502, 'preflight_failed');
   if (!Object.prototype.hasOwnProperty.call(chars, b.characterId)) throw new HttpError(403, 'not_your_character');
-  if (op === OPS.pullFromPostmaster && (await itemRules(deps, env, b.itemReferenceHash)).inGame) throw new HttpError(403, 'pull_needs_game');
-  if (op === OPS.transferItem && (await itemRules(deps, env, b.itemReferenceHash)).noMove) throw new HttpError(403, 'not_transferrable');
+  // pull and transfer name the definition; Bungie acts on that hash for a stack, and an instanced copy must match it below
+  if (op === OPS.pullFromPostmaster || op === OPS.transferItem){
+    const rules = await itemRules(deps, env, b.itemReferenceHash);
+    if (rules.noActions) throw new HttpError(403, 'actions_not_allowed');
+    if (op === OPS.pullFromPostmaster && rules.inGame) throw new HttpError(403, 'pull_needs_game');
+    if (op === OPS.transferItem && rules.noMove) throw new HttpError(403, 'not_transferrable');
+  }
   if (!op.fields.includes('itemId') || b.itemId === '0') return;
   let r, j;
   try { r = await platformGet(deps, env, base + '/Item/' + b.itemId + '/?components=307', token); j = await r.json(); }
@@ -78,6 +83,8 @@ async function preflight(deps, env, s, op, b, token){
   const item = j.ErrorCode === 1 && j.Response && j.Response.item && j.Response.item.data;
   if (!item) throw new HttpError(409, 'item_not_found');
   if (b.itemReferenceHash != null && item.itemHash !== b.itemReferenceHash) throw new HttpError(409, 'item_mismatch');
+  // equip and lock name no definition: the hash is the one Bungie just showed for this copy
+  if ((op === OPS.equipItem || op === OPS.setLockState) && (await itemRules(deps, env, item.itemHash)).noActions) throw new HttpError(403, 'actions_not_allowed');
   const on = j.Response.characterId ? String(j.Response.characterId) : '', want = op.where(b);
   if (want === 'character' && on !== b.characterId) throw new HttpError(409, 'item_moved');
   if (want === 'vault' && on) throw new HttpError(409, 'item_moved');

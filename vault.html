@@ -558,9 +558,9 @@ function itemHtml(i){
   const canMove = !!i.id && auth.valid() && state.acct, target = selChar(), tname = ((state.chars.find(c => c.id === target) || {}).name) || 'character';
   const pullOk = classOk(i, target);
   // a Postmaster item Bungie will not hand to an app says so instead of offering Pull (read once, then redrawn)
-  const rule = i.postmaster && typeof itemRules === 'function' ? ruleKnown(i.hash) : null, stuck = !!(rule && rule.inGame);
-  if (i.postmaster && !rule && typeof itemRules === 'function' && !ruleAsked.has(i.hash)){ ruleAsked.add(i.hash); itemRules(i.hash).then(r => { if (r && r.inGame) drawSoon(); }); }
-  const acts = stuck ? '<span class="pmwhy">' + esc(PM_WHY) + '</span>' : canMove ? [
+  const rule = i.postmaster && typeof itemRules === 'function' ? ruleKnown(i.hash) : null, stuck = !!pullWhy(rule);
+  if (i.postmaster && !rule && typeof itemRules === 'function' && !ruleAsked.has(i.hash)){ ruleAsked.add(i.hash); itemRules(i.hash).then(r => { if (pullWhy(r)) drawSoon(); }); }
+  const acts = stuck ? '<span class="pmwhy">' + esc(pullWhy(rule)) + '</span>' : canMove ? [
     (i.charId !== target || i.postmaster) && !i.equipped ? '<button class="ghost" data-act="pull" data-id="' + esc(i.id) + '"' + (pullOk ? ' title="Move to your ' + esc(tname) + ' (Pull to: menu, top right)"' : ' disabled title="' + esc(CLASS[i.cls] || 'Class') + ' armor: it can only go to a ' + esc(CLASS[i.cls] || 'matching') + ' character. Pick one in Pull to."') + '>' + (i.postmaster ? '📬 Pull' : '⬇ Pull') + '</button>' : '',
     i.charId && !i.equipped && !i.postmaster ? '<button class="ghost" data-act="vault" data-id="' + esc(i.id) + '" title="Send to the vault">Vault</button>' : '',
     (i.kind === 'weapons' || i.kind === 'armor') && i.lockable !== false ? '<button class="ghost' + (i.locked ? ' on' : '') + '" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + '">' + lockIcon(i.locked) + '</button>' : ''].join('') : '';

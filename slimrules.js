@@ -7,7 +7,7 @@
 // fields of a plug definition no code in this repository reads (audited Dec 4 2026). Everything else is kept verbatim,
 // so a field a later feature needs is there unless it is named here.
 const DROP = ['translationBlock', 'action', 'quality', 'preview', 'backgroundColor', 'iconWatermarkShelved', 'iconWatermarkFeatured', 'displaySource',
-  'uiItemDisplayStyle', 'tooltipStyle', 'secondaryIcon', 'acquireRewardSiteHash', 'acquireUnlockHash', 'allowActions',
+  'uiItemDisplayStyle', 'tooltipStyle', 'secondaryIcon', 'acquireRewardSiteHash', 'acquireUnlockHash',
   'equippable', 'specialItemType', 'talentGrid'];
 // ModRules.plugKind -> chunk
 const GROUP = { cosmetic: 'plugs-cosmetic', weapon: 'plugs-weapon', subclass: 'plugs-subclass', tuning: 'plugs-armor', masterwork: 'plugs-armor',

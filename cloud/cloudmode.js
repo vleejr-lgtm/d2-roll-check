@@ -46,7 +46,8 @@
   const NOT_SENT = { preflight_failed: 'The app server could not check this item with Bungie, so nothing was sent. Try again.',
     rate_limited: 'Too many changes in a short time. Nothing was sent. Wait a minute and try again.',
     pull_needs_game: 'In-game retrieval required. Visit the Postmaster in Destiny 2 to collect this item.',
-    not_transferrable: 'This item cannot be transferred. It stays where it is.' };
+    not_transferrable: 'This item cannot be transferred. It stays where it is.',
+    actions_not_allowed: 'Bungie does not allow apps to act on this item. Do it in Destiny 2.' };
   const api = root.CloudApi.createApi();
   const orig = { signOut: root.signOut, chooseAccount: root.chooseAccount, pickDestinyAccount: root.pickDestinyAccount, setGameChanges: root.setGameChanges };
   const M = root.D2RC_CLOUD = { api, session: null, engine: null, sync: null, applied: 0, sessionErr: null };
@@ -159,7 +160,7 @@
     if (r.status === 409){ const e = new Error('What this app knew about that item changed. Nothing was sent. Refresh to see what you have now.'); e.stale = true; throw e; }
     if (d.outcome === 'ambiguous'){ const e = new Error('No clear answer came back from Bungie, so this change may or may not have happened. It was not sent again. Refresh to see what you have now.'); e.ambiguous = true; throw e; }
     // the worker says it sent nothing (sent: false), or refused before looking at the operation
-    if (d.sent === false || BEFORE_ACT.has(d.error)){ const e = new Error(NOT_SENT[d.error] || 'The app server refused this change before sending it (' + (d.error || r.status) + '). Nothing was sent.'); e.readonly = true; if (d.error === 'pull_needs_game' || d.error === 'not_transferrable') e.skip = true; throw e; }
+    if (d.sent === false || BEFORE_ACT.has(d.error)){ const e = new Error(NOT_SENT[d.error] || 'The app server refused this change before sending it (' + (d.error || r.status) + '). Nothing was sent.'); e.readonly = true; if (d.error === 'pull_needs_game' || d.error === 'not_transferrable' || d.error === 'actions_not_allowed') e.skip = true; throw e; }
     if (d.outcome !== 'ok' && d.outcome !== 'refused'){ const e = new Error('The app server could not confirm this change (' + (d.error || r.status) + ').'); e.ambiguous = true; throw e; }
     const bungie = d.bungie || {};
     if (bungie.ErrorCode !== 1){

@@ -1143,7 +1143,7 @@ async function runAction(act, id, btn){
     if (act === 'lock'){ await setLock(i, !i.locked); toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name); }
     else if (act === 'pull'){ await pullTo(i, selChar()); toast('Pulled ' + i.name + ' to ' + i.loc); }
     else if (act === 'unequip'){ const sub = await unequip(i); toast('Equipped ' + sub.name + ' instead. ' + i.name + ' is free to move.'); }
-    else if (act === 'vault'){ if (i.postmaster){ await pullFromPostmaster(i); } await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; toast('Sent ' + i.name + ' to the vault'); }
+    else if (act === 'vault'){ await pullTo(i, null); toast('Sent ' + i.name + ' to the vault'); }
   } catch (e){ if (isGoneError(e)) dropGone(i); else setStatus(i.name + ': ' + e.message, true); }
   render();
 }
@@ -1166,8 +1166,9 @@ async function unequip(i){
     .sort((a, b) => rank(a) - rank(b) || ((b.score || b.total || 0) - (a.score || a.total || 0)));
   const sub = cands[0];
   if (!sub) throw new Error('No other non-exotic item for that slot to swap in. Equip something else in game first.');
-  if (sub.charId !== cid){ setStatus('Moving ' + sub.name + ' to that character to swap in...'); await pullTo(sub, cid); await sleep(300); }
-  await equipItem(sub, cid);
+  const bind = actBind();   // the swap: the move and the equip for one account
+  if (sub.charId !== cid){ setStatus('Moving ' + sub.name + ' to that character to swap in...'); await pullTo(sub, cid, bind); await sleep(300); }
+  await equipItem(sub, cid, bind);
   const who = (state.chars.find(c => c.id === cid) || {}).name || 'Character';
   sub.equipped = true; sub.loc = who + ' (equipped)';
   i.equipped = false; i.loc = who;
@@ -1207,7 +1208,7 @@ $('bulkUnlock').onclick = needAuth(async () => {
   await bulkRun('Unlocking', sel, async i => { if (!i.locked || keepLockedA(i)) return 'skip'; await setLock(i, false); await sleep(250); });
 });
 $('bulkPull').onclick = needAuth(() => bulkRun('Pulling', picked(), async i => { const t = selChar(); if (i.charId === t) return 'skip'; await pullTo(i, t); await sleep(300); }));
-$('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', picked(), async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; }));
+$('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', picked(), async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await pullTo(i, null); }));
 $('bulkAll').onclick = () => { (state.shown || []).forEach(i => state.picked.add(i.id)); render(); };
 $('bulkNone').onclick = () => { state.picked.clear(); render(); };
 $('btnLockKeep').onclick = needAuth(() => bulkRun('Locking keepers', state.items.filter(i => i.v === 'keep'), async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
@@ -1456,7 +1457,7 @@ function renderArmor(i, shot){
   };
   if ($('dPull')) $('dPull').onclick = async () => { try { await pullTo(i, selChar()); toast('Pulled to ' + i.loc); } catch (e){ setStatus(e.message, true); } again(); };
   if ($('dUneq')) $('dUneq').onclick = async () => { try { const sub = await unequip(i); toast('Equipped ' + sub.name + ' instead'); } catch (e){ setStatus(e.message, true); } again(); };
-  if ($('dVault')) $('dVault').onclick = async () => { try { await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; toast('Sent to vault'); } catch (e){ setStatus(e.message, true); } again(); };
+  if ($('dVault')) $('dVault').onclick = async () => { try { await pullTo(i, null); toast('Sent to vault'); } catch (e){ setStatus(e.message, true); } again(); };
   $('dCopy').onclick = () => copyText('id:' + i.id, 'Copied. Paste it into the DIM search bar.');
   $('dbody').querySelectorAll('[data-goto]').forEach(r => r.onclick = () => { const x = byId(r.dataset.goto); if (x && x !== i) openArmor(x); });
 }

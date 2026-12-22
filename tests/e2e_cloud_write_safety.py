@@ -1,0 +1,257 @@
+# 05M Phase 1 write safety, on the built cloud site with the real worker, local D1 and a fake Bungie:
+#  A. eligibility is established before anything moves: an unreadable definition or allowActions false sends nothing,
+#     not even the Make room move, from any entry point, and the worker refuses all four writes itself
+#  B. an account switch or changes turned off during an asynchronous check or Make room sends nothing, and leaves no
+#     card under another account
+#  C. "Not sent" only when nothing reached Bungie; anything after a completed step is "Partly done"
+#  D. a cannotEquipReason read somewhere else does not block equipping after a move
+#  E. write holds: replayed, older and other account reads, reload and a second tab
+#  F. one dispatch for a double call
+import json, asyncio, subprocess, os
+from playwright.async_api import async_playwright
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+errs = []
+def check(c, m, x=None):
+    print(('  ok   ' if c else '  FAIL ') + m + ('' if c or x is None else '  ' + str(x)[:500]))
+    if not c: errs.append(m)
+C1, C2 = '100501', '100502'
+PM, VAULT, KIN = 215593132, 138197802, 1498876634
+NAMES = {111: 'Eligible', 222: 'Stored', 333: 'Carried', 555: 'Unreadable', 666: 'NoActions', 777: 'PmNoMove', 888: 'Gated'}
+LITE = {str(h): {"displayProperties": {"name": n, "icon": "/i.png"}, "itemType": 3, "itemTypeDisplayName": "Hand Cannon",
+        "inventory": {"tierType": 2 if h == 333 else 5, "bucketTypeHash": KIN}, "classType": 3} for h, n in NAMES.items()}
+DEFS = {'/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/%d/' % h: dict(LITE[str(h)], hash=h, doesPostmasterPullHaveSideEffects=False,
+        nonTransferrable=h == 777, allowActions=h != 666) for h in NAMES}
+DEFS['/Platform/Destiny2/Manifest/DestinyInventoryBucketDefinition/%d/' % KIN] = {"hash": KIN, "itemCount": 1, "category": 3}
+ITEMS = {'9111': {'itemHash': 111, 'characterId': C1}, '9222': {'itemHash': 222}, '9333': {'itemHash': 333, 'characterId': C1},
+         '9555': {'itemHash': 555}, '9666': {'itemHash': 666}, '9777': {'itemHash': 777, 'characterId': C1}, '9888': {'itemHash': 888}}
+def item(h, iid, bucket, **kw): return dict({"itemHash": h, "itemInstanceId": iid, "bucketHash": bucket, "state": 0, "lockable": True}, **kw)
+def profile(lock=(), mint=None, instances=None):
+    ch = {"classType": 1, "light": 2000, "dateLastPlayed": "2026-11-30T00:00:00Z", "raceHash": 1, "emblemPath": "/e.png"}
+    st = lambda i: 1 if i in lock else 0
+    p = {"characters": {"data": {C1: dict(ch, characterId=C1), C2: dict(ch, characterId=C2, dateLastPlayed="2026-11-01T00:00:00Z")}},
+         "profileInventory": {"data": {"items": [item(222, '9222', VAULT, state=st('9222')), item(555, '9555', VAULT), item(666, '9666', VAULT), item(888, '9888', VAULT)]}},
+         "characterInventories": {"data": {C1: {"items": [item(111, '9111', PM), item(777, '9777', PM), item(333, '9333', KIN, state=st('9333'))]}, C2: {"items": []}}},
+         "characterEquipment": {"data": {C1: {"items": []}, C2: {"items": []}}},
+         "itemComponents": {"instances": {"data": instances or {}}}}
+    if mint: p['responseMintedTimestamp'] = mint
+    return p
+CARDS = "JSON.parse(localStorage.getItem('stream')||'[]').filter(e=>e.kind==='txn')"
+HOLDS = "Object.keys(localStorage).filter(k=>k.startsWith('writeHold:'))"
+V = "document.querySelector('.vit') !== null"
+OK = ".then(()=>'sent', e=>({m:e.message, amb:!!e.ambiguous}))"
+def move(iid, h, target=C1): return "transfer({id:'%s',hash:%d,charId:null,name:'%s',loc:'Vault'}, false, '%s')" % (iid, h, NAMES[h], target) + OK
+
+async def until(pg, expr, timeout=20):
+    for _ in range(int(timeout * 10)):
+        try:
+            if await pg.evaluate(expr): return True
+        except Exception: pass
+        await asyncio.sleep(0.1)
+    check(False, 'timed out waiting for ' + expr); return False
+
+async def work(pg, app, ask):
+    await pg.goto(app + '/index.html')
+    await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
+    await pg.evaluate("document.getElementById('btnAuth').click()")
+    await pg.wait_for_selector('#clTrusted')
+    async with pg.expect_navigation(url=lambda u: u.startswith(app + '/index.html'), timeout=20000): await pg.click('[data-cldlg="go"]')
+    await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn && localStorage.getItem('acctOwner') === '100:100001'")
+    async def open_page(name='vault.html', ready=V):
+        await pg.goto(app + '/' + name); await until(pg, ready)
+        await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn")
+        await pg.evaluate("setGameChanges('100:100001', true, 'user')"); await until(pg, "gameChangesOn('100:100001') === true"); await pg.wait_for_timeout(400)
+        await pg.evaluate("localStorage.setItem('stream','[]'); Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k)); 0")
+        new()
+    seen = [0]
+    def new():
+        w = ask('writes'); r = w[seen[0]:]; seen[0] = len(w); return [(x['op'], x['id']) for x in r]
+    async def last():
+        c = await pg.evaluate(CARDS); return c[0] if c else {}
+    DEF = '**/api/public/definition?*hash=%d'
+    async def broken(rt): await rt.fulfill(status=503, body='{"error":"x"}', headers={'content-type': 'application/json'})
+    async def forget(h): await pg.evaluate("(async()=>{ ruleMem.delete(%d); entMem.delete('DestinyInventoryItemDefinition:%d'); await cacheSet('ent:DestinyInventoryItemDefinition/%d', null); })()" % (h, h, h))
+    # holds the page's own rule lookup for one item, so something can change while an operation is waiting on it
+    async def gated(h, call, act):
+        await pg.evaluate("""(h => { const real = itemRules; window.__hit = false; const gate = new Promise(r => window.__open = r);
+          itemRules = async x => { if (+x === h){ window.__hit = true; await gate; } return real(x); }; })(%d)""" % h)
+        await pg.evaluate("window.__p = (" + call + "); 0")
+        check(await until(pg, 'window.__hit'), 'the check of item %d was reached' % h)
+        await pg.evaluate(act); await pg.evaluate("window.__open()")
+        return await pg.evaluate("window.__p")
+    SWITCH = "(async()=>{ localStorage.setItem('auth', JSON.stringify({token:'cloud-session',exp:Date.now()+36e5,bnetId:'200',cloud:1})); await switchOwner('200:200001'); })()"
+    BACK = "(async()=>{ localStorage.setItem('auth', JSON.stringify({token:'cloud-session',exp:Date.now()+36e5,bnetId:'100',cloud:1})); await switchOwner('100:100001'); })()"
+
+    # ---- A. eligibility before anything moves ----
+    await open_page()
+    await pg.route(DEF % 555, broken)
+    o = await pg.evaluate(move('9555', 555)); w = new()
+    check(o != 'sent' and not w, 'A: unreadable definition: nothing is sent, not even the Make room move', (o, w))
+    await pg.unroute(DEF % 555, broken)
+    await pg.route(DEF % 333, broken); await forget(333)
+    o = await pg.evaluate(move('9222', 222)); w = new()
+    check(o != 'sent' and not w, 'A: a Make room candidate whose definition cannot be read is not moved', (o, w))
+    await pg.unroute(DEF % 333, broken)
+    await open_page()
+    o = await pg.evaluate(move('9666', 666)); w = new()
+    check(o != 'sent' and not w and 'does not allow' in o['m'], 'A: allowActions false: refused before Make room, nothing sent', (o, w))
+    o = await pg.evaluate("setLock({id:'9666',hash:666,charId:null,name:'NoActions',loc:'Vault'}, true)" + OK); w = new()
+    check(o != 'sent' and not w, 'A: allowActions false: no lock', (o, w))
+    o = await pg.evaluate("equipItem({id:'9666',hash:666,name:'NoActions',loc:'Vault'}, '100501')" + OK); w = new()
+    check(o != 'sent' and not w, 'A: allowActions false: no equip', (o, w))
+    r = await pg.evaluate("""(async()=>{ const s = await (await fetch('/api/session')).json(), out = [];
+      const ops = { transferItem: {itemReferenceHash:666, stackSize:1, transferToVault:false}, equipItem: {}, setLockState: {state:true}, pullFromPostmaster: {itemReferenceHash:666, stackSize:1} };
+      let n = 0;
+      for (const [op, extra] of Object.entries(ops)){
+        const x = await fetch('/api/actions/' + op, { method:'POST', headers:{'Content-Type':'application/json','X-D2RC-CSRF':s.csrf},
+          body: JSON.stringify(Object.assign({ owner:s.owner, opId:'direct000000000000' + (n++), characterId:'100501', itemId:'9666' }, extra)) });
+        out.push([op, x.status, await x.json()]);
+      }
+      return out; })()""")
+    check(all(x[1] == 403 and x[2].get('error') == 'actions_not_allowed' and x[2].get('sent') is False for x in r) and not new(),
+          'A: the worker refuses all four writes for an allowActions false item from its own definition read', r)
+    o = await pg.evaluate("pullTo({id:'9777',hash:777,charId:'100501',postmaster:true,name:'PmNoMove',loc:'Postmaster'}, null)" + OK); w = new()
+    check(o != 'sent' and not w, 'A: Postmaster to vault of a non transferable item is refused before the pull', (o, w))
+    await pg.evaluate("""(async()=>{ state.gear.set('9777',{id:'9777',hash:777,charId:'100501',postmaster:true,name:'PmNoMove',kind:'weapons',loc:'Postmaster'});
+      const d=document.createElement('div'); d.className='rp-move'; d.innerHTML='<button data-rmove="9777|vault">v</button>'; document.body.appendChild(d); d.firstChild.click(); })()""")
+    await pg.wait_for_timeout(4000); w = new()
+    check(not w, 'A: the roll card Vault button does not pull it either', w)
+
+    # ---- B. account and authorization after every wait ----
+    await open_page()
+    o = await gated(888, move('9888', 888), SWITCH); w = new()
+    cards = await pg.evaluate(CARDS)
+    check(o != 'sent' and not w, 'B: account switch during the eligibility check: nothing is sent', (o, w))
+    check(not any(c.get('name') == 'Gated' for c in cards), 'B: and no card appears under the other account', cards)
+    await pg.evaluate(BACK)
+    await open_page()
+    await pg.evaluate("itemRules(222)")
+    o = await gated(333, move('9222', 222), SWITCH); w = new()
+    cards = await pg.evaluate(CARDS)
+    check(o != 'sent' and not w, 'B: account switch during Make room: nothing is sent', (o, w))
+    check(not cards, 'B: and the first account\'s card is not in the other account\'s Activity', cards)
+    await pg.evaluate(BACK)
+    await open_page()
+    await pg.evaluate("itemRules(222)")
+    o = await gated(333, move('9222', 222), "D2RC_CLOUD.session.consentOn = false; 0"); w = new()
+    c = await last()
+    check(o != 'sent' and not w, 'B: changes turned off during Make room: nothing is sent', (o, w))
+    check(c.get('status') == 'notsent', 'B: and the card says Not sent, not Rejected', c)
+
+    # ---- C. Not sent only when nothing reached Bungie ----
+    async def refuse_leg(to_vault):
+        async def h(rt):
+            if rt.request.post_data_json.get('transferToVault') is to_vault:
+                return await rt.fulfill(status=502, body='{"error":"preflight_failed","sent":false}', headers={'content-type': 'application/json'})
+            await rt.continue_()
+        await pg.route('**/api/actions/transferItem', h); return h
+    await open_page()
+    h = await refuse_leg(False)
+    o = await pg.evaluate(move('9222', 222)); w = new(); c = await last()
+    check(w == [('TransferItem', '9333')] and c.get('status') == 'partial', 'C: Make room landed, the move was refused unsent: Partly done', (w, c))
+    check('nothing was sent' not in (c.get('note') or '').lower() and 'vault' in (c.get('note') or ''), 'C: and the note says what did happen', c)
+    await pg.unroute('**/api/actions/transferItem', h)
+    await open_page()
+    h = await refuse_leg(False)
+    o = await pg.evaluate("pullTo({id:'9111',hash:111,charId:'100501',postmaster:true,name:'Eligible',loc:'Postmaster'}, '100502')" + OK); w = new(); c = await last()
+    check(('PullFromPostmaster', '9111') in w and c.get('status') == 'partial', 'C: Postmaster pull landed, a later step refused unsent: Partly done', (w, c))
+    check(o != 'sent' and 'nothing was sent' not in o['m'].lower() and 'Postmaster' in o['m'], 'C: the message shown says the same', o)
+    await pg.unroute('**/api/actions/transferItem', h)
+    await open_page()
+    h = await refuse_leg(False)
+    o = await pg.evaluate("pullTo({id:'9333',hash:333,charId:'100501',name:'Carried',loc:'Hunter'}, '100502')" + OK); w = new(); c = await last()
+    check(w == [('TransferItem', '9333')] and c.get('status') == 'partial' and 'vault' in c.get('note', ''), 'C: vault leg landed, the last leg refused: Partly done, in the vault', (w, c))
+    await pg.unroute('**/api/actions/transferItem', h)
+    await open_page()
+    h = await refuse_leg(True)
+    o = await pg.evaluate("transfer({id:'9333',hash:333,charId:'100501',name:'Carried',loc:'Hunter'}, true, '100501')" + OK); w = new(); c = await last()
+    check(not w and c.get('status') == 'notsent', 'C: control: refused with nothing done before it is Not sent', (w, c))
+    await pg.unroute('**/api/actions/transferItem', h)
+    await open_page()
+    ask('next write code:36')
+    async def off_after(rt):
+        resp = await rt.fetch(); await pg.evaluate("D2RC_CLOUD.session.consentOn = false; 0"); await rt.fulfill(response=resp)
+    await pg.route('**/api/actions/setLockState', off_after)
+    o = await pg.evaluate("setLock({id:'9222',hash:222,charId:null,name:'Stored',loc:'Vault'}, true)" + OK); c = await last(); new()
+    check(c.get('status') == 'rejected', 'C: Bungie refused once and the retry was stopped: it reached Bungie, so never "Not sent"', (o, c))
+    await pg.unroute('**/api/actions/setLockState', off_after)
+
+    # ---- F. one dispatch for a double call ----
+    await open_page()
+    o = await pg.evaluate("Promise.all([1,2].map(()=>transfer({id:'9333',hash:333,charId:'100501',name:'Carried',loc:'Hunter'}, true, '100501')" + OK + "))"); w = new()
+    check(len(w) == 1, 'F: a double call sends one write', (o, w))
+
+    # ---- D. equip eligibility is per location ----
+    ask('profile ' + json.dumps(profile(instances={'9222': {'canEquip': False, 'cannotEquipReason': 4}, '9333': {'canEquip': False, 'cannotEquipReason': 8}})))
+    await open_page('character.html', "document.querySelector('[data-item=\"9333\"]') !== null")
+    async def moved(rt):   # the fake Bungie does not move items itself
+        resp = await rt.fetch()
+        if rt.request.post_data_json.get('itemId') == '9222': ask('items ' + json.dumps({'9222': {'itemHash': 222, 'characterId': C1}}))
+        await rt.fulfill(response=resp)
+    await pg.route('**/api/actions/transferItem', moved)
+    o = await pg.evaluate("moveItem(state.vault.find(i=>i.id==='9222'), '100501', true).then(()=>'equipped', e=>e.message)"); w = new()
+    check(('EquipItem', '9222') in w, 'D: a reason read in the vault does not block equipping after the move', (o, w))
+    await pg.unroute('**/api/actions/transferItem', moved); ask('items ' + json.dumps({'9222': {'itemHash': 222}}))
+    o = await pg.evaluate("equipItem(state.full.flatMap(c=>c.items).find(i=>i.id==='9333'), '100501')" + OK); w = new()
+    check(o != 'sent' and not w, 'D: a reason read on that character still blocks, unsent', (o, w))
+
+    # ---- E. write holds ----
+    ask('profile ' + json.dumps(profile(mint='2026-12-21T10:00:00Z'))); await open_page()
+    LOCK = "setLock({id:'9222',hash:222,charId:null,name:'Stored',loc:'Vault'}, true)"
+    READ = "bungie('/Destiny2/3/Profile/100001/?components=102,201,205').then(()=>%s)" % HOLDS
+    ask('next write network'); await pg.evaluate(LOCK + ".catch(()=>0)")
+    await pg.evaluate("localStorage.setItem('writeHold:200:200001|i:9222', localStorage.getItem('writeHold:100:100001|i:9222')); 0")
+    ask('profile ' + json.dumps(profile(lock=('9222',), mint='2026-12-21T10:00:00Z'))); h = await pg.evaluate(READ)
+    check(len(h) == 2, 'E: a replayed answer (no newer mint) lifts nothing', h)
+    ask('profile ' + json.dumps(profile(lock=('9222',), mint='2026-12-21T10:01:00Z'))); h = await pg.evaluate(READ)
+    check(h == ['writeHold:200:200001|i:9222'], 'E: a fresh answer lifts only this account\'s hold', h)
+    ask('profile ' + json.dumps(profile(mint='2026-12-21T10:02:00Z'))); await open_page()
+    ask('next write network'); await pg.evaluate(LOCK + ".catch(()=>0)")
+    tab = await pg.context.new_page(); await tab.goto(app + '/vault.html'); await until(tab, V); await tab.wait_for_timeout(800)
+    k = await tab.evaluate(HOLDS)
+    shown = await tab.evaluate("!!document.getElementById('holdNotice') && !document.getElementById('holdNotice').hidden")
+    out = await tab.evaluate(LOCK + OK)
+    check(len(k) == 1 and shown and out != 'sent' and 'never confirmed' in out['m'], 'E: after a reload, a second tab sees the hold and sends nothing', (k, shown, out))
+    ask('profile ' + json.dumps(profile(lock=('9222',), mint='2026-12-21T10:03:00Z'))); await tab.evaluate(READ); await pg.wait_for_timeout(500)
+    check(await pg.evaluate(HOLDS) == [] and await pg.evaluate("document.getElementById('holdNotice').hidden"), 'E: a read in one tab clears the hold and its notice in the other')
+    await tab.close()
+
+async def main():
+    srv = subprocess.Popen(['node', os.path.join(HERE, 'cloud', 'server.mjs'), '--site', '--writes-enabled'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=REPO)
+    def ask(cmd):
+        srv.stdin.write(cmd + '\n'); srv.stdin.flush(); return json.loads(srv.stdout.readline())
+    try:
+        line = srv.stdout.readline()
+        if not line.startswith('{'):
+            check(False, 'the local worker did not start (npm ci in worker/app?)', line); return
+        info = json.loads(line); app = info['origin']
+        ask('profile ' + json.dumps(profile())); ask('items ' + json.dumps(ITEMS)); ask('definitions ' + json.dumps(DEFS))
+        ask('manifest ' + json.dumps({"version": "v-test", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}))
+        args = ['--host-resolver-rules=MAP www.bungie.net 127.0.0.1:%d, MAP * ~NOTFOUND, EXCLUDE localhost' % info['bungiePort']]
+        async with async_playwright() as p:
+            b = await p.chromium.launch(args=args)
+            try:
+                ctx = await b.new_context(ignore_https_errors=True, viewport={'width': 1280, 'height': 900})
+                async def bungie(rt):
+                    hdr = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json"}
+                    u = rt.request.url
+                    if u.endswith('/common/lite.json'): return await rt.fulfill(body=json.dumps(LITE), headers=hdr)
+                    if '/common/' in u: return await rt.fulfill(body='{}', headers=hdr)
+                    return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)
+                await ctx.route('https://www.bungie.net/Platform/**', bungie)
+                await ctx.route('https://www.bungie.net/common/**', bungie)
+                await ctx.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"}))
+                pg = await ctx.new_page()
+                pageerrors = []
+                pg.on('pageerror', lambda e: pageerrors.append(str(e)))
+                try: await work(pg, app, ask)
+                except Exception as e: check(False, 'run stopped', e)
+                check(not pageerrors, 'no page errors', pageerrors[:5])
+            finally:
+                await b.close()
+    finally:
+        try: srv.stdin.close(); srv.wait(timeout=20)
+        except Exception: srv.kill()
+
+asyncio.run(main())
+print('errors', errs)

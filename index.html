@@ -1928,7 +1928,7 @@ function wireBulkBar(){
     await bulkRun('Unlocking', async i => { if (!i.locked || keepLocked(i)) return 'skip'; await setLock(i, false); await sleep(250); });
   });
   $('bulkPull').onclick = needAuth(() => bulkRun('Pulling', async i => { const t = selChar(); if (i.charId === t) return 'skip'; await pullTo(i, t); await sleep(300); }));
-  $('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; }));
+  $('bulkVault').onclick = needAuth(() => bulkRun('Sending to vault', async i => { if (!i.charId) return 'skip'; if (i.equipped) throw new Error('equipped'); await pullTo(i, null); }));
   // no bulk perk changes: one weapon at a time, each reviewed and confirmed in its own Apply god perks panel
   $('bulkApply').onclick = needAuth(() => {
     if (!apOn()){ toast('In-game changes are off for this account.'); return; }
@@ -1960,8 +1960,9 @@ async function unequip(i){
     .sort((a, b) => rank(a) - rank(b) || ((b.score || b.total || 0) - (a.score || a.total || 0)));
   const sub = cands[0];
   if (!sub) throw new Error('No other non-exotic item for that slot to swap in. Equip something else in game first.');
-  if (sub.charId !== cid){ setStatus('Moving ' + sub.name + ' to that character to swap in...'); await pullTo(sub, cid); await sleep(300); }
-  await equipItem(sub, cid);
+  const bind = actBind();   // the swap: the move and the equip for one account
+  if (sub.charId !== cid){ setStatus('Moving ' + sub.name + ' to that character to swap in...'); await pullTo(sub, cid, bind); await sleep(300); }
+  await equipItem(sub, cid, bind);
   const who = (state.chars.find(c => c.id === cid) || {}).name || 'Character';
   sub.equipped = true; sub.loc = who + ' (equipped)';
   i.equipped = false; i.loc = who;
@@ -2019,7 +2020,7 @@ async function runAction(act, id, btn){
     if (act === 'lock'){ await setLock(i, !i.locked); toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name); }
     else if (act === 'pull'){ await pullTo(i, selChar()); toast('Pulled ' + i.name + ' to ' + i.loc); }
     else if (act === 'unequip'){ const sub = await unequip(i); toast('Equipped ' + sub.name + ' instead. ' + i.name + ' is free to move.'); }
-    else if (act === 'vault'){ if (i.postmaster){ await pullFromPostmaster(i); } if (i.equipped) throw new Error('Unequip it in game first.'); await transfer(i, true, i.charId); i.charId = null; i.loc = 'Vault'; toast('Sent ' + i.name + ' to the vault'); }
+    else if (act === 'vault'){ await pullTo(i, null); toast('Sent ' + i.name + ' to the vault'); }
     setStatus('');
   } catch (e){
     if (isGoneError(e)){ dropGone(i); setStatus(''); return; }
