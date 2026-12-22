@@ -1962,3 +1962,6 @@ details.ev-why[open]>summary.ev-h::before{transform:rotate(90deg)}
 #holdNotice[hidden]{display:none}
 #holdNotice button{flex:none}
 body>#holdNotice{position:fixed; right:20px; bottom:20px; z-index:1000}
+
+/* 05M Phase 1: Bungie accepted a change to this copy and has not shown it yet (inventory.js) */
+.tx-pending{outline:2px dashed var(--v-review); outline-offset:-2px}

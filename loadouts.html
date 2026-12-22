@@ -511,6 +511,7 @@
 <script src="applyloadout.js?v=__BUILD__"></script>
 <script src="gameloadouts.js?v=__BUILD__"></script>
 <script src="gamedata.js?v=__BUILD__"></script>
+<script src="inventory.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -747,6 +748,7 @@ async function scan(opts = {}){
     if (_pf) _pf.span('inventoryMs', _pf.now() - _t0);
     const _td = _pf ? _pf.now() : 0; await step('definitions', defsP, 90000); if (_pf) _pf.span('manifestMs', _pf.now() - _td);
     if (!ticketLive(t)) throw staleAccount();
+    invView(p);   // remembered for other changes made here (inventory.js): this page plans and applies from p itself
     const snap = L.snapshot(p, { defs: state.defs, sets: state.sets, manifest: state.manVer });
     await step('names', Promise.all([loadGameDefs(snap), loadStatDefs(snap), loadGameManifest()]), 60000);   // small: slot names, colors, icons, stat names, allowed loadout identifiers
     if (!ticketLive(t)) throw staleAccount();

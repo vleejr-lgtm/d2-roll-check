@@ -3,6 +3,14 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 1: one inventory state (Dec 22 2026)
+
+Owner approved the Phase 0 baseline and the Phase 1 plan. Implemented locally: `inventory.js` draws accepted moves,
+equips, locks and pulls over late Bungie answers, with up to 6 read-only follow-up reads. Verification, write rules and
+the app server are unchanged. **Not committed, merged or deployed; awaiting owner review.** Phase 3 still owns the two
+step moves. Details: `docs/05m-phase1-plan.md` section 0, `docs/05m-phase0-baseline.md`. Loadout quick actions were
+added to `docs/05m-backlog.md` (not started).
+
 ## API Security Hardening, Step 1: automation credential (Dec 19 2026, revised Dec 19 2026)
 
 Pre-Milestone-06 owner-requested work, separate from 05M (closed) and unrelated to the 05M Phase 5 corrective

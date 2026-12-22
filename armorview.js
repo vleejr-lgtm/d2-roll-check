@@ -74,7 +74,7 @@
     r.fav = tg.includes('favorite'); r.tagKeep = tg.includes('keep');
     const L = window.Loadouts, build = !!(L && id && L.has(id));
     return Object.assign(r, eligibility({ v: r.v, rated: r.rated, stale: r.stale, equipped: r.equipped, locked: r.locked, loadout: build ? true : loNow, loadoutBefore: loBefore, tags: tg, protect: protectedByYou(id),
-      build, game: L && id ? L.gameHas(id) : null }));
+      build, game: L && id ? L.gameHas(id) : null, pending: !!(window.InvModel && id && InvModel.open(id)) }));
   }
   const protectedByYou = id => { try { return !!((JSON.parse(localStorage.getItem('rollPrefs') || '{}').protect || {})[id]); } catch { return false; } };
   /* The one armor protection and cleanup decision (Task 03D), used by Armor Triage itself, the Vault, Characters, roll
@@ -96,7 +96,7 @@
     // f.build: a saved D2 Command Center build holds this exact piece (Task 05A); named as a build, never as a tag
     const pw = [].concat(f.equipped ? ['Equipped'] : [], f.locked ? ['Locked'] : [], lo === 'yes' && (!f.build || f.game === true) ? ['Used in a saved loadout'] : [], f.build ? ['In a saved build (D2 Command Center)'] : [],
       lo === 'unknown' && f.loadoutBefore ? ['In a saved loadout at the last read (Bungie did not send loadouts this time)'] : [],
-      tags.includes('favorite') ? ['Favorite tag'] : [], tags.includes('keep') ? ['Tagged keep'] : [], f.protect ? ['You protected it'] : []);
+      tags.includes('favorite') ? ['Favorite tag'] : [], tags.includes('keep') ? ['Tagged keep'] : [], f.protect ? ['You protected it'] : [], f.pending ? ['Waiting for Bungie to show a change'] : []);
     const flags = [].concat(lo === 'unknown' ? ['Saved loadout use unknown: Bungie did not send saved loadouts on this read'] : [], f.stale ? [f.stale] : []);
     const prot = pw.length ? 'protected' : 'none';
     const cl = f.v === 'trash' ? (f.rated && !f.stale && prot === 'none' && lo === 'no' ? 'candidate' : 'review') : 'no';

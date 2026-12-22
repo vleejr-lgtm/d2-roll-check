@@ -13,6 +13,9 @@ is not deployed. Dated Dec 1 2026.
 - If Bungie never says whether a change to an item happened, the browser keeps a small record (account, character and
   item ids) so it is not sent twice. It stays through sign out and Clear my cached account data until you review it or
   the change shows. Clearing the site's browser data removes it.
+- After Bungie accepts a move, equip or lock, the browser remembers that change (item ids and hashes, character ids,
+  where it went) for up to 3 minutes, so a late answer does not draw it back. It is one account's, is deleted on sign
+  out, account switch and Clear my cached account data, and is never synced, exported or sent anywhere.
 - Remove it all by signing out, using Settings, Clear my cached account data, and clearing the site's browser data.
   Tags, notes and saved builds stay until you remove them.
 

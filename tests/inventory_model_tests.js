@@ -1,0 +1,241 @@
+// inventory.js (05M Phase 1): the display model for accepted changes. Pure: fake storage, clock and account.
+const make = require('../inventory.js');
+let fails = 0, n = 0;
+const check = (c, m, x) => { n++; if (!c){ fails++; console.log('FAIL ' + m + (x === undefined ? '' : '  ' + JSON.stringify(x))); } else console.log('ok   ' + m); };
+const C1 = '501', C2 = '502', VAULT = 138197802, KIN = 1498876634, PM = 215593132, ARM = 3448274439;
+const T = s => new Date(Date.UTC(2026, 11, 22, 10, 0, s)).toISOString();
+
+function world(){
+  const mem = new Map();
+  const w = { now: 1e12, owner: '100:100001', mem };
+  w.m = make({ store: { get: k => mem.has(k) ? mem.get(k) : null, set: (k, v) => mem.set(k, v), del: k => mem.delete(k) }, owner: () => w.owner, now: () => w.now });
+  w.events = []; w.m.on((t, i) => w.events.push([t, i]));
+  return w;
+}
+// items: { id: place } with places 'v', character id, id*, p:id. opts.locked: ids, opts.bucket: { id: hash }
+function answer(mint, items, opts = {}){
+  const inv = { [C1]: { items: [] }, [C2]: { items: [] } }, eq = { [C1]: { items: [] }, [C2]: { items: [] } }, vault = [];
+  for (const [id, place] of Object.entries(items)){
+    const slot = (opts.bucket || {})[id] || KIN;
+    const x = { itemHash: 100 + +id, itemInstanceId: id, quantity: 1, state: (opts.locked || []).includes(id) ? 1 : 0, bucketHash: place === 'v' ? VAULT : place.startsWith('p:') ? PM : slot };
+    if (place === 'v') vault.push(x); else if (place.endsWith('*')) eq[place.slice(0, -1)].items.push(x); else inv[place.replace('p:', '')].items.push(x);
+  }
+  return { responseMintedTimestamp: mint === null ? undefined : T(mint), profileInventory: { data: { items: vault } }, characterInventories: { data: inv }, characterEquipment: { data: eq }, itemComponents: { tag: 'mint ' + mint } };
+}
+function where(p){
+  const out = {};
+  for (const x of p.profileInventory.data.items) out[x.itemInstanceId] = 'v';
+  for (const [c, v] of Object.entries(p.characterInventories.data)) for (const x of v.items) out[x.itemInstanceId] = x.bucketHash === PM ? 'p:' + c : c;
+  for (const [c, v] of Object.entries(p.characterEquipment.data)) for (const x of v.items) out[x.itemInstanceId] = c + '*';
+  return out;
+}
+const count = (p, id) => [].concat(p.profileInventory.data.items, ...Object.values(p.characterInventories.data).map(v => v.items), ...Object.values(p.characterEquipment.data).map(v => v.items)).filter(x => x.itemInstanceId === id).length;
+const W = (op, itemId, characterId, more) => ({ op, body: Object.assign({ itemId, characterId }, more) });
+const vaultIt = (w, id, cid) => w.m.accept(W('TransferItem', id, cid, { transferToVault: true }), { owner: w.owner, bucket: KIN });
+const pull = (w, id, cid) => w.m.accept(W('TransferItem', id, cid, { transferToVault: false }), { owner: w.owner, bucket: KIN });
+const equip = (w, id, cid) => w.m.accept(W('EquipItem', id, cid), { owner: w.owner, bucket: KIN });
+const lock = (w, id, cid, state) => w.m.accept(W('SetLockState', id, cid, { state }), { owner: w.owner });
+const M = '100001';
+const draw = (w, a) => { w.m.observe(a, M); return w.m.view(a, M); };
+
+{ // a late answer, then Bungie catching up, then older and newer
+  const w = world(), a10 = answer(10, { 1: C1, 2: C1 });
+  draw(w, a10); vaultIt(w, '1', C1);
+  const v = draw(w, a10);
+  check(where(v)['1'] === 'v' && where(v)['2'] === C1, 'accepted transfer is drawn over a late answer', where(v));
+  check(where(a10)['1'] === C1 && !a10.d2ccView, 'the raw answer is never changed', where(a10));
+  check(v.profileInventory.data.items[0].bucketHash === VAULT && w.m.waiting('1') && w.m.open('1') && !w.m.open('2'), 'vault bucket, waiting and open only for that copy');
+  draw(w, answer(20, { 1: 'v', 2: C1 }));
+  check(!w.m.waiting('1'), 'shown by Bungie: no longer waiting');
+  check(where(draw(w, a10))['1'] === 'v', 'an older answer afterwards is replaced by the newer whole answer');
+  check(draw(w, a10).itemComponents.tag === 'mint 20', 'whole answers only: no mixing of components');
+  check(where(draw(w, answer(30, { 1: C2, 2: C1 })))['1'] === C2, 'a later move from outside is drawn');
+}
+{ // two items, one caught up
+  const w = world(); draw(w, answer(10, { 1: C1, 2: C1 }));
+  vaultIt(w, '1', C1); vaultIt(w, '2', C1);
+  const v = draw(w, answer(20, { 1: 'v', 2: C1 }));
+  check(where(v)['1'] === 'v' && where(v)['2'] === 'v', 'a half caught-up answer keeps the other transfer', where(v));
+}
+{ // counts and duplicates
+  const w = world(); draw(w, answer(10, { 1: C1, 3: 'v' })); vaultIt(w, '1', C1);
+  const v = draw(w, answer(10, { 1: C1, 3: 'v' }));
+  check(v.profileInventory.data.items.length === 2 && count(v, '1') === 1, 'vault count includes the item, once', v.profileInventory.data.items.length);
+}
+{ // missing from an answer is not elsewhere
+  const w = world(); draw(w, answer(10, { 1: C1, 2: C1 })); vaultIt(w, '1', C1);
+  const v = draw(w, answer(20, { 2: C1 }));
+  check(where(v)['1'] === 'v' && w.m.count() === 1, 'an item Bungie leaves out stays where it was accepted', where(v));
+}
+{ // equip: swap, both or neither
+  const w = world(), a = answer(10, { 1: C1, 9: C1 + '*' });
+  draw(w, a); equip(w, '1', C1);
+  const v = draw(w, a);
+  check(where(v)['1'] === C1 + '*' && where(v)['9'] === C1, 'equip moves the old weapon back to the character', where(v));
+  check(w.m.open('9') && !w.m.waiting('9'), 'the displaced weapon is protected from Make room and cleanup');
+  check(where(draw(w, answer(20, { 1: C1 + '*', 9: C1 })))['1'] === C1 + '*' && where(draw(w, a))['1'] === C1 + '*', 'older answer does not bring the old weapon back');
+  check(where(draw(w, answer(30, { 1: C1, 9: C1 + '*' })))['9'] === C1 + '*', 'a newer external equip is drawn');
+}
+{ // equip B then C before Bungie shows either
+  const w = world(), a = answer(10, { 1: C1, 2: C1, 9: C1 + '*' });
+  draw(w, a); equip(w, '1', C1); equip(w, '2', C1);
+  const v = draw(w, answer(20, { 1: C1, 2: C1, 9: C1 + '*' }));
+  check(where(v)['2'] === C1 + '*' && where(v)['1'] === C1 && where(v)['9'] === C1, 'two equips: the last one is worn, A is not taken for a stranger', where(v));
+  const half = draw(w, answer(30, { 1: C1 + '*', 2: C1, 9: C1 }));
+  check(where(half)['2'] === C1 + '*' && where(half)['1'] === C1, 'and the first equip arriving late does not win', where(half));
+}
+{ // equip B then C: the replaced one settles too
+  const w = world(), a = answer(10, { 1: C1, 2: C1, 9: C1 + '*' });
+  draw(w, a); equip(w, '1', C1); equip(w, '2', C1);
+  check(w.events.some(e => e[0] === 'replaced' && e[1].item === '1'), 'the replaced equip is announced');
+  draw(w, answer(20, { 1: C1, 2: C1 + '*', 9: C1 }));
+  check(!w.m.waiting('1') && !w.m.waiting('2') && w.m.unsettled() === 0, 'once Bungie shows the last one, neither is waiting', [w.m.waiting('1'), w.m.waiting('2'), w.m.unsettled()]);
+  w.now += 181000; check(w.m.expire().length === 0, 'and neither is reported as never shown');
+  const w2 = world(); draw(w2, a); equip(w2, '1', C1); equip(w2, '2', C1); w2.m.verified('2', 'EquipItem');
+  check(w2.m.unsettled() === 0, 'the same when the last one is verified by a single item read');
+}
+{ // equip B (displaces A), vault A, then B is verified: A's own move is still unconfirmed
+  const w = world(), a = answer(10, { 1: C1, 9: C1 + '*' }); draw(w, a); equip(w, '1', C1); vaultIt(w, '9', C1);
+  w.m.verified('1', 'EquipItem');
+  check(w.m.waiting('9') && w.m.unsettled() === 1, 'verifying the equip does not verify a later move of the displaced item', [w.m.waiting('9'), w.m.unsettled()]);
+  w.now += 181000; const gone = w.m.expire();
+  check(gone.some(g => g.item === '9' && !g.verified), 'so it is still reported if Bungie never shows it', gone);
+}
+{ // equip B then C, and C is never shown
+  const w = world(), a = answer(10, { 1: C1, 2: C1, 9: C1 + '*' }); draw(w, a); equip(w, '1', C1); equip(w, '2', C1);
+  w.now += 181000; const gone = w.m.expire();
+  check(gone.find(g => g.item === '1').replaced && !gone.find(g => g.item === '2').replaced && w.m.count() === 0, 'at expiry the replaced equip is marked as replaced and nothing stays pending', gone);
+}
+{ // a third weapon equipped elsewhere
+  const w = world(); draw(w, answer(10, { 1: C1, 7: C1, 9: C1 + '*' })); equip(w, '1', C1);
+  const early = draw(w, answer(15, { 1: C1, 7: C1 + '*', 9: C1 }));
+  check(where(early)['1'] === C1 + '*' && w.m.count() === 1, 'a swap made in game just before our equip is not taken for a later change', where(early));
+  w.now += 31000;
+  const v = draw(w, answer(20, { 1: C1, 7: C1 + '*', 9: C1 }));
+  check(where(v)['7'] === C1 + '*' && where(v)['1'] === C1 && w.events.some(e => e[0] === 'external'), 'another weapon equipped outside wins and is reported', where(v));
+}
+{ // equip B (displaces A), then vault A
+  const w = world(), a = answer(10, { 1: C1, 9: C1 + '*' });
+  draw(w, a); equip(w, '1', C1); vaultIt(w, '9', C1);
+  const v = draw(w, answer(20, { 1: C1, 9: C1 + '*' }));
+  check(where(v)['9'] === 'v' && where(v)['1'] === C1 + '*', 'the displaced weapon can be vaulted while the reads still wear it', where(v));
+}
+{ // two legs of a character to character move, and a half way answer
+  const w = world(); draw(w, answer(10, { 1: C1 })); vaultIt(w, '1', C1); pull(w, '1', C2);
+  for (const [mint, at] of [[10, C1], [20, 'v']]) check(where(draw(w, answer(mint, { 1: at })))['1'] === C2, 'character move drawn over an answer showing ' + at);
+}
+{ // round trip: a pre-write answer already matches the end, so it proves nothing
+  const w = world(); draw(w, answer(10, { 1: C1 })); vaultIt(w, '1', C1); pull(w, '1', C1);
+  draw(w, answer(20, { 1: C1 }));
+  check(where(draw(w, answer(30, { 1: 'v' })))['1'] === C1 && w.m.count() === 1, 'A to vault to A: the middle state arriving late is not believed');
+}
+{ // no baseline (a page that has not read the profile, e.g. tap to move there)
+  const w = world(); vaultIt(w, '1', C1);
+  check(where(w.m.view(answer(10, { 1: C1 }), M))['1'] === 'v', 'entry made without a read still draws');
+  const w2 = world(); w2.m.accept(W('TransferItem', '1', C1, { transferToVault: false }), { owner: w2.owner });
+  check(w2.m.count() === 0, 'a move to a character with no known slot is not guessed');
+}
+{ // lock
+  const w = world(), a = answer(10, { 1: 'v', 2: 'v' }); draw(w, a); lock(w, '1', C1, true);
+  const v = draw(w, a);
+  check(v.profileInventory.data.items[0].state === 1 && v.profileInventory.data.items[1].state === 0 && !a.profileInventory.data.items[0].state, 'lock drawn on that copy only');
+  draw(w, answer(20, { 1: 'v', 2: 'v' }, { locked: ['1'] }));
+  check(draw(w, a).profileInventory.data.items[0].state === 1, 'older answer keeps it locked');
+  check(draw(w, answer(30, { 1: 'v', 2: 'v' })).profileInventory.data.items[0].state === 0, 'a newer unlock from outside is drawn');
+  const w2 = world(); draw(w2, a); lock(w2, '1', C1, true); lock(w2, '1', C1, false);
+  check(draw(w2, answer(20, { 1: 'v', 2: 'v' }, { locked: ['1'] })).profileInventory.data.items[0].state === 0, 'lock then unlock: a late locked answer is not believed');
+}
+{ // postmaster pull
+  const w = world(), a = answer(10, { 1: 'p:' + C1 }); draw(w, a);
+  w.m.accept(W('PullFromPostmaster', '1', C1), { owner: w.owner, bucket: KIN });
+  check(where(draw(w, a))['1'] === C1, 'a pulled item does not return to the postmaster');
+}
+{ // verified: not waiting, still protected
+  const w = world(), a = answer(10, { 1: C1, 9: C1 + '*' }); draw(w, a); equip(w, '1', C1);
+  check(w.m.unsettled() === 1, 'an open change is worth another read');
+  w.m.verified('1', 'EquipItem');
+  check(w.m.unsettled() === 0 && w.m.count() === 1, 'once verified nothing more is read for it');
+  check(!w.m.waiting('1') && where(draw(w, a))['1'] === C1 + '*', 'verified by another read: mark goes, a late profile still does not undo it');
+}
+{ // three minutes, then Bungie
+  const w = world(), a = answer(10, { 1: C1 }); draw(w, a); vaultIt(w, '1', C1);
+  w.now += 179000; check(where(draw(w, a))['1'] === 'v', 'still pending just before 3 minutes');
+  w.now += 2000;
+  check(where(draw(w, a))['1'] === C1 && !w.m.open('1') && !w.m.waiting('1'), 'after 3 minutes Bungie\'s answer is drawn');
+  const gone = w.m.expire();
+  check(gone.length === 1 && w.events.some(e => e[0] === 'expired'), 'and it is reported as unresolved, not as verified', gone);
+}
+{ // older answers are not refused for ever
+  const w = world(); draw(w, answer(100, { 1: C1 })); w.now += 301000;
+  check(where(draw(w, answer(50, { 1: 'v' })))['1'] === 'v', 'after 5 minutes an older answer is taken');
+  const w2 = world(); draw(w2, answer(100, { 1: C1 }));
+  check(where(draw(w2, answer(null, { 1: 'v' })))['1'] === 'v', 'an answer with no mint time is drawn as is, never kept as the baseline');
+  check(where(draw(w2, answer(90, { 1: 'v' })))['1'] === C1, 'the baseline is still the minted one');
+  check(where(draw(w2, answer(100, { 1: 'v' })))['1'] === 'v', 'an equal mint time is drawn as is');
+}
+{ // partial answers, other players, unknown writes, the switch
+  const w = world(); draw(w, answer(10, { 1: C1 })); vaultIt(w, '1', C1);
+  const partial = { responseMintedTimestamp: T(5), characterInventories: { data: {} } };
+  check(w.m.view(partial, M) === partial, 'a partial answer is left alone');
+  const other = answer(10, { 1: C1 });
+  check(w.m.view(other, '999999') === other && where(other)['1'] === C1, 'another player\'s profile is never touched');
+  w.m.observe(answer(90, { 1: C2 }), '999999'); check(w.m.count() === 1, 'nor observed');
+  check(w.m.accept(W('TransferItem', '0', C1, { transferToVault: true }), { owner: w.owner }) === null, 'a stack is never recorded');
+  check(w.m.accept(W('InsertSocketPlugFree', '1', C1), { owner: w.owner }) === null, 'nor a perk change');
+  check(w.m.accept(W('TransferItem', '1', C1, { transferToVault: true }), { owner: '200:2' }) === null, 'nor a write started under another account');
+  w.mem.set('invModel', '0');
+  const a = answer(10, { 1: C1 });
+  check(w.m.view(a, M) === a && !w.m.open('1'), 'invModel = 0 draws Bungie\'s answers as they are');
+}
+{ // accounts
+  const w = world(), a = answer(10, { 1: C1 }); draw(w, a); vaultIt(w, '1', C1);
+  w.owner = '200:200002';
+  check(!w.m.open('1') && w.m.count() === 0 && w.m.view(a, M) === a, 'nothing of one account is seen by another');
+  w.owner = '200:100001';
+  check(where(w.m.view(answer(5, { 1: C1 }), M))['1'] === C1, 'the other account does not inherit the newest answer either');
+  w.owner = '100:100001'; w.m.clear();
+  check(!w.mem.has('invLedger') && where(draw(w, a))['1'] === C1, 'clear deletes the ledger and the remembered answer');
+}
+{ // a shown change outlives its 3 minutes on a page that still holds the older answer
+  const w = world(), a10 = answer(10, { 1: C1 }); draw(w, a10); vaultIt(w, '1', C1); lock(w, '1', C1, true);
+  w.m.observe(answer(20, { 1: 'v' }, { locked: ['1'] }), M);   // a follow-up read, which pages do not draw from
+  check(w.events.some(e => e[0] === 'shown'), 'a later read showing it is announced');
+  w.now += 181000; check(w.m.expire().length === 0 && w.m.count() === 0, 'it leaves the ledger without being reported');
+  const again = w.m.view(a10, M);
+  check(where(again)['1'] === 'v' && again.profileInventory.data.items[0].state === 1, 'and drawing the older answer again does not undo it', where(again));
+  check(where(draw(w, answer(30, { 1: C1 })))['1'] === C1, 'a newer answer still wins');
+  w.now += 301000; check(where(w.m.view(a10, M))['1'] === C1, 'drawing an old answer again never goes back past a newer one, however late');
+}
+{ // equip B, then equip A back before Bungie shows either
+  const w = world(), a = answer(10, { 1: C1, 9: C1 + '*' }); draw(w, a); equip(w, '1', C1); equip(w, '9', C1);
+  draw(w, a);
+  const mid = draw(w, answer(20, { 1: C1 + '*', 9: C1 }));
+  check(where(mid)['9'] === C1 + '*' && where(mid)['1'] === C1, 'the middle state arriving late does not put B back on', where(mid));
+}
+{ // ordering: a shown change kept in memory must not be drawn over a later one, even after the ledger's numbering restarts
+  const w = world(), a10 = answer(10, { 1: C1, 2: C1, 9: C1 + '*' }); draw(w, a10); equip(w, '1', C1);
+  w.m.observe(answer(20, { 1: C1 + '*', 2: C1, 9: C1 }), M);
+  w.now += 181000; w.m.expire();
+  check(!w.mem.has('invLedger'), 'the ledger is empty again');
+  equip(w, '2', C1);
+  const v = where(w.m.view(a10, M));
+  check(v['2'] === C1 + '*' && v['1'] === C1, 'the later equip is drawn over the earlier shown one', v);
+}
+{ // storage that fails
+  const w = world(); const a = answer(10, { 1: C1 }); draw(w, a);
+  w.m.env.store.set = () => { throw new Error('quota'); };
+  let threw = false; try { vaultIt(w, '1', C1); draw(w, a); } catch { threw = true; }
+  check(!threw && where(draw(w, a))['1'] === C1, 'full storage: no error, Bungie\'s answer is drawn');
+  w.mem.set('invLedger', '{broken'); check(where(draw(w, a))['1'] === C1, 'a damaged ledger is ignored');
+}
+{ // follow-up read budget and pending patches
+  const w = world(); let got = 0; for (let i = 0; i < 10; i++) if (w.m.claimRead(6)) got++;
+  check(got === 6, 'at most 6 follow-up reads in 3 minutes', got);
+  w.now += 181000; check(w.m.claimRead(6), 'then more are allowed');
+  draw(w, answer(10, { 1: C1, 9: C1 + '*' })); equip(w, '1', C1); lock(w, '1', C1, true);
+  const p = w.m.pending('1'), q = w.m.pending('9');
+  check(p.where === C1 && p.equipped === true && p.locked === true && q.where === C1 && q.equipped === false, 'pending patch for pages that keep their own records', [p, q]);
+}
+
+console.log('\n' + (n - fails) + ' passed, ' + fails + ' failed');
+process.exit(fails ? 1 : 0);

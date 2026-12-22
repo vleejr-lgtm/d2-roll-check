@@ -75,6 +75,12 @@ async def main():
         marker = await pageB.evaluate("JSON.parse(localStorage.getItem('invChanged') || 'null')")
         check(marker and marker['owner'] == '1:1', 'the cross-tab marker carries the signed-in owner, not just a bare timestamp', marker)
 
+        # the other tab now draws the lock at once from the pending change, before its own refresh (400 ms after the
+        # marker): wait for that read, then count
+        for _ in range(50):
+            if len(profile_reads) > reads_before: break
+            await pageB.wait_for_timeout(100)
+        await pageB.wait_for_timeout(600)
         reads_after = len(profile_reads)
         check(1 <= reads_after - reads_before <= 3, 'the other tab did one bounded refresh, not a flood of repeated scans (%d profile reads for one write)' % (reads_after - reads_before), reads_after - reads_before)
 

@@ -156,6 +156,7 @@ function uiConfirm(o){
 function setStatus(msg, err){ const s = $('status'), m = String(msg == null ? '' : msg), i = err ? m.indexOf('\nRequest: ') : -1;
   s.textContent = i < 0 ? m : m.slice(0, i); if (i >= 0) s.dataset.more = m.slice(i + 1); else if (err && lastNet && m.indexOf(lastNet.msg) === 0) s.dataset.more = lastNet.more; else delete s.dataset.more; s.className = err ? 'err' : ''; }
 function toast(msg){
+  if (/^(Sent|Moved|Pulled|Equipped|Locked|Unlocked)\b/.test(String(msg)) && invSafe(() => InvModel.enabled() && Date.now() - InvModel.latest() < 3000)) msg += ' \u00b7 waiting for Bungie to show it';
   let t = document.querySelector('.toast');
   if (!t){ t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
   t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2500);
@@ -771,10 +772,12 @@ async function bungieAction(path, body, opts){
   if (sending.has(key)) throw heldError({ st: 'pending' });
   sending.add(key);
   const locks = typeof navigator === 'object' && navigator.locks;
+  let itemHash = 0;
   const guarded = async () => {
     const old = writeHold.get(key);
     if (old){ if (old.st === 'pending' && locks){ orphaned(key, old); drawHolds(); } throw heldError(old); }   // we hold the lock, so nobody is sending it
     const rec = holdRecord(path, body);
+    itemHash = rec.h || 0;
     try { writeHold.set(key, rec); }
     catch { throw new Error('Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.'); }
     latSafe(() => latWait('queue', path, body, latNow() - asked.p, asked.w));
@@ -786,9 +789,13 @@ async function bungieAction(path, body, opts){
       throw e;
     }
   };
+  let res;
   try {
-    return await (locks ? locks.request('d2rc-write:' + key, { ifAvailable: true }, lock => { if (!lock) throw heldError({ st: 'pending' }); return guarded(); }) : guarded());
-  } finally { sending.delete(key); }
+    res = await (locks ? locks.request('d2rc-write:' + key, { ifAvailable: true }, lock => { if (!lock) throw heldError({ st: 'pending' }); return guarded(); }) : guarded());
+  } catch (e){ if (e.ambiguous) invKick(); throw e; }
+  finally { sending.delete(key); }
+  invAccepted(path, body, bind, itemHash);   // after the wait above, so the caller's own update runs before any redraw
+  return res;
 }
 async function writeAttempts(path, body, opts, bind){
   const began = latSafe(() => latStamp().w);
@@ -1127,6 +1134,7 @@ function reconcileTxns(path, since, res){
   const minted = Date.parse(res.responseMintedTimestamp) || 0;
   if (minted > (mintSeen[m[1]] || 0)) mintSeen[m[1]] = minted;
   if (!m[2]) latSafe(() => latMint(minted, res.secondaryComponentsMintedTimestamp, latComplete(m[3], res) ? 'complete' : 'partial', since));
+  if (!m[2]) invSafe(() => InvModel.observe(res, m[1]));
   if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
   const itemId = m[2] || '', parts = m[3].split(',');
   const full = !itemId && ['102', '201', '205'].every(c => parts.includes(c)) && !!(res.characterInventories && res.characterInventories.data);
@@ -1143,6 +1151,7 @@ function reconcileTxns(path, since, res){
     const shown = holdShown({ b: e.body, op: e.bungieOp, h: e.hash }, res, itemId);
     latSafe(() => latSeen(e.txnId, e.t));
     if (shown) txnCard(e.txnId, { status: 'verified' });
+    if (shown) invSafe(() => InvModel.verified(e.itemId, e.bungieOp));
     if (shown) latSafe(() => {
       const op = LAT_WRITE[e.bungieOp]; if (!op) return;
       const r = latReads.get(e.txnId) || { w: e.t, n: 1 };
@@ -1150,6 +1159,102 @@ function reconcileTxns(path, since, res){
     });
   }
 }
+/* ---- One inventory state (05M Phase 1, inventory.js): what core adds to it ----
+   inventory.js draws accepted changes over late answers; nothing here writes, and a fault in it is swallowed so it can
+   never change a write or a read. Pages listen for 'd2rc:inventory' { type: accept | verified | other (another tab),
+   or external | expired with rescan: true } and redraw; they read the view, verification keeps reading raw answers. */
+function invSafe(fn){ try { if (typeof InvModel !== 'undefined') return fn(); } catch (e){ console.warn('inventory', e); } }
+// what a page draws from this answer (the answer itself when nothing applies); never used for checks or verification
+const invView = p => invSafe(() => InvModel.view(p, typeof state === 'object' && state.acct ? state.acct.membershipId : '')) || p;
+const invOpen = id => !!invSafe(() => InvModel.open(id));       // a change is pending: never a cleanup candidate or moved aside
+const invWait = id => !!invSafe(() => InvModel.waiting(id));    // accepted, not yet shown or verified: marked on its tile
+const INV_WAIT_TIP = 'waiting for Bungie';
+// for pages that keep their own item records (My Weapons, Armor Triage): where each pending copy is now
+function invPatch(list){
+  invSafe(() => { for (const i of list || []){
+    const w = InvModel.pending(i.id);
+    if (w.where !== undefined){
+      const cid = w.where === 'v' ? null : w.where, name = cid ? (((state.chars || []).find(c => c.id === cid)) || {}).name || 'Character' : 'Vault';
+      i.charId = cid; i.equipped = !!w.equipped; i.loc = name + (w.equipped ? ' (equipped)' : ''); if ('postmaster' in i) i.postmaster = false;
+    }
+    if (w.locked !== undefined) i.locked = w.locked;
+  } });
+}
+function invAccepted(path, body, bind, hash){
+  invSafe(() => {
+    if (!actOk(bind)) return;   // the account changed while it was being sent
+    const h = hash || body.itemReferenceHash || 0;
+    InvModel.accept({ op: path.split('/').filter(Boolean).pop(), body }, { owner: bind.owner, hash: h, bucket: (((typeof state === 'object' && state.defs) || {})[h] || {}).b });
+  });
+}
+const invTell = detail => setTimeout(() => { try { dispatchEvent(new CustomEvent('d2rc:inventory', { detail })); } catch {} }, 0);
+/* Follow-up reads: Bungie's profile can stay behind for a minute or more. While a change or a card is open, read the
+   places again at these times after the latest acknowledgment. Read only, at most 6 in any 3 minutes per account (all
+   tabs together), one at a time, never while the page is hidden, reading or sending. The next page load resumes. */
+const FOLLOW_S = [5, 15, 30, 60, 120, 170], FOLLOW_MAX = 6;
+let followT = 0, followStep = 0, followBase = 0, expireT = 0;
+const openCards = () => typeof txnPending === 'function' ? txnPending().filter(e => !e.final && e.bungieOp && Date.now() - e.sentAt < 180000) : [];
+// verified (or shown) means done: no more reads for it
+const followNeeded = () => !!invSafe(() => InvModel.enabled() && (InvModel.unsettled() > 0 || openCards().length > 0));
+function followPlan(){
+  clearTimeout(followT);
+  if (followStep < FOLLOW_S.length) followT = setTimeout(followRead, Math.max(0, followBase + FOLLOW_S[followStep] * 1000 - Date.now()));
+}
+function invKick(at){
+  invSafe(() => {
+    followBase = at || Date.now(); followStep = 0;
+    while (followStep < FOLLOW_S.length && followBase + FOLLOW_S[followStep] * 1000 < Date.now()) followStep++;   // no burst of missed reads
+    followPlan(); expirePlan();
+  });
+}
+async function followRead(){
+  followStep++;
+  try {
+    if (!followNeeded()) return;
+    const free = typeof auth === 'object' && auth.valid() && typeof state === 'object' && state.acct && !document.hidden && !state.scanning && !sending.size && !InvModel.isBusy();
+    if (free){
+      const owner = acctOwnerNow(), read = async () => {
+        if (!InvModel.claimRead(FOLLOW_MAX)) return;
+        await bungie('/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId + '/?components=102,201,205', null, false, { timeout: 15000 });
+      };
+      if (navigator.locks) await navigator.locks.request('d2rc-follow:' + owner, { ifAvailable: true }, lock => lock ? read() : undefined);
+      else await read();
+    }
+  } catch (e){ if (e && e.wait) followBase += e.wait * 1000; }   // Bungie asked for room: every later read moves back
+  finally { if (followNeeded()) followPlan(); else clearTimeout(followT); }
+}
+function expirePlan(){
+  clearTimeout(expireT);
+  invSafe(() => { const t = InvModel.nextExpiry(); if (t) expireT = setTimeout(() => { invSafe(() => InvModel.expire()); expirePlan(); }, Math.max(0, t - Date.now()) + 50); });
+}
+// a change Bungie never showed, or one made elsewhere: the card says so; it is never turned into verified
+function invNote(item, note){
+  if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
+  const card = txnPending().filter(e => String(e.itemId) === String(item)).sort((a, b) => b.t - a.t)[0];
+  if (card) txnCard(card.txnId, card.final ? { note } : { status: 'unconfirmed', note });
+}
+function invReplaced(item){
+  if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
+  const card = txnPending().filter(e => String(e.itemId) === String(item) && e.bungieOp === 'EquipItem' && !e.final).sort((a, b) => b.t - a.t)[0];
+  if (card) txnCard(card.txnId, { superseded: true, status: 'unconfirmed', note: 'Replaced by a later equip before Bungie showed it.' });
+}
+const INV_ELSEWHERE = 'Bungie now shows this somewhere else: it was changed in game or in another app.';
+const INV_UNSEEN = 'Bungie accepted this but had not shown it after 3 minutes. Check in game, then Refresh.';
+invSafe(() => {
+  InvModel.env.copied = (from, to) => { const t = respReceived.get(from); if (t) respReceived.set(to, t); };
+  InvModel.on((type, info) => {
+    if (type === 'accept'){ invTell({ type }); invKick(); }
+    else if (type === 'verified' || type === 'shown') invTell({ type });
+    // an equip a later one replaced can no longer be confirmed: its card stops waiting for a read
+    else if (type === 'replaced') invSafe(() => setTimeout(() => invReplaced(info.item), 0));
+    else if (type === 'external'){ invSafe(() => { if (!info.verified && !info.replaced) invNote(info.item, INV_ELSEWHERE); }); invTell({ type, rescan: true }); }
+    else if (type === 'expired'){ for (const g of info) invSafe(() => { if (!g.verified && !g.replaced) invNote(g.item, INV_UNSEEN); }); invTell({ type, rescan: true }); }
+  });
+  addEventListener('storage', e => { if (e.key === InvModel.KEY){ invTell({ type: 'other' }); expirePlan(); } });
+  addEventListener('d2rc:account', () => { clearTimeout(followT); clearTimeout(expireT); invSafe(() => InvModel.clear()); });
+  addEventListener('DOMContentLoaded', () => invSafe(() => { InvModel.expire(); if (followNeeded()) invKick(InvModel.latest() || Date.now()); }));
+});
+
 // Shared equip, matching setLock/transfer/pullFromPostmaster's own txn-card wrapping (05M Phase 1 acceptance):
 // character.html, index.html and armor.html each called EquipItem directly before this; they now call this
 // instead of duplicating the same card lifecycle four times. Caller keeps its own local state update
@@ -1217,6 +1322,11 @@ async function pullFromPostmaster(i, move){
 // The one way an item moves anywhere: from the Postmaster and/or a character, to a character (target) or the vault
 // (no target). The whole operation is checked before its first write.
 async function pullTo(i, target, asked){
+  invSafe(() => InvModel.busy(1));
+  try { return await pullSteps(i, target, asked); }
+  finally { invSafe(() => InvModel.busy(-1)); }
+}
+async function pullSteps(i, target, asked){
   assertTransferable(i);
   gcAssert();
   assertFree(i, i.charId || target);
@@ -1323,6 +1433,7 @@ const ACCOUNT_KEYS = ['verdicts:weapons', 'verdicts:armor', 'rollPrefs', 'weapon
   'towerSummary', 'homeChars', 'pullChar2', 'vendChar', 'todayChar', 'towerChar', 'charView', 'charAllShow', 'loChar',
   'opsTelemetry'];   // perk run history names weapons: kept per account, put away on sign out (PR 4)
 function clearAccountData(all){
+  invSafe(() => InvModel.clear());
   for (const k of ACCOUNT_KEYS){ try { localStorage.removeItem(k); } catch {} }
   try { for (const k of Object.keys(sessionStorage)) if ((all && k === 'acctMe') || /^(pmWarn_|relabelAt:)/.test(k)) sessionStorage.removeItem(k); } catch {}
 }
@@ -1423,6 +1534,7 @@ async function switchOwner(owner){
     clearAccountData(false);
   }
   latSafe(() => latRestart());   // timing samples never cross an account change
+  invSafe(() => InvModel.clear());   // pending changes belong to one account: deleted, never set aside
   let back = null; try { back = await cacheGet('acctStash:' + owner); } catch {}
   if (back && back.keep) for (const [k, v] of Object.entries(back.keep)) if (ACCOUNT_KEYS.includes(k)) ls.set(k, v);
   ls.set('acctOwner', owner);
@@ -1464,6 +1576,7 @@ function signOut(){
   auth.set(null); ls.set('authAuto', '');
   try { sessionStorage.removeItem('acctMe'); } catch {}
   accountReset('signout');
+  invSafe(() => InvModel.clear());
   if (owner) putAwayAccount(owner);
 }
 /* Signed out, nothing personal stays readable in this browser's localStorage: the account's saved results (Activity

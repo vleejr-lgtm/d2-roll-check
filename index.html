@@ -204,6 +204,7 @@
 <script src="applyloadout.js?v=__BUILD__"></script>
 <script src="gameloadouts.js?v=__BUILD__"></script>
 <script src="gamedata.js?v=__BUILD__"></script>
+<script src="inventory.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -962,7 +963,7 @@ async function scan(opts = {}){
     state.bungieTime = p.responseMintedTimestamp ? new Date(p.responseMintedTimestamp).getTime() : 0;
     await defsP; await wlP;
     if (t && !ticketLive(t)) throw staleAccount();   // signed out or another account while this was loading: drop it
-    buildItems(p);
+    buildItems(invView(p));
     // whose items these are: the signed-in account's own (only those can get Apply god perks), or a read only name lookup
     state.itemsOwner = t ? (ls.get('acctOwner') || '') : '';
     if (state.wlSlim && state.items.some(i => !state.wlCovered.has(i.hash))){ setStatus('New weapon found, reading the full god roll lists...'); await loadWishlist({ full: true }); }
@@ -1101,8 +1102,8 @@ function v2item(it, extra){
 // saved loadouts (component 206) show it in none. Unknown loadouts never make a copy safe (Task 03D).
 // a saved D2 Command Center build (loadouts.js) is checked again now, so one saved in another tab since this scan protects too
 const inBuild = i => !!(window.Loadouts && i && i.id && Loadouts.has(i.id));
-const cleanOk = i => !inBuild(i) && (i.ev ? i.ev.cleanup === 'candidate' : (!isProtected(i) && !i.equipped && i.loadout === false));
-const isProtected = i => !!(i.locked || inBuild(i) || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
+const cleanOk = i => !inBuild(i) && !invOpen(i.id) && !i.locked && !i.equipped && (i.ev ? i.ev.cleanup === 'candidate' : (!isProtected(i) && !i.equipped && i.loadout === false));
+const isProtected = i => !!(i.locked || inBuild(i) || invOpen(i.id) || (i.r && i.r.isMine) || (i.v2 && i.v2.protect && i.v2.protect.length) || (i.ev && i.ev.protection.status === 'protected'));
 
 // one weapon: legacy match, your own god roll, v2 evaluation, splits and swaps (the same steps for every copy)
 function rateOne(it, mode, V2, ctx2){
@@ -1299,7 +1300,7 @@ function render(){
         : i.dupCount > 1 && i.dupRank !== 1 ? '<div class="srcs">Copy ' + i.dupRank + ' of ' + i.dupCount + ', weaker than your best</div>' : '') +
       (i.active.length ? '<div class="perks">' + i.active.map(n => '<span class="perk">' + esc(n) + '</span>').join('') + '</div>' : '') +
       (note ? '<p class="cnote">' + esc(note) + '</p>' : '');
-    return '<div class="card wcard ' + r.verdict + (state.picked.has(i.id) ? ' picked' : '') + '" data-open="' + esc(i.id) + '" title="Click for perks and stats">' +
+    return '<div class="card wcard ' + r.verdict + (state.picked.has(i.id) ? ' picked' : '') + (invWait(i.id) ? ' tx-pending' : '') + '" data-open="' + esc(i.id) + '" title="Click for perks and stats' + (invWait(i.id) ? ' \u00b7 ' + INV_WAIT_TIP : '') + '">' +
       '<label class="pickbox" title="Select for bulk actions"><input type="checkbox" data-pick="' + esc(i.id) + '"' + (state.picked.has(i.id) ? ' checked' : '') + '></label>' +
       // header: icon, name + subtitle, then score / tier / verdict on one row
       '<div class="chead">' + tierIcon('<img decoding="async" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(ornamentIcon(i)) : '') + '"' + ornAttrs(i) + ' alt="">', i.gearTier) +
@@ -1920,7 +1921,7 @@ function wireBulkBar(){
   // unlocking is only ever this explicit click, confirmed, and never touches favorites, equipped copies, copies in a saved
   // loadout or copies you protected (they are skipped and counted)
   // unknown protection blocks it too: a copy not rated yet, or whose saved loadout use is not known, stays locked
-  const keepLocked = i => i.equipped || inBuild(i) || !i.ev || i.ev.personal.fav || i.ev.personal.protect || i.ev.protection.loadout !== 'no' || [].concat(tagStore()[i.id] || []).includes('favorite');   // your own tags, not the suggestion
+  const keepLocked = i => i.equipped || inBuild(i) || invOpen(i.id) || !i.ev || i.ev.personal.fav || i.ev.personal.protect || i.ev.protection.loadout !== 'no' || [].concat(tagStore()[i.id] || []).includes('favorite');   // your own tags, not the suggestion
   $('bulkUnlock').onclick = needAuth(async () => {
     const sel = state.items.filter(i => state.picked.has(i.id) && i.locked), held = sel.filter(keepLocked).length;
     if (!sel.length){ toast('None of the selected weapons are locked'); return; }
@@ -2317,6 +2318,8 @@ document.addEventListener('visibilitychange', () => { if (autoRefreshOk(60e3)) s
 // Cross-tab inventory refresh signal (05M Phase 1 acceptance correction): another open tab on this account
 // just confirmed a write (core.js markInventoryChanged); refresh through the same gate and floor as every
 // other auto-refresh path here -- no separate timer, no new rate limit to keep in sync.
+// an accepted change: move, equip and lock state on the cards, without rating anything again
+window.addEventListener('d2rc:inventory', e => { if (e.detail.rescan){ if (auth.valid() && !state.scanning) scan({ silent: true }); return; } if (!state.items.length) return; invPatch(state.items); render(); });
 let invChangedT = 0;
 window.addEventListener('storage', e => {
   if (e.key !== 'invChanged' || !e.newValue) return;

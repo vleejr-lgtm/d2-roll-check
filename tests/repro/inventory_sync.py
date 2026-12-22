@@ -2,9 +2,9 @@
 # accepted writes are not in the next profile or item reads, and older answers can arrive after newer ones.
 # The fake Bungie never moves anything by itself, so every read is stale until this test says otherwise.
 #
-# Reproduction for docs/05m-inventory-reliability-proposal.md: it FAILS on main 02be3113, on purpose. It lives in
-# tests/repro/ so tests/run_all.py does not run it; Phase 1 moves it back. Recorded results: tests/repro/README.md.
-# Run: python tests/repro/inventory_sync.py
+# Checks for docs/05m-inventory-reliability-proposal.md and docs/05m-phase1-plan.md. Since Phase 1 only the five
+# Phase 3 checks fail here; tests/e2e_cloud_sync.py runs this file and expects exactly those. See tests/repro/README.md.
+# Run: python tests/repro/inventory_sync.py (or tests/e2e_cloud_sync.py)
 # Behavior checks (design neutral): grid, lock icons, equipped slot, location, requests sent, card status.
 # Checks that assume the proposed design and will change with it: the `.tx-pending` mark, the `invLedger` key and
 # its 3 minute limit, `invReceipts`. Needs `npm ci` in worker/app (Miniflare). Nothing leaves this machine.
@@ -17,7 +17,7 @@ def check(c, m, x=None):
     if not c: errs.append(m)
 C1, C2 = '100501', '100502'
 VAULT, KIN = 138197802, 1498876634
-NAMES = {111: 'Autumn Wind', 333: 'Carried', 444: 'Worn'}
+NAMES = {111: 'Autumn Wind', 333: 'Carried', 444: 'Worn', 555: 'Second carried'}
 LITE = {str(h): {"displayProperties": {"name": n, "icon": "/i.png"}, "itemType": 3, "itemTypeDisplayName": "Hand Cannon",
         "inventory": {"tierType": 5, "bucketTypeHash": KIN}, "classType": 3} for h, n in NAMES.items()}
 DEFS = {'/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/%d/' % h: dict(LITE[str(h)], hash=h, doesPostmasterPullHaveSideEffects=False, nonTransferrable=False) for h in NAMES}
@@ -66,6 +66,8 @@ async def work(pg, app, ask):
     await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn && localStorage.getItem('acctOwner') === '100:100001'")
     bungie = lambda **k: ask('profile ' + json.dumps(profile(**k)))
     async def open_page(name='vault.html', ready=V, clean=True):
+        # a pending change survives navigation (it is meant to): the one a previous scenario left is removed before loading
+        if clean: await pg.evaluate("localStorage.removeItem('invLedger')")
         await pg.goto(app + '/' + name); await until(pg, ready)
         await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn && !state.scanning")
         await pg.evaluate("setGameChanges('100:100001', true, 'user')"); await until(pg, "gameChangesOn('100:100001') === true")
@@ -111,18 +113,18 @@ async def work(pg, app, ask):
     # ---- character to character while Bungie's reads lag ----
     bungie(mint=10); await open_page('character.html', CH)
     o = await pg.evaluate("pullTo(state.full.flatMap(c=>c.items).find(i=>i.id==='9333'), '100502').then(()=>'ok', e=>e.message)")
-    check(o == 'ok' and [p[0] for p in posts] == ['transferItem', 'transferItem'], 'both legs of a character to character move are sent while the reads still show the start', (o, posts))
+    check(o == 'ok' and [p[0] for p in posts] == ['transferItem', 'transferItem'], 'P3-1 both legs of a character to character move are sent while the reads still show the start', (o, posts))
     await reload()
-    check(await pg.evaluate(AT) == ['100502'], 'and the item is shown on the other character', await pg.evaluate(AT))
+    check(await pg.evaluate(AT) == ['100502'], 'P3-2 and the item is shown on the other character', await pg.evaluate(AT))
     bungie(mint=20, where={'9333': 'vault'}); await reload()
-    check(await pg.evaluate(AT) == ['100502'], 'a half way answer does not send it back to the vault', await pg.evaluate(AT))
+    check(await pg.evaluate(AT) == ['100502'], 'P3-3 a half way answer does not send it back to the vault', await pg.evaluate(AT))
 
     # ---- vault straight into the equipped slot ----
     bungie(mint=10); await open_page('character.html', CH)
     o = await pg.evaluate("moveItem(state.vault.find(i=>i.id==='9111'), '100501', true).then(()=>'ok', e=>e.message)")
-    check(o == 'ok' and posts == [('transferItem', '9111'), ('equipItem', '9111')], 'Vault to equipped: the move and the equip are both sent', (o, posts))
+    check(o == 'ok' and posts == [('transferItem', '9111'), ('equipItem', '9111')], 'P3-4 Vault to equipped: the move and the equip are both sent', (o, posts))
     await reload()
-    check(await pg.evaluate(EQ) == '9111', 'and it is shown equipped', await pg.evaluate(EQ))
+    check(await pg.evaluate(EQ) == '9111', 'P3-5 and it is shown equipped', await pg.evaluate(EQ))
 
     # ---- a real outside change between the steps is still refused ----
     bungie(mint=10); await open_page('character.html', CH)
@@ -151,6 +153,224 @@ async def work(pg, app, ask):
     await pg.evaluate("(()=>{ const L = JSON.parse(localStorage.getItem('invLedger') || 'null'); if (!L) return; for (const k in L.items) L.items[k].until = Date.now() - 1; localStorage.setItem('invLedger', JSON.stringify(L)); })()")
     await reload()
     check((await pg.evaluate(LOCKS))['9111'] is False, 'no indefinite override: if Bungie never shows it, Bungie\'s answer wins after the limit')
+    await cases(pg, app, ask, posts, bungie, open_page, reload)
+
+# ---- Cases from the owner's Phase 0 staging run (2026-12-22, build 11e2ca26) ----
+VS = "state.vslots ? state.vslots.used : null"
+SHOWN = "(id => { const e = document.querySelector('[data-item=\"'+id+'\"]'); if (!e) return null; if (e.closest('.deq')) return 'equipped ' + e.closest('.deq').dataset.eqc; const c = e.closest('.dcell'); return c ? (c.dataset.dc || 'vault') : null; })"
+WORN_TILE = "(document.querySelector('.deq[data-eqc=\"100501\"]') || {dataset:{}}).dataset.item"
+WHERE = "(id => state.full.flatMap(c => c.items.filter(i => i.id === id).map(() => c.id)).concat(state.vault.filter(i => i.id === id).map(() => 'vault')))"
+
+async def cases(pg, app, ask, posts, bungie, open_page, reload):
+    ITEMS['9555'] = {'itemHash': 555, 'characterId': C1}
+    base = {k: dict(v) for k, v in ITEMS.items()}
+    both = {'9555': C1}
+    async def fresh(mode='one', mint=10, ready='9333', **k):
+        ask('items ' + json.dumps(base))
+        bungie(mint=mint, where=k.pop('where', both), **k)
+        await pg.evaluate("localStorage.setItem('charMode', '%s')" % mode)
+        await open_page('character.html', "document.querySelector('[data-item=\"%s\"]') !== null" % ready)
+    async def later_read(t0):   # the page's own follow-up read (refreshSoon) has happened
+        await until(pg, 'state.lastScan > %d && !state.scanning' % t0, 30)
+        await pg.wait_for_timeout(300)
+    now = lambda: pg.evaluate('Date.now()')
+    async def button(iid, act='vault'):
+        await pg.click('[data-item="%s"]' % iid)
+        await pg.click('#cPop [data-a="%s"]' % act)
+        await until(pg, "document.getElementById('cPop').classList.contains('hidden')")
+    async def card(iid):
+        return next((c for c in await pg.evaluate(CARDS) if str(c.get('itemId')) == iid), {})
+
+    async def equip_verified_but_not_shown():
+        await fresh('all')
+        ask('items ' + json.dumps({'9333': {'itemHash': 333, 'characterId': C1, 'equipped': True}, '9444': {'itemHash': 444, 'characterId': C1, 'equipped': False}}))
+        t0 = await now()
+        await pg.drag_and_drop('[data-item="9333"][draggable="true"]', '.deq[data-eqc="100501"]')
+        await until(pg, CARDS + ".some(c => c.status === 'verified')", 30)
+        check(await pg.evaluate(WORN_TILE) == '9333', 'A1 the card says Verified: the equipped tile shows the new weapon', await pg.evaluate(WORN_TILE))
+        await later_read(t0)
+        check(await pg.evaluate(WORN_TILE) == '9333' and (await card('9333')).get('status') == 'verified',
+              'A2 and still does after the follow-up read answers late', (await pg.evaluate(WORN_TILE), (await card('9333')).get('status')))
+
+    async def two_in_succession():
+        await fresh()
+        await button('9333'); await button('9555')
+        t1 = await now()
+        check([p[1] for p in posts] == ['9333', '9555'], 'C1 two quick button transfers send one write each', posts)
+        await later_read(t1)
+        a, b = await pg.evaluate(WHERE, '9333'), await pg.evaluate(WHERE, '9555')
+        check(a == ['vault'] and b == ['vault'], 'C2 neither item goes back to the character when reads answer late', (a, b))
+        # an answer that has caught up with only the first of the two
+        bungie(mint=20, where={'9333': 'vault', '9555': C1}); await reload()
+        a, b = await pg.evaluate(WHERE, '9333'), await pg.evaluate(WHERE, '9555')
+        check(a == ['vault'] and b == ['vault'], 'C3 a read showing only one transfer keeps the other one', (a, b))
+        check((await card('9333')).get('status') == 'verified' and (await card('9555')).get('status') != 'verified',
+              'C4 and verifies only the one it shows', ((await card('9333')).get('status'), (await card('9555')).get('status')))
+
+    async def repeated_and_older():
+        await fresh(mint=20, ready='9444', where={'9333': 'vault', '9555': C1})   # the one-character view does not draw the vault
+        n = len(await pg.evaluate("JSON.parse(localStorage.getItem('stream')||'[]')"))
+        await reload(); await reload()
+        m = len(await pg.evaluate("JSON.parse(localStorage.getItem('stream')||'[]')"))
+        check(await pg.evaluate(WHERE, '9333') == ['vault'] and m == n, 'D1 the same snapshot twice changes nothing and logs nothing', (await pg.evaluate(WHERE, '9333'), n, m))
+        bungie(mint=10, where=both); await reload()
+        check(await pg.evaluate(WHERE, '9333') == ['vault'], 'D2 an older snapshot arriving afterwards is not applied', await pg.evaluate(WHERE, '9333'))
+        log = await pg.evaluate("JSON.parse(localStorage.getItem('stream')||'[]').filter(e => e.kind !== 'txn').map(e => e.kind)")
+        check(not log, 'D3 and creates no drop or dismantle entries', log)
+
+    async def parity():
+        seen = {}
+        for how in ('button', 'drag'):
+            await fresh()
+            t0 = await now()
+            if how == 'button': await button('9333')
+            else:
+                await pg.drag_and_drop('[data-item="9333"][draggable="true"]', '[data-vtab]')
+                await until(pg, WHERE + "('9333')[0] === 'vault'")
+            await later_read(t0)
+            seen[how] = await pg.evaluate(WHERE, '9333')
+            check(seen[how] == ['vault'], 'E1 %s: the transfer survives a late read' % how, seen[how])
+        check(seen['button'] == seen['drag'], 'E2 button and drag end in the same place', seen)
+
+    async def counts():
+        await fresh(where={'9333': C1, '9555': C1, '9111': 'vault', '9112': 'vault'})
+        before = await pg.evaluate(VS)
+        t0 = await now()
+        await button('9333')
+        shown, used = await pg.evaluate('state.vault.length'), await pg.evaluate(VS)
+        check(used == before + 1 and used == shown, 'F1 as soon as Bungie accepts, the vault count includes the item', (before, used, shown))
+        await later_read(t0)
+        shown, used = await pg.evaluate('state.vault.length'), await pg.evaluate(VS)
+        check(used == before + 1 and used == shown, 'F2 and still does after a late read', (before, used, shown))
+
+    async def outside_changes():
+        await fresh()
+        t0 = await now(); await button('9333'); await later_read(t0)
+        bungie(mint=20, where={'9333': 'vault', '9555': C1}); await reload()
+        bungie(mint=30, where={'9333': C2, '9555': C1}); await reload()
+        check(await pg.evaluate(WHERE, '9333') == [C2], 'G1 a later move made in DIM or the game is shown', await pg.evaluate(WHERE, '9333'))
+        await fresh()
+        t0 = await now(); await button('9333'); await later_read(t0)
+        bungie(mint=20, where={'9333': C2, '9555': C1}); await reload()
+        check(await pg.evaluate(WHERE, '9333') == [C2], 'G2 a newer answer with a third place is accepted even before ours was seen', await pg.evaluate(WHERE, '9333'))
+
+    async def ambiguous():
+        await fresh()
+        ask('next write network')
+        await pg.click('[data-item="9333"]'); await pg.click('#cPop [data-a="vault"]')
+        await until(pg, CARDS + ".some(c => String(c.itemId) === '9333' && c.status === 'unconfirmed')")
+        check(await pg.evaluate(WHERE, '9333') == [C1], 'H1 an unknown outcome is not drawn as moved', await pg.evaluate(WHERE, '9333'))
+        o = await pg.evaluate("transfer(state.full.flatMap(c => c.items).find(i => i.id === '9333'), true, '100501').then(() => 'sent', e => e.message)")
+        await reload()
+        check(len(posts) == 1 and o != 'sent', 'H2 asking again sends nothing', (posts, o))
+
+    async def stable_order():
+        await fresh('all', where={'9111': 'vault', '9112': 'vault', '9333': C1, '9555': C1, '9444': C1}, ready='9111')
+        order = "[...document.querySelectorAll('.dvault [data-item], .dinv [data-item]')].map(e => e.dataset.item).join(',')"
+        before = await pg.evaluate(order)
+        turned = profile(mint=20, where={'9111': 'vault', '9112': 'vault', '9333': C1, '9555': C1, '9444': C1})
+        turned['profileInventory']['data']['items'].reverse()
+        turned['characterInventories']['data'][C1]['items'].reverse()
+        ask('profile ' + json.dumps(turned)); await reload()
+        check(await pg.evaluate(order) == before, 'I1 the same items sent in another order are drawn in the same order', (before, await pg.evaluate(order)))
+
+    async def reads_stop():
+        follow = []
+        seen = lambda r: follow.append(1) if '/api/bungie/profile?components=102,201,205' in r.url.replace('%2C', ',') else None
+        await fresh(ready='9333')
+        pg.on('request', seen)
+        t0 = await now(); await button('9333')
+        bungie(mint=20, where={'9333': 'vault', '9555': C1})
+        await until(pg, CARDS + ".some(c => c.status === 'verified')", 30)
+        await later_read(t0)
+        n = len(follow)
+        await pg.wait_for_timeout(17000)   # past the 15 second follow-up
+        pg.remove_listener('request', seen)
+        check(len(follow) == n and len(follow) <= 6, 'J1 once verified no further follow-up read is made', (n, len(follow)))
+
+    def follow_counter():
+        hits = []
+        def seen(r):
+            if '/api/bungie/profile?components=102,201,205' in r.url.replace('%2C', ','): hits.append(1)
+        pg.on('request', seen)
+        return hits, lambda: pg.remove_listener('request', seen)
+
+    async def replaced_equip():
+        await fresh()
+        await button('9333', 'equip'); await button('9555', 'equip')
+        bungie(mint=20, where=both, equipped='9555')
+        await until(pg, CARDS + ".some(c => String(c.itemId) === '9555' && c.status === 'verified')", 30)
+        await pg.wait_for_timeout(1500)
+        old = await card('9333')
+        check(not await pg.evaluate("!!document.querySelector('.tx-pending')") and await pg.evaluate('InvModel.unsettled()') == 0,
+              'L1 after a second equip replaces the first, nothing is left waiting', await pg.evaluate('InvModel.unsettled()'))
+        check(old.get('superseded') and old.get('status') != 'verified' and 'Replaced' in (old.get('note') or ''), 'L2 the replaced equip\'s card says so and is never called verified', old)
+        hits, off = follow_counter()
+        await pg.wait_for_timeout(17000)
+        off()
+        check(not hits, 'L3 and no further follow-up read is made', len(hits))
+
+    async def read_budget():
+        await fresh()
+        await pg.evaluate("(()=>{ localStorage.setItem('invLedger', JSON.stringify({ v: 1, owner: '100:100001', seq: 0, reads: Array(6).fill(Date.now()), items: {} })); })()")
+        await button('9333')
+        await pg.wait_for_timeout(2500)   # the write's own confirmation read asks for the same components
+        hits, off = follow_counter()
+        await pg.wait_for_timeout(15000)   # past the 5 and 15 second follow-ups
+        off()
+        check(not hits, 'J2 with 6 follow-up reads already made in 3 minutes, no more are made', len(hits))
+
+    async def never_a_cleanup_candidate():
+        ask('items ' + json.dumps(base)); bungie(mint=10, where=both)
+        await open_page('index.html#weapons', "typeof state === 'object' && !state.scanning && (state.items || []).some(i => i.id === '9333')")
+        # a copy that would be a candidate with nothing pending
+        setup = "(()=>{ const i = state.items.find(x => x.id === '9333'); i.ev = Object.assign({}, i.ev, { cleanup: 'candidate', protection: Object.assign({}, i.ev.protection, { status: 'none' }) }); if (i.v2) i.v2.protect = []; if (i.r) i.r.isMine = false; i.locked = false; i.equipped = false; return [cleanOk(i), isProtected(i)]; })()"
+        before = await pg.evaluate(setup)
+        await pg.evaluate("transfer(state.items.find(i => i.id === '9333'), true, '100501')")
+        await pg.wait_for_timeout(400)
+        after = await pg.evaluate("(()=>{ const i = state.items.find(x => x.id === '9333'); return [cleanOk(i), isProtected(i)]; })()")
+        check(before == [True, False] and after == [False, True], 'M1 My Weapons: a copy with a pending change is protected, not a cleanup candidate', (before, after))
+        armor = "ArmorView.eligibility({ v: 'trash', rated: true, stale: '', equipped: false, locked: false, loadout: false, tags: [], protect: false, pending: %s }).cl"
+        a, b = await pg.evaluate(armor % 'false'), await pg.evaluate(armor % 'true')
+        check(a == 'candidate' and b != 'candidate', 'M2 Armor: the shared cleanup decision excludes a pending piece', (a, b))
+        why = await pg.evaluate("WeaponView.fromSaved('9333', { locked: false, equipped: false }).pw")
+        check('Waiting for Bungie to show a change' in why, 'M3 Vault and Characters filters list a pending weapon as protected', why)
+
+    async def outside_change_before_ours_was_seen():
+        await fresh()
+        t0 = await now(); await button('9333'); await later_read(t0)
+        bungie(mint=20, where=both); await reload()     # moved back in DIM before Bungie ever showed our move
+        held = await pg.evaluate(WHERE, '9333')
+        await pg.evaluate("(()=>{ const L = JSON.parse(localStorage.getItem('invLedger')); for (const k in L.items) L.items[k].until = Date.now() - 1; localStorage.setItem('invLedger', JSON.stringify(L)); })()")
+        await reload()
+        check(held == ['vault'] and await pg.evaluate(WHERE, '9333') == [C1],
+              'G3 a move back that Bungie showed before ours is held, then drawn once the 3 minutes are over', (held, await pg.evaluate(WHERE, '9333')))
+
+    async def switch_account():
+        await fresh()
+        await button('9333')
+        had = await pg.evaluate("!!localStorage.getItem('invLedger')")
+        await pg.evaluate("switchOwner('100:999999')")
+        check(had and await pg.evaluate("localStorage.getItem('invLedger')") is None, 'K2 switching account deletes the pending changes', had)
+        await pg.evaluate("switchOwner('100:100001')")
+
+    async def sign_out():
+        await fresh()
+        await button('9333')
+        had = await pg.evaluate("!!localStorage.getItem('invLedger')")
+        await pg.evaluate("signOut()")
+        await pg.wait_for_timeout(500)
+        check(had and await pg.evaluate("localStorage.getItem('invLedger')") is None, 'K1 signing out deletes the pending changes', had)
+        hits, off = follow_counter()
+        await pg.wait_for_timeout(17000)
+        off()
+        check(not hits, 'K3 and no follow-up read is made afterwards', len(hits))
+
+    for f in (equip_verified_but_not_shown, two_in_succession, repeated_and_older, parity, counts, outside_changes, ambiguous, stable_order, reads_stop, read_budget, replaced_equip,
+              never_a_cleanup_candidate, outside_change_before_ours_was_seen, switch_account, sign_out):
+        print(f.__name__)
+        try: await f()
+        except Exception as e: check(False, f.__name__ + ' stopped', e)
 
 async def main():
     srv = subprocess.Popen(['node', os.path.join(HERE, 'cloud', 'server.mjs'), '--site', '--writes-enabled'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=os.path.dirname(HERE))

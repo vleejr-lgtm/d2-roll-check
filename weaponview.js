@@ -64,11 +64,13 @@
      on every page at once, says so in its own words (never as a tag or a suggestion), and stops only after the build
      is deleted. An in-game loadout keeps the words above. */
   const LO_BUILD = 'In a saved build (D2 Command Center)';
+  const PENDING = 'Waiting for Bungie to show a change';
   function liveLoadout(r, base){
     const L = window.Loadouts, bld = !!(L && r.id && L.has(r.id)), g = L && r.id ? L.gameHas(r.id) : null;
     let lo = base && base.loadout;
     const was = r.lo === 'yes' || r.pw.includes(LO_IN);
     r.pw = r.pw.filter(w => w !== LO_IN && w !== LO_BUILD && !/^Saved loadout use unknown/.test(w));
+    if (window.InvModel && r.id && InvModel.open(r.id)){ if (!r.pw.includes(PENDING)) r.pw.push(PENDING); if (r.cl === 'candidate') r.cl = 'review'; }
     if (bld) lo = true;
     if (lo === true){ if (!bld || g === true) r.pw.push(LO_IN); if (bld) r.pw.push(LO_BUILD); r.lo = 'yes'; }
     else if (lo === false) r.lo = 'no';

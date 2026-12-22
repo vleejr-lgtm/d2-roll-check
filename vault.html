@@ -117,6 +117,7 @@
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="gamedata.js?v=__BUILD__"></script>
+<script src="inventory.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="capacity.js?v=__BUILD__"></script>
 <script src="modrules.js?v=__BUILD__"></script>
@@ -320,7 +321,17 @@ function readItems(p){
 $('btnScan').onclick = () => scan({ force: true });
 $('vSigninBtn').onclick = () => $('btnAuth').click();
 // sign out or another account: nothing of the previous account stays on screen (core.js accountReset)
-function clearPersonal(){ state.loadouts = null; state.items = []; state.chars = []; state.space = []; state.vmoney = []; state.vslots = null; state.inv = null; state.lastScan = 0; render(); }
+function clearPersonal(){ state.loadouts = null; state.items = []; state.chars = []; state.space = []; state.vmoney = []; state.vslots = null; state.inv = null; state.lastScan = 0; state.lastP = null; clearTimeout(state.invT); render(); }
+// an accepted change (here or in another tab): read the last answer again through the view, between moves
+function redrawInventory(){
+  clearTimeout(state.invT);
+  if (!state.lastP || !state.acct) return;
+  if (state.scanning || (window.InvModel && InvModel.isBusy())){ state.invT = setTimeout(redrawInventory, 300); return; }
+  const v = invView(state.lastP);
+  state.items = readItems(v); render();
+  readSpace(v).then(() => render()).catch(() => {});
+}
+window.addEventListener('d2rc:inventory', e => { if (e.detail.rescan){ if (auth.valid()) scan({ silent: true }); } else redrawInventory(); });
 async function scan(opts = {}){
   if (state.scanning) return;
   if (opts.silent && state.failCount && Date.now() < state.nextTry) return;   // back off after failures
@@ -345,9 +356,9 @@ async function scan(opts = {}){
     if (!p.profileInventory || !p.profileInventory.data) setStatus('Bungie didn\'t return your vault. Check that you\'re signed in with the right account.', true);
     // saved loadouts (component 206) for every item of this read, by exact instance id; unknown when Bungie didn't send it
     state.loadouts = window.WeaponEval ? WeaponEval.loadoutIds(p) : { known: false, ids: new Set() };
-    state.items = readItems(p);
-    await readSpace(p);
-    try { state.inv = await readInventory(p); } catch (e){ console.warn('inventory', e); state.inv = null; }
+    state.lastP = p; state.items = readItems(invView(p));
+    await readSpace(invView(p));
+    try { state.inv = await readInventory(invView(p)); } catch (e){ console.warn('inventory', e); state.inv = null; }
     state.lastScan = Date.now(); state.failCount = 0;
     render();
     if (!opts.silent) setStatus(state.items.length + ' items across your vault and ' + state.chars.length + ' characters.');
@@ -478,7 +489,7 @@ function sorted(list){
   const sc = (i, m) => { const r = R(i), x = m === 'pve' ? r.pe : r.pp; return x ? x[0] : -1; };
   const slotO = i => { const k = window.ArmorView ? ArmorView.SLOTS.indexOf(ArmorView.SLOT_B[i.bucket]) : -1; return k < 0 ? 9 : k; };
   const s = curSort();
-  return list.slice().sort(s === 'name' ? name
+  const by = s === 'name' ? name
     : s === 'power' ? (a, b) => b.power - a.power || name(a, b)
     : s === 'rarity' ? (a, b) => b.rar - a.rar || name(a, b)
     : s === 'loc' ? (a, b) => a.loc.localeCompare(b.loc) || name(a, b)
@@ -488,7 +499,9 @@ function sorted(list){
     : s === 'total' ? (a, b) => (R(b).total || 0) - (R(a).total || 0) || name(a, b)
     : s === 'cls' ? (a, b) => (a.cls ?? 9) - (b.cls ?? 9) || slotO(a) - slotO(b) || name(a, b)
     : fKind === 'armor' ? (a, b) => slotO(a) - slotO(b) || (a.cls ?? 9) - (b.cls ?? 9) || b.rar - a.rar || name(a, b)
-    : (a, b) => ko(a) - ko(b) || a.type.localeCompare(b.type) || b.rar - a.rar || name(a, b));
+    : (a, b) => ko(a) - ko(b) || a.type.localeCompare(b.type) || b.rar - a.rar || name(a, b);
+  // ties keep one order on every read: by instance id, after the chosen sort
+  return list.slice().sort((a, b) => by(a, b) || String(a.id || a.hash).localeCompare(String(b.id || b.hash)));
 }
 // Location and Category: one labelled selector each. The select itself stays, only its options are redrawn, so focus
 // and position never move; every choice is listed, an empty category is disabled instead of removed.
@@ -573,7 +586,8 @@ function itemHtml(i){
   const ac = i.kind === 'armor' && [0, 1, 2].includes(i.cls) ? ['Titan', 'Hunter', 'Warlock'][i.cls] + ' armor' : '';
   const meta = i.kind === 'armor' && r ? [ac, ArmorView.facts(r), i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ') : [ac || i.type, RARITY[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ');
   const where = (i.charId && !i.postmaster ? 'On ' : '') + i.loc + (i.loadout === true ? ' · in a saved loadout' : '');
-  return '<div class="vit r' + i.rar + '"' + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
+  const wait = !!i.id && invWait(i.id);
+  return '<div class="vit r' + i.rar + (wait ? ' tx-pending' : '') + '"' + (wait ? ' title="' + INV_WAIT_TIP + '"' : '') + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
     '<div class="vbody"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + (i.id && typeof noteMark === 'function' ? noteMark(i.id) : '') + '</div>' +
     '<div class="vmeta" title="' + esc(meta) + '">' + esc(meta) + '</div>' + verd +
     '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(where) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · ' + lockIcon(true) : '') + '</div></div>' +
