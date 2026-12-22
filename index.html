@@ -1302,7 +1302,7 @@ function render(){
     return '<div class="card wcard ' + r.verdict + (state.picked.has(i.id) ? ' picked' : '') + '" data-open="' + esc(i.id) + '" title="Click for perks and stats">' +
       '<label class="pickbox" title="Select for bulk actions"><input type="checkbox" data-pick="' + esc(i.id) + '"' + (state.picked.has(i.id) ? ' checked' : '') + '></label>' +
       // header: icon, name + subtitle, then score / tier / verdict on one row
-      '<div class="chead">' + tierIcon('<img decoding="async" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(ornamentIcon(i)) : '') + '" alt="">', i.gearTier) +
+      '<div class="chead">' + tierIcon('<img decoding="async" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(ornamentIcon(i)) : '') + '"' + ornAttrs(i) + ' alt="">', i.gearTier) +
         '<div class="ctitle"><div class="top"><span class="name">' + esc(i.name) + '</span></div>' +
         '<div class="meta">' + esc(i.type) + ' · ' + esc(i.loc.replace(' (equipped)', '')) + (i.power ? ' · ' + i.power : '') + '</div></div>' +
         '<div class="cstats">' + (i.score != null ? '<span class="score" title="Roll score">' + i.score + '</span>' : '') +
@@ -1678,7 +1678,8 @@ function renderDetail(){
   const where = item ? [item.loc, item.power ? 'Power ' + item.power : '', item.gearTier ? 'Tier ' + item.gearTier : '', item.locked ? lockIcon(true) + ' Locked' : ''].filter(Boolean).join(' · ') : 'Theoretical preview · not a copy you own';
   $('dbody').innerHTML =
     '<div class="dhead" style="--shot:url(' + (def.screenshot ? 'https://www.bungie.net' + esc(def.screenshot) : '') + ')">' +
-      '<img decoding="async" class="dicon" src="https://www.bungie.net' + esc(item && item.ornament ? ornamentIcon(item) : def.displayProperties.icon) + '" alt="">' +
+      '<img decoding="async" id="dOrnImg" class="dicon" src="https://www.bungie.net' + esc(item && item.ornament ? ornamentIcon(item) : def.displayProperties.icon) + '"' + (item ? ornAttrs(item) : '') + ' alt="">' +
+      (item && item.ornament && ornAttrs(item) ? '<button class="ghost ornbtn" id="dOrnToggle" type="button" aria-pressed="false">Show original icon</button>' : '') +
       '<div><div class="dname">' + esc(def.displayProperties.name) + (r ? ' <span class="badge ' + r.verdict + '">' + LABEL[r.verdict] + (r.mlabel ? '<span class="bmode"> · ' + r.mlabel + '</span>' : '') + '</span>' : '') + '</div>' +
       '<div class="meta">' + metaBits.map(esc).join(' · ') + '</div>' +
       '<div class="dstatus"><span class="where' + (item ? '' : ' none') + '">' + esc(where) + '</span>' +
@@ -1769,6 +1770,18 @@ function renderDetail(){
   // a transient preview reset only: perk, mod and masterwork picks and the recommended roll. Never a request, never the
   // saved god roll (myRolls), tags, favorites or the Enhanced display choice.
   if ($('dReset')) $('dReset').onclick = () => { D.preview = {}; D.extra = {}; D.roll = null; renderDetail(); };
+  // Keyboard/touch alternative to the hover-reveal every other ornament surface gets from rating.js's
+  // delegated listener (05M Phase 1, P1 owner request, Dec 21 2026): a plain toggle, not a hold, since a
+  // reliable "hold" gesture doesn't exist for a screen-reader or switch-access user either. Button text and
+  // aria-pressed both track state; the image itself still carries the hover attributes for a mouse user.
+  if ($('dOrnToggle')) $('dOrnToggle').onclick = () => {
+    const im = $('dOrnImg'); if (!im) return;
+    const showingOrig = $('dOrnToggle').getAttribute('aria-pressed') !== 'true';   // the button holds the state
+    im.dataset.ornrest = showingOrig ? 'base' : '';
+    im.src = showingOrig ? im.dataset.baseicon : im.dataset.ornicon;
+    $('dOrnToggle').textContent = showingOrig ? 'Show ornament icon' : 'Show original icon';
+    $('dOrnToggle').setAttribute('aria-pressed', String(showingOrig));
+  };
   $('dSave').onclick = () => {
     // save the selected perk in every column that has a real choice (skips fixed and origin columns)
     const hashes = columns.filter(c => c.opts.length > 1 && !/origin/i.test((plugs[c.opts[0]] || {}).itemTypeDisplayName || '')).map(c => sel[c.socketIndex]).filter(Boolean);

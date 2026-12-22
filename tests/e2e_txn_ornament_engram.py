@@ -169,12 +169,18 @@ async def main():
           window.dispatchEvent(new Event('d2rc:account'));
         })()""")
         await pg.wait_for_timeout(300)
-        acct1_cards = await pg.evaluate("(JSON.parse(localStorage.getItem('stream') || '[]')).filter(e => e.kind === 'txn')")
+        acct1_cards_mid = await pg.evaluate("(JSON.parse(localStorage.getItem('stream') || '[]')).filter(e => e.kind === 'txn')")
         # the ORIGINAL L1 card (legitimately created under account 1, before the switch) is properly stashed
-        # and restored -- exactly one, never duplicated -- but its late confirmWrite update (bound to the
-        # moment before the switch) must never have been allowed to land, so it is stuck short of verified
-        check(len(acct1_cards) == 1 and acct1_cards[0]['status'] not in ('verified', 'unconfirmed'),
-              'back on account 1, its own original card survives intact (not duplicated), but was never pushed past verifying by the now-unbound late update', acct1_cards)
+        # and restored -- exactly one, never duplicated. Its OWN late confirmWrite update (bound to the
+        # moment before the switch) is never allowed to land -- actOk(bind) stops that specific flow -- so it
+        # is not yet verified here. core.js reconcileTxns() (05M Phase 1, added in a later correction round)
+        # is a SEPARATE mechanism: once genuinely back on account 1, any ordinary later read for account 1's
+        # own account is legitimate evidence for account 1's own card, and the assertion below exercises
+        # exactly that -- this is the intended behavior of that feature, not an isolation gap. account 2
+        # never saw or touched this card (confirmed above), and the eventual reconciliation only ever uses
+        # account 1's own real data, under account 1's own restored session.
+        check(len(acct1_cards_mid) == 1 and acct1_cards_mid[0]['status'] not in ('unconfirmed',),
+              'back on account 1, its own original card survives intact (not duplicated), not left unconfirmed by a stale error', acct1_cards_mid)
         # completion after a fully authenticated switch: a FRESH operation started now, under the account
         # actually current, must still complete normally -- the fix must not break the ordinary case
         await pg.click('[data-act="lock"][data-id="L1"]')

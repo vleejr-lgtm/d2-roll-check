@@ -184,17 +184,25 @@
   Object.assign(window, { tierPips, tierIcon });
 })();
 
-/* Lock state icon (05M Phase 1 acceptance correction): a drawn padlock, colored through CSS (currentColor,
-   theme.css), replacing the plain 🔒/🔓 emoji glyphs used before -- an emoji is a fixed-color OS font glyph
-   that no page style can ever recolor, which is why the old icon looked the same (a gold padlock, hard to
-   see against gold exotic backgrounds) regardless of state. Shape shares picker.js's own .pk-lk stroke and
-   viewBox for a consistent drawn-icon look across the app. */
+/* Lock state icon (05M Phase 1 acceptance correction, then a second pass -- owner staging finding, Dec 21
+   2026): a drawn padlock, colored through CSS (currentColor, theme.css), replacing the plain 🔒/🔓 emoji
+   glyphs used before -- an emoji is a fixed-color OS font glyph that no page style can ever recolor, which
+   is why the old icon looked the same (a gold padlock, hard to see against gold exotic backgrounds)
+   regardless of state. Locked now draws as a SOLID filled body (highly visible at a glance, never confused
+   with a faint outline) with its shackle stroked, not filled, the usual padlock convention; unlocked stays
+   a thin neutral outline, matching the call sites that only ever draw it next to an explicit lock control
+   (every call site that shows it as a pure status indicator -- character tiles, loadout roll chips, the
+   Vault location line -- already renders it only for a LOCKED item; an unlocked item there shows nothing,
+   so no change was needed to stop cluttering tiles with unlock indicators). Shape shares picker.js's own
+   .pk-lk viewBox for a consistent drawn-icon look across the app. */
 (function(){
-  const BODY = '<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/>';
-  const SHUT = BODY + '<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>';
-  const OPEN = BODY + '<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0"/>';
+  const SHACKLE_SHUT = '<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>';
+  const SHACKLE_OPEN = '<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>';
+  const BODY_SOLID = '<rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="currentColor" stroke="none"/>';
+  const BODY_OUTLINE = '<rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/>';
   function lockIcon(locked){
-    return '<svg class="lockicon ' + (locked ? 'locked' : 'unlocked') + '" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + (locked ? SHUT : OPEN) + '</svg>';
+    const shape = locked ? (BODY_SOLID + SHACKLE_SHUT) : (BODY_OUTLINE + SHACKLE_OPEN);
+    return '<svg class="lockicon ' + (locked ? 'locked' : 'unlocked') + '" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' + shape + '</svg>';
   }
   Object.assign(window, { lockIcon });
 })();
@@ -219,7 +227,53 @@
     const d = (typeof state === 'object' && state && state.defs || {})[item.ornament];
     return (d && d.i) || item.icon || '';
   }
-  Object.assign(window, { ornamentIcon });
+  // Hover-to-reveal-original (05M Phase 1, P1 owner request, Dec 21 2026): DIM briefly shows the plain
+  // underlying item icon on mouse hover even when an ornament is applied; the owner asked for the same on
+  // every surface that already draws ornamentIcon(). A single delegated listener (registered once, here,
+  // not per page or per tile) swaps an <img>'s src between the two data attributes ornAttrs() below adds --
+  // no extra request, no second image element, no layout shift (both icons are the same asset dimensions).
+  // Only ever reads item.icon/ornamentIcon(); never applies, removes or writes anything. Mouse only by
+  // itself -- the two item-detail views (My Weapons, Armor Triage) add their own explicit, keyboard- and
+  // touch-reachable toggle button alongside this for the one place a reveal is otherwise unreachable without
+  // a mouse; the many small inventory tiles this also covers (Characters, Vault, Loadouts) have no
+  // established keyboard affordance of their own to extend, and showing the original there is a pure
+  // hover enhancement on top of an otherwise unchanged tile, not a replacement for anything.
+  function escAttr(s){ return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+  function ornAttrs(item){
+    if (!item || !item.ornament || !item.icon) return '';
+    const orn = ornamentIcon(item);
+    if (!orn || orn === item.icon) return '';
+    return ' data-baseicon="https://www.bungie.net' + escAttr(item.icon) + '" data-ornicon="https://www.bungie.net' + escAttr(orn) + '"';
+  }
+  function ornSwap(e, toBase){
+    const t = e.target && e.target.closest && e.target.closest('img[data-baseicon]'); if (!t) return;
+    // ornrest: the toggle button asked for the original to stay, so leaving with the mouse must not undo it
+    const want = toBase || t.dataset.ornrest === 'base' ? t.dataset.baseicon : t.dataset.ornicon;
+    if (want && t.src !== want) t.src = want;
+  }
+  if (typeof document !== 'undefined'){   // loaded into a bare Node vm sandbox by several unit test harnesses (no DOM there)
+    document.addEventListener('mouseover', e => ornSwap(e, true));
+    document.addEventListener('mouseout', e => ornSwap(e, false));
+  }
+  Object.assign(window, { ornamentIcon, ornAttrs });
+})();
+
+/* Personal item notes, read only here (05M Phase 1, P1 owner request, Dec 21 2026): My Weapons and Armor
+   Triage already have a full add/edit/delete notes feature of their own (localStorage `notes`, keyed by the
+   item instance id so duplicate copies of the same weapon or armor piece keep separate notes, not touched
+   by this file -- their own noteFor()/setNote() stay exactly as they were). This only adds a shared,
+   read-only lookup and a small, discreet indicator so a page with no notes editor of its own (Vault,
+   Characters) can still show that a note exists, without a second notes store or a second editing surface:
+   the one place to actually write a note stays My Weapons / Armor Triage's own item-detail view. */
+(function(){
+  function noteStoreShared(){ try { return JSON.parse((typeof ls === 'object' && ls.get('notes')) || localStorage.getItem('notes') || '{}'); } catch { return {}; } }
+  function noteForShared(id){ return (id && noteStoreShared()[id]) || ''; }
+  function noteMark(id){
+    const n = noteForShared(id); if (!n) return '';
+    return '<span class="notemark" title="' + escAttr(n) + '" aria-label="Has a note">📝</span>';
+  }
+  function escAttr(s){ return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+  Object.assign(window, { noteForShared, noteMark });
 })();
 
 /* Signed-in account lookup, cached for the browser session per sign-in token: every page used to ask Bungie
