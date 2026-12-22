@@ -487,3 +487,12 @@ Behavior that follows from failing closed: when an item's definition cannot be l
 pull are all refused with a reason, on both builds.
 
 Non-blocking follow-ups: issue #178.
+
+### Final review: Make room ran alongside the first leg
+
+At `214e54d`, `pullTo()` freed the target slot in parallel with sending the item to the vault and dropped the
+result. An unknown Make room outcome could read as "Not sent", a bulk Pull went on past it, and an item could
+leave its character for a slot that could not be freed. Make room now finishes first: a refusal or an unknown
+outcome stops before the requested item moves (also before a Postmaster pull). Section G of
+`tests/e2e_cloud_write_safety.py`. A character to character move into a full slot takes a little longer.
+
