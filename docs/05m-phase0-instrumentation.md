@@ -39,9 +39,14 @@ A move's inner legs are not counted as operations. The Postmaster drawer's own r
 |---|---|
 | `cache.<WORD>` | Cloudflare's `CF-Cache-Status` on the Worker's Bungie read; `NONE` if Bungie or the edge sent none |
 | `server.read.cacheage`, `.cachemax` | `Age` and `Cache-Control: max-age` of that answer, in seconds |
-| `mint.newer`, `.same`, `.older`, `.missing`, `.ahead` | each complete profile answer's `responseMintedTimestamp` against the newest seen before it (`ahead`: newer than this computer's clock) |
-| `mintage.read` | how old the answer was on arrival (two clocks: indicative) |
-| `mintlag.secondary` | gap between the primary and secondary component mint times |
+| `mint.<kind>.newer`, `.same`, `.older`, `.missing`, `.ahead` | a profile answer's `responseMintedTimestamp` against the newest seen before it **of the same kind** (`ahead`: newer than this computer's clock) |
+| `mintage.<kind>` | how old the answer was on arrival (two clocks: indicative) |
+| `mintlag.secondary.<kind>` | gap between the primary and secondary component mint times |
+
+`<kind>` is `complete` (the answer holds the vault, character inventories and equipment: components 102, 201 and 205,
+all present) or `partial`. Each has its own baseline, and the baselines start again on an account change, so neither a
+narrow read nor another account can make an answer look older. The indicators of one request are those of its latest
+signed-in account read, all three from that one answer; public definition reads are left out.
 
 `mint.older` and `mint.same` show how often late or repeated answers really happen; Phase 1's design depends on
 it. Nothing is filtered or reordered yet.
@@ -52,16 +57,25 @@ it. Nothing is filtered or reordered yet.
   pass through; nothing is retried or added; bookkeeping errors are swallowed. Only `/api/bungie/*` and
   `/api/actions/*` are wrapped, and the header is added only after session and CSRF passed.
 - **Browser** (`core.js`, "05M Phase 0"): side listeners on the promise the caller already has; no `await` added,
-  the caller receives the same promise; every entry point is in a `try`.
+  the caller receives the same promise; every call into the timing code, and every callback of it, is in a `try`.
+  Tests make each one throw, and the clock fail, during a real action: one write, the same result.
+- If the server's timing cannot even start, the request runs without it.
 - Authentication, consent, CSRF, rate limits, `opId` idempotency and audit code are untouched.
 
 Overhead was not measured in isolation; it is a few timestamps per request.
+
+## Lifecycle
+
+Tracking maps are memory only and bounded (100 operations, 100 writes, 200 cards). `opsClear()` and an account change
+stamp `latSince`: anything that began before it is dropped when it finishes, so work in flight never enters the new
+period. A read made after the stamp is new and counted, even if it verifies older work.
 
 ## Privacy
 
 Durations, counts and fixed words. No account, membership, character, item or vendor id, item hash or name, path,
 token or request body is stored, shown or put in a header. Ids used to match a write to its operation are held in
-memory only. Kept 7 days in this browser (`opsTelemetry`), with the last mint time in `sessionStorage.latMint`.
+memory only. Kept 7 days in this browser (`opsTelemetry`), with the last mint times in `sessionStorage.latMint` and the
+time of the last fresh start in `localStorage.latSince`.
 Nothing is uploaded. The `Server-Timing` header goes only to the signed-in browser that made the request.
 
 ## Limits

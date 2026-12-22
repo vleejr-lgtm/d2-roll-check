@@ -176,7 +176,7 @@ function client(){
      Settings (05J): the console runs on the same origin, so it reads the same localStorage. Reading only; nothing is sent. */
   function browserHtml(){
     let t = null; try { t = JSON.parse(localStorage.getItem('opsTelemetry') || 'null'); } catch { t = null; }
-    const notHere = '<p class="warnline">Bungie requests made through this app server are not recorded by the browser, so this page is not a request log for it.</p>';
+    const notHere = '<p class="warnline">This is what this browser saw and timed, including the durations the app server reports for its own work. It is not a server log, and other devices are not included.</p>';
     if (!t || t.v !== 1) return notHere + '<p class="dim">Nothing recorded in this browser.</p>';
     const api = {}, days = Object.keys(t.days || {}).length;
     for (const day of Object.values(t.days || {})) for (const [k, x] of Object.entries(day)){ const y = api[k] = api[k] || { n: 0, err: 0, thr: 0, to: 0, rt: 0, ts: 0, ms: [] }; for (const f of ['n', 'err', 'thr', 'to', 'rt', 'ts']) y[f] += x[f] || 0; y.ms.push(...(x.ms || [])); }

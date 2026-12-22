@@ -9,9 +9,11 @@
 const CACHE = new Set(['HIT', 'MISS', 'EXPIRED', 'STALE', 'BYPASS', 'REVALIDATED', 'UPDATING', 'DYNAMIC']);
 
 export function startTiming(deps, env){
-  const now = () => deps.now();
-  const t = { start: now(), d1n: 0, d1ms: 0, sqln: 0, sqlms: 0, calls: {}, cache: null, age: null, maxAge: null };
   const safe = fn => { try { fn(); } catch { /* measuring never changes a request */ } };
+  // a clock that fails gives no number, never an error: every duration below is added only when it is one
+  const now = () => { try { return deps.now(); } catch { return NaN; } };
+  const since = a => { const d = now() - a; return Number.isFinite(d) ? d : 0; };
+  const t = { start: now(), d1n: 0, d1ms: 0, sqln: 0, sqlms: 0, calls: {}, cache: null, age: null, maxAge: null };
 
   // one round trip to D1: how long it took, and the SQL time where D1 reports it (run, all and batch)
   async function d1(fn){
@@ -20,7 +22,7 @@ export function startTiming(deps, env){
       const out = await fn();
       safe(() => { for (const r of Array.isArray(out) ? out : [out]){ const ms = r && r.meta && r.meta.duration; if (Number.isFinite(ms)){ t.sqln++; t.sqlms += ms; } } });
       return out;
-    } finally { safe(() => { t.d1n++; t.d1ms += now() - a; }); }
+    } finally { safe(() => { t.d1n++; t.d1ms += since(a); }); }
   }
   const statement = raw => ({
     d1raw: raw,
@@ -46,18 +48,21 @@ export function startTiming(deps, env){
     try {
       const res = await deps.fetch(url, init);
       safe(() => {
-        if (kind !== 'read') return;
-        const h = res.headers, word = String(h.get('CF-Cache-Status') || '').toUpperCase();
-        t.cache = CACHE.has(word) ? word : 'NONE';
-        const age = h.get('Age'); if (age && /^\d{1,7}$/.test(age)) t.age = +age;
-        const m = /(?:^|[,\s])max-age=(\d{1,7})/.exec(h.get('Cache-Control') || ''); if (m) t.maxAge = +m[1];
+        // the player's own account reads only (a public definition has its own caching and would hide theirs), and
+        // all three indicators from that one answer: a header it does not send is not carried over from an earlier one
+        if (kind !== 'read' || !(init && init.headers && init.headers.Authorization)) return;
+        const h = res.headers, word = String(h.get('CF-Cache-Status') || '').toUpperCase(), age = h.get('Age');
+        const m = /(?:^|[,\s])max-age=(\d{1,7})/.exec(h.get('Cache-Control') || '');
+        const next = { cache: CACHE.has(word) ? word : 'NONE', age: age && /^\d{1,7}$/.test(age) ? +age : null, maxAge: m ? +m[1] : null };
+        Object.assign(t, next);
       });
       return res;
-    } finally { safe(() => { const c = t.calls[kind] || (t.calls[kind] = [0, 0]); c[0]++; c[1] += now() - a; }); }
+    } finally { safe(() => { const c = t.calls[kind] || (t.calls[kind] = [0, 0]); c[0]++; c[1] += since(a); }); }
   } });
 
-  function header(){
-    const out = ['worker;dur=' + Math.round(now() - t.start), 'd1;dur=' + Math.round(t.d1ms) + ';desc="' + t.d1n + '"'];
+  function build(){
+    const total = now() - t.start;
+    const out = (Number.isFinite(total) ? ['worker;dur=' + Math.round(total)] : []).concat('d1;dur=' + Math.round(t.d1ms) + ';desc="' + t.d1n + '"');
     if (t.sqln) out.push('d1sql;dur=' + (Math.round(t.sqlms * 10) / 10) + ';desc="' + t.sqln + '"');
     for (const [k, [n, ms]] of Object.entries(t.calls)) out.push(k + ';dur=' + Math.round(ms) + ';desc="' + n + '"');
     if (t.cache) out.push('cache;desc="' + t.cache + '"');
@@ -65,13 +70,17 @@ export function startTiming(deps, env){
     if (t.maxAge != null) out.push('cachemax;dur=' + t.maxAge);
     return out.join(', ');
   }
+  function header(){ try { return build(); } catch { return ''; } }
   // runs one request handler; adds the header to its answer or remembers it on the error it threw
   async function run(fn){
     let res;
     try { res = await fn(); }
-    catch (e){ safe(() => { if (e && typeof e === 'object') e.serverTiming = header(); }); throw e; }
-    try { const h = new Headers(res.headers); h.set('Server-Timing', header()); return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h }); }
-    catch { return res; }
+    catch (e){ safe(() => { const v = header(); if (v && e && typeof e === 'object') e.serverTiming = v; }); throw e; }
+    try {
+      const v = header(); if (!v) return res;
+      const h = new Headers(res.headers); h.set('Server-Timing', v);
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+    } catch { return res; }
   }
   return { env: timedEnv, deps: timedDeps, header, run };
 }

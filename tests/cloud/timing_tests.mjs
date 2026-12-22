@@ -24,7 +24,7 @@ console.log('1. the wrappers change nothing');
   ok(calls[0].length === 2 && calls[0].every(s => typeof s.first === 'function' && !s.d1raw), 'a batch receives the real statements');
   let e1; try { await T.env.DB.prepare('Z').all(); } catch (e) { e1 = e; }
   ok(e1 && e1.message === 'boom-from-d1', 'a database error is the same error', e1 && e1.message);
-  const got = await T.deps.fetch('https://x/Platform/read', { method: 'GET' });
+  const got = await T.deps.fetch('https://x/Platform/read', { method: 'GET', headers: { Authorization: 'Bearer x' } });
   ok(got === res, 'the same response object');
   await T.deps.fetch('https://x/Platform/Destiny2/Actions/Items/SetLockState/', { method: 'POST', body: 'secret-body' });
   let e2; try { await T.deps.fetch('https://x/bad', { method: 'GET' }); } catch (e) { e2 = e; }
@@ -36,6 +36,38 @@ console.log('1. the wrappers change nothing');
   ok(out.status === 418 && out.headers.get('X-Kept') === '1' && out.headers.get('Server-Timing') && await out.text() === 'body', 'the answer is the same with one header added');
   const err = new Error('refused'); let e3; try { await T.run(async () => { throw err; }); } catch (e) { e3 = e; }
   ok(e3 === err && typeof err.serverTiming === 'string', 'a refusal is rethrown as it was, with the timing beside it');
+}
+
+console.log('1b. a failing clock, header or setup never touches the query, the call or the answer');
+{
+  let queries = 0, fetches = 0, broken = false;
+  const stmt = () => ({ bind: () => stmt(), first: async () => { queries++; return { one: 1 }; }, run: async () => { queries++; return { meta: {} }; }, all: async () => ({}) });
+  const res = { headers: new Headers() };
+  const T = startTiming({ now: () => { if (broken) throw new Error('clock'); return 1; }, fetch: async () => { fetches++; return res; } }, { DB: { prepare: stmt, batch: async () => [] } });
+  broken = true;
+  const row = await T.env.DB.prepare('x').first().catch(e => e.message);
+  const got = await T.deps.fetch('https://x/y', { method: 'GET' }).catch(e => e.message);
+  ok(row.one === 1 && queries === 1, 'with the clock throwing, the query runs once and returns its row', row);
+  ok(got === res && fetches === 1, 'and the call is made once and returns its response', got);
+  let header, threw = false; try { header = T.header(); } catch { threw = true; }
+  ok(!threw && !/NaN|Infinity/.test(header || ''), 'building the header does not throw or write a non number', header);
+  const out = await T.run(async () => new Response('kept', { status: 201 })).catch(e => e.message);
+  ok(out.status === 201 && await out.text() === 'kept', 'and the answer goes out unchanged', out);
+}
+
+console.log('1c. cache indicators always describe one and the same account read');
+{
+  const answers = [{ 'CF-Cache-Status': 'HIT', Age: '40', 'Cache-Control': 'max-age=60' }, { 'CF-Cache-Status': 'MISS' }, { 'CF-Cache-Status': 'HIT', Age: '999', 'Cache-Control': 'max-age=86400' }];
+  let i = 0;
+  const T = startTiming({ now: () => 1, fetch: async () => ({ headers: new Headers(answers[i++]) }) }, {});
+  const signed = { method: 'GET', headers: { Authorization: 'Bearer x' } };
+  await T.deps.fetch('https://x/a', signed);
+  await T.deps.fetch('https://x/b', signed);
+  let h = T.header();
+  ok(/cache;desc="MISS"/.test(h) && !/cacheage|cachemax/.test(h), 'a second answer with no Age or max-age carries none over from the first', h);
+  await T.deps.fetch('https://x/definition', { method: 'GET', headers: {} });
+  h = T.header();
+  ok(/cache;desc="MISS"/.test(h) && !/cacheage|cachemax/.test(h), 'a public definition read does not replace the account read\'s indicators', h);
 }
 
 console.log('2. on the real routes');
@@ -61,6 +93,14 @@ console.log('2. on the real routes');
   ok(noCsrf.status === 403 && noCsrf.json.error === 'csrf' && !noCsrf.headers.get('Server-Timing') && W.B.writes.length === 1, 'CSRF is refused exactly as before', noCsrf.json);
   const sync = await player.get('/api/sync/state');
   ok(!sync.headers.get('Server-Timing'), 'other routes are not measured');
+  // the setup itself failing: the request runs exactly as without instrumentation
+  Object.defineProperty(W.app.deps, 'broken', { enumerable: true, configurable: true, get(){ throw new Error('setup'); } });
+  const before = W.B.writes.length;
+  const still = await player.post('/api/actions/setLockState', body());
+  ok(still.status === 200 && still.json.outcome === 'ok' && W.B.writes.length === before + 1 && !still.headers.get('Server-Timing'), 'if timing cannot start, the action still runs once, unmeasured', [still.status, still.json]);
+  const stillRead = await player.get('/api/bungie/profile?components=200');
+  ok(stillRead.status === 200, 'and so does a read', stillRead.status);
+  delete W.app.deps.broken;
   await W.mf.dispose();
 }
 process.exit(done() ? 1 : 0);

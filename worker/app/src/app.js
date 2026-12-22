@@ -40,8 +40,9 @@ export function createApp(overrides){
     const post = req.method === 'POST';
     // Phase 0 instrumentation: private Bungie reads and item actions are timed (timing.js). The header is only ever
     // added for a signed in request that passed every check below; nothing about the request itself changes.
-    const T = /^\/api\/(bungie|actions)\//.test(path) ? startTiming(deps, env) : null;
-    if (T) env = T.env;
+    // If it cannot start, the request runs exactly as it would without it.
+    let T = null;
+    if (/^\/api\/(bungie|actions)\//.test(path)){ try { const made = startTiming(deps, env); env = made.env; T = made; } catch { T = null; } }
     sameOrigin(req, env, post);
     const s = await readSession(deps, env, req);
     if (path === '/api/session' && !post){
@@ -52,14 +53,14 @@ export function createApp(overrides){
     if (!same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(s.token))) throw new HttpError(403, 'csrf');
     let m;
     if (!post){
-      if ((m = path.match(/^\/api\/bungie\/([a-z]+)$/))) return T.run(() => read(T.deps, env, ctx, s, req, url, m[1]));
+      if ((m = path.match(/^\/api\/bungie\/([a-z]+)$/))) return T ? T.run(() => read(T.deps, env, ctx, s, req, url, m[1])) : read(deps, env, ctx, s, req, url, m[1]);
       if (path === '/api/sessions') return account.devices(deps, env, s);
       if (path === '/api/settings/game-changes') return account.gameChangesRead(env, s);
       if (path === '/api/account/export') return account.exportData(deps, env, s, url);
       if (path === '/api/sync/state') return sync.state(deps, env, s);
       if (path === '/api/sync/pull') return sync.pull(deps, env, s, url);
     } else {
-      if ((m = path.match(/^\/api\/actions\/([A-Za-z]+)$/))) return T.run(() => act(T.deps, env, ctx, s, req, m[1]));
+      if ((m = path.match(/^\/api\/actions\/([A-Za-z]+)$/))) return T ? T.run(() => act(T.deps, env, ctx, s, req, m[1])) : act(deps, env, ctx, s, req, m[1]);
       if (path === '/api/sync/push') return sync.push(deps, env, s, req);
       if (path === '/api/settings/game-changes') return account.gameChangesWrite(deps, env, s, req);
       if (path === '/api/account/select') return account.selectAccount(env, s, req);

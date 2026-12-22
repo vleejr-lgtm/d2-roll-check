@@ -59,13 +59,19 @@ async def work(pg, app, ask):
     await pg.wait_for_timeout(400)
     r = await rep(); s, c = r['samples'], r['counts']
     want = ['prep.lock', 'queue.lock', 'ack.lock.ok', 'total.lock.ok', 'render.lock', 'verify.lock', 'verifyreads.lock',
-            'server.setLockState.worker', 'server.setLockState.d1', 'server.setLockState.d1n', 'server.setLockState.read', 'server.setLockState.write', 'server.read.worker', 'mintage.read']
+            'server.setLockState.worker', 'server.setLockState.d1', 'server.setLockState.d1n', 'server.setLockState.read', 'server.setLockState.write', 'server.read.worker', 'mintage.complete']
     check(o == 'ok' and all(k in s and s[k]['n'] >= 1 for k in want), 'each step of a lock is recorded on its own', (o, [k for k in want if k not in s]))
     check(c.get('op.lock.ok') == 1 and c.get('write.lock.ok') == 1 and c.get('accepted.lock') == 1 and c.get('verified.lock') == 1, 'and counted: asked, accepted, verified', c)
     check(10 <= s['server.setLockState.d1n']['p50'] <= 11, 'the server reports its database round trips', s['server.setLockState.d1n'])
-    check(c.get('mint.newer', 0) >= 1, 'a newer mint time is counted', c)
+    check(c.get('mint.complete.newer', 0) >= 1, 'a newer mint time of a complete inventory answer is counted', c)
     ask('profile ' + json.dumps(profile(10))); await pg.evaluate(reload)
-    check((await rep())['counts'].get('mint.older', 0) >= 1, 'an older answer is counted as older (and nothing else changes: Phase 0 only looks)')
+    c = (await rep())['counts']
+    check(c.get('mint.complete.older', 0) >= 1, 'an older answer is counted as older (and nothing else changes: Phase 0 only looks)', c)
+    ask('profile ' + json.dumps(profile(5))); await pg.evaluate("bungie('/Destiny2/3/Profile/100001/?components=200')")
+    ask('profile ' + json.dumps(profile(40))); await pg.evaluate("bungie('/Destiny2/3/Profile/100001/?components=200')")
+    c2 = (await rep())['counts']
+    check(c2.get('mint.partial.newer', 0) == 1 and c2.get('mint.complete.older') == c.get('mint.complete.older') and c2.get('mint.complete.newer') == c.get('mint.complete.newer'),
+          'partial answers have their own sequence and never move the complete one', c2)
 
     # every other ending is counted, not left out
     ask('next write code:1663'); await pg.evaluate(LOCK % ('9111', 111))
@@ -89,6 +95,32 @@ async def work(pg, app, ask):
     bad = [x for x in ('100501', '100502', '100001', '100:100001', '9111', '9333', '9666', 'Stored', 'Carried', 'NoActions', '"111"', 'Bearer', 'opId') if x in stored]
     check(not bad, 'no account, character, item, hash, name or token in what is stored or reported', bad)
 
+    # ---- clearing and account changes start a fresh benchmark ----
+    async def held(call, during):
+        gate, hit = asyncio.Event(), asyncio.Event()
+        async def hold(rt): hit.set(); await gate.wait(); await rt.continue_()
+        await pg.route('**/api/actions/setLockState', hold)
+        await pg.evaluate("window.__p = (" + call + "); 0"); await asyncio.wait_for(hit.wait(), 15)
+        await pg.wait_for_timeout(30); await during(); await pg.wait_for_timeout(30); gate.set()
+        o = await pg.evaluate("window.__p"); await pg.unroute('**/api/actions/setLockState', hold); await pg.wait_for_timeout(300)
+        return o
+    ask('profile ' + json.dumps(profile(30))); await pg.evaluate(reload)
+    async def clear(): await pg.evaluate("opsClear(); 0")
+    n = len(posts)
+    o = await held(LOCK % ('9111', 111), clear)
+    r = await rep(); left = [k for k in list(r['samples']) + list(r['counts']) if k.split('.')[0] in ('prep', 'queue', 'ack', 'total', 'render', 'server', 'op', 'write', 'accepted', 'verify', 'verified', 'verifyreads') and not k.startswith('server.read.')]   # a read made after the clear is a new one
+    check(o == 'ok' and len(posts) == n + 1 and not left, 'clearing while an action is in flight: it succeeds once and none of its samples enter the new benchmark', left)
+    left2 = await pg.evaluate("[latOps.size, latReads.size, latWrote.size, [...latOps.keys()].length, [...latReads.values()]]")
+    check(left2[:3] == [0, 0, 0], 'and nothing is left tracked', left2)
+    async def switch(): await pg.evaluate("switchOwner('100:999999').then(()=>switchOwner('100:100001'))")
+    await pg.evaluate("opsClear(); 0")
+    await held(LOCK % ('9111', 111), switch)
+    r = await rep()
+    check(not any(k.startswith('op.') or k.startswith('total.') for k in list(r['samples']) + list(r['counts'])), 'an account change in mid flight: the old account\'s samples are dropped', r['counts'])
+    await pg.evaluate("latAdd('x', 1, Date.now()); latSafe(()=>{ for (let i = 0; i < 900; i++){ latTrack(String(i), {w: Date.now()}); latSeen('c' + i, Date.now()); latWatch('/Destiny2/Actions/Items/SetLockState/', {itemId: String(i)}, Promise.resolve()); } })")
+    sizes = await pg.evaluate("[latOps.size, latReads.size, latWrote.size]")
+    check(sizes == [100, 200, 100], 'the tracking maps are bounded', sizes)
+
     # a broken timer must not change an action
     ask('profile ' + json.dumps(profile(30))); await pg.evaluate(reload); await pg.evaluate("localStorage.setItem('stream','[]')")
     await pg.evaluate("""opsPending = () => { throw new Error('broken'); }; window.requestAnimationFrame = () => { throw new Error('broken'); };
@@ -97,6 +129,21 @@ async def work(pg, app, ask):
     o = await pg.evaluate(LOCK % ('9111', 111)); await pg.wait_for_timeout(800)
     check(o == 'ok' and len(posts) == n + 1 and len(ask('writes')) == w + 1, 'with every timer throwing, the lock is sent once and succeeds', (o, len(posts) - n))
     check((await pg.evaluate(CARDS))[0]['status'] in ('unconfirmed', 'verified', 'verifying'), 'and its card goes on as usual', await pg.evaluate(CARDS))
+
+    # each timing call on the operation's own path throwing, one page load each, then the clock failing only later
+    async def fresh():
+        await pg.goto(app + '/vault.html'); await until(pg, V); await until(pg, "D2RC_CLOUD.session.signedIn && !state.scanning && gameChangesOn('100:100001')")
+        await pg.evaluate("opsClear(); localStorage.setItem('stream','[]'); 0")
+    for name, fault in (('latWatch', "latWatch = () => { throw new Error('x') }"), ('latMint', "latMint = () => { throw new Error('x') }"),
+                        ('latServer', "latServer = () => { throw new Error('x') }"), ('noteResponse and opsNote', "noteResponse = () => { throw new Error('x') }; opsNote = () => { throw new Error('x') }"),
+                        ('latKind, latSince and the clock', "latKind = () => { throw new Error('x') }; latSince = () => { throw new Error('x') }; performance.now = () => { throw new Error('x') }"),
+                        ('the redraw callback', "window.requestAnimationFrame = cb => { performance.now = () => { throw new Error('x') }; return setTimeout(cb, 0) }")):
+        await fresh(); await pg.evaluate(fault + "; 0")
+        n, w = len(posts), len(ask('writes'))
+        o = await pg.evaluate(LOCK % ('9111', 111)); await pg.wait_for_timeout(500)
+        card = (await pg.evaluate(CARDS) or [{}])[0]
+        check(o == 'ok' and len(posts) == n + 1 and len(ask('writes')) == w + 1 and card.get('status') in ('accepted', 'verifying', 'unconfirmed', 'verified'),
+              'with ' + name + ' throwing: one write, the same result and card', (o, len(posts) - n, card.get('status'), card.get('note')))
 
 async def main():
     srv = subprocess.Popen(['node', os.path.join(HERE, 'cloud', 'server.mjs'), '--site', '--writes-enabled'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=os.path.dirname(HERE))

@@ -147,11 +147,13 @@
     // the browser knows it is offline: nothing can leave, so nothing is left unknown
     if (root.navigator && root.navigator.onLine === false){ const e = new Error('You are offline. Nothing was sent.'); e.readonly = true; throw e; }
     let r; const t0 = Date.now(), cls = 'action:' + path.split('/').filter(Boolean).pop();
-    const note = (outcome) => { if (typeof root.opsNote === 'function') root.opsNote(cls, Date.now() - t0, outcome); };
+    // timing only: never allowed to change what happens to a request that has been, or is being, sent
+    const quietly = fn => { try { fn(); } catch { /* measurement only */ } };
+    const note = outcome => quietly(() => { if (typeof root.opsNote === 'function') root.opsNote(cls, Date.now() - t0, outcome); });
     try { r = await api.post('/api/actions/' + name, Object.assign({ owner: M.session.owner, opId: randomOpId() }, fields)); }
     catch (e){ note('network'); const er = new Error('The app server did not answer, so this change could not be confirmed.'); er.ambiguous = true; er.lost = true; throw er; }
     note(r.data && r.data.outcome === 'ok' && r.data.bungie && r.data.bungie.ErrorCode === 1 ? '' : 'error');
-    if (typeof root.latServer === 'function') root.latServer(name, r.timing);   // Phase 0: where the app server spent the time
+    quietly(() => { if (typeof root.latServer === 'function') root.latServer(name, r.timing, t0); });   // Phase 0: where the app server spent the time
     const d = r.data || {};
     if (r.status === 403 && d.error === 'writes_disabled'){ const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
     if (r.status === 403 && (d.error === 'changes_off' || d.error === 'operation_not_enabled')){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
@@ -199,16 +201,17 @@
     const since = Date.now();
     let r; try { r = await api.get(named, ms); } catch (e){ if (e && e.timeout) throw new Error('The app server did not answer in time. Check your connection, then try again.'); throw e; }
     const d = r.data || {};
-    if (typeof root.latServer === 'function') root.latServer('read', r.timing);
+    const quietly = fn => { try { fn(); } catch { /* measurement only */ } };
+    quietly(() => { if (typeof root.latServer === 'function') root.latServer('read', r.timing, since); });
     if (d.error === 'signin_required'){ apply({ signedIn: false }); const e = new Error('Sign in again to continue.'); e.stale = true; throw e; }
     if (d.error === 'reauth_required'){ if (M.session) M.session.provider = 'reauth_required'; emit(); throw new Error('Bungie needs you to sign in again. Your saved builds stay on this device.'); }
     if (d.error === 'account_mismatch' || d.error === 'csrf'){ await refresh(); throw root.staleAccount ? root.staleAccount() : new Error('The signed-in account changed.'); }
     if (d.ErrorCode === undefined) throw new Error(d.error === 'rate_limited' || r.status === 429 ? 'Too many requests. Wait a minute and try again.' : 'The app server could not read Bungie (' + (d.error || r.status) + ').');
     let res;
-    const ops = outcome => { if (typeof root.opsNote === 'function') root.opsNote(root.opsClass(path), Date.now() - since, outcome); };
+    const ops = outcome => quietly(() => { if (typeof root.opsNote === 'function') root.opsNote(root.opsClass(path), Date.now() - since, outcome); });
     try { res = unwrap(d); } catch (e){ ops('error'); throw e; }
     ops('');
-    if (typeof root.noteResponse === 'function') root.noteResponse(res, since, Date.now());   // response time, as core.js bungie() records it
+    quietly(() => { if (typeof root.noteResponse === 'function') root.noteResponse(res, since, Date.now()); });   // response time, as core.js bungie() records it
     // this replaces core.js bungie(), so what a read settles has to be called here too, in the same order: write
     // holds (issue #175), then transaction cards. The player's own session-bound reads only, never a public one,
     // with core.js's own conditions unchanged, and neither can fail the read.
