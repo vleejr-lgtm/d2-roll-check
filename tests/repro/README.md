@@ -1,6 +1,6 @@
 # Reproduction of the live inventory failures
 
-**Since Phase 1:** 46 pass and only the 5 Phase 3 checks fail, P3-1 to P3-5 (both legs of a character move, shown
+**Since Phase 1:** 49 pass and only the 5 Phase 3 checks fail, P3-1 to P3-5 (both legs of a character move, shown
 on the target, not sent back half way, Vault to equipped sent, shown equipped). Counts are reconciled in
 `docs/05m-phase0-baseline.md` section 4. `tests/e2e_cloud_sync.py` runs this file in CI and
 passes only when exactly those fail. The history below is from before Phase 1.

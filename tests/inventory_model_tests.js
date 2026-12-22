@@ -221,6 +221,77 @@ const draw = (w, a) => { w.m.observe(a, M); return w.m.view(a, M); };
   const v = where(w.m.view(a10, M));
   check(v['2'] === C1 + '*' && v['1'] === C1, 'the later equip is drawn over the earlier shown one', v);
 }
+// An answer older than the write can show the very state the write asks for (the item was there before). It proves nothing.
+const still = (w, id) => w.m.waiting(id) && w.m.unsettled() === 1;
+{ // A: transfer (independent review of 5b9fd734)
+  const w = world(), a10 = answer(10, { 1: C1 }); draw(w, a10); vaultIt(w, '1', C1);
+  const v = draw(w, answer(5, { 1: 'v' }));
+  check(where(v)['1'] === 'v' && still(w, '1'), 'A: an older answer showing the destination does not settle a transfer', [where(v), w.m.waiting('1'), w.m.unsettled()]);
+  check(where(draw(w, a10))['1'] === 'v', 'A: and the late answer after it is still drawn over', where(draw(w, a10)));
+  draw(w, answer(20, { 1: 'v' })); check(!w.m.waiting('1'), 'A: a newer answer showing it does settle it');
+}
+{ // B: lock
+  const w = world(), a10 = answer(10, { 1: 'v' }); draw(w, a10); lock(w, '1', C1, true);
+  const v = draw(w, answer(5, { 1: 'v' }, { locked: ['1'] }));
+  check(v.profileInventory.data.items[0].state === 1 && still(w, '1'), 'B: an older locked answer does not settle a lock', [v.profileInventory.data.items[0].state, w.m.waiting('1'), w.m.unsettled()]);
+  check(draw(w, a10).profileInventory.data.items[0].state === 1, 'B: and the item stays locked');
+  draw(w, answer(20, { 1: 'v' }, { locked: ['1'] })); check(!w.m.waiting('1'), 'B: a newer locked answer settles it');
+}
+{ // equip and Postmaster pull follow the same rule
+  const w = world(), a = answer(10, { 1: C1, 9: C1 + '*' }); draw(w, a); equip(w, '1', C1);
+  const v = draw(w, answer(5, { 1: C1 + '*', 9: C1 }));
+  check(where(v)['1'] === C1 + '*' && w.m.waiting('1') && where(draw(w, a))['1'] === C1 + '*', 'an older equipped answer does not settle an equip', where(draw(w, a)));
+  const w2 = world(), p = answer(10, { 1: 'p:' + C1 }); draw(w2, p);
+  w2.m.accept(W('PullFromPostmaster', '1', C1), { owner: w2.owner, bucket: KIN });
+  draw(w2, answer(5, { 1: C1 }));
+  check(still(w2, '1') && where(draw(w2, p))['1'] === C1, 'nor does an older answer settle a Postmaster pull', where(draw(w2, p)));
+}
+{ // older than the newest answer seen, though newer than the write's own starting point
+  const w = world(); draw(w, answer(10, { 1: C1 })); vaultIt(w, '1', C1);
+  w.m.observe(answer(20, { 1: C1 }), M);      // a follow-up read: Bungie has not caught up
+  w.m.observe(answer(15, { 1: 'v' }), M);     // then a replayed one from in between
+  check(still(w, '1'), 'an answer older than the newest seen settles nothing');
+  w.m.observe(answer(15, { 1: C2 }), M);
+  check(w.m.count() === 1, 'and drops nothing either');
+}
+{ // the starting point is the newest answer anyone has seen, not only what this page drew
+  const w = world(); w.m.observe(answer(10, { 1: C1 }), M); vaultIt(w, '1', C1);
+  w.m.observe(answer(7, { 1: 'v' }), M);
+  check(still(w, '1'), 'a read seen but never drawn still sets the starting point');
+  const w2 = world(); w2.m.accept(W('TransferItem', '1', C1, { transferToVault: true }), { owner: w2.owner, bucket: KIN, mint: Date.parse(T(30)) });
+  w2.m.observe(answer(20, { 1: 'v' }), M);
+  check(still(w2, '1'), 'nor one older than the mint time the caller has seen');
+  w2.m.observe(answer(31, { 1: 'v' }), M);
+  check(!w2.m.waiting('1'), 'a newer one settles it');
+  const w3 = world(); vaultIt(w3, '1', C1);
+  w3.m.observe(answer(20, { 1: 'v' }), M);
+  check(still(w3, '1'), 'with nothing to compare against, no profile answer settles it: verification or 3 minutes end it');
+  w3.m.verified('1', 'TransferItem'); check(!w3.m.waiting('1'), 'and independent verification still does');
+}
+{ // what was seen is stored, not held by one page: two pages on one browser
+  const a = world(), b = world(); b.m.env.store = a.m.env.store;
+  draw(a, answer(10, { 1: C1 })); vaultIt(a, '1', C1); a.m.observe(answer(20, { 1: C1 }), M);
+  b.m.observe(answer(15, { 1: 'v' }), M);
+  check(still(a, '1'), 'another page\'s replayed answer settles nothing either', [a.m.waiting('1'), a.m.unsettled()]);
+}
+{ // a replay after an idle spell must not lower the starting point of the next write
+  const a = world(); draw(a, answer(10, { 1: C1 })); a.now += 301000;
+  const b = world(); b.m.env.store = a.m.env.store; b.now = a.now;
+  draw(b, answer(3, { 1: C1 })); vaultIt(b, '1', C1); b.m.observe(answer(5, { 1: 'v' }), M);
+  check(still(b, '1'), 'an idle spell later, an answer older than one seen before still settles nothing', [b.m.waiting('1'), b.m.unsettled()]);
+  b.m.observe(answer(11, { 1: 'v' }), M); check(!b.m.waiting('1'), 'a newer one settles it');
+  const c = world(); draw(c, answer(100, { 1: C1 })); c.now += 3601000;
+  const d = world(); d.m.env.store = c.m.env.store; d.now = c.now;
+  draw(d, answer(3, { 1: C1 })); vaultIt(d, '1', C1); d.m.observe(answer(5, { 1: 'v' }), M);
+  check(!d.m.waiting('1'), 'after an hour the old mint time is forgotten, so a clock that went back cannot block for ever');
+}
+{ // a change really made elsewhere still comes through, and the remembered mint time does not outlive its use
+  const w = world(); draw(w, answer(10, { 1: C1 })); vaultIt(w, '1', C1);
+  check(where(draw(w, answer(20, { 1: C2 })))['1'] === C2, 'a newer answer with a third place (moved in DIM) is drawn');
+  w.now += 301000; vaultIt(w, '1', C2); w.m.observe(answer(5, { 1: C2 }), M);
+  check(w.mem.has('invLedger'), 'the change is pending');
+  w.m.clear(); check(![...w.mem.keys()].some(k => k.startsWith('inv') && k !== 'invModel'), 'clear leaves nothing of the model behind', [...w.mem.keys()]);
+}
 { // storage that fails
   const w = world(); const a = answer(10, { 1: C1 }); draw(w, a);
   w.m.env.store.set = () => { throw new Error('quota'); };

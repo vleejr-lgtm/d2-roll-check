@@ -67,7 +67,7 @@ async def work(pg, app, ask):
     bungie = lambda **k: ask('profile ' + json.dumps(profile(**k)))
     async def open_page(name='vault.html', ready=V, clean=True):
         # a pending change survives navigation (it is meant to): the one a previous scenario left is removed before loading
-        if clean: await pg.evaluate("localStorage.removeItem('invLedger')")
+        if clean: await pg.evaluate("localStorage.removeItem('invLedger'); localStorage.removeItem('invMint')")   # a new scenario rewinds the fake mint times
         await pg.goto(app + '/' + name); await until(pg, ready)
         await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn && !state.scanning")
         await pg.evaluate("setGameChanges('100:100001', true, 'user')"); await until(pg, "gameChangesOn('100:100001') === true")
@@ -310,6 +310,21 @@ async def cases(pg, app, ask, posts, bungie, open_page, reload):
         off()
         check(not hits, 'L3 and no further follow-up read is made', len(hits))
 
+    async def older_answer_showing_the_target():
+        lk = "!!(state.full.flatMap(c => c.items).find(i => i.id === '9333') || {}).locked"
+        await fresh()
+        t0 = await now(); await button('9333'); await later_read(t0)
+        bungie(mint=5, where={'9333': 'vault', '9555': C1}); await reload()   # from before the item was on the character
+        a, b = await pg.evaluate(WHERE, '9333'), await pg.evaluate("InvModel.waiting('9333')")
+        check(a == ['vault'] and b, 'R1 an older answer showing the destination neither settles nor undoes a transfer', (a, b))
+        bungie(mint=20, where={'9333': 'vault', '9555': C1}); await reload()
+        check(await pg.evaluate(WHERE, '9333') == ['vault'] and not await pg.evaluate("InvModel.waiting('9333')"), 'R2 a newer one settles it')
+        await fresh()
+        t0 = await now(); await button('9333', 'lock'); await pg.wait_for_timeout(2500)
+        bungie(mint=5, where=both, state={'9333': 1}); await reload()
+        a, b = await pg.evaluate(lk), await pg.evaluate("InvModel.waiting('9333')")
+        check(a and b, 'R3 an older locked answer neither settles nor undoes a lock', (a, b))
+
     async def read_budget():
         await fresh()
         await pg.evaluate("(()=>{ localStorage.setItem('invLedger', JSON.stringify({ v: 1, owner: '100:100001', seq: 0, reads: Array(6).fill(Date.now()), items: {} })); })()")
@@ -366,7 +381,7 @@ async def cases(pg, app, ask, posts, bungie, open_page, reload):
         off()
         check(not hits, 'K3 and no follow-up read is made afterwards', len(hits))
 
-    for f in (equip_verified_but_not_shown, two_in_succession, repeated_and_older, parity, counts, outside_changes, ambiguous, stable_order, reads_stop, read_budget, replaced_equip,
+    for f in (equip_verified_but_not_shown, two_in_succession, repeated_and_older, parity, counts, outside_changes, ambiguous, stable_order, reads_stop, older_answer_showing_the_target, read_budget, replaced_equip,
               never_a_cleanup_candidate, outside_change_before_ours_was_seen, switch_account, sign_out):
         print(f.__name__)
         try: await f()

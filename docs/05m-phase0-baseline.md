@@ -100,7 +100,8 @@ checks fail.
 |---|---:|---:|---:|---|
 | Baseline, `main` 11e2ca26 | 39 | 18 | 21 | 38 checks and 1 line printed by a wait that timed out |
 | First implementation | 41 | 36 | 5 | the same 38 checks (the timeout line is gone because the wait succeeds) and I1, J1, K1 |
-| This pull request | 51 | 46 | 5 | those 41 and L1, L2, L3, M1, M2, M3, G3, J2, K2, K3 |
+| Draft PR at 5b9fd734 | 51 | 46 | 5 | those 41 and L1, L2, L3, M1, M2, M3, G3, J2, K2, K3 |
+| After the freshness correction | 54 | 49 | 5 | those 51 and R1, R2, R3 |
 
 So 18 + 15 checks that went from fail to pass + 3 added = 36, and 36 + 10 added = 46. The 16 targeted failures are
 those 15 checks and the timeout line. **No check was removed, replaced or merged**, and every assertion line that
@@ -129,6 +130,9 @@ extra Make room move), N2 (a pending item is never picked) and N3 (a scan in the
 no move), and `tests/inventory_model_tests.js`. The tests for the last review's fixes (N1, N3, replaced equip,
 verified equip against a later move, ordering, J2) were each run with their fix removed and failed.
 
+R1 to R3: an older answer showing the requested state neither settles nor undoes a transfer or a lock, and a newer
+one settles it. At 5b9fd734 R1 and R3 fail, as do 10 of the new model checks.
+
 ### Setup and timing adjustments
 
 | Test | Change | Why |
@@ -136,4 +140,5 @@ verified equip against a later move, ordering, J2) were each run with their fix 
 | `repro/inventory_sync.py`, `e2e_cloud_api_compat.py`, `e2e_cloud_write_safety.py` | clear the pending changes before loading the next scenario's page | pending changes survive navigation by design, so the previous scenario's change hid the item the next one waits for |
 | `e2e_cross_tab_refresh.py` | wait for the other tab's read before counting it | that tab now shows the lock before its own 400 ms refresh |
 | `cloud/harness.mjs` | a single item read can carry the lock bit and equipped flag, when a test sets them | the fake could not express a fresh item read over a late profile |
+| `repro/inventory_sync.py` | also clears the newest-seen mint between scenarios | a new scenario rewinds the fake timestamps, which real Bungie does not do |
 | `repro/inventory_sync.py` | item 555 and a second carried weapon added for the new cases | original scenarios do not include it |

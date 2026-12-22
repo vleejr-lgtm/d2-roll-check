@@ -1184,7 +1184,9 @@ function invAccepted(path, body, bind, hash){
   invSafe(() => {
     if (!actOk(bind)) return;   // the account changed while it was being sent
     const h = hash || body.itemReferenceHash || 0;
-    InvModel.accept({ op: path.split('/').filter(Boolean).pop(), body }, { owner: bind.owner, hash: h, bucket: (((typeof state === 'object' && state.defs) || {})[h] || {}).b });
+    // mint: the newest answer read for this membership, the same starting point the write's own card verifies against
+    InvModel.accept({ op: path.split('/').filter(Boolean).pop(), body }, { owner: bind.owner, hash: h, bucket: (((typeof state === 'object' && state.defs) || {})[h] || {}).b,
+      mint: mintSeen[String(bind.owner).split(':')[1]] || 0 });
   });
 }
 const invTell = detail => setTimeout(() => { try { dispatchEvent(new CustomEvent('d2rc:inventory', { detail })); } catch {} }, 0);

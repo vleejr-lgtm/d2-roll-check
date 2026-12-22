@@ -18,6 +18,13 @@ Not approved and not built: verification of a transfer by a single item read (se
 | Make room counts a slot as taken if either view says so | counts the drawn view, never picks a pending or displaced item | otherwise it moves items for nothing; Bungie's "no room" stays authoritative |
 
 Rules added by the two advisor reviews:
+- **Freshness (independent review of 5b9fd734).** A profile answer settles or drops a change only if it is newer than
+  every answer seen before the write and no older than the newest seen since (`invMint`: the starting point is kept
+  an hour, older answers are refused for 5 minutes). An older or
+  replayed answer can show the very state the write asks for and proves nothing. Before this, such an answer settled
+  a transfer, lock, equip or pull and the item jumped back. With nothing seen to compare against, no profile answer
+  settles the change: verification or the 3 minutes end it. Card verification is unchanged; it already ignores
+  answers not newer than the one seen before the write.
 - An item missing from an answer is not treated as moved elsewhere.
 - Another weapon in the slot counts as an outside change only 30 s after the equip, so a swap made in game just
   before it is not mistaken for a later one.
@@ -50,6 +57,9 @@ unverified. Page refreshes are unchanged.
 - The Loadouts page and optimizer draw Bungie's answer as it is.
 - Nothing here has run against real Bungie; no live test has been done.
 - The fixes from the focused review have tests that fail without them, and the suite, not a further review.
+- An answer made before the write but newer than anything this browser had read (moved away and back elsewhere,
+  unseen) can still settle it: Bungie's write answer carries no time to compare with.
+- If Bungie's timestamps jumped ahead and then back, an outside change could stay hidden for up to 5 minutes.
 - No page test runs the full 3 minutes with Bungie never showing a change; the 6 read cap is tested in the model
   and by J2.
 

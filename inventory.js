@@ -9,6 +9,10 @@
    Verification, write holds, Apply Loadouts, in-game loadouts, perk checks and the optimizer read Bungie's answers as
    they are: nothing here feeds them. A pending change lasts at most 3 minutes, then Bungie's answer is drawn.
    Ledger: localStorage invLedger {v, owner, seq, reads, items}, one account, deleted on sign out and account switch.
+   An answer says something about a change only if it is newer than every answer seen before the write, and no older
+   than the newest seen since (invMint {owner, mint, at}: refusal for 5 minutes, starting point for an hour,
+   deleted with the ledger). An older or replayed
+   answer can show the very state the write asks for; it proves nothing.
    Local switch: localStorage invModel = '0' draws Bungie's answers exactly as they arrive. */
 (function (root, make){
   if (typeof module !== 'undefined' && module.exports) module.exports = make;
@@ -18,7 +22,7 @@
     now: () => Date.now()
   });
 })(typeof window !== 'undefined' ? window : this, function createInvModel(env){
-  const KEY = 'invLedger', PENDING_MS = 180000, BASE_MS = 300000, STRANGER_MS = 30000;
+  const KEY = 'invLedger', HIGH_KEY = 'invMint', PENDING_MS = 180000, BASE_MS = 300000, FLOOR_MS = 3600000, STRANGER_MS = 30000;
   const VAULT_BUCKET = 138197802, PM_BUCKET = 215593132;
   const OPS = { TransferItem: 1, EquipItem: 1, SetLockState: 1, PullFromPostmaster: 1 };
   let base = null;             // { owner, raw, mint, at }: the newest complete answer this page has drawn
@@ -43,6 +47,21 @@
   function save(l){
     try { if (Object.keys(l.items).length || l.reads.length) env.store.set(KEY, JSON.stringify(l)); else env.store.del(KEY); } catch { /* full storage: nothing pending is remembered, Bungie's answers are drawn */ }
   }
+  // The newest answer any page or tab of this account has seen. It never goes down for an hour: a replay after an idle
+  // spell must not lower the next write's starting point (floor). Refusing older answers lasts BASE_MS (high), and
+  // after an hour it is forgotten, so a Bungie clock that went back cannot block anything for ever.
+  function stored(){
+    let h = null; try { h = JSON.parse(env.store.get(HIGH_KEY) || 'null'); } catch { h = null; }
+    return h && h.owner === env.owner() && env.now() - h.at < FLOOR_MS ? h : null;
+  }
+  const floor = () => { const h = stored(); return h ? h.mint : 0; };
+  const high = () => { const h = stored(); return h && env.now() - h.at < BASE_MS ? h.mint : 0; };
+  function seenAnswer(m){
+    if (!m || !env.owner() || m < floor()) return;
+    try { env.store.set(HIGH_KEY, JSON.stringify({ owner: env.owner(), mint: m, at: env.now() })); } catch { /* the entry's own starting point still holds */ }
+  }
+  // may this answer speak for this change? e.mint is 0 when nothing had been seen to compare with: then none may
+  const speaks = (e, m) => !!(m && e.mint && m > e.mint && m >= high());
   const live = (l, now) => Object.values(l.items).filter(e => e.until > now).sort((a, b) => a.seq - b.seq);
   const keep = (l, k, e) => settled.set(k, Object.assign({ owner: l.owner }, e));
   // what to draw: every live entry, plus shown ones the ledger has since dropped
@@ -78,7 +97,7 @@
     const raw = known ? places(known.raw) : new Map();
     const seen = raw.get(id), shown = view0.get(id);
     const hash = info.hash || b.itemReferenceHash || (shown && shown.x.itemHash) || (seen && seen.x.itemHash) || 0;
-    const e = { seq: ++l.seq, item: id, hash, at: now, mint: known ? known.mint : 0, until: now + PENDING_MS, seenMint: 0, verified: false };
+    const e = { seq: ++l.seq, item: id, hash, at: now, mint: Math.max(known ? known.mint : 0, floor(), +info.mint || 0), until: now + PENDING_MS, seenMint: 0, verified: false };
     if (op === 'SetLockState'){
       const old = l.items[id + '|l'];
       Object.assign(e, { kind: 'lock', value: !!b.state, was: old ? union(old.was, old.value === !!b.state ? [] : [old.value]) : [!b.state] });
@@ -160,7 +179,7 @@
         if (cur && !!(cur.x.state & 1) !== e.value) cur.list[cur.n] = Object.assign({}, cur.x, { state: e.value ? (cur.x.state | 1) : (cur.x.state & ~1), d2ccLock: true });
         continue;
       }
-      const place = cur ? cur.place : null, newer = mint && e.mint && mint > e.mint;
+      const place = cur ? cur.place : null, newer = speaks(e, mint);
       if (place && place !== e.to && !e.was.includes(place) && newer) continue;   // somewhere else: changed outside this app
       if (newer && env.now() - e.at >= STRANGER_MS && strangerWorn(e, at)) continue;
       if (place !== e.to){
@@ -185,6 +204,7 @@
     let answer = p;
     if (base && m && base.mint && m < base.mint && (now - base.at < BASE_MS || drawn.has(p))) answer = base.raw;   // whole answers only, never a mixture
     else if (m) base = { owner, raw: p, mint: m, at: now };
+    seenAnswer(m);
     drawn.add(p);
     const out = overlay(answer, drawing(load(), now), mintOf(answer)).out;
     if (env.copied) try { env.copied(answer, out); } catch {}
@@ -194,7 +214,8 @@
   /* ---- what a later read says (the raw answer, whichever page or follow-up made it) ---- */
   function observe(p, membershipId){
     if (!enabled() || !complete(p) || !mine(membershipId) || p.d2ccView) return;
-    const m = mintOf(p); if (!m) return;
+    const m = mintOf(p); if (!m || m < high()) return;   // older than what has been seen: nothing to learn
+    seenAnswer(m);
     const now = env.now(), l = load(), at = places(p), changed = [];
     let dirty = false, shownNow = 0;
     const saw = (k, e) => { e.seenMint = m; dirty = true; shownNow++; keep(l, k, e); };
@@ -202,12 +223,13 @@
       const e = l.items[k];
       if (e.until <= now || e.seenMint) continue;
       const cur = at.get(e.item);
+      if (!speaks(e, m)) continue;   // from before the write, or replayed: neither settles nor drops anything
       if (e.kind === 'lock'){
         // after a round trip (lock, then unlock) the old value proves nothing: keep until it expires
         if (cur && !!(cur.x.state & 1) === e.value && !e.was.includes(e.value)) saw(k, e);
         continue;
       }
-      const place = cur ? cur.place : null, newer = e.mint && m > e.mint;
+      const place = cur ? cur.place : null;
       if (place === e.to){
         if (!e.was.includes(e.to)){
           saw(k, e);
@@ -216,7 +238,7 @@
         continue;
       }
       // missing is not elsewhere: Bungie can leave an item out for a moment after a move
-      if ((place && !e.was.includes(place) && newer) || (newer && now - e.at >= STRANGER_MS && strangerWorn(e, at))){ delete l.items[k]; dirty = true; changed.push({ item: e.item, kind: e.kind, hash: e.hash, verified: e.verified, replaced: !!e.replaced }); }
+      if ((place && !e.was.includes(place)) || (now - e.at >= STRANGER_MS && strangerWorn(e, at))){ delete l.items[k]; dirty = true; changed.push({ item: e.item, kind: e.kind, hash: e.hash, verified: e.verified, replaced: !!e.replaced }); }
     }
     if (dirty) save(l);
     for (const c of changed) emit('external', c);
@@ -280,7 +302,7 @@
     l.reads.push(now); save(l);
     return true;
   }
-  function clear(){ base = null; settled.clear(); env.store.del(KEY); }
+  function clear(){ base = null; settled.clear(); env.store.del(KEY); env.store.del(HIGH_KEY); }
   const count = () => live(load(), env.now()).length;
   // changes neither verified nor shown yet: only these are worth another read
   const unsettled = () => live(load(), env.now()).filter(e => !e.verified && !e.seenMint).length;
