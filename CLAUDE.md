@@ -379,7 +379,7 @@ Each address has its own Bungie application. Fingerprint = first 12 hex of the S
 ## Moves (pullTo, every page)
 
 - No fixed pauses between steps; a throttle refusal is retried by `bungieAction()`, and a step with an unknown outcome ends the move.
-- Character to character: while the item goes to the vault, `pmEnsureRoom(target, hash, true, false)` frees a slot on the target at the same time (two Bungie calls in parallel), then the item goes to the target. `transfer()`'s own room check then finds the slot free.
+- Character to character: `pmEnsureRoom(target, hash, true, false, bind)` frees a slot on the target first and its answer is waited for, then the item goes to the vault, then to the target (`transfer()`'s own room check finds the slot free). A refused or unknown Make room stops the whole move before the requested item is touched: never run it alongside a leg of the move. An item that can move is read from its definition first (`assertCanMove`), and every write is bound to the account that started it (`mayChange(bind)`).
 - Activity stream Pull: the button reads "Pulling…" / "Pulling from postmaster…" right away; armor class comes from the page's lite manifest (`state.defs[h].c`) before falling back to the full definition.
 - Measured with 250 ms per request (tests/perf_move.py): character to character into a full slot 1374 → 514 ms; first pull of a page 1634 → 779 ms.
 

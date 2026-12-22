@@ -160,5 +160,25 @@ console.log('9. same-origin and CSRF are enforced exactly like every other mutat
   ok(wrongOrigin.status === 403 && wrongOrigin.json.error === 'origin_not_allowed', 'a request from another origin is refused', wrongOrigin.json);
   ok(B.writes.length === 0, 'neither reached the fake Bungie');
 }
+console.log('10. what Bungie does not allow is refused from Bungie\'s own definition, before any dispatch');
+{
+  await fresh();
+  await allowChanges(player, owner);
+  const item = BNET + '9001';
+  B.users[BNET].items[item] = { itemHash: 7001, characterId: BNET + '501' };
+  B.users[BNET].items[BNET + '9002'] = { itemHash: 7002, characterId: BNET + '501' };
+  B.definitions = { '/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/7001/': { hash: 7001, doesPostmasterPullHaveSideEffects: true, nonTransferrable: false },
+    '/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/7002/': { hash: 7002, doesPostmasterPullHaveSideEffects: false, nonTransferrable: true } };
+  const pull = await player.post('/api/actions/pullFromPostmaster', { owner, opId: randOpId(), characterId: BNET + '501', itemId: item, itemReferenceHash: 7001, stackSize: 1 });
+  ok(pull.status === 403 && pull.json.error === 'pull_needs_game' && pull.json.sent === false, 'a pull with side effects is refused', pull.json);
+  const stack = await player.post('/api/actions/pullFromPostmaster', { owner, opId: randOpId(), characterId: BNET + '501', itemId: '0', itemReferenceHash: 7001, stackSize: 1 });
+  ok(stack.status === 403 && stack.json.error === 'pull_needs_game', 'and so is the same definition as a stack', stack.json);
+  const move = await player.post('/api/actions/transferItem', Object.assign({ owner, opId: randOpId() }, transferBody({ itemId: BNET + '9002', itemReferenceHash: 7002 })));
+  ok(move.status === 403 && move.json.error === 'not_transferrable' && move.json.sent === false, 'a non transferrable item is refused', move.json);
+  B.queue('definition', 'network');
+  const blind = await player.post('/api/actions/pullFromPostmaster', { owner, opId: randOpId(), characterId: BNET + '501', itemId: '0', itemReferenceHash: 7003, stackSize: 1 });
+  ok(blind.status === 502 && blind.json.error === 'preflight_failed' && blind.json.sent === false, 'an unreadable definition sends nothing', blind.json);
+  ok(B.writes.length === 0, 'none of them reached Bungie');
+}
 await W.mf.dispose();
 process.exit(done() ? 1 : 0);

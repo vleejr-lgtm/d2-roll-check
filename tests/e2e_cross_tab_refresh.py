@@ -37,6 +37,8 @@ async def main():
             u = rt.request.url
             if 'Destiny2/Manifest' in u and u.rstrip('/').endswith('Manifest'): body = ok({"version": "v1", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}})
             elif 'lite.json' in u: body = LITE
+            # a lock reads the item's definition first (allowActions); Bungie serves one for every item
+            elif '/Manifest/DestinyInventoryItemDefinition/' in u: body = ok(dict(LITE['1'], hash=1))
             elif 'GetMembershipsForCurrentUser' in u: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "1", "crossSaveOverride": 0}], "bungieNetUser": {"displayName": "T"}})
             elif '/Actions/Items/SetLockState/' in u:
                 S['locked'] = json.loads(rt.request.post_data or '{}').get('state', True); body = ok(0)

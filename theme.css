@@ -484,6 +484,8 @@ body.streampinned #txnFloat{right:calc(var(--pinw, 390px) + 20px)}
 .pmrow:first-of-type{border-top:0}
 .pmrow img,.pmnoimg{width:32px; height:32px; border-radius:4px; flex:none; background:#0A0C0F}
 .pmname{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+/* why an item has no action here: wraps under the name, never clipped */
+.pmwhy{display:block; white-space:normal; font-size:var(--fs-xs); color:var(--dim); flex:1 1 100%}
 .pmone,.pmall{font-size:12px; padding:3px 10px}
 .pmempty{font-size:12px; padding:2px 0}
 body.streampinned .pmpanel{right:390px}

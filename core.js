@@ -222,6 +222,17 @@ async function net(url, what, opts){
    step (the player sees that), while Bungie's own words stay in err.details / err.bungie for Details and the console. Nothing here
    reads, shows or changes a key or the Bungie application. */
 const ORIGIN_MISMATCH = /origin header does not match|origin.*does not match.*api key/i;
+// Plain words for the refusals of the four Phase 1 item actions (writeAttempts). Reads, perks and loadouts keep
+// Bungie's own message: code elsewhere matches on it.
+const ITEM_ACTION = /\/Destiny2\/Actions\/Items\/(TransferItem|EquipItem|SetLockState|PullFromPostmaster)\//;
+const BUNGIE_WORDS = {
+  5: 'Bungie has this service switched off right now, usually for maintenance. Try again later.',
+  1642: 'No room: that slot or the vault is full. Free a space, then try again.',
+  1660: 'Bungie does not allow apps to move this item. Do it in Destiny 2.',
+  1673: 'Bungie does not allow apps to move this item. Do it in Destiny 2.',
+  1671: 'Destiny 2 does not allow this where your character is. Go to orbit or a social space, or log out, then try again.',
+  99: 'Bungie needs you to sign in again.', 2111: 'Bungie needs you to sign in again.', 2123: 'Bungie needs you to sign in again.', 2124: 'Bungie needs you to sign in again.'
+};
 function bungieError(j){
   const msg = (j && (j.Message || j.ErrorStatus)) || 'Bungie API error';
   const e = new Error(msg); e.code = j && j.ErrorCode;
@@ -267,6 +278,7 @@ function receivedAtOf(p){ const e = (p && typeof p === 'object') ? respReceived.
 // M21 Phase 4 correction: the genuine local-clock request->response time (T_received - T_start), null when this
 // exact Response object was never seen by bungie() (a synthetic/test object, or one from before this change).
 function responseTimeOf(p){ const e = (p && typeof p === 'object') ? respReceived.get(p) : undefined; return (e && e.start != null && e.receivedAt != null) ? (e.receivedAt - e.start) : null; }
+function noteResponse(res, start, receivedAt){ if (res && typeof res === 'object' && !Array.isArray(res)) respReceived.set(res, { start, receivedAt }); }
 async function bungie(path, body, plainBody, opts){
   // the one dispatch point: no live change (any /Destiny2/Actions/ call) leaves the browser while Allow In-Game Changes
   // is off for the signed-in account, whichever page, button, retry or old control asked for it (05H readonly enforcement)
@@ -299,7 +311,7 @@ async function bungie(path, body, plainBody, opts){
   // M21: GET reads only, a real object only -- never attached to a write's answer or a primitive/array Response.
   // `start` is the same t0 already computed above for opsNote's latency telemetry, kept here too so
   // responseTimeOf(p) can report the genuine local-clock request->response time (T_received - T_start).
-  if (!body && j.Response && typeof j.Response === 'object' && !Array.isArray(j.Response)) respReceived.set(j.Response, { start: t0, receivedAt });
+  if (!body) noteResponse(j.Response, t0, receivedAt);
   return j.Response;
 }
 /* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----
@@ -470,7 +482,8 @@ function holdRecord(path, body){
   const b = {}; ['itemId', 'characterId', 'itemReferenceHash', 'stackSize', 'transferToVault', 'state', 'plug'].forEach(k => { if (body[k] !== undefined) b[k] = body[k]; });
   let h = body.itemReferenceHash;
   if (h == null) try { const id = String(body.itemId), x = (state.gear && state.gear.get(id)) || (typeof byId === 'function' ? byId(id) : null); h = x && x.hash; } catch {}
-  return { st: 'pending', at: Date.now(), op: path.split('/').filter(Boolean).pop(), b, h };
+  const mint = mintSeen[String((typeof acctOwnerNow === 'function' && acctOwnerNow()) || '').split(':')[1]] || 0;
+  return { st: 'pending', at: Date.now(), op: path.split('/').filter(Boolean).pop(), b, h, mint };
 }
 // does this read show what the write asked for? itemId = the answer is a single item read
 function holdShown(r, res, itemId){
@@ -503,9 +516,11 @@ function releaseHolds(path, since, res){
   const parts = m[3].split(',');
   const full = !m[2] && ['102', '201', '205'].every(c => parts.includes(c)) && !!(res.characterInventories && res.characterInventories.data);
   if (!full && !m[2]) return;
+  const minted = Date.parse(res.responseMintedTimestamp) || 0;
   for (const k of writeHold.keys()){
     if (!k.split('|')[0].endsWith(':' + m[1])) continue;
     const r = writeHold.get(k); if (!r || r.st !== 'unknown' || since < r.at) continue;
+    if (minted && r.mint && minted <= r.mint) continue;   // no newer than what was already seen before the write
     if (holdShown(r, res, m[2])) writeHold.delete(k);
     else if (full && !r.read){ r.read = 1; try { writeHold.set(k, r); } catch {} }   // only lets the player review it
   }
@@ -623,13 +638,19 @@ async function bungieAction(path, body, opts){
 }
 async function writeAttempts(path, body, opts, bind){
   for (let n = 0; ; n++){
-    actLive(bind);   // before every attempt: a retry is never sent for another account (or after a sign out)
-    try { return await bungie(path, body, false, opts); }
+    try {
+      actLive(bind);   // before every attempt: a retry is never sent for another account (or after a sign out)
+      return await bungie(path, body, false, opts);
+    }
     catch (e){
-      if (e.readonly || e.stale) throw e;
+      // stopped before this attempt: if an earlier one reached Bungie and was refused, this is not "Not sent"
+      if (e.readonly || e.stale){
+        if (n){ e.reached = true; e.message = 'Bungie refused it once because there were too many requests, and it was not sent again. ' + unsaid(e.message); }
+        throw e;
+      }
       if (e.lost || e.ambiguous || UNKNOWN_OUTCOME.has(e.code)) throw unconfirmed(e, !!(opts && opts.once));
       const ms = throttleWait(e, n);
-      if (ms < 0) throw e;
+      if (ms < 0){ if (ITEM_ACTION.test(path) && BUNGIE_WORDS[e.code]){ e.bungie = e.message; e.message = BUNGIE_WORDS[e.code]; } throw e; }
       opsRetry(opsClass(path)); await sleep(ms);
     }
   }
@@ -805,7 +826,20 @@ function markInventoryChanged(){ try { localStorage.setItem('invChanged', JSON.s
 // entirely inside these four write functions -- no page's own click handler changes. txnOutcome maps a
 // thrown error to the card's final status; this never decides whether to retry or resend (that is still
 // only ever ACTION_RETRY/throttleWait, untouched), it only labels an outcome that already happened.
-function txnOutcome(e){ return e.ambiguous ? 'unconfirmed' : (e.timeout || e.lost) ? 'failed' : 'rejected'; }
+function txnOutcome(e){ return e.ambiguous ? 'unconfirmed' : e.partial ? 'partial' : e.reached ? 'rejected' : (e.readonly || e.stale || e.held) ? 'notsent' : (e.timeout || e.lost) ? 'failed' : 'rejected'; }
+// "Nothing was sent" is only true while it is: the phrase is taken out of a message once something did reach Bungie
+function unsaid(msg){ return String(msg || '').replace(/,?\s*(so )?(nothing( more)? was sent|no changes were sent)( to bungie)?/gi, '').replace(/^Not sent:\s*/i, '').replace(/\s+\./g, '.').replace(/\.\s*\./g, '.').trim(); }
+// A larger move that had already got part of the way: the message says what did happen, and it is never "Not sent".
+function partly(e, done){
+  if (!done.length) return e;
+  e.message = 'Partly done: ' + done.join(', ') + '. ' + (e.ambiguous ? '' : 'The rest was not done: ') + unsaid(e.message);
+  e.partial = true; e.skip = false;
+  return e;
+}
+// a Make room refusal, keeping what is known about whether anything was sent
+function roomError(msg, r){ return Object.assign(new Error(msg), { ambiguous: !!r.ambiguous, readonly: !!r.readonly, stale: !!r.stale, held: !!r.held }); }
+// after any wait: still the account that asked for this, and in-game changes still on. Before every write.
+function mayChange(bind){ actLive(bind); gcAssert(); }
 // The newest Bungie mint time this page has read for each Destiny membership (Bungie's own clock, never this
 // browser's): a later answer that is not newer than what was already seen is a replayed copy, not evidence.
 const mintSeen = {};
@@ -819,13 +853,58 @@ function txnExpect(op, body, hash){
 function txnFail(e){ return Object.assign({ status: txnOutcome(e), note: e.message }, e.expect || {}); }
 async function setLock(i, v){
   gcAssert();
+  if (i.lockable === false) throw refused('This item cannot be locked.');
   const bind = actBind();   // the account that started this: confirmWrite must never update or resurrect a card under a different one
+  await assertActions(i);
+  mayChange(bind);
   const txnId = typeof txnCard === 'function' ? txnCard(null, { op: v ? 'lock' : 'unlock', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: i.loc }) : null;
   try {
-    await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType });
+    await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }, { bind });
     i.locked = v; markInventoryChanged();
     confirmWrite(txnId, 'SetLockState', { itemId: i.id, characterId: i.charId || selChar(), state: v }, i.hash, bind);
   } catch (e){ if (txnId) txnCard(txnId, txnFail(e)); throw e; }
+}
+/* ---- What Bungie allows for an item (05M Phase 1 API compatibility) ----
+   From the full definition: doesPostmasterPullHaveSideEffects ("check for this flag before transferring an item from
+   the Postmaster") and nonTransferrable. Checked in the shared handlers before a card, a hold, a write or Make room,
+   and again by the app worker on a cloud build. Lock and equip follow the item components lockable and canEquip. */
+const PM_WHY = 'In-game retrieval required. Visit the Postmaster in Destiny 2 to collect this item.';
+const NO_MOVE_WHY = 'This item cannot be transferred. It stays where it is.';
+const NO_ACTIONS_WHY = 'Bungie does not allow apps to act on this item. Do it in Destiny 2.';
+const UNREAD_WHY = 'Not sent: this item\'s restrictions could not be checked, because its details did not load. Try again.';
+const ruleMem = new Map();
+const ruleKnown = hash => ruleMem.get(+hash);   // { inGame, noMove, noActions } or undefined (not read yet)
+async function itemRules(hash){
+  if (ruleMem.has(+hash)) return ruleMem.get(+hash);
+  try {
+    const d = await ent('DestinyInventoryItemDefinition', hash); if (!d) return null;
+    // allowActions: "BNet may forbid the execution of actions on this item via the API": only an explicit false
+    const r = { inGame: d.doesPostmasterPullHaveSideEffects === true, noMove: d.nonTransferrable === true, noActions: d.allowActions === false };
+    ruleMem.set(+hash, r); return r;
+  } catch { return null; }
+}
+// why an item's card or row offers no pull, or ''
+const pullWhy = r => !r ? '' : r.noActions ? NO_ACTIONS_WHY : r.inGame ? PM_WHY : '';
+// a change that is refused here: nothing was sent, held or moved; a bulk run counts it as skipped
+function refused(msg){ const e = new Error(msg); e.readonly = true; e.skip = true; return e; }
+// every change reads the definition first, and an unreadable one refuses (the app worker does the same): nothing
+// may be moved, and nothing moved out of its way, on a guess
+async function assertActions(i){
+  const r = await itemRules(i.hash);
+  if (!r) throw refused(UNREAD_WHY);
+  if (r.noActions) throw refused(NO_ACTIONS_WHY);
+  return r;
+}
+async function assertCanPull(i){ if ((await assertActions(i)).inGame) throw refused(PM_WHY); }
+async function assertCanMove(i){ if ((await assertActions(i)).noMove) throw refused(NO_MOVE_WHY); }
+// DestinyItemInstanceComponent.cannotEquipReason. 2 (another item of its unique set is equipped) is left to Bungie,
+// which answers with the slot conflict: it depends on what is equipped at that moment.
+function equipWhy(i){
+  if (!i || i.canEquip !== false) return '';
+  const r = i.cannotEquipReason || 0;
+  return r & 1 ? 'This item cannot be equipped.' : r & 8 ? 'Your character has not reached the level this item needs.'
+    : r & 4 ? 'This item cannot be equipped yet: your character has not unlocked it.' : r & 16 ? 'Unwrap this item in Destiny 2 before equipping it.'
+    : r & (32 | 64 | 128) ? 'Destiny 2 does not allow equipping this item right now.' : '';
 }
 // a subclass belongs to its character: no page may transfer it, whatever control (or script) asked
 function assertTransferable(i){
@@ -910,65 +989,92 @@ function reconcileTxns(path, since, res){
 // character.html, index.html and armor.html each called EquipItem directly before this; they now call this
 // instead of duplicating the same card lifecycle four times. Caller keeps its own local state update
 // (i.equipped = true, toast, etc.) exactly as before -- this only wraps the one Bungie call and the card.
-async function equipItem(i, charId){
+async function equipItem(i, charId, asked){
   gcAssert();
-  const bind = actBind();
+  // canEquip and its reason are about where the copy was read (i.equipAt): after a move they say nothing
+  const cannot = i.equipAt === charId ? equipWhy(i) : ''; if (cannot) throw refused(cannot);
+  const bind = asked || actBind();
+  await assertActions(i);
+  mayChange(bind);
   const txnId = typeof txnCard === 'function' ? txnCard(null, { op: 'equip', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: charName(charId) }) : null;
   try {
-    await bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: i.id, characterId: charId, membershipType: state.acct.membershipType });
+    await bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind });
     markInventoryChanged();
     confirmWrite(txnId, 'EquipItem', { itemId: i.id, characterId: charId }, i.hash, bind);
   } catch (e){ if (txnId) txnCard(txnId, txnFail(e)); throw e; }
 }
-// silentCard: a caller (pullTo, for a character-to-character move) already owns one shared card across both
-// legs of the move and passes its own txnId through instead of this function creating/closing its own.
-async function transfer(i, toVault, charId, silentCard){
+// move: set when this is one leg of a larger move ({ bind, done }): that move owns the card, the account binding and
+// the list of steps already done.
+async function transfer(i, toVault, charId, move){
   assertTransferable(i);
   gcAssert();   // before Make room too: nothing moves while in-game changes are off
   assertFree(i, charId);   // nor when this item is blocked or already being sent
-  const bind = actBind();   // Make room, then the move: both for the account that started it
-  const txnId = !silentCard && typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: toVault ? 'Vault' : charName(charId) }) : null;
-  const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
+  const bind = (move && move.bind) || actBind(), done = (move && move.done) || [];
+  await assertCanMove(i);   // before Make room: nothing else moves for an item that cannot
+  mayChange(bind);
+  const txnId = !move && typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: toVault ? 'Vault' : charName(charId) }) : null;
+  const go = () => { mayChange(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
   try {
     if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); markInventoryChanged(); confirmWrite(txnId, 'TransferItem', { itemId: i.id, characterId: charId, transferToVault: true }, i.hash, bind); return; }
     // to a character: when that slot is full, stream.js first moves the lowest rarity, lowest power unlocked item there to the vault
-    const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force);
-      if (r.err) throw Object.assign(new Error('No room for ' + i.name + ': ' + r.err + '.'), { ambiguous: !!r.ambiguous }); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
+    const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force, bind);
+      if (r.err) throw roomError('No room for ' + i.name + ': ' + r.err + '.', r); if (r.moved){ done.push('moved ' + r.moved + ' to the vault to make room'); toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
     await room(false);
     try { await go(); }
     catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }
     if (typeof pmLanded === 'function') pmLanded(charId, { id: i.id, hash: i.hash, qty: 1 });
     markInventoryChanged();
     confirmWrite(txnId, 'TransferItem', { itemId: i.id, characterId: charId, transferToVault: false }, i.hash, bind);
-  } catch (e){ if (txnId) txnCard(txnId, txnFail(e)); throw e; }
+  } catch (e){ if (!move) partly(e, done); if (txnId) txnCard(txnId, txnFail(e)); throw e; }
 }
-async function pullFromPostmaster(i, silentCard){
+async function pullFromPostmaster(i, move){
   gcAssert();
   assertFree(i, i.charId);
-  const bind = actBind();
-  const txnId = !silentCard && typeof txnCard === 'function' ? txnCard(null, { op: 'pull', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: 'Postmaster', to: charName(i.charId) }) : null;
+  const bind = (move && move.bind) || actBind(), done = (move && move.done) || [];
+  await assertCanPull(i);
+  mayChange(bind);
+  const txnId = !move && typeof txnCard === 'function' ? txnCard(null, { op: 'pull', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: 'Postmaster', to: charName(i.charId) }) : null;
   // stream.js (Postmaster panel) frees a slot first by moving an unlocked item to the vault when the slot is full
-  const go = () => { actLive(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind }); };
-  const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(i.charId, i.hash, !!i.id && i.id !== '0', force);
-    if (r.err) throw Object.assign(new Error(i.name + ' stayed in the postmaster: ' + r.err + '.'), { ambiguous: !!r.ambiguous }); if (r.moved){ toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
+  const go = () => { mayChange(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind }); };
+  const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(i.charId, i.hash, !!i.id && i.id !== '0', force, bind);
+    if (r.err) throw roomError(i.name + ' stayed in the postmaster: ' + r.err + '.', r); if (r.moved){ done.push('moved ' + r.moved + ' to the vault to make room'); toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
   try {
     await room(false);
     try { await go(); }
     catch (e){ if (typeof pmIsNoRoom !== 'function' || !pmIsNoRoom(e) || ls.get('pmMakeRoom') === '0') throw e; await room(true); await go(); }
     if (typeof pmLanded === 'function') pmLanded(i.charId, { id: i.id, hash: i.hash, qty: i.qty || 1 });
     i.postmaster = false; i.loc = charName(i.charId);
+    done.push('pulled ' + i.name + ' from the Postmaster');
     markInventoryChanged();
     confirmWrite(txnId, 'PullFromPostmaster', { itemId: i.id, characterId: i.charId }, i.hash, bind);
-  } catch (e){ if (txnId) txnCard(txnId, txnFail(e)); throw e; }
+  } catch (e){ if (!move) partly(e, done); if (txnId) txnCard(txnId, txnFail(e)); throw e; }
 }
-async function pullTo(i, target){
+// The one way an item moves anywhere: from the Postmaster and/or a character, to a character (target) or the vault
+// (no target). The whole operation is checked before its first write.
+async function pullTo(i, target, asked){
   assertTransferable(i);
   gcAssert();
   assertFree(i, i.charId || target);
-  const bind = actBind();   // up to three moves: each one only for the account that started the pull
+  const bind = asked || actBind();   // up to three moves: each one only for the account that started them
+  const toVault = !target, moves = toVault ? !!i.charId : i.charId !== target;
+  if (i.postmaster) await assertCanPull(i);
+  if (moves) await assertCanMove(i);
+  if (moves && i.equipped) throw Object.assign(new Error(i.name + ' is equipped. Unequip it in game first.'), { readonly: true });
+  mayChange(bind);
+  const dest = toVault ? 'Vault' : charName(target);
   // one shared card across every leg of this one logical move, even when it takes two TransferItem calls
-  const txnId = typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: charName(target) }) : null;
+  const txnId = typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: dest }) : null;
+  const move = { bind, done: [] };
   try {
+    // Between two characters the target's slot is freed first and Bungie's answer is waited for. A refusal or an
+    // unknown outcome stops here: the requested item has not moved, and nothing else is sent. (Never alongside the
+    // first leg: an unknown outcome there was lost, and a bulk run went on.)
+    if (!toVault && i.charId && i.charId !== target && typeof pmEnsureRoom === 'function'){
+      mayChange(bind);
+      const r = await pmEnsureRoom(target, i.hash, true, false, bind);
+      if (r.err) throw roomError('No room for ' + i.name + ': ' + r.err + '.', r);
+      if (r.moved){ move.done.push('moved ' + r.moved + ' to the vault to make room'); toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); }
+    }
     // 05M Phase 1 correction (source review, Dec 21 2026): a postmaster pull to this SAME character is a
     // real write (PullFromPostmaster, just above) -- it needs the same independent confirmation every other
     // write gets, never an unconditional "verified". Captured before the call, since pullFromPostmaster's
@@ -976,26 +1082,27 @@ async function pullTo(i, target){
     // that sent nothing, and a real write whose target already equals its own destination) are
     // indistinguishable by the time this checks i.charId === target.
     const wasPostmaster = i.postmaster;
-    if (wasPostmaster){ await pullFromPostmaster(i, true); actLive(bind); }
-    if (i.charId === target){
+    if (wasPostmaster) await pullFromPostmaster(i, move);
+    if (toVault ? !i.charId : i.charId === target){
       if (wasPostmaster) confirmWrite(txnId, 'PullFromPostmaster', { itemId: i.id, characterId: target }, i.hash, bind);
       else if (txnId) txnCard(txnId, { status: 'verified' });   // genuinely nothing to do: already there, never in the postmaster
       return;
     }
-    if (i.equipped) throw new Error(i.name + ' is equipped. Unequip it in game first.');
-    if (i.charId){
-      // free a slot on the target (if it's full) while the item travels to the vault: two Bungie calls at once, not one after the other
-      const pre = typeof pmEnsureRoom === 'function' && ls.get('pmMakeRoom') !== '0' ? pmEnsureRoom(target, i.hash, true, false).then(r => { if (r && r.moved) toast('Moved ' + r.moved + ' to the vault to make room'); }).catch(() => {}) : null;
-      await transfer(i, true, i.charId, true); i.charId = null; i.loc = 'Vault';
-      if (pre) await pre;
-      actLive(bind);
+    if (toVault){
+      const from = i.charId;
+      await transfer(i, true, from, move); i.charId = null; i.loc = 'Vault';
+      confirmWrite(txnId, 'TransferItem', { itemId: i.id, characterId: from, transferToVault: true }, i.hash, bind);
+      return;
     }
-    await transfer(i, false, target, true); i.charId = target; i.loc = charName(target);
+    if (i.charId){ await transfer(i, true, i.charId, move); i.charId = null; i.loc = 'Vault'; move.done.push('moved ' + i.name + ' to the vault'); }
+    await transfer(i, false, target, move); i.charId = target; i.loc = dest;
     confirmWrite(txnId, 'TransferItem', { itemId: i.id, characterId: target, transferToVault: false }, i.hash, bind);
   } catch (e){
     // only the last leg's write may describe this card: an open first leg (to the vault) seen later must never
     // read as the whole move having reached the character
-    const x = e.expect, last = x && String(x.body.characterId) === String(target) && (x.bungieOp === 'PullFromPostmaster' || (x.bungieOp === 'TransferItem' && x.body.transferToVault === false));
+    const x = e.expect, last = x && (toVault ? x.bungieOp === 'TransferItem' && x.body.transferToVault === true
+      : String(x.body.characterId) === String(target) && (x.bungieOp === 'PullFromPostmaster' || (x.bungieOp === 'TransferItem' && x.body.transferToVault === false)));
+    partly(e, move.done);
     if (txnId) txnCard(txnId, last ? txnFail(e) : { status: txnOutcome(e), note: e.message });
     throw e;
   }

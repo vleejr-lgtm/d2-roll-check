@@ -371,6 +371,128 @@ before.
 - Impact: it fails closed, so there is no double write. But the player has no recovery in the app: the item can
   still be handled in game or in DIM, and clearing the site's data removes the hold along with everything else
   stored only in that browser. It affects staging today and would affect production.
-- Recommendation: **fix before production writes are enabled.** It does not block merging PR #173.
+- Tracked as issue #175, a production-write release blocker. It did not block merging PR #173.
 - Proposed fix (needs its own review and authorization): call `releaseHolds()` from the same place in
   `cloudmode.js`, with its existing conditions unchanged.
+
+## API compatibility pass (Dec 2026), before production writes
+
+Owner evidence on staging `4d34b0bb`: a vault to Warlock transfer and a lock and unlock reached Verified; the
+reverse transfer showed Unconfirmed at first; DIM lagged by several minutes; and a Distorted Engram in the
+Postmaster was offered Pull and Vault though only the game can collect it. Nothing else is claimed as accepted.
+
+### The four writes: what Bungie says, what the app did, what it does now
+
+| Field | Meaning (Bungie's published schema) | Before | Now |
+|---|---|---|---|
+| `doesPostmasterPullHaveSideEffects` | check before transferring from the Postmaster; DIM's only pull test | not read | shared handlers and the Worker refuse the pull; drawer, Characters, Vault and the roll card say why |
+| `nonTransferrable` | cannot be moved | not read | refused before Make room and by the Worker; never chosen as a Make room candidate |
+| `transferStatus` | known reasons a move would fail | equipped bit only (Apply) | unchanged: `equipped` and the definition flag cover the four writes; no room is answered by Bungie (1642) |
+| `lockable` | the copy can be locked | not read | no lock button where the button is drawn per item (Characters, Vault); `setLock` refuses |
+| `canEquip`, `cannotEquipReason` | why not | read, unused | Characters disables Equip with the reason; `equipItem` refuses. Reason 2 (unique set) is left to Bungie |
+| `allowActions` | BNet may forbid API actions on an item | not read | an explicit `false` is refused for all four writes, page and Worker (see the review section below) |
+| instance and stack ids, stack size | | sent as read | unchanged |
+| bucket capacity | | Make room, `bucketFull` | unchanged |
+| class restriction | | Vault, Characters, roll card | unchanged |
+
+The lite item table every page holds has none of these flags; they are read from the full definition
+(`entMany` path), per item, and kept in memory. `slimrules.js` no longer drops the two move flags from plug
+definitions. Not every `allowActions` or engram is blocked: only the flags above.
+
+The Distorted Engram's own definition was not read (no key, and staging is behind Access). DIM refuses it, and
+DIM's only Postmaster test is `doesPostmasterPullHaveSideEffects`, so the flag is very likely set. Owner
+acceptance confirms it.
+
+### Findings verified and corrected
+
+| | Finding | Verdict |
+|---|---|---|
+| A | A throttle retry reused its `opId`; the Worker answers a used id with 409, shown as stale data | Confirmed. Each request has a new `opId`. The only resend is still `writeAttempts()` after a Bungie throttle refusal; unknown outcomes are never resent; a 409 `duplicate_operation` is now "unknown" |
+| B | Characters lock button flipped the state back after `setLock` set it | Confirmed, fixed |
+| C | `lockable`, `canEquip` not enforced | Confirmed, see table |
+| D | Make room ignored transferability | Confirmed, fixed. It still ignores favourites and saved builds (a move to the vault, never a loss): unchanged |
+| E | Refusals made before sending looked unknown and held the item | Confirmed. The Worker marks them `sent: false`; the page shows Not sent. Offline is Not sent |
+| F | `Pull trash` reported the whole plan after a partial run; a two leg move that failed second did not say where the item was | Confirmed, fixed. Refused items count as skipped, with the reason |
+| #175 | Cloud builds never ran `releaseHolds()` | Fixed: the cloud read path calls it for the player's own reads, same conditions, plus the Bungie mint check (which only makes release stricter, on both builds) |
+
+### Notices
+
+Existing status line, toasts, drawer rows and transaction cards only. New: card state **Not sent**; plain words
+for no room, not movable, wrong place, sign-in and maintenance refusals of the four writes; the restriction
+reason inline; "Bungie showed it after N s" on a card that took more than 10 s. A global maintenance notice is
+not added: there is no evidence to show one from (issue #101).
+
+### Freshness and delay
+
+- **API response time:** recorded for cloud reads and writes now (`opsNote`, `responseTimeOf`), as on Pages.
+- **Age of Bungie's data:** `responseMintedTimestamp`, already shown by the Activity stream.
+- **Confirmation delay:** shown on the card when over 10 s.
+- **Presentation:** pages refresh on focus, their own interval, after a confirmed write (other tabs) and on
+  Reload. Polling is unchanged.
+- The app worker and the browser client send `no-store` and keep no copy. A card is Unconfirmed after one read
+  and settles on the next read that shows the change.
+- Why DIM lagged by minutes is **not established**. Both read Bungie independently, and Bungie may answer with
+  cached data. No claim of instant agreement between apps.
+
+### Limits
+
+- My Weapons and Armor Triage cards do not hide Pull for a restricted Postmaster copy; the click is refused with
+  the reason. Weapons and armor rarely carry the flag.
+- If an item's definition cannot be read, every one of the four writes is refused.
+- Real `allowActions` values are unverified (issue #178).
+- Single item reads carry no mint time.
+
+### Production write release gates
+
+1. #175 fix accepted on staging (close the issue only then).
+2. Owner live acceptance of the checklist below.
+3. The owner's separate approval to set production `WRITES_ENABLED`, which stays `"false"`.
+4. The production migration items in `docs/production-setup.md`, unchanged.
+
+### Staging acceptance checklist for this change
+
+1. Admin console shows the new build.
+2. Distorted Engram in the Postmaster: the row says in-game retrieval is required, no Pull or Vault. `Pull all`
+   and `All to vault` move the other items and report it as skipped. Nothing else leaves that character.
+3. An ordinary Postmaster weapon or armor piece still pulls.
+4. Characters: Lock, then Unlock: the button and tile show the state you set.
+5. Vault to character and back, one character to another: each card ends Verified, or Unconfirmed and settles
+   after Reload.
+6. Equip and restore. A second exotic is refused with the slot message.
+7. With in-game changes off, nothing is sent.
+8. Ordinary weapons and armor still move, lock and equip (the `allowActions` rule must not catch them).
+9. A move that fails part way says **Partly done** and where the item is.
+
+Do not try to cause an unknown outcome on your own inventory: #175 is covered by the automated test.
+
+## Pre-merge review of PR #177: five blockers corrected
+
+A targeted review of head `024bbd4` returned NO-GO. Each finding was reproduced on the built cloud site before it
+was fixed; `tests/e2e_cloud_write_safety.py` holds the permanent regression tests.
+
+| Finding | Was | Now |
+|---|---|---|
+| "Not sent" after a write reached Bungie | a Postmaster pull landed, a later step was refused, the card said nothing was sent | every completed step is recorded; the outcome is **Partly done** with what did happen. A throttle refusal whose retry was then stopped is Rejected |
+| Equip refused after a move | `canEquip` read in the vault applied on the character | the reason applies only on the character it was read on (`equipAt`) |
+| Make room before eligibility | an unreadable definition or `allowActions: false` still moved another item first | the definition is read first; unreadable = refused. Make room only moves a candidate whose definition was read |
+| Account not rechecked after waits | a switch during a check left the first account's card in the second's Activity | `mayChange(bind)` (account and in-game changes) after every wait and before every write, with the operation's own binding |
+| Pull before the whole request was checked | a non transferable Postmaster item was pulled, then refused for the vault | `pullTo()` checks the whole move first and is the only route to the vault from a card |
+
+`allowActions`: "BNet may forbid the execution of actions on this item via the API. If that is occurring,
+allowActions will be set to false." Only an explicit `false` is refused, for all four writes, in the page and in
+the app worker (equip and lock use the hash Bungie shows for that copy). DIM does not read the field, and no
+source shows how often it is false: **acceptance must confirm ordinary items still move, lock and equip.**
+
+Behavior that follows from failing closed: when an item's definition cannot be loaded, transfer, equip, lock and
+pull are all refused with a reason, on both builds.
+
+Non-blocking follow-ups: issue #178.
+
+### Final review: Make room ran alongside the first leg
+
+At `214e54d`, `pullTo()` freed the target slot in parallel with sending the item to the vault and dropped the
+result. An unknown Make room outcome could read as "Not sent", a bulk Pull went on past it, and an item could
+leave its character for a slot that could not be freed. Make room now finishes first: a refusal or an unknown
+outcome stops before the requested item moves (also before a Postmaster pull). Section G of
+`tests/e2e_cloud_write_safety.py`. A character to character move into a full slot takes a little longer.
+
