@@ -809,7 +809,7 @@ async function buildArmor(p){
     const where = charId ? (CLASS[(chars[charId] || {}).classType] || 'Character') + (equipped ? ' (equipped)' : '') : 'Vault';
     return { id, hash: it.itemHash, name: d.n, icon: d.i, ornament: it.overrideStyleItemHash || 0, cls: d.c, clsName: CLASS[d.c] || 'Any class', slot: SLOT[d.b], bucket: d.b, exotic: d.tier === 6,
       set: state.sets[it.itemHash] || '', arch, tert: tert && base[tert] > 0 ? tert : '', base, cur, total, tier, legacy,
-      power: inst.primaryStat ? inst.primaryStat.value : 0, locked: !!(it.state & 1), charId, equipped,
+      power: inst.primaryStat ? inst.primaryStat.value : 0, locked: !!(it.state & 1), lockable: it.lockable !== false, charId, equipped,
       loc: it.bucketHash === PM_BUCKET ? 'Postmaster (' + where + ')' : where, postmaster: it.bucketHash === PM_BUCKET,
       sockets: sk, reusable: (reusable[id] || {}).plugs || {}, energyCap: inst.energy ? inst.energy.energyCapacity : 0 };
   });
@@ -1176,18 +1176,19 @@ async function unequip(i){
 
 function updateBulkBar(){ const n = state.picked.size; $('bulkbar').classList.toggle('hidden', !n); $('bulkCount').textContent = n + ' selected'; }
 async function bulkRun(label, list, fn){
-  let done = 0, failed = 0, skipped = 0, gone = 0, stop = false, unsure = false;
+  let done = 0, failed = 0, skipped = 0, gone = 0, stop = false, unsure = false, why = '';
   const bind = actBind();   // the account that started the run
   state.busy = true;
   try {
   for (const i of list){
     if (!gameChangesOn() || !actOk(bind)){ stop = true; break; }   // turned off, signed out or another account during the run: nothing more is sent
     setStatus(label + ': ' + (done + failed + skipped + 1) + ' of ' + list.length + ' (' + i.name + ')...');
-    try { const r = await fn(i); if (r === 'skip') skipped++; else done++; } catch (e){ if (isGoneError(e)){ gone++; state.items = state.items.filter(x => x.id !== i.id); state.picked.delete(i.id); } else { failed++; console.warn(label, i.name, e.message); if (e.ambiguous){ unsure = true; break; } } }
+    try { const r = await fn(i); if (r === 'skip') skipped++; else done++; } catch (e){ if (isGoneError(e)){ gone++; state.items = state.items.filter(x => x.id !== i.id); state.picked.delete(i.id); } else if (e.skip){ skipped++; why = why || i.name + ': ' + e.message; } else { failed++; console.warn(label, i.name, e.message); if (e.ambiguous){ unsure = true; break; } } }
   }
   } finally { state.busy = false; }
-  setStatus((unsure ? 'Stopped: Bungie did not confirm a change. Nothing more was sent. Check it before doing it again. ' : '') + (stop ? 'Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent. ' : '') + label + ': ' + done + ' done' + (skipped ? ', ' + skipped + ' skipped' : '') + (gone ? ', ' + gone + ' already dismantled (removed from list)' : '') + (failed ? ', ' + failed + ' failed (F12 console has details)' : '') + '.', !!failed);
+  setStatus((unsure ? 'Stopped: Bungie did not confirm a change. Nothing more was sent. Check it before doing it again. ' : '') + (stop ? 'Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent. ' : '') + label + ': ' + done + ' done' + (skipped ? ', ' + skipped + ' skipped' + (why ? ' (' + why + ')' : '') : '') + (gone ? ', ' + gone + ' already dismantled (removed from list)' : '') + (failed ? ', ' + failed + ' failed (F12 console has details)' : '') + '.', !!failed);
   render();
+  return { done, failed, skipped, stopped: stop || unsure };
 }
 const picked = () => state.items.filter(i => state.picked.has(i.id));
 const needAuth = fn => async () => { if (!auth.valid()){ setStatus('Sign in with Bungie first (top right).', true); return; } if (!gameChangesOn()){ setStatus(GC_OFF, true); return; } await fn(); };
@@ -1223,7 +1224,8 @@ $('btnPullTrash').onclick = needAuth(async () => {
     for (const i of trash){ if (room > 0){ plan.push(i); room--; } else left.push(i); }
   }
   if (!plan.length){ setStatus(left.length ? 'Your ' + ch.name + "'s armor slots are full. Dismantle what's there, then click again." : 'No unlocked trash for your ' + ch.name + ' outside its inventory. Pick another character in "Pull to".'); return; }
-  await bulkRun('Pulling trash to ' + ch.name, plan, async i => { await pullTo(i, target); await sleep(300); });
+  const run = await bulkRun('Pulling trash to ' + ch.name, plan, async i => { await pullTo(i, target); await sleep(300); });
+  if (run.done !== plan.length) return;   // the run's own line says what did and did not move; never claim the whole plan
   setStatus('Pulled ' + plan.length + (plan.length === 1 ? ' trash piece' : ' trash pieces') + ' to your ' + ch.name + '. Dismantle them in game.' + (left.length ? ' ' + left.length + ' more are waiting: click again after dismantling.' : ''));
   // show exactly what was pulled
   Object.values(F).forEach(x => x.clear()); F.cls.add(String(cls)); state.vFilter = new Set(['trash']);

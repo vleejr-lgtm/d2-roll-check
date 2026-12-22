@@ -3,6 +3,15 @@
 Read this first. Full history: `docs/cloud-write-phase1.md` (every correction round in detail), project
 memory `05m-phase1-staging-write-acceptance.md`. This page is the short version for picking the work back up.
 
+## Update: API compatibility pass (open PR, not merged or deployed)
+
+- Staging `4d34b0bb`: **served build confirmed** by the owner, `-ReadBackOnly -ServedBuild 4d34b0bb` exit 0.
+  This supersedes the "not yet confirmed" line below.
+- Branch `fix/05m-phase1-api-compat` carries PR #176's documentation plus the corrections in
+  `docs/cloud-write-phase1.md`, "API compatibility pass" (restricted Postmaster items, #175, findings A to F).
+  PR #176 is superseded by it; the owner closes #176 or merges it first.
+- Acceptance checklist and release gates: same section.
+
 ## Update: PR #173 merged and deployed to staging
 
 This section supersedes the identifiers, the PR #173 row and "Next authorized task" below.

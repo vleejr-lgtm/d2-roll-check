@@ -307,7 +307,7 @@ function readItems(p){
     const pm = it.bucketHash === PM_BUCKET, who = cid ? charName(cid) : 'Vault';
     const lo = state.loadouts && it.itemInstanceId ? WeaponEval.inLoadout(state.loadouts, it.itemInstanceId) : null;
     out.push({ id: it.itemInstanceId || null, hash: it.itemHash, name: d.n, icon: d.i, ornament: it.overrideStyleItemHash || 0, type: d.t, it: d.it, kind: kindOf(d.it), rar: d.tier, cls: d.c, bucket: d.b, loadout: lo,
-      qty: it.quantity || 1, charId: cid || null, equipped: !!eq, postmaster: pm, locked: !!(it.state & 1),
+      qty: it.quantity || 1, charId: cid || null, equipped: !!eq, postmaster: pm, locked: !!(it.state & 1), lockable: it.lockable !== false,
       loc: pm ? 'Postmaster (' + who + ')' : who + (eq ? ' (equipped)' : ''), where: pm ? 'pm' : cid || 'vault',
       power: ins.primaryStat ? ins.primaryStat.value : 0, gearTier: ins.gearTier || 0, set: state.sets[it.itemHash] || '' });
   } };
@@ -551,13 +551,19 @@ function emptyList(){
 }
 // armor goes only to a character of its class (class 3 = any class)
 const classOk = (i, cid) => i.kind !== 'armor' || i.cls == null || i.cls > 2 || (state.chars.find(c => c.id === cid) || {}).cls === i.cls;
+const ruleAsked = new Set();
+let drawT = 0;
+const drawSoon = () => { clearTimeout(drawT); drawT = setTimeout(render, 50); };
 function itemHtml(i){
   const canMove = !!i.id && auth.valid() && state.acct, target = selChar(), tname = ((state.chars.find(c => c.id === target) || {}).name) || 'character';
   const pullOk = classOk(i, target);
-  const acts = canMove ? [
+  // a Postmaster item Bungie will not hand to an app says so instead of offering Pull (read once, then redrawn)
+  const rule = i.postmaster && typeof itemRules === 'function' ? ruleKnown(i.hash) : null, stuck = !!(rule && rule.inGame);
+  if (i.postmaster && !rule && typeof itemRules === 'function' && !ruleAsked.has(i.hash)){ ruleAsked.add(i.hash); itemRules(i.hash).then(r => { if (r && r.inGame) drawSoon(); }); }
+  const acts = stuck ? '<span class="pmwhy">' + esc(PM_WHY) + '</span>' : canMove ? [
     (i.charId !== target || i.postmaster) && !i.equipped ? '<button class="ghost" data-act="pull" data-id="' + esc(i.id) + '"' + (pullOk ? ' title="Move to your ' + esc(tname) + ' (Pull to: menu, top right)"' : ' disabled title="' + esc(CLASS[i.cls] || 'Class') + ' armor: it can only go to a ' + esc(CLASS[i.cls] || 'matching') + ' character. Pick one in Pull to."') + '>' + (i.postmaster ? '📬 Pull' : '⬇ Pull') + '</button>' : '',
     i.charId && !i.equipped && !i.postmaster ? '<button class="ghost" data-act="vault" data-id="' + esc(i.id) + '" title="Send to the vault">Vault</button>' : '',
-    (i.kind === 'weapons' || i.kind === 'armor') ? '<button class="ghost' + (i.locked ? ' on' : '') + '" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + '">' + lockIcon(i.locked) + '</button>' : ''].join('') : '';
+    (i.kind === 'weapons' || i.kind === 'armor') && i.lockable !== false ? '<button class="ghost' + (i.locked ? ' on' : '') + '" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + '">' + lockIcon(i.locked) + '</button>' : ''].join('') : '';
   const r = recOf(i);
   // the weapon's verdict, grades, protection and cleanup state, or the armor's Armor Triage classification: on the row
   const verd = r && i.kind === 'weapons' && r.v ? '<div class="mgshort">' + WeaponView.badges(r, { small: true }) + '</div>'

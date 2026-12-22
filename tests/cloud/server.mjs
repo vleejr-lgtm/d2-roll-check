@@ -97,7 +97,13 @@ if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
         const claims = k === 'stale' ? { iat: sec - 3700, exp: sec + 3600 } : k === 'expired' ? { iat: sec - 7300, exp: sec - 10 } : k === 'other-app' ? { aud: ['c'.repeat(64)] } : {};
         console.log(JSON.stringify({ token: s.access ? await s.access.token(Date.now(), claims) : '' })); }
       // test only: the next outbound call of one kind misbehaves (harness.mjs misbehave names)
-      else if (line.startsWith('next ')){ const [, kind, how] = line.split(' '); s.B.queue(kind, how); console.log('{"ok":true}'); }
+      else if (line.startsWith('next ')){ const [, kind, how] = line.split(' ');
+        // 'code:<n>' answers that call with a Bungie refusal of that ErrorCode
+        const c = /^code:(\d+)$/.exec(how);
+        s.B.queue(kind, c ? () => new Response(JSON.stringify({ ErrorCode: +c[1], ErrorStatus: 'Fixture' + c[1], Message: 'Fixture refusal ' + c[1], ThrottleSeconds: 0 }), { headers: { 'Content-Type': 'application/json' } }) : how);
+        console.log('{"ok":true}'); }
+      else if (line.startsWith('items ')){ Object.assign(s.B.users['100'].items, JSON.parse(line.slice(6))); console.log('{"ok":true}'); }
+      else if (line === 'writes') console.log(JSON.stringify(s.B.writes.map(w => ({ op: w.path.split('/').filter(Boolean).pop(), id: String(w.body.itemId || '') }))));
       else if (line.startsWith('profile ')){ s.B.users['100'].profile = JSON.parse(line.slice(8)); console.log('{"ok":true}'); }
       // Phase B: the manifest pointer, milestones and single-definition lookups now go through this app's own
       // /api/public/* worker route (server-side, via the outboundService hook above), never a direct browser

@@ -8,7 +8,7 @@
 // so a field a later feature needs is there unless it is named here.
 const DROP = ['translationBlock', 'action', 'quality', 'preview', 'backgroundColor', 'iconWatermarkShelved', 'iconWatermarkFeatured', 'displaySource',
   'uiItemDisplayStyle', 'tooltipStyle', 'secondaryIcon', 'acquireRewardSiteHash', 'acquireUnlockHash', 'allowActions',
-  'doesPostmasterPullHaveSideEffects', 'nonTransferrable', 'equippable', 'specialItemType', 'talentGrid'];
+  'equippable', 'specialItemType', 'talentGrid'];
 // ModRules.plugKind -> chunk
 const GROUP = { cosmetic: 'plugs-cosmetic', weapon: 'plugs-weapon', subclass: 'plugs-subclass', tuning: 'plugs-armor', masterwork: 'plugs-armor',
   artifice: 'plugs-armor', general: 'plugs-armor', slot: 'plugs-armor', activity: 'plugs-armor', stats: 'plugs-armor', intrinsic: 'plugs-armor' };

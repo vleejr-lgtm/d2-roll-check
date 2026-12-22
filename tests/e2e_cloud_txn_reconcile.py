@@ -4,7 +4,7 @@
 #  1. accepted write, lagging one item read -> Unconfirmed; an ordinary refresh verifies it, with the same
 #     number of /api/bungie/* requests as a refresh with no open card, and no resend
 #  2. ambiguous write: the card keeps what was asked for, a later read verifies it, the write is never resent and
-#     the write hold is NOT lifted (and, documented finding, Review cannot lift it in cloud mode)
+#     the same read lifts the write hold (issue #175)
 #  3. never verified from: an older read, another membership, a partial profile, a replayed (not newer) answer, a
 #     superseded card, or the first leg of a two leg move; verified is never downgraded
 import json, asyncio, subprocess, os, shutil, tempfile
@@ -97,11 +97,7 @@ async def work(pg, app, ask):
     await refresh()
     await until(pg, CARDS + "[0].status==='verified'")
     check(len(posts) == 2, 'the ambiguous write was never resent', posts)
-    check(await pg.evaluate(HOLDS) == holds, 'reconciling the card did not lift the write hold (unchanged in this PR)')
-    # documented finding: cloud mode never runs releaseHolds(), the only thing that marks a hold reviewable
-    await pg.evaluate("reviewHold()")
-    status = await pg.evaluate("document.getElementById('status').textContent")
-    check('Refresh first' in status and len(await pg.evaluate(HOLDS)) == 1, 'KNOWN LIMITATION: after refreshes, Review still refuses in cloud mode', status)
+    check(await pg.evaluate(HOLDS) == [], 'the same read, showing the unlock, lifted the write hold (issue #175)')
 
     # ---- 3. never verified from the wrong evidence ----
     res = await pg.evaluate("""(() => {

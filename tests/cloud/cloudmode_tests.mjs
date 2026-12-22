@@ -61,7 +61,7 @@ async function grantedSession(){
   return { context, api, calls, queued };
 }
 
-console.log('1. one opId per logical write across a throttle retry, a fresh one for the next logical write');
+console.log('1. every request has its own opId: the worker refuses a used one, so a throttle retry under it could never be sent');
 {
   const { context, calls, queued } = await grantedSession();
   const body = { characterId: '100501', itemId: '1009001', state: true, membershipType: 3 };
@@ -76,12 +76,10 @@ console.log('1. one opId per logical write across a throttle retry, a fresh one 
   queued.post.push({ status: 200, data: { outcome: 'ok', sent: true, bungie: { ErrorCode: 1, Response: 7 } } });
   const res = await context.bungie('/Destiny2/Actions/Items/SetLockState/', body);
   ok(res === 7, 'the retry succeeds');
-  ok(calls.post[1].body.opId === firstOpId, 'the retry reused the exact same opId -- one logical write, not two', [calls.post[0].body.opId, calls.post[1].body.opId]);
-  // a later, separate logical write for the SAME item (the earlier one already concluded with outcome ok,
-  // which clears the mapping) gets its own, different opId
+  ok(calls.post[1].body.opId !== firstOpId, 'the retry after a confirmed refusal is a new request with a new opId', [calls.post[0].body.opId, calls.post[1].body.opId]);
   queued.post.push({ status: 200, data: { outcome: 'ok', sent: true, bungie: { ErrorCode: 1, Response: 8 } } });
   await context.bungie('/Destiny2/Actions/Items/SetLockState/', body);
-  ok(calls.post[2].body.opId !== firstOpId, 'a later, separate write for the same item gets a fresh opId once the earlier one concluded', [firstOpId, calls.post[2].body.opId]);
+  ok(new Set(calls.post.map(c => c.body.opId)).size === 3, 'and so is the next write for the same item');
 }
 
 console.log('2. a definite (non-retriable) refusal also concludes the logical write -- no stuck opId');
@@ -96,7 +94,7 @@ console.log('2. a definite (non-retriable) refusal also concludes the logical wr
   ok(calls.post[1].body.opId !== calls.post[0].body.opId, 'the NEXT attempt for the same item gets a fresh opId -- a non-retriable refusal is not treated as still in flight');
 }
 
-console.log('3. an ambiguous outcome also concludes the mapping (never silently reused for a client-initiated retry)');
+console.log('3. an ambiguous outcome, a refusal before sending, and a claimed opId are told apart');
 {
   const { context, calls, queued } = await grantedSession();
   const body = { characterId: '100501', itemId: '1009003', state: false, membershipType: 3 };
@@ -106,6 +104,18 @@ console.log('3. an ambiguous outcome also concludes the mapping (never silently 
   queued.post.push({ status: 200, data: { outcome: 'ok', sent: true, bungie: { ErrorCode: 1, Response: 1 } } });
   await context.bungie('/Destiny2/Actions/Items/SetLockState/', body);
   ok(calls.post[1].body.opId !== calls.post[0].body.opId, 'a later attempt (the player\'s own, reviewed retry, not an automatic one) gets its own opId, independent of the earlier ambiguous one');
+  const fail = async (status, data) => { queued.post.push({ status, data }); try { await context.bungie('/Destiny2/Actions/Items/SetLockState/', body); } catch (e) { return e; } return null; };
+  let e = await fail(502, { error: 'preflight_failed', sent: false });
+  ok(e && !e.ambiguous && e.readonly && /nothing was sent/i.test(e.message), 'sent: false is a definite "not sent", whatever the status', e && e.message);
+  e = await fail(403, { error: 'csrf' });
+  ok(e && !e.ambiguous && e.readonly, 'a routing refusal is not sent', e && e.message);
+  e = await fail(409, { error: 'duplicate_operation' });
+  ok(e && e.ambiguous === true && !e.stale, 'a claimed opId is unknown, never "not sent"', e && e.message);
+  e = await fail(500, { error: 'internal' });
+  ok(e && e.ambiguous === true, 'an unrecognised server error stays unknown', e && e.message);
+  context.navigator.onLine = false; const before = calls.post.length;
+  e = await fail(200, {});
+  ok(e && !e.ambiguous && e.readonly && calls.post.length === before, 'offline: nothing is sent and nothing is left unknown', e && e.message);
 }
 
 console.log('4. write availability depends on BOTH server-confirmed consent and the global switch');

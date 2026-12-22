@@ -12,7 +12,7 @@
      8. Sent once. Never retried here, not even after a 401 or a refused token. A timeout, a failed connection or an
         unreadable answer is "ambiguous": the caller reads back and decides. */
 import { HttpError, json, readJson, onlyKeys, isDigits, isUint32, isOpId } from './util.js';
-import { platformGet, platformPost, platformOk } from './bungie.js';
+import { platformGet, platformPost, platformOk, platformGetPublic } from './bungie.js';
 import { tokenFor, grantRow } from './grants.js';
 import { requireOwner } from './account.js';
 import { limit } from './limits.js';
@@ -47,12 +47,29 @@ function validate(op, b){
   }
   if (op.fields.includes('itemId') && b.itemId === '0' && !op.stack) throw new HttpError(400, 'bad_itemId');
 }
+// The two definition flags that decide whether Bungie allows the move at all, read from Bungie with the server's own
+// key (never from the client) and kept for an hour. Unreadable = not checked = nothing is sent.
+const DEF_TTL = 3600e3, defRules = new Map();
+async function itemRules(deps, env, hash){
+  const had = defRules.get(hash);
+  if (had && deps.now() - had.at < DEF_TTL) return had;
+  let j = null;
+  try { const r = await platformGetPublic(deps, env, '/Destiny2/Manifest/DestinyInventoryItemDefinition/' + hash + '/'); j = await r.json(); }
+  catch { /* handled below */ }
+  if (!j || j.ErrorCode !== 1 || !j.Response) throw new HttpError(502, 'preflight_failed');
+  const rules = { at: deps.now(), inGame: j.Response.doesPostmasterPullHaveSideEffects === true, noMove: j.Response.nonTransferrable === true };
+  if (defRules.size > 2000) defRules.clear();
+  defRules.set(hash, rules);
+  return rules;
+}
 async function preflight(deps, env, s, op, b, token){
   const base = '/Destiny2/' + s.membership_type + '/Profile/' + s.membership_id;
   const p = await platformOk(deps, env, base + '/?components=200', token);
   const chars = p && p.characters && p.characters.data;
   if (!chars) throw new HttpError(502, 'preflight_failed');
   if (!Object.prototype.hasOwnProperty.call(chars, b.characterId)) throw new HttpError(403, 'not_your_character');
+  if (op === OPS.pullFromPostmaster && (await itemRules(deps, env, b.itemReferenceHash)).inGame) throw new HttpError(403, 'pull_needs_game');
+  if (op === OPS.transferItem && (await itemRules(deps, env, b.itemReferenceHash)).noMove) throw new HttpError(403, 'not_transferrable');
   if (!op.fields.includes('itemId') || b.itemId === '0') return;
   let r, j;
   try { r = await platformGet(deps, env, base + '/Item/' + b.itemId + '/?components=307', token); j = await r.json(); }
@@ -86,7 +103,16 @@ async function stillAllowed(deps, env, s){
 // work, not something a global write toggle should ever bypass.
 export const PHASE1_OPS = new Set(['transferItem', 'equipItem', 'setLockState', 'pullFromPostmaster']);
 
+// Every refusal before the dispatch below says so (sent: false), so the page never has to treat it as unknown.
+// duplicate_operation is the exception: the first request with that id may have been sent.
 export async function act(deps, env, ctx, s, req, name){
+  try { return await actOnce(deps, env, ctx, s, req, name); }
+  catch (e){
+    if (e instanceof HttpError && e.code !== 'duplicate_operation') e.extra = Object.assign({ sent: false }, e.extra);
+    throw e;
+  }
+}
+async function actOnce(deps, env, ctx, s, req, name){
   if (!Object.prototype.hasOwnProperty.call(OPS, name)) throw new HttpError(404, 'unknown_operation');
   if (!PHASE1_OPS.has(name)) throw new HttpError(403, 'operation_not_enabled');
   const op = OPS[name];

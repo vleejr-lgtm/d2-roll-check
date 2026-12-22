@@ -38,7 +38,7 @@
   // actOk() binding (threaded into confirmWrite) is the first line of defense -- it stops a late update
   // before it ever reaches here once the account has changed; this is the second: even an on-time update
   // for an id this account's own stream no longer holds is never treated as a creation.
-  const TXN_FINAL = new Set(['verified', 'rejected', 'failed']);   // unconfirmed is deliberately NOT final: it is still open to reconciliation
+  const TXN_FINAL = new Set(['verified', 'rejected', 'failed', 'notsent']);   // unconfirmed is deliberately NOT final: it is still open to reconciliation
   function txnCard(id, patch){
     if (!mine()) return id;
     const all = load();
@@ -80,7 +80,7 @@
   // are never the same thing -- a success answer and a confirmed outcome -- and this card never claims the
   // stronger one without the read-back saying so (05M Phase 1 acceptance correction, owner Dec 21 2026).
   const TXN_STATUS = { pending: ['Sending…', 'warn'], accepted: ['Accepted, confirming…', 'warn'], verifying: ['Verifying with Bungie…', 'warn'],
-    verified: ['Verified', 'good'], rejected: ['Rejected', 'bad'], failed: ['Could not send', 'bad'], unconfirmed: ['Unconfirmed', 'warn'] };
+    verified: ['Verified', 'good'], rejected: ['Rejected', 'bad'], failed: ['Could not send', 'bad'], unconfirmed: ['Unconfirmed', 'warn'], notsent: ['Not sent', 'warn'] };
   const UNCONFIRMED_NOTE = 'Bungie accepted this, but an independent read hasn’t shown it yet. It will update itself once one does -- nothing was resent.';
   function txnHtml(e){
     const [label, cls] = TXN_STATUS[e.status] || ['…', 'warn'];
@@ -90,7 +90,8 @@
     return '<div class="sev txn txn-' + esc(e.status) + '">' + img +
       '<div class="sb-body"><div class="sb-top"><b>' + esc(e.name || 'Item') + '</b><span class="sb txn-badge txn-' + esc(cls) + '">' + esc(label) + '</span></div>' +
       '<div class="dim-lbl">' + esc(TXN_OP[e.op] || e.op || '') + (e.from ? ' from ' + esc(e.from) : '') + (e.to ? ' to ' + esc(e.to) : '') + '</div>' +
-      (note && (e.status === 'rejected' || e.status === 'failed' || e.status === 'unconfirmed') ? '<div class="dim-lbl err">' + esc(note) + '</div>' : '') +
+      (e.status === 'verified' && e.verifiedAt - e.t > 10000 ? '<div class="dim-lbl">Bungie showed it after ' + Math.round((e.verifiedAt - e.t) / 1000) + ' s</div>' : '') +
+      (note && (e.status === 'rejected' || e.status === 'failed' || e.status === 'unconfirmed' || e.status === 'notsent') ? '<div class="dim-lbl err">' + esc(note) + '</div>' : '') +
       '<div class="sloc">' + (done ? '<button class="ghost" data-txndismiss="' + esc(e.txnId) + '">Dismiss</button>' : '') + '<span class="sw">' + timeAgo(e.t) + '</span></div></div></div>';
   }
   // Any overlay the player is actively using -- item details, Transfer/Import/Export/Apply dialogs, a
@@ -630,6 +631,13 @@
         (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '<span class="pmnoimg"></span>') + (it.qty > 1 ? '<b>' + it.qty + '</b>' : '') + '</span>'; }).join('') + '</div></div>';
   }
   window.engramsHtml = engramsHtml;
+  // the item's restrictions for the drawer: read once, then the drawer draws again
+  const ruleAsked = new Set();
+  function pmRule(h){
+    const r = ruleKnown(h);
+    if (!r && !ruleAsked.has(h)){ ruleAsked.add(h); itemRules(h).then(x => { if (!x) ruleAsked.delete(h); else if ((x.inGame || x.noMove) && !$('pmPanel').classList.contains('hidden')) pmRender(); }); }
+    return r;
+  }
   function pmRender(){
     const pmLbl = it => { const L = it.id !== '0' && typeof savedLabel === 'function' ? savedLabel(it.id) : null;
       return L ? '<span class="vlabel ' + L.cls + '" title="' + esc(L.label + (L.low ? ' (low confidence)' : '') + (L.prot ? ', protected' : '')) + '">' + esc(L.tag) + '</span>' + (L.low ? '<span class="vlabel low" title="Low confidence: not safe to act on alone">?</span>' : '') + (L.short ? '<span class="mgshort">' + esc(L.short + ' · ' + modeDecide(L.split).text) + '</span>' : '') : ''; };
@@ -639,9 +647,10 @@
       const n = c.items.length, lvl = pmLevel(n);
       return '<div class="pmchar ' + lvl + '"><div class="pmhead"><b>' + esc(c.name) + '</b><span class="pmcount' + (lvl ? ' hot' : '') + '">' + pmLabel(n) + '</span><span style="flex:1"></span>' +
         (n ? '<button class="ghost pmall" data-pmall="' + esc(c.id) + '" title="Pull everything to your ' + esc(c.name) + '">Pull all</button><button class="ghost pmall" data-pmallv="' + esc(c.id) + '" title="Send everything that can go to the vault there (pulled through your ' + esc(c.name) + ')">All to vault</button>' : '') + '</div>' +
-        (n ? c.items.map((it, ix) => { const d = pmDef(it.hash);
-          return '<div class="pmrow"' + (it.id !== '0' ? ' data-roll="' + esc(it.id) + '" data-rh="' + it.hash + '"' : '') + '>' + (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '<span class="pmnoimg"></span>') + '<span class="pmname">' + esc(d.n) + (it.qty > 1 ? ' <span class="dim-lbl">×' + it.qty + '</span>' : '') + pmLbl(it) + '</span>' +
-            '<button class="ghost pmone" data-pmc="' + esc(c.id) + '" data-pmi="' + ix + '" title="Pull to your ' + esc(c.name) + '">Pull</button><button class="ghost pmone" data-pmc="' + esc(c.id) + '" data-pmv="' + ix + '" title="Send to the vault">Vault</button></div>'; }).join('')
+        (n ? c.items.map((it, ix) => { const d = pmDef(it.hash), rule = pmRule(it.hash), stuck = !!(rule && rule.inGame);
+          return '<div class="pmrow"' + (it.id !== '0' ? ' data-roll="' + esc(it.id) + '" data-rh="' + it.hash + '"' : '') + '>' + (d.i ? '<img decoding="async" src="' + img(d.i) + '" alt="">' : '<span class="pmnoimg"></span>') + '<span class="pmname">' + esc(d.n) + (it.qty > 1 ? ' <span class="dim-lbl">×' + it.qty + '</span>' : '') + pmLbl(it) + (stuck ? '<span class="pmwhy">' + esc(PM_WHY) + '</span>' : '') + '</span>' +
+            (stuck ? '' : '<button class="ghost pmone" data-pmc="' + esc(c.id) + '" data-pmi="' + ix + '" title="Pull to your ' + esc(c.name) + '">Pull</button>' +
+              (rule && rule.noMove ? '' : '<button class="ghost pmone" data-pmc="' + esc(c.id) + '" data-pmv="' + ix + '" title="Send to the vault">Vault</button>')) + '</div>'; }).join('')
           : '<div class="dim-lbl pmempty">Empty</div>') + engramsHtml(c) + '</div>';
     }).join('') + '<div class="dim-lbl" style="padding:6px 4px">Read ' + new Date(pm.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</div>';
     list.querySelectorAll('[data-pmi]').forEach(b => b.onclick = () => pmPull(b.dataset.pmc, [c => c.items[+b.dataset.pmi]], b));
@@ -666,8 +675,9 @@
     const rank = x => { const d = state.defs && state.defs[x.hash]; return [(d && d.tier) || 0, x.power]; };
     const cands = ch.inv.filter(x => x.bucket === bucket && !x.locked)
       .sort((a, b) => { const ra = rank(a), rb = rank(b); return ra[0] - rb[0] || ra[1] - rb[1]; });
-    if (!cands.length) return { err: 'everything in that slot on your ' + ch.name + ' is locked' };
-    const x = cands[0];
+    let x = null;
+    for (const c of cands){ const r = await itemRules(c.hash); if (!r || !r.noMove){ x = c; break; } }
+    if (!x) return { err: 'everything in that slot on your ' + ch.name + (cands.length ? ' cannot be moved to the vault' : ' is locked') };
     try {
       await bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: x.hash, stackSize: x.qty, transferToVault: true, itemId: x.id, characterId: ch.id, membershipType: state.acct.membershipType });
     } catch (e){ return { err: NO_ROOM.test(e.message || '') ? 'your vault is full too' : 'couldn\'t move ' + pmDef(x.hash).n + ' to the vault (' + e.message + ')', ambiguous: !!e.ambiguous }; }
@@ -720,7 +730,7 @@
     const ch = pm.chars.find(c => c.id === cid); if (!ch) return;
     const items = pick ? pick.map(f => f(ch)).filter(Boolean) : ch.items.slice();
     pmBusy = true; btn.disabled = true; btn.textContent = '…';
-    let ok = 0, vaulted = 0; const fails = [], moved = [];
+    let ok = 0, vaulted = 0; const fails = [], moved = [], skips = [];
     const pull = it => bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: it.hash, stackSize: it.qty, itemId: it.id, characterId: cid, membershipType: state.acct.membershipType });
     let stopped = false, unsure = false;   // unsure: a change was not confirmed, so the run ends there
     const noRoom = r => Object.assign(new Error('NoRoom: ' + r.err), { ambiguous: !!r.ambiguous });
@@ -729,6 +739,11 @@
       // the setting (or the account) can change during a long run: checked again before every item; nothing more is sent
       if (!gameChangesOn() || !actOk(bind)){ stopped = true; break; }
       try {
+        // what Bungie does not allow is skipped before anything else is read, moved or sent
+        const rule = await itemRules(it.hash);
+        if (!rule){ fails.push(pmDef(it.hash).n + ': its restrictions could not be checked, so nothing was sent'); continue; }
+        if (rule.inGame){ skips.push(pmDef(it.hash).n + ': ' + PM_WHY); continue; }
+        if (toVault && rule.noMove){ skips.push(pmDef(it.hash).n + ': ' + NO_MOVE_WHY); continue; }
         const bucket = await destBucket(it.hash);
         if (toVault && NO_VAULT.has(bucket)) throw new Error('NoRoom: ' + (bucket === 375726501 ? 'engrams' : 'this') + ' can\'t go to the vault (use Pull instead)');
         assertFree(it, cid);   // a blocked item moves nothing aside
@@ -772,6 +787,8 @@
     else if (ok && !toVault) toast('Pulled ' + ok + ' item' + (ok > 1 ? 's' : '') + ' to your ' + ch.name + (moved.length ? ', moved ' + moved.length + ' to the vault to make room' : ''));
     if (fails.length) setStatus((unsure ? 'Stopped: Bungie did not confirm a change. Nothing more was sent. Check it before doing it again.\n' : '') + (moved.length ? 'Moved to the vault to make room: ' + moved.join(', ') + '\n' : '') + 'Some items stayed in the postmaster:\n' + fails.slice(0, 6).join('\n') + (fails.length > 6 ? '\n+' + (fails.length - 6) + ' more' : ''), true);
     else if (moved.length) setStatus('Moved to the vault to make room: ' + moved.join(', '));
+    if (skips.length){ const said = skips.length + ' skipped:\n' + skips.slice(0, 6).join('\n') + (skips.length > 6 ? '\n+' + (skips.length - 6) + ' more' : '');
+      if (fails.length) toast(said); else setStatus((ok ? (toVault ? 'Sent ' + vaulted : 'Pulled ' + ok) + ', ' : '') + said, true); }
     if ((ok || moved.length) && typeof render === 'function') try { render(); } catch {}
   }
 
@@ -1293,6 +1310,8 @@
   function hideRoll(){ rollFor = null; pinned = false; rpop.classList.add('hidden'); }
   // ---- tap to move (phones and anyone): "Move to" buttons in the roll popup on every page ----
   function moveBar(id){
+    const held = state.gear && state.gear.get(id), rule = held && ruleKnown(held.hash);
+    if (held && held.postmaster && rule && rule.inGame) return '<div class="rp-move"><span class="pmwhy">' + esc(PM_WHY) + '</span></div>';
     if (typeof auth === 'undefined' || !auth.valid() || !state.acct || !state.gear) return '';
     if (!gameChangesOn()) return '';   // 05H readonly enforcement: no Move buttons while in-game changes are off
     const g = state.gear.get(id); if (!g) return '';

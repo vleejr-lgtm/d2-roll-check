@@ -340,7 +340,7 @@ function mk(it, cid, eq, inst){
   return { id: it.itemInstanceId || null, hash: it.itemHash, name: d.n || 'Item', icon: d.i || '', ornament: it.overrideStyleItemHash || 0, type: d.t || '', rar: d.tier || 0, cls: d.c, b: it.bucketHash, defB: d.b || it.bucketHash,
     // a subclass has no gear power: Bungie's number on it (10, -10) is not shown
     qty: it.quantity || 1, charId: cid, equipped: eq, postmaster: false, locked: !!(it.state & 1), power: it.bucketHash !== B.sub && ins.primaryStat ? ins.primaryStat.value : 0, gearTier: ins.gearTier || 0,
-    canEquip: ins.canEquip !== false, cannotEquipReason: ins.cannotEquipReason || 0, loc: '',
+    canEquip: ins.canEquip !== false, cannotEquipReason: ins.cannotEquipReason || 0, lockable: it.lockable !== false, loc: '',
     loadout: it.itemInstanceId && state.loadouts ? WeaponEval.inLoadout(state.loadouts, it.itemInstanceId) : null };
 }
 function readChars(p){
@@ -769,7 +769,7 @@ function applySearch(){
 }
 function openVaultItem(i, anchor){
   const can = auth.valid() && state.acct && i.id;
-  const acts = can ? state.full.map(o => '<button class="ghost" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') + '<button class="ghost" data-lock="1">' + (i.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>' : '';
+  const acts = can ? state.full.map(o => '<button class="ghost" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') + (i.lockable === false ? '' : '<button class="ghost" data-lock="1">' + (i.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>') : '';
   $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the vault'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">Sign in to move it.</div>') + '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>';
   place($('cPop'), anchor);
@@ -882,10 +882,10 @@ function openItem(key, anchor, c){
   const sc = isSub(i);
   const can = auth.valid() && state.acct && i.id && !sc;
   const acts = !can ? '' : [
-    !i.equipped ? '<button class="primary" data-a="equip">Equip</button>' : '',
+    !i.equipped ? '<button class="primary" data-a="equip"' + (equipWhy(i) ? ' disabled' : '') + '>Equip</button>' + (equipWhy(i) ? '<span class="pmwhy">' + esc(equipWhy(i)) + '</span>' : '') : '',
     !i.equipped ? '<button class="ghost" data-a="vault">Vault</button>' : '',
     !i.equipped ? others.map(o => '<button class="ghost" data-a="move" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') : '',
-    i.b !== B.emblem ? '<button class="ghost" data-a="lock">' + (i.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>' : ''].join('');
+    i.b !== B.emblem && i.lockable !== false ? '<button class="ghost" data-a="lock">' + (i.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>' : ''].join('');
   $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type || (sc ? c.name + ' Subclass' : ''), sc ? '' : RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', i.equipped ? 'Equipped' : sc ? 'Available on your ' + c.name : 'In inventory'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (sc ? '<div class="dim-lbl" data-subnote>' + (i.equipped ? SUB_NOTE.on : SUB_NOTE.off) + '<a href="loadouts.html?v=__BUILD__#loadouts">Loadouts</a>.</div>'
       : acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">' + (i.equipped ? 'Equipped. Equip something else to swap it out.' : 'Sign in to move or equip.') + '</div>');
@@ -908,7 +908,7 @@ async function doAct(a, i, c, to, btn){
     } else if (a === 'move'){
       await pullTo(i, to); c.items = c.items.filter(x => x !== i); const o = state.full.find(x => x.id === to); if (o){ i.loc = o.name; o.items.push(i); } toast('Moved ' + i.name + ' to your ' + (o ? o.name : 'character'));
     } else if (a === 'lock'){
-      await setLock(i, !i.locked); i.locked = !i.locked; toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name);
+      await setLock(i, !i.locked); toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name);
     }
     closePop(); render(); if (a !== 'lock') refreshSoon();
   } catch (e){ btn.disabled = false; setStatus(isGoneError(e) ? i.name + ' moved in game. Refreshing.' : e.message, true); if (isGoneError(e)) scan({ silent: true, manual: true }); }
@@ -920,6 +920,12 @@ function openPm(key, anchor, c){
     (can ? '<div class="cacts"><button class="primary" id="cPmPull">📬 Pull to ' + esc(c.name) + '</button><button class="ghost" id="cPmVault">Send to vault</button></div>' : '<div class="dim-lbl">Sign in to pull it.</div>') +
     (i.id && typeof rollHtmlFor === 'function' ? '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>' : '');
   place($('cPop'), anchor);
+  // what Bungie does not let an app move says so here; the shared handlers refuse it either way
+  if (typeof itemRules === 'function') itemRules(i.hash).then(r => {
+    const vaultBtn = $('cPmVault'), pullBtn = $('cPmPull'); if (!r || !vaultBtn || !pullBtn || !pullBtn.isConnected) return;
+    if (r.inGame) pullBtn.closest('.cacts').innerHTML = '<span class="pmwhy">' + esc(PM_WHY) + '</span>';
+    else if (r.noMove) vaultBtn.remove();
+  });
   if (i.id && typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; { const sc = $('cPop').querySelector('.ip-scroll'); if (sc) sc.scrollTop = 0; $('cPop').scrollTop = 0; } place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
   if ($('cPmPull')) $('cPmPull').onclick = async () => {
     const b = $('cPmPull'); b.disabled = true;

@@ -36,30 +36,17 @@
   // the same as before this feature existed.
   const PATH_OP = { '/Destiny2/Actions/Items/TransferItem/': 'transferItem', '/Destiny2/Actions/Items/EquipItem/': 'equipItem',
     '/Destiny2/Actions/Items/SetLockState/': 'setLockState', '/Destiny2/Actions/Items/PullFromPostmaster/': 'pullFromPostmaster' };
+  // A new opId for every request. The worker claims an id before it sends anything and refuses it ever after, so a
+  // resend under the same id can never reach Bungie. The only resend is core.js writeAttempts() after Bungie itself
+  // refused with a throttle code (nothing was applied): that is a new request, with its own id. An unknown outcome is
+  // never resent, and core.js blocks the item.
   const randomOpId = () => { try { return crypto.randomUUID().replace(/-/g, ''); } catch { return Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); } };
-  // One opId per LOGICAL write, not per HTTP attempt: core.js's own writeAttempts() retries a write, with no
-  // change of its own, only on a CONFIRMED Bungie throttle refusal (core.js ACTION_RETRY -- duplicated here,
-  // by value, since it is a const and not exposed on root; keep the two lists equal if either ever changes).
-  // A throttle refusal means Bungie did not apply anything that attempt, so resending the SAME opId is both
-  // correct (it is still the same logical write) and safe (the server's own action_ops claim would otherwise
-  // refuse a second, genuinely new attempt as a duplicate). Keyed by the same holdKey() core.js already uses
-  // for its own write hold, so retries of the SAME item's SAME in-flight write share one id; a bounded TTL is
-  // the safety net if a key is ever left unresolved for some reason this file did not anticipate -- it only
-  // ever risks treating a later, unrelated write as new again, never the reverse.
-  const RETRY_CODES = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);
-  const OPID_TTL_MS = 20000;
-  const pendingOpIds = new Map();
-  function opIdFor(body){
-    const key = typeof root.holdKey === 'function' ? root.holdKey(M.session && M.session.owner, body) : '';
-    if (!key) return randomOpId();   // no stable per-item key for this body (e.g. a stacked write with no instance id): each attempt is its own
-    const now = Date.now(), cur = pendingOpIds.get(key);
-    if (cur && now - cur.at < OPID_TTL_MS) return cur.id;
-    const id = randomOpId(); pendingOpIds.set(key, { id, at: now }); return id;
-  }
-  function clearOpId(body){
-    const key = typeof root.holdKey === 'function' ? root.holdKey(M.session && M.session.owner, body) : '';
-    if (key) pendingOpIds.delete(key);
-  }
+  // refusals the worker's routing gives before an operation is even looked at
+  const BEFORE_ACT = new Set(['csrf', 'cross_site', 'origin_not_allowed', 'account_mismatch', 'wrong_host']);
+  const NOT_SENT = { preflight_failed: 'The app server could not check this item with Bungie, so nothing was sent. Try again.',
+    rate_limited: 'Too many changes in a short time. Nothing was sent. Wait a minute and try again.',
+    pull_needs_game: 'In-game retrieval required. Visit the Postmaster in Destiny 2 to collect this item.',
+    not_transferrable: 'This item cannot be transferred. It stays where it is.' };
   const api = root.CloudApi.createApi();
   const orig = { signOut: root.signOut, chooseAccount: root.chooseAccount, pickDestinyAccount: root.pickDestinyAccount, setGameChanges: root.setGameChanges };
   const M = root.D2RC_CLOUD = { api, session: null, engine: null, sync: null, applied: 0, sessionErr: null };
@@ -156,27 +143,28 @@
   async function dispatchAction(name, path, body){
     if (!M.session || !M.session.signedIn || !M.session.owner || !root.gameChangesOn(M.session.owner)){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
     const fields = {}; for (const k of Object.keys(body || {})) if (k !== 'membershipType') fields[k] = body[k];
-    const opId = opIdFor(fields);
-    // every path below either concludes the logical write (clearOpId: done, however it ended, a fresh opId
-    // next time) or leaves the mapping in place because core.js's writeAttempts() is about to retry it with
-    // the same opId (a confirmed Bungie throttle refusal, RETRY_CODES) -- never both, and the TTL above is
-    // the only other way this mapping is ever removed.
-    let r;
-    try { r = await api.post('/api/actions/' + name, Object.assign({ owner: M.session.owner, opId }, fields)); }
-    catch (e){ clearOpId(fields); const er = new Error('The app server did not answer, so this change could not be confirmed.'); er.ambiguous = true; er.lost = true; throw er; }
+    // the browser knows it is offline: nothing can leave, so nothing is left unknown
+    if (root.navigator && root.navigator.onLine === false){ const e = new Error('You are offline. Nothing was sent.'); e.readonly = true; throw e; }
+    let r; const t0 = Date.now(), cls = 'action:' + path.split('/').filter(Boolean).pop();
+    const note = (outcome) => { if (typeof root.opsNote === 'function') root.opsNote(cls, Date.now() - t0, outcome); };
+    try { r = await api.post('/api/actions/' + name, Object.assign({ owner: M.session.owner, opId: randomOpId() }, fields)); }
+    catch (e){ note('network'); const er = new Error('The app server did not answer, so this change could not be confirmed.'); er.ambiguous = true; er.lost = true; throw er; }
+    note(r.data && r.data.outcome === 'ok' && r.data.bungie && r.data.bungie.ErrorCode === 1 ? '' : 'error');
     const d = r.data || {};
-    if (r.status === 403 && d.error === 'writes_disabled'){ clearOpId(fields); const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
-    if (r.status === 403 && (d.error === 'changes_off' || d.error === 'operation_not_enabled')){ clearOpId(fields); const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
-    if (r.status === 401 && (d.error === 'signin_required' || d.error === 'reauth_required')){ clearOpId(fields); apply({ signedIn: false }); const e = new Error('Sign in again to make changes.'); e.stale = true; throw e; }
-    if (r.status === 409){ clearOpId(fields); const e = new Error('What this app knew about that item changed. Refresh to see what you have now.'); e.stale = true; throw e; }
-    if (d.outcome === 'ambiguous' || r.status === 502){ clearOpId(fields); const e = new Error('No clear answer came back from Bungie, so this change may or may not have happened. It was not sent again. Refresh to see what you have now.'); e.ambiguous = true; throw e; }
-    if (d.outcome !== 'ok' && d.outcome !== 'refused'){ clearOpId(fields); const e = new Error('The app server could not make this change (' + (d.error || r.status) + ').'); e.ambiguous = true; throw e; }
+    if (r.status === 403 && d.error === 'writes_disabled'){ const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
+    if (r.status === 403 && (d.error === 'changes_off' || d.error === 'operation_not_enabled')){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
+    if (r.status === 401 && (d.error === 'signin_required' || d.error === 'reauth_required')){ apply({ signedIn: false }); const e = new Error('Sign in again to make changes.'); e.stale = true; throw e; }
+    // the same id was claimed before: what happened to that request is not known here
+    if (d.error === 'duplicate_operation'){ const e = new Error('That change was already asked for once, so it is not known whether it happened. Refresh to see what you have now.'); e.ambiguous = true; throw e; }
+    if (r.status === 409){ const e = new Error('What this app knew about that item changed. Nothing was sent. Refresh to see what you have now.'); e.stale = true; throw e; }
+    if (d.outcome === 'ambiguous'){ const e = new Error('No clear answer came back from Bungie, so this change may or may not have happened. It was not sent again. Refresh to see what you have now.'); e.ambiguous = true; throw e; }
+    // the worker says it sent nothing (sent: false), or refused before looking at the operation
+    if (d.sent === false || BEFORE_ACT.has(d.error)){ const e = new Error(NOT_SENT[d.error] || 'The app server refused this change before sending it (' + (d.error || r.status) + '). Nothing was sent.'); e.readonly = true; if (d.error === 'pull_needs_game' || d.error === 'not_transferrable') e.skip = true; throw e; }
+    if (d.outcome !== 'ok' && d.outcome !== 'refused'){ const e = new Error('The app server could not confirm this change (' + (d.error || r.status) + ').'); e.ambiguous = true; throw e; }
     const bungie = d.bungie || {};
     if (bungie.ErrorCode !== 1){
-      if (!RETRY_CODES.has(bungie.ErrorCode)) clearOpId(fields);   // a definite, non-retried refusal: the logical write is over; a retriable one keeps the same opId for writeAttempts()'s next attempt
-      const e = new Error(bungie.Message || bungie.ErrorStatus || 'Bungie API error'); e.code = bungie.ErrorCode; e.wait = +bungie.ThrottleSeconds || 0; throw e;
+      const e = root.bungieError ? root.bungieError(bungie) : new Error(bungie.Message || bungie.ErrorStatus || 'Bungie API error'); e.code = bungie.ErrorCode; e.wait = +bungie.ThrottleSeconds || 0; throw e;
     }
-    clearOpId(fields);
     return bungie.Response;
   }
   root.bungie = async function(path, body, plainBody, opts){
@@ -213,12 +201,17 @@
     if (d.error === 'reauth_required'){ if (M.session) M.session.provider = 'reauth_required'; emit(); throw new Error('Bungie needs you to sign in again. Your saved builds stay on this device.'); }
     if (d.error === 'account_mismatch' || d.error === 'csrf'){ await refresh(); throw root.staleAccount ? root.staleAccount() : new Error('The signed-in account changed.'); }
     if (d.ErrorCode === undefined) throw new Error(d.error === 'rate_limited' || r.status === 429 ? 'Too many requests. Wait a minute and try again.' : 'The app server could not read Bungie (' + (d.error || r.status) + ').');
-    const res = unwrap(d);
-    // this replaces core.js bungie(), so the transaction cards' reconciliation has to be called here too: the
-    // player's own session-bound reads only, never a public one, and it can never fail the read. releaseHolds()
-    // is deliberately not called: how write holds are lifted is unchanged.
-    if (/^\/api\/bungie\/(profile|item)\?/.test(named) && typeof root.reconcileTxns === 'function'){
-      try { root.reconcileTxns(path, since, res); } catch (e){ console.warn('reconcile', e); }
+    let res;
+    const ops = outcome => { if (typeof root.opsNote === 'function') root.opsNote(root.opsClass(path), Date.now() - since, outcome); };
+    try { res = unwrap(d); } catch (e){ ops('error'); throw e; }
+    ops('');
+    if (typeof root.noteResponse === 'function') root.noteResponse(res, since, Date.now());   // response time, as core.js bungie() records it
+    // this replaces core.js bungie(), so what a read settles has to be called here too, in the same order: write
+    // holds (issue #175), then transaction cards. The player's own session-bound reads only, never a public one,
+    // with core.js's own conditions unchanged, and neither can fail the read.
+    if (/^\/api\/bungie\/(profile|item)\?/.test(named)){
+      if (typeof root.releaseHolds === 'function') try { root.releaseHolds(path, since, res); } catch (e){ console.warn('holds', e); }
+      if (typeof root.reconcileTxns === 'function') try { root.reconcileTxns(path, since, res); } catch (e){ console.warn('reconcile', e); }
     }
     if (/^\/api\/bungie\/profile\?/.test(named) && M.owned) M.owned.note(res).then(did => { if (did) schedule(); }).catch(() => {});
     return res;
