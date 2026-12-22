@@ -390,7 +390,7 @@ Postmaster was offered Pull and Vault though only the game can collect it. Nothi
 | `transferStatus` | known reasons a move would fail | equipped bit only (Apply) | unchanged: `equipped` and the definition flag cover the four writes; no room is answered by Bungie (1642) |
 | `lockable` | the copy can be locked | not read | no lock button where the button is drawn per item (Characters, Vault); `setLock` refuses |
 | `canEquip`, `cannotEquipReason` | why not | read, unused | Characters disables Equip with the reason; `equipItem` refuses. Reason 2 (unique set) is left to Bungie |
-| `allowActions` | BNet may forbid API actions on an item | not read | **not handled**: Bungie's refusal is shown. Candidate for a later pass |
+| `allowActions` | BNet may forbid API actions on an item | not read | an explicit `false` is refused for all four writes, page and Worker (see the review section below) |
 | instance and stack ids, stack size | | sent as read | unchanged |
 | bucket capacity | | Make room, `bucketFull` | unchanged |
 | class restriction | | Vault, Characters, roll card | unchanged |
@@ -438,8 +438,8 @@ not added: there is no evidence to show one from (issue #101).
 
 - My Weapons and Armor Triage cards do not hide Pull for a restricted Postmaster copy; the click is refused with
   the reason. Weapons and armor rarely carry the flag.
-- If an item's definition cannot be read, a Postmaster pull is refused, a transfer is left to Bungie.
-- `allowActions` is not read.
+- If an item's definition cannot be read, every one of the four writes is refused.
+- Real `allowActions` values are unverified (issue #178).
 - Single item reads carry no mint time.
 
 ### Production write release gates
@@ -460,5 +460,30 @@ not added: there is no evidence to show one from (issue #101).
    after Reload.
 6. Equip and restore. A second exotic is refused with the slot message.
 7. With in-game changes off, nothing is sent.
+8. Ordinary weapons and armor still move, lock and equip (the `allowActions` rule must not catch them).
+9. A move that fails part way says **Partly done** and where the item is.
 
 Do not try to cause an unknown outcome on your own inventory: #175 is covered by the automated test.
+
+## Pre-merge review of PR #177: five blockers corrected
+
+A targeted review of head `024bbd4` returned NO-GO. Each finding was reproduced on the built cloud site before it
+was fixed; `tests/e2e_cloud_write_safety.py` holds the permanent regression tests.
+
+| Finding | Was | Now |
+|---|---|---|
+| "Not sent" after a write reached Bungie | a Postmaster pull landed, a later step was refused, the card said nothing was sent | every completed step is recorded; the outcome is **Partly done** with what did happen. A throttle refusal whose retry was then stopped is Rejected |
+| Equip refused after a move | `canEquip` read in the vault applied on the character | the reason applies only on the character it was read on (`equipAt`) |
+| Make room before eligibility | an unreadable definition or `allowActions: false` still moved another item first | the definition is read first; unreadable = refused. Make room only moves a candidate whose definition was read |
+| Account not rechecked after waits | a switch during a check left the first account's card in the second's Activity | `mayChange(bind)` (account and in-game changes) after every wait and before every write, with the operation's own binding |
+| Pull before the whole request was checked | a non transferable Postmaster item was pulled, then refused for the vault | `pullTo()` checks the whole move first and is the only route to the vault from a card |
+
+`allowActions`: "BNet may forbid the execution of actions on this item via the API. If that is occurring,
+allowActions will be set to false." Only an explicit `false` is refused, for all four writes, in the page and in
+the app worker (equip and lock use the hash Bungie shows for that copy). DIM does not read the field, and no
+source shows how often it is false: **acceptance must confirm ordinary items still move, lock and equip.**
+
+Behavior that follows from failing closed: when an item's definition cannot be loaded, transfer, equip, lock and
+pull are all refused with a reason, on both builds.
+
+Non-blocking follow-ups: issue #178.

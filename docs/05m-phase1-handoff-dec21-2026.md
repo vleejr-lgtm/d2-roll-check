@@ -11,6 +11,8 @@ memory `05m-phase1-staging-write-acceptance.md`. This page is the short version 
   `docs/cloud-write-phase1.md`, "API compatibility pass" (restricted Postmaster items, #175, findings A to F).
   PR #176 is superseded by it; the owner closes #176 or merges it first.
 - Acceptance checklist and release gates: same section.
+- The pre-merge review's five blockers are corrected on the same branch (same document, "Pre-merge review";
+  `tests/e2e_cloud_write_safety.py`). Non-blocking follow-ups: issue #178. Current head and checks: PR #177.
 
 ## Update: PR #173 merged and deployed to staging
 
