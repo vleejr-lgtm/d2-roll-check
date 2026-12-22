@@ -3,6 +3,41 @@
 Read this first. Full history: `docs/cloud-write-phase1.md` (every correction round in detail), project
 memory `05m-phase1-staging-write-acceptance.md`. This page is the short version for picking the work back up.
 
+## Update: PR #173 merged and deployed to staging
+
+This section supersedes the identifiers, the PR #173 row and "Next authorized task" below.
+
+- PR #173 squash-merged from head `70b4f6130a8764eff64eb42b1b81041e563d8cda`. **`main`:**
+  `4d34b0bbbb49c920f8bb063e377c4313f433ce12`. On that commit, Page tests and Security checks passed (dependency
+  review does not run on a push).
+- **Staging:** deployed build `4d34b0bb` with `deploy-staging.ps1`; Worker version
+  `43566793-49f0-4d43-8e17-fbd28021c318`. Exit 21: Wrangler's read-back matches, **the served build id is not
+  yet confirmed in the admin console**. Then run
+  `.\tools\deploy\deploy-staging.ps1 -Build 4d34b0bb -ReadBackOnly -ServedBuild 4d34b0bb`.
+- Rollback target (build `a018e0a8`): Worker version `96beb4da-c38b-454f-b3c2-ef0739e57da3`.
+- **Production-write release blocker:** issue #175 (a held item cannot be released on cloud builds).
+- Production is untouched: Pages stays disabled, production writes stay off.
+
+### Live acceptance checklist (owner, staging)
+
+1. The admin console shows Build `4d34b0bb`.
+2. Lock, then unlock an item: each card reaches Verified.
+3. Move an item from the vault to a character and back: each reaches Verified, or shows Unconfirmed and settles
+   after Reload without anything moving twice.
+4. Move an item between characters: one card for the whole move, ending Verified.
+5. Equip an item, then restore the original: both Verified.
+6. Pull from the Postmaster, if an eligible item is there.
+7. A Verified floating card leaves after about 5 seconds and stays in Activity. It covers no controls on a
+   phone and hides while a dialog or drawer is open.
+8. Locked items show a solid padlock, unlocked ones an outline. A noted item shows the note mark on Vault and
+   Characters.
+9. An ornamented item shows the original on hover. "Show original icon" switches both ways by keyboard and by
+   tap, on My Weapons and Armor Triage.
+10. With in-game changes off, a change is refused with "Nothing was sent".
+
+If the "Bungie never confirmed" notice appears, that item will stay blocked in that browser (#175). Do not try
+to trigger it.
+
 ## Where things stand
 
 **Phase 1 (cloud-mode live writes on staging: transfer, equip, lock/unlock, Postmaster pull) has live

@@ -371,6 +371,6 @@ before.
 - Impact: it fails closed, so there is no double write. But the player has no recovery in the app: the item can
   still be handled in game or in DIM, and clearing the site's data removes the hold along with everything else
   stored only in that browser. It affects staging today and would affect production.
-- Recommendation: **fix before production writes are enabled.** It does not block merging PR #173.
+- Tracked as issue #175, a production-write release blocker. It did not block merging PR #173.
 - Proposed fix (needs its own review and authorization): call `releaseHolds()` from the same place in
   `cloudmode.js`, with its existing conditions unchanged.
