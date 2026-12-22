@@ -359,15 +359,19 @@ function opsFlush(){
     const P = t.perks = t.perks || {};
     for (const [k, v] of Object.entries(d.perks)) if (k !== 'recent') P[k] = (P[k] || 0) + v;
     if (d.perks.recent) P.recent = [...d.perks.recent, ...(P.recent || [])].slice(0, 20);
+    const L = t.lat = t.lat || {}, today = L[day] = L[day] || { s: {}, c: {} };
+    for (const [k, v] of Object.entries((d.lat || {}).s || {})) today.s[k] = [...(today.s[k] || []), ...v].slice(-LAT_KEEP);
+    for (const [k, v] of Object.entries((d.lat || {}).c || {})) today.c[k] = (today.c[k] || 0) + v;
     const D = t.data = t.data || {};
     for (const [k, v] of Object.entries(d.data || {})) D[k] = ['builds', 'tables', 'chunks', 'failures'].includes(k) ? (D[k] || 0) + v : v;
     const keep = new Set([...Array(OPS_DAYS)].map((_, i) => new Date(Date.now() - i * 864e5).toISOString().slice(0, 10)));
     for (const k of Object.keys(t.days)) if (!keep.has(k)) delete t.days[k];
+    for (const k of Object.keys(t.lat || {})) if (!keep.has(k)) delete t.lat[k];
     t.at = new Date().toISOString();
     localStorage.setItem(OPS_KEY, JSON.stringify(t));
   } catch { /* telemetry never breaks a page */ }
 }
-function opsPending(){ if (!opsPend) opsPend = { api: {}, perks: {}, data: {} }; if (!opsTm) opsTm = setTimeout(opsFlush, 2000); return opsPend; }
+function opsPending(){ if (!opsPend) opsPend = { api: {}, perks: {}, data: {}, lat: { s: {}, c: {} } }; if (!opsTm) opsTm = setTimeout(opsFlush, 2000); return opsPend; }
 function opsNote(cls, ms, outcome, throttleSec){
   try {
     const d = opsPending(), x = d.api[cls] = d.api[cls] || opsBucket();
@@ -443,9 +447,107 @@ function opsReport(){
   const perks = {}; for (const k of ['runs', 'applied', 'failed', 'partial', 'unverified', 'mismatch', 'throttled', 'confirmed', 'differs']) perks[k] = P[k] || 0;
   // in-game loadout slot changes (05G): in the copied report; the operations monitor reads the fixed perk fields and drops this one
   const gamelo = {}; for (const k of ['loRuns', 'loVerified', 'loFailed', 'loPartial', 'loUnconfirmed', 'loOther']) gamelo[k] = P[k] || 0;
-  return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, gamelo, watch: Object.values(watch) };
+  return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, gamelo, latency: latReport(t), watch: Object.values(watch) };
 }
-function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0; } try { localStorage.removeItem(OPS_KEY); } catch {} }
+function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0; } try { localStorage.removeItem(OPS_KEY); sessionStorage.removeItem('latMint'); } catch {} }
+
+/* ---- 05M Phase 0: how long each step of an inventory operation takes (docs/05m-phase0-instrumentation.md) ----
+   Measurement only. Nothing here sends, awaits, retries or changes anything: it listens beside the promise a caller
+   already has, and every entry point swallows its own errors. Stored: numbers under fixed names (opsTelemetry `lat`).
+   Never an item, account or character id, a name, a path or a payload; ids used to match a write to the operation
+   that asked for it stay in memory. */
+const LAT_KEEP = 200;
+const LAT_WRITE = { TransferItem: 'transfer', EquipItem: 'equip', SetLockState: 'lock', PullFromPostmaster: 'pull' };
+const latNow = () => (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+function latSafe(fn){ try { return fn(); } catch { return undefined; } }
+function latAdd(key, v){ latSafe(() => { if (!Number.isFinite(v) || v < 0 || v > 31 * 864e5) return; const l = opsPending().lat; (l.s[key] = l.s[key] || []).push(Math.round(v)); }); }
+function latCount(key){ latSafe(() => { const l = opsPending().lat; l.c[key] = (l.c[key] || 0) + 1; }); }
+const latKind = path => LAT_WRITE[String(path).split('/').filter(Boolean).pop()] || '';
+// the next frame after whatever the caller does with the answer (its redraw); not measured in a hidden tab
+function latFrame(key, since){ latSafe(() => { if (typeof requestAnimationFrame !== 'function' || (typeof document !== 'undefined' && document.hidden)) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => latAdd(key, latNow() - since))); }); }
+const latOps = new Map();    // item instance id -> the operation under way (memory only)
+const latReads = new Map();  // transaction card id -> reads looked at while verifying it (memory only)
+// one outcome word for an error, the same reading the transaction cards use
+function latOutcome(e){
+  if (!e) return 'ok';
+  const o = txnOutcome(e);
+  return o === 'unconfirmed' ? 'ambiguous' : o === 'failed' ? 'rejected' : o;
+}
+// one write attempt: preparation before the first one, and request to answer for each
+function latWatch(path, body, promise){
+  latSafe(() => {
+    const kind = latKind(path); if (!kind) return;
+    const t1 = latNow(), o = latOps.get(String(body && body.itemId));
+    if (o && !o.sent){ o.sent = true; latAdd('prep.' + o.op, t1 - o.t0); }
+    promise.then(() => latSafe(() => { const t2 = latNow(); if (o) o.answered = t2; latAdd('ack.' + kind + '.ok', t2 - t1); latCount('write.' + kind + '.ok'); }),
+      e => latSafe(() => {
+        const t2 = latNow(); if (o) o.answered = t2;
+        const out = (e && (e.ambiguous || e.lost || UNKNOWN_OUTCOME.has(e.code))) ? 'ambiguous' : (e && (e.readonly || e.stale)) ? 'notsent' : 'refused';
+        latAdd('ack.' + kind + '.' + out, t2 - t1); latCount('write.' + kind + '.' + out);
+      }));
+  });
+}
+// a whole operation, whatever it ends in, refusals before any write included. The caller gets the same promise.
+function latWrap(name, fn, legArg){
+  return function(){
+    const args = arguments;
+    if (legArg && args[legArg]) return fn.apply(this, args);   // one leg of a larger move: the move is what is measured
+    let o = null, id = '';
+    latSafe(() => {
+      id = String((args[0] || {}).id || '');
+      o = { op: typeof name === 'function' ? name(args) : name, t0: latNow(), sent: false, answered: 0 };
+      if (id && id !== '0') latOps.set(id, o);
+    });
+    const p = fn.apply(this, args);
+    latSafe(() => {
+      const end = e => latSafe(() => {
+        const out = latOutcome(e);
+        latCount('op.' + o.op + '.' + out); latAdd('total.' + o.op + '.' + out, latNow() - o.t0);
+        if (out === 'ok' && o.answered) latFrame('render.' + o.op, o.answered);
+        if (latOps.get(id) === o) latOps.delete(id);
+      });
+      p.then(() => end(), end);
+    });
+    return p;   // the caller gets the very same promise
+  };
+}
+// Bungie's own stamp on each complete profile answer, against the newest one seen before it: how often an older or
+// repeated answer arrives, and how old answers are (the two clocks differ, so an age, not a latency)
+function latMint(minted, secondary){
+  latSafe(() => {
+    if (!minted){ latCount('mint.missing'); return; }
+    let last = 0; try { last = +sessionStorage.getItem('latMint') || 0; } catch {}
+    if (last) latCount(minted > last ? 'mint.newer' : minted === last ? 'mint.same' : 'mint.older');
+    if (minted > last) try { sessionStorage.setItem('latMint', String(minted)); } catch {}
+    if (minted > Date.now()) latCount('mint.ahead'); else latAdd('mintage.read', Date.now() - minted);   // two clocks: this one may be behind
+    const s = Date.parse(secondary) || 0; if (s) latAdd('mintlag.secondary', Math.abs(minted - s));
+  });
+}
+// the app server's Server-Timing header (cloud/cloudmode.js): durations, counts and Cloudflare's cache word
+function latServer(kind, header){
+  latSafe(() => {
+    for (const part of String(header || '').split(',')){
+      const [name, ...rest] = part.trim().split(';'), a = {};
+      for (const x of rest){ const [k, v] = x.split('='); a[k] = String(v || '').replace(/"/g, ''); }
+      const ms = a.dur === undefined ? NaN : +a.dur;
+      if (['worker', 'd1', 'd1sql', 'read', 'write', 'token'].includes(name)){ latAdd('server.' + kind + '.' + name, ms); if (a.desc && /^\d{1,3}$/.test(a.desc)) latAdd('server.' + kind + '.' + name + 'n', +a.desc); }
+      else if (name === 'cache' && /^[A-Z]{2,12}$/.test(a.desc || '')) latCount('cache.' + a.desc);
+      else if (name === 'cacheage' || name === 'cachemax') latAdd('server.' + kind + '.' + name, ms);
+    }
+  });
+}
+// p50 and p95 with the sample count; counts of every outcome, failures included
+function latReport(t){
+  const s = {}, c = {};
+  for (const day of Object.values(t.lat || {})){
+    for (const [k, v] of Object.entries(day.s || {})) (s[k] = s[k] || []).push(...v);
+    for (const [k, v] of Object.entries(day.c || {})) c[k] = (c[k] || 0) + v;
+  }
+  const samples = {};
+  for (const [k, v] of Object.entries(s)){ const a = [...v].sort((x, y) => x - y), q = p => a[Math.min(a.length - 1, Math.floor(p * a.length))]; samples[k] = { n: a.length, p50: q(0.5), p95: q(0.95) }; }
+  return { samples, counts: c };
+}
 // Bungie error codes that are an explicit throttle refusal (the action was not run): ThrottleLimitExceeded and its
 // Minutes / Momentarily / Seconds forms, PerEndpoint, PerApplication, PerApplicationAuthenticated, PerUser, ThrottledByGameServer
 const ACTION_RETRY = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);
@@ -612,6 +714,7 @@ function throttleWait(e, n){
 }
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
+  const asked = latNow();
   const bind = (opts && opts.bind) || actBind();   // the initiating account (a caller may pass the one its run started with)
   const key = holdKey(bind.owner, body);
   if (!key) return writeAttempts(path, body, opts, bind);   // in-game slot writes name no item; they have their own hold
@@ -624,6 +727,7 @@ async function bungieAction(path, body, opts){
     const rec = holdRecord(path, body);
     try { writeHold.set(key, rec); }
     catch { throw new Error('Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.'); }
+    latSafe(() => { if (latKind(path)) latAdd('queue.' + latKind(path), latNow() - asked); });
     try { const res = await writeAttempts(path, body, opts, bind); writeHold.delete(key); return res; }
     catch (e){
       // what this exact write asked for, kept on the error so its transaction card can be settled by a later read
@@ -640,7 +744,9 @@ async function writeAttempts(path, body, opts, bind){
   for (let n = 0; ; n++){
     try {
       actLive(bind);   // before every attempt: a retry is never sent for another account (or after a sign out)
-      return await bungie(path, body, false, opts);
+      const sent = bungie(path, body, false, opts);
+      latWatch(path, body, sent);
+      return await sent;
     }
     catch (e){
       // stopped before this attempt: if an earlier one reached Bungie and was refused, this is not "Not sent"
@@ -651,7 +757,7 @@ async function writeAttempts(path, body, opts, bind){
       if (e.lost || e.ambiguous || UNKNOWN_OUTCOME.has(e.code)) throw unconfirmed(e, !!(opts && opts.once));
       const ms = throttleWait(e, n);
       if (ms < 0){ if (ITEM_ACTION.test(path) && BUNGIE_WORDS[e.code]){ e.bungie = e.message; e.message = BUNGIE_WORDS[e.code]; } throw e; }
-      opsRetry(opsClass(path)); await sleep(ms);
+      opsRetry(opsClass(path)); latSafe(() => { if (latKind(path)) latAdd('throttle.' + latKind(path), ms); }); await sleep(ms);
     }
   }
 }
@@ -937,6 +1043,7 @@ function charName(id){ return (state.chars.find(c => c.id === id) || {}).name ||
 function confirmWrite(txnId, op, body, hash, bind){
   if (!txnId || typeof txnCard !== 'function' || (bind && !actOk(bind))) return;
   txnCard(txnId, Object.assign({ status: 'accepted' }, txnExpect(op, body, hash)));
+  latSafe(() => { if (LAT_WRITE[op]) latCount('accepted.' + LAT_WRITE[op]); });
   (async () => {
     if (bind && !actOk(bind)) return;
     txnCard(txnId, { status: 'verifying' });
@@ -968,6 +1075,7 @@ function reconcileTxns(path, since, res){
   if (typeof acctOwnerNow !== 'function' || String(acctOwnerNow()).split(':')[1] !== m[1]) return;
   const minted = Date.parse(res.responseMintedTimestamp) || 0;
   if (minted > (mintSeen[m[1]] || 0)) mintSeen[m[1]] = minted;
+  if (!m[2] && res.characterInventories) latMint(minted, res.secondaryComponentsMintedTimestamp);
   if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
   const itemId = m[2] || '', parts = m[3].split(',');
   const full = !itemId && ['102', '201', '205'].every(c => parts.includes(c)) && !!(res.characterInventories && res.characterInventories.data);
@@ -982,7 +1090,12 @@ function reconcileTxns(path, since, res){
     if (minted && e.mint && minted <= e.mint) continue;   // Bungie replayed an answer no newer than one already seen
     if (itemId && itemId !== e.itemId) continue;   // a single-item read for a different item can't speak to this one
     const shown = holdShown({ b: e.body, op: e.bungieOp, h: e.hash }, res, itemId);
+    latSafe(() => latReads.set(e.txnId, (latReads.get(e.txnId) || 0) + 1));
     if (shown) txnCard(e.txnId, { status: 'verified' });
+    if (shown) latSafe(() => {
+      const op = LAT_WRITE[e.bungieOp]; if (!op) return;
+      latCount('verified.' + op); latAdd('verify.' + op, Date.now() - e.sentAt); latAdd('verifyreads.' + op, latReads.get(e.txnId)); latReads.delete(e.txnId);
+    });
   }
 }
 // Shared equip, matching setLock/transfer/pullFromPostmaster's own txn-card wrapping (05M Phase 1 acceptance):
@@ -1658,3 +1771,10 @@ function lsNow(){
   try { const c = JSON.parse(ls.get('lsToday') || 'null'); if (c && c.day === reset && c.list && c.list.length) return { names: c.list.map(g => g.name), projected: false }; } catch {}
   return { names: [lsProject(reset).n], projected: true };
 }
+
+// Phase 0: time the five ways an item changes. Same arguments, same promise; a leg of a larger move is not counted twice.
+setLock = latWrap(a => a[1] ? 'lock' : 'unlock', setLock);
+equipItem = latWrap('equip', equipItem);
+transfer = latWrap('transfer', transfer, 3);
+pullFromPostmaster = latWrap('pull', pullFromPostmaster, 1);
+pullTo = latWrap('move', pullTo);

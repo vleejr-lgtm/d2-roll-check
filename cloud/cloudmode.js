@@ -151,6 +151,7 @@
     try { r = await api.post('/api/actions/' + name, Object.assign({ owner: M.session.owner, opId: randomOpId() }, fields)); }
     catch (e){ note('network'); const er = new Error('The app server did not answer, so this change could not be confirmed.'); er.ambiguous = true; er.lost = true; throw er; }
     note(r.data && r.data.outcome === 'ok' && r.data.bungie && r.data.bungie.ErrorCode === 1 ? '' : 'error');
+    if (typeof root.latServer === 'function') root.latServer(name, r.timing);   // Phase 0: where the app server spent the time
     const d = r.data || {};
     if (r.status === 403 && d.error === 'writes_disabled'){ const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
     if (r.status === 403 && (d.error === 'changes_off' || d.error === 'operation_not_enabled')){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
@@ -198,6 +199,7 @@
     const since = Date.now();
     let r; try { r = await api.get(named, ms); } catch (e){ if (e && e.timeout) throw new Error('The app server did not answer in time. Check your connection, then try again.'); throw e; }
     const d = r.data || {};
+    if (typeof root.latServer === 'function') root.latServer('read', r.timing);
     if (d.error === 'signin_required'){ apply({ signedIn: false }); const e = new Error('Sign in again to continue.'); e.stale = true; throw e; }
     if (d.error === 'reauth_required'){ if (M.session) M.session.provider = 'reauth_required'; emit(); throw new Error('Bungie needs you to sign in again. Your saved builds stay on this device.'); }
     if (d.error === 'account_mismatch' || d.error === 'csrf'){ await refresh(); throw root.staleAccount ? root.staleAccount() : new Error('The signed-in account changed.'); }

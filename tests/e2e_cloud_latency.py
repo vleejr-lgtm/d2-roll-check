@@ -1,0 +1,139 @@
+# Phase 0 instrumentation on the built cloud site (real worker, local D1, fake Bungie): each step of an item action is
+# timed under its own name, every outcome is counted, nothing that identifies the player or an item is stored, and a
+# broken timer changes nothing about an action.
+import json, asyncio, subprocess, os
+from playwright.async_api import async_playwright
+HERE = os.path.dirname(os.path.abspath(__file__))
+errs = []
+def check(c, m, x=None):
+    print(('  ok   ' if c else '  FAIL ') + m + ('' if c or x is None else '  ' + str(x)[:600]))
+    if not c: errs.append(m)
+C1, C2 = '100501', '100502'
+VAULT, KIN = 138197802, 1498876634
+NAMES = {111: 'Stored', 333: 'Carried', 666: 'NoActions'}
+LITE = {str(h): {"displayProperties": {"name": n, "icon": "/i.png"}, "itemType": 3, "itemTypeDisplayName": "Hand Cannon",
+        "inventory": {"tierType": 5, "bucketTypeHash": KIN}, "classType": 3} for h, n in NAMES.items()}
+DEFS = {'/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/%d/' % h: dict(LITE[str(h)], hash=h, doesPostmasterPullHaveSideEffects=False, nonTransferrable=False, allowActions=h != 666) for h in NAMES}
+DEFS['/Platform/Destiny2/Manifest/DestinyInventoryBucketDefinition/%d/' % KIN] = {"hash": KIN, "itemCount": 10, "category": 3}
+ITEMS = {'9111': {'itemHash': 111}, '9333': {'itemHash': 333, 'characterId': C1}, '9666': {'itemHash': 666}}
+def profile(mint, locked=False):
+    ch = {"classType": 1, "light": 2000, "dateLastPlayed": "2026-11-30T00:00:00Z", "raceHash": 1, "emblemPath": "/e.png"}
+    it = lambda h, i, b, **k: dict({"itemHash": h, "itemInstanceId": i, "bucketHash": b, "state": 0, "lockable": True}, **k)
+    return {"responseMintedTimestamp": '2026-11-22T10:00:%02dZ' % mint,
+            "characters": {"data": {C1: dict(ch, characterId=C1), C2: dict(ch, characterId=C2)}},
+            "profileInventory": {"data": {"items": [it(111, '9111', VAULT, state=1 if locked else 0), it(666, '9666', VAULT)]}},
+            "characterInventories": {"data": {C1: {"items": [it(333, '9333', KIN)]}, C2: {"items": []}}},
+            "characterEquipment": {"data": {C1: {"items": []}, C2: {"items": []}}},
+            "itemComponents": {"instances": {"data": {}}}}
+CARDS = "JSON.parse(localStorage.getItem('stream')||'[]').filter(e=>e.kind==='txn')"
+V = "document.querySelector('.vit') !== null"
+LOCK = "setLock({id:'%s',hash:%d,charId:null,name:'x',loc:'Vault'}, true).then(()=>'ok', e=>e.message)"
+
+async def until(pg, expr, timeout=20):
+    for _ in range(int(timeout * 10)):
+        try:
+            if await pg.evaluate(expr): return True
+        except Exception: pass
+        await asyncio.sleep(0.1)
+    check(False, 'timed out waiting for ' + expr); return False
+
+async def work(pg, app, ask):
+    posts = []
+    pg.on('request', lambda r: posts.append(r.url.rsplit('/', 1)[-1]) if '/api/actions/' in r.url else None)
+    await pg.goto(app + '/index.html')
+    await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session')
+    await pg.evaluate("document.getElementById('btnAuth').click()")
+    await pg.wait_for_selector('#clTrusted')
+    async with pg.expect_navigation(url=lambda u: u.startswith(app + '/index.html'), timeout=20000): await pg.click('[data-cldlg="go"]')
+    await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn && localStorage.getItem('acctOwner') === '100:100001'")
+    await pg.goto(app + '/vault.html'); await until(pg, V); await until(pg, "D2RC_CLOUD.session.signedIn && !state.scanning")
+    await pg.evaluate("setGameChanges('100:100001', true, 'user')"); await until(pg, "gameChangesOn('100:100001') === true")
+    await pg.evaluate("opsClear(); localStorage.setItem('stream','[]'); 0")
+    reload = "(async()=>{ while (state.scanning) await new Promise(r=>setTimeout(r,100)); await scan({force:true, manual:true}); })()"
+    rep = lambda: pg.evaluate("(opsFlush(), opsReport().latency)")
+
+    # a lock that Bungie then shows
+    await pg.evaluate(reload)
+    o = await pg.evaluate(LOCK % ('9111', 111)); ask('profile ' + json.dumps(profile(20, True)))
+    await pg.wait_for_timeout(600); await pg.evaluate(reload); await until(pg, CARDS + "[0].status === 'verified'")
+    await pg.wait_for_timeout(400)
+    r = await rep(); s, c = r['samples'], r['counts']
+    want = ['prep.lock', 'queue.lock', 'ack.lock.ok', 'total.lock.ok', 'render.lock', 'verify.lock', 'verifyreads.lock',
+            'server.setLockState.worker', 'server.setLockState.d1', 'server.setLockState.d1n', 'server.setLockState.read', 'server.setLockState.write', 'server.read.worker', 'mintage.read']
+    check(o == 'ok' and all(k in s and s[k]['n'] >= 1 for k in want), 'each step of a lock is recorded on its own', (o, [k for k in want if k not in s]))
+    check(c.get('op.lock.ok') == 1 and c.get('write.lock.ok') == 1 and c.get('accepted.lock') == 1 and c.get('verified.lock') == 1, 'and counted: asked, accepted, verified', c)
+    check(10 <= s['server.setLockState.d1n']['p50'] <= 11, 'the server reports its database round trips', s['server.setLockState.d1n'])
+    check(c.get('mint.newer', 0) >= 1, 'a newer mint time is counted', c)
+    ask('profile ' + json.dumps(profile(10))); await pg.evaluate(reload)
+    check((await rep())['counts'].get('mint.older', 0) >= 1, 'an older answer is counted as older (and nothing else changes: Phase 0 only looks)')
+
+    # every other ending is counted, not left out
+    ask('next write code:1663'); await pg.evaluate(LOCK % ('9111', 111))
+    ask('next write network'); await pg.evaluate(LOCK % ('9111', 111))
+    await pg.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k))")
+    await pg.evaluate(LOCK % ('9666', 666))
+    async def never(rt):
+        if rt.request.post_data_json.get('transferToVault') is False: return await rt.fulfill(status=502, body='{"error":"preflight_failed","sent":false}', headers={'content-type': 'application/json'})
+        await rt.continue_()
+    await pg.route('**/api/actions/transferItem', never)
+    await pg.evaluate("pullTo({id:'9333',hash:333,charId:'100501',name:'x',loc:'Hunter'}, '100502').catch(()=>0)")
+    await pg.unroute('**/api/actions/transferItem', never)
+    r = await rep(); s, c = r['samples'], r['counts']
+    check(c.get('op.lock.rejected') == 1 and c.get('op.lock.ambiguous') == 1 and c.get('op.lock.notsent') == 1 and c.get('op.move.partial') == 1, 'rejected, unknown, not sent and partial are each counted', c)
+    check(c.get('write.lock.refused') == 1 and c.get('write.lock.ambiguous') == 1 and c.get('write.transfer.ok') == 1, 'and so is each write attempt', c)
+    check('total.lock.rejected' in s and 'total.lock.ambiguous' in s and 'ack.lock.refused' in s, 'failures have their own timings', list(s))
+    check(not any(k.startswith('op.transfer.') for k in c), 'a leg of a larger move is not counted as a second operation', c)
+
+    # nothing that identifies anyone or anything
+    stored = await pg.evaluate("localStorage.getItem('opsTelemetry') + JSON.stringify(opsReport())")
+    bad = [x for x in ('100501', '100502', '100001', '100:100001', '9111', '9333', '9666', 'Stored', 'Carried', 'NoActions', '"111"', 'Bearer', 'opId') if x in stored]
+    check(not bad, 'no account, character, item, hash, name or token in what is stored or reported', bad)
+
+    # a broken timer must not change an action
+    ask('profile ' + json.dumps(profile(30))); await pg.evaluate(reload); await pg.evaluate("localStorage.setItem('stream','[]')")
+    await pg.evaluate("""opsPending = () => { throw new Error('broken'); }; window.requestAnimationFrame = () => { throw new Error('broken'); };
+      0""")
+    n, w = len(posts), len(ask('writes'))
+    o = await pg.evaluate(LOCK % ('9111', 111)); await pg.wait_for_timeout(800)
+    check(o == 'ok' and len(posts) == n + 1 and len(ask('writes')) == w + 1, 'with every timer throwing, the lock is sent once and succeeds', (o, len(posts) - n))
+    check((await pg.evaluate(CARDS))[0]['status'] in ('unconfirmed', 'verified', 'verifying'), 'and its card goes on as usual', await pg.evaluate(CARDS))
+
+async def main():
+    srv = subprocess.Popen(['node', os.path.join(HERE, 'cloud', 'server.mjs'), '--site', '--writes-enabled'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=os.path.dirname(HERE))
+    def ask(cmd):
+        srv.stdin.write(cmd + '\n'); srv.stdin.flush(); return json.loads(srv.stdout.readline())
+    try:
+        line = srv.stdout.readline()
+        if not line.startswith('{'):
+            check(False, 'the local worker did not start (npm ci in worker/app?)', line); return
+        info = json.loads(line); app = info['origin']
+        ask('profile ' + json.dumps(profile(10))); ask('items ' + json.dumps(ITEMS)); ask('definitions ' + json.dumps(DEFS))
+        ask('manifest ' + json.dumps({"version": "v-test", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}))
+        args = ['--host-resolver-rules=MAP www.bungie.net 127.0.0.1:%d, MAP * ~NOTFOUND, EXCLUDE localhost' % info['bungiePort']]
+        async with async_playwright() as p:
+            b = await p.chromium.launch(args=args)
+            try:
+                ctx = await b.new_context(ignore_https_errors=True, viewport={'width': 1280, 'height': 900})
+                async def bnet(rt):
+                    hdr = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json"}
+                    u = rt.request.url
+                    if u.endswith('/common/lite.json'): return await rt.fulfill(body=json.dumps(LITE), headers=hdr)
+                    if '/common/' in u: return await rt.fulfill(body='{}', headers=hdr)
+                    return await rt.fulfill(body=json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)
+                await ctx.route('https://www.bungie.net/Platform/**', bnet)
+                await ctx.route('https://www.bungie.net/common/**', bnet)
+                await ctx.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"}))
+                pg = await ctx.new_page()
+                pageerrors = []
+                pg.on('pageerror', lambda e: pageerrors.append(str(e)))
+                try: await work(pg, app, ask)
+                except Exception as e: check(False, 'run stopped', e)
+                check(not pageerrors, 'no page errors', pageerrors[:5])
+            finally:
+                await b.close()
+    finally:
+        try: srv.stdin.close(); srv.wait(timeout=20)
+        except Exception: srv.kill()
+
+asyncio.run(main())
+print('errors', errs)

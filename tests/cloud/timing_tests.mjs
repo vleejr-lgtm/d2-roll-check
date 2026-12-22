@@ -1,0 +1,66 @@
+// Phase 0 instrumentation (worker/app/src/timing.js) in isolation and on the real routes: results, errors and calls
+// pass through unchanged, the header holds durations and counts only, and nothing is measured for a request that is
+// not signed in.
+import { startTiming } from '../../worker/app/src/timing.js';
+import { world, suite } from './harness.mjs';
+const { ok, done } = suite();
+
+console.log('1. the wrappers change nothing');
+{
+  let clock = 0; const calls = [];
+  const stmt = (sql, args) => ({ sql, args, bind: (...a) => stmt(sql, a),
+    first: async () => { clock += 5; return { sql, args }; }, run: async () => { clock += 3; return { meta: { duration: 1.5, changes: 1 } }; },
+    all: async () => { throw new Error('boom-from-d1'); } });
+  const env = { OTHER: 'kept', DB: { prepare: s => stmt(s, []), batch: async list => { calls.push(list); return list.map(() => ({ meta: { duration: 2 } })); } } };
+  const res = { headers: new Headers({ 'CF-Cache-Status': 'hit', Age: '7', 'Cache-Control': 'public, max-age=30' }) };
+  const deps = { now: () => clock, hook: 'same', fetch: async (u, i) => { clock += 100; calls.push([u, i]); if (u.endsWith('/bad')) throw new TypeError('network'); return res; } };
+  const T = startTiming(deps, env);
+  const row = await T.env.DB.prepare('SELECT 1').bind('a', 2).first();
+  ok(row.sql === 'SELECT 1' && row.args[1] === 2 && T.env.OTHER === 'kept' && T.deps.hook === 'same', 'the same query, arguments, result and other bindings', row);
+  const w = await T.env.DB.prepare('UPDATE x').run();
+  ok(w.meta.changes === 1, 'a write answer passes through');
+  const a = T.env.DB.prepare('A'), b = T.env.DB.prepare('B').bind(1);
+  await T.env.DB.batch([a, b]);
+  ok(calls[0].length === 2 && calls[0].every(s => typeof s.first === 'function' && !s.d1raw), 'a batch receives the real statements');
+  let e1; try { await T.env.DB.prepare('Z').all(); } catch (e) { e1 = e; }
+  ok(e1 && e1.message === 'boom-from-d1', 'a database error is the same error', e1 && e1.message);
+  const got = await T.deps.fetch('https://x/Platform/read', { method: 'GET' });
+  ok(got === res, 'the same response object');
+  await T.deps.fetch('https://x/Platform/Destiny2/Actions/Items/SetLockState/', { method: 'POST', body: 'secret-body' });
+  let e2; try { await T.deps.fetch('https://x/bad', { method: 'GET' }); } catch (e) { e2 = e; }
+  ok(e2 instanceof TypeError && calls.filter(c => typeof c[0] === 'string').length === 3, 'a failed call throws the same error, and no call is repeated', e2);
+  const h = T.header();
+  ok(/d1;dur=\d+;desc="4"/.test(h) && /write;dur=100;desc="1"/.test(h) && /read;dur=200;desc="2"/.test(h) && /cache;desc="HIT"/.test(h) && /cacheage;dur=7/.test(h) && /cachemax;dur=30/.test(h), 'counts, times and cache words', h);
+  ok(!/SELECT|UPDATE|https|secret|Platform/.test(h) && /^[a-z0-9]+(;(dur=[\d.]+|desc="[A-Za-z0-9]+"))*(, [a-z0-9]+(;(dur=[\d.]+|desc="[A-Za-z0-9]+"))*)*$/.test(h), 'no sql, address or body: only names, numbers and fixed words', h);
+  const out = await T.run(async () => new Response('body', { status: 418, headers: { 'X-Kept': '1' } }));
+  ok(out.status === 418 && out.headers.get('X-Kept') === '1' && out.headers.get('Server-Timing') && await out.text() === 'body', 'the answer is the same with one header added');
+  const err = new Error('refused'); let e3; try { await T.run(async () => { throw err; }); } catch (e) { e3 = e; }
+  ok(e3 === err && typeof err.serverTiming === 'string', 'a refusal is rethrown as it was, with the timing beside it');
+}
+
+console.log('2. on the real routes');
+{
+  const W = await world({ env: { WRITES_ENABLED: 'true' } });
+  await W.reset(); W.B.writes = []; W.B.user('100');
+  const player = await W.signIn('100');
+  const owner = (await player.post('/api/account/select', { membershipId: '100001' })).json.owner;
+  await player.post('/api/settings/game-changes', { owner, on: true });
+  const body = () => ({ owner, opId: 'timing-' + Math.random().toString(36).slice(2) + 'abcdefgh', characterId: '100501', itemId: '1009001', state: true });
+  const r = await player.post('/api/actions/setLockState', body());
+  const h = r.headers.get('Server-Timing') || '', n = name => +((new RegExp(name + ';dur=[\\d.]+;desc="(\\d+)"').exec(h) || [])[1] || 0);
+  ok(r.status === 200 && r.json.outcome === 'ok' && W.B.writes.length === 1, 'the action behaves as before: one write', r.json);
+  ok(n('d1') >= 10 && n('d1') <= 11 && n('write') === 1 && n('read') >= 2, 'it reports about 10 database round trips, the preflight reads and one write', h);
+  ok(!h.includes('100001') && !h.includes('1009001'), 'no account or item id in the header', h);
+  const refused = await player.post('/api/actions/setLockState', Object.assign(body(), { itemId: '999999999' }));
+  ok(refused.status === 409 && refused.json.error === 'item_not_found' && refused.headers.get('Server-Timing') && W.B.writes.length === 1, 'a refusal is unchanged and is measured too', refused.json);
+  const read = await player.get('/api/bungie/profile?components=200');
+  ok(read.status === 200 && /d1;dur=\d+;desc="3"|d1;dur=\d+;desc="4"/.test(read.headers.get('Server-Timing') || ''), 'a private read reports its database round trips', read.headers.get('Server-Timing'));
+  const anon = await W.browser().get('/api/bungie/profile?components=200');
+  ok(anon.status === 401 && !anon.headers.get('Server-Timing'), 'no timing for a request that is not signed in', anon.headers.get('Server-Timing'));
+  const noCsrf = await player.post('/api/actions/setLockState', body(), { headers: { 'X-D2RC-CSRF': '' } });
+  ok(noCsrf.status === 403 && noCsrf.json.error === 'csrf' && !noCsrf.headers.get('Server-Timing') && W.B.writes.length === 1, 'CSRF is refused exactly as before', noCsrf.json);
+  const sync = await player.get('/api/sync/state');
+  ok(!sync.headers.get('Server-Timing'), 'other routes are not measured');
+  await W.mf.dispose();
+}
+process.exit(done() ? 1 : 0);

@@ -16,6 +16,8 @@ is not deployed. Dated Dec 1 2026.
 - Remove it all by signing out, using Settings, Clear my cached account data, and clearing the site's browser data.
   Tags, notes and saved builds stay until you remove them.
 
+This browser also keeps request and action timings for 7 days (numbers under fixed names; no ids, names or inventory). Nothing is uploaded. See `docs/05m-phase0-instrumentation.md`.
+
 ## The app server version (proposed)
 
 Everything above about your browser still applies. In addition, if you sign in there:

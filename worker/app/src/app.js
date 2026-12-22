@@ -3,6 +3,7 @@
 import { HttpError, json, same, redirect } from './util.js';
 import { requireConfig, retentionDays } from './config.js';
 import { login, callback } from './auth.js';
+import { startTiming } from './timing.js';
 import { readSession, csrfFor, clearSessionCookie } from './sessions.js';
 import * as account from './account.js';
 import * as sync from './sync.js';
@@ -37,6 +38,10 @@ export function createApp(overrides){
 
   async function api(req, env, ctx, url, path){
     const post = req.method === 'POST';
+    // Phase 0 instrumentation: private Bungie reads and item actions are timed (timing.js). The header is only ever
+    // added for a signed in request that passed every check below; nothing about the request itself changes.
+    const T = /^\/api\/(bungie|actions)\//.test(path) ? startTiming(deps, env) : null;
+    if (T) env = T.env;
     sameOrigin(req, env, post);
     const s = await readSession(deps, env, req);
     if (path === '/api/session' && !post){
@@ -47,14 +52,14 @@ export function createApp(overrides){
     if (!same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(s.token))) throw new HttpError(403, 'csrf');
     let m;
     if (!post){
-      if ((m = path.match(/^\/api\/bungie\/([a-z]+)$/))) return read(deps, env, ctx, s, req, url, m[1]);
+      if ((m = path.match(/^\/api\/bungie\/([a-z]+)$/))) return T.run(() => read(T.deps, env, ctx, s, req, url, m[1]));
       if (path === '/api/sessions') return account.devices(deps, env, s);
       if (path === '/api/settings/game-changes') return account.gameChangesRead(env, s);
       if (path === '/api/account/export') return account.exportData(deps, env, s, url);
       if (path === '/api/sync/state') return sync.state(deps, env, s);
       if (path === '/api/sync/pull') return sync.pull(deps, env, s, url);
     } else {
-      if ((m = path.match(/^\/api\/actions\/([A-Za-z]+)$/))) return act(deps, env, ctx, s, req, m[1]);
+      if ((m = path.match(/^\/api\/actions\/([A-Za-z]+)$/))) return T.run(() => act(T.deps, env, ctx, s, req, m[1]));
       if (path === '/api/sync/push') return sync.push(deps, env, s, req);
       if (path === '/api/settings/game-changes') return account.gameChangesWrite(deps, env, s, req);
       if (path === '/api/account/select') return account.selectAccount(env, s, req);
@@ -119,9 +124,10 @@ export function createApp(overrides){
     async fetch(req, env, ctx){
       try { return await route(req, env, ctx); }
       catch (e){
-        if (e instanceof HttpError) return json(Object.assign({ error: e.code }, e.extra), e.status, e.extra && e.extra.retryAfter ? { 'Retry-After': String(e.extra.retryAfter) } : undefined);
+        const timed = e && e.serverTiming ? { 'Server-Timing': e.serverTiming } : {};
+        if (e instanceof HttpError) return json(Object.assign({ error: e.code }, e.extra), e.status, Object.assign(timed, e.extra && e.extra.retryAfter ? { 'Retry-After': String(e.extra.retryAfter) } : {}));
         console.error('request failed:', e && e.name);   // never the message: it could carry request data
-        return json({ error: 'internal' }, 500);
+        return json({ error: 'internal' }, 500, timed);
       }
     },
     // expired temporary rows always; records and events only when the owner set a retention period

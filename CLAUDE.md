@@ -425,6 +425,11 @@ Each address has its own Bungie application. Fingerprint = first 12 hex of the S
 - The keepalive worker's cron re-enables both workflows. There is no browser route to start a workflow (removed in 05I); Settings only copies the browser report.
 - Tests: `tests/ops_tests.js` (via `e2e_ops.py`), `tests/worker_tests.mjs`, `tests/e2e_ops.py`.
 
+## Operation timing (05M Phase 0, docs/05m-phase0-instrumentation.md)
+
+- Measurement only. `core.js` ("05M Phase 0") wraps `setLock`, `equipItem`, `transfer`, `pullFromPostmaster` and `pullTo` with side listeners (same promise to the caller, no added await) and stores numbers under fixed keys in `opsTelemetry.lat`; sessionStorage `latMint` holds the last mint time. Never an id, name, path or payload. `worker/app/src/timing.js` adds a `Server-Timing` header to signed-in `/api/bungie/*` and `/api/actions/*` answers. Shown in Command Operations, Browser Diagnostics. A change here must never add a request, retry or wait.
+- `tests/repro/` holds reproductions that fail on purpose (not run by `run_all.py`).
+
 ## Loadout Manager (Task 05A, loadouts.html + loadouts.js, docs/loadout-model.md)
 
 - Saved builds protect their exact copies everywhere through the one resolver: `WeaponEval.loadoutIds(p)` = in-game loadouts (206) + builds (`{known, ids, game, builds, gameKnown, buildsKnown}`); use `WeaponEval.inLoadout(lo, id)` (true / false / null, builds read live) instead of `lo.known ? lo.ids.has(id) : null`. Reason text "In a saved build (D2 Roll Check)" (weaponeval `item.build`, weaponview `liveLoadout`, `ArmorView.eligibility({build, game})`). Index `cleanOk` / `isProtected` / `keepLocked` and Armor `keepLockedA` also check `Loadouts.has(id)` at click time.
