@@ -23,7 +23,8 @@
         const err = new Error(timedOut ? 'The cloud service did not answer in time' : 'The cloud service could not be reached'); err.offline = true; if (timedOut) err.timeout = true; err.cause = e; throw err;
       }
       finally { clearTimeout(tm); }
-      return { status: r.status, data };
+      let timing = null; try { timing = r.headers.get('Server-Timing'); } catch { /* measurement only */ }
+      return { status: r.status, data, timing };
     }
     const q = obj => '?' + new URLSearchParams(Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, String(v)]))).toString();
     return {

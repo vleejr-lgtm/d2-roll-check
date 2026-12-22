@@ -294,16 +294,16 @@ async function bungie(path, body, plainBody, opts){
   const tm = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
   let r; const t0 = Date.now(), cls = opsClass(path);
   try { r = await net('https://www.bungie.net/Platform' + path, 'Bungie API (' + path.split('/').slice(0, 3).join('/') + ')', { method: body ? 'POST' : 'GET', headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined }); }
-  catch (e){ const to = !!(ctl && ctl.signal.aborted); opsNote(cls, Date.now() - t0, to ? 'timeout' : 'network'); const err = to ? new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s') : e; err.lost = to ? 'timeout' : 'network'; throw err; }
+  catch (e){ const to = !!(ctl && ctl.signal.aborted); latSafe(() => opsNote(cls, Date.now() - t0, to ? 'timeout' : 'network')); const err = to ? new Error('Bungie request timed out after ' + Math.round(ms / 1000) + ' s') : e; err.lost = to ? 'timeout' : 'network'; throw err; }
   finally { clearTimeout(tm); }
   // no readable answer (a gateway error page, a cut connection): for a write the outcome is unknown (e.ambiguous)
   let j; try { j = await r.json(); } catch { j = null; }
   const receivedAt = Date.now();   // M21: closest point in the whole read path to the actual network+parse completing
-  if (!j || typeof j.ErrorCode !== 'number'){ opsNote(cls, Date.now() - t0, 'http'); const e = new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); e.ambiguous = true; e.http = r.status; throw e; }
+  if (!j || typeof j.ErrorCode !== 'number'){ latSafe(() => opsNote(cls, Date.now() - t0, 'http')); const e = new Error('Bungie API returned HTTP ' + r.status + '. Check that your API key Origin Header matches ' + location.origin); e.ambiguous = true; e.http = r.status; throw e; }
   // how long Bungie asked us to wait: ThrottleSeconds in the answer, or a Retry-After header (seconds) when sent
   const ra = +((r.headers && r.headers.get && r.headers.get('Retry-After')) || 0), wait = Math.max(+j.ThrottleSeconds || 0, ra > 0 && ra < 3600 ? ra : 0);
   const unk = UNKNOWN_OUTCOME.has(j.ErrorCode);   // not a throttle, whatever its text or ThrottleSeconds say
-  opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : !unk && (OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '')) ? 'throttled' : 'error', unk ? 0 : wait);
+  latSafe(() => opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : !unk && (OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '')) ? 'throttled' : 'error', unk ? 0 : wait));
   if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
   if (gameData && path === '/Destiny2/Manifest/') gameData.noteManifest(j.Response);   // the content file paths, for gamedata.js
   if (!body && writeHold.size) releaseHolds(path, since, j.Response);
@@ -311,7 +311,7 @@ async function bungie(path, body, plainBody, opts){
   // M21: GET reads only, a real object only -- never attached to a write's answer or a primitive/array Response.
   // `start` is the same t0 already computed above for opsNote's latency telemetry, kept here too so
   // responseTimeOf(p) can report the genuine local-clock request->response time (T_received - T_start).
-  if (!body) noteResponse(j.Response, t0, receivedAt);
+  if (!body) latSafe(() => noteResponse(j.Response, t0, receivedAt));
   return j.Response;
 }
 /* ---- operations telemetry (PR 4, docs/operations.md): what Bungie answered in this browser, aggregated ----
@@ -359,15 +359,22 @@ function opsFlush(){
     const P = t.perks = t.perks || {};
     for (const [k, v] of Object.entries(d.perks)) if (k !== 'recent') P[k] = (P[k] || 0) + v;
     if (d.perks.recent) P.recent = [...d.perks.recent, ...(P.recent || [])].slice(0, 20);
+    latSafe(() => {
+      if (!d.lat || d.lat.since !== latSince()) return;   // recorded before the last clear or account change
+      const L = t.lat = t.lat || {}, today = L[day] = L[day] || { s: {}, c: {} };
+      for (const [k, v] of Object.entries(d.lat.s || {})) today.s[k] = [...(today.s[k] || []), ...v].slice(-LAT_KEEP);
+      for (const [k, v] of Object.entries(d.lat.c || {})) today.c[k] = (today.c[k] || 0) + v;
+    });
     const D = t.data = t.data || {};
     for (const [k, v] of Object.entries(d.data || {})) D[k] = ['builds', 'tables', 'chunks', 'failures'].includes(k) ? (D[k] || 0) + v : v;
     const keep = new Set([...Array(OPS_DAYS)].map((_, i) => new Date(Date.now() - i * 864e5).toISOString().slice(0, 10)));
     for (const k of Object.keys(t.days)) if (!keep.has(k)) delete t.days[k];
+    for (const k of Object.keys(t.lat || {})) if (!keep.has(k)) delete t.lat[k];
     t.at = new Date().toISOString();
     localStorage.setItem(OPS_KEY, JSON.stringify(t));
   } catch { /* telemetry never breaks a page */ }
 }
-function opsPending(){ if (!opsPend) opsPend = { api: {}, perks: {}, data: {} }; if (!opsTm) opsTm = setTimeout(opsFlush, 2000); return opsPend; }
+function opsPending(){ if (!opsPend) opsPend = { api: {}, perks: {}, data: {}, lat: { s: {}, c: {} } }; if (!opsTm) opsTm = setTimeout(opsFlush, 2000); return opsPend; }
 function opsNote(cls, ms, outcome, throttleSec){
   try {
     const d = opsPending(), x = d.api[cls] = d.api[cls] || opsBucket();
@@ -443,9 +450,154 @@ function opsReport(){
   const perks = {}; for (const k of ['runs', 'applied', 'failed', 'partial', 'unverified', 'mismatch', 'throttled', 'confirmed', 'differs']) perks[k] = P[k] || 0;
   // in-game loadout slot changes (05G): in the copied report; the operations monitor reads the fixed perk fields and drops this one
   const gamelo = {}; for (const k of ['loRuns', 'loVerified', 'loFailed', 'loPartial', 'loUnconfirmed', 'loOther']) gamelo[k] = P[k] || 0;
-  return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, gamelo, watch: Object.values(watch) };
+  return { v: 1, at: new Date().toISOString(), days: Object.keys(t.days || {}).length, api, perks, gamelo, latency: latSafe(() => latReport(t)) || { samples: {}, counts: {} }, watch: Object.values(watch) };
 }
-function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0; } try { localStorage.removeItem(OPS_KEY); } catch {} }
+function opsClear(){ opsPend = null; if (opsTm){ clearTimeout(opsTm); opsTm = 0; } try { localStorage.removeItem(OPS_KEY); } catch {} latSafe(() => latRestart()); }
+
+/* ---- 05M Phase 0: how long each step of an inventory operation takes (docs/05m-phase0-instrumentation.md) ----
+   Measurement only. Nothing here sends, awaits, retries or changes anything: it listens beside the promise a caller
+   already has, and every entry point swallows its own errors. Stored: numbers under fixed names (opsTelemetry `lat`).
+   Never an item, account or character id, a name, a path or a payload; ids used to match a write to the operation
+   that asked for it stay in memory. */
+const LAT_KEEP = 200, LAT_OPS = 100, LAT_CARDS = 200;
+const LAT_WRITE = { TransferItem: 'transfer', EquipItem: 'equip', SetLockState: 'lock', PullFromPostmaster: 'pull' };
+// a clock that fails gives no number (the sample is dropped), never an error
+const latNow = () => { try { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); } catch { return NaN; } };
+function latSafe(fn){ try { return fn(); } catch { return undefined; } }
+// a moment to measure from: p for durations, w to tell whether it is older than the last fresh start
+const latStamp = () => latSafe(() => ({ p: latNow(), w: Date.now() })) || { p: NaN, w: NaN };
+// when diagnostics were last cleared or the loaded account changed (a time, not an identifier), shared by all tabs:
+// nothing that began before it is recorded
+function latSince(){ return latSafe(() => +localStorage.getItem('latSince') || 0) || 0; }
+const latOps = new Map();    // item instance id -> the operation under way (memory only, bounded)
+const latWrote = new Map();  // item instance id -> when the operation behind its last write began (memory only, bounded)
+const latReads = new Map();  // transaction card id -> { w, n }: reads looked at while verifying it (memory only, bounded)
+function latRestart(){
+  // latOps is left alone on purpose: an operation still running keeps its old start time, which is what marks its
+  // later steps as belonging to before; each entry goes when its operation ends
+  latSafe(() => latWrote.clear()); latSafe(() => latReads.clear());
+  latSafe(() => { if (opsPend) opsPend.lat = { s: {}, c: {} }; });
+  latSafe(() => localStorage.setItem('latSince', String(Date.now())));
+  latSafe(() => sessionStorage.removeItem('latMint'));
+}
+const latFresh = began => Number.isFinite(began) && began >= latSince();
+function latBuffer(){ const d = opsPending(), since = latSince(); if (d.lat.since !== since) d.lat = { s: {}, c: {}, since }; return d.lat; }
+function latAdd(key, v, began){ latSafe(() => { if (!Number.isFinite(v) || v < 0 || v > 31 * 864e5 || !latFresh(began)) return; const l = latBuffer(); (l.s[key] = l.s[key] || []).push(Math.round(v)); }); }
+function latCount(key, began){ latSafe(() => { if (!latFresh(began)) return; const l = latBuffer(); l.c[key] = (l.c[key] || 0) + 1; }); }
+function latTrack(id, o){ latSafe(() => { latOps.delete(id); latOps.set(id, o); while (latOps.size > LAT_OPS) latOps.delete(latOps.keys().next().value); }); }
+function latSeen(card, w){ latSafe(() => { if (!latFresh(w)) return; const r = latReads.get(card) || { w, n: 0 }; latReads.set(card, r); r.n++; while (latReads.size > LAT_CARDS) latReads.delete(latReads.keys().next().value); }); }
+const latOp = body => latOps.get(String(body && body.itemId));
+function latKind(path){ return LAT_WRITE[String(path).split('/').filter(Boolean).pop()] || ''; }
+// the next frame after whatever the caller does with the answer (its redraw); not measured in a hidden tab
+function latFrame(key, from, began){
+  latSafe(() => {
+    if (typeof requestAnimationFrame !== 'function' || (typeof document !== 'undefined' && document.hidden)) return;
+    requestAnimationFrame(() => latSafe(() => requestAnimationFrame(() => latSafe(() => latAdd(key, latNow() - from, began)))));
+  });
+}
+// one outcome word for an error, the same reading the transaction cards use
+function latOutcome(e){
+  if (!e) return 'ok';
+  const o = txnOutcome(e);
+  return o === 'unconfirmed' ? 'ambiguous' : o === 'failed' ? 'rejected' : o;
+}
+// the only waiting before a write today: its lock (no queue exists), and the pauses after a throttle refusal
+function latWait(name, path, body, ms, asked){
+  latSafe(() => { const kind = latKind(path); if (kind) latAdd(name + '.' + kind, ms, (latOp(body) || { w: asked }).w); });
+}
+// Bungie accepted the write: counted, and its verification timed, only if its operation began in this period
+function latAccepted(txnId, op, body){
+  latSafe(() => {
+    if (!LAT_WRITE[op]) return;
+    const id = String(body && body.itemId), w = latWrote.get(id); latWrote.delete(id);
+    if (w === undefined || !latFresh(w)) return;
+    latCount('accepted.' + LAT_WRITE[op], w);
+    latReads.set(txnId, { w, n: 0 }); while (latReads.size > LAT_CARDS) latReads.delete(latReads.keys().next().value);
+  });
+}
+// one write attempt: preparation before the first one, and request to answer for each
+function latWatch(path, body, promise){
+  latSafe(() => {
+    const kind = latKind(path); if (!kind) return;
+    const at = latStamp(), o = latOp(body), began = o ? o.w : at.w;
+    if (o && !o.sent){ o.sent = true; latAdd('prep.' + o.op, at.p - o.p, o.w); }
+    latSafe(() => { const id = String(body && body.itemId); latWrote.delete(id); latWrote.set(id, began); while (latWrote.size > LAT_OPS) latWrote.delete(latWrote.keys().next().value); });
+    const done = out => { const p = latNow(); if (o) o.answered = p; latAdd('ack.' + kind + '.' + out, p - at.p, began); latCount('write.' + kind + '.' + out, began); };
+    promise.then(() => latSafe(() => done('ok')),
+      e => latSafe(() => done((e && (e.ambiguous || e.lost || UNKNOWN_OUTCOME.has(e.code))) ? 'ambiguous' : (e && (e.readonly || e.stale)) ? 'notsent' : 'refused')));
+  });
+}
+// a whole operation, whatever it ends in, refusals before any write included. The caller gets the same promise.
+function latWrap(name, fn, legArg){
+  return function(){
+    const args = arguments;
+    if (legArg && args[legArg]) return fn.apply(this, args);   // one leg of a larger move: the move is what is measured
+    let o = null, id = '';
+    latSafe(() => {
+      id = String((args[0] || {}).id || '');
+      const at = latStamp();
+      o = { op: typeof name === 'function' ? name(args) : name, p: at.p, w: at.w, sent: false, answered: NaN };
+      if (id && id !== '0') latTrack(id, o);
+    });
+    const p = fn.apply(this, args);
+    latSafe(() => {
+      const end = e => latSafe(() => {
+        const out = latOutcome(e);
+        latCount('op.' + o.op + '.' + out, o.w); latAdd('total.' + o.op + '.' + out, latNow() - o.p, o.w);
+        if (out === 'ok') latFrame('render.' + o.op, o.answered, o.w);
+        if (latOps.get(id) === o) latOps.delete(id);
+      });
+      p.then(() => end(), end);
+    });
+    return p;   // the caller gets the very same promise
+  };
+}
+// a complete inventory answer holds the vault, every character's inventory and every equipped item
+function latComplete(components, res){
+  const parts = String(components).split(',');
+  return ['102', '201', '205'].every(c => parts.includes(c)) && !!(res.profileInventory && res.profileInventory.data &&
+    res.characterInventories && res.characterInventories.data && res.characterEquipment && res.characterEquipment.data);
+}
+// Bungie's own stamp on a profile answer against the newest one seen before it, complete and partial answers each
+// against their own: how often an older or repeated answer arrives, and how old answers are (two clocks: an age)
+function latMint(minted, secondary, kind, began){
+  latSafe(() => {
+    if (!latFresh(began)) return;
+    const k = 'mint.' + kind;
+    if (!minted){ latCount(k + '.missing', began); return; }
+    let base = latSafe(() => JSON.parse(sessionStorage.getItem('latMint')));
+    if (!base || base.since !== latSince()) base = { since: latSince() };
+    const last = base[kind] || 0;
+    if (last) latCount(k + (minted > last ? '.newer' : minted === last ? '.same' : '.older'), began);
+    if (minted > last){ base[kind] = minted; latSafe(() => sessionStorage.setItem('latMint', JSON.stringify(base))); }
+    if (minted > Date.now()) latCount(k + '.ahead', began); else latAdd('mintage.' + kind, Date.now() - minted, began);
+    const s = Date.parse(secondary) || 0; if (s) latAdd('mintlag.secondary.' + kind, Math.abs(minted - s), began);
+  });
+}
+// the app server's Server-Timing header (cloud/cloudmode.js): durations, counts and Cloudflare's cache word
+function latServer(kind, header, began){
+  latSafe(() => {
+    for (const part of String(header || '').split(',')){
+      const [name, ...rest] = part.trim().split(';'), a = {};
+      for (const x of rest){ const [k, v] = x.split('='); a[k] = String(v || '').replace(/"/g, ''); }
+      const ms = a.dur === undefined ? NaN : +a.dur;
+      if (['worker', 'd1', 'd1sql', 'read', 'write', 'token'].includes(name)){ latAdd('server.' + kind + '.' + name, ms, began); if (a.desc && /^\d{1,3}$/.test(a.desc)) latAdd('server.' + kind + '.' + name + 'n', +a.desc, began); }
+      else if (name === 'cache' && /^[A-Z]{2,12}$/.test(a.desc || '')) latCount('cache.' + a.desc, began);
+      else if (name === 'cacheage' || name === 'cachemax') latAdd('server.' + kind + '.' + name, ms, began);
+    }
+  });
+}
+// p50 and p95 with the sample count; counts of every outcome, failures included
+function latReport(t){
+  const s = {}, c = {};
+  for (const day of Object.values(t.lat || {})){
+    for (const [k, v] of Object.entries(day.s || {})) (s[k] = s[k] || []).push(...v);
+    for (const [k, v] of Object.entries(day.c || {})) c[k] = (c[k] || 0) + v;
+  }
+  const samples = {};
+  for (const [k, v] of Object.entries(s)){ const a = [...v].sort((x, y) => x - y), q = p => a[Math.min(a.length - 1, Math.floor(p * a.length))]; samples[k] = { n: a.length, p50: q(0.5), p95: q(0.95) }; }
+  return { samples, counts: c };
+}
 // Bungie error codes that are an explicit throttle refusal (the action was not run): ThrottleLimitExceeded and its
 // Minutes / Momentarily / Seconds forms, PerEndpoint, PerApplication, PerApplicationAuthenticated, PerUser, ThrottledByGameServer
 const ACTION_RETRY = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);
@@ -612,6 +764,7 @@ function throttleWait(e, n){
 }
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
+  const asked = latStamp();
   const bind = (opts && opts.bind) || actBind();   // the initiating account (a caller may pass the one its run started with)
   const key = holdKey(bind.owner, body);
   if (!key) return writeAttempts(path, body, opts, bind);   // in-game slot writes name no item; they have their own hold
@@ -624,6 +777,7 @@ async function bungieAction(path, body, opts){
     const rec = holdRecord(path, body);
     try { writeHold.set(key, rec); }
     catch { throw new Error('Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.'); }
+    latSafe(() => latWait('queue', path, body, latNow() - asked.p, asked.w));
     try { const res = await writeAttempts(path, body, opts, bind); writeHold.delete(key); return res; }
     catch (e){
       // what this exact write asked for, kept on the error so its transaction card can be settled by a later read
@@ -637,10 +791,13 @@ async function bungieAction(path, body, opts){
   } finally { sending.delete(key); }
 }
 async function writeAttempts(path, body, opts, bind){
+  const began = latSafe(() => latStamp().w);
   for (let n = 0; ; n++){
     try {
       actLive(bind);   // before every attempt: a retry is never sent for another account (or after a sign out)
-      return await bungie(path, body, false, opts);
+      const sent = bungie(path, body, false, opts);
+      latSafe(() => latWatch(path, body, sent));
+      return await sent;
     }
     catch (e){
       // stopped before this attempt: if an earlier one reached Bungie and was refused, this is not "Not sent"
@@ -651,7 +808,7 @@ async function writeAttempts(path, body, opts, bind){
       if (e.lost || e.ambiguous || UNKNOWN_OUTCOME.has(e.code)) throw unconfirmed(e, !!(opts && opts.once));
       const ms = throttleWait(e, n);
       if (ms < 0){ if (ITEM_ACTION.test(path) && BUNGIE_WORDS[e.code]){ e.bungie = e.message; e.message = BUNGIE_WORDS[e.code]; } throw e; }
-      opsRetry(opsClass(path)); await sleep(ms);
+      latSafe(() => opsRetry(opsClass(path))); latSafe(() => latWait('throttle', path, body, ms, began)); await sleep(ms);
     }
   }
 }
@@ -937,6 +1094,7 @@ function charName(id){ return (state.chars.find(c => c.id === id) || {}).name ||
 function confirmWrite(txnId, op, body, hash, bind){
   if (!txnId || typeof txnCard !== 'function' || (bind && !actOk(bind))) return;
   txnCard(txnId, Object.assign({ status: 'accepted' }, txnExpect(op, body, hash)));
+  latSafe(() => latAccepted(txnId, op, body));
   (async () => {
     if (bind && !actOk(bind)) return;
     txnCard(txnId, { status: 'verifying' });
@@ -968,6 +1126,7 @@ function reconcileTxns(path, since, res){
   if (typeof acctOwnerNow !== 'function' || String(acctOwnerNow()).split(':')[1] !== m[1]) return;
   const minted = Date.parse(res.responseMintedTimestamp) || 0;
   if (minted > (mintSeen[m[1]] || 0)) mintSeen[m[1]] = minted;
+  if (!m[2]) latSafe(() => latMint(minted, res.secondaryComponentsMintedTimestamp, latComplete(m[3], res) ? 'complete' : 'partial', since));
   if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
   const itemId = m[2] || '', parts = m[3].split(',');
   const full = !itemId && ['102', '201', '205'].every(c => parts.includes(c)) && !!(res.characterInventories && res.characterInventories.data);
@@ -982,7 +1141,13 @@ function reconcileTxns(path, since, res){
     if (minted && e.mint && minted <= e.mint) continue;   // Bungie replayed an answer no newer than one already seen
     if (itemId && itemId !== e.itemId) continue;   // a single-item read for a different item can't speak to this one
     const shown = holdShown({ b: e.body, op: e.bungieOp, h: e.hash }, res, itemId);
+    latSafe(() => latSeen(e.txnId, e.t));
     if (shown) txnCard(e.txnId, { status: 'verified' });
+    if (shown) latSafe(() => {
+      const op = LAT_WRITE[e.bungieOp]; if (!op) return;
+      const r = latReads.get(e.txnId) || { w: e.t, n: 1 };
+      latCount('verified.' + op, r.w); latAdd('verify.' + op, Date.now() - e.sentAt, r.w); latAdd('verifyreads.' + op, r.n, r.w); latReads.delete(e.txnId);
+    });
   }
 }
 // Shared equip, matching setLock/transfer/pullFromPostmaster's own txn-card wrapping (05M Phase 1 acceptance):
@@ -1257,6 +1422,7 @@ async function switchOwner(owner){
     try { await cacheSet('acctStash:' + was, { at: Date.now(), keep }); } catch {}
     clearAccountData(false);
   }
+  latSafe(() => latRestart());   // timing samples never cross an account change
   let back = null; try { back = await cacheGet('acctStash:' + owner); } catch {}
   if (back && back.keep) for (const [k, v] of Object.entries(back.keep)) if (ACCOUNT_KEYS.includes(k)) ls.set(k, v);
   ls.set('acctOwner', owner);
@@ -1658,3 +1824,11 @@ function lsNow(){
   try { const c = JSON.parse(ls.get('lsToday') || 'null'); if (c && c.day === reset && c.list && c.list.length) return { names: c.list.map(g => g.name), projected: false }; } catch {}
   return { names: [lsProject(reset).n], projected: true };
 }
+
+// Phase 0: time the five ways an item changes. Same arguments, same promise; a leg of a larger move is not counted twice.
+latSafe(() => { setLock = latWrap(a => a[1] ? 'lock' : 'unlock', setLock); });
+latSafe(() => { equipItem = latWrap('equip', equipItem); });
+latSafe(() => { transfer = latWrap('transfer', transfer, 3); });
+latSafe(() => { pullFromPostmaster = latWrap('pull', pullFromPostmaster, 1); });
+latSafe(() => { pullTo = latWrap('move', pullTo); });
+latSafe(() => window.addEventListener('d2rc:account', () => latRestart()));
