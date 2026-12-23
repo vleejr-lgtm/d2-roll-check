@@ -7,8 +7,9 @@ Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Opera
 
 The Phase 2 proposal was approved and merged (PR #181, `609bc9c4`). 2A is implemented in a draft pull request,
 awaiting review: a refusal says which check failed and what Bungie answered to it, "nothing was sent" only when the
-server says so, the app's refusals counted apart from Bungie errors, snapshot freshness per cache word, and the live
-refusal reproduced as a committed test. The optional profile comparison was measured and left out (no CPU margin
+server says so, the app's refusals and open outcomes counted apart from Bungie errors, a success or refusal with no
+usable Bungie code held as unknown instead of read as a rejection (review finding), snapshot freshness per cache word,
+and the live refusal reproduced as a committed test. The optional profile comparison was measured and left out (no CPU margin
 demonstrated). No write rule, database, polling or plan change. Not merged or deployed; production unchanged. Details:
 `docs/05m-phase2-plan.md` section 0.
 

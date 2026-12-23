@@ -343,7 +343,8 @@ function opsClass(path){
   return 'read:other';
 }
 let opsPend = null, opsTm = 0, opsThr = 0, opsWait = { at: 0, s: 0 };
-const opsBucket = () => ({ n: 0, err: 0, thr: 0, to: 0, rt: 0, ts: 0, ms: [] });
+// unk (app server builds): a change with no answer from Bungie that says what happened. net: no readable answer from the app server.
+const opsBucket = () => ({ n: 0, err: 0, thr: 0, to: 0, rt: 0, ts: 0, unk: 0, net: 0, ms: [] });
 function opsRead(){ try { const v = JSON.parse(localStorage.getItem(OPS_KEY) || 'null'); if (v && v.v === 1) return v; } catch {} return { v: 1, days: {}, perks: {} }; }
 function opsFlush(){
   if (opsTm){ clearTimeout(opsTm); opsTm = 0; }
@@ -354,7 +355,7 @@ function opsFlush(){
     const b = t.days[day] = t.days[day] || {};
     for (const [k, x] of Object.entries(d.api)){
       const y = b[k] = b[k] || opsBucket();
-      for (const f of ['n', 'err', 'thr', 'to', 'rt', 'ts']) y[f] += x[f] || 0;
+      for (const f of ['n', 'err', 'thr', 'to', 'rt', 'ts', 'unk', 'net']) y[f] = (y[f] || 0) + (x[f] || 0);   // a saved bucket may predate a field
       y.ms = [...(y.ms || []), ...x.ms].slice(-40);
     }
     const P = t.perks = t.perks || {};
@@ -383,6 +384,8 @@ function opsNote(cls, ms, outcome, throttleSec){
     if (throttleSec > 0 || outcome === 'throttled') opsWait = { at: Date.now(), s: +throttleSec || 0 };
     if (outcome === 'throttled'){ x.thr++; opsThr++; }
     else if (outcome === 'timeout'){ x.to++; x.err++; }
+    else if (outcome === 'unknown') x.unk++;
+    else if (outcome === 'transport') x.net++;
     else if (outcome) x.err++;
     if (throttleSec > 0){ x.ts += throttleSec; if (outcome !== 'throttled'){ x.thr++; opsThr++; } }
   } catch { /* never breaks a request */ }
@@ -438,7 +441,7 @@ function opsReport(){
   const t = opsRead(), api = {};
   for (const b of Object.values(t.days || {})) for (const [k, x] of Object.entries(b)){
     const y = api[k] = api[k] || opsBucket();
-    for (const f of ['n', 'err', 'thr', 'to', 'rt', 'ts']) y[f] += x[f] || 0;
+    for (const f of ['n', 'err', 'thr', 'to', 'rt', 'ts', 'unk', 'net']) y[f] += x[f] || 0;
     y.ms.push(...(x.ms || []));
   }
   const q = (a, p) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
@@ -596,6 +599,8 @@ function latServer(kind, header, began){
 const REFUSALS = new Set(['item_moved', 'item_not_found', 'item_mismatch', 'not_your_character', 'not_transferrable', 'actions_not_allowed', 'pull_needs_game',
   'signin_required', 'reauth_required', 'account_not_selected', 'account_mismatch', 'csrf', 'cross_site', 'origin_not_allowed', 'wrong_host',
   'writes_disabled', 'changes_off', 'operation_not_enabled', 'preflight_failed', 'refresh_busy', 'rate_limited', 'storage_unavailable', 'signin_unavailable', 'duplicate_operation']);
+// why an outcome is open: the server got no clear answer from Bungie, the answer here was unusable, or none came
+const UNCLEAR = new Set(['bungie_unclear', 'bad_answer', 'no_answer']);
 const ITEM_READS = new Set(['answered', 'not_found', 'throttled', 'auth', 'unavailable', 'other_error']);
 const CACHE_WORDS = new Set(['HIT', 'MISS', 'EXPIRED', 'STALE', 'BYPASS', 'REVALIDATED', 'UPDATING', 'DYNAMIC', 'NONE']);
 // Cloudflare's cache word, Age and max-age of the last private read, from the app server's Server-Timing header
@@ -625,7 +630,7 @@ function latRefused(code, itemRead, header, began){
     if (c.cachemax !== undefined) latAdd('refused.cachemax', c.cachemax, began);
   });
 }
-function latUnknown(code, began){ latSafe(() => latCount('unknown.' + (REFUSALS.has(code) ? code : 'unknown'), began)); }
+function latUnknown(code, began){ latSafe(() => latCount('unknown.' + (UNCLEAR.has(code) || REFUSALS.has(code) ? code : 'unknown'), began)); }
 const latWords = new WeakMap();   // an answer -> the cache word it came with (memory only)
 function latRead(answer, header){ latSafe(() => { const w = latCacheOf(header).word; if (w && answer && answer.Response) latWords.set(answer.Response, w); }); }
 // p50 and p95 with the sample count; counts of every outcome, failures included

@@ -39,9 +39,20 @@ measure, which 2A does not change; only staging figures from the Cloudflare dash
   the app's own refusal as it is, with the same report code as before.
 - A sign-in refusal's count is saved at once, because the page signs out right after it.
 - Refusals are counted as `refused.<code>`, with `.read.<word>` and `.cache.<word>` for an answered item check;
-  unclear answers as `unknown.<code>`. Neither is counted as a Bungie answer or error. A request that got no answer at
-  all from the app server is still counted under "Bungie answers", as before. No cache word is kept when the item read
-  could not be read, since the header may be an earlier read's.
+  open outcomes as `unknown.<word>`: `bungie_unclear` (the server got no readable answer from Bungie), `bad_answer`
+  (a success or refusal without a usable Bungie code, or one that contradicts it), `no_answer` (the app server did not
+  answer), else the answer's code or `unknown`. No cache word is kept when the item read could not be read, since the
+  header may be an earlier read's.
+- Per action, only an answer that carries Bungie's own code counts as a Bungie error, except the codes that do not say
+  what happened (`UNKNOWN_OUTCOME`), which count as `bungie_unclear`. `bungie_unclear` and `bad_answer` count as
+  "Outcome unknown" and `no_answer` as "No app answer", with their time in p50 and p95 as before. The operations monitor
+  keeps both counts from a pasted report and does not count them among Bungie's answers.
+- Not changed: on the direct-to-Bungie path (the GitHub Pages build, which is retired) a missing or unreadable answer
+  still counts under Errors; its item hold was already right. Throttle refusals through the app server still count as
+  errors, not as throttled, as before 2A.
+- A success or refusal counts only with a whole Bungie `ErrorCode` that agrees with it. Before this, one without a code
+  was read as a rejection, which released the item's hold; it is now unknown: held, never resent. An answer that
+  reports an outcome is also never read as "nothing was sent".
 - Snapshot order (newer, same, older) and age are also kept per Cloudflare cache word of the profile answer.
 - Browser Diagnostics has a "Refused by the app" table and a separate "Outcome not known" table, and the perk history
   note no longer says in-game changes are off.

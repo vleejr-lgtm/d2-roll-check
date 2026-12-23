@@ -100,6 +100,9 @@ console.log('health classification');
   cl.client = O.sanitizeClient({ v: 1, at: H(-1), api: { 'action:InsertSocketPlugFree': { n: 3, p95: 900 } }, perks: { runs: 3, differs: 1 }, watch: [{ id: 'KI-03A-1', runs: 2, throttled: 1, differs: 1 }] });
   const ci = by(O.evaluate(cl, null, T0), 'client');
   ok(ci.status === 'maintenance' && /KI-03A-1/.test(ci.summary), 'perk recheck differs after a throttle: known issue named, Maintenance required');
+  // 05M Phase 2A: changes with no confirmed answer are not counted as Bungie answers
+  cl.client = O.sanitizeClient({ v: 1, at: H(-1), api: { 'action:TransferItem': { n: 5, unk: 3, net: 2 } }, perks: {} });
+  ok(/^0 Bungie answers, 0 throttled, 0 errors, 5 with no confirmed answer/.test(by(O.evaluate(cl, null, T0), 'client').summary), 'browser report: open outcomes are reported apart from Bungie answers', by(O.evaluate(cl, null, T0), 'client').summary);
   cl.client.at = H(-24 * 8);
   ok(by(O.evaluate(cl, null, T0), 'client').status === 'operational', 'browser reports older than 7 days ignored');
 }

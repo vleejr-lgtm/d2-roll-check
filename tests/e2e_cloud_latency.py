@@ -97,7 +97,7 @@ async def work(pg, app, ask):
     api = (await pg.evaluate("(opsFlush(), opsReport())"))['api']
     check(c.get('refused.item_not_found') == 1 and c.get('refused.item_not_found.read.not_found') == 1 and c.get('refused.item_not_found.cache.NONE') == 1 and c.get('refused.preflight_failed') == 1,
           'refusals are counted by code, with what the item read answered', {k: v for k, v in c.items() if k.startswith('refused')})
-    check(api['action:SetLockState']['n'] == 3 and api['action:SetLockState']['err'] == 2 and api['action:TransferItem']['n'] == 1 and api['action:TransferItem']['err'] == 0,
+    check(api['action:SetLockState']['n'] == 3 and api['action:SetLockState']['err'] == 1 and api['action:SetLockState']['unk'] == 1 and api['action:TransferItem']['n'] == 1 and api['action:TransferItem']['err'] == 0,
           'and are not among Bungie\'s answers or errors', (api.get('action:SetLockState'), api.get('action:TransferItem')))
     check(c.get('mint.complete.newer.cache.NONE', 0) >= 1 and 'mintage.complete.cache.NONE' in s, 'snapshot order and age are also kept per cache word', [k for k in list(c) + list(s) if 'cache' in k])
 
@@ -173,6 +173,32 @@ async def work(pg, app, ask):
         card = (await pg.evaluate(CARDS) or [{}])[0]
         check(o == 'ok' and len(posts) == n + 1 and len(ask('writes')) == w + 1 and card.get('status') in ('accepted', 'verifying', 'unconfirmed', 'verified'),
               'with ' + name + ' throwing: one write, the same result and card', (o, len(posts) - n, card.get('status'), card.get('note')))
+
+    # an answer that leaves the outcome open holds the item, is never sent again, and is not a Bungie error
+    HELD = "Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).map(k=>[k.split('|')[1], JSON.parse(localStorage.getItem(k)).st])"
+    CLEARH = "Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k)); 0"
+    TRY = "setLock({id:'9111',hash:111,charId:null,name:'x',loc:'Vault'}, true).then(()=>({ok:1}), e=>({m:e.message, a:!!e.ambiguous, h:!!e.held}))"
+    for name, answer, column in (('a refusal with no Bungie code', '{"outcome":"refused","sent":true}', 'unk'), ('a success with no Bungie code', '{"outcome":"ok","sent":true}', 'unk'),
+                                 ('a refusal carrying the success code', '{"outcome":"refused","sent":true,"bungie":{"ErrorCode":1}}', 'unk'),
+                                 ('no clear answer from Bungie', '{"outcome":"ambiguous","sent":true}', 'unk'), ('no answer from the app server', None, 'net')):
+        await pg.evaluate(CLEARH); await fresh()
+        async def reply(rt, request=None, a=answer):
+            if a is None: return await rt.abort()
+            await rt.fulfill(status=200, body=a, headers={'content-type': 'application/json'})
+        await pg.route('**/api/actions/setLockState', reply)
+        n = len(posts)
+        first = await pg.evaluate(TRY); held = await pg.evaluate(HELD); second = await pg.evaluate(TRY); await pg.wait_for_timeout(1200)
+        check(first.get('a') and held == [['i:9111', 'unknown']] and second.get('h') and len(posts) == n + 1,
+              name + ': unknown, the item is held, and nothing is sent again', (first, held, second, len(posts) - n))
+        r = await pg.evaluate("(opsFlush(), opsReport())"); b = r['api']['action:SetLockState']; c = r['latency']['counts']
+        check(b['n'] == 1 and b['err'] == 0 and b[column] == 1 and b['unk'] + b['net'] == 1 and c.get('op.lock.ambiguous') == 1 and not any(k.startswith('op.lock.rejected') for k in c),
+              name + ': counted apart from Bungie errors, with its timing', (b, c))
+        await pg.unroute('**/api/actions/setLockState', reply)
+    await pg.evaluate(CLEARH)
+    # a count saved before these fields existed still adds up
+    old = await pg.evaluate("""(()=>{ opsClear(); const day = new Date().toISOString().slice(0,10); localStorage.setItem('opsTelemetry', JSON.stringify({v:1, perks:{}, days:{[day]:{'action:SetLockState':{n:2,err:1,thr:0,to:0,rt:0,ts:0,ms:[5]}}}}));
+      opsNote('action:SetLockState', 7, 'unknown'); opsNote('action:SetLockState', 8, 'transport'); opsFlush(); return opsReport().api['action:SetLockState']; })()""")
+    check([old['n'], old['err'], old['unk'], old['net']] == [4, 1, 1, 1], 'a saved bucket without the new fields still adds up', old)
 
     # 05M Phase 2A: a sign-in refusal signs the page out at once; its count is saved first
     await fresh(); await pg.evaluate("window.__saved = null; addEventListener('d2rc:account', () => { window.__saved = window.__saved || localStorage.getItem('opsTelemetry'); }); 0")

@@ -63,8 +63,17 @@
   // refusals that are known to happen before anything is dispatched, whether or not the answer says sent: false
   const PRE_DISPATCH_403 = new Set(['writes_disabled', 'changes_off', 'operation_not_enabled']);
   const PRE_DISPATCH_401 = new Set(['signin_required', 'reauth_required']);
-  const nothingSent = (status, d) => d.error !== 'duplicate_operation' && (d.sent === false || BEFORE_ACT.has(d.error) ||
+  // an answer that reports an outcome is never also "nothing was sent": it contradicts itself, so it stays unknown
+  const nothingSent = (status, d) => d.outcome === undefined && d.error !== 'duplicate_operation' && (d.sent === false || BEFORE_ACT.has(d.error) ||
     (status === 403 && PRE_DISPATCH_403.has(d.error)) || (status === 401 && PRE_DISPATCH_401.has(d.error)));
+  // What Bungie itself answered, or null. ok or refused counts only with a usable ErrorCode that says the same: a
+  // success or a refusal without one is not Bungie's word, and reading it as a rejection would release the item's hold.
+  const bungieAnswer = d => {
+    if ((d.outcome !== 'ok' && d.outcome !== 'refused') || d.sent === false) return null;
+    const b = d.bungie;
+    if (!b || !Number.isInteger(b.ErrorCode) || b.ErrorCode < 1 || (d.outcome === 'ok') !== (b.ErrorCode === 1)) return null;
+    return b;
+  };
   const shownCode = code => Object.prototype.hasOwnProperty.call(SAY, code) || BEFORE_ACT.has(code) || PRE_DISPATCH_403.has(code) || PRE_DISPATCH_401.has(code) ? code : 'unknown';
   const api = root.CloudApi.createApi();
   const orig = { signOut: root.signOut, chooseAccount: root.chooseAccount, pickDestinyAccount: root.pickDestinyAccount, setGameChanges: root.setGameChanges };
@@ -168,26 +177,32 @@
     // timing only: never allowed to change what happens to a request that has been, or is being, sent
     const quietly = fn => { try { fn(); } catch { /* measurement only */ } };
     const note = outcome => quietly(() => { if (typeof root.opsNote === 'function') root.opsNote(cls, Date.now() - t0, outcome); });
+    const unclear = word => quietly(() => { if (typeof root.latUnknown === 'function') root.latUnknown(word, t0); });
     try { r = await api.post('/api/actions/' + name, Object.assign({ owner: M.session.owner, opId: randomOpId() }, fields)); }
-    catch (e){ note('network'); const er = new Error('The app server did not answer, so this change could not be confirmed.'); er.ambiguous = true; er.lost = true; throw er; }
+    catch (e){ note('transport'); unclear('no_answer'); const er = new Error('The app server did not answer, so this change could not be confirmed.'); er.ambiguous = true; er.lost = true; throw er; }
     const d = r.data || {};
-    // 05M Phase 2A: the app's own refusal is not an answer from Bungie, and an answer that does not say is counted as unknown
-    if (nothingSent(r.status, d)) quietly(() => { if (typeof root.latRefused === 'function') root.latRefused(d.error, d.itemRead, r.timing, t0); });
-    else if (d.outcome === 'ok' || d.outcome === 'refused' || d.outcome === 'ambiguous') note(d.outcome === 'ok' && d.bungie && d.bungie.ErrorCode === 1 ? '' : 'error');
-    else quietly(() => { if (typeof root.latUnknown === 'function') root.latUnknown(d.error, t0); });
+    const notSent = nothingSent(r.status, d), bungie = bungieAnswer(d);
+    // 05M Phase 2A: only an answer from Bungie counts as a Bungie success or error. The app's own refusal and an
+    // answer that leaves the outcome open are each counted apart.
+    if (notSent) quietly(() => { if (typeof root.latRefused === 'function') root.latRefused(d.error, d.itemRead, r.timing, t0); });
+    // a few Bungie codes do not say what happened (core.js holds those): an open outcome, not a Bungie error
+    else if (bungie && typeof UNKNOWN_OUTCOME !== 'undefined' && UNKNOWN_OUTCOME.has(bungie.ErrorCode)){ note('unknown'); unclear('bungie_unclear'); }
+    else if (bungie) note(bungie.ErrorCode === 1 ? '' : 'error');
+    else if (d.outcome === 'ambiguous'){ note('unknown'); unclear('bungie_unclear'); }
+    else if (d.outcome === 'ok' || d.outcome === 'refused'){ note('unknown'); unclear('bad_answer'); }
+    else unclear(d.error);
     quietly(() => { if (typeof root.latServer === 'function') root.latServer(name, r.timing, t0); });   // Phase 0: where the app server spent the time
-    if (r.status === 403 && d.error === 'writes_disabled'){ const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
-    if (r.status === 403 && (d.error === 'changes_off' || d.error === 'operation_not_enabled')){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
-    if (r.status === 401 && (d.error === 'signin_required' || d.error === 'reauth_required')){ apply({ signedIn: false }); const e = new Error('Sign in again to make changes.'); e.stale = true; throw e; }
+    if (notSent && r.status === 403 && d.error === 'writes_disabled'){ const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
+    if (notSent && r.status === 403 && (d.error === 'changes_off' || d.error === 'operation_not_enabled')){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
+    if (notSent && r.status === 401 && (d.error === 'signin_required' || d.error === 'reauth_required')){ apply({ signedIn: false }); const e = new Error('Sign in again to make changes.'); e.stale = true; throw e; }
     // the same id was claimed before: what happened to that request is not known here
     if (d.error === 'duplicate_operation'){ const e = new Error('That change was already asked for once, so it is not known whether it happened. Refresh to see what you have now.'); e.ambiguous = true; throw e; }
     // "nothing was sent" needs the server to say so (or a refusal known to come before dispatch), never the status alone
-    if (r.status === 409 && nothingSent(r.status, d)){ const e = new Error(saidFor(d) || 'The app server refused this change before sending it (unknown). Nothing was sent.'); e.stale = true; throw e; }
+    if (notSent && r.status === 409){ const e = new Error(saidFor(d) || 'The app server refused this change before sending it (unknown). Nothing was sent.'); e.stale = true; throw e; }
     if (d.outcome === 'ambiguous'){ const e = new Error('No clear answer came back from Bungie, so this change may or may not have happened. It was not sent again. Refresh to see what you have now.'); e.ambiguous = true; throw e; }
     // the worker says it sent nothing (sent: false), or refused before looking at the operation
-    if (d.sent === false || BEFORE_ACT.has(d.error)){ const e = new Error(saidFor(d) || 'The app server refused this change before sending it (' + (BEFORE_ACT.has(d.error) ? d.error : 'unknown') + '). Nothing was sent.'); e.readonly = true; if (d.error === 'pull_needs_game' || d.error === 'not_transferrable' || d.error === 'actions_not_allowed') e.skip = true; throw e; }
-    if (d.outcome !== 'ok' && d.outcome !== 'refused'){ const e = new Error('The app server could not confirm this change (' + (d.error ? shownCode(d.error) : r.status) + ').'); e.ambiguous = true; throw e; }
-    const bungie = d.bungie || {};
+    if (notSent){ const e = new Error(saidFor(d) || 'The app server refused this change before sending it (' + (BEFORE_ACT.has(d.error) ? d.error : 'unknown') + '). Nothing was sent.'); e.readonly = true; if (d.error === 'pull_needs_game' || d.error === 'not_transferrable' || d.error === 'actions_not_allowed') e.skip = true; throw e; }
+    if (!bungie){ const e = new Error('The app server could not confirm this change (' + (d.error ? shownCode(d.error) : r.status) + ').'); e.ambiguous = true; throw e; }
     if (bungie.ErrorCode !== 1){
       const e = root.bungieError ? root.bungieError(bungie) : new Error(bungie.Message || bungie.ErrorStatus || 'Bungie API error'); e.code = bungie.ErrorCode; e.wait = +bungie.ThrottleSeconds || 0; throw e;
     }
