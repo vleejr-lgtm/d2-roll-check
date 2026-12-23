@@ -89,7 +89,7 @@ The fake Bungie's single item read can now carry the lock bit and equipped flag 
 only when a test sets them. Limits of the reproduction: it controls which reads are late; it does not show how
 long the real Bungie stays late, or which cache answers.
 
-## 4. After Phase 1 (local, not deployed)
+## 4. After Phase 1: reproduction (merged as `126703e4`)
 
 `tests/repro/inventory_sync.py`. `tests/e2e_cloud_sync.py` runs it in CI and passes only when exactly the five Phase 3
 checks fail.
@@ -118,7 +118,8 @@ an id in their name.
 | P3-4 | Vault to equipped: the move and the equip are both sent |
 | P3-5 | and it is shown equipped |
 
-All five come from the app server refusing the second step while Bungie's read still shows the old place.
+All five come from the app server refusing the second step while Bungie's read still shows the old place: P3-1 and P3-4
+are the refused steps, P3-2, P3-3 and P3-5 follow from them (`05m-phase2-plan.md` section 1).
 
 ### Added checks
 
@@ -142,3 +143,66 @@ one settles it. At 5b9fd734 R1 and R3 fail, as do 10 of the new model checks.
 | `cloud/harness.mjs` | a single item read can carry the lock bit and equipped flag, when a test sets them | the fake could not express a fresh item read over a late profile |
 | `repro/inventory_sync.py` | also clears the newest-seen mint between scenarios | a new scenario rewinds the fake timestamps, which real Bungie does not do |
 | `repro/inventory_sync.py` | item 555 and a second carried weapon added for the new cases | original scenarios do not include it |
+
+## 5. After Phase 1: live run on staging (2026-12-22)
+
+Build `126703e4`, Worker version `66c8d3bd-76fb-4ee1-8f5c-571d78cb441c`, read back and verified (served build read by
+the owner in the admin console). Owner's run against DIM on one account. Production untouched.
+
+### Acceptance
+
+| Scenario | Result |
+|---|---|
+| Equip on the Warlock: stays shown and verifies | passed |
+| Drag Vault to Warlock: shown at once, verified after 13 s | passed |
+| Warlock to Vault (second weapon), verified | passed |
+| Return the dragged weapon to the Vault | **failed twice** (refused, nothing sent); passed after a manual refresh |
+| Lock, verified after 31 s; unlock, verified | passed |
+| Lock made in DIM appears by itself (about 9 s, from screenshot times) | passed |
+| No accepted item jumped back | passed |
+| Final Vault count equals DIM (1272/1300) | passed |
+| Vault count while working | **a temporary discrepancy**, corrected by the next refresh; not explained |
+| Character to character; Vault to equipped | not run (Phase 3, still expected to fail) |
+| Postmaster pull; item moved in DIM; account switch or sign out | not run |
+
+The refused return: a stale single item preflight answer is the **reproduced local cause and the likely live cause,
+not a confirmed live root cause** (the live reason code was not recorded).
+
+Vault ordering: by code inspection the Vault list and the Vault column of Characters are sorted on every draw by fixed
+keys with the instance id last, so it is not first in, first out. The temporary count discrepancy stays **open**.
+
+Result: **conditional owner acceptance on staging. Not a production release approval.** DIM also showed old data for a
+while (its tooltip gave ages of 2 m 5 s and 1 m 42 s).
+
+### Diagnostics (cumulative, two days, includes pre Phase 1 samples)
+
+**Not a benchmark of Phase 1.** The samples are mixed and small, and a median over both builds cannot be split.
+
+| Measure | Phase 0 | Cumulative after |
+|---|---:|---:|
+| Transfer verification p50 (ms) | 68119 (n=3) | 1737 (n=7) |
+| Transfer acknowledgment p50 | 2962 | 2962 |
+| Transfer total p50 | 2986 | 2986 |
+| Transfer render p50 | 207 | 220 |
+| Transfer Worker p50 | 2831 | 2074 |
+| Transfer Worker write p50 | 230 | 173 |
+| Lock acknowledgment p50 | 6053 | 6297 |
+| Profile read p50 | 1965 | 2492 |
+| Profile read p95 | 8257 | 20546 |
+| D1 read p50 | 61 | 79 |
+| Snapshot age p50 | 6503 | 5173 |
+| Snapshot age p95 | 119598 | 154894 |
+
+The verification median must not be read as a speed up: the times seen on screen for the new build were 13 s and 31 s.
+The higher profile read and snapshot age p95 show Bungie answers can still be late by minutes.
+
+Outcomes: accepted and verified equip 2/2, lock and unlock 4/4, transfer 7/7; transfer not sent 2. Snapshots newer 64,
+older 11, same 22. Profile reads 99, Worker read observations 140. No throttles, retries or timeouts. Cache words
+DYNAMIC 33, EXPIRED 101, HIT 10, MISS 10; `server.read.cacheage` p50 6 s (n=9), `server.read.cachemax` 5 s (n=106),
+`server.transferItem.cacheage` 2 s (n=1), `server.transferItem.cachemax` 5 s (n=9). For a transfer these describe the
+server's last private read before the write (the item check).
+
+"Bungie answers" shows nine TransferItem observations and two errors. **The two are the app server's own refusals**, not
+errors from Bungie: the page records any answer that is not a success as an error (`cloud/cloudmode.js`), and 7
+accepted + 2 not sent = 9. The note "in-game changes are off on this server" in that view is fixed text in the perk
+history section and is out of date; see `05m-phase2-plan.md` 2A.

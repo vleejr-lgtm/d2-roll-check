@@ -1,5 +1,7 @@
 # 05M backlog (requirements only, nothing implemented)
 
+**Open from the Phase 1 staging run (2026-12-22)** are at the end of this file.
+
 From the 05L staging releases:
 1. **Server build stamp validation.** Before any deployment, an automated check must confirm that the built bundle contains the intended build id and fail the deploy otherwise. The `abdf0f0-1` staging deploy lacked the `D2CC_BUILD` definition, so the server recorded no build.
 2. **Strict deploys only.** Deploys use `--strict`, `--tag` and the build definition; a script should refuse to run without them.
@@ -31,3 +33,32 @@ confirmation steps.
 Not built. Record mint newer, same or older per `CF-Cache-Status` word, and `Age`, separately for profile and item
 reads, plus per read and body time in the preflight (`worker/app/src/timing.js`, `core.js`, Browser Diagnostics).
 Measurement only. See `05m-phase1-plan.md` section 3. Needs its own pull request and approval.
+
+## Open from the Phase 1 staging run (2026-12-22)
+
+Planned in `05m-phase2-plan.md`; nothing approved yet.
+
+- A second move of a just moved item can be refused. Reproduced locally with a late single item preflight answer;
+  likely the live cause, not confirmed. The same refusal is behind all five Phase 3 failures.
+- The refusal message does not say which check failed, and "Refresh" does not help.
+- The app's own refusals are counted as Bungie errors in Browser Diagnostics.
+- Browser Diagnostics says in-game changes are off on a server where moves are on.
+- **Open:** a temporary Vault count discrepancy, not explained. Note which page and which number when it is seen again.
+
+## Deterministic inventory sorting and item position stability (owner request, 2026-12-22)
+
+Backlog only. Confirmed by code inspection (not by a test): the Vault list and the Vault column of Characters are already sorted on every draw by
+fixed keys with the item instance id as the last tie break (`vault.html` `sorted`, `character.html` All + vault), so
+position is not first in, first out and does not depend on insertion order. Left to decide: which keys a player
+expects, whether positions should match DIM, and whether an item should stay put while it is waiting. Other lists
+were not checked.
+
+## Session scoped activity retention (owner request, 2026-12-22)
+
+Backlog only. User activity kept for the session with bounded cleanup, kept apart from required security and audit
+records, which are not to be shortened by it.
+
+## Cloudflare free tier budget (owner request, 2026-12-22)
+
+Backlog only. Requests, CPU, D1 and storage use against the free tier limits, measured before anything is changed.
+The loadout quick actions entry above stays as it is.
