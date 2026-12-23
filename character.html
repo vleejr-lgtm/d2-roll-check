@@ -182,6 +182,7 @@
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="gamedata.js?v=__BUILD__"></script>
+<script src="inventory.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="capacity.js?v=__BUILD__"></script>
 <script src="modrules.js?v=__BUILD__"></script>
@@ -340,7 +341,7 @@ function mk(it, cid, eq, inst){
   return { id: it.itemInstanceId || null, hash: it.itemHash, name: d.n || 'Item', icon: d.i || '', ornament: it.overrideStyleItemHash || 0, type: d.t || '', rar: d.tier || 0, cls: d.c, b: it.bucketHash, defB: d.b || it.bucketHash,
     // a subclass has no gear power: Bungie's number on it (10, -10) is not shown
     qty: it.quantity || 1, charId: cid, equipped: eq, postmaster: false, locked: !!(it.state & 1), power: it.bucketHash !== B.sub && ins.primaryStat ? ins.primaryStat.value : 0, gearTier: ins.gearTier || 0,
-    canEquip: ins.canEquip !== false, cannotEquipReason: ins.cannotEquipReason || 0, lockable: it.lockable !== false, equipAt: cid, loc: '',
+    canEquip: ins.canEquip !== false, cannotEquipReason: ins.cannotEquipReason || 0, lockable: it.lockable !== false, equipAt: it.d2ccMoved ? null : cid, loc: '',
     loadout: it.itemInstanceId && state.loadouts ? WeaponEval.inLoadout(state.loadouts, it.itemInstanceId) : null };
 }
 function readChars(p){
@@ -389,13 +390,13 @@ async function scan(opts = {}){
     // one snapshot for both views: space, inventory and stat names are read first, then characters, vault,
     // inventory and counts are swapped in together and drawn, so a mode or character switch never mixes two reads
     const keep = { space: state.space, vmoney: state.vmoney, vslots: state.vslots };
-    try { await readSpace(p); } catch { Object.assign(state, keep); }
-    let inv = null; try { inv = await readInventory(p); } catch (e){ console.warn('inventory', e); }
+    try { await readSpace(invView(p)); } catch { Object.assign(state, keep); }
+    let inv = null; try { inv = await readInventory(invView(p)); } catch (e){ console.warn('inventory', e); }
     if (!ticketLive(t)){ Object.assign(state, keep); throw staleAccount(); }
     const chars = (p.characters && p.characters.data) || {};
     state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
       .map(c => ({ id: c.characterId, name: CLASS[c.classType] || 'Character', light: c.light, cls: c.classType }));
-    readChars(p); state.inv = inv;
+    state.lastP = p; readChars(invView(p)); state.inv = inv;
     state.incomplete = !p.profileInventory || !p.profileInventory.data || !p.characterInventories || !p.characterInventories.data;
     state.lastScan = Date.now(); state.scanErr = ''; state.failCount = 0;
     try { await loadStatDefs(); } catch {}
@@ -416,11 +417,22 @@ async function scan(opts = {}){
 }
 // after a move, equip or pull that worked: read again shortly so vault counts, capacity and the other characters
 // match Bungie (one read even when several moves happen close together)
+// an accepted change (here or in another tab): draw the last answer again through the view. Not while dragging, with an
+// item open or in the middle of a move, so nothing the player is holding is swapped out underneath them.
+function redrawInventory(){
+  clearTimeout(state.invT);
+  if (!state.lastP || !state.acct) return;
+  if (state.scanning || dragging || (window.InvModel && InvModel.isBusy()) || !$('cPop').classList.contains('hidden')){ state.invT = setTimeout(redrawInventory, 300); return; }
+  const v = invView(state.lastP);
+  readChars(v); render();
+  readSpace(v).then(() => render()).catch(() => {});
+}
+window.addEventListener('d2rc:inventory', e => { if (e.detail.rescan){ if (auth.valid()) scan({ silent: true, manual: true }); } else redrawInventory(); });
 function refreshSoon(){ clearTimeout(state.reT); state.reT = setTimeout(() => { if (auth.valid()) scan({ silent: true, manual: true }); }, 2500); }
 // sign out or another account: nothing of the previous account stays on screen
 function clearPersonal(){
   state.full = []; state.items = []; state.chars = []; state.loadouts = null; state.vault = []; state.inv = null; state.space = []; state.vmoney = []; state.vslots = null;
-  state.money = []; state.lastScan = 0; state.scanErr = ''; state.bnetName = ''; closePop(); render();
+  state.money = []; state.lastScan = 0; state.scanErr = ''; state.bnetName = ''; state.lastP = null; clearTimeout(state.invT); closePop(); render();
 }
 
 const img = p => p ? 'https://www.bungie.net' + esc(p) : '';
@@ -537,14 +549,15 @@ const SUB_NOTE = { on: 'Equipped subclass. Characters does not change subclasses
   off: 'Not equipped. Switch to it in game, or apply a saved build that uses it (reviewed first) from ' };
 function tile(i, big){
   const v = verdictOf(i), drag = auth.valid() && i.id && !i.equipped && i.charId && !isSub(i) ? ' draggable="true"' : '';
-  return '<button' + drag + ' class="ctile r' + i.rar + (big ? ' big' : '') + (v && v.cls === 'trash' ? ' vtrash' : '') + '" data-item="' + esc(i.id || ('h' + i.hash)) + '" title="' + esc(i.name + (i.power ? ' · ' + i.power : '') + (i.gearTier ? ' · Tier ' + i.gearTier : '') + (v ? ' · ' + v.label : '')) + '">' +
+  const wait = !!i.id && invWait(i.id);
+  return '<button' + drag + ' class="ctile r' + i.rar + (big ? ' big' : '') + (v && v.cls === 'trash' ? ' vtrash' : '') + (wait ? ' tx-pending' : '') + '" data-item="' + esc(i.id || ('h' + i.hash)) + '" title="' + esc(i.name + (i.power ? ' · ' + i.power : '') + (i.gearTier ? ' · Tier ' + i.gearTier : '') + (v ? ' · ' + v.label : '') + (wait ? ' · ' + INV_WAIT_TIP : '')) + '">' +
     (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') +
     tierPips(i.gearTier) + (i.locked ? '<span class="lk">' + lockIcon(true) + '</span>' : '') +
     (i.id && typeof noteMark === 'function' && noteForShared(i.id) ? '<span class="nt">📝</span>' : '') +
     (i.power ? '<span class="pw">' + i.power + '</span>' : '') + (v ? '<span class="vt ' + v.cls + '">' + v.tag + '</span>' : '') + '</button>';
 }
 function slotHtml([label, b], c){
-  const eq = c.items.find(i => i.b === b && i.equipped), inv = c.items.filter(i => i.b === b && !i.equipped).sort((x, y) => y.power - x.power || y.rar - x.rar);
+  const eq = c.items.find(i => i.b === b && i.equipped), inv = c.items.filter(i => i.b === b && !i.equipped).sort((x, y) => y.power - x.power || y.rar - x.rar || String(x.id).localeCompare(String(y.id)));
   const free = Math.max(0, (b === B.sub || b === B.emblem || b === B.sparrow || b === B.ship ? inv.length : SLOTS - 1 - inv.length));
   const empties = Array.from({ length: free }, () => '<button class="ctile empty" data-fill="' + b + '" title="Empty slot: bring something from the vault"></button>').join('');
   return '<div class="cslot"><div class="ceq"><div class="cslot-lbl">' + esc(label) + '</div>' + (eq ? tile(eq, true) : '<span class="ctile big empty none"></span>') + '</div>' +
@@ -711,11 +724,11 @@ function renderAll(){
       h += togHead('b:' + b, 'dblbl', lbl, bc, bo);
       if (!bo) continue;
       for (const c of chars){
-        const eq = c.items.find(i => i.b === b && i.equipped), inv = c.items.filter(i => i.b === b && !i.equipped).sort((x, y) => y.power - x.power || y.rar - x.rar);
+        const eq = c.items.find(i => i.b === b && i.equipped), inv = c.items.filter(i => i.b === b && !i.equipped).sort((x, y) => y.power - x.power || y.rar - x.rar || String(x.id).localeCompare(String(y.id)));
         h += '<div class="dcell" data-dc="' + esc(c.id) + '" data-db="' + b + '">' + (eq ? dtile(eq, true).replace('<button', '<button data-eqc="' + esc(c.id) + '"') : '<span class="ctile big empty none" style="width:54px;height:54px"></span>') +
           '<div class="dinv">' + inv.map(i => dtile(i)).join('') + '</div></div>';
       }
-      const v = state.vault.filter(i => i.defB === b).sort((x, y) => (x.cls ?? 3) - (y.cls ?? 3) || y.power - x.power || y.rar - x.rar || x.name.localeCompare(y.name));
+      const v = state.vault.filter(i => i.defB === b).sort((x, y) => (x.cls ?? 3) - (y.cls ?? 3) || y.power - x.power || y.rar - x.rar || x.name.localeCompare(y.name) || String(x.id).localeCompare(String(y.id)));
       h += '<div class="dvault" data-dv="1" data-db="' + b + '">' + (v.length ? v.map(i => dtile(i)).join('') : '<span class="dim-lbl">Nothing in the vault</span>') + '</div>';
     }
   }
@@ -944,7 +957,7 @@ function openPm(key, anchor, c){
 }
 function openPicker(b, anchor, c){
   const fits = i => i.defB === b && (i.cls === 3 || i.cls === undefined || i.cls === c.cls || CLASS[i.cls] === c.name);
-  const list = state.vault.filter(fits).sort((x, y) => y.power - x.power || y.rar - x.rar || x.name.localeCompare(y.name));
+  const list = state.vault.filter(fits).sort((x, y) => y.power - x.power || y.rar - x.rar || x.name.localeCompare(y.name) || String(x.id).localeCompare(String(y.id)));
   const pop = $('cPop');
   const draw = q => { const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean), l = list.filter(i => !w.length || w.every(x => (i.name + ' ' + i.type + ' ' + (RAR[i.rar] || '') + (i.gearTier ? ' t' + i.gearTier : '')).toLowerCase().includes(x)));
     $('cPickList').innerHTML = l.length ? l.slice(0, 80).map(i => '<button data-pick="' + esc(i.id) + '">' + (i.icon ? '<img decoding="async" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') + '<span>' + esc(i.name) + (verdictOf(i) && ls.get('charLabels') !== '0' ? ' <span class="vb ' + verdictOf(i).cls + '">' + esc(verdictOf(i).label) + '</span>' : '') + '<small>' + esc([i.type, i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ')) + '</small></span></button>').join('') : '<div class="dim-lbl">Nothing in your vault for this slot.</div>';

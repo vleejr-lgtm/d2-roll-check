@@ -65,6 +65,8 @@ async def work(pg, app, ask):
     async with pg.expect_navigation(url=lambda u: u.startswith(app + '/index.html'), timeout=20000): await pg.click('[data-cldlg="go"]')
     await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn && localStorage.getItem('acctOwner') === '100:100001'")
     async def open_page(name='vault.html', ready=V):
+        # a pending change survives navigation (it is meant to): the one a previous scenario left is removed first
+        await pg.evaluate("localStorage.removeItem('invLedger')")
         await pg.goto(app + '/' + name); await until(pg, ready)
         await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn")
         await pg.evaluate("setGameChanges('100:100001', true, 'user')"); await until(pg, "gameChangesOn('100:100001') === true"); await pg.wait_for_timeout(400)

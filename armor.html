@@ -255,6 +255,7 @@
 <script src="applyplan.js?v=__BUILD__"></script>
 <script src="perkpanel.js?v=__BUILD__"></script>
 <script src="gamedata.js?v=__BUILD__"></script>
+<script src="inventory.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
 </head>
@@ -695,8 +696,9 @@ async function scan(opts = {}){
     await defsP;
     if (!ticketLive(t)) throw staleAccount();
     state.bungieTime = p.responseMintedTimestamp ? new Date(p.responseMintedTimestamp).getTime() : 0;
-    await buildArmor(p);
+    await buildArmor(invView(p));
     if (!ticketLive(t)){ clearPersonal('stale'); throw staleAccount(); }
+    invPatch(state.items);
     triage();
     trackDrops(p);
     // what disappeared since the last scan (dismantled, or moved off this account view)
@@ -1020,7 +1022,7 @@ function render(){
     const pullBtn = i.equipped ? '<button class="needauth uneq" data-act="unequip" data-id="' + esc(i.id) + '" title="Equips another piece for this slot so this one can be moved or dismantled">Unequip</button>' :
       (i.postmaster || i.charId !== selChar() ? '<button class="needauth" data-act="pull" data-id="' + esc(i.id) + '">' + (i.postmaster ? '📬 Pull' : '⬇ Pull') + '</button>' : '') +
       (i.charId ? '<button class="needauth" data-act="vault" data-id="' + esc(i.id) + '" title="Send to vault">To vault</button>' : '');
-    return '<div class="card wcard acard ' + i.v + (state.picked.has(i.id) ? ' picked' : '') + '" data-open="' + esc(i.id) + '" title="Click for details and comparison">' +
+    return '<div class="card wcard acard ' + i.v + (state.picked.has(i.id) ? ' picked' : '') + (invWait(i.id) ? ' tx-pending' : '') + '" data-open="' + esc(i.id) + '" title="Click for details and comparison' + (invWait(i.id) ? ' \u00b7 ' + INV_WAIT_TIP : '') + '">' +
       '<label class="pickbox"><input type="checkbox" data-pick="' + esc(i.id) + '"' + (state.picked.has(i.id) ? ' checked' : '') + '></label>' +
       // header: icon, name + subtitle, tier and verdict on one row
       '<div class="chead">' + tierIcon('<img decoding="async" class="icon" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(ornamentIcon(i)) : '') + '"' + ornAttrs(i) + ' alt="">', i.tier) +
@@ -1077,7 +1079,7 @@ function elOf(i){
   const t = [].concat(tagStore()[i.id] || []), lo = state.loadouts;
   const protect = window.WeaponEval ? !!(WeaponEval.prefs().protect || {})[i.id] : false;
   if (!window.ArmorView) return { lo: 'unknown', pw: [], flags: [], prot: 'none', cl: i.v === 'trash' ? 'review' : 'no', clWhy: '', junk: false };
-  return ArmorView.eligibility({ v: i.v, rated: true, stale: '', equipped: !!i.equipped, locked: !!i.locked, loadout: WeaponEval.inLoadout(lo, i.id), build: !!(window.Loadouts && Loadouts.has(i.id)), game: window.Loadouts ? Loadouts.gameHas(i.id) : null, tags: t, protect });
+  return ArmorView.eligibility({ v: i.v, rated: true, stale: '', equipped: !!i.equipped, locked: !!i.locked, loadout: WeaponEval.inLoadout(lo, i.id), build: !!(window.Loadouts && Loadouts.has(i.id)), game: window.Loadouts ? Loadouts.gameHas(i.id) : null, tags: t, protect, pending: invOpen(i.id) });
 }
 // your own tags always win and are never changed here; the suggested junk tag is only for a cleanup candidate
 function tagFor(i){ const s = tagStore(); if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); } return elOf(i).junk ? ['junk'] : []; }
@@ -1198,7 +1200,7 @@ $('bulkTags').querySelectorAll('input').forEach(cb => cb.onchange = () => cb.clo
 $('bulkTagApply').onclick = () => { const arr = [...$('bulkTags').querySelectorAll('input:checked')].map(c => c.value); bulkRun(arr.length ? 'Tagging ' + arr.join(' + ') : 'Clearing tags', picked(), async i => { await applyTags(i, arr); }); };
 $('bulkLock').onclick = needAuth(() => bulkRun('Locking', picked(), async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
 // unlocking only from this explicit, confirmed click; favorites and equipped pieces stay locked
-const keepLockedA = i => i.equipped || [].concat(tagStore()[i.id] || []).includes('favorite') || (state.loadouts && state.loadouts.ids.has(String(i.id))) || !!(window.Loadouts && Loadouts.has(i.id));
+const keepLockedA = i => i.equipped || invOpen(i.id) || [].concat(tagStore()[i.id] || []).includes('favorite') || (state.loadouts && state.loadouts.ids.has(String(i.id))) || !!(window.Loadouts && Loadouts.has(i.id));
 $('bulkUnlock').onclick = needAuth(async () => {
   const sel = picked().filter(i => i.locked), held = sel.filter(keepLockedA).length;
   if (!sel.length){ toast('None of the selected pieces are locked'); return; }
@@ -1695,6 +1697,8 @@ document.addEventListener('visibilitychange', () => { if (autoRefreshOk(60e3)) s
 // Cross-tab inventory refresh signal (05M Phase 1 acceptance correction): another open tab on this account
 // just confirmed a write (core.js markInventoryChanged); refresh through the same gate and floor as every
 // other auto-refresh path here -- no separate timer, no new rate limit to keep in sync.
+// an accepted change: move, equip and lock state on the cards, without triaging again
+window.addEventListener('d2rc:inventory', e => { if (e.detail.rescan){ if (auth.valid() && !state.scanning) scan({ silent: true }); return; } if (!state.items.length) return; invPatch(state.items); render(); });
 let invChangedT = 0;
 window.addEventListener('storage', e => {
   if (e.key !== 'invChanged' || !e.newValue) return;

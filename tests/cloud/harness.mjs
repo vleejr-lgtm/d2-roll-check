@@ -147,7 +147,8 @@ export function fakeBungie(){
     if (kind === 'item'){
       const it = user.items[u.pathname.match(/\/Item\/(\d+)\//)[1]];
       if (!it) return J({ ErrorCode: 1623, ErrorStatus: 'DestinyItemNotFound', Message: 'The item requested was not found.' }, 500);
-      return J({ ErrorCode: 1, Response: Object.assign({ item: { data: { itemHash: it.itemHash } } }, it.characterId ? { characterId: it.characterId } : {}) });
+      return J({ ErrorCode: 1, Response: Object.assign({ item: { data: Object.assign({ itemHash: it.itemHash }, it.state !== undefined ? { state: it.state } : {}) } },
+        it.equipped !== undefined ? { instance: { data: { isEquipped: it.equipped } } } : {}, it.characterId ? { characterId: it.characterId } : {}) });
     }
     if (kind === 'profile') return J({ ErrorCode: 1, Response: user.profile || { characters: { data: user.characters } } });
     return J({ ErrorCode: 1, Response: { echo: u.pathname + u.search } });

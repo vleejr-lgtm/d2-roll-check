@@ -57,6 +57,8 @@ async def work(pg, app, ask):
         await pg.click('[data-cldlg="go"]')
     await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn && localStorage.getItem('acctOwner') === '100:100001'")
     async def open_page(name, ready):
+        # a pending change survives navigation (it is meant to): the one a previous scenario left is removed first
+        await pg.evaluate("localStorage.removeItem('invLedger')")
         await pg.goto(app + '/' + name)
         await until(pg, ready)
         await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn")
@@ -67,7 +69,7 @@ async def work(pg, app, ask):
         await pg.wait_for_timeout(1200)
         await pg.click('#btnReload'); await pg.wait_for_timeout(2000)
     async def fresh():
-        await pg.evaluate("localStorage.setItem('stream','[]'); Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k))")
+        await pg.evaluate("localStorage.removeItem('invLedger'); localStorage.setItem('stream','[]'); Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k))")
         del posts[:]
 
     await open_page('vault.html', "document.querySelector('.vit') !== null")

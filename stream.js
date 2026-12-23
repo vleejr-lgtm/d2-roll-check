@@ -299,7 +299,10 @@
     renderStream();
   }
 
+  let lastProfile = null;
   window.trackDrops = function(p){
+    // what is drawn: accepted changes over a late answer (inventory.js). A signed-out lookup is left as it is.
+    if (mine() && p){ lastProfile = p; p = invView(p); }
     if (mine()) try { pmCapture(p); } catch (e){ console.warn('postmaster', e); }
     try { if (window.rollCapture) window.rollCapture(p); } catch {}
     // a signed-out lookup of someone else's name, or an answer for an account that is no longer signed in, is never
@@ -494,6 +497,7 @@
   let pm = null;                       // { at, chars: [{ id, name, items: [{ id, hash, qty }] }] }
   const pmNames = {};
   function pmCapture(p){
+    const held = pm && pm.chars;
     const chars = (p.characters && p.characters.data) || {}, inv = (p.characterInventories && p.characterInventories.data) || {};
     const insts = ((p.itemComponents || {}).instances || {}).data || {};
     if (!Object.keys(chars).length) return;
@@ -506,6 +510,8 @@
         inv: all.filter(it => it.bucketHash !== PM).map(it => ({ id: it.itemInstanceId || '0', hash: it.itemHash, qty: it.quantity || 1, bucket: it.bucketHash,
           locked: !!(it.state & 1), power: it.bucketHash === 3284755031 ? 0 : ((insts[it.itemInstanceId] || {}).primaryStat || {}).value || 0 })) };
     }) };
+    // a Postmaster run or Make room may be holding a character's record: it is updated, never swapped for another
+    if (held) pm.chars = pm.chars.map(c => { const b = held.find(x => x.id === c.id); return b ? Object.assign(b, c) : c; });
     pmButton(); pmWarn(); if (!$('pmPanel').classList.contains('hidden')) pmRender();
   }
   const pmTotal = () => pm ? pm.chars.reduce((n, c) => n + c.items.length, 0) : 0;
@@ -673,7 +679,7 @@
   async function makeRoom(ch, bucket, bind){
     if (!bucket || NO_VAULT.has(bucket)) return { err: bucket === 375726501 ? 'your engrams are full (open some in game)' : 'that slot can\'t be emptied into the vault', readonly: true };
     const rank = x => { const d = state.defs && state.defs[x.hash]; return [(d && d.tier) || 0, x.power]; };
-    const cands = ch.inv.filter(x => x.bucket === bucket && !x.locked)
+    const cands = ch.inv.filter(x => x.bucket === bucket && !x.locked && !invOpen(x.id))
       .sort((a, b) => { const ra = rank(a), rb = rank(b); return ra[0] - rb[0] || ra[1] - rb[1]; });
     // only a candidate whose definition was read and allows it: never a guess about somebody's gear
     let x = null;
@@ -683,7 +689,8 @@
       mayChange(bind);
       await bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: x.hash, stackSize: x.qty, transferToVault: true, itemId: x.id, characterId: ch.id, membershipType: state.acct.membershipType }, { bind });
     } catch (e){ return { err: NO_ROOM.test(e.message || '') ? 'your vault is full too' : 'couldn\'t move ' + pmDef(x.hash).n + ' to the vault (' + e.message + ')', ambiguous: !!e.ambiguous, readonly: !!e.readonly, stale: !!e.stale, held: !!e.held }; }
-    ch.inv = ch.inv.filter(y => y !== x);
+    const at = ch.inv.findIndex(y => y === x), same = at >= 0 ? at : ch.inv.findIndex(y => y.id === x.id && y.hash === x.hash);
+    if (same >= 0) ch.inv.splice(same, 1);
     const g = x.id !== '0' && state.gear && state.gear.get(x.id); if (g){ g.charId = null; g.loc = 'Vault'; }
     const own = x.id !== '0' && typeof byId === 'function' ? byId(x.id) : null; if (own){ own.charId = null; own.loc = 'Vault'; if ('where' in own) own.where = 'vault'; }
     return { moved: pmDef(x.hash).n + (x.qty > 1 ? ' ×' + x.qty : '') };
@@ -710,10 +717,32 @@
   // after a pull the item takes a slot: keep the count right for the next item in Pull all
   function landed(cid, it, bucket){ const ch = pm && pm.chars.find(c => c.id === cid); if (!ch) return;
     ch.items = ch.items.filter(x => !(x.id === it.id && x.hash === it.hash && (it.id !== '0' || x.qty === it.qty)));
-    if (bucket) ch.inv.push({ id: it.id, hash: it.hash, qty: it.qty, bucket, locked: false, power: 0 });
+    if (bucket && !(it.id !== '0' && ch.inv.some(x => x.id === it.id))) ch.inv.push({ id: it.id, hash: it.hash, qty: it.qty, bucket, locked: false, power: 0 });
     pmButton(); if (!$('pmPanel').classList.contains('hidden')) pmRender(); }
   // the item cards on Weapons, Armor and Vault pull from the postmaster through this too
   window.pmEnsureRoom = (cid, hash, instanced, force, bind) => ensureRoom(cid, hash, instanced, force, bind);
+  // an accepted change: the Postmaster list and the shared gear record follow the view
+  // Not while a Postmaster run or a move is going on: those keep the records themselves, and a redraw from the last
+  // answer would make them count an item twice.
+  let redrawT = 0;
+  function redrawPm(){
+    clearTimeout(redrawT);
+    if (!lastProfile || !mine() || !lastProfile.profileInventory || !lastProfile.profileInventory.data) return;
+    if (pmBusy || (window.InvModel && InvModel.isBusy())){ redrawT = setTimeout(redrawPm, 300); return; }
+    const v = invView(lastProfile);
+    // stacks (id '0') never enter the ledger: what was pulled or moved since that answer stays as this page knows it
+    const stacks = new Map(((pm && pm.chars) || []).map(c => [c.id, { items: c.items.filter(x => x.id === '0'), inv: c.inv.filter(x => x.id === '0') }]));
+    try {
+      pmCapture(v); state.gear = new Map(gearFromProfile(v).map(g => [g.id, g]));
+      if (pm && stacks.size){
+        for (const c of pm.chars){ const b = stacks.get(c.id); if (!b) continue;
+          for (const part of ['items', 'inv']) c[part] = c[part].filter(x => x.id !== '0').concat(b[part]); }
+        pmButton(); if (!$('pmPanel').classList.contains('hidden')) pmRender();
+      }
+    } catch (err){ console.warn('inventory', err); }
+  }
+  window.addEventListener('d2rc:inventory', e => { if (!e.detail.rescan) redrawPm(); });
+  window.addEventListener('d2rc:account', () => { lastProfile = null; });
   // only Bungie's own refusal (1642 DestinyNoRoomInDestination) makes room and sends again; wording never does
   window.pmIsNoRoom = e => !!e && !e.ambiguous && e.code === 1642;
   // Character page postmaster card: send one item to the vault through the same path

@@ -1,5 +1,7 @@
 # Inventory reliability: investigation and design proposal
 
+Live results after Phase 0 and the Phase 1 plan: `05m-phase0-baseline.md`, `05m-phase1-plan.md`.
+
 Status: **revision 2, for owner approval of Phase 0 only. Nothing is implemented.** No product code changed, no
 commit, merge, deployment or configuration change. Production is untouched and its writes stay off.
 
