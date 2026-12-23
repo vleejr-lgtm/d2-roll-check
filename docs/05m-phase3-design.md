@@ -90,7 +90,9 @@ No change to the server check, no database change, no new server route. **It doe
    unknown, stays unknown: held, never Waiting, never offered again. The code and `itemRead` are passed on only from
    that not sent path.
 3. The card says what is known: "Bungie accepted the move to the Vault. Its item check does not show it there yet, so
-   the last step was not sent." The plan (copy, target, the account binding of the first press, what was known before
+   the last step was not sent." If Bungie had first refused step 2 for too many requests and the resend then met the item
+   check, step 2 did reach Bungie once: the card keeps today's wording (`core.js` `writeAttempts`: Bungie refused it once
+   and it was not sent again) and must not say it was not sent. The plan (copy, target, the account binding of the first press, what was known before
    step 1) is held in the tab's memory only. The app watches the profile reads it already makes, reading the **raw**
    answers, never the Phase 1 display overlay. No new polling.
 4. **Continue** is offered only for an answer that is all of: the signed in account's own full read; newer than the
@@ -103,11 +105,13 @@ No change to the server check, no database change, no new server route. **It doe
    a full target slot means a Make room move first.
 6. **The press is checked again before anything leaves.** At the press, and again immediately before each write it
    sends (also after a Make room move or a definition lookup): the plan is still live; same account, changes still on;
-   the newest eligible answer still shows the copy at the intermediate place; no newer operation on the copy. A newer
-   eligible answer showing it anywhere else (the starting place included) or not at all withdraws Continue until a
-   still newer one shows it there again. If any check fails, nothing is sent and the card says why. A browser check
+   the newest of the account's own full reads that are newer than the baseline still shows the copy at the intermediate
+   place; no newer operation on the copy. A newer such read showing it anywhere else (the starting place included) or
+   not at all withdraws Continue until a still newer one shows it there again. If a check fails, nothing further is
+   sent and the card says why. A browser check
    cannot close the gap between checking and sending; **the server's item check stays mandatory** and unchanged.
-7. Continue can be refused again. Nothing is sent. The follow up reads stop once the intermediate place has been
+7. Continue can be refused again. Step 2 is then not sent, though a Make room move made for that press may already
+   have been. The follow up reads stop once the intermediate place has been
    shown, so after a second refusal usually **only the player's own refresh** brings a newer answer. The card says so.
 
 ### Carried and equipped are different places
@@ -176,7 +180,9 @@ Continue button**, and no automatic continuation.
 "Step 1 accepted" is what Bungie answered to the write. It is not a claim about where the item is now.
 
 Vault to equipped uses **two cards** today: the equip card supersedes the move card and ends "Not sent". A waiting step
-needs one card for the operation, or the move card left standing.
+needs one card for the operation, or the move card left standing. **A single card must not keep step 1's expected
+result:** for a transfer to a character the app accepts carried or equipped as shown (`core.js` `holdShown`), so a copy
+that is only carried would mark the whole operation Verified. Its expected result has to be the equip.
 
 **Recovery** never needs a special action: the normal Move and Equip buttons work after a partial operation (the grid
 may still be drawn from the Phase 1 overlay for up to 3 minutes). A held item uses the existing Review. Nothing is
@@ -207,7 +213,10 @@ retention period and about two or three more row writes per operation, and its o
 
 D1 figures are from `wrangler d1 info` and are one owner's use, not a load forecast.
 
-### Cloudflare CPU figures (supplied by the owner, 2026-12-23; `worker-cpu.md`, amended in PR #185)
+### Cloudflare CPU figures (supplied by the owner, 2026-12-23)
+
+They are recorded in `worker-cpu.md` by PR #185, which is not merged: until it is, that file does not contain them and
+the figures are repeated here.
 
 For the whole staging Worker, all routes together. The two sets are kept apart, and neither is mixed with the local
 figures or with browser timings.
