@@ -2,6 +2,7 @@
 # timed under its own name, every outcome is counted, nothing that identifies the player or an item is stored, and a
 # broken timer changes nothing about an action.
 import json, asyncio, subprocess, os
+from datetime import datetime, timedelta, timezone
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
@@ -16,10 +17,16 @@ LITE = {str(h): {"displayProperties": {"name": n, "icon": "/i.png"}, "itemType":
 DEFS = {'/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/%d/' % h: dict(LITE[str(h)], hash=h, doesPostmasterPullHaveSideEffects=False, nonTransferrable=False, allowActions=h != 666) for h in NAMES}
 DEFS['/Platform/Destiny2/Manifest/DestinyInventoryBucketDefinition/%d/' % KIN] = {"hash": KIN, "itemCount": 10, "category": 3}
 ITEMS = {'9111': {'itemHash': 111}, '9333': {'itemHash': 333, 'characterId': C1}, '9666': {'itemHash': 666}}
+# The fake answers are dated from the clock, never a calendar date: core.js latAdd keeps no age sample older than 31
+# days, so a fixed date stops being measured once it is that old. MINT0 + mint seconds keeps the answers' order and
+# gaps, and LAST_PLAYED keeps its distance from them; all of them are in the past.
+MINT0 = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=8)
+stamp = lambda t: t.strftime('%Y-%m-%dT%H:%M:%SZ')
+LAST_PLAYED = stamp(MINT0 + timedelta(days=7, hours=14))
 def profile(mint, locked=False):
-    ch = {"classType": 1, "light": 2000, "dateLastPlayed": "2026-11-30T00:00:00Z", "raceHash": 1, "emblemPath": "/e.png"}
+    ch = {"classType": 1, "light": 2000, "dateLastPlayed": LAST_PLAYED, "raceHash": 1, "emblemPath": "/e.png"}
     it = lambda h, i, b, **k: dict({"itemHash": h, "itemInstanceId": i, "bucketHash": b, "state": 0, "lockable": True}, **k)
-    return {"responseMintedTimestamp": '2026-11-22T10:00:%02dZ' % mint,
+    return {"responseMintedTimestamp": stamp(MINT0 + timedelta(seconds=mint)),
             "characters": {"data": {C1: dict(ch, characterId=C1), C2: dict(ch, characterId=C2)}},
             "profileInventory": {"data": {"items": [it(111, '9111', VAULT, state=1 if locked else 0), it(666, '9666', VAULT)]}},
             "characterInventories": {"data": {C1: {"items": [it(333, '9333', KIN)]}, C2: {"items": []}}},
