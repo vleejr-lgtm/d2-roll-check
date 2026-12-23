@@ -12,8 +12,9 @@ moved to the Vault in between. After a manual refresh the return transfer worked
 ### Why
 
 Before each write the app server reads that one item from Bungie (`/Item/{id}/?components=307`,
-`worker/app/src/actions.js` `preflight`) and refuses with 409 when the answer disagrees with the request. The page
-turns every 409 into that one message and discards the reason (`cloud/cloudmode.js`).
+`worker/app/src/actions.js` `preflight`) and refuses with 409 when the answer disagrees with the request, **or when
+Bungie answers that read with any error** (throttled, signed out, maintenance), which is also reported as
+`item_not_found`. The page turns every 409 into that one message and discards the reason (`cloud/cloudmode.js`).
 
 Reproduced on the built site with the fake Bungie (a scratch run of the `tests/repro` harness, not committed):
 
@@ -33,7 +34,7 @@ root cause.**
 
 - **Proven locally:** a late single item read produces exactly this message, with a correct request.
 - **Not proven:** that this is what happened live. The live reason code was not recorded. Also possible:
-  `item_not_found` (the copy briefly missing from the answer), a real move made elsewhere, and
+  `item_not_found` (the copy briefly missing from the answer, or Bungie returning an error to that read), a real move made elsewhere, and
   `account_not_selected` or `account_mismatch`, which are also 409 and get the same wrong message (`account.js`,
   `requireOwner`; unlikely here, since the other transfer went through).
 - A manual refresh reads the **profile**, never the item read the server uses. Live it most likely only let time pass.
@@ -73,26 +74,63 @@ prevented this:** the failed move was started after the first one was verified.
 
 No write is allowed, refused, repeated or delayed differently. What is added is what a refusal says.
 
-**1. Refusal reason classification.** The server's code reaches the page, and each group has its own plain words.
+**1. Outcome first, then reason.** Whether something was sent is decided by the server, never by the page guessing
+from a code it does not know.
 
-| Group | Codes (`actions.js`, `account.js`, `app.js`, `limits.js`, `grants.js`) | What the player is told |
+| Outcome | Only when |
+|---|---|
+| **Not sent** | the server answered `sent: false`, or a known pre dispatch refusal guarantees nothing left (today's browser side checks, and `csrf`, `cross_site`, `origin_not_allowed`, `wrong_host`, `account_mismatch`, `signin_required`, `reauth_required`, `writes_disabled`, `changes_off`, `operation_not_enabled`) |
+| **Unknown** | everything else that is not a definite answer from Bungie: an unexpected server error, a network failure, an unreadable answer, `duplicate_operation`, any unrecognised code without `sent: false` |
+
+Today's 409 branch in `cloudmode.js` says "nothing was sent" from the status alone. It will require `sent: false`
+(every 409 the server sends today has it, except `duplicate_operation`, which is handled first), so a real answer
+behaves as now. Retry, write holds, account binding and the error properties the rest of the app reads (`readonly`,
+`stale`, `ambiguous`, `lost`, `skip`, `code`, `wait`) stay exactly as they are; only wording and counting change.
+
+**Reason codes are an allowlist, with one fixed `unknown`.** A code outside it is counted and shown as `unknown`,
+whatever its outcome. Arbitrary error text and response payloads are never stored.
+
+| Group (all with `sent: false` or known pre dispatch) | Codes | What the player is told |
 |---|---|---|
 | Item check disagrees | `item_moved`, `item_not_found`, `item_mismatch` | Bungie's item check shows something else; nothing was sent; try again shortly |
+| Bungie did not answer the item check | `item_not_found` with an error from Bungie (see 3) | Bungie could not be asked about this item; nothing was sent |
 | Item or character not allowed | `not_your_character`, `not_transferrable`, `actions_not_allowed`, `pull_needs_game` | why this item cannot be changed |
 | Account and session | `signin_required`, `reauth_required`, `account_not_selected`, `account_mismatch`, `csrf` | sign in or reload |
 | Setting | `writes_disabled`, `changes_off`, `operation_not_enabled` | changes are off |
 | Could not check | `preflight_failed`, `refresh_busy`, `rate_limited`, `storage_unavailable`, `signin_unavailable` | nothing was sent; try again |
-| Not known | `duplicate_operation` | stays **unknown**, never shown as "not sent" |
-| Anything else | a code not listed here (bad request, wrong origin or host) | nothing was sent, with the code under Details |
 
 **2. Local refusals apart from Bungie errors.** Diagnostics counts "refused by the app", by code. A Bungie error is
-only an answer from Bungie that is not a success. Today a refusal is recorded as an error of `action:TransferItem`,
+only an answer from Bungie that is not a success. An item check that Bungie answered with an error is counted as "could not
+check" with its fixed category, since no change was attempted. Today a refusal is recorded as an error of `action:TransferItem`,
 so the "2 errors" in the latest report are the two refusals.
 
-**3. Profile against single item.** On `item_moved` or `item_not_found` only, the server reads the profile
-(components 102, 201, 205) once and reports `agrees` (the copy is exactly where the request says), `disagrees`,
-`missing` or `unavailable`. **The decision does not change**, whatever it says, and a failed or slow read (bounded)
-leaves the refusal as it is.
+**3. What the item read actually said.** Today a throttled or failed item read and a truly missing copy are both
+`item_not_found`. The refusal keeps its status, code and decision, and gains one fixed word for that read:
+`answered`, `not_found` (Bungie's item not found code, 1623 in the fake; to be confirmed on a real answer),
+`throttled`, `auth`, `unavailable` or `other_error`.
+
+**Profile against single item.** A profile read (components 102, 201, 205) is added only for an **eligible**
+refusal: the item read `answered` and the place differs (`item_moved`), or the copy is really absent (`answered`
+with no item, or `not_found`). Never for a throttled, signed out, unavailable or otherwise failed read, never for
+`item_mismatch`, never for another refusal. It reports `agrees` (the copy is exactly where the request says),
+`disagrees`, `missing` or `unavailable`, and:
+
+- is at most one read, for that one refused request;
+- uses the account and the token the request already has; it never refreshes a token, and a rejected token is
+  `unavailable`;
+- stays inside the existing limit of 120 actions a minute per account, which already counted the request. It is not
+  counted against a second limit, since that would be a new D1 statement;
+- has its own short time budget (about 3 s, not the 15 s of other reads). The browser does not cut off a change
+  request, so the server's budget is the bound;
+- **never changes the refusal**: a failed, slow or unreadable profile read gives the same answer as before, with
+  `unavailable`;
+- adds no D1 statement and stores nothing on the server.
+
+**Condition before building it: CPU.** Reading the profile to compare it means parsing it in the Worker, where other
+reads are streamed. The last local measurement of a live change was 7.8 ms against a 10 ms limit on the free plan
+(`worker-cpu.md`, not Cloudflare's billed figure). Going over ends in error 1102: the page would get no readable
+answer and treat a refused change as **unknown**, holding the item. So 2A measures this with a vault sized profile
+first, and **ships without the profile read if it does not fit with margin**.
 
 **4. Freshness and cache.** With the refusal: the item read's `CF-Cache-Status` word, `Age` and `max-age` (kept
 before the profile read, since `timing.js` holds only the last read), and the age of the profile answer from its
@@ -102,8 +140,10 @@ Across ordinary reads, the deferred measurement: mint newer, same or older per c
 **5. Retention and privacy.** Counts under fixed names in this browser's existing diagnostics (7 days, removed by
 Clear). Never an id, an item name, a place, a path or a payload. **Nothing new is stored on the server.**
 
-**6. No extra polling or D1 use.** At most one added Bungie read, only for a refused item check. No retry, no follow
-up read, no new D1 statement.
+**6. No extra polling or D1 use.** At most one added Bungie read, only for an eligible refusal. No retry, no follow
+up read, no new D1 statement, no persistent server side diagnostic record.
+
+**Not in 2A:** receipt based authorization, operation queuing, capacity changes or performance work.
 
 **Also in 2A:** correct the sentence "in-game changes are off on this server" in the perk history of Browser
 Diagnostics (`adminpage.js`). It is fixed text. Perk and loadout changes are refused by the server; moves, equips
@@ -179,14 +219,26 @@ separately, and refusal of a move from the wrong place.
 
 **2A**
 
+The live refusal reproduction (section 1's table) is committed as part of 2A, as a check of today's refusal. Every
+existing assertion stays, and `tests/repro/inventory_sync.py` keeps exactly the five expected Phase 3 failures
+(`tests/e2e_cloud_sync.py`).
+
 1. The live sequence: move, verified by the profile, item read late, move back. Still refused, with reason
    `item_moved` and profile `agrees`.
-2. Every code in the table shows its group's words and count; `duplicate_operation` stays unknown.
-3. Refusals are not counted as Bungie errors.
-4. In every mismatch case no request reaches Bungie's action endpoint, also when the profile agrees.
-5. The added read: `agrees`, `disagrees`, `missing`, failed and timed out; at most one; none on success.
-6. Stored diagnostics hold only fixed names and numbers; the D1 statement count of a refused and of an accepted
+2. **Uncertainty after dispatch can never become "not sent":** an error after the request reached Bungie, a lost
+   connection, an unreadable answer, `duplicate_operation`, a 409 and an unknown code without `sent: false`, and a
+   failing outcome record or audit. Each stays unknown, holds the item and is not resent.
+3. Every allowlisted code shows its group's words and count; anything else is `unknown`; no error text or payload is
+   stored.
+4. Refusals are not counted as Bungie errors.
+5. In every mismatch case no request reaches Bungie's action endpoint, also when the profile agrees.
+6. Eligibility: a throttled, signed out, failed or unreadable item read causes **no** profile read; `item_moved` and
+   a truly missing copy cause exactly one; success causes none.
+7. The added read: `agrees`, `disagrees`, `missing`, failed, over budget and token rejected. The refusal is the same
+   each time, in time, with no token refresh.
+8. Stored diagnostics hold only fixed names and numbers; the D1 statement count of a refused and of an accepted
    change is what it was.
+9. CPU of an eligible refusal with a vault sized profile, measured before the read is kept.
 
 **2C, only if ever approved**
 
@@ -203,7 +255,8 @@ accepted, a refused and a late move on Vault and Characters.
 - The live cause may not be `item_moved`; 2A is there to find out before anything changes.
 - Any form of 2C loosens a check, and depends on behaviour of Bungie that is not established.
 - Bungie's lag and caching are not controlled by us and may differ per endpoint and over time.
-- 2A's added read makes a refusal slower (not an accepted change) and is one more Bungie request each time.
+- 2A's added read makes an eligible refusal slower (not an accepted change), is one more Bungie request, and may not
+  fit the Worker's CPU budget (2A.3).
 
 ## 5. Decisions asked for
 
@@ -213,4 +266,5 @@ accepted, a refused and a late move on Vault and Characters.
 Advisor (Opus, as a subagent) reviewed the first draft from the code. Its points are included: a browser queue would not
 have prevented the failure, B alone fails the two step cases, account refusals share the wrong message, the signed
 receipt, the send deadline for a waiting change, and the Phase 3 boundary. The owner's review direction of 2026-12-22
-(diagnostics first; a receipt is not proof of place) came after and was not reviewed by the advisor.
+(diagnostics first; a receipt is not proof of place) and the independent review's two corrections (unknown outcomes,
+read eligibility) came after and were not reviewed by the advisor.
