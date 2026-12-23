@@ -74,6 +74,9 @@ final count. Full record: `05m-phase0-baseline.md` section 6. Limits of this res
 - Still open: the refusal of section 1, the Vault count discrepancy, the five Phase 3 failures in the reproduction
   (expected), #175 and #178.
 - One account, a small number of operations, on staging. Not a production approval.
+- **Functional acceptance only, not performance acceptance.** Cloudflare's figures for the whole Worker, supplied by
+  the owner the same day, are in `worker-cpu.md`: their CPU P99 is above the 8 ms target, the gate for each route is
+  still open, and no 2A regression is established.
 
 ## 1. What failed live
 
@@ -199,8 +202,8 @@ with no item, or `not_found`). Never for a throttled, signed out, unavailable or
 - adds no D1 statement and stores nothing on the server.
 
 **Condition before building it: CPU.** Reading the profile to compare it means parsing it in the Worker, where other
-reads are streamed. The last local measurement of a live change was 7.8 ms against a 10 ms limit on the free plan
-(`worker-cpu.md`, not Cloudflare's billed figure). Going over ends in error 1102: the page would get no readable
+reads are streamed. The last local measurement of a live change was 7.8 ms, in a benchmark where writes were off,
+against a 10 ms limit on the free plan (`worker-cpu.md`, not Cloudflare's billed figure). Going over ends in error 1102: the page would get no readable
 answer and treat a refused change as **unknown**, holding the item. So 2A measures this with a vault sized profile
 first, and **ships without the profile read if it does not fit with margin**.
 

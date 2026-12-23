@@ -12,6 +12,10 @@ a Postmaster pull was not run; the refusal, the Vault count discrepancy, the fiv
 open. The admin console's 15 minute sign-in freshness is existing behavior and was left unchanged. Production
 unchanged. Details: `docs/05m-phase0-baseline.md` section 6.
 
+This is functional acceptance, not performance acceptance or production approval. Cloudflare's staging figures (owner,
+Dec 23) show an aggregate CPU P99 above the 8 ms target; the per route CPU gate stays open and no 2A regression is
+established (`docs/worker-cpu.md`).
+
 ## 05M Phase 2A: refusal diagnostics (Dec 22 2026)
 
 The Phase 2 proposal was approved and merged (PR #181, `609bc9c4`). 2A was implemented in a draft pull request,

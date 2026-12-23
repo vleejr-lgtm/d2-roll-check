@@ -250,3 +250,11 @@ feels similar to DIM; that is an impression, not a controlled comparison.
 Confirmation delays of 11, 49, 96 and 114 seconds were observed. Each accepted change was confirmed by a later read,
 including reads made with the app's own refresh. Older snapshots arrived with both `EXPIRED` and `HIT` cache words, so
 the word alone does not tell an old answer from a new one.
+
+### Cloudflare CPU figures (separate from the acceptance above)
+
+The figures above are functional results and browser wall clock timings. **They are not performance acceptance.** The
+owner also supplied Cloudflare's Worker figures on 2026-12-23, recorded in `worker-cpu.md`: CPU P99 25 ms for the
+current version alone, and 17 ms (overview panel 15 ms) over seven days and all versions, against a target below 8 ms.
+The CPU gate for each route remains open. No 2A regression is established. Passing the operations above is neither
+performance acceptance nor production approval.

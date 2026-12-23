@@ -47,12 +47,21 @@ Updated 2026-12-23 after 2A (`05m-phase2-plan.md`).
 
 ## Open from the 2A staging run (2026-12-23)
 
-- A Postmaster pull has not been run live in Phase 1 or 2A.
+- A Postmaster pull has not been run live in Phase 1 or 2A. Deferred until an eligible item is available.
 - The new refusal and unknown outcome paths have only automated evidence.
 - Confirmation took up to 114 seconds. Recorded as an observation; no change is proposed and no polling is to be added.
 - Throttle refusals through the app server are counted as errors, not as throttled (unchanged by 2A).
 - Issue #175 (held items on cloud builds, production write release blocker) stays open until accepted on staging, and
   #178 (Phase 1 item write follow-ups) stays open.
+- **CPU gate open:** p99 below 8 ms with no error 1102, per route. Cloudflare's aggregate P99 is above it
+  (`worker-cpu.md`).
+
+### Outstanding owner tests on staging
+
+1. #175: a blocked request is held, and the app's Review lets it go. Recovery is only through Review or by checking the
+   item independently; safety holds are never cleared by hand.
+2. A character to character move.
+3. A Vault to equipped move.
 
 ## Admin console sign-in expiry (not inventory work, 2026-12-23)
 
