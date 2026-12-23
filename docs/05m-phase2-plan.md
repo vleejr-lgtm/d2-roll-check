@@ -69,7 +69,8 @@ final count. Full record: `05m-phase0-baseline.md` section 6. Limits of this res
 
 - The refusal of section 1 **did not recur**. Its cause is still unconfirmed and nothing here fixes it. This run did
   not exercise 2A's new refusal or unknown outcome paths. A follow up the same day did (`05m-phase0-baseline.md`
-  section 7): two second steps of a move were refused with `item_moved`, and a blocked request was held as unknown.
+  section 7): two second steps of a move were refused with `item_moved`, and a request blocked in the browser was held as
+  unknown. Other refusal codes and unclear Bungie answers still have automated evidence only.
 - A Postmaster pull was not run (no eligible item).
 - Still open: the refusal of section 1, the Vault count discrepancy, the five Phase 3 failures in the reproduction
   (expected), #175 and #178.

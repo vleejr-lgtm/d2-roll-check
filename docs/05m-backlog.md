@@ -50,12 +50,15 @@ Updated 2026-12-23 after 2A (`05m-phase2-plan.md`).
 ## Open from the 2A staging run (2026-12-23)
 
 - A Postmaster pull has not been run live in Phase 1 or 2A. Deferred until an eligible item is available.
-- The refusal and unknown outcome paths were exercised live in the follow up (`05m-phase0-baseline.md` section 7).
-  An answer lost after the server received the request still has automated evidence only.
+- The follow up exercised one refusal live (`item_moved` with an answered item read) and one unknown path (no answer,
+  the request blocked in the browser): `05m-phase0-baseline.md` section 7. Other refusal codes, and Bungie answers that
+  are unclear, unreadable or contradictory, still have automated evidence only.
 - Confirmation took up to 114 seconds. Recorded as an observation; no change is proposed and no polling is to be added.
 - Throttle refusals through the app server are counted as errors, not as throttled (unchanged by 2A).
 - Issue #175 (held items on cloud builds, production write release blocker): its recovery was observed on staging on
-  2026-12-23. It stays open until the owner decides. #178 (Phase 1 item write follow-ups) stays open.
+  2026-12-23, and compared with its criteria in `05m-phase0-baseline.md` section 7. It stays open until the owner
+  decides. #178 (Phase 1 item write follow-ups) stays open.
+- Small test gap: no test names holds for a public read (backlog only).
 - **CPU gate open:** p99 below 8 ms with no error 1102, per route. Cloudflare's aggregate P99 is above it
   (`worker-cpu.md`).
 

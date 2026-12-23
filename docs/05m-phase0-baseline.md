@@ -285,6 +285,20 @@ reload was not reported as tested.
 **The card said Verified for a change this app did not make.** The request was blocked, and the lock was done in DIM.
 A matching state is not proof that the app's write ran (backlog).
 
+### Issue #175 against its acceptance criteria
+
+| Criterion | Seen live | Automated |
+|---|---|---|
+| 1. A later read showing the change lifts the hold | yes, once (a lock) | `e2e_cloud_api_compat.py`, `e2e_cloud_txn_reconcile.py` |
+| 2. A read not showing it leaves the item blocked, and Review works | yes; accepted for two items | `e2e_cloud_api_compat.py` opens Review but declines it; accepting is tested only on the direct build (`e2e_write_retry.py`) |
+| 3. No older, other account or public read lifts a hold | **not observed** | older and other account: `e2e_cloud_write_safety.py`. Public: no test names holds; `cloudmode_tests.mjs` checks that public reads never reconcile cards, and `releaseHolds` sits behind the same condition in `cloudmode.js` |
+| 4. Nothing is ever resent | yes, in the network log | yes |
+
+Assessment: closing is defensible if the owner accepts criterion 3 on the automated evidence and that shared condition.
+Limits to state with it: only locks were tested live; the second item's details were not captured; no full browser
+reload was tested live (automated in `e2e_cloud_write_safety.py`); the blocked requests never reached the app server.
+Closing it would not approve production writes. Whether to close it is the owner's decision.
+
 ### Two step moves
 
 | Operation | First request | Second request | App | Checked after |
