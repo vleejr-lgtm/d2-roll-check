@@ -122,6 +122,97 @@ def _decode(maybe_bytes):
     return maybe_bytes
 
 
+# What a failing test printed, kept so the reason can still be read afterwards. stdout (the checks) and stderr
+# (browser and server warnings) are reported apart: joined, a run of certificate warnings filled the last 30
+# lines and pushed out the FAIL line and its values (Page tests run 51323402105). Reporting only: the pass,
+# fail and retry decisions in run() still read the full, unchanged output.
+TAIL = 30          # last lines kept per stream
+MAX_CHECKS = 40    # failing check lines kept
+MAX_EXTRA = 3      # lines kept after a failing check or an exception, for a value that spans lines
+MAX_LINE = 4000    # characters kept of one line (the errors line itself is never cut)
+CHECK_FAIL = re.compile(r'^\s*(?:FAIL(?:ED)?|not ok)\b')
+CHECK_OTHER = re.compile(r'^\s*(?:ok\b|PASS\b|--|errors\b|Traceback\b|$)')
+REDACTED = '[redacted]'
+SECRET_ENV = re.compile(r'KEY|TOKEN|SECRET|PASSW|CREDENTIAL', re.I)
+# every repeat that is followed by something else is bounded, so no input can make a pattern slow
+_Q = r'(?:\\?["\'])?'  # an optional quote, also as it looks inside escaped JSON
+_PAIR = r'[^\s=;,"\'\\]{1,100}=[^\s;,"\'\\]+'
+SECRET_SHAPES = [
+    (re.compile(r'\b(Bearer\s{1,4})[A-Za-z0-9._~+/=-]{8,}', re.I), r'\1' + REDACTED),
+    (re.compile(r'\b(Basic\s{1,4})[A-Za-z0-9+/=]{16,}', re.I), r'\1' + REDACTED),
+    (re.compile(r'\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+)*'), REDACTED),
+    (re.compile(r'\b(?:gh[a-z]_|github_pat_)[A-Za-z0-9_]{16,}'), REDACTED),
+    # name=value pairs only: whatever a check prints after the cookie stays readable
+    (re.compile(r'(cookie' + _Q + r'\s{0,4}[:=,]\s{0,4}' + _Q + ')' + _PAIR + r'(?:;\s{0,2}' + _PAIR + ')*', re.I), r'\1' + REDACTED),
+    (re.compile(r'(__Host-[A-Za-z0-9_-]{1,64}=)[^\s;,"\'\\]+'), r'\1' + REDACTED),
+    (re.compile(r'([?&#](?:code|state|token|access_token|refresh_token|client_secret|api_?key)=)[^&\s"\'#\\]{8,}', re.I), r'\1' + REDACTED),
+    (re.compile(r'((?:token|refresh|client_?secret|api[_-]?key|csrf|password|authorization)' + _Q + r'\s{0,4}[:=]\s{0,4}' + _Q + r')[^\s"\',;&})\\]{16,}', re.I), r'\1' + REDACTED),
+    (re.compile(r'(?<![0-9A-Za-z])[0-9a-fA-F]{32}(?![0-9A-Za-z])'), REDACTED),  # the shape of a Bungie API key
+]
+
+
+def redact(text):
+    """Removes the common credential shapes, and the value of any secret-named environment variable.
+    CI logs and artifacts of this repository are public; the tests use fake data, so this is a safety net."""
+    for name, value in os.environ.items():
+        if SECRET_ENV.search(name) and len(value) >= 8:
+            text = text.replace(value, REDACTED)
+    for pat, repl in SECRET_SHAPES:
+        text = pat.sub(repl, text)
+    return text
+
+
+def collapse(lines):
+    """Runs of the same line become one line with a count, so repeated noise cannot use up the tail."""
+    lines = [l if len(l) <= MAX_LINE else '%s... (%d more characters)' % (l[:MAX_LINE], len(l) - MAX_LINE) for l in lines]
+    out = []
+    for l in lines:
+        if out and out[-1][0] == l:
+            out[-1][1] += 1
+        else:
+            out.append([l, 1])
+    return [l if n == 1 else '%s  (repeated %d times)' % (l, n) for l, n in out]
+
+
+def failing_checks(lines):
+    """The FAIL lines with the values printed on them, plus up to MAX_EXTRA lines of a value that spans lines."""
+    kept, found, extra = [], 0, 0
+    for l in lines:
+        if CHECK_FAIL.search(l):
+            found += 1
+            extra = MAX_EXTRA
+        elif CHECK_OTHER.search(l) or not extra:
+            extra = 0
+            continue
+        else:
+            extra -= 1
+        if found <= MAX_CHECKS:
+            kept.append(l)
+    if found > MAX_CHECKS:
+        kept.append('(%d more failing checks not shown)' % (found - MAX_CHECKS))
+    return kept
+
+
+def lost_traceback(lines):
+    """The last Traceback of a stream when it starts above the kept tail, else nothing (the tail has it)."""
+    starts = [i for i, l in enumerate(lines) if 'Traceback' in l]
+    if not starts or starts[-1] >= len(lines) - TAIL:
+        return []
+    end = starts[-1] + 1
+    while end < len(lines) and (not lines[end].strip() or lines[end][0].isspace()):
+        end += 1
+    block = lines[starts[-1]:end + 1 + MAX_EXTRA]  # up to the exception line, and the start of its details
+    return block if len(block) <= TAIL else block[:5] + ['...'] + block[-(TAIL - 6):]
+
+
+def failure_report(stdout, stderr):
+    out, err = (collapse(redact(s).strip().splitlines()) for s in (stdout, stderr))
+    sections = [('failing checks', failing_checks(out) + failing_checks(err)),
+                ('traceback', lost_traceback(out) + lost_traceback(err)),
+                ('end of stdout', out[-TAIL:]), ('end of stderr', err[-TAIL:])]
+    return '\n'.join('        [%s]\n%s' % (title, '\n'.join('        | ' + l for l in ls)) for title, ls in sections if ls)
+
+
 def run(path, timeout=420):
     t0 = time.time()
     timed_out = False
@@ -129,18 +220,19 @@ def run(path, timeout=420):
         child_env = dict(os.environ, PYTHONIOENCODING='utf-8')
         out = subprocess.run([sys.executable, path], capture_output=True, text=True, encoding='utf-8', errors='replace',
                               timeout=timeout, cwd=OUT, env=child_env)
-        text = out.stdout + out.stderr
+        stdout, stderr = out.stdout, out.stderr
         returncode = out.returncode
     except subprocess.TimeoutExpired as e:
         # the process is already killed by subprocess.run/TimeoutExpired; partial output (bytes even with
         # text=True, per the stdlib) is still evidence -- a timeout must not come back emptier than any
         # other failure (05M M07: this is the single most common flake, e2e_block among others)
         timed_out = True
-        text = _decode(e.stdout) + _decode(e.stderr)
+        stdout, stderr = _decode(e.stdout), _decode(e.stderr)
         returncode = None
+    text = stdout + stderr
     secs = time.time() - t0
     if timed_out:
-        why = ('timed out after %ds' % timeout) + '\n' + '\n'.join('        | ' + l for l in text.strip().splitlines()[-30:])
+        why = ('timed out after %ds' % timeout) + '\n' + failure_report(stdout, stderr)
         return path, False, why, secs, 'timeout', None, _snapshot_candidates(t0, time.time())
     lines = [l for l in text.splitlines() if l.startswith('errors')]
     marker_clean = bool(lines) and lines[-1].strip() == 'errors []'
@@ -156,10 +248,9 @@ def run(path, timeout=420):
     elif kind == 'crash':
         why = 'crashed (Traceback), exit %s' % returncode
     else:
-        why = lines[-1]
+        why = redact(lines[-1])
     if not ok:
-        tail = '\n'.join('        | ' + l for l in text.strip().splitlines()[-30:])
-        why = why + '\n' + tail
+        why = why + '\n' + failure_report(stdout, stderr)
     return path, ok, why, secs, kind, parsed_errors, (None if ok else _snapshot_candidates(t0, time.time()))
 
 

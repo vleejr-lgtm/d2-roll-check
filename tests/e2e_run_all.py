@@ -2,7 +2,7 @@
 # temp directory. M06's own regression tests (two independent checkouts, stale symlinks and Windows
 # junctions) moved to tests/e2e_paths.py when run_all.py's old /home/claude linking logic was replaced by
 # tests/_paths.py; nothing here depends on that mechanism any more.
-import os, sys, tempfile, shutil, textwrap, importlib.util
+import os, sys, tempfile, shutil, textwrap, time, importlib.util
 HERE = os.path.dirname(os.path.abspath(__file__))
 errs = []
 
@@ -82,6 +82,96 @@ try:
     check(not ok and kind == 'timeout', 'a script that outlives its timeout is classified as a timeout (infrastructure-shaped), not an assertion failure')
     check('partial output before the timeout' in why, 'a timeout keeps whatever partial stdout the child managed to flush before being killed, not an empty reason')
     check(cand is not None and 'slow_scan.png' in cand, 'a timeout still returns screenshot candidates for preservation, not None')
+
+    # --- failure output: the failing check lines and their values survive any amount of warning noise ---
+    noisy = write_script(scripts_dir, 'noisy.py', """
+        import sys
+        print('  ok   an earlier check')
+        print('  FAIL the value is kept  {"offered": true, "waited": 25}')
+        for i in range(60): print('  ok   later check %d' % i)
+        for i in range(400): print('HTTP connection failed: TLS handshake failed: CertificateUnknown', file=sys.stderr)
+        print("errors ['the value is kept']")
+    """)
+    p, ok, why, secs, kind, parsed, cand = ra.run(noisy)
+    check(not ok and kind == 'assertion' and parsed == ['the value is kept'], 'noise does not change how a failure is classified or parsed')
+    check(why.startswith("errors ['the value is kept']\n"), 'the reason still starts with the errors line')
+    check('| ' + '  FAIL the value is kept  {"offered": true, "waited": 25}' in why, 'the FAIL line keeps its values under 400 warnings and 60 later checks', why)
+    check(why.count('CertificateUnknown') == 1 and '(repeated 400 times)' in why, 'repeated warnings are one line with a count', why)
+    check(why.index('[failing checks]') < why.index('[end of stdout]') < why.index('[end of stderr]'), 'failing checks come first, stderr is apart from stdout')
+    check('later check 59' in why and 'later check 5\n' not in why, 'the stdout tail is still kept, and still bounded')
+
+    varied = write_script(scripts_dir, 'varied.py', """
+        import sys
+        print('FAIL first line\\nsecond line of the value\\n  ok   next')
+        for i in range(200): print('warning %d' % i, file=sys.stderr)
+        print("errors ['first line']")
+    """)
+    why = ra.run(varied)[2]
+    check('FAIL first line' in why and 'second line of the value' in why.split('[end of stdout]')[0], 'a value that spans lines is kept, also when every warning is different', why)
+    check('next' not in why.split('[end of stdout]')[0], 'the check after it is not taken for part of the value')
+
+    many = ra.failing_checks(['FAIL %d' % i for i in range(100)])
+    check(len(many) == ra.MAX_CHECKS + 1 and '60 more' in many[-1], 'the list of failing checks is bounded and says how many are missing', many[-1:])
+
+    buried = write_script(scripts_dir, 'buried.py', """
+        import sys, traceback
+        try: raise RuntimeError('the real cause')
+        except RuntimeError: traceback.print_exc()
+        for i in range(100): print('warning %d' % i, file=sys.stderr)
+        sys.exit(1)
+    """)
+    p, ok, why, secs, kind, parsed, cand = ra.run(buried)
+    check(kind == 'crash' and 'RuntimeError: the real cause' in why, 'a traceback above the tail is kept', why)
+
+    fail_then_hang = write_script(scripts_dir, 'fail_then_hang.py', """
+        import sys, time
+        print('  FAIL seen before the hang  42', flush=True)
+        for i in range(100): print('warning %d' % i, file=sys.stderr)
+        sys.stderr.flush(); time.sleep(20)
+    """)
+    p, ok, why, secs, kind, parsed, cand = ra.run(fail_then_hang, timeout=3)
+    check(kind == 'timeout' and 'FAIL seen before the hang  42' in why, 'a timeout keeps the failing checks printed before it', why)
+    check(ra.run(clean)[2] == '', 'a passing test still has no reason text')
+
+    # credentials never reach the log or the evidence (all values here are made up)
+    fake_key, fake_env = 'ab12' * 8, 'made-up-env-value-123'
+    os.environ['D2RC_META_TEST_TOKEN'] = fake_env
+    try:
+        leaky = write_script(scripts_dir, 'leaky.py', """
+            import sys
+            k, e = %r, %r
+            print('  FAIL headers  {"X-API-Key": "' + k + '", "Authorization": "Bearer abcdefgh12345678"} status 401')
+            print('  FAIL url  https://localhost/?code=onetimecode99&view=home')
+            print('  FAIL cookie: __Host-d2rc_s=sessionvalue1; csrf=csrfvalue1')
+            print('jwt eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.sigsigsig', file=sys.stderr)
+            print('  FAIL env ' + e)
+            print('errors', ['headers ' + k])
+        """ % (fake_key, fake_env))
+        p, ok, why, secs, kind, parsed, cand = ra.run(leaky)
+    finally:
+        del os.environ['D2RC_META_TEST_TOKEN']
+    for secret in (fake_key, fake_env, 'abcdefgh12345678', 'onetimecode99', 'sessionvalue1', 'csrfvalue1', 'eyJ'):
+        check(secret not in why, 'redacted from the reason: ' + secret[:6], why)
+    check('status 401' in why and 'view=home' in why, 'the rest of a redacted line is kept', why)
+    check(parsed == ['headers ' + fake_key], 'the retry decision still reads the real, unredacted errors list')
+    plain = 'apiKey: missing, cookie: must be Secure, item 6917529000000000701, build a80e03eedab606daa8561e7cc862fb3fe33429ec'
+    check(ra.redact(plain) == plain, 'ordinary diagnostics are not redacted', ra.redact(plain))
+    for keep in ('Basic authentication required', 'url ?state=open&x=1', "{'un': True, 'turnon': False}", 'token: missing'):
+        check(ra.redact(keep) == keep, 'left alone: ' + keep, ra.redact(keep))
+    v = 'Zz9-made_up.value-0001'  # made up; each shape is checked on its own so one pattern cannot hide another
+    for shape in ('__Host-d2rc_s=%s', '{"token":"%s"}', '{"refresh": "%s"}', 'access_token=%s', 'api_key: %s', 'Authorization: %s', 'x-csrf: %s',
+                  '{\\"access_token\\": \\"%s\\"}', '/#code=%s', '["Set-Cookie", "sid=%s; Path=/"]', 'Bearer %s'):
+        check(v not in ra.redact(shape % v), 'redacted on its own: ' + shape, ra.redact(shape % v))
+    check('Zz9madeup' not in ra.redact('ghp_Zz9madeup00000000001'), 'a GitHub token shape is redacted')
+    got = ra.redact('FAIL cookie: sid=x; csrf=y; expected 3 got 4 status 401')
+    check('sid=x' not in got and 'csrf=y' not in got and 'expected 3 got 4 status 401' in got, 'only the cookie pairs go, the values after them stay', got)
+    # no input may make a pattern slow: this runs after the child, outside its time limit
+    t0 = time.time()
+    for bad in ('cookie:aaaa', '__Host-', 'cookie:a=b;', 'token', 'Bearer ', 'eyJaaaaaaaa.', 'cookie: a=b; '):
+        ra.redact(bad * 40000)
+    check(time.time() - t0 < 10, 'redaction stays fast on repeated near matches', round(time.time() - t0, 1))
+    long_line = ra.failure_report('  FAIL long ' + 'x' * 100000, '')
+    check(len(long_line) < 3 * ra.MAX_LINE and 'more characters' in long_line, 'a huge line is cut and says so', len(long_line))
 
     # --- M02: zero matched/discovered tests must fail the run, never report a clean "0 tests" ---
     empty_dir = os.path.join(tmp, 'empty_suite'); os.makedirs(empty_dir)
