@@ -3,11 +3,22 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 2: proposal only (Dec 22 2026)
+
+Phase 1 merged as `126703e4` (PR #180) and deployed to staging (Worker version `66c8d3bd`, read back verified). Live
+run: conditional acceptance on staging, not a production approval. **Failed:** a just moved weapon could not be moved
+back (refused by the server's item check, nothing sent); a temporary Vault count discrepancy is open. A stale
+single item preflight answer is the reproduced local cause and the likely live cause, not a confirmed root cause; the
+same refusal is behind all five Phase 3 failures. Vault ordering is fixed sorting (code inspection), not first in,
+first out. Proposal: `docs/05m-phase2-plan.md` (diagnostics first; any change to the server check needs its own
+approval; a signed receipt is design only). **Not implemented; awaiting owner review.** Results and
+diagnostics: `docs/05m-phase0-baseline.md` section 5. Production unchanged.
+
 ## 05M Phase 1: one inventory state (Dec 22 2026)
 
 Owner approved the Phase 0 baseline and the Phase 1 plan. Implemented locally: `inventory.js` draws accepted moves,
 equips, locks and pulls over late Bungie answers, with up to 6 read-only follow-up reads. Verification, write rules and
-the app server are unchanged. **Not committed, merged or deployed; awaiting owner review.** Phase 3 still owns the two
+the app server are unchanged. Later merged and deployed to staging (entry above). Phase 3 still owns the two
 step moves. Details: `docs/05m-phase1-plan.md` section 0, `docs/05m-phase0-baseline.md`. Loadout quick actions were
 added to `docs/05m-backlog.md` (not started).
 

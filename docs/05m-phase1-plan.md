@@ -1,6 +1,7 @@
 # Phase 1 implementation plan: one inventory state
 
-Status: **approved by the owner 2026-12-22 and implemented locally. Not committed, merged or deployed.** Follows
+Status: **merged as `126703e4` (PR #180) and deployed to staging 2026-12-22. Conditional owner acceptance on staging;
+one scenario failed and one observation is open (section 11). Not approved for production.** Follows
 `05m-inventory-reliability-proposal.md` (revision 2) and `05m-phase0-baseline.md`. Section 0 records what was built;
 where it differs from the plan below, section 0 is right.
 
@@ -269,9 +270,24 @@ jump back.
 |---|---|---|
 | 1 | shared state, ordering, ledger, follow-up reads, counts, waiting mark, one message, measurement | write order, server checks |
 | 1S (optional) | parallel reads, definition cache, one D1 batch | any check or rule |
-| 2 | one write queue per account, across tabs; item found again when its turn comes | server changes |
+| 2 | superseded by `05m-phase2-plan.md`: a queue alone does not fix the live refusal | |
 | 3 | server held transaction and database migration (two step moves) | needs its own review and approval |
 | 4 | floating cards, hover, messages, masterwork | |
 
 Risk to name: the model sits under four pages. Release it behind a local switch (`invModel`, on by default on
 staging) so it can be turned off without a redeploy.
+
+## 11. Staging acceptance (2026-12-22)
+
+Staging Worker version `66c8d3bd`, read back and verified. Full results and diagnostics:
+`05m-phase0-baseline.md` section 5.
+
+- **Passed:** accepted changes stayed shown; verification of equip, transfer, lock and unlock; a lock made in DIM
+  appeared by itself; final Vault count equal to DIM.
+- **Failed:** returning a just moved weapon to the Vault was refused twice, nothing sent. A stale single item preflight
+  answer is the reproduced local cause and the likely live cause, not a confirmed live root cause. The same refusal is
+  behind all five Phase 3 failures. The server check involved is unchanged by Phase 1. See `05m-phase2-plan.md`.
+- **Open:** a temporary Vault count discrepancy, not explained.
+- **Ordering:** confirmed by code inspection as fixed sorting on every draw, not first in, first out.
+- **Not run live:** character to character, Vault to equipped, Postmaster pull, an item moved in DIM, account switch.
+- The limitations in section 0 stand.
