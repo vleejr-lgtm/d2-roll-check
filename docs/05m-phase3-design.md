@@ -14,6 +14,12 @@ refuses when the answer disagrees (`actions.js` `preflight`). This design keeps 
 **Unknown outcomes are unchanged:** the item is held and the request is never sent again by the app. Only the existing
 Review, or a read that shows the change, releases it.
 
+**Throttling is unchanged.** One press is one operation started by the player. Inside it, a write is sent again only
+when Bungie itself answers with a known throttle code (`core.js` `ACTION_RETRY`: refused, not run), at most 3 times,
+each with a new operation id, and not when Bungie asks for a long wait. Those are bounded transport attempts of the same
+press. Never after an unknown outcome (no answer, an unreadable or contradictory answer, a code that does not say what
+happened), and never after the app server's own item check refusal.
+
 **The check is narrower than the rule, today.** Recorded here as existing gaps, not changed by this design:
 
 - it compares only which character holds the copy, never the bucket, so a Postmaster item and a carried item look
@@ -43,7 +49,7 @@ Not in scope: Apply Loadouts and in-game loadout slots (their own reviewed runs)
 work, dependency updates.
 
 When Bungie's reads are current, step 2 passes and nothing here applies. With a late read it is refused with
-`item_moved` (or `item_not_found`), nothing is sent, and the item stays where step 1 put it.
+`item_moved` (or `item_not_found`) and step 2 sends nothing. Step 1 was accepted by Bungie.
 
 ## 3. A consequence for the five expected failures
 
@@ -69,7 +75,7 @@ approved.**
 | P3-2 | After an eligible answer (section 4 step 4) shows the copy in the Vault, Continue appears; with the item read current, one press sends step 2 once and the copy is shown on the target, even while later reads do not show step 2 yet |
 | P3-3 | After step 2 is accepted, a half way answer does not draw the copy back in the Vault (within the Phase 1 limit) and sends nothing |
 | P3-4 | Vault to equipped with a late item read: the move is sent once; the equip is refused with nothing sent, and the operation is Waiting |
-| P3-5 | After Bungie shows the copy on the character, with the item read current, one press sends the equip once and the copy is shown equipped, even while later reads do not show the equip yet |
+| P3-5 | After Bungie shows the copy carried on the character (not equipped), with the item read current, one press sends the equip once and the copy is shown equipped, even while later reads do not show the equip yet |
 
 ## 4. Proposed design: a waiting second step
 
@@ -77,60 +83,104 @@ No change to the server check, no database change, no new server route. **It doe
 `cloud/cloudmode.js`**, which today turns every not sent 409 into the same error and drops the code and `itemRead`.
 
 1. Step 1 and step 2 are sent as today.
-2. If step 2 is refused **and known not sent** (`sent: false`, `item_moved` or `item_not_found`, item read
-   `answered` or `not_found`), the operation becomes **Waiting**: "Moved to the Vault. Bungie has not shown it there
-   yet." The plan (copy, target, the account binding of the first click, what was known before step 1) is held in the
-   tab's memory only.
-3. The app watches the profile reads it already makes. It reads the **raw** answers, never the Phase 1 display
-   overlay. No new polling.
+2. **Waiting is entered only when the page's existing classification has already decided that nothing was sent**
+   (`cloudmode.js` `nothingSent`), never from the raw fields of an answer. All of these: HTTP 409; the answer reports
+   **no `outcome`**; `sent: false`; not `duplicate_operation`; code `item_moved` or `item_not_found`; `itemRead`
+   `answered` or `not_found`. A `sent: false` that comes with any `outcome`, or any answer the classification treats as
+   unknown, stays unknown: held, never Waiting, never offered again. The code and `itemRead` are passed on only from
+   that not sent path.
+3. The card says what is known: "Bungie accepted the move to the Vault. Its item check does not show it there yet, so
+   the last step was not sent." The plan (copy, target, the account binding of the first press, what was known before
+   step 1) is held in the tab's memory only. The app watches the profile reads it already makes, reading the **raw**
+   answers, never the Phase 1 display overlay. No new polling.
 4. **Continue** is offered only for an answer that is all of: the signed in account's own full read; newer than the
    newest Bungie mint time seen before step 1 (`minted > baseline`; with no baseline, never offered); showing the
    copy at the intermediate place; and only if the copy had not been at that place recently (the Phase 1 entry's `was`
    list), since an older answer could show it there again. With no Phase 1 entry (`invModel` off, or the slot unknown)
-   Continue is never offered. Client clocks are not compared with Bungie's. **Cost of this rule:** Vault to a
-   character, then on to another within about 3 minutes, never gets Continue, because the Vault is a recent place.
+   Continue is never offered. Client clocks are not compared with Bungie's.
 5. **This observation only enables the button. It does not authorize the write.** The player presses it, and step 2
-   goes through the whole existing path, the server's own item check included, with the first click's binding. As today,
+   goes through the whole existing path, the server's own item check included, with the first press's binding. As today,
    a full target slot means a Make room move first.
-6. Continue can be refused again. Nothing is sent. The follow up reads stop once the intermediate place has been
+6. **The press is checked again before anything leaves.** At the press, and again immediately before each write it
+   sends (also after a Make room move or a definition lookup): the plan is still live; same account, changes still on;
+   the newest eligible answer still shows the copy at the intermediate place; no newer operation on the copy. A newer
+   eligible answer showing it anywhere else (the starting place included) or not at all withdraws Continue until a
+   still newer one shows it there again. If any check fails, nothing is sent and the card says why. A browser check
+   cannot close the gap between checking and sending; **the server's item check stays mandatory** and unchanged.
+7. Continue can be refused again. Nothing is sent. The follow up reads stop once the intermediate place has been
    shown, so after a second refusal usually **only the player's own refresh** brings a newer answer. The card says so.
-7. The plan ends after 3 minutes, on sign out, account switch, page close, changes turned off, a newer operation on
-   that copy (also from another tab), or an eligible newer answer showing the copy at a **third** place. A newer
-   operation means a newer card **or** a newer Phase 1 entry, since some moves make no card (the Postmaster panel,
-   Make room, Apply); the operation's own equip card does not count. Seen at the target, the operation is done. The
-   starting place does not end it (that is what a late read shows), nor does a copy missing from one answer. The card
-   then says where step 1 left the item. It is never resumed.
+
+### Carried and equipped are different places
+
+For Vault to equipped the intermediate and the target are the same character. They are told apart the way the app
+already records places (`inventory.js` `places`): carried on a character, equipped on it, or in its Postmaster.
+
+| Operation | Intermediate | Target |
+|---|---|---|
+| Character to character | in the Vault | on the target character |
+| Vault to equipped, unequip's replacement | **carried** on the character, not equipped | **equipped** on that character |
+
+Carried is never completion of an equip. A "third place" is one that is neither the intermediate nor the target (the
+starting place is treated as a possible late read).
+
+### When the plan ends
+
+After 3 minutes, on sign out, account switch, page close, changes turned off, a newer operation on that copy (also
+from another tab), or an eligible newer answer showing the copy at a third place. A newer operation means a newer card
+**or** a newer Phase 1 entry, since some moves make no card (the Postmaster panel, Make room, Apply); the operation's
+own equip card does not count. The starting place does not end it, nor does a copy missing from one answer. It is never
+resumed.
+
+**Ending a plan says what was accepted, not where the item is.** For example: "Bungie accepted the move to the Vault.
+The last step was not sent." The item's current place is whatever a read shows.
+
+**A target seen is not a step done.** If an eligible answer shows the copy at the target while step 2 was never sent
+(done in another app, for example), the plan ends and nothing is sent. The card says the item is there now and that
+this app did not send the last step. It is not marked Verified as this operation, and no write is confirmed or counted.
+
+### When Continue is never offered
+
+The recent place rule of step 4 blocks it, for example, for **Vault to character A, then A to character B within about
+3 minutes** (the second operation's intermediate place is the Vault, which the copy just left), or for an equip on a
+character the copy left a moment earlier, or when there is no Phase 1 entry. The card says so, and that the last step
+was not sent. Normal manual recovery: the player waits a little, refreshes, and uses the ordinary Move or Equip button.
+That is a new, separate operation through the same server check. If it is refused, nothing is sent and the player can
+try again later. The app may show the item in the intermediate place before Bungie's item check does. No hold is
+involved, and nothing needs clearing.
 
 Because the follow up reads are capped at 6 in 3 minutes, shared by all tabs and operations, and skipped in hidden
-tabs, Continue may not appear without a manual refresh.
+tabs, Continue may also not appear without a manual refresh.
 
 ### Alternative for step 5 (needs its own approval)
 
 Send step 2 automatically, **once**, when the same observation arrives. The authorization is identical (the server's
-item check), but it is an automatic second submission, which the app has avoided so far. Recommendation: start with
-Continue, and decide from live evidence.
+item check), but it is an automatic second submission, which the app has avoided so far. **Recommendation: the manual
+Continue button**, and no automatic continuation.
 
 ## 5. Outcomes
 
-| Step 1 | Step 2 | Card | Item | Next |
+| Step 1 | Step 2 | Card | What is known | Next |
 |---|---|---|---|---|
-| refused or not sent | not attempted | Rejected or Not sent | unchanged | player may repeat |
-| unknown | **never attempted** | Unconfirmed | held (existing rules) | refresh, then Review |
-| accepted | accepted | accepted, then Verified from a read | target | none |
-| accepted | refused by the app, not sent, late read | **Waiting** (new) | intermediate | Continue, or leave it |
-| accepted | refused by the app, other reason | Partly done, with the reason | intermediate | ordinary buttons |
-| accepted | refused by Bungie (for example no room) | Partly done, with Bungie's answer | intermediate | ordinary buttons |
-| accepted | unknown | **Unconfirmed** (as today, so a later read can still verify it) | held | refresh, then Review |
-| Make room accepted | requested move refused | the requested item's card, with the reason; the other item has moved | requested item unchanged, another moved | ordinary buttons |
-| Make room accepted | requested move unknown | **Unconfirmed**; the other item has moved | requested item **held** | refresh, then Review |
+| refused or not sent | not attempted | Rejected or Not sent | no change accepted | player may repeat |
+| unknown | **never attempted** | Unconfirmed | item held (existing rules) | refresh, then Review |
+| accepted | accepted | accepted, then Verified from a read | accepted at the target | none |
+| accepted | refused by the app, not sent, late read | **Waiting** (new) | step 1 accepted | Continue, or leave it |
+| accepted | not sent; the target then seen without it | Ended: not sent by this app | observed at the target | none |
+| accepted | refused by the app, other reason | Partly done, with the reason | step 1 accepted | ordinary buttons |
+| accepted | refused by Bungie (for example no room) | Partly done, with Bungie's answer | step 1 accepted | ordinary buttons |
+| accepted | unknown | **Unconfirmed** (as today, so a later read can still verify it) | item held | refresh, then Review |
+| Make room accepted | requested move refused | the requested item's card, with the reason | the other item's move was accepted | ordinary buttons |
+| Make room accepted | requested move unknown | **Unconfirmed** | requested item **held**; the other item's move was accepted | refresh, then Review |
 | Make room unknown | **requested move never sent** | Unconfirmed | the other item **held** | refresh, then Review |
+
+"Step 1 accepted" is what Bungie answered to the write. It is not a claim about where the item is now.
 
 Vault to equipped uses **two cards** today: the equip card supersedes the move card and ends "Not sent". A waiting step
 needs one card for the operation, or the move card left standing.
 
-**Recovery** never needs a special action: after a partial operation the item is in a real place and the normal Move
-and Equip buttons work on it (the grid may still be drawn from the Phase 1 overlay for up to 3 minutes). A held item
-uses the existing Review. Nothing is moved back automatically.
+**Recovery** never needs a special action: the normal Move and Equip buttons work after a partial operation (the grid
+may still be drawn from the Phase 1 overlay for up to 3 minutes). A held item uses the existing Review. Nothing is
+moved back automatically, and no hold is ever cleared by hand.
 
 If the tab closes while Waiting, the plan is lost. The saved Activity card must then read Partly done, not Waiting.
 
@@ -146,41 +196,65 @@ retention period and about two or three more row writes per operation, and its o
 
 ## 7. Cloudflare free tier
 
-| Limit (`capacity-and-cost.md`) | Staging, 24 h to 2026-12-23 | Effect of this design |
+| Limit (`capacity-and-cost.md`) | Staging | Effect of this design |
 |---|---|---|
-| D1 rows written 100,000 a day | 907 | the refused attempt happens today already; each Continue adds about 4 writes |
-| D1 rows read 5 million a day | 20,783 | each Continue about 6 statements that read |
+| D1 rows written 100,000 a day | 907 in 24 h to 2026-12-23 | the refused attempt happens today already; each Continue adds about 4 writes |
+| D1 rows read 5 million a day | 20,783 in the same 24 h | each Continue about 6 statements that read |
 | D1 storage 500 MB | 0.39 MB | nothing stored |
-| Worker requests 100,000 a day | not read | each Continue, its verification read and any restarted follow up reads; no polling |
-| Subrequests 50 per request | | unchanged |
-| **CPU 10 ms per request** | **not read** | no new processing per request |
+| Worker requests 100,000 a day | about 6,210 invocations in 7 days, all versions | each Continue, its verification read and any restarted follow up reads; no polling |
+| Subrequests 50 per request | not read per request | unchanged |
+| **CPU 10 ms per request** | **aggregate P99 above it (below)** | no new processing per request |
 
-Staging figures are from `wrangler d1 info` and are one owner's use, not a load forecast.
+D1 figures are from `wrangler d1 info` and are one owner's use, not a load forecast.
 
-**CPU is the open question.** The only figures are local, not Cloudflare's billed CPU: 7.8 ms for a live change
-(`worker-cpu.md`), and for a refused transfer as it is today (no profile read) a p99 of 13 to 20 ms
-(`05m-phase2-plan.md` section 0), above the project's bar of p99 under 8 ms. A request that runs out of CPU gets no
-readable answer, which the page treats as unknown and holds the item. **No added Worker processing should be
-proposed, and this design should not be approved for implementation, before the staging CPU percentiles and error
-1102 count are read from the Cloudflare dashboard.**
+### Cloudflare CPU figures (supplied by the owner, 2026-12-23; `worker-cpu.md`, amended in PR #185)
 
-## 8. Evidence to get first (owner, staging, no code)
+For the whole staging Worker, all routes together. The two sets are kept apart, and neither is mixed with the local
+figures or with browser timings.
 
-1. Worker `d2rc-app-staging` metrics from the Cloudflare dashboard: CPU time p50, p90, p99 and errors (exceeded
-   resources), last 7 days. The owner will obtain these.
-2. One character to character move and one Vault to equipped, on the current build. Never run live. They show whether
-   step 2 is refused in practice and how long Bungie takes to show step 1. A refused move leaves the item in the Vault;
-   a refused equip leaves it on the character, not equipped. Use items that do not matter for the next game session.
+| Set | CPU P50 | P90 | P99 |
+|---|---|---|---|
+| Current version only (`5ce5cca0`, build `037b7d2f`), 297 invocations, time window not recorded | 2.7 ms | 5.9 ms | 25 ms |
+| 7 days, all versions, about 6,210 invocations, detailed panel | 3.2 ms | 6.3 ms | 17 ms |
+
+- The overview panel showed a 7 day P99 of 15 ms; the difference from 17 ms is unexplained.
+- No exceeded resources outcome was displayed for the current version, but **the exact error 1102 count is not verified
+  as zero.**
+- About 2,810 HTTP 429 responses in the 7 day set, concentrated on December 21, none on the current version; source not
+  confirmed.
+- **The project's bar (p99 below 8 ms, no 1102) is for each route, and that gate remains open.** The aggregate P99 is
+  above the target. No Phase 2A regression is established.
+
+Local figures, not Cloudflare's: 7.8 ms for a live change in a benchmark where writes were off, and p99 13 to 20 ms for
+a refused transfer with a vault sized profile as it is today (`05m-phase2-plan.md` section 0).
+
+A request that runs out of CPU gets no readable answer, which the page treats as unknown and holds the item. **No added
+Worker processing is proposed, and no plan change, new infrastructure, migration or CPU optimization is authorized.**
+How the open gate is treated is the owner's decision before any approval to implement.
+
+## 8. Evidence still wanted (owner, staging, no code)
+
+One character to character move and one Vault to equipped, on the current build. Never run live. They show whether
+step 2 is refused in practice and how long Bungie takes to show step 1. After a refused step 2 nothing further is sent:
+step 1 was accepted (to the Vault, or to the character without equipping). Use items that do not matter for the next
+game session. The other outstanding staging test, the blocked request hold of #175, is not part of Phase 3.
 
 If step 2 is rarely refused, the smaller change (wording: "it is in the Vault, try again in a moment") may be enough.
 
 ## 9. Tests to add with an implementation
 
 - Late item read: step 2 refused, Waiting, no further request without a press.
+- Never Waiting for `sent: false` with any `outcome`, `duplicate_operation`, a contradictory or unreadable answer, or an
+  unknown outcome; those stay held.
 - Continue appears only under section 4 step 4: not from the overlay, an answer at or before the baseline, a place the
   copy was at before, another account or a public read.
-- One press starts one change (the existing throttle resends of up to 3 still apply, and a full target slot adds its
-  Make room move); a second refusal sends nothing more, and no press means no request.
+- A newer answer or operation between the offer, the press and the write stops it, also after a Make room move.
+- Vault to equipped: carried is not done; equipped is.
+- The target seen without a step 2 sent: not Verified, nothing confirmed or counted.
+- Ending or expiry words what was accepted, never a current place.
+- With Continue never offered, the ordinary button works as a new operation.
+- One press starts one operation (bounded throttle resends and a Make room move included); a second refusal sends
+  nothing more; no throttle resend after an unknown outcome or an item check refusal.
 - A late read showing the starting place, or missing the copy, does not end the plan; a third place does.
 - Bulk runs and callers that did not opt in behave as today.
 - Step 1 unknown: step 2 never sent. Step 2 unknown: held, never resent.
@@ -194,4 +268,4 @@ If step 2 is rarely refused, the smaller change (wording: "it is in the Vault, t
    the revised criteria.
 2. Continue button (recommended) or one automatic second attempt.
 3. Whether cross device order and recovery are wanted enough for a database migration (recommended: no).
-4. Run the two checks of section 8 before any approval to implement.
+4. Run the two moves of section 8, and decide how to treat the open CPU gate, before any approval to implement.
