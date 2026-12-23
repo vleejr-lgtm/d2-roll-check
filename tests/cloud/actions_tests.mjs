@@ -180,5 +180,56 @@ console.log('10. what Bungie does not allow is refused from Bungie\'s own defini
   ok(blind.status === 502 && blind.json.error === 'preflight_failed' && blind.json.sent === false, 'an unreadable definition sends nothing', blind.json);
   ok(B.writes.length === 0, 'none of them reached Bungie');
 }
+console.log('11. 05M Phase 2A: a refusal says what the item read answered; the decision, the reads and the sends are unchanged');
+{
+  await fresh();
+  await allowChanges(player, owner);
+  const bungie = (code, status, extra) => () => new Response(JSON.stringify(Object.assign({ ErrorCode: code, ErrorStatus: 'Fixture' + code, Message: 'secret text 100501' }, extra)), { status: status || 200, headers: { 'Content-Type': 'application/json' } });
+  const cases = [
+    ['a moved copy', null, { characterId: BNET + '501', itemId: BNET + '9002', itemReferenceHash: 222, transferToVault: true }, 409, 'item_moved', 'answered'],
+    ['another hash', null, { itemReferenceHash: 999999 }, 409, 'item_mismatch', 'answered'],
+    ['a copy Bungie does not have', null, { itemId: '999999999' }, 409, 'item_not_found', 'not_found'],
+    ['an answer with no item', bungie(1, 200, { Response: {} }), {}, 409, 'item_not_found', 'answered'],
+    ['a throttled read', bungie(36), {}, 409, 'item_not_found', 'throttled'],
+    ['a refused token', bungie(99, 401), {}, 409, 'item_not_found', 'auth'],
+    ['maintenance', bungie(5), {}, 409, 'item_not_found', 'unavailable'],
+    ['another Bungie error', bungie(1601), {}, 409, 'item_not_found', 'other_error'],
+    ['no connection', 'network', {}, 502, 'preflight_failed', 'unavailable'],
+    ['an unreadable answer', 'html', {}, 502, 'preflight_failed', 'unavailable'],
+    ['a time out', 'timeout', {}, 502, 'preflight_failed', 'unavailable']
+  ];
+  for (const [name, how, extra, status, code, word] of cases){
+    if (how) B.queue('item', how);
+    const from = B.calls.length, tokens = B.tokenCalls();
+    const r = await player.post('/api/actions/transferItem', Object.assign({ owner, opId: randOpId() }, transferBody(extra)));
+    const made = B.calls.slice(from);
+    ok(r.status === status && r.json.error === code && r.json.sent === false && r.json.itemRead === word, name + ': ' + code + ' as before, read "' + word + '"', r.json);
+    ok(made.filter(c => c.kind === 'write').length === 0 && made.filter(c => c.kind === 'item').length === 1 &&
+      made.filter(c => c.kind === 'profile').map(c => c.search).join() === '?components=200' && B.tokenCalls() === tokens,
+      name + ': nothing sent, one item read, no added profile read, no token call', made.map(c => c.kind + c.search));
+    ok(!JSON.stringify(r.json).includes('secret text') && Object.keys(r.json).sort().join() === 'error,itemRead,sent', name + ': only fixed words leave the server', r.json);
+  }
+  ok(B.writes.length === 0, 'none of them reached Bungie');
+}
+
+console.log('12. 05M Phase 2A: nothing that happens after dispatch is ever reported as not sent');
+{
+  await fresh();
+  await allowChanges(player, owner);
+  const lock = () => player.post('/api/actions/setLockState', Object.assign({ owner, opId: randOpId() }, lockBody()));
+  for (const how of ['network', 'html', 'timeout', 'http500']){
+    B.queue('write', how);
+    const r = await lock();
+    ok(r.json.sent !== false && !(r.json.outcome === 'ok'), 'write answer "' + how + '": never "not sent", never success', [r.status, r.json]);
+  }
+  // the outcome record and the audit failing after Bungie accepted
+  const prepare = W.env.DB.prepare.bind(W.env.DB);
+  const sends = B.writes.length;
+  W.env.DB = Object.assign(Object.create(W.env.DB), { batch: W.env.DB.batch.bind(W.env.DB), prepare: sql => { if (/^UPDATE action_ops|^INSERT INTO events/.test(sql)) throw new Error('storage'); return prepare(sql); } });
+  const r = await lock();
+  W.env.DB = W.db;
+  ok(r.status === 200 && r.json.outcome === 'ok' && r.json.sent === true && B.writes.length === sends + 1, 'a failed record and audit after the send do not turn it into "not sent"', [r.status, r.json]);
+}
+
 await W.mf.dispose();
 process.exit(done() ? 1 : 0);

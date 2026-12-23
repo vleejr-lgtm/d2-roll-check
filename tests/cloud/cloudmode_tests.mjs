@@ -4,6 +4,7 @@
 // unreadable consent check. Runs the real file in a minimal vm sandbox -- no browser, no network, no app
 // worker -- with a mocked CloudApi whose exact calls this test inspects directly.
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { suite } from './harness.mjs';
@@ -116,6 +117,96 @@ console.log('3. an ambiguous outcome, a refusal before sending, and a claimed op
   context.navigator.onLine = false; const before = calls.post.length;
   e = await fail(200, {});
   ok(e && !e.ambiguous && e.readonly && calls.post.length === before, 'offline: nothing is sent and nothing is left unknown', e && e.message);
+}
+
+console.log('3b. 05M Phase 2A: "not sent" only when the server says so or the refusal comes before dispatch; refusals are not Bungie errors');
+{
+  const { context, calls, queued } = await grantedSession();
+  const notes = [], refused = [], unknown = [];
+  context.opsNote = (cls, ms, outcome) => notes.push(outcome);
+  context.latRefused = (code, itemRead) => refused.push([code, itemRead]);
+  context.latUnknown = code => unknown.push(code);
+  const body = { characterId: '100501', itemId: '1009003', transferToVault: true, itemReferenceHash: 1, stackSize: 1, membershipType: 3 };
+  const run = async (status, data) => {
+    notes.length = refused.length = unknown.length = 0; queued.post.push({ status, data });
+    const posts = calls.post.length; let err = null;
+    try { await context.bungie('/Destiny2/Actions/Items/TransferItem/', body); } catch (e) { err = e; }
+    ok(calls.post.length === posts + 1, 'sent to the app server once, never again (' + status + ' ' + (data.error || data.outcome) + ')');
+    return err;
+  };
+  let e = await run(409, { error: 'item_moved', sent: false, itemRead: 'answered' });
+  ok(e.stale && !e.ambiguous && /item check shows something else/.test(e.message) && /Nothing was sent/.test(e.message), 'item_moved: its own words, the same error properties as before', e.message);
+  ok(notes.length === 0 && refused.join() === 'item_moved,answered' && unknown.length === 0, 'counted as the app\'s refusal, not as a Bungie error', [notes, refused]);
+  e = await run(409, { error: 'item_not_found', sent: false, itemRead: 'throttled' });
+  ok(/Bungie could not be asked about this item/.test(e.message) && e.stale, 'a failed item check says Bungie could not be asked', e.message);
+  for (const [status, data] of [[409, { error: 'item_moved' }], [409, { error: 'somethingNew' }], [500, { error: 'internal' }], [500, {}], [502, { error: 'preflight_failed' }],
+    [200, { nonsense: true }], [403, { error: 'somethingNew' }], [409, { error: 'duplicate_operation' }]]){
+    e = await run(status, data);
+    ok(e.ambiguous && !e.readonly && !e.stale && !/nothing was sent/i.test(e.message), status + ' ' + (data.error || '(no error)') + ' without sent: false stays unknown', e.message);
+    ok(notes.length === 0 && refused.length === 0 && unknown.length === 1, 'and is counted as unknown, neither as a refusal nor as a Bungie error', [notes, refused, unknown]);
+  }
+  e = await run(502, { outcome: 'ambiguous', sent: true });
+  ok(e.ambiguous && notes.join() === 'unknown' && unknown.join() === 'bungie_unclear' && refused.length === 0, 'sent with no clear answer: unknown, counted apart from Bungie\'s errors', [notes, unknown]);
+  // a success or refusal that carries no usable Bungie code, or contradicts itself, is not Bungie's word
+  for (const [name, data] of [['ok with no bungie', { outcome: 'ok', sent: true }], ['refused with no bungie', { outcome: 'refused', sent: true }],
+    ['refused with bungie null', { outcome: 'refused', sent: true, bungie: null }], ['refused with no code', { outcome: 'refused', sent: true, bungie: { ErrorStatus: 'x' } }],
+    ['refused with a text code', { outcome: 'refused', sent: true, bungie: { ErrorCode: '1642' } }], ['ok with a text code', { outcome: 'ok', sent: true, bungie: { ErrorCode: '1', Response: 0 } }],
+    ['refused with code 0', { outcome: 'refused', sent: true, bungie: { ErrorCode: 0 } }], ['refused with code 1.5', { outcome: 'refused', sent: true, bungie: { ErrorCode: 1.5 } }],
+    ['ok with an error code', { outcome: 'ok', sent: true, bungie: { ErrorCode: 1642 } }], ['refused with the success code', { outcome: 'refused', sent: true, bungie: { ErrorCode: 1, Response: 0 } }],
+    ['refused that says not sent', { outcome: 'refused', sent: false }], ['ok with its code that says not sent', { outcome: 'ok', sent: false, bungie: { ErrorCode: 1, Response: 0 } }], ['ok that says not sent', { outcome: 'ok', sent: false, error: 'item_moved' }]]){
+    for (const status of [200, 409]){
+      e = await run(status, data);
+      ok(e.ambiguous && !e.readonly && !e.stale && e.code === undefined && !/nothing was sent/i.test(e.message), status + ' ' + name + ': unknown, never a rejection', e.message);
+      ok(notes.join() === 'unknown' && unknown.join() === 'bad_answer' && refused.length === 0, status + ' ' + name + ': counted as unknown', [notes, unknown, refused]);
+    }
+  }
+  for (const [status, data] of [[403, { outcome: 'refused', error: 'writes_disabled' }], [401, { outcome: 'ok', error: 'reauth_required' }]]){
+    e = await run(status, data);
+    ok(e.ambiguous && !e.readonly && !e.stale, data.error + ' on an answer that also claims an outcome stays unknown', e.message);
+  }
+  ok(context.D2RC_CLOUD.session.signedIn === true, 'and does not sign the page out');
+  e = await run(200, { outcome: 'ambiguous', sent: false });
+  ok(e.ambiguous && unknown.join() === 'bungie_unclear', 'ambiguous that says not sent stays unknown', e.message);
+  for (const status of [500, 200]){
+    e = await run(status, { error: 'weird secret 100501' });
+    ok(e.ambiguous && /\((unknown)\)\./.test(e.message) && !e.message.includes('secret'), 'an unclear answer never shows the server\'s text either (' + status + ')', e.message);
+  }
+  // what Loadouts, the perk panel and Apply make of each refusal marked stale: never rate limiting, a sign-in or the network
+  const require = createRequire(import.meta.url), AP = require('../../applyplan.js');
+  globalThis.ApplyPlan = AP; globalThis.ModRules = require('../../modrules.js');
+  const AL = require('../../applyloadout.js');
+  for (const [code, itemRead] of [['item_moved', 'answered'], ['item_not_found', 'throttled'], ['item_not_found', 'not_found'], ['item_mismatch', 'answered'], ['account_mismatch'], ['account_not_selected'], ['somethingNew']]){
+    e = await run(409, { error: code, sent: false, itemRead });
+    for (const [name, classify] of [['perks', AP.classify], ['apply', AL.classify]]){
+      const c = classify(e);
+      ok(c.code === 'bungie' && c.why === e.message && !/Bungie refused/.test(c.why), name + ': ' + code + ' keeps code "bungie" and says what the app said', c);
+    }
+  }
+  e = await run(418, { error: 'weird secret 100501', sent: false });
+  ok(e.readonly && !e.ambiguous && /\(unknown\)\. Nothing was sent/.test(e.message) && !e.message.includes('secret'), 'a code outside the list is shown as unknown, never its text', e.message);
+  for (const code of ['not_your_character', 'account_mismatch', 'account_not_selected', 'preflight_failed', 'refresh_busy', 'rate_limited', 'storage_unavailable', 'signin_unavailable', 'not_transferrable', 'actions_not_allowed', 'pull_needs_game']){
+    e = await run(code.startsWith('account') ? 409 : 403, { error: code, sent: false });
+    ok(!e.ambiguous && (e.stale || e.readonly) && /nothing was sent|This item cannot|Bungie does not allow|Visit the Postmaster/i.test(e.message) && !/\(unknown\)/.test(e.message), code + ' has its own words', e.message);
+  }
+  for (const [status, code] of [[403, 'writes_disabled'], [403, 'changes_off'], [403, 'operation_not_enabled'], [403, 'csrf']]){
+    e = await run(status, { error: code });
+    ok(e.readonly && !e.ambiguous && refused.length === 1 && notes.length === 0, code + ': a refusal known to come before dispatch', e.message);
+  }
+  e = await run(200, { outcome: 'refused', sent: true, bungie: { ErrorCode: 1642 } });
+  ok(e && notes.join() === 'error' && refused.length === 0, 'Bungie\'s own refusal is still a Bungie error', [notes, refused]);
+  await run(200, { outcome: 'ok', sent: true, bungie: { ErrorCode: 1, Response: 0 } });
+  ok(notes.join() === '' && notes.length === 1 && refused.length === 0, 'and a success is counted as before', notes);
+  // a Bungie code that does not say what happened is an open outcome, not a Bungie error
+  context.UNKNOWN_OUTCOME = new Set([1651]);
+  e = await run(200, { outcome: 'refused', sent: true, bungie: { ErrorCode: 1651 } });
+  ok(e.code === 1651 && notes.join() === 'unknown' && unknown.join() === 'bungie_unclear', 'an unclear Bungie code keeps its code and is counted as unknown', [e.code, notes, unknown]);
+  // the app server does not answer at all: its own transport failure, not an error from Bungie
+  notes.length = unknown.length = 0;
+  const post = context.D2RC_CLOUD.api.post;
+  context.D2RC_CLOUD.api.post = () => Promise.reject(new Error('cut'));
+  let lost = null; try { await context.bungie('/Destiny2/Actions/Items/TransferItem/', body); } catch (err) { lost = err; }
+  context.D2RC_CLOUD.api.post = post;
+  ok(lost && lost.ambiguous && lost.lost && notes.join() === 'transport' && unknown.join() === 'no_answer', 'no answer from the app server: unknown, counted as transport', [notes, unknown]);
 }
 
 console.log('4. write availability depends on BOTH server-confirmed consent and the global switch');

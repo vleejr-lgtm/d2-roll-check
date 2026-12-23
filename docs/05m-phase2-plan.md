@@ -1,7 +1,64 @@
 # Phase 2 proposal: a second change to the same item
 
-Status: **investigation and proposal only. No product code is changed. Awaiting owner and independent review.**
-Code read at `main` `126703e4`. Follows `05m-phase1-plan.md` and replaces the Phase 2 row of its section 10.
+Status: **the proposal was approved and merged (PR #181, `609bc9c4`). Part 2A is implemented in a draft pull request,
+awaiting independent review; not merged or deployed. 2B, 2C and Phase 3 are not approved. Section 0 records what was
+built; where it differs from the proposal below, section 0 is right.** Code read at `main` `126703e4`. Follows
+`05m-phase1-plan.md` and replaces the Phase 2 row of its section 10.
+
+## 0. As built: 2A
+
+### The profile comparison is left out
+
+Measured locally before writing it, with a temporary prototype that was removed: a refused transfer in the bundled
+worker under workerd (Miniflare), V8 profiler busy time per request, 120 requests each, inventory of 1,300 in the
+vault, 400 other stored items and three characters (563 kB for components 102, 201, 205). Ryzen 7 7800X3D.
+
+| Refused transfer | p50 ms | p95 ms | p99 ms |
+|---|---:|---:|---:|
+| as today, run 1 | 6.48 | 16.65 | 19.60 |
+| as today, run 2 | 4.87 | 11.91 | 13.17 |
+| with the profile read, run 1 | 9.57 | 21.15 | 29.90 |
+| with the profile read, run 2 | 9.66 | 26.97 | 31.29 |
+| with the profile read, 600 in the vault (290 kB) | 8.68 | 13.40 | 24.44 |
+
+Parsing and searching the 560 kB answer alone, in Node, takes 0.6 ms (p99 1.3 ms); the rest is receiving the answer
+and local overhead. The project's bar is p99 below 8 ms (`worker-cpu.md`). **Adequate margin is not demonstrated, so
+there is no profile read**: no `agrees` or `disagrees`, and no profile answer age with a refusal. This is not
+Cloudflare's billed CPU time. It also shows that today's refusal is already above the bar at p99 in this local
+measure, which 2A does not change; only staging figures from the Cloudflare dashboard can settle that.
+
+### What was built
+
+- The server adds one fixed word, `itemRead`, to a refusal from the single item read (`answered`, `not_found`,
+  `throttled`, `auth`, `unavailable`, `other_error`). Status, code, decision, reads and database statements are as
+  before.
+- The page says "nothing was sent" only on `sent: false` or a refusal known to come before dispatch, **including a
+  409**. Everything else that is not Bungie's own answer is unknown: held, never resent.
+- Each refusal group has its own words. A code outside the list is `unknown`, and server text is never shown or kept.
+  They do not say "try again", which the perk and Apply reports read as rate limiting; `applyplan.js` `classify` shows
+  the app's own refusal as it is, with the same report code as before.
+- A sign-in refusal's count is saved at once, because the page signs out right after it.
+- Refusals are counted as `refused.<code>`, with `.read.<word>` and `.cache.<word>` for an answered item check;
+  open outcomes as `unknown.<word>`: `bungie_unclear` (the server got no readable answer from Bungie), `bad_answer`
+  (a success or refusal without a usable Bungie code, or one that contradicts it), `no_answer` (the app server did not
+  answer), else the answer's code or `unknown`. No cache word is kept when the item read could not be read, since the
+  header may be an earlier read's.
+- Per action, only an answer that carries Bungie's own code counts as a Bungie error, except the codes that do not say
+  what happened (`UNKNOWN_OUTCOME`), which count as `bungie_unclear`. `bungie_unclear` and `bad_answer` count as
+  "Outcome unknown" and `no_answer` as "No app answer", with their time in p50 and p95 as before. The operations monitor
+  keeps both counts from a pasted report and does not count them among Bungie's answers.
+- Not changed: on the direct-to-Bungie path (the GitHub Pages build, which is retired) a missing or unreadable answer
+  still counts under Errors; its item hold was already right. Throttle refusals through the app server still count as
+  errors, not as throttled, as before 2A.
+- A success or refusal counts only with a whole Bungie `ErrorCode` that agrees with it. Before this, one without a code
+  was read as a rejection, which released the item's hold; it is now unknown: held, never resent. An answer that
+  reports an outcome is also never read as "nothing was sent".
+- Snapshot order (newer, same, older) and age are also kept per Cloudflare cache word of the profile answer.
+- Browser Diagnostics has a "Refused by the app" table and a separate "Outcome not known" table, and the perk history
+  note no longer says in-game changes are off.
+- Committed reproduction: `tests/repro/inventory_sync.py` Q1 to Q6 (your live sequence) and S1, S2 (an unclear 409).
+  Exactly the five Phase 3 checks still fail.
+
 
 ## 1. What failed live
 

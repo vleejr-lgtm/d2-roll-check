@@ -83,7 +83,7 @@ function sanitizeClient(raw){
   const out = { v: 1, at: typeof j.at === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(j.at) ? j.at : '', days: num(j.days, 30), api: {}, perks: {}, watch: [] };
   for (const [k, b] of Object.entries(j.api || {}).slice(0, 30)){
     if (!CLASS_RE.test(k) || !b || typeof b !== 'object') continue;
-    out.api[k] = { n: num(b.n), err: num(b.err), thr: num(b.thr), to: num(b.to), rt: num(b.rt), p50: num(b.p50, 600000), p95: num(b.p95, 600000), ts: num(b.ts, 86400) };
+    out.api[k] = { n: num(b.n), err: num(b.err), thr: num(b.thr), to: num(b.to), rt: num(b.rt), unk: num(b.unk), net: num(b.net), p50: num(b.p50, 600000), p95: num(b.p95, 600000), ts: num(b.ts, 86400) };
   }
   const p = j.perks || {};
   for (const k of ['runs', 'applied', 'failed', 'partial', 'unverified', 'mismatch', 'throttled', 'confirmed', 'differs']) out.perks[k] = num(p[k]);
@@ -321,16 +321,17 @@ function evaluate(p, prev, now){
   const r = p.client;
   if (!r || !r.at || hours(r.at, now) > T.clientDays * 24) Object.assign(cl, { summary: 'No recent report from a browser (Settings, Operations, Send to system health)', skipped: true });
   else {
-    let calls = 0, thr = 0, err = 0; for (const x of Object.values(r.api)){ calls += x.n; thr += x.thr; err += x.err; }
+    // a change with no confirmed answer is not one of Bungie's answers
+    let calls = 0, thr = 0, err = 0, open = 0; for (const x of Object.values(r.api)){ const o = (x.unk || 0) + (x.net || 0); calls += x.n - o; open += o; thr += x.thr; err += x.err; }
     const sock = r.api['action:InsertSocketPlugFree'];
     const pk = r.perks || {}, watch = (r.watch || []).filter(x => x.differs || x.failed);
-    cl.data = { calls, thr, err, socketP95: sock ? sock.p95 : 0, perks: pk, reportAt: r.at };
+    cl.data = { calls, thr, err, open, socketP95: sock ? sock.p95 : 0, perks: pk, reportAt: r.at };
     if (pk.mismatch || pk.differs || watch.length) set(cl, 'maintenance', { origin: 'internal', summary: 'Perk change shown differently from what Bungie reads back (' + ((pk.mismatch || 0) + (pk.differs || 0)) + ' time' + ((pk.mismatch || 0) + (pk.differs || 0) === 1 ? '' : 's') + ')' + (watch.length ? '; known issue ' + watch.map(x => x.id).join(', ') + ' recurred' : ''),
       cause: 'Card drawn from an answer that a later read contradicted, usually right after a throttled change (known issue KI-03A-1, uncertain)', certain: false,
       action: 'Follow docs/apply-god-perks.md Known issues; the app now redraws from the confirming read. Use the Claude Code prompt in the report.', needsIssue: true, labels: ['regression', 'needs-review'] });
     else if (calls >= T.clientMinCalls && thr * 100 / calls > T.clientThrottlePct) set(cl, 'degraded', { origin: 'external', summary: Math.round(thr * 100 / calls) + '% of ' + calls + ' Bungie answers were throttled', cause: 'Bungie rate limits (sustained)', certain: true, action: 'None unless it lasts: item actions retry with backoff. Avoid bulk actions while it lasts.' });
     else if (sock && sock.n >= 3 && sock.p95 > T.socketSlowMs) set(cl, 'degraded', { origin: 'external', summary: 'Socket changes are slow (p95 ' + sock.p95 + ' ms over ' + sock.n + ')', cause: 'Bungie item action latency', certain: false, action: 'None unless it lasts.' });
-    else cl.summary = calls + ' Bungie answers, ' + thr + ' throttled, ' + err + ' errors; ' + (pk.runs || 0) + ' perk changes (' + (pk.applied || 0) + ' applied, ' + (pk.failed || 0) + ' failed, ' + (pk.unverified || 0) + ' unconfirmed), reported ' + ago(r.at, now);
+    else cl.summary = calls + ' Bungie answers, ' + thr + ' throttled, ' + err + ' errors' + (open ? ', ' + open + ' with no confirmed answer' : '') + '; ' + (pk.runs || 0) + ' perk changes (' + (pk.applied || 0) + ' applied, ' + (pk.failed || 0) + ' failed, ' + (pk.unverified || 0) + ' unconfirmed), reported ' + ago(r.at, now);
   }
   out.push(cl);
 
