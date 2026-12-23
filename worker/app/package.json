@@ -7,8 +7,8 @@
     "node": ">=22.19.0"
   },
   "devDependencies": {
-    "miniflare": "5.20261208.1",
-    "wrangler": "4.173.1"
+    "miniflare": "5.20261216.0",
+    "wrangler": "4.176.0"
   },
   "overrides": {
     "miniflare": {
@@ -16,6 +16,6 @@
     }
   },
   "dependencies": {
-    "@simplewebauthn/server": "14.2.0"
+    "@simplewebauthn/server": "14.2.1"
   }
 }
