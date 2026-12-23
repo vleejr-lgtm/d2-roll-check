@@ -190,7 +190,7 @@ function client(){
       gameDataHtml(t.data, tiles) +
       latencyHtml(t.lat) +
       '<h2 class="gh">Bungie answers</h2>' + (rows.length ? table(['Request', 'Calls', 'p50', 'p95', 'Throttled', 'Retries', 'Errors', 'Timeouts'], rows.map(([k, x]) => ['<code>' + esc(k) + '</code>', x.n, q(x.ms, 0.5), q(x.ms, 0.95), x.thr ? tag(x.thr + ' throttled', 'warn') + (x.ts ? ' <span class="dim">' + x.ts + ' s asked</span>' : '') : '0', x.rt, x.err ? tag(x.err, 'bad') : '0', x.to ? tag(x.to, 'bad') : '0'])) : '<p class="dim">No Bungie requests recorded in this browser yet.</p>') +
-      '<h2 class="gh">Perk change history (this browser)</h2><p class="dim">A record kept by this browser, not a server record. It does not show that anything changed in game: in-game changes are off on this server.</p>' + tiles([['Runs', P.runs], ['Applied', P.applied], ['Failed', P.failed], ['Partial', P.partial], ['Unconfirmed', P.unverified], ['Read back mismatch', P.mismatch], ['Hit a rate limit', P.throttled], ['Rechecked, same', P.confirmed], ['Rechecked, differs', P.differs]]) +
+      '<h2 class="gh">Perk change history (this browser)</h2><p class="dim">A record kept by this browser, not a server record. It does not show that anything changed in game. This server does not send perk or loadout changes.</p>' + tiles([['Runs', P.runs], ['Applied', P.applied], ['Failed', P.failed], ['Partial', P.partial], ['Unconfirmed', P.unverified], ['Read back mismatch', P.mismatch], ['Hit a rate limit', P.throttled], ['Rechecked, same', P.confirmed], ['Rechecked, differs', P.differs]]) +
       '<h2 class="gh">In-game loadout slot changes</h2>' + tiles([['Changes sent', P.loRuns], ['Verified', P.loVerified], ['Failed', P.loFailed], ['Partly done', P.loPartial], ['Unconfirmed', P.loUnconfirmed]]) +
       '<p class="dim">Known issue watch KI-03A-1 (Yeartide Apex, perk icons after a throttled change): ' + (ki ? esc(ki.runs) + ' run' + (ki.runs === 1 ? '' : 's') + ', ' + esc(ki.throttled) + ' throttled, ' + esc(ki.differs) + ' differed on recheck, last ' + when(ki.last) : 'no Yeartide Apex perk changes recorded') + '.</p>' +
       (recent.length ? '<h2 class="gh">Recent perk changes</h2>' + list(recent.map(r => '<b>' + esc(r.n || 'Perk change') + '</b> <span class="dim">' + when(r.at) + ' · ' + esc(r.via) + '</span> ' + tag(r.code, r.bad ? 'bad' : r.confirm === 'differs' ? 'warn' : 'good') + (r.thr ? ' ' + tag('rate limited x' + r.thr, 'warn') : '') + (r.confirm ? ' <span class="dim">recheck: ' + esc(r.confirm) + '</span>' : '') + (r.ver ? ' <span class="dim">confirmed by ' + esc(r.ver) + '</span>' : '') + (r.watch ? ' ' + tag(r.watch, '') : ''))) : '');
@@ -210,7 +210,16 @@ function client(){
     const unit = k => /^verifyreads[.]|^server[.].*(d1n|d1sqln|readn|writen|tokenn)$/.test(k) ? '' : /cacheage|cachemax/.test(k) ? ' s' : ' ms';
     return head + '<p class="dim">Milliseconds unless it is a count. p95 is shown from 20 samples. Outcomes include refused and unknown ones.</p>' +
       table(['Measure', 'Samples', 'p50', 'p95'], keys.map(k => { const a = [...s[k]].sort((x, y) => x - y); return ['<code>' + esc(k) + '</code>', a.length, q(a, 0.5) + unit(k), a.length >= 20 ? q(a, 0.95) + unit(k) : NA]; })) +
-      table(['Outcome or event', 'Count'], counts.map(k => ['<code>' + esc(k) + '</code>', c[k]]));
+      table(['Outcome or event', 'Count'], counts.filter(k => !/^(refused|unknown)[.]/.test(k)).map(k => ['<code>' + esc(k) + '</code>', c[k]])) +
+      refusalsHtml(c, counts);
+  }
+
+  /* 05M Phase 2A: changes the app itself refused before anything was sent. Not errors from Bungie. */
+  function refusalsHtml(c, counts){
+    const part = (title, note, re, head) => { const rows = counts.filter(k => re.test(k));
+      return '<h2 class="gh">' + title + ' (this browser)</h2><p class="dim">' + note + '</p>' + (rows.length ? table([head, 'Count'], rows.map(k => ['<code>' + esc(k) + '</code>', c[k]])) : '<p class="dim">None recorded in this browser.</p>'); };
+    return part('Refused by the app, nothing sent', 'Not errors from Bungie. <code>read</code> is what Bungie answered to the item check, <code>cache</code> the cache word of that answer.', /^refused[.]/, 'Refusal') +
+      part('Outcome not known', 'The app server answered without saying whether anything was sent. The item stays held until a read or your review settles it.', /^unknown[.]/, 'Answer');
   }
 
   /* 05K: what the shared game data did in this browser (core.js opsData): counts and times only. */

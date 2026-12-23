@@ -3,6 +3,15 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 2A: refusal diagnostics (Dec 22 2026)
+
+The Phase 2 proposal was approved and merged (PR #181, `609bc9c4`). 2A is implemented in a draft pull request,
+awaiting review: a refusal says which check failed and what Bungie answered to it, "nothing was sent" only when the
+server says so, the app's refusals counted apart from Bungie errors, snapshot freshness per cache word, and the live
+refusal reproduced as a committed test. The optional profile comparison was measured and left out (no CPU margin
+demonstrated). No write rule, database, polling or plan change. Not merged or deployed; production unchanged. Details:
+`docs/05m-phase2-plan.md` section 0.
+
 ## 05M Phase 2: proposal only (Dec 22 2026)
 
 Phase 1 merged as `126703e4` (PR #180) and deployed to staging (Worker version `66c8d3bd`, read back verified). Live
@@ -11,7 +20,7 @@ back (refused by the server's item check, nothing sent); a temporary Vault count
 single item preflight answer is the reproduced local cause and the likely live cause, not a confirmed root cause; the
 same refusal is behind all five Phase 3 failures. Vault ordering is fixed sorting (code inspection), not first in,
 first out. Proposal: `docs/05m-phase2-plan.md` (diagnostics first; any change to the server check needs its own
-approval; a signed receipt is design only). **Not implemented; awaiting owner review.** Results and
+approval; a signed receipt is design only). Approved and merged since (entry above). Results and
 diagnostics: `docs/05m-phase0-baseline.md` section 5. Production unchanged.
 
 ## 05M Phase 1: one inventory state (Dec 22 2026)

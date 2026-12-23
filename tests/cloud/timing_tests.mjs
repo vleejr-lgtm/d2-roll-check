@@ -85,6 +85,16 @@ console.log('2. on the real routes');
   ok(!h.includes('100001') && !h.includes('1009001'), 'no account or item id in the header', h);
   const refused = await player.post('/api/actions/setLockState', Object.assign(body(), { itemId: '999999999' }));
   ok(refused.status === 409 && refused.json.error === 'item_not_found' && refused.headers.get('Server-Timing') && W.B.writes.length === 1, 'a refusal is unchanged and is measured too', refused.json);
+  // 05M Phase 2A adds no database statement to a refusal, whatever the item read answered
+  const d1 = res => +((/d1;dur=[\d.]+;desc="(\d+)"/.exec(res.headers.get('Server-Timing') || '') || [])[1] || 0);
+  W.B.queue('item', () => new Response(JSON.stringify({ ErrorCode: 36 }), { headers: { 'Content-Type': 'application/json' } }));
+  const throttled = await player.post('/api/actions/setLockState', body());
+  ok(throttled.json.itemRead === 'throttled' && d1(throttled) === d1(refused) && d1(refused) >= 7 && d1(refused) <= 8 && d1(r) >= 10, 'a refusal takes the same database round trips as before (7, or 8 with a last seen update)', [d1(refused), d1(throttled), d1(r)]);
+  // the cache word sent with a refusal is the item read's, not the earlier character read's
+  const word = w => () => new Response(JSON.stringify({ ErrorCode: 1, Response: w === 'HIT' ? { characters: { data: W.B.users['100'].characters } } : {} }), { headers: { 'Content-Type': 'application/json', 'CF-Cache-Status': w } });
+  W.B.queue('profile', word('HIT')); W.B.queue('item', word('MISS'));
+  const linked = await player.post('/api/actions/setLockState', body());
+  ok(linked.json.error === 'item_not_found' && /cache;desc="MISS"/.test(linked.headers.get('Server-Timing') || ''), 'the cache word of a refusal is the item read\'s', linked.headers.get('Server-Timing'));
   const read = await player.get('/api/bungie/profile?components=200');
   ok(read.status === 200 && /d1;dur=\d+;desc="3"|d1;dur=\d+;desc="4"/.test(read.headers.get('Server-Timing') || ''), 'a private read reports its database round trips', read.headers.get('Server-Timing'));
   const anon = await W.browser().get('/api/bungie/profile?components=200');

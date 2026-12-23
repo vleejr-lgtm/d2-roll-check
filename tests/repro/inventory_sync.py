@@ -381,8 +381,44 @@ async def cases(pg, app, ask, posts, bungie, open_page, reload):
         off()
         check(not hits, 'K3 and no follow-up read is made afterwards', len(hits))
 
+    # ---- the owner's staging run on 126703e4 (2026-12-22): moved and verified, then refused on the way back ----
+    TELEMETRY = "(() => { opsFlush(); const t = JSON.parse(localStorage.getItem('opsTelemetry') || '{}'), c = {}; for (const d of Object.values(t.lat || {})) for (const [k, v] of Object.entries(d.c || {})) c[k] = (c[k] || 0) + v; let err = 0; for (const d of Object.values(t.days || {})) err += (d['action:TransferItem'] || {}).err || 0; return { c, err, text: JSON.stringify(t) }; })()"
+    async def return_refused_while_item_read_is_late():
+        away = {'9111': 'vault', '9333': C1, '9555': C1, '9444': C1}
+        await fresh('all', where=away, ready='9111')
+        await pg.evaluate("opsClear(); 0")
+        move = "moveItem(state.full.flatMap(c => c.items).concat(state.vault).find(i => i.id === '9111'), %s, false).then(() => 'ok', e => e.message)"
+        o = await pg.evaluate(move % "'100501'")
+        bungie(mint=20, where=dict(away, **{'9111': C1})); await reload()     # the profile catches up, the single item read has not
+        check(o == 'ok' and await until(pg, CARDS + ".some(c => String(c.itemId) === '9111' && c.status === 'verified')", 30), 'Q1 moved to the Hunter and verified from the profile', o)
+        sent = len(ask('writes'))
+        o = await pg.evaluate(move % 'null')
+        check('item check shows something else' in o and 'Nothing was sent' in o and len(ask('writes')) == sent and await pg.evaluate(WHERE, '9111') == [C1],
+              'Q2 the return is refused while the item read is late: nothing is sent to Bungie', (o, await pg.evaluate(WHERE, '9111')))
+        await reload(); o = await pg.evaluate(move % 'null')
+        check('item check shows something else' in o and len(ask('writes')) == sent, 'Q3 a manual refresh does not change that: it never reads the item', o)
+        t = await pg.evaluate(TELEMETRY)
+        check(t['c'].get('refused.item_moved') == 2 and t['c'].get('refused.item_moved.read.answered') == 2 and t['c'].get('refused.item_moved.cache.NONE') == 2 and t['err'] == 0,
+              'Q4 counted as the app\'s refusals with what the item read answered, not as Bungie errors', (t['c'], t['err']))
+        check(not [x for x in ('9111', '100501', '100001', 'Autumn') if x in t['text']], 'Q5 no item, character, account or name is stored')
+        ask('items ' + json.dumps({'9111': {'itemHash': 111, 'characterId': C1}}))
+        o = await pg.evaluate(move % 'null')
+        check(o == 'ok' and len(ask('writes')) == sent + 1, 'Q6 once the item read catches up it is sent, once', o)
+    async def refusal_without_sent_is_unknown():
+        await fresh()
+        async def nosent(rt): await rt.fulfill(status=409, content_type='application/json', body=json.dumps({'error': 'item_moved'}))
+        await pg.route('**/api/actions/transferItem', nosent)
+        send = "transfer(state.full.flatMap(c => c.items).find(i => i.id === '9333'), true, '100501').then(() => 'sent', e => e.message)"
+        o = await pg.evaluate(send)
+        await pg.wait_for_timeout(2500)
+        held = await pg.evaluate("Object.keys(localStorage).filter(k => k.startsWith('writeHold:') && k.endsWith('9333')).length")
+        check(o != 'sent' and 'nothing was sent' not in o.lower() and len(posts) == 1 and held == 1, 'S1 an answer that does not say "not sent" is unknown: held, never resent', (o, len(posts), held))
+        o = await pg.evaluate(send); await reload()
+        check(o != 'sent' and len(posts) == 1, 'S2 asking again sends nothing', (o, len(posts)))
+        await pg.unroute('**/api/actions/transferItem', nosent)
+
     for f in (equip_verified_but_not_shown, two_in_succession, repeated_and_older, parity, counts, outside_changes, ambiguous, stable_order, reads_stop, older_answer_showing_the_target, read_budget, replaced_equip,
-              never_a_cleanup_candidate, outside_change_before_ours_was_seen, switch_account, sign_out):
+              never_a_cleanup_candidate, outside_change_before_ours_was_seen, return_refused_while_item_read_is_late, refusal_without_sent_is_unknown, switch_account, sign_out):
         print(f.__name__)
         try: await f()
         except Exception as e: check(False, f.__name__ + ' stopped', e)

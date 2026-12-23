@@ -561,7 +561,7 @@ function latComplete(components, res){
 }
 // Bungie's own stamp on a profile answer against the newest one seen before it, complete and partial answers each
 // against their own: how often an older or repeated answer arrives, and how old answers are (two clocks: an age)
-function latMint(minted, secondary, kind, began){
+function latMint(minted, secondary, kind, began, word){
   latSafe(() => {
     if (!latFresh(began)) return;
     const k = 'mint.' + kind;
@@ -569,7 +569,10 @@ function latMint(minted, secondary, kind, began){
     let base = latSafe(() => JSON.parse(sessionStorage.getItem('latMint')));
     if (!base || base.since !== latSince()) base = { since: latSince() };
     const last = base[kind] || 0;
-    if (last) latCount(k + (minted > last ? '.newer' : minted === last ? '.same' : '.older'), began);
+    const order = minted > last ? '.newer' : minted === last ? '.same' : '.older';
+    if (last) latCount(k + order, began);
+    // the same against Cloudflare's cache word of this answer: does a cached answer arrive older?
+    if (word){ if (last) latCount(k + order + '.cache.' + word, began); if (minted <= Date.now()) latAdd('mintage.' + kind + '.cache.' + word, Date.now() - minted, began); }
     if (minted > last){ base[kind] = minted; latSafe(() => sessionStorage.setItem('latMint', JSON.stringify(base))); }
     if (minted > Date.now()) latCount(k + '.ahead', began); else latAdd('mintage.' + kind, Date.now() - minted, began);
     const s = Date.parse(secondary) || 0; if (s) latAdd('mintlag.secondary.' + kind, Math.abs(minted - s), began);
@@ -588,6 +591,43 @@ function latServer(kind, header, began){
     }
   });
 }
+/* 05M Phase 2A: a change the app refused before anything was sent, counted apart from Bungie's answers, and answers
+   that did not say. Keys are built only from these fixed words: never a server's text, an id, a name or a place. */
+const REFUSALS = new Set(['item_moved', 'item_not_found', 'item_mismatch', 'not_your_character', 'not_transferrable', 'actions_not_allowed', 'pull_needs_game',
+  'signin_required', 'reauth_required', 'account_not_selected', 'account_mismatch', 'csrf', 'cross_site', 'origin_not_allowed', 'wrong_host',
+  'writes_disabled', 'changes_off', 'operation_not_enabled', 'preflight_failed', 'refresh_busy', 'rate_limited', 'storage_unavailable', 'signin_unavailable', 'duplicate_operation']);
+const ITEM_READS = new Set(['answered', 'not_found', 'throttled', 'auth', 'unavailable', 'other_error']);
+const CACHE_WORDS = new Set(['HIT', 'MISS', 'EXPIRED', 'STALE', 'BYPASS', 'REVALIDATED', 'UPDATING', 'DYNAMIC', 'NONE']);
+// Cloudflare's cache word, Age and max-age of the last private read, from the app server's Server-Timing header
+function latCacheOf(header){
+  const out = {};
+  for (const part of String(header || '').split(',')){
+    const [name, ...rest] = part.trim().split(';'), a = {};
+    for (const x of rest){ const [k, v] = x.split('='); a[k] = String(v || '').replace(/"/g, ''); }
+    if (name === 'cache' && CACHE_WORDS.has(a.desc)) out.word = a.desc;
+    else if ((name === 'cacheage' || name === 'cachemax') && a.dur !== undefined) out[name] = +a.dur;
+  }
+  return out;
+}
+function latRefused(code, itemRead, header, began){
+  latSafe(() => {
+    const key = 'refused.' + (REFUSALS.has(code) ? code : 'unknown');
+    latCount(key, began);
+    // the page signs out right after this one, which drops whatever is not saved yet
+    if (code === 'signin_required' || code === 'reauth_required') opsFlush();
+    if (!ITEM_READS.has(itemRead)) return;
+    latCount(key + '.read.' + itemRead, began);
+    // when the item read could not be read at all, the header may be an earlier read's
+    if (code === 'preflight_failed') return;
+    const c = latCacheOf(header);
+    if (c.word) latCount(key + '.cache.' + c.word, began);
+    if (c.cacheage !== undefined) latAdd('refused.cacheage', c.cacheage, began);
+    if (c.cachemax !== undefined) latAdd('refused.cachemax', c.cachemax, began);
+  });
+}
+function latUnknown(code, began){ latSafe(() => latCount('unknown.' + (REFUSALS.has(code) ? code : 'unknown'), began)); }
+const latWords = new WeakMap();   // an answer -> the cache word it came with (memory only)
+function latRead(answer, header){ latSafe(() => { const w = latCacheOf(header).word; if (w && answer && answer.Response) latWords.set(answer.Response, w); }); }
 // p50 and p95 with the sample count; counts of every outcome, failures included
 function latReport(t){
   const s = {}, c = {};
@@ -1133,7 +1173,7 @@ function reconcileTxns(path, since, res){
   if (typeof acctOwnerNow !== 'function' || String(acctOwnerNow()).split(':')[1] !== m[1]) return;
   const minted = Date.parse(res.responseMintedTimestamp) || 0;
   if (minted > (mintSeen[m[1]] || 0)) mintSeen[m[1]] = minted;
-  if (!m[2]) latSafe(() => latMint(minted, res.secondaryComponentsMintedTimestamp, latComplete(m[3], res) ? 'complete' : 'partial', since));
+  if (!m[2]) latSafe(() => latMint(minted, res.secondaryComponentsMintedTimestamp, latComplete(m[3], res) ? 'complete' : 'partial', since, latWords.get(res)));
   if (!m[2]) invSafe(() => InvModel.observe(res, m[1]));
   if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
   const itemId = m[2] || '', parts = m[3].split(',');

@@ -62,6 +62,17 @@ async function itemRules(deps, env, hash){
   defRules.set(hash, rules);
   return rules;
 }
+// 05M Phase 2A: a fixed word for what Bungie answered to the single item read, sent with a refusal for diagnostics.
+// It never changes the decision: the status, the code and "nothing was sent" are what they were without it.
+const THROTTLED = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);   // the codes core.js retries (ACTION_RETRY)
+function itemReadWord(status, j){
+  if (!j || typeof j.ErrorCode !== 'number') return 'unavailable';
+  if (j.ErrorCode === 1) return 'answered';
+  if (j.ErrorCode === 1623 || j.ErrorStatus === 'DestinyItemNotFound') return 'not_found';
+  if (THROTTLED.has(j.ErrorCode)) return 'throttled';
+  if (status === 401 || j.ErrorCode === 99) return 'auth';
+  return j.ErrorCode === 5 ? 'unavailable' : 'other_error';
+}
 async function preflight(deps, env, s, op, b, token){
   const base = '/Destiny2/' + s.membership_type + '/Profile/' + s.membership_id;
   const p = await platformOk(deps, env, base + '/?components=200', token);
@@ -78,16 +89,17 @@ async function preflight(deps, env, s, op, b, token){
   if (!op.fields.includes('itemId') || b.itemId === '0') return;
   let r, j;
   try { r = await platformGet(deps, env, base + '/Item/' + b.itemId + '/?components=307', token); j = await r.json(); }
-  catch { throw new HttpError(502, 'preflight_failed'); }
-  if (!j || typeof j.ErrorCode !== 'number') throw new HttpError(502, 'preflight_failed');
+  catch { throw new HttpError(502, 'preflight_failed', { itemRead: 'unavailable' }); }
+  const itemRead = itemReadWord(r.status, j);
+  if (!j || typeof j.ErrorCode !== 'number') throw new HttpError(502, 'preflight_failed', { itemRead });
   const item = j.ErrorCode === 1 && j.Response && j.Response.item && j.Response.item.data;
-  if (!item) throw new HttpError(409, 'item_not_found');
-  if (b.itemReferenceHash != null && item.itemHash !== b.itemReferenceHash) throw new HttpError(409, 'item_mismatch');
+  if (!item) throw new HttpError(409, 'item_not_found', { itemRead });
+  if (b.itemReferenceHash != null && item.itemHash !== b.itemReferenceHash) throw new HttpError(409, 'item_mismatch', { itemRead });
   // equip and lock name no definition: the hash is the one Bungie just showed for this copy
   if ((op === OPS.equipItem || op === OPS.setLockState) && (await itemRules(deps, env, item.itemHash)).noActions) throw new HttpError(403, 'actions_not_allowed');
   const on = j.Response.characterId ? String(j.Response.characterId) : '', want = op.where(b);
-  if (want === 'character' && on !== b.characterId) throw new HttpError(409, 'item_moved');
-  if (want === 'vault' && on) throw new HttpError(409, 'item_moved');
+  if (want === 'character' && on !== b.characterId) throw new HttpError(409, 'item_moved', { itemRead });
+  if (want === 'vault' && on) throw new HttpError(409, 'item_moved', { itemRead });
 }
 // everything that could have changed while the preflight read ran
 async function stillAllowed(deps, env, s){
