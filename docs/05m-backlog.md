@@ -127,6 +127,9 @@ copied outside the repository first. SHA-256 of `test-first-attempt-evidence.zip
 
 ## Test runner: keep the failing check lines (2026-12-23)
 
-Backlog only, test infrastructure. `tests/run_all.py` appends stderr after stdout and keeps the last 30 lines of a
-failure, so certificate warnings push out the `FAIL` lines and their values. Keep the `FAIL` lines (or stdout's tail
-separately) in the reason and in the first attempt evidence.
+Test infrastructure. `tests/run_all.py` appended stderr after stdout and kept the last 30 lines of a failure, so
+certificate warnings pushed out the `FAIL` lines and their values. It now reports the failing checks, the end of stdout
+and the end of stderr apart, folds consecutive repeated lines into one with a count, and removes the common credential
+shapes.
+What passes, fails or is retried is unchanged. It does not explain the WebKit failure above; it keeps the values if it
+happens again.
