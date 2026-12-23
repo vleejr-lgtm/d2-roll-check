@@ -3,6 +3,15 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M live follow up on staging (Dec 23 2026)
+
+Documentation PRs #185 and #186 merged (`9961be18`, `8eaa3a07`). The owner then ran the three outstanding tests on
+build `037b7d2f`. A blocked lock request was held, survived an in app refresh, and was released by Review (two items)
+or by a read after the lock was made in DIM (one). Both kinds of two step move had their second request refused with
+`item_moved`, nothing sent. #175 stays open for the owner's decision; Phase 3 stays a proposal; the CPU gate, #178,
+the original refusal, the Vault count discrepancy and the five Phase 3 failures stay open. Found: a card can read
+Verified for a change made elsewhere. Details: `docs/05m-phase0-baseline.md` section 7.
+
 ## 05M Phase 2A: on staging and accepted for tested operations (Dec 23 2026)
 
 PR #182 merged as `037b7d2f` (tree equal to the reviewed head `8aa96105`); page tests 179, 0 failed, and security

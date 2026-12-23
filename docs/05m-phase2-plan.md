@@ -67,9 +67,9 @@ Build `037b7d2f`, independently confirmed by the owner. **Passed for the operati
 verified. No new refusal, unknown outcome, error, throttle, retry or timeout; no item seen to snap back and no wrong
 final count. Full record: `05m-phase0-baseline.md` section 6. Limits of this result:
 
-- The refusal of section 1 **did not recur**. Its cause is still unconfirmed and nothing here fixes it. 2A's new
-  refusal words and counts, and its unknown outcome paths, were not exercised live; the automated tests are their only
-  evidence.
+- The refusal of section 1 **did not recur**. Its cause is still unconfirmed and nothing here fixes it. This run did
+  not exercise 2A's new refusal or unknown outcome paths. A follow up the same day did (`05m-phase0-baseline.md`
+  section 7): two second steps of a move were refused with `item_moved`, and a blocked request was held as unknown.
 - A Postmaster pull was not run (no eligible item).
 - Still open: the refusal of section 1, the Vault count discrepancy, the five Phase 3 failures in the reproduction
   (expected), #175 and #178.
