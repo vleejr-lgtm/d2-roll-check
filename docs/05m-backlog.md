@@ -111,3 +111,22 @@ records, which are not to be shortened by it.
 
 Backlog only. Requests, CPU, D1 and storage use against the free tier limits, measured before anything is changed.
 The loadout quick actions entry above stays as it is.
+
+## WebKit safety check failed once, cause unexplained (2026-12-23)
+
+**Open for investigation.** `e2e_loadouts_init.py`, WebKit: "storage never opens: Cloud Sync says it could not be read
+and offers no Turn on" failed once on `main` `7152681f` (Page tests run 51323402105, attempt 1: 179 tests, 1 failed).
+One approved rerun of the same commit passed (attempt 2: 179, 0 failed), and the same file tree had passed in the pull
+request run before the merge. **Unexplained and intermittent; not a confirmed flaky test.** The failing values were not
+kept, so it is not known whether "Turn on" was offered. The test took 143 s against a usual 109 to 122 s, which fits
+its 25 s wait for the message running out (an inference). No assertion or retry allowlist was changed.
+
+Evidence: attempt 1 stays on record in that run. Its artifacts expire on GitHub on 2026-12-30, so the log and both were
+copied outside the repository first. SHA-256 of `test-first-attempt-evidence.zip` (artifact 17660720437):
+`0de2e3a095cc672cd7bade0011b63fbc1b1b7521e161bf7376e719eca65e2f9d`.
+
+## Test runner: keep the failing check lines (2026-12-23)
+
+Backlog only, test infrastructure. `tests/run_all.py` appends stderr after stdout and keeps the last 30 lines of a
+failure, so certificate warnings push out the `FAIL` lines and their values. Keep the `FAIL` lines (or stdout's tail
+separately) in the reason and in the first attempt evidence.
