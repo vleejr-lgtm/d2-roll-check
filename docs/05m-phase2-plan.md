@@ -1,8 +1,9 @@
 # Phase 2 proposal: a second change to the same item
 
-Status: **the proposal was approved and merged (PR #181, `609bc9c4`). Part 2A is implemented in a draft pull request,
-awaiting independent review; not merged or deployed. 2B, 2C and Phase 3 are not approved. Section 0 records what was
-built; where it differs from the proposal below, section 0 is right.** Code read at `main` `126703e4`. Follows
+Status: **the proposal was approved and merged (PR #181, `609bc9c4`). Part 2A was merged as `037b7d2f` (PR #182), is
+on staging, and passed the owner's staging acceptance for the operations tested (below). The refusal that failed in
+Phase 1 is not fixed. 2B, 2C and Phase 3 are not approved; production is unchanged. Section 0 records what was built;
+where it differs from the proposal below, section 0 is right.** Code read at `main` `126703e4`. Follows
 `05m-phase1-plan.md` and replaces the Phase 2 row of its section 10.
 
 ## 0. As built: 2A
@@ -59,6 +60,20 @@ measure, which 2A does not change; only staging figures from the Cloudflare dash
 - Committed reproduction: `tests/repro/inventory_sync.py` Q1 to Q6 (your live sequence) and S1, S2 (an unclear 409).
   Exactly the five Phase 3 checks still fail.
 
+
+### Staging acceptance (2026-12-23)
+
+Build `037b7d2f`, independently confirmed by the owner. **Passed for the operations tested:** six transfers, one unlock, one lock and one equip, 9 of 9
+verified. No new refusal, unknown outcome, error, throttle, retry or timeout; no item seen to snap back and no wrong
+final count. Full record: `05m-phase0-baseline.md` section 6. Limits of this result:
+
+- The refusal of section 1 **did not recur**. Its cause is still unconfirmed and nothing here fixes it. 2A's new
+  refusal words and counts, and its unknown outcome paths, were not exercised live; the automated tests are their only
+  evidence.
+- A Postmaster pull was not run (no eligible item).
+- Still open: the refusal of section 1, the Vault count discrepancy, the five Phase 3 failures in the reproduction
+  (expected), #175 and #178.
+- One account, a small number of operations, on staging. Not a production approval.
 
 ## 1. What failed live
 
