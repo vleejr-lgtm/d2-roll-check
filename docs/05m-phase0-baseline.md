@@ -258,3 +258,56 @@ owner also supplied Cloudflare's Worker figures on 2026-12-23, recorded in `work
 current version alone, and 17 ms (overview panel 15 ms) over seven days and all versions, against a target below 8 ms.
 The CPU gate for each route remains open. No 2A regression is established. Passing the operations above is neither
 performance acceptance nor production approval.
+
+## 7. Live follow up on staging (2026-12-23)
+
+Build `037b7d2f`, Worker version `5ce5cca0`. Run by the owner and reported from the browser's network log, the app,
+and DIM. The logs and screenshots are not in this repository. Browser Diagnostics counts were not reported for this
+run. Production untouched.
+
+### Unknown write and recovery (issue #175)
+
+Chrome "Request conditions" blocked the exact `/api/actions/setLockState` URL of the staging site (Chrome rejected the
+wildcard pattern first suggested). A blocked request never leaves the browser.
+
+| Step | Observed |
+|---|---|
+| Two lock attempts with blocking on | both blocked (zero bytes transferred), both items held; a further attempt was refused as Not sent |
+| Blocking off, refresh in the app | both holds remained |
+| Review, "I checked, allow it", for each | both holds released; no further lock request. The second item's name and its independent state check were not captured |
+| Barrow-Dyad (550, Vault) unlocked normally | HTTP 200 in 3.19 s, Verified after 36 s |
+| Blocking on, one Lock attempt | blocked; Unconfirmed, held; still held after a refresh |
+| Blocking off, confirmed unlocked in DIM, then locked in DIM | the app saw the locked state and released the hold, with no Review and no further request. The card read Verified, "Bungie showed it after 249 s" (measured from the blocked attempt, not the DIM change). The original locked state was restored |
+
+Network log: three blocked `setLockState` attempts and one successful unlock; no other lock request. A full browser
+reload was not reported as tested.
+
+**The card said Verified for a change this app did not make.** The request was blocked, and the lock was done in DIM.
+A matching state is not proof that the app's write ran (backlog).
+
+### Issue #175 against its acceptance criteria
+
+| Criterion | Seen live | Automated |
+|---|---|---|
+| 1. A later read showing the change lifts the hold | yes, once (a lock) | `e2e_cloud_api_compat.py`, `e2e_cloud_txn_reconcile.py` |
+| 2. A read not showing it leaves the item blocked, and Review works | yes; accepted for two items | `e2e_cloud_api_compat.py` opens Review but declines it; accepting is tested only on the direct build (`e2e_write_retry.py`) |
+| 3. No older, other account or public read lifts a hold | **not observed** | older and other account: `e2e_cloud_write_safety.py`. Public: no test names holds; `cloudmode_tests.mjs` checks that public reads never reconcile cards, and `releaseHolds` sits behind the same condition in `cloudmode.js` |
+| 4. Nothing is ever resent | yes, in the network log | yes |
+
+Assessment: closing is defensible if the owner accepts criterion 3 on the automated evidence and that shared condition.
+Limits to state with it: only locks were tested live; the second item's details were not captured; no full browser
+reload was tested live (automated in `e2e_cloud_write_safety.py`); the blocked requests never reached the app server.
+Closing it would not approve production writes. Whether to close it is the owner's decision.
+
+### Two step moves
+
+| Operation | First request | Second request | App | Checked after |
+|---|---|---|---|---|
+| Ace of Spades, Warlock to Titan | `transferItem` to the Vault, 200, 3.15 s | `transferItem` to Titan, **409**, 299 ms | Partly done | refreshed app and DIM: in the Vault. Warlock 78 to 77, Titan 18 unchanged, Vault 1272 to 1273 |
+| Autumn Wind, Vault onto the Warlock's equipped Kinetic slot | `transferItem`, 200, 2.97 s | `equipItem`, **409**, 293 ms | moved but not equipped; equip Not sent | refreshed DIM: carried by the Warlock, Festival Flight still equipped. Vault back to 1272 |
+
+Both second requests answered exactly `{"error":"item_moved","sent":false,"itemRead":"answered"}`. The app server
+refused them, nothing was sent to Bungie for the second step, and neither was retried.
+
+This reproduces both Phase 3 second step refusals live. It does **not** establish why the item read disagreed, and it
+does not reproduce the Phase 1 refusal, which was a later, separate action.

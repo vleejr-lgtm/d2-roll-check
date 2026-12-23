@@ -40,7 +40,9 @@ Updated 2026-12-23 after 2A (`05m-phase2-plan.md`).
 
 - **Open:** a second move of a just moved item can be refused. Reproduced locally with a late single item preflight
   answer; likely the live cause, not confirmed. It did not recur in the 2A staging run, which does not show it is
-  fixed. The same refusal is behind all five Phase 3 failures, which still fail in the reproduction as expected.
+  fixed. The same refusal is behind all five Phase 3 failures, which still fail in the reproduction as expected. The
+  second step of both kinds of two step move was refused live with `item_moved` (2026-12-23); why the item read
+  disagreed is still not established.
 - **Open:** a temporary Vault count discrepancy, not explained. Note which page and which number when it is seen again.
 - Done in 2A: the refusal says which check failed; the app's own refusals are no longer counted as Bungie errors
   (samples recorded before `037b7d2f` still are); the outdated "in-game changes are off" sentence is gone.
@@ -48,20 +50,31 @@ Updated 2026-12-23 after 2A (`05m-phase2-plan.md`).
 ## Open from the 2A staging run (2026-12-23)
 
 - A Postmaster pull has not been run live in Phase 1 or 2A. Deferred until an eligible item is available.
-- The new refusal and unknown outcome paths have only automated evidence.
+- The follow up exercised one refusal live (`item_moved` with an answered item read) and one unknown path (no answer,
+  the request blocked in the browser): `05m-phase0-baseline.md` section 7. Other refusal codes, and Bungie answers that
+  are unclear, unreadable or contradictory, still have automated evidence only.
 - Confirmation took up to 114 seconds. Recorded as an observation; no change is proposed and no polling is to be added.
 - Throttle refusals through the app server are counted as errors, not as throttled (unchanged by 2A).
-- Issue #175 (held items on cloud builds, production write release blocker) stays open until accepted on staging, and
-  #178 (Phase 1 item write follow-ups) stays open.
+- Issue #175 (held items on cloud builds, production write release blocker): its recovery was observed on staging on
+  2026-12-23, and compared with its criteria in `05m-phase0-baseline.md` section 7. It stays open until the owner
+  decides. #178 (Phase 1 item write follow-ups) stays open.
+- Small test gap: no test names holds for a public read (backlog only).
 - **CPU gate open:** p99 below 8 ms with no error 1102, per route. Cloudflare's aggregate P99 is above it
   (`worker-cpu.md`).
 
-### Outstanding owner tests on staging
+### Owner tests on staging
 
-1. #175: a blocked request is held, and the app's Review lets it go. Recovery is only through Review or by checking the
-   item independently; safety holds are never cleared by hand.
-2. A character to character move.
-3. A Vault to equipped move.
+The three outstanding tests (#175 blocked request, character to character, Vault to equipped) were run on 2026-12-23:
+`05m-phase0-baseline.md` section 7. Still not run: a Postmaster pull, deferred until an eligible item is available.
+Safety holds are only released through Review or by a read, never cleared by hand.
+
+## "Verified" for a change this app did not make (observed 2026-12-23)
+
+Backlog only; nothing approved. A card whose request was blocked in the browser became **Verified** after the same
+change was made in DIM. `core.js` `reconcileTxns` settles an unconfirmed card when a read shows the requested state,
+and also counts it as `verified.*` with a `verify.*` time, although there is no matching `accepted.*`. A matching state
+shows the state, not that this app's write ran. To decide later: the wording on such a card (for example that Bungie now
+shows it), and whether it is counted apart. Holds, reads and writes are not in question.
 
 ## Admin console sign-in expiry (not inventory work, 2026-12-23)
 

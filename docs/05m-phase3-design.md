@@ -1,7 +1,8 @@
 # 05M Phase 3: two step inventory operations (design proposal)
 
-Status: **proposal only. Nothing is implemented or approved.** Written 2026-12-23 against `main` `037b7d2f`. No code,
-test, database or configuration change is made by this document.
+Status: **proposal only. Nothing is implemented or approved.** Written 2026-12-23 against `main` `037b7d2f` and
+recorded by PR #186; live evidence added the same day (section 8). No code, test, database or configuration change is
+made by this document.
 
 ## 1. The rule this design follows
 
@@ -173,12 +174,17 @@ Continue button**, and no automatic continuation.
 | accepted | not sent; the target then seen without it | Ended: not sent by this app | observed at the target | none |
 | accepted | refused by the app, other reason | Partly done, with the reason | step 1 accepted | ordinary buttons |
 | accepted | refused by Bungie (for example no room) | Partly done, with Bungie's answer | step 1 accepted | ordinary buttons |
-| accepted | unknown | **Unconfirmed** (as today, so a later read can still verify it) | item held | refresh, then Review |
+| accepted | unknown | **Unconfirmed** (as today, so a later read can still settle it) | item held | refresh, then Review |
 | Make room accepted | requested move refused | the requested item's card, with the reason | the other item's move was accepted | ordinary buttons |
 | Make room accepted | requested move unknown | **Unconfirmed** | requested item **held**; the other item's move was accepted | refresh, then Review |
 | Make room unknown | **requested move never sent** | Unconfirmed | the other item **held** | refresh, then Review |
 
 "Step 1 accepted" is what Bungie answered to the write. It is not a claim about where the item is now.
+
+**A read that settles an unknown step shows a state, not that this app's write ran.** It releases the hold. Its wording
+must not claim the step was done by this app, and after an unknown step 1 it does not start step 2, even when it shows
+the intermediate place. Today such a card reads Verified, also for a change made in another app (observed,
+`05m-phase0-baseline.md` section 7). Changing that label is outside this design (backlog).
 
 Vault to equipped uses **two cards** today: the equip card supersedes the move card and ends "Not sent". A waiting step
 needs one card for the operation, or the move card left standing. **A single card must not keep step 1's expected
@@ -218,8 +224,7 @@ D1 figures are from `wrangler d1 info` and are one owner's use, not a load forec
 
 ### Cloudflare CPU figures (supplied by the owner, 2026-12-23)
 
-They are recorded in `worker-cpu.md` by PR #185, which is not merged: until it is, that file does not contain them and
-the figures are repeated here.
+They are recorded in `worker-cpu.md` (merged with PR #185).
 
 For the whole staging Worker, all routes together. The two sets are kept apart, and neither is mixed with the local
 figures or with browser timings.
@@ -244,14 +249,29 @@ A request that runs out of CPU gets no readable answer, which the page treats as
 Worker processing is proposed, and no plan change, new infrastructure, migration or CPU optimization is authorized.**
 How the open gate is treated is the owner's decision before any approval to implement.
 
-## 8. Evidence still wanted (owner, staging, no code)
+## 8. Live evidence (owner, staging, 2026-12-23)
 
-One character to character move and one Vault to equipped, on the current build. Never run live. They show whether
-step 2 is refused in practice and how long Bungie takes to show step 1. After a refused step 2 nothing further is sent:
-step 1 was accepted (to the Vault, or to the character without equipping). Use items that do not matter for the next
-game session. The other outstanding staging test, the blocked request hold of #175, is not part of Phase 3.
+Build `037b7d2f`; full record in `05m-phase0-baseline.md` section 7. One run of each:
 
-If step 2 is rarely refused, the smaller change (wording: "it is in the Vault, try again in a moment") may be enough.
+| Operation | Step 1 | Step 2 | Left |
+|---|---|---|---|
+| Character to character | accepted | refused after 299 ms | in the Vault |
+| Vault to equipped | accepted | refused after 293 ms | carried on the character, not equipped |
+
+Both refusals were exactly `{"error":"item_moved","sent":false,"itemRead":"answered"}`: no `outcome`, nothing sent to
+Bungie for step 2, nothing retried. That is the case section 4 step 2 admits to Waiting. It does not show why the item
+read disagreed.
+
+What it means for this design:
+
+- Two of two is not a rate. But if it is typical, **Waiting and Continue would be the normal path for a two step move,
+  not an exception.**
+- Continue needs a Bungie answer that shows the intermediate place. Confirmation of single changes has taken 11 to 114
+  seconds (`05m-phase0-baseline.md` section 6), so the button may take that long to appear, or need a manual refresh.
+- Step 2 is still sent once right away, as today: it succeeds when the item read is current, and the server check
+  decides. The cost is one refused request when it is not. Whether to skip that attempt is open; it is not proposed.
+- The smaller alternative (only say where the item is and ask the player to repeat) remains, with the player finishing
+  such moves by hand.
 
 ## 9. Tests to add with an implementation
 
@@ -280,4 +300,4 @@ If step 2 is rarely refused, the smaller change (wording: "it is in the Vault, t
    the revised criteria.
 2. Continue button (recommended) or one automatic second attempt.
 3. Whether cross device order and recovery are wanted enough for a database migration (recommended: no).
-4. Run the two moves of section 8, and decide how to treat the open CPU gate, before any approval to implement.
+4. Decide how to treat the open CPU gate before any approval to implement.
