@@ -130,7 +130,7 @@ starting place is treated as a possible late read).
 ### When the plan ends
 
 After 3 minutes, on sign out, account switch, page close, changes turned off, a newer operation on that copy (also
-from another tab), or an eligible newer answer showing the copy at a third place. A newer operation means a newer card
+from another tab), or one of the account's own full reads newer than the baseline showing the copy at a third place. A newer operation means a newer card
 **or** a newer Phase 1 entry, since some moves make no card (the Postmaster panel, Make room, Apply); the operation's
 own equip card does not count. The starting place does not end it, nor does a copy missing from one answer. It is never
 resumed.
@@ -138,7 +138,8 @@ resumed.
 **Ending a plan says what was accepted, not where the item is.** For example: "Bungie accepted the move to the Vault.
 The last step was not sent." The item's current place is whatever a read shows.
 
-**A target seen is not a step done.** If an eligible answer shows the copy at the target while step 2 was never sent
+**A target seen is not a step done.** If one of the account's own full reads newer than the baseline shows the copy at
+the target while step 2 was never sent
 (done in another app, for example), the plan ends and nothing is sent. The card says the item is there now and that
 this app did not send the last step. It is not marked Verified as this operation, and no write is confirmed or counted.
 
@@ -182,7 +183,9 @@ Continue button**, and no automatic continuation.
 Vault to equipped uses **two cards** today: the equip card supersedes the move card and ends "Not sent". A waiting step
 needs one card for the operation, or the move card left standing. **A single card must not keep step 1's expected
 result:** for a transfer to a character the app accepts carried or equipped as shown (`core.js` `holdShown`), so a copy
-that is only carried would mark the whole operation Verified. Its expected result has to be the equip.
+that is only carried would mark the whole operation Verified. Its expected result has to be the equip, **set only once
+the equip is accepted or its outcome is unknown**, as `core.js` already does for writes that were not sent. Set while
+Waiting, an equip done in another app would mark the card Verified.
 
 **Recovery** never needs a special action: the normal Move and Equip buttons work after a partial operation (the grid
 may still be drawn from the Phase 1 overlay for up to 3 minutes). A held item uses the existing Review. Nothing is
