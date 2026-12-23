@@ -206,3 +206,55 @@ server's last private read before the write (the item check).
 errors from Bungie: the page records any answer that is not a success as an error (`cloud/cloudmode.js`), and 7
 accepted + 2 not sent = 9. The note "in-game changes are off on this server" in that view is fixed text in the perk
 history section and is out of date; see `05m-phase2-plan.md` 2A.
+
+## 6. After 2A: live run on staging (2026-12-23)
+
+Build `037b7d2f` (PR #182), Worker version `5ce5cca0-39cb-400b-8601-c374abf148e7`. The served build was independently
+confirmed by the owner in the admin console, with the STAGING badge and live in-game changes on; the deployment was
+then read back and verified.
+Page tests on the merged commit: 179, 0 failed. The figures below are the owner's run as reviewed from screenshots and
+Browser Diagnostics by the independent reviewer; the screenshots are not in this repository. Production untouched.
+
+### Acceptance
+
+| Scenario | Result |
+|---|---|
+| Six transfers in two rounds | passed, all verified |
+| Unlock and lock of one weapon | passed, both verified |
+| Equip on the Warlock | passed, verified |
+| Repeat of the refused sequence | **the refusal did not recur** (not shown to be fixed) |
+| No item snapping back, final inventory counts | passed |
+| Postmaster pull | not run (no eligible item) |
+
+9 of 9 live operations succeeded, with no new refusal, unknown outcome, recorded error, throttle, retry or timeout.
+
+Result: **passed on staging for the operations tested. Not a production release approval.** The owner reports it now
+feels similar to DIM; that is an impression, not a controlled comparison.
+
+### Diagnostics (cumulative, includes samples from earlier builds)
+
+**Not a benchmark of 2A**, and none of these medians shows a change in speed.
+
+| Measure | Value |
+|---|---|
+| Transfer accepted / verified | 13 / 13 |
+| Lock and unlock accepted / verified | 6 / 6 |
+| Equip accepted / verified | 3 / 3 |
+| Transfer refusals and errors | 2, both from the Phase 1 run (before 2A they counted as errors) |
+| "Refused by the app" and "Outcome not known" tables | empty |
+| Transfer total p50 (ms) | 2986 |
+| Equip total p50 | 3258 |
+| Lock total p50 | 6074 |
+| Unlock total p50 | 5200 |
+
+Confirmation delays of 11, 49, 96 and 114 seconds were observed. Each accepted change was confirmed by a later read,
+including reads made with the app's own refresh. Older snapshots arrived with both `EXPIRED` and `HIT` cache words, so
+the word alone does not tell an old answer from a new one.
+
+### Cloudflare CPU figures (separate from the acceptance above)
+
+The figures above are functional results and browser wall clock timings. **They are not performance acceptance.** The
+owner also supplied Cloudflare's Worker figures on 2026-12-23, recorded in `worker-cpu.md`: CPU P99 25 ms for the
+current version alone, and 17 ms (overview panel 15 ms) over seven days and all versions, against a target below 8 ms.
+The CPU gate for each route remains open. No 2A regression is established. Passing the operations above is neither
+performance acceptance nor production approval.

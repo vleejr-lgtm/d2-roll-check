@@ -36,14 +36,50 @@ Measurement only. See `05m-phase1-plan.md` section 3. Needs its own pull request
 
 ## Open from the Phase 1 staging run (2026-12-22)
 
-Planned in `05m-phase2-plan.md`; nothing approved yet.
+Updated 2026-12-23 after 2A (`05m-phase2-plan.md`).
 
-- A second move of a just moved item can be refused. Reproduced locally with a late single item preflight answer;
-  likely the live cause, not confirmed. The same refusal is behind all five Phase 3 failures.
-- The refusal message does not say which check failed, and "Refresh" does not help.
-- The app's own refusals are counted as Bungie errors in Browser Diagnostics.
-- Browser Diagnostics says in-game changes are off on a server where moves are on.
+- **Open:** a second move of a just moved item can be refused. Reproduced locally with a late single item preflight
+  answer; likely the live cause, not confirmed. It did not recur in the 2A staging run, which does not show it is
+  fixed. The same refusal is behind all five Phase 3 failures, which still fail in the reproduction as expected.
 - **Open:** a temporary Vault count discrepancy, not explained. Note which page and which number when it is seen again.
+- Done in 2A: the refusal says which check failed; the app's own refusals are no longer counted as Bungie errors
+  (samples recorded before `037b7d2f` still are); the outdated "in-game changes are off" sentence is gone.
+
+## Open from the 2A staging run (2026-12-23)
+
+- A Postmaster pull has not been run live in Phase 1 or 2A. Deferred until an eligible item is available.
+- The new refusal and unknown outcome paths have only automated evidence.
+- Confirmation took up to 114 seconds. Recorded as an observation; no change is proposed and no polling is to be added.
+- Throttle refusals through the app server are counted as errors, not as throttled (unchanged by 2A).
+- Issue #175 (held items on cloud builds, production write release blocker) stays open until accepted on staging, and
+  #178 (Phase 1 item write follow-ups) stays open.
+- **CPU gate open:** p99 below 8 ms with no error 1102, per route. Cloudflare's aggregate P99 is above it
+  (`worker-cpu.md`).
+
+### Outstanding owner tests on staging
+
+1. #175: a blocked request is held, and the app's Review lets it go. Recovery is only through Review or by checking the
+   item independently; safety holds are never cleared by hand.
+2. A character to character move.
+3. A Vault to equipped move.
+
+## Admin console sign-in expiry (not inventory work, 2026-12-23)
+
+The owner saw the admin console end after about 10 minutes and expected an hour. Read only code and document check:
+
+- The console requires a Bungie sign-in no older than **15 minutes** on every request (`sessions.js` `FRESH_MS`,
+  `admin.js`). The clock starts at the sign-in, not when the console is opened. Nothing renews it: no activity, idle
+  or passkey extension. A console opened some minutes after signing in therefore ends that much sooner.
+- The passkey step-up also lasts at most 15 minutes and never past the sign-in's 15 (`webauthn.js` `STEPUP_MS`,
+  `adminapi.js`), so "Passkey session until" in the header shows the real end.
+- The setup documents ask for a 1 hour Cloudflare Access session on the admin application, and the Worker refuses an
+  Access token issued more than an hour ago (`access.js` `MAX_AGE`). It is an outer limit; the 15 minutes are tighter.
+  **The session duration actually configured in the Cloudflare dashboard has not been verified.**
+- The ordinary site session is separate (12 hours idle and 24 hours, or 14 and 90 days on a trusted device).
+
+**Existing behavior, left unchanged:** the 15 minute requirement is documented in `admin-operations.md` and has been the
+same since the console was added (`6194ca0`). If a longer console session is wanted, note that `FRESH_MS` also guards account
+operations (`account.js` `needFresh`), so it needs its own setting and a security review, not a new number.
 
 ## Deterministic inventory sorting and item position stability (owner request, 2026-12-22)
 

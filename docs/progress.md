@@ -3,15 +3,28 @@
 Roadmap: four PRs, one at a time, each from the latest `main`, no merge without approval.
 Briefs: Tower 2.0, Roll Intelligence v2 (updated master brief), Autonomous Operations, plus the "Development resume and updated requirements" brief (Nov 28 2026), which supersedes conflicting UI requirements.
 
+## 05M Phase 2A: on staging and accepted for tested operations (Dec 23 2026)
+
+PR #182 merged as `037b7d2f` (tree equal to the reviewed head `8aa96105`); page tests 179, 0 failed, and security
+checks passed. Staging Worker version `5ce5cca0`, build `037b7d2f` independently confirmed by the owner and read back
+verified; rollback target `66c8d3bd`. The owner's run passed 9 of 9 live operations. The Phase 1 refusal did not recur and is not claimed fixed;
+a Postmaster pull was not run; the refusal, the Vault count discrepancy, the five Phase 3 failures, #175 and #178 stay
+open. The admin console's 15 minute sign-in freshness is existing behavior and was left unchanged. Production
+unchanged. Details: `docs/05m-phase0-baseline.md` section 6.
+
+This is functional acceptance, not performance acceptance or production approval. Cloudflare's staging figures (owner,
+Dec 23) show an aggregate CPU P99 above the 8 ms target; the per route CPU gate stays open and no 2A regression is
+established (`docs/worker-cpu.md`).
+
 ## 05M Phase 2A: refusal diagnostics (Dec 22 2026)
 
-The Phase 2 proposal was approved and merged (PR #181, `609bc9c4`). 2A is implemented in a draft pull request,
-awaiting review: a refusal says which check failed and what Bungie answered to it, "nothing was sent" only when the
+The Phase 2 proposal was approved and merged (PR #181, `609bc9c4`). 2A was implemented in a draft pull request,
+for review: a refusal says which check failed and what Bungie answered to it, "nothing was sent" only when the
 server says so, the app's refusals and open outcomes counted apart from Bungie errors, a success or refusal with no
 usable Bungie code held as unknown instead of read as a rejection (review finding), snapshot freshness per cache word,
 and the live refusal reproduced as a committed test. The optional profile comparison was measured and left out (no CPU margin
-demonstrated). No write rule, database, polling or plan change. Not merged or deployed; production unchanged. Details:
-`docs/05m-phase2-plan.md` section 0.
+demonstrated). No write rule, database, polling or plan change. Merged and deployed to staging since (entry above).
+Details: `docs/05m-phase2-plan.md` section 0.
 
 ## 05M Phase 2: proposal only (Dec 22 2026)
 

@@ -30,6 +30,52 @@ includes local binding overhead, and runs vary by 2 to 3 ms. Production may be f
 
 **Free plan feasibility is not proven.**
 
+## Cloudflare figures: staging (supplied Dec 23 2026)
+
+Read by the owner from the Cloudflare dashboard for the Worker `d2rc-app-staging` and supplied as screenshots, which
+are not in this repository. They are Cloudflare's figures, unlike the local measurements above, and they are **for the
+whole Worker, all routes together**. The two sets below cover different things; do not combine them, and do not compare
+either with the local CPU figures or with browser timings. The time window of the first set was not recorded.
+
+### Current version only
+
+Worker version `5ce5cca0-39cb-400b-8601-c374abf148e7`, application build `037b7d2f`.
+
+| Measure | P50 | P90 | P99 |
+|---|---|---|---|
+| CPU time | 2.7 ms | 5.9 ms | **25 ms** |
+| Wall time | 110 ms | 1.37 s | 8.56 s |
+| Startup time | 30 ms | 44 ms | 58 ms |
+| Memory | 4.53 MB | 5.56 MB | 7.16 MB |
+
+297 HTTP invocations, 10 cold starts. Status: 200 285, 303 5, 403 4, 308 1, status 0 2, 429 0, 5xx 0. Exception rate
+0.0%. Client disconnected 2. Subrequests: Bungie 136 (P99 response time 4.46 s), Cloudflare Access 63 (P99 283 ms).
+
+No exceeded resources outcome was displayed. **The exact error 1102 count has not been verified as zero.** The Top
+Errors panel had no data, and it is not filtered by Worker version.
+
+### Seven days, all deployed versions
+
+| Measure | P50 | P90 | P99 |
+|---|---|---|---|
+| CPU time (detailed latency panel) | 3.2 ms | 6.3 ms | **17 ms** |
+| Wall time (detailed latency panel) | 255 ms | 1.61 s | 6.9 s |
+
+The overview panel showed a CPU P99 of 15 ms and a wall time P99 of 9.61 s. The differences from the detailed panel are
+recorded as shown; their reason is not known. About 6,210 invocations. Exception rate 0.0%, HTTP 5xx rate 0.02%, client
+disconnected 19. Bungie subrequest P99 response time 5.18 s. About 2,810 HTTP 429 responses, concentrated on December
+21 and absent from the current version's figures; **their source is not confirmed.**
+
+### What this settles, and what it does not
+
+- The bar is p99 below 8 ms with no error 1102 (below). **The CPU acceptance gate for each route remains open:** these
+  figures are not per route.
+- The aggregate P99 is above the project's target in both sets, and above the 10 ms per request limit in the table at
+  the top. How Cloudflare treats those requests is not established here.
+- **No Phase 2A performance regression has been established.** There is no before and after comparison under the same
+  conditions.
+- No paid plan, new infrastructure, database migration or CPU optimization is authorized.
+
 ## Proposals (none implemented; expected savings unmeasured)
 
 ### Sign-in callback

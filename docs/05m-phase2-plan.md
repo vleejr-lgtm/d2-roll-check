@@ -1,8 +1,9 @@
 # Phase 2 proposal: a second change to the same item
 
-Status: **the proposal was approved and merged (PR #181, `609bc9c4`). Part 2A is implemented in a draft pull request,
-awaiting independent review; not merged or deployed. 2B, 2C and Phase 3 are not approved. Section 0 records what was
-built; where it differs from the proposal below, section 0 is right.** Code read at `main` `126703e4`. Follows
+Status: **the proposal was approved and merged (PR #181, `609bc9c4`). Part 2A was merged as `037b7d2f` (PR #182), is
+on staging, and passed the owner's staging acceptance for the operations tested (below). The refusal that failed in
+Phase 1 is not fixed. 2B, 2C and Phase 3 are not approved; production is unchanged. Section 0 records what was built;
+where it differs from the proposal below, section 0 is right.** Code read at `main` `126703e4`. Follows
 `05m-phase1-plan.md` and replaces the Phase 2 row of its section 10.
 
 ## 0. As built: 2A
@@ -59,6 +60,23 @@ measure, which 2A does not change; only staging figures from the Cloudflare dash
 - Committed reproduction: `tests/repro/inventory_sync.py` Q1 to Q6 (your live sequence) and S1, S2 (an unclear 409).
   Exactly the five Phase 3 checks still fail.
 
+
+### Staging acceptance (2026-12-23)
+
+Build `037b7d2f`, independently confirmed by the owner. **Passed for the operations tested:** six transfers, one unlock, one lock and one equip, 9 of 9
+verified. No new refusal, unknown outcome, error, throttle, retry or timeout; no item seen to snap back and no wrong
+final count. Full record: `05m-phase0-baseline.md` section 6. Limits of this result:
+
+- The refusal of section 1 **did not recur**. Its cause is still unconfirmed and nothing here fixes it. 2A's new
+  refusal words and counts, and its unknown outcome paths, were not exercised live; the automated tests are their only
+  evidence.
+- A Postmaster pull was not run (no eligible item).
+- Still open: the refusal of section 1, the Vault count discrepancy, the five Phase 3 failures in the reproduction
+  (expected), #175 and #178.
+- One account, a small number of operations, on staging. Not a production approval.
+- **Functional acceptance only, not performance acceptance.** Cloudflare's figures for the whole Worker, supplied by
+  the owner the same day, are in `worker-cpu.md`: their CPU P99 is above the 8 ms target, the gate for each route is
+  still open, and no 2A regression is established.
 
 ## 1. What failed live
 
@@ -184,8 +202,8 @@ with no item, or `not_found`). Never for a throttled, signed out, unavailable or
 - adds no D1 statement and stores nothing on the server.
 
 **Condition before building it: CPU.** Reading the profile to compare it means parsing it in the Worker, where other
-reads are streamed. The last local measurement of a live change was 7.8 ms against a 10 ms limit on the free plan
-(`worker-cpu.md`, not Cloudflare's billed figure). Going over ends in error 1102: the page would get no readable
+reads are streamed. The last local measurement of a live change was 7.8 ms, in a benchmark where writes were off,
+against a 10 ms limit on the free plan (`worker-cpu.md`, not Cloudflare's billed figure). Going over ends in error 1102: the page would get no readable
 answer and treat a refused change as **unknown**, holding the item. So 2A measures this with a vault sized profile
 first, and **ships without the profile read if it does not fit with margin**.
 
