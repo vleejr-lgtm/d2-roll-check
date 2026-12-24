@@ -685,16 +685,17 @@ function holdRecord(path, body){
 }
 // A full read of this account started after the outcome became unknown lets the player review the item, whatever it shows
 // and also with no earlier answer to compare with. It never lifts the block: only reviewHold() does.
+const readHere = new Map(), keptAt = new Map();   // hold -> its time, when this page saw it unlocked; hold -> when the player last kept it blocked
 function unlockReview(path, since, res){
   const m = path.match(/\/Profile\/(\d+)\/\?components=([\d,]+)/); if (!m || !res) return;
   const parts = m[2].split(',');
-  if (!['102', '201', '205'].every(c => parts.includes(c)) || !(res.characterInventories && res.characterInventories.data)) return;
+  if (!['102', '201', '205'].every(c => parts.includes(c)) || !['profileInventory', 'characterInventories', 'characterEquipment'].every(c => res[c] && res[c].data)) return;
   const minted = Date.parse(res.responseMintedTimestamp) || 0;
   for (const k of writeHold.keys()){
     if (!k.split('|')[0].endsWith(':' + m[1])) continue;
     const r = writeHold.get(k); if (!r || r.st !== 'unknown' || r.read || since < r.at) continue;
     if (minted && r.mint && minted <= r.mint) continue;   // no newer than what was already seen before the write
-    r.read = 1; try { writeHold.set(k, r); } catch {}
+    r.read = 1; readHere.set(k, r.at); try { writeHold.set(k, r); } catch { /* storage is full: this page still knows */ }
   }
   drawHolds();
 }
@@ -738,15 +739,24 @@ function drawHolds(){
   el.firstChild.textContent = n === 1 ? 'Bungie never confirmed 1 change. That item is blocked.' : 'Bungie never confirmed ' + n + ' changes. Those items are blocked.';
   el.hidden = false;
 }
+// Items that can be reviewed come first, and one the player just kept blocked goes last, so none can keep another out of reach
 async function reviewHold(){
-  const x = holdList()[0]; if (!x) return drawHolds();
+  const can = (k, r) => !!r.read || readHere.get(k) === r.at;
+  const x = holdList().sort((a, b) => can(...b) - can(...a) || (keptAt.get(a[0]) || 0) - (keptAt.get(b[0]) || 0))[0]; if (!x) return drawHolds();
   const [k, r] = x;
-  if (!r.read){ setStatus('Refresh first, then review: your inventory has not been read since that change.', true); return; }
+  if (!can(k, r)){ setStatus('Refresh first, then review: your inventory has not been read since that change.', true); return; }
   const when = r.at ? ', sent ' + new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const ok = await uiConfirm({ title: 'Allow another change?', ok: 'I checked, allow it', cancel: 'Keep it blocked', danger: true,
     body: holdWhat(r) + when + '. Bungie never said whether it happened, and what the app reads can be behind. Check it in game first. If it did happen and you send it again, a stacked item can move twice. Allowing sends nothing by itself.' });
   const now = writeHold.get(k);
-  if (ok && now && now.at === r.at){ writeHold.delete(k); if (typeof redrawTxns === 'function') redrawTxns(); }   // its card no longer says held
+  if (!ok) keptAt.set(k, Math.max(Date.now(), ...keptAt.values()) + 1);
+  if (ok && now && now.at === r.at){
+    writeHold.delete(k);
+    // a card its closed page left at Sending: nobody will finish it, and nothing is being sent for this item
+    const id = String(r.b.itemId || '');
+    if (id && id !== '0' && typeof txnPending === 'function' && typeof txnCard === 'function') for (const e of txnPending()) if (e.status === 'pending' && e.itemId === id) txnCard(e.txnId, { status: 'unknown', note: 'It may or may not have happened. It was not sent again.' });
+    if (typeof redrawTxns === 'function') redrawTxns();   // its card no longer says held
+  }
   drawHolds();
 }
 if (typeof window === 'object' && window.addEventListener && typeof document === 'object'){
@@ -797,7 +807,7 @@ async function bungieAction(path, body, opts){
   if (!key){   // in-game slot writes name no item; they have their own hold
     const t = invSafe(() => InvModel.starting(op, body));   // equipping a slot moves items no card names
     try { return await writeAttempts(path, body, opts, bind); }
-    catch (e){ if (!e.ambiguous) invSafe(() => InvModel.dropped(t)); throw e; }
+    catch (e){ if (!e.ambiguous && !e.code) invSafe(() => InvModel.dropped(t)); throw e; }   // refused by Bungie: part of it may still have happened
   }
   if (sending.has(key)) throw heldError({ st: 'pending' });
   sending.add(key);
@@ -829,7 +839,7 @@ async function bungieAction(path, body, opts){
     res = await (locks ? locks.request('d2rc-write:' + key, { ifAvailable: true }, lock => { if (!lock) throw heldError({ st: 'pending' }); return guarded(); }) : guarded());
   } catch (e){ if (e.ambiguous) invKick(); throw e; }
   finally { sending.delete(key); }
-  txnReplaced(op, body, itemHash);
+  txnReplaced(op, body, itemHash, (proofOf.get(op + '|' + body.itemId) || {}).n);
   invAccepted(path, body, bind, itemHash);   // after the wait above, so the caller's own update runs before any redraw
   return res;
 }
@@ -1052,6 +1062,7 @@ function txnExpect(op, body, hash, proof){
   const v = invSafe(() => InvModel.evidence(proof)) || { ev: 'none', mint: 0 };
   const x = { bungieOp: op, body, sentAt: Date.now(), mint: Math.max(own, v.mint), ev: v.ev };
   if (hash !== undefined) x.hash = hash;
+  if (proof) x.n = proof.n;   // the order the changes were sent in
   return x;
 }
 function txnFail(e){ return Object.assign({ status: txnOutcome(e), note: e.message }, e.expect || {}); }
@@ -1140,6 +1151,8 @@ function confirmWrite(txnId, op, body, hash, bind){
   const key = op + '|' + body.itemId, proof = proofOf.get(key); proofOf.delete(key);
   txnCard(txnId, Object.assign({ status: 'accepted' }, txnExpect(op, body, hash, proof)));
   latSafe(() => latAccepted(txnId, op, body));
+  // a change sent after this one was answered first
+  if (proof) invSafe(() => { if (txnPending().some(e => e.n > proof.n && (e.status === 'accepted' || e.status === 'verified') && txnSame(e, op, body, hash))) txnCard(txnId, { status: 'replaced', note: '' }); });
   if ((op === 'SetLockState' || op === 'EquipItem') && invWait(body.itemId)) return;
   bungie('/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId + '/?components=102,201,205', null, false, { timeout: 15000 })
     .catch(() => { /* no answer: the card stays Accepted for a later read */ });
@@ -1147,16 +1160,17 @@ function confirmWrite(txnId, op, body, hash, bind){
 // An accepted change ends what earlier cards of the same item, or of the same equipment slot, were waiting for. Only
 // Accepted cards: an unknown outcome stays unknown, and its hold is never touched.
 const txnKind = op => op === 'SetLockState' ? 'lock' : 'place';
-function txnReplaced(op, body, hash){
+function txnSame(e, op, body, hash){
+  const slot = h => (((typeof state === 'object' && state.defs) || {})[h] || {}).b || 0, id = String(body.itemId || '');
+  if (!e.body) return false;
+  if (id && id !== '0' && e.itemId === id && txnKind(e.bungieOp) === txnKind(op)) return true;
+  return op === 'EquipItem' && e.bungieOp === 'EquipItem' && String(e.body.characterId) === String(body.characterId) && !!slot(hash) && slot(e.hash) === slot(hash);
+}
+// n: when this change was sent. Answers can come back in another order, so a card sent later is not replaced.
+function txnReplaced(op, body, hash, n){
   invSafe(() => {
     if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
-    const slot = h => (((typeof state === 'object' && state.defs) || {})[h] || {}).b || 0, id = String(body.itemId || '');
-    for (const e of txnPending()){
-      if (e.final || e.status !== 'accepted' || !e.body) continue;
-      const same = id && id !== '0' && e.itemId === id && txnKind(e.bungieOp) === txnKind(op);
-      const slotTaken = op === 'EquipItem' && e.bungieOp === 'EquipItem' && String(e.body.characterId) === String(body.characterId) && slot(hash) && slot(e.hash) === slot(hash);
-      if (same || slotTaken) txnCard(e.txnId, { status: 'replaced', note: '' });
-    }
+    for (const e of txnPending()) if (!e.final && e.status === 'accepted' && !(e.n > n) && txnSame(e, op, body, hash)) txnCard(e.txnId, { status: 'replaced', note: '' });
   });
 }
 // The one place a card is ever marked Verified. Both read paths (bungie() here, cloud/cloudmode.js) hand every GET answer
@@ -1230,7 +1244,7 @@ const invTell = detail => setTimeout(() => { try { dispatchEvent(new CustomEvent
    tabs together), one at a time, never while the page is hidden, reading or sending. The next page load resumes. */
 const FOLLOW_S = [5, 15, 30, 60, 120, 170], FOLLOW_MAX = 6;
 let followT = 0, followStep = 0, followBase = 0, expireT = 0;
-const openCards = () => typeof txnPending === 'function' ? txnPending().filter(e => !e.final && e.bungieOp && e.ev && Date.now() - e.sentAt < 180000) : [];
+const openCards = () => typeof txnPending === 'function' ? txnPending().filter(e => !e.final && e.bungieOp && e.ev && !e.shown && e.itemId && e.itemId !== '0' && Date.now() - e.sentAt < 180000) : [];
 // verified (or shown) means done: no more reads for it
 const followNeeded = () => !!invSafe(() => InvModel.enabled() && (InvModel.unsettled() > 0 || openCards().length > 0));
 function followPlan(){
@@ -1266,15 +1280,15 @@ function expirePlan(){
 }
 // a change made elsewhere: the card says so; it is never turned into verified. (Not shown after 3 minutes: the card says
 // that itself, from its own time.)
-function invNote(item, note){
+function invNote(item, note, kind){
   if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
-  const card = txnPending().filter(e => e.itemId === String(item) && e.status === 'accepted' && !e.final).sort((a, b) => b.t - a.t)[0];
+  const card = txnPending().filter(e => e.itemId === String(item) && e.status === 'accepted' && !e.final && (!kind || txnKind(e.bungieOp) === kind)).sort((a, b) => b.t - a.t)[0];
   if (card) txnCard(card.txnId, { note });
 }
 // an equip a later one replaced in the display (its slot is known there even when this page has no definition for it)
-function invReplaced(item){
+function invReplaced(item, n){   // n: when the other equip was sent. One sent before this one replaced nothing
   if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
-  const card = txnPending().filter(e => e.itemId === String(item) && e.bungieOp === 'EquipItem' && e.status === 'accepted' && !e.final).sort((a, b) => b.t - a.t)[0];
+  const card = txnPending().filter(e => e.itemId === String(item) && e.bungieOp === 'EquipItem' && e.status === 'accepted' && !e.final && !(e.n > n)).sort((a, b) => b.t - a.t)[0];
   if (card) txnCard(card.txnId, { status: 'replaced', note: '' });
 }
 const INV_ELSEWHERE = 'Bungie now shows this somewhere else: it was changed in game or in another app.';
@@ -1284,8 +1298,8 @@ invSafe(() => {
     if (type === 'accept'){ invTell({ type }); invKick(); }
     else if (type === 'verified' || type === 'shown') invTell({ type });
     // an equip a later one replaced can no longer be confirmed: its card stops waiting for a read
-    else if (type === 'replaced') invSafe(() => setTimeout(() => invReplaced(info.item), 0));
-    else if (type === 'external'){ invSafe(() => { if (!info.verified && !info.replaced) invNote(info.item, INV_ELSEWHERE); }); invTell({ type, rescan: true }); }
+    else if (type === 'replaced') invSafe(() => { const n = (proofOf.get('EquipItem|' + info.by) || {}).n; setTimeout(() => invReplaced(info.item, n), 0); });
+    else if (type === 'external'){ invSafe(() => { if (!info.verified && !info.replaced) invNote(info.item, INV_ELSEWHERE, info.kind); }); invTell({ type, rescan: true }); }
     else if (type === 'expired') invTell({ type, rescan: true });
   });
   addEventListener('storage', e => { if (e.key === InvModel.KEY){ invTell({ type: 'other' }); expirePlan(); } });

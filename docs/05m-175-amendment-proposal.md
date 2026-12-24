@@ -32,8 +32,8 @@ The card says so: Outcome unknown or Shown by Bungie, with a pointer to Review.
 
 | # | Automated | Live |
 |---|---|---|
-| 1, 2 | `tests/e2e_verify_evidence.py` H1 to H5; `tests/e2e_cloud_txn_reconcile.py` section 2 (built site, app server) | not yet: needs a deployment, and an unknown outcome cannot be made on purpose safely |
-| 3 | H2 and H6; `tests/e2e_cloud_write_safety.py`; `tests/e2e_write_retry.py` | not observed |
+| 1, 2 | `tests/e2e_verify_evidence.py` H1 to H5, H7, H8; `tests/e2e_cloud_txn_reconcile.py` section 2 (built site, app server) | not yet: needs a deployment, and an unknown outcome cannot be made on purpose safely |
+| 3 | H2, H6 and H8; `tests/e2e_cloud_write_safety.py`; `tests/e2e_write_retry.py` | not observed |
 | 4 | every test above counts the changes sent | not checked separately |
 
 ## If it is not accepted

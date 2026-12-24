@@ -28,11 +28,14 @@ Point 3 is decided before the change is sent and kept on the card as `ev`:
 |---|---|---|
 | `new` | the item was shown in a different state | yes |
 | `repeat` | it was, or may have been, in this state already | no |
+| `slot` | an in-game loadout was equipped in the last hour and may have moved it | no |
 | `none` | nothing usable to compare with | no |
 
 **Earlier changes** are remembered in the existing `invMint` record, also ones without a card (Make room, the Postmaster
 panel, Apply Loadouts, equipping an in-game loadout), across tabs and pages. One is dropped when an answer proves it, when
-Bungie refuses it, or after an hour. After a sign out or account switch with changes still open, no ids are kept, only a
+Bungie refuses it, or after an hour. An in-game loadout equip stays the full hour, also after a refusal, because it can move
+several items: locks can still be Verified, places cannot. If a change cannot be saved because the storage is full, nothing
+is Verified for an hour. After a sign out or account switch with changes still open, no ids are kept, only a
 time: nothing is Verified for up to an hour. Cards saved before this change are never Verified.
 
 ## Holds are lifted only by Review
@@ -40,7 +43,9 @@ time: nothing is Verified for up to an hour. Cards saved before this change are 
 - No read lifts a hold, whatever it shows. This covers equips, locks, moves, Postmaster pulls, perks and mods.
 - A full read of the same account, started after the outcome became unknown, **unlocks Review**. It does not have to show the
   change, and it also works when there was no earlier answer to compare with, so an item cannot get stuck.
-- Review is the existing dialog. Allowing sends nothing.
+- Review is the existing dialog. Allowing sends nothing. With several held items, one that can be reviewed comes first, and one
+  the player keeps blocked goes to the end, so it cannot keep another out of reach.
+- "Full" means the vault, inventories and equipped items are all in the answer.
 - Unchanged: Bungie's own clear yes or no to the change itself still ends its hold. A change is sent once and never resent
   after an unknown outcome. The storage key, the account binding and the server's item check are the same.
 
@@ -52,7 +57,7 @@ time: nothing is Verified for up to an hour. Cards saved before this change are 
 | Accepted | Bungie accepted it; the text says what it waits for, or why it cannot be proven | neutral |
 | Accepted, not shown yet | no newer answer showed it within 3 minutes | amber |
 | Verified | proven by the rule above | green |
-| Replaced | accepted, then an accepted later change to the same item, or a later equip in the slot | neutral |
+| Replaced | accepted, then an accepted change sent later to the same item, or a later equip in the slot | neutral |
 | Outcome unknown | no clear answer, or the page was closed while sending | amber |
 | Shown by Bungie | outcome unknown, and a newer answer shows the state. Not proof; the hold stays | neutral |
 | Rejected, Could not send, Not sent, Partly done | as before | as before |
@@ -75,14 +80,22 @@ that used to be verified by the item read now usually needs one or more full rea
 
 ## What it still cannot do
 
-- **Changes made outside the app.** If the player changes an item to the wanted state and back in the game or DIM between the
+- **Changes made outside this browser.** If the player changes an item to the wanted state and back in the game, DIM, or this
+  app in another browser or device between the
   last answer and the app's own change, an answer from in between still counts. Closing this needs Bungie's time on the write
   answer (step B of the proposal, not approved). It no longer affects holds.
+- **Bungie's own time.** The rule trusts that an answer with a later time does not hold older contents than one with an earlier
+  time. If Bungie ever sends that, a card can be Verified wrongly and the browser cannot notice. Whether it happens is not
+  known. It cannot lift a hold.
 - **Who did it.** Verified says Bungie's inventory showed the change after it was asked for, not that this app did it.
-- **Quick repeats stay Accepted.** Equip A, B, A within seconds: the last card is not Verified, also when it worked.
-- **Two tabs.** If another tab saw a newer answer, a change made here before the next read cannot be Verified. Two tabs that
+- **Quick repeats stay Accepted.** Equip A, B, A within seconds: the last card is not Verified, also when it worked. Both items
+  then stay unprovable in that slot for up to an hour, so alternating two weapons mostly shows Accepted and Replaced.
+- **Stacks** (materials pulled from the Postmaster) are never Verified: a quantity proves nothing.
+- **Two tabs.** A change one tab could not save is unknown to the others until saving works again there. If another tab saw a newer answer, a change made here before the next read cannot be Verified. Two tabs that
   save at the same instant could lose one remembered change.
 - **An answer more than an hour old** served by Bungie after the remembered changes are dropped would not be recognized.
+- **Two equips at once.** If Bungie answers them in the other order, the cards are right, but the page can draw the first one as
+  worn for up to 3 minutes. That is how the display already worked.
 - **Not covered, same class:** the read back in Apply Loadouts, perk and mod changes (`applyloadout.js`, `applyplan.js`,
   `perkpanel.js`, `stream.js`, `armor.html`) still uses single item reads for its own report. Their holds do follow the new
   rule. The protection of copies in an overwritten in-game loadout slot (`gameLoHold`) is a different thing from a write hold
@@ -92,6 +105,6 @@ that used to be verified by the item read now usually needs one or more full rea
 
 | What | Where |
 |---|---|
-| V1 to V8 of the proposal, and H1 to H6 for Review only holds | `tests/e2e_verify_evidence.py` |
+| V1 to V8 of the proposal, and H1 to H8 for Review only holds | `tests/e2e_verify_evidence.py` |
 | The evidence rule by itself, with tabs, sign out and time limits | `tests/inventory_model_tests.js` |
 | The same on the built cloud site with the app server | `tests/e2e_cloud_txn_reconcile.py`, `tests/repro/inventory_sync.py` |

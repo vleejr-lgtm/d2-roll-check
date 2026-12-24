@@ -67,7 +67,7 @@
     // superseded: only on cards saved before Dec 23 2026; an accepted later change now marks the card itself Replaced
     return load().filter(e => e.kind === 'txn').map(e => ({
       txnId: e.txnId, t: e.t, itemId: String(e.itemId || (e.body && e.body.itemId) || ''), bungieOp: e.bungieOp, body: e.body, hash: e.hash,
-      sentAt: e.sentAt, mint: e.mint, ev: e.ev, status: e.status, shown: e.shown, final: !!e.superseded || TXN_FINAL.has(e.status)
+      sentAt: e.sentAt, mint: e.mint, ev: e.ev, n: e.n, status: e.status, shown: e.shown, final: !!e.superseded || TXN_FINAL.has(e.status)
     }));
   }
   window.txnPending = txnPending;
@@ -85,9 +85,11 @@
     if (e.status === 'pending' && (held() || Date.now() - e.t >= TXN_LATE)) e = Object.assign({}, e, { status: 'unknown', bungieOp: 1 });
     if (e.status === 'accepted' && e.ev){
       if (e.note) return ['Accepted', 'quiet', e.note];   // seen somewhere else
+      if (e.body && String(e.body.itemId || '0') === '0') return ['Accepted', 'quiet', 'Bungie accepted this. Stacked items look alike, so its inventory cannot prove it. Check in game.'];
       if (!e.shown && Date.now() - (e.sentAt || e.t) >= TXN_LATE) return ['Accepted, not shown yet', 'amber', 'Check in game, then refresh.'];
       return ['Accepted', 'quiet', e.ev === 'new' ? 'Bungie accepted this. Waiting for its inventory to show it.'
         : e.ev === 'repeat' ? 'Bungie accepted this. It was in this state recently, so an older answer would look the same.'
+        : e.ev === 'slot' ? 'Bungie accepted this. An in-game loadout was equipped recently and may have moved it too, so a later answer cannot prove it.'
         : 'Bungie accepted this. There was no earlier answer to compare with, so a later one cannot prove it.'];
     }
     if (e.status === 'verified') return ['Verified', 'good', e.sentAt && e.verifiedAt ? 'Bungie’s inventory showed it after ' + ago(e.verifiedAt - e.sentAt) + '.' : ''];
@@ -142,7 +144,7 @@
     host.querySelectorAll('[data-txndismiss]').forEach(b => b.onclick = () => txnDismiss(b.dataset.txndismiss));
     // draw again when the next open card reaches 3 minutes
     clearTimeout(lateT);
-    const next = Math.min(...cards.filter(e => e.status === 'accepted' && e.ev && !e.shown).map(e => (e.sentAt || e.t) + TXN_LATE - now).filter(ms => ms > 0));
+    const next = Math.min(...cards.filter(e => e.status === 'accepted' && e.ev && !e.shown && !e.note).map(e => (e.sentAt || e.t) + TXN_LATE - now).filter(ms => ms > 0));
     if (Number.isFinite(next)) lateT = setTimeout(() => { renderTxnFloat(); renderStream(); }, next + 50);
   }
   window.addEventListener('d2rc:account', () => { const h = document.getElementById('txnFloat'); if (h) h.innerHTML = ''; });

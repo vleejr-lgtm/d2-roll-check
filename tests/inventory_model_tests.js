@@ -345,7 +345,7 @@ const still = (w, id) => w.m.waiting(id) && w.m.unsettled() === 1;
   w = world(); w.m.noted(answer(10, { 1: C1 }), '999'); check(eq(w, '1').ev === 'none', 'evidence: another membership\'s answer is ignored');
   // an in-game loadout equip can move anything
   w = world(); see(w, 10, { 1: C1 }); w.m.starting('EquipLoadout', { loadoutIndex: 1, characterId: C1 });
-  check(eq(w, '1').ev === 'repeat' && lk(w, '1', true).ev === 'new', 'evidence: after an in-game loadout equip no place is certain; locks are');
+  check(eq(w, '1').ev === 'slot' && eq(w, '1').ev === 'repeat' && lk(w, '1', true).ev === 'new', 'evidence: after an in-game loadout equip no place is certain; locks are');
   // time limit, sign out, account switch, drawing off, no storage
   w = world(); see(w, 10, { 1: C1 }); toV(w, '1'); w.now += 3600001; see(w, 20, { 1: C1 });
   check(toV(w, '1').ev === 'new', 'evidence: an unproven change is forgotten after an hour');
@@ -362,6 +362,12 @@ const still = (w, id) => w.m.waiting(id) && w.m.unsettled() === 1;
   w = world(); w.mem.set('invModel', '0'); see(w, 10, { 1: C1 }); check(eq(w, '1').ev === 'new', 'evidence: works with the drawing switched off');
   w = world(); see(w, 10, { 1: C1 }); w.m.env.store.set = () => { throw new Error('full'); };
   check(eq(w, '1').ev === 'none', 'evidence: a change that cannot be remembered proves nothing');
+  // the change that could not be remembered must not make a later one look proven
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*' }); const put = w.m.env.store.set;
+  w.m.env.store.set = () => { throw new Error('full'); }; eq(w, '1'); eq(w, '2'); w.m.env.store.set = put;
+  check(eq(w, '1').ev === 'none' && JSON.parse(w.mem.get('invMint')).blind > w.now, 'evidence: nor does any later change for an hour, in other tabs too once saving works', w.mem.get('invMint'));
+  w = world(); see(w, 10, { 1: C1 }); w.m.env.store.set = () => { throw new Error('full'); }; w.m.starting('EquipLoadout', { characterId: C1 }); w.m.env.store.set = put;
+  check(eq(w, '1').ev === 'none', 'evidence: the same after an in-game loadout equip');
   // reading an answer
   w = world(); const a = answer(10, { 1: C1 + '*', 3: 'v' }, { locked: ['3'] }), nolock = answer(10, { 1: C1 }); delete nolock.characterInventories.data[C1].items[0].state;
   check(w.m.look(a, 'EquipItem', B('1', C1)) === true && w.m.look(a, 'EquipItem', B('1', C2)) === false && w.m.look(a, 'EquipItem', B('7', C1)) === null

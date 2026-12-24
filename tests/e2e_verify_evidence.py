@@ -189,6 +189,31 @@ async def main():
         await fresh(10); await pg.evaluate("(() => { txnCard(null, { op: 'lock', itemId: 'BD', hash: 2, name: 'Better Devils' }); localStorage.setItem('writeHold:1:1|i:BD', JSON.stringify({ st: 'unknown', at: Date.now(), op: 'SetLockState', b: { itemId: 'BD', characterId: 'c1', state: true }, h: 2, mint: 0 })); })()")
         t = await text('BD'); check('Outcome unknown' in t and 'Review' in t, 'V6 a card left behind by a closed page: Outcome unknown, not Sending', t)
 
+        bungie(20); await full(); await review(); t = await text('BD')
+        check('Outcome unknown' in t and 'Sending' not in t and 'Review' not in t, 'V6 and after Review it does not go back to Sending', t)
+
+        # answers coming back in another order than the changes were sent
+        await fresh(10, worn='ST'); await pg.evaluate("""(() => { const send = writeAttempts; window.__n = 0;
+          writeAttempts = async (...a) => { const first = !window.__n++, r = await send(...a); if (first) await new Promise(f => setTimeout(f, 700)); return r; }; })()""")
+        await pg.evaluate("Promise.all([equipItem(%s, 'c1'), new Promise(r => setTimeout(r, 150)).then(() => equipItem(%s, 'c1'))]).then(() => 1)" % (I('AW'), I('BD'))); await pg.wait_for_timeout(300)
+        check([await st('AW'), await st('BD')] == ['replaced', 'accepted'], 'V6 two equips answered in the other order: the one sent first is Replaced', await cards())
+        bungie(20, worn='BD'); await full(); check(await st('BD') == 'verified', 'V6 and the one sent last can be Verified', await cards())
+        # somewhere else: the note goes on the card of the move, not of a lock made after it
+        await fresh(10); await store('AW'); await lock('AW'); await pg.evaluate("invNote('AW', INV_ELSEWHERE, 'place')")
+        c = {x['op']: x.get('note') for x in await cards('AW')}
+        check(not c['lock'] and 'somewhere else' in (c['transfer'] or ''), 'V6 changed somewhere else: said on the card of the move', c)
+        # an in-game loadout equip: the text gives the real reason
+        await fresh(10); await act("bungieAction('/Destiny2/Actions/Loadouts/EquipLoadout/', {loadoutIndex:0, characterId:'c1', membershipType:3})")
+        bungie(20); await full(); await store('AW'); t = await text('AW')
+        check('in-game loadout' in t and 'recently, so' not in t, 'V6 after an in-game loadout equip the card says that is why', t)
+        # a stack is never late, never proven, and takes no follow-up read
+        await fresh(10); await pg.evaluate("txnCard(null, { op: 'pull', itemId: '0', hash: 1, name: 'Stack', status: 'accepted', ev: 'none', bungieOp: 'PullFromPostmaster', body: { itemId: '0', itemReferenceHash: 1, characterId: 'c1' }, sentAt: Date.now() - 170000 }); 0")
+        n = await pg.evaluate("openCards().length")
+        await pg.evaluate("(() => { const a = JSON.parse(localStorage.getItem('stream')); a.forEach(e => { if (e.kind === 'txn') e.sentAt -= 20000; }); localStorage.setItem('stream', JSON.stringify(a)); })()")
+        t = await text('0'); check(n == 0 and 'Stacked items' in t and 'not shown yet' not in t, 'V6 a stack: says why it cannot be proven, and no read waits for it', (n, t))
+        await fresh(10); await equip('AW'); await equip('BD'); await equip('AW'); bungie(20, worn='AW'); await full()
+        check((await cards('AW'))[0].get('shown') == 1 and await pg.evaluate("openCards().length") == 0, 'V6 a repeat Bungie shows needs no more reads', await cards('AW'))
+
         print('V7 what still is Verified')
         for name, do, after, i in (('equip', lambda: equip('AW'), dict(worn='AW'), 'AW'), ('lock', lambda: lock('AW'), dict(locked=['AW']), 'AW'),
                 ('move to the vault', lambda: store('AW'), dict(where={'AW': 'vault'}), 'AW'), ('move to a character', lambda: fetch('ST'), dict(where={'ST': 'c1'}), 'ST'),
@@ -240,6 +265,23 @@ async def main():
         await fresh(10); W['fail'] = 'lost'; await equip('AW')
         await pg.evaluate("bungie('/Destiny2/3/Profile/999/?components=102,201,205').then(() => 1)")
         check(not await review() and len(await holds()) == 1, 'H6 another account\'s answer neither releases it nor opens Review')
+
+        # two held items: keeping one blocked must not keep the other out of reach
+        await fresh(10); W['fail'] = 'lost'; await equip('AW'); W['fail'] = 'lost'; await lock('ST'); bungie(20); await full(); n = len(W['writes'])
+        asked = []
+        for _ in range(3):
+            await pg.evaluate("reviewHold(); 0"); await pg.wait_for_selector('.uic-box'); asked.append(await pg.evaluate("document.querySelector('.uic-box').textContent.includes('Lock ')"))
+            await pg.click('.uic-box button:has-text("Keep it blocked")'); await pg.wait_for_timeout(200)
+        check(asked == [False, True, False] and len(await holds()) == 2, 'H7 two held items: keeping one blocked offers the other next, and both stay held', asked)
+        await review(); check([k.split(':')[-1] for k in await holds()] == ['AW'] or await holds() == ['writeHold:1:1|i:AW'], 'H7 allowing the second lifts only that one', await holds())
+        await pg.evaluate("reviewHold(); 0"); await pg.wait_for_selector('.uic-box'); await pg.click('.uic-box button:has-text("Keep it blocked")'); W['fail'] = 'lost'; await lock('ST')
+        await review(); check(await holds() == ['writeHold:1:1|i:ST'] and len(W['writes']) == n + 1, 'H7 an item that can be reviewed comes before one that cannot yet', await holds())
+        # an answer without every part, and full storage
+        await fresh(10); W['fail'] = 'lost'; await equip('AW'); bungie(20, worn='AW'); eqp = W['profile'].pop('characterEquipment'); await full()
+        check(not await review(), 'H8 an answer without what is equipped does not unlock Review')
+        W['profile']['characterEquipment'] = eqp; W['profile']['responseMintedTimestamp'] = W['profile']['responseMintedTimestamp'].replace(':00Z', ':01Z')
+        await pg.evaluate("Storage.prototype.setItem = () => { throw new Error('full'); }; 0"); await full()
+        check(len(await holds()) == 1 and await review() and await holds() == [], 'H8 with the storage full Review still works')
 
         check(not pageerrors, 'no page errors', pageerrors[:4])
         await b.close()

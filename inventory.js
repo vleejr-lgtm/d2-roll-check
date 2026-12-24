@@ -63,8 +63,9 @@
   // Changes not proven yet that are about to be forgotten (sign out, another account) leave only a time, no ids: until
   // then nothing is proven, because an old answer could show one of them.
   const blindAfter = h => Array.isArray(h.chg) && h.chg.some(c => c && env.now() - c.at < FLOOR_MS) ? env.now() + FLOOR_MS : h.blind > env.now() ? h.blind : 0;
+  let blindHere = 0;   // a change could not be saved: nothing is proven for an hour. Saved for other tabs once saving works again
   function putHigh(patch){
-    const h = rawHigh(), same = h.owner === env.owner(), blind = same ? (h.blind > env.now() ? h.blind : 0) : blindAfter(h);
+    const h = rawHigh(), same = h.owner === env.owner(), blind = Math.max(blindHere > env.now() ? blindHere : 0, same ? (h.blind > env.now() ? h.blind : 0) : blindAfter(h));
     const o = Object.assign({ owner: env.owner(), mint: 0, at: 0 }, same ? h : {}, patch);
     if (!patch.blind){ if (blind) o.blind = blind; else delete o.blind; }
     try { env.store.set(HIGH_KEY, JSON.stringify(o)); return true; } catch { return false; /* the entry's own starting point still holds */ }
@@ -146,7 +147,7 @@
       others = others.concat(o.item, o.others || []);
       l.items[k] = Object.assign({}, o, { to: cid, was: union(o.was, o.to), others: undefined, seenMint: 0, replaced: true });
       settled.delete(k);
-      emit('replaced', { item: o.item });
+      emit('replaced', { item: o.item, by: e.item });
     }
     e.others = union(others).filter(x => x !== e.item);
   }
@@ -156,7 +157,7 @@
      different state ('new'), and no change of this app that such an answer may not contain yet could have put the item
      there. Those changes are remembered for an hour, across tabs and pages, also ones that make no card, until an answer
      proves them. 'repeat': the item was, or may have been, in the wanted state already, so an older answer would look the
-     same. 'none': nothing to compare with. */
+     same. 'slot': an in-game loadout was equipped and may have moved it. 'none': nothing to compare with. */
   let seen = null;             // { owner, raw, mint, at (places, built when first needed) }: the newest complete answer seen
   let partMint = 0;            // the newest time on an answer that was not complete
   const kindOf = op => op === 'SetLockState' ? 'l' : 'p';
@@ -185,8 +186,9 @@
     const b = body || {}, id = String(b.itemId || ''), all = op === 'EquipLoadout', owner = env.owner();
     if (!owner || (!all && (!OPS[op] || !id || id === '0'))) return null;
     const list = changes(), k = kindOf(op), out = { n: list.reduce((n, c) => Math.max(n, c.n + 1), env.now()), ev: 'none', mint: newest() };
-    if (!all && !(rawHigh().blind > env.now())){
-      if (list.some(c => c.k === k && (c.i === '*' || (c.i === id && wanted(op, b, c.v))))) out.ev = 'repeat';
+    if (!all && !(Math.max(blindHere, rawHigh().blind || 0) > env.now())){
+      if (list.some(c => c.k === k && c.i === id && wanted(op, b, c.v))) out.ev = 'repeat';
+      else if (list.some(c => c.k === k && c.i === '*')) out.ev = 'slot';
       else if (seen && seen.owner === owner && seen.mint && seen.mint === out.mint && seen.mint === floor()){
         const was = look(seen.raw, op, b, seen.at || (seen.at = places(seen.raw)));
         out.ev = was === null ? 'none' : was ? 'repeat' : 'new';
@@ -194,7 +196,7 @@
     }
     // op and body as sent, so any later answer can be asked about this change
     const c = { n: out.n, i: all ? '*' : id, k, v: all ? '' : leaves(op, b), at: env.now(), ev: out.ev, m: out.mint, op, c: String(b.characterId || ''), t: !!b.transferToVault };
-    if (!saveChanges(list.concat(c))) out.ev = 'none';
+    if (!saveChanges(list.concat(c))){ out.ev = 'none'; blindHere = env.now() + FLOOR_MS; }   // later changes must not count on this one being known
     return out;
   }
   const dropped = t => { if (t) saveChanges(changes().filter(c => c.n !== t.n)); };   // refused: it changed nothing
@@ -385,7 +387,7 @@
   function clear(){
     const blind = blindAfter(rawHigh());
     base = null; seen = null; partMint = 0; settled.clear(); env.store.del(KEY); env.store.del(HIGH_KEY);
-    if (blind) try { env.store.set(HIGH_KEY, JSON.stringify({ owner: '', mint: 0, at: 0, blind })); } catch {}
+    if (blind) try { env.store.set(HIGH_KEY, JSON.stringify({ owner: '', mint: 0, at: 0, blind })); } catch { blindHere = blind; }
   }
   const count = () => live(load(), env.now()).length;
   // changes neither verified nor shown yet: only these are worth another read
