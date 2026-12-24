@@ -14,7 +14,7 @@ webhook URL into an issue or chat.
 Bungie maintenance (usually Tuesday around the weekly reset) or an outage. **Do nothing.** The site keeps the last good
 data; players see Bungie's own message. If it lasts over a day, check help.bungie.net / @BungieHelp.
 If the origin says **Configuration** (API key refused): check the `BUNGIE_AUTOMATION_API_KEY` secret (the
-monitor's own probe key, separate from the production `BUNGIE_API_KEY` pages.yml ships -- it lives in the
+monitor's own probe key, separate from the site's own key in Cloudflare -- it lives in the
 `automation` GitHub Environment, Settings, Environments, never as a plain repository secret) and its own
 Bungie app's Origin at bungie.net/en/Application.
 
@@ -56,45 +56,47 @@ GitHub delayed or dropped a scheduled run; the monitor started a catch-up run. N
 **Maintenance required (workflow paused)**: Actions tab, Roll intelligence sync, *Enable workflow*. The monitor and the
 worker try this first; it needs you only when both could not.
 
-## Site deploy: Degraded
-**Not applicable while GitHub Pages is intentionally retired** (see below) -- the *Deploy site* workflow is
-owner-disabled, so this run cannot fire at all; a "Degraded" here would only be meaningful again once the
-owner re-enables Pages (or its replacement) deliberately. If it is re-enabled: open the failed *Deploy site*
-run. "secret missing or malformed": check `BUNGIE_API_KEY` / `BUNGIE_CLIENT_ID`. "No artifacts named
-github-pages" twice: rerun the workflow.
+## Website: the live site
+The monitor opens the public Cloudflare Worker like a signed out player. **It never deploys, rolls back or changes anything.** First see for
+yourself, from a clean checkout of `main`:
 
-## Website: intentionally retired (not an incident)
-As of Dec 19 2026, the owner has manually disabled GitHub Pages' *Deploy site* workflow and unpublished the
-production site, indefinitely, for the Cloudflare production migration. This is a deliberate decision, not an
-outage or a misconfiguration -- **do nothing, and do not rerun *Deploy site* or change the Pages source
-setting.** The monitor's own `site`, `published` and `actions-pages` (historical deployment run) checks all
-report this state directly (summary names "intentionally retired"), stay **Operational** (never "Maintenance
-required" or "Unavailable"), open no incident, and carry no redeploy action text or aging "last deploy N days
-ago" line.
+```powershell
+.\tools\deploy\deploy-production.ps1 -LiveCheck
+```
 
-**If the site unexpectedly answers anyway** (something is still serving it -- a cache, a stray redeploy from
-elsewhere, stale DNS) the `site` check flags this distinctly, as **Maintenance required**, specifically so a
-human looks into *why* it's still reachable -- its own action text never suggests redeploying or re-enabling
-Pages, only investigating the unexpected traffic path. This is the one case in this whole section that *is*
-meant to open an incident.
+- **Did not load, 404**: the Worker or its address was turned off. Cloudflare dashboard, Workers, `d2rc-app-production`.
+- **Did not load, no answer or 5xx**: check cloudflarestatus.com. If Cloudflare is fine and a release was just made, decide on a rollback.
+- **Players are asked for a Cloudflare Access login**: an Access application covers the public site. Take the site out of it; keep the one
+  for `/admin` and `/api/admin`.
+- **More than one build, or an unexpected answer**: usually a release in progress. If it lasts, compare with the last release.
+- **No game data while Bungie is fine**: the Worker's own Bungie key, its limit or its database. "Bungie refuses the key": check that key and
+  its origin at bungie.net/en/Application. Otherwise look at the Worker's logs.
 
-Automatic recovery cannot override the intentional pause: the sync job's own post-publish deploy step and the
-monitor's own `dispatch-pages` recovery path are both gated off while this state holds -- they do not attempt,
-retry, or get "stuck trying," they simply do not run. This is a pause of that automation, not a failure state
-for it to recover from.
+Rollback: `production-setup.md` section 9.7. "main is at X: newer changes wait for a release" is information, not a problem.
 
-**Two separate flags control this, not one -- both must be changed together to resume normal Pages reporting
-and automation:** `tools/ops/ops.js`'s own `PAGES_RETIRED` constant (gates the monitor's own checks and
-recovery plan) and `.github/workflows/roll-intelligence-sync.yml`'s own `PAGES_RETIRED` env var on its "Deploy
-the site with the new data" step (gates the sync job's own dispatch attempt). They do not share state; flipping
-one and not the other leaves the pause half-lifted. See the code comments at each one's own definition, which
-cross-reference each other. Nothing here needs the runbook's "Resetting the monitor" procedure.
+A 404 from the old GitHub Pages address is expected: it is retired. Do not turn *Deploy site* back on.
 
-## Published data on the site: not checked while Pages is retired
-Not applicable while GitHub Pages is intentionally retired (above) -- the published-data check reports "not
-checked" rather than comparing against a site that cannot be reached by design. Once Pages (or its
-replacement) is live again and the flag is flipped back, this reverts to its normal behavior: the monitor
-starts *Deploy site* (same code, new data) when the site falls behind; if it stays stale, open that run.
+## Owner checks
+Two things only the owner can fix: Cloudflare Access stops `/admin` and `/api/admin`, and no Bungie key is in the public files. The status
+files, issues and run logs of this repository are public, so they only say that a check needs the owner. **What is wrong is in
+`#d2-system-health`**, or see it yourself:
+
+```powershell
+.\tools\deploy\deploy-production.ps1 -LiveCheck
+```
+
+- **Critical, an admin address is not stopped**: act now. Cloudflare dashboard, Access, restore the application for both paths on the
+  production host. If that takes time, take the Worker's address offline first. The app's own checks (Access token, passkey) are still
+  there, but must never be the only thing in front. Then run the live check, and open the admin console in a private window to confirm that
+  the second factor is asked: no check can see that from outside.
+- **Critical, a Bungie key in config.js**: a build made without `build-production-site.ps1` is live. Roll back, then replace that key.
+- **Degraded, could not be completed**: usually Cloudflare or the network; nothing shows that the console is open. Run the live check.
+
+Do not write the details into a public issue.
+
+## Published data for the site: Stale / Degraded
+The pages read the roll data from GitHub (`intel-data` branch). GitHub delivers an old copy, or none. Nothing to do: browsers keep their last
+good copy, and it clears on its own.
 
 ## Weapon and perk dataset: Maintenance required — dataset invalid
 The latest snapshot fails its checksum or shape. Browsers keep their last good copy.
@@ -130,18 +132,11 @@ rollengine.js `MECH` if needed and bump `MECH_VERSION` in a PR; the next sync cl
 Tuesday after reset. Read "Needs you"; if it says Nothing, you're done.
 
 ## "Not automatic" in an alert
-Not Pages-related while GitHub Pages is intentionally retired (see "Website: intentionally retired" above) --
-that state is an intentional pause, never a "tried and failed" condition, so it never appears here. The
-monitor refused a recovery on purpose:
-- *main is not the revision last deployed*: a Pages-specific reason, dormant while GitHub Pages is
-  intentionally retired (it can only appear once the owner flips the retirement flag back off). When active:
-  main has a newer commit that has not been deployed (its push deploy failed or is pending). Open *Deploy
-  site*; rerun the failed run for main, or push a fix through a PR. The monitor never deploys an undeployed
-  revision.
-- *automatic recovery tried 2 times in 24 h without success; stopped*: the catch-up sync or redeploy keeps failing
+The monitor refused a recovery on purpose:
+- *automatic recovery tried 2 times in 24 h without success; stopped*: the catch-up sync keeps failing
   (catch-up runs that a successful sync followed are not counted).
   Open the latest run of that workflow and fix the cause; the monitor tries again after 24 h.
-- *a deploy / sync is already queued or running*: nothing to do; the next check looks again.
+- *a sync is already queued or running*: nothing to do; the next check looks again.
 
 ## Resetting the monitor
 Delete the `ops-data` branch. The next run starts fresh; open issues are matched again by their marker.

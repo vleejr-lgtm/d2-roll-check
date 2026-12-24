@@ -47,13 +47,31 @@ function Calls([object]$fx) {
   if (-not (Test-Path -LiteralPath $f)) { return @() }
   @(Get-Content -LiteralPath $f | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
 }
+function AccessCalls([object]$fx) {
+  $f = Join-Path $fx.State 'access.jsonl'
+  if (-not (Test-Path -LiteralPath $f)) { return @() }
+  @(Get-Content -LiteralPath $f | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+}
+# a history the fake wrangler answers with: newest last, like Cloudflare
+function Set-History([object]$fx, [object[]]$versions) {
+  New-Item -ItemType Directory -Path $fx.State -Force | Out-Null
+  $file = Join-Path $fx.State 'history-in.json'
+  [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject @($versions) -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+  & node -e @'
+const fs=require('fs'),p=require('path'),dir=process.argv[1],h=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+const at=i=>new Date(Date.now()-(h.length-i)*3600e3).toISOString(),T=(name,text)=>({type:'plain_text',name,text});
+fs.writeFileSync(p.join(dir,'versions.json'),JSON.stringify(h.map((v,i)=>({id:v.id,annotations:Object.assign({'workers/triggered_by':v.tag?'version_upload':'secret'},v.tag?{'workers/tag':v.tag}:{}),metadata:{created_on:at(i)},
+  resources:{bindings:[T('ENVIRONMENT','production'),T('WRITES_ENABLED',v.writes||'false'),T('APP_ORIGIN','https://fx-production.example.workers.dev'),{type:'d1',name:'DB',id:'db-production'},{type:'assets',name:'ASSETS'},...(v.secrets||[]).map(name=>({type:'secret_text',name}))]}}))));
+fs.writeFileSync(p.join(dir,'deployments.json'),JSON.stringify(h.map((v,i)=>({id:'d'+i,annotations:{'workers/triggered_by':'deployment'},versions:[{version_id:v.id,percentage:v.pct||100}],created_on:at(i)}))));
+'@ $fx.State $file
+}
 function RealDeploys([object]$fx) { @(Calls $fx | Where-Object { $_.args[0] -eq 'deploy' -and ($_.args -notcontains '--dry-run') }).Count }
 
 # ---------- static facts, the new script specifically ----------
 $src = Get-Content -Raw -LiteralPath (Join-Path $here '../tools/deploy/deploy-production.ps1')
 Check ($src -notmatch '\bnpx\b|\bnpm\s+(i|install|ci|exec)\b') 'the wrapper never downloads or installs anything (no npx, no npm install)'
 Check ($src -notmatch 'wrangler(\.cmd)?\s+(login|whoami)|CLOUDFLARE_|CF_API') 'no Cloudflare credential or login is touched by the wrapper'
-Check ($src -match "' rollback --env production'" -and $src -notmatch "Invoke-Bounded[^\n]*'rollback'") '-Rollback only ever PRINTS the rollback command, never runs it'
+Check ($src -match "rollback ' \+ \`$cand\.VersionId \+ ' --env production'" -and $src -notmatch "Invoke-Bounded[^\n]*'rollback'") '-Rollback only ever PRINTS the rollback command, with the exact version id, and never runs it'
 Check ($src -match 'DPAPI|secret-store' -and $src -notmatch 'Unprotect-D2RCSecret') 'no DPAPI staging-key lookup -- a gatewayReads build carries no key to retrieve'
 
 # ---------- 1. verification only is the default and deploys nothing; first-deployment note shown ----------
@@ -107,13 +125,13 @@ Check ($r.Out -notmatch "'wrangler.*rollback") '4. no rollback command is printe
 # explicit authorization, not an automatic continuation ----------
 $fx5 = New-Fixture; $b5 = $fx5.Build
 $r = Run $fx5 @('-Build', $b5, '-Deploy', '-AuthorizeDeploy', $b5, '-ServedBuild', $b5)
-Check ($r.Code -eq 0 -and $r.Out -match 'RESULT: DEPLOYED, WRANGLER-VERIFIED, ACCESS-PROTECTED\. SERVED-BUILD CONFIRMATION DEFERRED\.') '5. the first deploy succeeds, verified and Access-protected, served-build deferred' $r.Out
+Check ($r.Code -eq 0 -and $r.Out -match 'RESULT: DEPLOYED, WRANGLER-VERIFIED, ADMIN PROTECTED\. SERVED-BUILD CONFIRMATION DEFERRED\.') '5. the first deploy succeeds, verified, admin protected, served-build deferred' $r.Out
 Check ($r.Out -match 'FIRST production deployment' -and $r.Out -match 'admin console is not reachable yet') '5. the deferral explains why (admin console not reachable before secrets exist)' $r.Out
 Check ((RealDeploys $fx5) -eq 1) '5. exactly one real deploy call was made'
 Check ($r.Out -match 'wrangler secret put' -and $r.Out -match 'docs/production-setup\.md section 9\.2') '5. the secret-provisioning sequence is printed after a real deploy' $r.Out
 Check ($r.Out -match 'under your own explicit authorization') '5. secret entry is explicitly named as the owner''s own authorization, not automatic' $r.Out
 Check ($r.Out -match 'does not rebuild or accept different') '5. the "secret put redeploys the same code" warning is printed' $r.Out
-Check ($r.Out -match 'Access protection confirmed') '5. Access protection was actually checked (not skipped) before the deferred result' $r.Out
+Check ($r.Out -match 'admin protection confirmed' -and @(AccessCalls $fx5)[-1].args -contains '--admin-only') '5. the admin protection was really checked; the site, which has no secrets yet, was not' $r.Out
 # note that -ServedBuild was passed above and had no effect: it must never be consulted on the deferred path
 Check ($r.Out -notmatch 'served build id confirmed by you') '5. served-build confirmation text never appears on a deferred (first-deployment) result' $r.Out
 
@@ -133,6 +151,11 @@ Check ($r.Out -notmatch "'wrangler.*rollback") '5c. no rollback command is print
 $r = Run $fx5 @('-Build', $b5, '-Deploy', '-AuthorizeDeploy', $b5, '-ServedBuild', $b5)
 Check ($r.Code -eq 0 -and $r.Out -match 'RESULT: DEPLOYED AND VERIFIED\.') '6. a second deploy (secrets already in place) completes served-build confirmation inline' $r.Out
 Check ((RealDeploys $fx5) -eq 2) '6. exactly two real deploy calls exist on this fixture now'
+Check ($r.Out -match 'live now, and the way back: version [0-9a-f-]{36}' -and $r.Out -match 'The version it replaced, for a rollback: [0-9a-f-]{36}') '6. the version being replaced is read before the upload and named again at the end' $r.Out
+Check ($r.Out -notmatch 'enter the Cloudflare secrets now' -and $r.Out -match 'do not enter them again') '6. a later deploy never asks for the secrets again' $r.Out
+$ac = @(AccessCalls $fx5)[-1].args
+Check ($ac -contains '--build' -and $ac -contains $b5 -and $ac -notcontains '--admin-only' -and $r.Out -match 'public site confirmed') '6. the public site must serve exactly this build' ($ac -join ' ')
+Check ($r.Out -match 'in-game writes off \(read back from Cloudflare\)' -and $r.Out -match 'second factor cannot be seen from outside') '6. writes off is read from the live version, and the second factor is honestly left to the owner' $r.Out
 $r = Run $fx5 @('-Rollback')
 Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match 'no -RollbackTarget was named') '6b. -Rollback with a distinct previous deployment existing STILL refuses without a named target -- a count alone never qualifies one' $r.Out
 Check ($r.Out -match 'current deployment: version' -and $r.Out -match 'Candidates on record' -and $r.Out -match ('tag: ' + $b5)) '6b. the refusal lists the real candidates (version id + tag) for the owner to judge themselves' $r.Out
@@ -149,23 +172,106 @@ Check ($r.Out -notmatch "'wrangler.*rollback --env production'") '6c. no rollbac
 # the current, SECOND deployment's version, which is excluded as "current") succeeds and identifies it ----------
 $r = Run $fx5 @('-Rollback', '-RollbackTarget', $b5)
 Check ($r.Code -eq 0 -and $r.Out -match 'current deployment: version' -and $r.Out -match ('identified rollback target: version .* build tag "' + $b5 + '"')) '6d. an owner-named, explicitly identified target is accepted and distinguished from the current deployment' $r.Out
-Check ($r.Out -match 'wrangler\.js rollback --env production') '6d. -Rollback prints the exact command once a target is explicitly identified' $r.Out
+Check ($r.Out -match 'wrangler\.js" rollback [0-9a-f-]{36} --env production') '6d. -Rollback prints the exact command, with the version id, once a target is explicitly identified' $r.Out
 Check ($r.Out -match 'named by you, not inferred by this script') '6d. the script is explicit that naming the target is the owner''s own claim, not its own inference' $r.Out
 Check ((Calls $fx5 | Where-Object { $_.args -contains 'rollback' }).Count -eq 0) '6d. -Rollback still never actually calls wrangler rollback'
 
-# ---------- 7. correction 1's other half: Access protection failing is its own, more severe outcome (22),
-# never folded into "the deploy still succeeded" just because WRITES_ENABLED is "false" ----
-$fx7 = New-Fixture; $b7 = $fx7.Build
-$r = Run $fx7 @('-Build', $b7, '-Deploy', '-AuthorizeDeploy', $b7) -extraEnv @{ FAKE_ACCESS_MODE = 'fail' }
-Check ($r.Code -eq 22 -and $r.Out -match 'ACCESS PROTECTION NOT CONFIRMED' -and $r.Out -match 'DISABLE EXPOSURE NOW') '7. an Access-protection failure is reported as its own severe outcome (exit 22), not folded into success' $r.Out
-Check ($r.Out -match 'WRITES_ENABLED being "false" does not make an unprotected Worker safe') '7. the message explicitly refuses to treat WRITES_ENABLED=false as sufficient on its own' $r.Out
-Check ($r.Out -notmatch 'wrangler secret put') '7. no secret-provisioning guidance is printed when Access protection failed' $r.Out
-Check ((RealDeploys $fx7) -eq 1) '7. the deploy itself still happened (the code is live, only unverified for Access) -- the test asserts the SCRIPT reports this honestly, not that nothing was uploaded'
-# negative control: the SAME fixture with the default (passing) fake access check succeeds normally,
-# proving the exit-22 path above is specific to the failure mode, not some other unrelated difference
-$fx7b = New-Fixture; $b7b = $fx7b.Build
-$r = Run $fx7b @('-Build', $b7b, '-Deploy', '-AuthorizeDeploy', $b7b)
-Check ($r.Code -eq 0 -and $r.Out -notmatch 'ACCESS PROTECTION NOT CONFIRMED') '7. negative control: the same scenario with Access protection passing does not hit the exit-22 path' $r.Out
+# ---------- 7. what the exposure check found decides the outcome ----------
+$cases = @(
+  @{ mode = 'admin'; code = 22; text = 'ADMIN PROTECTION NOT CONFIRMED'; what = 'admin protection not confirmed is its own severe outcome (exit 22)' },
+  @{ mode = 'crash'; code = 22; text = 'ADMIN PROTECTION NOT CONFIRMED'; what = 'a check that broke is not a pass: not confirmed (exit 22)' },
+  @{ mode = 'site'; code = 20; text = 'PUBLIC SITE DOES NOT WORK AS INTENDED'; what = 'a site that fails players is exit 20' },
+  @{ mode = 'bungie'; code = 20; text = 'BUNGIE IS IN MAINTENANCE'; what = 'Bungie in maintenance is named as such, and is still not a confirmed release' })
+foreach ($c in $cases) {
+  $fx7 = New-Fixture; $b7 = $fx7.Build
+  Set-History $fx7 @(@{ id = '11111111-1111-4111-8111-111111111111'; tag = 'aaaaaaaa' })
+  $r = Run $fx7 @('-Build', $b7, '-Deploy', '-AuthorizeDeploy', $b7, '-ServedBuild', $b7) -extraEnv @{ FAKE_ACCESS_MODE = $c.mode }
+  Check ($r.Code -eq $c.code -and $r.Out -match $c.text -and $r.Out -match 'THE DEPLOYMENT HAPPENED' -and $r.Out -notmatch 'RESULT:') ('7. ' + $c.what) $r.Out
+  Check ((RealDeploys $fx7) -eq 1) '7. the upload is reported as having happened, once'
+  if ($c.mode -eq 'admin') { Check ($r.Out -match 'does not make an unprotected admin console safe' -and $r.Out -match 'DISABLE EXPOSURE NOW') '7. writes being off is never taken as enough' $r.Out }
+  if ($c.mode -eq 'bungie') { Check ($r.Out -match 'rollback would not help' -and $r.Out -notmatch '-RollbackVersion [0-9a-f]') '7. maintenance never suggests a rollback' $r.Out }
+  if ($c.mode -eq 'site') { Check ($r.Out -match '-RollbackVersion 11111111-1111-4111-8111-111111111111') '7. a failing site names the exact version to go back to' $r.Out }
+}
+$fx7c = New-Fixture; $b7c = $fx7c.Build
+Set-History $fx7c @(@{ id = '11111111-1111-4111-8111-111111111111'; tag = 'aaaaaaaa' })
+$r = Run $fx7c @('-Build', $b7c, '-Deploy', '-AuthorizeDeploy', $b7c, '-ServedBuild', $b7c) 'live-writes-on'
+Check ($r.Code -eq 22 -and $r.Out -match 'IN-GAME WRITES OFF NOT CONFIRMED' -and $r.Out -notmatch 'RESULT:') '7. a deployed version with writes on is exit 22, whatever wrangler.toml says' $r.Out
+
+$r = Run $fx7c @('-Build', $b7c, '-Deploy', '-AuthorizeDeploy', $b7c, '-ServedBuild', 'deadbeef')
+Check ($r.Code -eq 20 -and $r.Out -match 'the admin console shows build "deadbeef"' -and $r.Out -notmatch 'RESULT:') '7. another build in the admin console than the deployed one fails' $r.Out
+
+# ---------- 8. a deploy that cannot name what it replaces is refused before the upload ----------
+$fx8 = New-Fixture; $b8 = $fx8.Build
+$r = Run $fx8 @('-Build', $b8, '-Deploy', '-AuthorizeDeploy', $b8) 'rb-fail'
+Check ($r.Code -eq 10 -and $r.Out -match 'no known version to go back to' -and (RealDeploys $fx8) -eq 0) '8. deployments unreadable: nothing is uploaded' $r.Out
+Set-History $fx8 @(@{ id = '11111111-1111-4111-8111-111111111111'; tag = 'aaaaaaaa' })
+$r = Run $fx8 @('-Build', $b8, '-Deploy', '-AuthorizeDeploy', $b8) 'rbv-fail'
+Check ($r.Code -eq 10 -and $r.Out -match 'no known version to go back to' -and (RealDeploys $fx8) -eq 0) '8. live version unreadable: nothing is uploaded' $r.Out
+
+# ---------- 9. rollback by version id: how production really looks (secret changes left versions without a tag) ----------
+$S = @('BUNGIE_API_KEY', 'HASH_KEY')
+$bare = '10000000-0000-4000-8000-000000000001'; $half = '20000000-0000-4000-8000-000000000002'; $good = '30000000-0000-4000-8000-000000000003'
+$wrOn = '40000000-0000-4000-8000-000000000004'; $split = '50000000-0000-4000-8000-000000000005'; $liveV = '60000000-0000-4000-8000-000000000006'
+$fx9 = New-Fixture
+Set-History $fx9 @(@{ id = $bare; tag = 'aaaaaaaa' }, @{ id = $half; secrets = @('HASH_KEY') }, @{ id = $good; secrets = $S }, @{ id = $wrOn; secrets = $S; writes = 'true' }, @{ id = $split; secrets = $S; pct = 50 }, @{ id = $liveV; tag = 'bbbbbbbb'; secrets = $S })
+$r = Run $fx9 @('-Rollback', '-RollbackVersion', $good)
+Check ($r.Code -eq 0 -and $r.Out -match ('wrangler\.js" rollback ' + $good + ' --env production') -and $r.Out -match 'named by you, not inferred') '9. an untagged version named by its id is accepted and printed exactly' $r.Out
+Check ($r.Out -match ('-LiveCheck -ExpectVersion ' + $good) -and $r.Out -match 'database is NOT rolled back') '9. it says how to check afterwards and that the database stays' $r.Out
+foreach ($t in @(@($bare, 'BUNGIE_API_KEY'), @($half, 'BUNGIE_API_KEY'), @($wrOn, 'in-game writes off'), @($split, 'not in the recent'), @($liveV, 'IS the live version already'), @('99999999-9999-4999-8999-999999999999', 'not in the recent'))) {
+  $r = Run $fx9 @('-Rollback', '-RollbackVersion', $t[0])
+  Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match $t[1] -and $r.Out -notmatch ' rollback [0-9a-f-]{36} --env') ('9. refused, no command printed: ' + $t[1] + ' (' + $t[0].Substring(0, 8) + ')') $r.Out
+}
+foreach ($m in @('rb-fail', 'rb-notjson')) { foreach ($a in @(@('-Rollback'), @('-Rollback', '-RollbackVersion', $good))) {
+  $r = Run $fx9 $a $m
+  Check ($r.Code -eq 10 -and $r.Out -match 'the current state is not clear' -and $r.Out -notmatch 'only \d+ deployment|fix forward') ('9. an unreadable list is never reported as "no earlier version": ' + $m + ' ' + ($a -join ' ')) $r.Out
+} }
+$r = Run $fx9 @('-Rollback', '-RollbackVersion', $half, '-AcceptMissing', 'BUNGIE_API_KEY')
+Check ($r.Code -eq 0 -and $r.Out -match 'EXCEPT, accepted by you: secret_text BUNGIE_API_KEY') '9. a missing secret needs the owner to name it, and is shown' $r.Out
+# typed at a prompt, PowerShell makes A,B a list; from a file it is one text. Both must work
+$env:FAKE_WR_STATE = $fx9.State; $ErrorActionPreference = 'Continue'
+$typed = & $psExe -NoProfile -NonInteractive -Command ("& '" + $fx9.Script + "' -Rollback -RollbackVersion " + $bare + " -AcceptMissing BUNGIE_API_KEY,HASH_KEY; exit `$LASTEXITCODE") 2>&1 | Out-String
+$typedCode = $LASTEXITCODE; $ErrorActionPreference = 'Stop'; $env:FAKE_WR_STATE = ''
+$r = Run $fx9 @('-Rollback', '-RollbackVersion', $bare, '-AcceptMissing', 'BUNGIE_API_KEY,HASH_KEY')
+Check ($typedCode -eq 0 -and $typed -match 'accepted by you: secret_text BUNGIE_API_KEY, secret_text HASH_KEY' -and $r.Code -eq 0) '9. two names work typed at a prompt and from a file' ($typed + $r.Out)
+$r = Run $fx9 @('-Rollback', '-RollbackVersion', $good)
+Check ($r.Out -match '-ExpectBuild <its build id' -and $r.Out -match 'secrets changed since that version, stop') '9. the follow-up check asks for the build an untagged version should serve' $r.Out
+$r = Run $fx9 @('-Rollback', '-RollbackTarget', 'aaaaaaaa')
+Check ($r.Code -eq 10 -and $r.Out -match 'lacks what the live version has') '9. the same safeguards hold for a target named by its build tag' $r.Out
+$r = Run $fx9 @('-Rollback')
+Check ($r.Code -eq 10 -and $r.Out -match ($good + '  tag: \(no tag\)') -and $r.Out -match '-RollbackVersion <that version id>') '9. without a target every candidate is listed, tagged or not' $r.Out
+$fx9b = New-Fixture
+Set-History $fx9b @(@{ id = $bare; tag = 'aaaaaaaa'; secrets = $S }, @{ id = $good; tag = 'aaaaaaaa'; secrets = $S }, @{ id = $liveV; tag = 'bbbbbbbb'; secrets = $S })
+$r = Run $fx9b @('-Rollback', '-RollbackTarget', 'aaaaaaaa')
+Check ($r.Code -eq 10 -and $r.Out -match '2 earlier versions carry build tag' -and $r.Out -match 'Name the exact one with -RollbackVersion') '9. a tag on two earlier versions is ambiguous and refused' $r.Out
+Check (@(Calls $fx9 | Where-Object { $_.args -contains 'rollback' }).Count -eq 0) '9. rollback is never run'
+foreach ($a in @(@('-Rollback', '-RollbackVersion', '--help'), @('-Rollback', '-RollbackVersion', $good, '-RollbackTarget', 'aaaaaaaa'), @('-RollbackVersion', $good), @('-Rollback', '-Build', 'aaaaaaaa'), @('-LiveCheck', '-Rollback'), @('-ExpectVersion', $good), @('-Rollback', '-ExpectBuild', 'aaaaaaaa'), @('-LiveCheck', '-ExpectBuild', 'v1.2'), @('-LiveCheck', '-AcceptMissing', 'X'), @('-Rollback', '-RollbackVersion', $good, '-AcceptMissing', 'a=b'))) {
+  $n = @(Calls $fx9).Count; $r = Run $fx9 $a
+  Check ($r.Code -ne 0 -and @(Calls $fx9).Count -eq $n) ('9. bad use asks Cloudflare nothing: ' + ($a -join ' ')) $r.Out
+}
+
+# ---------- 10. the live check changes nothing ----------
+$r = Run $fx9 @('-LiveCheck', '-ExpectVersion', $liveV)
+Check ($r.Code -eq 0 -and $r.Out -match 'LIVE CHECK PASSED\. NOTHING WAS CHANGED' -and $r.Out -match $liveV -and $r.Out -match 'build tag: bbbbbbbb') '10. names the live version and passes' $r.Out
+Check (@(AccessCalls $fx9)[-1].args -contains 'bbbbbbbb') '10. a tagged version must also be the build the site serves'
+$r = Run $fx9 @('-LiveCheck', '-ExpectVersion', $good)
+Check ($r.Code -eq 20 -and $r.Out -match 'the live version is not') '10. another live version than expected fails' $r.Out
+$r = Run $fx9 @('-LiveCheck') -extraEnv @{ FAKE_ACCESS_MODE = 'admin' }
+Check ($r.Code -eq 22 -and $r.Out -match 'ADMIN PROTECTION NOT CONFIRMED' -and $r.Out -notmatch 'THE DEPLOYMENT HAPPENED') '10. an open admin console is exit 22, without claiming a deployment' $r.Out
+$r = Run $fx9 @('-LiveCheck') 'rb-fail'
+Check ($r.Code -eq 20 -and $r.Out -match 'could not be read') '10. an unreadable list is a failure, never a pass' $r.Out
+$fx10 = New-Fixture
+Set-History $fx10 @(@{ id = $good; secrets = $S })
+$r = Run $fx10 @('-LiveCheck')
+Check ($r.Code -eq 0 -and $r.Out -match 'build tag: none' -and $r.Out -match 'serves build fakebuild' -and $r.Out -match 'Compare the build it serves') '10. a live version without a tag still passes, and shows the build the site serves' $r.Out
+$r = Run $fx10 @('-LiveCheck', '-ExpectVersion', $good, '-ExpectBuild', '905ef605')
+Check ($r.Code -eq 0 -and @(AccessCalls $fx10)[-1].args -contains '905ef605' -and $r.Out -match 'serves build 905ef605') '10. after a rollback to an untagged version the served build is checked too' $r.Out
+$r = Run $fx9 @('-LiveCheck', '-ExpectBuild', 'cccccccc')
+Check ($r.Code -eq 20 -and $r.Out -match 'is build bbbbbbbb, not cccccccc') '10. a tagged version of another build fails' $r.Out
+$fx10b = New-Fixture
+Set-History $fx10b @(@{ id = $good; tag = 'v1.2'; secrets = $S })
+$r = Run $fx10b @('-LiveCheck')
+Check ($r.Code -eq 0 -and $r.Out -match 'not a build id' -and @(AccessCalls $fx10b)[-1].args -notcontains 'v1.2') '10. a tag that is not a build id is never used as one' $r.Out
+Check (@(Calls $fx9 | Where-Object { $_.args[0] -notin @('deployments', 'versions') }).Count -eq 0) '10. rollback planning and the live check only ever read'
 
 foreach ($p in $made) { Remove-Item -Recurse -Force -LiteralPath $p -ErrorAction SilentlyContinue }
 Write-Host "`n$(@($errors).Count) failed"

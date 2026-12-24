@@ -16,11 +16,13 @@ Production-specific, beyond what staging checks:
   - WRITES_ENABLED preflight: refuses unless [env.production.vars].WRITES_ENABLED in wrangler.toml is the
     literal "false", re-checked here even though build-production-site.ps1 already checked it at build
     time -- the two can be minutes apart, and a second check costs nothing.
-  - Access protection, post-deploy: reuses verify-production-access.js (PR #160) against this build's own
-    APP_ORIGIN -- credential-free, since Access is an edge policy, not something a Worker secret controls.
-    A failure here is its own, more severe outcome (exit 22): DISABLE THE WORKER'S EXPOSURE, never treated
-    as survivable just because WRITES_ENABLED is "false" (that stops in-game writes only, never read
-    exposure or the admin surface).
+  - exposure, post-deploy: verify-production-access.js, plain signed out requests. The player site is PUBLIC
+    (owner decision, Dec 21 2026) and must really open and serve this build; /admin and /api/admin must be
+    stopped by Cloudflare Access itself. Admin protection not confirmed is its own, more severe outcome (exit
+    22): act now. The site not working for players is exit 20: decide on a rollback.
+  - the DEPLOYED version's own settings, read back from Cloudflare: production, and in-game writes off.
+  - the live version is read BEFORE a deploy and printed as the rollback target. A deploy that cannot name
+    what it replaces is refused.
   - first-deployment-aware served-build confirmation: on the FIRST deployment ever (checked read-only,
     before anything is uploaded), the admin-console served-build check is explicitly DEFERRED rather than
     attempted -- the admin console is not reliably reachable before Access secrets are entered (it depends
@@ -28,17 +30,22 @@ Production-specific, beyond what staging checks:
     owner then provisions secrets under their own explicit authorization, and completes served-build
     confirmation afterward with a separate -ReadBackOnly -ServedBuild run. On any later deployment, secrets
     already exist and this check still runs inline, as before.
-  - -Rollback: refuses outright, with explicit guidance, unless at least TWO deployments exist (a version
-    genuinely distinct from the current one to restore, not just "something exists" -- one deployment alone
-    is never enough, since that one IS the current state, not a fallback). Only then does it print (never
-    run) the exact `wrangler rollback` command to the previous version.
+  - -Rollback only ever PRINTS the exact `wrangler rollback <version id>` command, never runs it, and only for
+    a target you name: -RollbackVersion <version id>, or -RollbackTarget <build tag> when exactly one earlier
+    version carries it. `wrangler secret put` makes a new version WITHOUT the build tag, so a live version is
+    often known only by its id. The target must have been live in production, not be the live one, have in-game
+    writes off, use the same database and address, and hold every secret and binding the live version has (a
+    version keeps its own secrets) except names given with -AcceptMissing.
+  - -LiveCheck: read-only. What is live, is it safe (writes off), is the site public and the admin private.
+    Use it before a release and after a rollback (-ExpectVersion <version id> -ExpectBuild <build id>).
   - no -Target parameter: this script only ever targets production, the same way deploy-staging.ps1 only
     ever targets staging.
 
   .\tools\deploy\deploy-production.ps1 -Build <build id>                          verification only (default)
   .\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id>
   .\tools\deploy\deploy-production.ps1 -Build <build id> -ReadBackOnly [-ServedBuild <id>]
-  .\tools\deploy\deploy-production.ps1 -Rollback
+  .\tools\deploy\deploy-production.ps1 -Rollback [-RollbackVersion <version id> | -RollbackTarget <build id>]
+  .\tools\deploy\deploy-production.ps1 -LiveCheck [-ExpectVersion <version id>] [-ExpectBuild <build id>]
 
 What it does, in order (any failure before the real upload is a PRE-DEPLOYMENT failure, exit 10, nothing
 deployed): refuses a synchronized checkout, a missing or wrong pinned wrangler, stray .env/.dev.vars files,
@@ -51,15 +58,15 @@ changed, sends the already-verified compiled file once (never retried), and veri
 
 Exit codes: 0 done and confirmed (or verification/read-back/rollback-plan passed; on a first deployment,
 served-build confirmation is explicitly deferred -- see below) | 2 usage | 10 pre-deployment failure,
-nothing deployed | 20 DEPLOYED, but a post-deployment check failed | 21 deployed and read back, served
-build id not confirmed by you | 22 DEPLOYED, but Access protection could not be confirmed -- disable the
-Worker's exposure now, do not treat WRITES_ENABLED="false" as sufficient on its own | 30 UNKNOWN OUTCOME:
-do not retry, run -ReadBackOnly.
+nothing deployed | 20 DEPLOYED, but a post-deployment check failed (also: the site does not work for players)
+| 21 deployed and read back, served build id not confirmed by you | 22 LIVE, but the admin protection or
+"in-game writes off" could not be confirmed -- act now, do not treat WRITES_ENABLED="false" as sufficient on
+its own for the admin protection | 30 UNKNOWN OUTCOME: do not retry, run -ReadBackOnly.
 
 Wrangler is run with its own saved login. No Cloudflare credential is read, passed or printed here.
 Wrangler is never run in GitHub CI. This wrapper cannot stop an operator who runs wrangler by hand outside
-it. Cloudflare Access and pending D1 migrations stay manual checks (docs/production-setup.md). Entering
-secrets (`wrangler secret put --env production`) is its own, separate, owner-run step: each one triggers
+it. The Access policies themselves, the second factor on the admin application and pending D1 migrations stay
+manual checks (docs/production-setup.md). Entering secrets (`wrangler secret put --env production`) is its own, separate, owner-run step: each one triggers
 Cloudflare's own redeploy of whatever code is ALREADY live, never a rebuild -- see docs/production-setup.md
 section 9.2 for the safe order (deploy the verified code with this script FIRST, only then enter secrets,
 then -ReadBackOnly once more to confirm the build id is still this one). Works in Windows PowerShell 5.1
@@ -73,6 +80,11 @@ param(
   [string]$ServedBuild = '',
   [switch]$Rollback,
   [string]$RollbackTarget = '',
+  [string]$RollbackVersion = '',
+  [switch]$LiveCheck,
+  [string]$ExpectVersion = '',
+  [string]$ExpectBuild = '',
+  [string[]]$AcceptMissing = @(),
   [int]$DryRunTimeoutSec = 300,
   [int]$DeployTimeoutSec = 600,
   [int]$ReadTimeoutSec = 90
@@ -182,105 +194,156 @@ function Get-ExistingDeployments([string]$Wrangler) {
   if (-not $list -or @($list).Count -eq 0) { return [pscustomobject]@{ Exists = $false; Count = 0; Reason = 'no deployment exists yet for env production -- this would be the FIRST deployment'; Unknown = $false } }
   return [pscustomobject]@{ Exists = $true; Count = @($list).Count; Reason = (@($list).Count.ToString() + ' deployment(s) already exist'); Unknown = $false }
 }
-# ---- -Rollback's own identification: a deployment COUNT, or a bare version TAG by itself, never
-# qualifies a rollback target -- neither proves the candidate was itself a VERIFIED deployment (Cloudflare
-# records a tag for any tagged `wrangler deploy`, this wrapper's own or a raw manual one alike). This
-# function never auto-selects anything. It only ever does one of three things:
-#   1. No -RollbackTarget given: refuse, and list every deployment's own version id + tag + time (read-
-#      only, no new tracking -- the same deploy-guard.js version/deployment reads this wrapper already
-#      makes elsewhere) so the OWNER can recognize, from their OWN record of what they deployed and
-#      verified, which one (if any) is safe -- never the script's own guess.
-#   2. -RollbackTarget given but no deployment anywhere in the list carries that exact tag: refuse --
-#      the owner named something that was never tagged into this environment at all.
-#   3. -RollbackTarget given and it matches a tag that is NOT the current deployment's own: identified.
-#      This still does not prove Cloudflare-side that the match was a verified deploy (nothing server-side
-#      records that) -- it is the owner's own explicit claim, exactly as load-bearing as -AuthorizeDeploy
-#      already is for a real deploy, never inferred from count or tag alone by this script.
-function Get-RollbackCandidate([string]$Wrangler, [string]$RollbackTarget) {
-  $r = Invoke-Bounded $node @($Wrangler, 'deployments', 'list', '--env', 'production', '--json') $app $ReadTimeoutSec -Wrangler
-  if ($r.TimedOut -or $r.ExitCode -ne 0) { return [pscustomobject]@{ Ok = $false; Unknown = $true; Reason = 'the deployment list could not be read (' + $(if ($r.TimedOut) { 'timed out' } else { 'wrangler exited ' + $r.ExitCode }) + ')' } }
-  $listFile = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-prod-rb-list-' + [guid]::NewGuid().ToString('N') + '.json')
-  [IO.File]::WriteAllText($listFile, $r.Out, (New-Object System.Text.UTF8Encoding($false)))
-  try { $list = $r.Out | ConvertFrom-Json } catch { Remove-Item -LiteralPath $listFile -ErrorAction SilentlyContinue; return [pscustomobject]@{ Ok = $false; Unknown = $true; Reason = 'the deployment list answer was not valid JSON' } }
-  $rows = @($list)
-  if ($rows.Count -lt 2) { Remove-Item -LiteralPath $listFile -ErrorAction SilentlyContinue; return [pscustomobject]@{ Ok = $false; Unknown = $false; Reason = 'only ' + $rows.Count + ' deployment(s) exist for env production -- there is no distinct previous version to even consider, only the current (or the only-ever) one' } }
-  $cur = Invoke-Guard @('deployment', '--file', $listFile)
-  if (-not $cur.Ok) { Remove-Item -LiteralPath $listFile -ErrorAction SilentlyContinue; return [pscustomobject]@{ Ok = $false; Unknown = $true; Reason = 'the current deployment could not be identified (' + $cur.Message + ')' } }
-  # tags live on the VERSION, never on the deployment entry itself -- read each candidate's own version
-  $candidates = @()
-  foreach ($d in $rows) {
-    $vids = @($d.versions | ForEach-Object { $_.version_id }) | Where-Object { $_ } | Select-Object -Unique
-    foreach ($vid in $vids) {
-      if ($vid -eq $cur.Json.versionId) { continue }   # never offer the current deployment as its own rollback target
-      $vr = Invoke-Bounded $node @($Wrangler, 'versions', 'view', $vid, '--env', 'production', '--json') $app $ReadTimeoutSec -Wrangler
-      if ($vr.TimedOut -or $vr.ExitCode -ne 0) { continue }
-      $vFile = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-prod-rb-ver-' + [guid]::NewGuid().ToString('N') + '.json')
-      [IO.File]::WriteAllText($vFile, $vr.Out, (New-Object System.Text.UTF8Encoding($false)))
-      try { $vJson = $vr.Out | ConvertFrom-Json } catch { $vJson = $null }
-      $tag = if ($vJson -and $vJson.annotations -and $vJson.annotations.'workers/tag') { [string]$vJson.annotations.'workers/tag' } else { '(no tag)' }
-      $candidates += [pscustomobject]@{ VersionId = $vid; Tag = $tag; VFile = $vFile }
-    }
-  }
-  Remove-Item -LiteralPath $listFile -ErrorAction SilentlyContinue
-  if (-not $RollbackTarget) {
-    foreach ($c in $candidates) { Remove-Item -LiteralPath $c.VFile -ErrorAction SilentlyContinue }
-    return [pscustomobject]@{ Ok = $false; Unknown = $false; NoTargetNamed = $true; Current = $cur.Json.versionId; Candidates = $candidates }
-  }
-  $match = $candidates | Where-Object { $_.Tag -eq $RollbackTarget } | Select-Object -First 1
-  foreach ($c in $candidates) { if ($c -ne $match) { Remove-Item -LiteralPath $c.VFile -ErrorAction SilentlyContinue } }
-  if (-not $match) { return [pscustomobject]@{ Ok = $false; Unknown = $false; Reason = 'no deployment carries build tag "' + $RollbackTarget + '" anywhere in the env production history -- check the value, or the Cloudflare dashboard, yourself' } }
-  $rv = Invoke-Guard @('version', '--file', $match.VFile, '--id', $match.VersionId, '--build', $RollbackTarget)
-  Remove-Item -LiteralPath $match.VFile -ErrorAction SilentlyContinue
-  if (-not $rv.Ok) { return [pscustomobject]@{ Ok = $false; Unknown = $false; Reason = 'version ' + $match.VersionId + ' did not pass the tag check (' + $rv.Message + ')' } }
-  return [pscustomobject]@{ Ok = $true; VersionId = $match.VersionId; Tag = $RollbackTarget; Current = $cur.Json.versionId }
+# ---- read-only: what is live right now. The one version that receives all traffic, its settings file and its
+# build tag, if it has one. ----
+$BuildPattern = '^[0-9a-f]{6,40}(-\d+)?$'
+$VersionIdPattern = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+# PowerShell 7 turns a JSON time into a DateTime, whose plain text has no zone
+function Iso($t) { if ($t -is [DateTime]) { return $t.ToUniversalTime().ToString('o') } else { return [string]$t } }
+function Save-Json([string]$Name, [string]$Text) {
+  $f = Join-Path $tmp ($Name + '.json')
+  [IO.File]::WriteAllText($f, $Text, (New-Object System.Text.UTF8Encoding($false)))
+  return $f
 }
-# ---- post-deploy, credential-free: is whole-site Access (and /admin's MFA challenge) actually enforced?
-# Reuses verify-production-access.js (PR #160) against this build's own APP_ORIGIN, read straight out of
-# wrangler.toml -- no secret needed, since Access is an edge policy, independent of anything the Worker's
-# own secrets configure. A failure here is NOT survivable by "WRITES_ENABLED is false" -- that only stops
-# in-game writes, never read exposure, never the admin surface. ----
-function Test-AccessProtected {
+function Read-Version([string]$Wrangler, [string]$Vid) {
+  if ($Vid -notmatch $VersionIdPattern) { return $null }
+  $r = Invoke-Bounded $node @($Wrangler, 'versions', 'view', $Vid, '--env', 'production', '--json') $app $ReadTimeoutSec -Wrangler
+  if ($r.TimedOut -or $r.ExitCode -ne 0) { return $null }
+  try { $j = $r.Out | ConvertFrom-Json } catch { return $null }
+  $tag = if ($j -and $j.annotations -and $j.annotations.'workers/tag') { [string]$j.annotations.'workers/tag' } else { '' }
+  return [pscustomobject]@{ VersionId = $Vid; Tag = $tag; File = (Save-Json ('version-' + $Vid) $r.Out) }
+}
+function Get-Live([string]$Wrangler) {
+  $r = Invoke-Bounded $node @($Wrangler, 'deployments', 'list', '--env', 'production', '--json') $app $ReadTimeoutSec -Wrangler
+  if ($r.TimedOut -or $r.ExitCode -ne 0) { return [pscustomobject]@{ Ok = $false; ListRead = $false; Rows = @(); Reason = 'the deployment list could not be read (' + $(if ($r.TimedOut) { 'timed out' } else { 'wrangler exited ' + $r.ExitCode }) + ')' } }
+  try { $rows = @($r.Out | ConvertFrom-Json) } catch { return [pscustomobject]@{ Ok = $false; ListRead = $false; Rows = @(); Reason = 'the deployment list answer was not valid JSON' } }
+  $rows = @($rows | ForEach-Object { $_ } | Where-Object { $_ })   # PowerShell 5.1 hands a JSON array on as one object
+  $cur = Invoke-Guard @('deployment', '--file', (Save-Json 'live-deployments' $r.Out))
+  if (-not $cur.Ok) { return [pscustomobject]@{ Ok = $false; ListRead = $true; Rows = $rows; Reason = 'the live deployment could not be identified (' + $cur.Message + ')' } }
+  $v = Read-Version $Wrangler ([string]$cur.Json.versionId)
+  if (-not $v) { return [pscustomobject]@{ Ok = $false; ListRead = $true; Rows = $rows; Reason = 'the live version ' + $cur.Json.versionId + ' could not be read' } }
+  return [pscustomobject]@{ Ok = $true; ListRead = $true; Rows = $rows; VersionId = $v.VersionId; Tag = $v.Tag; File = $v.File; Since = (Iso $cur.Json.createdOn) }
+}
+# ---- -Rollback's own identification. A deployment count, or a build tag by itself, never qualifies a target:
+# Cloudflare records a tag for any tagged deploy, this wrapper's or a raw one alike. The target is always the
+# owner's own explicit claim, as load-bearing as -AuthorizeDeploy. What the script adds is refusal: a target that
+# was never live here, is live now, is ambiguous, has writes on, or lacks secrets the site needs. ----
+function Get-RollbackCandidate([string]$Wrangler) {
+  $live = Get-Live $Wrangler
+  if (-not $live.ListRead) { return [pscustomobject]@{ Ok = $false; Unknown = $true; Reason = $live.Reason } }
+  if (@($live.Rows).Count -lt 2) { return [pscustomobject]@{ Ok = $false; Reason = 'only ' + @($live.Rows).Count + ' deployment(s) exist for env production -- there is no distinct previous version to even consider, only the current (or the only-ever) one' } }
+  if (-not $live.Ok) { return [pscustomobject]@{ Ok = $false; Unknown = $true; Reason = $live.Reason } }
+  # versions that received all traffic at some point, newest first, without the live one
+  $ids = @()
+  for ($k = @($live.Rows).Count - 1; $k -ge 0; $k--) {
+    foreach ($x in @($live.Rows[$k].versions)) { if ($x -and $x.percentage -eq 100 -and [string]$x.version_id -ne $live.VersionId -and $ids -notcontains [string]$x.version_id) { $ids += [string]$x.version_id } }
+  }
+  if ($RollbackVersion) {
+    if ($RollbackVersion -eq $live.VersionId) { return [pscustomobject]@{ Ok = $false; Reason = 'version ' + $RollbackVersion + ' IS the live version already. Check it with -LiveCheck -ExpectVersion ' + $RollbackVersion } }
+    if ($ids -notcontains $RollbackVersion) { return [pscustomobject]@{ Ok = $false; Reason = 'version ' + $RollbackVersion + ' is not in the recent env production deployment history that Cloudflare lists -- check the value, or the Cloudflare dashboard, yourself' } }
+    $ids = @($RollbackVersion)
+  }
+  $candidates = @(); $unread = @()
+  foreach ($vid in $ids) { $v = Read-Version $Wrangler $vid; if ($v) { $candidates += $v } else { $unread += $vid } }
+  if (-not $RollbackVersion -and -not $RollbackTarget) { return [pscustomobject]@{ Ok = $false; NoTargetNamed = $true; Live = $live; Candidates = $candidates; Unread = $unread } }
+  $match = @(if ($RollbackVersion) { $candidates } else { $candidates | Where-Object { $_.Tag -ceq $RollbackTarget } })
+  if (-not $RollbackVersion -and $unread.Count) { return [pscustomobject]@{ Ok = $false; Unknown = $true; Reason = 'version(s) ' + ($unread -join ', ') + ' could not be read, so a build tag cannot be matched safely. Name the exact one with -RollbackVersion' } }
+  if ($match.Count -eq 0) { return [pscustomobject]@{ Ok = $false; Reason = $(if ($RollbackVersion) { 'version ' + $RollbackVersion + ' could not be read' } else { 'no deployment carries build tag "' + $RollbackTarget + '" anywhere in the env production history -- check the value, or the Cloudflare dashboard, yourself' }) } }
+  if ($match.Count -gt 1) { return [pscustomobject]@{ Ok = $false; Reason = $match.Count.ToString() + ' earlier versions carry build tag "' + $RollbackTarget + '" (' + (($match | ForEach-Object { $_.VersionId }) -join ', ') + '). Name the exact one with -RollbackVersion' } }
+  $t = $match[0]
+  $pvArgs = @('production-version', '--file', $t.File, '--id', $t.VersionId, '--live-file', $live.File, '--live-id', $live.VersionId) + $(if ($AcceptMissing) { @('--accept-missing', [string]$AcceptMissing) } else { @() })
+  $pv = Invoke-Guard $pvArgs
+  if (-not $pv.Ok) { return [pscustomobject]@{ Ok = $false; Reason = $pv.Message } }
+  return [pscustomobject]@{ Ok = $true; VersionId = $t.VersionId; Tag = $t.Tag; Live = $live; Accepted = @($pv.Json.accepted | Where-Object { $_ }); Extra = @($pv.Json.extra | Where-Object { $_ }) }
+}
+# ---- credential-free: is production exposed exactly as intended? The site public and serving this build, the
+# admin console and its API stopped by Cloudflare Access. verify-production-access.js against this build's own
+# APP_ORIGIN from wrangler.toml. Anything but a clear answer counts as admin protection NOT confirmed. ----
+function Test-Exposure([string]$ForBuild, [switch]$AdminOnly) {
   $toml = Get-Content -Raw -LiteralPath (Join-Path $app 'wrangler.toml')
   $m = [regex]::Match($toml, '\[env\.production\]([\s\S]*?)(?=\n\[env\.(?!production\.)[a-zA-Z0-9_-]+|\z)')
-  if (-not $m.Success) { return [pscustomobject]@{ Ok = $false; Reason = 'no [env.production] section found in wrangler.toml.' } }
-  $om = [regex]::Match($m.Groups[1].Value, 'APP_ORIGIN\s*=\s*"([^"]*)"')
-  if (-not $om.Success -or -not $om.Groups[1].Value) { return [pscustomobject]@{ Ok = $false; Reason = '[env.production.vars].APP_ORIGIN is missing, so there is nothing to check Access against.' } }
-  $host_ = $om.Groups[1].Value -replace '^https?://', '' -replace '/$', ''
-  $accessCheck = Join-Path $PSScriptRoot 'verify-production-access.js'
-  $r = Invoke-Bounded $node @($accessCheck, '--host', $host_) $app $ReadTimeoutSec
-  return [pscustomobject]@{ Ok = ($r.ExitCode -eq 0 -and -not $r.TimedOut); Reason = (($r.Out + ' ' + $r.Err).Trim()); Host = $host_ }
+  $om = if ($m.Success) { [regex]::Match($m.Groups[1].Value, 'APP_ORIGIN\s*=\s*"https://([^"/]+)/?"') } else { $null }
+  if (-not $om -or -not $om.Success) { return [pscustomobject]@{ Admin = $false; Site = $false; Maintenance = $false; Detail = '[env.production.vars].APP_ORIGIN is missing or not an https address, so there is nothing to check.' } }
+  $a = @((Join-Path $PSScriptRoot 'verify-production-access.js'), '--host', $om.Groups[1].Value, '--wait', '60')
+  if ($ForBuild) { $a += @('--build', $ForBuild) }
+  if ($AdminOnly) { $a += '--admin-only' }
+  $r = Invoke-Bounded $node $a $app ($ReadTimeoutSec + 150)
+  $code = if ($r.TimedOut) { -1 } else { $r.ExitCode }
+  return [pscustomobject]@{ Admin = ($code -eq 0 -or $code -eq 4 -or $code -eq 5); Site = ($code -eq 0); Maintenance = ($code -eq 5); Detail = ($r.Out + ' ' + $r.Err).Trim() }
+}
+function Confirm-Production([string]$VersionFile, [string]$VersionId, [string]$ForBuild, [switch]$AdminOnly, [string]$Happened, [string]$Back) {
+  $pv = Invoke-Guard @('production-version', '--file', $VersionFile, '--id', $VersionId)
+  if (-not $pv.Ok) { Stop-With 22 ("IN-GAME WRITES OFF NOT CONFIRMED FOR THE LIVE VERSION. " + $Happened + "ACT NOW: " + $pv.Message + "." + $Back) }
+  Say 'the live version itself has in-game writes off (read back from Cloudflare)'
+  $ex = Test-Exposure $ForBuild -AdminOnly:$AdminOnly
+  foreach ($l in ($ex.Detail -split "`r?`n")) { if ($l.Trim()) { Say ('  | ' + $l.Trim()) } }
+  if (-not $ex.Admin) { Stop-With 22 ("ADMIN PROTECTION NOT CONFIRMED. " + $Happened + "`nACT NOW: check the Cloudflare Access application for /admin and /api/admin, and if it does not stop the request, DISABLE EXPOSURE NOW -- take the Worker's address offline in the Cloudflare dashboard before doing anything else. WRITES_ENABLED being `"false`" does not make an unprotected admin console safe: it stops in-game writes only.") }
+  Say 'admin protection confirmed: Cloudflare Access stops signed out requests to /admin and /api/admin'
+  Say '  (a second factor cannot be seen from outside: confirm it yourself when you open the admin console)'
+  if ($AdminOnly) { return }
+  if ($ex.Maintenance) { Stop-With 20 ("BUNGIE IS IN MAINTENANCE, SO THE SITE COULD NOT BE CONFIRMED. " + $Happened + "Everything else about the public site is as intended. A rollback would not help. Check again with -LiveCheck when Bungie is back.") }
+  if (-not $ex.Site) { Stop-With 20 ("THE PUBLIC SITE DOES NOT WORK AS INTENDED FOR PLAYERS. " + $Happened + "The lines marked FAIL above say what." + $Back) }
+  Say ('public site confirmed: it opens without a login, carries no Bungie key' + $(if ($ForBuild) { ' and serves build ' + $ForBuild } else { '. Compare the build it serves (above) with your record' }))
 }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-prod-deploy-' + [guid]::NewGuid().ToString('N'))
 try {
   $node = (Get-Command node -ErrorAction SilentlyContinue).Source
   if (-not $node) { Stop-Pre 'node is not on PATH.' }
+  if (@($Rollback, $LiveCheck, ($Deploy -or $ReadBackOnly -or $Build)).Where({ $_ }).Count -gt 1) { $script:code = 2; Say 'Use one of: -Build, -Rollback, -LiveCheck.'; throw 'D2RC-STOP' }
+  if (($RollbackTarget -or $RollbackVersion) -and -not $Rollback) { $script:code = 2; Say '-RollbackTarget and -RollbackVersion belong to -Rollback.'; throw 'D2RC-STOP' }
+  if ($RollbackTarget -and $RollbackVersion) { $script:code = 2; Say 'Give -RollbackTarget or -RollbackVersion, not both.'; throw 'D2RC-STOP' }
+  if (($ExpectVersion -or $ExpectBuild) -and -not $LiveCheck) { $script:code = 2; Say '-ExpectVersion and -ExpectBuild belong to -LiveCheck.'; throw 'D2RC-STOP' }
+  $AcceptMissing = (@($AcceptMissing | ForEach-Object { [string]$_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ',')   # A,B typed at a prompt is a list, from a file one text
+  if ($AcceptMissing -and -not ($Rollback -and ($RollbackVersion -or $RollbackTarget))) { $script:code = 2; Say '-AcceptMissing belongs to -Rollback with a named target.'; throw 'D2RC-STOP' }
+  if ($AcceptMissing -and [string]$AcceptMissing -cnotmatch '^[A-Z][A-Z0-9_]*(,[A-Z][A-Z0-9_]*)*$') { $script:code = 2; Say '-AcceptMissing takes names only, separated by commas. Never a value.'; throw 'D2RC-STOP' }
+  if ($ExpectBuild -and $ExpectBuild -notmatch $BuildPattern) { $script:code = 2; Say 'That is not a build id.'; throw 'D2RC-STOP' }
+  foreach ($x in @($RollbackVersion, $ExpectVersion)) { if ($x -and $x -notmatch $VersionIdPattern) { $script:code = 2; Say 'That is not a Worker version id (8-4-4-4-12 hexadecimal characters).'; throw 'D2RC-STOP' } }
+
+  if ($LiveCheck) {
+    Import-Module (Join-Path $PSScriptRoot 'secret-store.psm1') -Force
+    $pin = Invoke-Guard @('pin', '--root', $root)
+    if (-not $pin.Ok) { Stop-Pre $pin.Message }
+    $ev = Invoke-Guard @('env')
+    if (-not $ev.Ok) { Stop-Pre $ev.Message }
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    $live = Get-Live $pin.Json.bin
+    if (-not $live.Ok) { Stop-With 20 ('LIVE CHECK FAILED: ' + $live.Reason + '. Nothing was changed.') }
+    Say ('live in production: version ' + $live.VersionId + ', since ' + $live.Since)
+    $tagIsBuild = $live.Tag -match $BuildPattern
+    Say ('build tag: ' + $(if ($live.Tag) { $live.Tag + $(if (-not $tagIsBuild) { ' (not a build id: this version was not made by this wrapper)' }) } else { 'none (a secret change makes a version without a tag; the build it serves is listed below)' }))
+    if ($ExpectBuild -and $tagIsBuild -and $live.Tag -ne $ExpectBuild) { Stop-With 20 ('LIVE CHECK FAILED: the live version is build ' + $live.Tag + ', not ' + $ExpectBuild + '. Nothing was changed.') }
+    if ($ExpectVersion -and $live.VersionId -ne $ExpectVersion) { Stop-With 20 ('LIVE CHECK FAILED: the live version is not ' + $ExpectVersion + '. Nothing was changed.') }
+    Confirm-Production $live.File $live.VersionId $(if ($ExpectBuild) { $ExpectBuild } elseif ($tagIsBuild) { $live.Tag } else { '' }) -Happened '' -Back ''
+    $script:code = 0
+    Say ''
+    Say 'RESULT: LIVE CHECK PASSED. NOTHING WAS CHANGED.'
+    throw 'D2RC-STOP'
+  }
 
   if ($Rollback) {
-    # ---- fail-closed rollback: a deployment count, or a bare version tag, never qualifies a target by
-    # itself (Cloudflare records a tag for ANY tagged deploy, this wrapper's own or a raw manual one
-    # alike -- it is not, on its own, evidence of a VERIFIED deployment). Without an explicitly named
-    # -RollbackTarget, this refuses and shows the owner the raw candidates to judge from their own record
-    # of what they deployed and verified -- it never recommends one on its own. ----
+    # ---- fail-closed: this never picks a target. Without one named it shows the raw candidates and refuses. ----
     Import-Module (Join-Path $PSScriptRoot 'secret-store.psm1') -Force
     $pin = Invoke-Guard @('pin', '--root', $root)
     if (-not $pin.Ok) { Stop-Pre $pin.Message }
     $wr = $pin.Json.bin
-    $cand = Get-RollbackCandidate $wr $RollbackTarget
-    if ($cand.Unknown) { Stop-With 10 ("ROLLBACK REFUSED: the current deployment state " + $cand.Reason + ". Check manually in the Cloudflare dashboard before doing anything by hand.") }
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    $cand = Get-RollbackCandidate $wr
+    if ($cand.Unknown) { Stop-With 10 ("ROLLBACK REFUSED: the current state is not clear: " + $cand.Reason + ". Check manually in the Cloudflare dashboard before doing anything by hand.") }
     if ($cand.NoTargetNamed) {
-      Say ('current deployment: version ' + $cand.Current)
+      Say ('current deployment: version ' + $cand.Live.VersionId + '  tag: ' + $(if ($cand.Live.Tag) { $cand.Live.Tag } else { '(no tag)' }))
       Say ''
       Say 'ROLLBACK REFUSED: no -RollbackTarget was named. A deployment count or a bare version tag never'
       Say 'qualifies a target by itself -- this script cannot establish, from Cloudflare''s own data alone,'
       Say 'that any of the versions below was itself a VERIFIED deployment (a tag only proves SOME tagged'
       Say 'deploy happened, this wrapper''s own or a raw manual one alike). Candidates on record:'
-      foreach ($c in $cand.Candidates) { Say ('  version ' + $c.VersionId + '  tag: ' + $c.Tag) }
+      foreach ($c in $cand.Candidates) { Say ('  version ' + $c.VersionId + '  tag: ' + $(if ($c.Tag) { $c.Tag } else { '(no tag)' })) }
+      foreach ($c in $cand.Unread) { Say ('  version ' + $c + '  (could not be read)') }
       Say ''
       Say 'From your OWN record of what you deployed and verified (console output you kept, or the log in'
-      Say 'docs/production-setup.md), identify which build tag above you have independently confirmed was a'
-      Say 'verified deployment, then run:'
-      Say ('  .\tools\deploy\deploy-production.ps1 -Rollback -RollbackTarget <that build tag>')
+      Say 'docs/production-setup.md section 9.7), identify which one above you have independently confirmed was'
+      Say 'a verified deployment, then run:'
+      Say ('  .\tools\deploy\deploy-production.ps1 -Rollback -RollbackVersion <that version id>')
       Say 'If you cannot identify one with confidence, do not roll back to any of them -- fix forward with a'
       Say 'new, fully re-verified deploy instead, or disable the route/Worker entirely from the Cloudflare'
       Say 'dashboard if even the current state is too much exposure.'
@@ -288,18 +351,25 @@ try {
       throw 'D2RC-STOP'
     }
     if (-not $cand.Ok) { Stop-With 10 ("ROLLBACK REFUSED: " + $cand.Reason + ". The fail-closed action here is NOT a rollback -- fix forward with a new, fully re-verified deploy, or disable the route/Worker entirely from the Cloudflare dashboard if even the current state is too much exposure. Never invent a `"previous version`" to roll back to, and `"WRITES_ENABLED`" being `"false`" is no reason this is any less urgent -- it says nothing about read exposure.") }
-    Say ('current deployment: version ' + $cand.Current)
-    Say ('identified rollback target: version ' + $cand.VersionId + ', build tag "' + $cand.Tag + '" (named by you, not inferred by this script)')
+    Say ('current deployment: version ' + $cand.Live.VersionId)
+    Say ('identified rollback target: version ' + $cand.VersionId + ', build tag "' + $(if ($cand.Tag) { $cand.Tag } else { 'none' }) + '" (named by you, not inferred by this script)')
+    Say ('checked: it was live here before, has in-game writes off, uses the same database and address, and holds every secret and binding the live version has' + $(if ($cand.Accepted.Count) { ', EXCEPT, accepted by you: ' + ($cand.Accepted -join ', ') }))
+    if ($cand.Extra.Count) { Say ('it also has what the live version does not: ' + ($cand.Extra -join ', ')) }
+    $cb = if ($cand.Tag -match $BuildPattern) { $cand.Tag } else { '<its build id, from docs/production-setup.md 9.0>' }
     Say ''
+    Say 'The database is NOT rolled back. If the release you are leaving applied a migration, stop and read docs/production-setup.md section 9.7.'
     Say 'This script never runs a rollback itself. To roll back to the version identified above, run yourself:'
-    Say '  cd worker/app'
-    Say ('  ' + $wr + ' rollback --env production')
-    Say ('Wrangler will ask you to confirm which version it is rolling back to -- confirm it names version ' + $cand.VersionId + ' (tag "' + $cand.Tag + '") specifically, the one you identified above, before accepting. Re-run this script with -ReadBackOnly afterward to record what is actually live.')
+    Say ('  cd "' + $app + '"')
+    Say ('  node "' + $wr + '" rollback ' + $cand.VersionId + ' --env production')
+    Say ('Wrangler asks for a reason (any short text) and to confirm: it must name version ' + $cand.VersionId + '.')
+    Say 'If it also says that secrets changed since that version, stop unless you know which one and why.'
+    Say 'Then check what is really live:'
+    Say ('  .\tools\deploy\deploy-production.ps1 -LiveCheck -ExpectVersion ' + $cand.VersionId + ' -ExpectBuild ' + $cb)
     $script:code = 0
     throw 'D2RC-STOP'
   }
 
-  if (-not $Build) { $script:code = 2; Say 'Give -Build <build id> (or -Rollback).'; throw 'D2RC-STOP' }
+  if (-not $Build) { $script:code = 2; Say 'Give -Build <build id> (or -Rollback, or -LiveCheck).'; throw 'D2RC-STOP' }
   if ($Deploy -and $ReadBackOnly) { $script:code = 2; Say 'Use either -Deploy or -ReadBackOnly, not both.'; throw 'D2RC-STOP' }
 
   if ($Deploy) {
@@ -321,12 +391,20 @@ try {
   $existing = Get-ExistingDeployments $wr
   if ($existing.Unknown) { Say ('NOTE: whether a production deployment already exists ' + $existing.Reason + '.') }
   elseif (-not $existing.Exists) { Say 'NOTE: this would be the FIRST production deployment. There is no previous version to roll back to if something goes wrong -- see docs/production-setup.md section 9.6.' }
-  else { Say ('NOTE: ' + $existing.Reason + ' already for env production.') }
+  else { Say ('NOTE: ' + $existing.Reason + ' for env production.') }
+  if ($Deploy -and $existing.Unknown) { Stop-Pre 'what is live in production could not be read, so there would be no known version to go back to. Fix that first.' }
 
   $wd = Test-WritesDisabled
   if ($wd) { Stop-Pre ('WRITES_ENABLED preflight: ' + $wd + ' Refusing to deploy a production asset while this is not confirmed.') }
 
   New-Item -ItemType Directory -Path $tmp | Out-Null
+  $before = $null
+  if ($existing.Exists -and -not $ReadBackOnly) {
+    $before = Get-Live $wr
+    if ($before.Ok) { Say ('live now, and the way back: version ' + $before.VersionId + ' (tag: ' + $(if ($before.Tag) { $before.Tag } else { 'none' }) + '). Write this id down.') }
+    elseif ($Deploy) { Stop-Pre ('the version that is live now could not be read (' + $before.Reason + '), so there would be no known version to go back to.') }
+    else { Say ('NOTE: ' + $before.Reason + '. A real deploy would be refused until this can be read.') }
+  }
 
   if ($ReadBackOnly) {
     $idc = Invoke-Guard @('id', '--build', $Build)
@@ -418,7 +496,7 @@ try {
       }
       $script:phase = 'post'
       Say 'wrangler reports the deployment finished. Verifying what was really uploaded...'
-      $hand = $(if (-not $existing.Exists -and -not $existing.Unknown) { "`nThis was the FIRST production deployment -- there is no previous version to roll back to. See docs/production-setup.md section 9.6 (disable/pause, fix forward, never invent a rollback target)." } else { "`nDecide on a redeploy or run `".\tools\deploy\deploy-production.ps1 -Rollback`" by hand; this wrapper does neither on its own." })
+      $hand = $(if (-not $existing.Exists -and -not $existing.Unknown) { "`nThis was the FIRST production deployment -- there is no previous version to roll back to. See docs/production-setup.md section 9.6 (disable/pause, fix forward, never invent a rollback target)." } else { "`nDecide on a redeploy, or go back: .\tools\deploy\deploy-production.ps1 -Rollback -RollbackVersion " + $before.VersionId + " (it prints the command; this wrapper does neither on its own)." })
       $wa = Invoke-Guard @('artifact', '--dir', $artDir)
       if (-not $wa.Ok -or $wa.Json.digest -ne $a1) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED. THE DEPLOYMENT HAPPENED. The staged upload file or its folder changed while the upload ran, so what was sent cannot be proven to be the verified Worker." + $hand) }
       $rf = Test-Bundle $real
@@ -446,29 +524,25 @@ try {
     $vrFile = Join-Path $tmp 'version.json'
     if ($vr.TimedOut -or $vr.ExitCode -ne 0) { Show-Output $vr; Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: wrangler could not read the deployed version back. " + $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED. ' } else { '' }) + 'Check the Workers dashboard.') }
     [IO.File]::WriteAllText($vrFile, $vr.Out, (New-Object System.Text.UTF8Encoding($false)))
-    $verArgs = @('version', '--file', $vrFile, '--id', $versionId, '--build', $Build, '--deployment', [string]$dv.Json.createdOn)
+    $verArgs = @('version', '--file', $vrFile, '--id', $versionId, '--build', $Build, '--deployment', (Iso $dv.Json.createdOn))
     if ($Deploy) { $verArgs += @('--since', $since) }
     $rv = Invoke-Guard $verArgs
     if (-not $rv.Ok) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: " + $rv.Message + $(if ($Deploy) { "`nTHE DEPLOYMENT HAPPENED." } else { '' })) }
     Say 'wrangler read-back confirms this exact build is the one deployed'
 
-    # ---- Access protection: credential-free, no secret needed (Access is an edge policy). A failure here
-    # is NOT survivable by "WRITES_ENABLED is false" -- that stops in-game writes only, never read
-    # exposure or the admin surface, so a failure here is reported as its own, more severe outcome, never
-    # folded into "the deploy still succeeded". ----
-    $ac = Test-AccessProtected
-    if (-not $ac.Ok) { Stop-With 22 ("ACCESS PROTECTION NOT CONFIRMED. THE DEPLOYMENT HAPPENED, AND IT MAY BE REACHABLE WITHOUT AUTHENTICATION.`nDISABLE EXPOSURE NOW -- remove the Worker's route or pause it from the Cloudflare dashboard before doing anything else. WRITES_ENABLED being `"false`" does not make an unprotected Worker safe: it stops in-game writes only, never read exposure or the admin surface.`nDetails: " + $ac.Reason) }
-    Say 'Access protection confirmed: whole-site Access blocks every unauthenticated path, /admin shows its MFA challenge'
+    # ---- the live version's own settings, then the exposure from outside. Before the first secrets exist the site
+    # cannot answer players yet, so a first deployment checks only the admin protection. ----
+    $firstDeployment = $Deploy -and -not $existing.Exists -and -not $existing.Unknown
+    Confirm-Production $vrFile $versionId $Build -AdminOnly:$firstDeployment -Happened $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED. ' } else { '' }) -Back $(if ($Deploy) { $hand } else { '' })
 
     # ---- served build, via the admin console -- skipped on the FIRST deployment (the admin console is
     # not reliably reachable before Access secrets are entered, since worker/app/src/access.js validates
     # the Access JWT using ACCESS_TEAM_DOMAIN/ACCESS_AUD; asking for it here would be a deadlock, not a
     # check). On any later deployment, secrets already exist from before and this check still runs. ----
-    $firstDeployment = $Deploy -and -not $existing.Exists -and -not $existing.Unknown
     if ($firstDeployment) {
       $script:code = 0
       Say ''
-      Say 'RESULT: DEPLOYED, WRANGLER-VERIFIED, ACCESS-PROTECTED. SERVED-BUILD CONFIRMATION DEFERRED.'
+      Say 'RESULT: DEPLOYED, WRANGLER-VERIFIED, ADMIN PROTECTED. SERVED-BUILD CONFIRMATION DEFERRED.'
       Say 'This is the FIRST production deployment -- the admin console is not reachable yet (it needs'
       Say 'ACCESS_TEAM_DOMAIN/ACCESS_AUD, not yet entered), so served-build confirmation cannot happen in'
       Say 'this run without asking for something that cannot exist yet.'
@@ -479,9 +553,10 @@ try {
       Say 'code. Do not deploy anything else until all ten secrets are entered. Then run:'
       Say ('  .\tools\deploy\deploy-production.ps1 -Build ' + $Build + ' -ReadBackOnly -ServedBuild <the value the admin console now shows>')
       Say 'to complete served-build confirmation -- only now possible, with secrets in place.'
+      Say 'If that says the version shows no tag: each secret makes a version without one. Deploy the same build once more.'
     } else {
       $served = $ServedBuild
-      if (-not $served -and (Test-Interactive)) { try { $served = Read-Host 'Open the production admin console, read its Build value and type it here (Enter to skip)' } catch { $served = '' } }
+      if (-not $served -and (Test-Interactive)) { try { $served = Read-Host 'Open the production admin console in a private window, confirm it asks for the second factor, read its Build value and type it here (Enter to skip)' } catch { $served = '' } }
       # Acceptance (served-build confirmation) failing on what is still, at this point, the only
       # deployment ever made is more severe than the same failure later: there is no other known-good
       # state at all to fall back to. Fail closed and say so plainly, rather than the generic message a
@@ -495,11 +570,8 @@ try {
       Say ''
       Say ('RESULT: ' + $(if ($Deploy) { 'DEPLOYED AND VERIFIED.' } else { 'READ BACK AND VERIFIED.' }))
       if ($Deploy) {
-        Say ''
-        Say 'NEXT, under your own explicit authorization: enter the Cloudflare secrets now (docs/production-'
-        Say 'setup.md section 9.2), in order. Each `wrangler secret put ... --env production` redeploys this'
-        Say 'SAME verified code with the new secret -- it does not rebuild or accept different code. Do not'
-        Say 'deploy anything else until all ten secrets are entered.'
+        Say ('The version it replaced, for a rollback: ' + $before.VersionId)
+        Say 'The secrets stay as they are: do not enter them again. Each `wrangler secret put` makes a new version without the build tag.'
       }
     }
   }

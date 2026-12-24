@@ -41,6 +41,20 @@ class ScriptedServer(http.server.BaseHTTPRequestHandler):
         self.send_response(404); self.end_headers()
 
 
+class WorkerLike(http.server.BaseHTTPRequestHandler):
+    """A site like the live Worker: no snapshot files of its own, and a public Bungie gateway that must never be asked."""
+    gateway_hits = []
+    page = b''
+
+    def log_message(self, *a): pass
+
+    def do_GET(self):
+        if self.path.startswith('/api/public/'): WorkerLike.gateway_hits.append(self.path)
+        ok = self.path == '/index.html'
+        self.send_response(200 if ok else 404); self.send_header('Content-Type', 'text/html'); self.end_headers()
+        if ok: self.wfile.write(WorkerLike.page)
+
+
 def start_server():
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), ScriptedServer)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -153,6 +167,32 @@ async def main():
             os.unlink(out_path)
             srv.shutdown()
 
+        print('the live Worker: gateway and snapshot fallback')
+        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), WorkerLike); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        smoke.BASE = 'http://127.0.0.1:%d/' % srv.server_port
+        SNAP = '/intel/v/20261223-2307-4bac0b/intel.json'
+        def page(js): WorkerLike.page = ('<!doctype html><script>' + js + '</script>').encode()
+        page("fetch('/api/public/manifest').then(r => r.json()).then(j => { if (j.ErrorCode !== 5) throw new Error('not the maintenance answer'); })")
+        e, a = await smoke.load_once(b, 'index.html', 800, 600)
+        check(not e and not a and not WorkerLike.gateway_hits, 'the public Bungie gateway is answered here with maintenance: never sent, not a problem')
+        page("fetch('/api/session')"); e, a = await smoke.load_once(b, 'index.html', 800, 600)
+        check(a and all('/api/session' in x for x in a) and any('HTTP 404' in x for x in a), 'any other missing address of the site still is one')
+        page("fetch('" + SNAP + "')"); e, a = await smoke.load_once(b, 'index.html', 800, 600)
+        check(len(a) == 1 and 'not delivered by GitHub either' in a[0], 'a snapshot that neither the site nor GitHub delivers is a problem')
+        check(smoke._snapshot('https://raw.githubusercontent.com/vleejr-lgtm/d2-roll-check/intel-data' + SNAP) == SNAP and smoke._snapshot(smoke.BASE + SNAP[1:]) == SNAP
+              and smoke._snapshot('https://raw.githubusercontent.com/someone/else/intel-data' + SNAP) == '' and smoke._snapshot(smoke.BASE + 'intel/latest.json') == '', 'the same snapshot is recognized on both, and nothing else is')
+        orig = smoke.DATA_HOST, smoke.DATA_PATH; seen = {'n': 0}
+        class Both(WorkerLike):
+            def do_GET(self):
+                if self.path == '/data' + SNAP: self.send_response(200); self.send_header('Access-Control-Allow-Origin', '*'); self.end_headers(); self.wfile.write(b'{}'); seen['n'] += 1; return
+                WorkerLike.do_GET(self)
+        srv2 = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Both); threading.Thread(target=srv2.serve_forever, daemon=True).start()
+        smoke.DATA_HOST, smoke.DATA_PATH = 'localhost', '/data'
+        try:
+            page("fetch('" + SNAP + "').then(r => { if (r.status === 404) return fetch('http://localhost:%d/data" % srv2.server_port + SNAP + "'); })")
+            e, a = await smoke.load_once(b, 'index.html', 800, 600)
+            check(not e and not a and seen['n'] == 1, 'a snapshot GitHub delivers after the 404 is the designed fallback, not a problem')
+        finally: smoke.DATA_HOST, smoke.DATA_PATH = orig; srv.shutdown(); srv2.shutdown()
         await b.close()
 
 asyncio.run(main())

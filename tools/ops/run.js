@@ -8,18 +8,20 @@
    CLI: node tools/ops/run.js --data <ops-data checkout> --intel <intel-data checkout> [--mode health|integrity|weekly|diagnostics]
         [--smoke <smoke.json>] [--no-notify] [--dry-run]
    Env: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID, BUNGIE_AUTOMATION_API_KEY (the
-        monitor's own outbound probe key, separate from the production key pages.yml writes into config.js),
+        monitor's own outbound probe key, separate from every key the site or the retired Pages build uses),
         PROD_KEY_PRESENT (boolean only, "is the production BUNGIE_API_KEY secret present" -- its value is never
         read by this job), BUNGIE_CLIENT_ID (presence only), DISCORD_HEALTH_WEBHOOK_URL, DISCORD_UPDATES_WEBHOOK_URL (never printed),
         CLIENT_REPORT (optional, a sanitized browser report), GITHUB_OUTPUT, GITHUB_STEP_SUMMARY.
-   Budget per run: 2 Bungie calls (+1 sign-in page), 3 site files, about 8 GitHub API calls; integrity adds the snapshot
+   Budget per run: 2 Bungie calls (+1 sign-in page, +1 through the site's own gateway), 9 plain requests to the site, 1 to GitHub's
+   raw files, about 6 GitHub API calls; integrity adds the snapshot
    read from the checkout and the unit suites; nothing downloads a wishlist (the sync's own state is reused). */
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), cp = require('child_process');
 const O = require('./ops.js');
+const V = require('../deploy/verify-production-access.js');
 const ROOT = path.join(__dirname, '..', '..');
-const SITE = 'https://vleejr-lgtm.github.io/d2-roll-check/';
-const ORIGIN = 'https://vleejr-lgtm.github.io';
+const HOST = new URL(O.SITE).host;
+const DATA = 'https://raw.githubusercontent.com/' + O.REPO + '/intel-data/intel/latest.json';   // where the pages read it (core.js loadIntel)
 const short = s => crypto.createHash('sha256').update(s).digest('hex').slice(0, 12);
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const writeJson = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.tmp', JSON.stringify(o, null, 1)); fs.renameSync(f + '.tmp', f); };
@@ -66,20 +68,12 @@ async function probeAuth(F){
   try { const { r, ms } = await req(F, 'https://www.bungie.net/en/OAuth/Authorize', { redirect: 'manual' }, { tries: 1, timeout: 15000 }); return { http: r.status, ms }; }
   catch (e){ return { http: 0, error: e.message }; }
 }
+// the live production Worker, signed out: what players get, and that the admin console is stopped at Cloudflare Access.
+// Shapes and versions only; a key found in config.js is reported as present, never kept.
 async function probeSite(F){
-  const out = { http: 0, ms: 0, build: '', configOk: null, intelVersion: '' };
-  try {
-    const { r, ms } = await req(F, SITE + 'index.html', { cache: 'no-store' }, { timeout: 20000 });
-    out.http = r.status; out.ms = ms;
-    const t = r.status === 200 ? await r.text() : '';
-    const m = t.match(/\?v=([0-9a-f]{8})\b/); out.build = m ? m[1] : (/__BUILD__/.test(t) ? 'unstamped' : '');
-  } catch (e){ out.error = e.message; return out; }
-  // config.js: only checked for shape; the values are never kept, logged or compared
-  try { const { r } = await req(F, SITE + 'config.js', { cache: 'no-store' }, { tries: 1 }); const t = r.status === 200 ? await r.text() : ''; out.configOk = /D2RC_CONFIG/.test(t) && /apiKey:\s*"[A-Za-z0-9]{16,}"/.test(t) && /clientId:\s*"\d{2,}"/.test(t); }
-  catch { out.configOk = null; }
-  try { const { r } = await req(F, SITE + 'intel/latest.json', { cache: 'no-store' }, { tries: 1 }); if (r.status === 200) out.intelVersion = String(((await r.json()) || {}).version || ''); }
-  catch { /* no data yet */ }
-  return out;
+  const [admin, rows, intelVersion] = await Promise.all([V.checkAdmin(HOST, F), V.checkSite(HOST, F, ''),
+    (async () => { try { const { r } = await req(F, DATA, { cache: 'no-store' }); return r.status === 200 ? String(((await r.json()) || {}).version || '').slice(0, 60) : ''; } catch { return ''; } })()]);
+  return { admin, rows, intelVersion, build: (rows.find(r => r.id === 'page') || {}).build || '' };
 }
 async function gh(F, env, p, init){
   if (!env.GITHUB_TOKEN) throw new Error('no GITHUB_TOKEN');
@@ -96,7 +90,6 @@ async function probeGitHub(F, env){
     const runs = runsOf(await ghJson(F, env, '/actions/workflows/roll-intelligence-sync.yml/runs?per_page=20&branch=main'));
     out.sync = { state: w.state || '', runs: runs.filter(r => r.event !== 'pull_request') };
   } catch (e){ out.syncError = e.message; }
-  try { out.pages = { runs: runsOf(await ghJson(F, env, '/actions/workflows/pages.yml/runs?per_page=3&branch=main')) }; } catch (e){ out.pagesError = e.message; }
   try { out.tests = { runs: runsOf(await ghJson(F, env, '/actions/workflows/tests.yml/runs?per_page=5&branch=main')).filter(r => r.event === 'schedule' || r.event === 'workflow_dispatch') }; } catch (e){ out.testsError = e.message; }
   try { const sha = String(((await ghJson(F, env, '/commits/main')) || {}).sha || ''); out.headFull = /^[0-9a-f]{40}$/.test(sha) ? sha : ''; out.head = out.headFull.slice(0, 8); } catch { out.head = ''; out.headFull = ''; }
   return out;
@@ -150,13 +143,7 @@ async function doRecovery(F, env, plan, dry, log){
         if (await wfBusy(F, env, 'roll-intelligence-sync.yml')) note = 'a sync is already queued or running';
         else { const r = await gh(F, env, '/actions/workflows/roll-intelligence-sync.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) }); ok = r.status === 204; note = 'HTTP ' + r.status; }
       }
-      else if (a.kind === 'dispatch-pages'){
-        // the exact commit is verified again right before, and pinned: pages.yml refuses to build if main moved meanwhile
-        const now = String(((await ghJson(F, env, '/commits/main')) || {}).sha || '');
-        if (!/^[0-9a-f]{40}$/.test(a.sha || '') || now !== a.sha) note = 'main moved since the check (' + now.slice(0, 8) + '): not deployed';
-        else if (await wfBusy(F, env, 'pages.yml')) note = 'a deploy is already queued or running';
-        else { const r = await gh(F, env, '/actions/workflows/pages.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { expected_sha: a.sha } }) }); ok = r.status === 204; note = 'HTTP ' + r.status; }
-      }
+      else note = 'not an action this monitor may take';
     } catch (e){ note = e.message; }
     log('recovery ' + a.kind + ': ' + (ok ? 'done' : 'failed (' + note + ')'));
     done.push(Object.assign({}, a, { ok, note: O.sanitize(note, 80) }));
@@ -251,7 +238,7 @@ async function run(opts){
   for (const a of done){
     ops.recoveryAt[a.kind] = now;
     ops.recovery = [{ at: now, kind: a.kind, what: a.what, ok: !!a.ok, note: a.note || '' }, ...(ops.recovery || [])].slice(0, O.KEEP.recovery);
-    const target = { 'enable-sync': 'actions-sync', 'dispatch-sync': result.checks.find(c => c.id === 'actions-sync' && c.status !== 'operational') ? 'actions-sync' : 'manifest', 'dispatch-pages': 'published' }[a.kind];
+    const target = { 'enable-sync': 'actions-sync', 'dispatch-sync': result.checks.find(c => c.id === 'actions-sync' && c.status !== 'operational') ? 'actions-sync' : 'manifest' }[a.kind];
     const c = result.checks.find(x => x.id === target); if (c) c.recovery.push(a.what + (a.ok ? '' : ' (failed: ' + (a.note || 'unknown') + ')'));
   }
   const life = O.lifecycle(result, ops, now);
@@ -293,7 +280,7 @@ async function run(opts){
     client: ops.client || null
   });
   doc.regression = { suites: p.tests || null, pageTests: p.gh && p.gh.tests && p.gh.tests.runs[0] ? { conclusion: p.gh.tests.runs[0].conclusion, at: p.gh.tests.runs[0].created } : null };
-  doc.actions = p.gh ? { sync: p.gh.sync ? { state: p.gh.sync.state, last: p.gh.sync.runs.slice(0, 5) } : null, pages: p.gh.pages ? p.gh.pages.runs.slice(0, 3) : null } : null;
+  doc.actions = p.gh ? { sync: p.gh.sync ? { state: p.gh.sync.state, last: p.gh.sync.runs.slice(0, 5) } : null } : null;
   doc.notifications = { sent, recent: ops.notified.slice(0, 10) };
   const rec = { at: now, mode, overall: result.overall, s: Object.fromEntries(result.checks.map(c => [c.id, c.status])), notified: sent.health + sent.clan, recovery: done.map(a => a.kind) };
   if (!o.dryRun){
@@ -319,4 +306,4 @@ if (require.main === module){
     })
     .catch(e => { console.error('ops run failed: ' + O.sanitize(e && e.stack || e, 2000)); process.exit(1); });
 }
-module.exports = { run, probeBungie, probeSite, checkDataset, nextSlot, discord, gh, HOOK_RE };
+module.exports = { run, probeBungie, probeSite, checkDataset, nextSlot, discord, gh, doRecovery, HOOK_RE };

@@ -115,14 +115,21 @@ records, which are not to be shortened by it.
 Backlog only. Requests, CPU, D1 and storage use against the free tier limits, measured before anything is changed.
 The loadout quick actions entry above stays as it is.
 
-## WebKit safety check failed once, cause unexplained (2026-12-23)
+## WebKit safety check "storage never opens": resolved, a test flaw (2026-12-23)
 
-**Open for investigation.** `e2e_loadouts_init.py`, WebKit: "storage never opens: Cloud Sync says it could not be read
-and offers no Turn on" failed once on `main` `7152681f` (Page tests run 51323402105, attempt 1: 179 tests, 1 failed).
-One approved rerun of the same commit passed (attempt 2: 179, 0 failed), and the same file tree had passed in the pull
-request run before the merge. **Unexplained and intermittent; not a confirmed flaky test.** The failing values were not
-kept, so it is not known whether "Turn on" was offered. The test took 143 s against a usual 109 to 122 s, which fits
-its 25 s wait for the message running out (an inference). No assertion or retry allowlist was changed.
+**Resolved by PR #193.** `e2e_loadouts_init.py`, WebKit: "storage never opens: Cloud Sync says it could not be read and offers no Turn
+on" failed at least four times in CI (PR #146, PR #157, `main` `7152681f` run 51323402105, PR #192 run 51494787340) and passed on a
+rerun of the same commit each time.
+
+**Cause, reproduced:** the test simulates stuck storage by replacing `indexedDB.open`. WebKit garbage collects that object when nothing
+refers to it, and the replacement went with it: storage then opened normally and Cloud Sync rightly offered Turn on. With a collection
+forced at that moment the unchanged test failed 3 of 3 with the values seen in CI (`un: False, turnon: True`), and passed 3 of 3 once the
+page kept a reference. When the hang is really in place the app behaves correctly; the app was not changed.
+**Inferred:** that a natural collection caused each of the CI failures. No run recorded whether the replacement was still there; the test
+now checks that.
+
+The same PR fixed two other checks that failed by chance (`e2e_deploy_guard.py`, a random commit id of digits only; `e2e_cloud_app.py`, a
+wait that ended on "851" inside a time stamp).
 
 Evidence: attempt 1 stays on record in that run. Its artifacts expire on GitHub on 2026-12-30, so the log and both were
 copied outside the repository first. SHA-256 of `test-first-attempt-evidence.zip` (artifact 17660720437):
@@ -134,5 +141,4 @@ Test infrastructure. `tests/run_all.py` appended stderr after stdout and kept th
 certificate warnings pushed out the `FAIL` lines and their values. It now reports the failing checks, the end of stdout
 and the end of stderr apart, folds consecutive repeated lines into one with a count, and removes the common credential
 shapes.
-What passes, fails or is retried is unchanged. It does not explain the WebKit failure above; it keeps the values if it
-happens again.
+What passes, fails or is retried is unchanged. It kept the values that led to the cause of the WebKit failure above.

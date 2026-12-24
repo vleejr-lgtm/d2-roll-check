@@ -69,7 +69,11 @@ if (args[0] === 'deploy'){
   // Shapes copied from real wrangler 4.171.0 answers (sanitized): the deployment has versions[] and no build tag, the version has the tag.
   const record = () => {
     const d = readDeps(), vs = readVers(), vid = crypto.randomUUID(), now = Date.now();
-    vs.push({ id: vid, annotations: Object.assign({}, mode.has('rb-notag') ? {} : { 'workers/tag': mode.has('rb-mismatch') ? 'other' : tag }, { 'workers/triggered_by': 'version_upload' }), metadata: { created_on: new Date(now - 700).toISOString().replace('Z', '72Z'), source: 'wrangler', has_preview: true } });
+    // resources.bindings as real wrangler 4.173.1 lists them (Dec 23 2026): variables with text, secrets by name only
+    const envName = val('--env') || 'staging', sf = path.join(state, 'secrets.json'), secrets = fs.existsSync(sf) ? JSON.parse(fs.readFileSync(sf, 'utf8')) : [];
+    const resources = { bindings: [{ type: 'plain_text', name: 'ENVIRONMENT', text: envName }, { type: 'plain_text', name: 'WRITES_ENABLED', text: mode.has('live-writes-on') ? 'true' : 'false' },
+      { type: 'plain_text', name: 'APP_ORIGIN', text: 'https://fx-' + envName + '.example.workers.dev' }, { type: 'd1', name: 'DB', id: 'db-' + envName, database_id: 'db-' + envName }, { type: 'assets', name: 'ASSETS' }, ...secrets.map(name => ({ type: 'secret_text', name }))] };
+    vs.push({ id: vid, resources, annotations: Object.assign({}, mode.has('rb-notag') ? {} : { 'workers/tag': mode.has('rb-mismatch') ? 'other' : tag }, { 'workers/triggered_by': 'version_upload' }), metadata: { created_on: new Date(now - 700).toISOString().replace('Z', '72Z'), source: 'wrangler', has_preview: true } });
     d.push({ id: crypto.randomUUID(), source: 'wrangler', strategy: 'percentage', annotations: Object.assign({ 'workers/triggered_by': 'deployment' }, mode.has('dep-tag-only') ? { 'workers/tag': tag } : {}), versions: [{ version_id: vid, percentage: 100 }], created_on: new Date(now).toISOString().replace('Z', '093Z') });
     fs.writeFileSync(depFile, JSON.stringify(d)); fs.writeFileSync(verFile, JSON.stringify(vs));
   };

@@ -108,8 +108,9 @@ crons = ["17 4 * * *"]
 #     close. Not implemented here.
 # The owner has confirmed the production D1 database ("d2rc-production", id below), the planned Worker name
 # and hostname, and that the whole-site and admin Access applications already exist, with the whole-site one
-# intentionally owner-only for initial production validation (not yet opened to players). The production
-# Worker itself has not been created or deployed.
+# intentionally owner-only for initial production validation (not yet opened to players). That was the plan then:
+# production is live since Dec 21 2026, and the player site is PUBLIC (owner decision); only /admin and /api/admin
+# stay behind Access. Releases: docs/production-setup.md section 9.0.
 # ============================================================================================================
 [env.production]
 name = "d2rc-app-production"
@@ -143,10 +144,7 @@ TOMBSTONE_DAYS = "180"      # same retention already approved for every other en
 AUDIT_DAYS = "90"           # security events
 # SIGNIN_ALLOWLIST_FAIL_CLOSED is deliberately NOT set here, unlike [env.staging.vars] above -- this application-
 # level check is left open (any Bungie account), matching today's existing production behavior, rather than
-# silently narrowing it to an invite list nobody asked for. Resolved, confirmed by the owner Dec 20 2026: the
-# whole-site Access application is intentionally owner-only for now, for initial production validation, not a
-# misconfiguration -- it will widen to every player at launch. Until then this setting describes the eventual
-# target behavior, not what is reachable today; the two checks are not in conflict, just sequenced differently.
+# silently narrowing it to an invite list nobody asked for. The player site is public since Dec 21 2026.
 # See docs/production-setup.md section 3 and 6.
 #
 # Every secret below is entered only by the owner with `wrangler secret put <name> --env production`, never
