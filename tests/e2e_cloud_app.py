@@ -220,9 +220,10 @@ async def main():
             await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'), b = (await Loadouts.store().list(o))[0]; b.artifact = %s; b.known = Object.assign({}, b.known, { artifact: 'manual' }); await Loadouts.store().save(o, b, { mode: 'update', baseRev: b.rev }); })()" % ART)
             for _ in range(80):
                 rows = ask("sql SELECT body FROM records WHERE kind = 'build' AND deleted = 0")
-                if rows and '851' in rows[0]['body']: break
+                # wait for the artifact field itself: the text of one perk ('851') can also be part of a time stamp in the record
+                cloud_art = json.loads(rows[0]['body']).get('artifact') if rows else None
+                if cloud_art: break
                 await asyncio.sleep(0.25)
-            cloud_art = json.loads(rows[0]['body']).get('artifact') if rows else None
             check(bool(cloud_art) and cloud_art.get('hash') == 7100 and cloud_art.get('season') == 28 and [int(x) for x in cloud_art.get('unlocked', [])] == [801, 802, 811, 812, 831, 832, 841, 842, 851, 852], 'the artifact plan reaches the cloud record unchanged (ten perks, over any limit, kept as saved)', cloud_art)
 
             # 05L (replacement acceptance failure): another copy of the SAME item in a slot, saved with Update, is what the cloud

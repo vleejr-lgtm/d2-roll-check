@@ -26,7 +26,10 @@ PROFILE = {"characters": {"data": {"100501": {"characterId": "100501", "classTyp
   "characterEquipment": {"data": {"100501": {"items": []}}}}
 SCALE = "window.D2RC_TIMEOUT_SCALE = 0.1;"
 # a storage open that never answers (the iOS Safari failure this test stands in for)
-IDB_HANG = "(() => { const o = indexedDB.open.bind(indexedDB); indexedDB.open = function(n, v){ if (n === 'd2rollcheck') return {}; return o(n, v); }; })();"
+# window keeps a reference to the indexedDB object: WebKit garbage collects it when nothing refers to it, and the replaced open()
+# went with it, so storage opened normally and Cloud Sync rightly offered Turn on (a test failure that looked like an app defect)
+IDB_HANG = "(() => { window.__idbHang = indexedDB; const o = indexedDB.open.bind(indexedDB); indexedDB.open = function(n, v){ if (n === 'd2rollcheck') return {}; return o(n, v); }; })();"
+HANGING = "Object.prototype.hasOwnProperty.call(indexedDB, 'open')"   # the replaced open() is still in place on this page
 async def until(pg, expr, timeout=20):
     for _ in range(int(timeout * 10)):
         try:
@@ -169,10 +172,12 @@ async def main():
                 check(await until(pg, BTN, 25) or await until(pg, TABS, 1), name + ': storage never opens: content or an error with Try again, never a wait without end', g)
                 # the storage hang must not look like "sync is off": no control that turns sync on is offered
                 st = await pg.evaluate("D2RC_CLOUD.sync && D2RC_CLOUD.sync.status")
+                check(await pg.evaluate(HANGING), name + ': storage never opens: the simulated hang was still in place on Loadouts')
                 check(st == 'unavailable', name + ': storage never opens: the sync state is "unavailable", not off', st)
                 await pg.goto(app + '/index.html#settings-general'); await until(pg, "!!document.getElementById('cloudPanel')", 20)
                 await until(pg, "!!document.getElementById('clUnavailable')", 25)
                 pan = await pg.evaluate("({ un: !!document.getElementById('clUnavailable'), turnon: !!document.querySelector('[data-cl=\"preview\"]') })")
+                check(await pg.evaluate(HANGING), name + ': storage never opens: the simulated hang was still in place on Settings')
                 check(pan['un'] and not pan['turnon'], name + ': storage never opens: Cloud Sync says it could not be read and offers no Turn on', pan)
                 await c.close()
                 # a slow first download of the item names: Try again joins it, the file is fetched once, the page then draws

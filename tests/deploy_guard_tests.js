@@ -48,7 +48,11 @@ try {
   ok(vr(ver(VID, 'other', before), VID, now, now).code === 1, 'a different tag fails');
   ok(vr(ver(VID, null, before), VID, now, now).code === 1, 'no tag on the version fails');
   ok(vr(ver(VID, null, before, { tag: f.build }), VID).code === 1 && vr(ver(VID, null, before, { annotations: { 'workers/triggered_by': 'x' }, tag: f.build }), VID).code === 1, 'a top level tag field is never accepted');
-  ok(vr(ver(VID, f.build.toUpperCase(), before), VID).code === 1 && vr(ver(VID, f.build + ' ', before), VID).code === 1, 'the tag must match exactly');
+  // The fixture's build id is the random short id of its commit. With digits only (about 1 in 43) toUpperCase() changes nothing,
+  // so the case check uses a fixed id with letters, and first shows that the same id in the right case passes.
+  const LETTERS = 'ab12cd34', vrLetters = tag => { w(ver(VID, tag, before)); return run(['version', '--file', file, '--id', VID, '--build', LETTERS], f.root); };
+  ok(vrLetters(LETTERS).code === 0, 'a fixed build id with letters passes with its own tag');
+  ok(vrLetters(LETTERS.toUpperCase()).code === 1 && vr(ver(VID, f.build + ' ', before), VID).code === 1, 'the tag must match exactly');
   ok(vr(ver(VID, [f.build], before), VID).code === 1 && vr(ver(VID, 5, before), VID).code === 1, 'a tag that is not a string fails');
   ok(vr(ver(VID2, f.build, before), VID, now, now).code === 1, 'an answer for a different version fails');
   ok(vr(ver(undefined, f.build, before), VID).code === 1, 'an answer with no id fails');
