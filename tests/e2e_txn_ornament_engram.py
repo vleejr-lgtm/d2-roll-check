@@ -32,13 +32,14 @@ d(999, "Borrowed Time (Ornament)", "Ornament", 19)                 # the ornamen
 d(3, "Helmet", "Helmet", 2, 5, 3448274439, 0)
 d(500, "Exotic Engram", "Engram", 19, 6)
 
+import datetime
 STATE = {'locked1': False, 'pm1Pulled': False}
 def prof():
     l1 = {"itemHash": 1, "itemInstanceId": "L1", "bucketHash": 138197802}
-    if STATE['locked1']: l1['state'] = 1
+    l1['state'] = 1 if STATE['locked1'] else 0   # Bungie always sends state
     c1_items = [{"itemHash": 500, "itemInstanceId": "E1", "bucketHash": 375726501}]
     c1_items.append({"itemHash": 3, "itemInstanceId": "PM1", "bucketHash": 3448274439 if STATE['pm1Pulled'] else 215593132})
-    return {"profileInventory": {"data": {"items": [l1,
+    return {"responseMintedTimestamp": datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z', "profileInventory": {"data": {"items": [l1,
       {"itemHash": 2, "itemInstanceId": "U2", "bucketHash": 138197802, "overrideStyleItemHash": 999}]}},
       "characters": {"data": {"c1": {"characterId": "c1", "classType": 2, "light": 2010, "dateLastPlayed": "2026-11-26T00:00:00Z"}}},
       "characterInventories": {"data": {"c1": {"items": c1_items}}},
@@ -114,23 +115,23 @@ async def main():
         check(drawer_hidden_before, 'the Activity drawer is closed before the write (precondition)')
         await pg.click('[data-act="lock"][data-id="L1"]')
         # wait on the text itself, not just node presence -- the card re-renders (wholesale innerHTML
-        # replacement) at least twice in quick succession right after creation (accepted, then verifying),
+        # replacement) at least twice in quick succession right after creation (pending, then accepted),
         # and reading a stale/mid-replace element right after a bare existence check flaked once in CI
         await pg.wait_for_function("(document.querySelector('#txnFloat .sev.txn') || {}).textContent?.includes('Fatebringer')", timeout=8000)
         still_hidden = await pg.eval_on_selector('#stream', 'e => e.classList.contains("hidden")')
         check(still_hidden, 'the card is visible in #txnFloat without the Activity drawer ever opening')
         # textContent, not Playwright's inner_text(): inner_text depends on a completed layout pass, which a
         # just-mutated element (innerHTML replaced synchronously, possibly more than once in quick
-        # succession as the card moves pending -> accepted -> verifying) can transiently lag behind on CI's
+        # succession as the card moves pending -> accepted) can transiently lag behind on CI's
         # slower rendering pipeline -- found flaky in CI, not reproducible as an app bug (textContent, which
         # doesn't depend on layout, is never empty at the same instant).
         float_txt = await pg.evaluate("(document.querySelector('#txnFloat .sev.txn') || {}).textContent || ''")
         check('Fatebringer' in float_txt and ('Lock' in float_txt or 'Unlock' in float_txt), 'the floating card names the item and the operation', float_txt)
 
-        # ---- accurate verification: accepted -> verifying -> verified, only after an independent re-read ----
-        await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-accepted, #txnFloat .sev.txn.txn-verifying, #txnFloat .sev.txn.txn-verified')", timeout=5000)
+        # ---- accurate verification: accepted -> verified, only after an independent re-read ----
+        await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-accepted, #txnFloat .sev.txn.txn-verified')", timeout=5000)
         await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-verified')", timeout=10000)
-        check(True, 'the card reaches verified only via accepted/verifying, after scan() independently re-read the item')
+        check(True, 'the card reaches verified only via accepted, after a later full read of the profile')
         cards = await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')
         check(cards == 1, 'locking one item produces exactly one floating card')
         locked_now = await pg.evaluate("document.querySelector('[data-id=\"L1\"]')?.closest('.vit')?.querySelector('.lockicon')?.classList.contains('locked') === true")
@@ -184,8 +185,14 @@ async def main():
         # completion after a fully authenticated switch: a FRESH operation started now, under the account
         # actually current, must still complete normally -- the fix must not break the ordinary case
         await pg.click('[data-act="lock"][data-id="L1"]')
-        await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-verified')", timeout=10000)
-        check(True, 'a fresh operation under the now-current, fully authenticated account completes to verified normally')
+        await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-accepted')", timeout=10000)
+        await pg.evaluate("scan({ silent: true })"); await pg.wait_for_timeout(700)
+        check(await pg.evaluate("JSON.parse(localStorage.getItem('stream')).filter(e => e.kind === 'txn')[0].status") == 'accepted',
+              'a fresh operation completes, and is not called verified: the switch forgot a change no answer had proven yet')
+        await pg.evaluate("InvModel.clear(); localStorage.removeItem('invMint'); scan({ silent: true })"); await pg.wait_for_timeout(700)   # the hour after the switch is over
+        await pg.click('[data-act="lock"][data-id="L1"]')
+        await pg.wait_for_function("JSON.parse(localStorage.getItem('stream')).filter(e => e.kind === 'txn')[0].status === 'verified'", timeout=10000)
+        check(True, 'an hour later it completes to verified normally')
         await pg.evaluate("localStorage.setItem('stream', JSON.stringify(JSON.parse(localStorage.getItem('stream')||'[]').filter(e => e.kind !== 'txn'))); if (typeof renderTxnFloat === 'function') renderTxnFloat();")
 
         # ---- a refused write never reaches accepted, let alone verified ----
@@ -194,8 +201,8 @@ async def main():
         await pg.wait_for_timeout(800)
         cards2 = await pg.eval_on_selector_all('#txnFloat .sev.txn', 'els => els.length')
         check(cards2 == 1, 'a refused write still produces exactly one card (no silent retry duplicating it)')
-        accepted2 = await pg.eval_on_selector_all('#txnFloat .sev.txn.txn-accepted, #txnFloat .sev.txn.txn-verifying, #txnFloat .sev.txn.txn-verified', 'els => els.length')
-        check(accepted2 == 0, 'a refused write never reaches accepted/verifying/verified -- Bungie never answered success')
+        accepted2 = await pg.eval_on_selector_all('#txnFloat .sev.txn.txn-accepted, #txnFloat .sev.txn.txn-verified', 'els => els.length')
+        check(accepted2 == 0, 'a refused write never reaches accepted/verified -- Bungie never answered success')
         await pg.click('#txnFloat [data-txndismiss]')
 
         check(not errors, 'no page errors on vault.html', errors)

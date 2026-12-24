@@ -1,12 +1,13 @@
 # 05M Phase 1: transaction cards on the CLOUD read path. cloud/cloudmode.js replaces core.js bungie(), so the tests
 # that run file:// pages never exercised the reconciliation a staging or production page actually uses. Real built
 # site, real worker + local D1, fake Bungie (tests/cloud/server.mjs --site --writes-enabled). Covers:
-#  1. accepted write, lagging one item read -> Unconfirmed; an ordinary refresh verifies it, with the same
-#     number of /api/bungie/* requests as a refresh with no open card, and no resend
-#  2. ambiguous write: the card keeps what was asked for, a later read verifies it, the write is never resent and
-#     the same read lifts the write hold (issue #175)
-#  3. never verified from: an older read, another membership, a partial profile, a replayed (not newer) answer, a
-#     superseded card, or the first leg of a two leg move; verified is never downgraded
+#  1. accepted write: the card says Accepted, no single item read is made; an ordinary refresh verifies it, with the
+#     same number of /api/bungie/* requests as a refresh with no open card, and no resend
+#  2. ambiguous write: the card keeps what was asked for, a later read showing it says Shown by Bungie, never Verified,
+#     and does not lift the hold; the player's Review does (issue #175, docs/05m-verification-evidence.md)
+#  3. never verified from: an older read, another membership, a partial profile, a replayed (not newer) or undated answer,
+#     a replaced card, one whose starting point proves nothing, or the first leg of a two leg move; never downgraded
+#  4. the owner's staging run: Autumn Wind and Better Devils equipped in turn while Bungie answers late
 import json, asyncio, subprocess, os, shutil, tempfile
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,16 +18,17 @@ def check(c, m, x=None):
     if not c: errs.append(m)
 C1, C2 = '100501', '100502'
 LITE = {str(h): {"displayProperties": {"name": n, "icon": "/i.png"}, "itemType": 3, "itemTypeDisplayName": "Hand Cannon",
-        "inventory": {"tierType": 5, "bucketTypeHash": 1498876634}, "classType": 3} for h, n in ((111, 'Carried'), (222, 'Stored'))}
-def profile(one_at='char', lock2=False):
+        "inventory": {"tierType": 5, "bucketTypeHash": 1498876634}, "classType": 3} for h, n in ((111, 'Carried'), (222, 'Stored'), (333, 'Autumn Wind'), (444, 'Better Devils'))}
+def profile(one_at='char', lock2=False, mint=0, worn=None):
     a = {"itemHash": 111, "itemInstanceId": "1009001", "bucketHash": 1498876634}
     b = {"itemHash": 222, "itemInstanceId": "1009002", "bucketHash": 138197802, "state": 1 if lock2 else 0}   # Bungie always sends state
     ch = {"classType": 1, "light": 2000, "dateLastPlayed": "2026-11-30T00:00:00Z", "raceHash": 1, "emblemPath": "/e.png"}
     stored = [b] + ([dict(a, bucketHash=138197802)] if one_at == 'vault' else [])
-    return {"characters": {"data": {C1: dict(ch, characterId=C1), C2: dict(ch, characterId=C2)}},
+    pair = {"333": {"itemHash": 333, "itemInstanceId": "1009003", "bucketHash": 1498876634, "state": 0}, "444": {"itemHash": 444, "itemInstanceId": "1009004", "bucketHash": 1498876634, "state": 0}} if worn else {}
+    return {"responseMintedTimestamp": "2026-12-21T%02d:%02d:00Z" % (12 if worn else 10, mint), "characters": {"data": {C1: dict(ch, characterId=C1), C2: dict(ch, characterId=C2)}},
             "profileInventory": {"data": {"items": stored}},
-            "characterInventories": {"data": {C1: {"items": [a] if one_at == 'char' else []}, C2: {"items": []}}},
-            "characterEquipment": {"data": {C1: {"items": []}, C2: {"items": []}}},
+            "characterInventories": {"data": {C1: {"items": ([a] if one_at == 'char' else []) + [x for h, x in pair.items() if h != worn]}, C2: {"items": []}}},
+            "characterEquipment": {"data": {C1: {"items": [x for h, x in pair.items() if h == worn]}, C2: {"items": []}}},
             "itemComponents": {"instances": {"data": {}}}}
 
 async def until(pg, expr, timeout=20):
@@ -72,11 +74,11 @@ async def work(pg, app, ask):
     # ---- 1. accepted, lagging confirm read, then an ordinary refresh ----
     del reads[:]
     await pg.click('[data-act="lock"][data-id="1009002"]')
-    await until(pg, CARDS + ".some(e=>e.status==='unconfirmed' && e.bungieOp==='SetLockState')")
-    item = [u for u in reads if '/api/bungie/item' in u]
-    check(any('307' in u for u in item), 'the lock confirmation asks for component 307, where the lock state is', item)
+    await until(pg, CARDS + ".some(e=>e.status==='accepted' && e.bungieOp==='SetLockState')")
+    await pg.wait_for_timeout(500)
+    check(not [u for u in reads if '/api/bungie/item' in u and '307' in u] and (await pg.evaluate(CARDS))[0]['status'] == 'accepted', 'no single item read is made for the card (component 307; the roll card has its own): it has no time and proves nothing', reads)
     check(len(posts) == 1, 'one write was sent', posts)
-    ask('profile ' + json.dumps(profile(lock2=True)))
+    ask('profile ' + json.dumps(profile(lock2=True, mint=1)))
     after = await refresh()
     await until(pg, CARDS + ".every(e=>e.status==='verified')")
     check(after == baseline, 'the refresh that verified the card made exactly the requests a refresh makes anyway', (baseline, after))
@@ -86,57 +88,82 @@ async def work(pg, app, ask):
     ask('next write network')
     await pg.wait_for_timeout(1500)
     await pg.click('[data-act="lock"][data-id="1009002"]')   # unlock
-    await until(pg, CARDS + "[0].status==='unconfirmed' && " + CARDS + "[0].op==='unlock'")
+    await until(pg, CARDS + "[0].status==='unknown' && " + CARDS + "[0].op==='unlock'")
     card = (await pg.evaluate(CARDS))[0]
     check(card.get('bungieOp') == 'SetLockState' and card['body']['state'] is False and card.get('sentAt'), 'an ambiguous outcome keeps what was asked for', card)
     holds = await pg.evaluate(HOLDS)
     check(len(holds) == 1, 'and the item is held', holds)
+    ask('profile ' + json.dumps(profile(lock2=True, mint=2)))
     await pg.click('#btnReload'); await pg.wait_for_timeout(2000)
-    check((await pg.evaluate(CARDS))[0]['status'] == 'unconfirmed', 'a read that still shows the lock does not verify the unlock')
-    ask('profile ' + json.dumps(profile()))
+    check((await pg.evaluate(CARDS))[0]['status'] == 'unknown', 'a read that still shows the lock changes nothing on the card')
+    ask('profile ' + json.dumps(profile(mint=3)))
     await refresh()
-    await until(pg, CARDS + "[0].status==='verified'")
+    await until(pg, CARDS + "[0].status==='shown'")
     check(len(posts) == 2, 'the ambiguous write was never resent', posts)
-    check(await pg.evaluate(HOLDS) == [], 'the same read, showing the unlock, lifted the write hold (issue #175)')
+    out = await pg.evaluate("setLock({id:'1009002', hash:222, charId:null, name:'Stored', loc:'Vault'}, true).then(() => 'sent', e => e.message)")
+    check(await pg.evaluate(HOLDS) == holds and len(posts) == 2 and 'never confirmed' in out, 'a read showing the unlock does not lift the write hold, and nothing is sent for the item', (out, posts))
+    await pg.click('#holdNotice [data-holdreview]'); await pg.wait_for_selector('.uic #uicOk'); await pg.click('#uicOk'); await pg.wait_for_timeout(400)
+    check(await pg.evaluate(HOLDS) == [] and len(posts) == 2, 'the player\'s Review does, and sends nothing (issue #175)', posts)
 
     # ---- 3. never verified from the wrong evidence ----
     res = await pg.evaluate("""(() => {
+      const T = m => ({responseMintedTimestamp:'2026-12-21T1' + m + ':00Z'}), M0 = Date.parse('2026-12-21T11:00:00Z');
       const on = {profileInventory:{data:{items:[{itemInstanceId:'7',bucketHash:138197802,state:1}]}}, characterInventories:{data:{}}, characterEquipment:{data:{}}};
       const path = '/Destiny2/3/Profile/100001/?components=102,201,205', out = {};
-      const card = (id, extra) => txnCard(null, Object.assign({op:'lock', itemId:id, status:'unconfirmed', bungieOp:'SetLockState', body:{itemId:id, characterId:'100501', state:true}, sentAt:Date.now()-1000}, extra));
+      const card = (id, extra) => txnCard(null, Object.assign({op:'lock', itemId:id, status:'accepted', ev:'new', mint:M0, bungieOp:'SetLockState', body:{itemId:id, characterId:'100501', state:true}, sentAt:Date.now()-1000}, extra));
       const st = id => JSON.parse(localStorage.getItem('stream')).find(e=>e.txnId===id).status;
       const a = card('7');
-      reconcileTxns(path, Date.now()-5000, on); out.older = st(a);
-      reconcileTxns('/Destiny2/3/Profile/999/?components=102,201,205', Date.now(), on); out.other = st(a);
-      try { reconcileTxns(path, Date.now(), {profileInventory: on.profileInventory}); out.partial = st(a); } catch (e) { out.partial = 'threw'; }
-      reconcileTxns(path, Date.now(), on); out.good = st(a);
-      txnCard(a, {status:'unconfirmed'}); out.sticky = st(a);
-      const b = card('7', {mint: Date.parse('2026-12-21T10:00:00Z')});
-      reconcileTxns(path, Date.now(), Object.assign({responseMintedTimestamp:'2026-12-21T10:00:00Z'}, on)); out.replayed = st(b);
-      txnCard(null, {op:'unlock', itemId:'7'});   // a newer operation on the same copy, nothing sent yet
-      reconcileTxns(path, Date.now(), Object.assign({responseMintedTimestamp:'2026-12-21T10:01:00Z'}, on)); out.superseded = st(b);
-      const c = card('7', {mint: Date.parse('2026-12-21T10:00:00Z')});
-      reconcileTxns(path, Date.now(), Object.assign({responseMintedTimestamp:'2026-12-21T10:02:00Z'}, on)); out.newer = st(c);
+      const dated = m => Object.assign(T(m), on);
+      reconcileTxns(path, Date.now()-5000, dated('1:01')); out.older = st(a);
+      reconcileTxns('/Destiny2/3/Profile/999/?components=102,201,205', Date.now(), dated('1:02')); out.other = st(a);
+      try { reconcileTxns(path, Date.now(), Object.assign(T('1:03'), {profileInventory: on.profileInventory})); out.partial = st(a); } catch (e) { out.partial = 'threw'; }
+      reconcileTxns(path, Date.now(), on); out.undated = st(a);
+      reconcileTxns('/Destiny2/3/Profile/100001/Item/7/?components=307', Date.now(), {item:{data:{state:1}}}); out.single = st(a);
+      reconcileTxns(path, Date.now(), dated('1:00')); out.replayed = st(a);
+      const b = card('7', {ev:'repeat'}), n = card('7', {ev:'none'}), o = card('7', {status:'replaced'}), u = card('7', {status:'unknown'}), old = card('7', {ev:undefined});
+      reconcileTxns(path, Date.now(), dated('1:04')); out.good = st(a); out.repeat = st(b); out.none = st(n); out.replaced = st(o); out.unknown = st(u); out.old = st(old);
+      txnCard(a, {status:'accepted'}); out.sticky = st(a);
       return out;
     })()""")
-    check(res['older'] == 'unconfirmed', 'a read started before the outcome was known verifies nothing', res)
-    check(res['other'] == 'unconfirmed', 'another membership\'s data verifies nothing', res)
-    check(res['partial'] == 'unconfirmed', 'a profile without character inventories verifies nothing and does not throw', res)
-    check(res['good'] == 'verified' and res['sticky'] == 'verified', 'a good read verifies, and a late lagging update never takes it back', res)
-    check(res['replayed'] == 'unconfirmed', 'an answer no newer than one seen before the write verifies nothing', res)
-    check(res['superseded'] == 'unconfirmed', 'a card superseded by a newer operation on the copy is never verified', res)
-    check(res['newer'] == 'verified', 'a newer answer verifies the current card', res)
+    check(res['older'] == 'accepted', 'a read started before the outcome was known verifies nothing', res)
+    check(res['other'] == 'accepted', 'another membership\'s data verifies nothing', res)
+    check(res['partial'] == 'accepted', 'a profile without character inventories verifies nothing and does not throw', res)
+    check(res['undated'] == 'accepted' and res['single'] == 'accepted', 'an answer without a time, and a single item answer, verify nothing', res)
+    check(res['replayed'] == 'accepted', 'an answer no newer than one seen before the write verifies nothing', res)
+    check(res['good'] == 'verified' and res['sticky'] == 'verified', 'a newer complete answer verifies, and a late update never takes it back', res)
+    check(res['repeat'] == 'accepted' and res['none'] == 'accepted' and res['replaced'] == 'replaced' and res['old'] == 'accepted', 'but not a card it cannot prove: a repeat, no starting point, replaced, or saved by an older version', res)
+    check(res['unknown'] == 'shown', 'and an unknown outcome only as Shown by Bungie', res)
 
     # the first leg of a character to character move, ambiguous: the item then shows in the vault
     await pg.evaluate("localStorage.setItem('stream', '[]')")
     ask('next write network')
     out = await pg.evaluate("""pullTo({id:'1009001', hash:111, charId:'100501', loc:'Character', name:'Carried'}, '100502').then(() => 'ok', e => e.ambiguous ? 'ambiguous' : e.message)""")
     check(out == 'ambiguous', 'the first leg of the move was ambiguous', out)
-    ask('profile ' + json.dumps(profile(one_at='vault')))
+    ask('profile ' + json.dumps(profile(one_at='vault', mint=5)))
     await refresh()
     card = (await pg.evaluate(CARDS))[0]
-    check(card['status'] == 'unconfirmed' and not card.get('bungieOp'), 'arriving in the vault never verifies "move to the other character"', card)
+    check(card['status'] == 'unknown' and not card.get('bungieOp'), 'arriving in the vault never verifies "move to the other character"', card)
     check(len(posts) == 3, 'three writes in all, one each, none resent', posts)
+
+    # ---- 4. the owner's staging run, Dec 23 2026: Autumn Wind and Better Devils in turn, Bungie answering late ----
+    await pg.evaluate("writeHold.clear(); localStorage.setItem('stream', '[]')")
+    ask('items ' + json.dumps({'1009003': {'itemHash': 333, 'characterId': C1, 'equipped': True}, '1009004': {'itemHash': 444, 'characterId': C1}}))
+    ask('profile ' + json.dumps(profile(mint=10, worn='333')))   # Autumn Wind is worn
+    await refresh(); n = len(posts)
+    def eq(i, h, name): return pg.evaluate("equipItem({id:'%s', hash:%d, charId:'100501', loc:'Character', name:'%s'}, '100501').then(() => 'sent', e => e.message)" % (i, h, name))
+    BD, AW = ('1009004', 444, 'Better Devils'), ('1009003', 333, 'Autumn Wind')
+    def worn(i): ask('items ' + json.dumps({'1009003': {'itemHash': 333, 'characterId': C1, 'equipped': i == AW}, '1009004': {'itemHash': 444, 'characterId': C1, 'equipped': i == BD}}))
+    said = []
+    for k, i in enumerate((BD, AW, BD, AW, BD)):
+        said.append(await eq(*i)); worn(i)
+        ask('profile ' + json.dumps(profile(mint=11 + k, worn='333'))); await refresh()   # newer each time, still the state from before the first equip
+    cards = await pg.evaluate(CARDS)
+    check(said == ['sent'] * 5 and len(posts) == n + 5, 'five equips in turn, each sent once', (said, posts[n:]))
+    check([c['status'] for c in cards] == ['accepted'] + ['replaced'] * 4, 'late answers with Autumn Wind equipped verify none of its equips: the last card is Accepted, the others Replaced', [(c['name'], c['status'], c.get('ev')) for c in cards])
+    ask('profile ' + json.dumps(profile(mint=20, worn='444'))); await pg.wait_for_timeout(5000); await refresh()   # past the app server's short cache
+    c = (await pg.evaluate(CARDS))[0]
+    check(c['status'] == 'accepted' and c.get('shown') == 1 and c['ev'] == 'repeat', 'once Bungie shows Better Devils its card stays Accepted: it was worn in between, so an older answer looks the same', c)
+    check(await pg.evaluate(HOLDS) == [], 'nothing is held: Bungie answered every equip')
 
 async def main():
     srv = subprocess.Popen(['node', os.path.join(HERE, 'cloud', 'server.mjs'), '--site', '--writes-enabled'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=REPO)

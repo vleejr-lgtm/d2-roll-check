@@ -308,5 +308,76 @@ const still = (w, id) => w.m.waiting(id) && w.m.unsettled() === 1;
   check(p.where === C1 && p.equipped === true && p.locked === true && q.where === C1 && q.equipped === false, 'pending patch for pages that keep their own records', [p, q]);
 }
 
+{ // evidence: which later answers can prove a write (docs/05m-verification-evidence.md)
+  const B = (itemId, characterId, more) => Object.assign({ itemId, characterId }, more);
+  const eq = (w, id, c = C1) => w.m.starting('EquipItem', B(id, c)), lk = (w, id, state) => w.m.starting('SetLockState', B(id, C1, { state }));
+  const toV = (w, id, c = C1) => w.m.starting('TransferItem', B(id, c, { transferToVault: true })), toC = (w, id, c) => w.m.starting('TransferItem', B(id, c, { transferToVault: false }));
+  const see = (w, mint, items, opts) => { const a = answer(mint, items, opts); w.m.noted(a, M); return a; };
+  let w = world();
+  check(eq(w, '1').ev === 'none', 'evidence: nothing read yet: nothing to compare with');
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*', 3: 'v', 4: 'p:' + C1 });
+  check(eq(w, '1').ev === 'new' && eq(w, '2').ev === 'repeat' && eq(w, '9').ev === 'none', 'evidence: shown different, shown the same, not shown');
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*', 3: 'v', 4: 'p:' + C1 }, { locked: ['3'] });
+  check(lk(w, '1', true).ev === 'new' && lk(w, '3', true).ev === 'repeat' && toV(w, '1').ev === 'new' && toV(w, '3').ev === 'repeat' && toC(w, '2', C1).ev === 'repeat'
+    && toC(w, '3', C2).ev === 'new' && w.m.starting('PullFromPostmaster', B('4', C1)).ev === 'new', 'evidence: each kind of write against where the item was');
+  check(w.m.starting('TransferItem', B('0', C1, { itemReferenceHash: 5 })) === null && w.m.starting('InsertSocketPlugFree', B('1', C1)) === null, 'evidence: a stack and a perk change are never judged');
+  // the case that fools a plain "newest answer showed something else": an old answer arrives in between
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*' });
+  eq(w, '1'); eq(w, '2'); see(w, 12, { 1: C1, 2: C1 + '*' });   // from before the first equip, or after the second: it cannot be told
+  check(eq(w, '1').ev === 'repeat', 'evidence: an earlier equip that no answer has proven keeps the next one unproven');
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*' });
+  eq(w, '1'); see(w, 12, { 1: C1 + '*', 2: C1 }); const second = eq(w, '2'); see(w, 14, { 1: C1, 2: C1 + '*' });
+  check(second.ev === 'new' && eq(w, '1').ev === 'new', 'evidence: once an answer proves each equip, the next can be proven too');
+  // a refused write changed nothing; an open outcome might have
+  w = world(); see(w, 10, { 1: C1 }); const refused = lk(w, '1', true); w.m.dropped(refused);
+  check(lk(w, '1', true).ev === 'new' && lk(w, '1', true).ev === 'repeat', 'evidence: a refused write is forgotten, one that may have happened is not');
+  // other tab: same storage, its own memory
+  w = world(); see(w, 10, { 1: C1 });
+  const tab = make({ store: { get: k => w.mem.has(k) ? w.mem.get(k) : null, set: (k, v) => w.mem.set(k, v), del: k => w.mem.delete(k) }, owner: () => w.owner, now: () => w.now });
+  tab.noted(answer(20, { 1: C1 + '*' }), M);
+  check(eq(w, '1').ev === 'none', 'evidence: another tab has seen a newer answer: this one\'s is no starting point');
+  tab.starting('TransferItem', B('1', C1, { transferToVault: true })); see(w, 30, { 1: C1 });
+  check(toV(w, '1').ev === 'repeat', 'evidence: another tab\'s change counts');
+  // answers without a time, partial ones, other accounts
+  w = world(); see(w, null, { 1: C1 }); check(eq(w, '1').ev === 'none', 'evidence: an answer without a time is no starting point');
+  w = world(); see(w, 10, { 1: C1 }); const part = answer(20, { 1: C1 }); delete part.characterEquipment; w.m.noted(part, M);
+  const pt = eq(w, '1'); check(pt.ev === 'none' && pt.mint === Date.parse(T(20)), 'evidence: the newest answer was not complete');
+  w = world(); w.m.noted(answer(10, { 1: C1 }), '999'); check(eq(w, '1').ev === 'none', 'evidence: another membership\'s answer is ignored');
+  // an in-game loadout equip can move anything
+  w = world(); see(w, 10, { 1: C1 }); w.m.starting('EquipLoadout', { loadoutIndex: 1, characterId: C1 });
+  check(eq(w, '1').ev === 'slot' && eq(w, '1').ev === 'repeat' && lk(w, '1', true).ev === 'new', 'evidence: after an in-game loadout equip no place is certain; locks are');
+  // time limit, sign out, account switch, drawing off, no storage
+  w = world(); see(w, 10, { 1: C1 }); toV(w, '1'); w.now += 3600001; see(w, 20, { 1: C1 });
+  check(toV(w, '1').ev === 'new', 'evidence: an unproven change is forgotten after an hour');
+  w = world(); see(w, 10, { 1: C1 }); toV(w, '1'); w.m.clear(); see(w, 20, { 1: C1 });
+  check(toV(w, '1').ev === 'none', 'evidence: after a sign out with an unproven change nothing is proven');
+  w = world(); see(w, 10, { 1: C1 }); toV(w, '1'); w.m.clear();
+  check(!w.mem.get('invMint').includes('501') && !w.mem.get('invMint').includes('100001'), 'evidence: and no id is left behind', w.mem.get('invMint'));
+  w = world(); see(w, 10, { 1: C1 }); toV(w, '1'); w.owner = '200:5'; w.m.clear();   // the account name changes before the clearing does
+  w.m.noted(answer(20, { 1: C1 }), '5'); check(eq(w, '1').ev === 'none', 'evidence: nor for the next account');
+  w = world(); see(w, 10, { 1: C1 }); toV(w, '1'); w.owner = '200:5'; w.m.noted(answer(20, { 1: C1 }), '5');
+  check(eq(w, '1').ev === 'none' && !w.mem.get('invMint').includes('100001'), 'evidence: nor when nothing was cleared at all', w.mem.get('invMint'));
+  w.now += 3600001; w.m.noted(answer(30, { 1: C1 }), '5'); check(eq(w, '1').ev === 'new', 'evidence: until the hour is over');
+  w = world(); see(w, 10, { 1: C1 }); w.m.clear(); check(!w.mem.has('invMint'), 'evidence: a sign out with nothing open leaves nothing');
+  w = world(); w.mem.set('invModel', '0'); see(w, 10, { 1: C1 }); check(eq(w, '1').ev === 'new', 'evidence: works with the drawing switched off');
+  w = world(); see(w, 10, { 1: C1 }); w.m.env.store.set = () => { throw new Error('full'); };
+  check(eq(w, '1').ev === 'none', 'evidence: a change that cannot be remembered proves nothing');
+  // the change that could not be remembered must not make a later one look proven
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*' }); const put = w.m.env.store.set;
+  w.m.env.store.set = () => { throw new Error('full'); }; eq(w, '1'); eq(w, '2'); w.m.env.store.set = put;
+  check(eq(w, '1').ev === 'none' && JSON.parse(w.mem.get('invMint')).blind > w.now, 'evidence: nor does any later change for an hour, in other tabs too once saving works', w.mem.get('invMint'));
+  w = world(); see(w, 10, { 1: C1 }); w.m.env.store.set = () => { throw new Error('full'); }; w.m.starting('EquipLoadout', { characterId: C1 }); w.m.env.store.set = put;
+  check(eq(w, '1').ev === 'none', 'evidence: the same after an in-game loadout equip');
+  // only the small marker fits: the next page (a new model on the same storage) knows too
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*' }); const put2 = w.m.env.store.set;
+  w.m.env.store.set = (k, v) => { if (v.length > 120) throw new Error('full'); put2(k, v); }; eq(w, '1'); eq(w, '2'); w.m.env.store.set = put2;
+  const next = make({ store: { get: k => w.mem.has(k) ? w.mem.get(k) : null, set: (k, v) => w.mem.set(k, v), del: k => w.mem.delete(k) }, owner: () => w.owner, now: () => w.now });
+  next.noted(answer(12, { 1: C1, 2: C1 + '*' }), M);
+  check(next.starting('EquipItem', B('1', C1)).ev === 'none' && JSON.parse(w.mem.get('invMint')).mint === Date.parse(T(12)), 'evidence: a page opened after a failed save proves nothing either, and keeps the newest time', w.mem.get('invMint'));
+  // reading an answer
+  w = world(); const a = answer(10, { 1: C1 + '*', 3: 'v' }, { locked: ['3'] }), nolock = answer(10, { 1: C1 }); delete nolock.characterInventories.data[C1].items[0].state;
+  check(w.m.look(a, 'EquipItem', B('1', C1)) === true && w.m.look(a, 'EquipItem', B('1', C2)) === false && w.m.look(a, 'EquipItem', B('7', C1)) === null
+    && w.m.look(a, 'SetLockState', B('3', C1, { state: true })) === true && w.m.look(nolock, 'SetLockState', B('1', C1, { state: false })) === null && w.m.look(part, 'EquipItem', B('1', C1)) === null, 'evidence: look says yes, no, or cannot tell');
+}
 console.log('\n' + (n - fails) + ' passed, ' + fails + ' failed');
 process.exit(fails ? 1 : 0);

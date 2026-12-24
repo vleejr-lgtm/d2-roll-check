@@ -269,7 +269,10 @@ async def main():
         W['k2'] = 'vault'; await pg.evaluate(READ % '77')
         check(await pg.evaluate(held) == 1, 'a failed read, and a read of another account, release nothing')
         await full()
-        check(await pg.evaluate(held) == 0, 'verified: once Bungie shows the item in the vault the block lifts')
+        r = await pg.evaluate(SEND, vault2)
+        check(await pg.evaluate(held) == 1 and n() == 2 and r[0] == 'error', 'Bungie showing the item in the vault does not lift the block either (%d requests)' % n())
+        review = "async () => { const c = window.uiConfirm; window.uiConfirm = async () => true; await reviewHold(); window.uiConfirm = c; return writeHold.size; }"
+        check(await pg.evaluate(review) == 0 and n() == 2, 'the player\'s Review does, and sends nothing (%d requests)' % n())
         for name, kind, knob, value in (('lock', lock2, 'k2lock', 1),
                 ('mod or perk', ['InsertSocketPlugFree', {'plug': {'socketIndex': 0, 'socketArrayType': 0, 'plugItemHash': 11}, 'itemId': 'K2', 'characterId': 'c1'}, {'once': True}], 'plug', 11)):
             await clean(); W['fail'] = {'all': 'abort'}
@@ -277,7 +280,9 @@ async def main():
             await full(); await pg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K2/?components=300,305,307')")
             check(await pg.evaluate(held) == 1, '%s: old data releases nothing, also for a reviewed run' % name)
             W[knob] = value; await full()
-            check(await pg.evaluate(held) == 0, '%s: released once Bungie shows what was asked for' % name)
+            await pg.evaluate("bungie('/Destiny2/3/Profile/42/Item/K2/?components=300,305,307')")
+            check(await pg.evaluate(held) == 1, '%s: Bungie showing what was asked for releases nothing' % name)
+            check(await pg.evaluate(review) == 0, '%s: only Review does' % name)
 
         # ---- a second write while the first is still in flight ----
         await pg.evaluate("window.D2RC_TIMEOUT_SCALE = 0")   # the normal 30 s bound: the slow answer arrives in 2 s
@@ -529,7 +534,8 @@ async def main():
             r = await wpg.evaluate(SEND, vault2)
             check(n() == 1 and r[0] == 'error', E + ': a read still showing the old place releases nothing (%d requests)' % n())
             W['k2'] = 'vault'; await wpg.evaluate(READ % '42')
-            check(await wpg.evaluate(held) == 0, E + ': verified: once Bungie shows the item moved, the block lifts')
+            check(await wpg.evaluate(held) == 1, E + ': Bungie showing the item moved does not lift the block')
+            check(await wpg.evaluate(review) == 0, E + ': only Review does')
             W['k2'] = 'char'
 
             # stacked Postmaster: Pull all stops at the first unknown outcome; Make room distinguishes a real refusal from wording

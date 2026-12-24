@@ -38,7 +38,7 @@
   // actOk() binding (threaded into confirmWrite) is the first line of defense -- it stops a late update
   // before it ever reaches here once the account has changed; this is the second: even an on-time update
   // for an id this account's own stream no longer holds is never treated as a creation.
-  const TXN_FINAL = new Set(['verified', 'rejected', 'failed', 'notsent', 'partial']);   // unconfirmed is deliberately NOT final: it is still open to reconciliation
+  const TXN_FINAL = new Set(['verified', 'rejected', 'failed', 'notsent', 'partial', 'replaced', 'shown']);   // accepted and unknown stay open: a later answer can still say more
   function txnCard(id, patch){
     if (!mine()) return id;
     const all = load();
@@ -54,8 +54,6 @@
       return id;
     }
     const txnId = 'txn' + Date.now() + '-' + (++txnSeq);
-    // a newer operation on the same copy: an older open card is never settled by a later read again
-    if (patch.itemId != null) for (const e of all) if (e.kind === 'txn' && String(e.itemId) === String(patch.itemId)) e.superseded = true;
     all.unshift(Object.assign({ t: Date.now(), kind: 'txn', txnId, status: 'pending' }, patch));
     save(all); renderStream(); renderTxnFloat(); return txnId;
   }
@@ -66,33 +64,52 @@
   // the set (05M Phase 1 correction: the Choir of One staging finding, Dec 21 2026).
   function txnPending(){
     if (!mine()) return [];
-    // every card, stamped or not: the newest one for a copy decides whether anything about it is still open
+    // superseded: only on cards saved before Dec 23 2026; an accepted later change now marks the card itself Replaced
     return load().filter(e => e.kind === 'txn').map(e => ({
       txnId: e.txnId, t: e.t, itemId: String(e.itemId || (e.body && e.body.itemId) || ''), bungieOp: e.bungieOp, body: e.body, hash: e.hash,
-      sentAt: e.sentAt, mint: e.mint, final: !!e.superseded || TXN_FINAL.has(e.status)
+      sentAt: e.sentAt, mint: e.mint, ev: e.ev, n: e.n, status: e.status, shown: e.shown, final: !!e.superseded || TXN_FINAL.has(e.status)
     }));
   }
   window.txnPending = txnPending;
   const TXN_OP = { transfer: 'Move', lock: 'Lock', unlock: 'Unlock', pull: 'Postmaster pull', equip: 'Equip' };
-  // accepted: Bungie's own write call answered success -- the request was accepted, nothing more. verifying:
-  // the independent read-back that already drives write-hold release (core.js) is in flight. verified: that
-  // read-back actually showed the expected state, confirmed, not merely "the API call didn't error". These
-  // are never the same thing -- a success answer and a confirmed outcome -- and this card never claims the
-  // stronger one without the read-back saying so (05M Phase 1 acceptance correction, owner Dec 21 2026).
-  const TXN_STATUS = { pending: ['Sending…', 'warn'], accepted: ['Accepted, confirming…', 'warn'], verifying: ['Verifying with Bungie…', 'warn'],
-    verified: ['Verified', 'good'], rejected: ['Rejected', 'bad'], failed: ['Could not send', 'bad'], unconfirmed: ['Unconfirmed', 'warn'], notsent: ['Not sent', 'warn'], partial: ['Partly done', 'warn'] };
-  const UNCONFIRMED_NOTE = 'Bungie accepted this, but an independent read hasn’t shown it yet. It will update itself once one does -- nothing was resent.';
+  // accepted: Bungie's own write call answered success, nothing more. verified: a later complete answer proved the change
+  // (core.js reconcileTxns). shown: an unknown outcome whose state Bungie shows now, which is not proof that this request
+  // did it. A card never claims a stronger one (05M acceptance corrections, owner Dec 21 and Dec 23 2026).
+  // txnState: [label, badge color, text]. unconfirmed and verifying are only on cards saved before Dec 23 2026.
+  const TXN_LATE = 180000;
+  const TXN_HELD = 'The item is held: refresh, then Review.';
+  const ago = ms => { const s = Math.max(1, Math.round(ms / 1000)); return s < 120 ? s + ' s' : Math.round(s / 60) + ' min'; };
+  function txnState(e){
+    const held = () => { try { return typeof txnHeld === 'function' && txnHeld(e); } catch { return false; } };
+    // the page was closed while it was being sent: nobody will finish this card, and what happened is not known
+    if (e.status === 'pending' && (held() || Date.now() - e.t >= TXN_LATE)) e = Object.assign({}, e, { status: 'unknown', bungieOp: 1 });
+    if (e.status === 'accepted' && e.ev){
+      if (e.note) return ['Accepted', 'quiet', e.note];   // seen somewhere else
+      if (e.body && String(e.body.itemId || '0') === '0') return ['Accepted', 'quiet', 'Bungie accepted this. Stacked items look alike, so its inventory cannot prove it. Check in game.'];
+      if (!e.shown && Date.now() - (e.sentAt || e.t) >= TXN_LATE) return ['Accepted, not shown yet', 'amber', 'Check in game, then refresh.'];
+      return ['Accepted', 'quiet', e.ev === 'new' ? 'Bungie accepted this. Waiting for its inventory to show it.'
+        : e.ev === 'repeat' ? 'Bungie accepted this. It was in this state recently, so an older answer would look the same.'
+        : e.ev === 'slot' ? 'Bungie accepted this. An in-game loadout was equipped recently and may have moved it too, so a later answer cannot prove it.'
+        : 'Bungie accepted this. There was no earlier answer to compare with, so a later one cannot prove it.'];
+    }
+    if (e.status === 'verified') return ['Verified', 'good', e.sentAt && e.verifiedAt ? 'Bungie’s inventory showed it after ' + ago(e.verifiedAt - e.sentAt) + '.' : ''];
+    if (e.status === 'replaced') return ['Replaced', 'quiet', 'Bungie accepted this. A later change replaced it before it could be checked.'];
+    // the note is kept when the open outcome is not this item's own whole change (part of a move, or making room for it)
+    if (e.status === 'unknown') return ['Outcome unknown', 'amber', (e.bungieOp && !/^Partly done/.test(e.note || '') ? 'It may or may not have happened. It was not sent again.' : e.note || '') + ' ' + (held() ? TXN_HELD : 'Check in game.')];
+    if (e.status === 'shown') return ['Shown by Bungie', 'quiet', 'Bungie shows this state now. That does not prove this request did it.' + (held() ? ' The item is still held: use Review.' : '')];
+    if (['accepted', 'verifying', 'unconfirmed'].includes(e.status)) return ['Not confirmed', 'quiet', e.note || 'Saved before an update of this app, which no longer checks it. Check in game.'];
+    const old = { pending: ['Sending…', 'quiet'], rejected: ['Rejected', 'bad'], failed: ['Could not send', 'bad'], notsent: ['Not sent', 'warn'], partial: ['Partly done', 'warn'] }[e.status] || ['…', 'warn'];
+    return [old[0], old[1], e.status === 'pending' ? '' : e.note || ''];
+  }
   function txnHtml(e){
-    const [label, cls] = TXN_STATUS[e.status] || ['…', 'warn'];
+    const [label, cls, text] = txnState(e);
     const img = e.icon ? '<img decoding="async" src="' + esc('https://www.bungie.net' + e.icon) + '" alt="">' : '<span class="sev-noicon"></span>';
-    const done = e.status !== 'pending' && e.status !== 'accepted' && e.status !== 'verifying';
-    const note = e.note || (e.status === 'unconfirmed' ? UNCONFIRMED_NOTE : '');
-    return '<div class="sev txn txn-' + esc(e.status) + '">' + img +
+    const err = ['rejected', 'failed', 'notsent', 'partial'].includes(e.status);
+    return '<div class="sev txn txn-' + esc(e.status) + (cls === 'amber' ? ' txn-late' : '') + '">' + img +
       '<div class="sb-body"><div class="sb-top"><b>' + esc(e.name || 'Item') + '</b><span class="sb txn-badge txn-' + esc(cls) + '">' + esc(label) + '</span></div>' +
       '<div class="dim-lbl">' + esc(TXN_OP[e.op] || e.op || '') + (e.from ? ' from ' + esc(e.from) : '') + (e.to ? ' to ' + esc(e.to) : '') + '</div>' +
-      (e.status === 'verified' && e.verifiedAt - e.t > 10000 ? '<div class="dim-lbl">Bungie showed it after ' + Math.round((e.verifiedAt - e.t) / 1000) + ' s</div>' : '') +
-      (note && (e.status === 'rejected' || e.status === 'failed' || e.status === 'unconfirmed' || e.status === 'notsent' || e.status === 'partial') ? '<div class="dim-lbl err">' + esc(note) + '</div>' : '') +
-      '<div class="sloc">' + (done ? '<button class="ghost" data-txndismiss="' + esc(e.txnId) + '">Dismiss</button>' : '') + '<span class="sw">' + timeAgo(e.t) + '</span></div></div></div>';
+      (text ? '<div class="dim-lbl' + (err ? ' err' : '') + '">' + esc(text) + '</div>' : '') +
+      '<div class="sloc">' + (cls !== 'quiet' || e.status !== 'pending' ? '<button class="ghost" data-txndismiss="' + esc(e.txnId) + '">Dismiss</button>' : '') + '<span class="sw">' + timeAgo(e.t) + '</span></div></div></div>';
   }
   // Any overlay the player is actively using -- item details, Transfer/Import/Export/Apply dialogs, a
   // uiConfirm() confirmation, the Postmaster drawer, the Activity drawer itself, or the mobile nav drawer --
@@ -116,6 +133,7 @@
      same as every other personal record; a stale read from an account you've since left is never shown. A
      verified card shows for ~5 s, then drops out of THIS floating view only -- its Activity record (and the
      ability to dismiss it there) is never touched. */
+  let lateT = 0;
   function renderTxnFloat(){
     let host = document.getElementById('txnFloat');
     if (!host){ host = document.createElement('div'); host.id = 'txnFloat'; host.setAttribute('aria-live', 'polite'); document.body.appendChild(host); }
@@ -124,10 +142,15 @@
     const cards = load().filter(e => e.kind === 'txn' && !(e.status === 'verified' && now - (e.verifiedAt || e.t) > 5000)).slice(0, 5);
     host.innerHTML = cards.map(txnHtml).join('');
     host.querySelectorAll('[data-txndismiss]').forEach(b => b.onclick = () => txnDismiss(b.dataset.txndismiss));
+    // draw again when the next open card reaches 3 minutes
+    clearTimeout(lateT);
+    const next = Math.min(...cards.filter(e => e.status === 'accepted' && e.ev && !e.shown && !e.note).map(e => (e.sentAt || e.t) + TXN_LATE - now).filter(ms => ms > 0));
+    if (Number.isFinite(next)) lateT = setTimeout(() => { renderTxnFloat(); renderStream(); }, next + 50);
   }
   window.addEventListener('d2rc:account', () => { const h = document.getElementById('txnFloat'); if (h) h.innerHTML = ''; });
   window.txnCard = txnCard;
   window.renderTxnFloat = renderTxnFloat;
+  window.redrawTxns = () => { renderStream(); renderTxnFloat(); };   // a hold changed: the cards say whether their item is held
   function timeAgo(t){ const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t).toLocaleDateString(); }
 
   /* ---- 05M M21: Activity Stream freshness (Phase 4 correction) ----

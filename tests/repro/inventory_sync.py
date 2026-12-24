@@ -186,10 +186,10 @@ async def cases(pg, app, ask, posts, bungie, open_page, reload):
         ask('items ' + json.dumps({'9333': {'itemHash': 333, 'characterId': C1, 'equipped': True}, '9444': {'itemHash': 444, 'characterId': C1, 'equipped': False}}))
         t0 = await now()
         await pg.drag_and_drop('[data-item="9333"][draggable="true"]', '.deq[data-eqc="100501"]')
-        await until(pg, CARDS + ".some(c => c.status === 'verified')", 30)
-        check(await pg.evaluate(WORN_TILE) == '9333', 'A1 the card says Verified: the equipped tile shows the new weapon', await pg.evaluate(WORN_TILE))
+        await until(pg, CARDS + ".some(c => c.status === 'accepted')", 30)
+        check(await pg.evaluate(WORN_TILE) == '9333', 'A1 the card says Accepted, not Verified, while the profile is late: the equipped tile shows the new weapon', await pg.evaluate(WORN_TILE))
         await later_read(t0)
-        check(await pg.evaluate(WORN_TILE) == '9333' and (await card('9333')).get('status') == 'verified',
+        check(await pg.evaluate(WORN_TILE) == '9333' and (await card('9333')).get('status') == 'accepted',
               'A2 and still does after the follow-up read answers late', (await pg.evaluate(WORN_TILE), (await card('9333')).get('status')))
 
     async def two_in_succession():
@@ -258,7 +258,7 @@ async def cases(pg, app, ask, posts, bungie, open_page, reload):
         await fresh()
         ask('next write network')
         await pg.click('[data-item="9333"]'); await pg.click('#cPop [data-a="vault"]')
-        await until(pg, CARDS + ".some(c => String(c.itemId) === '9333' && c.status === 'unconfirmed')")
+        await until(pg, CARDS + ".some(c => String(c.itemId) === '9333' && c.status === 'unknown')")
         check(await pg.evaluate(WHERE, '9333') == [C1], 'H1 an unknown outcome is not drawn as moved', await pg.evaluate(WHERE, '9333'))
         o = await pg.evaluate("transfer(state.full.flatMap(c => c.items).find(i => i.id === '9333'), true, '100501').then(() => 'sent', e => e.message)")
         await reload()
@@ -304,7 +304,7 @@ async def cases(pg, app, ask, posts, bungie, open_page, reload):
         old = await card('9333')
         check(not await pg.evaluate("!!document.querySelector('.tx-pending')") and await pg.evaluate('InvModel.unsettled()') == 0,
               'L1 after a second equip replaces the first, nothing is left waiting', await pg.evaluate('InvModel.unsettled()'))
-        check(old.get('superseded') and old.get('status') != 'verified' and 'Replaced' in (old.get('note') or ''), 'L2 the replaced equip\'s card says so and is never called verified', old)
+        check(old.get('status') == 'replaced', 'L2 the replaced equip\'s card says so and is never called verified', old)
         hits, off = follow_counter()
         await pg.wait_for_timeout(17000)
         off()

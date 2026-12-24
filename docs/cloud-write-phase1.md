@@ -6,6 +6,11 @@ Perk and mod application, and every loadout operation, are still refused client 
 side enforcement of which plugs are free, selectable and reversible for a socket -- the "M2" gap named in
 `docs/05i-checkpoint-5-review.md`) is its own, later, separate piece of work.
 
+
+> **Newer rules (Dec 23 2026, step 1, draft):** `05m-verification-evidence.md` replaces what this document says about how a card
+> becomes Verified, the Unconfirmed label, the single item read after an equip or lock, and reads that lift a hold
+> (`releaseHolds()`, `holdShown()`). The text below is kept as the record of each earlier round.
+
 ## Why this exists
 
 `build-site.mjs`'s `build()` injects `cloud/cloudmode.js` (and the rest of `CLOUD_SCRIPTS`) into every
