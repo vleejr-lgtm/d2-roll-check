@@ -252,6 +252,41 @@ function versionRead(text, versionId, build, sinceIso, deploymentIso){
   return { ok: true };
 }
 
+// ---- production only: the settings a Worker version really carries. `versions view <id> --json` lists them under
+// resources.bindings: variables with their text, secrets by name only. ----
+function settingsOf(text, id){
+  const v = parseJson(text);
+  if (!v || typeof v !== 'object' || Array.isArray(v) || typeof v.id !== 'string' || typeof id !== 'string' || !VERSION_ID.test(id) || v.id.toLowerCase() !== id.toLowerCase()) return null;
+  const b = v.resources && v.resources.bindings;
+  if (!Array.isArray(b) || !b.length || b.some(x => !x || typeof x !== 'object' || typeof x.name !== 'string' || typeof x.type !== 'string')) return null;
+  const db = b.filter(x => x.type === 'd1').map(x => [x.name, x.database_id || x.id || '']).sort();
+  if (!db.length || db.some(x => typeof x[1] !== 'string' || !x[1])) return null;   // which database it uses must be readable
+  const tag = v.annotations && v.annotations['workers/tag'];
+  return { tag: typeof tag === 'string' ? tag.slice(0, 60) : '', text: n => { const m = b.filter(x => x.name === n); return m.length === 1 && m[0].type === 'plain_text' ? m[0].text : undefined; },
+    names: b.filter(x => x.type !== 'plain_text').map(x => x.type + ' ' + x.name).sort(), db: JSON.stringify(db) };
+}
+// The one-time admin enrollment code exists only for minutes (docs/production-setup.md). The site never needs it, and going back to a
+// version that still holds one would bring an old code back to life.
+const TEMPORARY = 'secret_text ADMIN_WA_ENROLL_CODE';
+// In-game writes are off in what is DEPLOYED, not only in wrangler.toml. With the live version given, also: may this one replace
+// it? A version keeps the secrets it was made with, so an early one can lack secrets the site needs now. `accepted` holds names the
+// owner knowingly does without (a release that added a secret the older build never used).
+function productionVersion(text, id, liveText, liveId, accepted){
+  const s = settingsOf(text, id);
+  if (!s) return { ok: false, reason: 'the settings of version ' + String(id).slice(0, 40) + ' could not be read' };
+  if (s.text('ENVIRONMENT') !== 'production') return { ok: false, reason: 'version ' + id + ' is not a production version (ENVIRONMENT)' };
+  if (s.text('WRITES_ENABLED') !== 'false') return { ok: false, reason: 'version ' + id + ' does not have in-game writes off (WRITES_ENABLED is not "false")' };
+  if (liveId === undefined) return { ok: true, tag: s.tag };
+  const l = settingsOf(liveText, liveId);
+  if (!l) return { ok: false, reason: 'the settings of the live version could not be read, so the two cannot be compared' };
+  if (s.db !== l.db) return { ok: false, reason: 'version ' + id + ' uses a different database than the live version' };
+  if (!s.text('APP_ORIGIN') || s.text('APP_ORIGIN') !== l.text('APP_ORIGIN')) return { ok: false, reason: 'version ' + id + ' is made for a different address than the live version (APP_ORIGIN)' };
+  if (s.names.includes(TEMPORARY) && !l.names.includes(TEMPORARY)) return { ok: false, reason: 'version ' + id + ' still holds a one-time admin enrollment code (ADMIN_WA_ENROLL_CODE). Going back would make that old code valid again' };
+  const lacks = l.names.filter(n => n !== TEMPORARY && !s.names.includes(n)), known = new Set(accepted || []), missing = lacks.filter(n => !known.has(n.split(' ')[1]));
+  if (missing.length) return { ok: false, reason: 'version ' + id + ' lacks what the live version has: ' + missing.join(', ') + '. If the older build is known not to need it, name it: -AcceptMissing ' + lacks.map(n => n.split(' ')[1]).join(',') };
+  return { ok: true, tag: s.tag, accepted: lacks, extra: s.names.filter(n => !l.names.includes(n)) };
+}
+
 function main(){
   const args = process.argv.slice(2), cmd = args[0];
   const val = n => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : undefined; };
@@ -279,8 +314,14 @@ function main(){
       const r = versionRead(fs.readFileSync(val('file'), 'utf8'), val('id'), val('build'), val('since'), val('deployment'));
       if (!r.ok) { console.error(r.reason); process.exit(1); }
       say(r);
-    } else { console.error('usage: deploy-guard.js plan|id|pin|env|key|digest|bundle|stage|artifact|wrangler-manifest|deployment|version'); process.exit(2); }
+    } else if (cmd === 'production-version'){
+      if (!val('file') || !val('id')) { console.error('usage: production-version --file <json> --id <version id> [--live-file <json> --live-id <version id> [--accept-missing <NAME,NAME>]]'); process.exit(2); }
+      const live = val('live-file') || val('live-id') ? [fs.readFileSync(val('live-file') || '', 'utf8'), val('live-id') || ''] : [];
+      const r = productionVersion(fs.readFileSync(val('file'), 'utf8'), val('id'), ...live, ...(live.length && val('accept-missing') ? [val('accept-missing').split(',')] : []));
+      if (!r.ok) { console.error(r.reason); process.exit(1); }
+      say(r);
+    } else { console.error('usage: deploy-guard.js plan|id|pin|env|key|digest|bundle|stage|artifact|wrangler-manifest|deployment|version|production-version'); process.exit(2); }
   } catch (e) { console.error(e.message); process.exit(1); }
 }
 if (require.main === module) main();
-module.exports = { plan, pin, envCheck, keyKind, digest, bundle, stage, artifact, installedIntegrity, deploymentRead, versionRead, INTEGRITY };
+module.exports = { plan, pin, envCheck, keyKind, digest, bundle, stage, artifact, installedIntegrity, deploymentRead, versionRead, productionVersion, INTEGRITY };

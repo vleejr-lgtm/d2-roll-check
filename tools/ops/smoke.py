@@ -3,9 +3,10 @@
 
 Opens each public page signed out in headless Chromium, at desktop and mobile widths, and records uncaught
 script errors (pageerror) and first-party asset problems: a failed request or an HTTP >=400 response for
-this site's own files. Bungie is never called for real: every bungie.net request is answered with Bungie's
-own maintenance message, so the check also covers the pages' API error handling, costs no Bungie quota and
-never touches an account. Only the site itself and its published data on GitHub load; a request to any
+this site's own files. Bungie is never called for real: every bungie.net request, and every request to the
+site's own public Bungie gateway (/api/public/), is answered here with Bungie's own maintenance message, so
+the check also covers the pages' API error handling, costs no Bungie quota, uses up none of the gateway's
+limit and never touches an account. (run.js asks the real gateway once per run.) Only the site itself and its published data on GitHub load; a request to any
 other host is blocked. No sign-in, no storage of anything personal.
 
 A page+width combination that hits any first-party problem on its first load is retried once, bounded
@@ -20,10 +21,11 @@ strings, empty means clean. transient{} is new and purely diagnostic; nothing re
 
 Usage: python tools/ops/smoke.py <out.json> [base url]"""
 import asyncio, json, sys, time
+from urllib.parse import urlsplit
 from netguard import host_of, is_local, on_host
 from playwright.async_api import async_playwright
 
-BASE = sys.argv[2] if len(sys.argv) > 2 else 'https://vleejr-lgtm.github.io/d2-roll-check/'
+BASE = sys.argv[2] if len(sys.argv) > 2 else 'https://d2rc-app-production.d2commandcenter.workers.dev/'
 PAGES = ['index.html', 'index.html#lookup', 'index.html#settings', 'today.html', 'vendors.html', 'armor.html',
          'vault.html', 'character.html', 'tower.html', 'shaders.html',
          'loadouts.html', 'loadouts.html#optimizer', 'migrate.html']
@@ -52,6 +54,25 @@ def _first_party(url):
     return is_local(url) or host_of(url) in LOAD
 
 
+def _gateway(url):
+    """The site's own public Bungie gateway: answered here like bungie.net itself, never sent."""
+    return _first_party(url) and urlsplit(url).path.startswith('/api/public/')
+
+
+def _asset(url):
+    return _first_party(url) and not _gateway(url)
+
+
+DATA_HOST, DATA_PATH = 'raw.githubusercontent.com', '/vleejr-lgtm/d2-roll-check/intel-data'
+
+
+def _snapshot(url):
+    """The path of a published roll data snapshot file (/intel/v/...) on the site or on GitHub, else ''."""
+    path = urlsplit(url).path
+    if host_of(url) == DATA_HOST: path = path[len(DATA_PATH):] if path.startswith(DATA_PATH + '/') else ''
+    return path if path.startswith('/intel/v/') else ''
+
+
 async def load_once(b, name, width, height):
     """One attempt. Returns (page_errors, asset_problems): page_errors is uncaught script errors
     (pageerror, as before); asset_problems is this site's OWN requests that failed outright or answered
@@ -60,9 +81,12 @@ async def load_once(b, name, width, height):
     ctx = await b.new_context(viewport={'width': width, 'height': height}, service_workers='block')
     pg = await ctx.new_page()
     page_errors, asset_problems = [], []
+    # A Worker build does not carry the snapshots: the pages ask the site, get a 404, and load the same file from GitHub
+    # (core.js loadIntel). That 404 is a problem only when GitHub did not deliver the file either.
+    missing, delivered = [], set()
 
     async def route(rt):
-        if on_host(rt.request.url, 'bungie.net'):
+        if on_host(rt.request.url, 'bungie.net') or _gateway(rt.request.url):
             return await rt.fulfill(status=503, body=MAINT, headers={'content-type': 'application/json', 'access-control-allow-origin': '*'})
         if _first_party(rt.request.url):
             return await rt.continue_()
@@ -70,14 +94,24 @@ async def load_once(b, name, width, height):
     await pg.route('**/*', route)
     pg.on('pageerror', lambda e: page_errors.append(str(e)[:300]))
     # Playwright's Python API gives req.failure as a plain string (unlike the JS API's {errorText} object)
-    pg.on('requestfailed', lambda req: asset_problems.append(req.url + ': ' + (req.failure or 'failed')) if _first_party(req.url) else None)
-    pg.on('response', lambda resp: asset_problems.append(resp.url + ': HTTP ' + str(resp.status)) if resp.status >= 400 and _first_party(resp.url) else None)
+    def failed(req):
+        if _snapshot(req.url) and host_of(req.url) != DATA_HOST: missing.append((_snapshot(req.url), req.url))
+        elif _asset(req.url): asset_problems.append(req.url + ': ' + (req.failure or 'failed'))
+    pg.on('requestfailed', failed)
+
+    def answered(resp):
+        snap = _snapshot(resp.url)
+        if snap and resp.status == 200: delivered.add(snap)
+        elif snap and resp.status == 404 and host_of(resp.url) != DATA_HOST: missing.append((snap, resp.url))
+        elif resp.status >= 400 and _asset(resp.url): asset_problems.append(resp.url + ': HTTP ' + str(resp.status))
+    pg.on('response', answered)
     try:
         await pg.goto(BASE + name, wait_until='load', timeout=45000)
         await pg.wait_for_timeout(4000)
     except Exception as e:
         page_errors.append('did not load: ' + str(e)[:200])
     await ctx.close()
+    asset_problems += sorted({url + ': not on the site, and not delivered by GitHub either' for snap, url in missing if snap not in delivered})
     return page_errors, asset_problems
 
 

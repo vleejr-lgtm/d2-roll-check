@@ -1,8 +1,12 @@
 # Autonomous operations (PR 4)
 
-D2 Command Center (repository d2-roll-check) watches itself on free infrastructure: GitHub Actions, GitHub Pages, the optional Cloudflare keepalive
+D2 Command Center (repository d2-roll-check) watches itself on free infrastructure: GitHub Actions, the optional Cloudflare keepalive
 worker and the clan Discord. It fixes what is safe to fix, keeps the last good data when it can't, and tells the
 administrator only when a person is needed. What to do for each alert: [operations-runbook.md](operations-runbook.md).
+
+> **Dec 23 2026: the monitor watches the live Cloudflare Worker**, not the retired GitHub Pages site: that the site opens for a signed out
+> player, serves one stamped build and answers game data, and the owner checks (`operations-runbook.md`). It has **no deploy, rollback or hosting action at all**. Releases and rollbacks are the owner's
+> (`production-setup.md` 9.0 and 9.7).
 
 ## 1. Operational architecture
 
@@ -12,14 +16,14 @@ administrator only when a person is needed. What to do for each alert: [operatio
    engine checks gate publish        (snapshots)               │   │   │            (status.json)        (admin only)
    self-healing sources              │                          │   │   └─► GitHub issues (label automation)
    validation gate before publish    ▼                          │   └─────► Discord #d2-system-health (alerts)
-                              pages.yml (deploy) ◄─ catch-up ───┤           Discord #d2-command-center (new weapons, weekly)
-                                     │                          └─► starts a missed sync / deploy, re-enables a paused schedule
-                                     ▼
-                          GitHub Pages site ──► browsers: core.js telemetry (Bungie throttles, latency, perk runs)
+                          raw.githubusercontent.com             │           Discord #d2-command-center (new weapons, weekly)
+                                     │                          ├─► starts a missed data sync, re-enables its paused schedule
+                                     ▼                          └─► reads the live site and its admin protection (never changes it)
+              Cloudflare Worker (production) ──► browsers: core.js telemetry (Bungie throttles, latency, perk runs)
  Cloudflare worker cron (twice a day): re-enables both workflows when GitHub pauses them; starts a sync if none for 12 h
 ```
 
-No new service, server, database or paid API. Every piece already existed (Actions, Pages, the worker, the two Discord
+No new service, server, database or paid API. Every piece already existed (Actions, the worker, the two Discord
 webhooks); this PR adds one workflow, one branch of status files and a few hundred lines of plain Node.
 
 > Since 05I the monitor's status is no longer shown in the website's Settings. Until the owner dashboard is deployed, read
@@ -29,7 +33,7 @@ webhooks); this PR adds one workflow, one branch of status files and a few hundr
 |---|---|---|
 | Ops engine | `tools/ops/ops.js` | Pure functions: health classification, incident lifecycle, dedupe and cooldown, Discord bodies, maintenance reports, Claude Code prompt, change classes, sanitizing |
 | Ops runner | `tools/ops/run.js` | Probes, safe recovery, issues, Discord, writes `ops-data` |
-| Smoke check | `tools/ops/smoke.py` | Live site, signed out, Bungie answered with a maintenance message, uncaught script errors |
+| Smoke check | `tools/ops/smoke.py` | Live site, signed out, Bungie and the site's own Bungie gateway answered with a maintenance message, uncaught script errors and missing files |
 | Secret scan | `tools/ops/secretscan.js` | Tracked files, on every pull request and daily |
 | Workflow | `.github/workflows/ops-monitor.yml` | Schedules, modes, saves the `ops-data` branch |
 | Browser telemetry | `core.js` (`opsNote`, `opsPerk`, `opsReport`) | localStorage `opsTelemetry`, aggregated, 7 days |
@@ -68,10 +72,10 @@ unless the evidence is direct.
 | Bungie manifest | 6 h | | Stale: Bungie has a newer version for 12 h and the data is not rebuilt |
 | Community recommendations | 6 h | Stale: no successful sync for 24 h | Maintenance: none for 72 h, or no state at all |
 | Sync schedule (Actions) | 6 h | no success for 9 h (missed run) | Stale 24 h; Maintenance when the workflow is paused |
-| Site deploy (Actions) | 6 h | last deploy failed | |
 | Regression tests | daily (unit suites), weekly (page tests on main) | | Maintenance when a suite fails |
-| Website (Pages) | 6 h | | Unavailable on non 200; Maintenance when config.js has no Bungie values |
-| Published data on the site | 6 h | Stale: older snapshot than the branch for 2 h | |
+| Website (Cloudflare Worker) | 6 h | more than one build served, an unexpected answer, or no game data while Bungie is fine | Unavailable: does not load, or players are asked for an Access login |
+| Owner checks | 6 h | a check could not be completed (told on the second observation) | Maintenance (critical, first observation). What is wrong is told only in the private channel, because everything else the monitor writes is public |
+| Published data for the site | 6 h | Stale: GitHub delivers an older snapshot than the branch for 2 h; not readable | |
 | Weapon and perk dataset | daily | entries failing validation | checksum or shape mismatch |
 | Website scripts | daily | uncaught script errors on any page | |
 | Required configuration | every run | a Discord webhook secret missing | a Bungie secret missing; a committed secret (critical) |
@@ -96,7 +100,6 @@ or resolves an incident.
 | Overlapping syncs or monitor runs | queued by `concurrency` groups | both workflows |
 | Missed scheduled sync (9 h) or new manifest not picked up (12 h) | starts a catch-up sync on main (once per 6 h, never while one is queued or running, checked again right before) | ops.js `recoveryPlan`, run.js `wfBusy` |
 | GitHub paused a schedule | re-enables it (monitor for the sync, worker cron for both) | ops.js, worker |
-| Site serves an older snapshot than published | redeploys **the revision already live** (main HEAD must equal the last successful Deploy site commit), pinned with `expected_sha` so pages.yml refuses if main moved; never while a deploy runs | ops.js `recoveryPlan`, run.js, pages.yml "Check the revision to deploy" |
 | Perk change answered after a rate limit, then contradicted by Bungie | the card is redrawn from the confirming read, verdict marked out of date | perkpanel.js `confirmAfterThrottle` |
 | Resolved problems | incident closed, issue closed, one recovery notice | ops.js `lifecycle` |
 
@@ -104,10 +107,9 @@ Never automated: code changes, merges, deploys of new code, secret changes, scor
 changes, inventory writes. When recovery fails, the last good data stays live and the alert says what was tried.
 
 **Deployment and loop safeguards** (final review, Nov 29):
-- Only `main` is ever deployed (pages.yml refuses any other ref). The monitor and the sync's post-publish step redeploy
-  only when main's HEAD is the commit of the last successful Deploy site run, and pass it as `expected_sha`; the commit
-  is read again just before the dispatch. A newer, not yet deployed revision of main is left to its own push deploy and
-  the incident says "Not automatic". A feature branch, a pull request or corrective code is never deployed.
+- The monitor starts nothing but the data sync. It cannot deploy, roll back or re-enable hosting: there is no such action in its plan,
+  its runner refuses unknown actions, and its workflow holds no Cloudflare credential or tool (`tests/ops_tests.js`).
+- The sync's own "Deploy the site with the new data" step is off and goes with the GitHub Pages cleanup.
 - Each recovery kind: once per 6 h and at most 2 unsuccessful attempts in 24 h; after that it stops ("automatic recovery
   ... stopped") and the incident gets an issue. Failed attempts count too. A catch-up sync for a missed schedule that a
   successful sync followed is not counted (the 6 h wait still applies). The smoke check has its own time limits, so a
@@ -155,9 +157,9 @@ check then reports it as Degraded, nothing else changes.
 
 | Workflow | Triggers | Permissions | Notes |
 |---|---|---|---|
-| `roll-intelligence-sync.yml` | `17 */6 * * *`, Run workflow (force, rollback, unpin), PR dry run | top level none; job `sync` contents, issues, actions: write (never on PRs); job `sync (dry run)` contents: read (PRs only) | engine checks before publish (new); redeploy only the live revision |
+| `roll-intelligence-sync.yml` | `17 */6 * * *`, Run workflow (force, rollback, unpin), PR dry run | top level none; job `sync` contents, issues, actions: write (never on PRs); job `sync (dry run)` contents: read (PRs only) | engine checks before publish |
 | `ops-monitor.yml` (new) | `41 */6 * * *` health, `53 3 * * *` integrity, `30 17 * * 2` weekly, Run workflow (mode, notify, client_report), PR dry run | top level none; job `monitor` contents, issues, actions: write (never on PRs); job `monitor (dry run)` contents, actions, issues: read (PRs only) | notify off for manual runs unless ticked |
-| `pages.yml` | push to main, Run workflow (`expected_sha` optional) | contents read, pages, id-token | refuses any ref but main, and a commit other than `expected_sha` when given |
+| `pages.yml` (retired, turned off by the owner) | push to main, Run workflow (`expected_sha` optional) | contents read, pages, id-token | refuses any ref but main, and a commit other than `expected_sha` when given |
 | `tests.yml` | pull requests, Run workflow, `23 6 * * 1` (new) | contents: read | secret scan step (new) |
 | `discord-webhook-test.yml` | Run workflow | none | unchanged |
 | Dependabot (`.github/dependabot.yml`, new) | weekly | | GitHub Actions SHA updates as reviewable PRs, never merged automatically |

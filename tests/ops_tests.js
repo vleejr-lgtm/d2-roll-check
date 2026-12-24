@@ -6,16 +6,18 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const O = require('../tools/ops/ops.js');
 const R = require('../tools/ops/run.js');
 const S = require('../tools/intel/sync.js');
-// Every existing fixture in this file (healthy()'s site.http: 200 baseline) predates Dec 19 2026's Pages
-// retirement and assumes a normally-functioning site, so the file-wide default here is false; only the
-// dedicated "GitHub Pages intentionally retired" block below turns it on, matching the real module default
-// (tools/ops/ops.js's own PAGES_RETIRED starts true) for exactly the scenarios that test it.
-O.setPagesRetired(false);
 let pass = 0, fail = 0;
 const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x).slice(0, 400) : ''); } };
 const T0 = '2026-11-29T12:00:00.000Z', H = h => new Date(Date.parse(T0) + h * 3600e3).toISOString();
 const by = (res, id) => res.checks.find(c => c.id === id);
-const LIVE = 'a' + 'b'.repeat(39), NEWER = 'c'.repeat(40);
+// the live Worker, faked: a public site on build abcd1234, the admin console behind Cloudflare Access
+const SITE_HOST = new URL(O.SITE).host;
+const worker = async (url, init) => { const u = new URL(url), p = u.pathname, A = (status, body, location) => ({ status, ok: status === 200, headers: { get: k => k === 'location' ? location || null : null }, text: async () => body || '', json: async () => JSON.parse(body) });
+  if (u.host !== SITE_HOST) return A(200, '{"version":"20261129-1000-abc123"}');
+  if (/^\/(api\/)?(admin|%61dmin)/i.test(p)) return A(302, '', 'https://acme.cloudflareaccess.com/cdn-cgi/access/login/' + SITE_HOST);
+  return p === '/' ? A(303, '', '/index.html') : p === '/index.html' ? A(200, '<!doctype html><script src="core.js?v=abcd1234"></script>') : p === '/config.js' ? A(200, 'window.D2RC_CONFIG = { clientId: "cloud", cloud: true, gatewayReads: true };')
+    : p === '/api/public/manifest' ? A(200, '{"ErrorCode":1,"Response":{"version":"m-1"}}') : p === '/api/session' ? A(200, '{"signedIn":false}') : A(404); };
+const LIVE = 'a' + 'b'.repeat(39);
 
 /* ---------- fixtures ---------- */
 const intel = (o, off) => { const H2 = h => H(h + (off || 0)); return Object.assign({
@@ -26,12 +28,17 @@ const intel = (o, off) => { const H2 = h => H(h + (off || 0)); return Object.ass
       clarity: { name: 'Clarity', type: 'clarity', status: 'skipped', enabled: false } } },
   latest: { version: '20261129-1000-abc123', at: H2(-2), file: 'v/20261129-1000-abc123/intel.json', sha: '' },
   history: [], review: { open: [], notes: [] }, changes: { changes: [], fresh: [] } }, o || {}); };
+// the probe of the live Worker (tools/deploy/verify-production-access.js rows), as intended; `change` patches rows by id
+const siteUp = change => { const row = (group, id, more) => Object.assign({ group, id, what: id, ok: true, detail: 'fine', status: 200, ms: 120 }, more, (change || {})[id]);
+  const rows = [row('site', 'root'), row('site', 'page', { build: 'abcd1234' }), row('site', 'config', { keyExposed: false }), row('site', 'api', { bungieError: 0 }), row('site', 'session')];
+  const admin = ['/admin', '/admin/', '/api/admin', '/api/admin/overview', '/ADMIN', '/%61dmin'].map(id => row('admin', id, { open: false }));
+  return { rows, admin, build: rows[1].build, intelVersion: '20261129-1000-abc123' }; };
 const healthy = (off) => { const H2 = h => H(h + (off || 0)); return {
   bungie: { ok: true, http: 200, ms: 300, errorCode: 1, throttle: 0, version: 'm-1', alerts: [] },
   auth: { http: 302, ms: 200 },
-  site: { http: 200, ms: 120, build: 'abcd1234', configOk: true, intelVersion: '20261129-1000-abc123' }, head: 'abbbbbbb', headFull: LIVE,
+  site: siteUp(), head: 'abbbbbbb', headFull: LIVE,
   intel: intel(null, off),
-  gh: { sync: { state: 'active', runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H2(-2.1), updated: H2(-2) }] }, pages: { runs: [{ conclusion: 'success', status: 'completed', created: H2(-1.9), sha: LIVE }] }, tests: { runs: [] } },
+  gh: { sync: { state: 'active', runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H2(-2.1), updated: H2(-2) }] }, tests: { runs: [] } },
   config: { BUNGIE_API_KEY: true, BUNGIE_CLIENT_ID: true, DISCORD_HEALTH: true, DISCORD_UPDATES: true }
 }; };
 
@@ -75,9 +82,11 @@ console.log('health classification');
   ok(by(O.evaluate(g, null, T0), 'actions-sync').status === 'stale', 'no sync success for 30 h: Stale');
   g.gh.sync.state = 'disabled_inactivity';
   ok(by(O.evaluate(g, null, T0), 'actions-sync').status === 'maintenance', 'schedule paused by GitHub: Maintenance required');
-  // published data behind the branch (file default is already off; see the dedicated PAGES_RETIRED block for today's real default)
+  // published data as the pages read it, behind the branch
   const d = healthy(); d.site.intelVersion = 'old'; d.intel.latest.at = H(-3);
-  ok(by(O.evaluate(d, null, T0), 'published').status === 'stale', 'site serves an older snapshot for 3 h: Stale');
+  ok(by(O.evaluate(d, null, T0), 'published').status === 'stale', 'players get an older snapshot for 3 h: Stale');
+  d.intel.latest.at = H(-1); ok(by(O.evaluate(d, null, T0), 'published').status === 'operational', 'an hour after a publish: not yet a problem');
+  d.site.intelVersion = ''; ok(by(O.evaluate(d, null, T0), 'published').status === 'degraded' && by(O.evaluate(d, null, T0), 'published').origin === 'external', 'data file unreadable: Degraded, external');
   // config and secrets
   const c = healthy(); c.config.BUNGIE_CLIENT_ID = false;
   ok(by(O.evaluate(c, null, T0), 'config').status === 'maintenance', 'missing required secret: Maintenance required');
@@ -107,49 +116,53 @@ console.log('health classification');
   ok(by(O.evaluate(cl, null, T0), 'client').status === 'operational', 'browser reports older than 7 days ignored');
 }
 
-console.log('GitHub Pages intentionally retired (Dec 19 2026 owner decision): no false incident, no redeploy advice');
-O.setPagesRetired(true); // the real production default -- this whole block tests the retired state specifically
+console.log('the live production Worker: public site, private admin console');
 {
-  // every scenario below uses a site probe that would, pre-retirement, have produced an "unavailable"/404
-  // finding with "rerun Deploy site" advice and (via a stale published check) a planned dispatch-pages
-  // recovery -- none of that should happen while retired, and none of it should open an incident.
-  const down = healthy(); down.site = { http: 404, ms: 0, build: '', configOk: null, intelVersion: '' };
-  const r = O.evaluate(down, null, T0);
-  const site = by(r, 'site');
-  ok(site.status === 'operational', 'a 404 while retired is reported as expected retirement, operational -- never "maintenance" or "unavailable", so it opens no incident and sends no notification', site);
-  ok(!site.needsIssue, 'the expected-retired state never files an issue', site.needsIssue);
-  ok(!/rerun Deploy site/.test(site.action || ''), 'the retired site check never suggests redeploying Pages', site.action);
-  ok(/retired/i.test(site.summary), 'the retired site check names retirement in its own summary', site.summary);
+  const ev = (change, more) => { const p = healthy(); p.site = siteUp(change); Object.assign(p, more); return O.evaluate(p, null, T0); };
+  const at = (id, change, more) => by(ev(change, more), id);
+  const up = at('site'); ok(up.status === 'operational' && /build abcd1234/.test(up.summary) && /wait for a release by the owner/.test(up.summary), 'site up on an older build than main: Operational, and said so', up.summary);
+  ok(!/wait for a release/.test(at('site', { page: { build: 'abbbbbbb' } }).summary) && !/wait for a release/.test(at('site', { page: { build: 'abbbbbbb-1' } }).summary), 'on main\'s build, also with a revision suffix: nothing waits');
+  const wall = at('site', { page: { ok: false, walled: true, status: 302 } }); ok(wall.status === 'unavailable' && O.severityOf(wall) === 'critical' && /Access/.test(wall.action), 'a login wall in front of players: critical', wall);
+  const gone = at('site', { page: { ok: false, status: 404, detail: 'HTTP 404' } }); ok(gone.status === 'unavailable' && gone.origin === 'internal' && gone.needsIssue, 'the Worker is gone (404): internal, a person is asked', gone);
+  const cf = at('site', { page: { ok: false, status: 0, detail: 'timed out' } }); ok(cf.status === 'unavailable' && cf.origin === 'external', 'no answer: external until shown otherwise', cf);
+  ok(at('site', { page: { ok: false, build: '', detail: 'serves build a, b' } }).status === 'degraded' && at('site', { session: { ok: false } }).status === 'degraded', 'mixed builds or an unexpected session answer: Degraded');
+  ok(at('site', { api: { ok: false, detail: 'HTTP 504' } }).status === 'degraded', 'no game data through the site while Bungie answers the monitor: Degraded');
+  for (const c of [2101, 2107]){ const k = at('site', { api: { ok: false, bungieError: c, detail: 'Bungie answered with error ' + c } }); ok(k.status === 'degraded' && k.origin === 'config' && k.needsIssue && /refuses the key/.test(k.cause), 'Bungie refuses the Worker\'s key (' + c + ') while it answers the monitor: Degraded, configuration', k); }
+  ok(at('site', { api: { ok: false, bungieError: 1601 } }).status === 'degraded', 'any other Bungie error only the site gets: Degraded');
+  ok(at('site', { api: { ok: false, bungieError: 5 } }).status === 'operational' && at('site', { api: { ok: false } }, { bungie: { ok: false, http: 503 } }).status === 'operational', 'Bungie in maintenance is not blamed on the site');
 
-  // the actions-pages (historical deployment run) check also stops alerting while retired -- no aging
-  // "last deploy success N days ago" line with no context, and no 'degraded' from a failed-run read that
-  // can no longer happen (the workflow never runs at all while owner-disabled)
-  const pg = by(r, 'actions-pages');
-  ok(pg.status === 'operational' && /retired/i.test(pg.summary), 'the historical-deployment check reports retirement plainly, operational, no alert', pg);
+  // owner checks: what is wrong is told only in the private channel
+  const good = at('owner-check'); ok(good.status === 'operational' && good.summary === 'All passed', 'admin console stopped at Access, no key in public files: passed', good);
+  const LEAK = /admin console|\/admin|\/api\/admin|Access\b|Bungie key|config\.js|address offline/i;
+  const secretWay = [[{ '/api/admin/overview': { ok: false, open: true, status: 403 } }, /\/api\/admin\/overview/], [{ config: { ok: false, keyExposed: true } }, /Bungie key field/]];
+  for (const [change, tells] of secretWay){
+    const r = ev(change), c = by(r, 'owner-check'); ok(c.status === 'maintenance' && O.severityOf(c) === 'critical' && tells.test(c.priv.summary) && !c.needsIssue, 'critical for the owner, and no public issue', c);
+    const life = O.lifecycle(r, {}, T0), n = life.notify.find(x => x.incident.id === 'owner-check'); ok(n && !life.issues.some(i => i.incident.id === 'owner-check'), 'alerts on the first observation');
+    ok(tells.test(JSON.stringify(O.discordHealth([n], 'https://run'))), 'the private channel is told exactly what is wrong');
+    const pub = JSON.stringify([O.statusDoc(r, life, {}, {}).components.filter(x => x.id === 'owner-check'), life.incidents['owner-check'], O.report(life.incidents['owner-check'], {})]);
+    ok(!LEAK.test(pub) && !/priv/.test(Object.keys(life.incidents['owner-check']).join()), 'the published status, state and report do not say what it is', pub);
+    ok(!/key field|config/i.test(by(r, 'site').summary), 'nor does the website line', by(r, 'site').summary);
+  }
+  const no = { ok: false, open: false, status: 0, detail: 'timed out' }, every = Object.fromEntries(['/admin', '/admin/', '/api/admin', '/api/admin/overview', '/ADMIN', '/%61dmin'].map(k => [k, no]));
+  for (const [what, c] of [['one address unanswered', { '/admin': no }], ['none answered while the site does', every], ['a rate limit', { '/admin': { ok: false, open: false, status: 429, detail: 'HTTP 429' } }]]){
+    const r = ev(c), x = by(r, 'owner-check'), one = O.lifecycle(r, {}, T0), two = O.lifecycle(r, { incidents: one.incidents }, H(6));
+    ok(x.status === 'degraded' && O.severityOf(x) === 'warning' && !one.notify.length && two.notify.length === 1 && /nothing shows that the console is open/.test(x.priv.cause), what + ': not called open, told on the second observation', x); }
+  { const first = O.lifecycle(ev({ '/admin': { ok: false, open: true, status: 200 } }), {}, T0), later = O.lifecycle(ev({ '/admin': no }), { incidents: first.incidents }, H(25)), x = later.incidents['owner-check'];
+    ok(x.severity === 'critical' && x.status === 'maintenance' && later.notify.some(n => /Still open/.test(n.check.priv.summary)) && !LEAK.test(JSON.stringify(x)), 'a check that could not be completed never plays down an open finding', x);
+    ok(!O.lifecycle(ev({}), { incidents: later.incidents }, H(31)).incidents['owner-check'], 'only a passed check closes it'); }
+  const all = at('owner-check', Object.assign({ page: { ok: false, status: 0 } }, every)); ok(all.skipped === true && /^Not checked/.test(all.summary), 'the whole site unanswered: not checked, so an open incident is never closed by it', all);
+  ok(!O.lifecycle(ev({}), { incidents: { 'actions-pages': { id: 'actions-pages', component: 'x', count: 9 } } }, T0).incidents['actions-pages'], 'an incident of a removed check does not stay open for ever');
 
-  // the published check also stops suggesting a redeploy while the site itself cannot be reached
-  const pub = by(r, 'published');
-  ok(!/Deploy site workflow/.test(pub.summary || ''), 'the published check never repeats the stale-redeploy advice while retired', pub.summary);
-
-  // every other check is unaffected: Bungie health, sync schedule and the rest of healthy() still read Operational
-  ok(r.overall !== 'unavailable', 'the overall result is not dragged down to Unavailable by the retired Pages check alone', r.overall);
-  ok(by(r, 'bungie-api').status === 'operational', 'Bungie health is still checked and still healthy, unaffected by Pages retirement');
-  ok(by(r, 'actions-sync').status === 'operational', 'the sync schedule check is still checked and still healthy, unaffected by Pages retirement');
-
-  // the runner-level recovery plan never proposes a Pages redeploy while retired, even in the one condition
-  // that used to trigger it (published stale, main sitting at the last deployed revision)
-  const stale = healthy(); stale.site.intelVersion = 'older-version'; stale.intel.latest.at = H(-10);
-  const rec = O.recoveryPlan(O.evaluate(stale, null, T0), {}, T0);
-  ok(!rec.some(a => a.kind === 'dispatch-pages'), 'no dispatch-pages recovery is ever planned while retired, even when the pre-retirement trigger condition is met', rec);
-
-  // anomaly: retired, but the site still answers. Worth a human's attention -- but never told to redeploy.
-  const up = healthy(); // site.http: 200 by default
-  const siteUp = by(O.evaluate(up, null, T0), 'site');
-  ok(siteUp.status === 'maintenance' && siteUp.needsIssue, 'retired but still reachable (HTTP 200) is flagged for a human to investigate, unlike the expected-retired case', siteUp);
-  ok(!/rerun Deploy site/i.test(siteUp.action || '') && /do not redeploy/i.test(siteUp.action || ''), 'the anomaly action text explicitly tells the reader not to redeploy, never instructs one', siteUp.action);
-  ok(/unexpected|investigat/i.test(siteUp.summary + ' ' + siteUp.action), 'the anomaly is described as something to investigate, not an outage to fix by redeploying', { summary: siteUp.summary, action: siteUp.action });
+  // nothing here can deploy, roll back or revive hosting: not by plan, not by the runner, not by advice
+  const bad = [{}, { page: { ok: false, walled: true } }, { page: { ok: false, status: 404 } }, { page: { ok: false, status: 0 } }, { config: { ok: false, keyExposed: true } }, { session: { ok: false } }, { '/admin': { ok: false, open: true } }];
+  const res = bad.map(c => { const p = healthy(); p.site = siteUp(c); p.site.intelVersion = 'old'; p.intel.latest.at = H(-10); return O.evaluate(p, null, T0); });
+  ok(res.every(r => O.recoveryPlan(r, {}, T0).length === 0 && !O.recoveryPlan(r, {}, T0).held.length), 'no site problem leads to any automatic action');
+  ok(res.slice(1).every(r => ['site', 'owner-check'].every(id => { const c = by(r, id); return c.status === 'operational' || c.skipped || /Nothing is deployed or rolled back automatically/.test((c.priv || c).action); })), 'and every alert says so');
+  const src = ['ops.js', 'run.js', 'smoke.py'].map(f => fs.readFileSync(path.join(__dirname, '../tools/ops', f), 'utf8')).join('\n');
+  ok(!/github\.io|dispatch-pages|PAGES_RETIRED|Deploy site|repos\/[^ ]*\/pages\b/.test(src) && !/pages\.yml/.test(src.replace("config: ['.github/workflows/pages.yml'", '')), 'no retired hosting address, deploy action or switch is left in the monitor');
+  const wf = fs.readFileSync(path.join(__dirname, '../.github/workflows/ops-monitor.yml'), 'utf8');
+  ok(!/wrangler|CLOUDFLARE_|gh workflow run|pages: write|id-token/.test(wf), 'the monitor workflow has no deploy tool, credential or permission');
 }
-O.setPagesRetired(false); // restore the file-wide default for every test after this point
 
 console.log('frontend smoke check (05M M25: ran flag, unchecked[], partial runs never read as plain healthy)');
 {
@@ -256,8 +269,6 @@ console.log('incident lifecycle, dedupe, cooldown, recovery notices');
 }
 
 console.log('recovery plan (safe actions only)');
-// this block's dispatch-pages scenarios test the pre-retirement recovery path (file default is already off);
-// see the dedicated PAGES_RETIRED block below for the retired-by-default behavior
 {
   const g = healthy(); g.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-10.1), updated: H(-10) }];
   const plan = O.recoveryPlan(O.evaluate(g, null, T0), {}, T0);
@@ -268,16 +279,6 @@ console.log('recovery plan (safe actions only)');
   g.gh.sync.state = 'disabled_inactivity'; g.gh.sync.runs = [{ event: 'schedule', conclusion: 'success', status: 'completed', created: H(-50), updated: H(-50) }];
   const p2 = O.recoveryPlan(O.evaluate(g, null, T0), {}, T0).map(a => a.kind);
   ok(p2[0] === 'enable-sync' && p2.includes('dispatch-sync'), 'paused schedule: re-enable, then run');
-  const d = healthy(); d.site.intelVersion = 'old'; d.intel.latest.at = H(-3);
-  const dp = O.recoveryPlan(O.evaluate(d, null, T0), {}, T0).find(a => a.kind === 'dispatch-pages');
-  ok(dp && dp.sha === LIVE, 'site behind the data: redeploy the live revision, pinned to its exact commit');
-  const d2 = healthy(); d2.site.intelVersion = 'old'; d2.intel.latest.at = H(-3); d2.headFull = NEWER;
-  const r2 = O.evaluate(d2, null, T0), pp2 = O.recoveryPlan(r2, {}, T0);
-  ok(!pp2.some(a => a.kind === 'dispatch-pages') && by(r2, 'published').recovery.some(x => /not the revision last deployed/.test(x)) && by(r2, 'published').needsIssue, 'main has an undeployed revision: never deployed by the monitor, a person is asked');
-  const d3 = healthy(); d3.site.intelVersion = 'old'; d3.intel.latest.at = H(-3); d3.gh.pages.runs.unshift({ status: 'in_progress', created: H(-0.1) });
-  ok(!O.recoveryPlan(O.evaluate(d3, null, T0), {}, T0).some(a => a.kind === 'dispatch-pages'), 'a deploy already running: nothing started');
-  const d4 = healthy(); d4.site.intelVersion = 'old'; d4.intel.latest.at = H(-3); delete d4.headFull;
-  ok(!O.recoveryPlan(O.evaluate(d4, null, T0), {}, T0).some(a => a.kind === 'dispatch-pages'), 'main revision unknown: nothing deployed');
   // loop protection: at most 2 attempts per kind in 24 h, then a person is asked
   const lp = healthy(); lp.gh.sync.runs = [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H(-20), updated: H(-20) }];
   const hist = { recoveryAt: { 'dispatch-sync': H(-7) }, recovery: [{ at: H(-7), kind: 'dispatch-sync', ok: true }, { at: H(-14), kind: 'dispatch-sync', ok: true }] };
@@ -392,13 +393,12 @@ console.log('sync self-healing');
       if (url.includes('/Destiny2/Manifest/')) return J({ ErrorCode: 1, ThrottleSeconds: 0, Response: { version: 'm-1' } });
       if (url.includes('GlobalAlerts')) return J({ ErrorCode: 1, Response: [] });
       if (url.includes('OAuth/Authorize')) return { status: 302, ok: false };
-      if (url.endsWith('index.html')) return { status: 200, ok: true, text: async () => '<script src="core.js?v=abcd1234"></script>' };
-      if (url.endsWith('config.js')) return { status: 200, ok: true, text: async () => 'window.D2RC_CONFIG = { apiKey: "abcdefABCDEF123456", clientId: "12345" };' };
+      if (new URL(url).host === SITE_HOST) return worker(url, init);
       if (url.endsWith('intel/latest.json')) return J({ version: '20261129-1000-abc123' });
       if (url.endsWith('/actions/workflows/roll-intelligence-sync.yml')) return J({ state: 'active' });
       if (url.includes('roll-intelligence-sync.yml/runs')) return J({ workflow_runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created_at: syncOk, updated_at: syncOk }] });
       if (url.includes('/dispatches')) return { status: 204, ok: true };
-      if (url.includes('pages.yml/runs') || url.includes('tests.yml/runs')) return J({ workflow_runs: [] });
+      if (url.includes('tests.yml/runs')) return J({ workflow_runs: [] });
       if (url.endsWith('/commits/main')) return J({ sha: 'abcd1234ffff' });
       if (url.includes('/issues?labels=automation')) return J([]);
       if (/\/issues$/.test(url) && init.method === 'POST') return J({ number: 7 }, 201);
@@ -442,43 +442,34 @@ console.log('sync self-healing');
     ok(s3.client && s3.client.api['action:InsertSocketPlugFree'].n === 4 && s3.components.find(c => c.id === 'client').summary.includes('4 perk changes'), 'browser report stored and summarized');
   }
 
-  console.log('deploy recovery through the runner (exact revision, no retries of writes)');
-  // this whole block exercises the pre-retirement redeploy-the-live-revision recovery path -- still correct
-  // code, for whenever the owner flips PAGES_RETIRED back off (file default is already off); a separate
-  // block above proves the retired-by-default state blocks it.
-  for (const moved of [false, true]){
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsdep-')), idir = path.join(tmp, 'intel-data');
-    fs.mkdirSync(path.join(idir, 'intel'), { recursive: true });
-    const I = intel(); I.latest.at = H(-3);
-    for (const [k, v] of Object.entries({ 'state.json': I.state, 'latest.json': I.latest, 'review.json': I.review, 'changes.json': I.changes })) fs.writeFileSync(path.join(idir, 'intel', k), JSON.stringify(v));
-    let heads = 0; const sent = [];
-    const J = (o, st) => ({ status: st || 200, ok: (st || 200) < 300, json: async () => o, text: async () => JSON.stringify(o) });
-    const fake = async (url, init) => {
-      init = init || {};
-      if (init.method === 'POST' && url.includes('/dispatches')){ sent.push([url, JSON.parse(init.body)]); return { status: 204, ok: true }; }
-      if (url.includes('/Destiny2/Manifest/')) return J({ ErrorCode: 1, Response: { version: 'm-1' } });
-      if (url.includes('GlobalAlerts')) return J({ ErrorCode: 1, Response: [] });
-      if (url.includes('OAuth')) return { status: 302 };
-      if (url.endsWith('index.html')) return { status: 200, ok: true, text: async () => 'x?v=abbbbbbb' };
-      if (url.endsWith('config.js')) return { status: 200, ok: true, text: async () => 'D2RC_CONFIG apiKey: "abcdefABCDEF123456", clientId: "12345"' };
-      if (url.endsWith('intel/latest.json')) return J({ version: 'older' });
-      if (url.endsWith('/commits/main')) return J({ sha: moved && heads++ > 0 ? NEWER : LIVE });
-      if (url.includes('pages.yml/runs?per_page=1')) return J({ total_count: 0 });
-      if (url.includes('pages.yml/runs')) return J({ workflow_runs: [{ status: 'completed', conclusion: 'success', created_at: H(-5), head_sha: LIVE }] });
-      if (url.endsWith('roll-intelligence-sync.yml')) return J({ state: 'active' });
-      if (url.includes('roll-intelligence-sync.yml/runs')) return J({ workflow_runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created_at: H(-1), updated_at: H(-1) }] });
-      return J({ workflow_runs: [] });
-    };
-    const r = await R.run({ data: path.join(tmp, 'ops'), intel: idir, env: { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k', PROD_KEY_PRESENT: 'true' }, fetch: fake, log: () => {}, now: T0, notify: false });
-    const pg = sent.find(x => x[0].includes('pages.yml'));
-    if (!moved) ok(pg && pg[1].ref === 'main' && pg[1].inputs.expected_sha === LIVE && r.done.find(a => a.kind === 'dispatch-pages').ok, 'redeploy pinned to the live commit (expected_sha)', sent);
-    else ok(!pg && /main moved/.test(r.done.find(a => a.kind === 'dispatch-pages').note), 'main moved between the check and the dispatch: nothing deployed', r.done);
+  console.log('the runner: an owner check reaches Discord, never the public files');
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsown-')), logs = [], posts = [], asked = [];
+    const fake = async (url, init) => { asked.push([(init || {}).method || 'GET', url]); if (url.includes('discord.com')){ posts.push(init.body); return { status: 200, ok: true, json: async () => ({}) }; }
+      const u = new URL(url); if (u.host === SITE_HOST && u.pathname === '/api/admin') return { status: 403, ok: false, headers: { get: () => null }, text: async () => '{"error":"access_required"}' };
+      if (u.host === SITE_HOST || u.host === 'raw.githubusercontent.com') return worker(url, init);
+      return { status: 200, ok: true, json: async () => ({ ErrorCode: 1, Response: { version: 'm-1' }, workflow_runs: [] }), text: async () => '{}' }; };
+    await R.run({ data: tmp, intel: path.join(tmp, 'none'), env: { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k', DISCORD_HEALTH_WEBHOOK_URL: 'https://discord.com/api/webhooks/111/x' }, fetch: fake, log: m => logs.push(m), now: T0 });
+    const files = fs.readdirSync(path.join(tmp, 'ops')).map(f => fs.readFileSync(path.join(tmp, 'ops', f), 'utf8')).join('\n');
+    ok(posts.some(b => /\/api\/admin/.test(b)), 'the private Discord channel gets the address');
+    ok(files.includes('owner-check') && !/\/api\/admin|Cloudflare Access/.test(files + logs.join('\n')) && !asked.some(([m, u]) => m === 'POST' && /\/issues$/.test(u)), 'status, state, history, log and issues do not', logs);
+  }
+
+  console.log('the runner and hosting');
+  {
+    const logs = [], sent = [];
+    const fake = async (url, init) => { sent.push([(init || {}).method || 'GET', url]); return { status: 204, ok: true, json: async () => ({}) }; };
+    const done = await R.doRecovery(fake, { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo' }, [{ kind: 'dispatch-pages', sha: LIVE, what: 'x' }, { kind: 'deploy', what: 'y' }], false, m => logs.push(m));
+    ok(sent.length === 0 && done.every(a => !a.ok && /not an action/.test(a.note)), 'an action the monitor may not take is refused by the runner, and nothing is sent', { sent, done });
+    const walls = []; const site = await R.probeSite(async (u, i) => { walls.push([u, i]); return worker(u, i); });
+    ok(site.build === 'abcd1234' && site.admin.length === 6 && site.admin.every(r => r.ok) && site.rows.every(r => r.ok), 'the site probe reads the Worker: build, configuration, data, session, admin protection', site);
+    ok(walls.every(([, i]) => !((i || {}).method) && !JSON.stringify((i || {}).headers || {}).match(/key|auth/i)), 'with plain requests that carry no key', walls.length);
   }
   {
     // a 5xx answer to a dispatch is never retried (a retry could start two runs)
     let posts = 0;
     const fake = async (url, init) => { posts++; return { status: 502, ok: false }; };
-    const r = await R.gh(fake, { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo' }, '/actions/workflows/pages.yml/dispatches', { method: 'POST', body: '{}' });
+    const r = await R.gh(fake, { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo' }, '/actions/workflows/roll-intelligence-sync.yml/dispatches', { method: 'POST', body: '{}' });
     ok(r.status === 502 && posts === 1, 'a GitHub write answered 502 is sent once, never retried', posts);
   }
 

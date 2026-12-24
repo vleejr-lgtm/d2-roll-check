@@ -22,7 +22,7 @@ function build(parent, opts = {}){
   fs.appendFileSync(tomlPath, '\n[env.production]\nname = "fx-production"\n[env.production.vars]\nWRITES_ENABLED = "' + writes + '"\nAPP_ORIGIN = "https://fx-production.example.workers.dev"\n');
   for (const f of ['deploy-production.ps1', 'build-production-site.ps1'])
     write(root, 'tools/deploy/' + f, fs.readFileSync(path.join(repo, 'tools/deploy', f), 'utf8'));
-  // Test-AccessProtected calls tools/deploy/verify-production-access.js by path -- replace it, in this
+  // Test-Exposure calls tools/deploy/verify-production-access.js by path -- replace it, in this
   // throwaway repo only, with a controllable double (FAKE_ACCESS_MODE). The real script's own logic is
   // independently covered by tests/verify_production_access_tests.js; this fixture only needs to exercise
   // deploy-production.ps1's own branching on that exit code, never a real network call.

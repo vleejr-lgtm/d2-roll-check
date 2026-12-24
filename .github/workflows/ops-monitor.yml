@@ -2,15 +2,16 @@
 # Docs: docs/operations.md (architecture, checks, alerting) and docs/operations-runbook.md (what to do per alert).
 #
 #   every 6 h (xx:41, between syncs)  health     Bungie API, sign-in page, sources (from the sync's own state),
-#                                                manifest freshness, missed sync runs, deploys, site, published data, config
+#                                                manifest freshness, missed sync runs, the live site and its admin protection,
+#                                                published data, config
 #   daily 03:53 UTC                   integrity  + snapshot checksum and shape, unit suites, live site script smoke check
 #                                                (Bungie answered with a mocked maintenance message), secret scan
 #   Tuesday 17:30 UTC (after reset)   weekly     + weekly summary to #d2-system-health and #d2-command-center
 #   Run workflow                      any mode, diagnostics (everything, notify off by default) or report (a browser
 #                                     report passed in by hand)
 #
-# Safety: reads only, except the ops-data branch (force pushed single commit, like intel-data), starting the existing sync
-# or deploy workflows (same code on main; never a merge or a code change), re-enabling a paused schedule, and issues
+# Safety: reads only, except the ops-data branch (force pushed single commit, like intel-data), starting the existing data
+# sync (same code on main; never a deploy, a rollback, a merge or a code change), re-enabling its paused schedule, and issues
 # labelled automation (deduped, closed on recovery). Webhook URLs come from secrets and are never printed or written.
 name: Operations monitor
 
@@ -37,6 +38,7 @@ on:
   pull_request:
     paths:
       - 'tools/ops/**'
+      - 'tools/deploy/verify-production-access.js'
       - '.github/workflows/ops-monitor.yml'
 
 # nothing by default: the production job asks for what it writes, the pull request dry run only reads
@@ -120,7 +122,7 @@ jobs:
     permissions:
       contents: write   # push the ops-data branch
       issues: write     # machine generated maintenance issues
-      actions: write    # start a catch-up sync or redeploy the live revision, re-enable a paused schedule
+      actions: write    # start a catch-up sync, re-enable its paused schedule (never a deploy)
     env:
       GH_TOKEN: ${{ github.token }}
       DRY: 'false'
@@ -186,7 +188,7 @@ jobs:
 
       - name: Monitor
         env:
-          # Separate from the production browser key pages.yml writes into config.js: never a fallback to it.
+          # Separate from every key the site or the retired Pages build uses: never a fallback to one of them.
           BUNGIE_AUTOMATION_API_KEY: ${{ secrets.BUNGIE_AUTOMATION_API_KEY }}
           # Boolean only, for the "required configuration" health check -- the production secret's value is
           # never injected into this job.

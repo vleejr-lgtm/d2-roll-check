@@ -63,6 +63,32 @@ try {
   ok(vr(ver(VID, f.build, before), 'not-a-version-id').code === 1, 'a bad version id argument fails');
   ok(vr(ver(VID, f.build, before), VID.toUpperCase()).code === 0, 'version ids compare without regard to case');
   ok(dr(JSON.stringify([dep(now, undefined, { 'workers/tag': f.build })]), now).code === 0 && vr(ver(VID, null, before, {}), VID, now, now).code === 1, 'a matching deployment level tag cannot satisfy the version check: the version still has to carry it');
+  console.log('1b. production: the settings the deployed version really has');
+  {
+    const V1 = VID, V2 = VID2, f1 = path.join(tmp, 'pv1.json'), f2 = path.join(tmp, 'pv2.json');
+    const T = (name, text) => ({ type: 'plain_text', name, text }), S = name => ({ type: 'secret_text', name }), DB = id => ({ type: 'd1', name: 'DB', id }), A = T('APP_ORIGIN', 'https://a.example');
+    const base = [T('ENVIRONMENT', 'production'), T('WRITES_ENABLED', 'false'), DB('db1'), S('BUNGIE_API_KEY'), S('HASH_KEY'), A];
+    const put = (file, id, bindings) => fs.writeFileSync(file, JSON.stringify({ id, resources: { bindings } }));
+    const one = (bindings, id) => { put(f1, V1, bindings); return run(['production-version', '--file', f1, '--id', id || V1], f.root); };
+    const two = (target, live, ...more) => { put(f1, V1, target); put(f2, V2, live); return run(['production-version', '--file', f1, '--id', V1, '--live-file', f2, '--live-id', V2, ...more], f.root); };
+    ok(one(base).code === 0, 'production with writes off passes, also without a build tag');
+    const w = one([T('ENVIRONMENT', 'production'), T('WRITES_ENABLED', 'true'), DB('db1')]); ok(w.code === 1 && /writes off/.test(w.err), 'writes on is refused', w);
+    ok(one([T('ENVIRONMENT', 'production'), DB('db1')]).code === 1 && one([T('ENVIRONMENT', 'production'), S('WRITES_ENABLED')]).code === 1 && one([...base, T('WRITES_ENABLED', 'true')]).code === 1, 'writes setting missing, hidden as a secret, or given twice is refused');
+    ok(one([T('ENVIRONMENT', 'staging'), T('WRITES_ENABLED', 'false')]).code === 1, 'a staging version is refused');
+    ok(one(base, V2).code === 1 && one([]).code === 1 && (fs.writeFileSync(f1, 'nope'), run(['production-version', '--file', f1, '--id', V1], f.root).code === 1), 'another version, no settings, and an unreadable answer are refused');
+    ok(two(base, base).code === 0 && two([...base, S('OLD_SECRET')], base).code === 0, 'a target with everything the live version has may replace it');
+    const noHash = base.filter(x => x.name !== 'HASH_KEY'), m = two(noHash, base); ok(m.code === 1 && /HASH_KEY/.test(m.err) && !/BUNGIE_API_KEY/.test(m.err), 'a target without a secret the live version has is refused, naming it', m);
+    ok(two(base.map(x => x.name === 'DB' ? DB('db2') : x), base).code === 1, 'a target on another database is refused');
+    ok(two(base, []).code === 1, 'an unreadable live version is refused');
+    const bareDb = base.map(x => x.name === 'DB' ? { type: 'd1', name: 'DB' } : x); ok(one(bareDb).code === 1 && two(bareDb, bareDb).code === 1, 'a database that cannot be told is refused, never taken as equal');
+    ok(two(base.map(x => x.name === 'APP_ORIGIN' ? T('APP_ORIGIN', 'https://b.example') : x), base).code === 1 && two(base.filter(x => x !== A), base.filter(x => x !== A)).code === 1, 'a target for another, or an unknown, address is refused');
+    const ack = two(noHash, base, '--accept-missing', 'HASH_KEY'); ok(ack.code === 0 && JSON.parse(ack.out).accepted.join() === 'secret_text HASH_KEY', 'a missing secret the owner names is accepted, and reported', ack);
+    ok(two(noHash.filter(x => x.name !== 'BUNGIE_API_KEY'), base, '--accept-missing', 'HASH_KEY').code === 1, 'naming one does not cover another');
+    const CODE = S('ADMIN_WA_ENROLL_CODE'), ex = two([...base, S('OLD')], base);
+    ok(two(base, [...base, CODE]).code === 0 && /secret_text OLD/.test(ex.out), 'the one-time enrollment code is never required; anything extra is reported', ex);
+    ok(two([...base, CODE], base).code === 1 && two([...base, CODE], [...base, CODE]).code === 0, 'a target that would bring an old enrollment code back is refused');
+  }
+
   console.log('2. digests');
   const d1 = JSON.parse(run(['digest', '--root', f.root], f.root).out).digest;
   ok(JSON.parse(run(['digest', '--root', f.root], f.root).out).digest === d1, 'the digest is stable');

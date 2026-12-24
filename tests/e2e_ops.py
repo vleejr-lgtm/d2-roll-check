@@ -23,7 +23,7 @@ STATUS = {"schema": 1, "ops": "1.0.0", "at": NOW, "mode": "health", "overall": "
     {"id": "dataset", "name": "Weapon and perk dataset", "status": "maintenance", "label": "Maintenance required", "origin": "internal", "summary": "The latest snapshot does not match its checksum", "checkedAt": "2026-11-29T03:53:00Z"}],
   "incidents": [{"id": "actions-sync", "component": "Sync schedule (GitHub Actions)", "status": "degraded", "label": "Degraded", "severity": "warning", "origin": "internal", "summary": "Sync missed its schedule", "cause": "GitHub delays scheduled runs", "certain": False, "action": "None", "firstSeen": "2026-11-29T12:41:00Z", "lastSeen": NOW, "count": 2, "issue": 0},
                 {"id": "dataset", "component": "Weapon and perk dataset", "status": "maintenance", "label": "Maintenance required", "severity": "error", "origin": "internal", "summary": "checksum", "cause": "Interrupted write", "certain": False, "action": "Roll back", "firstSeen": "2026-11-29T03:53:00Z", "lastSeen": NOW, "count": 3, "issue": 12}],
-  "resolved": [{"id": "site", "component": "Website (GitHub Pages)", "summary": "did not load", "firstSeen": "2026-11-28T00:41:00Z", "resolvedAt": "2026-11-28T06:41:00Z"}],
+  "resolved": [{"id": "site", "component": "Website (Cloudflare Worker)", "summary": "did not load", "firstSeen": "2026-11-28T00:41:00Z", "resolvedAt": "2026-11-28T06:41:00Z"}],
   "maintenance": [{"id": "dataset", "problem": "The latest snapshot does not match its checksum", "affected": "Weapon and perk dataset", "severity": "error", "detected": "2026-11-29T03:53:00Z", "recovery": 0, "issue": 12, "action": "Roll back: run Roll intelligence sync with rollback set", "report": "## Weapon and perk dataset: Maintenance required", "prompt": "Investigate and fix a D2 Command Center operations incident. PROMPT-MARKER"}],
   "recovery": [{"at": NOW, "kind": "dispatch-sync", "what": "Started a catch-up Roll intelligence sync run", "ok": True}],
   "changes": {"supported": [{"what": "New weapon: A"}], "validation": [], "review": [{"what": "Perk text changed: Explosive Payload"}]},
@@ -75,7 +75,7 @@ async def main():
     await view(adm, 'incidents')
     print(t[:1200].replace('\n', ' | '))
     for want in ['Maintenance required', 'abcd1234', '2.0.0', 'mech-2026.11.1', '245114', 'Last good sync', 'Scheduled sync', 'Overdue', 'Sync schedule (GitHub Actions)', 'Degraded', 'Maintenance queue',
-                 'Weapon and perk dataset', 'Roll back', 'Copy Claude Code prompt', 'Active incidents', 'Probable cause (uncertain)', 'Resolved incidents', 'Website (GitHub Pages)', 'Automated recovery',
+                 'Weapon and perk dataset', 'Roll back', 'Copy Claude Code prompt', 'Active incidents', 'Probable cause (uncertain)', 'Resolved incidents', 'Website (Cloudflare Worker)', 'Automated recovery',
                  'catch-up', 'Needs your review', 'Handled automatically', 'GitHub Actions', 'Regression', 'This app']:
       if want.lower() not in t.lower(): errs.append('dashboard missing: ' + want)
     if 'issue #12' not in t: errs.append('incident issue link missing')

@@ -1,85 +1,116 @@
 #!/usr/bin/env node
-/* Post-deploy, credential-free check (05M-successor, pre-Milestone-06 production migration): confirms the
-   production Worker's own whole-site and admin Cloudflare Access policies are actually enforced at the
-   network edge, from the outside, with no Cloudflare API token and no Bungie credential of any kind --
-   three plain, unauthenticated HTTP requests, read for their status code and redirect target only.
+/* Is production exposed exactly as intended? The player site is PUBLIC (owner decision, Dec 21 2026); the admin console and its
+   API are PRIVATE behind Cloudflare Access. Plain signed out GET requests, no Cloudflare token, no Bungie key, nothing changed.
+   Used by deploy-production.ps1 after a deployment and by the operations monitor (tools/ops/run.js).
 
-   This does NOT replace checking the Access application's own configuration in the Cloudflare dashboard.
-   It proves the edge actually behaves as configured, the same distinction M16's own deploy wrapper draws
-   between "the config says X" and "a read-back after the real action confirms X" -- here there is no
-   deploy action to read back, only the Access policy's own observable effect.
+   Admin (each path must be answered by Cloudflare Access itself, with its login page for this very host):
+     /admin  /admin/  /api/admin  /api/admin/overview, and two other spellings the app would treat as the console
+     Everything else fails. A refusal by the app itself is not accepted: it would mean the request got past Access and only the app's
+     own check stopped it. `open` marks what proves that (a page, the app's own answer, a redirect elsewhere); an outage page, a rate
+     limit or a refusal from in front of the app proves nothing either way and is only "not confirmed".
+   Site (a signed out player must get the real, key free production build):
+     /                      the page, or this host's own /index.html
+     /index.html            the page; with --build every version stamp in it is that build
+     /config.js             the Worker build without a Bungie key, not a staging build
+     /api/public/manifest   Bungie's answer through the public gateway
+     /api/session           signed out
 
-   Checks:
-   1. GET /                    -- must NOT return real application content to an unauthenticated request.
-   2. GET /api/public/manifest -- must ALSO be blocked. The whole-site Access policy is confirmed owner-only
-                                   for now (docs/production-setup.md section 3): it is expected to cover
-                                   every path on this host, this "public" read endpoint included, until that
-                                   policy widens at launch. A 200 with real JSON here means whole-site Access
-                                   is not actually covering this path -- stop and report, never assume it is
-                                   covering what the dashboard says.
-   3. GET /admin                -- must show an MFA challenge (Cloudflare Access, Independent MFA), never a
-                                   bare sign-in page with no second factor. See the standing admin-MFA-
-                                   inherit-trap finding: the admin Access application can silently inherit a
-                                   DISABLED organization-wide MFA setting even when its own policy looks
-                                   correct in the dashboard -- this is exactly the kind of drift this check
-                                   exists to catch on every release, not just the first one.
+   What it cannot see: whether the admin application asks for a second factor. Access shows the same login address with and without
+   it, and an application can inherit a disabled organization setting. That stays a check by the owner at each release: open the
+   admin console in a private window and confirm the second factor is asked. The app verifies its own passkey step as well.
 
-   Exit 0 only if all three checks pass. Exit 1 on any finding, printing what was found (status, redirect
-   host) but never the response body (which could carry a session artifact on a misconfigured host).
-
-   Usage: node tools/deploy/verify-production-access.js --host <production hostname, no scheme>
-          [--fetch <injected fetch function, test only>]
-*/
+   Usage: node tools/deploy/verify-production-access.js --host <hostname> [--build <build id>] [--admin-only] [--wait <seconds>]
+   --wait repeats only the site checks until they pass or the time is up (new files can take a moment to be served everywhere).
+   Exit: 0 all as intended | 2 usage | 3 admin protection not confirmed (also when the site checks fail) | 4 only site checks failed
+         | 5 the only failure is Bungie's own maintenance.
+   Prints statuses, host names and build ids, never a response body. */
 'use strict';
 
-function classify(res, body){
-  // An Access-protected, unauthenticated request is redirected to the team's Cloudflare Access login
-  // (<team>.cloudflareaccess.com) or refused outright (403) before the origin is ever reached. A 200 with
-  // this app's own content (the page shell, or a JSON Response/ErrorCode shape) means Access did not
-  // intercept the request -- the single thing this script exists to catch.
-  if (res.status >= 300 && res.status < 400){
-    const loc = res.headers.get('location') || '';
-    let host = '';
-    try { host = new URL(loc, 'https://placeholder/').hostname; } catch { /* leave host empty */ }
-    return { blocked: /\.cloudflareaccess\.com$/.test(host), reason: 'redirect to ' + (host || '(unparsable location)'), status: res.status };
-  }
-  if (res.status === 403) return { blocked: true, reason: '403 at the edge', status: res.status };
-  if (res.status === 200){
-    const looksLikeAppContent = /<!doctype html/i.test(body) || /"ErrorCode"\s*:/.test(body) || /D2RC_CONFIG/.test(body);
-    return { blocked: !looksLikeAppContent, reason: looksLikeAppContent ? 'got 200 with this app\'s own content, unauthenticated' : '200 with unrecognized content (treated as not blocked -- verify by hand)', status: res.status };
-  }
-  return { blocked: false, reason: 'unexpected status ' + res.status, status: res.status };
-}
+const ADMIN_PATHS = ['/admin', '/admin/', '/api/admin', '/api/admin/overview', '/ADMIN', '/%61dmin'];
+const MAINTENANCE = 5;   // Bungie's SystemDisabled
+const HOST = /^[a-z0-9]([a-z0-9.-]{0,250}[a-z0-9])?$/;
+const BUILD = /^[0-9a-f]{6,40}(-\d+)?$/;
+const REQUEST_MS = 15000;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function checkOne(fetchImpl, url, what){
-  let res, body;
-  try {
-    res = await fetchImpl(url, { redirect: 'manual' });
-    body = await res.text();
-  } catch (e){
-    return { what, ok: false, detail: 'request failed: ' + (e && e.message || e) };
+// one signed out GET; redirects are read, never followed. A network failure is asked once more, an answer never is.
+async function get(fetchImpl, url){
+  for (let i = 0; ; i++){
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), REQUEST_MS), t0 = Date.now();
+    try {
+      const r = await fetchImpl(url, { redirect: 'manual', cache: 'no-store', signal: ctl.signal });
+      const body = await r.text(); return { status: r.status, location: r.headers.get('location') || '', body, ms: Date.now() - t0 };
+    } catch (e){ if (i) return { error: e && e.name === 'AbortError' ? 'timed out' : 'request failed' }; }
+    finally { clearTimeout(tm); }
   }
-  const c = classify(res, body);
-  return { what, ok: c.blocked, detail: c.reason, status: c.status };
 }
+const target = (loc, host) => { try { return new URL(loc, 'https://' + host); } catch { return null; } };
+const isRedirect = a => a.status >= 300 && a.status < 400;
+const isAccessHost = u => !!u && /^[a-z0-9][a-z0-9-]{0,62}\.cloudflareaccess\.com$/.test(u.hostname);
 
-async function main(opts){
-  const fetchImpl = opts.fetch || fetch;
-  const base = 'https://' + opts.host;
-  const results = [
-    await checkOne(fetchImpl, base + '/', 'whole-site Access on /'),
-    await checkOne(fetchImpl, base + '/api/public/manifest', 'whole-site Access also covers /api/public/manifest'),
-    await checkOne(fetchImpl, base + '/admin', 'admin Access + Independent MFA on /admin'),
+// ok only for Cloudflare Access's own login redirect for this host. open: something else answered, so Access did not stop it.
+function classifyAdmin(a, host){
+  if (a.error) return { ok: false, open: false, detail: a.error + ', so protection is not confirmed' };
+  if (isRedirect(a)){
+    const u = target(a.location, host);
+    if (isAccessHost(u) && u.protocol === 'https:' && u.pathname === '/cdn-cgi/access/login/' + host) return { ok: true, open: false, detail: 'Cloudflare Access login' };
+    return { ok: false, open: true, detail: 'redirect to ' + (u ? u.hostname + (isAccessHost(u) ? ', but not the login for this host' : '') : 'an unreadable address') + ', not the Cloudflare Access login' };
+  }
+  const j = json(a), app = (j && typeof j.error === 'string') || /<title>Command operations/i.test(a.body), open = app || (a.status >= 200 && a.status < 300);
+  return { ok: false, open, detail: 'HTTP ' + a.status + (open ? ' from behind Cloudflare Access: the request was not stopped at the edge' : ', not the Cloudflare Access login: protection is not confirmed') };
+}
+const walled = (a, host) => isRedirect(a) && isAccessHost(target(a.location, host));
+const json = a => { try { return JSON.parse(a.body); } catch { return null; } };
+const isPage = a => a.status === 200 && /^\s*<!doctype html/i.test(a.body);
+const stamps = body => [...new Set([...body.matchAll(/\?v=([A-Za-z0-9_-]+)/g)].map(m => m[1]))];
+const WALL = 'Cloudflare Access asks players to log in: the site is not public';
+const plain = a => a.error || 'HTTP ' + a.status;
+
+async function checkAdmin(host, fetchImpl){
+  return Promise.all(ADMIN_PATHS.map(async p => Object.assign({ group: 'admin', id: p, what: 'admin protection on ' + p }, classifyAdmin(await get(fetchImpl, 'https://' + host + p), host))));
+}
+async function checkSite(host, fetchImpl, build){
+  const at = p => get(fetchImpl, 'https://' + host + p);
+  const [root, page, cfg, api, ses] = await Promise.all([at('/'), at('/index.html'), at('/config.js'), at('/api/public/manifest'), at('/api/session')]);
+  const row = (id, what, a, ok, detail, more) => Object.assign({ group: 'site', id, what, ok: !!ok && !walled(a, host), detail: walled(a, host) ? WALL : detail, walled: walled(a, host), status: a.status || 0, ms: a.ms || 0 }, more);
+  const u = isRedirect(root) ? target(root.location, host) : null;
+  const rootOk = isPage(root) || (!!u && u.protocol === 'https:' && u.host === host && u.pathname === '/index.html');
+  const v = page.body ? stamps(page.body) : [];
+  const pageOk = isPage(page) && v.length === 1 && (build ? v[0] === build : BUILD.test(v[0]));
+  const c = cfg.body || '', keyExposed = /apiKey/i.test(c);
+  const cfgOk = cfg.status === 200 && /D2RC_CONFIG/.test(c) && /\bcloud:\s*true\b/.test(c) && /\bgatewayReads:\s*true\b/.test(c) && !keyExposed && !/\bstaging:/.test(c);
+  const m = api.body ? json(api) : null, apiOk = api.status === 200 && !!m && m.ErrorCode === 1 && !!(m.Response && m.Response.version);
+  const s = ses.body ? json(ses) : null;
+  return [
+    row('root', 'the site opens on /', root, rootOk, rootOk ? 'opens' : u ? 'redirect to ' + u.hostname : plain(root)),
+    row('page', 'the page is ' + (build ? 'build ' + build : 'a stamped build'), page, pageOk, page.status === 200 ? (v.length ? 'serves build ' + v.slice(0, 3).join(', ').slice(0, 80) : 'no version stamp found') : plain(page), { build: v.length === 1 && BUILD.test(v[0]) ? v[0] : '' }),
+    row('config', 'configuration without a Bungie key', cfg, cfgOk, cfgOk ? 'no key, production' : keyExposed ? 'a Bungie key field is in config.js' : cfg.status === 200 ? 'not the production Worker configuration' : plain(cfg), { keyExposed }),
+    row('api', 'game data through the public gateway', api, apiOk, apiOk ? 'Bungie answered' : m && Number.isInteger(m.ErrorCode) ? 'Bungie answered with error ' + m.ErrorCode : plain(api), { bungieError: m && Number.isInteger(m.ErrorCode) && m.ErrorCode !== 1 ? m.ErrorCode : 0 }),
+    row('session', 'signed out without a session', ses, ses.status === 200 && !!s && s.signedIn === false, ses.status === 200 ? (s && s.signedIn === false ? 'signed out' : 'unexpected answer') : plain(ses))
   ];
-  for (const r of results) console.log((r.ok ? 'ok   ' : 'FAIL ') + r.what + ': ' + r.detail);
-  return results;
+}
+async function main(o){
+  const f = o.fetch || fetch, admin = await checkAdmin(o.host, f);
+  if (o.adminOnly) return admin;
+  const end = Date.now() + (o.waitMs || 0);
+  let site = await checkSite(o.host, f, o.build);
+  while (!site.every(r => r.ok || r.bungieError === MAINTENANCE) && Date.now() < end){ await (o.sleep || sleep)(5000); site = await checkSite(o.host, f, o.build); }
+  return [...admin, ...site];
+}
+function exitCode(rs){
+  const admin = rs.filter(r => r.group === 'admin'), bad = rs.filter(r => !r.ok);
+  if (!admin.length || bad.some(r => r.group === 'admin')) return 3;
+  return !bad.length ? 0 : bad.every(r => r.id === 'api' && r.bungieError === MAINTENANCE) ? 5 : 4;
 }
 
 if (require.main === module){
-  const args = process.argv.slice(2);
-  const hi = args.indexOf('--host');
-  const host = hi >= 0 ? args[hi + 1] : '';
-  if (!host){ console.error('usage: node verify-production-access.js --host <production hostname>'); process.exit(2); }
-  main({ host }).then(results => { process.exit(results.every(r => r.ok) ? 0 : 1); });
+  const a = process.argv.slice(2), arg = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] || '' : ''; };
+  const host = arg('--host'), build = arg('--build'), wait = arg('--wait') || '0';
+  if (!HOST.test(host) || (a.includes('--build') && !BUILD.test(build)) || !/^\d{1,3}$/.test(wait)){
+    console.error('usage: node verify-production-access.js --host <hostname> [--build <build id>] [--admin-only] [--wait <seconds>]'); process.exit(2); }
+  main({ host, build, adminOnly: a.includes('--admin-only'), waitMs: +wait * 1000 }).then(rs => {
+    for (const r of rs) console.log((r.ok ? 'ok   ' : 'FAIL ') + r.what + ': ' + r.detail);
+    process.exitCode = exitCode(rs);
+  }, () => { console.error('FAIL the check itself stopped'); process.exitCode = 3; });
 }
-module.exports = { main, classify, checkOne };
+module.exports = { main, checkAdmin, checkSite, classifyAdmin, exitCode, ADMIN_PATHS, MAINTENANCE };

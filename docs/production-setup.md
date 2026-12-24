@@ -1,11 +1,10 @@
 # Production setup: the owner's exact steps (pre-Milestone-06 migration, Phase A + Phase B merged)
 
-**Nothing here is deployed.** No Worker named `d2rc-app-production` exists yet, and no secret has been
-entered. `worker/app/wrangler.toml`'s `[env.production]` section now carries the owner's confirmed D1
-database id and planned hostname (Dec 20 2026); the Access application's team domain and audience are still
-to be wired in as secrets (step 3/5). This document is the exact sequence to provision the Worker's secrets,
-the guarded build (section 7), and the now-existing guarded deploy wrapper and rollback procedure (section
-9) -- it does not deploy anything itself, and no step here should be read as authorization to deploy.
+**Production is live** since Dec 21 2026: the Worker `d2rc-app-production`, first build `905ef605`, in-game writes off. The
+player site is **public** (owner decision that day); `/admin` and `/api/admin` stay behind Cloudflare Access. GitHub Pages is
+retired. **For a release now, read section 9.0.** Sections 0 to 8 and 9.1 to 9.6 are how the first deployment was prepared
+and made; they stay as the record. Where they say production is not deployed, or the whole site is owner-only, that was true
+then and is superseded. Nothing in this document is an authorization to deploy.
 
 **Two-phase migration, owner-approved Dec 20 2026, both phases now on `main`:**
 - **Phase A (`main` `a8c63c02893e0ad798620e36d5329c3d1e5dab8a`, PR #158):** configuration only -- reusing the
@@ -82,13 +81,17 @@ The owner reports the production whole-site Access application and the productio
 already exist. This step is only to wire their identifiers into this repository's config -- nothing here
 creates or changes an Access application.
 
-**Resolved, confirmed by the owner Dec 20 2026:** the whole-site Access application's own policy is
+**Superseded Dec 21 2026: the site is public, only the admin application remains in front of `/admin` and `/api/admin`.** As it was
+before the launch: **Resolved, confirmed by the owner Dec 20 2026:** the whole-site Access application's own policy is
 intentionally owner-only for now, for initial production validation -- not a misconfiguration, and not yet
 open to players. It is expected to widen at launch. Until then, step 6's "sign-in stays open to any Bungie
 account" describes the application-level check only (`worker/app/src/auth.js`), not what is actually
 reachable today -- the whole-site Access policy is the stricter of the two gates right now.
 
-1. Confirm the whole-site application's domain matches `[env.production.vars]`'s own `APP_ORIGIN`
+**Do not recreate a whole-site application now: it would lock players out.** Steps 1 to 5 are the record of the first setup; for the
+admin application (steps 2 to 4) they still describe how it must look.
+
+1. (Before the launch only.) Confirm the whole-site application's domain matches `[env.production.vars]`'s own `APP_ORIGIN`
    (`d2rc-app-production.d2commandcenter.workers.dev`, already confirmed and in `wrangler.toml`) -- if a
    custom domain is used instead, update both `APP_ORIGIN` and this application's domain together, in a
    reviewed PR, before any deploy.
@@ -175,7 +178,8 @@ the current GitHub Pages Public-client flow and the existing threat model's own 
 than silently narrowing production to an invite list nobody asked for. If the owner later wants an allowlist
 on production too, that is its own, separate decision -- do not add it as a side effect of any other change.
 
-**This is the application-level check only -- see section 3.** The whole-site Access application's own policy
+**This is the application-level check only -- see section 3** (superseded at the launch, Dec 21 2026: this check now describes what
+is reachable). Before that: the whole-site Access application's own policy
 is confirmed owner-only for now, so this setting describes the eventual target behavior once that policy
 widens at launch, not what is reachable today.
 
@@ -217,16 +221,13 @@ This script only builds and verifies a site folder on disk. **It does not deploy
   build-id/HEAD checks staging already has (confirmed by `tests/ci_guard_tests.js`'s own assertions).
   Running `wrangler deploy --env production` directly, outside this wrapper, remains possible and remains
   the owner's own documented bypass -- use the wrapper.
-- **The post-deploy, credential-free Access check now exists too**: `tools/deploy/verify-production-access.js
-  --host <production hostname>`. Three plain, unauthenticated HTTP requests (`/`, `/api/public/manifest`,
-  `/admin`), read for status code and redirect target only -- no Cloudflare API token, no Bungie credential.
-  Confirms the whole-site Access policy actually blocks an unauthenticated request to **every** path on the
-  host, the signed-out public read routes included (the owner's own policy is confirmed owner-only for now,
-  so this is expected to hold until that policy widens at launch), and that `/admin` shows an MFA challenge,
-  never a bare sign-in with no second factor -- the standing admin-MFA-inherit-trap finding is exactly the
-  kind of drift this exists to catch, on every release, not only the first one. Run this once a deploy
-  exists and before trusting it with anything real. Tests: `tests/verify_production_access_tests.js` (fake
-  fetch, no real network).
+- **The post-deploy exposure check**: `tools/deploy/verify-production-access.js --host <production hostname> [--build <build id>]`.
+  Plain signed out requests, no Cloudflare token, no Bungie credential. The site must open without a login, serve one stamped
+  build, carry no Bungie key and answer game data; six admin addresses (`/admin`, `/api/admin` and variants) must each be
+  answered by the Cloudflare Access login for this host. A refusal by the app itself is not accepted there: it would mean the
+  request got past Access. **It cannot see whether a second factor is asked** (the login address looks the same, and an
+  application can inherit a disabled organization setting), so the owner confirms that at every release. The operations monitor
+  uses the same checks every 6 hours. Tests: `tests/verify_production_access_tests.js`.
 - **The server-side key itself stays owner-attested, the same way M16's own served build id is**
   (`docs/staging-setup.md` section 7: "the served build id is owner attested (admin console)"). The build
   check above proves the *browser* carries no key; it cannot prove which key `wrangler secret put
@@ -278,12 +279,49 @@ repository's own `worker/app` (a real build, a disposable output directory, no C
 wrangler call) -- a successful build, `-ApiKey` refused, a missing `-Build` refused, the `WRITES_ENABLED`
 preflight refused on `"true"` and allowed on `"false"`, and a negative control proving that preflight reads
 the production section specifically, not just anywhere in the file.
-`tests/verify_production_access_tests.js` exercises `verify-production-access.js` against a fake `fetch`
-(every Access-blocked shape, an unblocked 200 with real content, an unblocked 200 with this app's own API
-shape, a redirect to a non-Access host, and a failed request) -- no real network, nothing deployed. Nothing
-here has been tested against a real production deployment.
+`tests/verify_production_access_tests.js` exercises `verify-production-access.js` against a fake `fetch` (each admin address
+against every other kind of answer, each way the public site can be wrong, waiting for a new build, bad arguments).
+`tests/deploy_production_tests.ps1` covers the wrapper with a fake Wrangler: exposure outcomes, writes read back from the
+deployed version, rollback by version id, and the live check.
 
 ## 9. The owner-run deployment sequence, consolidated
+
+### 9.0 A release, now that production is live
+
+The owner runs every step. Each deployment needs its own approval. From a clean checkout of the approved commit on `main`, outside
+OneDrive, after `npm ci` in `worker/app`; the build id is the first 8 characters of that commit:
+
+```powershell
+.\tools\deploy\deploy-production.ps1 -LiveCheck                                          # what is live, and is it safe
+.\tools\deploy\build-production-site.ps1 -Build <build id>
+.\tools\deploy\deploy-production.ps1 -Build <build id>                                   # verification only
+.\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id>
+```
+
+1. **Write down the version id** that `-LiveCheck` (and every later step) prints. It is the way back.
+2. The deploy is refused if in-game writes are not `"false"`, if the build carries a key, or if the live version cannot be read.
+3. Afterwards the wrapper reads from Cloudflare that the deployed version itself has writes off, checks that the public site opens
+   and serves exactly this build, and that Access stops `/admin` and `/api/admin`. Then it asks for the build shown in the
+   admin console: open that in a private window and **confirm it asks for the second factor**.
+4. **Do not enter the secrets again.** They stay. Each `wrangler secret put` makes a new live version *without* the build tag.
+5. Migrations are separate and manual (section 2). Check whether the release has any before deploying.
+
+| Exit code | Meaning | Do |
+|---|---|---|
+| 0 | as intended | finish the acceptance checks |
+| 10 | nothing was deployed | fix and start again |
+| 20 | live, but a check failed, or the site fails players | read the lines marked FAIL, then decide: fix forward or roll back (9.7). "Bungie is in maintenance": wait, a rollback does not help |
+| 21 | live and read back; you did not confirm the build shown in the admin console | confirm it |
+| 22 | admin protection or writes off not confirmed | act now: 9.4 |
+| 30 | the outcome of the upload is unknown | never repeat it; `-Build <build id> -ReadBackOnly` |
+
+**Verified production versions** (add a line after each accepted release):
+
+| Build | Worker version id | Live since (UTC) | Notes |
+|---|---|---|---|
+| `905ef605` | `ec74e2c1-5b4d-4b58-aba9-0de8e9371fd6` | Dec 21 2026 05:12 | no build tag: made by the last of the ten secret entries. The nine versions before it are intermediate steps of that evening; do not go back to them |
+
+### 9.0b The first deployment (history)
 
 Everything below is the owner's own, by-hand sequence -- the guarded scripts (9.2, 9.3, 9.4, 9.6, 9.7) do
 real verification and, with explicit authorization, a real deploy, but they are only ever run by the
@@ -324,7 +362,7 @@ Produces `.site`, refuses to proceed if `WRITES_ENABLED` is not `"false"`, and r
 `checkNoBrowserKey` finds anything. A clean run prints `production build ok: <build id>`. **This step alone
 does not deploy anything.**
 
-### 9.3 Deploy, verified through Wrangler (automated by this PR, run by the owner)
+### 9.3 Deploy, verified through Wrangler (first deployment)
 
 `tools/deploy/deploy-production.ps1` mirrors `deploy-staging.ps1`'s own discipline (pinned Wrangler only,
 every deployment input fingerprinted, a byte-for-byte compile comparison, an authenticated
@@ -344,7 +382,7 @@ cd worker/app
 Verification-only is the default, same as staging -- nothing is deployed until `-Deploy` and
 `-AuthorizeDeploy <the same build id>` are both given, naming the build id out loud, not a bare switch.
 
-**On the FIRST deployment ever**, a successful run reports `DEPLOYED, WRANGLER-VERIFIED, ACCESS-PROTECTED.
+**On the FIRST deployment ever**, a successful run reports `DEPLOYED, WRANGLER-VERIFIED, ADMIN PROTECTED.
 SERVED-BUILD CONFIRMATION DEFERRED` and exits 0 -- the Wrangler read-back and the Access check (9.4) both
 ran and passed, but the admin-console served-build confirmation (9.6) is explicitly deferred, for the
 reason in 9.1. **On any later deployment** (secrets already in place from before), the same run completes
@@ -362,24 +400,23 @@ documented bypass staging has always had) and still bypasses every one of the ch
 wrapper. Tests: `tests/deploy_production_tests.ps1` (fake Wrangler, fixture only, no real Cloudflare
 account).
 
-### 9.4 Access protection, confirmed before secrets are ever entered
+### 9.4 Admin protection and the public site
 
-`deploy-production.ps1` runs this check itself as part of 9.3, and it can also be run alone, any time:
+`deploy-production.ps1` checks this after every deployment and in `-LiveCheck`. It can also be run alone, any time:
 
 ```powershell
 node tools/deploy/verify-production-access.js --host d2rc-app-production.d2commandcenter.workers.dev
 ```
 
-All three checks (`/`, `/api/public/manifest`, `/admin`) must report `ok`. A `FAIL` on `/` or
-`/api/public/manifest` means an unauthenticated request reached real application content -- whole-site
-Access is not actually enforcing. A `FAIL` on `/admin` means the admin application's MFA challenge did not
-appear -- check the Access policy's MFA tab directly (the standing admin-MFA-inherit-trap finding: a
-disabled organization-wide MFA setting can silently override a correct-looking per-application policy).
+**If an admin line fails** (exit 3, or exit 22 from the wrapper): act now. In the Cloudflare dashboard, restore the Access application
+for `/admin` and `/api/admin`. If that takes time, take the Worker's address offline first. `WRITES_ENABLED` being `"false"` does
+not make an unprotected admin console safe: it stops in-game writes only.
 
-**If this fails, inside `deploy-production.ps1` or run alone: disable the Worker's exposure now** (remove
-its route, or pause it, from the Cloudflare dashboard) before doing anything else. `WRITES_ENABLED` being
-`"false"` does **not** make an unprotected Worker safe -- it stops in-game writes only, never read exposure
-or the admin surface. Do not proceed to 9.5 while this is failing.
+**If only a site line fails** (exit 4, or exit 20): players are affected, nothing is exposed. A login wall in front of the site means an
+Access application covers more than the admin addresses.
+
+**Second factor**: the check cannot see it. Confirm it by hand at every release, and check the MFA tab of the admin application if it
+is not asked (it can inherit a disabled organization setting).
 
 ### 9.5 Cloudflare secrets, in this order, under your own explicit authorization (owner's own machine)
 
@@ -423,55 +460,41 @@ A clean run reports `READ BACK AND VERIFIED`. **The deployment is not considered
 this passes** -- 9.3's own deferred result on a first deployment is deliberately partial, not a substitute
 for this step.
 
-### 9.7 Rollback (fail-closed; never auto-qualifies a target from count or tag alone)
+### 9.7 Rollback (by version id; the script never picks one and never runs it)
 
 ```powershell
-cd worker/app
-..\..\tools\deploy\deploy-production.ps1 -Rollback
+.\tools\deploy\deploy-production.ps1 -Rollback                                   # lists what was live before; refuses
+.\tools\deploy\deploy-production.ps1 -Rollback -RollbackVersion <version id>     # checks it, prints the exact command
 ```
 
-A deployment count, or a bare version tag, is **never by itself evidence that a candidate was a verified
-deployment** -- Cloudflare records a `workers/tag` annotation for any tagged `wrangler deploy`, this
-wrapper's own or a raw manual one alike, and nothing server-side distinguishes the two. So this script never
-recommends a rollback target on its own judgment. Run with no target, it reads the current deployment state
-(read-only, the same pinned Wrangler) and always refuses, one of two ways:
+**When**: sign-in or reading gear fails for players, pages do not load, or error 1102 appears clearly more often than before, and it
+cannot be explained within minutes. For an open admin console, close it first (9.4).
 
-- **Fewer than two deployments exist** (the first deployment ever, or any state with only one on record):
-  refuses outright -- one deployment is the *current* state, never a fallback to restore.
-- **Two or more exist, but no `-RollbackTarget` was named**: refuses and lists every candidate's own
-  version id and build tag (read-only; no new tracking -- the same version/deployment reads this wrapper
-  already makes elsewhere) so the owner can recognize, from their *own* record of what they deployed and
-  verified (console output kept from a prior 9.3 run, or this runbook's own log), which one -- if any -- is
-  safe. **This script never guesses.**
+Take the id from the table in 9.0. `-RollbackTarget <build id>` also works when exactly one earlier version carries that tag; versions
+made by a secret change carry none. Neither a tag nor a place in the list proves that a version was verified. **Naming it is your own
+statement that it was.** The script refuses a version that was not live in production recently, is live already, does not have in-game
+writes off, uses another database or address, still holds a one-time admin enrollment code, or lacks a secret or binding the live
+version has (a version keeps the secrets it was made with). If the newer release added a secret that the older build never used, name
+it: `-AcceptMissing <NAME>`. It compares names: it cannot know whether a secret's value was right.
 
-Either refusal is explicitly NOT a rollback: leave the Worker as-is and fix forward with a new, fully
-re-verified deploy through 9.2-9.3 again, or disable the route/Worker entirely from the Cloudflare dashboard
-(9.4's own guidance) if even that is too much exposure. **Never invent a "previous version" to roll back to,
-and never treat `WRITES_ENABLED = "false"` as a reason this is any less urgent -- it says nothing about read
-exposure.**
-
-Only once the owner has identified, from their own record, a build they have independently confirmed was
-verified, re-run naming it explicitly:
+Then run the printed command yourself. Wrangler asks for a reason and for a confirmation that must name the same version. If it also
+says that secrets changed since then, stop unless you know which one and why. Then check, with both ids from the table:
 
 ```powershell
-..\..\tools\deploy\deploy-production.ps1 -Rollback -RollbackTarget <that build id>
+.\tools\deploy\deploy-production.ps1 -LiveCheck -ExpectVersion <version id> -ExpectBuild <build id>
 ```
 
-The script confirms a deployment carrying that exact tag exists somewhere in the production history (and
-is not the current deployment), then prints the exact `wrangler rollback --env production` command for the
-owner to run themselves -- this script never runs it. Wrangler itself will ask which version it is rolling
-back to; confirm it names the version identified above, specifically, before accepting. **Naming the tag is
-the owner's own claim that they verified it, exactly as load-bearing as `-AuthorizeDeploy` already is for a
-real deploy** -- the script's own tag match is a sanity check against a typo or a target that was never
-deployed here at all, not proof of verification, which nothing server-side can supply.
+**The database is not rolled back.** `905ef605` and `main` use the same three migrations, so going back needs no database step. A release
+that adds one must say here how to go back.
+
+If no target can be named with confidence, do not roll back: fix forward with a new verified deploy, or take the Worker's address offline.
 
 Either way:
 
 1. If the finding is itself a secret or Access misconfiguration, **pause rather than patch under pressure**:
    there is nothing time-critical enough here to justify reintroducing a key or weakening a check as a quick
    fix -- the same default direction the owner already chose for the automation-key rollback plan (PR #157).
-2. Re-run 9.4 (Access) and, if a rollback happened, 9.6 (`-ReadBackOnly`) after any rollback or fix, before
-   considering the incident closed.
+2. After any rollback or fix run `-LiveCheck` before considering the incident closed.
 
 No FORMAL, written incident runbook exists yet (section 7) -- the behavior above is enforced by the script
 itself, not only described in prose, but a fuller runbook (escalation, communication, a production
