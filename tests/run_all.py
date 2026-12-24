@@ -21,8 +21,9 @@ was removed in the 05M M06 migration: every test now resolves its own checkout f
 tests/_paths.py, so this script no longer links, creates or verifies anything outside the checkout.
 
 Tests start longest first (SHARD_WEIGHTS). `--shard I/N` runs one of N parts of the whole suite (I counts
-from 0); `--receipt PATH` with it writes one line there only when that part finished fully green. Neither takes
-a name filter.
+from 0); `--receipt PATH` with it creates PATH with one line only when that part finished fully green. PATH
+must not exist yet and its folder must: the runner never deletes or overwrites a file there. Neither option
+takes a name filter.
 
 Usage: python tests/run_all.py [-j 4] [name_filter]
        python tests/run_all.py [-j 4] --shard I/N [--receipt PATH]
@@ -355,12 +356,13 @@ def main():
     # main() from inside a real run, and that nested call must not inherit the outer shard
     receipt = take_option(args, '--receipt')
     if receipt is not None:
-        # first, so that no failure below can leave an earlier run's receipt looking like this run's
+        # The runner never deletes, truncates or overwrites anything here: the path must be new, so whatever is
+        # at it afterwards was written by this run. lexists, so that a link (even a dangling one) counts too.
         receipt = os.path.abspath(receipt)
-        if os.path.isdir(receipt):
-            refuse('--receipt names a directory')
-        if os.path.exists(receipt):
-            os.remove(receipt)
+        if os.path.lexists(receipt):
+            refuse('--receipt path already exists, give a new one')
+        if not os.path.isdir(os.path.dirname(receipt)):
+            refuse('--receipt folder does not exist')
     shard = take_option(args, '--shard')
     if any(a.startswith('--') for a in args):
         refuse('unknown or repeated option: %s' % ' '.join(a for a in args if a.startswith('--')))
@@ -449,9 +451,13 @@ def main():
     if receipt is not None and not hard_failed:
         # written last, and only for a fully green shard: <index>/<total> <finished> <in the suite> <suite hash>
         line = '%d/%d %d %d %s\n' % (index, total, len(finished), len(suite), hashlib.sha256('\n'.join(suite).encode('utf-8')).hexdigest())
-        with open(receipt + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
-            f.write(line)
-        os.replace(receipt + '.tmp', receipt)
+        try:
+            # 'x' creates the file and fails if anything appeared at the path since the check at the start
+            with open(receipt, 'x', encoding='utf-8', newline='\n') as f:
+                f.write(line)
+        except OSError as e:
+            print('the receipt could not be created (%s) -- treated as a failure' % type(e).__name__)
+            sys.exit(1)
     sys.exit(1 if hard_failed else 0)
 
 
